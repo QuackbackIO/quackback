@@ -1,11 +1,13 @@
 /**
  * Server functions for the status page subscriber pipeline (Status Product
  * Spec §5, §7 decision 1): self-serve subscribe/unsubscribe and the caller's
- * own status lookup, mirroring `changelog-subscriptions.ts`.
+ * own status lookup, mirroring `changelog-subscriptions.ts`, and subscribing
+ * with just an email address (ask, then confirm from the emailed link).
  */
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
-import type { StatusComponentId } from '@quackback/ids'
+import { getRequestHeaders } from '@tanstack/react-start/server'
+import type { StatusComponentId, StatusIncidentId } from '@quackback/ids'
 import { requireAuth, normalizePrincipalType } from './auth-helpers'
 import {
   subscribe,
@@ -13,6 +15,14 @@ import {
   getMySubscription,
   getStatusPageSnapshot,
 } from '@/lib/server/domains/status'
+import {
+  confirmEmailSubscription,
+  previewConfirmLink,
+  requestEmailSubscription,
+  type EmailSubscriptionTarget,
+} from '@/lib/server/domains/status/status.email-subscription'
+import { ENDED_INCIDENT_STATUSES } from '@/lib/server/domains/status/status.subscription'
+import { getPublicStatusIncident } from '@/lib/server/domains/status/status.public'
 import { logger } from '@/lib/server/logger'
 import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { resolveStatusPageGate, type StatusPageGateResult } from './status'
@@ -94,3 +104,115 @@ export const unsubscribeStatusFn = createServerFn({ method: 'POST' }).handler(as
   await unsubscribe(auth.principal.id)
   return { subscribed: false }
 })
+
+// ============================================================================
+// Subscribing with just an email (double opt-in)
+// ============================================================================
+
+/**
+ * The status page as a visitor without an account sees it, when email
+ * subscribers can follow it: the page is published, open to everyone, on a
+ * portal that is not private, and its subscriber emails are on. Judged as an
+ * anonymous visitor whoever asks, since the subscription it makes is held by
+ * a contact with no account, and delivery gates it the same way.
+ */
+async function emailSubscribableGate(): Promise<StatusPageGateResult> {
+  const gate = await resolveStatusPageGate(null)
+  const notFound = () => new NotFoundError('STATUS_PAGE_NOT_FOUND', 'Status page not found')
+  if (!gate.available) throw notFound()
+  const { getPortalConfig } = await import('@/lib/server/domains/settings/settings.service')
+  const portal = await getPortalConfig().catch((err: unknown) => {
+    if (err instanceof NotFoundError) return null
+    throw err
+  })
+  if (portal?.access?.visibility === 'private') throw notFound()
+  const { isEmailPurposeOn } = await import('@/lib/server/domains/settings/settings.email-switches')
+  if (gate.settings.emailsDisabled || !(await isEmailPurposeOn('status.incident_or_maintenance'))) {
+    throw new ForbiddenError(
+      'STATUS_EMAIL_UPDATES_OFF',
+      "This status page isn't sending email updates right now."
+    )
+  }
+  return gate
+}
+
+const requestEmailSubscriptionSchema = z.object({
+  email: z.string().trim().email().max(320),
+  scope: z.enum(['page', 'components', 'incident']),
+  componentIds: z.array(z.string()).max(500).optional(),
+  incidentId: z.string().max(100).optional(),
+})
+
+/**
+ * Subscribe with just an email address: emails a link that confirms it. The
+ * answer is the same whether or not the address is already known or
+ * subscribed. Visitors pick from the services everyone can see; "Get updates
+ * for this incident" follows one incident that is still open.
+ */
+export const requestStatusEmailSubscriptionFn = createServerFn({ method: 'POST' })
+  .validator(requestEmailSubscriptionSchema)
+  .handler(async ({ data }) => {
+    log.debug({ scope: data.scope }, 'status email subscribe request')
+    const gate = await emailSubscribableGate()
+    let target: EmailSubscriptionTarget
+    if (data.scope === 'components') {
+      target = {
+        scope: 'components',
+        componentIds: await followableComponents(gate, data.componentIds ?? []),
+      }
+    } else if (data.scope === 'incident') {
+      const incidentId = (data.incidentId ?? '') as StatusIncidentId
+      const incident = await getPublicStatusIncident(gate.actor, incidentId)
+      // Maintenance windows are followed through the page's own subscription.
+      if (!incident || incident.kind !== 'incident') {
+        throw new NotFoundError('STATUS_INCIDENT_NOT_FOUND', 'Status incident not found')
+      }
+      if ((ENDED_INCIDENT_STATUSES as readonly string[]).includes(incident.status)) {
+        throw new ValidationError('STATUS_INCIDENT_ENDED', 'This incident has already ended')
+      }
+      target = { scope: 'incident', incidentId }
+    } else {
+      target = { scope: 'page' }
+    }
+    const headers = getRequestHeaders()
+    const { getClientIp } = await import('@/lib/server/domains/api/rate-limit')
+    await requestEmailSubscription({
+      email: data.email,
+      target,
+      ip: getClientIp(headers),
+    })
+    return { requested: true as const }
+  })
+
+const confirmTokenSchema = z.object({ token: z.string().min(16).max(128) })
+
+/** What an emailed confirmation link would subscribe to. Changes nothing:
+ *  mail scanners open every link in a message. */
+export const previewStatusSubscriptionConfirmFn = createServerFn({ method: 'GET' })
+  .validator(confirmTokenSchema)
+  .handler(async ({ data }) => previewConfirmLink(data.token))
+
+/** Confirm an email subscription from its emailed link (the button on the page it opens). */
+export const confirmStatusSubscriptionFn = createServerFn({ method: 'POST' })
+  .validator(confirmTokenSchema)
+  .handler(async ({ data }) => {
+    const gate = await resolveStatusPageGate(null)
+    if (!gate.available) return { state: 'unavailable' as const }
+    const result = await confirmEmailSubscription(data.token)
+    if (result.state !== 'confirmed') return { state: result.state }
+    // The record of consent: when, from where, and to what.
+    const { recordAuditEvent } = await import('@/lib/server/audit/log')
+    await recordAuditEvent({
+      event: 'status.subscriber.confirmed',
+      actor: { type: 'anonymous' },
+      headers: getRequestHeaders(),
+      target: { type: 'principal', id: result.principalId },
+      metadata: {
+        scope: result.scope,
+        incident_id: result.incidentId,
+        component_count: result.componentCount,
+        request_id: result.requestId,
+      },
+    })
+    return { state: 'confirmed' as const, scope: result.scope }
+  })

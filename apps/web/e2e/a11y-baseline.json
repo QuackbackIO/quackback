@@ -1,0 +1,12 @@
+{
+  "portal-home": [
+    "label-content-name-mismatch button[data-testid=\"vote-button\"][type=\"button\"]"
+  ],
+  "post-page": [
+    "aria-input-field-name div[role=\"textbox\"]",
+    "button-name button[data-testid=\"add-reaction-button\"][type=\"button\"]",
+    "label-content-name-mismatch button[data-testid=\"vote-button\"][type=\"button\"]",
+    "label-content-name-mismatch button[type=\"button\"]"
+  ],
+  "widget-home": ["color-contrast frame >> span", "color-contrast frame >> time"]
+}

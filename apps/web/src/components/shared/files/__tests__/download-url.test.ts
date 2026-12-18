@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { downloadUrl, withQueryParams } from '../download-url'
+import { downloadName, downloadUrl, withQueryParams } from '../download-url'
 
 describe('withQueryParams', () => {
   it('keeps the fragment last, after a query on a bare path', () => {
@@ -33,5 +33,18 @@ describe('downloadUrl', () => {
     expect(downloadUrl('/api/storage/files/a.pdf?read=sig#section-2', 'a.pdf')).toBe(
       '/api/storage/files/a.pdf?read=sig&download=1&filename=a.pdf#section-2'
     )
+  })
+})
+
+describe('downloadName', () => {
+  const media = '/api/storage/widget-media/2026/10/3f2b8c1e-1a2b-4c3d-9e8f-0123456789ab-shot.png'
+  it('ends in the extension of the stored object a link names', () => {
+    expect(downloadName(media, 'Invoice.hta')).toBe('Invoice.hta.png')
+    expect(downloadName(`${media}?read=x`, 'Invoice. hta')).toBe('Invoice.hta.png')
+    expect(downloadName(media, 'Holiday shot.PNG')).toBe('Holiday shot.PNG')
+    expect(downloadUrl(media, 'Invoice.hta')).toBe(`${media}?download=1&filename=Invoice.hta.png`)
+  })
+  it('leaves the name alone on a link that does not name a stored object', () => {
+    expect(downloadName('/api/v1/posts/post_1/files/file_1', 'report.pdf')).toBe('report.pdf')
   })
 })

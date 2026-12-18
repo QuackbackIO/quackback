@@ -1,7 +1,7 @@
 /**
  * The support suite's environment: `support.env`, then any `E2E_SUPPORT_<KEY>`
  * override from the shell, then the values derived from those (URLs built from
- * ports, the sink certificate path).
+ * ports, the stand-ins' certificate paths).
  *
  * One function so the app server, the stand-ins, the helper scripts and the
  * test workers all read the same values.
@@ -23,6 +23,12 @@ export const WEBHOOK_SINK_HOSTNAME = 'webhook-sink.localhost'
 
 /** The name the OIDC provider fake answers on. Must be a `*.localhost` name. */
 export const OIDC_FAKE_HOSTNAME = 'oidc-fake.localhost'
+
+/**
+ * The name the monitor fake target answers on, and every name under it
+ * (`h1.monitor-target.localhost`). Must be a `*.localhost` name.
+ */
+export const MONITOR_TARGET_HOSTNAME = 'monitor-target.localhost'
 
 function parseEnvFile(text: string): Record<string, string> {
   const out: Record<string, string> = {}
@@ -49,7 +55,7 @@ export interface SupportEnv {
   sinkControlUrl: string
   /** The https origin webhooks are pointed at, e.g. https://webhook-sink.localhost:4011 */
   sinkOrigin: string
-  /** The stand-ins' certificate (webhook sink and OIDC provider fake). */
+  /** The webhook sink's and OIDC provider fake's certificate. */
   sinkCertPath: string
   sinkKeyPath: string
   /** The provider fake (Slack, Discord, Linear, GitHub, Jira): http on loopback. */
@@ -61,6 +67,17 @@ export interface SupportEnv {
   oidcFakeControlPort: number
   oidcFakeControlUrl: string
   mailpitApiUrl: string
+  /** The monitor fake target: http and https on every name under MONITOR_TARGET_HOSTNAME. */
+  monitorTargetHttpPort: number
+  monitorTargetHttpsPort: number
+  monitorTargetControlPort: number
+  monitorTargetControlUrl: string
+  /** The monitor fake target's TCP listener (Port monitors) and DNS stub (DNS monitors). */
+  monitorTargetTcpPort: number
+  monitorDnsPort: number
+  /** The CA that signs every https stand-in's certificate; NODE_EXTRA_CA_CERTS points at it. */
+  caCertPath: string
+  caKeyPath: string
 }
 
 export function supportEnv(shell: NodeJS.ProcessEnv = process.env): SupportEnv {
@@ -77,11 +94,16 @@ export function supportEnv(shell: NodeJS.ProcessEnv = process.env): SupportEnv {
   const providerFakePort = Number(values.E2E_PROVIDER_FAKE_PORT)
   const oidcFakePort = Number(values.E2E_OIDC_FAKE_PORT)
   const oidcFakeControlPort = Number(values.E2E_OIDC_FAKE_CONTROL_PORT)
+  const monitorTargetHttpPort = Number(values.E2E_MONITOR_TARGET_HTTP_PORT)
+  const monitorTargetHttpsPort = Number(values.E2E_MONITOR_TARGET_HTTPS_PORT)
+  const monitorTargetControlPort = Number(values.E2E_MONITOR_TARGET_CONTROL_PORT)
+  const monitorTargetTcpPort = Number(values.E2E_MONITOR_TARGET_TCP_PORT)
   const providerFakeUrl = `http://127.0.0.1:${providerFakePort}`
   const baseUrl = `http://acme.localhost:${port}`
   // One certificate for every https stand-in (it names each of them).
   const sinkCertPath = resolve(SUPPORT_RUN_DIR, 'stand-ins-cert.pem')
   const sinkKeyPath = resolve(SUPPORT_RUN_DIR, 'stand-ins-key.pem')
+  const caCertPath = resolve(SUPPORT_RUN_DIR, 'stand-ins-ca-cert.pem')
 
   const app: Record<string, string> = {
     ...values,
@@ -92,9 +114,14 @@ export function supportEnv(shell: NodeJS.ProcessEnv = process.env): SupportEnv {
     // providers may live on the OIDC fake; both only behind the harness gate.
     E2E_PROVIDER_FAKE_URL: providerFakeUrl,
     E2E_OIDC_FAKE_HOST: `${OIDC_FAKE_HOSTNAME}:${oidcFakePort}`,
-    // The app trusts the sink's self-signed certificate this way and no other:
+    // Uptime probes may reach the monitor fake target on loopback, only
+    // behind the harness gate.
+    E2E_MONITOR_TARGETS: [monitorTargetHttpPort, monitorTargetHttpsPort, monitorTargetTcpPort]
+      .map((p) => `${MONITOR_TARGET_HOSTNAME}:${p}`)
+      .join(','),
+    // The app trusts the stand-ins' certificates this way and no other:
     // certificate checks stay on.
-    NODE_EXTRA_CA_CERTS: sinkCertPath,
+    NODE_EXTRA_CA_CERTS: caCertPath,
   }
 
   return {
@@ -117,5 +144,13 @@ export function supportEnv(shell: NodeJS.ProcessEnv = process.env): SupportEnv {
     oidcFakeControlPort,
     oidcFakeControlUrl: `http://127.0.0.1:${oidcFakeControlPort}`,
     mailpitApiUrl: values.MAILPIT_API_URL,
+    monitorTargetHttpPort,
+    monitorTargetHttpsPort,
+    monitorTargetControlPort,
+    monitorTargetControlUrl: `http://127.0.0.1:${monitorTargetControlPort}`,
+    monitorTargetTcpPort,
+    monitorDnsPort: Number(values.E2E_MONITOR_DNS_PORT),
+    caCertPath,
+    caKeyPath: resolve(SUPPORT_RUN_DIR, 'stand-ins-ca-key.pem'),
   }
 }

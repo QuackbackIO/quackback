@@ -18,7 +18,8 @@ const ROUTES = {
 async function landing(
   module: 'email' | 'channels',
   permissions: string[],
-  supportOn: boolean
+  supportOn: boolean,
+  search: Record<string, string> = {}
 ): Promise<string | null> {
   const { Route } = ROUTES[module]
   try {
@@ -27,9 +28,30 @@ async function landing(
         permissions,
         settings: { featureFlags: { supportInbox: supportOn, supportTickets: supportOn } },
       },
+      search,
     })
   } catch (thrown) {
     return (thrown as { options: { to?: string } }).options.to ?? null
+  }
+  return null
+}
+
+/** The search a redirect carries. */
+async function landingSearch(
+  module: 'email' | 'channels',
+  permissions: string[],
+  supportOn: boolean
+): Promise<unknown> {
+  try {
+    ROUTES[module].Route.options.beforeLoad?.({
+      context: {
+        permissions,
+        settings: { featureFlags: { supportInbox: supportOn, supportTickets: supportOn } },
+      },
+      search: {},
+    })
+  } catch (thrown) {
+    return (thrown as { options: { search?: unknown } }).options.search
   }
   return null
 }
@@ -42,8 +64,16 @@ describe('Settings → Email', () => {
     expect(await landing('email', ADMIN, true)).toBeNull()
   })
 
-  it('sends a support lead to the support inbox settings they manage', async () => {
-    expect(await landing('email', SUPPORT_LEAD, true)).toBe('/admin/settings/channels/email')
+  it('opens the Emails tab for a support lead, who may change the support emails', async () => {
+    expect(await landing('email', SUPPORT_LEAD, true)).toBeNull()
+    expect(await landing('email', SUPPORT_LEAD, true, { tab: 'emails' })).toBeNull()
+  })
+
+  it('sends a support lead asking for the Sender tab to the support inbox settings they manage', async () => {
+    expect(await landing('email', SUPPORT_LEAD, true, { tab: 'sender' })).toBe(
+      '/admin/settings/channels/email'
+    )
+    expect(await landing('email', ADMIN, true, { tab: 'sender' })).toBeNull()
   })
 })
 
@@ -52,8 +82,9 @@ describe('Support → Channels → Email', () => {
     expect(await landing('channels', ADMIN, true)).toBeNull()
   })
 
-  it('sends an admin to Settings → Email while Support is off', async () => {
+  it('sends an admin to the Sender tab of Settings → Email while Support is off', async () => {
     expect(await landing('channels', ADMIN, false)).toBe('/admin/settings/email')
+    expect(await landingSearch('channels', ADMIN, false)).toEqual({ tab: 'sender' })
   })
 
   it('sends anyone else to General while Support is off', async () => {

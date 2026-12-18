@@ -10,7 +10,11 @@ const render = (node: React.ReactElement) =>
     </IntlProvider>
   )
 
-const { onboarding, mintInstallCode, toast, copyWithFallback } = vi.hoisted(() => ({
+const { onboarding, widgetConfig, mintInstallCode, toast, copyWithFallback } = vi.hoisted(() => ({
+  widgetConfig: {
+    enabled: true,
+    tokenExpiryWarning: undefined as { at: string; kind: string } | undefined,
+  },
   onboarding: {
     useCase: 'product_feedback',
     hasWidgetInstalled: false,
@@ -49,8 +53,8 @@ vi.mock('@tanstack/react-router', async () => {
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-query')>()),
   useSuspenseQuery: () => ({ data: 'wgt_testsecret' }),
-  useQuery: () => ({
-    data: onboarding,
+  useQuery: (options: { queryKey: unknown[] }) => ({
+    data: options.queryKey[1] === 'widgetConfig' ? widgetConfig : onboarding,
   }),
   useQueryClient: () => queryClient,
 }))
@@ -58,6 +62,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => ({
 vi.mock('@/lib/client/queries/settings', () => ({
   settingsQueries: {
     widgetSecret: () => ({ queryKey: ['settings', 'widgetSecret'] }),
+    widgetConfig: () => ({ queryKey: ['settings', 'widgetConfig'] }),
   },
 }))
 
@@ -88,6 +93,7 @@ describe('WidgetInstallPage', () => {
     onboarding.hasWidgetInstalled = false
     onboarding.hasWidgetEnabled = false
     onboarding.widgetOriginHost = null
+    widgetConfig.tokenExpiryWarning = undefined
     mintInstallCode.mutateAsync.mockReset()
     mintInstallCode.mutateAsync.mockResolvedValue({
       code: 'qbi_pagepairingcode',
@@ -193,5 +199,27 @@ describe('WidgetInstallPage', () => {
 
     expect(screen.getByText(/Turn on Show on your website so visitors/)).toBeInTheDocument()
     expect(screen.getByText('Needs attention')).toBeInTheDocument()
+  })
+
+  it('shows no expiry notice when every identity token carried a sound expiry', async () => {
+    onboarding.hasWidgetInstalled = true
+    onboarding.hasWidgetEnabled = true
+    onboarding.widgetOriginHost = 'app.example.com'
+    const { WidgetInstallPage } =
+      await import('@/components/admin/settings/widget/widget-install-page')
+    render(<WidgetInstallPage />)
+    expect(screen.getByTestId('signing-secret')).toBeInTheDocument()
+    expect(screen.queryByTestId('token-expiry-notice')).toBeNull()
+  })
+
+  it('says so under the signing secret when a token without a sound expiry was just seen', async () => {
+    onboarding.hasWidgetInstalled = true
+    onboarding.hasWidgetEnabled = true
+    onboarding.widgetOriginHost = 'app.example.com'
+    widgetConfig.tokenExpiryWarning = { at: new Date().toISOString(), kind: 'missing' }
+    const { WidgetInstallPage } =
+      await import('@/components/admin/settings/widget/widget-install-page')
+    render(<WidgetInstallPage />)
+    expect(screen.getByTestId('token-expiry-notice')).toHaveTextContent('in seconds')
   })
 })

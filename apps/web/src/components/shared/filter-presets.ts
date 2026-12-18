@@ -1,3 +1,5 @@
+import type { MessageDescriptor } from 'react-intl'
+
 export const VOTE_THRESHOLDS = [
   { value: 5, label: '5+ votes' },
   { value: 10, label: '10+ votes' },
@@ -14,6 +16,28 @@ export const DATE_PRESETS = [
 ] as const
 
 export type DatePresetValue = (typeof DATE_PRESETS)[number]['value']
+
+type Descriptor = MessageDescriptor & { defaultMessage: string }
+
+/** The admin's words for the date presets, in the page language. */
+export const DATE_PRESET_LABELS: Record<DatePresetValue, Descriptor> = {
+  today: { id: 'admin.shell.filterPresets.today', defaultMessage: 'Today' },
+  '7days': { id: 'admin.shell.filterPresets.last7Days', defaultMessage: 'Last 7 days' },
+  '30days': { id: 'admin.shell.filterPresets.last30Days', defaultMessage: 'Last 30 days' },
+  '90days': { id: 'admin.shell.filterPresets.last90Days', defaultMessage: 'Last 90 days' },
+}
+
+/** A minimum-votes threshold ("5+ votes"), in the page language. */
+export const MIN_VOTES_LABEL: Descriptor = {
+  id: 'admin.shell.filterPresets.minVotes',
+  defaultMessage: '{count, plural, one {#+ vote} other {#+ votes}}',
+}
+
+/** A minimum-comments threshold ("5+ comments"), in the page language. */
+export const MIN_COMMENTS_LABEL: Descriptor = {
+  id: 'admin.shell.filterPresets.minComments',
+  defaultMessage: '{count, plural, one {#+ comments} other {#+ comments}}',
+}
 
 /**
  * Format a Date as YYYY-MM-DD from its local calendar fields.

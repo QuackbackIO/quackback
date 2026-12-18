@@ -1,13 +1,14 @@
+import { renderInEnglish } from '@/test/english-intl'
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { RoadmapFiltersBar } from '../roadmap-filters-bar'
 
 afterEach(cleanup)
 
 function renderBar(onFiltersChange = vi.fn(), filters = {}) {
-  render(
+  renderInEnglish(
     <RoadmapFiltersBar
       filters={filters}
       onFiltersChange={onFiltersChange}

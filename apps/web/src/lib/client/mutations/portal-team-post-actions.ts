@@ -36,6 +36,7 @@ import type { EditPostInput } from './portal-post-actions'
 import { setPostEtaFn, setPostOwnerFn } from '@/lib/server/functions/posts'
 import type { OwnerRef } from '@/lib/server/functions/post-owner-context'
 import type { PostTag } from '@/lib/shared/db-types'
+import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 import { toastError } from '@/lib/client/error-notice'
 
 /** How long the Undo action stays available on reversible-change toasts. */
@@ -125,6 +126,9 @@ export function usePortalTeamPostActions({
     invalidatePortal()
   }
 
+  const undoLabel = () =>
+    intl.formatMessage({ id: 'portal.postDetail.team.undo', defaultMessage: 'Undo' })
+
   const genericErrorMessage = () =>
     intl.formatMessage({
       id: 'portal.postDetail.team.actionFailed',
@@ -136,11 +140,13 @@ export function usePortalTeamPostActions({
    * the mutation, then offer Undo on the success toast. On failure the
    * previous cache value is restored.
    */
-  const runReversible = async (opts: {
+  const runReversible = async <T>(opts: {
     optimistic: (current: PublicPostDetailView) => PublicPostDetailView
     message: string
-    perform: () => Promise<unknown>
-    undo?: () => Promise<unknown>
+    perform: () => Promise<T>
+    undo?: (result: T) => Promise<unknown>
+    /** Show this toast instead of the plain one (a held status notice). */
+    notify?: (result: T, undo: (() => void) | undefined) => void
   }) => {
     await queryClient.cancelQueries({ queryKey: detailKey })
     const previous = queryClient.getQueryData<PublicPostDetailView>(detailKey)
@@ -149,32 +155,37 @@ export function usePortalTeamPostActions({
     }
     setIsMetaUpdating(true)
     try {
-      await opts.perform()
+      const result = await opts.perform()
       invalidatePortal()
       const undo = opts.undo
+      const runUndo = undo
+        ? () => {
+            void undo(result)
+              .then(() => invalidatePortal())
+              .catch(async (err: unknown) => {
+                invalidatePortal()
+                const { isMovedOn, movedOnMessage } = await import('../held-status-notice-toast')
+                if (isMovedOn(err)) {
+                  toast.error(movedOnMessage(intl))
+                  return
+                }
+                toastError(
+                  err,
+                  intl.formatMessage({
+                    id: 'portal.postDetail.team.undoFailed',
+                    defaultMessage: "Couldn't undo the change",
+                  })
+                )
+              })
+          }
+        : undefined
+      if (opts.notify) {
+        opts.notify(result, runUndo)
+        return
+      }
       toast(opts.message, {
         duration: UNDO_TOAST_DURATION_MS,
-        action: undo
-          ? {
-              label: intl.formatMessage({
-                id: 'portal.postDetail.team.undo',
-                defaultMessage: 'Undo',
-              }),
-              onClick: () => {
-                void undo()
-                  .then(() => invalidatePortal())
-                  .catch((err: unknown) => {
-                    toastError(
-                      err,
-                      intl.formatMessage({
-                        id: 'portal.postDetail.team.undoFailed',
-                        defaultMessage: "Couldn't undo the change",
-                      })
-                    )
-                  })
-              },
-            }
-          : undefined,
+        action: runUndo ? { label: undoLabel(), onClick: runUndo } : undefined,
       })
     } catch (err) {
       if (previous) {
@@ -191,17 +202,38 @@ export function usePortalTeamPostActions({
   const onStatusChange = canSetStatus
     ? async (statusId: PostStatusId) => {
         const previousStatusId = post?.statusId ?? null
+        const message = intl.formatMessage({
+          id: 'portal.postDetail.team.statusUpdated',
+          defaultMessage: 'Status updated',
+        })
         await runReversible({
           optimistic: (p) => ({ ...p, statusId }),
-          message: intl.formatMessage({
-            id: 'portal.postDetail.team.statusUpdated',
-            defaultMessage: 'Status updated',
-          }),
-          perform: () => changeStatus.mutateAsync({ postId, statusId }),
-          // A post with no prior status has nothing to revert to.
+          message,
+          // Followers are told when the hold runs out, so Undo (a held move
+          // back) and Don't notify can still keep them from being told at all.
+          perform: () => changeStatus.mutateAsync({ postId, statusId, holdNotice: true }),
+          // A post with no prior status has nothing to revert to. The server
+          // refuses the undo if the post has moved on since.
           undo: previousStatusId
-            ? () => changeStatus.mutateAsync({ postId, statusId: previousStatusId })
+            ? (result) =>
+                changeStatus.mutateAsync({
+                  postId,
+                  statusId: previousStatusId,
+                  holdNotice: true,
+                  undo: { expectedStatusId: statusId, token: result.heldNotice?.token ?? null },
+                })
             : undefined,
+          // Loaded with the toast, so the post page carries none of it.
+          notify: (result, undo) =>
+            void import('../held-status-notice-toast').then(({ showHeldStatusNoticeToast }) =>
+              showHeldStatusNoticeToast(intl, {
+                postId,
+                message,
+                heldNotice: result.heldNotice,
+                undoLabel: undoLabel(),
+                onUndo: undo,
+              })
+            ),
         })
       }
     : undefined
@@ -419,6 +451,7 @@ export function usePortalTeamPostActions({
             title: input.title,
             content: input.content,
             contentJson: input.contentJson ?? null,
+            attachments: input.attachments,
           })
           invalidatePortal()
           toast.success(
@@ -429,6 +462,8 @@ export function usePortalTeamPostActions({
           )
           onEditSaved?.()
         } catch (err) {
+          // A refused file is worded under the files (teamEditError).
+          if (attachmentRefusalCodeOf(err)) return
           toastError(err, genericErrorMessage())
         }
       }
@@ -472,6 +507,8 @@ export function usePortalTeamPostActions({
     // Title/content edit
     saveEditAsTeam,
     isTeamSavingEdit: updatePost.isPending,
+    /** The last team save's error, for the edit to word a refused file. */
+    teamEditError: updatePost.error,
     // Cache refresh (e.g. after the merge dialogs close)
     invalidatePortal,
   }

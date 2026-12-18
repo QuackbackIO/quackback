@@ -4,6 +4,7 @@
  * email address's local part. Kept apart from both dialogs so each page loads
  * only these, not the other dialog.
  */
+import { FormattedMessage } from 'react-intl'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -108,12 +109,20 @@ export function NoVerifiedDomains({
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-dashed px-3.5 py-3"
     >
       <div className="space-y-0.5 text-[13px] text-muted-foreground">
-        <p>No Verified domains yet.</p>
+        <p>
+          <FormattedMessage
+            id="admin.settings.domains.verifiedDomainPicker.noVerifiedDomainsYet"
+            defaultMessage="No Verified domains yet."
+          />
+        </p>
         {!onAddDomain && note && <p>{note}</p>}
       </div>
       {onAddDomain && (
         <Button type="button" size="sm" variant="outline" onClick={onAddDomain}>
-          Add domain
+          <FormattedMessage
+            id="admin.settings.domains.verifiedDomainPicker.addDomain"
+            defaultMessage="Add domain"
+          />
         </Button>
       )}
     </div>

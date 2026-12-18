@@ -1,4 +1,5 @@
 import { DomainException } from '@/lib/shared/errors'
+import type { RefusalValues } from '@/lib/shared/typed-error-serialization'
 
 export interface TierLimitErrorPayload {
   limit: string
@@ -28,6 +29,14 @@ export class TierLimitError extends DomainException {
     this.limit = payload.limit
     this.current = payload.current
     this.max = payload.max
+  }
+
+  /**
+   * What the page words the refusal with: the cap's key and, when known, its
+   * size. Crosses to the browser with the code (typed-error-serialization).
+   */
+  get values(): RefusalValues {
+    return this.max !== undefined ? { limit: this.limit, max: this.max } : { limit: this.limit }
   }
 
   toResponseBody(): Record<string, unknown> {

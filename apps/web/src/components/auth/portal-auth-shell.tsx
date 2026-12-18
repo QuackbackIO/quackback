@@ -39,7 +39,10 @@ export function PortalAuthShell({ heading, subheading, children, footer }: Porta
   const themeStyles = useMemo(() => generateWorkspaceThemeCSS(brandingConfig), [brandingConfig])
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center px-4 py-12 overflow-hidden">
+    <div
+      data-visitor=""
+      className="relative min-h-screen flex items-center justify-center px-4 py-12 overflow-hidden"
+    >
       {themeStyles && (
         <style dangerouslySetInnerHTML={{ __html: escapeInlineStyle(themeStyles) }} />
       )}

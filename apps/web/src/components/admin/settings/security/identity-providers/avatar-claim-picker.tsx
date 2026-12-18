@@ -12,6 +12,7 @@
  * load here is only a warning: the browser may simply not be allowed to fetch
  * it.
  */
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import { useId, useMemo, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -102,18 +103,52 @@ export function checkAvatarClaim(
   return claimIsMissing(raw) ? { kind: 'missing' } : { kind: 'not_url' }
 }
 
-function statusFor(check: AvatarClaimCheck, loadFailed: boolean): { text: string; tone: string } {
+function statusFor(
+  intl: IntlShape,
+  check: AvatarClaimCheck,
+  loadFailed: boolean
+): { text: string; tone: string } {
   switch (check.kind) {
     case 'no_capture':
-      return { text: 'Run a test sign-in to preview', tone: 'text-muted-foreground' }
+      return {
+        text: intl.formatMessage({
+          id: 'admin.settings.workspace.avatarClaimPicker.runTest',
+          defaultMessage: 'Run a test sign-in to preview',
+        }),
+        tone: 'text-muted-foreground',
+      }
     case 'missing':
-      return { text: 'Not in the last test sign-in', tone: 'text-muted-foreground' }
+      return {
+        text: intl.formatMessage({
+          id: 'admin.settings.workspace.avatarClaimPicker.notInTest',
+          defaultMessage: 'Not in the last test sign-in',
+        }),
+        tone: 'text-muted-foreground',
+      }
     case 'not_url':
-      return { text: 'Not an image URL', tone: 'text-destructive' }
+      return {
+        text: intl.formatMessage({
+          id: 'admin.settings.workspace.avatarClaimPicker.notImage',
+          defaultMessage: 'Not an image URL',
+        }),
+        tone: 'text-destructive',
+      }
     case 'url':
       return loadFailed
-        ? { text: 'Could not load this picture', tone: 'text-warning' }
-        : { text: 'Shows this picture', tone: 'text-success' }
+        ? {
+            text: intl.formatMessage({
+              id: 'admin.settings.workspace.avatarClaimPicker.loadFailed',
+              defaultMessage: 'Could not load this picture',
+            }),
+            tone: 'text-warning',
+          }
+        : {
+            text: intl.formatMessage({
+              id: 'admin.settings.workspace.avatarClaimPicker.shows',
+              defaultMessage: 'Shows this picture',
+            }),
+            tone: 'text-success',
+          }
   }
 }
 
@@ -139,6 +174,7 @@ export function AvatarClaimPicker({
   registrationId: string
   canTest: boolean
 }) {
+  const intl = useIntl()
   const id = useId()
   const inputId = `${id}-claim`
   const hintId = `${id}-hint`
@@ -159,14 +195,19 @@ export function AvatarClaimPicker({
   )
 
   const url = check.kind === 'url' ? check.url : undefined
-  const status = statusFor(check, url !== undefined && failedUrl === url)
+  const status = statusFor(intl, check, url !== undefined && failedUrl === url)
   const chosen = value.trim()
 
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-4">
         <div className="min-w-0 flex-1 space-y-1.5">
-          <Label htmlFor={inputId}>Provider claim</Label>
+          <Label htmlFor={inputId}>
+            <FormattedMessage
+              id="admin.settings.workspace.avatarClaimPicker.providerClaim"
+              defaultMessage="Provider claim"
+            />
+          </Label>
           <Input
             id={inputId}
             value={value}
@@ -179,7 +220,10 @@ export function AvatarClaimPicker({
             className="font-mono text-[13px] md:text-[13px]"
           />
           <p id={hintId} className="text-xs text-muted-foreground">
-            For a nested claim use a dot, like profile.photo
+            <FormattedMessage
+              id="admin.settings.workspace.avatarClaimPicker.forANestedClaim"
+              defaultMessage="For a nested claim use a dot, like profile.photo"
+            />
           </p>
         </div>
         <figure
@@ -192,7 +236,14 @@ export function AvatarClaimPicker({
         >
           <ClaimPicture
             src={url}
-            alt={url ? 'Picture from the test sign-in' : undefined}
+            alt={
+              url
+                ? intl.formatMessage({
+                    id: 'admin.settings.workspace.avatarClaimPicker.pictureAlt',
+                    defaultMessage: 'Picture from the test sign-in',
+                  })
+                : undefined
+            }
             className="size-16"
             iconClassName="size-5"
             onError={() => setFailedUrl(url ?? null)}
@@ -213,7 +264,10 @@ export function AvatarClaimPicker({
       {options.length > 0 && (
         <div className="space-y-1.5">
           <p id={listLabelId} className="text-sm font-medium">
-            Claims in your last test sign-in
+            <FormattedMessage
+              id="admin.settings.workspace.avatarClaimPicker.claimsInYourLast"
+              defaultMessage="Claims in your last test sign-in"
+            />
           </p>
           <ul
             aria-labelledby={listLabelId}
@@ -228,7 +282,7 @@ export function AvatarClaimPicker({
                     aria-pressed={pressed}
                     onClick={() => onChange(option.path)}
                     className={cn(
-                      'grid min-h-11 w-full grid-cols-[minmax(0,8rem)_1.75rem_minmax(0,1fr)] items-center gap-2.5 px-3 py-1.5 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-muted-foreground/40 focus-visible:ring-inset',
+                      'grid min-h-11 w-full grid-cols-[minmax(0,8rem)_1.75rem_minmax(0,1fr)] items-center gap-2.5 px-3 py-1.5 text-start outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-muted-foreground/40 focus-visible:ring-inset',
                       pressed && 'bg-muted'
                     )}
                   >

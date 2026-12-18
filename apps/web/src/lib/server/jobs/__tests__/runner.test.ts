@@ -2,8 +2,10 @@
  * The runner: scheduling, draining, and the property the whole piece exists for
  * — a handler that runs far longer than any transaction should be held open.
  *
- * Real Postgres, real commits, unique queue names (the test database is shared
- * across every worktree on this machine).
+ * Real Postgres, real commits, unique queue names. On a database of this
+ * suite's own: the reaper and the prune act on every queue's rows, so on the
+ * shared test database they would requeue, fail or delete the rows of the
+ * suites running beside this one.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -16,6 +18,13 @@ import {
   testSql,
   uniqueQueue,
 } from './harness'
+import { OWN_DATABASE_TIMEOUT_MS, createOwnDatabase, dropOwnDatabase } from './own-database'
+
+// The suite's own database (see ./own-database).
+const own = await vi.hoisted(async () => {
+  const { claimOwnDatabase } = await import('./own-database')
+  return claimOwnDatabase('job_runner')
+})
 
 vi.mock('@/lib/server/db', () => ({
   db: new Proxy(
@@ -61,7 +70,12 @@ vi.mock('@/lib/server/workspaces/workspace-context', () => ({
     currentWorkspaceKey === null ? null : { workspaceKey: currentWorkspaceKey },
 }))
 
-import { TerminalJobError, RetryAfterError, __setJobDefinitionsForTests } from '../definitions'
+import {
+  TerminalJobError,
+  RetryAfterError,
+  WaitingRetryError,
+  __setJobDefinitionsForTests,
+} from '../definitions'
 import { slotKey } from '../cron'
 import { claimJobs, enqueueJob, reapExpiredLeases } from '../job-queue'
 import {
@@ -92,8 +106,9 @@ function queue(label: string): string {
 const CONFIG = { ...runnerConfig(), batchSize: 10 }
 
 beforeAll(async () => {
+  await createOwnDatabase(own)
   await ensureJobQueueSchema()
-})
+}, OWN_DATABASE_TIMEOUT_MS)
 
 afterEach(() => {
   currentWorkspaceKey = null
@@ -105,7 +120,8 @@ afterEach(() => {
 afterAll(async () => {
   await cleanupQueues(created)
   await closeHarness()
-})
+  await dropOwnDatabase(own)
+}, OWN_DATABASE_TIMEOUT_MS)
 
 describe('the schedule tick', () => {
   let state = createScheduleState()
@@ -601,6 +617,47 @@ describe('job execution logs', () => {
     })
     expect(finished[0].fields.duration_ms).toBeGreaterThanOrEqual(0)
     expect(JSON.stringify(jobLogLines)).not.toContain('must-not-appear')
+  })
+
+  it('logs a job that is only waiting at debug, and once at warn if it gives up', async () => {
+    const q = queue('log-waiting')
+    currentWorkspaceKey = 'ws_log_waiting'
+    __setJobDefinitionsForTests([
+      {
+        name: q,
+        maxAttempts: 2,
+        retryBackoffMs: 0,
+        handler: async () => async () => {
+          throw new WaitingRetryError('the segment is busy')
+        },
+      },
+    ])
+    await enqueueJob({ queue: q, maxAttempts: 2 })
+
+    expect((await drainOnce(CONFIG)).retrying).toBe(1)
+    const waiting = linesFor('job.waiting')
+    expect(waiting).toHaveLength(1)
+    expect(waiting[0].level).toBe('debug')
+    expect(waiting[0].fields).toMatchObject({
+      outcome: 'retrying',
+      reason: 'the segment is busy',
+      queue: q,
+    })
+    // No stack, and nothing a filter on retries or failures would catch.
+    expect(waiting[0].fields).not.toHaveProperty('err')
+    expect(linesFor('job.retrying')).toHaveLength(0)
+
+    expect((await drainOnce(CONFIG)).failed).toBe(1)
+    const gaveUp = linesFor('job.gave_up')
+    expect(gaveUp).toHaveLength(1)
+    expect(gaveUp[0].level).toBe('warn')
+    expect(gaveUp[0].msg).toBe('job gave up waiting')
+    expect(gaveUp[0].fields).toMatchObject({ outcome: 'failed', reason: 'the segment is busy' })
+    expect(gaveUp[0].fields).not.toHaveProperty('err')
+    expect(linesFor('job.failed')).toHaveLength(0)
+    expect(jobLogLines.filter((line) => line.fields.queue === q && line.level === 'error')).toEqual(
+      []
+    )
   })
 
   it('emits retrying at warn while attempts remain, then failed at error', async () => {

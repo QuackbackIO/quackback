@@ -13,6 +13,7 @@ export async function deliverAgentMessageOnChannel(
     visitorPrincipalId: ctx.visitorPrincipalId,
     recipient: ctx.recipient,
     direction: ctx.direction,
+    offlineCopy: ctx.offlineCopy,
     senderName: ctx.agentName,
     senderIsTeam: ctx.senderIsTeam,
     content: ctx.content,

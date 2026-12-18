@@ -13,12 +13,24 @@ export const commentSchema = z.object({
 export type CommentInput = z.infer<typeof commentSchema>
 
 export const createCommentSchema = z.object({
+  /** One logical draft, including retries after a lost response. */
+  attemptId: z.uuid().optional(),
   postId: z.string(),
   content: z.string().min(1).max(5000),
   contentJson: z.unknown().nullable().optional(),
   parentId: z.string().optional(),
   statusId: z.string().optional(),
   isPrivate: z.boolean().optional(),
+  /**
+   * With a teammate's status change: false changes the status and posts the
+   * comment but tells no follower. Default true. Ignored without a status.
+   */
+  notifySubscribers: z.boolean().optional(),
+  /** Files to attach, by id. The service enforces the cap and who may attach. */
+  attachments: z
+    .array(z.object({ fileId: z.string() }))
+    .max(50)
+    .optional(),
 })
 export type CreateCommentInput = z.infer<typeof createCommentSchema>
 

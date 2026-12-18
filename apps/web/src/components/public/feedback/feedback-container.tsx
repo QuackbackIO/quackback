@@ -425,20 +425,32 @@ export function FeedbackContainer({
   async function applyStatusChange(
     postId: PostId,
     statusId: PostStatusId,
-    previousStatusId: PostStatusId | null
-  ): Promise<void> {
+    previousStatusId: PostStatusId | null,
+    options: {
+      holdNotice?: boolean
+      notifySubscribers?: boolean
+      undo?: { expectedStatusId: PostStatusId; token?: string | null }
+    } = {}
+  ): Promise<Awaited<ReturnType<typeof changeStatus.mutateAsync>> | null> {
     patchFeedStatus(postId, statusId)
     try {
-      await changeStatus.mutateAsync({ postId, statusId })
-    } catch {
+      return await changeStatus.mutateAsync({ postId, statusId, ...options })
+    } catch (err) {
       patchFeedStatus(postId, previousStatusId)
+      // An undo the server refused: someone moved the post on since.
+      const movedOn = (err as { code?: unknown } | null)?.code === 'STATUS_MOVED_ON'
       toast.error(
-        intl.formatMessage({
-          id: 'portal.postCard.statusChange.error',
-          defaultMessage: 'Failed to update status',
-        })
+        movedOn
+          ? intl.formatMessage({
+              id: 'portal.statusNotice.movedOn',
+              defaultMessage: 'This post has moved on since',
+            })
+          : intl.formatMessage({
+              id: 'portal.postCard.statusChange.error',
+              defaultMessage: 'Failed to update status',
+            })
       )
-      return
+      return null
     } finally {
       queryClient.invalidateQueries({ queryKey: publicPostsKeys.lists() })
     }
@@ -447,27 +459,38 @@ export function FeedbackContainer({
   function handleStatusChange(post: PublicPostListItem, statusId: PostStatusId): void {
     const previousStatusId = post.statusId
     if (previousStatusId === statusId) return
-    void applyStatusChange(post.id, statusId, previousStatusId)
     const newStatus = statuses.find((s) => s.id === statusId)
-    toast(
-      intl.formatMessage(
-        {
-          id: 'portal.postCard.statusChange.toast',
-          defaultMessage: 'Status updated to {status}',
-        },
-        { status: newStatus?.name ?? statusId }
-      ),
-      {
-        duration: 5000,
-        action: {
-          label: intl.formatMessage({
+    // Saved now; followers are told when the hold runs out. The toast waits
+    // for the change, whose result carries the held notice's token and count.
+    void applyStatusChange(post.id, statusId, previousStatusId, { holdNotice: true }).then(
+      async (result) => {
+        if (!result) return
+        // Loaded with the toast, so the feed carries none of it on first load.
+        const { showHeldStatusNoticeToast } = await import('@/lib/client/held-status-notice-toast')
+        showHeldStatusNoticeToast(intl, {
+          postId: post.id,
+          message: intl.formatMessage(
+            {
+              id: 'portal.postCard.statusChange.toast',
+              defaultMessage: 'Status updated to {status}',
+            },
+            { status: newStatus?.name ?? statusId }
+          ),
+          heldNotice: result.heldNotice,
+          undoLabel: intl.formatMessage({
             id: 'portal.postCard.statusChange.undo',
             defaultMessage: 'Undo',
           }),
-          onClick: () => {
-            if (previousStatusId) void applyStatusChange(post.id, previousStatusId, statusId)
-          },
-        },
+          // Undo is a held move back: it takes the hold over, so followers
+          // hear nothing of a move they were never told of.
+          onUndo: previousStatusId
+            ? () =>
+                void applyStatusChange(post.id, previousStatusId, statusId, {
+                  holdNotice: true,
+                  undo: { expectedStatusId: statusId, token: result.heldNotice?.token ?? null },
+                })
+            : undefined,
+        })
       }
     )
   }

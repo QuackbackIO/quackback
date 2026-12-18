@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { formatDistanceToNow } from 'date-fns'
+import { FormattedMessage, useIntl } from 'react-intl'
+import { TimeAgo } from '@/components/ui/time-ago'
 import { BoltIcon } from '@heroicons/react/24/outline'
 import { EmptyState } from '@/components/shared/empty-state'
 import { NewButton } from '@/components/shared/new-button'
@@ -12,14 +13,8 @@ import { UpgradeModal } from '@/components/admin/upgrade'
 import { CreateWebhookDialog } from './create-webhook-dialog'
 import { EditWebhookDialog } from './edit-webhook-dialog'
 import { DeleteWebhookDialog } from './delete-webhook-dialog'
+import { webhookEventShortLabel } from './webhook-event-words'
 import type { Webhook } from '@/lib/shared/types'
-
-const EVENT_LABELS: Record<string, string> = {
-  'post.created': 'New post',
-  'post.status_changed': 'Status changed',
-  'comment.created': 'New comment',
-  'changelog.published': 'Changelog published',
-}
 
 const WEBHOOK_LIMIT = 25
 
@@ -29,6 +24,7 @@ interface WebhooksSettingsProps {
 }
 
 export function WebhooksSettings({ webhooks, entitled }: WebhooksSettingsProps) {
+  const intl = useIntl()
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [upgradeOpen, setUpgradeOpen] = useState(false)
   const [editWebhook, setEditWebhook] = useState<Webhook | null>(null)
@@ -53,10 +49,23 @@ export function WebhooksSettings({ webhooks, entitled }: WebhooksSettingsProps) 
   /** Visible failure context, so it never hides in a tooltip. */
   const getFailureNote = (webhook: Webhook) => {
     if (webhook.status === 'disabled' && webhook.failureCount >= 50) {
-      return `Auto-disabled after ${webhook.failureCount} failures`
+      return intl.formatMessage(
+        {
+          id: 'admin.settings.developers.webhooks.autoDisabled',
+          defaultMessage: 'Auto-disabled after {count} failures',
+        },
+        { count: webhook.failureCount }
+      )
     }
     if (webhook.failureCount > 0) {
-      return `${webhook.failureCount} consecutive ${webhook.failureCount === 1 ? 'failure' : 'failures'}`
+      return intl.formatMessage(
+        {
+          id: 'admin.settings.developers.webhooks.consecutiveFailures',
+          defaultMessage:
+            '{count, plural, one {# consecutive failure} other {# consecutive failures}}',
+        },
+        { count: webhook.failureCount }
+      )
     }
     return null
   }
@@ -66,18 +75,33 @@ export function WebhooksSettings({ webhooks, entitled }: WebhooksSettingsProps) 
     <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
       {atLimit && (
         <span className="text-[13px] text-muted-foreground">
-          Limit of {WEBHOOK_LIMIT} webhooks reached
+          <FormattedMessage
+            id="admin.settings.developers.webhooks.limitReached"
+            defaultMessage="Limit of {limit} webhooks reached"
+            values={{ limit: WEBHOOK_LIMIT }}
+          />
         </span>
       )}
-      <NewButton noun="webhook" onClick={requestCreate} disabled={atLimit} />
+      <NewButton noun="webhook" onClick={requestCreate} disabled={atLimit}>
+        <FormattedMessage
+          id="admin.settings.developers.webhooks.newWebhook"
+          defaultMessage="New webhook"
+        />
+      </NewButton>
     </div>
   )
 
   return (
     <>
       <SettingsCard
-        title="Webhooks"
-        description="Receive an HTTP POST when events happen in your workspace."
+        title={intl.formatMessage({
+          id: 'admin.settings.developers.webhooks.title',
+          defaultMessage: 'Webhooks',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.developers.webhooks.description',
+          defaultMessage: 'Receive an HTTP POST when events happen in your workspace.',
+        })}
         action={newWebhookButton}
         flush
       >
@@ -85,8 +109,15 @@ export function WebhooksSettings({ webhooks, entitled }: WebhooksSettingsProps) 
           <EmptyState
             size="compact"
             icon={BoltIcon}
-            title="No webhooks yet"
-            description="Get notified when posts are created, statuses change or comments arrive."
+            title={intl.formatMessage({
+              id: 'admin.settings.developers.webhooks.emptyTitle',
+              defaultMessage: 'No webhooks yet',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.developers.webhooks.emptyDescription',
+              defaultMessage:
+                'Get notified when posts are created, statuses change or comments arrive.',
+            })}
           />
         ) : (
           <SettingsList>
@@ -104,20 +135,48 @@ export function WebhooksSettings({ webhooks, entitled }: WebhooksSettingsProps) 
                     {getFailureNote(webhook) && ' · '}
                     {webhook.lastError && webhook.failureCount > 0 ? (
                       <span className="text-destructive" title={webhook.lastError}>
-                        Error: {webhook.lastError}
+                        <FormattedMessage
+                          id="admin.settings.developers.webhooks.lastError"
+                          defaultMessage="Error: {error}"
+                          values={{ error: <span dir="auto">{webhook.lastError}</span> }}
+                        />
                       </span>
                     ) : (
                       <>
-                        {webhook.events.map((e) => EVENT_LABELS[e] || e).join(', ')}
-                        {webhook.lastTriggeredAt &&
-                          ` · Last fired ${formatDistanceToNow(webhook.lastTriggeredAt, { addSuffix: true })}`}
+                        {intl.formatList(
+                          webhook.events.map((e) => webhookEventShortLabel(intl, e)),
+                          { type: 'unit' }
+                        )}
+                        {webhook.lastTriggeredAt && (
+                          <>
+                            {' · '}
+                            <FormattedMessage
+                              id="admin.settings.developers.webhooks.lastFired"
+                              defaultMessage="Last fired {time}"
+                              values={{ time: <TimeAgo date={webhook.lastTriggeredAt} /> }}
+                            />
+                          </>
+                        )}
                       </>
                     )}
                   </>
                 }
                 actions={[
-                  { label: 'Edit', onSelect: () => setEditWebhook(webhook) },
-                  { label: 'Delete', destructive: true, onSelect: () => setDeleteWebhook(webhook) },
+                  {
+                    label: intl.formatMessage({
+                      id: 'admin.settings.developers.webhooks.edit',
+                      defaultMessage: 'Edit',
+                    }),
+                    onSelect: () => setEditWebhook(webhook),
+                  },
+                  {
+                    label: intl.formatMessage({
+                      id: 'admin.settings.developers.webhooks.delete',
+                      defaultMessage: 'Delete',
+                    }),
+                    destructive: true,
+                    onSelect: () => setDeleteWebhook(webhook),
+                  },
                 ]}
               />
             ))}

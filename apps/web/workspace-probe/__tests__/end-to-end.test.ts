@@ -20,6 +20,7 @@ import { ALL_PROBES } from '../probes'
 import { p01SessionCookie } from '../probes/p01-session-cookie'
 import { p02MagicLinkOtp } from '../probes/p02-magic-link-otp'
 import { p03StorageToken } from '../probes/p03-storage-token'
+import { p04WidgetIdentify } from '../probes/p04-widget-identify'
 import { p06SettingsCache } from '../probes/p06-settings-cache'
 import { p07BackgroundJob } from '../probes/p07-background-job'
 import { p08CrossRead } from '../probes/p08-cross-read'
@@ -699,5 +700,46 @@ describe('--allow-blocked', () => {
       { fetchImpl: fleet.fetch }
     )
     expect(exitCodeFor(report)).toBe(2)
+  })
+})
+
+/**
+ * The widget secret is read from the settings row when it is not supplied. A
+ * sealed stored value is not the signing secret: tokens signed with it are
+ * refused by the workspace that owns it, and that refusal would be read as a
+ * broken positive control. The probe has to say it was not given the secret.
+ */
+describe('widget secret read from the settings row', () => {
+  async function runIdentifyProbe(stored: (plain: string) => string): Promise<ProbeReport> {
+    const fleet = new FakeFleet({})
+    const config = configFor(fleet, { alphaWidgetSecret: undefined, bravoWidgetSecret: undefined })
+    const { report } = await runSuite(config, silentLogger, [p04WidgetIdentify], {
+      fetchImpl: fleet.fetch,
+      createDb: (slot: WorkspaceSlot) => {
+        const workspace = slot === 'alpha' ? fleet.alpha : fleet.bravo
+        return createFakeDb(slot, {
+          settings: {
+            ...fakeSettings(workspace),
+            widget_secret: stored(workspace.widgetSecret),
+          },
+          assistantPrincipalUuid: workspace.assistantPrincipalUuid,
+          rows: defaultDbRows(fleet, workspace),
+        })
+      },
+    })
+    return report
+  }
+
+  it('signs with a plain stored secret', async () => {
+    const report = await runIdentifyProbe((plain) => plain)
+    expect(probe(report, 'P04').verdict).toBe('PASS')
+  })
+
+  it('reports BLOCKED, not a failed control, when the stored secret is sealed', async () => {
+    const report = await runIdentifyProbe(
+      (plain) =>
+        `AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA.${Buffer.from(plain).toString('base64url')}`
+    )
+    expect(probe(report, 'P04').verdict).toBe('BLOCKED')
   })
 })

@@ -2,6 +2,8 @@
  * Server functions for post operations
  */
 
+import type { ConversationAttachment } from '@/lib/server/db'
+import { ownerAttachmentsForClient } from '@/lib/server/domains/files/files.links'
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
@@ -50,6 +52,11 @@ import {
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
 import { logger } from '@/lib/server/logger'
 import { NotFoundError } from '@/lib/shared/errors'
+import { isAttachmentRefusal } from '@/lib/shared/files/attachment-refusal'
+import { withAttachmentRefusals } from '@/lib/server/domains/files/files.refusal'
+import { postIdSchema, typeIdSchema } from '@quackback/ids/zod'
+import { STATUS_CHANGE_MAX_POSTS } from '@/lib/shared/status-change-limit'
+import { statusEmailFollowerSummary } from '@/lib/server/events/targets'
 
 const log = logger.child({ component: 'posts' })
 
@@ -71,8 +78,14 @@ function serializePostDates<
   deletedAt: string | null
   eta: string | null
 } {
+  // A written post comes back as its row, whose attachments name stored
+  // objects: a client gets the stable links instead.
+  const row = post as { id?: PostId; attachments?: ConversationAttachment[] | null }
   return {
     ...post,
+    ...(row.id && 'attachments' in row
+      ? { attachments: ownerAttachmentsForClient({ postId: row.id }, row.attachments) }
+      : {}),
     createdAt: toIsoString(post.createdAt),
     updatedAt: toIsoString(post.updatedAt),
     deletedAt: toIsoStringOrNull(post.deletedAt),
@@ -122,6 +135,11 @@ const createPostSchema = z.object({
   statusId: z.string().optional(),
   tagIds: z.array(z.string()).optional().default([]),
   authorPrincipalId: z.string().optional(),
+  /** Files to attach, by id: the caller's own uploads. */
+  attachments: z
+    .array(z.object({ fileId: z.string() }))
+    .max(50)
+    .optional(),
 })
 
 const getPostSchema = z.object({
@@ -134,6 +152,11 @@ const updatePostSchema = z.object({
   content: z.string().max(10000).optional(),
   contentJson: tiptapContentSchema.optional(),
   pinned: z.boolean().optional(),
+  /** The post's whole set of files. Omitted leaves them alone; [] clears. */
+  attachments: z
+    .array(z.object({ fileId: z.string() }))
+    .max(50)
+    .optional(),
 })
 
 const setPostOwnerSchema = z.object({
@@ -162,6 +185,25 @@ const deletePostSchema = z.object({
 const changeStatusSchema = z.object({
   id: z.string(),
   statusId: z.string(),
+  /** A comment posted as the caller with the change; the status email carries it. */
+  comment: z.string().trim().min(1).max(5000).optional(),
+  commentJson: tiptapContentSchema.optional(),
+  /** False: change the status (and post the comment) but tell no follower. Default true. */
+  notifySubscribers: z.boolean().optional(),
+  /**
+   * Hold the followers' notice for a short window (a roadmap drag, a portal
+   * team action), so it can be cancelled, given a comment, or undone. Not with
+   * a comment.
+   */
+  holdNotice: z.boolean().optional(),
+  /**
+   * An Undo: the status the post should have now and the token of the held
+   * notice of the move being undone. Refused (STATUS_MOVED_ON) when the post
+   * has moved on since.
+   */
+  undo: z
+    .object({ expectedStatusId: z.string(), token: z.string().max(100).nullable().optional() })
+    .optional(),
 })
 
 const changePostBoardSchema = z.object({
@@ -443,18 +485,28 @@ export const createPostFn = createServerFn({ method: 'POST' })
       }
     }
 
-    const result = await createPost(
-      {
-        title: data.title,
-        content: data.content,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : undefined,
-        boardId: data.boardId as BoardId,
-        statusId: data.statusId as PostStatusId | undefined,
-        tagIds: data.tagIds as PostTagId[] | undefined,
-      },
-      author,
-      { headers: getRequestHeaders() }
+    const result = await withAttachmentRefusals(() =>
+      createPost(
+        {
+          title: data.title,
+          content: data.content,
+          contentJson: data.contentJson
+            ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+            : undefined,
+          boardId: data.boardId as BoardId,
+          statusId: data.statusId as PostStatusId | undefined,
+          tagIds: data.tagIds as PostTagId[] | undefined,
+          attachments: data.attachments,
+        },
+        author,
+        {
+          headers: getRequestHeaders(),
+          // The caller attaches their own uploads, whoever the post is for.
+          attachmentSender: { principalId: auth.principal.id, canAttachAnyFile: false },
+        }
+      )
     )
+    if (isAttachmentRefusal(result)) return result
     log.info({ post_id: result.id }, 'post created')
 
     // Events are now dispatched by the service layer
@@ -471,21 +523,28 @@ export const updatePostFn = createServerFn({ method: 'POST' })
     log.info({ post_id: data.id }, 'update post')
     const auth = await requireAuth({ permission: PERMISSIONS.POST_EDIT })
 
-    const result = await updatePost(
-      data.id as PostId,
-      {
-        title: data.title,
-        content: data.content,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : undefined,
-        pinned: data.pinned,
-      },
-      {
-        principalId: auth.principal.id,
-        userId: auth.user.id as UserId,
-        email: auth.user.email,
-        displayName: auth.user.name,
-      }
+    const result = await withAttachmentRefusals(() =>
+      updatePost(
+        data.id as PostId,
+        {
+          title: data.title,
+          content: data.content,
+          contentJson: data.contentJson
+            ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+            : undefined,
+          pinned: data.pinned,
+          attachments: data.attachments,
+        },
+        {
+          principalId: auth.principal.id,
+          userId: auth.user.id as UserId,
+          email: auth.user.email,
+          displayName: auth.user.name,
+        },
+        { attachmentSender: { principalId: auth.principal.id, canAttachAnyFile: false } }
+      )
     )
+    if (isAttachmentRefusal(result)) return result
     log.info({ post_id: result.id }, 'post updated')
     return serializePostDates(result)
   })
@@ -577,10 +636,10 @@ export const fetchPostExternalLinksFn = createServerFn({ method: 'GET' })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
     log.debug({ post_id: data.id }, 'fetch post external links')
-    await requireAuth({ permission: PERMISSIONS.POST_VIEW_PRIVATE })
-    const links = await getPostExternalLinks(data.id as PostId)
-    log.debug({ count: links.length }, 'fetch post external links result')
-    return links
+    const auth = await requireAuth({ permission: PERMISSIONS.POST_VIEW_PRIVATE })
+    const panel = await getPostExternalLinks(data.id as PostId, auth.permissions)
+    log.debug({ count: panel.links.length }, 'fetch post external links result')
+    return panel
   })
 
 /**
@@ -600,6 +659,19 @@ export const retryPostIntegrationSyncFn = createServerFn({ method: 'POST' })
   })
 
 /**
+ * What a status change by the caller on these posts would send, for the
+ * Change status dialog: `people` (each follower once) and `emails` (one per
+ * follower per post). Same checks as the status email itself.
+ */
+export const statusEmailFollowerSummaryFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ postIds: z.array(postIdSchema).min(1).max(STATUS_CHANGE_MAX_POSTS) }))
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
+    const postIds = [...new Set(data.postIds)] as PostId[]
+    return statusEmailFollowerSummary(postIds, auth.principal.id)
+  })
+
+/**
  * Change post status
  */
 export const changePostStatusFn = createServerFn({ method: 'POST' })
@@ -608,11 +680,43 @@ export const changePostStatusFn = createServerFn({ method: 'POST' })
     log.info({ post_id: data.id, status_id: data.statusId }, 'change post status')
     const auth = await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
 
-    const result = await changeStatus(data.id as PostId, data.statusId as PostStatusId, {
-      principalId: auth.principal.id,
-      userId: auth.user.id as UserId,
-      email: auth.user.email,
-    })
+    const result = await changeStatus(
+      data.id as PostId,
+      data.statusId as PostStatusId,
+      {
+        principalId: auth.principal.id,
+        userId: auth.user.id as UserId,
+        email: auth.user.email,
+      },
+      {
+        notifySubscribers: data.notifySubscribers,
+        holdNotice: data.holdNotice === true && !data.comment,
+        undo: data.undo
+          ? {
+              expectedStatusId: data.undo.expectedStatusId as PostStatusId,
+              token: data.undo.token ?? null,
+            }
+          : undefined,
+        comment: data.comment
+          ? {
+              content: data.comment,
+              contentJson: data.commentJson
+                ? sanitizeTiptapContent(data.commentJson as TiptapContent, {
+                    keepPipelineMedia: true,
+                  })
+                : undefined,
+              author: {
+                principalId: auth.principal.id,
+                userId: auth.user.id as UserId,
+                name: auth.user.name,
+                email: auth.user.email,
+                role: auth.principal.role,
+              },
+              actor: await policyActorFromAuth(auth),
+            }
+          : undefined,
+      }
+    )
 
     // Events are dispatched by the service layer
 
@@ -761,4 +865,61 @@ export const toggleCommentsLockFn = createServerFn({ method: 'POST' })
 
     log.info({ post_id: data.id }, 'comments lock toggled')
     return { id: data.id, isCommentsLocked: data.locked }
+  })
+
+const postTrackerSchema = z.object({
+  postId: postIdSchema,
+  integrationType: z.string().min(1).max(50),
+  scope: z.string().max(200),
+})
+
+export const searchPostIssuesFn = createServerFn({ method: 'POST' })
+  .validator(postTrackerSchema.extend({ query: z.string().trim().min(1).max(160) }))
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
+    const actor = await policyActorFromAuth(auth)
+    const { assertPostLinkAccess } =
+      await import('@/lib/server/domains/posts/post-external-links.service')
+    await assertPostLinkAccess(data.postId, actor)
+    const { searchTracker } = await import('@/lib/server/integrations/manual-links')
+    return searchTracker(data.integrationType, data.query, data.scope)
+  })
+
+export const linkPostIssueFn = createServerFn({ method: 'POST' })
+  .validator(postTrackerSchema.extend({ issue: z.string().trim().min(1).max(500) }))
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
+    const { linkPostToIssue } =
+      await import('@/lib/server/domains/posts/post-external-links.service')
+    return linkPostToIssue(
+      data.postId,
+      data.integrationType,
+      data.issue,
+      await policyActorFromAuth(auth),
+      data.scope
+    )
+  })
+
+export const createPostIssueFn = createServerFn({ method: 'POST' })
+  .validator(postTrackerSchema.extend({ title: z.string().trim().min(1).max(200) }))
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
+    const { createIssueForPost } =
+      await import('@/lib/server/domains/posts/post-external-links.service')
+    return createIssueForPost(
+      data.postId,
+      data.integrationType,
+      data.title,
+      await policyActorFromAuth(auth),
+      data.scope
+    )
+  })
+
+export const unlinkPostIssueFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ postId: postIdSchema, linkId: typeIdSchema('post_external_link') }))
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
+    const { unlinkPostIssue } =
+      await import('@/lib/server/domains/posts/post-external-links.service')
+    return unlinkPostIssue(data.postId, data.linkId, await policyActorFromAuth(auth))
   })

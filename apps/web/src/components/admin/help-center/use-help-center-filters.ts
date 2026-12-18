@@ -1,6 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import { Route } from '@/routes/admin/help-center'
 import { useMemo, useCallback } from 'react'
+import type { ArticleLanguageFilter } from '@/lib/shared/schemas/help-center'
 
 export type HelpCenterStatusFilter = 'all' | 'draft' | 'published'
 
@@ -11,6 +12,9 @@ export interface HelpCenterFilters {
   sort: 'newest' | 'oldest'
   showDeleted?: boolean
   showPerformance?: boolean
+  languages?: ArticleLanguageFilter
+  /** The one language `languages` is about. */
+  language?: string
 }
 
 export function useHelpCenterFilters() {
@@ -25,8 +29,19 @@ export function useHelpCenterFilters() {
       sort: search.sort ?? 'newest',
       showDeleted: search.deleted,
       showPerformance: search.performance,
+      languages: search.languages,
+      language: search.language,
     }),
-    [search.status, search.category, search.search, search.sort, search.deleted, search.performance]
+    [
+      search.status,
+      search.category,
+      search.search,
+      search.sort,
+      search.deleted,
+      search.performance,
+      search.languages,
+      search.language,
+    ]
   )
 
   const setFilters = useCallback(
@@ -46,6 +61,10 @@ export function useHelpCenterFilters() {
           }),
           ...('sort' in updates && {
             sort: updates.sort === 'newest' ? undefined : updates.sort,
+          }),
+          ...('languages' in updates && {
+            languages: updates.languages || undefined,
+            language: updates.language || undefined,
           }),
           ...('showDeleted' in updates && {
             deleted: updates.showDeleted || undefined,
@@ -76,6 +95,7 @@ export function useHelpCenterFilters() {
     return (
       filters.status !== 'all' ||
       !!filters.search ||
+      !!filters.languages ||
       !!filters.showDeleted ||
       !!filters.showPerformance ||
       !!filters.category
@@ -83,6 +103,7 @@ export function useHelpCenterFilters() {
   }, [
     filters.status,
     filters.search,
+    filters.languages,
     filters.showDeleted,
     filters.showPerformance,
     filters.category,

@@ -8,7 +8,8 @@ import {
   type Theme,
 } from '@/lib/shared/theme'
 import { getUpdateBannerDismissedVersionCookie } from '@/lib/shared/update-banner-cookie'
-import { resolveLocale, type SupportedLocale } from '@/lib/shared/i18n'
+import { normalizeLocale, resolvePersonLocale, type SupportedLocale } from '@/lib/shared/i18n'
+import { DEFAULT_LANGUAGE_CONFIG } from '@/lib/server/domains/settings/settings.types'
 import { starPromptAllowedHere } from '@/lib/server/github-star-prompt'
 import { redactSettingsForClient } from '@/lib/shared/redact-portal-config'
 import {
@@ -21,6 +22,7 @@ import type { WorkspaceSettings } from '@/lib/server/domains/settings'
 import type { SessionId, UserId } from '@quackback/ids'
 import type { StoredCloudConfig } from '@/lib/shared/db-types'
 import { resolveCloudConfig } from '@/lib/server/domains/settings/cloud/cloud.service'
+import { shouldShowPoweredBy } from '@/lib/server/domains/settings/cloud/powered-by'
 import { logger } from '@/lib/server/logger'
 import { runWithoutLogContext } from '@/lib/server/log-context'
 import { shouldRunWorkers } from '@/lib/server/process-role'
@@ -82,10 +84,19 @@ export interface BootstrapData {
    *  `auth_sso` row in `platform_credentials` will NOT include 'sso'
    *  here, so the UI never renders an SSO button that would 404. */
   registeredAuthProviders: string[]
-  /** Locale resolved from the request's Accept-Language header, used by the
-   *  root document to set `<html lang>`/`dir` during SSR. Resolved here so it
-   *  rides the bootstrap request without a separate round-trip. */
-  acceptLanguageLocale: SupportedLocale
+  /** The language for a teammate's page (admin, onboarding): the language
+   *  the signed-in person chose, then the browser language, then the main
+   *  language. Resolved here so it rides the bootstrap request without a
+   *  separate round-trip, and used by the root document for `<html lang>`. */
+  personLocale: SupportedLocale
+  /** The language for a visitor's page (portal, help center, status page).
+   *  The same order as `personLocale`, since the main language is only a
+   *  default for visitors too. */
+  visitorLocale: SupportedLocale
+  /** The language the signed-in person chose in Preferences, absent for
+   *  "Automatic" and for visitors. The help center landing reads it, since
+   *  `visitorLocale` cannot tell a chosen language from a browser one. */
+  chosenLocale?: SupportedLocale
   /** Version string the admin update banner was dismissed for, read from the
    *  `update_banner_dismissed_version` cookie, or null if never dismissed.
    *  Threaded into the admin route the same way `themeCookie` is, so the
@@ -109,6 +120,8 @@ export interface BootstrapData {
    * Gates the Settings Domains row. False on every self-hosted install.
    */
   cloudEnabled: boolean
+  /** Present when this workspace bought branding removal (see shouldShowPoweredBy). */
+  brandingRemoved?: true
   /**
    * Whether section domains are set up the Cloud way (custom domains on the
    * control plane) rather than the self-hosted way (any hostname, verified by
@@ -121,6 +134,18 @@ export interface BootstrapData {
    * show: self-hosted only, never on the Cloud fleet, and not switched off.
    */
   githubStarPrompt: boolean
+  /**
+   * Whether the admin app checks for and announces new releases: self-hosted
+   * only, never on the Cloud fleet, and not switched off.
+   */
+  updateCheck: boolean
+  /**
+   * The languages feedback posts are translated into for their readers.
+   * Present when the setting is on and an AI model is set for it. Plan and allowance limits are decided per
+   * request, so translations already made keep showing. Absent otherwise, so
+   * pages of workspaces without it do not change.
+   */
+  postTranslationLanguages?: string[]
   /**
    * Browser product analytics for the admin app, present only when the
    * operator set `POSTHOG_KEY`. `workspaceId` is the opaque group key the
@@ -173,6 +198,8 @@ async function getSessionAndRole(): Promise<{
   session: Session | null
   role: Role | null
   teammate?: boolean
+  /** The language the person chose in Preferences, read with the session. */
+  chosenLocale?: string | null
 }> {
   // Fast-path for unauthenticated requests: if there's no Cookie header at
   // all the request can't possibly carry a session token, so we can skip
@@ -230,6 +257,7 @@ async function getSessionAndRole(): Promise<{
         isTeamMember(principalRecord.role) &&
         principalRecord.blockedAt == null &&
         !(await isPausedSeat(principalRecord)),
+      chosenLocale: (session.user as { preferredLanguage?: string | null }).preferredLanguage,
     }
   } catch (error) {
     // During SSR, auth might fail due to env var issues
@@ -301,6 +329,7 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
     { sectionOriginsOf },
     { compactSectionLinks },
     { hostingOf, routableSectionDomains, withoutPausedHosts },
+    { updateCheckAllowedHere },
   ] = await Promise.all([
     import('@/lib/server/domains/settings/settings.service'),
     import('@/lib/server/auth/registered-providers'),
@@ -312,12 +341,16 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
     import('@/lib/server/domains/settings/section-links'),
     import('@/lib/shared/section-links'),
     import('@/lib/server/domains/settings/section-domains.hosting'),
+    import('@/lib/server/update-check'),
   ])
 
   // Single principal read returns both session.principalType + userRole;
   // run in parallel with the settings fetch.
-  const [{ session, role: userRole, teammate }, storedSettings, registeredAuthProviders] =
-    await Promise.all([getSessionAndRole(), getWorkspaceSettings(), getRegisteredAuthProviders()])
+  const [
+    { session, role: userRole, teammate, chosenLocale },
+    storedSettings,
+    registeredAuthProviders,
+  ] = await Promise.all([getSessionAndRole(), getWorkspaceSettings(), getRegisteredAuthProviders()])
   const settings = storedSettings ? await withPausedPresentationHidden(storedSettings) : null
 
   // One-time initialization on first request.
@@ -371,7 +404,16 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
   const updateBannerDismissedVersion = getUpdateBannerDismissedVersionCookie(
     headers.get('cookie') ?? null
   )
-  const acceptLanguageLocale = resolveLocale(headers.get('accept-language'))
+  // The person's chosen language, then the browser language, then the main
+  // language, for teammates and visitors alike.
+  const languageConfig = settings?.languageConfig ?? DEFAULT_LANGUAGE_CONFIG
+  const personLocale = resolvePersonLocale({
+    chosen: chosenLocale,
+    acceptLanguage: headers.get('accept-language'),
+    mainLanguage: languageConfig.mainLanguage,
+  })
+  const visitorLocale = personLocale
+  const chosen = chosenLocale ? normalizeLocale(chosenLocale) : null
 
   // Ask for the prefers-color-scheme client hint, so Chromium sends the OS
   // preference with later requests and a `system` theme is rendered here. A
@@ -447,12 +489,17 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
     prefersColorScheme,
     managedFieldPaths: settings?.managedFieldPaths ?? [],
     registeredAuthProviders,
-    acceptLanguageLocale,
+    personLocale,
+    visitorLocale,
+    ...(chosen ? { chosenLocale: chosen } : {}),
     updateBannerDismissedVersion,
     billingEnabled: cloud.enabled && (cloud.canUpgrade || cloud.canManageBilling),
     cloudEnabled: cloud.enabled,
+    ...(shouldShowPoweredBy(cloud) ? {} : { brandingRemoved: true }),
     sectionDomainsCloud: hosting.cloud,
     githubStarPrompt: starPromptAllowedHere(cloud.enabled),
+    updateCheck: updateCheckAllowedHere(cloud.enabled),
+    ...(await postTranslationLanguages(languageConfig.translatePosts)),
     productAnalytics: config.productAnalytics
       ? {
           key: config.productAnalytics.key,
@@ -469,6 +516,20 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
       : null,
   }
 })
+
+/** The supported languages, while the setting is on and the post translation dial has a model. */
+async function postTranslationLanguages(
+  settingOn: boolean
+): Promise<Pick<BootstrapData, 'postTranslationLanguages'>> {
+  if (!settingOn) return {}
+  const [{ translationModelFor }, { getTranslatedLanguages }] = await Promise.all([
+    import('@/lib/server/domains/ai/translate-call'),
+    import('@/lib/server/domains/settings/supported-languages'),
+  ])
+  if (translationModelFor('postTranslation') === null) return {}
+  const { defaultLanguage, extra } = await getTranslatedLanguages()
+  return { postTranslationLanguages: [defaultLanguage, ...extra] }
+}
 
 export const getBootstrapData = createServerFn({ method: 'GET' }).handler(
   async (): Promise<BootstrapData> => {

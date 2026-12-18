@@ -20,6 +20,8 @@ import {
 } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import { sendPlanLimitsEmailsQuietly } from '@/lib/server/domains/plan-limits/plan-limits.emails'
 import { notTestPrincipal } from '@/lib/server/test-data'
+import { registerWorkspaceDeadline } from '@/lib/server/jobs/deadlines'
+import { readNextPlanLimitsWorkAt } from '@/lib/server/domains/plan-limits/plan-limits.deadline'
 import {
   enqueueUsageReport,
   isHostedBillingConfigured,
@@ -30,6 +32,17 @@ import {
 const log = logger.child({ component: 'usage-report' })
 
 export { isHostedBillingConfigured }
+
+/**
+ * Wake a parked workspace for plan limits work its hourly slot does on the
+ * clock (`plan-limits.deadline.ts`). No cron gate reads this, so the slot of a
+ * workspace that is awake runs every hour as before.
+ */
+export function planLimitsDeadline(): Promise<Date | null> {
+  return isHostedBillingConfigured() ? readNextPlanLimitsWorkAt() : Promise.resolve(null)
+}
+
+registerWorkspaceDeadline('usage-report', planLimitsDeadline)
 
 const MONTH_RE = /^\d{4}-\d{2}$/
 

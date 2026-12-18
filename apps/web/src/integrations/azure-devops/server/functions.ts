@@ -27,7 +27,7 @@ function parseOrganizationName(organizationUrl: string): string {
   if (!organization) {
     throw new ValidationError(
       'INVALID_ORGANIZATION_URL',
-      'Invalid Azure DevOps URL. Use https://dev.azure.com/{org} or https://{org}.visualstudio.com'
+      'Invalid Azure DevOps URL. Use https://dev.azure.com/your-organization or https://your-organization.visualstudio.com'
     )
   }
   return organization

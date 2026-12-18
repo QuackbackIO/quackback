@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
+import { AreaMessages } from '@/components/shared/area-messages'
 import { createFileRoute, notFound } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { BackLink } from '@/components/ui/back-link'
@@ -7,7 +8,7 @@ import { portalDetailQueries, type PublicPostDetailView } from '@/lib/client/que
 import { portalQueries } from '@/lib/client/queries/portal'
 import { UnsubscribeBanner } from '@/components/public/unsubscribe-banner'
 import { VoteSidebar, VoteSidebarSkeleton } from '@/components/public/post-detail/vote-sidebar'
-import { PostContentSection } from '@/components/public/post-detail/post-content-section'
+import { TranslatedPostContentSection } from '@/components/public/post-detail/translated-post-content-section'
 import {
   MetadataSidebar,
   MetadataSidebarSkeleton,
@@ -197,6 +198,7 @@ function PostDetailPage() {
 
   const {
     editPost,
+    editError,
     deletePost,
     isEditing: isSavingEdit,
     isDeleting,
@@ -312,7 +314,7 @@ function PostDetailPage() {
       <UnsubscribeBanner postId={post.id as PostId} />
 
       <BackLink to="/" search={{ board: slug }} className="mb-6">
-        {board.name}
+        <span>{board.name}</span>
       </BackLink>
 
       {/* Merge banner for duplicate posts */}
@@ -331,7 +333,7 @@ function PostDetailPage() {
             <VoteSidebar postId={postId} voteCount={post.voteCount} disabled={!!post.mergeInfo} />
           </Suspense>
 
-          <PostContentSection
+          <TranslatedPostContentSection
             post={typedPost}
             currentStatus={currentStatus}
             authorAvatarUrl={post.authorAvatarUrl}
@@ -345,6 +347,9 @@ function PostDetailPage() {
             onEditSave={canEdit ? editPost : (team.saveEditAsTeam ?? editPost)}
             onEditCancel={() => setIsEditingPost(false)}
             onImageUpload={canUploadPostMedia ? uploadMediaWithSession : undefined}
+            // Only a signed-in person attaches files, never an anonymous visitor.
+            canAttachFiles={effectiveCanEdit && session?.user?.principalType === 'user'}
+            editError={canEdit || !team.saveEditAsTeam ? editError : team.teamEditError}
             isSaving={isSavingEdit || team.isTeamSavingEdit}
             canModerate={canModerate}
             // Only the author and those who may see unpublished posts are
@@ -452,27 +457,33 @@ function PostDetailPage() {
 
         {/* Merge dialogs, for team members holding post.merge only. Invalidate
             on close so a completed merge is reflected on the portal page. */}
+        {/* The merge dialogs are admin parts: they load the admin product
+            area's strings as they open. */}
         {team.canMerge && mergeIntoDialogMounted && (
-          <MergeIntoDialog
-            postId={postId}
-            postTitle={post.title}
-            open={mergeIntoDialogOpen}
-            onOpenChange={(open) => {
-              setMergeIntoDialogOpen(open)
-              if (!open) team.invalidatePortal()
-            }}
-          />
+          <AreaMessages area="adminProduct">
+            <MergeIntoDialog
+              postId={postId}
+              postTitle={post.title}
+              open={mergeIntoDialogOpen}
+              onOpenChange={(open) => {
+                setMergeIntoDialogOpen(open)
+                if (!open) team.invalidatePortal()
+              }}
+            />
+          </AreaMessages>
         )}
         {team.canMerge && mergeOthersDialogMounted && (
-          <MergeOthersDialog
-            postId={postId}
-            postTitle={post.title}
-            open={mergeOthersDialogOpen}
-            onOpenChange={(open) => {
-              setMergeOthersDialogOpen(open)
-              if (!open) team.invalidatePortal()
-            }}
-          />
+          <AreaMessages area="adminProduct">
+            <MergeOthersDialog
+              postId={postId}
+              postTitle={post.title}
+              open={mergeOthersDialogOpen}
+              onOpenChange={(open) => {
+                setMergeOthersDialogOpen(open)
+                if (!open) team.invalidatePortal()
+              }}
+            />
+          </AreaMessages>
         )}
       </Suspense>
     </div>

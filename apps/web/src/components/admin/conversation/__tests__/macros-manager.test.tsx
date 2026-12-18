@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderInEnglish as render } from '@/test/english-intl'
+import { render as renderBare } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
+import de from '@/locales/de.json'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
@@ -19,7 +23,7 @@ vi.mock('@/lib/server/functions/conversation-tags', () => ({
 vi.mock('@/lib/client/hooks/use-team-members', () => ({
   useAdminTeamMembers: () => ({ data: [] }),
 }))
-vi.mock('@/components/admin/conversation/inbox-nav-sidebar', () => ({
+vi.mock('@/lib/client/queries/inbox-teams', () => ({
   useInboxTeams: () => ({ data: [] }),
 }))
 vi.mock('@/lib/client/queries/conversation-attributes', () => ({
@@ -93,5 +97,30 @@ describe('MacrosManager', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete macro' }))
     await waitFor(() => expect(deleteMacro).toHaveBeenCalledTimes(1))
     expect(deleteMacro).toHaveBeenCalledWith({ data: { id: 'macro_1' } })
+  })
+
+  it('reads in the teammate language, the macro as written', async () => {
+    listMacros.mockResolvedValue({
+      macros: [
+        {
+          ...MACRO,
+          scope: 'both',
+          actions: [{ type: 'close' }, { type: 'snooze', preset: 'tomorrow' }],
+        },
+      ],
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderBare(
+      <IntlProvider locale="de" messages={de}>
+        <QueryClientProvider client={client}>
+          <MacrosManager creating={false} onCreatingChange={() => {}} />
+        </QueryClientProvider>
+      </IntlProvider>
+    )
+    expect(await screen.findByText('Password reset')).toHaveAttribute('dir', 'auto')
+    expect(screen.getByText('Beides')).toBeTruthy()
+    expect(screen.getByText('2 Aktionen')).toBeTruthy()
+    await userEvent.setup().click(screen.getByRole('button', { name: /Password reset/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Bearbeiten' })).toBeTruthy()
   })
 })

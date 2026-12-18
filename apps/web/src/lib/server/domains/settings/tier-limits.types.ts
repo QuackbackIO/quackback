@@ -56,9 +56,8 @@ export interface TierLimits {
   maxBoards: TierLimit<number>
   maxPosts: TierLimit<number>
   /**
-   * Cloud bills per seat rather than capping seats, so this is null on
-   * all paid cloud tiers. The seam remains for operators and the
-   * config-file channel.
+   * The team seat cap: how many teammates the plan allows. Null means
+   * no cap. Operators and the config-file channel can set it too.
    */
   maxTeamSeats: TierLimit<number>
   /** Active (non-deleted) status page components. */
@@ -92,7 +91,7 @@ export interface TierLimits {
    */
   maxInboundEmailAddresses: TierLimit<number>
   /**
-   * Help center languages, counting the default. Checked when a language is
+   * The languages a workspace offers, counting the default. Checked when a language is
    * enabled; re-enabling a language that is already on is never refused.
    * Null = unlimited.
    */
@@ -103,6 +102,21 @@ export interface TierLimits {
    * Null = unlimited.
    */
   maxStatusSubscribers: TierLimit<number>
+  /**
+   * Checked status monitors (HTTP, keyword and heartbeat), hidden ones
+   * included. Manual monitors never count. 0 means the plan has no checked
+   * monitors. Null = unlimited.
+   */
+  maxStatusMonitors: TierLimit<number>
+  /**
+   * The shortest check interval a monitor may run at, in seconds. Unlike the
+   * other limits, null does not mean "any interval": it means the plan sets no
+   * floor of its own, and the 60 second floor every install has still applies
+   * (`monitorIntervalFloor`).
+   */
+  minStatusMonitorIntervalSeconds: TierLimit<number>
+  /** Locations each checked monitor may be checked from. Null = unlimited. */
+  maxStatusMonitorLocations: TierLimit<number>
 
   apiRequestsPerMonth: TierLimit<number>
   apiRequestsPerMinute: TierLimit<number>
@@ -126,6 +140,9 @@ export const OSS_TIER_LIMITS: TierLimits = {
   maxInboundEmailAddresses: null,
   maxHelpCenterLocales: null,
   maxStatusSubscribers: null,
+  maxStatusMonitors: null,
+  minStatusMonitorIntervalSeconds: null,
+  maxStatusMonitorLocations: null,
 
   apiRequestsPerMonth: null,
   apiRequestsPerMinute: null,

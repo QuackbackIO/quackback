@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { ArrowUpRightIcon, ArrowDownRightIcon } from '@heroicons/react/20/solid'
 import { cn } from '@/lib/shared/utils'
 
@@ -5,7 +6,7 @@ interface TrendDeltaProps {
   /** Period-over-period change as a whole-number percent (e.g. 12 = +12%). */
   value: number
   /** Trailing context label, e.g. "vs prev". Omit for a bare badge. */
-  suffix?: string
+  suffix?: ReactNode
   className?: string
 }
 
@@ -28,7 +29,7 @@ export function TrendDelta({ value, suffix, className }: TrendDeltaProps) {
     >
       <Icon className="h-3 w-3" aria-hidden />
       {up ? '+' : ''}
-      {value}%{suffix && <span className="ml-1 font-normal text-muted-foreground">{suffix}</span>}
+      {value}%{suffix && <span className="ms-1 font-normal text-muted-foreground">{suffix}</span>}
     </span>
   )
 }

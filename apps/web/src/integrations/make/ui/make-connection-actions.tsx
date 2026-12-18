@@ -1,5 +1,7 @@
 import { WebhookConnectionActions } from '@/components/admin/settings/integrations/webhook-connection-actions'
 import { saveMakeWebhookFn } from '@/integrations/make/server/functions'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
 
 interface MakeConnectionActionsProps {
   integrationId?: string
@@ -7,11 +9,20 @@ interface MakeConnectionActionsProps {
   webhookUrl?: string
 }
 
+const WORDS = {
+  urlLabel: { id: 'admin.integrationProviders.make.urlLabel', defaultMessage: 'Make Webhook URL' },
+  helpText: {
+    id: 'admin.integrationProviders.make.helpText',
+    defaultMessage: 'Create a Webhooks module in Make and paste the webhook URL here',
+  },
+} satisfies Record<string, MessageDescriptor>
+
 export function MakeConnectionActions({
   integrationId,
   isConnected,
   webhookUrl,
 }: MakeConnectionActionsProps) {
+  const intl = useIntl()
   return (
     <WebhookConnectionActions
       integrationId={integrationId}
@@ -19,10 +30,10 @@ export function MakeConnectionActions({
       webhookUrl={webhookUrl}
       saveFn={saveMakeWebhookFn}
       displayName="Make"
-      disconnectDescription="This will remove the Make integration and stop all webhook notifications. You can reconnect at any time."
-      urlLabel="Make Webhook URL"
+      disconnectDescription={disconnectDescription(intl, 'webhookNotifications', 'Make')}
+      urlLabel={intl.formatMessage(WORDS.urlLabel)}
       urlPlaceholder="https://hook.us1.make.com/..."
-      helpText="Create a Webhooks module in Make and paste the webhook URL here"
+      helpText={intl.formatMessage(WORDS.helpText)}
     />
   )
 }

@@ -29,6 +29,7 @@ vi.stubGlobal('__APP_VERSION__', '0.0.0-test')
 const shell = vi.hoisted(() => ({
   sidebarRenders: 0,
   widgetRenders: 0,
+  launcherHidden: null as boolean | null,
   avatarUrl: 'https://cdn.example.com/a.png',
   sidebarAvatar: null as string | null,
   guardCalls: [] as unknown[],
@@ -47,8 +48,9 @@ vi.mock('@/components/admin/admin-sidebar', () => ({
   },
 }))
 vi.mock('@/components/shared/cloud-quackback-widget', () => ({
-  CloudQuackbackWidget: () => {
+  CloudQuackbackWidget: ({ launcherHidden }: { launcherHidden?: boolean }) => {
     shell.widgetRenders++
+    shell.launcherHidden = launcherHidden ?? false
     return null
   },
 }))
@@ -80,9 +82,20 @@ vi.mock('@/components/ui/dialog', async (importOriginal) => {
   }
   return { ...actual, Dialog }
 })
-vi.mock('@/components/admin/feedback/post-modal', () => ({
-  PostModalContent: ({ postId }: { postId: string }) => <p>content of {postId}</p>,
-}))
+vi.mock('@/components/admin/feedback/post-modal', async () => {
+  const { useIntl } = await import('react-intl')
+  return {
+    PostModalContent: ({ postId }: { postId: string }) => {
+      const seeded = useIntl().messages['admin.feedback.seededProbe']
+      return (
+        <p>
+          content of {postId}
+          {seeded ? `, with ${String(seeded)}` : ''}
+        </p>
+      )
+    },
+  }
+})
 vi.mock('@/lib/server/functions/notifications', () => ({
   getUnreadCountFn: async () => ({ count: 0 }),
   getNotificationsFn: async () => ({ notifications: [], total: 0, unreadCount: 0 }),
@@ -100,7 +113,7 @@ const POST = 'post_01h455vb4pex5vsknk084sn02q'
 
 const rootAnswer = {
   settings: { featureFlags: { ...DEFAULT_FEATURE_FLAGS, supportInbox: true } },
-  acceptLanguageLocale: 'en',
+  personLocale: 'en',
 }
 
 function grant(permissions: PermissionKey[]) {
@@ -122,6 +135,11 @@ function buildRouter(queryClient: QueryClient, initialEntry = '/admin/inbox') {
     path: '/admin',
     getParentRoute: () => rootRoute,
   } as never) as unknown as AnyRoute
+  const home = createRoute({
+    getParentRoute: () => adminRoute,
+    path: '/',
+    component: () => <p>home page</p>,
+  })
   const inbox = createRoute({
     getParentRoute: () => adminRoute,
     path: '/inbox',
@@ -133,14 +151,21 @@ function buildRouter(queryClient: QueryClient, initialEntry = '/admin/inbox') {
     path: '/roadmap',
     component: () => <p>roadmap page</p>,
   })
+  // A page that seeds its area's strings, as the translated admin pages do.
+  const seeded = createRoute({
+    getParentRoute: () => adminRoute,
+    path: '/feedback',
+    loader: () => ({ areaMessages: { 'admin.feedback.seededProbe': 'the seeded strings' } }),
+    component: () => <p>feedback page</p>,
+  })
   return createRouter({
-    routeTree: rootRoute.addChildren([adminRoute.addChildren([inbox, roadmap])]),
+    routeTree: rootRoute.addChildren([adminRoute.addChildren([home, inbox, roadmap, seeded])]),
     history: createMemoryHistory({ initialEntries: [initialEntry] }),
     context: { queryClient },
   })
 }
 
-async function mount(initialEntry?: string) {
+async function mount(initialEntry?: string, page = 'inbox page') {
   shell.sidebarRenders = 0
   shell.widgetRenders = 0
   const queryClient = new QueryClient()
@@ -150,7 +175,7 @@ async function mount(initialEntry?: string) {
       <RouterProvider router={router as never} />
     </QueryClientProvider>
   )
-  await screen.findByText('inbox page')
+  await screen.findByText(page)
   return router
 }
 
@@ -168,6 +193,27 @@ describe('admin layout renders', () => {
     expect({ sidebar: shell.sidebarRenders, widget: shell.widgetRenders }).toEqual(settled)
   })
 
+  it('shows the help launcher on Home only, and only the launcher renders again', async () => {
+    grant([])
+    const router = await mount('/admin/', 'home page')
+    expect(shell.launcherHidden).toBe(false)
+    const settled = { sidebar: shell.sidebarRenders, widget: shell.widgetRenders }
+
+    await act(() => router.navigate({ to: '/admin/inbox' } as never))
+    await screen.findByText('inbox page')
+    expect(shell.launcherHidden).toBe(true)
+
+    await act(() => router.navigate({ to: '/admin/feedback' } as never))
+    await screen.findByText('feedback page')
+    expect(shell.launcherHidden).toBe(true)
+
+    // Leaving Home hides the launcher: it renders once more, the rail never.
+    expect({ sidebar: shell.sidebarRenders, widget: shell.widgetRenders }).toEqual({
+      ...settled,
+      widget: settled.widget + 1,
+    })
+  })
+
   it('opens a post in one dialog, its content arriving inside it', async () => {
     grant([])
     const router = await mount()
@@ -177,6 +223,17 @@ describe('admin layout renders', () => {
 
     expect(await screen.findByText(`content of ${POST}`)).toBeTruthy()
     expect(dialogs.mounts - mounted).toBe(1)
+  })
+
+  it('opens a post with the strings the page seeded for its area', async () => {
+    grant([])
+    const router = await mount()
+    await act(() => router.navigate({ to: '/admin/feedback' } as never))
+    await screen.findByText('feedback page')
+
+    await act(() => router.navigate({ to: '/admin/feedback', search: { post: POST } } as never))
+
+    expect(await screen.findByText(`content of ${POST}, with the seeded strings`)).toBeTruthy()
   })
 
   it('still hands the rail what its loader answers after a refresh', async () => {

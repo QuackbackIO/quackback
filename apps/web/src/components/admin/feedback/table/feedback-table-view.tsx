@@ -1,6 +1,7 @@
-import { useCallback, useEffect, type ReactNode } from 'react'
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
-import { useDebouncedSearch } from '@/lib/client/hooks/use-debounced-search'
+import { useDebouncedSearch } from '@/components/shared/search-input'
 import { Spinner } from '@/components/shared/spinner'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -26,6 +27,7 @@ interface FeedbackTableViewProps {
   onFiltersChange: (updates: Partial<InboxFilters>) => void
   hasMore: boolean
   isLoading: boolean
+  loadError?: ReactNode
   isLoadingMore: boolean
   /** Opens a post from its row; keep it stable, or every row renders again. */
   onNavigateToPost: (id: string) => void
@@ -45,19 +47,34 @@ interface FeedbackTableViewProps {
   searchMode?: WidenedSearch
 }
 
-const SORT_OPTIONS = [
-  { value: 'newest', label: 'Newest' },
-  { value: 'oldest', label: 'Oldest' },
-  { value: 'votes', label: 'Top votes' },
-  { value: 'priority', label: 'Priority' },
+const SORT_OPTIONS: { value: string; label: MessageDescriptor }[] = [
+  { value: 'newest', label: { id: 'admin.feedback.list.sort.newest', defaultMessage: 'Newest' } },
+  { value: 'oldest', label: { id: 'admin.feedback.list.sort.oldest', defaultMessage: 'Oldest' } },
+  { value: 'votes', label: { id: 'admin.feedback.list.sort.votes', defaultMessage: 'Top votes' } },
+  {
+    value: 'priority',
+    label: { id: 'admin.feedback.list.sort.priority', defaultMessage: 'Priority' },
+  },
 ]
 
 /** Best match leads the options while searching; it has nothing to rank otherwise. */
-const SEARCH_SORT_OPTIONS = [{ value: 'relevance', label: 'Best match' }, ...SORT_OPTIONS]
+const SEARCH_SORT_OPTIONS = [
+  {
+    value: 'relevance',
+    label: { id: 'admin.feedback.list.sort.relevance', defaultMessage: 'Best match' },
+  },
+  ...SORT_OPTIONS,
+]
 
-const WIDENED_SEARCH_NOTES: Record<WidenedSearch, string> = {
-  most: 'No post has all your words. Showing posts with most of them.',
-  similar: 'No exact matches. Showing posts with a similar spelling.',
+const WIDENED_SEARCH_NOTES: Record<WidenedSearch, MessageDescriptor> = {
+  most: {
+    id: 'admin.feedback.list.widened.most',
+    defaultMessage: 'No post has all your words. Showing posts with most of them.',
+  },
+  similar: {
+    id: 'admin.feedback.list.widened.similar',
+    defaultMessage: 'No exact matches. Showing posts with a similar spelling.',
+  },
 }
 
 interface FeedbackListHeaderProps {
@@ -81,9 +98,20 @@ function FeedbackListHeader({
   action,
   children,
 }: FeedbackListHeaderProps) {
+  const intl = useIntl()
   const handleSortChange = useCallback(
     (value: string) => onFiltersChange({ sort: value as InboxFilters['sort'] }),
     [onFiltersChange]
+  )
+  // One list per search state and language, so typing renders no sort menu.
+  const searching = !!search
+  const sortOptions = useMemo(
+    () =>
+      (searching ? SEARCH_SORT_OPTIONS : SORT_OPTIONS).map((option) => ({
+        value: option.value,
+        label: intl.formatMessage(option.label),
+      })),
+    [searching, intl]
   )
   const { value: searchValue, setValue: setSearchValue } = useDebouncedSearch({
     externalValue: search,
@@ -94,8 +122,11 @@ function FeedbackListHeader({
     <AdminListHeader
       searchValue={searchValue}
       onSearchChange={setSearchValue}
-      searchPlaceholder="Search posts…"
-      sortOptions={search ? SEARCH_SORT_OPTIONS : SORT_OPTIONS}
+      searchPlaceholder={intl.formatMessage({
+        id: 'admin.feedback.list.search',
+        defaultMessage: 'Search posts…',
+      })}
+      sortOptions={sortOptions}
       activeSort={sort === 'relevance' && !search ? 'newest' : sort}
       onSortChange={handleSortChange}
       filters={filters}
@@ -109,7 +140,7 @@ function FeedbackListHeader({
 function TableSkeleton() {
   return (
     <div className="p-3">
-      <div className="overflow-hidden divide-y divide-border/50 border-y border-t-transparent border-border/50">
+      <div className="divide-y divide-border/50 border-y border-t-transparent border-border/50">
         {Array.from({ length: 6 }).map((_, rowIdx) => (
           <div key={rowIdx} className="flex py-1 px-3">
             {/* Vote button */}
@@ -153,6 +184,7 @@ export function FeedbackTableView({
   onFiltersChange,
   hasMore,
   isLoading,
+  loadError,
   isLoadingMore,
   onNavigateToPost,
   onLoadMore,
@@ -256,11 +288,11 @@ export function FeedbackTableView({
     }
   }, [isSearchingForDuplicateMatches, duplicateCountsPending, isLoading, isLoadingMore, onLoadMore])
 
-  if (isLoading) {
+  if (isLoading || loadError) {
     return (
       <div className="max-w-5xl w-full">
         {headerContent}
-        <TableSkeleton />
+        {isLoading ? <TableSkeleton /> : loadError}
       </div>
     )
   }
@@ -283,7 +315,12 @@ export function FeedbackTableView({
         {headerContent}
         <div className="px-3 py-12 flex flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
           <Spinner />
-          <p>Searching for posts with duplicate suggestions…</p>
+          <p>
+            <FormattedMessage
+              id="admin.feedback.list.searchingForPostsWith"
+              defaultMessage="Searching for posts with duplicate suggestions…"
+            />
+          </p>
         </div>
       </div>
     )
@@ -295,13 +332,13 @@ export function FeedbackTableView({
 
       {searchMode && (
         <p className="px-6 pt-3 text-sm text-muted-foreground">
-          {WIDENED_SEARCH_NOTES[searchMode]}
+          <FormattedMessage {...WIDENED_SEARCH_NOTES[searchMode]} />
         </p>
       )}
 
       {/* Post List */}
       <div className="p-3">
-        <div className="overflow-hidden divide-y divide-border/50 border-y border-t-transparent border-border/50">
+        <div className="divide-y divide-border/50 border-y border-t-transparent border-border/50">
           {filteredPosts.map((post, index) => (
             <div
               key={post.id}
@@ -331,7 +368,7 @@ export function FeedbackTableView({
               onClick={onLoadMore}
               className="text-muted-foreground"
             >
-              Load more
+              <FormattedMessage id="admin.feedback.list.loadMore" defaultMessage="Load more" />
             </Button>
           )}
         </div>

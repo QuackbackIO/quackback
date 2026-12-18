@@ -224,14 +224,7 @@ test.describe('MCP changelog tools', () => {
 
   test(
     'API-M-73 publishing an already published entry keeps its date',
-    {
-      tag: ['@core', '@quarantine'],
-      annotation: {
-        type: 'quarantine',
-        description:
-          'Product bug: update_changelog({ publish: true }) on a published entry resets publishedAt to now (mcp/tools/changelog.ts update_changelog). Fixed by open PR #812. See QUARANTINE.md.',
-      },
-    },
+    { tag: '@core' },
     async ({ playwright, baseURL, people, marker }) => {
       const admin = await adminApi(playwright, baseURL, people)
       const past = new Date(Date.now() - 30 * DAY).toISOString()

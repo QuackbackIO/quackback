@@ -3,7 +3,8 @@ import { harnessNotFound, isE2eHarnessEnabled } from '@/lib/server/e2e-harness/g
 
 /**
  * Test-only: run one background sweep now, optionally as of a later time.
- * Body: `{ "job": "<sweep name>", "asOf"?: "<ISO-8601>" }`. 404 unless the
+ * Body: `{ "job": "<sweep name>", "asOf"?: "<ISO-8601>", "scope"?: "<id>" }`
+ * (scope: the one entity a scoped sweep acts on). 404 unless the
  * e2e harness gate is open (see lib/server/e2e-harness/gate.ts).
  */
 export async function handleE2eSweep(request: Request): Promise<Response> {

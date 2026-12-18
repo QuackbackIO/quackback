@@ -14,6 +14,7 @@
  * changes which account a sign-in reaches. Role rules are the Roles card's;
  * Save here carries them through untouched.
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useId, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { PlusIcon } from '@heroicons/react/24/solid'
@@ -76,14 +77,31 @@ import { useConnectionTest, useProviderCapture } from './use-connection-test'
 import { useProviderSave } from './use-provider-save'
 
 export function UserDetailsCard({ provider }: { provider: IdentityProvider }) {
+  const intl = useIntl()
   const definitions = useDefinitions()
   const label = provider.label.trim()
 
   return (
     <div id="mapping" className="scroll-mt-6">
       <SettingsCard
-        title="Profile"
-        description={`What Quackback takes from ${label || 'your provider'} for each person.`}
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.userDetailsCard.profile',
+          defaultMessage: 'Profile',
+        })}
+        description={
+          label
+            ? intl.formatMessage(
+                {
+                  id: 'admin.settings.workspace.userDetailsCard.description',
+                  defaultMessage: 'What Quackback takes from {provider} for each person.',
+                },
+                { provider: label }
+              )
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.userDetailsCard.descriptionGeneric',
+                defaultMessage: 'What Quackback takes from your provider for each person.',
+              })
+        }
         contentClassName="space-y-4"
       >
         {/* Keyed so a draft never carries from one provider to another. */}
@@ -241,6 +259,7 @@ function ProfileEditor({
   providerLabel: string
   definitions: MappingDefinition[]
 }) {
+  const intl = useIntl()
   const { saving, saveClaimMapping } = useProviderSave(provider)
   const { openTest } = useConnectionTest(provider)
   const capture = useProviderCapture(provider)
@@ -314,7 +333,10 @@ function ProfileEditor({
         // This card never edits role rules; stored ones are carried through.
         acknowledgeAdminRules: true,
       },
-      'Profile saved.'
+      intl.formatMessage({
+        id: 'admin.settings.workspace.userDetailsCard.profileSaved',
+        defaultMessage: 'Profile saved.',
+      })
     )
     if (saved && thenTest) openTest()
   }
@@ -374,7 +396,7 @@ function ProfileEditor({
         const map = (prev.map ?? []).filter((_, i) => i !== index)
         return map.length === 0 ? null : { ...prev, map }
       })
-      label = `the ${row.label} mapping`
+      label = row.label
       // Put back this one row, and the section's flags if it went with it.
       undo = () =>
         updateAttributes((prev) => {
@@ -385,7 +407,24 @@ function ProfileEditor({
     } else {
       return
     }
-    toast(`Removed ${label}.`, { action: { label: 'Undo', onClick: undo } })
+    toast(
+      intl.formatMessage(
+        {
+          id: 'admin.settings.workspace.userDetailsCard.removedMapping',
+          defaultMessage: 'Removed the {field} mapping.',
+        },
+        { field: label }
+      ),
+      {
+        action: {
+          label: intl.formatMessage({
+            id: 'admin.settings.workspace.userDetailsCard.undo',
+            defaultMessage: 'Undo',
+          }),
+          onClick: undo,
+        },
+      }
+    )
   }
 
   const openEdit = (row: ClaimsTableRow) => {
@@ -409,6 +448,7 @@ function ProfileEditor({
   }
 
   const tableModel = buildClaimsTableModel({
+    intl,
     mapping: {
       profile: { claims: profileClaims, allowMissingEmail, sources },
       attributes: attributes ?? undefined,
@@ -419,13 +459,16 @@ function ProfileEditor({
   const customProfile = hasCustomProfileClaims({ profile: { claims: profileClaims } })
   // What each profile field takes from the last test sign-in under this draft.
   const testValues = previewProfileValues(draftMapping, capture)
-  const issue = identityMappingIssue(baseline)
+  const issue = identityMappingIssue(baseline, intl)
 
   return (
     <div className="space-y-5">
       {conflict && (
         <p role="status" className="text-sm font-medium text-warning">
-          This provider&apos;s profile settings changed elsewhere. Review before saving.
+          <FormattedMessage
+            id="admin.settings.workspace.userDetailsCard.conflict"
+            defaultMessage="This provider's profile settings changed elsewhere. Review before saving."
+          />
         </p>
       )}
       {issue && <p className="text-sm font-medium text-warning">{issue}</p>}
@@ -461,12 +504,22 @@ function ProfileEditor({
         />
         <div className="space-y-1">
           <Label htmlFor={syncId} className="cursor-pointer">
-            Update name and avatar on every sign-in
+            <FormattedMessage
+              id="admin.settings.workspace.userDetailsCard.updateNameAndAvatar"
+              defaultMessage="Update name and avatar on every sign-in"
+            />
           </Label>
           <p id={`${syncId}-note`} className="text-muted-foreground">
             {profileSync
-              ? 'Keeps profiles in step with your provider. Names or pictures someone changed in Quackback are kept.'
-              : 'Name and avatar are set when an account is created.'}
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.userDetailsCard.syncOn',
+                  defaultMessage:
+                    'Keeps profiles in step with your provider. Names or pictures someone changed in Quackback are kept.',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.workspace.userDetailsCard.syncOff',
+                  defaultMessage: 'Name and avatar are set when an account is created.',
+                })}
           </p>
         </div>
       </div>
@@ -481,7 +534,10 @@ function ProfileEditor({
           disabled={saving}
         >
           <PlusIcon className="h-3.5 w-3.5" />
-          Add mapping
+          <FormattedMessage
+            id="admin.settings.workspace.userDetailsCard.addMapping"
+            defaultMessage="Add mapping"
+          />
         </Button>
         {customProfile && (
           <Button
@@ -491,17 +547,23 @@ function ProfileEditor({
             onClick={() => update({ profileClaims: {} })}
             disabled={saving}
           >
-            Use standard profile fields
+            <FormattedMessage
+              id="admin.settings.workspace.userDetailsCard.useStandardProfileFields"
+              defaultMessage="Use standard profile fields"
+            />
           </Button>
         )}
       </div>
 
       <Disclosure
-        title="Compatibility"
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.userDetailsCard.compatibility',
+          defaultMessage: 'Compatibility',
+        })}
         defaultOpen={hasCustomSources(provider.claimMapping)}
         summary={
           hasCustomSources({ profile: { sources } })
-            ? sources.map((s) => SOURCE_LABELS[s]).join(' → ')
+            ? sources.map((s) => intl.formatMessage(SOURCE_LABELS[s])).join(' → ')
             : undefined
         }
         testId="compatibility-section"
@@ -538,10 +600,21 @@ function ProfileEditor({
       {dirty && (
         <div className="flex items-center justify-end gap-2 border-t border-border/40 pt-5">
           <Button type="button" variant="outline" size="sm" onClick={revert} disabled={saving}>
-            Cancel
+            <FormattedMessage
+              id="admin.settings.workspace.userDetailsCard.cancel"
+              defaultMessage="Cancel"
+            />
           </Button>
           <Button type="button" size="sm" onClick={() => requestSave(false)} disabled={saving}>
-            {saving ? 'Saving…' : 'Save changes'}
+            {saving
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.userDetailsCard.saving',
+                  defaultMessage: 'Saving…',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.workspace.userDetailsCard.saveChanges',
+                  defaultMessage: 'Save changes',
+                })}
           </Button>
         </div>
       )}
@@ -570,12 +643,20 @@ function ProfileEditor({
           setConfirmOpen(open)
           if (!open) pendingTest.current = false
         }}
-        title="Confirm these changes"
-        confirmLabel="Save changes"
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.userDetailsCard.confirmTheseChanges',
+          defaultMessage: 'Confirm these changes',
+        })}
+        confirmLabel={intl.formatMessage({
+          id: 'admin.settings.workspace.userDetailsCard.saveChanges',
+          defaultMessage: 'Save changes',
+        })}
         description={
           <p className="text-sm">
-            Changing the Account ID can stop existing accounts matching and create new ones instead.
-            Existing accounts are not migrated, and the connection must be tested again.
+            <FormattedMessage
+              id="admin.settings.workspace.userDetailsCard.changingTheAccountId"
+              defaultMessage="Changing the Account ID can stop existing accounts matching and create new ones instead. Existing accounts are not migrated, and the connection must be tested again."
+            />
           </p>
         }
         onConfirm={() => {

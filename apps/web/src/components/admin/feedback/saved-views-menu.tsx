@@ -7,6 +7,7 @@
  * only inside the dropdown, so they load when the viewer reaches for the menu
  * rather than with every page load.
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BookmarkIcon, PlusIcon, TrashIcon } from '@heroicons/react/24/outline'
@@ -38,12 +39,19 @@ import {
 import type { InboxFilters } from '@/lib/shared/types'
 
 interface SavedViewsMenuProps {
+  labels?: string[]
   filters: InboxFilters
   hasActiveFilters: boolean
   onApply: (filters: InboxFilters) => void
 }
 
-export function SavedViewsMenu({ filters, hasActiveFilters, onApply }: SavedViewsMenuProps) {
+export function SavedViewsMenu({
+  labels = [],
+  filters,
+  hasActiveFilters,
+  onApply,
+}: SavedViewsMenuProps) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const [wanted, setWanted] = useState(false)
   const viewsQuery = useQuery({ ...postViewQueries.list(), enabled: wanted })
@@ -78,15 +86,32 @@ export function SavedViewsMenu({ filters, hasActiveFilters, onApply }: SavedView
         <DropdownMenuTrigger asChild>
           <Button variant="outline" size="sm" onPointerEnter={want} onFocus={want}>
             <BookmarkIcon className={MENU_ICON} />
-            Views
+            <FormattedMessage id="admin.feedback.savedViews.views" defaultMessage="Views" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-64">
-          <DropdownMenuLabel className={MENU_LABEL}>Saved views</DropdownMenuLabel>
+          <DropdownMenuLabel className={MENU_LABEL}>
+            <FormattedMessage
+              id="admin.feedback.savedViews.savedViews"
+              defaultMessage="Saved views"
+            />
+          </DropdownMenuLabel>
           {viewsQuery.isPending ? (
-            <DropdownMenuItem disabled>Loading views…</DropdownMenuItem>
+            <DropdownMenuItem disabled>
+              <FormattedMessage
+                id="admin.feedback.savedViews.loadingViews"
+                defaultMessage="Loading views…"
+              />
+            </DropdownMenuItem>
           ) : (
-            views.length === 0 && <DropdownMenuItem disabled>No saved views</DropdownMenuItem>
+            views.length === 0 && (
+              <DropdownMenuItem disabled>
+                <FormattedMessage
+                  id="admin.feedback.savedViews.noSavedViews"
+                  defaultMessage="No saved views"
+                />
+              </DropdownMenuItem>
+            )
           )}
           {views.map((view: PostViewDTO) => (
             <DropdownMenuItem
@@ -96,7 +121,13 @@ export function SavedViewsMenu({ filters, hasActiveFilters, onApply }: SavedView
               <span className="flex-1 truncate">{view.name}</span>
               <button
                 type="button"
-                aria-label={`Delete view ${view.name}`}
+                aria-label={intl.formatMessage(
+                  {
+                    id: 'admin.feedback.savedViews.deleteView',
+                    defaultMessage: 'Delete view {name}',
+                  },
+                  { name: view.name }
+                )}
                 className="text-muted-foreground hover:text-destructive"
                 onClick={(e) => {
                   e.stopPropagation()
@@ -108,9 +139,18 @@ export function SavedViewsMenu({ filters, hasActiveFilters, onApply }: SavedView
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />
-          <DropdownMenuItem disabled={!hasActiveFilters} onClick={() => setSaveOpen(true)}>
+          <DropdownMenuItem
+            disabled={!hasActiveFilters}
+            onClick={() => {
+              setName(labels.slice(0, 3).join(' · ').slice(0, 80))
+              setSaveOpen(true)
+            }}
+          >
             <PlusIcon className={MENU_ICON} />
-            Save current filters
+            <FormattedMessage
+              id="admin.feedback.savedViews.saveCurrentFilters"
+              defaultMessage="Save current filters"
+            />
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -118,7 +158,12 @@ export function SavedViewsMenu({ filters, hasActiveFilters, onApply }: SavedView
       <Dialog open={saveOpen} onOpenChange={setSaveOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Save current filters as a view</DialogTitle>
+            <DialogTitle>
+              <FormattedMessage
+                id="admin.feedback.savedViews.saveCurrentFiltersAs"
+                defaultMessage="Save current filters as a view"
+              />
+            </DialogTitle>
           </DialogHeader>
           <form
             onSubmit={(e) => {
@@ -128,19 +173,34 @@ export function SavedViewsMenu({ filters, hasActiveFilters, onApply }: SavedView
               createMutation.mutate({ name: trimmed, filters })
             }}
           >
+            {!!labels.length && (
+              <div className="mb-3 flex flex-wrap gap-1">
+                {labels.map((name, i) => (
+                  <span className="rounded-md bg-muted px-2 py-1 text-xs break-all" key={i}>
+                    {name}
+                  </span>
+                ))}
+              </div>
+            )}
             <Input
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="View name"
+              placeholder={intl.formatMessage({
+                id: 'admin.feedback.savedViews.viewName',
+                defaultMessage: 'View name',
+              })}
               maxLength={80}
             />
             <DialogFooter className="mt-4">
               <Button type="button" variant="outline" size="sm" onClick={() => setSaveOpen(false)}>
-                Cancel
+                <FormattedMessage id="admin.feedback.savedViews.cancel" defaultMessage="Cancel" />
               </Button>
               <Button type="submit" size="sm" disabled={!name.trim() || createMutation.isPending}>
-                Save view
+                <FormattedMessage
+                  id="admin.feedback.savedViews.saveView"
+                  defaultMessage="Save view"
+                />
               </Button>
             </DialogFooter>
           </form>

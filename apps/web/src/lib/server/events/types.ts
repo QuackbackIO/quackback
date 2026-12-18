@@ -55,6 +55,11 @@ export const EVENT_TYPES = [
   'status.maintenance_started',
   'status.maintenance_completed',
   'status.component_changed',
+  // For the team: a monitor went Down or came back Up, or its certificate
+  // nears expiry. They name hidden monitors and unposted outages.
+  'status.monitor_down',
+  'status.monitor_up',
+  'status.monitor_cert_expiring',
   'conversation.created',
   'conversation.status_changed',
   'conversation.assigned',
@@ -62,6 +67,7 @@ export const EVENT_TYPES = [
   'conversation.attribute_changed',
   'conversation.csat_submitted',
   'conversation.csat_comment_added',
+  'conversation.csat_changed',
   // Notification-only (WO-3 slice 3): an internal note @-mentions a teammate.
   // Never a workflow trigger — see lib/shared/workflow-trigger-types.ts's own
   // doc for why this event is deliberately absent from
@@ -81,6 +87,11 @@ export const EVENT_TYPES = [
   'ticket.external_status_changed',
   'assistant.handed_off',
   'assistant.resolved',
+  // Help center translations: one language of an article.
+  'article.translation_published',
+  'article.translation_updated',
+  'article.translation_needs_update',
+  'article.translation_update_ready',
   // Timer-driven triggers (see TIMER_DRIVEN_EVENT_TYPES above for the rationale).
   ...TIMER_DRIVEN_EVENT_TYPES,
 ] as const
@@ -127,6 +138,22 @@ export interface EventActor {
 // ============================================================================
 
 /**
+ * A file a post or a comment carries, as an event names it: what the REST API
+ * returns for the same file. `url` is the stable link, relative to the
+ * workspace address like every other link an event carries to a stored file.
+ * It names no stored object and carries no token: each request for it is
+ * checked against the reader's right to see the post or comment.
+ */
+export interface EventAttachment {
+  fileId: string
+  name: string
+  contentType: string
+  size: number
+  family: string
+  url: string
+}
+
+/**
  * Post data included in post.created events.
  */
 export interface EventPostData {
@@ -138,6 +165,8 @@ export interface EventPostData {
   authorEmail?: string
   authorName?: string
   voteCount: number
+  /** The post's files, empty if none. Absent on events from before posts carried files. */
+  attachments?: EventAttachment[]
 }
 
 /**
@@ -159,21 +188,53 @@ export interface EventCommentData {
   authorEmail?: string
   authorName?: string
   isPrivate?: boolean
+  /** The comment's files, empty if none. Absent on events from before comments carried files. */
+  attachments?: EventAttachment[]
 }
 
 export interface PostCreatedPayload {
   post: EventPostData
 }
 
+/** The comment a teammate posted with a status change, as its email and bell show it. */
+export interface EventStatusChangeComment {
+  id: string
+  /** The name the post page shows for the comment's author. */
+  authorName: string
+  /** The comment as plain text, shortened. */
+  excerpt: string
+}
+
 export interface PostStatusChangedPayload {
   post: EventPostRef
   previousStatus: string
   newStatus: string
+  /** False: tell no follower (no email, no in-app notice). Absent means true. */
+  notifySubscribers?: boolean
+  /** The comment posted with the change; its email and bell carry it. */
+  comment?: EventStatusChangeComment
+  /**
+   * True: followers are told by their own notice, not by this event (the
+   * notice is held for a short window so the teammate can undo, add a comment
+   * or choose quiet, or it takes over an earlier held move). This event still
+   * reaches webhooks and integrations at once.
+   */
+  followersToldSeparately?: boolean
 }
 
 export interface CommentCreatedPayload {
   comment: EventCommentData
   post: EventPostRef
+  /**
+   * False: no follower is told about this comment. A comment posted with a
+   * status change with notify off is one. Absent means true.
+   */
+  notifySubscribers?: boolean
+  /**
+   * The comment was posted with a status change whose email and bell carry
+   * it: only followers that status event does not reach are told of it here.
+   */
+  postedWithStatusChange?: boolean
 }
 
 /**
@@ -203,7 +264,13 @@ export interface EventCommentMentionedData extends EventPostMentionedData {
 }
 
 export interface PostUpdatedPayload {
-  post: EventPostRef
+  /**
+   * The post, with the files it carries after the update. No files are named
+   * while the post is held for review, or on events from before posts carried
+   * files.
+   */
+  post: EventPostRef & { attachments?: EventAttachment[] }
+  /** Any of 'title', 'content', 'tags', 'owner', 'attachments'. */
   changedFields: string[]
 }
 
@@ -290,8 +357,14 @@ export interface PostUnmergedPayload {
 }
 
 export interface CommentUpdatedPayload {
+  /**
+   * The comment, with the files it carries after the update. No files are
+   * named while the comment is held for review.
+   */
   comment: EventCommentData
   post: EventPostRef
+  /** Any of 'content', 'attachments'. Absent on events from before it was sent. */
+  changedFields?: string[]
 }
 
 export interface CommentDeletedPayload {
@@ -334,9 +407,16 @@ export interface StatusIncidentPublishedPayload {
 
 export interface StatusIncidentUpdatedPayload {
   incidentId: string
+  /** The posted update. Absent on events written before updates carried it. */
+  updateId?: string
   kind: 'incident' | 'maintenance'
   status: string
+  /** The status before this update. Absent on events written before it, and
+   *  on a past incident's resolution, which had no status before. */
+  previousStatus?: string
   body: string
+  /** True when this update is emailed to the incident's subscribers. */
+  notifySubscribers?: boolean
 }
 
 /** status.maintenance_started + status.maintenance_completed. */
@@ -385,6 +465,7 @@ export interface EventMessageData {
   authorPrincipalId: string | null
   authorName: string | null
   authorEmail: string | null // realEmail()
+  /** The stored markdown, with a teammate mention written as `@Label`. */
   content: string
   createdAt: string
   /** The kind of conversation block the message answers ('csat', 'buttons',
@@ -450,6 +531,18 @@ export interface ConversationCsatCommentAddedPayload {
   submittedAt: string
 }
 /**
+ * Payload for conversation.csat_changed: the customer changed a rating already
+ * on file (the emailed rating link allows it). `submittedAt` stays the first
+ * submission's time; `changedAt` is when this change landed.
+ */
+export interface ConversationCsatChangedPayload {
+  conversation: EventConversationRef
+  rating: number
+  previousRating: number
+  submittedAt: string
+  changedAt: string
+}
+/**
  * Payload for conversation.note_mentioned — fired once per internal note that
  * newly @-mentions one or more teammates (WO-3 slice 3, replaces the direct
  * notification write in sync-conversation-mentions.ts). Notification-only:
@@ -458,7 +551,10 @@ export interface ConversationCsatCommentAddedPayload {
  * consumers can treat it as the final recipient set.
  */
 export interface ConversationNoteMentionedPayload {
-  conversationId: string
+  /** The note's conversation. Absent for a note on a ticket's own thread. */
+  conversationId?: string
+  /** The note's ticket, set (instead of conversationId) for a ticket-thread note. */
+  ticketId?: string
   conversationMessageId: string
   mentionedPrincipalIds: string[]
   authorName: string
@@ -616,7 +712,8 @@ export interface EventTicketMessageAttachment {
 export interface EventTicketMessageData {
   ticket: EventTicketRef
   messageId: string
-  /** Markdown-rendered content — images preserved from the stored contentJson. */
+  /** Markdown-rendered content: images preserved from the stored contentJson,
+   *  a teammate mention written as `@Label`. */
   content: string
   attachments: EventTicketMessageAttachment[] | null
   /** 'agent' for a teammate reply or internal note; 'visitor' for a requester reply. */
@@ -631,7 +728,7 @@ export interface EventTicketMessageData {
 }
 
 /**
- * Payload for assistant.handed_off — fired when Quinn escalates a conversation
+ * Payload for assistant.handed_off — fired when Quackback AI escalates a conversation
  * to the human team, once per hand-off decision.
  */
 export interface AssistantHandedOffPayload {
@@ -801,6 +898,9 @@ export interface ConversationCsatSubmittedEvent extends EventBase<'conversation.
 export interface ConversationCsatCommentAddedEvent extends EventBase<'conversation.csat_comment_added'> {
   data: ConversationCsatCommentAddedPayload
 }
+export interface ConversationCsatChangedEvent extends EventBase<'conversation.csat_changed'> {
+  data: ConversationCsatChangedPayload
+}
 export interface ConversationNoteMentionedEvent extends EventBase<'conversation.note_mentioned'> {
   data: ConversationNoteMentionedPayload
 }
@@ -894,6 +994,7 @@ export type EventData =
   | ConversationAttributeChangedEvent
   | ConversationCsatSubmittedEvent
   | ConversationCsatCommentAddedEvent
+  | ConversationCsatChangedEvent
   | ConversationNoteMentionedEvent
   | MessageCreatedEvent
   | MessageNoteCreatedEvent

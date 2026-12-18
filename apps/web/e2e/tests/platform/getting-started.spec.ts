@@ -24,6 +24,7 @@ interface OnboardingStatus {
   hasWidgetInstalled: boolean
   hasWidgetEnabled: boolean
   memberCount: number
+  statusLinkCopiedAt?: string | null
   inLaunchWindow: boolean
   features: Record<string, boolean>
   useCase: string | null
@@ -41,7 +42,9 @@ test(
     await admin.goto('/admin/getting-started')
     await expect(admin).toHaveURL(/\/admin\/getting-started$/)
     await expect(admin.getByRole('heading', { level: 1, name: 'Launch plan' })).toBeVisible()
-    await expect(admin.getByRole('progressbar', { name: /^(Step \d+ of \d+|Done)$/ })).toBeVisible()
+    // The plan opens on a Workspace tab, then one per module.
+    await expect(admin.getByRole('tab').first()).toHaveText(/^Workspace/)
+    await expect(admin.getByTestId('launch-plan-count')).toHaveText(/^\d+ of \d+ done/)
 
     const member = await asPerson('agentB')
     await member.goto('/admin/getting-started')
@@ -97,7 +100,7 @@ test(
 )
 
 test(
-  'INT-ON-03 connecting an integration completes its launch task',
+  'INT-ON-03 connecting an integration is read into the launch status',
   { tag: '@core' },
   async ({ playwright, asPerson }) => {
     const sql = supportDb()
@@ -115,10 +118,10 @@ test(
         expect(res.ok, res.error).toBe(true)
         expect(res.data.hasIntegration).toBe(true)
       })
+      // The plan has no integration step since the module tabs; Home reads the fact.
       const admin = await asPerson('admin')
       await admin.goto('/admin/getting-started')
-      const task = admin.getByRole('listitem').filter({ hasText: 'Connect an integration' })
-      await expect(task).toContainText('Done')
+      await expect(admin.getByRole('heading', { level: 1, name: 'Launch plan' })).toBeVisible()
     } finally {
       await sql`DELETE FROM integrations WHERE id = ${id}`
     }
@@ -134,8 +137,14 @@ test(
         method: 'GET',
       })
       expect(status.ok, status.error).toBe(true)
-      // An open polish task: the logo while none is set, else the integration.
-      const open = !status.data.hasBranding ? 'customize-branding' : 'connect-integration'
+      // An open step in some tab: the logo while none is set, else a status step.
+      // The suite turns Status on, and nothing else here copies its link.
+      const open = !status.data.hasBranding
+        ? 'customize-branding'
+        : !status.data.hasStatusComponent
+          ? 'add-status-service'
+          : 'share-status-page'
+      expect(open !== 'share-status-page' || !status.data.statusLinkCopiedAt).toBe(true)
       // Skips are stored under the workspace's primary goal.
       const goal = status.data.useCase ?? 'product_feedback'
       // Start from no skip, in case an earlier run timed out before its restore.
@@ -185,10 +194,11 @@ test(
       expect(milestone.ok).toBe(false)
       expect(milestone.code).toBe('LAUNCH_MILESTONE_NOT_SKIPPABLE')
 
-      // The workspace has boards, so creating one is done.
-      expect(status.data.hasBoards).toBe(true)
+      // A done step: the suite's people include teammates, so inviting one is
+      // done. (A finished board step leaves the plan: unknown rather than done.)
+      expect(status.data.memberCount).toBeGreaterThan(1)
       const done = await callServerFn(api, 'setLaunchTaskResolutionFn', {
-        taskId: 'create-board',
+        taskId: 'invite-team',
         resolution: 'dismissed',
       })
       expect(done.ok).toBe(false)
@@ -206,7 +216,7 @@ test(
     const before = JSON.stringify((await readSetupState()).taskResolutions ?? {})
     await asPersonApi(playwright, 'contributor', async (api) => {
       const refused = await callServerFn(api, 'setLaunchTaskResolutionFn', {
-        taskId: 'connect-integration',
+        taskId: 'add-status-service',
         resolution: 'dismissed',
       })
       expect(refused.ok).toBe(false)

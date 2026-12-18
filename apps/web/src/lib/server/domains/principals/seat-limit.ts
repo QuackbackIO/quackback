@@ -21,8 +21,8 @@ export async function lockSeatLedger(executor: SeatExecutor): Promise<void> {
  * Send-time counts members plus pending team invites (an invite holds a
  * seat) and must run on the same transaction as the pending-invite insert.
  * Accept-time passes `convertingInvite` so the invite being claimed is not
- * double-counted: the backstop is whether members already fill the purchased
- * quantity. Pass `executor` to lock the settings row and count on that handle.
+ * double-counted: the backstop is whether members already fill the plan's seat
+ * cap. Pass `executor` to lock the settings row and count on that handle.
  */
 export async function enforceSeatLimit(opts?: {
   convertingInvite?: boolean

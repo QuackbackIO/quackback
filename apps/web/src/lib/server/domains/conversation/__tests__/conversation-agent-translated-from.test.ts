@@ -80,6 +80,12 @@ vi.mock('../conversation.query', () => ({
   }),
 }))
 
+// An agent reply starts the launch plan's try-out bookkeeping in the
+// background; left real, its import reaches the database after the file ends.
+vi.mock('@/lib/server/domains/onboarding/try-it', () => ({
+  markTriedForTestConversation: vi.fn(async () => {}),
+}))
+
 vi.mock('@/lib/server/db', () => {
   const conversationRow = {
     id: 'conversation_1' as unknown as ConversationId,
@@ -139,7 +145,7 @@ vi.mock('@/lib/server/db', () => {
   }
 })
 
-import { sendAgentMessage } from '../conversation.service'
+import { appendAssistantReply, sendAgentMessage } from '../conversation.service'
 
 const conversationId = 'conversation_1' as ConversationId
 const agentPrincipalId = 'principal_agent' as PrincipalId
@@ -216,5 +222,36 @@ describe('sendAgentMessage: the inbox list signal', () => {
     expect(publishConversationUpdate).toHaveBeenCalledTimes(1)
     expect(publishConversationMessage).toHaveBeenCalledTimes(1)
     expect(publishConversationMessage.mock.calls[0]![2]).toEqual({ conversationUpdated: true })
+  })
+})
+
+describe('appendAssistantReply: a translated workflow message reaches an open inbox thread', () => {
+  const bot = { principalId: 'principal_bot' as PrincipalId, displayName: 'Bot', avatarUrl: null }
+
+  it('sends translatedFrom on an inbox-only message_updated event, never the shared one', async () => {
+    await appendAssistantReply(conversationId, 'Bonjour', bot, {
+      waiting: false,
+      metadata: { translatedFrom },
+    })
+
+    const [, shared] = publishConversationMessage.mock.calls[0] as [
+      unknown,
+      { visitor: Record<string, unknown>; agent: Record<string, unknown> },
+    ]
+    expect(shared.visitor.translatedFrom).toBeUndefined()
+    expect(shared.agent.translatedFrom).toBeUndefined()
+
+    expect(publishAgentConversationEvent).toHaveBeenCalledTimes(1)
+    const [inboxEvent] = publishAgentConversationEvent.mock.calls[0] as [
+      { kind: string; message: Record<string, unknown> },
+    ]
+    expect(inboxEvent.kind).toBe('message_updated')
+    expect(inboxEvent.message.id).toBe('conversation_msg_new')
+    expect(inboxEvent.message.translatedFrom).toEqual(translatedFrom)
+  })
+
+  it('sends no extra event for a message that was not translated', async () => {
+    await appendAssistantReply(conversationId, 'Hi', bot, { waiting: false })
+    expect(publishAgentConversationEvent).not.toHaveBeenCalled()
   })
 })

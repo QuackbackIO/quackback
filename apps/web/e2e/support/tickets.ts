@@ -10,6 +10,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import type {
   APIRequestContext,
   Browser,
+  BrowserContextOptions,
   Locator,
   Page,
   PlaywrightWorkerArgs,
@@ -248,7 +249,11 @@ export async function waitForTicket(
  * A browser signed in as `userId` (a fresh customer), by a minted session
  * row, the same way mint-support-sessions.ts signs in the seeded people.
  */
-export async function signedInAs(browser: Browser, userId: string): Promise<Page> {
+export async function signedInAs(
+  browser: Browser,
+  userId: string,
+  contextOptions: BrowserContextOptions = {}
+): Promise<Page> {
   const env = supportEnv()
   const secret = env.app.SECRET_KEY
   const token = randomBytes(24).toString('base64url')
@@ -270,6 +275,7 @@ export async function signedInAs(browser: Browser, userId: string): Promise<Page
     sameSite: 'Lax' as const,
   }
   const context = await browser.newContext({
+    ...contextOptions,
     storageState: {
       cookies: [
         { ...cookie, name: 'better-auth.session_token', secure: false },
@@ -301,7 +307,7 @@ export async function sendFromComposer(
 
 /** Switch the inbox composer to Note mode. */
 export async function switchComposerToNote(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Reply', exact: true }).click()
+  await page.getByRole('button', { name: /^Reply(?: to .+)?$/ }).click()
   await page.getByRole('menuitemradio', { name: 'Note' }).click()
 }
 

@@ -209,6 +209,7 @@ describe('mutateCloudCustomDomainFn and the section domains', () => {
       await expect(mutate('makePrimary', 'Help.Acme.com')).resolves.toEqual({
         ok: false,
         code: 'CUSTOM_DOMAIN_USED_BY_SECTION',
+        section: 'help',
         message: 'Help center uses this domain. Remove it there first.',
       })
       expect(h.sent).toEqual([])

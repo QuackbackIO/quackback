@@ -1,0 +1,13 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 88 76"
+  fill="none"
+  stroke="#111"
+  stroke-width="3.3"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+>
+  <circle fill="#82dcb1" cx="44" cy="38" r="31"></circle>
+  <path stroke-width="4" d="M3 39h28l9-16 9 31 8-15h28"></path>
+</svg>

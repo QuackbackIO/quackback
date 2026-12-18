@@ -137,7 +137,7 @@ export function PortalPreview({
             {shownName.charAt(0).toUpperCase()}
           </span>
           <span className="truncate text-lg font-bold">{shownName}</span>
-          <span className="ml-auto flex h-8 shrink-0 items-center rounded-full bg-primary px-3.5 text-[13px] font-semibold text-primary-foreground">
+          <span className="ms-auto flex h-8 shrink-0 items-center rounded-full bg-primary px-3.5 text-[13px] font-semibold text-primary-foreground">
             {intl.formatMessage({ id: 'onboarding.preview.signIn', defaultMessage: 'Sign in' })}
           </span>
         </div>

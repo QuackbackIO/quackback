@@ -4,9 +4,9 @@ import { Link, useRouter } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { AUTOSAVE } from '@/lib/client/autosave'
 import { updateFeatureFlagsFn } from '@/lib/server/functions/feature-flags'
-import { PauseIcon, PlayIcon } from '@heroicons/react/24/solid'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import { useUpdateWidgetAssistantDeployment } from '@/lib/client/mutations/assistant'
 import { useHasPermission } from '@/lib/client/hooks/use-root-context'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -51,13 +51,20 @@ export function useAgentStatusLine(
       })
 }
 
-/** The header action that pauses or resumes the Agent's automatic Messenger replies. */
+/**
+ * The switch that pauses or resumes the Agent's automatic Messenger replies,
+ * after a confirmation. Without the Support inbox it is the way to turn the
+ * inbox on instead.
+ */
 export function AgentPauseControl({
+  id,
   deployment,
   available = true,
   ticketsOn = false,
   onChange,
 }: {
+  /** The switch's id, for the row label that names it. */
+  id?: string
   deployment: WidgetAssistantDeployment
   available?: boolean
   /** Tickets are on without the inbox: the action turns the inbox on. */
@@ -95,6 +102,9 @@ export function AgentPauseControl({
     }
     onChange(next)
     setConfirmingEnabled(null)
+    // The deployment is read from the root context; refresh it so the switch
+    // shows the saved state when the page is opened again.
+    void router.invalidate()
   }
 
   if (!available) {
@@ -130,24 +140,12 @@ export function AgentPauseControl({
 
   return (
     <>
-      <Button
-        type="button"
-        variant={live ? 'outline' : 'default'}
-        size="sm"
+      <Switch
+        id={id}
+        checked={live}
         disabled={updateDeployment.isPending}
-        onClick={() => setConfirmingEnabled(!live)}
-      >
-        {live ? <PauseIcon className="size-4" /> : <PlayIcon className="size-4" />}
-        {live
-          ? intl.formatMessage({
-              id: 'automation.agent.deployment.pause',
-              defaultMessage: 'Pause Agent',
-            })
-          : intl.formatMessage({
-              id: 'automation.agent.deployment.resume',
-              defaultMessage: 'Resume',
-            })}
-      </Button>
+        onCheckedChange={(next) => setConfirmingEnabled(next)}
+      />
 
       <ConfirmDialog
         open={confirmingEnabled !== null}

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
 
 let logoUrl: string | null = null
 
@@ -26,7 +27,7 @@ afterEach(cleanup)
 
 describe('LogoUploader', () => {
   it('shows an Upload icon control at rest when there is no icon', () => {
-    render(<LogoUploader workspaceName="Fernhill" />)
+    renderInEnglish(<LogoUploader workspaceName="Fernhill" />)
     const control = screen.getByRole('button', { name: 'Upload icon' })
     expect(control.className).not.toContain('opacity-0')
     expect(control.textContent).toBe('Upload icon')
@@ -34,19 +35,19 @@ describe('LogoUploader', () => {
 
   it('offers Change once an icon is set', () => {
     logoUrl = 'https://example.com/logo.png'
-    render(<LogoUploader workspaceName="Fernhill" />)
+    renderInEnglish(<LogoUploader workspaceName="Fernhill" />)
     expect(screen.getByRole('button', { name: 'Change icon' }).textContent).toBe('Change')
     expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy()
   })
 
   it('brings itself into view and highlights when asked to focus', () => {
-    const { container } = render(<LogoUploader workspaceName="Fernhill" focus />)
+    const { container } = renderInEnglish(<LogoUploader workspaceName="Fernhill" focus />)
     expect(scrollIntoView).toHaveBeenCalledTimes(1)
     expect(container.querySelector('[data-logo-highlight="true"]')).toBeTruthy()
   })
 
   it('stays put and unhighlighted otherwise', () => {
-    const { container } = render(<LogoUploader workspaceName="Fernhill" />)
+    const { container } = renderInEnglish(<LogoUploader workspaceName="Fernhill" />)
     expect(scrollIntoView).not.toHaveBeenCalled()
     expect(container.querySelector('[data-logo-highlight="true"]')).toBeNull()
   })

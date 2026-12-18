@@ -46,7 +46,8 @@ export function FeedbackHeaderFallback({ title, onTitleChange, onFocus }: Fallba
             id: 'portal.feedback.header.titleLabel',
             defaultMessage: 'Feedback title',
           })}
-          className="flex-1 bg-transparent border-0 outline-none text-foreground font-semibold placeholder:text-muted-foreground placeholder:font-normal"
+          dir="auto"
+          className="typed-field flex-1 bg-transparent border-0 outline-none text-foreground font-semibold placeholder:text-muted-foreground placeholder:font-normal"
         />
       </div>
     </div>

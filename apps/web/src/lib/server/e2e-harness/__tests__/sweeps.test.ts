@@ -52,6 +52,18 @@ vi.mock('@/lib/server/domains/status/status.maintenance', () => ({
     return { started: 1, completed: 2 }
   }),
 }))
+vi.mock('@/lib/server/domains/status/status.monitor-escalation', () => ({
+  autoPostDowntime: vi.fn(async (id: string, at: Date) => {
+    calls.push({ job: `status-escalation:${id}`, at })
+    return 'posted'
+  }),
+}))
+vi.mock('@/lib/server/domains/status/status.heartbeat', () => ({
+  runHeartbeatSweep: vi.fn(async () => {
+    calls.push({ job: 'status-heartbeat' })
+    return { down: 1, held: 0 }
+  }),
+}))
 vi.mock('@/lib/server/domains/status/status.service', () => ({
   reconcileStatusNotifications: vi.fn(async () => {
     calls.push({ job: 'status-notify' })
@@ -249,5 +261,65 @@ describe('runE2eSweep', () => {
     expect(query).toContain('"events"')
     expect(query).toContain('"changelog-publish--"')
     expect(query).toContain('2030-05-01T10:00:00.000Z')
+  })
+
+  it("promotes only the named post's held status notices, due by asOf", async () => {
+    const execute = vi.mocked(db.execute)
+    execute.mockResolvedValueOnce({ rows: [] } as never)
+    const outcome = await runE2eSweep({
+      job: 'post-status-notice',
+      asOf: '2030-05-01T10:00:00.000Z',
+      scope: 'post_01kabc',
+    })
+    expect(outcome).toMatchObject({ ok: true, result: { promoted: 0 } })
+    const query = JSON.stringify(execute.mock.calls.at(-1)?.[0])
+    expect(query).toContain('"events"')
+    expect(query).toContain('"post-status-notice--post_01kabc--"')
+  })
+
+  it('refuses a held status notice sweep without a post, and a scope on any other sweep', async () => {
+    const execute = vi.mocked(db.execute)
+    execute.mockClear()
+    expect(await runE2eSweep({ job: 'post-status-notice' })).toMatchObject({
+      ok: false,
+      status: 400,
+    })
+    expect(await runE2eSweep({ job: 'post-status-notice', scope: "post_1' OR 1=1" })).toMatchObject(
+      { ok: false, status: 400 }
+    )
+    expect(await runE2eSweep({ job: 'changelog-publish', scope: 'post_01kabc' })).toMatchObject({
+      ok: false,
+      status: 400,
+    })
+    expect(execute).not.toHaveBeenCalled()
+  })
+
+  it('posts only the named monitor downtime, as of asOf', async () => {
+    calls.length = 0
+    const outcome = await runE2eSweep({
+      job: 'status-escalation',
+      asOf: '2030-05-01T10:00:00.000Z',
+      scope: 'status_downtime_01kabc',
+    })
+    expect(outcome).toMatchObject({ ok: true, result: { outcome: 'posted' } })
+    expect(calls).toEqual([
+      { job: 'status-escalation:status_downtime_01kabc', at: new Date('2030-05-01T10:00:00.000Z') },
+    ])
+    expect(await runE2eSweep({ job: 'status-escalation' })).toMatchObject({
+      ok: false,
+      status: 400,
+    })
+  })
+
+  it('runs the heartbeat sweep at the wall clock only', async () => {
+    calls.length = 0
+    expect(await runE2eSweep({ job: 'status-heartbeat' })).toMatchObject({
+      ok: true,
+      result: { down: 1, held: 0 },
+    })
+    expect(
+      await runE2eSweep({ job: 'status-heartbeat', asOf: '2030-05-01T10:00:00.000Z' })
+    ).toMatchObject({ ok: false, status: 400 })
+    expect(calls).toEqual([{ job: 'status-heartbeat' }])
   })
 })

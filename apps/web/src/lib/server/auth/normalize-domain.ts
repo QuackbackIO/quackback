@@ -71,6 +71,23 @@ export function emailDomain(email: string | undefined | null): string | null {
  * runs in either environment (see `@/lib/shared/domain-to-ascii`), but SSO
  * domains are only ever validated on the server.
  */
+/** The refusal code for a name that is not a domain anyone can prove. */
+export const DOMAIN_NOT_PUBLIC = 'DOMAIN_NOT_PUBLIC'
+
+/**
+ * A failed `verifiableDomain` parse as a refusal code and its English: a name
+ * that is not a public domain gets its own code, so the page words it in the
+ * teammate's language; an empty or overlong name stays `INVALID_DOMAIN`.
+ */
+export function domainRefusal(issues: readonly { code: string; message: string }[]): {
+  code: 'INVALID_DOMAIN' | typeof DOMAIN_NOT_PUBLIC
+  message: string
+} {
+  const issue = issues[0]
+  if (issue?.code === 'custom') return { code: DOMAIN_NOT_PUBLIC, message: issue.message }
+  return { code: 'INVALID_DOMAIN', message: issue?.message ?? 'Enter a domain like acme.com.' }
+}
+
 export const verifiableDomain = z
   .string()
   .min(1, 'Domain is required')

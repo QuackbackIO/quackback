@@ -137,6 +137,22 @@ export const WEBHOOK_EVENT_CONFIG = [
     description: 'When a status page component changes status',
   },
   {
+    id: 'status.monitor_down',
+    label: 'Monitor Down',
+    description:
+      'When a monitor is confirmed down, before or without its incident being posted. Includes hidden monitors',
+  },
+  {
+    id: 'status.monitor_up',
+    label: 'Monitor Up',
+    description: 'When a monitor comes back up, or is up for the first time',
+  },
+  {
+    id: 'status.monitor_cert_expiring',
+    label: 'Monitor Certificate Expiring',
+    description: "When a monitor's certificate crosses one of its expiry warnings",
+  },
+  {
     id: 'conversation.created',
     label: 'Conversation Created',
     description: 'When a visitor starts a new conversation',
@@ -172,6 +188,11 @@ export const WEBHOOK_EVENT_CONFIG = [
     description: 'When a visitor adds the optional comment to a satisfaction rating',
   },
   {
+    id: 'conversation.csat_changed',
+    label: 'CSAT Changed',
+    description: 'When a visitor changes a satisfaction rating they already gave',
+  },
+  {
     id: 'assistant.handed_off',
     label: 'Assistant Handed Off',
     description: 'When the AI assistant hands a conversation to the team',
@@ -180,6 +201,26 @@ export const WEBHOOK_EVENT_CONFIG = [
     id: 'assistant.resolved',
     label: 'Assistant Resolved',
     description: 'When the AI assistant settles a conversation without handing off',
+  },
+  {
+    id: 'article.translation_published',
+    label: 'Article Translation Published',
+    description: 'When a help center article is published in one of its other languages',
+  },
+  {
+    id: 'article.translation_updated',
+    label: 'Article Translation Updated',
+    description: 'When the text of one language of a help center article is saved or replaced',
+  },
+  {
+    id: 'article.translation_needs_update',
+    label: 'Article Translation Needs Update',
+    description: 'When a help center article changes after one of its translations was made',
+  },
+  {
+    id: 'article.translation_update_ready',
+    label: 'Article Translation Update Ready',
+    description: 'When an AI update of one language of an article is waiting for review',
   },
   {
     id: 'conversation.note_mentioned',

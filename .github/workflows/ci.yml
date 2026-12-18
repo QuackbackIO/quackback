@@ -19,6 +19,9 @@ permissions:
 
 env:
   DATABASE_URL: postgresql://postgres:password@localhost:5432/quackback_test
+  # The database the vitest suites run against. They use this and nothing
+  # else: DATABASE_URL never stands in for it.
+  TEST_DATABASE_URL: postgresql://postgres:password@localhost:5432/quackback_test
   BETTER_AUTH_SECRET: test-secret-for-ci-only-must-be-at-least-32-characters
   BASE_URL: http://localhost:3000
 
@@ -27,6 +30,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          # A pull request's merge commit and its two parents, for the
+          # translation check below.
+          fetch-depth: 2
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.0
@@ -34,10 +41,26 @@ jobs:
       - name: Audit production dependencies
         run: bun scripts/audit-check.ts
       - run: bun run lint
+      # A pull request that adds or rewords English in en.json must leave every
+      # language translated from the new English, as recorded in
+      # apps/web/src/locales/lock/source-hashes.json. The base is the merge
+      # commit's first parent, the main the pull request is tested against.
+      # Keys left stale before the pull request are only warnings, so they
+      # never fail an unrelated one.
+      - name: Translations follow the English they were made from
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git rev-parse -q --verify HEAD^2 >/dev/null; then
+            bun run --cwd apps/web i18n:sources --check --base "$(git rev-parse HEAD^1)"
+          else
+            bun run --cwd apps/web i18n:sources --check
+          fi
       # Build the widget bundle first — apps/web imports
       # packages/widget/dist/browser.js via Vite ?raw, so it must exist
       # before the web build runs.
       - run: bun run --filter @quackback/widget build
+      # The host SDK (dist/browser.js, loaded by every embedding page) against
+      # its gzip budget, and never with React bundled in.
+      - run: bun run --cwd packages/widget check:size
       - run: bun run build
         env:
           SKIP_ENV_VALIDATION: true
@@ -52,6 +75,13 @@ jobs:
       # Every import in a browser chunk must be another chunk: a Node built-in
       # or package name left in one makes the browser refuse the chunk.
       - run: bun run --cwd apps/web check:client-imports
+      # The time each step of the inbound email conversion takes must follow
+      # the length of the message, on the runtime the server runs on.
+      - run: bun run --cwd apps/web check:email-html-growth
+      # The time it takes to read markdown into a document, and to write it
+      # back, must follow its length and stay under a bound at the longest a
+      # writer may send, on the runtime the server runs on.
+      - run: bun run --cwd apps/web check:markdown-growth
       - run: bun run --filter @quackback/web typecheck
       - run: bun run --cwd packages/widget typecheck
       - run: bun run --cwd packages/widget test
@@ -136,6 +166,9 @@ jobs:
     env:
       SECRET_KEY: e2e-smoke-secret-key-for-ci-only-at-least-32-chars
       BASE_URL: http://acme.localhost:3000
+      # Opens the test-only seams (the widget host page at /e2e/widget); they
+      # also need the loopback BASE_URL above.
+      E2E_HARNESS: '1'
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -207,6 +240,7 @@ jobs:
             tests/admin/inbox.spec.ts \
             tests/admin/workflows.spec.ts \
             tests/public/portal-support.spec.ts \
+            tests/public/handoff-links.spec.ts \
             tests/widget/messenger.spec.ts \
             tests/widget/surfaces.spec.ts \
             tests/widget/identified.spec.ts \
@@ -373,6 +407,9 @@ jobs:
     env:
       SECRET_KEY: e2e-full-secret-key-for-ci-only-at-least-32-chars
       BASE_URL: http://acme.localhost:3000
+      # Opens the test-only seams (the widget host page at /e2e/widget); they
+      # also need the loopback BASE_URL above.
+      E2E_HARNESS: '1'
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -507,6 +544,9 @@ jobs:
     env:
       SECRET_KEY: e2e-full-secret-key-for-ci-only-at-least-32-chars
       BASE_URL: http://acme.localhost:3000
+      # Opens the test-only seams (the widget host page at /e2e/widget); they
+      # also need the loopback BASE_URL above.
+      E2E_HARNESS: '1'
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -702,7 +742,7 @@ jobs:
             echo 'Label run-support-e2e is set.'
             exit 0
           fi
-          support_paths='^(apps/web/src/lib/server/domains/(conversation|conversation-attributes|conversation-views|tickets|inbox|sla|office-hours|notifications|teams|macros|workflows|assistant|subscriptions|channel-accounts|channels)/|apps/web/src/lib/server/(realtime|events|jobs|email|e2e-harness)/|apps/web/src/routes/(admin/inbox|admin/tickets|_portal/support|widget|api/widget|api/chat|api/e2e|api/v1/conversations|api/v1/tickets)|apps/web/src/components/(admin/inbox|conversation|widget|notifications)/|apps/web/e2e/(support|tests/support|scripts)/|apps/web/playwright[.]support[.]config[.]ts|packages/(email|widget)/|[.]github/workflows/ci[.]yml)'
+          support_paths='^(apps/web/src/lib/server/domains/(conversation|conversation-attributes|conversation-views|tickets|inbox|sla|office-hours|notifications|teams|macros|workflows|assistant|subscriptions|channel-accounts|channels)/|apps/web/src/lib/server/(realtime|events|jobs|email|e2e-harness)/|apps/web/src/routes/(admin/inbox|admin/tickets|_portal/support|widget|api/widget|api/chat|api/e2e|api/v1/conversations|api/v1/tickets)|apps/web/src/components/(admin/inbox|conversation|widget|notifications)/|apps/web/e2e/(support|tests/support|scripts)/|apps/web/playwright[.](support|workflow-recovery)[.]config[.]ts|packages/(email|widget)/|[.]github/workflows/ci[.]yml)'
           # Three dots: what this branch changed since it left main, not what
           # main changed since.
           changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
@@ -886,7 +926,7 @@ jobs:
     needs: support-changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.support-changes.outputs.support == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -944,6 +984,11 @@ jobs:
           if ! timeout 90 ./node_modules/.bin/playwright install-deps chromium; then
             echo '::warning::playwright install-deps timed out or failed; continuing with browser-only install'
           fi
+      # The recovery suite owns and kills its own app process. Run it before
+      # the normal support suite switches off synchronous commits for speed.
+      - name: Exercise workflow recovery across app restarts
+        working-directory: apps/web
+        run: bun run test:e2e:workflows --global-timeout=300000
       - name: Run support @isolated
         working-directory: apps/web
         env:
@@ -951,9 +996,12 @@ jobs:
           FULL_RUN: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
         run: |
           tier=(--grep '@isolated.*@(smoke|core)|@(smoke|core).*@isolated')
-          if [ "$FULL_RUN" = 'true' ]; then tier=(--grep @isolated); fi
+          # The full run also sweeps every translated admin page in all
+          # thirteen languages (about 9 minutes on one worker).
+          limit=1200000
+          if [ "$FULL_RUN" = 'true' ]; then tier=(--grep @isolated); limit=1800000; fi
           ./node_modules/.bin/playwright test -c playwright.support.config.ts \
-            "${tier[@]}" --grep-invert @quarantine --workers=1 --pass-with-no-tests --global-timeout=1200000
+            "${tier[@]}" --grep-invert @quarantine --workers=1 --pass-with-no-tests --global-timeout=$limit
       - name: Server log
         if: failure()
         run: tail -n 300 apps/web/e2e/.auth/support/app.log || true

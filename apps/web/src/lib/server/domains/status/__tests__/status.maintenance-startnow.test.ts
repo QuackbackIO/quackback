@@ -16,7 +16,7 @@ const mockIncidentFindFirst = vi.fn()
 const mockIncidentComponentsFindMany = vi.fn()
 const mockIncidentUpdateSet = vi.fn()
 const mockUpdatesInsertValues = vi.fn()
-const mockReconcileComponentStatus = vi.fn()
+const mockRecompute = vi.fn()
 const mockDispatchStatusEvent = vi.fn().mockResolvedValue(undefined)
 const mockScheduleDispatch = vi.fn()
 const mockCancelScheduledDispatch = vi.fn()
@@ -58,13 +58,17 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
   return { ...(await importOriginal<typeof import('@/lib/server/db')>()), db }
 })
 
+vi.mock('../status.recompute', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../status.recompute')>()),
+  recompute: (...args: unknown[]) => mockRecompute(...args),
+  // The batch form recomputes each component in id order through the single one.
+  recomputeComponents: async (ids: Iterable<string>, ...rest: unknown[]) => {
+    for (const id of [...new Set(ids)].sort()) await mockRecompute(id, ...rest)
+  },
+}))
+
 vi.mock('../status.components', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../status.components')>()),
-  reconcileComponentStatus: (...args: unknown[]) => mockReconcileComponentStatus(...args),
-  // The batch form recomputes each component in id order through the single one.
-  reconcileComponentStatuses: async (ids: Iterable<string>, ...rest: unknown[]) => {
-    for (const id of [...new Set(ids)].sort()) await mockReconcileComponentStatus(id, ...rest)
-  },
   writeStatusEvent: (...args: unknown[]) => {
     // Status events are written on the change's own transaction.
     expect((args[3] as { isTransaction?: boolean }).isTransaction).toBe(true)
@@ -106,7 +110,7 @@ beforeEach(() => {
   mockIncidentComponentsFindMany.mockResolvedValue([
     { incidentId: INCIDENT_ID, componentId: COMPONENT_ID, componentStatus: 'under_maintenance' },
   ])
-  mockReconcileComponentStatus.mockResolvedValue(undefined)
+  mockRecompute.mockResolvedValue(undefined)
   mockScheduleDispatch.mockResolvedValue(undefined)
   mockCancelScheduledDispatch.mockResolvedValue(undefined)
 })
@@ -158,13 +162,11 @@ describe('startMaintenanceNow', () => {
       expect(w).not.toHaveProperty('scheduledEndAt')
     }
 
-    // The window actually started: component reconcile + the timeline entry.
-    expect(mockReconcileComponentStatus).toHaveBeenCalledWith(
-      COMPONENT_ID,
-      'maintenance',
-      INCIDENT_ID,
-      expect.anything()
-    )
+    // The window actually started: component recompute + the timeline entry.
+    expect(mockRecompute).toHaveBeenCalledWith(COMPONENT_ID, expect.anything(), {
+      source: 'maintenance',
+      incidentId: INCIDENT_ID,
+    })
     expect(mockUpdatesInsertValues).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'in_progress' })
     )

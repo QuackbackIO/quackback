@@ -21,6 +21,7 @@ describe('customer empty-state copy', () => {
   )
 
   it.each(catalogs)('%s ends the comment empty states with a full stop', (_locale, catalog) => {
-    for (const key of KEYS) expect(catalog[key], key).toMatch(/[.。]$/)
+    // Chinese and Japanese end a sentence with 。, Urdu with ۔, Hindi and Bengali with ।.
+    for (const key of KEYS) expect(catalog[key], key).toMatch(/[.。۔।]$/)
   })
 })

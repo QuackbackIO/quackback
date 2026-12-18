@@ -55,13 +55,16 @@ const fixture = await createDbTestFixture({
 
 const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
-/** A teammate who has signed in, so they can be added back to the team later. */
+/** A teammate who has signed in with a verified email, so they can be added back to the team later. */
 async function seedTeammate(role: 'admin' | 'member') {
   const userId = createId('user') as UserId
   const principalId = createId('principal') as PrincipalId
-  await testDb
-    .insert(user)
-    .values({ id: userId, name: `Teammate ${role}`, email: `departure-${suffix()}@example.com` })
+  await testDb.insert(user).values({
+    id: userId,
+    name: `Teammate ${role}`,
+    email: `departure-${suffix()}@example.com`,
+    emailVerified: true,
+  })
   await testDb
     .insert(principal)
     .values({ id: principalId, userId, role, type: 'user', createdAt: new Date() })

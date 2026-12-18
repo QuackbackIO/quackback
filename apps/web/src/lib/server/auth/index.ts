@@ -522,6 +522,10 @@ async function createAuth() {
       additionalFields: {
         locale: { type: 'string', required: false, input: false },
         imageKey: { type: 'string', required: false, input: false },
+        // The language the person chose in Preferences. Carried on the
+        // session's user so every page reads it with the session, no read
+        // of its own; written only by the Preferences server function.
+        preferredLanguage: { type: 'string', required: false, input: false },
       },
     },
 
@@ -535,16 +539,36 @@ async function createAuth() {
         await sendPasswordResetLink(user, url)
       },
       resetPasswordTokenExpiresIn: 60 * 60 * 24, // 24 hours
+      // A reset ends every session the account holds: whoever was signed in
+      // with the old password is signed out, on every device.
+      revokeSessionsOnPasswordReset: true,
       // Completing a reset proves inbox ownership (the user received and
       // used the emailed token), so mark the email verified. Password
       // signup never verifies otherwise, and an unverified local user is
       // blocked from linking OAuth/OIDC providers into their account.
+      //
+      // For an address that was not verified, the reset is its first proof.
+      // Provider links and sessions from before it go in the same write that
+      // marks it verified; the password stays, since the reset just set it.
+      // `user` is the account as it stood before the reset.
       async onPasswordReset({ user }) {
         if (!user.emailVerified) {
-          await db
-            .update(userTable)
-            .set({ emailVerified: true, updatedAt: new Date() })
-            .where(eq(userTable.id, user.id as UserId))
+          const { clearUnprovenAccess } = await import('./clear-unproven-access')
+          await db.transaction(async (tx) => {
+            await clearUnprovenAccess(tx, user.id as UserId, { keepCredential: true })
+            await tx
+              .update(userTable)
+              .set({ emailVerified: true, updatedAt: new Date() })
+              .where(eq(userTable.id, user.id as UserId))
+          })
+          const { reevaluateSegmentsForPerson } =
+            await import('@/lib/server/domains/segments/segment-person-change')
+          await reevaluateSegmentsForPerson(
+            { userId: user.id as UserId },
+            // The provider links just removed change the sign-up source.
+            ['email_verified', 'signup_source'],
+            'password_reset'
+          )
         }
       },
     },
@@ -663,8 +687,55 @@ async function createAuth() {
                 ensureAutoSubscribed(createdPrincipal.id as PrincipalId).catch((err) =>
                   logSettingsReadError(log, err, 'failed to auto-subscribe to changelog on signup')
                 )
+                // `ensurePrincipalForUser` has already re-evaluated the new
+                // person's dynamic segments (an email domain, say), so a
+                // portal one of them opens is open on this first visit.
               }
             }
+          },
+        },
+        update: {
+          /**
+           * Better Auth's own user writes: email verification, a changed
+           * email, a renamed account, two-factor. The hook gets the updated
+           * row but not what changed, so it re-evaluates the segments that
+           * read any field Better Auth can change. It runs after the commit,
+           * and none of these writes happen on an ordinary sign-in.
+           */
+          after: async (updated) => {
+            const { reevaluateSegmentsForPerson } =
+              await import('@/lib/server/domains/segments/segment-person-change')
+            await reevaluateSegmentsForPerson(
+              { userId: updated.id as UserId },
+              ['email', 'email_verified', 'name'],
+              'auth_update'
+            )
+          },
+        },
+      },
+      account: {
+        // A sign-up source rule reads a person's earliest account, so linking
+        // or unlinking a provider can change what they match.
+        create: {
+          after: async (linked) => {
+            const { reevaluateSegmentsForPerson } =
+              await import('@/lib/server/domains/segments/segment-person-change')
+            await reevaluateSegmentsForPerson(
+              { userId: linked.userId as UserId },
+              ['signup_source'],
+              'account_link'
+            )
+          },
+        },
+        delete: {
+          after: async (unlinked) => {
+            const { reevaluateSegmentsForPerson } =
+              await import('@/lib/server/domains/segments/segment-person-change')
+            await reevaluateSegmentsForPerson(
+              { userId: unlinked.userId as UserId },
+              ['signup_source'],
+              'account_unlink'
+            )
           },
         },
       },

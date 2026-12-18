@@ -54,6 +54,19 @@ export const ReorderIdsOpenSchema = z.object({ ids: z.array(z.string()) })
 /** Plain 1–50-char display name shared by the taxonomy create/update shapes. */
 export const TaxonomyNameSchema = z.string().min(1).max(50)
 
+/** The largest whole number a 32-bit integer column holds. */
+export const INT4_MAX = 2_147_483_647
+
+/** A whole number, of either sign, that an integer column holds. */
+export const Int4Schema = z
+  .number()
+  .int()
+  .min(-INT4_MAX - 1)
+  .max(INT4_MAX)
+
+/** A display-order position: a whole number from 0 that an integer column holds. */
+export const PositionSchema = z.number().int().min(0).max(INT4_MAX)
+
 /** Optional `limit` query param (`1–100`, `0` rejected) for cursor pages. */
 export const PageLimitSchema = z.number().int().positive().max(100).optional()
 

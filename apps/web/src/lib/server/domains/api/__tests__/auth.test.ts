@@ -281,6 +281,8 @@ describe('API Auth', () => {
         role: 'member',
         type: 'service',
         authMethod: 'api_key',
+        // A personal key: its row keeps only the tier.
+        principalId: null,
       })
     })
 

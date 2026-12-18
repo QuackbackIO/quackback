@@ -9,8 +9,9 @@
  *
  * Actions run under a service actor with admin authority — a workflow is
  * admin-configured automation acting on the workspace's behalf, mirroring the
- * full-API-key service principal. Each action is best-effort (a failure is logged
- * to the timeline and the run continues) so one bad action never strands a run.
+ * full-API-key service principal. A failed action is logged on the timeline.
+ * Once a non-idempotent action may have run, interrupt on failure to avoid
+ * replaying a message or webhook.
  */
 import {
   db,
@@ -20,6 +21,10 @@ import {
   inArray,
   sql,
   workflowRuns,
+  workflows,
+  isNull,
+  conversations,
+  type Transaction,
   type Workflow,
   type WorkflowRun,
   type WorkflowRunState,
@@ -32,11 +37,17 @@ import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.se
 import { runWithAuditAttribution, workflowAttribution } from '@/lib/server/audit/attribution'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { applyAction, type ResolvedBlockDeps } from './action.executor'
-import { walkWorkflow, type WorkflowGraph, type WalkResult } from './graph'
-import type { ConditionContext, BlockAnswer, AssistantOutcome } from './condition.evaluator'
+import { walkWorkflow, type WorkflowGraph, type WalkResult } from '@/lib/shared/workflows/graph'
+import type {
+  ConditionContext,
+  BlockAnswer,
+  AssistantOutcome,
+} from '@/lib/shared/workflows/condition.evaluator'
 import { getWorkflow } from './workflow.service'
 import { resolveConditionContext } from './condition.context'
 import { resolveWorkflowVariables } from './workflow-variables'
+import { resolveCustomerLanguage, workflowMessagesTranslate } from './workflow-translation-language'
+import type { DispatchProgress } from './workflow-dispatch-progress'
 import { logRunEvent } from './workflow-run-events'
 import { AUTOMATION_PERMISSIONS } from './workflow-actor-permissions'
 import { ensureAssistantPrincipal } from '@/lib/server/domains/assistant/assistant.principal'
@@ -47,7 +58,11 @@ import {
   type InputWaitCursor,
   type WaitKind,
 } from './workflow-wait-queue'
-import { hasFrequencyCap, claimFrequencyCapSlot } from './dispatcher.guards'
+import {
+  hasFrequencyCap,
+  claimFrequencyCapSlot,
+  findWaitingCustomerFacingRun,
+} from './dispatcher.guards'
 import { getWorkflowAbandonedAutoCloseSettings } from '@/lib/server/domains/settings/settings.workflows'
 
 const log = logger.child({ component: 'workflow-engine' })
@@ -105,17 +120,70 @@ async function currentRun(runId: WorkflowRun['id']): Promise<WorkflowRun | null>
  */
 export async function settleRunning(
   runId: WorkflowRun['id'],
-  patch: { state: WorkflowRunState; endedAt?: Date; cursor?: Record<string, unknown> }
+  patch: { state: WorkflowRunState; endedAt?: Date; cursor?: Record<string, unknown> },
+  expectedCursor?: WorkflowRun['cursor']
 ): Promise<WorkflowRun | null> {
   const [settled] = await db
     .update(workflowRuns)
     .set(patch)
-    .where(and(eq(workflowRuns.id, runId), eq(workflowRuns.state, 'running')))
+    .where(
+      and(
+        eq(workflowRuns.id, runId),
+        eq(workflowRuns.state, 'running'),
+        // An old sweep must not interrupt a newer claim of the same run.
+        expectedCursor && eq(workflowRuns.cursor, expectedCursor)
+      )
+    )
     .returning()
   return settled ?? null
 }
 
+/** Resolve the first segment against the event snapshot, before any sibling acts. */
+export function planWorkflow(
+  workflow: Workflow,
+  ctx: ConditionContext,
+  progress?: DispatchProgress
+): WalkResult | null {
+  const plan = walkWorkflow(
+    readGraph(workflow.graph),
+    ctx,
+    undefined,
+    undefined,
+    progress?.decideFor(workflow.id)
+  )
+  return plan.actions.length || plan.status === 'waiting' ? plan : null
+}
+
+/** Resolve variables, sender and translation once for all blocks in a segment. */
+async function prepareBlocks(
+  plan: WalkResult,
+  workflow: Workflow,
+  conversationId: ConversationId,
+  autoTranslate: boolean
+): Promise<ResolvedBlockDeps | undefined> {
+  if (!plan.actions.some((a) => a.type === 'send_block')) return undefined
+  const [variables, assistant, language] = await Promise.all([
+    resolveWorkflowVariables(conversationId),
+    ensureAssistantPrincipal(),
+    autoTranslate ? resolveCustomerLanguage(conversationId) : null,
+  ])
+  return {
+    variables,
+    assistant,
+    translation: language?.translate
+      ? {
+          workflowId: workflow.id,
+          sourceLocale: language.mainLanguage,
+          targetLocale: language.locale,
+        }
+      : null,
+  }
+}
+
 export interface RunWorkflowOptions {
+  progress?: DispatchProgress
+  /** A background plan prepared from this workflow and the same context. */
+  plan?: WalkResult
   conversationId: ConversationId
   /** The person the run acts on, for per-person frequency caps. */
   subjectPrincipalId?: PrincipalId | null
@@ -162,12 +230,14 @@ export async function runWorkflow(
 ): Promise<WorkflowRun | null> {
   // Paused after the plan limits grace: no run starts, by trigger or by hand.
   if (await isFeaturePaused('workflows')) return null
-  const graph = readGraph(workflow.graph)
-  const plan = walkWorkflow(graph, ctx)
-  if (plan.actions.length === 0 && plan.status !== 'waiting') {
-    return null
-  }
+  const plan = opts.plan ?? planWorkflow(workflow, ctx)
+  if (!plan) return null
 
+  // Read before the run's transaction, which holds the only pooled connection.
+  const autoTranslate = await workflowMessagesTranslate()
+  // A failed lookup has sent nothing. Leave the job free to retry, without
+  // consuming a frequency-cap slot or the customer's exclusive run.
+  const blocks = await prepareBlocks(plan, workflow, opts.conversationId, autoTranslate)
   const subjectPrincipalId = opts.subjectPrincipalId ?? null
   const gateOnFrequencyCap = subjectPrincipalId !== null && hasFrequencyCap(workflow)
 
@@ -189,6 +259,8 @@ export async function runWorkflow(
           subjectPrincipalId,
           state: 'running',
           customerFacing: workflow.class === 'customer_facing',
+          // Fixed for this run (see WaitCursor.autoTranslate).
+          cursor: autoTranslate ? { autoTranslate: true } : {},
           // Pin the run to the graph as it exists right now. A resume later
           // walks this snapshot, not whatever the workflow has become by then
           // (see resumeWorkflowRun); it is identical to the live graph at this
@@ -198,6 +270,7 @@ export async function runWorkflow(
         .returning()
       // Same transaction as the run insert (see doc comment above) — not a
       // separate call after commit.
+      await opts.progress?.recordStart(tx, workflow)
       await logRunEvent(inserted.id, workflow.id, subjectPrincipalId, 'started', tx)
       return inserted
     })
@@ -211,11 +284,24 @@ export async function runWorkflow(
   }
   if (!run) return null // frequency cap denied on the authoritative re-check
 
-  return applyPlanAndSettle(run, workflow, plan, opts.conversationId, subjectPrincipalId, ctx)
+  return applyPlanAndSettle(
+    run,
+    workflow,
+    plan,
+    opts.conversationId,
+    subjectPrincipalId,
+    ctx,
+    { started: false },
+    blocks
+  )
 }
 
+// Shared by all continuations of a single claim, including an immediately
+// declined assistant handoff and an already answered rating.
+type EffectState = { started: boolean }
+
 /**
- * Run the actions of a walk plan (best-effort) then settle the run: on a wait,
+ * Run the actions of a walk plan then settle the run. On a wait,
  * persist the resume cursor and, for a timer wait, schedule the durable timer;
  * else mark it done. Shared by a fresh run and a resumed one.
  *
@@ -245,13 +331,42 @@ function applyPlanAndSettle(
   plan: WalkResult,
   conversationId: ConversationId,
   subjectPrincipalId: PrincipalId | null,
-  ctx: ConditionContext
+  ctx: ConditionContext,
+  effects: EffectState,
+  blocks?: ResolvedBlockDeps
 ): Promise<WorkflowRun | null> {
   // A run's actions are the workflow's changes, attributed to it by name, not
   // to whatever request or job happened to start or resume it.
-  return runWithAuditAttribution(workflowAttribution(workflow), () =>
-    runPlanAndSettle(run, workflow, plan, conversationId, subjectPrincipalId, ctx)
-  )
+  return runWithAuditAttribution(workflowAttribution(workflow), async () => {
+    try {
+      return await runPlanAndSettle(
+        run,
+        workflow,
+        plan,
+        conversationId,
+        subjectPrincipalId,
+        ctx,
+        effects,
+        blocks
+      )
+    } catch (err) {
+      if (!effects.started) throw err
+      log.error(
+        { err, workflowId: workflow.id, runId: run.id },
+        'Workflow failed after an action may have committed'
+      )
+      // Only end this claim. A newer wait may have committed before an
+      // error writing the timeline or scheduling its timer.
+      const interrupted = await settleRunning(
+        run.id,
+        { state: 'interrupted', endedAt: new Date() },
+        run.cursor
+      )
+      if (!interrupted) throw err
+      await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'resume_failed_after_side_effects')
+      return interrupted
+    }
+  })
 }
 
 async function runPlanAndSettle(
@@ -260,7 +375,9 @@ async function runPlanAndSettle(
   plan: WalkResult,
   conversationId: ConversationId,
   subjectPrincipalId: PrincipalId | null,
-  ctx: ConditionContext
+  ctx: ConditionContext,
+  effects: EffectState,
+  blocks?: ResolvedBlockDeps
 ): Promise<WorkflowRun | null> {
   const actor = workflowActor()
   // Set only when a send_block action posts a message — the one block kind
@@ -271,40 +388,11 @@ async function runPlanAndSettle(
   // The interactive block the plan would park on posted nothing (a declined
   // csat ask): nothing will ever answer it.
   let parkedBlockSkipped = false
-  // Once a non-idempotent action starts, a later failure must interrupt the
-  // run instead of reverting to its old cursor and replaying customer-visible
-  // work. Set before execution because an action may commit and then throw.
-  let sideEffectExecutedOnce = false
 
-  // Per-plan resolution (SF8 perf fix), mirroring the resolve-once
-  // ConditionContext pattern the walk itself already uses: a plan with N
-  // chained send_block actions (message, then buttons, ...) previously paid
-  // ~3N queries (ensureAssistantPrincipal + resolveWorkflowVariables's own
-  // two reads, all re-run per action inside sendBlock). Resolved at most once
-  // when the plan has a send_block to feed; a plan with none pays nothing
-  // extra, same as before. A failure here
-  // propagates uncaught, same policy as resolveConditionContext's own reads:
-  // by the time a plan exists, this conversation is known to exist (the walk
-  // itself already required it), so a failure resolving these is a genuine
-  // error, not a normal "nothing to send".
-  let deps: ResolvedBlockDeps | undefined
-  async function ensureDeps(): Promise<ResolvedBlockDeps> {
-    if (!deps) {
-      const [variables, assistant] = await Promise.all([
-        resolveWorkflowVariables(conversationId),
-        ensureAssistantPrincipal(),
-      ])
-      deps = { variables, assistant }
-    }
-    return deps
-  }
-
-  try {
-    const resolvedBlockDeps: ResolvedBlockDeps | undefined = plan.actions.some(
-      (a) => a.type === 'send_block'
-    )
-      ? await ensureDeps()
-      : undefined
+  const autoTranslate = readCursor(run).autoTranslate === true
+  if (plan.actions.length) {
+    const resolvedBlockDeps =
+      blocks ?? (await prepareBlocks(plan, workflow, conversationId, autoTranslate))
     for (const action of plan.actions) {
       try {
         if (
@@ -316,7 +404,8 @@ async function runPlanAndSettle(
             'let_assistant_answer',
           ].includes(action.type)
         ) {
-          sideEffectExecutedOnce = true
+          // Mark before the call, which may commit and then throw.
+          effects.started = true
         }
         const actionActor =
           action.type === 'record_csat'
@@ -341,30 +430,9 @@ async function runPlanAndSettle(
       } catch (err) {
         log.error({ err, action: action.type, workflowId: workflow.id }, 'workflow action failed')
         await logRunEvent(run.id, workflow.id, subjectPrincipalId, `action_failed:${action.type}`)
-        if (sideEffectExecutedOnce) {
-          await logRunEvent(
-            run.id,
-            workflow.id,
-            subjectPrincipalId,
-            'resume_failed_after_side_effects'
-          )
-          const interrupted = await settleRunning(run.id, {
-            state: 'interrupted',
-            endedAt: new Date(),
-          })
-          return interrupted ?? (await currentRun(run.id))
-        }
+        if (effects.started) throw err
       }
     }
-  } catch (err) {
-    if (!sideEffectExecutedOnce) throw err
-    log.error(
-      { err, workflowId: workflow.id, runId: run.id },
-      'workflow resume failed after a side effect may have committed; stopping the run instead of risking a replay'
-    )
-    await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'resume_failed_after_side_effects')
-    const interrupted = await settleRunning(run.id, { state: 'interrupted', endedAt: new Date() })
-    return interrupted ?? (await currentRun(run.id))
   }
 
   if (
@@ -374,32 +442,62 @@ async function runPlanAndSettle(
     plan.resumeNodeId
   ) {
     const next = walkWorkflow(
-      readGraph(workflow.graph),
+      readGraph(run.graph ?? workflow.graph),
       { ...ctx, assistantOutcome: 'escalated' },
-      plan.resumeNodeId
+      plan
     )
-    return runPlanAndSettle(run, workflow, next, conversationId, subjectPrincipalId, {
-      ...ctx,
-      assistantOutcome: 'escalated',
-    })
+    return runPlanAndSettle(
+      run,
+      workflow,
+      next,
+      conversationId,
+      subjectPrincipalId,
+      {
+        ...ctx,
+        assistantOutcome: 'escalated',
+      },
+      effects
+    )
   }
 
-  // A skipped ask ends its step without an answer. Its outgoing paths all
-  // hang off an answer (a request_csat branches on the rating), so the run
-  // ends here rather than parking: a park would hold the conversation's
-  // customer-facing lock until it expired, waiting on a question nobody saw.
+  // A skipped ask posted nothing. A csat step on a closed conversation was
+  // skipped because this close was already asked (by the closing message, one
+  // ask per close) or is already rated: it still branches on the rating,
+  // taking the one on file now, or waiting for this close's rating however it
+  // arrives (watchesRating). Any other skipped ask (an open conversation, a
+  // non-csat block) ends the run: its paths hang off an answer nobody was
+  // asked for, and a park would hold the customer-facing lock until it expired.
+  let watchesRating = false
   if (parkedBlockSkipped) {
     await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'block_skipped')
-    const done = await settleRunning(run.id, { state: 'done', endedAt: new Date() })
-    if (!done) return currentRun(run.id)
-    await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'completed')
-    return done
+    const rating = plan.blockKind === 'csat' ? await readRatingOnFile(conversationId) : null
+    if (rating?.closed && rating.answer) {
+      return continueWithRating(
+        run,
+        workflow,
+        plan,
+        conversationId,
+        subjectPrincipalId,
+        ctx,
+        {
+          ...rating.answer,
+        },
+        effects
+      )
+    }
+    if (!rating?.closed) {
+      const done = await settleRunning(run.id, { state: 'done', endedAt: new Date() })
+      if (!done) return currentRun(run.id)
+      await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'completed')
+      return done
+    }
+    watchesRating = true
   }
 
   if (plan.status === 'waiting' && (plan.waitKind === 'input' || plan.waitKind === 'assistant')) {
     // Interactive block / let_assistant_answer park: no BullMQ timer for
     // either — resumed by event-trigger.ts on a matching structured reply
-    // ('input') or Quinn's own hand-off/close signal ('assistant'), never a
+    // ('input') or Quackback AI's own hand-off/close signal ('assistant'), never a
     // clock (see workflow-wait-queue.ts's WaitCursor doc for why the orphan
     // sweeper must never touch either of these). Only 'input' carries the
     // extra block-correlation fields; 'assistant' has nothing else to
@@ -407,7 +505,7 @@ async function runPlanAndSettle(
     const waitSeq = (readCursor(run).waitSeq ?? 0) + 1
     // Abandoned-journey auto-close (rides the sweeper's expiry pass,
     // workflow-sweep.ts): only an 'input' park is ever abandoned by the
-    // customer — an 'assistant' park ends via Quinn's own hand-off/close
+    // customer — an 'assistant' park ends via Quackback AI's own hand-off/close
     // signal, never customer silence, so it is never stamped with an
     // expiry regardless of this setting. Read once, only for an 'input'
     // park, so an 'assistant' park never pays for a settings lookup it
@@ -416,7 +514,7 @@ async function runPlanAndSettle(
       const autoClose = await getWorkflowAbandonedAutoCloseSettings()
       if (!autoClose.enabled) {
         // Assistant waits always get a default expiry so a declined/silent
-        // Quinn cannot hold the exclusive lock forever.
+        // Quackback AI cannot hold the exclusive lock forever.
         if (plan.waitKind === 'assistant') {
           return new Date(Date.now() + 10 * 60_000).toISOString()
         }
@@ -429,6 +527,7 @@ async function runPlanAndSettle(
         ? {
             waitKind: 'input',
             resumeNodeId: plan.resumeNodeId!,
+            visitedNodeIds: plan.visitedNodeIds,
             blockMessageId: blockMessageId ?? '',
             blockKind: plan.blockKind!,
             allowTypingInterrupt: plan.allowTypingInterrupt ?? false,
@@ -436,14 +535,18 @@ async function runPlanAndSettle(
             waitSeconds: 0,
             waitSeq,
             waitStartedAt: new Date().toISOString(),
+            ...(watchesRating ? { watchesRating: true } : {}),
+            ...(autoTranslate ? { autoTranslate: true } : {}),
           }
         : {
             waitKind: 'assistant',
             resumeNodeId: plan.resumeNodeId!,
+            visitedNodeIds: plan.visitedNodeIds,
             waitSeconds: 0,
             waitSeq,
             waitStartedAt: new Date().toISOString(),
             expiresAt,
+            ...(autoTranslate ? { autoTranslate: true } : {}),
           }
     const waiting = await settleRunning(run.id, {
       state: 'waiting',
@@ -451,6 +554,18 @@ async function runPlanAndSettle(
     })
     if (!waiting) return currentRun(run.id)
     await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'waiting')
+    if (watchesRating) {
+      // A rating that committed while this step decided raised its event
+      // before the park existed: read it again now the park is visible.
+      const late = await readRatingOnFile(conversationId)
+      if (late?.answer) {
+        const resumed = await resumeWorkflowRun(waiting.id, {
+          blockAnswer: late.answer,
+          expectedWaitSeq: waitSeq,
+        })
+        return resumed ?? (await currentRun(run.id))
+      }
+    }
     return waiting
   }
 
@@ -462,9 +577,11 @@ async function runPlanAndSettle(
     const cursor: WaitCursor = {
       waitKind: 'timer',
       resumeNodeId: plan.resumeNodeId ?? null,
+      visitedNodeIds: plan.visitedNodeIds,
       waitSeconds,
       waitSeq,
       waitStartedAt: new Date().toISOString(),
+      ...(autoTranslate ? { autoTranslate: true } : {}),
     }
     const waiting = await settleRunning(run.id, {
       state: 'waiting',
@@ -482,6 +599,93 @@ async function runPlanAndSettle(
   return done
 }
 
+/** The conversation's status and the rating on file, as a csat answer. */
+async function readRatingOnFile(
+  conversationId: ConversationId
+): Promise<{ closed: boolean; answer: Extract<BlockAnswer, { kind: 'csat' }> | null } | null> {
+  const [row] = await db
+    .select({
+      status: conversations.status,
+      rating: conversations.csatRating,
+      comment: conversations.csatComment,
+    })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .limit(1)
+  if (!row) return null
+  return {
+    closed: row.status === 'closed',
+    answer:
+      row.rating == null
+        ? null
+        : { kind: 'csat', rating: row.rating, ...(row.comment ? { comment: row.comment } : {}) },
+  }
+}
+
+/** Walk on from a csat step that did not ask, down the branch of `answer`. */
+function continueWithRating(
+  run: WorkflowRun,
+  workflow: Workflow,
+  plan: WalkResult,
+  conversationId: ConversationId,
+  subjectPrincipalId: PrincipalId | null,
+  ctx: ConditionContext,
+  answer: Extract<BlockAnswer, { kind: 'csat' }>,
+  effects: EffectState
+): Promise<WorkflowRun | null> {
+  const answered: ConditionContext = { ...ctx, blockAnswer: answer }
+  const next = walkWorkflow(readGraph(run.graph ?? workflow.graph), answered, plan)
+  return runPlanAndSettle(
+    run,
+    workflow,
+    next,
+    conversationId,
+    subjectPrincipalId,
+    answered,
+    effects
+  )
+}
+
+/**
+ * A rating was recorded on the conversation, however it arrived (the closing
+ * message's links, the rating page, the Messenger): resume the run whose csat
+ * step is waiting for it, down the branch the rating picks. Called from the
+ * conversation.csat_submitted event (event-trigger.ts).
+ *
+ * A step that did not ask (watchesRating, the closing message asked this close)
+ * takes any rating. A step that asked takes a rating given after it asked, so a
+ * rating from its own rating email's link answers it; an in-thread answer to
+ * its block resumes it from the reply too, and the claim lets only one win.
+ * Returns the resumed run, or null when nothing was waiting for a rating.
+ */
+export async function resumeRunWaitingOnRating(
+  conversationId: ConversationId,
+  rating: {
+    rating: number
+    comment?: string | null
+    submittedAt: Date
+    progress?: DispatchProgress
+  }
+): Promise<WorkflowRun | null> {
+  const run = await findWaitingCustomerFacingRun(conversationId)
+  if (!run) return null
+  const cursor = readCursor(run)
+  if (cursor.waitKind !== 'input' || cursor.blockKind !== 'csat') return null
+  if (!cursor.watchesRating) {
+    const askedAt = cursor.waitStartedAt ? new Date(cursor.waitStartedAt).getTime() : NaN
+    if (!(rating.submittedAt.getTime() >= askedAt)) return null
+  }
+  return resumeWorkflowRun(run.id, {
+    blockAnswer: {
+      kind: 'csat',
+      rating: rating.rating,
+      ...(rating.comment ? { comment: rating.comment } : {}),
+    },
+    expectedWaitSeq: cursor.waitSeq,
+    progress: rating.progress,
+  })
+}
+
 /** Settle a claimed run straight to a terminal state with no further actions
  *  (the vanished-workflow/paused-workflow/missing-cursor paths in
  *  resumeWorkflowRun). Guarded the same way as applyPlanAndSettle: a concurrent
@@ -494,117 +698,149 @@ async function settleTerminal(
   return settled ?? (await currentRun(run.id))
 }
 
+/** Resolve the next step while a crash can still leave this wait untouched. */
+async function prepareResume(
+  run: WorkflowRun,
+  opts?: { blockAnswer?: BlockAnswer; assistantOutcome?: AssistantOutcome }
+) {
+  const cursor = readCursor(run)
+  if (!cursor.resumeNodeId) return 'done' as const
+  if (!run.conversationId) return 'interrupted' as const
+  const workflow = await getWorkflow(run.workflowId)
+  if (workflow?.status !== 'live' || (await isFeaturePaused('workflows'))) {
+    return 'interrupted' as const
+  }
+
+  const ctx = await resolveConditionContext(run.conversationId, {
+    blockAnswer: opts?.blockAnswer,
+    assistantOutcome: opts?.assistantOutcome,
+  })
+  if (!ctx) return 'interrupted' as const
+
+  // Edits apply to new runs. This visitor continues on the original graph.
+  const plan = walkWorkflow(readGraph(run.graph), ctx, cursor)
+  const blocks = await prepareBlocks(
+    plan,
+    workflow,
+    run.conversationId,
+    cursor.autoTranslate === true
+  )
+  return { workflow, plan, conversationId: run.conversationId, ctx, blocks }
+}
+
 /**
- * Resume a waiting run when its timer fires (called by the wait worker). Claims
- * the run first with an atomic waiting -> running update: a run already claimed
- * by another attempt, interrupted by a reply/close, or already handled affects
- * zero rows there and resumes nothing. The claim also stamps `resumedAt` into
- * the cursor in the same update — the sweeper measures a resumed run's
- * staleness from it, and a timer can fire far later than its scheduled time
- * (queue backlog, worker downtime), so the wait's fire time alone under-reports
- * how recently the run actually became live.
+ * The timer, answer or assistant outcome has to match the parked step.
+ * Resolve its inputs before taking the wait. A worker killed during a lookup
+ * leaves no claim for a retry to mistake for a completed action. Preparation
+ * can race a visitor reply, a pause or another worker. Only a transaction
+ * that still sees the exact cursor may change the run or apply the plan.
  *
- * Only a successful claim goes on to load the workflow, condition context, and
- * resume node. The workflow row is loaded purely to gate on its current
- * status; the walk itself uses the run's own `graph` snapshot (stamped at
- * insert time by runWorkflow), never the workflow's live graph. Editing the
- * workflow, or deleting the resume node, while a run sits parked at a wait
- * must not change what a resumed run does: without the snapshot, a resume
- * would walk arbitrary new logic, or silently settle the run 'done' if the
- * resume node no longer exists. A paused (or otherwise non-live) workflow
- * does not act post-wait (pausing only stops new dispatches, not runs already
- * parked), except that a run parked at a successor-less wait had nothing
- * left to run and settles 'done' regardless of status. The original
- * triggering message is not available post-wait, so a post-wait message
- * condition sees none.
+ * Stamp resumedAt on the claim so a delayed timer gets its full stale-run
+ * grace period. A failed claim can return to the same wait until an action
+ * may have committed. After that, the stale-run sweep can release the slot
+ * without replaying a customer reply.
  *
- * Any throw after the claim reverts it (guarded, so a concurrent interrupt
- * still wins) and rethrows: without the revert, the retry's claim would match
- * zero rows (state is already 'running') and silently no-op, stranding the run
- * until the sweeper interrupts it — losing its post-wait actions. This same
- * atomic claim is what makes a blockAnswer resume retry-safe (Phase C, slice
- * C-1): a BullMQ-style retry, or event-trigger.ts racing a second matching
- * reply, both see the run already 'running' and no-op here exactly like a
- * timer-wait retry does.
- *
- * `opts.blockAnswer` (Phase C, slice C-1): threaded into the resume's
- * ConditionContext ONLY — never persisted — so the walker resuming an
- * interactive block node (graph.ts) can route/write the customer's answer.
- * `opts.assistantOutcome` (Phase C, slice C-6) is the same idea for a
- * `let_assistant_answer` park: threaded into the ConditionContext ONLY so the
- * walker can pick the escalated-vs-default edge. Only event-trigger.ts's
- * resume-vs-interrupt checks ever pass either; a timer-fired resume (the wait
- * worker) calls this with no opts, exactly as before.
+ * Only the condition context receives a block answer or assistant outcome.
+ * Neither is written to the cursor.
  */
 export async function resumeWorkflowRun(
   runId: WorkflowRun['id'],
   opts?: {
     blockAnswer?: BlockAnswer
     assistantOutcome?: AssistantOutcome
-    expectedWaitSeq?: number
+    /** null matches only a legacy wait with no sequence. */
+    expectedWaitSeq?: number | null
+    progress?: DispatchProgress
   }
 ): Promise<WorkflowRun | null> {
-  const claimFilters = [eq(workflowRuns.id, runId), eq(workflowRuns.state, 'waiting')]
-  if (opts?.expectedWaitSeq !== undefined) {
+  const kind: WaitKind = opts?.blockAnswer
+    ? 'input'
+    : opts?.assistantOutcome
+      ? 'assistant'
+      : 'timer'
+  const claimFilters = [
+    eq(workflowRuns.id, runId),
+    eq(workflowRuns.state, 'waiting'),
+    sql`coalesce(${workflowRuns.cursor}->>'waitKind', 'timer') = ${kind}`,
+  ]
+  if (opts?.expectedWaitSeq === null) {
+    claimFilters.push(sql`${workflowRuns.cursor}->>'waitSeq' IS NULL`)
+  } else if (opts?.expectedWaitSeq !== undefined) {
     claimFilters.push(sql`(${workflowRuns.cursor}->>'waitSeq')::int = ${opts.expectedWaitSeq}`)
   }
-  const [claimed] = await db
-    .update(workflowRuns)
-    .set({
-      state: 'running',
-      cursor: sql`coalesce(${workflowRuns.cursor}, '{}'::jsonb) || jsonb_build_object('resumedAt', ${new Date().toISOString()}::text)`,
-    })
+  const [waiting] = await db
+    .select()
+    .from(workflowRuns)
     .where(and(...claimFilters))
-    .returning()
-  if (!claimed) return null // already claimed / interrupted / handled
+  if (!waiting) return null
+  const prepared = await prepareResume(waiting, opts)
 
+  // Keep the transaction short. No variable lookups, network calls or
+  // message delivery under a row lock.
+  const claim = async (executor: typeof db | Transaction) => {
+    const [run] = await executor
+      .update(workflowRuns)
+      .set({
+        state: 'running',
+        cursor: sql`coalesce(${workflowRuns.cursor}, '{}'::jsonb) || jsonb_build_object('resumedAt', ${new Date().toISOString()}::text)`,
+      })
+      .where(and(...claimFilters, eq(workflowRuns.cursor, waiting.cursor)))
+      .returning()
+    if (!run) return []
+    if (typeof prepared === 'string') return [{ run, live: false }]
+
+    // A teammate may have paused the workflow during preparation, even
+    // while this transaction was waiting for the row.
+    const [live] = await executor
+      .select({ id: workflows.id })
+      .from(workflows)
+      .where(
+        and(
+          eq(workflows.id, run.workflowId),
+          eq(workflows.status, 'live'),
+          isNull(workflows.deletedAt)
+        )
+      )
+    return [{ run, live: !!live }]
+  }
+  // A blocked autocommit UPDATE can still take a wait after the worker
+  // disconnects. Require the worker to receive the claim and commit it.
+  // Dispatch jobs already do this alongside their progress receipt.
+  const [result] = await (opts?.progress
+    ? opts.progress.transition(runId, claim)
+    : db.transaction(claim))
+  if (!result) return null
+  const claimed = result.run
+
+  const effects = { started: false }
   try {
-    const resumeNodeId = readCursor(claimed).resumeNodeId ?? null
-    if (!resumeNodeId) {
-      // The wait had no successor: the run finished at the wait.
-      return await settleTerminal(claimed, 'done')
-    }
-
-    const workflow = claimed.conversationId ? await getWorkflow(claimed.workflowId) : null
-    if (workflow && workflow.status !== 'live') {
-      return await settleTerminal(claimed, 'interrupted')
-    }
-    // Paused after the plan limits grace: a run in flight stops at this step
-    // boundary, the same way it does for a workflow paused by hand.
-    if (await isFeaturePaused('workflows')) {
-      return await settleTerminal(claimed, 'interrupted')
-    }
-
-    const ctx = claimed.conversationId
-      ? await resolveConditionContext(claimed.conversationId, {
-          blockAnswer: opts?.blockAnswer,
-          assistantOutcome: opts?.assistantOutcome,
-        })
-      : null
-    if (!workflow || !claimed.conversationId || !ctx) {
-      // The workflow or conversation vanished while parked — settle it.
-      return await settleTerminal(claimed, 'interrupted')
-    }
-
-    // The pinned snapshot, not workflow.graph: the workflow row above is only
-    // consulted for its status (live/paused/gone), never re-walked. Editing
-    // the workflow, or deleting the resume node, while this run sat parked
-    // must not change what it does on resume.
-    const graph = readGraph(claimed.graph)
-    const plan = walkWorkflow(graph, ctx, resumeNodeId)
+    if (typeof prepared === 'string') return await settleTerminal(claimed, prepared)
+    if (!result.live) return await settleTerminal(claimed, 'interrupted')
     return await applyPlanAndSettle(
       claimed,
-      workflow,
-      plan,
-      claimed.conversationId,
+      prepared.workflow,
+      prepared.plan,
+      prepared.conversationId,
       claimed.subjectPrincipalId,
-      ctx
+      prepared.ctx,
+      effects,
+      prepared.blocks
     )
   } catch (err) {
-    await db
-      .update(workflowRuns)
-      .set({ state: 'waiting' })
-      .where(and(eq(workflowRuns.id, runId), eq(workflowRuns.state, 'running')))
+    if (effects.started) throw err
+    const release = (executor: typeof db | Transaction) =>
+      executor
+        .update(workflowRuns)
+        .set({ state: 'waiting' })
+        .where(
+          and(
+            eq(workflowRuns.id, runId),
+            eq(workflowRuns.state, 'running'),
+            eq(workflowRuns.cursor, claimed.cursor)
+          )
+        )
+        .returning({ id: workflowRuns.id })
+    await (opts?.progress ? opts.progress.transition(null, release) : release(db))
     throw err
   }
 }
@@ -621,7 +857,7 @@ export async function resumeWorkflowRun(
  * still exactly the right behavior:
  *
  *  - `excludeWaitKind` — event-trigger.ts passes `'assistant'` ONLY on a
- *    VISITOR message.created: a multi-turn conversation with Quinn is normal,
+ *    VISITOR message.created: a multi-turn conversation with Quackback AI is normal,
  *    so a visitor's message must never end a parked let_assistant_answer
  *    wait. A teammate message passes no exclusion (a human taking over ends
  *    the assistant's turn same as everything else); neither does a close (see
@@ -639,7 +875,11 @@ export async function resumeWorkflowRun(
  */
 export async function interruptWaitingRuns(
   conversationId: ConversationId,
-  opts?: { excludeRunId?: WorkflowRun['id']; excludeWaitKind?: WaitKind }
+  opts?: {
+    excludeRunId?: WorkflowRun['id']
+    excludeWaitKind?: WaitKind
+    progress?: DispatchProgress
+  }
 ): Promise<number> {
   const filters = [
     eq(workflowRuns.conversationId, conversationId),
@@ -651,10 +891,14 @@ export async function interruptWaitingRuns(
       sql`coalesce(${workflowRuns.cursor}->>'waitKind', 'timer') <> ${opts.excludeWaitKind}`
     )
   }
-  const interrupted = await db
-    .update(workflowRuns)
-    .set({ state: 'interrupted', endedAt: new Date() })
-    .where(and(...filters))
-    .returning({ id: workflowRuns.id })
+  const interrupt = (executor: typeof db | Transaction) =>
+    executor
+      .update(workflowRuns)
+      .set({ state: 'interrupted', endedAt: new Date() })
+      .where(and(...filters))
+      .returning({ id: workflowRuns.id })
+  const interrupted = await (opts?.progress
+    ? opts.progress.transition('handled', interrupt)
+    : interrupt(db))
   return interrupted.length
 }

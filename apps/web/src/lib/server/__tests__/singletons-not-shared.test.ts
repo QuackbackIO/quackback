@@ -133,6 +133,7 @@ describe('the readiness memo cannot go blind under pooled workspaces', () => {
       vi.doMock('@/lib/server/process-role', () => ({
         getProcessRole: () => 'web',
         shouldRunWorkers: () => false,
+        isRemoteProber: () => false,
       }))
       vi.doMock('@/lib/server/workspaces/registry', () => ({
         // Sync, returning the tagged-template `sql` — the shape the probe uses.
@@ -145,6 +146,9 @@ describe('the readiness memo cannot go blind under pooled workspaces', () => {
         // fallback connection, which is the branch that used to be the only one.
         getControlReadState: () => ({ lastOkAt: 0, lastErrorAt: 0, lastError: null }),
         probeControlDatabase: async () => {},
+        // A registry on one cluster: a pooled process without a fleet id is ready.
+        listActiveWorkspaces: async () => ({ workspaces: [], refused: [] }),
+        clustersOf: () => 1,
       }))
       const { handleReadinessProbe } = await import('@/routes/api/health.ready')
       const response = await handleReadinessProbe()

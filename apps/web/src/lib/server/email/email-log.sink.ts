@@ -1,15 +1,20 @@
 import {
   setDefaultFromResolver,
   setDefaultFromShared,
+  setEmailBrandingResolver,
   setEmailLogSink,
   setEmailPoweredByResolver,
+  setEmailPurposeGate,
   setSesTenantHooks,
+  getEmailProvider,
   type EmailLogSinkEntry,
+  type EmailPurposeId,
 } from '@quackback/email'
 import type { ConversationId, PostId, TicketId } from '@quackback/ids'
 import { db, emailLog } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import { bareMessageId } from './email-log.query'
+import { resolveWorkspaceEmailBranding } from './email-branding'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { isPooledTenancy } from '@/lib/server/workspaces/mode'
 
@@ -33,6 +38,7 @@ async function writeOutbound(entry: EmailLogSinkEntry): Promise<void> {
       conversationId: (entry.conversationId as ConversationId | null) ?? null,
       ticketId: (entry.ticketId as TicketId | null) ?? null,
       postId: (entry.postId as PostId | null) ?? null,
+      purpose: entry.purpose ?? null,
     })
   } catch (err) {
     log.warn({ err, email_type: entry.emailType, status: entry.status }, 'email log write failed')
@@ -40,6 +46,29 @@ async function writeOutbound(entry: EmailLogSinkEntry): Promise<void> {
 }
 
 let registered = false
+
+/**
+ * Log a send the workspace turned off before it was rendered (a broadcast is
+ * checked before its budget): skipped, with why, like the email package logs
+ * one it stops at the send.
+ */
+export async function recordSwitchedOffEmail(entry: {
+  emailType: string
+  to: string
+  purpose: EmailPurposeId
+}): Promise<void> {
+  await writeOutbound({
+    direction: 'outbound',
+    emailType: entry.emailType,
+    provider: getEmailProvider(),
+    to: entry.to,
+    subject: '',
+    status: 'skipped',
+    error: 'workspace_off',
+    billable: false,
+    purpose: entry.purpose,
+  })
+}
 
 export async function recordInboundEmailLog(entry: {
   emailType: string
@@ -82,6 +111,14 @@ export function ensureEmailLogSink(): void {
     const { getCloudConfig } = await import('@/lib/server/domains/settings/cloud/cloud.service')
     const { shouldShowPoweredBy } = await import('@/lib/server/domains/settings/cloud/powered-by')
     return shouldShowPoweredBy(await getCloudConfig())
+  })
+  setEmailBrandingResolver(resolveWorkspaceEmailBranding)
+  // The workspace's email switches, read again at delivery so a queued send
+  // for an email the workspace turned off does not go out.
+  setEmailPurposeGate(async (purpose) => {
+    const { isEmailPurposeOn } =
+      await import('@/lib/server/domains/settings/settings.email-switches')
+    return isEmailPurposeOn(purpose)
   })
   setDefaultFromResolver(() => getCurrentWorkspace()?.email.from ?? null)
   // A server shared by many workspaces never lends its own From name to one of

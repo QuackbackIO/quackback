@@ -1,5 +1,7 @@
 'use client'
 
+import { FormattedMessage } from 'react-intl'
+import { ArrowRightIcon } from '@heroicons/react/24/solid'
 import { Suspense } from 'react'
 import {
   Dialog,
@@ -20,6 +22,8 @@ interface AuthProviderCredentialsDialogProps {
   providerName: string
   fields: PlatformCredentialField[]
   helpUrl?: string
+  /** The provider is the workspace's last working sign-in method. */
+  isLastWorkingMethod?: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
 }
@@ -46,6 +50,7 @@ export function AuthProviderCredentialsDialog({
   providerName,
   fields,
   helpUrl,
+  isLastWorkingMethod,
   open,
   onOpenChange,
 }: AuthProviderCredentialsDialogProps) {
@@ -58,14 +63,32 @@ export function AuthProviderCredentialsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 p-0 sm:max-w-lg">
         <DialogHeader className="shrink-0 px-6 pt-6 pb-2">
-          <DialogTitle>Configure {providerName}</DialogTitle>
+          <DialogTitle>
+            <FormattedMessage
+              id="admin.settings.workspace.authProviderCredentialsDialog.configure"
+              defaultMessage={'Configure {provider}'}
+              values={{ provider: providerName }}
+            />
+          </DialogTitle>
           <DialogDescription>
-            Enter your {providerName} OAuth app credentials to enable sign-in.
+            <FormattedMessage
+              id="admin.settings.workspace.authProviderCredentialsDialog.enterCredentials"
+              defaultMessage={'Enter your {provider} OAuth app credentials to enable sign-in.'}
+              values={{ provider: providerName }}
+            />
             {helpUrl && (
               <>
                 {' '}
                 <a href={helpUrl} target="_blank" rel="noopener noreferrer" className={INLINE_LINK}>
-                  Open {providerName} developer console &rarr;
+                  <FormattedMessage
+                    id="admin.settings.workspace.authProviderCredentialsDialog.openConsole"
+                    defaultMessage={'Open {provider} developer console'}
+                    values={{ provider: providerName }}
+                  />
+                  <ArrowRightIcon
+                    aria-hidden="true"
+                    className="ms-1 inline size-3.5 rtl:-scale-x-100"
+                  />
                   <NewTabHint />
                 </a>
               </>
@@ -79,6 +102,7 @@ export function AuthProviderCredentialsDialog({
               providerId={providerId}
               providerName={providerName}
               fields={fields}
+              isLastWorkingMethod={isLastWorkingMethod}
               onSaved={() => onOpenChange(false)}
             />
           </Suspense>

@@ -62,10 +62,9 @@ export async function requestEmailSignin(opts: {
    */
   linkOrigin?: string
 }): Promise<void> {
-  // "Require SSO", in front of the mint. The link minted below is redeemed at
-  // `/magic-link/verify`, whose address travels inside the token, so the
-  // hook layer that enforces this for every other email path never sees it.
-  // Same rule and same owner-scoped fail-open as `hooks.before`.
+  // "Require SSO", in front of the mint, so nothing is mailed that the verify
+  // side (`handleMagicLinkVerifySsoGate`) would refuse. Same rule and same
+  // owner-scoped fail-open as `hooks.before`.
   const { loadSsoDomains } = await import('./sso-managed-email')
   const { isHardBound } = await import('./auth-restrictions')
   const { providers, registered } = await loadSsoDomains()
@@ -97,12 +96,14 @@ export async function requestEmailSignin(opts: {
   const { db } = await import('@/lib/server/db')
   const { isEmailConfigured, sendMagicLinkEmail, sendSignupNotAllowedEmail } =
     await import('@quackback/email')
-  const { getEmailSafeUrl } = await import('@/lib/server/storage/s3')
 
   // Read before the branch, not inside it: both outcomes mail something, and
-  // both mail it with this workspace's branding.
-  const settings = await db.query.settings.findFirst({ columns: { name: true, logoKey: true } })
-  const logoUrl = getEmailSafeUrl(settings?.logoKey) ?? undefined
+  // both name this workspace. The logo comes with the email branding.
+  const settings = await db.query.settings.findFirst({ columns: { name: true } })
+  // The account's own language when the address has one, else the main
+  // language. Read for both outcomes alike.
+  const { recipientEmailLocale } = await import('@/lib/server/email/email-locale')
+  const i18n = await recipientEmailLocale({ email: opts.email })
 
   // `openSignup`, in front of the mint rather than around it.
   //
@@ -130,8 +131,8 @@ export async function requestEmailSignin(opts: {
     if (!to) return
     await sendSignupNotAllowedEmail({
       to,
+      i18n,
       workspaceName: settings?.name ?? undefined,
-      logoUrl,
     })
     return
   }
@@ -194,9 +195,9 @@ export async function requestEmailSignin(opts: {
   const { sealedRecipient } = await import('@/lib/server/email/recipient')
   await sendMagicLinkEmail({
     to: sealedRecipient(minted),
+    i18n,
     signInUrl: minted.url,
     code: otp,
-    logoUrl,
     workspaceName: settings?.name ?? undefined,
   })
 }

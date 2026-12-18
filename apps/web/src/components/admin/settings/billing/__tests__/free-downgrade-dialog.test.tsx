@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -18,6 +19,7 @@ const { FreeDowngradeDialog } = await import('../free-downgrade-dialog')
 const OVER_LIMITS = {
   planName: 'Free',
   featuresDisabled: [],
+  featureKeysDisabled: [],
   info: [],
   issues: [
     {
@@ -32,7 +34,7 @@ const OVER_LIMITS = {
 }
 
 function renderDialog(onOpenChange = vi.fn()) {
-  render(
+  renderInEnglish(
     <QueryClientProvider client={new QueryClient()}>
       <FreeDowngradeDialog open onOpenChange={onOpenChange} cancelLabel="Back to plans" />
     </QueryClientProvider>
@@ -101,6 +103,7 @@ describe('FreeDowngradeDialog', () => {
     hoisted.preview.mockResolvedValue({
       ...OVER_LIMITS,
       featuresDisabled: ['Webhooks pause after 7 days.'],
+      featureKeysDisabled: ['webhooks'],
     })
     renderDialog()
     const link = await screen.findByRole('link', { name: 'Remove 2 boards' })

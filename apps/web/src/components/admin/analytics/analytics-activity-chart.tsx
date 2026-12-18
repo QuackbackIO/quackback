@@ -1,4 +1,6 @@
+import { useIntl } from 'react-intl'
 import { AnalyticsAreaChart } from './analytics-area-chart'
+import { METRICS } from './analytics-summary-cards'
 import type { MetricKey } from './analytics-summary-cards'
 
 interface ActivityChartProps {
@@ -6,16 +8,18 @@ interface ActivityChartProps {
   activeMetric: MetricKey
 }
 
-const CHART_BINDINGS: Record<MetricKey, { dataKey: string; metric: string; label: string }> = {
-  posts: { dataKey: 'posts', metric: 'posts', label: 'Posts' },
-  votes: { dataKey: 'votes', metric: 'votes', label: 'Votes' },
+const CHART_BINDINGS: Record<MetricKey, { dataKey: string; metric: string }> = {
+  posts: { dataKey: 'posts', metric: 'posts' },
+  votes: { dataKey: 'votes', metric: 'votes' },
   // The metric key is 'postComments' but the daily rows and the color token
   // are both named 'comments'.
-  postComments: { dataKey: 'comments', metric: 'comments', label: 'Comments' },
-  users: { dataKey: 'users', metric: 'users', label: 'Users' },
+  postComments: { dataKey: 'comments', metric: 'comments' },
+  users: { dataKey: 'users', metric: 'users' },
 }
 
 export function AnalyticsActivityChart({ dailyStats, activeMetric }: ActivityChartProps) {
-  const { dataKey, metric, label } = CHART_BINDINGS[activeMetric]
+  const intl = useIntl()
+  const { dataKey, metric } = CHART_BINDINGS[activeMetric]
+  const label = intl.formatMessage(METRICS.find((m) => m.key === activeMetric)!.label)
   return <AnalyticsAreaChart data={dailyStats} dataKey={dataKey} label={label} metric={metric} />
 }

@@ -1,5 +1,7 @@
 import { OAuthConnectionActions } from '@/components/admin/settings/integrations/oauth-connection-actions'
 import { getAsanaConnectUrl } from '@/integrations/asana/server/functions'
+import { useIntl } from 'react-intl'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
 
 interface AsanaConnectionActionsProps {
   integrationId?: string
@@ -10,6 +12,7 @@ export function AsanaConnectionActions({
   integrationId,
   isConnected,
 }: AsanaConnectionActionsProps) {
+  const intl = useIntl()
   return (
     <OAuthConnectionActions
       integrationId={integrationId}
@@ -17,7 +20,7 @@ export function AsanaConnectionActions({
       searchParamKey="asana"
       getConnectUrl={getAsanaConnectUrl}
       displayName="Asana"
-      disconnectDescription="This will remove the Asana integration and stop all task syncing. You can reconnect at any time."
+      disconnectDescription={disconnectDescription(intl, 'taskSyncing', 'Asana')}
     />
   )
 }

@@ -4,6 +4,7 @@
  * is worked out to read (expandTheme), and the colour picked is the one kept
  * and shown, with a line where it is drawn otherwise.
  */
+import type { IntlShape } from 'react-intl'
 import { tryCssColorToHex } from '@/lib/shared/theme'
 import { pickedColour } from '@/lib/shared/theme/base'
 import { luminance, type ColourMode, type ColourRole } from '@/lib/shared/theme/colour-setters'
@@ -21,61 +22,67 @@ export { hexOrNull, pickedHex } from '@/lib/shared/portal-customise/picked-hex'
 import { hexOrNull, pickedHex } from '@/lib/shared/portal-customise/picked-hex'
 
 /** Why a role's colour is drawn otherwise than picked, in one line; null when it is drawn as picked. */
-export function drawnNote(palette: Palette, role: ColourRole): string | null {
+export function drawnNote(intl: IntlShape, palette: Palette, role: ColourRole): string | null {
   if (role !== 'primary' && role !== 'foreground') return null
   const picked = hexOrNull(pickedColour(palette, role))
   const drawn = hexOrNull(palette[role])
   if (!picked || !drawn || picked === drawn) return null
   const darker = luminance(drawn) < luminance(picked)
-  if (role === 'primary')
-    return darker
-      ? 'Buttons are drawn a little deeper so their text reads.'
-      : 'Buttons are drawn lighter so they show on the page.'
-  return darker ? 'Text is drawn darker so it reads.' : 'Text is drawn lighter so it reads.'
+  return intl.formatMessage(
+    {
+      id: 'admin.settings.portal.colours.drawnNote',
+      defaultMessage:
+        '{note, select, primaryDarker {Buttons are drawn a little deeper so their text reads.} primaryLighter {Buttons are drawn lighter so they show on the page.} textDarker {Text is drawn darker so it reads.} other {Text is drawn lighter so it reads.}}',
+    },
+    {
+      note: `${role === 'primary' ? 'primary' : 'text'}${darker ? 'Darker' : 'Lighter'}`,
+    }
+  )
 }
 
 export interface Swatch {
+  /** The swatch's name as a key (`blue`, `brandInk`, `site`), which the picker words. */
   name: string
   hex: string
 }
 
 const MAIN: Swatch[] = [
-  { name: 'Blue', hex: '#2563eb' },
-  { name: 'Indigo', hex: '#4f46e5' },
-  { name: 'Violet', hex: '#7c3aed' },
-  { name: 'Pink', hex: '#db2777' },
-  { name: 'Red', hex: '#e11d48' },
-  { name: 'Orange', hex: '#ea580c' },
-  { name: 'Gold', hex: '#ca8a04' },
-  { name: 'Green', hex: '#0e7c66' },
-  { name: 'Teal', hex: '#0f766e' },
-  { name: 'Black', hex: '#171717' },
+  { name: 'blue', hex: '#2563eb' },
+  { name: 'indigo', hex: '#4f46e5' },
+  { name: 'violet', hex: '#7c3aed' },
+  { name: 'pink', hex: '#db2777' },
+  { name: 'red', hex: '#e11d48' },
+  { name: 'orange', hex: '#ea580c' },
+  { name: 'gold', hex: '#ca8a04' },
+  { name: 'green', hex: '#0e7c66' },
+  { name: 'teal', hex: '#0f766e' },
+  { name: 'black', hex: '#171717' },
 ]
 
 const BACKGROUND: Record<ColourMode, Swatch[]> = {
   light: [
-    { name: 'White', hex: '#ffffff' },
-    { name: 'Stone', hex: '#fafaf9' },
-    { name: 'Warm', hex: '#f8f6f1' },
-    { name: 'Cool', hex: '#f5f7fb' },
-    { name: 'Mint', hex: '#f3f8f5' },
+    { name: 'white', hex: '#ffffff' },
+    { name: 'stone', hex: '#fafaf9' },
+    { name: 'warm', hex: '#f8f6f1' },
+    { name: 'cool', hex: '#f5f7fb' },
+    { name: 'mint', hex: '#f3f8f5' },
   ],
   dark: [
-    { name: 'Black', hex: '#0a0a0a' },
-    { name: 'Graphite', hex: '#111317' },
-    { name: 'Night', hex: '#0b1220' },
+    { name: 'black', hex: '#0a0a0a' },
+    { name: 'graphite', hex: '#111317' },
+    { name: 'night', hex: '#0b1220' },
   ],
 }
 
 const TEXT: Record<ColourMode, Swatch[]> = {
   light: [
-    { name: 'Black', hex: '#0a0a0a' },
-    { name: 'Ink', hex: '#111827' },
-    { name: 'Slate', hex: '#334155' },
+    { name: 'black', hex: '#0a0a0a' },
+    { name: 'ink', hex: '#111827' },
+    { name: 'slate', hex: '#334155' },
   ],
   dark: [
-    { name: 'White', hex: '#fafafa' },
-    { name: 'Mist', hex: '#e5e7eb' },
+    { name: 'white', hex: '#fafafa' },
+    { name: 'mist', hex: '#e5e7eb' },
   ],
 }
 
@@ -106,33 +113,45 @@ export function roleSuggestions(
     suggested = [...BACKGROUND[mode]]
     if (primary) {
       suggested.push({
-        name: 'Tinted',
+        name: 'tinted',
         hex: mode === 'light' ? mix('#ffffff', primary, 0.05) : mix('#0a0a0a', primary, 0.08),
       })
     }
   } else if (role === 'header') {
     // The bar in the brand's colour, its ink, or a quiet dark one.
     suggested = [
-      ...(primary ? [{ name: 'Main colour', hex: primary }] : []),
-      { name: 'Black', hex: '#171717' },
-      { name: 'Navy', hex: '#0b1f3a' },
-      { name: 'White', hex: '#ffffff' },
+      ...(primary ? [{ name: 'main', hex: primary }] : []),
+      { name: 'black', hex: '#171717' },
+      { name: 'navy', hex: '#0b1f3a' },
+      { name: 'white', hex: '#ffffff' },
     ]
   } else {
     suggested = [...TEXT[mode]]
     if (primary) {
       suggested.push({
-        name: mode === 'light' ? 'Brand ink' : 'Tinted',
+        name: mode === 'light' ? 'brandInk' : 'tinted',
         hex: mode === 'light' ? mix(primary, '#000000', 0.75) : mix('#fafafa', primary, 0.15),
       })
     }
   }
   const site = siteColours.flatMap((colour) => {
     const hex = tryCssColorToHex(colour)
-    return hex ? [{ name: 'From your site', hex }] : []
+    return hex ? [{ name: 'site', hex }] : []
   })
   const seen = new Set<string>()
   return [...site, ...suggested]
     .filter((swatch) => !seen.has(swatch.hex) && seen.add(swatch.hex))
     .slice(0, 10)
+}
+
+/** A swatch's name in the page language. */
+export function swatchName(intl: IntlShape, name: string): string {
+  return intl.formatMessage(
+    {
+      id: 'admin.settings.portal.colours.swatch',
+      defaultMessage:
+        '{name, select, blue {Blue} indigo {Indigo} violet {Violet} pink {Pink} red {Red} orange {Orange} gold {Gold} green {Green} teal {Teal} black {Black} white {White} stone {Stone} warm {Warm} cool {Cool} mint {Mint} graphite {Graphite} night {Night} ink {Ink} slate {Slate} mist {Mist} navy {Navy} main {Main colour} tinted {Tinted} brandInk {Brand ink} other {From your site}}',
+    },
+    { name }
+  )
 }

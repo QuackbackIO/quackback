@@ -6,6 +6,7 @@
  * email or no connected provider returns a match. When no connected provider
  * could answer, the post detail request already says so and seeds the query.
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import type { EnrichmentCard } from '@/lib/server/functions/customer-context'
 import { customerContextQuery } from '@/lib/client/queries/customer-context'
@@ -27,7 +28,12 @@ export function CustomerContextPanel({ email }: CustomerContextPanelProps) {
 
   return (
     <div className="space-y-2">
-      <h3 className="text-[11px] font-medium text-muted-foreground">Customer context</h3>
+      <h3 className="text-[11px] font-medium text-muted-foreground">
+        <FormattedMessage
+          id="admin.feedback.customerContext.customerContext"
+          defaultMessage="Customer context"
+        />
+      </h3>
       <div className="space-y-2">
         {cards.map((card) => (
           <ContextCard key={card.provider} card={card} />
@@ -38,6 +44,7 @@ export function CustomerContextPanel({ email }: CustomerContextPanelProps) {
 }
 
 function ContextCard({ card }: { card: EnrichmentCard }) {
+  const intl = useIntl()
   const Icon = getIntegrationIcon(card.provider)
   return (
     <div className="rounded-lg border border-border/50 bg-card p-3">
@@ -57,7 +64,10 @@ function ContextCard({ card }: { card: EnrichmentCard }) {
             target="_blank"
             rel="noopener noreferrer"
             className="shrink-0 text-muted-foreground hover:text-foreground"
-            title="Open in tool"
+            title={intl.formatMessage({
+              id: 'admin.feedback.customerContext.openInTool',
+              defaultMessage: 'Open in tool',
+            })}
           >
             <ArrowTopRightOnSquareIcon className="h-4 w-4" />
           </a>
@@ -68,7 +78,7 @@ function ContextCard({ card }: { card: EnrichmentCard }) {
           {card.fields.map((f) => (
             <div key={f.label} className="contents">
               <dt className="text-muted-foreground">{f.label}</dt>
-              <dd className="truncate text-right font-medium">{f.value}</dd>
+              <dd className="truncate text-end font-medium">{f.value}</dd>
             </div>
           ))}
         </dl>

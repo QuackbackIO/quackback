@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import type { ReactNode } from 'react'
 import { DEFAULT_BOARD_ACCESS, type BoardAccess } from '@/lib/shared/db-types'
 
@@ -51,14 +52,14 @@ function board(over: Record<string, unknown>) {
 
 describe('BoardsList', () => {
   it('shows no access badge for a board open to the portal', () => {
-    render(<BoardsList boards={[board({ access: PUBLIC })]} />)
+    renderInEnglish(<BoardsList boards={[board({ access: PUBLIC })]} />)
     expect(screen.queryByText('Team only')).toBeNull()
     expect(screen.queryByText('Segments')).toBeNull()
     expect(screen.queryByText('Custom')).toBeNull()
   })
 
   it('marks team-only and segment boards', () => {
-    render(
+    renderInEnglish(
       <BoardsList
         boards={[
           board({ id: 'b2', slug: 'priv', name: 'Priv', access: PRIVATE }),
@@ -72,7 +73,7 @@ describe('BoardsList', () => {
   })
 
   it('renders every row as a link to the board with the description and post count on one meta line', () => {
-    render(
+    renderInEnglish(
       <BoardsList
         boards={[
           board({ slug: 'bugs', name: 'Bugs', description: 'Report problems', postCount: 6 }),
@@ -82,7 +83,9 @@ describe('BoardsList', () => {
     )
     const bugs = screen.getByText('Bugs').closest('a')!
     expect(bugs.getAttribute('href')).toBe('/admin/settings/boards/$slug')
-    expect(within(bugs).getByText('Report problems · 6 posts')).toBeTruthy()
+    // The description is the workspace's own words, marked dir="auto" beside the count.
+    expect(bugs.textContent).toContain('Report problems · 6 posts')
+    expect(within(bugs).getByText('Report problems').getAttribute('dir')).toBe('auto')
     const ideas = screen.getByText('Ideas').closest('a')!
     expect(within(ideas).getByText('1 post')).toBeTruthy()
     expect(document.querySelectorAll('[data-slot="settings-list-chevron"]')).toHaveLength(2)
@@ -96,7 +99,7 @@ describe('BoardsList', () => {
       submit: 'anonymous',
     }
     const SIGNED_IN_ONLY: BoardAccess = { ...PUBLIC, view: 'authenticated' }
-    render(
+    renderInEnglish(
       <BoardsList
         boards={[
           board({ id: 'b2', slug: 'open', name: 'Open board', access: OPEN }),
@@ -108,7 +111,7 @@ describe('BoardsList', () => {
   })
 
   it('marks a board whose view is team only even when actions differ', () => {
-    render(
+    renderInEnglish(
       <BoardsList
         boards={[board({ slug: 'staff', name: 'Staff', access: { ...PUBLIC, view: 'team' } })]}
       />
@@ -117,7 +120,7 @@ describe('BoardsList', () => {
   })
 
   it('treats the default access as open', () => {
-    render(<BoardsList boards={[board({ access: DEFAULT_BOARD_ACCESS })]} />)
+    renderInEnglish(<BoardsList boards={[board({ access: DEFAULT_BOARD_ACCESS })]} />)
     expect(screen.queryByText('Team only')).toBeNull()
   })
 })
@@ -129,7 +132,7 @@ describe('BoardsList read-only labels', () => {
   ]
 
   it('shows no Open or Read-only label while every board is open', () => {
-    render(<BoardsList boards={boards} />)
+    renderInEnglish(<BoardsList boards={boards} />)
     expect(screen.queryByText('Open')).toBeNull()
     expect(screen.queryByText('Read-only')).toBeNull()
   })
@@ -138,25 +141,25 @@ describe('BoardsList read-only labels', () => {
     board({ id: 'board_2', slug: 'bugs', name: 'Bugs', ...over })
 
   it('labels a board the admin set read-only, and its open sibling', () => {
-    render(<BoardsList boards={[boards[0], bugs({ readOnly: true })]} />)
+    renderInEnglish(<BoardsList boards={[boards[0], bugs({ readOnly: true })]} />)
     expect(screen.getAllByText('Open')).toHaveLength(1)
     expect(screen.getAllByText('Read-only')).toHaveLength(1)
   })
 
   it('words a board the plan keeps read-only as such', () => {
-    render(<BoardsList boards={[boards[0], bugs({ planReadOnly: 'Free' })]} />)
+    renderInEnglish(<BoardsList boards={[boards[0], bugs({ planReadOnly: 'Free' })]} />)
     expect(screen.getAllByText('Open')).toHaveLength(1)
     expect(screen.getByText('Read-only on the Free plan')).toBeTruthy()
   })
 
   it('says plain Read-only when the admin set it, whatever the plan state', () => {
-    render(<BoardsList boards={[bugs({ readOnly: true, planReadOnly: 'Free' })]} />)
+    renderInEnglish(<BoardsList boards={[bugs({ readOnly: true, planReadOnly: 'Free' })]} />)
     expect(screen.getByText('Read-only')).toBeTruthy()
     expect(screen.queryByText('Read-only on the Free plan')).toBeNull()
   })
 
   it('names the plan only for a board the plan alone closes', () => {
-    render(
+    renderInEnglish(
       <BoardsList
         boards={[bugs({ planReadOnly: 'Free' }), bugs({ id: 'board_3', readOnly: true })]}
       />

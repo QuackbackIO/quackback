@@ -24,6 +24,7 @@ export const ID_PREFIXES = {
   post_note: 'post_note', // Internal staff notes on posts
   post_mention: 'post_mention',
   post_view: 'post_view',
+  post_translation: 'post_translation',
 
   // Planning domain
   roadmap: 'roadmap',
@@ -31,6 +32,7 @@ export const ID_PREFIXES = {
   changelog: 'changelog',
   changelog_category: 'changelog_category',
   changelog_sub: 'changelog_sub',
+  changelog_translation: 'changelog_translation',
 
   // Status page
   status_component: 'status_component',
@@ -38,7 +40,14 @@ export const ID_PREFIXES = {
   status_incident: 'status_incident',
   status_update: 'status_update',
   status_sub: 'status_sub',
+  status_sub_req: 'status_sub_req',
+  status_inc_sub: 'status_inc_sub',
   status_tmpl: 'status_tmpl',
+  status_downtime: 'status_downtime',
+  status_failure: 'status_failure',
+  status_window: 'status_window',
+  status_link: 'status_link',
+  status_group_draft: 'status_group_draft',
 
   // Conversations (support inbox)
   conversation: 'conversation',
@@ -90,6 +99,7 @@ export const ID_PREFIXES = {
   assistant_snippet: 'assistant_snippet',
   assistant_document: 'assistant_document',
   assistant_web_source: 'assistant_web_source',
+  assistant_website: 'assistant_website',
   assistant_event: 'assistant_event',
 
   // Tickets (support platform §4.2)
@@ -115,6 +125,7 @@ export const ID_PREFIXES = {
   workflow_run: 'workflow_run',
   workflow_run_event: 'workflow_run_event',
   workflow_version: 'workflow_version',
+  workflow_block_translation: 'workflow_block_translation',
 
   // Integrations
   integration: 'integration',

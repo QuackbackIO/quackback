@@ -1,11 +1,11 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { readBodyWithLimit } from '@/lib/server/utils/read-body'
+import { readBodyWithLimit, readUploadBody } from '@/lib/server/utils/read-body'
 import { logger } from '@/lib/server/logger'
+import { safeStorageKey } from '@/lib/server/storage/asset-url'
 import { currentWorkspaceNamespace } from '@/lib/server/workspaces/workspace-keyed'
 import {
-  cleanDownloadName,
-  downloadFileName,
   downloadHeaders,
+  downloadNameFor,
   forcesProxy,
   redirectPolicy,
   servedFileHeaders,
@@ -141,7 +141,7 @@ function extractKey(url: URL): string | null {
   } catch {
     return null
   }
-  return key && !key.includes('..') ? key : null
+  return safeStorageKey(key)
 }
 
 /** How long a browser may keep a proxied private file. */
@@ -190,6 +190,12 @@ export async function handleProxyUpload({ request }: { request: Request }): Prom
     MAX_FILE_SIZE,
   } = await import('@/lib/server/storage/s3')
   const { sniffImageMime, sniffFontFormat } = await import('@/lib/server/content/magic-bytes')
+  const {
+    KNOWLEDGE_DOCUMENT_MAX_BYTES,
+    KNOWLEDGE_DOCUMENT_STORAGE_PREFIX,
+    isKnowledgeDocumentMimeType,
+    sniffDocumentType,
+  } = await import('@/lib/shared/assistant/knowledge-documents')
   const { sanitizeSvg } = await import('@/lib/server/content/svg-sanitize')
   const { FONT_FORMATS, FONT_UPLOADS, fontExtension, fontTypeExtension } =
     await import('@/lib/shared/theme/font-uploads')
@@ -219,8 +225,34 @@ export async function handleProxyUpload({ request }: { request: Request }): Prom
     return Response.json({ error: 'Invalid or expired upload token' }, { status: 401 })
   }
 
-  const body = await readBodyWithLimit(request, MAX_FILE_SIZE)
-  if (!body) return Response.json({ error: 'File too large' }, { status: 413 })
+  // A knowledge document (PDF or Word) is the one non-media upload: only
+  // under its own prefix, up to its own limit, and only when the bytes are
+  // what the signed type says.
+  const knowledgeDocument =
+    key.startsWith(`${KNOWLEDGE_DOCUMENT_STORAGE_PREFIX}/`) && isKnowledgeDocumentMimeType(ct)
+  // A document is held once, at its declared size; it can be 50 MB.
+  const body = knowledgeDocument
+    ? await readUploadBody(request, KNOWLEDGE_DOCUMENT_MAX_BYTES)
+    : await readBodyWithLimit(request, MAX_FILE_SIZE)
+  if (!body) {
+    // A knowledge document's refusal carries its code, which the admin words.
+    return Response.json(
+      knowledgeDocument
+        ? { error: 'File too large', code: 'too_large' }
+        : { error: 'File too large' },
+      { status: 413 }
+    )
+  }
+  if (knowledgeDocument) {
+    if (sniffDocumentType(body) !== ct) {
+      return Response.json(
+        { error: 'File content does not match its type', code: 'unsupported_type' },
+        { status: 400 }
+      )
+    }
+    await uploadObject(key, body, ct)
+    return new Response(null, { status: 200 })
+  }
 
   // The token authenticates which (key, ct) may be written, not that the bytes
   // are that type — apply the same magic-byte check as the multipart path.
@@ -340,8 +372,9 @@ export async function handleStorageOptions({ request }: { request: Request }): P
  *
  * Download mode (`?download=1`, optionally `&filename=<name>`) answers as an
  * attachment whatever the type, under the name asked for (made safe for a
- * header) or the key's own. It rides on a read capability and never stands
- * in for one, so a public key, which needs none, ignores it.
+ * header) or the key's own. The name never changes the extension the file was
+ * stored with (`downloadNameFor`). It rides on a read capability and never
+ * stands in for one, so a public key, which needs none, ignores it.
  */
 export async function handleStorageGet({ request }: { request: Request }): Promise<Response> {
   const { config } = await import('@/lib/server/config')
@@ -408,7 +441,7 @@ async function serveStorageGet(request: Request): Promise<Response> {
 
   const downloadName =
     url.searchParams.get('download') === '1' && !isPublicStorageKey(key)
-      ? (cleanDownloadName(url.searchParams.get('filename')) ?? downloadFileName(key))
+      ? downloadNameFor(key, url.searchParams.get('filename'))
       : null
   const fileHeaders = (contentType: string) =>
     downloadName ? downloadHeaders(downloadName) : servedFileHeaders(key, contentType)

@@ -4,7 +4,6 @@ import {
   useState,
   useCallback,
   useEffect,
-  useMemo,
   startTransition,
   Suspense,
   type ReactNode,
@@ -17,7 +16,7 @@ import { EmptyState } from '@/components/shared/empty-state'
 import { InboxLayout } from '@/components/admin/feedback/inbox-layout'
 import { AdminListHeader } from '@/components/admin/admin-list-header'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
-import { useDebouncedSearch } from '@/lib/client/hooks/use-debounced-search'
+import { useDebouncedSearch } from '@/components/shared/search-input'
 import { useOpenedOnce } from '@/lib/client/hooks/use-opened-once'
 import { lazyWithPreload } from '@/lib/client/lazy-with-preload'
 import { NewButton } from '@/components/shared/new-button'
@@ -117,7 +116,7 @@ export function ChangelogList() {
   })
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useInfiniteQuery(
-    changelogQueries.list({ status: filters.status, sort: filters.sort })
+    changelogQueries.list({ status: filters.status, sort: filters.sort, search: filters.search })
   )
 
   const loadMoreRef = useInfiniteScroll({
@@ -151,20 +150,7 @@ export function ChangelogList() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  const allEntries = data?.pages.flatMap((page) => page.items) ?? []
-
-  // Client-side search filtering; the server returns the chosen order
-  const entries = useMemo(() => {
-    const q = filters.search?.toLowerCase()
-    return q
-      ? allEntries.filter(
-          (e) =>
-            e.title.toLowerCase().includes(q) ||
-            e.content.toLowerCase().includes(q) ||
-            e.author?.name.toLowerCase().includes(q)
-        )
-      : allEntries
-  }, [allEntries, filters.search])
+  const entries = data?.pages.flatMap((page) => page.items) ?? []
 
   // Navigate to entry via URL for shareable links
   const handleEdit = useCallback(

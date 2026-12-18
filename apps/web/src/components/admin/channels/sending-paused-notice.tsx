@@ -5,6 +5,7 @@
  * all while mail sends.
  */
 import { ExclamationTriangleIcon } from '@heroicons/react/24/outline'
+import { FormattedMessage } from 'react-intl'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 
 export function SendingPausedNotice({
@@ -20,12 +21,17 @@ export function SendingPausedNotice({
     <Alert>
       <ExclamationTriangleIcon />
       <AlertDescription>
-        Sending is paused by the email provider because of bounces or complaints.
-        {paused.cause ? ` ${paused.cause}` : null}{' '}
-        {ownServer
-          ? 'Your administrator can resume it with the provider.'
-          : 'Contact support to resume.'}{' '}
-        Sign-in email is not affected.
+        <FormattedMessage
+          id="admin.settings.domains.sending.pausedNotice.paused"
+          defaultMessage="Sending is paused by the email provider because of bounces or complaints."
+        />
+        {/* The provider's own reason, as it gave it. */}
+        {paused.cause ? <span dir="auto"> {paused.cause}</span> : null}{' '}
+        <FormattedMessage
+          id="admin.settings.domains.sending.pausedNotice.resume"
+          defaultMessage="{ownServer, select, yes {Your administrator can resume it with the provider.} other {Contact support to resume.}} Sign-in email is not affected."
+          values={{ ownServer: ownServer ? 'yes' : 'no' }}
+        />
       </AlertDescription>
     </Alert>
   )

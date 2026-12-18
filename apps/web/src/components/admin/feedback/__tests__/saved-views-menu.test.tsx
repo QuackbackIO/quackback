@@ -1,3 +1,4 @@
+import { renderInEnglish } from '@/test/english-intl'
 // @vitest-environment happy-dom
 
 /**
@@ -6,7 +7,7 @@
  * on every feedback page load.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -24,9 +25,12 @@ function renderMenu() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   )
-  return render(<SavedViewsMenu filters={{}} hasActiveFilters={false} onApply={vi.fn()} />, {
-    wrapper,
-  })
+  return renderInEnglish(
+    <SavedViewsMenu filters={{}} hasActiveFilters={false} onApply={vi.fn()} />,
+    {
+      wrapper,
+    }
+  )
 }
 
 beforeEach(() => {

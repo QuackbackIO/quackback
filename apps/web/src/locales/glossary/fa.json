@@ -1,0 +1,847 @@
+[
+  {
+    "en": "post",
+    "fa": "پست",
+    "note": "pl. پست‌ها. Verb \"to post\" = ارسال کردن / منتشر کردن"
+  },
+  {
+    "en": "posts",
+    "fa": "پست‌ها"
+  },
+  {
+    "en": "feedback",
+    "fa": "بازخورد",
+    "note": "pl. بازخوردها"
+  },
+  {
+    "en": "board",
+    "fa": "تابلو",
+    "note": "a feedback board; pl. تابلوها. Not دسته‌بندی (that is category)"
+  },
+  {
+    "en": "boards",
+    "fa": "تابلوها"
+  },
+  {
+    "en": "roadmap",
+    "fa": "نقشه راه",
+    "note": "pl. نقشه‌های راه"
+  },
+  {
+    "en": "changelog",
+    "fa": "تازه‌ها",
+    "note": "the section name. Never \"چنج‌لاگ\""
+  },
+  {
+    "en": "changelog entry",
+    "fa": "اطلاعیه",
+    "note": "one item in تازه‌ها: \"اطلاعیه جدید\", \"اطلاعیه حذف شود؟\""
+  },
+  {
+    "en": "help center",
+    "fa": "مرکز راهنما"
+  },
+  {
+    "en": "article",
+    "fa": "مقاله",
+    "note": "pl. مقاله‌ها"
+  },
+  {
+    "en": "collection",
+    "fa": "مجموعه",
+    "note": "help center grouping"
+  },
+  {
+    "en": "category",
+    "fa": "دسته‌بندی"
+  },
+  {
+    "en": "section",
+    "fa": "بخش"
+  },
+  {
+    "en": "inbox",
+    "fa": "صندوق ورودی",
+    "note": "pl. صندوق‌های ورودی"
+  },
+  {
+    "en": "conversation",
+    "fa": "گفت‌وگو",
+    "note": "pl. گفت‌وگوها. Always this spelling, never گفتگو"
+  },
+  {
+    "en": "ticket",
+    "fa": "تیکت",
+    "note": "pl. تیکت‌ها"
+  },
+  {
+    "en": "requester",
+    "fa": "درخواست‌کننده"
+  },
+  {
+    "en": "teammate",
+    "fa": "هم‌تیمی",
+    "note": "pl. هم‌تیمی‌ها"
+  },
+  {
+    "en": "team",
+    "fa": "تیم"
+  },
+  {
+    "en": "member",
+    "fa": "عضو",
+    "note": "pl. اعضا"
+  },
+  {
+    "en": "role",
+    "fa": "نقش"
+  },
+  {
+    "en": "owner",
+    "fa": "مالک"
+  },
+  {
+    "en": "admin",
+    "fa": "مدیر",
+    "note": "role name; the admin app = \"پنل مدیریت\""
+  },
+  {
+    "en": "workspace",
+    "fa": "فضای کاری",
+    "note": "pl. فضاهای کاری"
+  },
+  {
+    "en": "contact",
+    "fa": "مخاطب",
+    "note": "pl. مخاطبان"
+  },
+  {
+    "en": "company",
+    "fa": "شرکت",
+    "note": "pl. شرکت‌ها"
+  },
+  {
+    "en": "customer",
+    "fa": "مشتری",
+    "note": "pl. مشتریان"
+  },
+  {
+    "en": "user",
+    "fa": "کاربر",
+    "note": "pl. کاربران"
+  },
+  {
+    "en": "visitor",
+    "fa": "بازدیدکننده",
+    "note": "pl. بازدیدکنندگان"
+  },
+  {
+    "en": "lead",
+    "fa": "سرنخ",
+    "note": "sales lead; pl. سرنخ‌ها"
+  },
+  {
+    "en": "anonymous",
+    "fa": "ناشناس"
+  },
+  {
+    "en": "segment",
+    "fa": "سگمنت",
+    "note": "pl. سگمنت‌ها. Not بخش (that is section)"
+  },
+  {
+    "en": "tag",
+    "fa": "برچسب",
+    "note": "pl. برچسب‌ها. Verb: برچسب زدن"
+  },
+  {
+    "en": "label",
+    "fa": "عنوان",
+    "note": "a field or UI label. Keep distinct from tag (برچسب)"
+  },
+  {
+    "en": "attribute",
+    "fa": "ویژگی"
+  },
+  {
+    "en": "property",
+    "fa": "مشخصه",
+    "note": "pl. مشخصه‌ها; custom property = مشخصه سفارشی"
+  },
+  {
+    "en": "status",
+    "fa": "وضعیت"
+  },
+  {
+    "en": "status page",
+    "fa": "صفحه وضعیت"
+  },
+  {
+    "en": "workflow",
+    "fa": "گردش کار",
+    "note": "pl. گردش‌های کار"
+  },
+  {
+    "en": "macro",
+    "fa": "پاسخ آماده",
+    "note": "pl. پاسخ‌های آماده"
+  },
+  {
+    "en": "rule",
+    "fa": "قانون",
+    "note": "pl. قوانین"
+  },
+  {
+    "en": "trigger",
+    "fa": "محرک",
+    "note": "what starts a workflow"
+  },
+  {
+    "en": "action",
+    "fa": "اقدام",
+    "note": "pl. اقدامات"
+  },
+  {
+    "en": "condition",
+    "fa": "شرط",
+    "note": "pl. شرط‌ها"
+  },
+  {
+    "en": "audience",
+    "fa": "مخاطبان",
+    "note": "who sees a message or tour"
+  },
+  {
+    "en": "routing",
+    "fa": "مسیریابی"
+  },
+  {
+    "en": "assignment",
+    "fa": "واگذاری"
+  },
+  {
+    "en": "assign",
+    "fa": "واگذار کردن",
+    "note": "button: \"واگذاری\"; \"Assign to me\" = \"واگذاری به من\""
+  },
+  {
+    "en": "assignee",
+    "fa": "مسئول",
+    "note": "the person a conversation is assigned to"
+  },
+  {
+    "en": "unassigned",
+    "fa": "واگذارنشده"
+  },
+  {
+    "en": "Quackback AI",
+    "fa": "Quackback AI",
+    "note": "name, never translated"
+  },
+  {
+    "en": "AI",
+    "fa": "هوش مصنوعی",
+    "note": "keep \"AI\" only inside the name Quackback AI"
+  },
+  {
+    "en": "AI agent",
+    "fa": "عامل هوش مصنوعی"
+  },
+  {
+    "en": "Agent",
+    "fa": "عامل",
+    "note": "when it names the Quackback AI part"
+  },
+  {
+    "en": "Copilot",
+    "fa": "Copilot",
+    "note": "name, never translated"
+  },
+  {
+    "en": "assistant",
+    "fa": "دستیار"
+  },
+  {
+    "en": "knowledge",
+    "fa": "دانش"
+  },
+  {
+    "en": "knowledge base",
+    "fa": "پایگاه دانش"
+  },
+  {
+    "en": "knowledge source",
+    "fa": "منبع دانش",
+    "note": "pl. منابع دانش"
+  },
+  {
+    "en": "guidance",
+    "fa": "رهنمودها",
+    "note": "instructions the AI follows"
+  },
+  {
+    "en": "skill",
+    "fa": "مهارت",
+    "note": "pl. مهارت‌ها"
+  },
+  {
+    "en": "connector",
+    "fa": "اتصال‌دهنده",
+    "note": "pl. اتصال‌دهنده‌ها"
+  },
+  {
+    "en": "snippet",
+    "fa": "قطعه‌متن",
+    "note": "pl. قطعه‌متن‌ها; install code snippet = \"کد نصب\""
+  },
+  {
+    "en": "handoff",
+    "fa": "انتقال",
+    "note": "to a human: \"انتقال به هم‌تیمی\""
+  },
+  {
+    "en": "escalate",
+    "fa": "ارجاع دادن",
+    "note": "noun: ارجاع"
+  },
+  {
+    "en": "vote",
+    "fa": "رأی",
+    "note": "pl. آرا; after a number the noun stays singular: # رأی. Verb: رأی دادن"
+  },
+  {
+    "en": "upvote",
+    "fa": "رأی",
+    "note": "same as vote; \"Upvoted\" = \"رأی داده‌اید\""
+  },
+  {
+    "en": "proxy vote",
+    "fa": "رأی به نیابت",
+    "note": "verb: به نیابت رأی دادن"
+  },
+  {
+    "en": "comment",
+    "fa": "نظر",
+    "note": "pl. نظرها"
+  },
+  {
+    "en": "reply",
+    "fa": "پاسخ",
+    "note": "verb: پاسخ دادن"
+  },
+  {
+    "en": "note",
+    "fa": "یادداشت",
+    "note": "internal note = یادداشت داخلی"
+  },
+  {
+    "en": "mention",
+    "fa": "اشاره",
+    "note": "verb: اشاره کردن به; \"mentioned you\" = \"به شما اشاره کرد\""
+  },
+  {
+    "en": "follower",
+    "fa": "دنبال‌کننده",
+    "note": "pl. دنبال‌کنندگان"
+  },
+  {
+    "en": "subscriber",
+    "fa": "مشترک",
+    "note": "pl. مشترکان"
+  },
+  {
+    "en": "subscribe",
+    "fa": "مشترک شدن",
+    "note": "button: \"اشتراک\""
+  },
+  {
+    "en": "unsubscribe",
+    "fa": "لغو اشتراک"
+  },
+  {
+    "en": "notification",
+    "fa": "اعلان",
+    "note": "pl. اعلان‌ها"
+  },
+  {
+    "en": "incident",
+    "fa": "رخداد",
+    "note": "status page incident; pl. رخدادها"
+  },
+  {
+    "en": "monitor",
+    "fa": "مانیتور",
+    "note": "uptime monitor; pl. مانیتورها"
+  },
+  {
+    "en": "maintenance",
+    "fa": "نگهداری",
+    "note": "scheduled maintenance = نگهداری برنامه‌ریزی‌شده"
+  },
+  {
+    "en": "uptime",
+    "fa": "دسترس‌پذیری"
+  },
+  {
+    "en": "outage",
+    "fa": "قطعی"
+  },
+  {
+    "en": "degraded performance",
+    "fa": "کاهش کارایی"
+  },
+  {
+    "en": "operational",
+    "fa": "فعال",
+    "note": "component status"
+  },
+  {
+    "en": "component",
+    "fa": "مؤلفه"
+  },
+  {
+    "en": "service",
+    "fa": "سرویس"
+  },
+  {
+    "en": "settings",
+    "fa": "تنظیمات"
+  },
+  {
+    "en": "sign in",
+    "fa": "ورود",
+    "note": "button: \"ورود\"; sentence: \"وارد شوید\""
+  },
+  {
+    "en": "sign out",
+    "fa": "خروج"
+  },
+  {
+    "en": "sign up",
+    "fa": "ثبت‌نام"
+  },
+  {
+    "en": "single sign-on",
+    "fa": "ورود یکپارچه",
+    "note": "short: SSO"
+  },
+  {
+    "en": "two-factor authentication",
+    "fa": "احراز هویت دومرحله‌ای"
+  },
+  {
+    "en": "magic link",
+    "fa": "لینک ورود",
+    "note": "emailed sign-in link"
+  },
+  {
+    "en": "password",
+    "fa": "رمز عبور"
+  },
+  {
+    "en": "account",
+    "fa": "حساب"
+  },
+  {
+    "en": "claim",
+    "fa": "claim",
+    "note": "OIDC term, kept in English"
+  },
+  {
+    "en": "portal",
+    "fa": "پورتال"
+  },
+  {
+    "en": "widget",
+    "fa": "ویجت"
+  },
+  {
+    "en": "Messenger",
+    "fa": "Messenger",
+    "note": "name of the chat widget, never translated"
+  },
+  {
+    "en": "launcher",
+    "fa": "لانچر",
+    "note": "the Messenger button"
+  },
+  {
+    "en": "home",
+    "fa": "خانه",
+    "note": "tab/page name"
+  },
+  {
+    "en": "header / footer",
+    "fa": "سربرگ / پانویس"
+  },
+  {
+    "en": "channel",
+    "fa": "کانال"
+  },
+  {
+    "en": "email",
+    "fa": "ایمیل"
+  },
+  {
+    "en": "chat",
+    "fa": "چت"
+  },
+  {
+    "en": "survey",
+    "fa": "نظرسنجی"
+  },
+  {
+    "en": "rating",
+    "fa": "امتیاز"
+  },
+  {
+    "en": "CSAT",
+    "fa": "CSAT"
+  },
+  {
+    "en": "SLA",
+    "fa": "SLA"
+  },
+  {
+    "en": "first response",
+    "fa": "اولین پاسخ"
+  },
+  {
+    "en": "due",
+    "fa": "موعد",
+    "note": "\"due {due}\" = \"موعد: {due}\""
+  },
+  {
+    "en": "priority",
+    "fa": "اولویت"
+  },
+  {
+    "en": "draft",
+    "fa": "پیش‌نویس"
+  },
+  {
+    "en": "publish",
+    "fa": "انتشار",
+    "note": "verb: منتشر کردن"
+  },
+  {
+    "en": "published",
+    "fa": "منتشرشده"
+  },
+  {
+    "en": "unpublish",
+    "fa": "لغو انتشار"
+  },
+  {
+    "en": "archive",
+    "fa": "بایگانی",
+    "note": "verb: بایگانی کردن; archived = بایگانی‌شده"
+  },
+  {
+    "en": "merge",
+    "fa": "ادغام",
+    "note": "verb: ادغام کردن"
+  },
+  {
+    "en": "snooze",
+    "fa": "تعویق",
+    "note": "verb: به تعویق انداختن; snoozed = به‌تعویق‌افتاده"
+  },
+  {
+    "en": "open",
+    "fa": "باز",
+    "note": "conversation status"
+  },
+  {
+    "en": "closed",
+    "fa": "بسته"
+  },
+  {
+    "en": "resolved",
+    "fa": "حل‌شده"
+  },
+  {
+    "en": "pending",
+    "fa": "در انتظار"
+  },
+  {
+    "en": "reopen",
+    "fa": "بازگشایی"
+  },
+  {
+    "en": "resolve",
+    "fa": "حل کردن",
+    "note": "button and verb alike: حل کردن; status adjective is حل‌شده"
+  },
+  {
+    "en": "spam",
+    "fa": "هرزنامه"
+  },
+  {
+    "en": "trash",
+    "fa": "سطل زباله"
+  },
+  {
+    "en": "pinned",
+    "fa": "سنجاق‌شده",
+    "note": "verb: سنجاق کردن"
+  },
+  {
+    "en": "moderation",
+    "fa": "بازبینی",
+    "note": "content moderation"
+  },
+  {
+    "en": "integration",
+    "fa": "یکپارچه‌سازی",
+    "note": "pl. یکپارچه‌سازی‌ها"
+  },
+  {
+    "en": "webhook",
+    "fa": "وب‌هوک"
+  },
+  {
+    "en": "API key",
+    "fa": "کلید API"
+  },
+  {
+    "en": "domain",
+    "fa": "دامنه"
+  },
+  {
+    "en": "custom domain",
+    "fa": "دامنه سفارشی"
+  },
+  {
+    "en": "sending domain",
+    "fa": "دامنه ارسال"
+  },
+  {
+    "en": "branding",
+    "fa": "برند",
+    "note": "\"Remove branding\" = \"حذف برند Quackback\" if needed for meaning"
+  },
+  {
+    "en": "theme",
+    "fa": "پوسته"
+  },
+  {
+    "en": "billing",
+    "fa": "صورتحساب"
+  },
+  {
+    "en": "invoice",
+    "fa": "فاکتور"
+  },
+  {
+    "en": "plan",
+    "fa": "پلن",
+    "note": "subscription plan"
+  },
+  {
+    "en": "seat",
+    "fa": "جایگاه",
+    "note": "paid seat; \"# seats left\" = \"# جایگاه باقی‌مانده\""
+  },
+  {
+    "en": "trial",
+    "fa": "دوره آزمایشی"
+  },
+  {
+    "en": "upgrade",
+    "fa": "ارتقا",
+    "note": "verb: ارتقا دادن"
+  },
+  {
+    "en": "search",
+    "fa": "جست‌وجو",
+    "note": "always this spelling, never جستجو"
+  },
+  {
+    "en": "filter",
+    "fa": "فیلتر"
+  },
+  {
+    "en": "view",
+    "fa": "نما",
+    "note": "saved view; verb: مشاهده"
+  },
+  {
+    "en": "analytics",
+    "fa": "تحلیل‌ها"
+  },
+  {
+    "en": "report",
+    "fa": "گزارش"
+  },
+  {
+    "en": "dashboard",
+    "fa": "داشبورد"
+  },
+  {
+    "en": "language",
+    "fa": "زبان"
+  },
+  {
+    "en": "translation",
+    "fa": "ترجمه"
+  },
+  {
+    "en": "source",
+    "fa": "منبع",
+    "note": "pl. منابع"
+  },
+  {
+    "en": "suggestion",
+    "fa": "پیشنهاد"
+  },
+  {
+    "en": "idea",
+    "fa": "ایده"
+  },
+  {
+    "en": "upload",
+    "fa": "بارگذاری",
+    "note": "verb: بارگذاری کردن"
+  },
+  {
+    "en": "attachment",
+    "fa": "پیوست"
+  },
+  {
+    "en": "file",
+    "fa": "فایل"
+  },
+  {
+    "en": "template",
+    "fa": "قالب"
+  },
+  {
+    "en": "embed",
+    "fa": "جاسازی",
+    "note": "verb: جاسازی کردن"
+  },
+  {
+    "en": "link",
+    "fa": "لینک"
+  },
+  {
+    "en": "preview",
+    "fa": "پیش‌نمایش"
+  },
+  {
+    "en": "save",
+    "fa": "ذخیره"
+  },
+  {
+    "en": "cancel",
+    "fa": "لغو"
+  },
+  {
+    "en": "delete",
+    "fa": "حذف"
+  },
+  {
+    "en": "remove",
+    "fa": "حذف",
+    "note": "\"Remove from X\" = \"حذف از X\""
+  },
+  {
+    "en": "edit",
+    "fa": "ویرایش"
+  },
+  {
+    "en": "done",
+    "fa": "تمام",
+    "note": "button"
+  },
+  {
+    "en": "close",
+    "fa": "بستن"
+  },
+  {
+    "en": "learn more",
+    "fa": "بیشتر بدانید"
+  },
+  {
+    "en": "try again",
+    "fa": "دوباره امتحان کنید",
+    "note": "button alone: \"تلاش دوباره\""
+  },
+  {
+    "en": "invite",
+    "fa": "دعوت",
+    "note": "verb: دعوت کردن از"
+  },
+  {
+    "en": "mute",
+    "fa": "بی‌صدا کردن",
+    "note": "muted = بی‌صدا"
+  },
+  {
+    "en": "office hours",
+    "fa": "ساعات کاری"
+  },
+  {
+    "en": "away",
+    "fa": "غایب",
+    "note": "presence"
+  },
+  {
+    "en": "online",
+    "fa": "آنلاین",
+    "note": "presence"
+  },
+  {
+    "en": "tour",
+    "fa": "تور معرفی"
+  },
+  {
+    "en": "onboarding",
+    "fa": "شروع به کار"
+  },
+  {
+    "en": "audit log",
+    "fa": "گزارش ممیزی"
+  },
+  {
+    "en": "activity",
+    "fa": "فعالیت"
+  },
+  {
+    "en": "history",
+    "fa": "تاریخچه"
+  },
+  {
+    "en": "profile",
+    "fa": "پروفایل"
+  },
+  {
+    "en": "avatar",
+    "fa": "آواتار"
+  },
+  {
+    "en": "Powered by {brand}",
+    "fa": "قدرت‌گرفته از {brand}"
+  },
+  {
+    "en": "message",
+    "fa": "پیام"
+  },
+  {
+    "en": "event",
+    "fa": "رویداد"
+  },
+  {
+    "en": "people",
+    "fa": "افراد"
+  },
+  {
+    "en": "unread",
+    "fa": "خوانده‌نشده"
+  },
+  {
+    "en": "feature request",
+    "fa": "درخواست قابلیت"
+  }
+]

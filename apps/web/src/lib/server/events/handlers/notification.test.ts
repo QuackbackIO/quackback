@@ -13,6 +13,7 @@ import type { EventData } from '../types'
 import type { CreateNotificationInput } from '@/lib/server/domains/notifications'
 import type { NotificationPreferencesData } from '@/lib/server/domains/subscriptions/subscription.service'
 import type { PrincipalId } from '@quackback/ids'
+import { ALERT_NOW, downAlert } from '@/lib/shared/__tests__/monitor-alert-fixtures'
 
 function notification(
   principalId: string,
@@ -109,5 +110,38 @@ describe('notificationHook on a hook retry', () => {
     expect(batchSpy.mock.calls[0][0]).toEqual([
       expect.objectContaining({ principalId: 'principal_agent', type: 'assistant_handed_off' }),
     ])
+  })
+})
+
+describe('a monitor alert bell', () => {
+  it('rings each recipient with the alert, worded in English, for the admin', async () => {
+    batchSpy.mockClear()
+    batchSpy.mockResolvedValue(['notification_1'])
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(ALERT_NOW)
+    const alert = downAlert()
+    const result = await notificationHook.run(
+      {
+        id: 'event_1',
+        type: 'status.monitor_down',
+        timestamp: new Date().toISOString(),
+        actor: { type: 'service', displayName: 'monitor' },
+        data: { componentId: alert.componentId, downtimeId: alert.downtimeId },
+      } as unknown as EventData,
+      { principalIds: ['principal_a'] },
+      { monitorAlert: alert }
+    )
+    expect(result.success).toBe(true)
+    const [rows] = batchSpy.mock.calls[0] as [CreateNotificationInput[]]
+    expect(rows).toEqual([
+      expect.objectContaining({
+        principalId: 'principal_a',
+        type: 'status_monitor_alert',
+        title: 'Down: Checkout API health',
+        metadata: { monitorAlert: alert, audience: 'admin' },
+      }),
+    ])
+    expect(rows[0].body).toBe('Not posted. Posts in 5 min, at 09:51 UTC, unless someone acts')
+    vi.useRealTimers()
   })
 })

@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest'
 import { githubInboundHandler } from '@/integrations/github/server/inbound'
 import { asanaInboundHandler } from '@/integrations/asana/server/inbound'
 import { gitlabInboundHandler } from '@/integrations/gitlab/server/inbound'
-import { trelloInboundHandler } from '@/integrations/trello/server/inbound'
 import { clickupInboundHandler } from '@/integrations/clickup/server/inbound'
 import { azureDevOpsInboundHandler } from '@/integrations/azure-devops/server/inbound'
 
 const body = JSON.stringify({ event: 'test' })
 const secret = 'webhook-secret'
+// Trello signs with the platform app secret; see trello-inbound-signature.test.ts.
 const url = 'https://feedback.example.com/api/integrations/test/webhook'
 
 const cases = [
@@ -37,18 +37,6 @@ const cases = [
     // A shorter-but-still-plausible token, not the raw secret with characters
     // swapped — isolates the length-mismatch branch of the guard.
     lengthMismatch: secret.slice(0, -2),
-  },
-  {
-    name: 'Trello',
-    handler: trelloInboundHandler,
-    header: 'x-trello-webhook',
-    valid: createHmac('sha1', secret)
-      .update(body + url)
-      .digest('base64'),
-    lengthMismatch: createHmac('sha1', secret)
-      .update(body + url)
-      .digest('base64')
-      .slice(0, -4),
   },
   {
     name: 'ClickUp',

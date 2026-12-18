@@ -3,8 +3,13 @@
  * default title until an admin edits it, so the tab words a default in the
  * page's language, as the hero does, and keeps an admin's own title as written.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { getRouteApi } from '@tanstack/react-router'
+
+vi.mock('@/lib/server/functions/help-center', async (original) => ({
+  ...(await original<typeof import('@/lib/server/functions/help-center')>()),
+  listPublicCategoriesFn: async () => [],
+}))
 
 const { Route: Landing } = await import('../_portal/hc/index')
 const { Route: LocaleLanding } = await import('../_portal/hc/$locale/index')
@@ -58,6 +63,32 @@ describe('a language’s help center landing tab title', () => {
   it('words the default title in the page language', () => {
     expect(localeLanding(null)).toBe('Jak możemy Ci pomóc? - Acme')
     expect(localeLanding('How can we help?')).toBe('Jak możemy Ci pomóc? - Acme')
+  })
+
+  it("shows the main language's words for the ones the language has not set", async () => {
+    type Loader = (ctx: unknown) => Promise<{ title: string | null; description: string | null }>
+    const { loader } = (LocaleLanding as unknown as { options: { loader: Loader } }).options
+    const load = (chrome: unknown) =>
+      loader({
+        params: { locale: 'fr' },
+        context: {
+          settings: {
+            helpCenterConfig: {
+              homepageTitle: 'Acme support',
+              homepageDescription: 'Ask us',
+              locales: { default: 'en', additional: ['fr'], chrome: { fr: chrome } },
+            },
+          },
+        },
+      })
+    expect(await load(undefined)).toMatchObject({
+      title: 'Acme support',
+      description: 'Ask us',
+    })
+    expect(await load({ homepageTitle: 'Aide', homepageDescription: '' })).toMatchObject({
+      title: 'Aide',
+      description: 'Ask us',
+    })
   })
 
   it("keeps the language's own title", () => {

@@ -11,7 +11,7 @@ export const Route = createFileRoute('/status/feed')({
        * resolved items, newest first. Same XML builder and "denied caller
        * still gets a valid, empty feed" shape as `routes/changelog/feed.ts`.
        */
-      GET: async () => {
+      GET: async ({ request }) => {
         const [
           { getSectionOrigins },
           { sectionUrl },
@@ -25,6 +25,8 @@ export const Route = createFileRoute('/status/feed')({
           import('@/lib/server/functions/status'),
           import('@/lib/server/domains/status/status.labels'),
         ])
+        const { PUBLIC_CACHE_CONTROL, isAnonymousRequest } =
+          await import('@/lib/server/functions/public-cache')
 
         // On the status page's own host once it has one, so a reader never
         // leans on the redirect from the primary domain.
@@ -43,10 +45,13 @@ export const Route = createFileRoute('/status/feed')({
         // never a data leak.
         const items = await listStatusFeedFn({ data: { limit: 50 } })
 
-        // Same per-caller-portal-access reasoning as the changelog feed:
-        // a granted caller must not seed a shared CDN cache that a
-        // subsequently-denied caller would then receive.
-        const cacheControl = 'private, max-age=300'
+        // Every anonymous reader gets the same gate decision, so their feed
+        // may sit in a shared cache and outlive an origin outage. A reader
+        // with a session or token may be granted more than an anonymous one,
+        // so that feed stays private and never seeds the shared copy.
+        const cacheControl = isAnonymousRequest(request.headers)
+          ? PUBLIC_CACHE_CONTROL
+          : 'private, max-age=300'
 
         const rssXml = buildRssFeed({
           title: `${siteName} Status`,

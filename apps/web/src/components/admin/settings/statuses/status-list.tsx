@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { useState, useEffect, useTransition } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useMutation } from '@tanstack/react-query'
@@ -54,21 +55,43 @@ import {
   reorderStatusesFn,
   createStatusFn,
 } from '@/lib/server/functions/statuses'
-import { toastError } from '@/lib/client/error-notice'
+import { toastError, toastErrorLine } from '@/lib/client/error-notice'
 
 interface StatusListProps {
   initialStatuses: PostStatusEntity[]
 }
 
-const CATEGORY_INFO: Record<StatusCategory, { label: string; description: string }> = {
-  active: { label: 'Active', description: 'In progress' },
-  complete: { label: 'Complete', description: 'Done, shown as completed' },
-  closed: { label: 'Closed', description: "Won't be done" },
+const CATEGORY_INFO: Record<
+  StatusCategory,
+  { label: MessageDescriptor; description: MessageDescriptor }
+> = {
+  active: {
+    label: { id: 'admin.settings.channels.statusList.active', defaultMessage: 'Active' },
+    description: {
+      id: 'admin.settings.channels.statusList.activeDescription',
+      defaultMessage: 'In progress',
+    },
+  },
+  complete: {
+    label: { id: 'admin.settings.channels.statusList.complete', defaultMessage: 'Complete' },
+    description: {
+      id: 'admin.settings.channels.statusList.completeDescription',
+      defaultMessage: 'Done, shown as completed',
+    },
+  },
+  closed: {
+    label: { id: 'admin.settings.channels.statusList.closed', defaultMessage: 'Closed' },
+    description: {
+      id: 'admin.settings.channels.statusList.closedDescription',
+      defaultMessage: "Won't be done",
+    },
+  },
 }
 
 const CATEGORY_ORDER: StatusCategory[] = ['active', 'complete', 'closed']
 
 export function StatusesSettingsPage({ initialStatuses }: StatusListProps) {
+  const intl = useIntl()
   const router = useRouter()
   const [, startTransition] = useTransition()
   const [statuses, setStatuses] = useState(initialStatuses)
@@ -167,7 +190,34 @@ export function StatusesSettingsPage({ initialStatuses }: StatusListProps) {
       setStatuses((prev) => prev.filter((s) => s.id !== deleteStatus.id))
       startTransition(() => router.invalidate())
     } catch (error) {
-      toastError(error, 'Failed to delete status')
+      // Posts still on the status: worded here, with the count the server sends.
+      if (codeOf(error) === 'CANNOT_DELETE_IN_USE') {
+        const count = (error as { values?: { count?: unknown } }).values?.count
+        toastErrorLine(
+          typeof count === 'number'
+            ? intl.formatMessage(
+                {
+                  id: 'admin.settings.channels.statusList.inUse',
+                  defaultMessage:
+                    '{count, plural, one {Cannot delete status. # post is using this status. Reassign it first.} other {Cannot delete status. # posts are using this status. Reassign them first.}}',
+                },
+                { count }
+              )
+            : intl.formatMessage({
+                id: 'admin.settings.channels.statusList.inUseNoCount',
+                defaultMessage:
+                  'Cannot delete status. Posts are using this status. Reassign them first.',
+              })
+        )
+        return
+      }
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.settings.channels.statusList.deleteFailed',
+          defaultMessage: 'Failed to delete status',
+        })
+      )
     } finally {
       setDeleteStatus(null)
     }
@@ -191,14 +241,27 @@ export function StatusesSettingsPage({ initialStatuses }: StatusListProps) {
       setCreateDialogOpen(false)
       startTransition(() => router.invalidate())
     } catch (error) {
-      toastError(error, 'Failed to create status')
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.settings.channels.statusList.createFailed',
+          defaultMessage: 'Failed to create status',
+        })
+      )
     }
   }
 
   return (
     <SettingsPage
       page="/admin/settings/statuses"
-      actions={<NewButton noun="status" onClick={() => setCreateDialogOpen(true)} />}
+      actions={
+        <NewButton noun="status" onClick={() => setCreateDialogOpen(true)}>
+          <FormattedMessage
+            id="admin.settings.channels.statusList.newStatus"
+            defaultMessage="New status"
+          />
+        </NewButton>
+      }
     >
       {/* Status categories with drag and drop */}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
@@ -209,13 +272,18 @@ export function StatusesSettingsPage({ initialStatuses }: StatusListProps) {
           return (
             <SettingsCard
               key={category}
-              title={CATEGORY_INFO[category].label}
-              description={CATEGORY_INFO[category].description}
+              title={intl.formatMessage(CATEGORY_INFO[category].label)}
+              description={intl.formatMessage(CATEGORY_INFO[category].description)}
               flush
             >
               <div className="flex items-center gap-3 px-4 py-2 text-[13px] text-muted-foreground sm:px-6">
                 <span className="flex-1" />
-                <span className="w-14 text-center">Roadmap</span>
+                <span className="w-14 text-center">
+                  <FormattedMessage
+                    id="admin.settings.channels.statusList.roadmap"
+                    defaultMessage="Roadmap"
+                  />
+                </span>
                 <span className="w-7" />
               </div>
               <SettingsList className="border-t border-border/50">
@@ -245,9 +313,21 @@ export function StatusesSettingsPage({ initialStatuses }: StatusListProps) {
       <ConfirmDialog
         open={!!deleteStatus}
         onOpenChange={() => setDeleteStatus(null)}
-        title="Delete status?"
-        description={`"${deleteStatus?.name}" will be removed. This cannot be undone.`}
-        confirmLabel="Delete status"
+        title={intl.formatMessage({
+          id: 'admin.settings.channels.statusList.deleteTitle',
+          defaultMessage: 'Delete status?',
+        })}
+        description={intl.formatMessage(
+          {
+            id: 'admin.settings.channels.statusList.deleteDescription',
+            defaultMessage: '"{name}" will be removed. This cannot be undone.',
+          },
+          { name: deleteStatus?.name ?? '' }
+        )}
+        confirmLabel={intl.formatMessage({
+          id: 'admin.settings.channels.statusList.deleteConfirm',
+          defaultMessage: 'Delete status',
+        })}
         variant="destructive"
         onConfirm={handleDelete}
       />
@@ -274,7 +354,13 @@ export function StatusesSettingsPage({ initialStatuses }: StatusListProps) {
             setEditingStatus(null)
             startTransition(() => router.invalidate())
           } catch (error) {
-            toastError(error, 'Failed to update status')
+            toastError(
+              error,
+              intl.formatMessage({
+                id: 'admin.settings.channels.statusList.updateFailed',
+                defaultMessage: 'Failed to update status',
+              })
+            )
           }
         }}
       />
@@ -299,6 +385,7 @@ function SortableStatusItem({
   onColorChange,
   onDelete,
 }: SortableStatusItemProps) {
+  const intl = useIntl()
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: status.id,
   })
@@ -312,10 +399,26 @@ function SortableStatusItem({
   // The default status and the last status in a category cannot be deleted; both show a lock.
   const locked = status.isDefault || !canDelete
   const actions = [
-    { label: 'Edit', onSelect: onEdit },
+    {
+      label: intl.formatMessage({
+        id: 'admin.settings.channels.statusList.edit',
+        defaultMessage: 'Edit',
+      }),
+      onSelect: onEdit,
+    },
     ...(status.isDefault
       ? []
-      : [{ label: 'Delete', onSelect: onDelete, destructive: true, disabled: !canDelete }]),
+      : [
+          {
+            label: intl.formatMessage({
+              id: 'admin.settings.channels.statusList.delete',
+              defaultMessage: 'Delete',
+            }),
+            onSelect: onDelete,
+            destructive: true,
+            disabled: !canDelete,
+          },
+        ]),
   ]
 
   return (
@@ -325,7 +428,13 @@ function SortableStatusItem({
           <button
             {...attributes}
             {...listeners}
-            aria-label={`Reorder ${status.name}`}
+            aria-label={intl.formatMessage(
+              {
+                id: 'admin.settings.channels.statusList.reorder',
+                defaultMessage: 'Reorder {name}',
+              },
+              { name: status.name }
+            )}
             className="touch-none cursor-grab active:cursor-grabbing"
           >
             <Bars3Icon className="size-4 text-muted-foreground/70" />
@@ -335,7 +444,13 @@ function SortableStatusItem({
           <Popover>
             <PopoverTrigger asChild>
               <button
-                aria-label={`Change colour of ${status.name}`}
+                aria-label={intl.formatMessage(
+                  {
+                    id: 'admin.settings.channels.statusList.changeColour',
+                    defaultMessage: 'Change colour of {name}',
+                  },
+                  { name: status.name }
+                )}
                 className="flex cursor-pointer rounded-full hover:ring-2 hover:ring-muted-foreground/40 hover:ring-offset-1"
               >
                 <RowDot color={status.color} />
@@ -354,13 +469,25 @@ function SortableStatusItem({
               <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <LockClosedIcon aria-label="Locked" className="size-3 text-muted-foreground" />
+                    <LockClosedIcon
+                      aria-label={intl.formatMessage({
+                        id: 'admin.settings.channels.statusList.locked',
+                        defaultMessage: 'Locked',
+                      })}
+                      className="size-3 text-muted-foreground"
+                    />
                   </TooltipTrigger>
                   <TooltipContent>
                     <p>
                       {status.isDefault
-                        ? 'Default status for new posts. It cannot be removed.'
-                        : 'The last status in a category cannot be removed.'}
+                        ? intl.formatMessage({
+                            id: 'admin.settings.channels.statusList.lockedDefault',
+                            defaultMessage: 'Default status for new posts. It cannot be removed.',
+                          })
+                        : intl.formatMessage({
+                            id: 'admin.settings.channels.statusList.lockedLast',
+                            defaultMessage: 'The last status in a category cannot be removed.',
+                          })}
                     </p>
                   </TooltipContent>
                 </Tooltip>
@@ -374,7 +501,13 @@ function SortableStatusItem({
             <Switch
               checked={status.showOnRoadmap}
               onCheckedChange={onToggleRoadmap}
-              aria-label={`Show ${status.name} on the roadmap`}
+              aria-label={intl.formatMessage(
+                {
+                  id: 'admin.settings.channels.statusList.showOnRoadmap',
+                  defaultMessage: 'Show {name} on the roadmap',
+                },
+                { name: status.name }
+              )}
             />
           </span>
         }
@@ -396,6 +529,7 @@ interface CreateStatusDialogProps {
 }
 
 function CreateStatusDialog({ open, onOpenChange, onSubmit }: CreateStatusDialogProps) {
+  const intl = useIntl()
   const [category, setCategory] = useState<StatusCategory>('active')
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
@@ -439,24 +573,47 @@ function CreateStatusDialog({ open, onOpenChange, onSubmit }: CreateStatusDialog
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>New status</DialogTitle>
-          <DialogDescription>Statuses group posts by where they stand.</DialogDescription>
+          <DialogTitle>
+            <FormattedMessage
+              id="admin.settings.channels.statusList.newTitle"
+              defaultMessage="New status"
+            />
+          </DialogTitle>
+          <DialogDescription>
+            <FormattedMessage
+              id="admin.settings.channels.statusList.newDescription"
+              defaultMessage="Statuses group posts by where they stand."
+            />
+          </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="name">Name</Label>
+            <Label htmlFor="name">
+              <FormattedMessage
+                id="admin.settings.channels.statusList.name"
+                defaultMessage="Name"
+              />
+            </Label>
             <Input
               id="name"
               value={name}
               onChange={(e) => handleNameChange(e.target.value)}
-              placeholder="e.g., In Review"
+              placeholder={intl.formatMessage({
+                id: 'admin.settings.channels.statusList.namePlaceholder',
+                defaultMessage: 'e.g., In Review',
+              })}
               required
             />
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="status-category">Category</Label>
+            <Label htmlFor="status-category">
+              <FormattedMessage
+                id="admin.settings.channels.statusList.category"
+                defaultMessage="Category"
+              />
+            </Label>
             <Select value={category} onValueChange={(v) => setCategory(v as StatusCategory)}>
               <SelectTrigger id="status-category" className="w-full">
                 <SelectValue />
@@ -464,7 +621,7 @@ function CreateStatusDialog({ open, onOpenChange, onSubmit }: CreateStatusDialog
               <SelectContent>
                 {CATEGORY_ORDER.map((c) => (
                   <SelectItem key={c} value={c}>
-                    {CATEGORY_INFO[c].label}
+                    {intl.formatMessage(CATEGORY_INFO[c].label)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -472,32 +629,59 @@ function CreateStatusDialog({ open, onOpenChange, onSubmit }: CreateStatusDialog
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="slug">Slug (for API)</Label>
+            <Label htmlFor="slug">
+              <FormattedMessage
+                id="admin.settings.channels.statusList.slug"
+                defaultMessage="Slug (for API)"
+              />
+            </Label>
             <Input
               id="slug"
               value={slug}
               onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-              placeholder="e.g., in_review"
+              placeholder={intl.formatMessage({
+                id: 'admin.settings.channels.statusList.slugPlaceholder',
+                defaultMessage: 'e.g., in_review',
+              })}
               pattern="^[a-z0-9_]+$"
               required
             />
             <p className="text-xs text-muted-foreground">
-              Lowercase letters, numbers, and underscores only
+              <FormattedMessage
+                id="admin.settings.channels.statusList.slugHint"
+                defaultMessage="Lowercase letters, numbers, and underscores only"
+              />
             </p>
           </div>
 
           <div className="space-y-2">
-            <Label>Color</Label>
+            <Label>
+              <FormattedMessage
+                id="admin.settings.channels.statusList.color"
+                defaultMessage="Color"
+              />
+            </Label>
             <ColorPickerGrid selectedColor={color} onColorChange={setColor} />
             <ColorHexInput color={color} onColorChange={setColor} />
           </div>
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
+              <FormattedMessage
+                id="admin.settings.channels.statusList.cancel"
+                defaultMessage="Cancel"
+              />
             </Button>
             <Button type="submit" disabled={isSubmitting || !name || !slug}>
-              {isSubmitting ? 'Creating…' : 'Create status'}
+              {isSubmitting
+                ? intl.formatMessage({
+                    id: 'admin.settings.channels.statusList.creating',
+                    defaultMessage: 'Creating…',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.settings.channels.statusList.create',
+                    defaultMessage: 'Create status',
+                  })}
             </Button>
           </DialogFooter>
         </form>
@@ -514,6 +698,7 @@ interface EditStatusDialogProps {
 }
 
 function EditStatusDialog({ open, onOpenChange, status, onSubmit }: EditStatusDialogProps) {
+  const intl = useIntl()
   const [name, setName] = useState('')
   const [color, setColor] = useState('#6b7280')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -541,37 +726,72 @@ function EditStatusDialog({ open, onOpenChange, status, onSubmit }: EditStatusDi
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Edit status</DialogTitle>
+          <DialogTitle>
+            <FormattedMessage
+              id="admin.settings.channels.statusList.editTitle"
+              defaultMessage="Edit status"
+            />
+          </DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="edit-name">Name</Label>
+            <Label htmlFor="edit-name">
+              <FormattedMessage
+                id="admin.settings.channels.statusList.name"
+                defaultMessage="Name"
+              />
+            </Label>
             <Input
               id="edit-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g., In Review"
+              placeholder={intl.formatMessage({
+                id: 'admin.settings.channels.statusList.namePlaceholder',
+                defaultMessage: 'e.g., In Review',
+              })}
               required
             />
           </div>
 
           <div className="space-y-2">
-            <Label>Color</Label>
+            <Label>
+              <FormattedMessage
+                id="admin.settings.channels.statusList.color"
+                defaultMessage="Color"
+              />
+            </Label>
             <ColorPickerGrid selectedColor={color} onColorChange={setColor} />
             <ColorHexInput color={color} onColorChange={setColor} />
           </div>
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
+              <FormattedMessage
+                id="admin.settings.channels.statusList.cancel"
+                defaultMessage="Cancel"
+              />
             </Button>
             <Button type="submit" disabled={isSubmitting || !name.trim()}>
-              {isSubmitting ? 'Saving…' : 'Save changes'}
+              {isSubmitting
+                ? intl.formatMessage({
+                    id: 'admin.settings.channels.statusList.saving',
+                    defaultMessage: 'Saving…',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.settings.channels.statusList.save',
+                    defaultMessage: 'Save changes',
+                  })}
             </Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
   )
+}
+
+/** A refusal's code, or '' for anything that carries none. */
+function codeOf(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code
+  return typeof code === 'string' ? code : ''
 }

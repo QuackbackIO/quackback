@@ -28,6 +28,7 @@ describe('serviceNameForProcess', () => {
 
   it('maps the process role onto the service identity', () => {
     expect(serviceNameForProcess({ QUACKBACK_ROLE: 'worker' })).toBe('quackback-worker')
+    expect(serviceNameForProcess({ QUACKBACK_ROLE: 'prober' })).toBe('quackback-prober')
     expect(serviceNameForProcess({ QUACKBACK_ROLE: 'migrator' })).toBe('quackback-migrator')
     expect(serviceNameForProcess({ QUACKBACK_ROLE: 'web' })).toBe('quackback-web')
     expect(serviceNameForProcess({ QUACKBACK_ROLE: 'all' })).toBe('quackback-web')
@@ -70,6 +71,23 @@ describe('logger', () => {
     expect(rec.service_name).toBe('quackback-web')
     expect(rec.env).toBeUndefined() // env is not stamped on log lines
     expect(typeof rec.time).toBe('number') // epoch ms (Pino default)
+  })
+
+  it('stamps the fleet label on every line of a pooled process that has one', () => {
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    vi.stubEnv('QUACKBACK_FLEET_LABEL', 'North')
+    const sink = capture()
+    createLogger({ destination: sink.destination, level: 'info' }).info('hello')
+    expect(sink.last().fleet).toBe('North')
+  })
+
+  it('stamps no fleet field when there is no fleet', () => {
+    vi.stubEnv('QUACKBACK_TENANCY', undefined)
+    vi.stubEnv('QUACKBACK_FLEET_LABEL', 'North')
+    const sink = capture()
+    createLogger({ destination: sink.destination, level: 'info' }).info('hello')
+    expect(sink.last()).not.toHaveProperty('fleet')
   })
 
   it('stamps quackback-worker when QUACKBACK_ROLE=worker', () => {

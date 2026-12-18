@@ -34,7 +34,10 @@ export interface ApiKey {
 export interface CreateApiKeyInput {
   name: string
   expiresAt?: Date | null
-  /** Scopes to grant the key. Omitted/null stores a legacy full-authority key. */
+  /**
+   * Scopes to grant the key. Required for a workspace key. A personal key
+   * without any is stored NULL, which holds every scope.
+   */
   scopes?: readonly ApiKeyScope[] | null
   /** Defaults to 'personal'. */
   kind?: ApiKeyKind

@@ -10,6 +10,14 @@ import { BENCH_DATABASE_URL } from './config'
 
 const target = new URL(BENCH_DATABASE_URL)
 const dbName = target.pathname.slice(1)
+// This script drops the target before rebuilding it, so it only accepts a
+// database that is named as a bench or test database.
+if (!/(^|[_-])(perf|bench|test)([_-]|$)/i.test(dbName)) {
+  throw new Error(
+    `PERF_DATABASE_URL names the database "${dbName}", which this script would drop. ` +
+      `Use a database with "perf", "bench" or "test" in its name, such as quackback_perf_bench.`
+  )
+}
 const admin = new URL(target)
 admin.pathname = '/postgres'
 

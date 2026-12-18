@@ -51,6 +51,7 @@ const USER_KEYS = [
   'emailVerified',
   'image',
   'joinedAt',
+  'language',
   'name',
   'postCount',
   'principalId',
@@ -64,11 +65,12 @@ const PROFILE_KEYS = [
   'emailVerified',
   'externalId',
   'image',
+  'language',
   'name',
   'principalId',
   'userId',
 ]
-const MEMBER_KEYS = ['createdAt', 'email', 'id', 'image', 'name', 'role', 'userId']
+const MEMBER_KEYS = ['createdAt', 'email', 'id', 'image', 'language', 'name', 'role', 'userId']
 const COMPANY_KEYS = [
   'createdAt',
   'customAttributes',
@@ -296,7 +298,7 @@ test.describe('REST portal users', () => {
   )
 
   test(
-    'API-R-141 a missing portal user says "Portal user not found"',
+    'API-R-141 a missing portal user says "User not found"',
     {
       tag: '@core',
     },
@@ -310,7 +312,7 @@ test.describe('REST portal users', () => {
         await admin.api.get(`/api/v1/users/${generateId('principal')}`),
         404
       )
-      expect(body.error).toEqual({ code: 'NOT_FOUND', message: 'Portal user not found' })
+      expect(body.error).toEqual({ code: 'NOT_FOUND', message: 'User not found' })
       await admin.api.dispose()
     }
   )
@@ -350,6 +352,29 @@ test.describe('REST portal users', () => {
       const [row] = await supportDb()`SELECT display_name FROM principal
                                       WHERE id = ${toUuid(created.principalId)}`
       expect(row.display_name).toBe(`Second ${marker}`)
+
+      // The caller's language for the person is their detected language only.
+      const withLanguage = await identify(
+        admin.api,
+        mixed,
+        { language: 'de-DE', preferredLanguage: 'fr' },
+        200
+      )
+      expect(withLanguage.language).toEqual({
+        language: 'de',
+        source: 'detected',
+        chosen: null,
+        detected: 'de',
+      })
+      const listed = (
+        await expectJson(await admin.api.get(`/api/v1/users/${created.principalId}`), 200)
+      ).data
+      expect(listed.language).toEqual({
+        language: 'de',
+        source: 'detected',
+        chosen: null,
+        detected: 'de',
+      })
 
       const nameless = await identify(admin.api, `${marker}-nameless@customers.example`)
       expect(nameless.name).toBe(`${marker}-nameless`)
@@ -441,14 +466,7 @@ test.describe('REST portal users', () => {
 
   test(
     'API-R-144 API-R-146 metadata writes on an existing user: set, re-identify, remove by null',
-    {
-      tag: ['@nightly', '@quarantine'],
-      annotation: {
-        type: 'quarantine',
-        description:
-          'Every metadata write on an existing user (PATCH attributes or externalId, identify with attributes) interpolates the removals array into sql as a parameter list, not an array: 500 "malformed array literal" (domains/users/user.identify.ts:81, :257)',
-      },
-    },
+    { tag: '@nightly' },
     async ({ playwright, baseURL, people, marker }) => {
       const key = `seats_${marker.replace(/[^a-z0-9]/g, '_')}`
       await supportDb()`INSERT INTO user_attribute_definitions (id, key, label, type)
@@ -557,7 +575,7 @@ test.describe('REST portal users', () => {
         await admin.api.patch(`/api/v1/users/${mate.principalId}`, { data: { name: 'x' } }),
         404
       )
-      expect(teammate.error).toEqual({ code: 'NOT_FOUND', message: 'Member not found' })
+      expect(teammate.error).toEqual({ code: 'NOT_FOUND', message: 'User not found' })
 
       const badImage = await expectJson(
         await admin.api.patch(`/api/v1/users/${user.principalId}`, {
@@ -605,7 +623,7 @@ test.describe('REST portal users', () => {
       const mate = await newTeammate({ roleKey: 'manager' })
       for (const id of [user.principalId, mate.principalId]) {
         const again = await expectJson(await admin.api.delete(`/api/v1/users/${id}`), 404)
-        expect(again.error).toEqual({ code: 'NOT_FOUND', message: 'Member not found' })
+        expect(again.error).toEqual({ code: 'NOT_FOUND', message: 'User not found' })
       }
       expect(await principalRole(mate.principalId)).toBe('member')
       await admin.api.dispose()
@@ -1122,8 +1140,11 @@ test.describe('REST teammates', () => {
         'Custom role grants ride the member role; use role admin without a roleId to promote'
       )
 
-      // A portal user who has signed in joins the team; one who has not is refused.
-      const signedIn = await identify(admin.api, `${marker}-in@customers.example`)
+      // A portal user with a verified email who has signed in joins the team;
+      // one with an unverified email, or one who has not signed in, is refused.
+      const signedIn = await identify(admin.api, `${marker}-in@customers.example`, {
+        emailVerified: true,
+      })
       await mintSession(signedIn.userId)
       try {
         const joined = await expectJson(
@@ -1137,8 +1158,23 @@ test.describe('REST teammates', () => {
         await supportDb()`UPDATE principal SET role = 'user'
                           WHERE id = ${toUuid(signedIn.principalId)}`
       }
+      const unproven = await identify(admin.api, `${marker}-un@customers.example`, {
+        name: `Unproven ${marker}`,
+      })
+      await mintSession(unproven.userId)
+      const unverified = await expectJson(
+        await admin.api.patch(`/api/v1/principals/${unproven.principalId}`, {
+          data: { role: 'member' },
+        }),
+        400
+      )
+      expect(unverified.error.message).toBe(
+        `Unproven ${marker} needs a verified email address to join the team.`
+      )
+      expect(await principalRole(unproven.principalId)).toBe('user')
       const never = await identify(admin.api, `${marker}-out@customers.example`, {
         name: `Never ${marker}`,
+        emailVerified: true,
       })
       const refused = await expectJson(
         await admin.api.patch(`/api/v1/principals/${never.principalId}`, {

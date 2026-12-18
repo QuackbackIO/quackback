@@ -23,6 +23,7 @@ import { Bars3Icon } from '@heroicons/react/24/solid'
 import { NewButton } from '@/components/shared/new-button'
 import { SettingsList, SettingsListRow } from '@/components/admin/settings/settings-list'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
+import { useTrainingSectionHead } from './training-sections'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { SearchInput } from '@/components/shared/search-input'
 import { Badge } from '@/components/ui/badge'
@@ -37,13 +38,6 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { SettingRow } from '@/components/admin/settings/setting-row'
 import { Textarea } from '@/components/ui/textarea'
@@ -55,7 +49,13 @@ import {
   useReorderGuidanceRules,
   useUpdateGuidanceRule,
 } from '@/lib/client/mutations/assistant'
-import { type AssistantAgentKind } from '@/lib/shared/assistant/config'
+import { usePermission } from '@/lib/client/hooks/use-permission'
+import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
+import { canChangeAiItem } from '@/lib/shared/ai-permissions'
+import {
+  guidanceManagedSides,
+  type AssistantAvailability,
+} from '@/lib/shared/assistant/availability'
 import {
   ASSISTANT_GUIDANCE_APPLIES_WHEN_MAX_LENGTH,
   ASSISTANT_GUIDANCE_INSTRUCTION_MAX_LENGTH,
@@ -63,6 +63,7 @@ import {
 } from '@/lib/shared/assistant/guidance'
 import type { AssistantGuidanceRule } from '@/lib/server/domains/assistant/guidance.service'
 import { useUnsavedChanges } from './assistant-form'
+import { AgentCopilotSwitches } from './agent-copilot-switches'
 
 const FALLBACK_CHAR_BUDGET = 4_000
 
@@ -81,14 +82,51 @@ function ruleInput(rule: AssistantGuidanceRule): GuidanceRuleInput {
     name: rule.name,
     appliesWhen: rule.appliesWhen,
     instruction: rule.instruction,
-    agent: rule.agent as AssistantAgentKind,
+    availability: rule.availability,
     enabled: rule.enabled,
     priority: rule.priority,
   }
 }
 
-export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
+/**
+ * Characters of enabled guidance each assistant carries. The budget is per
+ * assistant, as at runtime: a turn only gets the rules for its assistant.
+ */
+export function guidanceCharsBySide(
+  rules: ReadonlyArray<Pick<AssistantGuidanceRule, 'enabled' | 'instruction' | 'availability'>>
+): AssistantAvailabilityCounts {
+  const counts = { agent: 0, copilot: 0 }
+  for (const rule of rules) {
+    if (!rule.enabled) continue
+    if (rule.availability.agent) counts.agent += rule.instruction.length
+    if (rule.availability.copilot) counts.copilot += rule.instruction.length
+  }
+  return counts
+}
+
+type AssistantAvailabilityCounts = { agent: number; copilot: number }
+
+/** The fuller of the two assistants' budgets: the one that limits what fits. */
+function fullest(counts: AssistantAvailabilityCounts): number {
+  return Math.max(counts.agent, counts.copilot)
+}
+
+/**
+ * One shared list of guidance for the Agent and Copilot. A rule on one side
+ * only says so; a side the viewer does not manage cannot be switched, and a
+ * rule on such a side cannot be changed (the server enforces both).
+ */
+export function GuidanceRulesCard() {
   const intl = useIntl()
+  const canAgent = usePermission(PERMISSIONS.AI_CUSTOMER_MANAGE)
+  const canCopilot = usePermission(PERMISSIONS.AI_TEAMMATE_MANAGE)
+  const held = new Set<PermissionKey>([
+    ...(canAgent ? [PERMISSIONS.AI_CUSTOMER_MANAGE] : []),
+    ...(canCopilot ? [PERMISSIONS.AI_TEAMMATE_MANAGE] : []),
+  ])
+  // The same sides the server checks, a legacy Home chat rule's included.
+  const canEdit = (rule: AssistantGuidanceRule) =>
+    canChangeAiItem(held, guidanceManagedSides(rule), null)
   const rulesQuery = useQuery(assistantQueries.guidanceRules())
   const statsQuery = useQuery(assistantQueries.guidanceRuleStats())
   const createRule = useCreateGuidanceRule()
@@ -101,6 +139,8 @@ export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deletingRule, setDeletingRule] = useState<AssistantGuidanceRule | null>(null)
   const [announcement, setAnnouncement] = useState('')
+  // Training's Guidance section: its anchor, heading and line.
+  const head = useTrainingSectionHead('guidance')
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
@@ -112,12 +152,7 @@ export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
 
   if (rulesQuery.isError) {
     return (
-      <SettingsCard
-        title={intl.formatMessage({
-          id: 'automation.agent.guidance.title',
-          defaultMessage: 'Situational guidance',
-        })}
-      >
+      <SettingsCard {...head}>
         <div className="flex flex-col items-start gap-3">
           <p role="alert" className="text-sm text-destructive">
             {intl.formatMessage({
@@ -135,12 +170,7 @@ export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
 
   if (rulesQuery.isPending) {
     return (
-      <SettingsCard
-        title={intl.formatMessage({
-          id: 'automation.agent.guidance.title',
-          defaultMessage: 'Situational guidance',
-        })}
-      >
+      <SettingsCard {...head}>
         <p role="status" className="text-sm text-muted-foreground">
           {intl.formatMessage({
             id: 'automation.agent.guidance.loading',
@@ -151,19 +181,17 @@ export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
     )
   }
 
-  // This card is scoped to a single peer agent (D4): each page owns its agent's
-  // rules. Filtering by `agent` keeps ordering, the char budget, and reorder
-  // writes confined to that agent's list, so the Agent and Copilot pages never
-  // step on each other's guidance.
-  const agentRules = rules.filter((rule) => rule.agent === agent)
-  const filteredRules = agentRules.filter((rule) => guidanceRuleMatchesQuery(rule, query))
+  // One list for both assistants. A legacy Home chat rule is on neither and is
+  // not shown here, as before.
+  const listedRules = rules.filter((rule) => rule.availability.agent || rule.availability.copilot)
+  const filteredRules = listedRules.filter((rule) => guidanceRuleMatchesQuery(rule, query))
   const charBudget = rulesQuery.data.charBudget ?? FALLBACK_CHAR_BUDGET
-  const enabledChars = agentRules
-    .filter((rule) => rule.enabled)
-    .reduce((sum, rule) => sum + rule.instruction.length, 0)
+  const charsBySide = guidanceCharsBySide(listedRules)
 
   async function toggleEnabled(rule: AssistantGuidanceRule) {
-    const next = { ...ruleInput(rule), enabled: !rule.enabled }
+    // Only the switch: re-sending the cached row would write back whatever
+    // availability the list last loaded, over a newer change.
+    const next = { enabled: !rule.enabled }
     setRules((current) =>
       current.map((candidate) =>
         candidate.id === rule.id ? { ...candidate, enabled: next.enabled } : candidate
@@ -188,19 +216,20 @@ export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
 
   async function reorder(
     rule: AssistantGuidanceRule,
-    nextAgentOrder: AssistantGuidanceRule[],
+    nextOrder: AssistantGuidanceRule[],
     target: number
   ) {
     const previous = rules
-    // Weave the reordered agent rules back into the full list without disturbing
-    // the other agent's rows, then persist only this agent's new order.
+    // Weave the reordered list back in without disturbing unlisted rows, then
+    // persist the listed rules' new order.
     let cursor = 0
+    const listed = new Set(nextOrder.map((candidate) => candidate.id))
     const next = rules.map((candidate) =>
-      candidate.agent === agent ? nextAgentOrder[cursor++] : candidate
+      listed.has(candidate.id) ? nextOrder[cursor++] : candidate
     )
     setRules(next)
     try {
-      await reorderRules.mutateAsync(nextAgentOrder.map((candidate) => candidate.id))
+      await reorderRules.mutateAsync(nextOrder.map((candidate) => candidate.id))
       setAnnouncement(
         intl.formatMessage(
           {
@@ -223,7 +252,17 @@ export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
 
   async function saveRule(input: GuidanceRuleInput) {
     if (editingRule) {
-      const savedRule = await updateRule.mutateAsync({ id: editingRule.id, ...input })
+      // Send the assistants only when they were changed here, so an edit to
+      // the wording never writes back a stale availability.
+      const { availability, ...fields } = input
+      const changed =
+        availability.agent !== editingRule.availability.agent ||
+        availability.copilot !== editingRule.availability.copilot
+      const savedRule = await updateRule.mutateAsync({
+        id: editingRule.id,
+        ...fields,
+        ...(changed ? { availability } : {}),
+      })
       if (savedRule) {
         setRules((current) =>
           current.map((candidate) => (candidate.id === editingRule.id ? savedRule : candidate))
@@ -251,7 +290,10 @@ export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
     }
   }
 
-  const reorderLocked = Boolean(query.trim()) || reorderRules.isPending
+  // Moving a rule moves it for every assistant it serves, so reordering takes
+  // the permission of every assistant in the list.
+  const reorderLocked =
+    Boolean(query.trim()) || reorderRules.isPending || !listedRules.every(canEdit)
 
   function openNew() {
     setEditingRule(null)
@@ -261,10 +303,11 @@ export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event
     if (!over || active.id === over.id || query.trim()) return
-    const from = agentRules.findIndex((rule) => rule.id === active.id)
-    const to = agentRules.findIndex((rule) => rule.id === over.id)
+    if (reorderLocked) return
+    const from = listedRules.findIndex((rule) => rule.id === active.id)
+    const to = listedRules.findIndex((rule) => rule.id === over.id)
     if (from < 0 || to < 0) return
-    void reorder(agentRules[from], arrayMove(agentRules, from, to), to)
+    void reorder(listedRules[from], arrayMove(listedRules, from, to), to)
   }
 
   const newButtonLabel = intl.formatMessage({
@@ -276,21 +319,14 @@ export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
     <>
       <SettingsCard
         flush
-        title={intl.formatMessage({
-          id: 'automation.agent.guidance.title',
-          defaultMessage: 'Situational guidance',
-        })}
-        description={intl.formatMessage({
-          id: 'automation.agent.guidance.description',
-          defaultMessage: 'What the agent does when a conversation matches a situation.',
-        })}
+        {...head}
         action={
           <NewButton noun="guidance" onClick={openNew} className="min-h-11 sm:min-h-8">
             {newButtonLabel}
           </NewButton>
         }
       >
-        {agentRules.length > 0 && (
+        {listedRules.length > 0 && (
           <div className="px-4 py-3 sm:px-6">
             <SearchInput
               value={query}
@@ -303,8 +339,8 @@ export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
           </div>
         )}
 
-        {agentRules.length === 0 ? (
-          <div className="px-4 pb-4 sm:px-6 sm:pb-6">
+        {listedRules.length === 0 ? (
+          <div className="px-4 py-4 sm:px-6 sm:pb-6">
             <div className="rounded-lg border border-dashed border-border/70 p-5">
               <p className="text-sm font-medium">
                 {intl.formatMessage({
@@ -319,9 +355,6 @@ export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
                     'For example, when a customer asks about refunds, explain the 30-day policy before sharing the relevant help center article.',
                 })}
               </p>
-              <NewButton noun="guidance" onClick={openNew} className="mt-4 min-h-11 sm:min-h-8">
-                {newButtonLabel}
-              </NewButton>
             </div>
           </div>
         ) : filteredRules.length === 0 ? (
@@ -351,6 +384,7 @@ export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
                     rule={rule}
                     stat={statsQuery.data?.[rule.id]}
                     reorderDisabled={reorderLocked}
+                    editable={canEdit(rule)}
                     onToggle={() => void toggleEnabled(rule)}
                     onEdit={() => {
                       setEditingRule(rule)
@@ -371,7 +405,10 @@ export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
                 id: 'automation.agent.guidance.budget',
                 defaultMessage: '{used} of {total} characters across enabled guidance',
               },
-              { used: intl.formatNumber(enabledChars), total: intl.formatNumber(charBudget) }
+              {
+                used: intl.formatNumber(fullest(charsBySide)),
+                total: intl.formatNumber(charBudget),
+              }
             )}
           </span>
           {query.trim() && (
@@ -405,11 +442,13 @@ export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         rule={editingRule}
-        defaultAgent={agent}
+        canAgent={canAgent}
+        canCopilot={canCopilot}
+        editable={editingRule ? canEdit(editingRule) : true}
         defaultPriority={rules.length}
-        enabledCharsExcludingSelf={
-          enabledChars - (editingRule?.enabled ? editingRule.instruction.length : 0)
-        }
+        enabledCharsExcludingSelf={guidanceCharsBySide(
+          listedRules.filter((candidate) => candidate.id !== editingRule?.id)
+        )}
         charBudget={charBudget}
         onSave={saveRule}
       />
@@ -426,8 +465,7 @@ export function GuidanceRulesCard({ agent }: { agent: AssistantAgentKind }) {
         description={intl.formatMessage(
           {
             id: 'automation.agent.guidance.deleteDescription',
-            defaultMessage:
-              '"{name}" will no longer be available to the AI agent. This cannot be undone.',
+            defaultMessage: '"{name}" will no longer be used. This cannot be undone.',
           },
           { name: deletingRule?.name ?? '' }
         )}
@@ -451,6 +489,7 @@ function SortableGuidanceRow({
   rule,
   stat,
   reorderDisabled,
+  editable,
   onToggle,
   onEdit,
   onDelete,
@@ -458,6 +497,8 @@ function SortableGuidanceRow({
   rule: AssistantGuidanceRule
   stat: { applied: number; lastAppliedAt: Date | string | null } | undefined
   reorderDisabled: boolean
+  /** False when the rule is on an assistant the viewer does not manage. */
+  editable: boolean
   onToggle: () => void
   onEdit: () => void
   onDelete: () => void
@@ -500,23 +541,41 @@ function SortableGuidanceRow({
         }
         title={rule.name}
         badges={
-          <Badge variant="outline" size="sm">
-            {rule.appliesWhen
-              ? intl.formatMessage({
-                  id: 'automation.agent.guidance.conditional',
-                  defaultMessage: 'Conditional',
-                })
-              : intl.formatMessage({
-                  id: 'automation.agent.guidance.alwaysOn',
-                  defaultMessage: 'Always on',
+          <>
+            <Badge variant="outline" size="sm">
+              {rule.appliesWhen
+                ? intl.formatMessage({
+                    id: 'automation.agent.guidance.conditional',
+                    defaultMessage: 'Conditional',
+                  })
+                : intl.formatMessage({
+                    id: 'automation.agent.guidance.alwaysOn',
+                    defaultMessage: 'Always on',
+                  })}
+            </Badge>
+            {rule.availability.agent && !rule.availability.copilot && (
+              <Badge variant="outline" size="sm">
+                {intl.formatMessage({
+                  id: 'automation.agent.guidance.agentOnly',
+                  defaultMessage: 'Agent only',
                 })}
-          </Badge>
+              </Badge>
+            )}
+            {rule.availability.copilot && !rule.availability.agent && (
+              <Badge variant="outline" size="sm">
+                {intl.formatMessage({
+                  id: 'automation.agent.guidance.copilotOnly',
+                  defaultMessage: 'Copilot only',
+                })}
+              </Badge>
+            )}
+          </>
         }
         meta={
           rule.appliesWhen ??
           intl.formatMessage({
             id: 'automation.agent.guidance.everyConversation',
-            defaultMessage: 'Applies to every eligible customer conversation.',
+            defaultMessage: 'Every conversation',
           })
         }
         trailing={
@@ -537,6 +596,7 @@ function SortableGuidanceRow({
             </span>
             <Switch
               checked={rule.enabled}
+              disabled={!editable}
               onCheckedChange={onToggle}
               aria-label={intl.formatMessage(
                 { id: 'automation.agent.guidance.enableAria', defaultMessage: 'Enable {name}' },
@@ -553,14 +613,18 @@ function SortableGuidanceRow({
             }),
             onSelect: onEdit,
           },
-          {
-            label: intl.formatMessage({
-              id: 'automation.agent.guidance.delete',
-              defaultMessage: 'Delete',
-            }),
-            onSelect: onDelete,
-            destructive: true,
-          },
+          ...(editable
+            ? [
+                {
+                  label: intl.formatMessage({
+                    id: 'automation.agent.guidance.delete',
+                    defaultMessage: 'Delete',
+                  }),
+                  onSelect: onDelete,
+                  destructive: true,
+                },
+              ]
+            : []),
         ]}
       />
     </div>
@@ -571,7 +635,9 @@ function GuidanceRuleDialog({
   open,
   onOpenChange,
   rule,
-  defaultAgent,
+  canAgent,
+  canCopilot,
+  editable,
   defaultPriority,
   enabledCharsExcludingSelf,
   charBudget,
@@ -580,9 +646,12 @@ function GuidanceRuleDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
   rule: AssistantGuidanceRule | null
-  defaultAgent: AssistantAgentKind
+  canAgent: boolean
+  canCopilot: boolean
+  /** False when the rule is on an assistant the viewer does not manage: it is shown, not saved. */
+  editable: boolean
   defaultPriority: number
-  enabledCharsExcludingSelf: number
+  enabledCharsExcludingSelf: AssistantAvailabilityCounts
   charBudget: number
   onSave: (input: GuidanceRuleInput) => Promise<void>
 }) {
@@ -592,11 +661,10 @@ function GuidanceRuleDialog({
   const [conditionMode, setConditionMode] = useState<'always' | 'conditional'>('always')
   const [appliesWhen, setAppliesWhen] = useState('')
   const [instruction, setInstruction] = useState('')
-  // The "Applies to" picker below owns which peer agent a rule targets. New
-  // rules default to the page's own agent (`defaultAgent`); editing initializes
-  // to (and can change) the rule's own agent — reassigning a rule simply moves
-  // it to the other agent's page rather than stranding it (D4).
-  const [agent, setAgent] = useState<AssistantAgentKind>(defaultAgent)
+  // Which assistants use the rule. A new rule goes to every assistant the
+  // viewer manages; a side they do not manage cannot be switched.
+  const defaultAvailability: AssistantAvailability = { agent: canAgent, copilot: canCopilot }
+  const [availability, setAvailability] = useState<AssistantAvailability>(defaultAvailability)
   const [enabled, setEnabled] = useState(true)
   const [priority, setPriority] = useState(0)
   const [error, setError] = useState('')
@@ -609,12 +677,12 @@ function GuidanceRuleDialog({
     setConditionMode(rule?.appliesWhen ? 'conditional' : 'always')
     setAppliesWhen(rule?.appliesWhen ?? '')
     setInstruction(rule?.instruction ?? '')
-    setAgent((rule?.agent as AssistantAgentKind | undefined) ?? defaultAgent)
+    setAvailability(rule?.availability ?? { agent: canAgent, copilot: canCopilot })
     setEnabled(rule?.enabled ?? true)
     setPriority(rule?.priority ?? defaultPriority)
     setError('')
     setErrors({})
-  }, [open, rule, defaultAgent, defaultPriority])
+  }, [open, rule, canAgent, canCopilot, defaultPriority])
 
   const initial: GuidanceRuleInput = rule
     ? ruleInput(rule)
@@ -622,7 +690,7 @@ function GuidanceRuleDialog({
         name: '',
         appliesWhen: null,
         instruction: '',
-        agent: defaultAgent,
+        availability: defaultAvailability,
         enabled: true,
         priority: defaultPriority,
       }
@@ -630,14 +698,23 @@ function GuidanceRuleDialog({
     name,
     appliesWhen: conditionMode === 'conditional' ? appliesWhen : null,
     instruction,
-    agent,
+    availability,
     enabled,
     priority,
   }
   const dirty = open && JSON.stringify(current) !== JSON.stringify(initial)
   useUnsavedChanges(dirty, 'guidance')
 
-  const liveTotal = enabledCharsExcludingSelf + (enabled ? instruction.length : 0)
+  // The budget is per assistant: the fuller of the ones this rule is on.
+  const own = enabled ? instruction.length : 0
+  const liveTotal = Math.max(
+    availability.agent ? enabledCharsExcludingSelf.agent + own : 0,
+    availability.copilot ? enabledCharsExcludingSelf.copilot + own : 0,
+    fullest(enabledCharsExcludingSelf)
+  )
+  const overBudget =
+    (availability.agent && enabledCharsExcludingSelf.agent + own > charBudget) ||
+    (availability.copilot && enabledCharsExcludingSelf.copilot + own > charBudget)
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -667,7 +744,7 @@ function GuidanceRuleDialog({
     if (!instruction.trim()) {
       nextErrors.instruction = intl.formatMessage({
         id: 'automation.agent.guidance.instructionRequired',
-        defaultMessage: 'Describe what the AI agent should do.',
+        defaultMessage: 'Describe what Quackback AI should do.',
       })
     } else if (instruction.length > ASSISTANT_GUIDANCE_INSTRUCTION_MAX_LENGTH) {
       nextErrors.instruction = intl.formatMessage({
@@ -675,7 +752,13 @@ function GuidanceRuleDialog({
         defaultMessage: 'Use 1,000 characters or fewer.',
       })
     }
-    if (liveTotal > charBudget) {
+    if (!availability.agent && !availability.copilot) {
+      nextErrors.availability = intl.formatMessage({
+        id: 'automation.agent.guidance.availabilityRequired',
+        defaultMessage: 'Turn on Agent, Copilot or both.',
+      })
+    }
+    if (overBudget) {
       nextErrors.budget = intl.formatMessage({
         id: 'automation.agent.guidance.budgetExceeded',
         defaultMessage: 'Shorten or disable guidance before saving to stay within the budget.',
@@ -762,34 +845,6 @@ function GuidanceRuleDialog({
             )}
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="guidance-agent">
-              {intl.formatMessage({
-                id: 'automation.agent.guidance.appliesToLabel',
-                defaultMessage: 'Applies to',
-              })}
-            </Label>
-            <Select value={agent} onValueChange={(value) => setAgent(value as AssistantAgentKind)}>
-              <SelectTrigger id="guidance-agent" size="sm" className="w-full sm:w-56">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="agent">
-                  {intl.formatMessage({
-                    id: 'automation.agent.guidance.agent.agent',
-                    defaultMessage: 'Agent',
-                  })}
-                </SelectItem>
-                <SelectItem value="copilot">
-                  {intl.formatMessage({
-                    id: 'automation.agent.guidance.agent.copilot',
-                    defaultMessage: 'Copilot',
-                  })}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
           <fieldset className="space-y-3">
             <legend className="text-sm font-medium">
               {intl.formatMessage({
@@ -807,7 +862,7 @@ function GuidanceRuleDialog({
                 <span className="text-sm">
                   {intl.formatMessage({
                     id: 'automation.agent.guidance.alwaysOption',
-                    defaultMessage: 'Apply to every customer conversation',
+                    defaultMessage: 'Apply to every conversation',
                   })}
                 </span>
               </label>
@@ -844,15 +899,15 @@ function GuidanceRuleDialog({
                   <p id="guidance-condition-help" className="text-xs text-muted-foreground">
                     {intl.formatMessage({
                       id: 'automation.agent.guidance.conditionHelp',
-                      defaultMessage:
-                        'Conditions are interpreted from the conversation. Use Test agent to verify realistic examples.',
+                      defaultMessage: 'Conditions are interpreted from the conversation.',
                     })}
                   </p>
                   <span
                     id="guidance-condition-count"
                     className="shrink-0 text-xs tabular-nums text-muted-foreground"
                   >
-                    {appliesWhen.length} / {ASSISTANT_GUIDANCE_APPLIES_WHEN_MAX_LENGTH}
+                    {intl.formatNumber(appliesWhen.length)} /{' '}
+                    {intl.formatNumber(ASSISTANT_GUIDANCE_APPLIES_WHEN_MAX_LENGTH)}
                   </span>
                 </div>
                 {errors.appliesWhen && (
@@ -866,7 +921,7 @@ function GuidanceRuleDialog({
             <Label htmlFor="guidance-instruction">
               {intl.formatMessage({
                 id: 'automation.agent.guidance.instructionLabel',
-                defaultMessage: 'What should the AI agent do?',
+                defaultMessage: 'What should Quackback AI do?',
               })}
             </Label>
             <Textarea
@@ -886,28 +941,42 @@ function GuidanceRuleDialog({
               id="guidance-instruction-count"
               className="text-end text-xs tabular-nums text-muted-foreground"
             >
-              {instruction.length} / {ASSISTANT_GUIDANCE_INSTRUCTION_MAX_LENGTH}
+              {intl.formatNumber(instruction.length)} /{' '}
+              {intl.formatNumber(ASSISTANT_GUIDANCE_INSTRUCTION_MAX_LENGTH)}
             </p>
             {errors.instruction && <p className="text-xs text-destructive">{errors.instruction}</p>}
             <p
-              className={
-                liveTotal > charBudget
-                  ? 'text-xs text-destructive'
-                  : 'text-xs text-muted-foreground'
-              }
+              className={overBudget ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
             >
               {intl.formatMessage(
                 {
                   id: 'automation.agent.guidance.budget',
                   defaultMessage: '{used} of {total} characters across enabled guidance',
                 },
-                { used: liveTotal, total: charBudget }
+                { used: intl.formatNumber(liveTotal), total: intl.formatNumber(charBudget) }
               )}
             </p>
             {errors.budget && (
               <p role="alert" className="text-xs text-destructive">
                 {errors.budget}
               </p>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-sm font-medium">
+              {intl.formatMessage({
+                id: 'automation.agent.guidance.usedByLabel',
+                defaultMessage: 'Used by',
+              })}
+            </p>
+            <AgentCopilotSwitches
+              value={availability}
+              onChange={setAvailability}
+              disabled={{ agent: !canAgent || !editable, copilot: !canCopilot || !editable }}
+            />
+            {errors.availability && (
+              <p className="text-xs text-destructive">{errors.availability}</p>
             )}
           </div>
 
@@ -922,7 +991,12 @@ function GuidanceRuleDialog({
               defaultMessage: 'Disabled guidance remains saved but is not applied.',
             })}
             control={
-              <Switch id="guidance-enabled" checked={enabled} onCheckedChange={setEnabled} />
+              <Switch
+                id="guidance-enabled"
+                checked={enabled}
+                disabled={!editable}
+                onCheckedChange={setEnabled}
+              />
             }
           />
 
@@ -936,7 +1010,7 @@ function GuidanceRuleDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               {intl.formatMessage({ id: 'automation.common.cancel', defaultMessage: 'Cancel' })}
             </Button>
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" disabled={saving || !editable}>
               {saving
                 ? intl.formatMessage({
                     id: 'automation.agent.save.savingButton',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildLaunchTasks, launchPlanLeadsHome, normalizeOutcome } from '../launch-checklist'
+import { buildLaunchTasks, normalizeOutcome } from '../launch-checklist'
 import type { LaunchStatus } from '../launch-checklist'
 
 const base: LaunchStatus = {
@@ -17,6 +17,16 @@ const base: LaunchStatus = {
   hasIntegration: false,
   hasFirstWin: false,
   useCase: 'product_feedback',
+}
+
+const allow = {
+  settingsManage: true,
+  boardManage: true,
+  memberManage: true,
+  brandingManage: true,
+  integrationManage: true,
+  helpCenterManage: true,
+  assistantManage: true,
 }
 
 const noExtraModules = {
@@ -103,10 +113,13 @@ describe('buildLaunchTasks', () => {
     expect(ids).toEqual([
       'create-board',
       'publish-changelog',
+      'try-messenger',
       'connect-messenger',
       'set-up-quinn',
       'help-article',
+      'share-help-center',
       'add-status-service',
+      'try-status-email',
     ])
   })
 
@@ -120,7 +133,7 @@ describe('buildLaunchTasks', () => {
     expect(configured.find((task) => task.id === 'connect-messenger')?.isCompleted).toBe(false)
     expect(
       configured.filter((task) => task.classification === 'prerequisite').map((t) => t.id)
-    ).toEqual(['create-board', 'connect-messenger', 'set-up-quinn'])
+    ).toEqual(['create-board', 'try-messenger', 'connect-messenger', 'set-up-quinn'])
   })
 
   it('completes Connect Messenger when the SDK is observed and the widget is on', () => {
@@ -156,15 +169,45 @@ describe('buildLaunchTasks', () => {
       expect(quinn({ ...base, features: { ...noExtraModules, assistant: true } })).toBeUndefined()
     })
 
-    it('is done when the Agent is on and answering, and open otherwise', () => {
-      expect(quinn({ ...withSupport, hasAgentAnswering: true })?.isCompleted).toBe(true)
-      expect(quinn({ ...withSupport, hasAgentAnswering: false })?.isCompleted).toBe(false)
-      expect(quinn(withSupport)?.isCompleted).toBe(false)
+    it('is done once the Agent, answering, has answered a test customer', () => {
+      const answering = { ...withSupport, hasAgentAnswering: true }
+      expect(quinn(answering)?.isCompleted).toBe(false)
+      expect(quinn(answering)?.isReady).toBe(false)
+      expect(
+        quinn({ ...answering, tried: { agentAnswered: '2026-12-06T10:00:00.000Z' } })
+      ).toMatchObject({ isCompleted: true, isReady: false })
+      // A real customer arriving makes the rehearsal moot.
+      expect(quinn({ ...answering, hasFirstWin: true })?.isCompleted).toBe(true)
+      // Switched off, an answer from before does not finish it.
+      expect(
+        quinn({
+          ...withSupport,
+          hasAgentAnswering: false,
+          tried: { agentAnswered: '2026-12-06T10:00:00.000Z' },
+        })?.isCompleted
+      ).toBe(false)
+    })
+
+    it('asks to see the Agent answer while it is on, and to set it up while it is off', () => {
+      const answering = quinn({ ...withSupport, hasAgentAnswering: true })
+      expect(answering).toMatchObject({ variant: 'answer', title: 'See the AI agent answer' })
+      const off = quinn({ ...withSupport, hasAgentAnswering: false })
+      expect(off?.variant).toBeUndefined()
+      expect(off?.title).toBe('Set up the AI agent')
+    })
+
+    it('lets anyone who may reply see the Agent answer, and only an assistant manager set it up', () => {
+      const replier = {
+        ...withSupport,
+        permissions: { ...allow, assistantManage: false, trySupport: true },
+      }
+      expect(quinn({ ...replier, hasAgentAnswering: true })?.availability).toBe('available')
+      expect(quinn({ ...replier, hasAgentAnswering: false })?.availability).toBe('blocked')
     })
 
     it('opens the Agent settings for an assistant manager', () => {
       const task = quinn({ ...withSupport, hasAgentAnswering: false })
-      expect(task?.href).toBe('/admin/settings/agent')
+      expect(task?.href).toBe('/admin/settings/ai/setup')
       expect(task?.actionLabel).toBe('Set up the AI agent')
       expect(task?.availability).toBe('available')
     })
@@ -293,13 +336,108 @@ describe('buildLaunchTasks', () => {
   })
 })
 
-describe('launchPlanLeadsHome', () => {
-  it('leads Home only in the launch window and only until the first win', () => {
-    const open = { ...base, hasBoards: true, inLaunchWindow: true }
-    expect(launchPlanLeadsHome(open)).toBe(true)
-    // After the win, Home has room for the workspace's counts again.
-    expect(launchPlanLeadsHome({ ...open, hasFirstWin: true })).toBe(false)
-    expect(launchPlanLeadsHome({ ...open, inLaunchWindow: false })).toBe(false)
-    expect(launchPlanLeadsHome(undefined)).toBe(false)
+describe('Try it: each module tried as the test customer', () => {
+  const at = '2026-12-06T10:00:00.000Z'
+  const find = (status: LaunchStatus, id: string) =>
+    buildLaunchTasks(status, status.goals?.[0] ?? 'product_feedback').find((task) => task.id === id)
+  const feedback: LaunchStatus = { ...base, hasBoards: true, features: noExtraModules }
+  const support: LaunchStatus = {
+    ...base,
+    goals: ['customer_support'],
+    features: { ...noExtraModules, supportInbox: true },
+  }
+
+  it('offers a test idea once there is a board for it, never on a team-only plan', () => {
+    expect(find({ ...feedback, hasBoards: false }, 'try-feedback')).toBeUndefined()
+    expect(find(feedback, 'try-feedback')).toMatchObject({
+      title: 'Try it as a customer',
+      isCompleted: false,
+      availability: 'available',
+    })
+    expect(
+      buildLaunchTasks({ ...feedback, feedbackPrivate: true }, 'internal').some(
+        (task) => task.id === 'try-feedback'
+      )
+    ).toBe(false)
+  })
+
+  it('asks for a status once the idea is posted, and is done once it has one', () => {
+    const posted = find({ ...feedback, tried: { feedbackPosted: at } }, 'try-feedback')
+    expect(posted).toMatchObject({ variant: 'posted', title: 'Give your test idea a status' })
+    expect(posted?.isCompleted).toBe(false)
+    const done = find(
+      { ...feedback, tried: { feedbackPosted: at, feedbackStatused: at } },
+      'try-feedback'
+    )
+    // Done, it reads as what was done, not as the follow-up it asked for.
+    expect(done).toMatchObject({ isCompleted: true, title: 'Try it as a customer' })
+    expect(done?.variant).toBeUndefined()
+  })
+
+  it('is done for a module that already has a real customer', () => {
+    expect(find({ ...feedback, hasFirstWin: true }, 'try-feedback')?.isCompleted).toBe(true)
+    expect(find({ ...support, hasFirstWin: true }, 'try-messenger')?.isCompleted).toBe(true)
+  })
+
+  it('asks for a reply once the test message is sent, and is done on the reply', () => {
+    expect(find(support, 'try-messenger')).toMatchObject({
+      title: 'Try it as a customer',
+      href: '/admin/inbox',
+      search: { view: 'test' },
+    })
+    expect(find({ ...support, tried: { supportStarted: at } }, 'try-messenger')).toMatchObject({
+      variant: 'sent',
+      title: 'Reply to your test message',
+      isCompleted: false,
+    })
+    expect(
+      find({ ...support, tried: { supportStarted: at, supportReplied: at } }, 'try-messenger')
+        ?.isCompleted
+    ).toBe(true)
+  })
+
+  it('leaves a try-out to someone who may finish it', () => {
+    const noStatus = { ...allow, tryFeedback: false, trySupport: false }
+    expect(find({ ...feedback, permissions: noStatus }, 'try-feedback')?.availability).toBe(
+      'blocked'
+    )
+    expect(find({ ...support, permissions: noStatus }, 'try-messenger')?.availability).toBe(
+      'blocked'
+    )
+  })
+
+  it('shares the help center by copying its link, or once a reader found it helpful', () => {
+    const helpCenter: LaunchStatus = {
+      ...base,
+      goals: ['help_center'],
+      features: { ...noExtraModules, helpCenter: true },
+    }
+    expect(find(helpCenter, 'share-help-center')?.isCompleted).toBe(false)
+    expect(
+      find({ ...helpCenter, helpCenterLinkCopiedAt: at }, 'share-help-center')?.isCompleted
+    ).toBe(true)
+    expect(find({ ...helpCenter, hasFirstWin: true }, 'share-help-center')?.isCompleted).toBe(true)
+  })
+
+  it('sends the status test email once there is a service to show, sending to the setup first', () => {
+    const statusPage: LaunchStatus = {
+      ...base,
+      goals: ['status_page'],
+      features: { ...noExtraModules, statusPage: true },
+    }
+    expect(find(statusPage, 'try-status-email')).toMatchObject({
+      variant: 'noService',
+      href: '/admin/status',
+      search: { view: 'components' },
+    })
+    const withService = find({ ...statusPage, hasStatusComponent: true }, 'try-status-email')
+    expect(withService?.variant).toBeUndefined()
+    expect(withService?.href).toBeUndefined()
+    expect(
+      find(
+        { ...statusPage, hasStatusComponent: true, tried: { statusEmailSent: at } },
+        'try-status-email'
+      )?.isCompleted
+    ).toBe(true)
   })
 })

@@ -29,6 +29,7 @@ export interface ChangelogCategorySummary {
  * Input for creating a new changelog entry
  */
 export interface CreateChangelogInput {
+  attemptId?: string
   title: string
   content: string
   contentJson?: TiptapContent | null
@@ -47,6 +48,12 @@ export interface CreateChangelogInput {
    * to every subscriber.
    */
   segmentIds?: SegmentId[]
+  /**
+   * Whether the widget's "What's new" card above the launcher may announce
+   * this entry, when the workspace turns that card on. Defaults to true; off
+   * still counts the entry as unread and lists it in the widget's changelog.
+   */
+  announceOnLauncher?: boolean
   /**
    * Whether publishing this entry should dispatch the subscriber
    * notification. Defaults to true; false stamps `notifiedAt` without
@@ -74,6 +81,8 @@ export interface UpdateChangelogInput {
   featuredImageUrl?: string | null
   /** See {@link CreateChangelogInput.segmentIds}. Replaces the existing list. */
   segmentIds?: SegmentId[]
+  /** See {@link CreateChangelogInput.announceOnLauncher}. */
+  announceOnLauncher?: boolean
   /** See {@link CreateChangelogInput.notify}. */
   notify?: boolean
 }
@@ -82,7 +91,10 @@ export interface UpdateChangelogInput {
  * Parameters for listing changelog entries
  */
 export interface ListChangelogParams {
+  /** Full-text search for the MCP search tool. */
   search?: string
+  /** Literal substring of title, body or author in the admin list. */
+  filterText?: string
   /** Filter by status */
   status?: 'draft' | 'scheduled' | 'published' | 'all'
   /** Cursor-based pagination */
@@ -112,6 +124,8 @@ export interface ChangelogEntryWithDetails {
   featuredImageUrl: string | null
   /** Publish-notification segment targeting ([] = broadcast to everyone). */
   segmentIds: SegmentId[]
+  /** See {@link CreateChangelogInput.announceOnLauncher}. */
+  announceOnLauncher: boolean
   createdAt: Date
   updatedAt: Date
   /** Author information - only shown in admin views */
@@ -124,6 +138,8 @@ export interface ChangelogEntryWithDetails {
   status: 'draft' | 'scheduled' | 'published'
   /** In-app view count. Email open/click tracking is out of scope. */
   viewCount: number
+  /** The language the entry's own title and body are written in. */
+  locale: string
 }
 
 /**
@@ -176,10 +192,19 @@ export interface PublicChangelogEntry {
   content: string
   contentJson: TiptapContent | null
   publishedAt: Date
+  /** A stored display override names a calendar day in UTC. */
+  dateOnly?: boolean
   /** Hero image URL rendered at the top of the public entry detail page */
   featuredImageUrl: string | null
   linkedPosts: PublicChangelogLinkedPost[]
   categories: ChangelogCategorySummary[]
+  /** The language the title and body are written in. */
+  locale: string
+  /**
+   * True when the reader's language is one the changelog offers but the
+   * entry has no published version in it, so its own text shows.
+   */
+  fellBack: boolean
 }
 
 /**
@@ -199,8 +224,16 @@ export interface PublicChangelogLinkedPost {
 /**
  * Public changelog list result
  */
+/** A listed public entry, with its announce choice for the widget's card.
+ *  The portal leaves the choice out of what it sends. */
+export interface PublicChangelogListEntry extends PublicChangelogEntry {
+  /** Whether the widget's "What's new" card above the launcher may announce
+   *  this entry. */
+  announceOnLauncher: boolean
+}
+
 export interface PublicChangelogListResult {
-  items: PublicChangelogEntry[]
+  items: PublicChangelogListEntry[]
   nextCursor: string | null
   hasMore: boolean
 }

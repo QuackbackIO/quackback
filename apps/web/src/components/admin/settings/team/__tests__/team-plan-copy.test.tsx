@@ -12,6 +12,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
+import { createIntl } from 'react-intl'
 
 vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', () => ({
   getPlanLimits: async () => ({
@@ -29,7 +30,7 @@ vi.mock('@/lib/server/domains/settings/settings.service', () => ({
 import { SEAT_PAUSED_DENIAL } from '@/lib/shared/billing/seat-paused'
 import { DefaultErrorPage } from '@/components/shared/error-page'
 import { sendingPausedDetail } from '@/components/admin/settings/domains-overview'
-import { hiddenLine } from '@/components/admin/status/status-components-view'
+import { hiddenLine } from '@/components/admin/status/monitors/monitor-model'
 import {
   assertCustomRoleAssignable,
   assertCustomRoleEditable,
@@ -75,8 +76,8 @@ describe('team and channel limits copy', () => {
     const lines = [
       sendingPausedDetail('Free'),
       sendingPausedDetail(null),
-      hiddenLine(1, 'Free'),
-      hiddenLine(3, null),
+      hiddenLine(createIntl({ locale: 'en', onError: () => {} }), 1, 'Free'),
+      hiddenLine(createIntl({ locale: 'en', onError: () => {} }), 3, null),
       customRolesLockedLine('Free'),
       SEAT_PAUSED_DENIAL,
     ]

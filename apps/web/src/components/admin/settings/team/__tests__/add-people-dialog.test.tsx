@@ -42,6 +42,10 @@ vi.mock('@/lib/client/hooks/use-users-queries', () => ({ usersKeys: { all: ['use
 vi.mock('sonner', () => ({
   toast: Object.assign(fns.toast, { success: fns.toastSuccess, error: fns.toastError }),
 }))
+const billing = vi.hoisted(() => ({ canChangePlan: true }))
+vi.mock('@/lib/client/hooks/use-permission', () => ({
+  useCanChangePlan: () => billing.canChangePlan,
+}))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, className }: { children: ReactNode; to: string; className?: string }) => (
     <a href={to} className={className}>
@@ -83,9 +87,27 @@ const BOSS = {
   status: 'admin' as const,
 }
 
+// Signed in, but the address on the account is not verified.
+const UMA = {
+  principalId: 'principal_uma',
+  name: 'Uma Unproven',
+  avatarUrl: null,
+  detail: 'uma@northwind.example',
+  status: 'unverified' as const,
+  inviteAddress: 'uma@northwind.example',
+}
+// Signs in with a provider that releases no address: nothing to invite.
+const NOEL = {
+  principalId: 'principal_noel',
+  name: 'Noel Noaddress',
+  avatarUrl: null,
+  detail: 'Signs in with Community Login',
+  status: 'unverified' as const,
+}
+
 type SearchAnswer = {
   canSearchPeople: boolean
-  people: Array<typeof MAYA | typeof TEAMMATE | typeof BOSS>
+  people: Array<typeof MAYA | typeof TEAMMATE | typeof BOSS | typeof UMA | typeof NOEL>
   email?: {
     address: string
     status: 'new' | 'pending_invite' | 'member' | 'portal_user'
@@ -379,6 +401,22 @@ describe('AddPeopleDialog', () => {
     expect(screen.getByRole('option', { name: /^Member - / })).not.toBeDisabled()
   })
 
+  it('names the plan without a link for someone who cannot open Plan & billing', async () => {
+    billing.canChangePlan = false
+    try {
+      fns.getTeamSeatsFn.mockResolvedValue({ used: 10, limit: 10 })
+      renderDialog()
+      expect(await screen.findByText('10 / 10')).toBeInTheDocument()
+      fireEvent.focus(field())
+      await pick(/Maya Chen/)
+      const alert = screen.getByRole('alert')
+      expect(alert).toHaveTextContent('upgrade your plan')
+      expect(within(alert).queryByRole('link')).toBeNull()
+    } finally {
+      billing.canChangePlan = true
+    }
+  })
+
   it('stops at the seat limit: amber message, billing link, primary disabled', async () => {
     fns.getTeamSeatsFn.mockResolvedValue({ used: 9, limit: 10 })
     renderDialog()
@@ -393,11 +431,12 @@ describe('AddPeopleDialog', () => {
     await pick(/Omar Haddad/)
     const alert = screen.getByRole('alert')
     expect(alert).toHaveTextContent(
-      'Adding 2 people needs 11 seats and the plan has 10. Remove 1, or add seats in Plan & billing.'
+      'Adding 2 people needs 11 seats and the plan has 10. Remove 1, or upgrade your plan.'
     )
-    expect(
-      within(alert).getByRole('link', { name: 'add seats in Plan & billing' })
-    ).toHaveAttribute('href', '/admin/settings/billing')
+    expect(within(alert).getByRole('link', { name: 'upgrade your plan' })).toHaveAttribute(
+      'href',
+      '/admin/settings/billing'
+    )
     expect(primary()).toBeDisabled()
     // Nothing would happen, so nothing is summarised.
     expect(screen.queryByRole('list', { name: 'What happens' })).toBeNull()
@@ -523,7 +562,7 @@ describe('AddPeopleDialog', () => {
     fireEvent.click(primary())
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Adding 1 person needs 1 seat, and 0 are free. Remove 1, or add seats in Plan & billing.'
+      'Adding 1 person needs 1 seat, and 0 are free. Remove 1, or upgrade your plan.'
     )
     expect(fns.toastSuccess).not.toHaveBeenCalled()
   })
@@ -544,18 +583,89 @@ describe('AddPeopleDialog', () => {
     )
   })
 
-  it('shows any other refusal above the form', async () => {
+  it('invites a person whose email is not verified, and never adds them directly', async () => {
+    answers[''] = { canSearchPeople: true, people: [MAYA, UMA, NOEL] }
+    fns.addTeamMembersFn.mockResolvedValue({
+      ok: true,
+      added: [],
+      invited: [{ email: 'uma@northwind.example', invitationId: 'invite_u', emailSent: true }],
+    })
+    renderDialog()
+    fireEvent.focus(field())
+
+    const uma = await screen.findByRole('option', { name: /Uma Unproven/ })
+    expect(uma).toHaveTextContent('Unverified')
+    expect(uma).not.toHaveAttribute('aria-disabled')
+    // No address to invite: shown, not pickable.
+    const noel = screen.getByRole('option', { name: /Noel Noaddress/ })
+    expect(noel).toHaveTextContent('Unverified')
+    expect(noel).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(noel)
+    expect(screen.queryByRole('button', { name: /Remove Noel/ })).toBeNull()
+
+    fireEvent.click(uma)
+    expect(screen.getByRole('button', { name: 'Remove uma@northwind.example' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'What happens' })).toHaveTextContent(
+      'uma@northwind.example gets an email invitation that works for 30 days.'
+    )
+    // Once chosen, they are not offered a second time.
+    fireEvent.focus(field())
+    await waitFor(() => expect(screen.queryByRole('option', { name: /Uma Unproven/ })).toBeNull())
+
+    fireEvent.click(primary())
+    await waitFor(() => expect(fns.addTeamMembersFn).toHaveBeenCalledTimes(1))
+    expect(fns.addTeamMembersFn).toHaveBeenCalledWith({
+      data: expect.objectContaining({ principalIds: [], emails: ['uma@northwind.example'] }),
+    })
+  })
+
+  it('offers one row, not two, when an unverified person is found by their full address', async () => {
+    answers['uma@northwind.example'] = {
+      canSearchPeople: true,
+      people: [UMA],
+      email: { address: 'uma@northwind.example', status: 'new' },
+    }
+    renderDialog()
+    await type('uma@northwind.example')
+
+    const list = await screen.findByRole('listbox', { name: 'People' })
+    await within(list).findByRole('option', { name: /Uma Unproven/ })
+    await waitFor(() => expect(within(list).getAllByRole('option')).toHaveLength(1))
+    expect(within(list).queryByRole('option', { name: /^Invite / })).toBeNull()
+  })
+
+  it('words an unverified refusal from the server', async () => {
     fns.addTeamMembersFn.mockResolvedValue({
       ok: false,
-      code: 'ALREADY_MEMBER',
-      message: 'Maya Chen is already on the team',
+      code: 'NOT_ELIGIBLE',
+      reason: 'unverified',
+      message: 'server english',
       principalId: 'principal_maya',
     })
     renderDialog()
     fireEvent.focus(field())
     await pick(/Maya Chen/)
     fireEvent.click(primary())
-    expect(await screen.findByText('Maya Chen is already on the team')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Maya Chen needs a verified email address to join the team.')
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/server english/)).toBeNull()
+  })
+
+  it('words any other refusal above the form from its reason, not the server text', async () => {
+    fns.addTeamMembersFn.mockResolvedValue({
+      ok: false,
+      code: 'ALREADY_MEMBER',
+      reason: 'member',
+      message: 'server english',
+      principalId: 'principal_maya',
+    })
+    renderDialog()
+    fireEvent.focus(field())
+    await pick(/Maya Chen/)
+    fireEvent.click(primary())
+    expect(await screen.findByText('Maya Chen is already on the team.')).toBeInTheDocument()
+    expect(screen.queryByText(/server english/)).toBeNull()
     expect(fns.toastSuccess).not.toHaveBeenCalled()
   })
 

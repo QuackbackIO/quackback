@@ -6,6 +6,7 @@ import {
   sendStatusChangeEmail,
   sendStatusIncidentPublishedEmail,
   sendStatusMaintenanceScheduledEmail,
+  sendStatusIncidentUpdateEmail,
   type EmailResult,
   type SendingIdentity,
 } from '../index'
@@ -125,6 +126,21 @@ const senders: Array<[string, (e: Envelope) => Promise<EmailResult>]> = [
         statusLabel: 'Investigating',
         body: 'Looking into it',
         affectedComponents: [{ name: 'API', status: 'Degraded' }],
+        incidentUrl: 'https://acme.test/status/1',
+      }),
+  ],
+  [
+    'status incident update',
+    (e) =>
+      sendStatusIncidentUpdateEmail({
+        ...common,
+        ...e,
+        kind: 'resolved',
+        incidentTitle: 'API errors',
+        impact: 'minor',
+        statusLabel: 'Resolved',
+        body: 'Fixed',
+        affectedComponents: [{ name: 'API', status: 'Operational' }],
         incidentUrl: 'https://acme.test/status/1',
       }),
   ],

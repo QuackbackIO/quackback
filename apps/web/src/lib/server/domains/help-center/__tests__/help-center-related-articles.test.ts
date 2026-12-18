@@ -11,6 +11,7 @@ vi.mock('../help-center-embedding.service', () => ({
 const resultsQueue: unknown[][] = []
 
 vi.mock('@/lib/server/db', () => ({
+  localeRegconfigCaseSql: () => "'english'::regconfig",
   db: {
     select: vi.fn(() => {
       const limit = vi.fn(() => Promise.resolve(resultsQueue.shift() ?? []))
@@ -67,7 +68,7 @@ vi.mock('@/lib/server/db', () => ({
       const stub: { as: (alias: string) => typeof stub } = { as: () => stub }
       return stub
     }),
-    { raw: vi.fn() }
+    { raw: vi.fn(), join: vi.fn() }
   ),
   regconfigForLocale: vi.fn(() => 'english'),
 }))

@@ -302,7 +302,7 @@ function Approval({ request, onRetry }: { request: Ready; onRetry: () => void })
           />
           {asksToStay && (
             <div className="flex items-center justify-between px-4 py-3 border-t border-border/30">
-              <div className="min-w-0 pr-4">
+              <div className="min-w-0 pe-4">
                 <p className="text-sm font-medium">
                   <FormattedMessage
                     id="oauthDevice.ready.stayTitle"
@@ -338,7 +338,7 @@ function Approval({ request, onRetry }: { request: Ready; onRetry: () => void })
         >
           <ProblemMessage reason={problem} />
           {(problem === 'error' || problem === 'rate_limited') && (
-            <button type="button" className="ml-2 underline" onClick={onRetry}>
+            <button type="button" className="ms-2 underline" onClick={onRetry}>
               <FormattedMessage id="oauthDevice.retry" defaultMessage="Try again" />
             </button>
           )}

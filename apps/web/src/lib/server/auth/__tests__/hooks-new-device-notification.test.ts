@@ -169,6 +169,22 @@ describe('handleNewDeviceNotification — happy path', () => {
     expect(mockForgetDevice).not.toHaveBeenCalled()
   })
 
+  it('leaves the logo to the shared email branding, like every other email', async () => {
+    // The portal's logo URL (no email marker) once rode along here; the email
+    // layout takes the square logo from the branding context instead.
+    mockIsDeviceUnseen.mockResolvedValueOnce(true)
+    const branded = {
+      ...workspace(),
+      brandingData: { logoUrl: 'https://acme.example/api/storage/logos/acme.png' },
+    } as Workspace
+    await handleNewDeviceNotification(buildCtx(), branded)
+
+    expect(mockSendNewSignInEmail).toHaveBeenCalledTimes(1)
+    const emailArgs = mockSendNewSignInEmail.mock.calls[0][0] as Record<string, unknown>
+    expect(emailArgs.workspaceName).toBe('Acme')
+    expect(emailArgs).not.toHaveProperty('logoUrl')
+  })
+
   it('passes ssoEnforced: true when the recipient is SSO-bound', async () => {
     mockIsDeviceUnseen.mockResolvedValueOnce(true)
     mockListIdentityProviders.mockResolvedValueOnce([

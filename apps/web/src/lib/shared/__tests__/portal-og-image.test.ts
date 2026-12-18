@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { resolvePortalOgImageUrl } from '../portal-og-image'
+import { portalOgImageMeta, resolvePortalOgImageUrl } from '../portal-og-image'
 
 describe('resolvePortalOgImageUrl', () => {
   it('uses the workspace logo when set', () => {
@@ -27,5 +27,14 @@ describe('resolvePortalOgImageUrl', () => {
         'https://acme.quackback.co.uk'
       )
     ).toBe('https://ws-abc.quackback.co.uk/api/storage/logos/logo.png')
+  })
+
+  it('shares no image once branding removal is bought and there is no logo', () => {
+    const match = (brandingRemoved: boolean, logoUrl: string | null) => [
+      { context: { brandingRemoved, settings: { brandingData: { logoUrl } } } },
+    ]
+    expect(portalOgImageMeta('/logo.png', match(true, null))).toEqual([])
+    expect(portalOgImageMeta('/logo.png', match(false, null))).toHaveLength(1)
+    expect(portalOgImageMeta('https://cdn.test/logo.png', match(true, 'x'))).toHaveLength(1)
   })
 })

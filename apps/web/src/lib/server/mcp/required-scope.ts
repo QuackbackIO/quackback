@@ -4,10 +4,12 @@
  * never consult this — they keep HTTP 200 + `isError`.
  */
 import { getTypeIdPrefix } from '@quackback/ids'
+import { hasApiScope } from '@/lib/shared/api-key-scopes'
 import type { McpScope } from './types'
 
 export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   triage_post: 'write:feedback',
+  set_posts_status: 'write:feedback',
   vote_post: 'write:feedback',
   proxy_vote: 'write:feedback',
   create_post: 'write:feedback',
@@ -30,12 +32,15 @@ export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   update_article: 'write:article',
   delete_article: 'write:article',
   manage_category: 'write:article',
+  translate_article: 'write:article',
+  translate_changelog: 'write:changelog',
   list_conversations: 'read:chat',
   get_conversation: 'read:chat',
   reply_to_conversation: 'write:chat',
   suggest_post: 'write:chat',
   share_post: 'write:chat',
   set_conversation_status: 'write:chat',
+  set_person_language: 'write:feedback',
   list_tickets: 'read:chat',
   get_ticket: 'read:chat',
   create_ticket: 'write:chat',
@@ -47,6 +52,43 @@ export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   widget_install_status: 'read:feedback',
   get_settings: 'read:settings',
   update_settings: 'write:settings',
+  get_email_switches: 'read:settings',
+  set_email_switch: 'write:settings',
+  get_email_footer: 'read:settings',
+  set_email_footer: 'write:settings',
+  list_knowledge_documents: 'read:feedback',
+  get_knowledge_document: 'read:feedback',
+  upload_knowledge_document: 'write:feedback',
+  update_knowledge_document: 'write:feedback',
+  delete_knowledge_document: 'write:feedback',
+  list_knowledge_snippets: 'read:feedback',
+  get_knowledge_snippet: 'read:feedback',
+  create_knowledge_snippet: 'write:feedback',
+  update_knowledge_snippet: 'write:feedback',
+  delete_knowledge_snippet: 'write:feedback',
+  list_monitors: 'read:feedback',
+  get_monitor: 'read:feedback',
+  list_status_incidents: 'read:feedback',
+  post_status_incident: 'write:feedback',
+  snooze_status_incident: 'write:feedback',
+  dismiss_status_incident: 'write:feedback',
+  add_status_incident_update: 'write:feedback',
+  create_maintenance_window: 'write:feedback',
+}
+
+/**
+ * Tools that any one of several scopes admits, because what they do serves
+ * more than one area (a file can go on a reply or on a post). The tool's
+ * TOOL_SCOPES entry is the one a caller holding none of them is asked for.
+ */
+export const ANY_OF_TOOL_SCOPES: Readonly<Record<string, readonly McpScope[]>> = {
+  upload_file: ['write:chat', 'write:feedback'],
+}
+
+/** The scopes that admit a call to a fixed-scope tool: holding one is enough. */
+export function acceptedToolScopes(name: string): readonly McpScope[] {
+  const fixed = TOOL_SCOPES[name]
+  return ANY_OF_TOOL_SCOPES[name] ?? (fixed ? [fixed] : [])
 }
 
 export const RESOURCE_SCOPES: Readonly<Record<string, McpScope>> = {
@@ -103,16 +145,17 @@ export const ARGUMENT_DISPATCHED_TOOL_SCOPES: Readonly<
 }
 
 /**
- * The scopes a tool declares in its listing (`securitySchemes`): its fixed
- * scope from TOOL_SCOPES, or every scope an argument-dispatched tool can need.
+ * The scopes a tool declares in its listing (`securitySchemes`): the scopes
+ * that admit a fixed-scope tool, or every scope an argument-dispatched tool
+ * can need.
  */
 export function declaredToolScopes(name: string): readonly McpScope[] {
-  const fixed = TOOL_SCOPES[name]
-  if (fixed) return [fixed]
+  const accepted = acceptedToolScopes(name)
+  if (accepted.length > 0) return accepted
   return (ARGUMENT_DISPATCHED_TOOL_SCOPES as Record<string, readonly McpScope[]>)[name] ?? []
 }
 
-function requiredScopeForOne(body: unknown): McpScope | null {
+function requiredScopeForOne(body: unknown, held?: readonly string[]): McpScope | null {
   if (!isRecord(body) || typeof body.method !== 'string') return null
   const params = isRecord(body.params) ? body.params : {}
 
@@ -128,7 +171,9 @@ function requiredScopeForOne(body: unknown): McpScope | null {
         return 'read:feedback'
       return 'read:settings'
     }
-    return TOOL_SCOPES[name] ?? null
+    // A tool several scopes admit needs the one the caller holds, if any.
+    const accepted = acceptedToolScopes(name)
+    return accepted.find((scope) => held && hasApiScope(held, scope)) ?? accepted[0] ?? null
   }
 
   if (body.method === 'resources/read') {
@@ -139,14 +184,17 @@ function requiredScopeForOne(body: unknown): McpScope | null {
   return null
 }
 
-/** Every capability scope this JSON-RPC body (or batch) needs. */
-export function requiredScopesForMcpRpc(body: unknown): McpScope[] {
+/**
+ * Every capability scope this JSON-RPC body (or batch) needs. `held` is the
+ * caller's scopes, which decide the one a tool several scopes admit needs.
+ */
+export function requiredScopesForMcpRpc(body: unknown, held?: readonly string[]): McpScope[] {
   if (Array.isArray(body)) {
     const scopes: McpScope[] = []
-    for (const item of body) scopes.push(...requiredScopesForMcpRpc(item))
+    for (const item of body) scopes.push(...requiredScopesForMcpRpc(item, held))
     return scopes
   }
-  const one = requiredScopeForOne(body)
+  const one = requiredScopeForOne(body, held)
   return one ? [one] : []
 }
 

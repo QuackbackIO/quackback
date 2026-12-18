@@ -40,6 +40,7 @@ vi.mock('@/lib/server/db', () => {
       kind = t?.__name === 'principal' ? 'principal' : 'unknown'
       return chain
     }
+    chain.$dynamic = passthrough
     chain.innerJoin = passthrough
     chain.leftJoin = passthrough
     chain.where = passthrough
@@ -94,6 +95,27 @@ vi.mock('@/lib/server/db', () => {
   }
 })
 
+// The Mentions view's SQL lives in its own module, run for real in
+// inbox-mentions.db.test.ts; here only the wiring is checked.
+const noteMentions = vi.hoisted(() => ({
+  conversationsMentioningSql: vi.fn((..._args: unknown[]) => ({})),
+  conversationMentionTimesSql: vi.fn((..._args: unknown[]) => ({})),
+  mentionTimesJoinOn: vi.fn((..._args: unknown[]) => ({})),
+  afterMentionCursorSql: vi.fn((..._args: unknown[]) => ({})),
+  mentionTimeMicrosSql: {},
+}))
+vi.mock('@/lib/server/messages/note-mentions', () => noteMentions)
+
+// The owner rule's SQL is exercised against Postgres in
+// removed-teammate-ownership.db.test.ts; here it only records the call.
+vi.mock('@/lib/server/policy/current-owner', () => ({
+  hasNoCurrentOwnerJoinedSql: vi.fn(() => ({})),
+  currentOwnerJoinedSql: vi.fn((column: unknown) => column),
+  currentOwnerPrincipal: () => ({ __name: 'current_owner' }),
+  joinCurrentOwner: vi.fn(() => ({})),
+  removedTeammateIds: vi.fn(async () => new Set()),
+}))
+
 import {
   toMessageDTO,
   toConversationDTO,
@@ -111,6 +133,7 @@ import {
   translationStateFrom,
 } from '../conversation.query'
 import { isNull, isNotNull, eq, ne } from '@/lib/server/db'
+import { hasNoCurrentOwnerJoinedSql } from '@/lib/server/policy/current-owner'
 import type { Actor } from '@/lib/server/policy/types'
 
 // The RBAC wiring (UNIFIED-INBOX-SPEC.md §6) ANDs conversationFilter(actor)
@@ -328,7 +351,8 @@ describe('toConversationDTO', () => {
 
   it('passes the translation state through when the caller supplies it (agent-facing)', () => {
     const state = translationStateFrom(
-      makeConversation({ translationEnabled: true, detectedCustomerLanguage: 'fr' })
+      makeConversation({ translationEnabled: true, detectedCustomerLanguage: 'fr' }),
+      null
     )
     const dto = toConversationDTO(
       makeConversation(),
@@ -355,7 +379,8 @@ describe('translationStateFrom', () => {
         translationEnabled: true,
         detectedCustomerLanguage: 'fr',
         translationDismissedAt: null,
-      })
+      }),
+      null
     )
     expect(dto).toEqual({
       enabled: true,
@@ -365,14 +390,14 @@ describe('translationStateFrom', () => {
   })
 
   it('reports suggestionDismissed once a dismissal timestamp is set', () => {
-    const dto = translationStateFrom(makeConversation({ translationDismissedAt: new Date() }))
+    const dto = translationStateFrom(makeConversation({ translationDismissedAt: new Date() }), null)
     expect(dto.suggestionDismissed).toBe(true)
   })
 
   it('null-coalesces an undefined translationEnabled / detectedCustomerLanguage', () => {
     // makeConversation casts a partial object, so a row shape from before
     // this migration (missing the new columns) must still degrade cleanly.
-    const dto = translationStateFrom({} as Conversation)
+    const dto = translationStateFrom({} as Conversation, null)
     expect(dto).toEqual({
       enabled: false,
       detectedCustomerLanguage: null,
@@ -489,18 +514,17 @@ describe('resolveAuthorAudiences', () => {
 })
 
 describe('listConversationsForAgent assignee filter', () => {
-  // isNull is used in this builder for exactly two conditions: the spam
-  // guard (always, on every non-spamOnly call — one isNull on endReason) and
-  // the unassigned-queue filter (one more). The empty result short-circuits
-  // before any author load, so the call count is unambiguous.
-  it('adds an "assigned agent IS NULL" condition for the unassigned queue', async () => {
+  // The unassigned queue is the one caller of the no-owner condition here.
+  // The empty result short-circuits before any author load, so the call count
+  // is unambiguous.
+  it('adds a "no current owner" condition for the unassigned queue', async () => {
     await listConversationsForAgent({ unassignedOnly: true }, serviceActor)
-    expect(isNull).toHaveBeenCalledTimes(2)
+    expect(hasNoCurrentOwnerJoinedSql).toHaveBeenCalledTimes(1)
   })
 
   it('does not constrain the assignee by default', async () => {
     await listConversationsForAgent({}, serviceActor)
-    expect(isNull).toHaveBeenCalledTimes(1)
+    expect(hasNoCurrentOwnerJoinedSql).not.toHaveBeenCalled()
   })
 
   it('the spam view replaces the spam guard with a closed+spam condition', async () => {
@@ -532,28 +556,35 @@ describe('listConversationsForAgent segment filter', () => {
 })
 
 describe('listConversationsForAgent mentions view', () => {
-  // The mock's table stubs carry no column props, so eq's first arg is
-  // undefined; assert on the principal id flowing into the subquery's WHERE.
-  const eqCalledWithPrincipal = () => vi.mocked(eq).mock.calls.some((c) => c[1] === agentId)
+  beforeEach(() => {
+    noteMentions.conversationsMentioningSql.mockClear()
+    noteMentions.conversationMentionTimesSql.mockClear()
+    noteMentions.afterMentionCursorSql.mockClear()
+  })
 
-  it('restricts to conversations whose notes mention the given principal', async () => {
+  it('restricts to conversations whose notes mention the given principal, in the chosen sort', async () => {
     const page = await listConversationsForAgent({ mentionedPrincipalId: agentId }, serviceActor)
     expect(page).toEqual({ conversations: [], hasMore: false, nextCursor: null })
-    // The mentions subquery pins the mention recipient to this principal.
-    expect(eqCalledWithPrincipal()).toBe(true)
+    expect(noteMentions.conversationsMentioningSql).toHaveBeenCalledWith(agentId, serviceActor)
+    expect(noteMentions.conversationMentionTimesSql).not.toHaveBeenCalled()
+  })
+
+  it('orders by newest mention when asked, through the joined mention times', async () => {
+    const afterMention = { id: 'conversation_x' as ConversationId, atMicros: 1 }
+    await listConversationsForAgent(
+      { mentionedPrincipalId: agentId, mentionOrder: true, afterMention },
+      serviceActor
+    )
+    expect(noteMentions.conversationMentionTimesSql).toHaveBeenCalledWith(agentId, serviceActor)
+    // The joined table is the filter too, so the set is not added again.
+    expect(noteMentions.conversationsMentioningSql).not.toHaveBeenCalled()
+    expect(noteMentions.afterMentionCursorSql.mock.calls[0]?.[1]).toBe(afterMention)
   })
 
   it('does not add the mentions condition by default', async () => {
     await listConversationsForAgent({}, serviceActor)
-    expect(eqCalledWithPrincipal()).toBe(false)
-  })
-
-  it('excludes soft-deleted notes from the mentions subquery', async () => {
-    // Mention rows survive a note's soft-delete (the FK only cascades on hard
-    // delete), so the subquery must guard on deleted_at IS NULL or a deleted
-    // note keeps the conversation in Mentions forever.
-    await listConversationsForAgent({ mentionedPrincipalId: agentId }, serviceActor)
-    expect(isNull).toHaveBeenCalled()
+    expect(noteMentions.conversationsMentioningSql).not.toHaveBeenCalled()
+    expect(noteMentions.conversationMentionTimesSql).not.toHaveBeenCalled()
   })
 })
 

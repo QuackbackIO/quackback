@@ -1,10 +1,11 @@
+import { renderInEnglish } from '@/test/english-intl'
 // @vitest-environment happy-dom
 /**
  * A changelog entry's published date is picked as a calendar day and stored as
  * noon UTC on it. Read in the viewer's zone it would be the next day in
  * Kiritimati (UTC+14), so "Showing as" must name the picked day everywhere.
  */
-import { render, screen, cleanup } from '@testing-library/react'
+import { screen, cleanup } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ChangelogId } from '@quackback/ids'
 import { restoreRuntimeLocale, setRuntimeLocale } from '@/test/runtime-locale'
@@ -23,7 +24,7 @@ afterEach(() => {
 describe('ChangelogListItem published date', () => {
   it('shows the picked day in any zone', () => {
     setRuntimeLocale('en-US', 'Pacific/Kiritimati')
-    render(
+    renderInEnglish(
       <ChangelogListItem
         id={'changelog_1' as ChangelogId}
         title="Faster search"

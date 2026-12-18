@@ -84,6 +84,14 @@ export function setFeatureFlag(flag: string, enabled: boolean): void {
   runScript('set-feature-flag.ts', [flag, enabled ? 'on' : 'off'], `set feature flag ${flag}`)
 }
 
+/**
+ * Set the theme's mode, or clear it with 'none'. Returns the mode it replaced
+ * ('none' when there was none), so a spec can put it back.
+ */
+export function setThemeMode(mode: 'light' | 'dark' | 'user' | 'none'): string {
+  return runScript('set-theme-mode.ts', [mode], 'set theme mode') || 'none'
+}
+
 /** Enable (or disable) widget Help/Changelog/Messages tabs plus product flags. */
 export function setWidgetSurfaces(enabled: boolean = true): void {
   runScript('set-widget-surfaces.ts', [enabled ? 'on' : 'off'], 'set widget surfaces')
@@ -136,9 +144,10 @@ export function seedConversation(
 }
 
 /**
- * Clear the magic-link sign-in rate-limit buckets (signin:magiclink:*) so
- * repeated e2e runs from one machine don't 429 the sign-in POST. The script
- * is the single owner of that key prefix.
+ * Clear the magic-link and password sign-in rate-limit buckets
+ * (signin:magiclink:*, signin:credential:*) so repeated e2e runs from one
+ * machine don't refuse the sign-in. The script is the single owner of those
+ * key prefixes.
  */
 export function clearSigninRateLimit(): void {
   runScript('clear-signin-rate-limit.ts', [], 'clear signin rate limit')

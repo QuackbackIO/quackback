@@ -10,6 +10,7 @@ import type { TiptapContent } from '@/lib/shared/db-types'
 import type { Role } from '@/lib/shared/roles'
 import type { OfficeHoursConfig } from '@/lib/shared/conversation/types'
 import type { WidgetTranslations } from '@/lib/shared/widget/translations'
+import type { ReplyTime } from '@/lib/shared/widget/reply-time'
 import type { StatusSettings } from '@/lib/shared/status-settings'
 import type { OidcSignInButton } from '@/lib/shared/oidc-sign-in-button'
 import type { OidcRedirectStyle } from '@/lib/shared/oidc-redirect'
@@ -634,6 +635,9 @@ export interface PublicAssistantConfig extends AssistantDeploymentConfig {
   avatarUrl: string | null
 }
 
+/** How an unread reply shows while the widget is closed. */
+export type WidgetReplyAlerts = 'badge' | 'preview' | 'full'
+
 export interface MessengerConfig {
   /**
    * @deprecated Ignored at read time. Messenger is on when the `supportInbox`
@@ -648,6 +652,12 @@ export interface MessengerConfig {
   /** Heading shown for the messenger tab/view (falls back to the workspace name). */
   teamName?: string
   /**
+   * How quickly the team usually replies, shown under the team name in the
+   * conversation header and in the reply-time caption. Absent reads as
+   * 'hour' (see resolveReplyTime); 'off' shows no expectation.
+   */
+  replyTime?: ReplyTime
+  /**
    * When true, a visitor cannot reply to a CLOSED conversation from the
    * Messenger — the send is refused instead of reopening the thread (support
    * platform §4.3). Default off (undefined = off), where a reply reopens. Email
@@ -657,6 +667,15 @@ export interface MessengerConfig {
   preventRepliesWhenClosed?: boolean
   /** AI-assistant display identity (client-safe). */
   assistant?: AssistantDeploymentConfig
+  /**
+   * How an unread reply shows while the widget is closed: the launcher badge
+   * only, a preview card above the launcher, or the card with the whole
+   * reply. Absent means 'preview'.
+   */
+  replyAlerts?: WidgetReplyAlerts
+  /** Flash "{name} replied" in the host page's tab title while the visitor is
+   *  on another tab. Absent means off. */
+  titleAlerts?: boolean
   /**
    * @deprecated Migration-only. The canonical office-hours schedule now lives in
    * the `settings.metadata` bag (see settings.office-hours.ts). This field only
@@ -759,6 +778,12 @@ export interface WidgetHomeConfig {
   cards?: WidgetHomeCard[]
 }
 
+export interface WidgetChangelogConfig {
+  /** Show a card above the closed launcher when the visitor has unread
+   *  changelog entries. Absent means off. */
+  announceOnLauncher?: boolean
+}
+
 export interface WidgetConfig {
   enabled: boolean
   /** Board slug to filter/default to */
@@ -784,6 +809,8 @@ export interface WidgetConfig {
     /** Show the aggregated Home tab (defaults to on; only appears with 2+ sections) */
     home?: boolean
   }
+  /** Changelog surface settings. */
+  changelog?: WidgetChangelogConfig
   /** Messenger settings, stored under `messenger`. */
   messenger?: MessengerConfig
   /** Home surface customisation (greeting, hero style, quick-link cards). */
@@ -799,6 +826,25 @@ export interface WidgetConfig {
    *  are recognised. Absent resolves to on where the plan includes visitor
    *  analytics. Only has effect while `visitorAnalytics` resolves to on. */
   visitorDeviceTracking?: boolean
+  /**
+   * Refuse an identity token that carries no expiry. Set once, when the
+   * workspace's signing secret is first created, and by nothing else: no
+   * settings page reads or writes it. Absent means such a token is accepted
+   * and recorded in `tokenExpiryWarning`.
+   */
+  requireTokenExpiry?: boolean
+  /**
+   * The last time an identity token was accepted with no expiry, or with one
+   * more than a day ahead. Written by the identify path, at most once an hour.
+   */
+  tokenExpiryWarning?: WidgetTokenExpiryWarning
+}
+
+/** See {@link WidgetConfig.tokenExpiryWarning}. */
+export interface WidgetTokenExpiryWarning {
+  /** ISO time the token was accepted. */
+  at: string
+  kind: 'missing' | 'too_long'
 }
 
 /**
@@ -816,6 +862,9 @@ export type PublicWidgetConfig = Pick<
   | 'launcherLabel'
   | 'translations'
 > & {
+  /** Resolved changelog settings: the announcement is on only while the
+   *  changelog tab shows. */
+  changelog?: { announceOnLauncher: boolean }
   /** Always true: identify requires a backend-signed ssoToken (GH issue #300). */
   hmacRequired?: boolean
   /** Client-safe messenger config (no agent-only fields like routing). */
@@ -826,7 +875,7 @@ export const DEFAULT_MESSENGER_CONFIG: MessengerConfig = {
   enabled: false,
   welcomeMessage: DEFAULT_WELCOME_MESSAGE,
   offlineMessage: "We're away right now. Leave a message and we'll get back to you by email.",
-  // AI-first: identity on, and Quinn answers when a model is configured.
+  // AI-first: identity on, and Quackback AI answers when a model is configured.
   // Admins pause replies under Automation → Agent. The widget master stays
   // off until Support is turned on (or Show on your website) so a pasted
   // snippet does not go live by itself.
@@ -846,7 +895,7 @@ export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
 }
 
 /**
- * Defaults that were live before Messenger / Quinn replies / changelog tab
+ * Defaults that were live before Messenger / Quackback AI replies / changelog tab
  * flipped on. Stored JSON is merged over this object so missing nested keys
  * stay off. Null/empty blobs pick up {@link DEFAULT_WIDGET_CONFIG} instead.
  */
@@ -888,6 +937,7 @@ export interface UpdateWidgetConfigInput {
     tickets?: boolean
     home?: boolean
   }
+  changelog?: WidgetChangelogConfig
   messenger?: Partial<MessengerConfig>
   home?: WidgetHomeConfig
   translations?: WidgetTranslations
@@ -965,21 +1015,54 @@ export const DEFAULT_HELP_CENTER_LOCALE_CHROME: HelpCenterLocaleChromeStrings = 
 }
 
 /**
- * Help center locales (domains/languages §2). The default locale is
- * unprefixed (`/hc/...`) and keeps using the top-level `homepageTitle`/
- * `homepageDescription` above -- it needs no chrome entry of its own.
- * Additional locales are URL-prefixed (`/hc/{locale}/...`) and require a
- * `chrome` entry with a non-empty `homepageTitle` before they can be
- * enabled: a locale with no title strings has
- * nothing to show on its own homepage.
+ * The help center's languages, which are the workspace's supported languages
+ * (see settings.languages.ts). The default language's pages are at `/hc/...`
+ * and use the top-level `homepageTitle`/`homepageDescription` above; the
+ * other languages' are at `/hc/{locale}/...`.
  */
 export interface HelpCenterLocalesConfig {
-  /** Always the app's DEFAULT_LOCALE; not independently configurable in v1. */
+  /** The default language (LanguageConfig.mainLanguage). */
   default: string
-  /** Enabled additional locale codes, each a SupportedLocale. */
+  /** The other supported languages, in the order they were added. */
   additional: string[]
-  /** Chrome strings for additional locales, keyed by locale code. */
+  /**
+   * The additional languages whose pages visitors can open (read through
+   * `openHelpCenterLocales`). Absent, all of them: no language was added since
+   * a new one started to wait for its first published article.
+   */
+  open?: string[]
+  /**
+   * Homepage words of the additional languages. One with none shows the
+   * default language's.
+   */
   chrome: Record<string, HelpCenterLocaleChromeStrings>
+}
+
+/**
+ * The workspace's language settings. `mainLanguage` is its default language:
+ * the one the team writes in, so help center articles and collections are in
+ * it. For pages and emails it is only a default: a person who has not chosen
+ * a language and whose browser's language the product does not have gets it.
+ * The help center's `locales.default` is kept equal to it.
+ *
+ * The rest switch automatic translations on; articles have theirs in the
+ * help center config (`autoTranslate.enabled`).
+ */
+export interface LanguageConfig {
+  mainLanguage: string
+  /** Feedback posts, for a reader whose page language differs from the post's. */
+  translatePosts: boolean
+  /** Changelog entries, as drafts in each supported language. */
+  translateChangelog: boolean
+  /** Conversations with customers who write in another supported language. */
+  translateConversations: boolean
+}
+
+export const DEFAULT_LANGUAGE_CONFIG: LanguageConfig = {
+  mainLanguage: 'en',
+  translatePosts: false,
+  translateChangelog: false,
+  translateConversations: false,
 }
 
 export const DEFAULT_HELP_CENTER_LOCALES_CONFIG: HelpCenterLocalesConfig = {
@@ -999,6 +1082,19 @@ export const DEFAULT_HELP_CENTER_LOCALES_CONFIG: HelpCenterLocalesConfig = {
 export interface HelpCenterAutoTranslateConfig {
   enabled: boolean
   protectedTerms: string[]
+  /**
+   * Words translated one fixed way, per language: { de: [{ term: 'Board',
+   * translation: 'Board' }] }. AI translation uses them as written. Absent
+   * until a workspace sets some, so the settings every page carries do not
+   * grow for workspaces that never use it.
+   */
+  fixedTranslations?: Record<string, GlossaryTranslation[]>
+}
+
+/** A glossary word and the one way it is translated into a language. */
+export interface GlossaryTranslation {
+  term: string
+  translation: string
 }
 
 export const DEFAULT_HELP_CENTER_AUTO_TRANSLATE_CONFIG: HelpCenterAutoTranslateConfig = {
@@ -1169,6 +1265,7 @@ export interface WorkspaceSettings {
   publicPortalConfig: PublicPortalConfig
   /** Help center configuration */
   helpCenterConfig: HelpCenterConfig
+  languageConfig: LanguageConfig
   /** Status page enablement/visibility/email settings */
   statusConfig: StatusSettings
   /** Public widget config (no secret, safe for client) */

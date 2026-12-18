@@ -412,6 +412,13 @@ function statusTrigger(sidebar: import('@playwright/test').Locator) {
   return sidebar.locator('div:has(> span:text-is("Status"))').getByRole('button').first()
 }
 
+/** A status pick opens the Change status dialog; confirm it as it opens. */
+async function confirmStatusChange(page: import('@playwright/test').Page) {
+  const dialog = page.getByRole('dialog', { name: 'Change status' })
+  await dialog.getByRole('button', { name: 'Change status' }).click()
+  await expect(dialog).toBeHidden({ timeout: 5000 })
+}
+
 test.describe('Admin Post Management - Status Transitions', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/feedback')
@@ -505,6 +512,7 @@ test.describe('Admin Post Management - Status Transitions', () => {
 
     // Popover should close after selection
     await expect(popover).toBeHidden({ timeout: 5000 })
+    await confirmStatusChange(page)
 
     // The badge in the sidebar should now show a different status name
     await expect(statusBadgeButton).not.toHaveText(initialStatusText.trim(), { timeout: 5000 })
@@ -566,6 +574,7 @@ test.describe('Admin Post Management - Status Transitions', () => {
     }
 
     await expect(popover).toBeHidden({ timeout: 5000 })
+    await confirmStatusChange(page)
     await page.waitForLoadState('networkidle')
 
     // Close modal
@@ -588,7 +597,7 @@ test.describe('Admin Post Management - Status Transitions', () => {
     await page.keyboard.press('Escape')
   })
 
-  test('status change shows a success toast', async ({ page }) => {
+  test('a status change confirmed in the dialog updates the badge', async ({ page }) => {
     const modal = await openFirstPostModal(page)
     if (!modal) {
       test.skip()
@@ -628,15 +637,9 @@ test.describe('Admin Post Management - Status Transitions', () => {
       return
     }
 
-    // Sonner toast should appear (success or any notification) — non-fatal check
-    const toast = page.locator('[data-sonner-toast]')
-    if ((await toast.count()) > 0) {
-      await expect(toast.first()).toBeVisible({ timeout: 5000 })
-    } else {
-      // Toast may have already dismissed; verify the status badge changed instead
-      const updatedStatusText = (await statusBadgeButton.textContent()) ?? ''
-      expect(updatedStatusText.trim()).not.toBe(initialStatusText.trim())
-    }
+    // The pick opens the Change status dialog; confirm it, then the badge moves.
+    await confirmStatusChange(page)
+    await expect(statusBadgeButton).not.toHaveText(initialStatusText.trim(), { timeout: 5000 })
 
     await page.keyboard.press('Escape')
   })

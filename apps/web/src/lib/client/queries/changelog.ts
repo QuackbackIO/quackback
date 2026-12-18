@@ -26,14 +26,16 @@ const STALE_TIME_MEDIUM = 60 * 1000
 export const changelogKeys = {
   all: ['changelogs'] as const,
   lists: () => [...changelogKeys.all, 'list'] as const,
-  list: (filters: { status?: string; sort?: string }) =>
+  list: (filters: { status?: string; sort?: string; search?: string }) =>
     [...changelogKeys.lists(), filters] as const,
   details: () => [...changelogKeys.all, 'detail'] as const,
   detail: (id: ChangelogId) => [...changelogKeys.details(), id] as const,
   topViewed: () => [...changelogKeys.all, 'top-viewed'] as const,
   public: () => [...changelogKeys.all, 'public'] as const,
-  publicList: () => [...changelogKeys.public(), 'list'] as const,
-  publicDetail: (id: ChangelogId) => [...changelogKeys.public(), 'detail', id] as const,
+  /** Keyed on the reader's language: a person who switches it reads the entries again. */
+  publicList: (locale: string) => [...changelogKeys.public(), 'list', locale] as const,
+  publicDetail: (id: ChangelogId, locale: string) =>
+    [...changelogKeys.public(), 'detail', id, locale] as const,
   categories: () => [...changelogKeys.all, 'categories'] as const,
   settings: () => [...changelogKeys.all, 'settings'] as const,
 }
@@ -74,6 +76,7 @@ export const changelogSettingsQueries = {
  */
 export const changelogQueries = {
   list: (params: {
+    search?: string
     status?: 'draft' | 'scheduled' | 'published' | 'all'
     sort?: 'newest' | 'oldest'
   }) =>
@@ -84,6 +87,7 @@ export const changelogQueries = {
           data: {
             status: params.status,
             sort: params.sort,
+            filterText: params.search,
             cursor: pageParam,
             limit: 20,
           },
@@ -113,12 +117,14 @@ export const changelogQueries = {
 }
 
 /**
- * Public changelog queries
+ * Public changelog queries. `locale` is the reader's language
+ * (`visitorLocale`), which the server resolves the same way from the request
+ * to pick each entry's published version.
  */
 export const publicChangelogQueries = {
-  list: () =>
+  list: (locale: string) =>
     infiniteQueryOptions({
-      queryKey: changelogKeys.publicList(),
+      queryKey: changelogKeys.publicList(locale),
       queryFn: ({ pageParam }) =>
         listPublicChangelogsFn({
           data: {
@@ -131,9 +137,9 @@ export const publicChangelogQueries = {
       staleTime: STALE_TIME_MEDIUM,
     }),
 
-  detail: (id: ChangelogId) =>
+  detail: (id: ChangelogId, locale: string) =>
     queryOptions({
-      queryKey: changelogKeys.publicDetail(id),
+      queryKey: changelogKeys.publicDetail(id, locale),
       queryFn: () => getPublicChangelogFn({ data: { id } }),
       staleTime: STALE_TIME_MEDIUM,
     }),

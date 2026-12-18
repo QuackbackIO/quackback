@@ -9,6 +9,8 @@
  * importantly — how one card writes its own slice of the shared
  * `claim_mapping` column without erasing the slices it does not render.
  */
+import { type IntlShape, type MessageDescriptor } from 'react-intl'
+import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
 import { toast } from 'sonner'
 import { oidcRedirectUri, type OidcRedirectStyle } from '@/lib/shared/oidc-redirect'
 import {
@@ -33,55 +35,117 @@ import { sourcesAreDefault } from '@/lib/shared/sso-claim-mapping-edit'
  */
 export const PROFILE_FIELD_SPECS: Record<
   ProfileField,
-  { label: string; hint: string; helper: string; emptyTestText: string }
+  {
+    label: MessageDescriptor
+    hint: MessageDescriptor
+    helper: MessageDescriptor
+    emptyTestText: MessageDescriptor
+  }
 > = {
   id: {
-    label: 'Account ID',
-    hint: 'Unique, never changes',
-    helper:
-      'Matches accounts on every sign-in. Choose a stable, unique value. Leave blank for the standard behaviour: sub, then a userinfo id fallback for older providers. Setting sub explicitly turns that fallback off.',
-    emptyTestText: 'Not sent',
+    label: { id: 'admin.settings.workspace.providerShared.idLabel', defaultMessage: 'Account ID' },
+    hint: {
+      id: 'admin.settings.workspace.providerShared.idHint',
+      defaultMessage: 'Unique, never changes',
+    },
+    helper: {
+      id: 'admin.settings.workspace.providerShared.idHelper',
+      defaultMessage:
+        'Matches accounts on every sign-in. Choose a stable, unique value. Leave blank for the standard behaviour: sub, then a userinfo id fallback for older providers. Setting sub explicitly turns that fallback off.',
+    },
+    emptyTestText: {
+      id: 'admin.settings.workspace.providerShared.idEmptyTestText',
+      defaultMessage: 'Not sent',
+    },
   },
   email: {
-    label: 'Email',
-    hint: 'Email address',
-    helper: 'Set when the account is created.',
-    emptyTestText: 'Not sent',
+    label: { id: 'admin.settings.workspace.providerShared.emailLabel', defaultMessage: 'Email' },
+    hint: {
+      id: 'admin.settings.workspace.providerShared.emailHint',
+      defaultMessage: 'Email address',
+    },
+    helper: {
+      id: 'admin.settings.workspace.providerShared.emailHelper',
+      defaultMessage: 'Set when the account is created.',
+    },
+    emptyTestText: {
+      id: 'admin.settings.workspace.providerShared.emailEmptyTestText',
+      defaultMessage: 'Not sent',
+    },
   },
   name: {
-    label: 'Name',
-    hint: 'Display name',
-    helper:
-      'Set when the account is created. If missing, a name is generated from a username or the account ID.',
-    emptyTestText: 'Not sent',
+    label: { id: 'admin.settings.workspace.providerShared.nameLabel', defaultMessage: 'Name' },
+    hint: {
+      id: 'admin.settings.workspace.providerShared.nameHint',
+      defaultMessage: 'Display name',
+    },
+    helper: {
+      id: 'admin.settings.workspace.providerShared.nameHelper',
+      defaultMessage:
+        'Set when the account is created. If missing, a name is generated from a username or the account ID.',
+    },
+    emptyTestText: {
+      id: 'admin.settings.workspace.providerShared.nameEmptyTestText',
+      defaultMessage: 'Not sent',
+    },
   },
   username: {
-    label: 'Username',
-    hint: 'Used when no name is sent',
-    helper:
-      'Names the account when the provider sends no name. Unmapped, it uses preferred_username, then nickname.',
-    emptyTestText: 'Name is used',
+    label: {
+      id: 'admin.settings.workspace.providerShared.usernameLabel',
+      defaultMessage: 'Username',
+    },
+    hint: {
+      id: 'admin.settings.workspace.providerShared.usernameHint',
+      defaultMessage: 'Used when no name is sent',
+    },
+    helper: {
+      id: 'admin.settings.workspace.providerShared.usernameHelper',
+      defaultMessage:
+        'Names the account when the provider sends no name. Unmapped, it uses preferred_username, then nickname.',
+    },
+    emptyTestText: {
+      id: 'admin.settings.workspace.providerShared.usernameEmptyTestText',
+      defaultMessage: 'Name is used',
+    },
   },
   image: {
-    label: 'Avatar',
-    hint: 'Image URL',
-    helper: "Choose the claim that holds a link to the person's picture.",
-    emptyTestText: 'Not sent, initials are shown',
+    label: { id: 'admin.settings.workspace.providerShared.imageLabel', defaultMessage: 'Avatar' },
+    hint: { id: 'admin.settings.workspace.providerShared.imageHint', defaultMessage: 'Image URL' },
+    helper: {
+      id: 'admin.settings.workspace.providerShared.imageHelper',
+      defaultMessage: "Choose the claim that holds a link to the person's picture.",
+    },
+    emptyTestText: {
+      id: 'admin.settings.workspace.providerShared.imageEmptyTestText',
+      defaultMessage: 'Not sent, initials are shown',
+    },
   },
 }
 
-export const PEOPLE_TYPE_LABEL: Record<string, string> = {
-  string: 'Text',
-  number: 'Number',
-  boolean: 'Boolean',
-  date: 'Date',
-  currency: 'Currency',
+export const PEOPLE_TYPE_LABEL: Record<string, MessageDescriptor> = {
+  string: { id: 'admin.settings.workspace.providerShared.typeText', defaultMessage: 'Text' },
+  number: { id: 'admin.settings.workspace.providerShared.typeNumber', defaultMessage: 'Number' },
+  boolean: { id: 'admin.settings.workspace.providerShared.typeBoolean', defaultMessage: 'Boolean' },
+  date: { id: 'admin.settings.workspace.providerShared.typeDate', defaultMessage: 'Date' },
+  currency: {
+    id: 'admin.settings.workspace.providerShared.typeCurrency',
+    defaultMessage: 'Currency',
+  },
 }
 
-export const SOURCE_LABELS: Record<IdentitySource, string> = {
-  idToken: 'ID token',
-  userinfo: 'Userinfo',
-  accessTokenJwt: 'Access-token JWT',
+export const SOURCE_LABELS: Record<IdentitySource, MessageDescriptor> = {
+  idToken: {
+    id: 'admin.settings.workspace.providerShared.sourceIdToken',
+    defaultMessage: 'ID token',
+  },
+  userinfo: {
+    id: 'admin.settings.workspace.providerShared.sourceUserinfo',
+    defaultMessage: 'Userinfo',
+  },
+  accessTokenJwt: {
+    id: 'admin.settings.workspace.providerShared.sourceAccessTokenJwt',
+    defaultMessage: 'Access-token JWT',
+  },
 }
 
 export const IDENTITY_PROVIDERS_KEY = ['settings', 'identityProviders'] as const
@@ -93,7 +157,17 @@ export const SIGN_IN_TAB = {
 } as const
 
 /** The parent of both provider pages in the breadcrumb row. */
-export const SSO_CRUMBS = [{ label: 'Access & Security', ...SIGN_IN_TAB }]
+export function ssoCrumbs(intl: IntlShape) {
+  return [
+    {
+      label: intl.formatMessage({
+        id: 'admin.shell.settingsNav.securityAuthentication',
+        defaultMessage: 'Access & Security',
+      }),
+      ...SIGN_IN_TAB,
+    },
+  ]
+}
 
 export const IDP_KIND_OPTIONS: IdpKind[] = ['okta', 'auth0', 'entra', 'keycloak', 'google', 'other']
 
@@ -230,7 +304,8 @@ function blankSupportedPath(value: unknown): boolean {
 }
 
 export function identityMappingIssue(
-  claimMapping: IdentityProviderClaimMapping | null | undefined
+  claimMapping: IdentityProviderClaimMapping | null | undefined,
+  intl: IntlShape = ENGLISH_INTL
 ): string | null {
   if (!claimMapping) return null
   const profile = claimMapping.profile
@@ -238,23 +313,45 @@ export function identityMappingIssue(
     const claims = isRecord(profile.claims) ? profile.claims : null
     if (claims) {
       const blank = PROFILE_FIELDS.find((field) => blankSupportedPath(claims[field]))
-      if (blank) return `${PROFILE_FIELD_SPECS[blank].label} mapping has no claim path`
+      if (blank) {
+        return intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.providerShared.fieldNoClaimPath',
+            defaultMessage: '{field} mapping has no claim path',
+          },
+          { field: intl.formatMessage(PROFILE_FIELD_SPECS[blank].label) }
+        )
+      }
     }
     if (Array.isArray(profile.sources)) {
       const kept = profile.sources.filter((s) =>
         (IDENTITY_SOURCES as readonly string[]).includes(s as string)
       )
       if (profile.sources.length > 0 && kept.length === 0) {
-        return 'Identity sources are not valid'
+        return intl.formatMessage({
+          id: 'admin.settings.workspace.providerShared.sourcesNotValid',
+          defaultMessage: 'Identity sources are not valid',
+        })
       }
     }
   }
   const role = claimMapping.role
   if (!role) return null
-  if (role.rules.some((r) => r.whenContains.trim() === '')) return 'A role rule has no value'
-  if (role.claimPath.trim() === '') return 'Role mapping has no claim path'
+  if (role.rules.some((r) => r.whenContains.trim() === ''))
+    return intl.formatMessage({
+      id: 'admin.settings.workspace.providerShared.roleRuleNoValue',
+      defaultMessage: 'A role rule has no value',
+    })
+  if (role.claimPath.trim() === '')
+    return intl.formatMessage({
+      id: 'admin.settings.workspace.providerShared.roleNoClaimPath',
+      defaultMessage: 'Role mapping has no claim path',
+    })
   if (role.rules.length === 0 && role.syncOnEverySignIn === true) {
-    return 'Role sync is on with no rules'
+    return intl.formatMessage({
+      id: 'admin.settings.workspace.providerShared.roleSyncNoRules',
+      defaultMessage: 'Role sync is on with no rules',
+    })
   }
   return null
 }
@@ -355,7 +452,8 @@ export type AddClaimTarget = { kind: 'people'; key: string; label: string; attrT
  * stored claim or the standard one. Custom per `isCustomProfilePath`.
  */
 export function buildProfileRows(
-  mapping: IdentityProviderClaimMapping | null | undefined
+  mapping: IdentityProviderClaimMapping | null | undefined,
+  intl: IntlShape = ENGLISH_INTL
 ): ClaimsProfileRow[] {
   return PROFILE_FIELDS.map((field) => {
     const stored = mapping?.profile?.claims?.[field]
@@ -363,8 +461,8 @@ export function buildProfileRows(
     return {
       kind: 'profile',
       field,
-      label: PROFILE_FIELD_SPECS[field].label,
-      hint: PROFILE_FIELD_SPECS[field].hint,
+      label: intl.formatMessage(PROFILE_FIELD_SPECS[field].label),
+      hint: intl.formatMessage(PROFILE_FIELD_SPECS[field].hint),
       path: path || OIDC_PROFILE_DEFAULTS[field],
       isDefault: !isCustomProfilePath(field, path),
     }
@@ -374,11 +472,13 @@ export function buildProfileRows(
 export function buildClaimsTableModel({
   mapping,
   definitions,
+  intl = ENGLISH_INTL,
 }: {
   mapping: IdentityProviderClaimMapping | null | undefined
   definitions: PeopleDefinition[]
+  intl?: IntlShape
 }): { profile: ClaimsProfileRow[]; additional: ClaimsTableRow[] } {
-  const profile = buildProfileRows(mapping)
+  const profile = buildProfileRows(mapping, intl)
   // Role rules are the Roles card's; this table lists what is read about a person.
   const additional: ClaimsTableRow[] = []
   const defByKey = new Map(definitions.map((d) => [d.key, d]))
@@ -396,7 +496,11 @@ export function buildClaimsTableModel({
       claimPath: row.claimPath,
       attributeKey: row.attributeKey,
       label: def?.label ?? row.attributeKey,
-      typeLabel: def ? (PEOPLE_TYPE_LABEL[def.type] ?? def.type) : null,
+      typeLabel: def
+        ? PEOPLE_TYPE_LABEL[def.type]
+          ? intl.formatMessage(PEOPLE_TYPE_LABEL[def.type]!)
+          : def.type
+        : null,
       orphaned: Boolean(row.attributeKey) && !def,
       duplicate: Boolean(row.attributeKey) && (keyCounts.get(row.attributeKey) ?? 0) > 1,
     })
@@ -406,7 +510,11 @@ export function buildClaimsTableModel({
       kind: 'unsupported',
       id: `profile.claims.${key}`,
       label: key,
-      detail: 'Stored on this provider and not editable here. Saving other rows keeps it.',
+      detail: intl.formatMessage({
+        id: 'admin.settings.workspace.providerShared.storedNotEditable',
+        defaultMessage:
+          'Stored on this provider and not editable here. Saving other rows keeps it.',
+      }),
     })
   }
   return { profile, additional }
@@ -458,7 +566,10 @@ export function draftSources(
  * to and focused because the forms are long enough for the field to be
  * off-screen when the toast fires.
  */
-export function reportMissingIdpFields(fields: { label?: string; clientId?: string }): boolean {
+export function reportMissingIdpFields(
+  fields: { label?: string; clientId?: string },
+  intl: IntlShape
+): boolean {
   const missing =
     fields.clientId !== undefined && !fields.clientId.trim()
       ? 'idp-client-id'
@@ -466,7 +577,17 @@ export function reportMissingIdpFields(fields: { label?: string; clientId?: stri
         ? 'idp-label'
         : null
   if (!missing) return false
-  toast.error(missing === 'idp-label' ? 'Display name is required.' : 'Client ID is required.')
+  toast.error(
+    missing === 'idp-label'
+      ? intl.formatMessage({
+          id: 'admin.settings.workspace.providerShared.displayNameIsRequired',
+          defaultMessage: 'Display name is required.',
+        })
+      : intl.formatMessage({
+          id: 'admin.settings.workspace.providerShared.clientIdIsRequired',
+          defaultMessage: 'Client ID is required.',
+        })
+  )
   const field = document.getElementById(missing)
   field?.scrollIntoView({ block: 'center' })
   field?.focus()

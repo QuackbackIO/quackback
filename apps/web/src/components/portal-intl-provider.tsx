@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { IntlProvider } from 'react-intl'
 import { DEFAULT_LOCALE, type SupportedLocale } from '@/lib/shared/i18n'
 import { useIntlSetup } from '@/lib/client/hooks/use-intl-setup'
+import { useFormatDataLocale } from '@/lib/client/hooks/use-format-data-locale'
 import { onIntlError } from '@/lib/client/intl-error'
 
 interface PortalIntlProviderProps {
@@ -17,10 +18,11 @@ export function PortalIntlProvider({
   children,
 }: PortalIntlProviderProps) {
   const messages = useIntlSetup(locale, initialMessages)
+  const formatLocale = useFormatDataLocale(locale)
 
   return (
     <IntlProvider
-      locale={locale}
+      locale={formatLocale}
       messages={messages}
       defaultLocale={DEFAULT_LOCALE}
       onError={onIntlError}

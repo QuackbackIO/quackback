@@ -4,7 +4,8 @@
  * state, and the page itself (whose reads the server would refuse) never
  * mounts. The sidebar hides the same pages, from the same keys.
  */
-import { cleanup, render, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
+import { cleanup, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ComponentType } from 'react'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
@@ -65,7 +66,7 @@ describe('an admin page for a teammate without its permission', () => {
     viewer.permissions = new Set([PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.TICKET_VIEW])
     window.history.pushState({}, '', '/admin/feedback')
     const Page = await pageOf(path)
-    render(<Page />)
+    renderInEnglish(<Page />)
 
     expect(screen.getByRole('heading', { name: "You don't have access" })).toBeTruthy()
     expect(screen.queryByText(page)).toBeNull()
@@ -77,7 +78,7 @@ describe('an admin page for a teammate without its permission', () => {
   it.each(PAGES.slice(3))('%s shows the page with its permission', async (path, page, key) => {
     viewer.permissions = new Set([key])
     const Page = await pageOf(path)
-    render(<Page />)
+    renderInEnglish(<Page />)
 
     expect(screen.getByText(page)).toBeTruthy()
   })
@@ -86,7 +87,7 @@ describe('an admin page for a teammate without its permission', () => {
 describe('AdminPageGate', () => {
   it('renders the page for a viewer holding its permission', () => {
     viewer.permissions = new Set([PERMISSIONS.HELP_CENTER_MANAGE])
-    render(
+    renderInEnglish(
       <AdminPageGate page="/admin/help-center">
         <div>help center page</div>
       </AdminPageGate>
@@ -97,7 +98,7 @@ describe('AdminPageGate', () => {
 
   it('opens Status for either of its permissions', () => {
     viewer.permissions = new Set([PERMISSIONS.STATUS_PAGE_MANAGE])
-    render(
+    renderInEnglish(
       <AdminPageGate page="/admin/status">
         <div>status page</div>
       </AdminPageGate>

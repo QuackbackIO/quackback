@@ -14,6 +14,12 @@ import { z } from 'zod'
  */
 export type StatusAudience = 'public' | 'authenticated' | 'segments'
 
+/**
+ * Which active items the messenger's status banner shows: every incident
+ * and maintenance in progress, only major and critical incidents, or none.
+ */
+export type StatusMessengerBanner = 'all' | 'major_critical' | 'off'
+
 export interface StatusSettings {
   /**
    * Legacy publish bit. The General Status product toggle is the single
@@ -33,7 +39,18 @@ export interface StatusSettings {
   emailsDisabled: boolean
   /** Optional blurb under the public page header. */
   pageDescription: string | null
+  /** The banner on the messenger's home while something is active. */
+  messengerBanner: StatusMessengerBanner
+  /**
+   * How many monitor incidents posted with no person (the escalation sweep,
+   * Post automatically, a reopen) may email subscribers in any 24 hours.
+   * Past it they post without the email and the team is told.
+   */
+  autoPostEmailsPerDay: number
 }
+
+/** The default daily cap on emails from monitor incidents posted with no person. */
+export const DEFAULT_AUTO_POST_EMAILS_PER_DAY = 10
 
 export const DEFAULT_STATUS_SETTINGS: StatusSettings = {
   enabled: false,
@@ -42,6 +59,8 @@ export const DEFAULT_STATUS_SETTINGS: StatusSettings = {
   allowedSegmentIds: [],
   emailsDisabled: false,
   pageDescription: null,
+  messengerBanner: 'all',
+  autoPostEmailsPerDay: DEFAULT_AUTO_POST_EMAILS_PER_DAY,
 }
 
 /**
@@ -88,6 +107,8 @@ export const statusSettingsSchema = z
     allowedSegmentIds: z.array(z.string()),
     emailsDisabled: z.boolean(),
     pageDescription: z.string().max(500).nullable(),
+    messengerBanner: z.enum(['all', 'major_critical', 'off']),
+    autoPostEmailsPerDay: z.number().int().min(0).max(1000),
   })
   .partial()
 

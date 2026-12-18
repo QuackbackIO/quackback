@@ -20,7 +20,12 @@ vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
   db: (await import('./db-test-fixture')).testDb,
 }))
-import { detectFirstWin } from '../activation-wins'
+import {
+  detectFirstWin,
+  detectModuleWins,
+  detectOutcomeWin,
+  moduleWinOutcome,
+} from '../activation-wins'
 const fixture = await createDbTestFixture({
   probe: async (db) => {
     await db.select({ id: statusComponents.id }).from(statusComponents).limit(0)
@@ -31,6 +36,29 @@ beforeEach(async () => {
   await fixture.begin()
 })
 afterEach(fixture.rollback)
+// Registered after the rollback, so (hooks run as a stack) it runs first: on
+// every test's data, the launch plan's one-query detection must agree with
+// each module's own rule, for a public board and a team-only one.
+afterEach(async () => {
+  const modules = ['feedback', 'support', 'helpCenter', 'status'] as const
+  for (const feedbackPrivate of [false, true]) {
+    const state: SetupState = {
+      version: 2,
+      steps: { core: true, workspace: true, startingPoint: null },
+      goals: ['product_feedback'],
+      feedbackPrivate,
+    }
+    const each = Object.fromEntries(
+      await Promise.all(
+        modules.map(async (module) => [
+          module,
+          (await detectOutcomeWin(moduleWinOutcome(module, state), state)).reachedAt,
+        ])
+      )
+    )
+    expect(await detectModuleWins(state, modules)).toEqual(each)
+  }
+})
 afterAll(fixture.close)
 
 /** A person with a portal or team role; `test` makes them a test customer of `owner`. */
@@ -136,14 +164,12 @@ it('counts a helpful vote from someone outside the team as the help center win',
   // Publishing the article is the team's own act, not the win.
   expect(await detectFirstWin(state)).toEqual({ reached: false, reachedAt: null })
   // A signed-out visitor's vote has no principal: still someone outside the team.
-  await testDb
-    .insert(helpCenterArticleFeedback)
-    .values({
-      articleId: article!.id,
-      principalId: null,
-      helpful: true,
-      createdAt: new Date('2026-03-01'),
-    })
+  await testDb.insert(helpCenterArticleFeedback).values({
+    articleId: article!.id,
+    principalId: null,
+    helpful: true,
+    createdAt: new Date('2026-03-01'),
+  })
   expect(await detectFirstWin(state)).toEqual({
     reached: true,
     reachedAt: '2026-03-01T00:00:00.000Z',

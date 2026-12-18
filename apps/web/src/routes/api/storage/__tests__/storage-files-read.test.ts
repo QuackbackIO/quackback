@@ -40,7 +40,7 @@ const { handleStorageGet } = await import('../$')
 const DAY = 86_400_000
 const NOW = Date.UTC(2026, 9, 1, 9, 30)
 const FILE_KEY = 'files/2026/10/0b5c3f43-8d0a-4c4e-9a59-2f1d1f6c1a11-report.pdf'
-const LEGACY_KEY = 'attachments/2026/08/contract.pdf'
+const LEGACY_KEY = 'contracts/2026/08/contract.pdf'
 
 const get = (path: string) =>
   handleStorageGet({ request: new Request(`https://app.example.com${path}`) })
@@ -61,6 +61,16 @@ describe('GET /api/storage/files/… read links', () => {
     const res = await get(`${getPublicUrlOrNull(FILE_KEY)}&proxy=1`)
     expect(res.status).toBe(200)
     expect(getS3Object).toHaveBeenCalledWith(FILE_KEY)
+  })
+
+  it('refuses a key with an empty path segment, whatever token it carries', async () => {
+    const minted = new URL(getPublicUrlOrNull(FILE_KEY)!, 'https://app.example.com')
+    for (const path of [`//${FILE_KEY}`, `/%2F${FILE_KEY}`, `/${FILE_KEY.replace('/', '//')}`]) {
+      const res = await get(`/api/storage${path}${minted.search}&proxy=1`)
+      expect(res.status, path).toBe(400)
+    }
+    expect(getS3Object).not.toHaveBeenCalled()
+    expect(generatePresignedGetUrl).not.toHaveBeenCalled()
   })
 
   it('refuses the non-expiring token for a files/ key', async () => {

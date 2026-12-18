@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { AUTOSAVE } from '@/lib/client/autosave'
 import { channelSettingsQueries } from '@/lib/client/queries/channel-settings'
 import { updateEmailAutoAckFn } from '@/lib/server/functions/settings'
+import { settingsQueries } from '@/lib/client/queries/settings'
 
 export function useUpdateEmailAutoAck() {
   const queryClient = useQueryClient()
@@ -10,6 +11,9 @@ export function useUpdateEmailAutoAck() {
     mutationFn: (enabled: boolean) => updateEmailAutoAckFn({ data: { enabled } }),
     meta: AUTOSAVE,
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: channelSettingsQueries.emailAutoAck().queryKey }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: channelSettingsQueries.emailAutoAck().queryKey }),
+        queryClient.invalidateQueries({ queryKey: settingsQueries.emailSwitchesKey }),
+      ]),
   })
 }

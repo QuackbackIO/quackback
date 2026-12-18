@@ -1,3 +1,6 @@
+import { INBOX_ACTIONS } from '@/lib/shared/conversation/inbox-actions'
+import type { IntlShape } from 'react-intl'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { nameInitial } from '@/lib/shared/utils/initial'
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -9,7 +12,6 @@ import type {
   ConversationPriority,
   Channel,
 } from '@/lib/shared/conversation/types'
-import { CONVERSATION_SPAM_FILED_BY_LABELS } from '@/lib/shared/conversation/types'
 import {
   inboxItemRefFromId,
   type InboxItemDTO,
@@ -40,52 +42,22 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { cn } from '@/lib/shared/utils'
+import { SPAM_REASON_LABELS, formatLabel, previewText } from './inbox-labels'
+import { emptyStateMessage } from './inbox-empty-words'
 import { useActivationAction } from '@/lib/client/hooks/use-activation-action'
-import { FormattedMessage, useIntl } from 'react-intl'
 
 /** Ignore scroll-by hovers; only warm a thread the pointer actually rests on. */
 const PREFETCH_DELAY_MS = 120
 
+const VISITOR = { id: 'admin.inbox.conversationListColumn.visitor', defaultMessage: 'Visitor' }
+const NO_MESSAGES = {
+  id: 'admin.inbox.conversationListColumn.noMessages',
+  defaultMessage: 'No messages yet',
+}
+
 /** Stable string id for any inbox item (a conversation or ticket TypeID). */
 function itemId(item: InboxItemDTO): string {
   return item.kind === 'conversation' ? item.conversation.id : item.ticket.id
-}
-
-/** The empty-list message for the active scope + facet. */
-function emptyStateMessage(nav: InboxNavItem, facet: InboxTriageFacet, scopeLabel: string): string {
-  if (nav.kind === 'tag') return `No conversations labelled ${scopeLabel}`
-  if (nav.kind === 'segment') {
-    const part = facet === 'all' ? '' : `${facet} `
-    return `No ${part}conversations from ${scopeLabel}`
-  }
-  if (nav.kind === 'team') {
-    const part = facet === 'all' ? '' : `${facet} `
-    return `No ${part}conversations for ${scopeLabel}`
-  }
-  if (nav.kind === 'custom') return `No conversations match ${scopeLabel}`
-  if (nav.kind === 'view') {
-    const facetPart = facet === 'all' ? '' : `${facet} `
-    switch (nav.view) {
-      case 'mentions':
-        return 'No conversations mention you yet'
-      case 'mine':
-        return `No ${facetPart}conversations assigned to you`
-      case 'unassigned':
-        return `No ${facetPart}unassigned conversations`
-      case 'tickets_all':
-        return `No ${facetPart}tickets`
-      case 'tickets_customer':
-        return `No ${facetPart}customer tickets`
-      case 'tickets_back_office':
-        return `No ${facetPart}back office tickets`
-      case 'tickets_tracker':
-        return `No ${facetPart}trackers`
-    }
-    return `No ${facetPart}conversations`
-  }
-  // Unscoped empty inbox — first-run friendly, not filter-blame.
-  if (facet === 'all') return 'No conversations yet'
-  return `No ${facet} conversations`
 }
 
 const TICKET_TYPE_ICON: Record<TicketType, typeof TicketIcon> = {
@@ -115,6 +87,7 @@ function TicketAssigneeGlyph({
 }: {
   assignee: Extract<InboxItemDTO, { kind: 'ticket' }>['ticket']['assignee']
 }) {
+  const intl = useOptionalIntl()
   if (assignee.principalId) {
     return (
       <Avatar
@@ -127,7 +100,13 @@ function TicketAssigneeGlyph({
   if (assignee.teamId) {
     return (
       <span
-        title={assignee.teamName ?? 'Team'}
+        title={
+          assignee.teamName ??
+          intl.formatMessage({
+            id: 'admin.inbox.conversationListColumn.team',
+            defaultMessage: 'Team',
+          })
+        }
         className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground"
       >
         {nameInitial(assignee.teamName ?? 'T')}
@@ -174,6 +153,7 @@ interface ConversationListColumnProps {
   items: InboxItemDTO[]
   selectedId: string | null
   onSelect: (id: string) => void
+  onMove?: (delta: number) => void
 }
 
 /**
@@ -206,7 +186,14 @@ export function ConversationListColumn({
   items,
   selectedId,
   onSelect,
+  onMove,
 }: ConversationListColumnProps) {
+  const intl = useOptionalIntl()
+  // Keep selection out of the memoized header when a reply reorders the list.
+  const index =
+    onMove && selectedId && items.length > 1
+      ? items.findIndex((item) => itemId(item) === selectedId)
+      : -1
   const queryClient = useQueryClient()
   const prefetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const cancelPrefetch = useCallback(() => {
@@ -234,10 +221,10 @@ export function ConversationListColumn({
   return (
     <div
       className={cn(
-        'flex min-h-0 w-full shrink-0 flex-col border-r border-border/50 md:w-72 xl:w-[22.5rem]',
-        // On mobile the list and thread are one column: hide the list while an
-        // item is open (a back button returns to it).
-        selectedId && 'hidden md:flex'
+        'flex min-h-0 w-full shrink-0 flex-col border-e border-border/50 md:w-72 xl:w-[22.5rem] md:max-xl:short:flex-1 md:max-xl:short:min-w-0',
+        // In a narrow or short split view, give the active thread the full
+        // column. Back returns to the list.
+        selectedId && 'hidden md:flex md:max-xl:short:hidden'
       )}
     >
       <ConversationListHeader
@@ -261,6 +248,35 @@ export function ConversationListColumn({
         sort={sort}
         onSort={onSort}
       />
+      {onMove && index >= 0 && (
+        <div className="hidden md:flex justify-end gap-1 px-2 py-1">
+          {([-1, 1] as const).map((delta) => {
+            const id = delta === 1 ? 'next' : 'prev'
+            const shortcut = INBOX_ACTIONS.find((action) => action.id === id)?.shortcut
+
+            return (
+              <button
+                type="button"
+                key={id}
+                disabled={index + delta < 0 || index + delta >= items.length}
+                onClick={() => onMove(delta)}
+                className="rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted disabled:opacity-40"
+              >
+                {delta === 1
+                  ? intl.formatMessage({
+                      id: 'admin.inbox.navigation.next',
+                      defaultMessage: 'Next',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.inbox.navigation.prev',
+                      defaultMessage: 'Previous',
+                    })}{' '}
+                <kbd className="rounded border px-1">{shortcut?.toUpperCase()}</kbd>
+              </button>
+            )
+          })}
+        </div>
+      )}
       <ScrollArea className="min-h-0 flex-1">
         {loading ? (
           <ConversationListSkeleton />
@@ -306,7 +322,7 @@ export function ConversationListColumn({
 
 type ConversationListHeaderProps = Omit<
   ConversationListColumnProps,
-  'loading' | 'items' | 'selectedId' | 'onSelect'
+  'loading' | 'items' | 'selectedId' | 'onSelect' | 'onMove'
 >
 
 /**
@@ -336,13 +352,18 @@ const ConversationListHeader = memo(function ConversationListHeader({
   sort,
   onSort,
 }: ConversationListHeaderProps) {
+  const intl = useOptionalIntl()
   const [composeOpen, setComposeOpen] = useState(false)
   // A tickets-only workspace has no conversations to start.
   const canCompose = useSupportConversationsEnabled()
+  const composeLabel = intl.formatMessage({
+    id: 'admin.shell.newConversationDialog.newConversation',
+    defaultMessage: 'New conversation',
+  })
   const searching = searchInput.trim().length > 0
   return (
     <>
-      <div className="flex items-center justify-between gap-2 border-b border-border/50 px-4 py-3">
+      <div className="@container/inbox-header flex items-center justify-between gap-2 border-b border-border/50 px-4 py-3">
         {/* At lg+ the nav sidebar owns scope selection, so the header is a
             plain label. Below lg the sidebar is hidden, so offer a dropdown. */}
         <h2 className="hidden min-w-0 truncate text-sm font-semibold leading-tight lg:block">
@@ -355,8 +376,11 @@ const ConversationListHeader = memo(function ConversationListHeader({
           <NewButton
             noun="conversation"
             onClick={() => setComposeOpen(true)}
-            className="shrink-0"
-          />
+            title={composeLabel}
+            className="max-w-[60%] shrink-0 @max-[20rem]/inbox-header:size-8 @max-[20rem]/inbox-header:p-0"
+          >
+            <span className="truncate @max-[20rem]/inbox-header:sr-only">{composeLabel}</span>
+          </NewButton>
         )}
       </div>
       {headerSlot}
@@ -365,8 +389,14 @@ const ConversationListHeader = memo(function ConversationListHeader({
         <SearchInput
           value={searchInput}
           onChange={onSearchInput}
-          placeholder="Search conversations…"
-          aria-label="Search the inbox"
+          placeholder={intl.formatMessage({
+            id: 'admin.inbox.conversationListColumn.searchConversations',
+            defaultMessage: 'Search conversations…',
+          })}
+          aria-label={intl.formatMessage({
+            id: 'admin.inbox.conversationListColumn.searchTheInbox',
+            defaultMessage: 'Search the inbox',
+          })}
           data-search-input
         />
       </div>
@@ -408,7 +438,7 @@ function EmptyList({
   ConversationListColumnProps,
   'nav' | 'facet' | 'scopeLabel' | 'searchInput' | 'priorityFilter' | 'channelFilter'
 >) {
-  const intl = useIntl()
+  const intl = useOptionalIntl()
   const activationAction = useActivationAction('conversation_empty')
 
   const isMainConversationQueue =
@@ -420,7 +450,11 @@ function EmptyList({
     (facet !== 'all' && facet !== 'open')
   // A workspace that has never had a conversation gets the first-run state in
   // every main queue, whatever its launch plan says.
-  const { data: history } = useQuery({
+  const {
+    data: history,
+    isFetching: checkingHistory,
+    isError: historyFailed,
+  } = useQuery({
     queryKey: ['inbox', 'has-conversations'],
     queryFn: () => hasConversationsFn(),
     enabled: isMainConversationQueue && !isFiltered,
@@ -444,7 +478,7 @@ function EmptyList({
             id: 'inbox.empty.allClear.title',
             defaultMessage: 'Nothing to review',
           })
-        : emptyStateMessage(nav, facet, scopeLabel)
+        : emptyStateMessage(intl, nav, facet, scopeLabel)
   // First-run CTA on the unfiltered main queues (not tickets/labels).
   const showMessengerCta = isMainConversationQueue && !isFiltered && !isAllClear
   return (
@@ -452,21 +486,30 @@ function EmptyList({
       className="px-4 py-10 text-center space-y-3"
       data-tour={isMainConversationQueue && !isFiltered ? 'support-empty' : undefined}
     >
+      {!checkingHistory &&
+        !historyFailed &&
+        (firstRun || (isAllClear && history?.hasConversations)) && (
+          <img
+            alt=""
+            src={`/illustrations/${firstRun ? 'support' : 'rest'}.svg`}
+            className="mx-auto w-16"
+          />
+        )}
       <p className="text-sm font-medium text-foreground">{emptyMsg}</p>
       {isFiltered && (
         <p className="mx-auto max-w-[16rem] text-xs text-muted-foreground">
-          <FormattedMessage
-            id="inbox.empty.filtered.description"
-            defaultMessage="Try changing your search or filters."
-          />
+          {intl.formatMessage({
+            id: 'inbox.empty.filtered.description',
+            defaultMessage: 'Try changing your search or filters.',
+          })}
         </p>
       )}
       {isAllClear && (
         <p className="mx-auto max-w-[16rem] text-xs text-muted-foreground">
-          <FormattedMessage
-            id="inbox.empty.allClear.description"
-            defaultMessage="No open conversations need your attention."
-          />
+          {intl.formatMessage({
+            id: 'inbox.empty.allClear.description',
+            defaultMessage: 'No open conversations need your attention.',
+          })}
         </p>
       )}
       {showMessengerCta && activationAction && (
@@ -484,7 +527,7 @@ function EmptyList({
 function SkeletonRow() {
   return (
     <div className="flex w-full items-start border-b border-border/30">
-      <div className="flex min-w-0 flex-1 items-center gap-2.5 py-3 pl-3 pr-3">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 py-3 ps-3 pe-3">
         <Skeleton className="size-8 shrink-0 rounded-full" />
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex items-center justify-between gap-2">
@@ -533,22 +576,36 @@ function RowShell({ selected, children }: { selected: boolean; children: ReactNo
  *  thread renders an explicit "Unassigned" label in the same slot — the
  *  column is always present, never collapsing with row content. Kept tiny
  *  and muted so it scans as metadata, never as a second row identity. */
-function assigneeColumn(c: ConversationDTO) {
+function assigneeColumn(c: ConversationDTO, intl: IntlShape) {
   if (!c.assignedAgent) {
     return (
       <span className="flex w-24 shrink-0 items-center text-xs text-muted-foreground/70">
-        Unassigned
+        {intl.formatMessage({
+          id: 'admin.inbox.conversationListColumn.unassigned',
+          defaultMessage: 'Unassigned',
+        })}
       </span>
     )
   }
-  const fullName = c.assignedAgent.displayName ?? 'teammate'
+  const fullName =
+    c.assignedAgent.displayName ??
+    intl.formatMessage({
+      id: 'admin.inbox.conversationListColumn.teammate',
+      defaultMessage: 'teammate',
+    })
   // First name only: the column is a fixed 96px, so a full name would
   // ellipsis-truncate into noise; the full name stays one hover away on the
   // title.
   const firstName = fullName.split(' ')[0]
   return (
     <span
-      title={`Assigned to ${fullName}`}
+      title={intl.formatMessage(
+        {
+          id: 'admin.inbox.conversationListColumn.assignedTo',
+          defaultMessage: 'Assigned to {name}',
+        },
+        { name: fullName }
+      )}
       className="flex w-24 shrink-0 items-center gap-1 text-xs text-muted-foreground"
     >
       <Avatar
@@ -556,7 +613,9 @@ function assigneeColumn(c: ConversationDTO) {
         name={fullName}
         className="size-5 shrink-0 text-[11px]"
       />
-      <span className="truncate">{firstName}</span>
+      <span dir="auto" className="truncate">
+        {firstName}
+      </span>
     </span>
   )
 }
@@ -576,6 +635,7 @@ export const ConversationRow = memo(function ConversationRow({
   onPrefetch?: (id: string) => void
   onPrefetchCancel?: () => void
 }) {
+  const intl = useOptionalIntl()
   const c = item.conversation
   return (
     <RowShell selected={selected}>
@@ -596,17 +656,17 @@ export const ConversationRow = memo(function ConversationRow({
         onMouseLeave={onPrefetchCancel}
         onFocus={onPrefetch ? () => onPrefetch(id) : undefined}
         onBlur={onPrefetchCancel}
-        className="flex min-w-0 flex-1 items-center gap-2.5 py-3 pl-3 pr-3 text-left"
+        className="flex min-w-0 flex-1 items-center gap-2.5 py-3 ps-3 pe-3 text-start"
       >
         <Avatar
           src={c.visitor.avatarUrl}
-          name={c.visitor.displayName ?? 'Visitor'}
+          name={c.visitor.displayName ?? intl.formatMessage(VISITOR)}
           className="size-8 shrink-0 text-xs"
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-sm font-medium">
-              {c.visitor.displayName ?? 'Visitor'}
+            <span dir="auto" className="truncate text-sm font-medium">
+              {c.visitor.displayName ?? intl.formatMessage(VISITOR)}
             </span>
             <span className="flex shrink-0 items-center gap-1.5">
               {c.unreadCount > 0 && (
@@ -619,7 +679,7 @@ export const ConversationRow = memo(function ConversationRow({
                   <TimeAgo date={c.lastMessageAt} short className="text-xs text-muted-foreground" />
                   {/* Rightmost on the row, so the column's left edge is the
                       same constant offset from the right edge on every row. */}
-                  {assigneeColumn(c)}
+                  {assigneeColumn(c, intl)}
                 </>
               )}
             </span>
@@ -628,7 +688,12 @@ export const ConversationRow = memo(function ConversationRow({
             <div className="mt-0.5 flex items-center gap-1 text-xs">
               <TicketIcon className="size-3.5 shrink-0 text-foreground/70" />
               <span className="shrink-0 text-foreground/80">#{item.linkedTicket.number}</span>
-              <span className="truncate text-muted-foreground">· {item.linkedTicket.title}</span>
+              <span aria-hidden className="shrink-0 text-muted-foreground">
+                ·
+              </span>
+              <span dir="auto" className="truncate text-muted-foreground">
+                {item.linkedTicket.title}
+              </span>
             </div>
           )}
           {item.searchSnippet ? (
@@ -637,8 +702,10 @@ export const ConversationRow = memo(function ConversationRow({
             </p>
           ) : (
             <div className="mt-0.5 flex items-center justify-between gap-2">
-              <p className="min-w-0 truncate text-xs text-muted-foreground">
-                {c.lastMessagePreview ?? c.subject ?? 'No messages yet'}
+              <p dir="auto" className="min-w-0 truncate text-xs text-muted-foreground">
+                {c.lastMessagePreview != null
+                  ? previewText(intl, c.lastMessagePreview)
+                  : (c.subject ?? intl.formatMessage(NO_MESSAGES))}
               </p>
               <span className="flex shrink-0 items-center gap-1.5">
                 {/* The Spam view's one row decoration: which rule or classifier
@@ -646,18 +713,18 @@ export const ConversationRow = memo(function ConversationRow({
                     false positive's source without opening it. */}
                 {c.endReason === 'spam' && c.spamReason && (
                   <Badge size="sm" variant="outline">
-                    {CONVERSATION_SPAM_FILED_BY_LABELS[c.spamReason]}
+                    {formatLabel(intl, SPAM_REASON_LABELS, c.spamReason)}
                   </Badge>
                 )}
                 {c.isTest && (
                   <Badge size="sm" variant="outline">
-                    <FormattedMessage id="inbox.row.test" defaultMessage="Test" />
+                    {intl.formatMessage({ id: 'inbox.row.test', defaultMessage: 'Test' })}
                   </Badge>
                 )}
                 <TimeAgo date={c.lastMessageAt} short className="text-xs text-muted-foreground" />
                 {/* Rightmost on the row, so the column's left edge is the
                     same constant offset from the right edge on every row. */}
-                {assigneeColumn(c)}
+                {assigneeColumn(c, intl)}
               </span>
             </div>
           )}
@@ -682,6 +749,7 @@ const TicketRow = memo(function TicketRow({
   onPrefetch?: (id: string) => void
   onPrefetchCancel?: () => void
 }) {
+  const intl = useOptionalIntl()
   const t = item.ticket
   return (
     <RowShell selected={selected}>
@@ -694,12 +762,14 @@ const TicketRow = memo(function TicketRow({
         onMouseLeave={onPrefetchCancel}
         onFocus={onPrefetch ? () => onPrefetch(id) : undefined}
         onBlur={onPrefetchCancel}
-        className="flex min-w-0 flex-1 items-center gap-2.5 py-3 pl-3 pr-3 text-left"
+        className="flex min-w-0 flex-1 items-center gap-2.5 py-3 ps-3 pe-3 text-start"
       >
         <TicketTypeGlyph type={t.type} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-sm font-medium">{t.title}</span>
+            <span dir="auto" className="truncate text-sm font-medium">
+              {t.title}
+            </span>
             <span className="flex shrink-0 items-center gap-1.5">
               <TicketAssigneeGlyph assignee={t.assignee} />
               {item.unreadCount > 0 && (
@@ -714,8 +784,10 @@ const TicketRow = memo(function TicketRow({
             <TicketStatusChip status={t.status} />
           </div>
           <div className="mt-0.5 flex items-center justify-between gap-2">
-            <p className="min-w-0 truncate text-xs text-muted-foreground">
-              {t.lastMessagePreview ?? 'No messages yet'}
+            <p dir="auto" className="min-w-0 truncate text-xs text-muted-foreground">
+              {t.lastMessagePreview != null
+                ? previewText(intl, t.lastMessagePreview)
+                : intl.formatMessage(NO_MESSAGES)}
             </p>
             <TimeAgo date={t.updatedAt} short className="shrink-0 text-xs text-muted-foreground" />
           </div>

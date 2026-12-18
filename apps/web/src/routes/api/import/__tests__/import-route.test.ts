@@ -12,12 +12,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const hoisted = vi.hoisted(() => ({
+  transaction: { execute: vi.fn() },
   mockValidateAccess: vi.fn(),
   mockCreateImportRun: vi.fn(),
   mockEnqueueImportCommitJob: vi.fn(),
   mockGetBoardById: vi.fn(),
   mockListBoards: vi.fn(),
   mockPreviewImport: vi.fn(),
+}))
+
+vi.mock('@/lib/server/db', async (original) => ({
+  ...(await original<typeof import('@/lib/server/db')>()),
+  db: {
+    transaction: async (run: (tx: typeof hoisted.transaction) => unknown) =>
+      run(hoisted.transaction),
+  },
 }))
 
 vi.mock('@/lib/server/functions/workspace', () => ({
@@ -57,6 +66,8 @@ vi.mock('@/lib/server/domains/boards/board.service', () => ({
   listBoards: hoisted.mockListBoards,
 }))
 
+import { englishIntl } from '@/test/english-intl'
+import { importRefusalText } from '@/components/admin/settings/imports/imports-words'
 import { handleImportPost } from '../index'
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024
@@ -161,10 +172,12 @@ describe('POST /api/import — Content-Length pre-check', () => {
     expect(body.status).toBe('pending')
     expect(body.totalRows).toBe(1)
     expect(hoisted.mockCreateImportRun).toHaveBeenCalledWith(
-      expect.objectContaining({ source: 'csv', fileName: 'import.csv' })
+      expect.objectContaining({ source: 'csv', fileName: 'import.csv' }),
+      hoisted.transaction
     )
     expect(hoisted.mockEnqueueImportCommitJob).toHaveBeenCalledWith(
-      expect.objectContaining({ runId: 'import_run_1', source: 'csv' })
+      expect.objectContaining({ runId: 'import_run_1', source: 'csv' }),
+      hoisted.transaction
     )
   })
 })
@@ -212,8 +225,14 @@ describe('POST /api/import — mode=dry_run (§I2)', () => {
     const res = await handleImportPost(request)
 
     expect(res.status).toBe(200)
-    const body = (await res.json()) as { totalRows: number }
+    const body = (await res.json()) as {
+      totalRows: number
+      attemptId: string
+      targetBoardId: string
+    }
     expect(body.totalRows).toBe(1)
+    expect(body.attemptId).toMatch(/^import_run_/)
+    expect(body.targetBoardId).toBeTruthy()
     expect(hoisted.mockPreviewImport).toHaveBeenCalledTimes(1)
     expect(hoisted.mockCreateImportRun).not.toHaveBeenCalled()
     expect(hoisted.mockEnqueueImportCommitJob).not.toHaveBeenCalled()
@@ -227,5 +246,68 @@ describe('POST /api/import — mode=dry_run (§I2)', () => {
     expect(res.status).toBe(202)
     expect(hoisted.mockPreviewImport).not.toHaveBeenCalled()
     expect(hoisted.mockEnqueueImportCommitJob).toHaveBeenCalled()
+  })
+})
+
+describe('POST /api/import — refusal codes', () => {
+  it('sends a code beside the English, with the missing columns', async () => {
+    const { request } = makeRequest({ file: csvFile('title,author_name\nOnly a title,Ada\n') })
+
+    const res = await handleImportPost(request)
+
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({
+      error: 'Missing required columns: content',
+      code: 'MISSING_COLUMNS',
+      columns: ['content'],
+    })
+  })
+
+  it('codes a missing file and an oversized body', async () => {
+    const missing = await handleImportPost(makeRequest({ file: null }).request)
+    expect(((await missing.json()) as { code: string }).code).toBe('NO_FILE')
+
+    const oversized = await handleImportPost(
+      makeRequest({ contentLength: 20 * 1024 * 1024, file: csvFile(VALID_CSV) }).request
+    )
+    expect(((await oversized.json()) as { code: string }).code).toBe('REQUEST_TOO_LARGE')
+  })
+})
+
+describe('POST /api/import — the admin page words each refusal as the API does in English', () => {
+  async function refusalOf(opts: Parameters<typeof makeRequest>[0]) {
+    hoisted.mockGetBoardById.mockResolvedValue({ id: 'board_1' })
+    const res = await handleImportPost(makeRequest(opts).request)
+    return (await res.json()) as { error: string; code: string; detail?: string }
+  }
+
+  it('keeps the sentence, and the parser detail, for every refusal it codes', async () => {
+    const refusals = [
+      await refusalOf({ contentLength: 20 * 1024 * 1024, file: csvFile(VALID_CSV) }),
+      await refusalOf({ file: null }),
+      await refusalOf({ file: { ...csvFile(VALID_CSV), size: MAX_FILE_SIZE + 1 } }),
+      await refusalOf({ file: { ...csvFile(VALID_CSV), name: 'notes.txt', type: 'text/plain' } }),
+      await refusalOf({ file: csvFile(VALID_CSV), fields: { boardId: 'not-a-board-id' } }),
+      await refusalOf({ file: csvFile('title,content\n"unclosed,quote\n') }),
+      await refusalOf({ file: csvFile('title,author_name\nOnly a title,Ada\n') }),
+      await refusalOf({ file: csvFile('name,body\nA name,A body\n') }),
+      await refusalOf({ file: csvFile('title,content\n') }),
+    ]
+
+    expect(refusals.map((r) => r.code)).toEqual([
+      'REQUEST_TOO_LARGE',
+      'NO_FILE',
+      'TOO_LARGE',
+      'NOT_CSV',
+      'BOARD_ID_INVALID',
+      'UNREADABLE',
+      'MISSING_COLUMNS',
+      'MISSING_COLUMNS',
+      'EMPTY',
+    ])
+    expect(refusals[5].detail).toBeTruthy()
+    for (const refusal of refusals) {
+      expect(importRefusalText(englishIntl, refusal, 'fallback')).toBe(refusal.error)
+    }
   })
 })

@@ -35,3 +35,18 @@ export const PRODUCT_SENDER_SURFACES = Object.keys(SURFACE_SENDER_READ_PERMISSIO
   ProductSenderSurface,
   ...ProductSenderSurface[],
 ]
+
+/**
+ * Who may open Settings > Email: anyone who can turn at least one workspace
+ * email on or off (EMAIL_SWITCH_READ_PERMISSIONS, which includes the sending
+ * permission). Listed here rather than derived, so the settings nav does not
+ * load the email registry; a test holds the two lists together.
+ */
+export const EMAIL_PAGE_PERMISSIONS = [
+  PERMISSIONS.SETTINGS_MANAGE,
+  PERMISSIONS.BOARD_MANAGE,
+  PERMISSIONS.SETTINGS_MODERATION,
+  PERMISSIONS.CHANNEL_ACCOUNT_MANAGE,
+  PERMISSIONS.CHANGELOG_MANAGE,
+  PERMISSIONS.STATUS_PAGE_MANAGE,
+] as const satisfies readonly PermissionKey[]

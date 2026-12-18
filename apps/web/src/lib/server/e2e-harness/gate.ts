@@ -2,8 +2,10 @@
  * The one gate for every test-only seam the end-to-end suites use: the sweep
  * runner (`/api/e2e/sweep`), the webhook sink allowance in the SSRF guard, the
  * admin presence switch (`/api/e2e/presence`), the provider fake host map
- * (`./provider-fake.ts`), the OIDC provider fake allowance (`./oidc-fake.ts`)
- * and the integration connect route (`/api/e2e/integrations/connect`).
+ * (`./provider-fake.ts`), the OIDC provider fake allowance (`./oidc-fake.ts`),
+ * the integration connect route (`/api/e2e/integrations/connect`), the uptime
+ * monitor fake target and short clocks (`./monitors.ts`), the prober switch
+ * (`/api/e2e/prober`) and the widget host page (`/e2e/widget`).
  *
  * Open only when ALL of these hold:
  *

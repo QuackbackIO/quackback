@@ -7,8 +7,9 @@
  * over, or plan billing is off) it must say nothing rather than name a day
  * that has gone.
  */
+import { renderInEnglish } from '@/test/english-intl'
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SsoPausesNotice, { SSO_NOTICE_QUERY_KEY } from '../sso-pauses-notice'
 
@@ -34,7 +35,7 @@ const GRACE = {
 function renderWith(state: Record<string, unknown>) {
   const qc = new QueryClient()
   qc.setQueryData(SSO_NOTICE_QUERY_KEY, state)
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={qc}>
       <SsoPausesNotice />
     </QueryClientProvider>

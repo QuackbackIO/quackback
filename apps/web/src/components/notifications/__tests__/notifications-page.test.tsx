@@ -43,7 +43,7 @@ vi.mock('@/lib/client/hooks/use-notifications-queries', () => ({
     fetchNextPage: vi.fn(),
   }),
 }))
-vi.mock('@/lib/client/mutations', () => ({
+vi.mock('@/lib/client/mutations/notifications', () => ({
   useMarkNotificationAsRead: () => ({ mutate: vi.fn() }),
   useMarkAllNotificationsAsRead: () => ({ mutate: markAll, isPending: false }),
   useArchiveNotification: () => ({ mutate: vi.fn() }),
@@ -120,6 +120,16 @@ describe('notifications page', () => {
   it('shows the unread count on the Unread tab', () => {
     render(<NotificationsPage />)
     expect(screen.getByRole('tab', { name: 'Unread 2' })).toBeInTheDocument()
+  })
+
+  it('groups the unread count the way the page language does', () => {
+    pageData = { ...page, unreadCount: 1262 }
+    baseRender(
+      <IntlProvider locale="de" defaultLocale="en" messages={en} onError={() => {}}>
+        <NotificationsPage />
+      </IntlProvider>
+    )
+    expect(screen.getByRole('tab', { name: /^Unread 1\.262$/ })).toBeInTheDocument()
   })
 
   it('shows no count on the Unread tab when nothing is unread', () => {

@@ -85,7 +85,7 @@ export const INTEGRATION_CATEGORIES = {
     description: 'Get notified when things happen',
   },
   issue_tracking: {
-    label: 'Issue tracking',
+    label: 'Work tracking',
     description: 'Push feedback into your workflow',
   },
   support_crm: {
@@ -144,7 +144,14 @@ export interface IntegrationCatalogEntry {
 
 /** The stored fields for a ticket ↔ external issue link, produced by
  *  `IssueTrackerCapability.parseRef`. */
-export interface ParsedIssueRef {
+export interface RemotePresentation {
+  title?: string
+  state?: string
+  /** Missing means no assignee data in the event. Null explicitly clears it. */
+  assignee?: { name: string; avatarUrl?: string | null } | null
+}
+
+export interface ParsedIssueRef extends RemotePresentation {
   /**
    * MUST be in the same namespace the provider's inbound `parseStatusChange`
    * emits as `externalId` (GitHub: issue number; Jira: issue key; Azure
@@ -167,7 +174,10 @@ export interface IssueTrackerCapability {
   inspect?(args: {
     auth: Record<string, unknown>
     reference: string
-  }): Promise<ParsedIssueRef & { title: string; content: string; version?: string }>
+    includeLabels?: boolean
+  }): Promise<
+    ParsedIssueRef & { title: string; content: string; version?: string; labels?: string[] }
+  >
   /**
    * Parse a user-pasted issue reference (full URL or provider shorthand) into
    * the stored link fields. Returns null when the input is not recognizably
@@ -208,6 +218,10 @@ export interface DestinationItem {
   id: string
   name: string
 }
+
+export type TrackerSearch = NonNullable<
+  NonNullable<IntegrationDefinition['externalLinks']>['search']
+>
 
 /** A matching remote item returned by `externalLinks.search` (IF WO-15). */
 export interface RemoteItemMatch {
@@ -320,6 +334,8 @@ export interface IntegrationDefinition {
     expiresIn?: number
     config?: Record<string, unknown>
   }>
+  /** Paged, read-only source for explicitly mapped attributes. */
+  readCustomerPage?: import('./customer-page').ReadCustomerPage
   /**
    * On-demand customer context for the enrichment panel (IF WO-9). Looks the
    * person up by email in the provider's tool and returns a normalized card,

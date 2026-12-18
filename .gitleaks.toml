@@ -1,0 +1,19 @@
+# Configuration for the secret scan in .github/workflows/security.yml.
+# Every default rule stays on. The one exception below covers made-up values
+# in test fixtures.
+title = "quackback"
+
+[extend]
+useDefault = true
+
+# Tests are full of invented tokens, signing secrets and ids that look like
+# keys to the entropy-based generic rule. Rules that recognise a real
+# provider's key format, and the private key rule, still apply to these paths.
+[[allowlists]]
+description = "Invented values in unit test and e2e fixtures"
+targetRules = ["generic-api-key"]
+paths = [
+  '''(^|/)__tests__/''',
+  '''\.test\.tsx?$''',
+  '''^apps/web/e2e/''',
+]

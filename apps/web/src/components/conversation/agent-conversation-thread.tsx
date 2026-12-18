@@ -13,8 +13,20 @@
  * equivalents. The route keeps the list/nav chrome, the inbox SSE wiring, and
  * (until M5) the ticket-only detail panel rendered beside this component.
  */
+import {
+  COMPOSER_WORDS,
+  STATUS_LABELS,
+  formatLabel,
+  closeActionWords,
+  closeFailureWords,
+  closeToastWords,
+  replyPlaceholderWords,
+} from '@/components/admin/conversation/inbox-labels'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -35,11 +47,10 @@ import { canDeleteAgentMessage, canEditAgentMessage } from '@/components/convers
 import {
   PaperAirplaneIcon,
   PaperClipIcon,
-  PencilSquareIcon,
+  LockClosedIcon,
   ChevronLeftIcon,
   ChevronDownIcon,
   EllipsisHorizontalIcon,
-  LanguageIcon,
   XMarkIcon,
   CheckIcon,
   BookmarkIcon as BookmarkSolidIcon,
@@ -56,13 +67,16 @@ import {
   UserPlusIcon,
   InformationCircleIcon,
 } from '@heroicons/react/24/outline'
+import { LanguageIcon } from '@heroicons/react/16/solid'
 import { toast } from 'sonner'
-import type {
-  ConversationId,
-  ConversationMessageId,
-  PrincipalId,
-  TicketId,
-  TicketStatusId,
+import {
+  createId,
+  toUuid,
+  type ConversationId,
+  type ConversationMessageId,
+  type PrincipalId,
+  type TicketId,
+  type TicketStatusId,
 } from '@quackback/ids'
 import {
   sendAgentMessageFn,
@@ -79,10 +93,6 @@ import {
 } from '@/lib/server/functions/conversation'
 import { isMissingRequiredAttributesMessage } from '@/lib/shared/conversation/attribute-values'
 import {
-  channelCloseActionLabel,
-  channelCloseFailureToast,
-  channelCloseToast,
-  channelReplyPlaceholder,
   channelShowsEndConversation,
   githubIssuePeopleFromMessages,
   isNativeIssueChannel,
@@ -122,6 +132,11 @@ import {
   resolveResolvedStatusId,
 } from '@/lib/shared/tickets'
 import { AgentMessageBubble, UnreadDivider } from '@/components/conversation/message-bubble'
+import {
+  canImproveAnswer,
+  improveAnswerSeed,
+  type ImproveAnswerSeed,
+} from '@/components/conversation/improve-answer'
 import {
   ConversationGalleryContext,
   useGalleryValue,
@@ -178,8 +193,7 @@ import { ConvertToPostDialog } from '@/components/admin/conversation/convert-to-
 import { EndConversationDialog } from '@/components/admin/conversation/end-conversation-dialog'
 import { AddParticipantDialog } from '@/components/conversation/add-participant-dialog'
 import { SharePostDialog } from '@/components/admin/conversation/share-post-dialog'
-import { usePersonBlockStatus } from '@/components/admin/users/block-person-control'
-import { BLOCK_PERSON_DESCRIPTION } from '@/components/admin/users/block-person-copy'
+import { usePersonBlockStatus } from '@/components/admin/users/block-person-status'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { RequiredAttributesDialog } from '@/components/admin/conversation/required-attributes-dialog'
 import { downloadTranscriptFile } from '@/components/admin/conversation/export-transcript-button'
@@ -264,12 +278,20 @@ import { cn, tomorrowAt, inHours, nextMondayAt } from '@/lib/shared/utils'
 import { useFeatureFlag, usePrincipalId, usePermissions } from '@/lib/client/hooks/use-root-context'
 import { useStableCallback } from '@/lib/client/hooks/use-stable-callback'
 import { toastError } from '@/lib/client/error-notice'
+import { CsatBadge } from '@/components/admin/inbox/csat-summary'
 
 // "Jump to message" tuning: how long the flash plays (must match the
 // flash-highlight keyframe duration) and how many older pages we'll auto-pull
 // chasing a deep-linked message before giving up. Conversation-only
 // (`capabilities.deepLinkJump`) — a ticket selection never carries a `?m=`.
 const FLASH_MS = 2200
+// Improve answer's Q&A dialog loads only when a teammate uses the action, from
+// Training's libraries chunk, which holds the same dialog.
+const ImproveAnswerDialog = lazy(() =>
+  import('@/components/admin/automation/knowledge/knowledge-libraries').then((m) => ({
+    default: m.ImproveAnswerDialog,
+  }))
+)
 const MAX_JUMP_PAGES = 20
 
 // Placeholder ids for the query that isn't active for the current item kind —
@@ -279,9 +301,15 @@ const INACTIVE_CONVERSATION_ID = '' as ConversationId
 const INACTIVE_TICKET_ID = '' as TicketId
 
 /** Why a tracker's Reply all takes no files. */
-const REPLY_ALL_NO_FILES = "Reply all can't include files."
+const REPLY_ALL_NO_FILES = {
+  id: 'admin.inbox.agentConversationThread.replyAllNoFiles',
+  defaultMessage: "Reply all can't include files.",
+}
 /** A tracker has no requester of its own: Reply all reaches each linked ticket's. */
-const REPLY_ALL_PLACEHOLDER = "Reply to every linked ticket's requester…"
+const REPLY_ALL_PLACEHOLDER = {
+  id: 'admin.inbox.agentConversationThread.replyAllPlaceholder',
+  defaultMessage: "Reply to every linked ticket's requester…",
+}
 
 /**
  * The thread's imperative seam for the inbox's keyboard-first actions
@@ -328,6 +356,7 @@ function ThreadMessages({
   skipInitialScroll: () => boolean
   handleRef: RefObject<ThreadMessagesHandle | null>
 }) {
+  const intl = useOptionalIntl()
   const scrollRef = useRef<HTMLDivElement>(null)
   // Mounted once the thread has loaded, so there is nothing left to wait for.
   const virtualizer = useThreadVirtualizer({
@@ -351,6 +380,33 @@ function ThreadMessages({
   const [hasNewBelow, setHasNewBelow] = useState(false)
   const wasAtEndRef = useRef(true)
   const prevLastIdRef = useRef(lastMessageId)
+
+  // Rotation and draft growth can shrink the viewport without adding a row
+  // or changing the virtual range. Remember where the reader was before
+  // the resize, when the bottom was still visible.
+  useLayoutEffect(() => {
+    const viewport = scrollRef.current
+    if (!viewport) return
+    let height = viewport.clientHeight
+    const atBottom = () => viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1
+    let pinned = atBottom()
+    const track = () => {
+      pinned = atBottom()
+    }
+    const observer = new ResizeObserver(() => {
+      const next = viewport.clientHeight
+      if (next > 0 && next < height && pinned && !skipInitialScroll()) virtualizer.scrollToEnd()
+      height = next
+      if (next >= viewport.scrollHeight) pinned = true
+    })
+    observer.observe(viewport)
+    viewport.addEventListener('scroll', track)
+    return () => {
+      observer.disconnect()
+      viewport.removeEventListener('scroll', track)
+    }
+  }, [skipInitialScroll, virtualizer])
+
   // Surface the "new messages" pill when a message lands while the agent was
   // scrolled up. Declared BEFORE the at-end effect on purpose: React runs effects
   // in declaration order, so this reads wasAtEndRef while it still holds the
@@ -367,11 +423,10 @@ function ThreadMessages({
     wasAtEndRef.current = atEnd
   }, [atEnd])
 
-  // Messages: min-h-0 so this scrolls and the composer stays pinned. The
-  // wrapper is `relative` so the scroll-to-bottom pill can float over the
-  // thread.
+  // Keep a little reading space even when a wrapped header and the composer
+  // take up most of a landscape phone. The outer pane can scroll if needed.
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col short:min-h-24">
       <ThreadViewport
         virtualizer={virtualizer}
         rows={rows}
@@ -397,12 +452,27 @@ function ThreadMessages({
               ? 'border-primary bg-primary text-primary-foreground hover:bg-primary/90'
               : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
           )}
-          aria-label={hasNewBelow ? 'New messages — jump to latest' : 'Jump to latest'}
+          aria-label={
+            hasNewBelow
+              ? intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.newMessagesJump',
+                  defaultMessage: 'New messages, jump to latest',
+                })
+              : intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.jumpToLatest',
+                  defaultMessage: 'Jump to latest',
+                })
+          }
         >
           {hasNewBelow && (
             <>
               <span className="size-1.5 rounded-full bg-primary-foreground" />
-              <span>New messages</span>
+              <span>
+                {intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.newMessages',
+                  defaultMessage: 'New messages',
+                })}
+              </span>
             </>
           )}
           <ChevronDownIcon className="h-4 w-4" />
@@ -479,6 +549,7 @@ export function AgentConversationThread({
    *  until it shows it, and the thread is read then. */
   markRead?: boolean
 }) {
+  const intl = useOptionalIntl()
   const queryClient = useQueryClient()
   const isTicket = item.kind === 'ticket'
   const conversationId = item.kind === 'conversation' ? item.id : null
@@ -497,10 +568,12 @@ export function AgentConversationThread({
   // Each route-context read selects the one value the thread uses, so a router
   // update that leaves them alone does not re-render the whole thread. The
   // current agent's display name attributes optimistic reactions.
-  const myName = useRouteContext({
-    from: '__root__',
-    select: (context) => context.session?.user?.name ?? 'You',
-  })
+  const myName =
+    useRouteContext({
+      from: '__root__',
+      select: (context) => context.session?.user?.name ?? null,
+    }) ??
+    intl.formatMessage({ id: 'admin.inbox.agentConversationThread.you', defaultMessage: 'You' })
   const myPrincipalId = usePrincipalId()
   const showTickets = useFeatureFlag('supportTickets')
   const supportInbox = useFeatureFlag('supportInbox')
@@ -663,6 +736,9 @@ export function AgentConversationThread({
     ? (ticketThread?.messages ?? [])
     : (convThread?.messages ?? [])
   const gallery = useGalleryValue(messages, { includeInternal: true })
+  // Read at click time by the stable Improve answer handler.
+  const threadMessagesRef = useRef(messages)
+  threadMessagesRef.current = messages
   const issuePeople = useMemo(
     () =>
       conversation?.channel === 'github' ? githubIssuePeopleFromMessages(messages) : undefined,
@@ -710,7 +786,12 @@ export function AgentConversationThread({
   // composer (the copilot insert) can drop it instead of landing it later.
   const switchNoteMode = useStableCallback((note: boolean): boolean => {
     if (!note && trackerReplyAll && attachmentItems.length > 0) {
-      toast.error(`${REPLY_ALL_NO_FILES} Remove them to switch.`)
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.replyAllRemoveFiles',
+          defaultMessage: "Reply all can't include files. Remove them to switch.",
+        })
+      )
       return false
     }
     setNoteMode(note)
@@ -721,7 +802,7 @@ export function AgentConversationThread({
   // Reply all carries text only, so it stages nothing and says why.
   const stageFiles = useStableCallback((files: File[] | FileList) => {
     if (replyAllMode) {
-      toast.error(REPLY_ALL_NO_FILES)
+      toast.error(intl.formatMessage(REPLY_ALL_NO_FILES))
       return
     }
     void addFiles(files)
@@ -786,7 +867,13 @@ export function AgentConversationThread({
       queryClient.setQueryData(threadKey, (prev: AgentThreadCache | undefined) =>
         prependOlderAgentMessages(prev, page)
       ),
-    onError: () => toast.error('Failed to load older messages'),
+    onError: () =>
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.failedToLoadOlder',
+          defaultMessage: 'Failed to load older messages',
+        })
+      ),
   })
   const [ticketLoadingOlder, setTicketLoadingOlder] = useState(false)
   const loadOlderTicket = useCallback(async () => {
@@ -798,11 +885,16 @@ export function AgentConversationThread({
         prependOlderTicketMessages(prev, page)
       )
     } catch {
-      toast.error('Failed to load older messages')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.failedToLoadOlder',
+          defaultMessage: 'Failed to load older messages',
+        })
+      )
     } finally {
       setTicketLoadingOlder(false)
     }
-  }, [ticketId, ticketLoadingOlder, messages, queryClient, ticketThreadKey])
+  }, [ticketId, ticketLoadingOlder, messages, queryClient, ticketThreadKey, intl])
   const loadingOlder = isTicket ? ticketLoadingOlder : convLoadingOlder
   const loadOlder = isTicket ? loadOlderTicket : loadOlderConversation
 
@@ -1073,6 +1165,11 @@ export function AgentConversationThread({
     if (notifyChanged) onChanged()
   }
 
+  // The id of the reply being sent, kept until a send is confirmed. A send
+  // that fails puts the draft back, and sending it again repeats the id, so a
+  // reply the server did store is not stored, or emailed, a second time.
+  const replyAttemptId = useRef<string | undefined>(undefined)
+
   const sendMutation = useMutation({
     // Keyed by conversation so the inbox can hold this send's own echo until
     // the response lands (thread-echo.ts). A ticket send has no key.
@@ -1087,6 +1184,8 @@ export function AgentConversationThread({
       // TRANSLATION_FAILED error — bypasses translation for this one send.
       // Conversation-only; the ticket send path never throws these errors.
       skipTranslation?: boolean
+      // This send's id, the same on a retry (see replyAttemptId).
+      attemptId?: string
       // PP-6: restores the composer to the exact draft snapshotted at send time.
       // The composer clears optimistically on mutate; on any failure this puts
       // the typed reply back so a failed send never loses the draft. Not sent to
@@ -1102,6 +1201,7 @@ export function AgentConversationThread({
               attachments: vars.attachments,
               // A tracker's only reply is Reply all.
               ...(isTracker ? { replyAll: true } : {}),
+              attemptId: vars.attemptId,
             },
           })
         : sendAgentMessageFn({
@@ -1111,9 +1211,12 @@ export function AgentConversationThread({
               contentJson: vars.contentJson,
               attachments: vars.attachments,
               skipTranslation: vars.skipTranslation,
+              attemptId: vars.attemptId,
             },
           }),
-    onSuccess: (res) => {
+    onSuccess: (res, vars) => {
+      // Confirmed: the next reply is a new one, even with the same words.
+      if (replyAttemptId.current === vars.attemptId) replyAttemptId.current = undefined
       clearAttachments()
       // Our own send always lands at the bottom (followOnAppend only follows
       // when already at end); the layout effect scrolls once the row exists.
@@ -1139,41 +1242,70 @@ export function AgentConversationThread({
       // resolveOutgoingReplyTranslation), never silently dropped. Same choice
       // UX as the unavailable-translation case below.
       if (error instanceof Error && isTranslationRichContentMessage(error.message)) {
-        toast.error('Could not translate your reply.', {
-          description:
-            'Translation cannot carry images or embeds. Send untranslated to keep them, or remove them and try again.',
-          action: {
-            label: 'Send untranslated',
-            onClick: () => {
-              // Re-clear the composer we restored above, then resend.
-              drafts.set('reply', EMPTY_DRAFT)
-              setReplyKey((k) => k + 1)
-              sendMutation.mutate({ ...vars, skipTranslation: true })
-              requestAnimationFrame(() => activeEditorRef.current?.focus('end'))
+        toast.error(
+          intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.couldNotTranslateYour',
+            defaultMessage: 'Could not translate your reply.',
+          }),
+          {
+            description: intl.formatMessage({
+              id: 'admin.inbox.agentConversationThread.translationRichContent',
+              defaultMessage:
+                'Translation cannot carry images or embeds. Send untranslated to keep them, or remove them and try again.',
+            }),
+            action: {
+              label: intl.formatMessage({
+                id: 'admin.inbox.agentConversationThread.sendUntranslated',
+                defaultMessage: 'Send untranslated',
+              }),
+              onClick: () => {
+                // Re-clear the composer we restored above, then resend.
+                drafts.set('reply', EMPTY_DRAFT)
+                setReplyKey((k) => k + 1)
+                sendMutation.mutate({ ...vars, skipTranslation: true })
+                requestAnimationFrame(() => activeEditorRef.current?.focus('end'))
+              },
             },
-          },
-        })
+          }
+        )
         return
       }
       // Translation failed and the send was BLOCKED (never sent untranslated
       // silently) — offer the explicit fallback rather than a generic toast.
       if (error instanceof Error && isTranslationUnavailableMessage(error.message)) {
-        toast.error('Could not translate your reply.', {
-          description: 'Send it in your own language instead, or try again.',
-          action: {
-            label: 'Send untranslated',
-            onClick: () => {
-              // Re-clear the composer we restored above, then resend.
-              drafts.set('reply', EMPTY_DRAFT)
-              setReplyKey((k) => k + 1)
-              sendMutation.mutate({ ...vars, skipTranslation: true })
-              requestAnimationFrame(() => activeEditorRef.current?.focus('end'))
+        toast.error(
+          intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.couldNotTranslateYour',
+            defaultMessage: 'Could not translate your reply.',
+          }),
+          {
+            description: intl.formatMessage({
+              id: 'admin.inbox.agentConversationThread.translationUnavailable',
+              defaultMessage: 'Send it in your own language instead, or try again.',
+            }),
+            action: {
+              label: intl.formatMessage({
+                id: 'admin.inbox.agentConversationThread.sendUntranslated',
+                defaultMessage: 'Send untranslated',
+              }),
+              onClick: () => {
+                // Re-clear the composer we restored above, then resend.
+                drafts.set('reply', EMPTY_DRAFT)
+                setReplyKey((k) => k + 1)
+                sendMutation.mutate({ ...vars, skipTranslation: true })
+                requestAnimationFrame(() => activeEditorRef.current?.focus('end'))
+              },
             },
-          },
-        })
+          }
+        )
         return
       }
-      toast.error('Failed to send message')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.failedToSendMessage',
+          defaultMessage: 'Failed to send message',
+        })
+      )
     },
   })
 
@@ -1216,7 +1348,12 @@ export function AgentConversationThread({
     },
     onError: (_error, vars) => {
       vars.restoreDraft?.()
-      toast.error('Failed to add note')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.failedToAddNote',
+          defaultMessage: 'Failed to add note',
+        })
+      )
     },
   })
 
@@ -1253,7 +1390,13 @@ export function AgentConversationThread({
     mutationFn: (messageId: ConversationMessageId) =>
       deleteConversationMessageFn({ data: { messageId } }),
     onSuccess: (_r, messageId) => removeActiveMessage(messageId),
-    onError: () => toast.error('Failed to delete message'),
+    onError: () =>
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.failedToDeleteMessage',
+          defaultMessage: 'Failed to delete message',
+        })
+      ),
   })
 
   const handleEditMessage = useCallback(
@@ -1268,11 +1411,16 @@ export function AgentConversationThread({
         patchActiveMessage(message.id, () => message)
         onChanged()
       } catch {
-        toast.error('Failed to edit message')
+        toast.error(
+          intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.failedToEditMessage',
+            defaultMessage: 'Failed to edit message',
+          })
+        )
         throw new Error('Failed to edit message')
       }
     },
-    [onChanged, patchActiveMessage]
+    [onChanged, patchActiveMessage, intl]
   )
 
   // Toggle the caller's emoji reaction on a message (optimistic; the SSE
@@ -1296,7 +1444,12 @@ export function AgentConversationThread({
     onSuccess: (data, vars) =>
       patchActiveMessage(vars.messageId, (m) => ({ ...m, reactions: data.reactions })),
     onError: () => {
-      toast.error('Failed to update reaction')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.failedToUpdateReaction',
+          defaultMessage: 'Failed to update reaction',
+        })
+      )
       invalidateActiveThread()
     },
   })
@@ -1318,7 +1471,12 @@ export function AgentConversationThread({
       void queryClient.invalidateQueries({ queryKey: conversationKeys.agentFlagged() })
     },
     onError: () => {
-      toast.error('Failed to update flag')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.failedToUpdateFlag',
+          defaultMessage: 'Failed to update flag',
+        })
+      )
       invalidateActiveThread()
     },
   })
@@ -1332,10 +1490,21 @@ export function AgentConversationThread({
         data: { conversationId: conversationId ?? INACTIVE_CONVERSATION_ID },
       }),
     onSuccess: () => {
-      toast.success('SLA removed')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.slaRemoved',
+          defaultMessage: 'SLA removed',
+        })
+      )
       refreshThread()
     },
-    onError: () => toast.error('Failed to remove SLA'),
+    onError: () =>
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.failedToRemoveSla',
+          defaultMessage: 'Failed to remove SLA',
+        })
+      ),
   })
 
   // Mark unread from a message. The conversation and ticket fns each need their
@@ -1354,7 +1523,13 @@ export function AgentConversationThread({
             data: { conversationId: conversationId ?? INACTIVE_CONVERSATION_ID, messageId },
           }),
     onSuccess: () => onChanged(),
-    onError: () => toast.error('Failed to mark unread'),
+    onError: () =>
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.failedToMarkUnread',
+          defaultMessage: 'Failed to mark unread',
+        })
+      ),
   })
   const retryGithubMutation = useMutation({
     mutationFn: async (messageId: ConversationMessageId) => {
@@ -1362,7 +1537,13 @@ export function AgentConversationThread({
       await retryGitHubAgentMessageFn({ data: { messageId } })
     },
     onError: (error) => {
-      toastError(error, 'Could not send to GitHub.')
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.githubSendFailed',
+          defaultMessage: 'Could not send to GitHub.',
+        })
+      )
     },
   })
 
@@ -1396,6 +1577,11 @@ export function AgentConversationThread({
   const handleTrackSuggestion = useCallback((message: AgentConversationMessageDTO) => {
     if (message.postSuggestion) setConvertSeed(message.postSuggestion)
   }, [])
+  const [improveSeed, setImproveSeed] = useState<ImproveAnswerSeed | null>(null)
+  const handleImproveAnswer = useCallback((message: AgentConversationMessageDTO) => {
+    setImproveSeed(improveAnswerSeed(threadMessagesRef.current, message.id))
+  }, [])
+  const closeImproveAnswer = useCallback(() => setImproveSeed(null), [])
   const handleRetryChannelDelivery = useCallback(
     (messageId: ConversationMessageId) => retryGithubMutation.mutate(messageId),
     [retryGithubMutation.mutate]
@@ -1440,7 +1626,13 @@ export function AgentConversationThread({
         data: { conversationId: conversationId ?? INACTIVE_CONVERSATION_ID, until },
       }),
     onSuccess: () => refreshThread(),
-    onError: () => toast.error('Failed to snooze conversation'),
+    onError: () =>
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.failedToSnoozeConversation',
+          defaultMessage: 'Failed to snooze conversation',
+        })
+      ),
   })
   const snooze = (until: string | null) => snoozeMutation.mutate(until)
 
@@ -1453,18 +1645,42 @@ export function AgentConversationThread({
   const blockMutation = useMutation({
     mutationFn: () => blockPersonFn({ data: { principalId: conversation!.visitor.principalId } }),
     onSuccess: () => {
-      toast.success('Person blocked')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.personBlocked',
+          defaultMessage: 'Person blocked',
+        })
+      )
       void queryClient.invalidateQueries({ queryKey: blockStatusKey })
     },
-    onError: (e) => toastError(e, 'Failed to block'),
+    onError: (e) =>
+      toastError(
+        e,
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.blockFailed',
+          defaultMessage: 'Failed to block',
+        })
+      ),
   })
   const unblockMutation = useMutation({
     mutationFn: () => unblockPersonFn({ data: { principalId: conversation!.visitor.principalId } }),
     onSuccess: () => {
-      toast.success('Person unblocked')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.personUnblocked',
+          defaultMessage: 'Person unblocked',
+        })
+      )
       void queryClient.invalidateQueries({ queryKey: blockStatusKey })
     },
-    onError: (e) => toastError(e, 'Failed to unblock'),
+    onError: (e) =>
+      toastError(
+        e,
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.unblockFailed',
+          defaultMessage: 'Failed to unblock',
+        })
+      ),
   })
 
   // Export transcript (overflow menu, both kinds).
@@ -1481,20 +1697,37 @@ export function AgentConversationThread({
             })
       )
     } catch {
-      toast.error('Could not export the transcript. Please try again.')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.couldNotExportThe',
+          defaultMessage: 'Could not export the transcript. Please try again.',
+        })
+      )
     } finally {
       setExporting(false)
     }
-  }, [exporting, isTicket, ticketId, conversationId])
+  }, [exporting, isTicket, ticketId, conversationId, intl])
 
   // Copy link (overflow menu, both kinds): /admin/inbox?i=<id>.
   const copyLink = useCallback(() => {
     const url = `${window.location.origin}/admin/inbox?i=${item.id}`
     void navigator.clipboard.writeText(url).then(
-      () => toast.success('Link copied'),
-      () => toast.error('Could not copy the link')
+      () =>
+        toast.success(
+          intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.linkCopied',
+            defaultMessage: 'Link copied',
+          })
+        ),
+      () =>
+        toast.error(
+          intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.couldNotCopyThe',
+            defaultMessage: 'Could not copy the link',
+          })
+        )
     )
-  }, [item.id])
+  }, [item.id, intl])
 
   // Close (conversations) / Resolve (tickets) — the primary button. A
   // conversation close keeps the required-attributes guard (a local
@@ -1507,23 +1740,35 @@ export function AgentConversationThread({
         data: { conversationId: conversationId ?? INACTIVE_CONVERSATION_ID, status: next },
       }),
     onSuccess: (_data, next) => {
-      toast.success(channelCloseToast(conversation?.channel, next === 'closed'))
+      toast.success(intl.formatMessage(closeToastWords(conversation?.channel, next === 'closed')))
       refreshThread()
     },
     onError: (error, next) => {
       const message = error instanceof Error ? error.message : null
       if (message && isMissingRequiredAttributesMessage(message)) setCloseBlocked([message])
-      else toast.error(channelCloseFailureToast(conversation?.channel, next === 'closed'))
+      else
+        toast.error(intl.formatMessage(closeFailureWords(conversation?.channel, next === 'closed')))
     },
   })
   const resolveTicketMutation = useMutation({
     mutationFn: (statusId: string) =>
       setTicketStatusFn({ data: { ticketId: ticketId ?? INACTIVE_TICKET_ID, statusId } }),
     onSuccess: () => {
-      toast.success('Ticket resolved')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.ticketResolved',
+          defaultMessage: 'Ticket resolved',
+        })
+      )
       onChanged()
     },
-    onError: () => toast.error('Failed to resolve ticket'),
+    onError: () =>
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.failedToResolveTicket',
+          defaultMessage: 'Failed to resolve ticket',
+        })
+      ),
   })
   // Closing a conversation that still links an OPEN customer ticket asks
   // first (the one-row rule would then hide that open ticket from every
@@ -1544,7 +1789,12 @@ export function AgentConversationThread({
     if (isTicket) {
       const closedStatusId = resolveDefaultClosedStatusId(ticketStatusList)
       if (!closedStatusId) {
-        toast.error('No closed ticket status is configured')
+        toast.error(
+          intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.noClosedTicketStatus',
+            defaultMessage: 'No closed ticket status is configured',
+          })
+        )
         return
       }
       resolveTicketMutation.mutate(closedStatusId)
@@ -1577,6 +1827,7 @@ export function AgentConversationThread({
     closeConversationMutation,
     queryClient,
     conversationId,
+    intl,
   ])
   // The close confirm's two non-cancel actions. "Resolve ticket and close"
   // stamps the workspace's resolved closed-category status on the linked
@@ -1592,7 +1843,12 @@ export function AgentConversationThread({
     if (!closeConfirmTicket) return
     const statusId = resolveResolvedStatusId(ticketStatusList)
     if (!statusId) {
-      toast.error('No closed ticket status is configured')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.noClosedTicketStatus',
+          defaultMessage: 'No closed ticket status is configured',
+        })
+      )
       return
     }
     try {
@@ -1601,12 +1857,23 @@ export function AgentConversationThread({
         statusId: statusId as TicketStatusId,
       })
     } catch {
-      toast.error('Failed to resolve ticket')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.failedToResolveTicket',
+          defaultMessage: 'Failed to resolve ticket',
+        })
+      )
       return
     }
     setCloseConfirmTicket(null)
     closeConversationMutation.mutate('closed')
-  }, [closeConfirmTicket, ticketStatusList, linkedTicketStatusMutation, closeConversationMutation])
+  }, [
+    closeConfirmTicket,
+    ticketStatusList,
+    linkedTicketStatusMutation,
+    closeConversationMutation,
+    intl,
+  ])
 
   // Seed an insert into a mode's draft, then remount that editor so the new
   // value is loaded and the cursor lands at its end. The unified RichTextEditor
@@ -1813,17 +2080,24 @@ export function AgentConversationThread({
           drafts.set('reply', merged)
           setReplyKey((k) => k + 1)
         }
-        toast.error('Failed to send message — kept below your new typing')
+        toast.error(
+          intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.failedToSendMessageKept',
+            defaultMessage: 'Failed to send message. It is kept below your new typing.',
+          })
+        )
       }
       // The restore remounts the editor (destroying the focused node), so hand
       // focus back once the new instance commits.
       requestAnimationFrame(() => activeEditorRef.current?.focus('end'))
     }
+    if (!useNote) replyAttemptId.current ??= toUuid(createId('conversation_message'))
     mutation.mutate({
       content: draft.markdown.trim(),
       contentJson: empty ? null : draft.json,
       attachments: hasAttachments ? pendingAttachments : undefined,
       restoreDraft,
+      ...(useNote ? {} : { attemptId: replyAttemptId.current }),
     })
     // Clear in place (no key bump): remounting would destroy the focused node
     // and drop focus to <body>. The view clears imperatively, the draft mirrors
@@ -1875,6 +2149,10 @@ export function AgentConversationThread({
   const setComposerMode = useStableCallback((mode: string) => switchNoteMode(mode === 'note'))
 
   const activeMode: ComposerMode = noteMode || !capabilities.reply ? 'note' : 'reply'
+  const addNoteLabel = intl.formatMessage({
+    id: 'admin.inbox.agentConversationThread.addNote',
+    defaultMessage: 'Add note',
+  })
   // Re-renders the thread only when the active draft turns empty or not.
   const activeDraftEmpty = useComposerDraftValue(drafts, activeMode, isEmptyDraft)
   const activePending =
@@ -1884,6 +2162,7 @@ export function AgentConversationThread({
 
   // Render one virtualized row. AgentMessageBubble keeps all the agent-view
   // behaviors (and its data-message-id root) for every kind.
+  const issueThread = isNativeIssueChannel(conversation?.channel)
   const renderRow = (row: AdminConversationRow) => {
     switch (row.type) {
       case 'load-older':
@@ -1895,7 +2174,15 @@ export function AgentConversationThread({
               disabled={loadingOlder}
               className="rounded-full border border-border/60 px-3 py-1 text-[11px] text-muted-foreground hover:bg-muted disabled:opacity-50 transition-colors"
             >
-              {loadingOlder ? 'Loading…' : 'Load earlier messages'}
+              {loadingOlder
+                ? intl.formatMessage({
+                    id: 'admin.inbox.agentConversationThread.loadingOlder',
+                    defaultMessage: 'Loading…',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.inbox.agentConversationThread.loadEarlier',
+                    defaultMessage: 'Load earlier messages',
+                  })}
             </button>
           </div>
         )
@@ -1920,10 +2207,12 @@ export function AgentConversationThread({
             onSharePost={capabilities.convertToPost ? handleSharePost : undefined}
             onTrackAsPost={capabilities.convertToPost ? handleTrackAsPost : undefined}
             onTrackSuggestion={capabilities.convertToPost ? handleTrackSuggestion : undefined}
+            onImproveAnswer={canImproveAnswer(m, permissions) ? handleImproveAnswer : undefined}
             linkPreviews={linkPreviewsEnabled}
             translation={inboxTranslation.translationFor(m)}
             blockState={row.blockState}
             ticketProvenance={isPairThread}
+            issueThread={issueThread}
           />
         )
       }
@@ -1931,20 +2220,51 @@ export function AgentConversationThread({
         return (
           <p className="py-8 text-center text-sm text-muted-foreground">
             {!isTicket
-              ? 'No messages yet'
+              ? intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.noMessages',
+                  defaultMessage: 'No messages yet',
+                })
               : capabilities.reply && !isTracker
-                ? 'No replies yet. Send the first message to the requester.'
+                ? intl.formatMessage({
+                    id: 'admin.inbox.agentConversationThread.noReplies',
+                    defaultMessage: 'No replies yet. Send the first message to the requester.',
+                  })
                 : // A back-office or tracker ticket has no requester to write to.
-                  'No notes yet'}
+                  intl.formatMessage({
+                    id: 'admin.inbox.agentConversationThread.noNotes',
+                    defaultMessage: 'No notes yet',
+                  })}
           </p>
         )
       case 'seen':
-        return <p className="pe-1 text-end text-xs text-muted-foreground/50">Seen</p>
+        return (
+          <p className="pe-1 text-end text-xs text-muted-foreground/50">
+            {intl.formatMessage({
+              id: 'admin.inbox.agentConversationThread.seen',
+              defaultMessage: 'Seen',
+            })}
+          </p>
+        )
       case 'typing':
         return (
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground/70">
             <TypingDots />
-            <span>{conversation?.visitor.displayName ?? 'Visitor'} is typing…</span>
+            <span>
+              {intl.formatMessage(
+                {
+                  id: 'admin.inbox.agentConversationThread.isTyping',
+                  defaultMessage: '{name} is typing…',
+                },
+                {
+                  name:
+                    conversation?.visitor.displayName ??
+                    intl.formatMessage({
+                      id: 'admin.inbox.agentConversationThread.visitor',
+                      defaultMessage: 'Visitor',
+                    }),
+                }
+              )}
+            </span>
           </div>
         )
     }
@@ -1989,9 +2309,15 @@ export function AgentConversationThread({
   const notFoundTitle = isTicket
     ? ticket
       ? null
-      : 'Ticket not found'
+      : intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.ticketNotFound',
+          defaultMessage: 'Ticket not found',
+        })
     : isNotFoundError(convError)
-      ? 'Conversation not found'
+      ? intl.formatMessage({
+          id: 'admin.inbox.agentConversationThread.conversationNotFound',
+          defaultMessage: 'Conversation not found',
+        })
       : null
   if (notFoundTitle) {
     return (
@@ -1999,7 +2325,10 @@ export function AgentConversationThread({
         <EmptyState
           icon={ChatBubbleLeftRightIcon}
           title={notFoundTitle}
-          description="It may have been deleted or you no longer have access."
+          description={intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.itMayHaveBeen',
+            defaultMessage: 'It may have been deleted or you no longer have access.',
+          })}
         />
       </div>
     )
@@ -2017,10 +2346,13 @@ export function AgentConversationThread({
     <button
       type="button"
       onClick={onBack}
-      className="-ml-1 flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted md:hidden"
-      aria-label="Back to list"
+      className="-ms-1 flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted md:hidden md:max-xl:short:flex"
+      aria-label={intl.formatMessage({
+        id: 'admin.inbox.agentConversationThread.backToList',
+        defaultMessage: 'Back to list',
+      })}
     >
-      <ChevronLeftIcon className="h-5 w-5" />
+      <ChevronLeftIcon className="rtl:-scale-x-100 h-5 w-5" />
     </button>
   )
   const headerIconButtonClass =
@@ -2029,7 +2361,7 @@ export function AgentConversationThread({
   // The unified action bar's icon cluster + overflow + primary button —
   // identical JSX for both kinds, gated internally by `isTicket`/capabilities.
   const headerActions = (
-    <div className="ml-auto flex shrink-0 items-center gap-1">
+    <div className="ms-auto flex shrink-0 items-center gap-1">
       {/* Below the inline panel width the details open in a sheet. */}
       {!detailPanelShown && (conversation || ticket) && (
         <DetailsSheetTrigger
@@ -2053,8 +2385,14 @@ export function AgentConversationThread({
       {!isTicket && showTickets && !panelTicket && !pairHidden && (
         <button
           type="button"
-          title="Create ticket"
-          aria-label="Create ticket"
+          title={intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.createTicket',
+            defaultMessage: 'Create ticket',
+          })}
+          aria-label={intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.createTicket',
+            defaultMessage: 'Create ticket',
+          })}
           onClick={() => setCreateTicketOpen(true)}
           className={headerIconButtonClass}
         >
@@ -2064,8 +2402,14 @@ export function AgentConversationThread({
       {lastMessage && (
         <button
           type="button"
-          title="Save for later"
-          aria-label="Save for later"
+          title={intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.saveForLater',
+            defaultMessage: 'Save for later',
+          })}
+          aria-label={intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.saveForLater',
+            defaultMessage: 'Save for later',
+          })}
           aria-pressed={lastMessageFlagged}
           onClick={toggleSaveForLater}
           className={headerIconButtonClass}
@@ -2094,8 +2438,14 @@ export function AgentConversationThread({
           aria-pressed={inboxTranslation.enabled}
           title={
             inboxTranslation.enabled
-              ? 'Translation is on for this conversation'
-              : 'Turn on translation for this conversation'
+              ? intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.translationOn',
+                  defaultMessage: 'Translation is on for this conversation',
+                })
+              : intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.turnOnTranslation',
+                  defaultMessage: 'Turn on translation for this conversation',
+                })
           }
           className={cn(
             headerIconButtonClass,
@@ -2138,19 +2488,24 @@ export function AgentConversationThread({
       >
         <CheckIcon className="h-4 w-4" />
         {isTicket
-          ? 'Resolve'
-          : channelCloseActionLabel(conversation?.channel, isClosedConversation)}
+          ? intl.formatMessage({
+              id: 'admin.inbox.agentConversationThread.resolve',
+              defaultMessage: 'Resolve',
+            })
+          : intl.formatMessage(closeActionWords(conversation?.channel, isClosedConversation))}
       </Button>
     </div>
   )
 
   const header: ReactNode =
     isTicket && ticket ? (
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/50 px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/50 px-4 py-3 sm:px-5 short:gap-y-1 short:py-1.5">
         <div className="flex min-w-[6rem] flex-1 items-center gap-2.5">
           {backButton}
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">{ticket.title}</p>
+            <p dir="auto" className="truncate text-sm font-semibold">
+              {ticket.title}
+            </p>
             <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
               <span className="font-mono">{ticket.reference}</span>
               <TicketTypeBadge type={ticket.type} />
@@ -2164,35 +2519,47 @@ export function AgentConversationThread({
         {headerActions}
       </div>
     ) : (
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/50 px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/50 px-4 py-3 sm:px-5 short:gap-y-1 short:py-1.5">
         <div className="flex min-w-[6rem] flex-1 items-center gap-2.5">
           {backButton}
           <Avatar
             src={conversation?.visitor.avatarUrl ?? null}
-            name={conversation?.visitor.displayName ?? 'Visitor'}
+            name={
+              conversation?.visitor.displayName ??
+              intl.formatMessage({
+                id: 'admin.inbox.agentConversationThread.visitor',
+                defaultMessage: 'Visitor',
+              })
+            }
             className="size-8 text-xs shrink-0"
           />
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">
-              {conversation?.visitor.displayName ?? 'Visitor'}
+            <p dir="auto" className="truncate text-sm font-semibold">
+              {conversation?.visitor.displayName ??
+                intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.visitor',
+                  defaultMessage: 'Visitor',
+                })}
             </p>
             <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground capitalize">
               {isOtherAgentTyping ? (
                 <span className="font-medium normal-case text-amber-600">
-                  Another agent is replying…
+                  {intl.formatMessage({
+                    id: 'admin.inbox.agentConversationThread.anotherAgentIsReplying',
+                    defaultMessage: 'Another agent is replying…',
+                  })}
                 </span>
               ) : (
-                conversation?.status
+                conversation && formatLabel(intl, STATUS_LABELS, conversation.status)
               )}
               {conversation && <ChannelBadge channel={conversation.channel} />}
               {conversation && <SlaChip sla={conversation.sla} status={conversation.status} />}
               {conversation?.csatRating != null && (
-                <span className="ml-1.5 text-amber-500">
-                  {'★'.repeat(conversation.csatRating)}
-                  <span className="text-muted-foreground/50">
-                    {'★'.repeat(Math.max(0, 5 - conversation.csatRating))}
-                  </span>
-                </span>
+                <CsatBadge
+                  rating={conversation.csatRating}
+                  className="ms-1.5"
+                  wordClassName="hidden xl:inline"
+                />
               )}
             </p>
           </div>
@@ -2216,7 +2583,7 @@ export function AgentConversationThread({
 
   return (
     <div className="flex h-full flex-1 min-w-0">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col short:overflow-y-auto">
         {header}
 
         {/* Conversation labels: 1680px+ shows them in the detail panel. Tickets
@@ -2246,8 +2613,14 @@ export function AgentConversationThread({
           <div className="flex items-center gap-2 border-t border-border/50 bg-primary/5 px-4 py-2 text-xs sm:px-5">
             <LanguageIcon className="h-4 w-4 shrink-0 text-primary" />
             <span className="flex-1 text-foreground/90">
-              This customer writes in {inboxTranslation.detectedLanguageLabel}. Translate this
-              conversation?
+              {intl.formatMessage(
+                {
+                  id: 'admin.inbox.agentConversationThread.translateOffer',
+                  defaultMessage:
+                    'This customer writes in {language}. Translate this conversation?',
+                },
+                { language: inboxTranslation.detectedLanguageLabel }
+              )}
             </span>
             <button
               type="button"
@@ -2255,13 +2628,19 @@ export function AgentConversationThread({
               disabled={inboxTranslation.togglePending}
               className="rounded-md bg-primary px-2 py-1 font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
             >
-              Translate
+              {intl.formatMessage({
+                id: 'admin.inbox.agentConversationThread.translate',
+                defaultMessage: 'Translate',
+              })}
             </button>
             <button
               type="button"
               onClick={inboxTranslation.dismissSuggestion}
               disabled={inboxTranslation.togglePending}
-              aria-label="Dismiss"
+              aria-label={intl.formatMessage({
+                id: 'admin.inbox.agentConversationThread.dismiss',
+                defaultMessage: 'Dismiss',
+              })}
               className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
             >
               <XMarkIcon className="h-4 w-4" />
@@ -2285,7 +2664,7 @@ export function AgentConversationThread({
             continuation of the thread, not a separate panel. Horizontal
             padding matches the message rows' `px-5` so the composer and the
             thread above it share the same width. */}
-        <div className="px-5 py-3">
+        <div className="px-5 py-3 short:max-h-[45dvh] short:shrink-0 short:overflow-y-auto short:px-3 short:py-1 short:[--thread-input-height:1.5rem]">
           {/* Composer: the Reply/Note switcher gets its own row on top, then the
               editor, the pending attachment tray, then the actions (attach,
               emoji, saved replies) and send — one bordered box, one unified
@@ -2297,7 +2676,7 @@ export function AgentConversationThread({
             // modes and every control that can hold focus alongside them.
             data-inbox-composer=""
             className={cn(
-              'rounded-lg border px-3 py-2 transition-colors',
+              'rounded-lg border px-3 py-2 transition-colors short:py-1',
               noteMode || !capabilities.reply
                 ? 'border-amber-400/50 bg-amber-400/5 focus-within:ring-1 focus-within:ring-ring'
                 : 'border-border bg-background focus-within:border-ring/60'
@@ -2312,14 +2691,26 @@ export function AgentConversationThread({
             {capabilities.reply && (
               <div className="mb-1.5 flex items-center gap-2">
                 <ComposerModeMenu
+                  drafts={drafts}
+                  recipient={
+                    trackerReplyAll ? undefined : (conversation?.visitor.displayName ?? undefined)
+                  }
                   noteMode={noteMode}
                   onModeChange={setComposerMode}
-                  replyLabel={trackerReplyAll ? 'Reply all' : 'Reply'}
+                  replyLabel={intl.formatMessage(
+                    trackerReplyAll ? COMPOSER_WORDS.replyAll : COMPOSER_WORDS.reply
+                  )}
                 />
                 {replyAllMode && trackerHiddenCount > 0 && (
                   <span className="text-xs text-muted-foreground">
-                    {trackerLinkedCount} linked tickets · includes {trackerHiddenCount} you can't
-                    access
+                    {intl.formatMessage(
+                      {
+                        id: 'admin.inbox.agentConversationThread.trackerLinked',
+                        defaultMessage:
+                          "{linked, plural, one {# linked ticket} other {# linked tickets}} · includes {hidden} you can't access",
+                      },
+                      { linked: trackerLinkedCount, hidden: trackerHiddenCount }
+                    )}
                   </span>
                 )}
               </div>
@@ -2353,10 +2744,13 @@ export function AgentConversationThread({
                 features={CONVERSATION_NOTE_FEATURES}
                 mentionItem={item}
                 borderless
-                minHeight="4.5rem"
+                minHeight="var(--thread-input-height, 4.5rem)"
                 autofocus={noteKey > 0 ? 'end' : false}
-                placeholder="Add an internal note for your team…"
-                className="max-h-64 overflow-y-auto"
+                placeholder={intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.addAnInternalNote',
+                  defaultMessage: 'Add an internal note for your team…',
+                })}
+                className="max-h-64 overflow-y-auto short:max-h-[14dvh]"
                 onDocumentChange={onNoteChange}
                 onSubmit={onSend}
               />
@@ -2367,17 +2761,19 @@ export function AgentConversationThread({
                 value={drafts.get('reply').json ?? ''}
                 features={CONVERSATION_EDITOR_FEATURES}
                 borderless
-                minHeight="4.5rem"
+                minHeight="var(--thread-input-height, 4.5rem)"
                 autofocus={replyKey > 0 ? 'end' : false}
                 placeholder={
                   replyAllMode
-                    ? REPLY_ALL_PLACEHOLDER
-                    : channelReplyPlaceholder(conversation?.channel, {
-                        closed: isClosedConversation,
-                        isTicket,
-                      })
+                    ? intl.formatMessage(REPLY_ALL_PLACEHOLDER)
+                    : intl.formatMessage(
+                        replyPlaceholderWords(conversation?.channel, {
+                          closed: isClosedConversation,
+                          isTicket,
+                        })
+                      )
                 }
-                className="max-h-64 overflow-y-auto"
+                className="max-h-64 overflow-y-auto short:max-h-[14dvh]"
                 onDocumentChange={onReplyChange}
                 onSubmit={onSend}
               />
@@ -2392,7 +2788,12 @@ export function AgentConversationThread({
             {linkPreviewsEnabled && (
               <ComposerLinkPreviews drafts={drafts} mode={noteMode ? 'note' : 'reply'} />
             )}
-            <div className="flex flex-wrap items-center gap-0.5 pt-1">
+            <div
+              className={cn(
+                'flex flex-wrap items-center gap-0.5 pt-1',
+                activeMode === 'note' && '@container/note-tools'
+              )}
+            >
               {/* Attach is available in reply and note mode, for both kinds.
                   A tracker's Reply all carries text only. */}
               {!replyAllMode && (
@@ -2400,7 +2801,10 @@ export function AgentConversationThread({
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted disabled:opacity-40 transition-colors"
-                  aria-label="Attach files"
+                  aria-label={intl.formatMessage({
+                    id: 'admin.inbox.agentConversationThread.attachFiles',
+                    defaultMessage: 'Attach files',
+                  })}
                 >
                   <PaperClipIcon className="h-4 w-4" />
                 </button>
@@ -2423,8 +2827,17 @@ export function AgentConversationThread({
                 >
                   <ChatBubbleLeftRightIcon className="size-4" />
                   {(provenanceConversations?.count ?? 0) > 1
-                    ? `Share with ${provenanceConversations?.count} conversations`
-                    : 'Share with conversation'}
+                    ? intl.formatMessage(
+                        {
+                          id: 'admin.inbox.agentConversationThread.shareWithMany',
+                          defaultMessage: 'Share with {count} conversations',
+                        },
+                        { count: provenanceConversations?.count ?? 0 }
+                      )
+                    : intl.formatMessage({
+                        id: 'admin.inbox.agentConversationThread.shareWithOne',
+                        defaultMessage: 'Share with conversation',
+                      })}
                 </Button>
               )}
               {capabilities.macros && !noteMode && conversationId && (
@@ -2459,18 +2872,32 @@ export function AgentConversationThread({
                 onClick={onSend}
                 disabled={sendDisabled}
                 className={cn(
-                  'flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md text-primary-foreground disabled:opacity-40 transition-opacity',
-                  noteMode || !capabilities.reply ? 'bg-amber-500 text-white' : 'bg-primary',
-                  replyFirst && !noteMode && capabilities.reply
-                    ? 'rounded-full px-4 text-[13px] font-medium'
-                    : 'w-8'
+                  'flex shrink-0 items-center justify-center gap-1.5 rounded-md',
+                  activeMode === 'note'
+                    ? 'ms-auto min-h-8 max-w-full bg-amber-300 px-2.5 py-1 text-xs font-medium text-amber-950 transition-colors enabled:hover:bg-amber-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800 disabled:bg-amber-200/55 disabled:text-amber-900/80 dark:enabled:hover:bg-amber-200 dark:focus-visible:outline-amber-200 dark:disabled:bg-amber-200/15 dark:disabled:text-amber-100/70 @max-[21rem]/note-tools:max-w-[max(7rem,calc(100%-8rem))] @max-[18rem]/note-tools:gap-1 @max-[18rem]/note-tools:px-2'
+                    : 'h-8 bg-primary text-primary-foreground transition-opacity disabled:opacity-40',
+                  activeMode === 'reply' &&
+                    (replyFirst ? 'rounded-full px-4 text-[13px] font-medium' : 'w-8')
                 )}
-                aria-label={noteMode || !capabilities.reply ? 'Add note' : 'Send reply'}
+                aria-label={
+                  activeMode === 'note'
+                    ? addNoteLabel
+                    : intl.formatMessage({
+                        id: 'admin.inbox.agentConversationThread.sendReply',
+                        defaultMessage: 'Send reply',
+                      })
+                }
               >
-                {noteMode || !capabilities.reply ? (
-                  <PencilSquareIcon className="h-4 w-4" />
+                {activeMode === 'note' ? (
+                  <>
+                    <LockClosedIcon aria-hidden className="size-4 shrink-0" strokeWidth={2} />
+                    <span className="[overflow-wrap:anywhere]">{addNoteLabel}</span>
+                  </>
                 ) : replyFirst ? (
-                  'Send'
+                  intl.formatMessage({
+                    id: 'admin.inbox.agentConversationThread.send',
+                    defaultMessage: 'Send',
+                  })
                 ) : (
                   <PaperAirplaneIcon className="h-4 w-4" />
                 )}
@@ -2485,6 +2912,11 @@ export function AgentConversationThread({
           the status axis stands in for it instead). Not rendered at all for a
           ticket, so their state (never set by any ticket-only affordance)
           stays inert. */}
+      {improveSeed && (
+        <Suspense fallback={null}>
+          <ImproveAnswerDialog seed={improveSeed} onClose={closeImproveAnswer} />
+        </Suspense>
+      )}
       {!isTicket && conversationId && (
         <>
           <ConvertToPostDialog
@@ -2527,9 +2959,29 @@ export function AgentConversationThread({
           <ConfirmDialog
             open={blockConfirmOpen}
             onOpenChange={setBlockConfirmOpen}
-            title={`Block ${conversation?.visitor.displayName || 'this person'}?`}
-            description={BLOCK_PERSON_DESCRIPTION}
-            confirmLabel="Block"
+            title={
+              conversation?.visitor.displayName
+                ? intl.formatMessage(
+                    {
+                      id: 'admin.inbox.agentConversationThread.blockNamed',
+                      defaultMessage: 'Block {name}?',
+                    },
+                    { name: conversation.visitor.displayName }
+                  )
+                : intl.formatMessage({
+                    id: 'admin.inbox.agentConversationThread.blockThisPerson',
+                    defaultMessage: 'Block this person?',
+                  })
+            }
+            description={intl.formatMessage({
+              id: 'admin.inbox.agentConversationThread.blockDescription',
+              defaultMessage:
+                'They will not be able to send new messages or sign in again, and automatic emails to them stop. Your replies still reach them. You can unblock them at any time.',
+            })}
+            confirmLabel={intl.formatMessage({
+              id: 'admin.inbox.agentConversationThread.block',
+              defaultMessage: 'Block',
+            })}
             variant="destructive"
             isPending={blockMutation.isPending}
             onConfirm={confirmBlock}
@@ -2610,13 +3062,20 @@ const SnoozeMenu = memo(function SnoozeMenu({
   onPickCustom: () => void
   className: string
 }) {
+  const intl = useOptionalIntl()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          title="Snooze"
-          aria-label="Snooze"
+          title={intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.snooze',
+            defaultMessage: 'Snooze',
+          })}
+          aria-label={intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.snooze',
+            defaultMessage: 'Snooze',
+          })}
           disabled={pending}
           className={className}
         >
@@ -2625,16 +3084,35 @@ const SnoozeMenu = memo(function SnoozeMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={() => onSnooze(inHours(4).toISOString())}>
-          Later today
+          {intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.laterToday',
+            defaultMessage: 'Later today',
+          })}
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onSnooze(tomorrowAt(9).toISOString())}>
-          Tomorrow
+          {intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.tomorrow',
+            defaultMessage: 'Tomorrow',
+          })}
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onSnooze(nextMondayAt(9).toISOString())}>
-          Next week
+          {intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.nextWeek',
+            defaultMessage: 'Next week',
+          })}
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => onSnooze(null)}>Until they reply</DropdownMenuItem>
-        <DropdownMenuItem onClick={onPickCustom}>Pick a date &amp; time…</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onSnooze(null)}>
+          {intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.untilTheyReply',
+            defaultMessage: 'Until they reply',
+          })}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={onPickCustom}>
+          {intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.pickDateTime',
+            defaultMessage: 'Pick a date & time…',
+          })}
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -2678,12 +3156,23 @@ const ThreadOverflowMenu = memo(function ThreadOverflowMenu({
   onCopyLink: () => void
   className: string
 }) {
+  const intl = useOptionalIntl()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={isTicket ? 'More ticket actions' : 'More conversation actions'}
+          aria-label={
+            isTicket
+              ? intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.moreTicketActions',
+                  defaultMessage: 'More ticket actions',
+                })
+              : intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.moreConversationActions',
+                  defaultMessage: 'More conversation actions',
+                })
+          }
           className={className}
         >
           <EllipsisHorizontalIcon className="h-5 w-5" />
@@ -2692,44 +3181,78 @@ const ThreadOverflowMenu = memo(function ThreadOverflowMenu({
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={onExport}>
           <ArrowDownTrayIcon className="h-3.5 w-3.5" />
-          {exporting ? 'Exporting…' : 'Export transcript'}
+          {exporting
+            ? intl.formatMessage({
+                id: 'admin.inbox.agentConversationThread.exporting',
+                defaultMessage: 'Exporting…',
+              })
+            : intl.formatMessage({
+                id: 'admin.inbox.agentConversationThread.exportTranscript',
+                defaultMessage: 'Export transcript',
+              })}
         </DropdownMenuItem>
         {canBlock && (
           <DropdownMenuItem onClick={onToggleBlock}>
             <NoSymbolIcon className="h-3.5 w-3.5" />
-            {visitorBlocked ? 'Unblock person' : 'Block person'}
+            {visitorBlocked
+              ? intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.unblockPerson',
+                  defaultMessage: 'Unblock person',
+                })
+              : intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.blockPerson',
+                  defaultMessage: 'Block person',
+                })}
           </DropdownMenuItem>
         )}
         {canAddParticipant && (
           <DropdownMenuItem onClick={onAddParticipant}>
             <UserPlusIcon className="h-3.5 w-3.5" />
-            Add customer…
+            {intl.formatMessage({
+              id: 'admin.inbox.agentConversationThread.addCustomer',
+              defaultMessage: 'Add customer…',
+            })}
           </DropdownMenuItem>
         )}
         {canEnd && (
           <DropdownMenuItem onClick={onEnd}>
             <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />
-            End conversation
+            {intl.formatMessage({
+              id: 'admin.inbox.agentConversationThread.endConversation',
+              defaultMessage: 'End conversation',
+            })}
           </DropdownMenuItem>
         )}
         {canConvert && (
           <DropdownMenuItem onClick={onConvert}>
             <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />
-            Convert to post
+            {intl.formatMessage({
+              id: 'admin.inbox.agentConversationThread.convertToPost',
+              defaultMessage: 'Convert to post',
+            })}
           </DropdownMenuItem>
         )}
         {slaPolicyName !== null && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onRemoveSla} disabled={removeSlaPending}>
-              Remove SLA ({slaPolicyName})
+              {intl.formatMessage(
+                {
+                  id: 'admin.inbox.agentConversationThread.removeSla',
+                  defaultMessage: 'Remove SLA ({policy})',
+                },
+                { policy: slaPolicyName }
+              )}
             </DropdownMenuItem>
           </>
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onCopyLink}>
           <LinkIcon className="h-3.5 w-3.5" />
-          Copy link
+          {intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.copyLink',
+            defaultMessage: 'Copy link',
+          })}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -2737,38 +3260,121 @@ const ThreadOverflowMenu = memo(function ThreadOverflowMenu({
 })
 
 const ComposerModeMenu = memo(function ComposerModeMenu({
+  drafts,
+  recipient,
   noteMode,
   onModeChange,
-  replyLabel = 'Reply',
+  replyLabel: replyLabelProp,
 }: {
+  drafts: ComposerDrafts
+  recipient?: string
   noteMode: boolean
   onModeChange: (mode: string) => void
   /** The customer-facing mode's name: Reply, or Reply all on a tracker. */
   replyLabel?: string
 }) {
+  const intl = useOptionalIntl()
+  const replyLabel = replyLabelProp ?? intl.formatMessage(COMPOSER_WORDS.reply)
+  const other = noteMode ? 'reply' : 'note'
+  const empty = useComposerDraftValue(drafts, other, isEmptyDraft)
+  const caption = noteMode
+    ? intl.formatMessage({
+        id: 'admin.inbox.composerMode.internal',
+        defaultMessage: 'Internal note',
+      })
+    : recipient
+      ? intl.formatMessage(
+          { id: 'admin.inbox.composerMode.to', defaultMessage: 'Reply to {name}' },
+          { name: recipient }
+        )
+      : replyLabel
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            title={caption}
+            className={cn(
+              'flex min-w-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',
+              noteMode
+                ? 'bg-amber-400/20 text-amber-700 dark:text-amber-300'
+                : 'bg-muted text-foreground hover:bg-muted/80'
+            )}
+          >
+            {noteMode ? (
+              <svg
+                className="hidden size-4 shrink-0 sm:block"
+                aria-hidden="true"
+                viewBox="0 0 48 48"
+                fill="none"
+                stroke="#171719"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path fill="#ffe58a" d="M5 5h38v26L31 43H5Z" />
+                <path d="M31 43V31h12M12 15h23M12 22h16" />
+              </svg>
+            ) : (
+              <svg
+                className="hidden size-4 shrink-0 sm:block"
+                viewBox="0 0 88 76"
+                fill="none"
+                stroke="#111"
+                strokeWidth="3.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#f6f6f7"
+                  d="M45 38q1-17 19-15 19 3 17 21-1 10-11 15l1 10-12-8q-17-3-14-23Z"
+                ></path>
+                <path
+                  fill="#f7cc29"
+                  d="M11 31Q11 8 37 7q30-1 31 23 2 23-27 26L23 67l2-13Q10 49 11 31Z"
+                ></path>
+                <path strokeWidth="4" d="M24 28h30M24 38h20"></path>
+              </svg>
+            )}
+            <span className="truncate max-w-44">{caption}</span>
+            <ChevronDownIcon className="h-3 w-3" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuRadioGroup value={noteMode ? 'note' : 'reply'} onValueChange={onModeChange}>
+            <DropdownMenuRadioItem value="reply">{replyLabel}</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="note">
+              {intl.formatMessage({
+                id: 'admin.inbox.agentConversationThread.note',
+                defaultMessage: 'Note',
+              })}
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {!empty && (
         <button
           type="button"
-          className={cn(
-            'flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',
-            noteMode
-              ? 'bg-amber-400/20 text-amber-700 dark:text-amber-300'
-              : 'bg-muted text-foreground hover:bg-muted/80'
-          )}
+          className="ms-auto flex min-w-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          onClick={() => onModeChange(other)}
         >
-          {noteMode ? 'Note' : replyLabel}
-          <ChevronDownIcon className="h-3 w-3" />
+          <span className="size-1.5 shrink-0 rounded-full bg-violet-400" />
+          <span className="truncate">
+            {noteMode
+              ? intl.formatMessage({
+                  id: 'admin.inbox.composerMode.replyDraft',
+                  defaultMessage: 'Reply draft',
+                })
+              : intl.formatMessage({
+                  id: 'admin.inbox.composerMode.noteDraft',
+                  defaultMessage: 'Note draft',
+                })}
+          </span>
         </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenuRadioGroup value={noteMode ? 'note' : 'reply'} onValueChange={onModeChange}>
-          <DropdownMenuRadioItem value="reply">{replyLabel}</DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="note">Note</DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      )}
+    </>
   )
 })
 
@@ -2790,6 +3396,7 @@ const CloseConfirmDialog = memo(function CloseConfirmDialog({
   onCloseOnly: () => void
   onResolveAndClose: () => void
 }) {
+  const intl = useOptionalIntl()
   const issue = isNativeIssueChannel(channel)
   return (
     <AlertDialog
@@ -2801,27 +3408,52 @@ const CloseConfirmDialog = memo(function CloseConfirmDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            Ticket {ticket ? formatTicketNumber(ticket.number) : ''} is still open
+            {intl.formatMessage(
+              {
+                id: 'admin.inbox.agentConversationThread.ticketStillOpen',
+                defaultMessage: 'Ticket {number} is still open',
+              },
+              { number: ticket ? formatTicketNumber(ticket.number) : '' }
+            )}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {issue
-              ? 'Closing the issue leaves the ticket open — and with its own inbox row folded into the conversation, it can go stale unnoticed.'
-              : 'Closing the conversation leaves the ticket open — and with its own inbox row folded into the conversation, it can go stale unnoticed.'}
+              ? intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.closeIssueWarning',
+                  defaultMessage:
+                    'Closing the issue leaves the ticket open. With its own inbox row folded into the conversation, it can go stale unnoticed.',
+                })
+              : intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.closeConversationWarning',
+                  defaultMessage:
+                    'Closing the conversation leaves the ticket open. With its own inbox row folded into the conversation, it can go stale unnoticed.',
+                })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
-            Cancel
+            {intl.formatMessage({ id: 'common.cancel', defaultMessage: 'Cancel' })}
           </Button>
           <Button type="button" variant="secondary" disabled={pending} onClick={onCloseOnly}>
-            {issue ? 'Close issue only' : 'Close conversation only'}
+            {issue
+              ? intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.closeIssueOnly',
+                  defaultMessage: 'Close issue only',
+                })
+              : intl.formatMessage({
+                  id: 'admin.inbox.agentConversationThread.closeConversationOnly',
+                  defaultMessage: 'Close conversation only',
+                })}
           </Button>
           {/* Resolving the linked ticket requires `ticket.set_status`
               (B24) — without it the mutation can only 403, so the
               combined action is hidden rather than left to error. */}
           {canResolveTicket && (
             <Button type="button" disabled={pending} onClick={onResolveAndClose}>
-              Resolve ticket and close
+              {intl.formatMessage({
+                id: 'admin.inbox.agentConversationThread.resolveTicketAndClose',
+                defaultMessage: 'Resolve ticket and close',
+              })}
             </Button>
           )}
         </AlertDialogFooter>
@@ -2845,13 +3477,23 @@ const SnoozeCustomDialog = memo(function SnoozeCustomDialog({
   pending: boolean
   onSnooze: (until: string) => void
 }) {
+  const intl = useOptionalIntl()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>Snooze until</DialogTitle>
+          <DialogTitle>
+            {intl.formatMessage({
+              id: 'admin.inbox.agentConversationThread.snoozeUntil',
+              defaultMessage: 'Snooze until',
+            })}
+          </DialogTitle>
           <DialogDescription>
-            The conversation leaves your open queue and returns at the time you pick.
+            {intl.formatMessage({
+              id: 'admin.inbox.agentConversationThread.theConversationLeavesYour',
+              defaultMessage:
+                'The conversation leaves your open queue and returns at the time you pick.',
+            })}
           </DialogDescription>
         </DialogHeader>
         <SnoozeNaturalInput onResolve={onDateChange} disabled={pending} />
@@ -2863,7 +3505,10 @@ const SnoozeCustomDialog = memo(function SnoozeCustomDialog({
         />
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
+            {intl.formatMessage({
+              id: 'admin.inbox.agentConversationThread.cancel',
+              defaultMessage: 'Cancel',
+            })}
           </Button>
           <Button
             disabled={!date || pending}
@@ -2873,7 +3518,10 @@ const SnoozeCustomDialog = memo(function SnoozeCustomDialog({
               onOpenChange(false)
             }}
           >
-            Snooze
+            {intl.formatMessage({
+              id: 'admin.inbox.agentConversationThread.snooze',
+              defaultMessage: 'Snooze',
+            })}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -2902,7 +3550,7 @@ const ConversationTriageFallback = memo(function ConversationTriageFallback({
   onChanged: () => void
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-1.5 min-[1680px]:hidden">
+    <div className="flex shrink-0 items-center gap-1.5 min-[1680px]:hidden short:hidden">
       <PriorityControl conversationId={conversationId} value={priority} onChanged={onChanged} />
       <AssigneeControl
         conversationId={conversationId}
@@ -2928,7 +3576,7 @@ const TicketTriageFallback = memo(function TicketTriageFallback({
   onChanged: () => void
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-1.5 min-[1680px]:hidden">
+    <div className="flex shrink-0 items-center gap-1.5 min-[1680px]:hidden short:hidden">
       <TicketPriorityControl ticket={ticket} onChanged={onChanged} />
       <TicketAssigneeControl ticket={ticket} onChanged={onChanged} />
     </div>
@@ -2940,7 +3588,7 @@ const ThreadTagsFallback = memo(function ThreadTagsFallback({
   tags,
 }: ComponentProps<typeof ConversationTagsEditor>) {
   return (
-    <div className="flex items-center gap-1.5 border-b border-border/50 px-4 py-2 sm:px-5 min-[1680px]:hidden">
+    <div className="flex items-center gap-1.5 border-b border-border/50 px-4 py-2 sm:px-5 min-[1680px]:hidden short:hidden">
       <ConversationTagsEditor conversationId={conversationId} tags={tags} />
     </div>
   )
@@ -2956,10 +3604,16 @@ const DetailsSheet = memo(function DetailsSheet({
   open: boolean
   onOpenChange: (open: boolean) => void
 } & Omit<ComponentProps<typeof InboxDetailPanel>, 'visible' | 'overlay' | 'openCopilotToken'>) {
+  const intl = useOptionalIntl()
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-[22rem] max-w-[90vw] gap-0 p-0 sm:max-w-[22rem]">
-        <SheetTitle className="sr-only">Details</SheetTitle>
+        <SheetTitle className="sr-only">
+          {intl.formatMessage({
+            id: 'admin.inbox.agentConversationThread.details',
+            defaultMessage: 'Details',
+          })}
+        </SheetTitle>
         <InboxDetailPanel {...panelProps} visible={open} overlay />
       </SheetContent>
     </Sheet>
@@ -2975,11 +3629,18 @@ const DetailsSheetTrigger = memo(function DetailsSheetTrigger({
   onOpen: () => void
   className: string
 }) {
+  const intl = useOptionalIntl()
   return (
     <button
       type="button"
-      title="Details"
-      aria-label="Details"
+      title={intl.formatMessage({
+        id: 'admin.inbox.agentConversationThread.details',
+        defaultMessage: 'Details',
+      })}
+      aria-label={intl.formatMessage({
+        id: 'admin.inbox.agentConversationThread.details',
+        defaultMessage: 'Details',
+      })}
       aria-expanded={open}
       onClick={onOpen}
       className={cn(className, 'min-[1680px]:hidden')}

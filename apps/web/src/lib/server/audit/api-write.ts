@@ -5,9 +5,10 @@
  * The row names the method, the route pattern (ids replaced by `:id`), the
  * resource the path points at or the one a create returned, and the status
  * with the error code of a refusal. It never holds the request body, the query
- * string or a credential. It costs one insert and no read: the route already
- * authenticated the key and stated it as the request's attribution
- * (domains/api/auth.ts), and the response is already in hand.
+ * string or a credential. The route already authenticated the key and stated
+ * it as the request's attribution (domains/api/auth.ts), and the response is
+ * already in hand, so it costs one insert, plus a read or two for the name of
+ * a workspace key's role (see recordAuditEvent).
  *
  * A request no key authenticated is not recorded: it changed nothing, and
  * anyone can send one. An import (an admin key with `x-import-mode`) is
@@ -43,12 +44,16 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'accept',
   'activity',
   'admin',
+  'ai',
+  'ai-draft',
   'api',
   'approve',
   'apps',
   'articles',
   'assign',
+  'badge.svg',
   'boards',
+  'bulk-status',
   'card',
   'categories',
   'changelog',
@@ -59,22 +64,37 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'conversations',
   'dismiss',
   'docs',
+  'documents',
+  'downtimes',
+  'email',
   'feedback',
+  'file',
   'files',
+  'footer',
+  'heartbeat',
   'help-center',
   'identify',
+  'import',
+  'inbound',
   'incidents',
   'json',
   'link',
   'linked',
+  'maintenance-windows',
+  'mark-current',
   'members',
   'mentions',
   'merge',
   'messages',
   'moderation',
+  'monitor-ips',
+  'monitors',
   'note',
   'openapi',
+  'past-incident',
   'pending',
+  'ping-url',
+  'post',
   'posts',
   'principals',
   'priority',
@@ -91,14 +111,19 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'services',
   'settings',
   'setup',
+  'snippets',
+  'snooze',
   'status',
   'statuses',
   'suggest',
   'suggestions',
   'summary',
+  'summary.json',
+  'switches',
   'tags',
   'ticket-statuses',
   'tickets',
+  'translations',
   'undo',
   'unlink',
   'updates',
@@ -107,6 +132,7 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'v1',
   'vote',
   'voters',
+  'webhook-url',
   'webhooks',
 ])
 

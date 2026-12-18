@@ -5,8 +5,9 @@
  * from what is stored. Save diffs operations against the stored JSON, and the
  * two risky edits (Account ID, new admin rules) still confirm before writing.
  */
+import { renderInEnglish } from '@/test/english-intl'
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import type { IdentityProviderId } from '@quackback/ids'
@@ -222,7 +223,7 @@ function renderCard(provider: IdentityProvider) {
   qc.setQueryData(['admin', 'userAttributes'], [DEPARTMENT])
   qc.setQueryData(PROVIDERS_KEY, [provider])
   server.qc = qc
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={qc}>
       <CardFromCache id={provider.id} />
     </QueryClientProvider>
@@ -831,7 +832,7 @@ describe('UserDetailsCard review fixes', () => {
     qc.setQueryData(['admin', 'userAttributes'], [DEPARTMENT])
     const a = makeProvider({ claimMapping: null })
     const b = makeProvider({ id: 'idp_y' as IdentityProviderId, claimMapping: null })
-    const view = render(
+    const view = renderInEnglish(
       <QueryClientProvider client={qc}>
         <UserDetailsCard provider={a} />
       </QueryClientProvider>

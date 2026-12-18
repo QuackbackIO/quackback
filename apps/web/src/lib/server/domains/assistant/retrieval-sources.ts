@@ -1,8 +1,9 @@
+import { rerankKnowledge } from './knowledge-rerank'
 import { can } from '@/lib/server/policy/authorize'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import type { Actor } from '@/lib/server/policy/types'
 /**
- * Source-adapter seam for Quinn's grounding retrieval.
+ * Source-adapter seam for Quackback AI's grounding retrieval.
  *
  * `search` used to call the knowledge base directly (the only
  * grounding source that existed). This module generalizes that into a
@@ -17,17 +18,12 @@ import type { Actor } from '@/lib/server/policy/types'
  * A source whose type is not in that set is not registered — it does not exist
  * to the agent this turn (D7). Each optional source's domain is pulled via a
  * lazy import so this module never eagerly loads a disabled source's schema.
- * With only the knowledge-base source registered (the KB-only default),
- * `retrieveKnowledge` is a byte-identical pass-through of
- * `retrieveKbArticles`'s own ranking — merging and re-ranking a single
- * source's already-sorted output changes nothing.
  */
 import type { PrincipalId, ConversationId } from '@quackback/ids'
 import type { ContentAudience } from './audience'
 import { toHelpCenterAudience } from './audience'
 import { retrieveKbArticles } from './retrieval'
 import { hcArticlePath } from '@/lib/shared/help-center-url'
-import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
 import type { AssistantConfig, AssistantAgentKind } from '@/lib/shared/assistant/config'
 import type { AssistantCitation } from './assistant.toolspec'
 import { ASSISTANT_CITATION_TYPES, type AssistantCitationType } from './citation-types'
@@ -37,6 +33,28 @@ const log = logger.child({ component: 'assistant-retrieval-sources' })
 
 /** Per-item snippet budget handed to the model (full content stays server-side). */
 export const KNOWLEDGE_SNIPPET_CHARS = 1200
+
+/**
+ * Excerpt budget for a document or web-page passage. A passage is already
+ * sized for the model (about 1,500 characters, `./knowledge-chunker`), so it
+ * is handed over whole, with its heading.
+ */
+export const KNOWLEDGE_PASSAGE_CHARS = 2000
+
+/** A passage as the model sees it: its heading (unless the text opens with it), then the text. */
+export function passageExcerpt(heading: string | null, content: string): string {
+  const text = heading && !content.startsWith(heading) ? `${heading}\n\n${content}` : content
+  return text.slice(0, KNOWLEDGE_PASSAGE_CHARS)
+}
+
+/**
+ * How many nearest passages the semantic arm of document and web search
+ * considers, taken from the hnsw index (`ORDER BY embedding <=> query LIMIT
+ * n`) instead of scoring every passage. Wide enough that one long manual's
+ * passages cannot take every place; the scan is widened to match
+ * (`./vector-search`).
+ */
+export const KNOWLEDGE_SEMANTIC_SHORTLIST = 100
 
 /** Default number of merged items handed to the model per search call. */
 export const KNOWLEDGE_TOP_K = 5
@@ -64,7 +82,7 @@ export interface RetrievedItem {
 }
 
 /**
- * One grounding source Quinn can retrieve from. `sourceType` names the kind
+ * One grounding source Quackback AI can retrieve from. `sourceType` names the kind
  * of thing the source returns (mirrored on every item it produces).
  * `retrieve` takes the turn's retrieval ceiling (never a raw audience
  * string — see `./audience`) and returns already audience-scoped items; a
@@ -80,7 +98,7 @@ export interface RetrievedItem {
  * everything" — a missing scope is not the same as an unbounded one.
  *
  * `viewer` is the teammate the turn answers (the copilot's asker, or the
- * workspace assistant's requester), never Quinn's own service actor. A source
+ * workspace assistant's requester), never Quackback AI's own service actor. A source
  * whose rows carry team scope (closed tickets and past-conversation summaries) bounds its
  * results by it, and returns nothing without it.
  */
@@ -99,11 +117,6 @@ export interface KnowledgeSource {
   ): Promise<RetrievedItem[]>
 }
 
-/** Public help-center path for a retrieved article. */
-function helpArticleUrl(urlId: number, slug: string): string {
-  return hcArticlePath({ locale: DEFAULT_LOCALE, urlId, slug })
-}
-
 /**
  * The knowledge-base source: wraps `retrieveKbArticles` unchanged (its
  * signature is untouched — this only maps its rows onto `RetrievedItem`),
@@ -111,34 +124,36 @@ function helpArticleUrl(urlId: number, slug: string): string {
  * `HelpCenterAudience` at this one boundary. Always registered: the
  * knowledge base is the grounding source every deploy has from day one, so
  * unlike a future source it never needs a flag check to be included.
- *
- * Deliberately ignores `opts.topK`: `retrieveKbArticles` already applies its
- * own default top-k, and forwarding a different value here would change the
- * exact call shape callers and tests pin today. The composer trims the
- * merged result to the overall topK afterward, so this doesn't under-serve
- * the budget.
  */
 export const kbKnowledgeSource: KnowledgeSource = {
   sourceType: 'article',
-  async retrieve(query, ceiling) {
+  async retrieve(query, ceiling, opts) {
     // No viewer is threaded here, so at the 'public' ceiling retrieval fails
     // closed: articles under segment-gated categories are excluded entirely
     // (retrieveKbArticles defaults its viewer to ANONYMOUS_ACTOR). The 'team'
     // ceiling bypasses the gate and relies on the isPublic/internal flag for
     // the copilot leak gate.
-    const articles = await retrieveKbArticles(query, { audience: toHelpCenterAudience(ceiling) })
+    const articles = await retrieveKbArticles(query, {
+      audience: toHelpCenterAudience(ceiling),
+      topK: opts.topK,
+    })
+    if (articles.length === 0) return []
+    // Lazy, as the optional sources are, to keep this module light.
+    const { getHelpCenterMainLanguage } =
+      await import('@/lib/server/domains/settings/settings.service')
+    const locale = await getHelpCenterMainLanguage()
     return articles.map((a) => ({
       id: a.id,
       sourceType: 'article' as const,
       title: a.title,
-      excerpt: a.content.slice(0, KNOWLEDGE_SNIPPET_CHARS),
+      excerpt: a.content.slice(0, KNOWLEDGE_PASSAGE_CHARS),
       score: a.score,
       updatedAt: a.updatedAt.toISOString(),
       citation: {
         type: 'article' as const,
         id: a.id,
         title: a.title,
-        url: helpArticleUrl(a.urlId, a.slug),
+        url: hcArticlePath({ locale, urlId: a.urlId, slug: a.slug }),
         // Public at the 'public' ceiling is guaranteed by the audience filter
         // (isPublic is always true there); on 'team' it distinguishes a
         // team-only article, flagged for the copilot leak gate.
@@ -174,13 +189,13 @@ export interface AssistantKnowledgeSnapshot {
  * `helpCenter → article`, `posts → post`, `pastConversations → summary`
  * (copilot only), `tickets → ticket` (copilot only), `changelog → changelog`.
  * Snippets have no per-agent toggle — they are curated assistant content —
- * so the snippets source is registered at every ceiling; its own audience
- * predicate (snippetsVisibilityConditions) restricts a public-ceiling turn to
- * public-audience rows, so a snippet marked public grounds customer-facing
- * answers while team/internal snippets stay invisible there. Web sources
- * (admin-crawled public pages) likewise have no toggle: public by
- * construction, so registered for both agents at every ceiling — an empty
- * table simply retrieves nothing.
+ * so the snippets source is registered at every ceiling; each snippet's own
+ * Agent/Copilot availability (`./knowledge-availability`, read for the
+ * turn's ceiling in SQL) decides which turns see it, so a snippet the Agent
+ * may not use stays invisible to customer-facing turns. Web sources likewise
+ * have no source toggle and are registered for both agents at every ceiling;
+ * each page's own availability decides the rest, as it does for documents.
+ * An empty table simply retrieves nothing.
  */
 export function resolveAssistantKnowledgeSnapshot(
   agent: AssistantAgentKind,
@@ -193,14 +208,10 @@ export function resolveAssistantKnowledgeSnapshot(
   workspaceSearch = false
 ): AssistantKnowledgeSnapshot {
   const sources = new Set<AssistantCitationType>()
-  // Snippets: no per-agent toggle. Registered at every ceiling — the snippets
-  // source's own audience predicate restricts the turn to rows no more
-  // restricted than the ceiling, so a public turn only ever sees
-  // public-audience snippets and a workspace with none simply retrieves nothing.
+  // Snippets and web sources: no per-agent source toggle. Registered at every
+  // ceiling; each row's own Agent/Copilot availability, read in SQL for the
+  // ceiling, decides whether this turn sees it.
   sources.add('snippet')
-  // Web sources: no per-agent toggle either. Admin-curated PUBLIC content
-  // (adding the URL is the opt-in; no rows means nothing to retrieve), so
-  // they serve both agents at every ceiling.
   sources.add('webpage')
   switch (agent) {
     case 'agent': {
@@ -281,7 +292,7 @@ export function describeEnabledKnowledgeSources(
  * (and everything that statically imports it, including assistant.toolspec.ts)
  * never pulls in a disabled source's schema at load time.
  *
- * `enabled` defaults to `{article}` — the KB-only pass-through — for legacy
+ * `enabled` defaults to `{article}` — KB-only retrieval — for legacy
  * direct callers/tests that pass no snapshot, matching the historical
  * "knowledge base always available" default before per-agent toggles existed.
  */
@@ -362,32 +373,8 @@ function publicOnly(source: KnowledgeSource): KnowledgeSource {
 }
 
 /**
- * Compose every registered source for one query: run them in parallel, merge
- * by per-source rank, and trim to `topK`. This is the one thing
- * `search` calls — it no longer knows the knowledge base is even a
- * source, let alone the only one.
- *
- * The merge is rank-based interleaving, NOT a sort on raw scores: score
- * scales are incommensurable across sources by construction (KB ts_rank
- * values sit well below 1 on the keyword fallback, cosine similarities span
- * ~0.35-0.9, and the ILIKE fallbacks have no relevance signal at all), so a
- * raw-score sort lets whichever source happens to use the largest scale crowd
- * every other source out of the budget whenever scales diverge — e.g. with
- * embeddings down, summaries used to bury KB articles entirely. A score IS
- * self-consistent within its own source, so each source's items are ranked by
- * their own score there; across sources, every source's #1 outranks any
- * source's #2 (and so on), with raw score only breaking ties WITHIN a rank
- * tier for a stable, continuity-preserving order. Rank interleaving is
- * structural — no per-source scale calibration exists to drift when a
- * source's scoring changes.
- *
- * A zero score is the one cross-source-comparable value: it means "no
- * relevance signal at all" (an ILIKE fallback hit), not "this source's own
- * scale of relevant". Zero-score rows therefore never compete in the rank
- * tiers — every scored row from every source seats first, then zero-score
- * rows append (in each source's own order) to fill whatever budget remains,
- * so a source degraded to its fallback can pad the result but never displace
- * another source's genuinely-scored items.
+ * Search the enabled sources in parallel. Read a wider candidate pool than
+ * fits in the final answer, then rerank the authorized excerpts together.
  *
  * `sourceTypes`, when given, is a per-request NARROWING filter applied after
  * `resolveKnowledgeSources()`: it can only drop sources the snapshot already
@@ -413,7 +400,7 @@ export async function retrieveKnowledge(
     conversationId?: ConversationId | null
     sourceTypes?: RetrievedItem['sourceType'][]
     /** The turn's enabled retrieval sources (config v3); omitted only by legacy
-     *  direct callers/tests, which then default to the KB-only pass-through. */
+     *  direct callers/tests, which then default to KB-only retrieval. */
     enabledSources?: ReadonlySet<AssistantCitationType>
   } = {}
 ): Promise<RetrievedItem[]> {
@@ -436,7 +423,7 @@ export async function retrieveKnowledge(
     sources.map((source) =>
       source
         .retrieve(query, ceiling, {
-          topK,
+          topK: Math.max(topK, Math.min(20, topK * 3)),
           signal: opts.signal,
           customerPrincipalId: opts.customerPrincipalId,
           conversationId: opts.conversationId,
@@ -451,26 +438,5 @@ export async function retrieveKnowledge(
         })
     )
   )
-  // Rank within each source (its own scale is self-consistent), then
-  // interleave rank tiers across sources, raw score breaking ties within a
-  // tier — see the doc above for why raw scores never compete across sources.
-  // Zero-score rows (no relevance signal — a source's ILIKE fallback) are
-  // partitioned out of the tiers entirely and appended after every scored row,
-  // in per-source rank order, so a degraded source only pads leftover budget.
-  // A single registered source degenerates to its own ranking trimmed to
-  // topK, exactly the flags-off pass-through this module has always promised.
-  const ranked = perSource.map((items) => [...items].sort((a, b) => b.score - a.score))
-  const scored = ranked.map((items) => items.filter((item) => item.score > 0))
-  const unscored = ranked.flatMap((items) => items.filter((item) => item.score <= 0))
-  const merged: RetrievedItem[] = []
-  const deepestSource = Math.max(0, ...scored.map((items) => items.length))
-  for (let rank = 0; rank < deepestSource && merged.length < topK; rank++) {
-    const tier = scored
-      .map((items) => items[rank])
-      .filter((item): item is RetrievedItem => item !== undefined)
-      .sort((a, b) => b.score - a.score)
-    merged.push(...tier)
-  }
-  merged.push(...unscored)
-  return merged.slice(0, topK)
+  return rerankKnowledge(query, perSource, topK, ceiling === 'public')
 }

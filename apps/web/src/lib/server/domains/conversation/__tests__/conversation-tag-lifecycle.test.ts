@@ -150,6 +150,7 @@ describe.skipIf(!fixture.available)('conversation tag lifecycle (real DB, rolled
     await expect(deleteConversationTag(tagId)).rejects.toMatchObject({
       code: 'TAG_IN_USE',
       message: expect.stringContaining('Route VIPs'),
+      values: { names: '"Route VIPs"' },
     })
   })
 

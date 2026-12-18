@@ -1,6 +1,8 @@
 /**
  * Database seed script for development.
- * Creates realistic demo data (~500 posts) for testing.
+ * Creates realistic demo data (~500 posts) for testing, with a demo admin
+ * whose password is public. It refuses to run with NODE_ENV=production unless
+ * SEED_ALLOW_PRODUCTION=true is also set (see seed-guard.ts).
  *
  * Usage: bun run db:seed
  */
@@ -29,6 +31,14 @@ import { postStatuses, DEFAULT_STATUSES } from './schema/statuses'
 import { changelogEntries, changelogEntryPosts } from './schema/changelog'
 import { segments } from './schema/segments'
 import type { SegmentRules } from './schema/segments'
+import { seedRefusal } from './seed-guard'
+
+// Before anything connects: a production install is seeded only on purpose.
+const refusal = seedRefusal(process.env)
+if (refusal) {
+  console.error(refusal)
+  process.exit(1)
+}
 
 const connectionString = process.env.DATABASE_URL!
 const client = postgres(connectionString)

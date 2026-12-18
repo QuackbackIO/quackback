@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { assistantGuidanceRules } from '@/lib/server/db'
+import { assistantGuidanceRules, eq } from '@/lib/server/db'
 import {
   applyGuidanceBudget,
   assistantGuidanceRuleInputSchema,
@@ -20,6 +20,11 @@ import {
   updateGuidanceRule,
 } from '../guidance.service'
 
+const AGENT = { agent: true, copilot: false }
+const COPILOT = { agent: false, copilot: true }
+const BOTH = { agent: true, copilot: true }
+const NEITHER = { agent: false, copilot: false }
+
 const fixture = await createDbTestFixture({
   probe: async (db) => {
     await db.select({ name: assistantGuidanceRules.name }).from(assistantGuidanceRules).limit(0)
@@ -38,20 +43,19 @@ describe('guidance shared contract', () => {
       name: 'Refunds',
       appliesWhen: null,
       instruction: 'مرحبا\nExplain it.',
-      agent: 'agent',
       enabled: true,
       priority: 0,
     })
   })
 
-  it('validates agent values', () => {
+  it('refuses a rule on neither assistant', () => {
     expect(() =>
       assistantGuidanceRuleInputSchema.parse({
-        name: 'Bad agent',
+        name: 'Nowhere',
         instruction: 'Do something.',
-        agent: 'administrator',
+        availability: { agent: false, copilot: false },
       })
-    ).toThrow()
+    ).toThrow(/at least one/)
   })
 
   it('skips an oversized instruction and continues within the character budget', () => {
@@ -76,12 +80,14 @@ describe.skipIf(!fixture.available)('guidance.service (real DB, rolled back)', (
       name: '  Refund policy\u0000 ',
       appliesWhen: '   ',
       instruction: '  Always mention it.\u0007 ',
+      availability: AGENT,
       priority: 2,
     })
     const higher = await createGuidanceRule({
       name: 'Security',
       appliesWhen: 'When a security issue is reported',
       instruction: 'Hand off to the security team.',
+      availability: AGENT,
       priority: 1,
     })
 
@@ -90,6 +96,9 @@ describe.skipIf(!fixture.available)('guidance.service (real DB, rolled back)', (
       appliesWhen: null,
       instruction: 'Always mention it.',
       agent: 'agent',
+      availability: AGENT,
+      availableToAgent: true,
+      availableToCopilot: false,
       enabled: true,
       priority: 2,
     })
@@ -100,24 +109,24 @@ describe.skipIf(!fixture.available)('guidance.service (real DB, rolled back)', (
     const everywhere = await createGuidanceRule({
       name: 'Everywhere',
       instruction: 'Always applies.',
-      agent: 'agent',
+      availability: AGENT,
       priority: 1,
     })
     const alsoScoped = await createGuidanceRule({
       name: 'Also scoped',
       instruction: 'Also applies.',
-      agent: 'agent',
+      availability: AGENT,
       priority: 2,
     })
     await createGuidanceRule({
       name: 'Copilot rule',
       instruction: 'Copilot only.',
-      agent: 'copilot',
+      availability: COPILOT,
     })
     await createGuidanceRule({
       name: 'Disabled',
       instruction: 'Disabled.',
-      agent: 'agent',
+      availability: AGENT,
       enabled: false,
     })
 
@@ -144,12 +153,16 @@ describe.skipIf(!fixture.available)('guidance.service (real DB, rolled back)', (
   })
 
   it('updates every V3 field and normalizes an empty condition to always-on', async () => {
-    const rule = await createGuidanceRule({ name: 'Original', instruction: 'Original instruction' })
+    const rule = await createGuidanceRule({
+      name: 'Original',
+      instruction: 'Original instruction',
+      availability: AGENT,
+    })
     const updated = await updateGuidanceRule(rule.id, {
       name: ' Updated ',
       appliesWhen: '\u0000 ',
       instruction: ' Updated instruction ',
-      agent: 'copilot',
+      availability: COPILOT,
       enabled: false,
       priority: 7,
     })
@@ -159,15 +172,16 @@ describe.skipIf(!fixture.available)('guidance.service (real DB, rolled back)', (
       appliesWhen: null,
       instruction: 'Updated instruction',
       agent: 'copilot',
+      availability: COPILOT,
       enabled: false,
       priority: 7,
     })
   })
 
   it('reorders priorities and deletes rules', async () => {
-    const a = await createGuidanceRule({ name: 'A', instruction: 'A body' })
-    const b = await createGuidanceRule({ name: 'B', instruction: 'B body' })
-    const c = await createGuidanceRule({ name: 'C', instruction: 'C body' })
+    const a = await createGuidanceRule({ name: 'A', instruction: 'A body', availability: AGENT })
+    const b = await createGuidanceRule({ name: 'B', instruction: 'B body', availability: AGENT })
+    const c = await createGuidanceRule({ name: 'C', instruction: 'C body', availability: AGENT })
 
     await reorderGuidanceRules([c.id, a.id, b.id])
     expect((await listGuidanceRules()).map((rule) => rule.id)).toEqual([c.id, a.id, b.id])
@@ -178,20 +192,160 @@ describe.skipIf(!fixture.available)('guidance.service (real DB, rolled back)', (
 
   it('rejects invalid and over-limit V3 fields at the service layer', async () => {
     await expect(
-      createGuidanceRule({ name: 'x'.repeat(81), instruction: 'Fine.' })
+      createGuidanceRule({ name: 'x'.repeat(81), instruction: 'Fine.', availability: AGENT })
     ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
     await expect(
-      createGuidanceRule({ name: 'Fine', appliesWhen: 'x'.repeat(501), instruction: 'Fine.' })
+      createGuidanceRule({
+        name: 'Fine',
+        appliesWhen: 'x'.repeat(501),
+        instruction: 'Fine.',
+        availability: AGENT,
+      })
     ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
     await expect(
-      createGuidanceRule({ name: 'Fine', instruction: 'x'.repeat(1_001) })
+      createGuidanceRule({ name: 'Fine', instruction: 'x'.repeat(1_001), availability: AGENT })
     ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
     await expect(
       createGuidanceRule({
         name: 'Fine',
         instruction: 'Fine.',
-        agent: 'unknown' as never,
+        availability: { agent: false, copilot: false },
       })
     ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    await expect(createGuidanceRule({ name: 'Fine', instruction: 'Fine.' })).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    })
+  })
+
+  describe('shared guidance: which rules each agent kind gets', () => {
+    /** Seed one enabled rule per shape, legacy rows written as an older build did. */
+    async function seedEveryShape() {
+      const rows = await testDb
+        .insert(assistantGuidanceRules)
+        .values([
+          { name: 'legacy agent', instruction: 'x', agent: 'agent' },
+          { name: 'legacy copilot', instruction: 'x', agent: 'copilot' },
+          { name: 'legacy workspace', instruction: 'x', agent: 'workspace' },
+          // A legacy workspace rule after the startup backfill set its flags.
+          {
+            name: 'backfilled workspace',
+            instruction: 'x',
+            agent: 'workspace',
+            availableToAgent: false,
+            availableToCopilot: false,
+          },
+        ])
+        .returning()
+      await createGuidanceRule({ name: 'both', instruction: 'x', availability: BOTH })
+      await createGuidanceRule({ name: 'agent only', instruction: 'x', availability: AGENT })
+      await createGuidanceRule({ name: 'copilot only', instruction: 'x', availability: COPILOT })
+      return rows
+    }
+
+    const namesFor = async (agent: 'agent' | 'copilot' | 'workspace') =>
+      (await listEnabledGuidanceCandidates({ agent })).map((rule) => rule.name).sort()
+
+    it('the Agent gets rules on the Agent, legacy Agent rules included', async () => {
+      await seedEveryShape()
+      expect(await namesFor('agent')).toEqual(['agent only', 'both', 'legacy agent'])
+    })
+
+    it('Copilot gets rules on Copilot, legacy Copilot rules included', async () => {
+      await seedEveryShape()
+      expect(await namesFor('copilot')).toEqual(['both', 'copilot only', 'legacy copilot'])
+    })
+
+    it('the Home chat keeps exactly its legacy workspace rules, never Copilot ones', async () => {
+      await seedEveryShape()
+      expect(await namesFor('workspace')).toEqual(['backfilled workspace', 'legacy workspace'])
+    })
+
+    it('a legacy row reads its availability from its owner', async () => {
+      await seedEveryShape()
+      const byName = new Map((await listGuidanceRules()).map((rule) => [rule.name, rule]))
+      expect(byName.get('legacy agent')?.availability).toEqual(AGENT)
+      expect(byName.get('legacy copilot')?.availability).toEqual(COPILOT)
+      expect(byName.get('legacy workspace')?.availability).toEqual(NEITHER)
+    })
+
+    it('a write keeps the legacy owner a never-wider mirror, never workspace', async () => {
+      const both = await createGuidanceRule({ name: 'b', instruction: 'x', availability: BOTH })
+      const copilot = await createGuidanceRule({
+        name: 'c',
+        instruction: 'x',
+        availability: COPILOT,
+      })
+      expect(both.agent).toBe('agent')
+      expect(copilot.agent).toBe('copilot')
+    })
+
+    it('authorize sees the current availability under the lock and can refuse the write', async () => {
+      const rule = await createGuidanceRule({ name: 'r', instruction: 'x', availability: BOTH })
+      const seen: unknown[] = []
+      await expect(
+        updateGuidanceRule(rule.id, { name: 'changed' }, (current) => {
+          seen.push(current)
+          throw new Error('refused')
+        })
+      ).rejects.toThrow('refused')
+      expect(seen).toEqual([BOTH])
+      expect((await listGuidanceRules()).find((r) => r.id === rule.id)?.name).toBe('r')
+
+      await expect(
+        deleteGuidanceRule(rule.id, () => {
+          throw new Error('refused')
+        })
+      ).rejects.toThrow('refused')
+      expect((await listGuidanceRules()).map((r) => r.id)).toContain(rule.id)
+    })
+
+    it('a legacy-only edit from an older replica wins over flags the backfill set', async () => {
+      // Backfilled: on the Agent only. An older replica then moves it to Copilot.
+      const [row] = await testDb
+        .insert(assistantGuidanceRules)
+        .values({
+          name: 'moved',
+          instruction: 'x',
+          agent: 'agent',
+          availableToAgent: true,
+          availableToCopilot: false,
+        })
+        .returning()
+      await testDb
+        .update(assistantGuidanceRules)
+        .set({ agent: 'copilot' })
+        .where(eq(assistantGuidanceRules.id, row.id))
+      expect(await namesFor('agent')).not.toContain('moved')
+      expect(await namesFor('copilot')).toContain('moved')
+      // A write from this build keeps the flags it sets.
+      await updateGuidanceRule(row.id, { availability: BOTH })
+      expect(await namesFor('agent')).toContain('moved')
+      expect(await namesFor('copilot')).toContain('moved')
+    })
+
+    it('a Home chat rule keeps its owner: its assistants cannot be changed, other edits can', async () => {
+      const [row] = await testDb
+        .insert(assistantGuidanceRules)
+        .values({ name: 'home only', instruction: 'x', agent: 'workspace' })
+        .returning()
+      await expect(updateGuidanceRule(row.id, { availability: COPILOT })).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+      })
+      expect(await namesFor('workspace')).toContain('home only')
+      await updateGuidanceRule(row.id, { enabled: false })
+      expect(await namesFor('workspace')).not.toContain('home only')
+    })
+
+    it('a legacy workspace rule asks for the Copilot side when changed', async () => {
+      const [row] = await testDb
+        .insert(assistantGuidanceRules)
+        .values({ name: 'home', instruction: 'x', agent: 'workspace' })
+        .returning()
+      const seen: unknown[] = []
+      await deleteGuidanceRule(row.id, (current) => {
+        seen.push(current)
+      })
+      expect(seen).toEqual([COPILOT])
+    })
   })
 })

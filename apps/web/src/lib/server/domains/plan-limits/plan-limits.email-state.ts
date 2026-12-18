@@ -24,7 +24,8 @@ export interface PlanLimitsEmailState {
   emailRecipients?: PlanLimitsEmailRecipients
 }
 
-function isIso(value: unknown): value is string {
+/** Whether `value` is a parseable date string. */
+export function isIso(value: unknown): value is string {
   return typeof value === 'string' && !Number.isNaN(Date.parse(value))
 }
 

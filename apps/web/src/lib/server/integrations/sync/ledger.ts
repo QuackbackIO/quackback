@@ -84,6 +84,12 @@ export async function queueSyncOperation(
   // become new operations, queue jobs, or recovery items.
   if (
     (intent.kind === 'create' &&
+      // A teammate may explicitly send an older post. Historical event replays stay excluded.
+      !(
+        intent.requestedBy &&
+        intent.sourceType === 'post' &&
+        intent.payload.executor === 'post-create'
+      ) &&
       sourceCreatedAt &&
       new Date(sourceCreatedAt).getTime() <= startedAt) ||
     (intent.sourceRevision && Date.parse(intent.sourceRevision) <= startedAt)

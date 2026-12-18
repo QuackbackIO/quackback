@@ -18,7 +18,7 @@ describe('planUsageLines', () => {
     })
     expect(lines.filter((line) => NEW_KEYS.includes(line.key))).toEqual([
       { key: 'maxInboundEmailAddresses', label: 'inbound email addresses', used: 1, limit: 1 },
-      { key: 'maxHelpCenterLocales', label: 'help center languages', used: 2, limit: null },
+      { key: 'maxHelpCenterLocales', label: 'languages', used: 2, limit: null },
       { key: 'maxStatusSubscribers', label: 'status subscribers', used: 37, limit: 100 },
     ])
   })

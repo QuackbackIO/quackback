@@ -28,6 +28,7 @@ import {
 import { ConflictError, ForbiddenError, InternalError, NotFoundError } from '@/lib/shared/errors'
 import { z } from 'zod'
 import { invalidateSettingsCache, requireSettingsCached } from './settings.helpers'
+import { mainLanguageOfRow } from './main-language'
 
 const log = logger.child({ component: 'settings-assistant' })
 
@@ -56,6 +57,11 @@ export const assistantCopilotCapabilitiesUpdateSchema = z.object({
   capabilities: assistantCopilotCapabilitiesSchema,
 })
 
+export const assistantHandoffUpdateSchema = z.object({
+  expectedRevision: z.number().int().positive(),
+  handoff: z.boolean(),
+})
+
 export const assistantToolRulesUpdateSchema = z.object({
   expectedRevision: z.number().int().positive(),
   agent: z.enum(['agent', 'copilot']),
@@ -71,6 +77,8 @@ export type AssistantConfigFallbackReason = 'invalid_assistant_config'
 
 export interface AssistantRuntimeConfigState extends AssistantConfigState {
   workspaceName: string
+  /** The workspace's main language: Quackback AI answers in it when it cannot tell the question's. */
+  mainLanguage: string
   configFallbackReason?: AssistantConfigFallbackReason
 }
 
@@ -112,6 +120,7 @@ export async function getAssistantRuntimeConfig(): Promise<AssistantRuntimeConfi
   const runtimeFields = {
     revision: row.assistantConfigRevision,
     workspaceName: row.name,
+    mainLanguage: mainLanguageOfRow(row),
   }
   if (parsed.success) {
     return {
@@ -154,7 +163,11 @@ function changedLeafPaths(before: unknown, after: unknown, prefix = ''): string[
 function auditEventForPaths(paths: string[]): AuditEventType {
   const root = paths[0]?.split('.')[0]
   if (root === 'identity') return 'assistant.identity.changed'
-  if (paths.every((path) => path.startsWith('agents.copilot.capabilities'))) {
+  if (
+    paths.every(
+      (path) => path.startsWith('agents.copilot.capabilities') || path === 'agents.agent.handoff'
+    )
+  ) {
     return 'assistant.capabilities.changed'
   }
   if (paths.every((path) => path.includes('.toolRules'))) {
@@ -370,6 +383,22 @@ export function updateAssistantCopilotCapabilities(
     (current) => ({
       ...current,
       agents: { ...current.agents, copilot: { ...current.agents.copilot, capabilities } },
+    }),
+    actor
+  )
+}
+
+/** Turns the Agent's handoff to a teammate on or off. */
+export function updateAssistantHandoff(
+  expectedRevision: number,
+  handoff: boolean,
+  actor: AssistantConfigAuditActor
+): Promise<AssistantConfigState> {
+  return updateAssistantConfig(
+    expectedRevision,
+    (current) => ({
+      ...current,
+      agents: { ...current.agents, agent: { ...current.agents.agent, handoff } },
     }),
     actor
   )

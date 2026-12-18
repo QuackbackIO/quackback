@@ -10,6 +10,7 @@ import type { LaunchStatus } from '@/lib/shared/launch-checklist'
 const hoisted = vi.hoisted(() => ({
   status: null as unknown,
   resolutions: [] as unknown[],
+  events: [] as unknown[],
   start: vi.fn(),
 }))
 
@@ -50,8 +51,11 @@ vi.mock('@/lib/server/functions/activation', () => ({
 }))
 vi.mock('@/lib/client/hooks/use-root-context', () => ({
   useBaseUrl: () => 'https://acme.example.com',
+  useSessionContext: () => ({ user: { id: 'user_acme' } }),
 }))
-vi.mock('@/lib/client/plg-events', () => ({ recordPlgEvent: vi.fn() }))
+vi.mock('@/lib/client/plg-events', () => ({
+  recordPlgEvent: (event: unknown) => hoisted.events.push(event),
+}))
 vi.mock('@/components/admin/settings/boards/create-board-dialog', () => ({
   CreateBoardDialog: () => null,
 }))
@@ -60,6 +64,7 @@ vi.mock('../product-tour', () => ({ useProductTour: () => ({ start: hoisted.star
 import { LaunchPlanPage } from '../launch-plan-page'
 
 const AT = '2026-10-03T10:00:00.000Z'
+const NOW = Date.now()
 
 const status: LaunchStatus = {
   hasBoards: true,
@@ -71,12 +76,14 @@ const status: LaunchStatus = {
   hasBranding: true,
   goals: ['product_feedback', 'customer_support'],
   useCase: 'product_feedback',
-  taskResolutions: {
-    product_feedback: { 'connect-integration': { resolution: 'dismissed', resolvedAt: AT } },
+  inLaunchWindow: true,
+  launchWindow: {
+    startsAt: new Date(NOW - 2 * 86_400_000).toISOString(),
+    endsAt: new Date(NOW + 12 * 86_400_000).toISOString(),
   },
   features: {
     supportInbox: true,
-    helpCenter: false,
+    helpCenter: true,
     statusPage: false,
     integrations: true,
     assistant: false,
@@ -87,260 +94,164 @@ const status: LaunchStatus = {
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(['admin', 'onboarding'], hoisted.status)
-  return render(
+  const view = render(
     <IntlProvider locale="en" messages={en}>
       <QueryClientProvider client={client}>
         <LaunchPlanPage />
       </QueryClientProvider>
     </IntlProvider>
   )
+  return { ...view, client }
 }
 
-const row = (name: string) => screen.getByText(name).closest('li') as HTMLElement
+const tab = (name: RegExp) => screen.getByRole('tab', { name })
+/** The selected tab's panel. */
+const panel = () => {
+  const selected = screen
+    .getAllByRole('tab')
+    .find((t) => t.getAttribute('aria-selected') === 'true')!
+  return document.getElementById(selected.getAttribute('aria-controls')!) as HTMLElement
+}
+const header = (name: string) =>
+  within(panel()).getByRole('button', { name: new RegExp(`^${name}`) })
+const stepDone = () =>
+  hoisted.events.filter((event) => (event as { name: string }).name === 'launch_step_done')
 
 beforeEach(() => {
+  localStorage.clear()
   hoisted.status = status
   hoisted.resolutions = []
+  hoisted.events = []
   hoisted.start.mockReset()
 })
 afterEach(cleanup)
 
 describe('Launch plan page', () => {
-  it('leads with the path and its one count, then everything else under Later', () => {
+  it('shows a Workspace tab first, then one tab per module that is on, with counts', () => {
     mount()
     expect(screen.getByRole('heading', { level: 1, name: 'Launch plan' })).toBeVisible()
-    expect(screen.getByText('Step 3 of 4')).toBeVisible()
-    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '3')
-    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '4')
-    const live = row('Your board is live')
-    expect(within(live).getByText('Done')).toBeTruthy()
-    expect(within(live).getByRole('link', { name: 'Review' })).toHaveAttribute(
+    const names = screen.getAllByRole('tab').map((t) => t.textContent)
+    // Each module tab tries its module as the test customer, or shares it, before its first customer.
+    expect(names).toEqual(['Workspace2/3', 'Feedback1/4', 'Support1/4', 'Help center1/4'])
+    expect(screen.getByTestId('launch-plan-count')).toHaveTextContent('5 of 15 done · day 3 of 14')
+  })
+
+  it('opens on the first tab with a step the owner can do, its next step expanded', () => {
+    mount()
+    expect(tab(/Workspace/)).toHaveAttribute('aria-selected', 'true')
+    expect(header('Invite your team')).toHaveAttribute('aria-expanded', 'true')
+    expect(within(panel()).getByRole('button', { name: 'Skip Invite your team' })).toBeTruthy()
+  })
+
+  it('opens any step like an accordion, closing the one open before', () => {
+    mount()
+    fireEvent.click(header('Make it look like your brand'))
+    expect(header('Make it look like your brand')).toHaveAttribute('aria-expanded', 'true')
+    expect(header('Invite your team')).toHaveAttribute('aria-expanded', 'false')
+    // A done step says where to change it.
+    expect(within(panel()).getByRole('link', { name: 'Edit in Customise' })).toHaveAttribute(
+      'href',
+      '/admin/settings/portal/customise'
+    )
+    fireEvent.click(header('Make it look like your brand'))
+    expect(header('Make it look like your brand')).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('opens the live row with where to see the page and who can see it', () => {
+    mount()
+    fireEvent.click(tab(/Feedback/))
+    fireEvent.click(header('Your board is live'))
+    expect(within(panel()).getByRole('link', { name: /View board/ })).toHaveAttribute(
       'href',
       'https://acme.example.com/?board=feedback'
     )
-    expect(within(live).getByRole('link', { name: 'Who can see it' })).toHaveAttribute(
+    expect(within(panel()).getByRole('link', { name: 'Who can see it' })).toHaveAttribute(
       'href',
       '/admin/settings/boards/feedback?tab=access'
     )
-    expect(
-      within(row('Share your board link')).getByRole('button', { name: 'Copy board link' })
-    ).toBeVisible()
-    expect(screen.getByRole('heading', { level: 2, name: 'Later' })).toBeVisible()
-    // The finished brand step is on the path, never under Later.
-    const brand = row('Make it look like your brand')
-    expect(within(brand).getByText('Done')).toBeVisible()
-    const later = screen.getByRole('heading', { level: 2, name: 'Later' }).closest('section')!
-    expect(within(later).queryByText('Make it look like your brand')).toBeNull()
   })
 
-  describe('the brand step', () => {
-    const EDITOR = '/admin/settings/portal/customise'
-    const fresh: LaunchStatus = { ...status, hasBranding: false, brandDomain: 'acme.example' }
-
-    it('is second on the path with one import, a quiet link, and Skip at the end of its row', async () => {
-      hoisted.status = fresh
-      mount()
-      expect(screen.getByText('Step 2 of 4')).toBeVisible()
-      const brand = row('Make it look like your brand')
-      expect(brand.nextElementSibling).toBe(row('Share your board link'))
-      expect(within(brand).getByText('Your portal looks like you')).toBeVisible()
-      expect(within(brand).getByRole('link', { name: 'Import from acme.example' })).toHaveAttribute(
-        'href',
-        `${EDITOR}?import=acme.example`
-      )
-      expect(within(brand).getByRole('link', { name: 'or customise it yourself' })).toHaveAttribute(
-        'href',
-        EDITOR
-      )
-      expect(brand).not.toHaveTextContent(/Use the logo|Find logo|Upload a logo/)
-      // Sharing, on the same path, still has no Skip.
-      expect(
-        within(row('Share your board link')).queryByRole('button', { name: /^Skip/ })
-      ).toBeNull()
-      fireEvent.click(
-        within(brand).getByRole('button', { name: 'Skip Make it look like your brand' })
-      )
-      await waitFor(() =>
-        expect(hoisted.resolutions).toEqual([
-          { data: { taskId: 'customize-branding', resolution: 'dismissed' } },
-        ])
-      )
-    })
-
-    it('asks for the website after a personal email, with Import off until one is typed', () => {
-      hoisted.status = { ...fresh, brandDomain: null }
-      mount()
-      const brand = row('Make it look like your brand')
-      const field = within(brand).getByRole('textbox', { name: 'Your website' })
-      expect(field).toHaveAttribute('placeholder', 'yourcompany.com')
-      expect(within(brand).getByRole('button', { name: 'Import' })).toBeDisabled()
-      fireEvent.change(field, { target: { value: 'widgets.example' } })
-      expect(within(brand).getByRole('button', { name: 'Import' })).toBeEnabled()
-      expect(within(brand).getByRole('button', { name: /^Skip/ })).toBeVisible()
-    })
-
-    it('says a finished brand was imported, or customised, and links back to the editor', () => {
-      hoisted.status = { ...status, brandImportedFrom: 'acme.example' }
-      mount()
-      let brand = row('Make it look like your brand')
-      expect(within(brand).getByText('Imported from acme.example')).toBeVisible()
-      expect(within(brand).queryByText('Your portal looks like you')).toBeNull()
-      expect(within(brand).getByRole('link', { name: 'Edit in Customise' })).toHaveAttribute(
-        'href',
-        EDITOR
-      )
-      expect(within(brand).queryByRole('button', { name: /^Skip/ })).toBeNull()
-      cleanup()
-      hoisted.status = { ...status, brandImportedFrom: null }
-      mount()
-      brand = row('Make it look like your brand')
-      expect(within(brand).getByText('Customised')).toBeVisible()
-      expect(within(brand).getByRole('link', { name: 'Edit in Customise' })).toBeVisible()
-    })
-
-    it('is a plain Later row with Start and Skip for a team-only board', () => {
-      hoisted.status = { ...fresh, goals: ['product_feedback'], feedbackPrivate: true }
-      mount()
-      expect(screen.getByText('Step 2 of 3')).toBeVisible()
-      const later = screen.getByRole('heading', { level: 2, name: 'Later' }).closest('section')!
-      const brand = within(later).getByText('Make it look like your brand').closest('li')!
-      expect(within(brand).getByRole('link', { name: 'Start' })).toHaveAttribute('href', EDITOR)
-      expect(within(brand).getByRole('button', { name: /^Skip/ })).toBeVisible()
-      expect(within(brand).queryByRole('link', { name: /Import from/ })).toBeNull()
-      expect(within(brand).queryByRole('textbox')).toBeNull()
-    })
-
-    it('shows no actions to someone who may not open Customise', () => {
-      hoisted.status = {
-        ...fresh,
-        permissions: {
-          settingsManage: true,
-          boardManage: true,
-          memberManage: true,
-          brandingManage: false,
-          integrationManage: true,
-          helpCenterManage: true,
-          assistantManage: true,
-        },
-      }
-      mount()
-      const brand = row('Make it look like your brand')
-      expect(within(brand).getByText(/Ask a workspace admin/)).toBeVisible()
-      expect(within(brand).queryByRole('link')).toBeNull()
-      expect(within(brand).queryByRole('textbox')).toBeNull()
-    })
-  })
-
-  it('leaves out a step setup did itself', () => {
+  it("ends each module tab with its own first customer, which offers that module's share action and no Skip", () => {
     mount()
-    expect(screen.queryByText('Create a feedback board')).toBeNull()
+    fireEvent.click(tab(/Support/))
+    fireEvent.click(header('A customer starts a conversation'))
+    const body = screen.getByTestId('launch-step-body-first-win')
+    expect(within(body).queryByRole('button', { name: /Skip/ })).toBeNull()
+    expect(within(body).getByRole('link', { name: /Messenger/ })).toBeTruthy()
   })
 
-  it('gives every step a short outcome line and never strikes a step through', () => {
+  it('skips a step and brings it back', async () => {
     mount()
-    expect(
-      within(row('Put Messenger on your site')).getByText('Customers reach you from your site')
-    ).toBeVisible()
-    expect(document.querySelector('.line-through')).toBeNull()
-  })
-
-  it('says the first win completes itself and offers no skip on the path', () => {
-    mount()
-    const win = row('A customer creates a post')
-    expect(within(win).getByText('Marked done when it happens')).toBeVisible()
-    expect(within(win).queryByRole('button')).toBeNull()
-    expect(within(row('Share your board link')).queryByRole('button', { name: /^Skip/ })).toBeNull()
-  })
-
-  it('gives each open later step one action and a Skip, and skips it', async () => {
-    mount()
-    const messenger = row('Put Messenger on your site')
-    // Messenger's step opens its install settings page.
-    expect(within(messenger).getByRole('link', { name: 'Start' })).toHaveAttribute(
-      'href',
-      '/admin/settings/widget/install'
-    )
-    fireEvent.click(
-      within(messenger).getByRole('button', { name: 'Skip Put Messenger on your site' })
-    )
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Skip Invite your team' }))
     await waitFor(() =>
       expect(hoisted.resolutions).toEqual([
-        { data: { taskId: 'connect-messenger', resolution: 'dismissed' } },
+        { data: { taskId: 'invite-team', resolution: 'dismissed' } },
       ])
     )
-  })
-
-  it('shows a skipped step as skipped and undoes the skip', async () => {
-    mount()
-    const integration = row('Connect an integration')
-    expect(within(integration).getByText('Skipped')).toBeVisible()
-    expect(within(integration).queryByRole('link')).toBeNull()
-    fireEvent.click(within(integration).getByRole('button', { name: 'Undo skip' }))
-    await waitFor(() =>
-      expect(hoisted.resolutions).toEqual([
-        { data: { taskId: 'connect-integration', resolution: null } },
-      ])
-    )
-  })
-
-  it('lets a path step skipped before it joined the path be restored', async () => {
+    cleanup()
     hoisted.status = {
       ...status,
       taskResolutions: {
-        product_feedback: { 'distribute-feedback': { resolution: 'dismissed', resolvedAt: AT } },
+        product_feedback: { 'invite-team': { resolution: 'dismissed', resolvedAt: AT } },
       },
     }
     mount()
-    const share = row('Share your board link')
-    expect(within(share).getByText('Skipped')).toBeVisible()
-    expect(within(share).queryByRole('button', { name: /^Skip/ })).toBeNull()
-    fireEvent.click(within(share).getByRole('button', { name: 'Undo skip' }))
+    // Workspace is all done or skipped, so the card opens on the next tab.
+    expect(tab(/Workspace/).textContent).not.toContain('/')
+    fireEvent.click(tab(/Workspace/))
+    fireEvent.click(header('Invite your team'))
+    expect(within(header('Invite your team')).getByText('Skipped')).toBeTruthy()
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Bring back Invite your team' }))
+    await waitFor(() =>
+      expect(hoisted.resolutions).toContainEqual({
+        data: { taskId: 'invite-team', resolution: null },
+      })
+    )
+  })
+
+  it('stays on the tab a skip settles, so Skipped and Bring it back stay in view', async () => {
+    mount()
+    expect(tab(/Workspace/)).toHaveAttribute('aria-selected', 'true')
+    // The status refetched after the skip has it: Workspace has nothing open left.
+    hoisted.status = {
+      ...status,
+      taskResolutions: {
+        product_feedback: { 'invite-team': { resolution: 'dismissed', resolvedAt: AT } },
+      },
+    }
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Skip Invite your team' }))
+    await waitFor(() => expect(tab(/Workspace/).textContent).toBe('Workspace'))
+    expect(tab(/Workspace/)).toHaveAttribute('aria-selected', 'true')
+    expect(
+      within(panel()).getByRole('button', { name: 'Bring back Invite your team' })
+    ).toBeTruthy()
+  })
+
+  it('skips a step from a module the owner did not pick as a goal', async () => {
+    mount()
+    fireEvent.click(tab(/Help center/))
+    fireEvent.click(
+      within(panel()).getByRole('button', { name: 'Skip Publish your first article' })
+    )
     await waitFor(() =>
       expect(hoisted.resolutions).toEqual([
-        { data: { taskId: 'distribute-feedback', resolution: null } },
+        { data: { taskId: 'help-article', resolution: 'dismissed' } },
       ])
     )
   })
 
-  it('stays open with every chore done until a customer acts', () => {
-    hoisted.status = {
-      ...status,
-      publicBoardLinkCopiedAt: AT,
-      hasWidgetInstalled: true,
-      hasWidgetEnabled: true,
-      memberCount: 2,
-    }
+  it('ticks a module tab once its first customer arrives', () => {
+    hoisted.status = { ...status, firstWins: { support: AT } }
     mount()
-    expect(screen.getByText('Step 4 of 4')).toBeVisible()
-    expect(within(row('A customer creates a post')).getByText('Next')).toBeVisible()
+    expect(tab(/Support/).textContent).toBe('Support')
+    expect(within(tab(/Support/)).getByRole('img', { name: 'Done' })).toBeTruthy()
+    expect(tab(/Feedback/).textContent).toBe('Feedback1/4')
   })
 
-  it('falls back to the feedback path when the primary module is turned off', () => {
-    const modules = ['supportInbox', 'helpCenter', 'statusPage'] as const
-    const goals = {
-      supportInbox: 'customer_support',
-      helpCenter: 'help_center',
-      statusPage: 'status_page',
-    } as const
-    for (const module of modules) {
-      hoisted.status = {
-        ...status,
-        goals: [goals[module]],
-        features: { ...status.features!, [module]: false },
-      }
-      mount()
-      expect(screen.getByText('Step 3 of 4')).toBeVisible()
-      expect(
-        within(row('Share your board link')).getByRole('button', { name: 'Copy board link' })
-      ).toBeVisible()
-      cleanup()
-    }
-  })
-
-  it('replays the tour', () => {
+  it('drops the tab of a module that is turned off', () => {
+    hoisted.status = { ...status, features: { ...status.features!, helpCenter: false } }
     mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Replay the tour' }))
-    expect(hoisted.start).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('tab', { name: /Help center/ })).toBeNull()
   })
 
   it('offers no skip to someone who cannot change the plan', () => {
@@ -348,37 +259,7 @@ describe('Launch plan page', () => {
       ...status,
       permissions: {
         settingsManage: false,
-        boardManage: false,
-        memberManage: false,
-        brandingManage: false,
-        integrationManage: false,
-        helpCenterManage: false,
-        assistantManage: false,
-      },
-    }
-    mount()
-    expect(screen.queryByRole('button', { name: /^Skip/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Undo skip' })).toBeNull()
-  })
-
-  it('asks for a workspace admin only when the viewer lacks permission', () => {
-    hoisted.status = {
-      ...status,
-      hasPublicBoard: false,
-      hasBoards: false,
-      boardCount: 1,
-      maxBoards: 1,
-    }
-    mount()
-    expect(within(row('Create a feedback board')).queryByText(/Ask a workspace admin/)).toBeNull()
-    cleanup()
-    hoisted.status = {
-      ...status,
-      hasPublicBoard: false,
-      hasBoards: false,
-      permissions: {
-        settingsManage: true,
-        boardManage: false,
+        boardManage: true,
         memberManage: true,
         brandingManage: true,
         integrationManage: true,
@@ -387,6 +268,49 @@ describe('Launch plan page', () => {
       },
     }
     mount()
-    expect(within(row('Create a feedback board')).getByText(/Ask a workspace admin/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^Skip/ })).toBeNull()
+  })
+
+  it('asks for a workspace admin only when the viewer lacks permission', () => {
+    hoisted.status = {
+      ...status,
+      permissions: {
+        settingsManage: true,
+        boardManage: true,
+        memberManage: false,
+        brandingManage: true,
+        integrationManage: true,
+        helpCenterManage: true,
+        assistantManage: true,
+      },
+    }
+    mount()
+    // A step the viewer cannot do never decides which tab opens.
+    expect(tab(/Workspace/)).toHaveAttribute('aria-selected', 'false')
+    fireEvent.click(tab(/Workspace/))
+    fireEvent.click(header('Invite your team'))
+    expect(screen.getByText('Ask a workspace admin to complete this step.')).toBeTruthy()
+  })
+
+  it('records a step done once, the first time the card sees it, never the starting point', async () => {
+    mount()
+    cleanup()
+    hoisted.status = { ...status, memberCount: 2 }
+    mount()
+    await waitFor(() =>
+      expect(stepDone()).toEqual([
+        { name: 'launch_step_done', surface: 'launch_plan', actionId: 'invite-team' },
+      ])
+    )
+    cleanup()
+    mount()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(stepDone()).toHaveLength(1)
+  })
+
+  it('replays the tour', () => {
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Replay the tour' }))
+    expect(hoisted.start).toHaveBeenCalledOnce()
   })
 })

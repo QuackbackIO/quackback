@@ -19,6 +19,7 @@ import type { Role } from '@/lib/shared/roles'
 import { db, eq, principal, roles, session, user } from '@/lib/server/db'
 import { recordAuditEvent } from '@/lib/server/audit/log'
 import { createApiKey } from '@/lib/server/domains/api-keys/api-key.service'
+import { apiKeyAuditView } from '@/lib/server/domains/api-keys/api-key-audit'
 import { API_KEY_SCOPES } from '@/lib/server/domains/api-keys/api-key-scopes'
 import { permissionsForPrincipal } from '@/lib/server/policy/permissions'
 import { SYSTEM_ROLES } from '@/lib/shared/permissions'
@@ -221,6 +222,16 @@ export async function runHeadlessSetup(
     { source: 'setup_token' }
   )
 
+  // The key service writes no audit row of its own; the admin's changes are
+  // recorded by the function that makes them, and here that is setup.
+  await recordAuditEvent({
+    event: 'api_key.created',
+    actor: { userId, email: input.adminEmail, role: 'admin', type: 'user' },
+    headers,
+    target: { type: 'api_key', id: apiKey.id },
+    after: { ...apiKeyAuditView(apiKey), roleId: owner.id },
+    metadata: { kind: 'workspace', source: 'setup_token' },
+  })
   await recordAuditEvent({
     event: 'workspace.setup.completed',
     actor: { userId, email: input.adminEmail, role: 'admin', type: 'user' },

@@ -28,9 +28,12 @@ import {
   featureConsequence,
   infoRowNote,
   keepEverythingLines,
-  pausedSummary,
-  planLimitsBannerCopy,
 } from '@/lib/shared/billing/plan-limits-copy'
+import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
+import {
+  pausedSummaryText,
+  planLimitsBannerWords,
+} from '@/components/admin/plan-limits/plan-limits-words'
 import {
   PLAN_NUMERIC_CAPS,
   capIssues,
@@ -94,7 +97,8 @@ function allCopy(): Array<[string, string]> {
     }
     for (const canManageBilling of [true, false]) {
       for (const over of [issues, issues.slice(0, 1), []]) {
-        const copy = planLimitsBannerCopy(
+        const copy = planLimitsBannerWords(
+          ENGLISH_INTL,
           {
             enabled: true,
             phase,
@@ -134,7 +138,7 @@ function allCopy(): Array<[string, string]> {
   for (const key of [...PLAN_LIMIT_INFO_CAP_KEYS, 'aiTokensPerMonth', 'emailsPerMonth']) {
     add(`info ${key}`, infoRowNote({ key, message: 'AI usage is used up for this month', cap: 1 }))
   }
-  add('paused summary', pausedSummary({ issues, featureIssues } as never))
+  add('paused summary', pausedSummaryText(ENGLISH_INTL, { issues, featureIssues } as never))
   for (const plan of PLAN_IDS) {
     for (const line of keepEverythingLines(
       { issues, infoRows: [], featureIssues } as never,

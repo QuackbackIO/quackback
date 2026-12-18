@@ -5,6 +5,10 @@
  * A maintenance window is dated by its window, not by when someone created
  * it: before it starts the page says when it is scheduled for, and once it
  * has started it says when it actually started.
+ *
+ * An incident says when it started, and when it was posted if that was a
+ * minute or more later (a monitor's outage is stamped when it was detected);
+ * once resolved, the time range and how long it lasted.
  */
 import { useIntl } from 'react-intl'
 import type { LifecycleStatus } from './status-colors'
@@ -12,9 +16,13 @@ import type { LifecycleStatus } from './status-colors'
 export interface StatusIncidentTimingData {
   kind: 'incident' | 'maintenance'
   status: LifecycleStatus
+  /** When it began; a monitor's incident starts when the outage was detected. */
   startedAt: string
   scheduledStartAt: string | null
   scheduledEndAt: string | null
+  resolvedAt?: string | null
+  /** When it was posted on the page. */
+  postedAt?: string
 }
 
 const TIME: Intl.DateTimeFormatOptions = {
@@ -22,6 +30,37 @@ const TIME: Intl.DateTimeFormatOptions = {
   minute: '2-digit',
   hour12: false,
   timeZone: 'UTC',
+}
+
+const SHORT_DAY: Intl.DateTimeFormatOptions = {
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'UTC',
+}
+
+/** "09:41", in UTC. */
+export function formatUtcTime(iso: string, locale: string): string {
+  return new Date(iso).toLocaleTimeString(locale, TIME)
+}
+
+/** "1 Dec, 09:41", in UTC. */
+function formatUtcDayTime(iso: string, locale: string): string {
+  const date = new Date(iso)
+  return `${date.toLocaleDateString(locale, SHORT_DAY)}, ${date.toLocaleTimeString(locale, TIME)}`
+}
+
+/** "23 min", "2 hr 5 min", "3 days 4 hr", for the locale. */
+export function formatDuration(ms: number, locale: string): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000))
+  const unit = (value: number, name: 'day' | 'hour' | 'minute') =>
+    new Intl.NumberFormat(locale, { style: 'unit', unit: name, unitDisplay: 'short' }).format(value)
+  const days = Math.floor(minutes / 1440)
+  const hours = Math.floor((minutes % 1440) / 60)
+  const mins = minutes % 60
+  if (days > 0) return hours > 0 ? `${unit(days, 'day')} ${unit(hours, 'hour')}` : unit(days, 'day')
+  if (hours > 0)
+    return mins > 0 ? `${unit(hours, 'hour')} ${unit(mins, 'minute')}` : unit(hours, 'hour')
+  return unit(mins, 'minute')
 }
 
 const DAY: Intl.DateTimeFormatOptions = {
@@ -84,6 +123,32 @@ export function StatusIncidentTiming({ incident }: { incident: StatusIncidentTim
     )
   }
 
+  if (incident.kind === 'incident' && incident.resolvedAt) {
+    const start = incident.startedAt
+    const end = incident.resolvedAt
+    const sameDay = start.slice(0, 10) === end.slice(0, 10)
+    return (
+      <span className="text-xs text-muted-foreground">
+        {intl.formatMessage(
+          {
+            id: 'portal.status.incidentDetail.resolvedRange',
+            defaultMessage: '{start} to {end} UTC · lasted {duration}',
+          },
+          {
+            start: formatUtcDayTime(start, intl.locale),
+            end: sameDay ? formatUtcTime(end, intl.locale) : formatUtcDayTime(end, intl.locale),
+            duration: formatDuration(Date.parse(end) - Date.parse(start), intl.locale),
+          }
+        )}
+      </span>
+    )
+  }
+
+  const postedLater =
+    incident.kind === 'incident' &&
+    incident.postedAt !== undefined &&
+    Date.parse(incident.postedAt) - Date.parse(incident.startedAt) >= 60_000
+
   const started =
     new Date(incident.startedAt).toLocaleString(intl.locale, {
       month: 'long',
@@ -99,6 +164,11 @@ export function StatusIncidentTiming({ incident }: { incident: StatusIncidentTim
           { id: 'portal.status.incidentDetail.started', defaultMessage: 'Started {date}' },
           { date: started }
         )}
+        {postedLater &&
+          ` · ${intl.formatMessage(
+            { id: 'portal.status.incidentDetail.posted', defaultMessage: 'posted {time} UTC' },
+            { time: formatUtcTime(incident.postedAt!, intl.locale) }
+          )}`}
       </span>
       {incident.kind === 'maintenance' && windowLabel && (
         <span className="text-xs text-muted-foreground">

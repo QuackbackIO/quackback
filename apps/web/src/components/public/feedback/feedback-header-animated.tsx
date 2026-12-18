@@ -1,4 +1,4 @@
-import type { BoardId } from '@quackback/ids'
+import { createId, toUuid, type BoardId } from '@quackback/ids'
 import type { BoardPermission } from '@/lib/shared/types/boards'
 import { cn } from '@/lib/shared/utils'
 import { Suspense, lazy, useState, useCallback, useEffect, useRef, type RefObject } from 'react'
@@ -15,6 +15,10 @@ import {
   LazyRichTextEditor,
   RichTextEditorPlaceholder,
   preloadRichTextEditor,
+  AttachFilesButton,
+  AttachFilesField,
+  LazyPortalOwnerAttachmentsField,
+  useAttachFiles,
 } from '@/components/ui/lazy-rich-text-editor'
 import { usePortalMediaUpload } from '@/lib/client/hooks/use-image-upload'
 import { useCreatePublicPost } from '@/lib/client/mutations/portal-posts'
@@ -34,6 +38,7 @@ import type { EditorDocument } from '@/components/ui/rich-text-editor'
 import { useSessionContext } from '@/lib/client/hooks/use-root-context'
 import { shownName } from '@/lib/shared/greeting-name'
 import { TITLE_MAX_LENGTH } from './feedback-header'
+import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 
 interface BoardOption {
   id: string
@@ -124,6 +129,9 @@ export function FeedbackHeaderAnimated({
   const createPost = useCreatePublicPost()
   const ensureAnonSession = useEnsureAnonSession()
   const richMediaEnabled = true
+  const attach = useAttachFiles()
+  const [mediaPending, setMediaPending] = useState(false)
+  const attemptId = useRef<string | undefined>(undefined)
 
   // Identified users post as themselves; anonymous posting is handled separately.
   const isAnonymousSession = session?.user?.principalType === 'anonymous'
@@ -166,6 +174,8 @@ export function FeedbackHeaderAnimated({
   const boardCanSubmit = boardPermissions?.[selectedBoardId]?.canSubmit ?? false
   const { canSubmit, canPostAnonymously, noAccess } = resolveSubmitState(boardCanSubmit, session)
   const canUploadMedia = richMediaEnabled && (!!session?.user || canPostAnonymously)
+  // Only a signed-in person attaches files, never an anonymous visitor.
+  const canAttach = canSubmit && session?.user?.principalType === 'user'
 
   const [title] = useState(createTitleStore)
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, unknown>>({})
@@ -211,6 +221,9 @@ export function FeedbackHeaderAnimated({
   // editor writes them: a closing one is still on screen while it animates
   // out, and the next one opens empty.
   const detailsRef = useRef<EditorDocument | null>(null)
+  // Reopening during the exit animation can reuse the closing editor.
+  // Start a new document after a cancel or a successful post.
+  const [draftId, setDraftId] = useState(0)
   const expandedRef = useRef(expanded)
   expandedRef.current = expanded
   const handleContentChange = useCallback((document: EditorDocument) => {
@@ -218,7 +231,9 @@ export function FeedbackHeaderAnimated({
   }, [])
 
   async function handleSubmit() {
+    if (attach.holdSubmit || mediaPending) return
     setError('')
+    attach.setRefusal(null)
     const typedTitle = title.get()
 
     if (!selectedBoardId) {
@@ -296,11 +311,13 @@ export function FeedbackHeaderAnimated({
       // the post carries its title alone.
       const details = detailsRef.current
       const result = await createPost.mutateAsync({
+        attemptId: (attemptId.current ??= toUuid(createId('post'))),
         boardId: selectedBoardId as BoardId,
         title: typedTitle.trim(),
         content: details?.markdown() ?? '',
         ...(details ? { contentJson: details.json() } : {}),
         ...(boardCustomFields.length > 0 ? { customFields: customFieldValues } : {}),
+        ...(canAttach && attach.attachments?.length ? { attachments: attach.attachments } : {}),
       })
 
       resetForm()
@@ -328,6 +345,12 @@ export function FeedbackHeaderAnimated({
         }
       )
     } catch (err) {
+      // A file the server would not take is worded under the files.
+      const refusal = attachmentRefusalCodeOf(err)
+      if (refusal) {
+        attach.setRefusal(refusal)
+        return
+      }
       // The server logs why it refused the post; its message is not written
       // for the visitor, except the neutral line for a board that takes none
       // and the wait after posting too many.
@@ -375,8 +398,11 @@ export function FeedbackHeaderAnimated({
     setSelectedBoardId(defaultBoardId || '')
     title.set('')
     detailsRef.current = null
+    setDraftId((id) => id + 1)
+    attemptId.current = undefined
     setCustomFieldValues({})
     setError('')
+    attach.reset()
   }
 
   function handleCancel() {
@@ -488,7 +514,9 @@ export function FeedbackHeaderAnimated({
             >
               <Suspense fallback={<RichTextEditorPlaceholder minHeight="150px" />}>
                 <LazyRichTextEditor
+                  parentHandlesModEnter
                   value=""
+                  key={draftId}
                   onDocumentChange={handleContentChange}
                   placeholder={intl.formatMessage({
                     id: 'portal.feedback.header.detailsPlaceholder',
@@ -504,8 +532,14 @@ export function FeedbackHeaderAnimated({
                   }}
                   onImageUpload={canUploadMedia ? uploadMediaWithSession : undefined}
                   onVideoUpload={canUploadMedia ? uploadMediaWithSession : undefined}
+                  onMediaPendingChange={setMediaPending}
+                  // Each paragraph reads in its own direction, like the title.
+                  className="typed-field"
                 />
               </Suspense>
+              {canAttach && (
+                <AttachFilesField control={attach} Field={LazyPortalOwnerAttachmentsField} />
+              )}
             </motion.div>
 
             {/* Board-configured custom intake fields */}
@@ -613,6 +647,9 @@ export function FeedbackHeaderAnimated({
                 </button>
               )}
               <div className="flex items-center gap-2">
+                {canAttach && (
+                  <AttachFilesButton control={attach} disabled={createPost.isPending} />
+                )}
                 <Button
                   type="button"
                   variant="ghost"
@@ -625,7 +662,7 @@ export function FeedbackHeaderAnimated({
                 <Button
                   size="sm"
                   onClick={handleSubmit}
-                  disabled={createPost.isPending || !canSubmit}
+                  disabled={createPost.isPending || attach.holdSubmit || mediaPending || !canSubmit}
                   title={
                     !canSubmit
                       ? noAccess
@@ -700,7 +737,8 @@ function TitleInput({
         if (!expanded) onExpand()
       }}
       onFocus={() => !expanded && onExpand()}
-      className="flex-1 bg-transparent border-0 outline-none text-foreground font-semibold placeholder:text-muted-foreground placeholder:font-normal caret-primary-ink"
+      dir="auto"
+      className="typed-field flex-1 bg-transparent border-0 outline-none text-foreground font-semibold placeholder:text-muted-foreground placeholder:font-normal caret-primary-ink"
       initial={false}
       animate={{
         fontSize: expanded ? '1.25rem' : '1rem',

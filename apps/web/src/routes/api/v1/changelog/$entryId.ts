@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
-import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
+import { apiKeyHolds, withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import {
   successResponse,
   noContentResponse,
@@ -8,6 +8,7 @@ import {
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId, parseTypeIdArray } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import {
   getChangelogById,
   updateChangelog,
@@ -17,15 +18,22 @@ import type { PublishState } from '@/lib/shared/schemas/changelog'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { ChangelogId, PostId } from '@quackback/ids'
 import { formatChangelogResponse } from './-serialize'
+import {
+  changelogEntriesInLanguage,
+  listChangelogTranslationSummaries,
+  parseChangelogLocale,
+} from '@/lib/server/domains/changelog/changelog-translation-api'
 import { readJsonBody } from '@/lib/server/domains/api/request'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 // Input validation schema
 const updateChangelogSchema = z.object({
   title: z.string().min(1).max(200).optional(),
-  content: z.string().min(1).optional(),
-  publishedAt: z.string().datetime().nullable().optional(),
-  displayDate: z.string().datetime().nullable().optional(),
+  content: z.string().min(1).max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG).optional(),
+  publishedAt: apiDateTime().nullable().optional(),
+  displayDate: apiDateTime().nullable().optional(),
   linkedPostIds: z.array(z.string()).optional(),
+  announceOnLauncher: z.boolean().optional(),
 })
 
 export const Route = createFileRoute('/api/v1/changelog/$entryId')({
@@ -45,8 +53,16 @@ export const Route = createFileRoute('/api/v1/changelog/$entryId')({
             'changelog entry ID'
           )
 
+          const localeParam = new URL(request.url).searchParams.get('locale')
+          const locale = localeParam ? parseChangelogLocale(localeParam) : null
           const entry = await getChangelogById(entryId)
-          return successResponse(formatChangelogResponse(entry))
+          const [texts, translations] = await Promise.all([
+            changelogEntriesInLanguage([entry], locale),
+            listChangelogTranslationSummaries(entryId),
+          ])
+          return successResponse(
+            formatChangelogResponse(entry, { text: texts.get(entryId), translations })
+          )
         } catch (error) {
           return handleDomainError(error)
         }
@@ -108,11 +124,18 @@ export const Route = createFileRoute('/api/v1/changelog/$entryId')({
                   parsed.data.displayDate === null ? null : new Date(parsed.data.displayDate),
               }),
               ...(linkedPostIds !== undefined && { linkedPostIds }),
+              ...(parsed.data.announceOnLauncher !== undefined && {
+                announceOnLauncher: parsed.data.announceOnLauncher,
+              }),
             },
             { principalId: authResult.principalId }
           )
 
-          return successResponse(formatChangelogResponse(updated))
+          // A changelog write scope alone does not grant access to draft translations.
+          const translations = apiKeyHolds(authResult, PERMISSIONS.CHANGELOG_VIEW_DRAFT)
+            ? await listChangelogTranslationSummaries(entryId)
+            : []
+          return successResponse(formatChangelogResponse(updated, { translations }))
         } catch (error) {
           return handleDomainError(error)
         }

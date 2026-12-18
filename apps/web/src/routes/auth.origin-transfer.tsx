@@ -2,6 +2,7 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { createServerOnlyFn } from '@tanstack/react-start'
 import { getRequestHeaders, setResponseHeader } from '@tanstack/react-start/server'
 import { z } from 'zod'
+import { locationReplaceScript } from '@/lib/shared/safe-inline-content'
 import type { OriginTransferResult } from '@/lib/server/functions/origin-transfer'
 
 const searchSchema = z.object({
@@ -34,7 +35,15 @@ const consumeOriginTransferOnRequest = createServerOnlyFn(
 
 export const Route = createFileRoute('/auth/origin-transfer')({
   validateSearch: searchSchema.parse,
-  loader: async ({ location }) => {
+  // The token is spent by the request that renders this page, and the
+  // consume is server-only. The router can still reload the match in the
+  // browser after hydration (it rewrites a returnTo with a space or
+  // parentheses into its own encoding), which would crash the page.
+  shouldReload: false,
+  loader: async ({ location }): Promise<OriginTransferResult> => {
+    // A load in the browser (Back after signing in, which invalidates every
+    // cached match) cannot spend a token: by then the page request has.
+    if (typeof window !== 'undefined') return { kind: 'error', status: 'invalid' }
     const search = location.search as z.infer<typeof searchSchema>
     return consumeOriginTransferOnRequest(search)
   },
@@ -52,9 +61,7 @@ function OriginTransferContinue({ to }: { to: string }) {
     <main className="flex min-h-screen items-center justify-center bg-background px-4">
       <meta httpEquiv="refresh" content={`0;url=${encodeURI(to)}`} />
       <p className="text-sm text-muted-foreground">Continuing on this address…</p>
-      <script
-        dangerouslySetInnerHTML={{ __html: `window.location.replace(${JSON.stringify(to)})` }}
-      />
+      <script dangerouslySetInnerHTML={{ __html: locationReplaceScript(to) }} />
     </main>
   )
 }

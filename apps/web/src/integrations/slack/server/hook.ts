@@ -8,9 +8,16 @@ import { slackClient } from '@/integrations/slack/server/client'
 import { recordDeliveryOutcome } from '@/lib/server/integrations/sync/transport'
 import type { IntegrationHook, DeliveryOutcome } from '@/lib/server/integrations/sync/outcomes'
 import type { EventData } from '@/lib/server/events/types'
-import { buildSlackMessage } from '@/integrations/slack/server/message'
+import { buildSlackMessage, buildSlackMonitorAlert } from '@/integrations/slack/server/message'
 import { logger } from '@/lib/server/logger'
 import { hookLinks } from '@/lib/server/integrations/message-utils'
+import { statusNoticeFor } from '@/lib/server/integrations/chat-status-notice'
+import {
+  followsDownAlert,
+  isMonitorAlertEvent,
+  monitorAlertFor,
+} from '@/lib/server/integrations/chat-monitor-alert'
+import type { MonitorAlert } from '@/lib/shared/status-monitor-alert'
 import type { SectionOrigins } from '@/lib/shared/section-links'
 
 const log = logger.child({ component: 'slack' })
@@ -85,7 +92,7 @@ function slackDeliveryError(error: unknown): DeliveryOutcome {
 async function postMessage(
   client: WebClient,
   channelId: string,
-  message: { text: string; blocks?: unknown[] }
+  message: { text: string; blocks?: unknown[]; thread_ts?: string }
 ): Promise<{ ok?: boolean; ts?: string; error?: string }> {
   try {
     return await client.chat.postMessage({
@@ -125,6 +132,56 @@ async function postMessage(
   }
 }
 
+/**
+ * A monitor alert. A Down alert is a new message, recorded so what follows
+ * finds it. When its incident posts, that message is edited in place (links
+ * gone, the public title) and a new message is posted too, since an edit
+ * notifies nobody. A recovery replies in the alert's thread. Without the
+ * original message, each posts as a new message.
+ */
+async function deliverMonitorAlert(
+  client: WebClient,
+  route: { integrationId: string; channelId: string },
+  alert: MonitorAlert,
+  rootUrl: string
+): Promise<DeliveryOutcome> {
+  const { findDownAlertMessage, monitorAlertReceipt } =
+    await import('@/lib/server/integrations/monitor-alert-messages')
+  const message = buildSlackMonitorAlert(alert, rootUrl)
+  const follows = followsDownAlert(alert)
+  const original =
+    follows && alert.downtimeId
+      ? await findDownAlertMessage({ provider: 'slack', ...route, downtimeId: alert.downtimeId })
+      : null
+
+  if (follows === 'edit') {
+    if (original) {
+      // An alert someone deleted, or one too old to edit, still gets the new message.
+      try {
+        await client.chat.update({
+          channel: route.channelId,
+          ts: original,
+          text: message.text,
+          blocks: message.blocks as never,
+        })
+      } catch (error) {
+        log.warn({ error_code: getSlackErrorCode(error) }, 'could not edit the down alert')
+      }
+    }
+  }
+
+  const result = await postMessage(client, route.channelId, {
+    ...message,
+    ...(follows === 'thread' && original ? { thread_ts: original } : {}),
+  })
+  if (result.ok !== true) return { state: 'uncertain', errorCode: 'outcome_unknown' }
+  log.info({ channel_id: route.channelId, message_ts: result.ts }, 'posted monitor alert')
+  return {
+    state: 'succeeded',
+    result: monitorAlertReceipt(result.ts, alert.kind, route.channelId),
+  }
+}
+
 export const slackHook: IntegrationHook = {
   async run(event: EventData, target: unknown, config: unknown): Promise<DeliveryOutcome> {
     const { channelId } = target as SlackTarget
@@ -139,7 +196,26 @@ export const slackHook: IntegrationHook = {
 
     log.debug({ event_type: event.type, channel_id: channelId }, 'processing hook event')
 
-    const message = buildSlackMessage(event, hookLinks({ rootUrl, links }))
+    // A monitor event is a team alert, for a channel chosen for it.
+    if (isMonitorAlertEvent(event.type)) {
+      const alert = await monitorAlertFor(event)
+      if (!alert) return { state: 'succeeded' }
+      const client = slackClient(accessToken, {
+        retryConfig: { retries: 0 },
+        timeout: 20_000,
+        rejectRateLimitedCalls: true,
+      })
+      try {
+        return await deliverMonitorAlert(client, { integrationId, channelId }, alert, rootUrl)
+      } catch (error) {
+        log.error({ err: error, error_code: getSlackErrorCode(error) }, 'hook delivery failed')
+        return slackDeliveryError(error)
+      }
+    }
+
+    // A status event posts only what the public status page shows.
+    const status = await statusNoticeFor(event)
+    const message = buildSlackMessage(event, hookLinks({ rootUrl, links }), status)
     if (!message) {
       log.debug({ event_type: event.type }, 'event produces no slack message, skipping')
       return { state: 'succeeded' }

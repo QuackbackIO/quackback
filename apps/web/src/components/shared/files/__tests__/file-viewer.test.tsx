@@ -97,7 +97,7 @@ function renderViewer(
 ) {
   const onClose = vi.fn()
   const result = render(
-    <IntlProvider locale={intl.locale ?? 'en-US'} messages={intl.messages ?? {}}>
+    <IntlProvider locale={intl.locale ?? 'en'} messages={intl.messages ?? {}}>
       <FileViewer files={[invoice]} index={0} open onClose={onClose} engines={ENGINES} {...props} />
     </IntlProvider>
   )
@@ -406,7 +406,7 @@ describe('FileViewer fetching', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
     const signal = fetchMock.mock.calls[0]![1]!.signal as AbortSignal
     rerender(
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <FileViewer files={[invoice]} index={0} open={false} onClose={onClose} engines={ENGINES} />
       </IntlProvider>
     )
@@ -546,7 +546,7 @@ describe('FileViewer focus', () => {
     const { rerender, onClose } = renderViewer({ opener })
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus())
     rerender(
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <FileViewer
           files={[invoice]}
           index={0}

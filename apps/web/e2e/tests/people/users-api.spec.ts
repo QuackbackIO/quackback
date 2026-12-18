@@ -28,16 +28,6 @@ import {
   uuid,
 } from '../../product/people'
 
-/** User attribute writes on an existing user fail in user.identify.ts (QUARANTINE.md). */
-const QUARANTINE_ATTR_WRITE = {
-  tag: ['@core', '@quarantine'],
-  annotation: {
-    type: 'quarantine',
-    description:
-      'user.identify.ts builds the metadata update with ${metadataRemovals}::text[], which drizzle expands to () or ($n), so every attribute or externalId write on an existing user is a 500; see QUARANTINE.md',
-  },
-} as const
-
 test.describe('blocking: refusals', () => {
   test(
     'PPL-U-39 block is refused for a teammate, a service principal and an unknown id; a lead can be blocked',
@@ -177,7 +167,7 @@ test.describe('removing people: refusals', () => {
       ]
       for (const principalId of refusals) {
         const res = await refusedCall(admin, 'deletePortalUserFn', { principalId })
-        expect(res.code, principalId).toBe('MEMBER_NOT_FOUND')
+        expect(res.code, principalId).toBe('USER_NOT_FOUND')
       }
       const [mateRow] = await sql`SELECT role FROM principal WHERE user_id =
         (SELECT id FROM "user" WHERE email = ${mate.email})`
@@ -188,7 +178,7 @@ test.describe('removing people: refusals', () => {
       const again = await refusedCall(admin, 'deletePortalUserFn', {
         principalId: person.principalId,
       })
-      expect(again.code).toBe('MEMBER_NOT_FOUND')
+      expect(again.code).toBe('USER_NOT_FOUND')
 
       // An anonymous lead can be removed; its synthetic user row stays.
       const lead = await seedLead(marker, { contactEmail: `${marker}-lead@customers.example` })
@@ -288,7 +278,7 @@ test.describe('REST /api/v1/users', () => {
   )
 
   test(
-    'PPL-U-59 a teammate id answers a plain "Portal user not found"',
+    'PPL-U-59 a teammate id answers a plain "User not found"',
     {
       tag: '@core',
     },
@@ -299,7 +289,7 @@ test.describe('REST /api/v1/users', () => {
         404
       )
       expect(res.error.code).toBe('NOT_FOUND')
-      expect(res.error.message).toBe('Portal user not found')
+      expect(res.error.message).toBe('User not found')
       await rest.dispose()
     }
   )
@@ -322,14 +312,7 @@ test.describe('REST /api/v1/users', () => {
 
   test(
     'PPL-U-64 an unknown or teammate id is refused as a missing user, not a "Member"',
-    {
-      tag: ['@core', '@quarantine'],
-      annotation: {
-        type: 'quarantine',
-        description:
-          'removePortalUser throws MEMBER_NOT_FOUND, which handleDomainError names "Member not found" on the users endpoint; see QUARANTINE.md',
-      },
-    },
+    { tag: '@core' },
     async ({ playwright, people }) => {
       const rest = await restAdmin(playwright)
       for (const id of [generateId('principal'), people.people.agentB.principalId]) {
@@ -370,14 +353,14 @@ test.describe('REST /api/v1/users', () => {
         }),
         404
       )
-      expect(mate.error.message).toBe('Member not found')
+      expect(mate.error.message).toBe('User not found')
       await rest.dispose()
     }
   )
 
   test(
     'PPL-U-60 PATCH merges coerced attributes, unsets null keys and sets the external id',
-    QUARANTINE_ATTR_WRITE,
+    { tag: '@core' },
     async ({ playwright, marker }) => {
       const rest = await restAdmin(playwright)
       const plan = await seedUserAttribute('string')
@@ -456,7 +439,7 @@ test.describe('REST /api/v1/users', () => {
 
   test(
     'PPL-U-61 boolean and date attributes accept their valid spellings',
-    QUARANTINE_ATTR_WRITE,
+    { tag: '@core' },
     async ({ playwright, marker }) => {
       const rest = await restAdmin(playwright)
       const bool = await seedUserAttribute('boolean')
@@ -566,7 +549,7 @@ test.describe('REST /api/v1/users', () => {
 
   test(
     'PPL-U-66 identify merges an attribute into an existing user, keeping the others',
-    QUARANTINE_ATTR_WRITE,
+    { tag: '@core' },
     async ({ playwright, marker }) => {
       const rest = await restAdmin(playwright)
       const plan = await seedUserAttribute('string')
@@ -718,7 +701,7 @@ test.describe('CSV export', () => {
       )
       const lines = (await res.text()).trim().split('\n')
       expect(lines[0]).toBe(
-        'name,email,verified,lifecycle,segments,joined_at,last_seen_at,post_count,comment_count,vote_count'
+        'name,email,verified,lifecycle,segments,joined_at,last_seen_at,post_count,comment_count,vote_count,language,detected_language'
       )
       expect(lines).toHaveLength(2)
       expect(lines[1]).toContain(person.email)

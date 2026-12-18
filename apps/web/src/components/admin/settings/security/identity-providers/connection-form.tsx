@@ -8,6 +8,7 @@
  * vs. patch one) and what happens afterwards (navigate, run the test). This
  * component only renders and validates.
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -24,7 +25,7 @@ import {
 } from '@/lib/shared/oidc-request'
 import type { IdentityProvider } from '@/lib/server/domains/settings/identity-providers.service'
 import type { OidcRedirectStyle } from '@/lib/shared/oidc-redirect'
-import { IDP_KIND_NAMES, inferIdpKind, type IdpKind } from '../idp-shortcuts'
+import { idpKindName, inferIdpKind, type IdpKind } from '../idp-shortcuts'
 import { ConnectionOptions } from './connection-options'
 import {
   EMPTY_MANUAL_ENDPOINTS,
@@ -136,13 +137,19 @@ export function ConnectionFields({
   existing: boolean
   optionsChildren?: React.ReactNode
 }) {
+  const intl = useIntl()
   const [changingKind, setChangingKind] = useState(!existing)
   const patch = (p: Partial<ConnectionDraft>) => onChange({ ...draft, ...p })
 
   return (
     <div className="space-y-6">
       <div className="space-y-3">
-        <Label>Provider</Label>
+        <Label>
+          <FormattedMessage
+            id="admin.settings.workspace.connectionForm.provider"
+            defaultMessage="Provider"
+          />
+        </Label>
         {changingKind ? (
           <ProviderKindPicker
             kind={draft.kind}
@@ -159,7 +166,7 @@ export function ConnectionFields({
                 className="h-8 w-8 shrink-0"
                 iconClassName="h-[18px] w-[18px]"
               />
-              <span className="truncate text-sm font-medium">{IDP_KIND_NAMES[draft.kind]}</span>
+              <span className="truncate text-sm font-medium">{idpKindName(draft.kind, intl)}</span>
             </div>
             <Button
               type="button"
@@ -168,7 +175,10 @@ export function ConnectionFields({
               disabled={disabled}
               onClick={() => setChangingKind(true)}
             >
-              Change
+              <FormattedMessage
+                id="admin.settings.workspace.connectionForm.change"
+                defaultMessage="Change"
+              />
             </Button>
           </div>
         )}
@@ -187,7 +197,12 @@ export function ConnectionFields({
       </RedirectUriCallout>
 
       <div className="space-y-2">
-        <Label htmlFor="idp-client-id">Client ID</Label>
+        <Label htmlFor="idp-client-id">
+          <FormattedMessage
+            id="admin.settings.workspace.connectionForm.clientId"
+            defaultMessage="Client ID"
+          />
+        </Label>
         <Input
           id="idp-client-id"
           value={draft.clientId}
@@ -197,7 +212,12 @@ export function ConnectionFields({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="idp-client-secret">Client secret</Label>
+        <Label htmlFor="idp-client-secret">
+          <FormattedMessage
+            id="admin.settings.workspace.connectionForm.clientSecret"
+            defaultMessage="Client secret"
+          />
+        </Label>
         <Input
           id="idp-client-secret"
           type="password"
@@ -205,7 +225,14 @@ export function ConnectionFields({
           spellCheck={false}
           value={draft.secret}
           onChange={(e) => patch({ secret: e.target.value })}
-          placeholder={existing ? 'Leave blank to keep the current secret' : undefined}
+          placeholder={
+            existing
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.connectionForm.keepSecret',
+                  defaultMessage: 'Leave blank to keep the current secret',
+                })
+              : undefined
+          }
           disabled={disabled}
         />
       </div>

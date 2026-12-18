@@ -1,8 +1,14 @@
-import { Body, Head, Html, Link, Preview, Text } from '@react-email/components'
+import { Text } from '@react-email/components'
+import { EmailLayout } from './email-layout'
+import { BrandLink } from './brand'
+import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
+import { CONVERSATION_MESSAGES as M } from '../conversation-copy'
+import { WorkspaceFooterText } from './footer-text'
 
 /**
- * Human correspondence for the email channel: the agent's words are the body.
- * No layout card, logo, heading, intro, quote box, or unsubscribe.
+ * Human correspondence for the email channel: the agent's words are the body,
+ * in the branded card every email uses. No heading, intro, quote box, or
+ * unsubscribe: it reads as a letter from the team.
  */
 export interface ConversationReplyEmailProps {
   /** Sanitized HTML of the agent's message. */
@@ -20,17 +26,9 @@ export interface ConversationReplyEmailProps {
     name: string
     text: string
   }
-}
-
-const page: React.CSSProperties = {
-  backgroundColor: '#ffffff',
-  color: '#1d2939',
-  fontFamily:
-    '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-  fontSize: '15px',
-  lineHeight: '1.65',
-  margin: 0,
-  padding: '24px 8px 32px',
+  /** Workspace logo; absent = the branding the send point provides. */
+  logoUrl?: string
+  i18n?: EmailLocale
 }
 
 const body: React.CSSProperties = {
@@ -79,10 +77,10 @@ const quote: React.CSSProperties = {
   margin: '0',
 }
 
-function formatQuoteDate(value: Date | string): string {
+function formatQuoteDate(value: Date | string, lang: string): string {
   const date = value instanceof Date ? value : new Date(value)
   if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  return date.toLocaleDateString(lang === 'en' ? 'en-US' : lang, { month: 'short', day: 'numeric' })
 }
 
 function quoteExcerpt(text: string): string {
@@ -98,48 +96,53 @@ export function ConversationReplyEmail({
   teamName,
   viewUrl,
   quotedPrevious,
+  logoUrl,
+  i18n = ENGLISH_EMAIL,
 }: ConversationReplyEmailProps) {
+  const { t } = i18n
   const preview = messagePreview.slice(0, 140)
-  const quoteDate = quotedPrevious ? formatQuoteDate(quotedPrevious.date) : ''
+  const quoteDate = quotedPrevious ? formatQuoteDate(quotedPrevious.date, i18n.lang) : ''
+  // A signature that already is the team says it once.
+  const secondLine = teamName && teamName !== agentName ? teamName : null
 
   return (
-    <Html>
-      <Head />
-      <Preview>{preview}</Preview>
-      <Body style={page}>
-        {bodyHtml ? (
-          <div style={body} dangerouslySetInnerHTML={{ __html: bodyHtml }} />
-        ) : (
-          <Text style={{ ...body, margin: '0 0 13px' }}>{messagePreview}</Text>
-        )}
+    <EmailLayout preview={preview} logoUrl={logoUrl} i18n={i18n}>
+      {bodyHtml ? (
+        <div style={body} dangerouslySetInnerHTML={{ __html: bodyHtml }} />
+      ) : (
+        <Text style={{ ...body, margin: '0 0 13px' }}>{messagePreview}</Text>
+      )}
 
-        <Text style={sigName}>{agentName}</Text>
-        {teamName ? <Text style={sigTeam}>{teamName}</Text> : null}
+      <Text style={secondLine ? sigName : { ...sigName, marginBottom: '20px' }}>{agentName}</Text>
+      {secondLine ? <Text style={sigTeam}>{secondLine}</Text> : null}
 
-        <hr style={rule} />
+      <hr style={rule} />
 
-        <Text style={footer}>
-          Reply to this email to continue the conversation
-          {viewUrl ? (
-            <>
-              {' · '}
-              <Link href={viewUrl} style={footerLink}>
-                View it online
-              </Link>
-            </>
-          ) : null}
-        </Text>
+      <WorkspaceFooterText
+        style={{ ...footer, marginTop: '0', marginBottom: '12px', textAlign: 'start' }}
+      />
 
-        {quotedPrevious ? (
-          <Text style={quote}>
-            On {quoteDate}
-            {quoteDate ? ', ' : ''}
-            {quotedPrevious.name} wrote:
-            <br />
-            {quoteExcerpt(quotedPrevious.text)}
-          </Text>
+      <Text style={footer}>
+        {t(M.continueByReply)}
+        {viewUrl ? (
+          <>
+            {' · '}
+            <BrandLink href={viewUrl} style={footerLink}>
+              {t(M.viewOnline)}
+            </BrandLink>
+          </>
         ) : null}
-      </Body>
-    </Html>
+      </Text>
+
+      {quotedPrevious ? (
+        <Text style={quote}>
+          {quoteDate
+            ? t(M.quoteWithDate, { date: quoteDate, name: quotedPrevious.name })
+            : t(M.quote, { name: quotedPrevious.name })}
+          <br />
+          {quoteExcerpt(quotedPrevious.text)}
+        </Text>
+      ) : null}
+    </EmailLayout>
   )
 }

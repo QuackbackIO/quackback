@@ -3,7 +3,10 @@
  * finer. The hex stays in the swatch's tooltip.
  */
 import { describe, expect, it } from 'vitest'
-import { colourName } from '../colour-name'
+import { createIntl } from 'react-intl'
+import de from '@/locales/de.json'
+import { englishIntl } from '@/test/english-intl'
+import { colourName, colourWords } from '../colour-name'
 
 describe('colourName', () => {
   it.each([
@@ -27,12 +30,18 @@ describe('colourName', () => {
     ['#db2777', 'pink'],
     ['#78350f', 'brown'],
   ])('%s is %s', (hex, name) => {
-    expect(colourName(hex)).toBe(name)
+    expect(colourWords(englishIntl, colourName(hex)!)).toBe(name)
   })
 
   it('reads any case, and short hex', () => {
     expect(colourName('#0B1F3A')).toBe('navy')
     expect(colourName('#fff')).toBe('white')
+  })
+
+  it('names the colour in the page language', () => {
+    const german = createIntl({ locale: 'de', messages: de })
+    expect(colourWords(german, colourName('#0b1f3a')!)).toBe('Marineblau')
+    expect(colourWords(german, colourName('#bfdbfe')!)).toBe('Hellblau')
   })
 
   it('names nothing it cannot read', () => {

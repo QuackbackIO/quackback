@@ -304,6 +304,55 @@ describe('notifyVisitorMessage', () => {
     expect(sendConversationMessageEmail).not.toHaveBeenCalled()
   })
 
+  it('alerts the team with the words of a formatted message, never its markdown', async () => {
+    isAnyAgentOnline.mockResolvedValue(false)
+    teamRows = [
+      { principalId: 'principal_admin', type: 'user', role: 'member', email: 'a@x.com', name: 'A' },
+    ]
+
+    await notifyVisitorMessage({
+      conversation,
+      content: 'The **export** button fails',
+      contentJson: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'The ' },
+              { type: 'text', text: 'export', marks: [{ type: 'bold' }] },
+              { type: 'text', text: ' button fails' },
+            ],
+          },
+        ],
+      },
+      authorName: 'Jane',
+      isFirstMessage: false,
+    })
+
+    expect(sendConversationMessageEmail).toHaveBeenCalledTimes(1)
+    const email = sendConversationMessageEmail.mock.calls[0][0]
+    expect(email.messagePreview).toBe('The export button fails')
+    expect(email.bodyHtml).toContain('<strong>export</strong>')
+  })
+
+  it('alerts the team with a plain-text message exactly as it was written', async () => {
+    isAnyAgentOnline.mockResolvedValue(false)
+    teamRows = [
+      { principalId: 'principal_admin', type: 'user', role: 'member', email: 'a@x.com', name: 'A' },
+    ]
+
+    await notifyVisitorMessage({
+      conversation,
+      content: 'Calling __init__ with *args* fails',
+      authorName: 'Jane',
+      isFirstMessage: false,
+    })
+
+    const email = sendConversationMessageEmail.mock.calls[0][0]
+    expect(email.messagePreview).toBe('Calling __init__ with *args* fails')
+  })
+
   it('emails every team member with an address when no agent is online', async () => {
     isAnyAgentOnline.mockResolvedValue(false)
     teamRows = [
@@ -331,6 +380,7 @@ describe('notifyVisitorMessage', () => {
     expect(firstEmail).toMatchObject({
       to: 'a@x.com',
       direction: 'visitor_message',
+      purpose: 'support.new_message',
       senderName: 'Jane',
       isFirstMessage: false,
       ctaUrl: `https://acme.example.com/admin/inbox?i=${conversationId}`,
@@ -415,6 +465,7 @@ describe('notifyAgentReply', () => {
     expect(sendConversationMessageEmail.mock.calls[0][0]).toMatchObject({
       to: 'v@x.com',
       direction: 'agent_reply',
+      purpose: 'support.team_reply',
     })
     // Presence is not even consulted on an email conversation.
     expect(isPrincipalOnline).not.toHaveBeenCalled()
@@ -437,6 +488,8 @@ describe('notifyAgentReply', () => {
     expect(sendConversationMessageEmail.mock.calls[0][0]).toMatchObject({
       to: 'account@x.com',
       direction: 'agent_reply',
+      // A messenger reply mailed to a visitor who is away: an offline cover.
+      purpose: 'support.offline_reply',
       senderName: 'Agent',
       // Token-free deep link straight to the widget's messenger view.
       ctaUrl: expect.stringContaining('https://acme.example.com/widget/?c='),
@@ -851,6 +904,7 @@ describe('notifyCsatRequestEmail', () => {
 
     expect(mintCsatEmailToken).toHaveBeenCalledWith(conversationId, visitorPrincipalId)
     expect(sendCsatRequestEmail).toHaveBeenCalledWith({
+      i18n: expect.objectContaining({ lang: 'en' }),
       to: 'visitor@example.com',
       promptText: 'How did we do?',
       ratingUrls: [
@@ -979,6 +1033,34 @@ describe('conversation email body (P4.5)', () => {
     expect(call.messagePreview).toBe('Here is bold')
   })
 
+  it('links the addresses in the preformatted text of an email', async () => {
+    isPrincipalOnline.mockResolvedValue(false)
+    visitorRows = [{ type: 'user', email: 'account@x.com' }]
+
+    await notifyAgentReply({
+      conversationId,
+      visitorPrincipalId,
+      content: 'Jo https://e.com/jo',
+      contentJson: {
+        type: 'doc',
+        content: [
+          {
+            type: 'codeBlock',
+            attrs: { language: 'email-pre' },
+            content: [{ type: 'text', text: 'Jo https://e.com/jo' }],
+          },
+        ],
+      },
+      agentName: 'Agent',
+      channel: 'messenger',
+    })
+
+    expect(sendConversationMessageEmail.mock.calls[0][0].bodyHtml).toBe(
+      '<pre class="not-prose my-[1.25em] whitespace-pre-wrap font-mono text-[0.875em] first:mt-0 last:mb-0" style="white-space:pre-wrap">' +
+        'Jo <a href="https://e.com/jo" class="text-primary underline" target="_blank" rel="noopener noreferrer">https://e.com/jo</a></pre>'
+    )
+  })
+
   it('appends the ?email=1 proxy hint to self-origin storage image srcs only', async () => {
     isPrincipalOnline.mockResolvedValue(false)
     visitorRows = [{ type: 'user', email: 'account@x.com' }]
@@ -1029,6 +1111,86 @@ describe('conversation email body (P4.5)', () => {
     expect(call.bodyHtml).toBe(`<p>${'A'.repeat(200)}</p><p>second &lt;script&gt; line</p>`)
     // messagePreview stays the truncated excerpt.
     expect((call.messagePreview as string).length).toBeLessThan(body.length)
+  })
+
+  const MENTIONED = 'principal_01m98exay6e8h9qgfsgckp2crm'
+
+  it('writes a teammate mention in the rich body and preview as @Label, never its principal id', async () => {
+    isPrincipalOnline.mockResolvedValue(false)
+    visitorRows = [{ type: 'user', email: 'account@x.com' }]
+    const contentJson = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Looping in ' },
+            { type: 'mention', attrs: { id: MENTIONED, label: 'Quinn Johnson' } },
+            { type: 'text', text: ' now' },
+          ],
+        },
+      ],
+    }
+
+    await notifyAgentReply({
+      conversationId,
+      visitorPrincipalId,
+      content: `Looping in [@ id="${MENTIONED}" label="Quinn Johnson"] now`,
+      contentJson,
+      agentName: 'Agent',
+      channel: 'messenger',
+    })
+
+    const call = sendConversationMessageEmail.mock.calls[0][0]
+    expect(call.bodyHtml).toBe('<p>Looping in @Quinn Johnson now</p>')
+    expect(call.messagePreview).toBe('Looping in @Quinn Johnson now')
+  })
+
+  it('keeps markdown out of the preview of a formatted reply', async () => {
+    isPrincipalOnline.mockResolvedValue(false)
+    visitorRows = [{ type: 'user', email: 'account@x.com' }]
+
+    await notifyAgentReply({
+      conversationId,
+      visitorPrincipalId,
+      // The inbox composer stores the reply's markdown beside its doc.
+      content: 'Reply with **bold words** from the inbox',
+      contentJson: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'Reply with ' },
+              { type: 'text', text: 'bold words', marks: [{ type: 'bold' }] },
+              { type: 'text', text: ' from the inbox' },
+            ],
+          },
+        ],
+      },
+      agentName: 'Agent',
+      channel: 'messenger',
+    })
+
+    const call = sendConversationMessageEmail.mock.calls[0][0]
+    expect(call.messagePreview).toBe('Reply with bold words from the inbox')
+  })
+
+  it('writes a teammate mention in a plain-text body as @Label', async () => {
+    isPrincipalOnline.mockResolvedValue(false)
+    visitorRows = [{ type: 'user', email: 'account@x.com' }]
+
+    await notifyAgentReply({
+      conversationId,
+      visitorPrincipalId,
+      content: `Looping in [@ id="${MENTIONED}" label="Quinn Johnson"] now`,
+      agentName: 'Agent',
+      channel: 'messenger',
+    })
+
+    const call = sendConversationMessageEmail.mock.calls[0][0]
+    expect(call.bodyHtml).toBe('<p>Looping in @Quinn Johnson now</p>')
+    expect(call.messagePreview).toBe('Looping in @Quinn Johnson now')
   })
 })
 

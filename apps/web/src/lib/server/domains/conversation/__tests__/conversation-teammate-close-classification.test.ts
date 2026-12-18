@@ -1,10 +1,10 @@
 /**
  * setConversationStatus (the conversation close service used by BOTH the
- * teammate inbox close path and Quinn's end_conversation tool, plus workflow
+ * teammate inbox close path and Quackback AI's end_conversation tool, plus workflow
  * `close` actions): when a real teammate is the one closing the conversation,
  * fire the detectOnClose classification pass (AI-ATTRIBUTES-PARITY-SPEC.md
  * Phase 1, trigger 'teammate_close'), fire-and-forget. Never fires for a
- * service actor (Quinn or a workflow) closing through this same function —
+ * service actor (Quackback AI or a workflow) closing through this same function —
  * those moments are covered by their own dedicated hooks.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'

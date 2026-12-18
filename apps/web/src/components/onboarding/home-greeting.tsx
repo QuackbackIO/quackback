@@ -21,7 +21,9 @@ export function HomeGreeting({
   /** Home's title when there is no name to greet. */
   workspace?: string | null
 }) {
-  const first = greetingName(name, email)
+  const given = greetingName(name, email)
+  // The name is the person's own, read in its own direction inside the greeting.
+  const first = given ? <bdi dir="auto">{given}</bdi> : null
   return (
     <h1 id={HOME_GREETING_ID} tabIndex={-1} className="text-2xl font-semibold outline-none">
       {welcome ? (
@@ -40,8 +42,10 @@ export function HomeGreeting({
           defaultMessage="Hi, {name}"
           values={{ name: first }}
         />
+      ) : workspace ? (
+        <bdi dir="auto">{workspace}</bdi>
       ) : (
-        (workspace ?? <FormattedMessage id="onboarding.home.title" defaultMessage="Home" />)
+        <FormattedMessage id="onboarding.home.title" defaultMessage="Home" />
       )}
     </h1>
   )

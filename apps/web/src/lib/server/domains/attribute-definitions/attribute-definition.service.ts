@@ -149,11 +149,14 @@ export function createAttributeDefinitionService(config: AttributeDefinitionServ
       }
     },
 
-    async create(input: AttributeDefinitionInput): Promise<AttributeDefinition> {
+    async create(
+      input: AttributeDefinitionInput,
+      executor: typeof db | import('@/lib/server/db').Transaction = db
+    ): Promise<AttributeDefinition> {
       try {
         validateCreate(input)
 
-        const [row] = await db
+        const [row] = await executor
           .insert(table)
           .values({
             id: createId(idPrefix) as Row['id'],

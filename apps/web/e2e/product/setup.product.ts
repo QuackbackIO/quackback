@@ -34,13 +34,16 @@ setup('prepare the product suite', async ({ request }) => {
   enableMagicLinkMethod()
   // Turning Status on in Settings also publishes the page
   // (settings.service updateFeatureFlags); the raw flag write above does not.
+  // Monitor journeys post unattended in every run, and a local re-run against
+  // the same database stays inside the day: lift the daily cap on emails from
+  // unattended posts (10 by default) so each post still emails.
   await supportDb()`
     UPDATE settings
     SET metadata = (
       coalesce(nullif(metadata, '')::jsonb, '{}'::jsonb)
       || jsonb_build_object('statusSettings',
            coalesce(nullif(metadata, '')::jsonb -> 'statusSettings', '{}'::jsonb)
-           || '{"enabled": true}'::jsonb)
+           || '{"enabled": true, "autoPostEmailsPerDay": 1000}'::jsonb)
     )::text`
   await bustSettingsCache()
   // The seed's published and scheduled changelog entries were never announced

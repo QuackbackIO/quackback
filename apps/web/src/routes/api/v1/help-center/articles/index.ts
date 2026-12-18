@@ -22,11 +22,12 @@ import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import type { TiptapContent } from '@/lib/server/db'
 import type { KbCategoryId, PrincipalId } from '@quackback/ids'
 import { parseCursor, readJsonBody } from '@/lib/server/domains/api/request'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 const createArticleBody = z.object({
   categoryId: z.string().min(1, 'Category ID is required'),
   title: z.string().min(1, 'Title is required').max(200),
-  content: z.string().min(1, 'Content is required'),
+  content: z.string().min(1, 'Content is required').max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG),
   slug: z.string().max(200).optional(),
   description: z.string().max(300).optional(),
   authorId: z.string().optional(),

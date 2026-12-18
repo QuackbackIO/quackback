@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from '@/lib/shared/errors'
+import { ServiceUnavailableError, withRefusalValues } from '@/lib/shared/errors'
 /**
  * Shortcut group (team) listing via REST API.
  *
@@ -24,9 +24,12 @@ export async function listShortcutProjects(
   })
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list Shortcut groups: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list Shortcut groups: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 

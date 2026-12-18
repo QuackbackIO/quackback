@@ -35,7 +35,7 @@ import { resolveUserAvatarUrl } from './principal-display'
 import { logger } from '@/lib/server/logger'
 import { setPrincipalRole } from './principal.factory'
 import {
-  classifyTeamCandidate,
+  assertJoinsAtOnce,
   loadTeamCandidates,
   promotePortalUsers,
   retirePendingInvitesFor,
@@ -44,6 +44,7 @@ import {
 import { assertSeatsAvailable, lockSeatLedger } from './seat-limit'
 import { assertCanChangeTeamRole } from '@/lib/server/domains/roles/role.grants'
 import { cacheDel } from '@/lib/server/cache'
+import { personLanguageColumns, personLanguageOf } from '../users/person-language'
 
 const log = logger.child({ component: 'principals' })
 
@@ -133,6 +134,7 @@ export async function listTeamMembers(): Promise<TeamMember[]> {
         role: principal.role,
         createdAt: principal.createdAt,
         lastSignInAt: sql<Date | string | null>`${lastSession.lastSignInAt}`,
+        language: personLanguageColumns(),
       })
       .from(principal)
       .innerJoin(user, eq(principal.userId, user.id))
@@ -144,15 +146,11 @@ export async function listTeamMembers(): Promise<TeamMember[]> {
     // normalise to Date for the TeamMember type. Different shape from
     // the server-fn boundary (which wants string), so we use a Date
     // constructor directly rather than going through toIsoStringOrNull.
-    return rawMembers.map((m) => ({
-      id: m.id,
-      userId: m.userId,
-      name: m.name,
-      email: m.email,
-      image: resolveUserAvatarUrl({ userImage: m.image, userImageKey: m.imageKey }),
-      role: m.role,
-      createdAt: m.createdAt,
-      lastSignInAt: m.lastSignInAt == null ? null : new Date(m.lastSignInAt),
+    return rawMembers.map(({ image, imageKey, lastSignInAt, language, ...m }) => ({
+      ...m,
+      image: resolveUserAvatarUrl({ userImage: image, userImageKey: imageKey }),
+      lastSignInAt: lastSignInAt == null ? null : new Date(lastSignInAt),
+      language: personLanguageOf(language),
     }))
   } catch (error) {
     log.error({ err: error }, 'failed to list team members')
@@ -273,7 +271,7 @@ export async function countMembers(): Promise<number> {
  * @throws ForbiddenError if trying to modify own role
  * @throws ForbiddenError GRANT_CEILING if a non-admin grants Admin, or a role above the granter
  * @throws ForbiddenError if this would leave no admins
- * @throws ValidationError NOT_ELIGIBLE if the portal user has never signed in
+ * @throws ValidationError NOT_ELIGIBLE if the portal user has never signed in or their email is not verified
  * @throws TierLimitError SEAT_LIMIT if adding a portal user needs a seat that is not free
  * @throws NotFoundError if the principal is not a teammate or a portal user
  */
@@ -353,12 +351,7 @@ export async function updateMemberRole(
     assertCanChangeTeamRole(targetMember.role, opts?.granterRole)
     if (isPortalUser) {
       const [candidate] = await loadTeamCandidates([principalId])
-      if (!candidate || classifyTeamCandidate(candidate) !== 'eligible') {
-        throw new ValidationError(
-          'NOT_ELIGIBLE',
-          `${candidate?.name || 'This person'} hasn't signed in yet. Invite them by email instead.`
-        )
-      }
+      assertJoinsAtOnce(candidate)
     }
 
     // If demoting an admin to member, ensure at least one human admin remains

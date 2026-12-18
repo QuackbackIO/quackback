@@ -1,4 +1,5 @@
-import { SettingsCard } from '@/components/admin/settings/settings-card'
+import { useIntl } from 'react-intl'
+import { SettingsCard, AllEmailsLink } from '@/components/admin/settings/settings-card'
 import { Switch } from '@/components/ui/switch'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import type { StatusSettings } from '@/lib/shared/status-settings'
@@ -15,12 +16,22 @@ export function StatusNotificationsCard({
   onChange,
   disabled,
 }: StatusNotificationsCardProps) {
+  const intl = useIntl()
   return (
-    <SettingsCard title="Notifications">
+    <SettingsCard
+      title={intl.formatMessage({
+        id: 'admin.settings.statusPage.notifications.title',
+        defaultMessage: 'Emails',
+      })}
+      action={<AllEmailsLink group="status" />}
+    >
       <SettingRows>
         <SettingRow
-          label="Email notifications"
-          description="Email subscribers when an incident is published or maintenance is scheduled"
+          label={intl.formatMessage({
+            id: 'admin.settings.statusPage.notifications.description',
+            defaultMessage:
+              'Email subscribers when an incident is published or maintenance is scheduled',
+          })}
           htmlFor="status-emails"
           control={
             <Switch

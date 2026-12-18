@@ -61,7 +61,7 @@ export function PostingToBoard({
           <SelectContent align="start">
             {boards.map((board) => (
               <SelectItem key={board.id} value={board.id}>
-                {board.name}
+                <span>{board.name}</span>
               </SelectItem>
             ))}
           </SelectContent>

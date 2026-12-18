@@ -1,7 +1,7 @@
 /**
- * Assistant involvement service — the audit/KPI unit for Quinn.
+ * Assistant involvement service — the audit/KPI unit for Quackback AI.
  *
- * One `assistant_involvements` row per conversation Quinn engages. The locked
+ * One `assistant_involvements` row per conversation Quackback AI engages. The locked
  * outcome semantics (converged across the market references) live here as pure,
  * unit-tested functions; persistence is a thin layer over them. The inactivity
  * TIMER that drives an assumed resolution is wired in the next wave — this wave
@@ -11,6 +11,7 @@ import {
   db,
   assistantInvolvements,
   conversationMessages,
+  conversations,
   and,
   eq,
   lte,
@@ -36,7 +37,7 @@ const log = logger.child({ component: 'assistant-involvement' })
 export type AssistantInvolvement = typeof assistantInvolvements.$inferSelect
 
 /**
- * Inactivity window before a thread with no customer reply after Quinn's last
+ * Inactivity window before a thread with no customer reply after Quackback AI's last
  * answer is assumed resolved. The stale-involvement sweep
  * (`finalizeStaleAssistantInvolvements`) trips it; the pure eligibility rule
  * defaults to the same window. Single source for both.
@@ -44,8 +45,8 @@ export type AssistantInvolvement = typeof assistantInvolvements.$inferSelect
 export const ASSUMED_RESOLUTION_INACTIVITY_MINUTES = 10
 
 /**
- * The Quinn-inbox buckets, mapped to involvement lifecycle statuses — the
- * outcome vocabulary the "Quinn AI" inbox view filters and counts by.
+ * The Quackback AI inbox buckets, mapped to involvement lifecycle statuses — the
+ * outcome vocabulary the "Quackback AI" inbox view filters and counts by.
  */
 export const AI_INBOX_BUCKETS = {
   resolved: ['resolved_confirmed', 'resolved_assumed'],
@@ -56,9 +57,9 @@ export const AI_INBOX_BUCKETS = {
 export type AiInboxBucket = keyof typeof AI_INBOX_BUCKETS
 
 /**
- * Conversation-count per Quinn-inbox bucket, for the inbox nav badges. One
+ * Conversation-count per Quackback AI inbox bucket, for the inbox nav badges. One
  * grouped scan of `assistant_involvements` (there is one row per conversation
- * Quinn engaged), folded into the three buckets.
+ * Quackback AI engaged), folded into the three buckets.
  */
 export async function countAssistantInboxBuckets(
   exec: Executor = db
@@ -83,9 +84,9 @@ export async function countAssistantInboxBuckets(
 
 /** Context the outcome rules reason over (all supplied by the caller). */
 export interface OutcomeContext {
-  /** Quinn produced a substantive answer this involvement (a greeting is not one). */
+  /** Quackback AI produced a substantive answer this involvement (a greeting is not one). */
   gaveRealAnswer: boolean
-  /** Minutes since the customer's last activity after Quinn's real answer. */
+  /** Minutes since the customer's last activity after Quackback AI's real answer. */
   inactivityMinutes: number
   /** The customer came back needing help after the assumed window. */
   customerReturned: boolean
@@ -120,7 +121,7 @@ export function outcomeStatus(kind: 'confirmed' | 'assumed'): AssistantInvolveme
 
 // -------------------------------------------------------------- persistence ---
 
-/** Open a fresh involvement for a conversation Quinn is engaging. */
+/** Open a fresh involvement for a conversation Quackback AI is engaging. */
 export async function openInvolvement(
   input: { conversationId: ConversationId; triggeredBy: AssistantInvolvementTrigger },
   exec: Executor = db
@@ -167,7 +168,7 @@ export async function getLatestInvolvement(
 
 /**
  * Record the outcome of one answered turn on the involvement in a single UPDATE:
- * the sources Quinn cited and the substantive-answer time (the inactivity
+ * the sources Quackback AI cited and the substantive-answer time (the inactivity
  * clock the stale-involvement sweep reads). Handoff is a separate tool-led
  * terminal operation and is recorded through recordHandoff.
  */
@@ -187,7 +188,7 @@ export async function recordAssistantAnswer(
 }
 
 /**
- * Record a hand-off: Quinn decided THAT it escalates and why (never WHERE).
+ * Record a hand-off: Quackback AI decided THAT it escalates and why (never WHERE).
  * Returns the updated row, or null when the involvement was no longer active —
  * the same conditional-UPDATE guard as recordOutcome, so concurrent turns
  * cannot double-record a handoff. Callers must skip the conversation-side
@@ -252,16 +253,16 @@ export async function recordOutcome(
 
 /**
  * Positive end of the 1-5 CSAT scale — the threshold treated as the customer's
- * explicit affirmation of Quinn's answer.
+ * explicit affirmation of Quackback AI's answer.
  */
 const POSITIVE_CSAT_RATING = 4
 
 /**
- * Resolve Quinn's active involvement as confirmed off a positive CSAT rating
+ * Resolve Quackback AI's active involvement as confirmed off a positive CSAT rating
  * when it already gave a real answer. Subscribed to conversation.csat_submitted
  * (events/event-reactions.ts), which fires only on the first submission;
  * a later rating change does not re-run it. No-op without an active involvement, one
- * Quinn hasn't yet answered, or a rating below the positive threshold.
+ * Quackback AI hasn't yet answered, or a rating below the positive threshold.
  * Best-effort: a failure never surfaces to the CSAT submission that raised it.
  *
  * The reaction can run late, so the rating is bound to the involvement it was
@@ -294,9 +295,16 @@ export async function confirmResolutionFromCsat(
       return
     }
     if (!involvement.lastAssistantAnswerAt) return
+    // The reaction runs from a queued event, so the customer may have changed
+    // the rating since. The rating on file is the one that counts.
+    const [current] = await db
+      .select({ rating: conversations.csatRating })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .limit(1)
     const eligible = confirmedResolutionEligible({
       gaveRealAnswer: true,
-      explicitAffirmation: rating >= POSITIVE_CSAT_RATING,
+      explicitAffirmation: (current?.rating ?? rating) >= POSITIVE_CSAT_RATING,
     })
     if (!eligible) return
     await recordOutcome(involvement.id, 'confirmed')
@@ -306,8 +314,56 @@ export async function confirmResolutionFromCsat(
 }
 
 /**
+ * Keep the AI agent's outcome in step when the customer changes their rating
+ * (the emailed link allows it). The rule is the first rating's: a 4 or 5 on an
+ * active involvement the agent answered confirms it (confirmResolutionFromCsat),
+ * and a change below that takes back a confirmation the earlier rating gave.
+ * Only a rating confirms an involvement, so a confirmed one was confirmed by
+ * the rating now changed: it stays resolved, but only assumed. It stays
+ * assumed if the rating is later changed back up: confirming again would
+ * raise assistant.resolved a second time, and an assumed involvement is
+ * never confirmed by a first rating either. The involvement is the one open
+ * when the rating was first submitted. Best-effort.
+ */
+export async function reconcileResolutionAfterCsatChange(
+  conversationId: ConversationId,
+  rating: number,
+  submittedAt: Date
+): Promise<void> {
+  if (rating >= POSITIVE_CSAT_RATING) {
+    await confirmResolutionFromCsat(conversationId, rating, submittedAt)
+    return
+  }
+  try {
+    const [involvement] = await db
+      .select({ id: assistantInvolvements.id, status: assistantInvolvements.status })
+      .from(assistantInvolvements)
+      .where(
+        and(
+          eq(assistantInvolvements.conversationId, conversationId),
+          lte(assistantInvolvements.createdAt, submittedAt)
+        )
+      )
+      .orderBy(desc(assistantInvolvements.createdAt))
+      .limit(1)
+    if (involvement?.status !== 'resolved_confirmed') return
+    await db
+      .update(assistantInvolvements)
+      .set({ status: 'resolved_assumed' })
+      .where(
+        and(
+          eq(assistantInvolvements.id, involvement.id),
+          eq(assistantInvolvements.status, 'resolved_confirmed')
+        )
+      )
+  } catch (err) {
+    log.warn({ err }, 'take back confirmed resolution after csat change failed')
+  }
+}
+
+/**
  * Revive any assumed-resolved involvement on a conversation back to active — the
- * customer came back needing help, so Quinn re-engages within the same
+ * customer came back needing help, so Quackback AI re-engages within the same
  * involvement rather than opening a new one. Returns the revived row, which the
  * turn orchestrator reuses AS the active involvement (skipping a second lookup),
  * or null when there was nothing to revive.
@@ -388,7 +444,7 @@ export async function finalizeStaleAssistantInvolvements(
   return { resolved: resolvedRows.length }
 }
 
-/** Attach a CSAT rating (recorded when Quinn was the last handler). */
+/** Attach a CSAT rating (recorded when Quackback AI was the last handler). */
 export async function setInvolvementRating(
   id: AssistantInvolvementId,
   rating: number,

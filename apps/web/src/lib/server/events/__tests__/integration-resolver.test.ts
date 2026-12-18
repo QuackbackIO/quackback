@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { buildIntegrationTargets, type CachedMapping } from '../resolvers/integration.resolver'
+import {
+  buildIntegrationTargets,
+  integrationResolver,
+  type CachedMapping,
+} from '../resolvers/integration.resolver'
+import { boardIdsFromEvent } from '../resolvers/webhook.resolver'
+import type { DomainEvent } from '../envelope'
+import { STATUS_NOTICE_EVENT_TYPES } from '@/lib/server/integrations/chat-status-notice'
 function mapping(over: Partial<CachedMapping> = {}): CachedMapping {
   return {
     eventType: 'post.created',
@@ -60,5 +67,23 @@ describe('integration routing', () => {
     expect(
       buildIntegrationTargets([mapping({ eventType: 'comment.created' })], 'post.created', [])
     ).toHaveLength(0)
+  })
+})
+
+describe('status page events', () => {
+  it.each(STATUS_NOTICE_EVENT_TYPES)('%s can be routed to a chat channel', (type) => {
+    expect(integrationResolver.interestedIn(type)).toBe(true)
+    expect(buildIntegrationTargets([mapping({ eventType: type })], type, [])).toHaveLength(1)
+  })
+
+  it('reach a channel with a board filter, since they carry no board', () => {
+    const event = {
+      type: 'status.incident_created',
+      payload: { incident: { id: 'status_incident_1', componentIds: [] } },
+    } as unknown as DomainEvent
+    const boardIds = boardIdsFromEvent(event)
+    expect(boardIds).toEqual([])
+    const m = mapping({ eventType: 'status.incident_created', filters: { boardIds: ['board_a'] } })
+    expect(buildIntegrationTargets([m], 'status.incident_created', boardIds)).toHaveLength(1)
   })
 })

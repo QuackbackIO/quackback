@@ -23,7 +23,7 @@
  *
  * A job that finds the allowance used up does not translate and does not fail.
  * It parks a pending row (`paused: true`) that runs when the allowance window
- * ends, one row per article and locale per window. The hourly resume sweep
+ * ends, one row per article or changelog entry and locale per window. The hourly resume sweep
  * releases parked rows early once allowance is back, for example after an
  * upgrade (`help-center-translate-resume.ts`). The parked rows are also what
  * the editor reads to show an item as paused.
@@ -34,6 +34,10 @@ import { enqueueJob, type ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { TerminalJobError } from '@/lib/server/jobs/definitions'
 import { logger } from '@/lib/server/logger'
 import type { KbArticleId } from '@quackback/ids'
+import {
+  runChangelogDraft,
+  type ChangelogDraftJob,
+} from '@/lib/server/domains/changelog/changelog-upkeep'
 import {
   translateArticleForLocale,
   type ParkedTranslationGuard,
@@ -61,19 +65,23 @@ export { HELP_CENTER_TRANSLATE_QUEUE }
 /** Attempts per translate job, shared with the resume sweep. */
 export const TRANSLATE_JOB_ATTEMPTS = 3
 
-export async function enqueueHelpCenterTranslateJob(data: HelpCenterTranslateJob): Promise<void> {
+export async function enqueueHelpCenterTranslateJob(
+  data: HelpCenterTranslateJob,
+  opts: { dedupeKey?: string } = {}
+): Promise<void> {
   await enqueueJob({
     queue: HELP_CENTER_TRANSLATE_QUEUE,
     payload: { ...data },
+    dedupeKey: opts.dedupeKey ?? null,
     // Was BullMQ's `attempts: 3` with exponential backoff from 5s; the
     // definition carries the same numbers.
     maxAttempts: TRANSLATE_JOB_ATTEMPTS,
   })
 }
 
-/** Translate one article into one locale. */
+/** Translate one article, or draft one changelog entry, into one locale. */
 export async function runHelpCenterTranslate(job: ClaimedJob): Promise<void> {
-  const data = job.payload as unknown as HelpCenterTranslateJob
+  const data = job.payload as unknown as HelpCenterTranslateJob | ChangelogDraftJob
   switch (data.type) {
     case 'translate-article': {
       // The baseline a park would protect is read before anything else, so
@@ -89,6 +97,8 @@ export async function runHelpCenterTranslate(job: ClaimedJob): Promise<void> {
       }
       return
     }
+    case 'translate-changelog':
+      return runChangelogDraft(data, job.jobId)
     default:
       // Retrying cannot turn an unknown type into a known one.
       log.error({ type: (data as { type: string }).type }, 'unknown help-center-translate job type')

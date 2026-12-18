@@ -4,6 +4,7 @@ import {
   getToolSpecByName,
   makeAssistantToolContext,
   resolveToolSpecs,
+  SEARCH_BUDGET_PER_TURN,
   type AssistantToolSpec,
 } from '../assistant.toolspec'
 
@@ -113,6 +114,34 @@ describe('search spec', () => {
   })
 })
 
+describe('search budget note', () => {
+  const spec = ASSISTANT_TOOL_SPECS.search
+  const spent = (handoffEnabled: boolean) => {
+    const context = makeAssistantToolContext({
+      db: {} as never,
+      assistantPrincipalId: 'principal_assistant' as never,
+      audience: 'public',
+      conversationId: 'conversation_1' as never,
+      handoffEnabled,
+    })
+    context.ledger.searchCalls = SEARCH_BUDGET_PER_TURN
+    return spec.execute({ query: 'refund policy' } as never, context)
+  }
+
+  it('offers a person once the budget is spent while handoff is on', async () => {
+    await expect(spent(true)).resolves.toMatchObject({
+      results: [],
+      note: expect.stringContaining('offer to connect a human'),
+    })
+  })
+
+  it('never suggests a person when handoff is off', async () => {
+    const result = (await spent(false)) as { note: string }
+    expect(result.note).toContain('say you do not know')
+    expect(result.note).not.toContain('human')
+  })
+})
+
 describe('handoff_to_human spec', () => {
   const spec = ASSISTANT_TOOL_SPECS.handoff_to_human
   const packet = {
@@ -183,5 +212,16 @@ describe('resolveToolSpecs', () => {
   it('looks up tools only from the static registry', () => {
     expect(getToolSpecByName('end_conversation')).toBe(ASSISTANT_TOOL_SPECS.end_conversation)
     expect(getToolSpecByName('unknown_tool')).toBeNull()
+  })
+})
+
+describe('report_inability reasons', () => {
+  it('accepts out_of_scope, the reason a declined unrelated request is recorded under', async () => {
+    const { reportInabilityTool } = await import('../assistant.toolspec')
+    const schema = reportInabilityTool.inputSchema as {
+      safeParse: (value: unknown) => { success: boolean }
+    }
+    expect(schema.safeParse({ reason: 'out_of_scope' }).success).toBe(true)
+    expect(schema.safeParse({ reason: 'not_a_reason' }).success).toBe(false)
   })
 })

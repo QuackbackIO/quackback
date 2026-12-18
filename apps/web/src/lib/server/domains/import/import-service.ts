@@ -39,11 +39,22 @@ import {
 } from './import-board-guard'
 import type { ImportInput, ImportResult, ImportRowError, ImportVoterRecord } from './types'
 import { ImportUserResolver } from './user-resolver'
-import { BATCH_SIZE, IMPORT_LINK_TYPE, loadRowContext, resolveRows } from './import-row-resolver'
+import {
+  BATCH_SIZE,
+  IMPORT_LINK_TYPE,
+  loadRowContext,
+  prepareRows,
+  resolveAuthors,
+  type ResolvedRow,
+} from './import-row-resolver'
+import {
+  replaceImportedPosts,
+  VOTE_SOURCE_TYPE,
+  type PostReplacement,
+  type ResolvedVoter,
+} from './import-post-replacements'
 import { assertImportWithinPlanLimits } from './import-plan-limits'
-
-/** integration_type/sourceType tag on post_votes rows this pipeline creates. */
-const VOTE_SOURCE_TYPE = 'import'
+import { queuePostLanguageBackfill } from '@/lib/server/domains/posts/post-language.queue'
 
 // Constants
 export const MAX_ERRORS = 100
@@ -115,9 +126,8 @@ export function validateImportInput(
  * matches a prior import's post_external_links row are UPDATED in place
  * instead of creating a duplicate (§I2 idempotence).
  *
- * Note: This implementation is compatible with HTTP drivers which do NOT
- * support interactive transactions. We pre-generate all IDs using TypeIDs (UUIDv7)
- * and build all insert data upfront before executing sequential inserts.
+ * New records use pre-generated IDs. Replacements run in short transactions
+ * so a failed vote or tag insert cannot leave a batch without its old rows.
  */
 export async function processBatch(
   rows: Record<string, string>[],
@@ -142,16 +152,20 @@ export async function processBatch(
   const statusesToCreate = new Map<string, string>()
   const boardsToCreate = new Map<string, string>()
 
-  const { validRows, errors, skipped } = await resolveRows(
+  const {
+    validRows: prepared,
+    errors,
+    skipped,
+  } = prepareRows(
     rows,
     defaultBoardId,
     startIndex,
-    userResolver,
     ctx,
     tagsToCreate,
     statusesToCreate,
     boardsToCreate
   )
+  const validRows = await resolveAuthors(prepared, userResolver)
   result.errors = errors
   result.skipped = skipped
 
@@ -217,17 +231,27 @@ export async function processBatch(
           ),
         })
       : []
-  const existingBySourceId = new Map(existingLinks.map((l) => [l.externalId, l.postId]))
+  const postBySourceId = new Map(existingLinks.map((l) => [l.externalId, l.postId]))
 
-  const toInsert = validRows.filter(
-    ({ row }) => !row.sourceId || !existingBySourceId.has(row.sourceId)
-  )
-  const toUpdate = validRows.filter(
-    ({ row }) => row.sourceId && existingBySourceId.has(row.sourceId)
-  )
+  // Reserve an ID on the first occurrence so repeats in the same batch
+  // use the same ordered replacements as repeats in a later batch.
+  const toInsert: ResolvedRow[] = []
+  const toUpdate: ResolvedRow[] = []
+  const newPostIds: PostId[] = []
+  for (const entry of validRows) {
+    const { sourceId } = entry.row
+    if (sourceId && postBySourceId.has(sourceId)) {
+      toUpdate.push(entry)
+      continue
+    }
+    const postId = createId('post')
+    toInsert.push(entry)
+    newPostIds.push(postId)
+    if (sourceId) postBySourceId.set(sourceId, postId)
+  }
 
   // A post already on a read-only board keeps its content and votes.
-  await refuseUpdatesOnClosedBoards(toUpdate, existingBySourceId, ctx, closed, result)
+  await refuseUpdatesOnClosedBoards(toUpdate, postBySourceId, ctx, closed, result)
 
   // Pre-generate IDs for all new tags (no interactive transaction)
   const tagsToCreateArray = Array.from(tagsToCreate)
@@ -242,21 +266,22 @@ export async function processBatch(
     tagMap.set(newTag.name.toLowerCase(), { id: newTag.id })
   }
 
-  // Pre-generate IDs for genuinely new posts only.
-  const newPostIds = toInsert.map(() => createId('post'))
-
   // Real per-row voters (§I3): resolve each voter to a principal BEFORE the
   // flush below so their user+member rows land in the same batch insert.
   // Rows whose source_id has no entry here fall back to vote-count backfill.
-  const votersBySourceId = new Map<string, { principalId: PrincipalId; createdAt: Date | null }[]>()
+  const votersBySourceId = new Map<string, ResolvedVoter[]>()
   if (voters) {
     // Only rows that will be written: a refused row creates no one.
-    for (const { row } of [...toInsert, ...toUpdate]) {
+    const writableRows = [...toInsert, ...toUpdate]
+    await userResolver.preload(
+      writableRows.flatMap(({ row }) => (row.sourceId ? (voters[row.sourceId] ?? []) : []))
+    )
+    for (const { row } of writableRows) {
       if (!row.sourceId) continue
       const rowVoters = voters[row.sourceId]
       if (!rowVoters?.length) continue
       const seen = new Set<PrincipalId>()
-      const resolved: { principalId: PrincipalId; createdAt: Date | null }[] = []
+      const resolved: ResolvedVoter[] = []
       for (const voter of rowVoters) {
         if (!voter.email?.trim() && !voter.name?.trim()) continue
         const principalId = await userResolver.resolve(voter.email, voter.name ?? null)
@@ -353,58 +378,25 @@ export async function processBatch(
     await db.insert(postVotes).values(postVotesToInsert).onConflictDoNothing()
   }
 
-  // Update rows matched by source_id: re-import overwrites content/status/
-  // votes and replaces the tag set (including the batch tag) rather than
-  // creating a duplicate post. A blank status or vote_count cell keeps what
-  // the post has; only a value in the row overwrites it.
+  // UPDATE FROM needs one source row per post. Flush before a repeated
+  // target so later CSV rows still see changes made by earlier ones,
+  // including a blank cell that should preserve an earlier explicit value.
+  const updates = new Map<PostId, PostReplacement>()
   for (const { row } of toUpdate) {
-    const postId = existingBySourceId.get(row.sourceId!)!
-    const rowVoters = row.sourceId ? votersBySourceId.get(row.sourceId) : undefined
-    const voteCount = rowVoters ? rowVoters.length : row.voteCount
-    await db
-      .update(posts)
-      .set({
-        title: row.title,
-        content: row.content,
-        ...(row.statusGiven && { statusId: row.statusId }),
-        ...(voteCount !== null && { voteCount }),
-        updatedAt: new Date(),
-      })
-      .where(eq(posts.id, postId))
-
-    if (rowVoters) {
-      // Replace this post's prior import-sourced votes with the fresh set —
-      // mirrors the tag-replacement behavior below rather than accumulating.
-      await db
-        .delete(postVotes)
-        .where(and(eq(postVotes.postId, postId), eq(postVotes.sourceType, VOTE_SOURCE_TYPE)))
-      if (rowVoters.length > 0) {
-        await db
-          .insert(postVotes)
-          .values(
-            rowVoters.map((voter) => ({
-              id: createId('post_vote'),
-              postId,
-              principalId: voter.principalId,
-              sourceType: VOTE_SOURCE_TYPE,
-              createdAt: voter.createdAt ?? row.createdAt,
-            }))
-          )
-          .onConflictDoNothing()
-      }
+    const postId = postBySourceId.get(row.sourceId!)!
+    if (updates.has(postId)) {
+      await replaceImportedPosts(updates)
+      updates.clear()
     }
-
-    await db.delete(postTagAssignments).where(eq(postTagAssignments.postId, postId))
-    const updateTagRows: { postId: PostId; tagId: PostTagId }[] = []
+    const tagIds: PostTagId[] = []
     for (const tagName of row.tagNames) {
       const tag = tagMap.get(tagName.toLowerCase())
-      if (tag) updateTagRows.push({ postId, tagId: tag.id })
+      if (tag) tagIds.push(tag.id)
     }
-    if (batchTagId) updateTagRows.push({ postId, tagId: batchTagId })
-    if (updateTagRows.length > 0) {
-      await db.insert(postTagAssignments).values(updateTagRows).onConflictDoNothing()
-    }
+    if (batchTagId) tagIds.push(batchTagId)
+    updates.set(postId, { row, tagIds, voters: votersBySourceId.get(row.sourceId!) })
   }
+  if (updates.size) await replaceImportedPosts(updates)
   result.updated = toUpdate.length
 
   return result
@@ -461,6 +453,8 @@ export async function processImport(data: ImportInput): Promise<ImportResult> {
     )
     result = mergeResults(result, batchResult)
   }
+  // Name the new and rewritten posts' languages on the worker.
+  if (result.imported + result.updated > 0) await queuePostLanguageBackfill()
 
   return result
 }

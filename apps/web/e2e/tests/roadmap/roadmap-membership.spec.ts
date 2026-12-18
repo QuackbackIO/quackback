@@ -8,7 +8,7 @@
  * Date roadmaps here are filtered to the test's own board, so their periods
  * come from the test's posts alone.
  */
-import type { Locator, Page } from '@playwright/test'
+import type { Locator } from '@playwright/test'
 import { toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
@@ -18,8 +18,13 @@ import { callServerFn, personApi } from '../../support/server-fns'
 import { waitForHydration } from '../../utils/helpers'
 import { mintCustomer, portalContext } from '../../support/widget-portal'
 import { deliveriesOf, bodyOf, hooksApi, subscribe, unsubscribe } from '../../support/webhooks'
+import { runOutHold } from '../../product/status-hold'
+import { clickUntil } from '../../product/feedback-portal'
 import {
+  adminCard,
+  adminColumn,
   column,
+  dragCard as drag,
   monYear,
   monthFromNow,
   retireRoadmaps,
@@ -33,38 +38,8 @@ test.afterEach(async () => {
   await retireRoadmaps()
 })
 
-/** An admin board column, by its title. */
-function adminColumn(page: Page, title: string): Locator {
-  return page
-    .locator('main')
-    .getByText(title, { exact: true })
-    .locator('xpath=ancestor::div[contains(@class,"rounded-xl")][1]')
-}
-
-function adminCard(scope: Locator | Page, title: string): Locator {
-  return scope.locator('[aria-roledescription="draggable"]').filter({ hasText: title })
-}
-
 function adminTotal(col: Locator): Locator {
   return col.locator(':scope > div').first().locator(':scope > span')
-}
-
-/** Drag a card onto a column with the mouse (dnd-kit starts after 8px). */
-async function drag(page: Page, card: Locator, target: Locator): Promise<void> {
-  await card.scrollIntoViewIfNeeded()
-  // A drag before hydration only selects text.
-  await waitForHydration(card)
-  const from = await card.boundingBox()
-  if (!from) throw new Error('card has no box')
-  const fx = from.x + from.width / 2
-  const fy = from.y + from.height / 2
-  await page.mouse.move(fx, fy)
-  await page.mouse.down()
-  await page.mouse.move(fx + 15, fy + 15, { steps: 5 })
-  const to = await target.boundingBox()
-  if (!to) throw new Error('column has no box')
-  await page.mouse.move(to.x + to.width / 2, to.y + Math.min(80, to.height / 2), { steps: 15 })
-  await page.mouse.up()
 }
 
 async function etaOf(postId: string): Promise<string | null> {
@@ -142,8 +117,12 @@ test(
 
     const admin = await asPerson('admin')
     await admin.goto(`/b/${board.slug}/posts/${post.id}`)
-    await admin.getByRole('button', { name: monYear(eta) }).click()
-    await admin.getByRole('button', { name: 'Clear ETA' }).click()
+    // A click before hydration lands on inert HTML: click until the picker opens.
+    const clear = admin.getByRole('button', { name: 'Clear ETA' })
+    await clickUntil(admin.getByRole('button', { name: monYear(eta) }), async () => {
+      await expect(clear).toBeVisible({ timeout: 1_500 })
+    })
+    await clear.click()
     const toast = admin.locator('[data-sonner-toast]').filter({ hasText: 'ETA cleared' })
     await expect(toast).toBeVisible()
     await expect.poll(() => etaOf(post.id)).toBeNull()
@@ -339,10 +318,15 @@ test(
             ).length
         )
         .toBe(1)
-      const mail = await waitForMail({ to: voter.email, subject: 'A post you follow is now' })
-      expect(mail.HTML).toContain(post.title)
+      // Webhooks hear of the move at once; the voter once the 30-second hold
+      // (the drag toast's window) runs out.
       const [delivery] = await deliveriesOf(marker, 'post.status_changed', post.id)
       expect(bodyOf(delivery).type).toBe('post.status_changed')
+      const api = await personApi(playwright, 'admin')
+      expect(await runOutHold(api, post.id)).toBe(1)
+      await api.dispose()
+      const mail = await waitForMail({ to: voter.email, subject: 'A post you follow is now' })
+      expect(mail.HTML).toContain(post.title)
     } finally {
       await unsubscribe(hooks, hook)
       await hooks.dispose()
@@ -605,6 +589,10 @@ test(
     await expect(modal.getByRole('button', { name: 'Set ETA' })).toBeVisible()
     await modal.getByRole('button', { name: planned.name }).click()
     await admin.getByRole('button', { name: building.name, exact: true }).click()
+    // The pick opens the Change status dialog; confirming it makes the change.
+    const confirm = admin.getByRole('dialog', { name: /^Change status/ })
+    await confirm.getByRole('button', { name: 'Change status', exact: true }).click()
+    await expect(confirm).toBeHidden({ timeout: 15_000 })
     await expect.poll(() => statusOf(post.id)).toBe(toUuid(building.id as `post_status_${string}`))
 
     await admin.keyboard.press('Escape')

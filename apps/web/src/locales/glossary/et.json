@@ -1,0 +1,896 @@
+[
+  {
+    "en": "post (feedback item)",
+    "et": "postitus",
+    "note": "Plural postitused. \"New post\" = \"Uus postitus\". Never \"sõnum\" (sõnum = message)."
+  },
+  {
+    "en": "post (verb, submit)",
+    "et": "postita",
+    "note": "Button \"Post\" = \"Postita\". \"Posted\" = \"Postitatud\". \"Posting…\" = \"Postitamine…\"."
+  },
+  {
+    "en": "feedback",
+    "et": "tagasiside",
+    "note": "Uncountable. \"Give feedback\" = \"Jaga tagasisidet\". Area name \"Tagasiside\"."
+  },
+  {
+    "en": "board",
+    "et": "tahvel",
+    "note": "Feedback board. Plural tahvlid. \"In board {board}\" = \"tahvlil {board}\"."
+  },
+  {
+    "en": "roadmap",
+    "et": "teekaart",
+    "note": "Area name \"Teekaart\"."
+  },
+  {
+    "en": "changelog",
+    "et": "muudatuste logi",
+    "note": "Area and nav name \"Muudatuste logi\". \"What's new\" = \"Mis on uut\"."
+  },
+  {
+    "en": "changelog entry",
+    "et": "kanne",
+    "note": "\"New entry\" = \"Uus kanne\". Full form \"muudatuste logi kanne\" only when context is unclear."
+  },
+  {
+    "en": "release notes",
+    "et": "väljalaskemärkmed"
+  },
+  {
+    "en": "help center",
+    "et": "abikeskus",
+    "note": "Same for \"Help Center\". One word."
+  },
+  {
+    "en": "article",
+    "et": "artikkel",
+    "note": "Plural artiklid."
+  },
+  {
+    "en": "collection",
+    "et": "kogumik",
+    "note": "Help center collection."
+  },
+  {
+    "en": "category",
+    "et": "kategooria"
+  },
+  {
+    "en": "portal",
+    "et": "portaal",
+    "note": "\"Customer portal\" = \"kliendiportaal\". \"Feedback portal\" = \"tagasisideportaal\"."
+  },
+  {
+    "en": "inbox",
+    "et": "postkast",
+    "note": "Nav label \"Postkast\". \"Support inbox\" = \"klienditoe postkast\"."
+  },
+  {
+    "en": "conversation",
+    "et": "vestlus",
+    "note": "Plural vestlused."
+  },
+  {
+    "en": "message",
+    "et": "sõnum"
+  },
+  {
+    "en": "ticket",
+    "et": "pöördumine",
+    "note": "Support ticket. Never \"pilet\" or \"tiket\". \"Ticket type\" = \"pöördumise tüüp\". \"Ticket stage\" = \"pöördumise etapp\"."
+  },
+  {
+    "en": "requester",
+    "et": "pöörduja",
+    "note": "Person who opened a ticket."
+  },
+  {
+    "en": "teammate",
+    "et": "meeskonnaliige",
+    "note": "A person on the workspace team. Plural meeskonnaliikmed."
+  },
+  {
+    "en": "team",
+    "et": "meeskond",
+    "note": "\"Team only\" = \"Ainult meeskonnale\"."
+  },
+  {
+    "en": "agent (human support person)",
+    "et": "teenindaja",
+    "note": "Only when it means a person. Check the key: automation.* and AI contexts mean the AI agent."
+  },
+  {
+    "en": "agent (AI)",
+    "et": "agent",
+    "note": "\"AI agent\" = \"AI-agent\". Inflects agendi, agenti."
+  },
+  {
+    "en": "assistant",
+    "et": "assistent",
+    "note": "\"AI assistant\" = \"AI-assistent\"."
+  },
+  {
+    "en": "copilot",
+    "et": "Copilot",
+    "note": "Feature name, stays English with a capital. Inflects with a hyphen-free ending: \"Copilotiga\", \"Copiloti\"."
+  },
+  {
+    "en": "Quackback AI",
+    "et": "Quackback AI",
+    "note": "Product name, never translated or inflected inside; restructure (\"Quackback AI kasutab…\", \"assistent Quackback AI\")."
+  },
+  {
+    "en": "AI",
+    "et": "AI",
+    "note": "Kept as AI (read \"ai\"). Compounds with a hyphen: \"AI-mudel\", \"AI-vastus\", \"AI-ülevaated\". Inflects AI, AI-d, AI-ga. Do not mix with \"tehisintellekt\" or \"tehisaru\"."
+  },
+  {
+    "en": "knowledge",
+    "et": "teadmised",
+    "note": "AI knowledge sources, plural. \"Knowledge base\" = \"teadmusbaas\"."
+  },
+  {
+    "en": "guidance",
+    "et": "juhised",
+    "note": "AI agent tab \"Juhised\"."
+  },
+  {
+    "en": "procedure",
+    "et": "protseduur",
+    "note": "Step-by-step routine the AI agent follows."
+  },
+  {
+    "en": "snippet (saved answer text)",
+    "et": "tekstilõik",
+    "note": "Reusable text for AI and replies. \"Code snippet\" (install code) = \"koodijupp\"."
+  },
+  {
+    "en": "macro",
+    "et": "makro",
+    "note": "Saved reply with actions."
+  },
+  {
+    "en": "source",
+    "et": "allikas",
+    "note": "Plural allikad."
+  },
+  {
+    "en": "handoff",
+    "et": "üleandmine",
+    "note": "AI to human. \"Hand off to a teammate\" = \"Anna meeskonnaliikmele üle\"."
+  },
+  {
+    "en": "escalate",
+    "et": "suuna edasi",
+    "note": "Noun \"edasisuunamine\". Avoid \"eskaleeri\"."
+  },
+  {
+    "en": "workspace",
+    "et": "tööruum",
+    "note": "Plural tööruumid."
+  },
+  {
+    "en": "contact (CRM record)",
+    "et": "kontakt"
+  },
+  {
+    "en": "company",
+    "et": "ettevõte",
+    "note": "Plural ettevõtted."
+  },
+  {
+    "en": "person / people",
+    "et": "isik / inimesed",
+    "note": "\"People\" nav = \"Inimesed\"."
+  },
+  {
+    "en": "user",
+    "et": "kasutaja"
+  },
+  {
+    "en": "visitor",
+    "et": "külastaja"
+  },
+  {
+    "en": "customer",
+    "et": "klient",
+    "note": "Plural kliendid."
+  },
+  {
+    "en": "lead",
+    "et": "müügivihje",
+    "note": "CRM lead. Never \"liid\"."
+  },
+  {
+    "en": "member",
+    "et": "liige"
+  },
+  {
+    "en": "owner (workspace)",
+    "et": "omanik",
+    "note": "Role name \"Omanik\"."
+  },
+  {
+    "en": "owner (of a post)",
+    "et": "omanik",
+    "note": "Post owner on the team. Distinct from assignee (vastutaja)."
+  },
+  {
+    "en": "admin (role)",
+    "et": "administraator",
+    "note": "Role label \"Administraator\". \"Admin app\" = \"halduskeskkond\"."
+  },
+  {
+    "en": "role",
+    "et": "roll"
+  },
+  {
+    "en": "permission",
+    "et": "õigus",
+    "note": "Plural õigused. \"Permissions\" = \"Õigused\"."
+  },
+  {
+    "en": "invite",
+    "et": "kutsu / kutse",
+    "note": "Verb \"kutsu\", noun \"kutse\". \"Invite teammates\" = \"Kutsu meeskonnaliikmeid\"."
+  },
+  {
+    "en": "seat",
+    "et": "kasutajakoht",
+    "note": "Billing seat."
+  },
+  {
+    "en": "plan (billing)",
+    "et": "pakett",
+    "note": "\"Upgrade plan\" = \"Muuda paketti\"."
+  },
+  {
+    "en": "billing",
+    "et": "arveldus"
+  },
+  {
+    "en": "segment",
+    "et": "segment"
+  },
+  {
+    "en": "tag",
+    "et": "silt",
+    "note": "Plural sildid. \"Add tag\" = \"Lisa silt\"."
+  },
+  {
+    "en": "label",
+    "et": "märgis",
+    "note": "Distinct from tag (silt). Changelog and inbox labels."
+  },
+  {
+    "en": "status",
+    "et": "olek",
+    "note": "\"Status\" column = \"Olek\". Status names a workspace wrote stay as written."
+  },
+  {
+    "en": "status page",
+    "et": "olekuleht"
+  },
+  {
+    "en": "workflow",
+    "et": "töövoog",
+    "note": "Plural töövood."
+  },
+  {
+    "en": "trigger",
+    "et": "käivitaja",
+    "note": "Workflow trigger. Verb \"trigger\" = \"käivitab\"."
+  },
+  {
+    "en": "condition",
+    "et": "tingimus"
+  },
+  {
+    "en": "action",
+    "et": "toiming",
+    "note": "Workflow or bulk action."
+  },
+  {
+    "en": "branch",
+    "et": "haru",
+    "note": "Workflow branch."
+  },
+  {
+    "en": "step / block",
+    "et": "samm / plokk"
+  },
+  {
+    "en": "run (workflow run)",
+    "et": "käivitus",
+    "note": "\"Runs\" = \"Käivitused\"."
+  },
+  {
+    "en": "template",
+    "et": "mall",
+    "note": "Plural mallid."
+  },
+  {
+    "en": "rule",
+    "et": "reegel"
+  },
+  {
+    "en": "audience",
+    "et": "sihtrühm"
+  },
+  {
+    "en": "attribute",
+    "et": "atribuut"
+  },
+  {
+    "en": "custom field",
+    "et": "kohandatud väli"
+  },
+  {
+    "en": "property",
+    "et": "omadus",
+    "note": "Plural omadused."
+  },
+  {
+    "en": "priority",
+    "et": "prioriteet"
+  },
+  {
+    "en": "urgent",
+    "et": "kiireloomuline"
+  },
+  {
+    "en": "due date",
+    "et": "tähtaeg"
+  },
+  {
+    "en": "ETA",
+    "et": "eeldatav aeg",
+    "note": "Roadmap delivery estimate."
+  },
+  {
+    "en": "SLA",
+    "et": "SLA",
+    "note": "\"SLA breached\" = \"SLA ületatud\"."
+  },
+  {
+    "en": "CSAT",
+    "et": "CSAT"
+  },
+  {
+    "en": "satisfaction rating",
+    "et": "rahuloluhinnang"
+  },
+  {
+    "en": "rating",
+    "et": "hinnang"
+  },
+  {
+    "en": "upvote / vote (noun)",
+    "et": "hääl",
+    "note": "\"{count} votes\" = \"# häält\" (partitive singular)."
+  },
+  {
+    "en": "upvote / vote (verb)",
+    "et": "hääleta",
+    "note": "\"Voted\" = \"Hääletatud\". \"Remove vote\" = \"Võta hääl tagasi\"."
+  },
+  {
+    "en": "subscriber",
+    "et": "tellija",
+    "note": "Status page and changelog subscribers."
+  },
+  {
+    "en": "subscribe",
+    "et": "telli",
+    "note": "\"Subscribed\" = \"Tellitud\"."
+  },
+  {
+    "en": "unsubscribe",
+    "et": "loobu tellimusest",
+    "note": "Short label \"Loobu\"."
+  },
+  {
+    "en": "follow",
+    "et": "jälgi",
+    "note": "\"Following\" = \"Jälgid\"."
+  },
+  {
+    "en": "notification",
+    "et": "teavitus",
+    "note": "Plural teavitused."
+  },
+  {
+    "en": "comment",
+    "et": "kommentaar",
+    "note": "Verb \"kommenteeri\"."
+  },
+  {
+    "en": "reply",
+    "et": "vastus / vasta",
+    "note": "Noun vastus, button \"Vasta\"."
+  },
+  {
+    "en": "mention",
+    "et": "mainimine",
+    "note": "Verb \"maini\"."
+  },
+  {
+    "en": "note / internal note",
+    "et": "märge / sisemine märge",
+    "note": "Team-only note in a conversation."
+  },
+  {
+    "en": "reaction",
+    "et": "reaktsioon"
+  },
+  {
+    "en": "pin",
+    "et": "kinnita",
+    "note": "\"Pinned\" = \"Kinnitatud\". Distinct from approve."
+  },
+  {
+    "en": "merge",
+    "et": "ühenda",
+    "note": "\"Merged into {title}\" = \"Ühendatud postitusega {title}\"."
+  },
+  {
+    "en": "duplicate",
+    "et": "duplikaat"
+  },
+  {
+    "en": "suggestion",
+    "et": "soovitus",
+    "note": "AI suggestions too."
+  },
+  {
+    "en": "idea",
+    "et": "idee"
+  },
+  {
+    "en": "feature request",
+    "et": "funktsioonisoov"
+  },
+  {
+    "en": "bug",
+    "et": "viga"
+  },
+  {
+    "en": "moderation",
+    "et": "modereerimine"
+  },
+  {
+    "en": "spam",
+    "et": "rämpspost",
+    "note": "\"Mark as spam\" = \"Märgi rämpspostiks\"."
+  },
+  {
+    "en": "block (a person)",
+    "et": "blokeeri"
+  },
+  {
+    "en": "approve",
+    "et": "kiida heaks",
+    "note": "\"Approved\" = \"Heaks kiidetud\"."
+  },
+  {
+    "en": "reject",
+    "et": "lükka tagasi",
+    "note": "\"Rejected\" = \"Tagasi lükatud\"."
+  },
+  {
+    "en": "pending",
+    "et": "ootel"
+  },
+  {
+    "en": "draft",
+    "et": "mustand"
+  },
+  {
+    "en": "publish",
+    "et": "avalda",
+    "note": "\"Published\" = \"Avaldatud\"."
+  },
+  {
+    "en": "schedule",
+    "et": "ajasta",
+    "note": "\"Scheduled\" = \"Ajastatud\". \"Scheduled maintenance\" = \"Plaaniline hooldus\"."
+  },
+  {
+    "en": "archive",
+    "et": "arhiveeri",
+    "note": "\"Archived\" = \"Arhiveeritud\"."
+  },
+  {
+    "en": "snooze",
+    "et": "lükka edasi",
+    "note": "\"Snoozed\" = \"Edasi lükatud\". \"Snooze until…\" = \"Lükka edasi kuni…\"."
+  },
+  {
+    "en": "assign",
+    "et": "määra",
+    "note": "\"Assign to me\" = \"Määra mulle\"."
+  },
+  {
+    "en": "assignee",
+    "et": "vastutaja",
+    "note": "\"Assigned to {name}\" = \"Vastutaja: {name}\". \"Unassigned\" = \"Määramata\"."
+  },
+  {
+    "en": "open / closed (state)",
+    "et": "avatud / suletud"
+  },
+  {
+    "en": "resolved",
+    "et": "lahendatud",
+    "note": "Verb \"lahenda\"."
+  },
+  {
+    "en": "reopen",
+    "et": "ava uuesti"
+  },
+  {
+    "en": "in progress",
+    "et": "töös",
+    "note": "Roadmap status."
+  },
+  {
+    "en": "planned",
+    "et": "plaanitud"
+  },
+  {
+    "en": "under review",
+    "et": "ülevaatlusel"
+  },
+  {
+    "en": "completed",
+    "et": "valmis",
+    "note": "Status. \"Complete\" (verb) = \"lõpeta\"."
+  },
+  {
+    "en": "queue",
+    "et": "järjekord",
+    "note": "\"Queued\" = \"Järjekorras\"."
+  },
+  {
+    "en": "view (saved view)",
+    "et": "vaade"
+  },
+  {
+    "en": "views (count)",
+    "et": "vaatamised",
+    "note": "\"{count} views\" = \"# vaatamist\"."
+  },
+  {
+    "en": "filter",
+    "et": "filter / filtreeri",
+    "note": "Noun filter, verb filtreeri."
+  },
+  {
+    "en": "sort",
+    "et": "sordi",
+    "note": "\"Sort by\" = \"Sordi\"."
+  },
+  {
+    "en": "search",
+    "et": "otsi / otsing",
+    "note": "Button \"Otsi\", field \"Otsing\", placeholder \"Otsi…\"."
+  },
+  {
+    "en": "trending",
+    "et": "tõusvad",
+    "note": "Sort option."
+  },
+  {
+    "en": "top",
+    "et": "populaarseimad",
+    "note": "Sort option."
+  },
+  {
+    "en": "newest / oldest",
+    "et": "uusimad / vanimad"
+  },
+  {
+    "en": "channel",
+    "et": "kanal"
+  },
+  {
+    "en": "thread",
+    "et": "lõim"
+  },
+  {
+    "en": "attachment",
+    "et": "manus",
+    "note": "Plural manused."
+  },
+  {
+    "en": "file",
+    "et": "fail"
+  },
+  {
+    "en": "upload / download",
+    "et": "laadi üles / laadi alla"
+  },
+  {
+    "en": "import / export",
+    "et": "impordi / ekspordi",
+    "note": "Nouns import / eksport."
+  },
+  {
+    "en": "integration",
+    "et": "integratsioon"
+  },
+  {
+    "en": "API key",
+    "et": "API-võti"
+  },
+  {
+    "en": "webhook",
+    "et": "webhook",
+    "note": "Inflects webhooki, webhookid."
+  },
+  {
+    "en": "signing secret",
+    "et": "allkirjastamise saladus"
+  },
+  {
+    "en": "domain",
+    "et": "domeen",
+    "note": "\"Custom domain\" = \"oma domeen\"."
+  },
+  {
+    "en": "sender",
+    "et": "saatja"
+  },
+  {
+    "en": "brand",
+    "et": "bränd"
+  },
+  {
+    "en": "theme",
+    "et": "teema",
+    "note": "Light/dark and portal theme. \"Topic\" = \"valdkond\" (never teema)."
+  },
+  {
+    "en": "appearance",
+    "et": "välimus"
+  },
+  {
+    "en": "widget",
+    "et": "vidin",
+    "note": "The embeddable widget. \"Feedback widget\" = \"tagasisidevidin\"."
+  },
+  {
+    "en": "Messenger",
+    "et": "Messenger",
+    "note": "Product surface name, stays English. Inflects Messengeri, Messengeris."
+  },
+  {
+    "en": "launcher",
+    "et": "avamisnupp",
+    "note": "Messenger launcher button."
+  },
+  {
+    "en": "banner",
+    "et": "bänner"
+  },
+  {
+    "en": "announcement",
+    "et": "teadaanne"
+  },
+  {
+    "en": "tour",
+    "et": "tutvustus",
+    "note": "Product tour."
+  },
+  {
+    "en": "checklist",
+    "et": "kontroll-loend"
+  },
+  {
+    "en": "embed",
+    "et": "manusta",
+    "note": "\"Embed code\" = \"manustamiskood\"."
+  },
+  {
+    "en": "survey",
+    "et": "küsitlus"
+  },
+  {
+    "en": "office hours",
+    "et": "tööaeg",
+    "note": "\"Outside office hours\" = \"väljaspool tööaega\"."
+  },
+  {
+    "en": "online / away",
+    "et": "võrgus / eemal"
+  },
+  {
+    "en": "analytics",
+    "et": "analüütika"
+  },
+  {
+    "en": "dashboard",
+    "et": "töölaud",
+    "note": "\"Quackback dashboard\" = \"Quackbacki töölaud\"."
+  },
+  {
+    "en": "insights",
+    "et": "ülevaated",
+    "note": "\"AI insights\" = \"AI-ülevaated\"."
+  },
+  {
+    "en": "activity",
+    "et": "tegevused",
+    "note": "Activity feed. \"Recent activity\" = \"Viimased tegevused\"."
+  },
+  {
+    "en": "incident",
+    "et": "intsident",
+    "note": "Status page incident."
+  },
+  {
+    "en": "monitor",
+    "et": "monitor",
+    "note": "Status page uptime check. Plural monitorid. \"Monitoring\" = \"seire\"."
+  },
+  {
+    "en": "maintenance",
+    "et": "hooldus"
+  },
+  {
+    "en": "service (status page)",
+    "et": "teenus"
+  },
+  {
+    "en": "component",
+    "et": "komponent"
+  },
+  {
+    "en": "uptime",
+    "et": "saadavus",
+    "note": "\"{pct}% uptime\" = \"saadavus {pct}%\"."
+  },
+  {
+    "en": "outage",
+    "et": "katkestus",
+    "note": "\"Major outage\" = \"Ulatuslik katkestus\". \"Partial outage\" = \"Osaline katkestus\"."
+  },
+  {
+    "en": "operational",
+    "et": "töötab",
+    "note": "Service state."
+  },
+  {
+    "en": "degraded performance",
+    "et": "halvenenud jõudlus"
+  },
+  {
+    "en": "settings",
+    "et": "seaded"
+  },
+  {
+    "en": "general",
+    "et": "üldine",
+    "note": "Settings tab \"Üldine\"."
+  },
+  {
+    "en": "account",
+    "et": "konto"
+  },
+  {
+    "en": "profile",
+    "et": "profiil"
+  },
+  {
+    "en": "avatar",
+    "et": "profiilipilt"
+  },
+  {
+    "en": "language",
+    "et": "keel"
+  },
+  {
+    "en": "translation",
+    "et": "tõlge"
+  },
+  {
+    "en": "email",
+    "et": "e-post / e-kiri",
+    "note": "\"e-post\" for the channel and address (\"e-posti aadress\"), \"e-kiri\" for one message. Never \"meil\" or \"email\"."
+  },
+  {
+    "en": "password",
+    "et": "parool"
+  },
+  {
+    "en": "magic link",
+    "et": "sisselogimislink"
+  },
+  {
+    "en": "sign in / log in",
+    "et": "logi sisse",
+    "note": "\"Sign in to continue\" = \"Jätkamiseks logi sisse\". Noun \"sisselogimine\"."
+  },
+  {
+    "en": "sign out",
+    "et": "logi välja"
+  },
+  {
+    "en": "sign up",
+    "et": "loo konto",
+    "note": "Noun \"registreerumine\"."
+  },
+  {
+    "en": "single sign-on (SSO)",
+    "et": "ühekordne sisselogimine (SSO)",
+    "note": "Short label \"SSO\"."
+  },
+  {
+    "en": "anonymous",
+    "et": "anonüümne"
+  },
+  {
+    "en": "unnamed",
+    "et": "nimetu"
+  },
+  {
+    "en": "cancel",
+    "et": "tühista"
+  },
+  {
+    "en": "save / save changes",
+    "et": "salvesta / salvesta muudatused"
+  },
+  {
+    "en": "delete / remove",
+    "et": "kustuta / eemalda",
+    "note": "Delete destroys data; remove takes off a list or link."
+  },
+  {
+    "en": "edit",
+    "et": "muuda"
+  },
+  {
+    "en": "dismiss",
+    "et": "sulge",
+    "note": "For banners and notices. \"Dismiss suggestion\" = \"Jäta soovitus kõrvale\"."
+  },
+  {
+    "en": "undo",
+    "et": "võta tagasi"
+  },
+  {
+    "en": "try again / retry",
+    "et": "proovi uuesti"
+  },
+  {
+    "en": "load more",
+    "et": "laadi rohkem"
+  },
+  {
+    "en": "copy / copied",
+    "et": "kopeeri / kopeeritud"
+  },
+  {
+    "en": "done",
+    "et": "valmis"
+  },
+  {
+    "en": "back / next",
+    "et": "tagasi / edasi"
+  },
+  {
+    "en": "preview",
+    "et": "eelvaade"
+  },
+  {
+    "en": "optional",
+    "et": "valikuline"
+  },
+  {
+    "en": "required",
+    "et": "kohustuslik"
+  }
+]

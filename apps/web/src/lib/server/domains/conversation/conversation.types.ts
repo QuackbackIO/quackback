@@ -33,6 +33,9 @@ export interface SendVisitorMessageInput {
    *  error when invalid, stale, or a second reply to an already-answered
    *  block. */
   blockReply?: BlockReplyInput
+  /** The visitor's interface language (Messenger or portal), stored on a
+   *  conversation this message creates when it is a supported locale. */
+  visitorLocale?: string
 }
 
 export interface SendVisitorMessageResult {
@@ -48,4 +51,7 @@ export interface SendAgentMessageResult {
   // agent's own response — and the inbox-only message_updated broadcast to
   // other agents — carries translatedFrom (P2-D.1). Never handed to a visitor.
   message: AgentConversationMessageDTO
+  /** Set when this send repeated an attempt that was already stored: the
+   *  message is the first send's, and nothing was written or announced. */
+  alreadySent?: true
 }

@@ -150,16 +150,6 @@ async function loadAllowAnonymous(): Promise<boolean> {
   return workspaceAllowsAnonymous(settings?.portalConfig)
 }
 
-export const getPrincipalIdForUser = createServerFn({ method: 'GET' })
-  .validator(z.object({ userId: z.string() }))
-  .handler(async ({ data }): Promise<PrincipalId | null> => {
-    log.debug({ user_id: data.userId }, 'get principal id for user')
-    const record = await db.query.principal.findFirst({
-      where: eq(principalTable.userId, data.userId as UserId),
-    })
-    return record?.id ?? null
-  })
-
 export const fetchPortalData = createServerFn({ method: 'GET' })
   .validator(fetchPortalDataSchema)
   .handler(async ({ data }) => {

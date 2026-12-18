@@ -19,8 +19,13 @@ interface MintOptions {
    * {@link EMAIL_SIGNIN_TOKEN_PREFIX} so the verify side can refuse it once the
    * method is off. Every other link (invitations, recovery codes, the claim)
    * is a grant the workspace made, and verifies whatever the method says.
+   *
+   * `'recovery'` for the link a recovery code redeems for. Its token carries
+   * {@link RECOVERY_TOKEN_PREFIX} so the verify side lets it through for an
+   * address at a domain that requires SSO: recovery codes are the way in when
+   * the provider is unavailable.
    */
-  purpose?: 'email-signin'
+  purpose?: 'email-signin' | 'recovery'
 }
 
 /**
@@ -30,9 +35,22 @@ interface MintOptions {
  */
 const EMAIL_SIGNIN_TOKEN_PREFIX = 'es-'
 
+/** Marks a recovery-code link's token. Same properties as the mark above. */
+const RECOVERY_TOKEN_PREFIX = 'rc-'
+
+const TOKEN_PREFIX_BY_PURPOSE = {
+  'email-signin': EMAIL_SIGNIN_TOKEN_PREFIX,
+  recovery: RECOVERY_TOKEN_PREFIX,
+} as const
+
 /** Whether a magic-link token is one a person asked for by typing their address. */
 export function isEmailSigninToken(token: unknown): boolean {
   return typeof token === 'string' && token.startsWith(EMAIL_SIGNIN_TOKEN_PREFIX)
+}
+
+/** Whether a magic-link token is one a recovery code was redeemed for. */
+export function isRecoveryToken(token: unknown): boolean {
+  return typeof token === 'string' && token.startsWith(RECOVERY_TOKEN_PREFIX)
 }
 
 const DEFAULT_EXPIRES_IN_SECONDS = 10 * 60
@@ -45,7 +63,7 @@ const DEFAULT_EXPIRES_IN_SECONDS = 10 * 60
 const MAGIC_LINK_IDENTIFIER_PREFIX = 'magic-link:'
 
 /** The verification-row identifier for a bare magic-link token. */
-function magicLinkIdentifier(token: string): string {
+export function magicLinkIdentifier(token: string): string {
   return `${MAGIC_LINK_IDENTIFIER_PREFIX}${token}`
 }
 
@@ -92,7 +110,7 @@ export async function mintMagicLinkUrl(
 ): Promise<{ url: string; token: string; sealedAddress: string }> {
   const auth = await getAuth()
   const random = generateRandomString(32, 'a-z', 'A-Z')
-  const token = opts.purpose === 'email-signin' ? `${EMAIL_SIGNIN_TOKEN_PREFIX}${random}` : random
+  const token = opts.purpose ? `${TOKEN_PREFIX_BY_PURPOSE[opts.purpose]}${random}` : random
   const expiresInSeconds = opts.expiresInSeconds ?? DEFAULT_EXPIRES_IN_SECONDS
 
   // `$context` is a PromiseLike on the real BA instance; the test mock

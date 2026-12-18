@@ -18,11 +18,13 @@ import type {
 import type {
   ConversationUnresponsivePayload,
   EventActor,
+  EventAttachment,
   EventConversationData,
   EventConversationRef,
   EventData,
   EventMessageData,
   EventPostRef,
+  EventStatusChangeComment,
   EventTicketData,
   EventTicketMessageAttachment,
   EventTicketRef,
@@ -79,6 +81,7 @@ export interface PostCreatedInput {
   authorEmail?: string
   authorName?: string
   voteCount: number
+  attachments?: EventAttachment[]
 }
 
 export interface PostStatusChangedInput {
@@ -94,6 +97,7 @@ export interface CommentCreatedInput {
   authorEmail?: string
   authorName?: string
   isPrivate?: boolean
+  attachments?: EventAttachment[]
 }
 
 export interface CommentPostInput {
@@ -140,16 +144,38 @@ export async function dispatchPostCreated(
   })
 }
 
+/** What a status change tells its followers, beyond the move itself. */
+export interface StatusChangeNotice {
+  /** False: no follower is told (no email, no in-app notice). Default true. */
+  notifySubscribers?: boolean
+  /** The comment posted with the change, carried by its email and bell. */
+  comment?: EventStatusChangeComment
+  /**
+   * Followers are told by their own (held) notice, not by this event, which
+   * still reaches webhooks and integrations at once.
+   */
+  followersToldSeparately?: boolean
+}
+
 export async function dispatchPostStatusChanged(
   actor: EventActor,
   post: PostStatusChangedInput,
   previousStatus: string,
-  newStatus: string
+  newStatus: string,
+  notice: StatusChangeNotice = {}
 ): Promise<void> {
   await dispatchEvent({
     ...eventEnvelope(actor),
     type: 'post.status_changed',
-    data: { post, previousStatus, newStatus },
+    data: {
+      post,
+      previousStatus,
+      newStatus,
+      // Only a departure from the defaults is written, so today's payload is unchanged.
+      ...(notice.notifySubscribers === false ? { notifySubscribers: false } : {}),
+      ...(notice.comment ? { comment: notice.comment } : {}),
+      ...(notice.followersToldSeparately ? { followersToldSeparately: true } : {}),
+    },
   })
 }
 
@@ -177,12 +203,18 @@ export async function dispatchPostVoted(actor: EventActor, input: PostVotedInput
 export async function dispatchCommentCreated(
   actor: EventActor,
   comment: CommentCreatedInput,
-  post: CommentPostInput
+  post: CommentPostInput,
+  opts: { notifySubscribers?: boolean; postedWithStatusChange?: boolean } = {}
 ): Promise<void> {
   await dispatchEvent({
     ...eventEnvelope(actor),
     type: 'comment.created',
-    data: { comment, post },
+    data: {
+      comment,
+      post,
+      ...(opts.notifySubscribers === false ? { notifySubscribers: false } : {}),
+      ...(opts.postedWithStatusChange ? { postedWithStatusChange: true } : {}),
+    },
   })
 }
 
@@ -273,7 +305,7 @@ export async function dispatchPostOwnerAssigned(
 
 export async function dispatchPostUpdated(
   actor: EventActor,
-  post: EventPostRef,
+  post: EventPostRef & { attachments?: EventAttachment[] },
   changedFields: string[]
 ): Promise<void> {
   await dispatchEvent({
@@ -326,23 +358,18 @@ export async function dispatchPostUnmerged(
   })
 }
 
-export interface CommentUpdatedInput {
-  id: PostCommentId
-  content: string
-  authorEmail?: string
-  authorName?: string
-  isPrivate?: boolean
-}
+export type CommentUpdatedInput = CommentCreatedInput
 
 export async function dispatchCommentUpdated(
   actor: EventActor,
   comment: CommentUpdatedInput,
-  post: CommentPostInput
+  post: CommentPostInput,
+  changedFields: string[]
 ): Promise<void> {
   await dispatchEvent({
     ...eventEnvelope(actor),
     type: 'comment.updated',
-    data: { comment, post },
+    data: { comment, post, changedFields },
   })
 }
 
@@ -498,8 +525,26 @@ export async function dispatchConversationCsatCommentAdded(
   })
 }
 
+export async function dispatchConversationCsatChanged(
+  actor: EventActor,
+  conversation: EventConversationRef,
+  rating: number,
+  previousRating: number,
+  submittedAt: string,
+  changedAt: string
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'conversation.csat_changed',
+    data: { conversation, rating, previousRating, submittedAt, changedAt },
+  })
+}
+
 export interface ConversationNoteMentionedInput {
-  conversationId: string
+  /** The note's conversation; absent for a note on a ticket's own thread. */
+  conversationId?: string
+  /** The note's ticket, for a note on a ticket's own thread. */
+  ticketId?: string
   conversationMessageId: string
   mentionedPrincipalIds: string[]
   authorName: string
@@ -514,7 +559,7 @@ export async function dispatchConversationNoteMentioned(
     ...eventEnvelope(actor),
     type: 'conversation.note_mentioned',
     data: {
-      conversationId: input.conversationId,
+      ...(input.ticketId ? { ticketId: input.ticketId } : { conversationId: input.conversationId }),
       conversationMessageId: input.conversationMessageId,
       mentionedPrincipalIds: input.mentionedPrincipalIds,
       authorName: input.authorName,
@@ -714,7 +759,7 @@ export async function dispatchAssistantResolved(
 // raised by workflow-sweep.ts's 5-minute tick or the SLA domain's deadline
 // scan, never by a human/system action. No human or service PRINCIPAL causes
 // these — the actor is a fixed, non-attributable marker, distinct from a real
-// service actor (Quinn, an integration) which always carries a principalId.
+// service actor (Quackback AI, an integration) which always carries a principalId.
 // ---------------------------------------------------------------------------
 
 /** The fixed actor every timer-driven trigger carries — there is no

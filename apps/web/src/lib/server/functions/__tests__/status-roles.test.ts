@@ -74,6 +74,44 @@ describe('status incident permissions', () => {
   })
 })
 
+describe('status monitor permissions', () => {
+  it('testStatusMonitorNowFn gates on status_page.manage, like monitor setup', () => {
+    expect(fnPermissionFor('testStatusMonitorNowFn')).toBe('STATUS_PAGE_MANAGE')
+  })
+
+  it.each([
+    ['createStatusComponentFn'],
+    ['updateStatusComponentFn'],
+    ['setStatusMonitorPausedFn'],
+    ['rotateStatusHeartbeatPingUrlFn'],
+  ])('%s (monitor setup, edit, pause and ping URL) gates on status_page.manage', (fn) => {
+    expect(fnPermissionFor(fn)).toBe('STATUS_PAGE_MANAGE')
+  })
+
+  it.each([['listStatusMonitorHealthFn'], ['getStatusMonitorDetailFn']])(
+    '%s (the Monitors list and monitor page reads) gates on status_page.manage',
+    (fn) => {
+      const source = readFileSync(join(here, '..', 'status-monitors.ts'), 'utf-8')
+      const re = new RegExp(
+        `export const ${fn}\\s*=\\s*createServerFn[\\s\\S]*?requireAuth\\(\\{\\s*permission:\\s*PERMISSIONS\\.(\\w+)`
+      )
+      expect(source.match(re)?.[1]).toBe('STATUS_PAGE_MANAGE')
+    }
+  )
+})
+
+describe("a monitor's Not posted incident", () => {
+  it.each([
+    ['postStatusDowntimeFn'],
+    ['postStatusDowntimeAsPastIncidentFn'],
+    ['snoozeStatusDowntimeFn'],
+    ['dismissStatusDowntimeFn'],
+    ['undoDismissStatusDowntimeFn'],
+  ])('%s gates on status_page.publish, like posting any incident', (fnName) => {
+    expect(fnPermissionFor(fnName)).toBe('STATUS_PAGE_PUBLISH')
+  })
+})
+
 describe('status subscriber permissions', () => {
   it.each([
     ['addStatusSubscriberFn'],

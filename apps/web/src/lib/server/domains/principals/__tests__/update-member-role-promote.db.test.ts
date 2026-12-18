@@ -72,11 +72,14 @@ async function seedPerson(opts: {
     | 'email-signin-audit'
     | 'anonymous-signin-audit'
     | 'none'
+  emailVerified?: boolean
 }): Promise<Seeded & { email: string }> {
   const userId = createId('user') as UserId
   const principalId = createId('principal') as PrincipalId
   const email = `p-${suffix()}@example.com`
-  await testDb.insert(user).values({ id: userId, name: `P ${suffix()}`, email })
+  await testDb
+    .insert(user)
+    .values({ id: userId, name: `P ${suffix()}`, email, emailVerified: opts.emailVerified ?? true })
   await testDb.insert(principal).values({
     id: principalId,
     userId,
@@ -361,6 +364,37 @@ describe.skipIf(!fixture.available)('undo: removing someone just promoted', () =
     expect(assigned).toEqual([])
     const rows = await auditRows(target.principalId)
     expect(rows.map((r) => r.eventType).sort()).toEqual(['user.removed', 'user.role.changed'])
+  })
+})
+
+describe.skipIf(!fixture.available)('a portal user whose email is not verified', () => {
+  const promote = (targetId: PrincipalId, adminId: PrincipalId) =>
+    updateMemberRole(targetId, 'member', adminId, actor, undefined, {
+      granterPermissions: ALL_PERMISSIONS,
+      granterRole: 'admin',
+    })
+
+  it('is not given a team role, whatever way they signed in', async () => {
+    const admin = await seedPerson({ role: 'admin' })
+    for (const signIn of ['account', 'portal-session', 'email-signin-audit'] as const) {
+      const target = await seedPerson({ role: 'user', signIn, emailVerified: false })
+
+      await expect(promote(target.principalId, admin.principalId)).rejects.toMatchObject({
+        code: 'NOT_ELIGIBLE',
+        message: expect.stringMatching(/verified email/i),
+      })
+      expect(await roleOf(target.principalId)).toBe('user')
+      expect(await auditRows(target.principalId)).toEqual([])
+    }
+  })
+
+  it('joins once the address is verified', async () => {
+    const admin = await seedPerson({ role: 'admin' })
+    const target = await seedPerson({ role: 'user', signIn: 'account', emailVerified: false })
+    await testDb.update(user).set({ emailVerified: true }).where(eq(user.id, target.userId))
+
+    await promote(target.principalId, admin.principalId)
+    expect(await roleOf(target.principalId)).toBe('member')
   })
 })
 

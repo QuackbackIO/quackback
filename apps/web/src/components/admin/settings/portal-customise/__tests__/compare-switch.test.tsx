@@ -4,7 +4,8 @@
  * only change what the preview shows, and a label on the preview that says
  * which look that is.
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CompareLabel, CompareSwitch } from '../compare-switch'
 
@@ -15,14 +16,14 @@ const pressed = () =>
 
 describe('CompareSwitch', () => {
   it('is a named group of toggle buttons, After pressed', () => {
-    render(<CompareSwitch view="after" canBefore canLive onView={() => {}} />)
+    renderInEnglish(<CompareSwitch view="after" canBefore canLive onView={() => {}} />)
     expect(screen.getByRole('group', { name: 'Compare' })).toBeInTheDocument()
     expect(pressed()).toEqual(['Before:false', 'After:true', 'Live:false'])
   })
 
   it('asks for the view a button names', () => {
     const onView = vi.fn()
-    render(<CompareSwitch view="after" canBefore canLive onView={onView} />)
+    renderInEnglish(<CompareSwitch view="after" canBefore canLive onView={onView} />)
     fireEvent.click(screen.getByRole('button', { name: 'Before' }))
     fireEvent.click(screen.getByRole('button', { name: 'Live' }))
     fireEvent.click(screen.getByRole('button', { name: 'After' }))
@@ -30,26 +31,28 @@ describe('CompareSwitch', () => {
   })
 
   it('turns Before off with no earlier step, and Live off when nothing differs from live', () => {
-    render(<CompareSwitch view="after" canBefore={false} canLive={false} onView={() => {}} />)
+    renderInEnglish(
+      <CompareSwitch view="after" canBefore={false} canLive={false} onView={() => {}} />
+    )
     expect(screen.getByRole('button', { name: 'Before' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Live' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'After' })).toBeEnabled()
   })
 
   it('shows which look is pressed', () => {
-    render(<CompareSwitch view="live" canBefore canLive onView={() => {}} />)
+    renderInEnglish(<CompareSwitch view="live" canBefore canLive onView={() => {}} />)
     expect(pressed()).toEqual(['Before:false', 'After:false', 'Live:true'])
   })
 })
 
 describe('CompareLabel', () => {
   it('says nothing over the draft', () => {
-    const { container } = render(<CompareLabel view="after" />)
+    const { container } = renderInEnglish(<CompareLabel view="after" />)
     expect(container).toBeEmptyDOMElement()
   })
 
   it('names the look the preview shows', () => {
-    const { rerender } = render(<CompareLabel view="before" />)
+    const { rerender } = renderInEnglish(<CompareLabel view="before" />)
     expect(screen.getByText('Before this change')).toBeInTheDocument()
     rerender(<CompareLabel view="live" />)
     expect(screen.getByText('Live: what visitors see now')).toBeInTheDocument()

@@ -6,8 +6,9 @@
  * admin, or grants Admin, so a member.manage holder who is not an admin gets
  * no menu on an admin's row and no Admin choice on anyone's.
  */
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
 
 const teamData = {
   members: [
@@ -101,7 +102,7 @@ import { MembersTab } from '../members-tab'
 afterEach(cleanup)
 
 function renderAs(role: 'admin' | 'member', canManageMembers: boolean) {
-  render(
+  renderInEnglish(
     <MembersTab
       currentMember={{ id: 'principal_viewer' as never, role, userId: 'user_viewer' as never }}
       canManageMembers={canManageMembers}

@@ -9,12 +9,13 @@ import {
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import type { PostId, PrincipalId } from '@quackback/ids'
 import { readJsonBody } from '@/lib/server/domains/api/request'
 
 const bodySchema = z.object({
   voterPrincipalId: z.string().min(1, 'Voter principal ID is required'),
-  createdAt: z.string().datetime().optional(),
+  createdAt: apiDateTime().optional(),
 })
 
 export const Route = createFileRoute('/api/v1/posts/$postId/vote/proxy')({

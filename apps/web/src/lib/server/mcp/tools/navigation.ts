@@ -1,10 +1,13 @@
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/server'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
-import { buildAskDestinations } from '@/lib/shared/ask-destinations'
+import { EMAIL_SENDER_HREF, buildAskDestinations } from '@/lib/shared/ask-destinations'
 import { DOMAINS_PAGE_PERMISSIONS } from '@/lib/shared/domains-permissions'
 import { CUSTOM_DOMAINS_HREF } from '@/lib/shared/portal-settings-tabs'
-import { EMAIL_SENDING_PERMISSION } from '@/lib/shared/email-sending-permissions'
+import {
+  EMAIL_PAGE_PERMISSIONS,
+  EMAIL_SENDING_PERMISSION,
+} from '@/lib/shared/email-sending-permissions'
 import { getFeatureFlags } from '@/lib/server/domains/settings/settings.service'
 import { getCloudConfig } from '@/lib/server/domains/settings/cloud/cloud.service'
 import { resolveMcpActor } from '../resolve-actor'
@@ -70,8 +73,15 @@ export const WORKSPACE_NAVIGATION = {
     permission: PERMISSIONS.SETTINGS_CUSTOM_DOMAIN,
     scope: 'read:settings',
   },
-  email: {
+  // Which emails the workspace sends, each with its switch.
+  emails: {
     href: '/admin/settings/email',
+    anyOf: EMAIL_PAGE_PERMISSIONS,
+    scope: 'read:settings',
+  },
+  // The addresses email comes from (the Sender tab).
+  email: {
+    href: EMAIL_SENDER_HREF,
     permission: EMAIL_SENDING_PERMISSION,
     scope: 'read:settings',
   },
@@ -173,6 +183,8 @@ Examples:
       const page = buildAskDestinations({
         permissions: actor.permissions,
         featureFlags,
+        // Asked by path, the page is always there to open.
+        launchPlan: true,
         billingEnabled:
           commercial.enabled && (commercial.canUpgrade || commercial.canManageBilling),
       }).find((item) => item.href === entry.href)

@@ -1,5 +1,7 @@
 import { OAuthConnectionActions } from '@/components/admin/settings/integrations/oauth-connection-actions'
 import { getSlackConnectUrl } from '@/integrations/slack/server/functions'
+import { useIntl } from 'react-intl'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
 
 interface SlackConnectionActionsProps {
   integrationId?: string
@@ -10,6 +12,7 @@ export function SlackConnectionActions({
   integrationId,
   isConnected,
 }: SlackConnectionActionsProps) {
+  const intl = useIntl()
   return (
     <OAuthConnectionActions
       integrationId={integrationId}
@@ -17,7 +20,7 @@ export function SlackConnectionActions({
       searchParamKey="slack"
       getConnectUrl={getSlackConnectUrl}
       displayName="Slack"
-      disconnectDescription="This will remove the Slack integration and stop all notifications. You can reconnect at any time."
+      disconnectDescription={disconnectDescription(intl, 'notifications', 'Slack')}
     />
   )
 }

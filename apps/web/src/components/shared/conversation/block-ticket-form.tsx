@@ -50,10 +50,13 @@ function intakeDefaultType(types: TicketIntakeType[]): TicketIntakeType | null {
 export function BlockTicketForm({
   getAuthHeaders,
   askEmail = true,
+  onEmailSubmitted,
 }: {
   getAuthHeaders: () => Record<string, string>
   /** Show the Email field: only an anonymous visitor with no email on file. */
   askEmail?: boolean
+  /** Called with the email the visitor gave once the ticket is filed. */
+  onEmailSubmitted?: (email: string) => void
 }) {
   const intl = useIntl()
   const rpc = useVisitorSurfaceRpc()
@@ -77,7 +80,10 @@ export function BlockTicketForm({
       ticketTypeId?: string
       fieldValues?: Record<string, unknown>
     }) => rpc.createMyTicket({ data: vars, headers: getAuthHeaders() }),
-    onSuccess: () => setFiled(true),
+    onSuccess: (_ticket, vars) => {
+      setFiled(true)
+      if (vars.email) onEmailSubmitted?.(vars.email)
+    },
     onError: (error) => toastError(error, 'Failed to create ticket'),
   })
 
@@ -126,6 +132,8 @@ export function BlockTicketForm({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={300}
+          dir="auto"
+          className="typed-field"
           placeholder={intl.formatMessage({
             id: 'widget.tickets.new.subjectPlaceholder',
             defaultMessage: 'Summarize your request…',
@@ -141,11 +149,12 @@ export function BlockTicketForm({
           value={details}
           onChange={(e) => setDetails(e.target.value)}
           rows={3}
+          dir="auto"
           placeholder={intl.formatMessage({
             id: 'widget.tickets.new.detailsPlaceholder',
             defaultMessage: 'Add anything that helps us understand the issue.',
           })}
-          className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="typed-field w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         />
       </div>
       {intakeForm.isPending && <BlockTicketFormLoadingRow />}

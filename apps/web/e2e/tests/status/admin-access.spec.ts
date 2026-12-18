@@ -61,23 +61,27 @@ test(
     const ui = await asPerson('admin')
     await openAdmin(ui, '/admin/status')
     await expect(ui.getByRole('button', { name: 'Overview', exact: true })).toBeVisible()
-    await expect(ui.getByText('Visitors currently see')).toBeVisible()
+    // The Visitors card, or a decision card while a monitor journey running
+    // alongside has an unposted outage: both say what visitors currently see.
+    const summary = /^Visitors currently see/
+    await expect(ui.getByText(summary).first()).toBeVisible()
 
     const contributor = await asPerson('contributor')
     await openAdmin(contributor, '/admin/status')
-    await expect(contributor.getByText('Visitors currently see')).toBeVisible()
-    await expect(contributor.getByRole('button', { name: /^Services/ })).toHaveCount(0)
-    await expect(contributor.getByRole('link', { name: 'Status' })).toBeVisible()
+    await expect(contributor.getByText(summary).first()).toBeVisible()
+    await expect(contributor.getByRole('button', { name: /^Monitors/ })).toHaveCount(0)
+    await expect(contributor.getByRole('link', { name: 'Status', exact: true })).toBeVisible()
 
-    // Manage only: lands on Services; the nav still shows Status.
+    // Manage only: lands on Monitors; the nav still shows Status.
     const manager = await teammateWith(playwright, marker, ['status_page.manage'])
     const context = await browser.newContext({ storageState: manager.storageState })
     try {
       const page = await context.newPage()
       await openAdmin(page, '/admin/status')
-      await expect(page.getByPlaceholder('Search services…')).toBeVisible()
+      await expect(page).toHaveURL(/\/admin\/status\/monitors$/)
+      await expect(page.getByPlaceholder('Search monitors…')).toBeVisible()
       await expect(page.getByRole('button', { name: 'Overview', exact: true })).toHaveCount(0)
-      await expect(page.getByRole('link', { name: 'Status' })).toBeVisible()
+      await expect(page.getByRole('link', { name: 'Status', exact: true })).toBeVisible()
     } finally {
       await context.close()
       await manager.api.dispose()
@@ -200,7 +204,7 @@ test(
       await expect(ui.getByText("You don't have access to this")).toBeVisible()
       await expect(
         ui.getByText(
-          'Managing services and subscribers needs the status_page.manage permission. Ask a workspace admin to add it to your role.'
+          'Managing monitors and subscribers needs the status_page.manage permission. Ask a workspace admin to add it to your role.'
         )
       ).toBeVisible()
     }
@@ -226,7 +230,7 @@ test(
 
     const ui = await asPerson('admin')
     await openAdmin(ui, '/admin/settings/status')
-    for (const title of ['Page', 'Visibility', 'Notifications', 'Danger zone']) {
+    for (const title of ['Page', 'Visibility', 'Emails', 'Clear incident history']) {
       await expect(ui.getByText(title, { exact: true }).first(), title).toBeVisible()
     }
     await expect(ui.getByText(/Sent from/).first()).toBeVisible()

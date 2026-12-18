@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const mockGenerateKbQueryEmbedding = vi.fn()
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
+  getHelpCenterConfig: async () => ({ locales: { default: 'en', additional: [], chrome: {} } }),
+}))
 vi.mock('../help-center-embedding.service', () => ({
   generateKbQueryEmbedding: (...args: unknown[]) => mockGenerateKbQueryEmbedding(...args),
 }))
@@ -18,8 +22,15 @@ function makeChain() {
 }
 
 vi.mock('@/lib/server/db', () => ({
+  localeRegconfigCaseSql: () => "'english'::regconfig",
   db: { select: vi.fn(() => makeChain()) },
-  helpCenterCategories: { id: 'id', slug: 'slug', name: 'name', isPublic: 'is_public', deletedAt: 'cat_deleted' },
+  helpCenterCategories: {
+    id: 'id',
+    slug: 'slug',
+    name: 'name',
+    isPublic: 'is_public',
+    deletedAt: 'cat_deleted',
+  },
   helpCenterArticles: {
     id: 'id',
     slug: 'slug',
@@ -29,6 +40,8 @@ vi.mock('@/lib/server/db', () => ({
     categoryId: 'category_id',
     deletedAt: 'deleted_at',
     publishedAt: 'published_at',
+    locale: 'article_locale',
+    searchVector: 'article_search_vector',
   },
   helpCenterArticleTranslations: {
     articleId: 'article_id',
@@ -45,20 +58,19 @@ vi.mock('@/lib/server/db', () => ({
   isNull: vi.fn((...args: unknown[]) => ({ op: 'isNull', args })),
   isNotNull: vi.fn((...args: unknown[]) => ({ op: 'isNotNull', args })),
   lte: vi.fn((...args: unknown[]) => ({ op: 'lte', args })),
-  regconfigForLocale: (locale: string) =>
-    ({ de: 'german', fr: 'french', 'zh-cn': 'simple' })[locale] ?? 'english',
+  ne: vi.fn((...args: unknown[]) => ({ op: 'ne', args })),
+  regconfigForLocale: (locale: string) => ({ de: 'german', fr: 'french' })[locale] ?? 'simple',
   sql: Object.assign(
     vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => {
       const stub = { strings, values, as: () => stub }
       return stub
     }),
-    { raw: (s: string) => s }
+    { raw: (s: string) => s, join: (parts: unknown[]) => ({ join: parts }) }
   ),
 }))
 
-const { orTermsTsQueryForLocale, hybridSearchForLocale } = await import(
-  '../help-center-search.service'
-)
+const { orTermsTsQueryForLocale, hybridSearchForLocale } =
+  await import('../help-center-search.service')
 
 beforeEach(() => {
   mockGenerateKbQueryEmbedding.mockReset()
@@ -74,9 +86,9 @@ describe('orTermsTsQueryForLocale', () => {
     expect(result.values[0]).toBe('german')
   })
 
-  it('falls back to english for a locale with no regconfig entry', () => {
+  it('falls back to simple for a locale with no regconfig entry', () => {
     const result = orTermsTsQueryForLocale('billing', 'xx') as unknown as { values: unknown[] }
-    expect(result.values[0]).toBe('english')
+    expect(result.values[0]).toBe('simple')
   })
 })
 

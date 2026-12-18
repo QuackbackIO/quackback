@@ -141,6 +141,15 @@ export function sidebarRow(page: Page, label: string) {
 export async function pickStatus(page: Page, current: string, next: string): Promise<void> {
   await sidebarRow(page, 'Status').getByRole('button', { name: current }).click()
   await popover(page).getByRole('button', { name: next, exact: true }).click()
+  // The pick opens the Change status dialog; confirm it as it opens.
+  const dialog = changeStatusDialog(page)
+  await dialog.getByRole('button', { name: 'Change status' }).click()
+  await expect(dialog).toBeHidden()
+}
+
+/** The Change status dialog a status pick in the post modal opens. */
+export function changeStatusDialog(page: Page) {
+  return page.getByRole('dialog', { name: /^Change status/ })
 }
 
 /** The open popover (base-ui renders it in a portal at the end of the body). */

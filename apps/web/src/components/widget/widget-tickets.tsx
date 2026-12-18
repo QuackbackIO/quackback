@@ -7,6 +7,8 @@ import type { ConversationId } from '@quackback/ids'
 import { widgetGetMyTicketsFn } from '@/lib/server/functions/widget/tickets'
 import { getWidgetAuthHeaders } from '@/lib/client/widget-auth'
 import { useWidgetAuth } from './widget-auth-provider'
+import { useHostShown } from '@/lib/client/hooks/use-host-shown'
+import { seenScope } from './seen-scope'
 import {
   getTicketStagesSeen,
   markTicketStagesSeen,
@@ -18,10 +20,7 @@ import { StageChip } from '@/components/shared/ticket-stage'
 import { cn } from '@/lib/shared/utils'
 import { WidgetTicketListSkeleton } from './widget-skeletons'
 
-/** The own-tickets list query key (shared with the Home recent-tickets card). */
-export function widgetMyTicketsKey(sessionVersion: number) {
-  return ['widget', 'myTickets', sessionVersion] as const
-}
+import { widgetMyTicketsKey } from './widget-tickets-query'
 
 /**
  * The Tickets tab — the signed-in requester's own tickets, newest-activity
@@ -38,7 +37,11 @@ export function WidgetTickets({
   /** Opens the pair's conversation thread for a tapped row. */
   onOpenTicket: (conversationId: ConversationId) => void
 }) {
-  const { sessionVersion } = useWidgetAuth()
+  const { sessionVersion, user, isIdentified, identityResolved } = useWidgetAuth()
+  // Whose stage markers this list reads and advances: none until the identity
+  // round trip settles, and none for an anonymous visitor, whose cached list
+  // may still be the last person's tickets (same guard as the badge).
+  const scope = isIdentified ? seenScope(user, identityResolved) : null
   const { data, isLoading } = useQuery({
     // Re-keyed on sessionVersion so the list refreshes after identify.
     queryKey: widgetMyTicketsKey(sessionVersion),
@@ -52,24 +55,31 @@ export function WidgetTickets({
   // The launcher/tab badge counts tickets whose stage moved since the visitor
   // last looked; the list should point at WHICH ones. Capture the seen map
   // once, when the list first has data — before the effect below advances it
-  // — so the changed rows keep their marker for this visit.
-  const baselineRef = useRef<TicketStageSeenMap | null | undefined>(undefined)
-  if (data && baselineRef.current === undefined) baselineRef.current = getTicketStagesSeen()
+  // — so the changed rows keep their marker for this visit. Another person
+  // signed in on this frame reads their own map.
+  const baselineRef = useRef<{ scope: string; seen: TicketStageSeenMap | null } | null>(null)
+  if (data && scope !== null && baselineRef.current?.scope !== scope) {
+    baselineRef.current = { scope, seen: getTicketStagesSeen(scope) }
+  }
+  const baselineSeen = baselineRef.current?.scope === scope ? baselineRef.current.seen : null
   const changedIds = useMemo(() => {
-    const seen = baselineRef.current
+    const seen = baselineSeen
     if (!seen) return new Set<string>()
     return new Set(
       tickets
         .filter((t) => t.ticketId in seen && seen[t.ticketId] !== t.stage.slot)
         .map((t) => t.ticketId)
     )
-  }, [tickets])
+  }, [tickets, baselineSeen])
 
   // The Tickets tab IS the stage-seen surface: having the list on screen
-  // advances the visitor's stage markers, clearing the launcher badge.
+  // advances the visitor's stage markers, clearing the launcher badge. Not
+  // while the widget is closed: a stage that moves then keeps its badge until
+  // the panel is shown again.
+  const hostShown = useHostShown()
   useEffect(() => {
-    if (data) markTicketStagesSeen(data.tickets)
-  }, [data])
+    if (data && hostShown && scope !== null) markTicketStagesSeen(scope, data.tickets)
+  }, [data, hostShown, scope])
 
   return (
     <div className="relative flex h-full flex-col">
@@ -107,7 +117,7 @@ export function WidgetTickets({
                           className="shrink-0 text-[11px] text-muted-foreground/60"
                         />
                       </span>
-                      <span className="mt-1 flex items-center gap-1.5">
+                      <span className="mt-1 flex flex-wrap items-center gap-1.5">
                         {changed && (
                           <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
                         )}
@@ -121,7 +131,7 @@ export function WidgetTickets({
                           {t.reference}
                         </span>
                         {changed && (
-                          <span className="sr-only">
+                          <span className="text-[11px] text-muted-foreground">
                             <FormattedMessage
                               id="widget.tickets.stageChanged"
                               defaultMessage="Status changed since your last visit"

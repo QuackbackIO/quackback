@@ -287,12 +287,12 @@ test.describe('portal tickets: the widget Tickets tab', () => {
       await moveTicket(admin, ticket.id, 'Investigating')
       await page.reload()
       ;({ widget } = await identifiedWidget(page, request, customerEmail, marker))
-      await expect(widget.getByRole('button', { name: '1 unread Tickets' })).toBeVisible({
+      await expect(widget.getByRole('button', { name: '1 ticket updated Tickets' })).toBeVisible({
         timeout: 20_000,
       })
       await widgetTab(widget, 'Tickets').click()
       await expect(widget.getByText('Status changed since your last visit')).toBeVisible()
-      await expect(widget.getByRole('button', { name: /unread Tickets/ })).toHaveCount(0, {
+      await expect(widget.getByRole('button', { name: /updated Tickets/ })).toHaveCount(0, {
         timeout: 15_000,
       })
       await admin.dispose()
@@ -322,7 +322,7 @@ test.describe('portal tickets: rating a resolved ticket', () => {
       const page = await context.newPage()
       await page.goto(`/support/${conversation.id}`)
       await expect(page.getByText('How was your conversation?')).toBeVisible({ timeout: 15_000 })
-      await page.getByRole('button', { name: 'Rate 5 of 5' }).click()
+      await page.getByRole('button', { name: 'Great', exact: true }).click()
       await page.getByRole('textbox', { name: 'Add a comment (optional)' }).fill(`${marker} great`)
       await page.getByRole('button', { name: 'Send feedback' }).click()
       await expect(page.getByText('Thanks for your feedback!')).toBeVisible({ timeout: 10_000 })

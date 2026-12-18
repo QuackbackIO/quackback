@@ -31,14 +31,13 @@ export async function sendPasswordResetLink(user: { id: string }, url: string): 
     )
     return
   }
-  const { getEmailSafeUrl } = await import('@/lib/server/storage/s3')
   const { db } = await import('@/lib/server/db')
-  const settings = await db.query.settings.findFirst({ columns: { name: true, logoKey: true } })
-  const logoUrl = getEmailSafeUrl(settings?.logoKey) ?? undefined
+  const settings = await db.query.settings.findFirst({ columns: { name: true } })
+  const { recipientEmailLocale } = await import('@/lib/server/email/email-locale')
   await sendPasswordResetEmail({
     to,
+    i18n: await recipientEmailLocale({ userId: user.id }),
     resetLink: url,
-    logoUrl,
     workspaceName: settings?.name ?? undefined,
   })
 }

@@ -20,6 +20,7 @@ export const DISPATCHABLE_TRIGGER_TYPES = [
   'conversation.priority_changed',
   'conversation.attribute_changed',
   'conversation.csat_submitted',
+  'conversation.csat_changed',
   'message.created',
   'message.note_created',
   'assistant.handed_off',
@@ -60,14 +61,92 @@ export type DispatchableTriggerType = (typeof DISPATCHABLE_TRIGGER_TYPES)[number
 export const NON_EVENT_TRIGGER_TYPES = ['page.visited'] as const
 
 /**
+ * The status subject: triggers keyed to a monitor or a status page incident,
+ * never to a conversation. They map from the status events in
+ * domains/workflows/status-trigger.ts and run through their own dispatcher
+ * (status-dispatcher.ts), so they stay out of DISPATCHABLE_TRIGGER_TYPES and
+ * its 1:1 contract with eventToWorkflowTrigger.
+ *
+ * - `status.monitor_down`: a monitor's checks confirmed it Down, posted or
+ *   not (a hidden monitor included).
+ * - `status.monitor_up`: a monitor that was Down came back Up.
+ * - `status.incident_posted`: an incident went up on the status page, by a
+ *   person, by the API or from a monitor.
+ * - `status.incident_resolved`: an incident moved to Resolved.
+ */
+export const STATUS_TRIGGER_TYPES = [
+  'status.monitor_down',
+  'status.monitor_up',
+  'status.incident_posted',
+  'status.incident_resolved',
+] as const
+
+export type StatusTriggerType = (typeof STATUS_TRIGGER_TYPES)[number]
+
+/** What a workflow's runs are about: a conversation, or the status page. */
+export type WorkflowSubject = 'conversation' | 'status'
+
+export function isStatusTriggerType(triggerType: string): triggerType is StatusTriggerType {
+  return (STATUS_TRIGGER_TYPES as readonly string[]).includes(triggerType)
+}
+
+export function workflowSubject(triggerType: string): WorkflowSubject {
+  return isStatusTriggerType(triggerType) ? 'status' : 'conversation'
+}
+
+/**
  * Every trigger type a workflow may be authored against: the event-bus
- * dispatchables plus the non-event ones above. Authoring validation
+ * dispatchables, the non-event ones and the status subject above. Authoring validation
  * (workflow.schemas.ts's triggerTypeSchema) uses this union; the dispatcher
  * fans out on whichever list the firing source used.
  */
 export const AUTHORABLE_TRIGGER_TYPES = [
   ...DISPATCHABLE_TRIGGER_TYPES,
   ...NON_EVENT_TRIGGER_TYPES,
+  ...STATUS_TRIGGER_TYPES,
 ] as const
 
 export type AuthorableTriggerType = (typeof AUTHORABLE_TRIGGER_TYPES)[number]
+
+/** The actions only a status workflow runs (send_webhook runs on both subjects). */
+export const STATUS_ACTION_TYPES = [
+  'notify_team',
+  'post_to_chat',
+  'post_status_incident',
+  'snooze_status_incident',
+  'add_status_incident_update',
+] as const
+
+/** Actions both subjects run. */
+export const SHARED_ACTION_TYPES = ['send_webhook'] as const
+
+/** Status actions on a monitor's Not posted incident: only "Monitor went down" has one. */
+export const NOT_POSTED_ACTION_TYPES: readonly string[] = [
+  'post_status_incident',
+  'snooze_status_incident',
+]
+
+/** Whether a workflow on `triggerType` may hold an action of `actionType`. */
+export function actionFitsTrigger(triggerType: string, actionType: string): boolean {
+  const statusOnly = (STATUS_ACTION_TYPES as readonly string[]).includes(actionType)
+  if (!isStatusTriggerType(triggerType)) return !statusOnly
+  if (NOT_POSTED_ACTION_TYPES.includes(actionType)) return triggerType === 'status.monitor_down'
+  return statusOnly || (SHARED_ACTION_TYPES as readonly string[]).includes(actionType)
+}
+
+/** Bounds for the status subject's actions: who a notify_team step rings,
+ *  how far a snooze reaches (the snooze limit, 7 days) and an update's length. */
+export const MAX_NOTIFY_TEAM_PRINCIPALS = 50
+export const MAX_STATUS_SNOOZE_MINUTES = 7 * 24 * 60
+export const MAX_STATUS_UPDATE_BODY_LENGTH = 5000
+
+/** The impacts a status trigger can be narrowed to (an incident's impact, or
+ *  for a monitor, the impact its incident has when posted). */
+export const STATUS_TRIGGER_IMPACTS = ['none', 'minor', 'major', 'critical'] as const
+
+/** `triggerSettings.status`: the monitors, groups and impacts a status trigger fires for. */
+export interface StatusTriggerFilter {
+  monitorIds?: string[]
+  groupIds?: string[]
+  impacts?: (typeof STATUS_TRIGGER_IMPACTS)[number][]
+}

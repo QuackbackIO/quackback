@@ -1,205 +1,243 @@
-/**
- * Fullscreen builder top bar (support platform §4.6): back link, outline
- * toggle, an inline-renameable workflow name, status + class pills, the
- * issues chip (jumps to the first invalid step), the Visual/JSON toggle,
- * the dirty-state text, and the explicit Save / Set live / Pause actions.
- */
 import { useState } from 'react'
+import { useIntl } from 'react-intl'
 import { Link } from '@tanstack/react-router'
 import {
-  ArrowLeftIcon,
-  ClockIcon,
-  CodeBracketIcon,
-  ExclamationTriangleIcon,
-  RectangleGroupIcon,
-  ViewColumnsIcon,
-} from '@heroicons/react/24/outline'
-import { cn } from '@/lib/shared/utils'
+  ArrowLeft,
+  Braces,
+  Ellipsis,
+  FlaskConical,
+  History,
+  ListChecks,
+  Redo2,
+  Save,
+  Undo2,
+} from 'lucide-react'
+import { isStatusTriggerType } from '@/lib/shared/workflow-trigger-types'
 import { Button } from '@/components/ui/button'
-import type { WorkflowClassValue, WorkflowStatusValue } from '../workflow-graph'
-import { WORKFLOW_CLASSES } from '../workflow-graph'
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu'
+import { WorkflowStatusBadge } from '../workflow-status-badge'
+import { WorkflowStatusDialog } from '../workflow-status-dialog'
+import { editorMessages as M } from './editor-messages'
+import type { WorkflowBuilderState } from './use-workflow-builder'
 
-const STATUS_STYLE: Record<WorkflowStatusValue, string> = {
-  draft: 'bg-muted text-muted-foreground',
-  live: 'bg-success/10 text-success',
-  paused: 'bg-warning/10 text-warning',
-}
-const STATUS_DOT: Record<WorkflowStatusValue, string> = {
-  draft: 'bg-muted-foreground',
-  live: 'bg-success',
-  paused: 'bg-warning',
-}
-
-function NameField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [text, setText] = useState(value)
-
-  const commit = () => {
-    const next = text.trim()
-    if (next) onChange(next)
-    else setText(value)
-  }
-
+function WorkflowName({ name, onCommit }: { name: string; onCommit: (value: string) => void }) {
+  const intl = useIntl()
+  const [value, setValue] = useState(name)
   return (
-    <input
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.currentTarget.blur()
-        } else if (e.key === 'Escape') {
-          setText(value)
-          e.currentTarget.blur()
-        }
-      }}
-      aria-label="Workflow name"
-      className="max-w-64 truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold hover:border-border focus:border-border focus:bg-muted/40 focus-visible:outline-none"
-    />
+    <div
+      className="wf-name-field"
+      role="heading"
+      aria-level={1}
+      aria-label={name}
+      data-editing={value === name ? undefined : value}
+    >
+      <input
+        title={name}
+        aria-label={intl.formatMessage({
+          id: 'admin.automation.builder.topBar.workflowName',
+          defaultMessage: 'Workflow name',
+        })}
+        value={value}
+        onChange={(event) => setValue(event.currentTarget.value)}
+        dir="auto"
+        size={1}
+        maxLength={120}
+        onBlur={(event) => {
+          const next = event.currentTarget.value.trim() || name
+          setValue(next)
+          if (next !== name) onCommit(next)
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return
+          if (event.key === 'Escape') {
+            event.currentTarget.value = name
+            event.stopPropagation()
+          }
+          if (event.key === 'Enter' || event.key === 'Escape') {
+            event.preventDefault()
+            event.currentTarget.blur()
+          }
+        }}
+      />
+    </div>
+  )
+}
+
+export function SaveState({ builder: b }: { builder: WorkflowBuilderState }) {
+  const intl = useIntl()
+  const label = b.saving
+    ? M.applying
+    : b.dirty
+      ? { id: 'admin.automation.builder.topBar.unsaved', defaultMessage: 'Unsaved changes' }
+      : { id: 'admin.automation.builder.topBar.saved', defaultMessage: 'Saved' }
+  return (
+    <span role="status" className="wf-save-state">
+      {b.dirty && b.canSave && !b.saving && b.status !== 'live' ? (
+        <button type="button" title={intl.formatMessage(label)} onClick={b.save}>
+          <Save size={14} />
+          {intl.formatMessage(M.draftSave)}
+        </button>
+      ) : (
+        intl.formatMessage(label)
+      )}
+    </span>
   )
 }
 
 export function WorkflowBuilderTopBar({
-  name,
-  onChangeName,
-  status,
-  workflowClass,
-  issuesCount,
-  onJumpToFirstIssue,
-  mode,
-  onSetMode,
-  dirty,
-  saving,
-  onSave,
-  canGoLive,
-  onSetLive,
-  onPause,
-  statusPending,
-  outlineCollapsed,
-  onToggleOutline,
-  onOpenHistory,
+  builder: b,
+  testing,
+  onTest,
+  onFix,
+  onViewRuns,
+  compact,
 }: {
-  name: string
-  onChangeName: (v: string) => void
-  status: WorkflowStatusValue
-  workflowClass: WorkflowClassValue
-  issuesCount: number
-  onJumpToFirstIssue: () => void
-  mode: 'visual' | 'json'
-  onSetMode: (mode: 'visual' | 'json') => void
-  dirty: boolean
-  saving: boolean
-  onSave: () => void
-  canGoLive: boolean
-  onSetLive: () => void
-  onPause: () => void
-  statusPending: boolean
-  outlineCollapsed: boolean
-  onToggleOutline: () => void
-  /** Opens the version history + rollback sheet (support platform §4.6). */
-  onOpenHistory: () => void
+  builder: WorkflowBuilderState
+  compact: boolean
+  testing: boolean
+  onTest: () => void
+  onFix: () => void
+  onViewRuns: () => void
 }) {
-  const classMeta = WORKFLOW_CLASSES.find((c) => c.value === workflowClass)
-
+  const intl = useIntl()
+  const t = intl.formatMessage
+  const [confirm, setConfirm] = useState<'pause' | 'publish' | null>(null)
+  const json = b.graphDraft.mode === 'json'
+  const live = b.status === 'live'
+  const pause = live && !b.dirty
+  const publishLabel = t(live ? M.publish : M.setLive)
+  const toggle = () => b.setEditorMode(json ? 'visual' : 'json')
+  const back = t({
+    id: 'admin.automation.builder.topBar.backToWorkflows',
+    defaultMessage: 'Back to workflows',
+  })
+  const visual = t({ id: 'admin.automation.builder.topBar.visual', defaultMessage: 'Visual' })
+  const history = () => b.setHistorySheetOpen(true)
+  const actions = [
+    { name: t(M.undo), Icon: Undo2, disabled: !b.canUndo, run: b.undo },
+    { name: t(M.redo), Icon: Redo2, disabled: !b.canRedo, run: b.redo },
+  ]
   return (
-    <header className="flex h-13 shrink-0 items-center gap-2 border-b border-border/50 px-3">
-      <Button variant="ghost" size="icon" className="size-8" asChild>
-        <Link to="/admin/settings/workflows" aria-label="Back to workflows">
-          <ArrowLeftIcon className="size-4" />
+    <header className="wf-head">
+      <div className="wf-name">
+        <Link aria-label={back} title={back} to="/admin/settings/workflows">
+          <ArrowLeft size={17} className="rtl:rotate-180" />
         </Link>
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="size-8"
-        onClick={onToggleOutline}
-        aria-label={outlineCollapsed ? 'Show outline' : 'Hide outline'}
-        aria-pressed={!outlineCollapsed}
-      >
-        <ViewColumnsIcon className="size-4" />
-      </Button>
-      <div className="h-5 w-px bg-border" />
-
-      <span className="text-xs text-muted-foreground">Workflows /</span>
-      <NameField value={name} onChange={onChangeName} />
-
-      <span
-        className={cn(
-          'inline-flex h-5.5 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold',
-          STATUS_STYLE[status]
-        )}
-      >
-        <span className={cn('size-1.5 rounded-full', STATUS_DOT[status])} />
-        {status === 'live' ? 'Live' : status === 'paused' ? 'Paused' : 'Draft'}
-      </span>
-      {classMeta && (
-        <span className="hidden h-5.5 items-center rounded-full bg-primary/10 px-2.5 text-[11px] font-medium text-primary sm:inline-flex">
-          {classMeta.label} · {classMeta.value === 'customer_facing' ? 'exclusive' : 'parallel'}
-        </span>
-      )}
-
-      <div className="flex-1" />
-
-      {issuesCount > 0 && (
-        <button
-          type="button"
-          onClick={onJumpToFirstIssue}
-          className="inline-flex h-5.5 items-center gap-1 rounded-full bg-warning/10 px-2.5 text-[11px] font-semibold text-warning hover:brightness-95"
-        >
-          <ExclamationTriangleIcon className="size-3" />
-          {issuesCount} issue{issuesCount === 1 ? '' : 's'}
-        </button>
-      )}
-
-      <div className="flex items-center gap-0.5 rounded-lg bg-muted/60 p-0.5">
-        <button
-          type="button"
-          onClick={() => onSetMode('visual')}
-          className={cn(
-            'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-            mode === 'visual'
-              ? 'bg-background text-foreground shadow-xs'
-              : 'text-muted-foreground hover:text-foreground'
-          )}
-        >
-          <RectangleGroupIcon className="size-3.5" /> Visual
-        </button>
-        <button
-          type="button"
-          onClick={() => onSetMode('json')}
-          className={cn(
-            'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-            mode === 'json'
-              ? 'bg-background text-foreground shadow-xs'
-              : 'text-muted-foreground hover:text-foreground'
-          )}
-        >
-          <CodeBracketIcon className="size-3.5" /> JSON
-        </button>
+        <WorkflowName key={b.name} name={b.name} onCommit={b.changeName} />
+        <WorkflowStatusBadge status={b.status} />
       </div>
-
-      <Button size="sm" variant="outline" onClick={onOpenHistory}>
-        <ClockIcon className="size-3.5" />
-        History
-      </Button>
-
-      <span className="hidden text-xs text-muted-foreground sm:inline">
-        {dirty ? 'Unsaved changes' : 'Saved'}
-      </span>
-
-      <div className="h-5 w-px bg-border" />
-
-      <Button size="sm" variant="outline" onClick={onSave} disabled={!dirty || saving}>
-        {saving ? 'Saving…' : 'Save'}
-      </Button>
-
-      {status === 'live' ? (
-        <Button size="sm" variant="outline" onClick={onPause} disabled={statusPending}>
-          Pause
+      <div className="wf-tools">
+        <div className="wf-undo">
+          {actions.map(({ name, Icon, disabled, run }) => (
+            <Button
+              key={name}
+              variant="ghost"
+              size="icon-sm"
+              disabled={disabled}
+              title={name}
+              aria-label={name}
+              onClick={run}
+            >
+              <Icon />
+            </Button>
+          ))}
+        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label={t(M.options)} title={t(M.options)}>
+              <Ellipsis />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="wf-options">
+            {compact &&
+              actions.map(({ name, Icon, disabled, run }) => (
+                <DropdownMenuItem key={name} disabled={disabled} onClick={run}>
+                  <Icon />
+                  {name}
+                </DropdownMenuItem>
+              ))}
+            <DropdownMenuItem onClick={onViewRuns}>
+              <ListChecks />
+              {t({
+                id: 'admin.automation.workflows.viewRuns',
+                defaultMessage: 'View runs',
+              })}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={history}>
+              <History />
+              {t({
+                id: 'admin.automation.builder.history.title',
+                defaultMessage: 'Version history',
+              })}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={toggle}>
+              <Braces />
+              {json
+                ? visual
+                : t({
+                    id: 'admin.automation.builder.json.label',
+                    defaultMessage: 'Workflow graph JSON',
+                  })}
+            </DropdownMenuItem>
+            {!live && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={!b.dirty || !b.canSave || b.busy} onClick={b.save}>
+                  <Save />
+                  {t(M.draftSave)}
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <span className="wf-divider" />
+        {json ? (
+          <Button variant="outline" size="sm" onClick={toggle}>
+            {visual}
+          </Button>
+        ) : (
+          !isStatusTriggerType(b.triggerType) && (
+            <Button variant="outline" size="sm" aria-pressed={testing} onClick={onTest}>
+              <FlaskConical />
+              {t(M.test)}
+            </Button>
+          )
+        )}
+        <Button
+          size="sm"
+          variant={pause ? 'outline' : 'default'}
+          disabled={b.busy}
+          onClick={() => {
+            if (pause) setConfirm('pause')
+            else if (!b.canGoLive) onFix()
+            else setConfirm('publish')
+          }}
+        >
+          {pause
+            ? t(M.pause)
+            : b.canGoLive
+              ? publishLabel
+              : t(M.finish, { count: b.issues.count || 1 })}
         </Button>
-      ) : (
-        <Button size="sm" onClick={onSetLive} disabled={statusPending || !canGoLive}>
-          Set live
-        </Button>
+      </div>
+      {confirm && (
+        <WorkflowStatusDialog
+          workflow={b}
+          action={confirm === 'pause' ? 'pause' : live ? 'publish' : 'activate'}
+          disabled={b.busy || (confirm === 'publish' && !b.canGoLive)}
+          onClose={() => setConfirm(null)}
+          onConfirm={() => {
+            if (confirm === 'pause') b.pause()
+            else b.setLive()
+            setConfirm(null)
+          }}
+        />
       )}
     </header>
   )

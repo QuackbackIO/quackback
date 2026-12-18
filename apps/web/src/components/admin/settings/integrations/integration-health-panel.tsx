@@ -1,4 +1,5 @@
 /** Current-installation sync history and independent connection health. */
+import { FormattedMessage, useIntl } from 'react-intl'
 import type { ReactNode } from 'react'
 import { ExclamationTriangleIcon } from '@heroicons/react/24/solid'
 import { ArrowUpTrayIcon, ArrowDownTrayIcon } from '@heroicons/react/24/outline'
@@ -35,6 +36,7 @@ export function IntegrationHealthPanel({
   actions,
   embedded = false,
 }: IntegrationHealthPanelProps) {
+  const intl = useIntl()
   const resolved = health ?? emptyHealth
   const { lastOutboundAt, lastInboundAt, lastError, lastErrorAt, attentionCount = 0 } = resolved
 
@@ -49,33 +51,55 @@ export function IntegrationHealthPanel({
     >
       <div className="flex items-start justify-between gap-3">
         <h3 className={`text-[11px] font-medium text-muted-foreground ${actions ? 'pt-1.5' : ''}`}>
-          Health
+          <FormattedMessage
+            id="admin.settings.integrations.integrationHealthPanel.health"
+            defaultMessage="Health"
+          />
         </h3>
         {actions}
       </div>
       <dl className={`mt-3 grid gap-3 ${embedded ? 'grid-cols-2' : 'sm:grid-cols-2'}`}>
         <HealthRow
           icon={<ArrowUpTrayIcon className="h-4 w-4 text-muted-foreground" />}
-          label="Last sync sent"
+          label={intl.formatMessage({
+            id: 'admin.settings.integrations.integrationHealthPanel.lastSyncSent',
+            defaultMessage: 'Last sync sent',
+          })}
           at={lastOutboundAt}
-          emptyLabel="No deliveries yet"
+          emptyLabel={intl.formatMessage({
+            id: 'admin.settings.integrations.integrationHealthPanel.noDeliveriesYet',
+            defaultMessage: 'No deliveries yet',
+          })}
         />
         <HealthRow
           icon={<ArrowDownTrayIcon className="h-4 w-4 text-muted-foreground" />}
-          label="Last sync received"
+          label={intl.formatMessage({
+            id: 'admin.settings.integrations.integrationHealthPanel.lastSyncReceived',
+            defaultMessage: 'Last sync received',
+          })}
           at={lastInboundAt}
-          emptyLabel="None received"
+          emptyLabel={intl.formatMessage({
+            id: 'admin.settings.integrations.integrationHealthPanel.noneReceived',
+            defaultMessage: 'None received',
+          })}
         />
       </dl>
 
       {attentionCount > 0 && (
         <p className="mt-3 text-sm text-destructive" role="status">
-          {attentionCount} {attentionCount === 1 ? 'sync needs' : 'syncs need'} attention.
+          <FormattedMessage
+            id="admin.settings.integrations.integrationHealthPanel.needAttention"
+            defaultMessage="{count, plural, one {# sync needs} other {# syncs need}} attention."
+            values={{ count: attentionCount }}
+          />
         </p>
       )}
       {onViewHistory && (
         <button type="button" onClick={onViewHistory} className="mt-2 text-xs underline">
-          View sync history
+          <FormattedMessage
+            id="admin.settings.integrations.integrationHealthPanel.viewSyncHistory"
+            defaultMessage="View sync history"
+          />
         </button>
       )}
 
@@ -84,7 +108,12 @@ export function IntegrationHealthPanel({
           <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-xs font-medium text-destructive">
-              <span>Connection error</span>
+              <span>
+                <FormattedMessage
+                  id="admin.settings.integrations.integrationHealthPanel.connectionError"
+                  defaultMessage="Connection error"
+                />
+              </span>
               {lastErrorAt && (
                 <span className="font-normal text-destructive/70">
                   <TimeAgo date={lastErrorAt} />

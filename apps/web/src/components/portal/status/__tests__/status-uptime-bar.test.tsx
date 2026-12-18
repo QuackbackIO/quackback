@@ -9,19 +9,26 @@
  * bar shows the last 30: CSS hides the older days (so server rendering needs
  * no width), the labels give the range each width shows, and the keyboard
  * never lands on a hidden day.
+ *
+ * Each day's name says in words what its colour shows (uptime, worst status,
+ * incidents), and a day with nothing measured reads as no data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IntlProvider } from 'react-intl'
-import { StatusUptimeBar, type StatusUptimeDay } from '../status-uptime-bar'
+import {
+  StatusUptimeBar,
+  StatusUptimeRangeLabels,
+  type StatusUptimeDay,
+} from '../status-uptime-bar'
 
 afterEach(cleanup)
 
 const days: StatusUptimeDay[] = [
-  { date: '2026-10-01', worstStatus: 'operational', uptimePct: 100 },
-  { date: '2026-10-02', worstStatus: 'partial_outage', uptimePct: 99.5 },
-  { date: '2026-10-03', worstStatus: 'major_outage', uptimePct: 97.25 },
+  { date: '2026-10-01', worstStatus: 'operational', uptimePct: 100, incidents: 0 },
+  { date: '2026-10-02', worstStatus: 'partial_outage', uptimePct: 99.5, incidents: 1 },
+  { date: '2026-10-03', worstStatus: 'major_outage', uptimePct: 97.25, incidents: 2 },
 ]
 
 function renderBar(locale = 'en', messages: Record<string, string> = {}) {
@@ -33,13 +40,13 @@ function renderBar(locale = 'en', messages: Record<string, string> = {}) {
 }
 
 describe('StatusUptimeBar', () => {
-  it('names every day by its date, worst status and uptime', () => {
+  it('names every day by its date, uptime, worst status and incidents', () => {
     renderBar()
     expect(screen.getByRole('group', { name: 'API uptime, last 3 days' })).toBeInTheDocument()
     expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Oct 1: Operational, 100%',
-      'Oct 2: Partial outage, 99.5%',
-      'Oct 3: Major outage, 97.25%',
+      'Oct 1: 100% uptime, Operational, no incidents',
+      'Oct 2: 99.5% uptime, Partial outage, 1 incident',
+      'Oct 3: 97.25% uptime, Major outage, 2 incidents',
     ])
   })
 
@@ -66,7 +73,9 @@ describe('StatusUptimeBar', () => {
     const user = userEvent.setup()
     await user.tab()
     await user.keyboard('{ArrowLeft}')
-    expect(await screen.findByText('Oct 2: Partial outage, 99.5%')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Oct 2: 99.5% uptime, Partial outage, 1 incident')
+    ).toBeInTheDocument()
   })
 
   it('opens a day on a tap, and a tap on another day moves it there', async () => {
@@ -74,10 +83,14 @@ describe('StatusUptimeBar', () => {
     const user = userEvent.setup()
     const [first, second] = screen.getAllByRole('button')
     await user.pointer({ keys: '[TouchA]', target: first })
-    expect(await screen.findByText('Oct 1: Operational, 100%')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Oct 1: 100% uptime, Operational, no incidents')
+    ).toBeInTheDocument()
     await user.pointer({ keys: '[TouchA]', target: second })
-    expect(await screen.findByText('Oct 2: Partial outage, 99.5%')).toBeInTheDocument()
-    expect(screen.queryByText('Oct 1: Operational, 100%')).toBeNull()
+    expect(
+      await screen.findByText('Oct 2: 99.5% uptime, Partial outage, 1 incident')
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Oct 1: 100% uptime, Operational, no incidents')).toBeNull()
   })
 
   it('opens a day on a click even when the press does not focus it', async () => {
@@ -86,19 +99,33 @@ describe('StatusUptimeBar', () => {
     await act(async () => {
       fireEvent.click(first)
     })
-    expect(await screen.findByText('Oct 1: Operational, 100%')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Oct 1: 100% uptime, Operational, no incidents')
+    ).toBeInTheDocument()
   })
 
   it('formats uptime for the locale instead of with a fixed decimal point', () => {
     renderBar('de', {
-      'portal.status.uptime.pct': '{pct} % Verfügbarkeit',
-      'portal.status.uptime.dayTooltip': '{day}: {label}, {pct} %',
+      'portal.status.uptime.dayMeasured':
+        '{day}: {pct} % verfügbar, {label}, {incidents, plural, =0 {keine Vorfälle} one {# Vorfall} other {# Vorfälle}}',
     })
-    // (100 + 99.5 + 97.25) / 3 = 98.9166…
-    expect(screen.getByText('98,92 % Verfügbarkeit')).toBeInTheDocument()
     expect(screen.getAllByRole('button')[1].getAttribute('aria-label')).toBe(
-      '2. Okt.: Partial outage, 99,5 %'
+      '2. Okt.: 99,5 % verfügbar, Partial outage, 1 Vorfall'
     )
+  })
+
+  it('reads a day with nothing measured as no data, in a muted bar', () => {
+    render(
+      <IntlProvider locale="en" defaultLocale="en">
+        <StatusUptimeBar
+          days={[{ date: '2026-10-01', worstStatus: 'operational', uptimePct: null, incidents: 0 }]}
+          componentName="API"
+        />
+      </IntlProvider>
+    )
+    const day = screen.getByRole('button')
+    expect(day.getAttribute('aria-label')).toBe('Oct 1: No data')
+    expect(day).toHaveClass('bg-muted')
   })
 })
 
@@ -107,6 +134,7 @@ const ninetyDays: StatusUptimeDay[] = Array.from({ length: 90 }, (_, i) => ({
   date: new Date(Date.UTC(2026, 6, 13 + i)).toISOString().slice(0, 10),
   worstStatus: i < 60 ? 'degraded_performance' : 'operational',
   uptimePct: i < 60 ? 99 : 100,
+  incidents: 0,
 }))
 
 function renderNinetyDays() {
@@ -135,12 +163,14 @@ describe('StatusUptimeBar on a small screen', () => {
   })
 
   it('labels the range each width shows', () => {
-    renderNinetyDays()
+    render(
+      <IntlProvider locale="en" defaultLocale="en">
+        <StatusUptimeRangeLabels days={90} />
+      </IntlProvider>
+    )
     expect(screen.getByText('30 days ago')).toHaveClass('sm:hidden')
     expect(screen.getByText('90 days ago')).toHaveClass('hidden', 'sm:inline')
-    // The last 30 days alone, and all 90: (60 × 99 + 30 × 100) / 90.
-    expect(screen.getByText('100.00% uptime')).toHaveClass('sm:hidden')
-    expect(screen.getByText('99.33% uptime')).toHaveClass('hidden', 'sm:inline')
+    expect(screen.getByText('Today')).toBeInTheDocument()
   })
 
   it('keeps the keyboard on the days a small screen shows', async () => {

@@ -4,9 +4,16 @@
  * history rendering (empty/completed/expired/failed) and the start button's
  * in-flight behavior.
  */
+import { act } from 'react'
+import { hydrateRoot, type Root } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
+import { formatIn, restoreRuntimeLocale, setRuntimeLocale } from '@/test/runtime-locale'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createIntl, IntlProvider } from 'react-intl'
+import de from '@/locales/de.json'
+import { englishIntl, renderInEnglish } from '@/test/english-intl'
 
 const { history } = vi.hoisted(() => ({ history: { runs: [] as unknown[] } }))
 vi.mock('@/lib/server/functions/data-runs', () => ({
@@ -14,13 +21,16 @@ vi.mock('@/lib/server/functions/data-runs', () => ({
   listImportRunsFn: vi.fn(async () => []),
 }))
 
-const { ExportHistoryList, formatBytes, summarizeEntityCounts } =
-  await import('../export-history-list')
+const { ExportHistoryList } = await import('../export-history-list')
+const { formatBytesIn, summarizeEntityCountsIn } = await import('../imports-words')
+const formatBytes = (bytes: number) => formatBytesIn(englishIntl, bytes)
+const summarizeEntityCounts = (counts: Record<string, number>) =>
+  summarizeEntityCountsIn(englishIntl, counts)
 const { ExportWorkspaceAction } = await import('../export-workspace-action')
 
 function renderWithClient(ui: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
+  return renderInEnglish(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
 }
 
 const completedRun = {
@@ -73,6 +83,15 @@ describe('summarizeEntityCounts', () => {
   it('renders a hyphen for empty counts', () => {
     expect(summarizeEntityCounts({})).toBe('-')
   })
+
+  it('names the record kinds, the tail and the sizes in German', () => {
+    const german = createIntl({ locale: 'de', messages: de })
+    expect(summarizeEntityCountsIn(german, completedRun.entityCounts)).toBe(
+      '1.204 Beiträge · 5.632 Stimmen für Beiträge · 310 Kommentare zu Beiträgen +1 weitere'
+    )
+    expect(summarizeEntityCountsIn(german, { posts: 1 })).toBe('1 Beitrag')
+    expect(formatBytesIn(german, 4_200_000)).toBe('4,0 MB')
+  })
 })
 
 describe('<ExportHistoryList>', () => {
@@ -92,6 +111,51 @@ describe('<ExportHistoryList>', () => {
     expect(screen.getByText('Completed').getAttribute('data-slot')).not.toBe('badge')
     const link = screen.getByRole('link', { name: /ZIP/ })
     expect(link.getAttribute('href')).toBe('/api/export/runs/export_run_1/download')
+  })
+
+  it('keeps the server download link when the browser formats expiry in a different zone', async () => {
+    const client = new QueryClient()
+    const year = new Date().getUTCFullYear() + 1
+    const expiresAt = `${year}-06-30T21:15:00-04:00`
+    client.setQueryData(['export-runs'], [{ ...completedRun, expiresAt }])
+    const view = (
+      <IntlProvider locale="en" messages={{}}>
+        <QueryClientProvider client={client}>
+          <ExportHistoryList />
+        </QueryClientProvider>
+      </IntlProvider>
+    )
+    const container = document.createElement('div')
+    const errors: unknown[] = []
+    let root: Root | undefined
+    try {
+      setRuntimeLocale('en-US', 'America/Los_Angeles')
+      container.innerHTML = renderToString(view)
+      const link = container.querySelector('a[href$="/download"]')
+      expect(link).not.toBeNull()
+      const serverText = container.textContent
+
+      setRuntimeLocale('en-US', 'Pacific/Kiritimati')
+      await act(async () => {
+        root = hydrateRoot(container, view, { onRecoverableError: (error) => errors.push(error) })
+      })
+
+      expect(errors).toEqual([])
+      expect(container.querySelector('a[href$="/download"]')).toBe(link)
+      expect(serverText).toContain(`Available until ${year}-07-01 01:15 UTC`)
+      const localExpiry = formatIn('en', 'Pacific/Kiritimati', expiresAt, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      })
+      expect(container.textContent).toContain(`Available until ${localExpiry}`)
+    } finally {
+      await act(async () => root?.unmount())
+      restoreRuntimeLocale()
+      client.clear()
+    }
   })
 
   it('shows Expired instead of a link past expires_at', async () => {

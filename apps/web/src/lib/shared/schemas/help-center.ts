@@ -6,10 +6,10 @@
 
 import { z } from 'zod'
 import { isValidTypeId } from '@quackback/ids'
-import { PageLimitSchema } from './taxonomy'
+import { Int4Schema, PageLimitSchema, PositionSchema } from './taxonomy'
 import { tiptapContentSchema } from './posts'
 import { SUPPORTED_LOCALES } from '../i18n'
-import { isSafeCallbackUrl } from '../routing'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '../markdown-length'
 
 // ============================================================================
 // Category Schemas
@@ -25,7 +25,7 @@ export const createCategorySchema = z.object({
   description: z.string().max(2000).optional(),
   isPublic: z.boolean().optional(),
   segmentIds: z.array(z.string()).max(100).optional(),
-  position: z.number().int().min(0).optional(),
+  position: PositionSchema.optional(),
   parentId: z.string().nullable().optional(),
   icon: z.string().max(50).nullable().optional(),
 })
@@ -37,7 +37,7 @@ export const updateCategorySchema = z.object({
   description: z.string().max(2000).nullable().optional(),
   isPublic: z.boolean().optional(),
   segmentIds: z.array(z.string()).max(100).optional(),
-  position: z.number().int().min(0).optional(),
+  position: PositionSchema.optional(),
   parentId: z.string().nullable().optional(),
   icon: z.string().max(50).nullable().optional(),
 })
@@ -58,10 +58,10 @@ export const createArticleSchema = z.object({
   /** Optional: an article saved without one is filed under General. */
   categoryId: z.string().optional(),
   title: z.string().min(1, 'Title is required').max(200),
-  content: z.string().min(1, 'Content is required'),
+  content: z.string().min(1, 'Content is required').max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG),
   contentJson: tiptapContentSchema.nullable().optional(),
   slug: z.string().max(200).optional(),
-  position: z.number().int().optional(),
+  position: Int4Schema.optional(),
   description: z.string().max(300).optional(),
   segmentIds: z.array(z.string()).max(100).optional(),
 })
@@ -70,10 +70,10 @@ export const updateArticleSchema = z.object({
   id: z.string().min(1),
   categoryId: z.string().optional(),
   title: z.string().trim().min(1).max(200).optional(),
-  content: z.string().min(1).optional(),
+  content: z.string().min(1).max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG).optional(),
   contentJson: tiptapContentSchema.nullable().optional(),
   slug: z.string().max(200).optional(),
-  position: z.number().int().optional(),
+  position: Int4Schema.optional(),
   description: z.string().max(300).optional(),
   segmentIds: z.array(z.string()).max(100).optional(),
 })
@@ -86,6 +86,10 @@ export const deleteArticleSchema = z.object({
   id: z.string().min(1),
 })
 
+/** The article list's "Languages" filter: a language to review, or one missing. */
+export const ARTICLE_LANGUAGE_FILTERS = ['to_review', 'missing'] as const
+export type ArticleLanguageFilter = (typeof ARTICLE_LANGUAGE_FILTERS)[number]
+
 export const listArticlesSchema = z.object({
   categoryId: z.string().optional(),
   status: z.enum(['draft', 'published', 'all']).optional(),
@@ -94,6 +98,9 @@ export const listArticlesSchema = z.object({
   limit: PageLimitSchema,
   showDeleted: z.boolean().optional(),
   sort: z.enum(['newest', 'oldest']).optional(),
+  languages: z.enum(ARTICLE_LANGUAGE_FILTERS).optional(),
+  /** The one language `languages` is about; every language without it. */
+  language: z.string().optional(),
 })
 
 export const listPublicArticlesSchema = z.object({
@@ -171,84 +178,10 @@ export const restoreArticleSchema = z.object({
 })
 
 // ============================================================================
-// Help Center Config Schemas
-// ============================================================================
-
-/**
- * A header link URL: an absolute http(s) URL or a root-relative path. A
- * protocol-relative URL (`//host`, `/\host`) starts with / but leaves the
- * site, so it is refused.
- */
-export const helpCenterHeaderLinkUrl = z
-  .string()
-  .min(1)
-  .max(500)
-  .refine((v) => isSafeCallbackUrl(v) || /^https?:\/\//i.test(v), {
-    message: 'URL must be an absolute http(s) URL or start with /',
-  })
-
-export const helpCenterHeaderLinkSchema = z.object({
-  label: z.string().trim().min(1, 'Label is required').max(60),
-  url: helpCenterHeaderLinkUrl,
-})
-
-export const updateHelpCenterConfigSchema = z.object({
-  homepageTitle: z.string().min(1).max(200).optional(),
-  homepageDescription: z.string().max(500).optional(),
-  /** Wholesale replacement — the header renders at most 3 links. */
-  headerLinks: z.array(helpCenterHeaderLinkSchema).max(3).optional(),
-})
-
-export const updateHelpCenterSeoSchema = z.object({
-  metaDescription: z.string().max(500).optional(),
-  structuredDataEnabled: z.boolean().optional(),
-  indexable: z.boolean().optional(),
-})
-
-// ============================================================================
-// Auto-translate Schema (domains/languages §H3)
-// ============================================================================
-
-export const updateHelpCenterAutoTranslateSchema = z.object({
-  enabled: z.boolean().optional(),
-  protectedTerms: z.array(z.string().min(1).max(100)).max(100).optional(),
-})
-
-// ============================================================================
-// Domain Schemas (domains/languages §1)
-// ============================================================================
-
-/** Setting the domain to null clears it (and any verification). */
-export const updateHelpCenterDomainSchema = z.object({
-  domain: z.string().max(253).nullable(),
-})
-
-// ============================================================================
 // Locale Schemas (domains/languages §2)
 // ============================================================================
 
 const supportedLocaleSchema = z.enum(SUPPORTED_LOCALES)
-
-export const helpCenterLocaleChromeSchema = z.object({
-  homepageTitle: z.string().max(200),
-  homepageDescription: z.string().max(500),
-  searchPlaceholder: z.string().max(200),
-})
-
-/** Enabling requires the full chrome bundle -- a non-empty title is enforced server-side. */
-export const enableHelpCenterLocaleSchema = z.object({
-  locale: supportedLocaleSchema,
-  chrome: helpCenterLocaleChromeSchema,
-})
-
-export const disableHelpCenterLocaleSchema = z.object({
-  locale: supportedLocaleSchema,
-})
-
-export const updateHelpCenterLocaleChromeSchema = z.object({
-  locale: supportedLocaleSchema,
-  chrome: helpCenterLocaleChromeSchema.partial(),
-})
 
 // ============================================================================
 // Translation Schemas (domains/languages §2)
@@ -264,8 +197,15 @@ export const upsertArticleTranslationSchema = z.object({
   locale: supportedLocaleSchema,
   title: z.string().max(200),
   description: z.string().max(300).optional(),
-  content: z.string(),
+  content: z.string().max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG),
   contentJson: tiptapContentSchema.nullable().optional(),
+  status: z.enum(['draft', 'published']).optional(),
+})
+
+/** One language of one article, for the editor's translation actions. */
+export const articleTranslationLocaleSchema = z.object({
+  articleId: z.string().min(1),
+  locale: supportedLocaleSchema,
 })
 
 export const setArticleTranslationStatusSchema = z.object({
@@ -298,6 +238,7 @@ export const deleteCategoryTranslationSchema = z.object({
 
 // ============================================================================
 // Redirect Rule Schemas (domains/languages §2)
+// @deprecated Redirect rules are hidden from the admin UI and will be removed.
 // ============================================================================
 
 const redirectRulePath = z

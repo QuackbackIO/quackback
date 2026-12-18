@@ -187,6 +187,19 @@ describe('RoleEditor', () => {
     expect(screen.getByLabelText(PERMISSIONS.TICKET_VIEW)).toBeTruthy()
   })
 
+  it('says under the AI group that either AI manage permission reads all AI knowledge', () => {
+    renderEditor()
+    const note = /Either manage permission can view all AI knowledge/
+    expect(screen.queryByText(note)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^AI\b/ }))
+    expect(screen.getByText(note).textContent).toMatch(
+      /needs the manage permission for every assistant that uses it/
+    )
+    // Only the AI group carries it.
+    fireEvent.click(screen.getByRole('button', { name: /^Workspace\b/ }))
+    expect(screen.getAllByText(note)).toHaveLength(1)
+  })
+
   it('renders system presets read-only (no Save, offers Duplicate)', () => {
     renderEditor(OWNER_PRESET.id)
     // The name is static text, not an editable input.

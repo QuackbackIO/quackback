@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 import { SUPPORT_ENV_FILE, supportEnv } from './e2e/support/env'
-import { ensureSinkCertificate } from './e2e/support/stand-ins/tls'
+import { ensureStandInCertificates } from './e2e/support/stand-ins/tls'
 
 /**
  * The support module suite: tests under e2e/tests/support, run against a
@@ -13,9 +13,9 @@ import { ensureSinkCertificate } from './e2e/support/stand-ins/tls'
  */
 const env = supportEnv()
 
-// The sink certificate must exist before the app starts, since the app reads
-// NODE_EXTRA_CA_CERTS once at boot. Idempotent.
-ensureSinkCertificate(env.sinkCertPath, env.sinkKeyPath)
+// The stand-ins' CA and certificates must exist before the app starts, since
+// the app reads NODE_EXTRA_CA_CERTS once at boot. Idempotent.
+ensureStandInCertificates(env)
 
 // What the e2e scripts (db-helpers) and test workers read: the suite's env
 // file instead of the repo-root .env, with the derived and overridden values
@@ -47,6 +47,22 @@ const SERIAL_SPECS =
 // CI runs the two projects as two invocations into one blob folder; the
 // second names its report so the first one's survives.
 const blobFileName = process.env.SUPPORT_BLOB_FILE_NAME
+
+// Recovery tests use the same stand-ins but own the app process.
+export const standIns = [
+  {
+    command: 'bun e2e/support/stand-ins/fake-ai.ts',
+    url: `${env.fakeAiUrl}/__fake/health`,
+    reuseExistingServer,
+    timeout: 30_000,
+  },
+  {
+    command: 'bun e2e/support/stand-ins/webhook-sink.ts',
+    url: `${env.sinkControlUrl}/__sink/health`,
+    reuseExistingServer,
+    timeout: 30_000,
+  },
+]
 
 export default defineConfig({
   testDir: './e2e',
@@ -105,18 +121,7 @@ export default defineConfig({
     },
   ],
   webServer: [
-    {
-      command: 'bun e2e/support/stand-ins/fake-ai.ts',
-      url: `${env.fakeAiUrl}/__fake/health`,
-      reuseExistingServer,
-      timeout: 30_000,
-    },
-    {
-      command: 'bun e2e/support/stand-ins/webhook-sink.ts',
-      url: `${env.sinkControlUrl}/__sink/health`,
-      reuseExistingServer,
-      timeout: 30_000,
-    },
+    ...standIns,
     {
       command: 'bun e2e/support/start-app.ts',
       url: `${env.baseUrl}/api/health/ready`,

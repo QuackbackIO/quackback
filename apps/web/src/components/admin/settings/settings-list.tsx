@@ -1,3 +1,4 @@
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import type { ComponentType, ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ChevronRightIcon, EllipsisHorizontalIcon } from '@heroicons/react/24/solid'
@@ -57,6 +58,8 @@ interface RowActionItem {
  * hover or focus within (the row is a `group`); on touch it is always visible.
  */
 export function RowActions({ label, items }: { label?: string; items: RowActionItem[] }) {
+  // Settings lists render outside an IntlProvider in some tests and tools.
+  const intl = useOptionalIntl()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -64,7 +67,20 @@ export function RowActions({ label, items }: { label?: string; items: RowActionI
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={label ? `Actions for ${label}` : 'Actions'}
+            aria-label={
+              label
+                ? intl.formatMessage(
+                    {
+                      id: 'admin.shell.settingsList.actionsFor',
+                      defaultMessage: 'Actions for {name}',
+                    },
+                    { name: label }
+                  )
+                : intl.formatMessage({
+                    id: 'admin.shell.settingsList.actions',
+                    defaultMessage: 'Actions',
+                  })
+            }
             className="size-7 text-muted-foreground [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 focus-visible:opacity-100"
           />
         }
@@ -199,7 +215,7 @@ export function SettingsListRow({
         {body}
         <ChevronRightIcon
           data-slot="settings-list-chevron"
-          className="size-4 shrink-0 text-muted-foreground/70"
+          className="rtl:-scale-x-100 size-4 shrink-0 text-muted-foreground/70"
         />
       </Link>
     )

@@ -7,7 +7,23 @@ import type { EventData } from '@/lib/server/events/types'
 import { stripHtml, truncate, formatStatus, getStatusEmoji } from '@/lib/server/events/hook-utils'
 import { commentPlainText } from '@/lib/server/markdown-tiptap'
 import { getAuthorName, buildPostUrl } from '@/lib/server/integrations/message-utils'
-import type { SectionOrigins } from '@/lib/shared/section-links'
+import { sectionUrl, type SectionOrigins } from '@/lib/shared/section-links'
+import {
+  isStatusNoticeEvent,
+  statusNoticeEmoji,
+  type StatusNotice,
+  type StatusNoticeTone,
+} from '@/lib/server/integrations/chat-status-notice'
+import {
+  escapeDiscordMarkdown,
+  isMonitorAlertEvent,
+  monitorAlertEmoji,
+  monitorAlertFields,
+  monitorAlertHeadline,
+  monitorAlertLine,
+  monitorAlertLinks,
+} from '@/lib/server/integrations/chat-monitor-alert'
+import type { MonitorAlert, MonitorAlertKind } from '@/lib/shared/status-monitor-alert'
 
 interface DiscordEmbed {
   title?: string
@@ -23,6 +39,8 @@ interface DiscordEmbed {
 interface DiscordMessage {
   content?: string
   embeds?: DiscordEmbed[]
+  /** Link buttons; an empty list removes them on an edit. */
+  components?: unknown[]
 }
 
 /** Discord embed colors */
@@ -32,7 +50,91 @@ const COLORS = {
   yellow: 0xfee75c,
   orange: 0xf0b232,
   grey: 0x99aab5,
+  red: 0xed4245,
 } as const
+
+const STATUS_TONE_COLORS: Record<StatusNoticeTone, number> = {
+  incident: COLORS.red,
+  update: COLORS.orange,
+  resolved: COLORS.green,
+  maintenance: COLORS.blue,
+  service: COLORS.yellow,
+}
+
+/** A status page event as one embed linking the public incident page. */
+function statusMessage(notice: StatusNotice, links: SectionOrigins): DiscordMessage {
+  const fields = [
+    { name: 'Status', value: truncate(notice.state, 1024), inline: true },
+    ...(notice.impact ? [{ name: 'Impact', value: notice.impact, inline: true }] : []),
+    ...(notice.window ? [{ name: 'Window', value: notice.window, inline: false }] : []),
+    ...(notice.services.length > 0
+      ? [{ name: 'Affected', value: truncate(notice.services.join(', '), 1024), inline: false }]
+      : []),
+  ]
+  return {
+    embeds: [
+      {
+        title: truncate(notice.title, 256),
+        url: sectionUrl('status', notice.path, links),
+        description: notice.update ? truncate(notice.update, 1000) : undefined,
+        color: STATUS_TONE_COLORS[notice.tone],
+        author: { name: `${statusNoticeEmoji(notice)} ${notice.headline}` },
+        fields,
+      },
+    ],
+  }
+}
+
+const ALERT_COLORS: Record<MonitorAlertKind, number> = {
+  down: COLORS.red,
+  up: COLORS.green,
+  posted: COLORS.orange,
+  auto_posted: COLORS.orange,
+  post_blocked: COLORS.yellow,
+  flap_damped: COLORS.grey,
+  cert_expiring: COLORS.yellow,
+}
+
+/**
+ * A monitor alert for the team, as one embed with link buttons. The buttons
+ * open the incident page and act on nothing.
+ */
+export function buildDiscordMonitorAlert(
+  alert: MonitorAlert,
+  rootUrl: string,
+  now: Date = new Date()
+): DiscordMessage {
+  const links = monitorAlertLinks(alert, rootUrl)
+  return {
+    embeds: [
+      {
+        title: truncate(`${monitorAlertEmoji(alert)} ${monitorAlertHeadline(alert)}`, 256),
+        url: links[links.length - 1]!.url,
+        description: truncate(monitorAlertLine(alert, now), 1000),
+        color: ALERT_COLORS[alert.kind],
+        fields: monitorAlertFields(alert).map((f) => ({
+          name: f.label,
+          value: truncate(
+            f.label === 'Root cause' ? escapeDiscordMarkdown(f.value) : f.value,
+            1024
+          ),
+          inline: f.label !== 'If posted',
+        })),
+      },
+    ],
+    components: [
+      {
+        type: 1,
+        components: links.map((link) => ({
+          type: 2,
+          style: 5,
+          label: link.label,
+          url: link.url,
+        })),
+      },
+    ],
+  }
+}
 
 function getStatusColor(status: string): number {
   const map: Record<string, number> = {
@@ -59,8 +161,16 @@ function inboxUrl(links: SectionOrigins, conversationId: string): string {
  */
 export function buildDiscordMessage(
   event: EventData,
-  links: SectionOrigins
+  links: SectionOrigins,
+  /** A status event's notice (see loadStatusNotice); without one it posts nothing. */
+  status?: StatusNotice | null,
+  /** A monitor event's alert (see monitorAlertFor); without one it posts nothing. */
+  alert?: MonitorAlert | null
 ): DiscordMessage | null {
+  if (isStatusNoticeEvent(event.type)) return status ? statusMessage(status, links) : null
+  if (isMonitorAlertEvent(event.type))
+    return alert ? buildDiscordMonitorAlert(alert, links.primary) : null
+
   switch (event.type) {
     case 'post.created': {
       const { post } = event.data

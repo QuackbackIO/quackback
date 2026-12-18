@@ -2,7 +2,7 @@
  * Types for Help Center domain
  */
 
-import type { TiptapContent } from '@/lib/server/db'
+import type { TiptapContent, TranslationCheckResult, TranslationSourceText } from '@/lib/server/db'
 import type {
   KbCategoryId,
   KbArticleId,
@@ -37,6 +37,8 @@ export interface HelpCenterCategory {
   position: number
   /** Public numeric id used in help-center URLs. */
   urlId: number
+  /** The language the name and description are in. */
+  locale: string
   createdAt: Date
   updatedAt: Date
   deletedAt?: Date | null
@@ -75,6 +77,10 @@ export interface HelpCenterArticle {
   notHelpfulCount: number
   /** Public numeric id used in help-center URLs. */
   urlId: number
+  /** The language the title, description and body are in. */
+  locale: string
+  /** Counts changes to the title, description and body (see kb_articles.text_revision). */
+  textRevision: number
   createdAt: Date
   updatedAt: Date
   deletedAt?: Date | null
@@ -120,6 +126,16 @@ export interface HelpCenterArticleTranslation {
   content: string
   contentJson: TiptapContent | null
   status: 'draft' | 'published'
+  sourceRevision: number
+  sourceText: TranslationSourceText | null
+  pendingTitle: string | null
+  pendingDescription: string | null
+  pendingContent: string | null
+  pendingContentJson: TiptapContent | null
+  pendingSourceRevision: number | null
+  pendingSourceText: TranslationSourceText | null
+  pendingAt: Date | null
+  checkResult: TranslationCheckResult | null
   createdAt: Date
   updatedAt: Date
 }
@@ -141,6 +157,8 @@ export interface ArticleTranslationStatusEntry {
   updatedAt: Date | null
   /** Auto-translation is waiting for AI allowance before it runs. */
   autoTranslatePaused: boolean
+  /** The latest automatic AI translation at the article's current text failed. */
+  autoTranslateFailed: boolean
 }
 
 export interface CategoryTranslationStatusEntry {

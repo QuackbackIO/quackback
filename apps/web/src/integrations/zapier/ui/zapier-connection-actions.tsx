@@ -1,5 +1,7 @@
 import { WebhookConnectionActions } from '@/components/admin/settings/integrations/webhook-connection-actions'
 import { saveZapierWebhookFn } from '@/integrations/zapier/server/functions'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
 
 interface ZapierConnectionActionsProps {
   integrationId?: string
@@ -7,11 +9,16 @@ interface ZapierConnectionActionsProps {
   webhookUrl?: string
 }
 
+const WORDS = {
+  urlLabel: { id: 'admin.integrationProviders.zapier.urlLabel', defaultMessage: 'Webhook URL' },
+} satisfies Record<string, MessageDescriptor>
+
 export function ZapierConnectionActions({
   integrationId,
   isConnected,
   webhookUrl,
 }: ZapierConnectionActionsProps) {
+  const intl = useIntl()
   return (
     <WebhookConnectionActions
       integrationId={integrationId}
@@ -19,8 +26,8 @@ export function ZapierConnectionActions({
       webhookUrl={webhookUrl}
       saveFn={saveZapierWebhookFn}
       displayName="Zapier"
-      disconnectDescription="This will remove the Zapier integration and stop all webhook notifications. You can reconnect at any time."
-      urlLabel="Webhook URL"
+      disconnectDescription={disconnectDescription(intl, 'webhookNotifications', 'Zapier')}
+      urlLabel={intl.formatMessage(WORDS.urlLabel)}
       urlPlaceholder="https://hooks.zapier.com/hooks/catch/..."
     />
   )

@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   articles: [] as unknown[],
   visibility: 'public' as 'public' | 'private',
   noSettings: false,
+  additional: [] as string[],
+  open: undefined as string[] | undefined,
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -35,7 +37,7 @@ vi.mock('@/lib/server/domains/settings/settings.service', () => ({
     return { access: { visibility: state.visibility } }
   },
   getHelpCenterConfig: async () => ({
-    locales: { default: 'en', additional: [] },
+    locales: { default: 'en', additional: state.additional, open: state.open },
     seo: { indexable: true },
     domain: { domain: null, verifiedAt: null },
   }),
@@ -51,8 +53,9 @@ vi.mock('@/lib/server/domains/help-center/help-center.service', () => ({
 }))
 
 vi.mock('@/lib/server/domains/help-center/help-center-locale.query', () => ({
-  listPublicCategoriesForLocale: async () => [],
-  listPublicArticlesForCategoryLocale: async () => [],
+  listPublicCategoriesWithVersionIn: async () => [],
+  articlesWithVersionIn: async (articles: { locale: string }[], locale: string) =>
+    articles.filter((a) => a.locale === locale),
 }))
 
 import { Route } from '../hc/sitemap[.]xml'
@@ -70,6 +73,40 @@ async function sitemapLocs(requestUrl: string): Promise<string[]> {
 describe('help center sitemap origin', () => {
   beforeEach(() => {
     state.articles = []
+    state.additional = []
+    state.open = undefined
+  })
+
+  it('leaves out a language whose pages are not open yet', async () => {
+    state.origins = allOnPrimary('https://feedback.example.com')
+    state.additional = ['de', 'fr']
+    state.open = ['de']
+    const article = { slug: 'reset', updatedAt: new Date(), category: { slug: 'basics' } }
+    state.articles = [
+      { ...article, id: 'a1', urlId: 7, locale: 'de' },
+      { ...article, id: 'a2', urlId: 8, locale: 'fr' },
+    ]
+    const locs = await sitemapLocs('https://feedback.example.com/hc/sitemap.xml')
+    expect(locs.some((loc) => loc.includes('/hc/de/'))).toBe(true)
+    expect(locs.some((loc) => loc.includes('/hc/fr'))).toBe(false)
+  })
+
+  it("lists an article on its own language's page even when its collection's page is canonical in another language", async () => {
+    state.origins = allOnPrimary('https://feedback.example.com')
+    state.additional = ['de']
+    state.articles = [
+      {
+        id: 'a1',
+        urlId: 7,
+        slug: 'reset',
+        locale: 'en',
+        updatedAt: new Date('2026-01-01'),
+        category: { slug: 'basics' },
+      },
+    ]
+    expect(await sitemapLocs('http://feedback.example.com/hc/sitemap.xml')).toContain(
+      'https://feedback.example.com/hc/en/articles/7-reset'
+    )
   })
 
   it('lists https URLs when the request reaches the app over http behind a proxy', async () => {

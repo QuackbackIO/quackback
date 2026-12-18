@@ -175,6 +175,9 @@ export const consumeRecoveryCodeFn = createServerFn({ method: 'POST' })
       // `?callbackUrl=` query survives on a failed verify (joined with `&`).
       errorCallbackPath: '/auth/login?callbackUrl=/admin',
       portalUrl: config.baseUrl,
+      // Marked so the link verifies for an address at a domain that requires
+      // SSO, which is the case recovery codes exist for.
+      purpose: 'recovery',
     })
 
     await recordAuditEvent({
@@ -225,8 +228,10 @@ async function sendRecoveryCodeAlert(opts: {
     const { getWorkspaceSettings } = await import('@/lib/server/domains/settings/settings.service')
     const workspace = await getWorkspaceSettings()
 
+    const { recipientEmailLocale } = await import('@/lib/server/email/email-locale')
     await sendRecoveryCodeUsedEmail({
       to,
+      i18n: await recipientEmailLocale({ userId: opts.userId }, { skipDetected: true }),
       workspaceName: workspace?.settings?.name,
       ipAddress: getClientIp(opts.headers) || null,
       userAgent: opts.headers.get('user-agent'),

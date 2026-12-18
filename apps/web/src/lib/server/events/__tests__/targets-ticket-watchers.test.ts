@@ -9,9 +9,15 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { EventData } from '../types'
+import { mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
 
 // --- db: the pair lookup (pairConversationId) resolves the converged
-// Messages deep link; every select here returns the pair row. ---
+// Messages deep link, and the note-added target reads the stored note; every
+// select here returns one row carrying both. ---
+let storedNote: { content: string; contentJson: unknown } = {
+  content: 'Repro confirmed on staging.',
+  contentJson: null,
+}
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
@@ -21,7 +27,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
         chain[m] = () => chain
       }
       chain.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
-        Promise.resolve([{ conversationId: 'conversation_1' }]).then(res, rej)
+        Promise.resolve([{ conversationId: 'conversation_1', ...storedNote }]).then(res, rej)
       return chain
     },
   },
@@ -56,6 +62,7 @@ const {
 } = await import('../targets')
 
 beforeEach(() => {
+  storedNote = { content: 'Repro confirmed on staging.', contentJson: null }
   replyAuthorNameForRequester
     .mockReset()
     .mockImplementation(async (_id, fallback) => fallback ?? undefined)
@@ -231,12 +238,115 @@ describe('getTicketRepliedTargets', () => {
     })
   })
 
+  it('shows a mention in a reply as @Label, never the directive or its principal id', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_requester'])
+    const target = await getTicketRepliedTargets(
+      repliedEvent({ content: `Reply [@ id="${ID}" label="Quinn Johnson"]  thanks` })
+    )
+    expect((target?.config as { preview: string }).preview).toBe('Reply @Quinn Johnson  thanks')
+  })
+
+  it('cuts the preview after reading mentions, so a long reply never ends in half a directive', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_requester'])
+    const target = await getTicketRepliedTargets(
+      repliedEvent({ content: `${'x'.repeat(130)} [@ id="${ID}" label="Quinn Johnson"]` })
+    )
+    const preview = (target?.config as { preview: string }).preview
+    expect(preview).not.toContain('principal_')
+    expect(preview).not.toContain('[@')
+  })
+
+  it.each([
+    ['Sam [@ Ops', 'Sam [@ Ops'],
+    ['A [@ id="x', 'A [@ id="x'],
+    ['of 601 characters holding a quote', `${'a'.repeat(300)}"${'b'.repeat(300)}`],
+  ])('keeps the principal id out of the reply preview for the name %s', async (_name, label) => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_requester'])
+    const target = await getTicketRepliedTargets(
+      repliedEvent({ content: `Reply [@ id="${ID}" label="${label}"] thanks` })
+    )
+    const preview = (target?.config as { preview: string }).preview
+    expect(preview).toMatch(/^Reply @/)
+    expect(preview).not.toContain('principal_')
+    expect(preview).not.toContain('[@ id="')
+  })
+
   it('returns null with no watchers (mute precedence: muted watchers never leave the service)', async () => {
     expect(await getTicketRepliedTargets(repliedEvent())).toBeNull()
   })
 
   it('returns null for a non-replied event', async () => {
     expect(await getTicketRepliedTargets(statusEvent())).toBeNull()
+  })
+})
+
+const ID = 'principal_01m98exay6e8h9qgfsgckp2crm'
+
+describe('mentionDirectivesToText', () => {
+  it.each([
+    ['plain', `Hi [@ id="${ID}" label="Quinn Rodriguez"] bye`, 'Hi @Quinn Rodriguez bye'],
+    ['quoted label', `Hi [@ id="${ID}" label="Ann "Bee" Cee"] bye`, 'Hi @Ann "Bee" Cee bye'],
+    ['label that looks like an attribute', `[@ id="${ID}" label="x" label="y""]`, '@x" label="y"'],
+    ['no label', `Hi [@ id="${ID}"] bye`, 'Hi @someone bye'],
+    ['empty label', `Hi [@ id="${ID}" label=""] bye`, 'Hi @someone bye'],
+    ['extra attribute', `[@ id="${ID}" label="L" char="#"]`, '@L'],
+    ['no label, extra attribute', `[@ id="${ID}" char="#"]`, '@someone'],
+    ['bracket in label', `[@ id="${ID}" label="A]B"]`, '@A]B'],
+    ['two mentions', `[@ id="a" label="One"] and [@ id="b" label="Two"]`, '@One and @Two'],
+  ])('%s never keeps the principal id', (_name, input, expected) => {
+    const out = mentionDirectivesToText(input)
+    expect(out).toBe(expected)
+    expect(out).not.toContain('principal_')
+    expect(out).not.toContain('[@')
+  })
+
+  it.each([
+    // A typed, unterminated directive before a real mention.
+    [
+      'unterminated directive first',
+      `Probe \\[@ id="x" label="foo and [@ id="${ID}" label="Quinn"] thanks`,
+    ],
+    // A display name that is itself a directive.
+    ['directive as the label', `Hi [@ id="${ID}" label="[@ id="principal_inner"]"] bye`],
+  ])('%s keeps neither principal id', (_name, input) => {
+    const out = mentionDirectivesToText(input)
+    expect(out).not.toContain('principal_')
+    expect(out).toContain('@')
+  })
+
+  // A display name is any 2 to 100 characters, and SSO or imported names can be
+  // longer: whatever the name holds, the principal id never comes through.
+  it.each([
+    ['a name holding an opening bracket and @', 'Sam [@ Ops', 'Hi @Sam [@ Ops bye'],
+    ['a name holding a whole opening', 'A [@ id="x', 'Hi @A @someone bye'],
+  ])('%s keeps no principal id', (_name, label, expected) => {
+    const out = mentionDirectivesToText(`Hi [@ id="${ID}" label="${label}"] bye`)
+    expect(out).toBe(expected)
+    expect(out).not.toContain('principal_')
+    expect(out).not.toContain('[@ id="')
+  })
+
+  it('keeps no principal id for a name over 512 characters holding a quote', () => {
+    const label = `${'a'.repeat(300)}"${'b'.repeat(300)}`
+    const out = mentionDirectivesToText(`Hi [@ id="${ID}" label="${label}"] bye`)
+    expect(out).toBe(`Hi @${label}"] bye`)
+    expect(out).not.toContain('principal_')
+    expect(out).not.toContain('[@')
+  })
+
+  // Inbound email bodies are stored uncapped, and the helper runs on them for
+  // previews, quotes and webhooks: crafted markup must not cost seconds.
+  it.each([
+    ['repeated openings', '[@ id="x" label="'.repeat(12_000)],
+    ['an opening, then a quote and attribute run', `[@ id="x" label="${'" a="'.repeat(40_000)}`],
+    ['openings with attribute chains', `[@ id="x" label="a${' b=""'.repeat(10)}`.repeat(3_000)],
+    ['bare openings', '[@ id="'.repeat(60_000)],
+    ['an opening with no closing quote', `[@ id="${'x'.repeat(400_000)}`],
+    ['names holding openings', `[@ id="p" label="Sam [@ Ops`.repeat(15_000)],
+  ])('stays fast on 200k to 400k characters of %s', (_name, input) => {
+    const started = performance.now()
+    mentionDirectivesToText(input)
+    expect(performance.now() - started).toBeLessThan(500)
   })
 })
 
@@ -256,6 +366,90 @@ describe('getTicketNoteAddedTargets', () => {
     })
     // The all-watchers lookup is never consulted — the agent-only query is the source.
     expect(getTicketNotifiableWatchers).not.toHaveBeenCalled()
+  })
+
+  it('shows a mention in the note as @Label, never the markdown directive or its principal id', async () => {
+    getTicketAgentWatchersForEvent.mockResolvedValue(['principal_agent_1'])
+    storedNote = {
+      content: 'Heads up [@ id="principal_mate" label="Casey Mate"] please look',
+      contentJson: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'Heads up ' },
+              { type: 'mention', attrs: { id: 'principal_mate', label: 'Casey Mate' } },
+              { type: 'text', text: ' please look' },
+            ],
+          },
+        ],
+      },
+    }
+    const target = await getTicketNoteAddedTargets(noteEvent({ content: storedNote.content }))
+    expect((target?.config as { preview: string }).preview).toBe('Heads up @Casey Mate please look')
+  })
+
+  it.each([
+    [
+      'a directive stored as plain text in the doc',
+      {
+        content: `Hi [@ id="${ID}" label="Q R"] x`,
+        contentJson: {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [{ type: 'text', text: `Hi [@ id="${ID}" label="Q R"] x` }],
+            },
+          ],
+        },
+      },
+    ],
+    [
+      'a directive in content with no doc',
+      { content: `Hi [@ id="${ID}" label="Q R"] x`, contentJson: null },
+    ],
+    [
+      'a mention node with an empty label',
+      {
+        content: 'Hi',
+        contentJson: {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                { type: 'text', text: 'Hi ' },
+                { type: 'mention', attrs: { id: ID, label: '' } },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+  ])('never shows a principal id for %s', async (_name, row) => {
+    getTicketAgentWatchersForEvent.mockResolvedValue(['principal_agent_1'])
+    storedNote = row
+    const target = await getTicketNoteAddedTargets(noteEvent({ content: row.content }))
+    const preview = (target?.config as { preview: string }).preview
+    expect(preview).not.toContain('principal_')
+    expect(preview).not.toContain('[@')
+    expect(preview).toMatch(/^Hi @/)
+  })
+
+  it.each([
+    ['Sam [@ Ops', 'Sam [@ Ops'],
+    ['A [@ id="x', 'A [@ id="x'],
+    ['of 601 characters holding a quote', `${'a'.repeat(300)}"${'b'.repeat(300)}`],
+  ])('keeps the principal id out of the note preview for the name %s', async (_name, label) => {
+    getTicketAgentWatchersForEvent.mockResolvedValue(['principal_agent_1'])
+    storedNote = { content: `Hi [@ id="${ID}" label="${label}"] x`, contentJson: null }
+    const target = await getTicketNoteAddedTargets(noteEvent({ content: storedNote.content }))
+    const preview = (target?.config as { preview: string }).preview
+    expect(preview).toMatch(/^Hi @/)
+    expect(preview).not.toContain('principal_')
+    expect(preview).not.toContain('[@ id="')
   })
 
   it('returns null when no agent watches (a requester-only watcher set stays silent)', async () => {
@@ -298,7 +492,7 @@ describe('getTicketStatusChangedTargets (watchers union)', () => {
     getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
     const target = await getTicketStatusChangedTargets(statusEvent({ stage: null }))
     expect(target?.target).toEqual({ principalIds: ['principal_agent_1'] })
-    expect(target?.config).toMatchObject({ stageLabel: 'Closed' })
+    expect(target?.config).toMatchObject({ stageLabel: 'Closed', closedGeneric: true })
   })
 
   it('a null-stage move that is not a closed crossing, and same-stage moves, stay silent regardless of watchers', async () => {

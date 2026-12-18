@@ -14,7 +14,7 @@ const vector = customType<{ data: number[] }>({
 })
 
 /**
- * One AI-generated summary per closed conversation (Quinn P2-A.4: past-
+ * One AI-generated summary per closed conversation (Quackback AI P2-A.4: past-
  * conversation grounding), produced by `conversation-summary.service.ts` on
  * close from the customer-visible transcript — `assistant.thread.ts` already
  * excludes internal notes, so a note never enters a summary — and embedded
@@ -54,6 +54,12 @@ export const conversationSummaries = pgTable(
     index('conversation_summaries_embedding_hnsw_idx')
       .using('hnsw', sql`${table.embedding} vector_cosine_ops`)
       .where(sql`${table.embedding} IS NOT NULL`),
+    // Word search for the assistant (assistant/keyword-search.ts). Built in
+    // the background after boot (DEFERRED_INDEX_SPECS), not in a migration.
+    index('conversation_summaries_summary_fts_idx').using(
+      'gin',
+      sql`to_tsvector('simple', ${table.summary})`
+    ),
   ]
 )
 

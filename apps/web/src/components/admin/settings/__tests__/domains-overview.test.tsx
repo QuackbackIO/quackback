@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -74,17 +75,19 @@ vi.mock('@/lib/server/functions/domains', () => ({ addDomainFn: vi.fn() }))
 
 describe('Verified domains card', () => {
   it('is titled Verified domains, with Add domain on the card', () => {
-    render(<VerifiedDomainsCard rows={[]} links={linksFor(ALL)} canAdd />)
-    expect(screen.getByRole('heading', { name: VERIFIED_DOMAINS_TITLE })).toHaveTextContent(
-      'Verified domains'
-    )
+    renderInEnglish(<VerifiedDomainsCard rows={[]} links={linksFor(ALL)} canAdd />)
+    expect(
+      screen.getByRole('heading', { name: VERIFIED_DOMAINS_TITLE.defaultMessage })
+    ).toHaveTextContent('Verified domains')
     expect(screen.getAllByRole('button')).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Add domain' })).toBeInTheDocument()
   })
 
   it('with none yet, says what a verified domain is for, and no choice of use', () => {
-    const { container } = render(<VerifiedDomainsCard rows={[]} links={linksFor(ALL)} canAdd />)
-    expect(container).toHaveTextContent(EMPTY_DESCRIPTION)
+    const { container } = renderInEnglish(
+      <VerifiedDomainsCard rows={[]} links={linksFor(ALL)} canAdd />
+    )
+    expect(container).toHaveTextContent(EMPTY_DESCRIPTION.defaultMessage)
     expect(screen.queryByRole('link')).toBeNull()
     for (const use of [
       'Email sending',
@@ -98,16 +101,16 @@ describe('Verified domains card', () => {
   })
 
   it('opens Add domain straight away when the page was opened to add one', () => {
-    render(<VerifiedDomainsCard rows={[]} links={linksFor(ALL)} canAdd openAdd />)
+    renderInEnglish(<VerifiedDomainsCard rows={[]} links={linksFor(ALL)} canAdd openAdd />)
     expect(screen.getByRole('dialog')).toHaveTextContent('Add domain')
   })
 
   it('offers no Add domain to a viewer who cannot add one', () => {
-    const { container } = render(
+    const { container } = renderInEnglish(
       <VerifiedDomainsCard rows={[]} links={linksFor(ALL)} canAdd={false} />
     )
     expect(screen.queryByRole('button')).toBeNull()
-    expect(container).toHaveTextContent(EMPTY_DESCRIPTION)
+    expect(container).toHaveTextContent(EMPTY_DESCRIPTION.defaultMessage)
   })
 
   it('leaves section hostnames to the Custom domains card: no row, and no Custom domain chip', () => {
@@ -122,7 +125,7 @@ describe('Verified domains card', () => {
       webAddresses: [{ hostname: 'feedback.example.net', readiness: 'ready' }],
       added: [{ name: 'acme.com', verified: true }],
     })
-    const { container } = render(<DomainList rows={rows} links={linksFor(ALL)} />)
+    const { container } = renderInEnglish(<DomainList rows={rows} links={linksFor(ALL)} />)
     const listed = [...container.querySelectorAll('[data-slot="settings-list-row"]')]
     expect(listed.map((r) => r.querySelector('span.font-medium')?.textContent)).toEqual([
       'acme.com',
@@ -152,7 +155,7 @@ describe('use links', () => {
 
   it('opens email and sign-in on their own pages', () => {
     const links = linksFor(ALL)
-    expect(links.email).toEqual({ to: '/admin/settings/email' })
+    expect(links.email).toEqual({ to: '/admin/settings/email', search: { tab: 'sender' } })
     expect(links.signIn).toEqual({
       to: '/admin/settings/security/authentication',
       search: { tab: 'sign-in' },
@@ -186,7 +189,7 @@ describe('domain list', () => {
       sending: [sending({ localParts: ['billing@', 'help@'] })],
       signIn: [{ id: 'domain_a', name: 'acme.com', verified: true, provenBy: null }],
     })
-    render(<DomainList rows={rows} links={linksFor(ALL)} />)
+    renderInEnglish(<DomainList rows={rows} links={linksFor(ALL)} />)
 
     expect(screen.getAllByText('acme.com')).toHaveLength(1)
     const row = rowOf('acme.com')
@@ -221,7 +224,7 @@ describe('domain list', () => {
       ],
       sectionDomains: { help: { hostname: 'help.acme.com', verifiedAt: null } },
     })
-    render(<DomainList rows={rows} links={linksFor(ALL)} />)
+    renderInEnglish(<DomainList rows={rows} links={linksFor(ALL)} />)
 
     expect(rows.map((r) => r.name)).toEqual([
       'acme.co.uk',
@@ -254,7 +257,7 @@ describe('domain list', () => {
       sending: [sending({})],
       signIn: [{ id: 'domain_a', name: 'ACME.com', verified: false, provenBy: null }],
     })
-    render(<DomainList rows={rows} links={linksFor(ALL)} />)
+    renderInEnglish(<DomainList rows={rows} links={linksFor(ALL)} />)
     const row = rowOf('acme.com')
     expect(row).toHaveTextContent('Pending')
     expect(row).toHaveAttribute('href', '/admin/settings/domains/acme.com')
@@ -266,13 +269,13 @@ describe('domain list', () => {
       sending: [sending({})],
       signIn: [{ id: 'domain_a', name: 'acme.com', verified: true, provenBy: null }],
     })
-    render(<DomainList rows={rows} links={linksFor([PERMISSIONS.AUTH_MANAGE])} />)
+    renderInEnglish(<DomainList rows={rows} links={linksFor([PERMISSIONS.AUTH_MANAGE])} />)
     expect(rowOf('acme.com')).toHaveAttribute('href', '/admin/settings/domains/acme.com')
   })
 
   it('renders a row without a link for a viewer who cannot open its page', () => {
     const rows = domainRows({ now: NOW, sending: [sending({})], signIn: [] })
-    render(<DomainList rows={rows} links={linksFor([PERMISSIONS.AUTH_MANAGE])} />)
+    renderInEnglish(<DomainList rows={rows} links={linksFor([PERMISSIONS.AUTH_MANAGE])} />)
     const row = rowOf('acme.com')
     expect(row.tagName).not.toBe('A')
     expect(row.querySelector('[data-slot="settings-list-chevron"]')).toBeNull()
@@ -297,7 +300,7 @@ describe('domain list', () => {
       ['acme.net', []],
     ])
     // A sign-in manager sees the domain too, and can open its page.
-    render(<DomainList rows={rows} links={linksFor([PERMISSIONS.AUTH_MANAGE])} />)
+    renderInEnglish(<DomainList rows={rows} links={linksFor([PERMISSIONS.AUTH_MANAGE])} />)
     expect(rowOf('acme.io')).toHaveTextContent('Pending')
     expect(rowOf('acme.io')).toHaveAttribute('href', '/admin/settings/domains/acme.io')
     // Verified is the normal state: no badge.

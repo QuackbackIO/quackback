@@ -8,8 +8,9 @@ vi.mock('nodemailer', () => ({
   },
 }))
 
-import { sendTicketEventEmail, type TicketEmailKind } from '../index'
+import { sendTicketEventEmail, ticketEmailPurpose, type TicketEmailKind } from '../index'
 import { sendingAs } from './brands'
+import type { EmailLocale } from '../i18n'
 
 const ENV_KEYS = [
   'EMAIL_SMTP_HOST',
@@ -52,6 +53,26 @@ describe('sendTicketEventEmail', () => {
     }
   })
 
+  it("words a close with no public stage in the reader's language", async () => {
+    const french: EmailLocale = {
+      lang: 'fr',
+      dir: 'ltr',
+      t: (message) =>
+        message.id === 'portal.tickets.stage.closed' ? 'Fermé' : message.defaultMessage,
+    }
+    await sendTicketEventEmail({
+      ...baseParams,
+      kind: 'status_resolved',
+      purpose: ticketEmailPurpose('status_resolved', 'customers'),
+      closedGeneric: true,
+      statusChange: { previousLabel: 'Received', newLabel: null },
+      i18n: french,
+    })
+    const call = sendMailMock.mock.calls[0][0]
+    expect(call.html).toContain('Received → Fermé')
+    expect(call.html).not.toContain('→ Closed')
+  })
+
   it.each<[TicketEmailKind, string]>([
     ['created', 'We received your ticket #142: Export fails on large CSV'],
     ['reply', 'New reply on #142: Export fails on large CSV'],
@@ -59,7 +80,11 @@ describe('sendTicketEventEmail', () => {
     ['assigned', 'Ticket #142 assigned to you'],
     ['assigned_team', 'Ticket #142 assigned to your team'],
   ])('sends kind %s with the mapped subject', async (kind, subject) => {
-    const result = await sendTicketEventEmail({ ...baseParams, kind })
+    const result = await sendTicketEventEmail({
+      ...baseParams,
+      kind,
+      purpose: ticketEmailPurpose(kind, 'customers'),
+    })
     expect(result.sent).toBe(true)
     expect(sendMailMock).toHaveBeenCalledTimes(1)
     const call = sendMailMock.mock.calls[0][0]
@@ -73,6 +98,7 @@ describe('sendTicketEventEmail', () => {
     await sendTicketEventEmail({
       ...baseParams,
       kind: 'sla_warning',
+      purpose: 'support.sla_warning',
       title: 'jane@customer.io',
       clockLabel: 'first response',
       dueLabel: 'in 32 minutes',
@@ -86,6 +112,7 @@ describe('sendTicketEventEmail', () => {
     const result = await sendTicketEventEmail({
       ...baseParams,
       kind: 'status_resolved',
+      purpose: 'tickets.resolved',
       statusChange: { previousLabel: 'In progress', newLabel: 'Closed' },
       closedGeneric: true,
     })
@@ -94,10 +121,71 @@ describe('sendTicketEventEmail', () => {
     expect(call.subject).toBe('Your ticket #142 was closed')
   })
 
+  describe('to a teammate who watches the ticket', () => {
+    const watcher = async (overrides: Record<string, unknown>) => {
+      await sendTicketEventEmail({
+        ...baseParams,
+        to: 'sam@acme.example.com',
+        ctaUrl: 'https://acme.example.com/admin/inbox/ticket_1',
+        ...overrides,
+      } as Parameters<typeof sendTicketEventEmail>[0])
+      const call = sendMailMock.mock.calls[0][0]
+      // The html escapes an apostrophe; read it as the reader sees it.
+      const html = (call.html as string).replace(/&#x27;|&#39;/g, "'")
+      return { subject: call.subject as string, body: `${html}\n${call.text}` }
+    }
+    const customerWords = [
+      'Your ticket',
+      'your ticket',
+      'you opened ticket',
+      'View your ticket',
+      "isn't fixed for you",
+    ]
+
+    it('says a watched ticket was resolved, with no customer words', async () => {
+      const { subject, body } = await watcher({
+        kind: 'status_resolved',
+        purpose: 'tickets.resolved_watching',
+        statusChange: { previousLabel: 'In progress', newLabel: 'Resolved' },
+      })
+      expect(subject).toBe('Ticket #142 was resolved')
+      expect(body).toContain("A ticket you're watching was resolved")
+      expect(body).toContain('Open inbox')
+      expect(body).toContain("You're receiving this because you're watching ticket #142.")
+      for (const words of customerWords) expect(subject + body).not.toContain(words)
+    })
+
+    it('says a watched ticket was closed when the close is generic', async () => {
+      const { subject, body } = await watcher({
+        kind: 'status_resolved',
+        purpose: 'tickets.resolved_watching',
+        closedGeneric: true,
+      })
+      expect(subject).toBe('Ticket #142 was closed')
+      expect(body).toContain("A ticket you're watching was closed")
+      for (const words of customerWords) expect(subject + body).not.toContain(words)
+    })
+
+    it('says a watched ticket has a new reply, with no customer words', async () => {
+      const { subject, body } = await watcher({
+        kind: 'reply',
+        purpose: 'tickets.reply',
+        authorName: 'Riley',
+        messageBody: 'Fixed in the next build.',
+      })
+      expect(subject).toBe('New reply on #142: Export fails on large CSV')
+      expect(body).toContain("New reply on a ticket you're watching")
+      expect(body).toContain('Open inbox')
+      expect(body).toContain("You're receiving this because you're watching ticket #142.")
+      for (const words of customerWords) expect(subject + body).not.toContain(words)
+    })
+  })
+
   it('forwards threading headers, replyTo, and the from override when provided', async () => {
     await sendTicketEventEmail({
       ...baseParams,
       kind: 'reply',
+      purpose: 'support.team_reply',
       messageBody: 'Full reply body',
       authorName: 'Sarah',
       from: sendingAs('support@acme-support.example.com'),
@@ -115,7 +203,11 @@ describe('sendTicketEventEmail', () => {
   })
 
   it('omits threading headers and replyTo when not provided', async () => {
-    await sendTicketEventEmail({ ...baseParams, kind: 'created' })
+    await sendTicketEventEmail({
+      ...baseParams,
+      kind: 'created',
+      purpose: 'tickets.received',
+    })
     const call = sendMailMock.mock.calls[0][0]
     expect(call.replyTo).toBeUndefined()
     expect(call.messageId).toBeUndefined()
@@ -124,7 +216,11 @@ describe('sendTicketEventEmail', () => {
 
   it('returns { sent: false } from the console provider without sending', async () => {
     delete process.env.EMAIL_SMTP_HOST
-    const result = await sendTicketEventEmail({ ...baseParams, kind: 'created' })
+    const result = await sendTicketEventEmail({
+      ...baseParams,
+      kind: 'created',
+      purpose: 'tickets.received',
+    })
     expect(result.sent).toBe(false)
     expect(sendMailMock).not.toHaveBeenCalled()
   })

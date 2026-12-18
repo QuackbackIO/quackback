@@ -32,6 +32,9 @@ import { useEnsureAnonSession } from '@/lib/client/hooks/use-ensure-anon-session
 import { AuthorHoverCard } from '@/components/public/author-hover-card'
 import type { ChangelogId, PostId, PostStatusId, PrincipalId } from '@quackback/ids'
 import { InlineModerationActions } from '@/components/shared/inline-moderation-actions'
+import { useListedPostTitle } from '@/lib/client/hooks/use-post-translations'
+import { usePostTranslationOn } from '@/lib/client/hooks/use-root-context'
+import { contentLangProps } from '@/lib/shared/i18n'
 
 // The refusal a blocked person gets (person-blocked.ts), matched by its code.
 // Kept local so this file loads no extra module.
@@ -169,6 +172,12 @@ export function PostCard({
   // status editing to team members via canChangeStatus while keeping the title
   // link and the author quick-actions (edit/delete), so the two are split.
   const isAdminMode = !!onClick
+  // In the admin list, names and what people wrote keep their own direction,
+  // as workspace data does across the admin. The portal's cards keep the
+  // page's alignment, and each text reads in its own order ("written").
+  const writtenDir = isAdminMode ? 'auto' : undefined
+  const listed = useListedPostTitle('portal', id, title, usePostTranslationOn() && !isAdminMode)
+  const writtenClass = isAdminMode ? undefined : 'written'
   const currentStatus = statuses.find((s) => s.id === statusId)
   const isDone = currentStatus?.category === 'complete' || currentStatus?.category === 'closed'
   const createdAtDate = typeof createdAt === 'string' ? new Date(createdAt) : createdAt
@@ -206,7 +215,7 @@ export function PostCard({
       authPopover?.openAuthPopover({ mode: 'login' })
       return
     }
-    if (!isAuthenticated && canVote) {
+    if (!isAuthenticated) {
       // Anonymous voting: sign in silently, then vote
       if (isAnonSigningIn) return
       setIsAnonSigningIn(true)
@@ -494,7 +503,7 @@ export function PostCard({
           fallbackClassName="bg-muted text-xs"
         />
       )}
-      <span className={showAvatar ? '' : 'text-muted-foreground'}>
+      <span dir={writtenDir} className={cn(writtenClass, !showAvatar && 'text-muted-foreground')}>
         {authorName || authorFallback}
       </span>
     </>
@@ -522,8 +531,9 @@ export function PostCard({
       to="/b/$slug/posts/$postId"
       params={{ slug: boardSlug, postId: id }}
       className="post-card__link"
+      {...(listed.translated ? contentLangProps(intl.locale) : {})}
     >
-      {title}
+      {listed.title}
     </Link>
   )
 
@@ -558,8 +568,10 @@ export function PostCard({
         )}
         {/* Title */}
         <h3
+          dir={writtenDir}
           className={cn(
             'font-heading font-semibold text-base line-clamp-1',
+            writtenClass,
             isDone ? 'text-muted-foreground' : 'text-foreground'
           )}
         >
@@ -568,7 +580,10 @@ export function PostCard({
 
         {/* Description */}
         {content && (
-          <p className="text-sm text-muted-foreground line-clamp-1 mt-1">
+          <p
+            dir={writtenDir}
+            className={cn('text-sm text-muted-foreground line-clamp-1 mt-1', writtenClass)}
+          >
             {contentPreview(content)}
           </p>
         )}
@@ -593,10 +608,17 @@ export function PostCard({
                   )}
                   style={style}
                 >
-                  {tag.name}
+                  <span dir={writtenDir} className={writtenClass}>
+                    {tag.name}
+                  </span>
                 </button>
               ) : (
-                <span key={tag.id} className={tagClassName} style={style}>
+                <span
+                  key={tag.id}
+                  dir={writtenDir}
+                  className={cn(tagClassName, writtenClass)}
+                  style={style}
+                >
                   {tag.name}
                 </span>
               )

@@ -14,21 +14,21 @@
  * Each test builds indexes on a scratch table of its own.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import postgres from 'postgres'
 import { closeHarness, rowsFor } from '@/lib/server/jobs/__tests__/harness'
+import {
+  OWN_DATABASE_TIMEOUT_MS,
+  createOwnDatabase,
+  dropOwnDatabase,
+} from '@/lib/server/jobs/__tests__/own-database'
 
 // A single-workspace install builds on DATABASE_URL, read through the app config,
 // and the harness connects to it too: both point at this suite's database.
-const own = vi.hoisted(() => {
+const own = await vi.hoisted(async () => {
   if (!process.env.BASE_URL?.startsWith('http')) process.env.BASE_URL = 'http://localhost:3000'
   process.env.SECRET_KEY ??= 'test-secret-key-for-deferred-index-build-0123456789'
-  // The suite's own database (see OwnDatabase in ./harness).
-  const shared =
-    process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
-  const name = `qb_deferred_index_${process.pid}_${Date.now().toString(36)}`
-  const url = new URL(shared)
-  url.pathname = `/${name}`
-  process.env.DATABASE_URL = url.toString()
-  return { shared, name, url: url.toString() }
+  const { claimOwnDatabase } = await import('@/lib/server/jobs/__tests__/own-database')
+  return claimOwnDatabase('deferred_index')
 })
 
 vi.mock('@/lib/server/db', async (importOriginal) => {
@@ -94,15 +94,7 @@ import {
 import { runDeferredIndexJob } from '../deferred-index-build-queue'
 import { runBackfillFollowUpJob } from '../follow-up-queue'
 import { noteUpgradeWorkDone } from '../upgrade-done'
-import {
-  createOwnDatabase,
-  createScratchTable,
-  dropOwnDatabase,
-  sampleBackfill,
-  testDb,
-  testSql,
-  uniqueName,
-} from './harness'
+import { createScratchTable, sampleBackfill, testDb, testSql, uniqueName } from './harness'
 
 const QUEUE = 'deferred-index-build'
 const CONFIG = { ...runnerConfig(), batchSize: 10 }
@@ -208,7 +200,7 @@ function slotDedupeKey(queue: string, at: Date): string {
   return slotKey(queue, new Date(Math.floor(at.getTime() / 60_000) * 60_000))
 }
 
-beforeAll(() => createOwnDatabase(own), 240_000)
+beforeAll(() => createOwnDatabase(own), OWN_DATABASE_TIMEOUT_MS)
 
 beforeEach(async () => {
   table = `t_deferred_${process.pid}_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e6)}`
@@ -232,7 +224,7 @@ afterEach(async () => {
 afterAll(async () => {
   await closeHarness()
   await dropOwnDatabase(own)
-}, 180_000)
+}, OWN_DATABASE_TIMEOUT_MS)
 
 describe('the pass', () => {
   it('enqueues one row per missing index, each under its own key', async () => {
@@ -298,6 +290,48 @@ describe('a build', () => {
 
     expect(await indexState(a.name)).toBe('valid')
   })
+
+  it('fails, to be retried, while another session is still building its index', async () => {
+    const a = spec('live')
+    __setDeferredIndexSpecsForTests([a])
+    // A real concurrent build on two other connections, held in its last phase
+    // by an older snapshot: invalid in the catalogue, like a killed build.
+    const holder = postgres(own.url, { max: 1, onnotice: () => {} })
+    const builder = postgres(own.url, { max: 1, onnotice: () => {} })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let snapshotTaken!: () => void
+    const taken = new Promise<void>((resolve) => (snapshotTaken = resolve))
+    const held = holder.begin('isolation level repeatable read', async (tx) => {
+      await tx`SELECT 1`
+      snapshotTaken()
+      await gate
+    })
+    await taken
+    const build = builder.unsafe(a.ddl).then(() => undefined)
+    try {
+      for (let i = 0; ; i++) {
+        const [row] = await testSql()<{ phase: string }[]>`
+          SELECT phase FROM pg_stat_progress_create_index WHERE index_relid = to_regclass(${a.name})
+        `
+        if (row?.phase === 'waiting for old snapshots') break
+        if (i > 300) throw new Error('the build never reached its last phase')
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      const job = { ...cronRow(), payload: { index: a.name, gen: 1 } }
+      await expect(runDeferredIndexJob(job)).rejects.toThrow(/still being built/)
+    } finally {
+      release()
+      await held
+      await build
+      await holder.end({ timeout: 5 })
+      await builder.end({ timeout: 5 })
+    }
+    // The other session's build survived, and the retry finds it done.
+    expect(await indexState(a.name)).toBe('valid')
+    await runDeferredIndexJob({ ...cronRow(), payload: { index: a.name, gen: 1 } })
+    expect(await indexState(a.name)).toBe('valid')
+  }, 30_000)
 
   it('builds an index that failed once and then could be built', async () => {
     const later = `${table}_later`

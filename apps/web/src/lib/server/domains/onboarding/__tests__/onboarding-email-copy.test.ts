@@ -10,7 +10,7 @@ import {
   invitationEmailCopy,
   nudgeEmailCopy,
   readyEmailCopy,
-  recipientLocale,
+  stalledEmailCopy,
 } from '../onboarding-email-copy'
 
 const BASE = 'https://acme.quackback.test'
@@ -37,14 +37,6 @@ function ready(locale: (typeof SUPPORTED_LOCALES)[number], trial = true) {
     trial: trial ? { days: 14, planName: 'Pro' } : null,
   })
 }
-
-describe('recipientLocale', () => {
-  it('takes the first supported language, else English', () => {
-    expect(recipientLocale(null, 'de-DE', 'fr')).toBe('de')
-    expect(recipientLocale('xx', undefined, 'pt-BR')).toBe('pt-br')
-    expect(recipientLocale(null, 'klingon')).toBe('en')
-  })
-})
 
 describe('readyEmailCopy', () => {
   it('reads as the mockup in English: share link, one step, trial line', async () => {
@@ -123,13 +115,21 @@ describe('readyEmailCopy', () => {
       base: BASE,
       nextStep: SHARE_STEP,
     })
+    const stalled = await stalledEmailCopy({
+      locale,
+      name: 'Sam',
+      workspaceName: 'Acme',
+      goal: 'product_feedback',
+      base: BASE,
+      nextStep: SHARE_STEP,
+    })
     const invite = await invitationEmailCopy({
       locale,
       inviterName: 'Sam',
       inviteeName: 'Kim',
       workspaceName: 'Acme',
     })
-    expect(JSON.stringify([copy, nudge, invite])).not.toMatch(/[\u2013\u2014]/)
+    expect(JSON.stringify([copy, nudge, stalled, invite])).not.toMatch(/[\u2013\u2014]/)
   })
 })
 
@@ -161,6 +161,53 @@ describe('nudgeEmailCopy', () => {
     })
     expect(copy.cta.label).not.toBe('Put Messenger on your site')
     expect(copy.subject).not.toBe('Your next step in Acme')
+  })
+})
+
+describe('stalledEmailCopy', () => {
+  it('names what is missing and the one step waited on', async () => {
+    const copy = await stalledEmailCopy({
+      locale: 'en',
+      name: 'Sam',
+      workspaceName: 'Acme',
+      goal: 'customer_support',
+      base: BASE,
+      nextStep: MESSENGER_STEP,
+    })
+    expect(copy.subject).toBe('One step to your first customer in Acme')
+    expect(copy.heading).toBe('One step to your first customer')
+    expect(copy.paragraphs).toEqual([
+      'No customer has started a conversation yet.',
+      'Your launch plan is waiting on one step: Put Messenger on your site.',
+    ])
+    expect(copy.cta).toEqual({ label: 'Put Messenger on your site', url: MESSENGER_STEP.url })
+    expect(copy.footer.reason).toBe("You're receiving this because you set up Acme recently.")
+  })
+
+  it('offers the link to share for a goal that has one', async () => {
+    const copy = await stalledEmailCopy({
+      locale: 'en',
+      name: 'Sam',
+      workspaceName: 'Acme',
+      goal: 'product_feedback',
+      base: BASE,
+      nextStep: SHARE_STEP,
+    })
+    expect(copy.share?.url).toBe(`${BASE}/`)
+  })
+
+  it.each(SUPPORTED_LOCALES)('is fully translated in %s', async (locale) => {
+    if (locale === 'en') return
+    const copy = await stalledEmailCopy({
+      locale,
+      name: 'Sam',
+      workspaceName: 'Acme',
+      goal: 'customer_support',
+      base: BASE,
+      nextStep: MESSENGER_STEP,
+    })
+    expect(copy.subject).not.toBe('One step to your first customer in Acme')
+    expect(copy.paragraphs[1]).not.toContain('Your launch plan is waiting')
   })
 })
 

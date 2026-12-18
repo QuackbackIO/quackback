@@ -20,33 +20,11 @@
  * onto the durable dispatch queue — see the ticket cases below for how that
  * caller is kept working).
  *
- * dispatchWorkflowsForEvent is invoked from the workflow-dispatch BullMQ job
- * (workflow-dispatch-queue.ts) rather than fire-and-forget straight off the
- * event pipeline, so it now lets errors propagate: a throw fails the job and
- * BullMQ retries it (3 attempts, exponential backoff) instead of the trigger
- * being silently dropped. The queue module's worker.on('failed') handler logs
- * a failure once retries are exhausted.
- *
- * This propagation is only safe for failures BEFORE any run starts —
- * interruptWaitingRuns itself, and inside dispatchWorkflowTrigger the workflow
- * listing / condition-context resolution that happens before either execution
- * class begins. Nothing has been written yet at that point, so a clean retry
- * just redoes the same read-only work. Once dispatchWorkflowTrigger starts
- * starting runs, retry-safety is two different properties per class:
- *
- *   - customer_facing (dispatcher.ts's exclusive for-loop) relies on the
- *     partial unique index on workflow_runs (one live run per conversation):
- *     if the winning run's own follow-up work throws (e.g. scheduling its
- *     wait timer) after the run row already committed as running/waiting, a
- *     retry's hasActiveCustomerFacingRun pre-check sees that row and skips
- *     re-starting it; a concurrent insert race is resolved the same way runWorkflow
- *     already documents (23505 caught, treated as never-matched).
- *   - background (dispatcher.ts's Promise.all map) has no such lock — caps
- *     only cover capped workflows — so each workflow's run is wrapped in its
- *     own try/catch instead: one workflow throwing (mid-run, after siblings
- *     already committed) is logged and does not fail the batch, so BullMQ
- *     never retries a background workflow that already ran.
+ * The dispatch job checkpoints the wait it claimed, the interrupt and each
+ * run it started. If the worker dies before acknowledgement, a retry must
+ * skip those steps but still deliver to any remaining background workflows.
  */
+import type { DispatchProgress } from './workflow-dispatch-progress'
 import type { EventData, MessageCreatedEvent } from '@/lib/server/events/types'
 import type {
   ConversationId,
@@ -59,14 +37,20 @@ import type {
 import type { PrincipalType } from '@/lib/server/policy/types'
 import type { BlockReplyMetadata, WorkflowRun } from '@/lib/server/db'
 import type { TicketStatusCategory } from '@/lib/shared/db-types'
-import type { BlockAnswer, AssistantOutcome } from './condition.evaluator'
+import type { BlockAnswer, AssistantOutcome } from '@/lib/shared/workflows/condition.evaluator'
 import { resolvePairConversationId } from '@/lib/server/domains/tickets/pair-thread.service'
 import { dispatchWorkflowTrigger, type WorkflowTrigger } from './dispatcher'
-import { interruptWaitingRuns, resumeWorkflowRun } from './workflow.engine'
+import {
+  interruptWaitingRuns,
+  resumeRunWaitingOnRating,
+  resumeWorkflowRun,
+} from './workflow.engine'
 import { logRunEvent } from './workflow-run-events'
 import { findWaitingCustomerFacingRun, readMessageBlockReply } from './dispatcher.guards'
 import { readCursor } from './workflow-wait-queue'
 import { keyActsAsPerson } from '@/lib/server/messages/reply-rule'
+import { statusEventToWorkflowTrigger } from './status-trigger'
+import { dispatchStatusWorkflows } from './status-dispatcher'
 
 /**
  * Placeholder conversationId returned ONLY when eventToWorkflowTrigger is
@@ -170,7 +154,8 @@ export function eventToWorkflowTrigger(
     case 'conversation.status_changed':
     case 'conversation.assigned':
     case 'conversation.priority_changed':
-    case 'conversation.csat_submitted': {
+    case 'conversation.csat_submitted':
+    case 'conversation.csat_changed': {
       return {
         triggerType: event.type,
         conversationId: event.data.conversation.id as ConversationId,
@@ -194,7 +179,7 @@ export function eventToWorkflowTrigger(
       }
     }
     case 'conversation.attribute_changed': {
-      // An AI classification write is service-actored (Quinn), same as
+      // An AI classification write is service-actored (Quackback AI), same as
       // assistant.handed_off below, so this trigger opts out of the
       // automated-actor gate the same way. IMPORTANT: this opt-out is NOT
       // where the re-trigger loop is prevented — a workflow's own
@@ -217,7 +202,7 @@ export function eventToWorkflowTrigger(
       // The assistant's own service principal authors these events, so the
       // dispatcher's automated-actor gate would silently swallow them. That gate
       // exists to stop a workflow's own automated action from re-triggering
-      // workflows; a terminal "Quinn handed off / Quinn resolved" signal is not
+      // workflows; a terminal "Quackback AI handed off / Quackback AI resolved" signal is not
       // that loop, so the trigger opts out explicitly.
       return {
         triggerType: event.type,
@@ -328,7 +313,7 @@ export function eventToWorkflowTrigger(
 
 /**
  * A reply (any HUMAN message — visitor or teammate) or a close ends pending
- * waits on the conversation. A service-authored message (Quinn's own replies,
+ * waits on the conversation. A service-authored message (Quackback AI's own replies,
  * and — Phase C, slice C-1 — a workflow's own send_block post) is explicitly
  * EXCLUDED: it must never count as "someone replied" for THIS purpose.
  *
@@ -406,7 +391,10 @@ interface ResumeAttempt {
  * a parked input wait to match against — the overwhelming majority of visitor
  * messages (no waiting run on the conversation at all) never reach it.
  */
-async function tryResumeInputWait(event: MessageCreatedEvent): Promise<ResumeAttempt | null> {
+async function tryResumeInputWait(
+  event: MessageCreatedEvent,
+  progress?: DispatchProgress
+): Promise<ResumeAttempt | null> {
   const conversationId = event.data.message.conversationId as ConversationId
   const run = await findWaitingCustomerFacingRun(conversationId)
   if (!run) return null
@@ -417,7 +405,11 @@ async function tryResumeInputWait(event: MessageCreatedEvent): Promise<ResumeAtt
   const blockReply = await readMessageBlockReply(event.data.message.id as ConversationMessageId)
   if (!blockReply || blockReply.inReplyToMessageId !== cursor.blockMessageId) return null
 
-  const resumed = await resumeWorkflowRun(run.id, { blockAnswer: toBlockAnswer(blockReply) })
+  const resumed = await resumeWorkflowRun(run.id, {
+    blockAnswer: toBlockAnswer(blockReply),
+    expectedWaitSeq: cursor.waitSeq,
+    progress,
+  })
   // Funnel (the per-workflow sent -> engaged -> completed rollup,
   // workflow-reporting.ts): the customer answered a parked block — a
   // `block_engaged` event, logged only on an actual claim (a raced/no-op
@@ -446,7 +438,9 @@ async function tryResumeInputWait(event: MessageCreatedEvent): Promise<ResumeAtt
  */
 async function tryResumeAssistantWait(
   conversationId: ConversationId,
-  outcome: AssistantOutcome
+  outcome: AssistantOutcome,
+  eventType: EventData['type'],
+  progress?: DispatchProgress
 ): Promise<ResumeAttempt | null> {
   const run = await findWaitingCustomerFacingRun(conversationId)
   if (!run) return null
@@ -454,19 +448,45 @@ async function tryResumeAssistantWait(
   const cursor = readCursor(run)
   if (cursor.waitKind !== 'assistant') return null
 
-  const resumed = await resumeWorkflowRun(run.id, { assistantOutcome: outcome })
-  // Funnel: only 'escalated' (assistant.handed_off — Quinn escalating mid-
+  const resumed = await resumeWorkflowRun(run.id, {
+    assistantOutcome: outcome,
+    expectedWaitSeq: cursor.waitSeq,
+    progress,
+  })
+  // Funnel: only 'escalated' (assistant.handed_off — Quackback AI escalating mid-
   // conversation, driven by the customer's own turn) is a CUSTOMER-driven
   // engagement signal. 'resolved' (a close — dispatchWorkflowsForEvent's
-  // isClose branch) ends the wait via Quinn or an agent resolving the
+  // isClose branch) ends the wait via Quackback AI or an agent resolving the
   // conversation, not the customer answering anything, so it does not count
   // toward the funnel. A teammate message never reaches this function at
   // all (it interrupts instead, see isInterruptingEvent) so there is no
   // separate teammate-interrupt case to exclude here.
-  if (resumed && outcome === 'escalated') {
+  // An automated close can also take the escalated branch. Check the
+  // source event to distinguish it from a handoff.
+  if (resumed && eventType === 'assistant.handed_off') {
     await logRunEvent(resumed.id, resumed.workflowId, resumed.subjectPrincipalId, 'block_engaged')
   }
   return { runId: run.id, resumed }
+}
+
+/** Resume the csat step waiting on this conversation's rating, if any. */
+async function tryResumeRatingWait(
+  conversationId: ConversationId,
+  data: { rating: number; comment: string | null; submittedAt: string },
+  progress?: DispatchProgress
+): Promise<WorkflowRun | null> {
+  const submittedAt = new Date(data.submittedAt)
+  if (Number.isNaN(submittedAt.getTime())) return null
+  const resumed = await resumeRunWaitingOnRating(conversationId, {
+    rating: data.rating,
+    comment: data.comment,
+    submittedAt,
+    progress,
+  })
+  if (resumed) {
+    await logRunEvent(resumed.id, resumed.workflowId, resumed.subjectPrincipalId, 'block_engaged')
+  }
+  return resumed
 }
 
 /** True only when a resumed run is still occupying the customer-facing slot
@@ -505,8 +525,8 @@ async function asTeammateWhenPersonalKey(event: EventData): Promise<EventData> {
 
 /**
  * Fire workflow triggers for a dispatched event. Called from inside the
- * workflow-dispatch queue's job processor, so errors are NOT swallowed here —
- * they propagate to fail the job and let BullMQ retry.
+ * workflow-dispatch queue's job processor. Errors propagate so the next
+ * delivery can pick up any work the failed attempt did not commit.
  *
  * A reply or close first interrupts any pending waits on the conversation —
  * done BEFORE the new dispatch, and both inside this same call (and therefore
@@ -523,7 +543,7 @@ async function asTeammateWhenPersonalKey(event: EventData): Promise<EventData> {
  *    uses, so it doesn't undo the resume it just did.
  *  - (slice C-6) `assistant.handed_off` resumes a parked let_assistant_answer
  *    wait down its escalated edge; a close resumes one down its default edge
- *    INSTEAD of interrupting it (Quinn resolved the conversation — the
+ *    INSTEAD of interrupting it (Quackback AI resolved the conversation — the
  *    classic resolved-then-follow-up pattern) — but a close still interrupts
  *    every OTHER waiting run on the conversation exactly as before, via the
  *    excludeRunId carve-out (see interruptWaitingRuns's doc).
@@ -532,11 +552,23 @@ async function asTeammateWhenPersonalKey(event: EventData): Promise<EventData> {
  * message, a close with nothing parked at an assistant-wait) falls through to
  * the interrupt path unchanged — except that a VISITOR message never
  * interrupts a parked assistant-wait either way (excludeWaitKind: 'assistant'
- * below): a multi-turn conversation with Quinn is normal, so only a teammate
+ * below): a multi-turn conversation with Quackback AI is normal, so only a teammate
  * message or the two resume triggers above can ever end one. Either way,
  * other triggers for this same event still dispatch afterward.
  */
-export async function dispatchWorkflowsForEvent(received: EventData): Promise<void> {
+export async function dispatchWorkflowsForEvent(
+  received: EventData,
+  progress?: DispatchProgress
+): Promise<void> {
+  if (progress?.complete) return
+
+  // The status subject: keyed to a monitor or an incident, never a
+  // conversation, so it never reaches the conversation dispatch below.
+  const statusTrigger = statusEventToWorkflowTrigger(received)
+  if (statusTrigger) {
+    await dispatchStatusWorkflows(statusTrigger, progress)
+    return
+  }
   const event = await asTeammateWhenPersonalKey(received)
   // The unresponsive pair routes to a single pre-selected workflow — see
   // dispatchWorkflowTrigger's `targetWorkflowId` doc — instead of the generic
@@ -552,6 +584,7 @@ export async function dispatchWorkflowsForEvent(received: EventData): Promise<vo
     if (!trigger) return // unreachable: the switch above always maps these two types
     await dispatchWorkflowTrigger(trigger, {
       targetWorkflowId: event.data.workflowId as WorkflowId,
+      progress,
     })
     return
   }
@@ -575,16 +608,27 @@ export async function dispatchWorkflowsForEvent(received: EventData): Promise<vo
     if (!conversationId) return
     const trigger = eventToWorkflowTrigger(event, conversationId)
     if (!trigger) return // unreachable: a resolved conversationId always builds a trigger
-    await dispatchWorkflowTrigger(trigger)
+    if (progress) await dispatchWorkflowTrigger(trigger, { progress })
+    else await dispatchWorkflowTrigger(trigger)
     return
   }
 
   const trigger = eventToWorkflowTrigger(event)
   if (!trigger) return
 
+  // A claimed answer can be committed while its sibling interrupts are
+  // still pending. Finish those, keeping the answering run out of the set.
+  const prior = progress?.previous.wait
+  if (prior) {
+    if (prior !== 'handled' && isInterruptingEvent(event)) {
+      await interruptWaitingRuns(trigger.conversationId, { excludeRunId: prior, progress })
+    }
+    return dispatchWorkflowTrigger(trigger, { progress })
+  }
+
   const isVisitorMessage =
     event.type === 'message.created' && event.data.message.senderType === 'visitor'
-  const inputResume = isVisitorMessage ? await tryResumeInputWait(event) : null
+  const inputResume = isVisitorMessage ? await tryResumeInputWait(event, progress) : null
 
   const isClose = event.type === 'conversation.status_changed' && event.data.newStatus === 'closed'
   const assistantOutcome =
@@ -599,7 +643,14 @@ export async function dispatchWorkflowsForEvent(received: EventData): Promise<vo
           : null
   const assistantResume =
     !inputResume && assistantOutcome
-      ? await tryResumeAssistantWait(trigger.conversationId, assistantOutcome)
+      ? await tryResumeAssistantWait(trigger.conversationId, assistantOutcome, event.type, progress)
+      : null
+  // A rating, however it arrived, answers a csat step waiting for it: one
+  // that left this close's ask to the closing message, or one whose own
+  // rating email's link was used instead of its in-thread block.
+  const ratingResume =
+    event.type === 'conversation.csat_submitted'
+      ? await tryResumeRatingWait(trigger.conversationId, event.data, progress)
       : null
 
   // Advisory hint for dispatchWorkflowTrigger's own active-customer-facing-run
@@ -617,22 +668,27 @@ export async function dispatchWorkflowsForEvent(received: EventData): Promise<vo
   if (!inputResume && !assistantResume && isInterruptingEvent(event)) {
     await interruptWaitingRuns(trigger.conversationId, {
       excludeWaitKind: isVisitorMessage ? 'assistant' : undefined,
+      progress,
     })
     activeCustomerFacingRunHint = false
   } else if (assistantResume && isClose) {
-    await interruptWaitingRuns(trigger.conversationId, { excludeRunId: assistantResume.runId })
+    await interruptWaitingRuns(trigger.conversationId, {
+      excludeRunId: assistantResume.runId,
+      progress,
+    })
     if (isRunStillActive(assistantResume.resumed)) activeCustomerFacingRunHint = true
   } else if (inputResume) {
-    await interruptWaitingRuns(trigger.conversationId, { excludeRunId: inputResume.runId })
+    await interruptWaitingRuns(trigger.conversationId, {
+      excludeRunId: inputResume.runId,
+      progress,
+    })
     if (isRunStillActive(inputResume.resumed)) activeCustomerFacingRunHint = true
   } else if (assistantResume) {
     if (isRunStillActive(assistantResume.resumed)) activeCustomerFacingRunHint = true
+  } else if (ratingResume) {
+    if (isRunStillActive(ratingResume)) activeCustomerFacingRunHint = true
   }
-  // Only pass opts when there's an actual hint to give — an event that hit
-  // none of the branches above (e.g. assistant.handed_off with nothing
-  // parked to resume) leaves dispatchWorkflowTrigger's own probe exactly as
-  // it was before this hint existed.
-  await (activeCustomerFacingRunHint === undefined
+  await (activeCustomerFacingRunHint === undefined && !progress
     ? dispatchWorkflowTrigger(trigger)
-    : dispatchWorkflowTrigger(trigger, { activeCustomerFacingRunHint }))
+    : dispatchWorkflowTrigger(trigger, { activeCustomerFacingRunHint, progress }))
 }

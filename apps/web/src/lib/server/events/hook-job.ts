@@ -31,12 +31,18 @@ import { isRetryableError } from './hook-utils'
 // execute its target's top level under whichever workspace reached it first
 // (`jobs/JOBS.md` §9); `__tests__/handler-imports.test.ts` enforces it.
 import { db, webhooks, eq, sql } from '@/lib/server/db'
+import { embedChangelogEntryOnPublish } from '@/lib/server/domains/changelog/changelog-embedding.service'
+import { queueChangelogDrafts } from '@/lib/server/domains/changelog/changelog-upkeep'
 import { notifyChangelogPublished } from '@/lib/server/domains/changelog/changelog.service'
 import {
   handleMaintenanceStart,
   handleMaintenanceComplete,
 } from '@/lib/server/domains/status/status.maintenance'
 import { checkPostForMergeCandidates } from '@/lib/server/domains/merge-suggestions/merge-check.service'
+import {
+  HELD_STATUS_NOTICE_HANDLER,
+  runHeldStatusNotice,
+} from '@/lib/server/domains/posts/post.status-hold'
 import { buildEventActor } from './dispatch'
 import { TerminalJobError } from '@/lib/server/jobs/definitions'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
@@ -73,6 +79,13 @@ export async function runHookJob(job: ClaimedJob): Promise<void> {
   // Handle delayed changelog publish sentinel
   if (hookType === '__changelog_publish__') {
     await handleDelayedChangelogPublish(hookConfig)
+    return
+  }
+
+  // A held status notice ran out: tell the post's followers, unless the post
+  // moved on (the handler re-reads it).
+  if (hookType === HELD_STATUS_NOTICE_HANDLER) {
+    await runHeldStatusNotice(hookConfig)
     return
   }
 
@@ -194,7 +207,13 @@ async function handleDelayedChangelogPublish(hookConfig: Record<string, unknown>
     ? buildEventActor({ principalId: principalId as PrincipalId })
     : { type: 'service' as const, displayName: 'scheduler' }
 
-  await notifyChangelogPublished(changelogId as ChangelogId, actor, notify)
+  const id = changelogId as ChangelogId
+  // Announcing queues the drafts. One announced before is not announced again,
+  // but is live again.
+  if (await notifyChangelogPublished(id, actor, notify)) return
+  await queueChangelogDrafts(id)
+  // A scheduled edit can change the text without another announcement.
+  void embedChangelogEntryOnPublish(id, { scheduledRepublish: true })
 }
 
 /**

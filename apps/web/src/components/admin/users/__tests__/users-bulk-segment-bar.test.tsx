@@ -5,7 +5,8 @@
  * selection state and mutation wiring.
  */
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { UsersBulkSegmentBar } from '../users-bulk-segment-bar'
 import type { SegmentId } from '@quackback/ids'
 
@@ -16,7 +17,7 @@ const MANUAL_SEGMENTS = [
 
 describe('<UsersBulkSegmentBar>', () => {
   it('shows the selected count', () => {
-    render(
+    renderInEnglish(
       <UsersBulkSegmentBar
         selectedCount={3}
         manualSegments={MANUAL_SEGMENTS}
@@ -30,7 +31,7 @@ describe('<UsersBulkSegmentBar>', () => {
 
   it('calls onAdd with the chosen segment id', () => {
     const onAdd = vi.fn()
-    render(
+    renderInEnglish(
       <UsersBulkSegmentBar
         selectedCount={2}
         manualSegments={MANUAL_SEGMENTS}
@@ -46,7 +47,7 @@ describe('<UsersBulkSegmentBar>', () => {
 
   it('calls onRemove with the chosen segment id', () => {
     const onRemove = vi.fn()
-    render(
+    renderInEnglish(
       <UsersBulkSegmentBar
         selectedCount={2}
         manualSegments={MANUAL_SEGMENTS}
@@ -62,7 +63,7 @@ describe('<UsersBulkSegmentBar>', () => {
 
   it('calls onClear when "Clear" is clicked', () => {
     const onClear = vi.fn()
-    render(
+    renderInEnglish(
       <UsersBulkSegmentBar
         selectedCount={2}
         manualSegments={MANUAL_SEGMENTS}
@@ -76,7 +77,7 @@ describe('<UsersBulkSegmentBar>', () => {
   })
 
   it('disables Add/Remove triggers when there are no manual segments', () => {
-    render(
+    renderInEnglish(
       <UsersBulkSegmentBar
         selectedCount={2}
         manualSegments={[]}
@@ -90,7 +91,7 @@ describe('<UsersBulkSegmentBar>', () => {
   })
 
   it('disables the actions while isPending', () => {
-    render(
+    renderInEnglish(
       <UsersBulkSegmentBar
         selectedCount={2}
         manualSegments={MANUAL_SEGMENTS}
@@ -110,7 +111,7 @@ describe('<UsersBulkSegmentBar>', () => {
       name: `Segment ${i}`,
       color: '#3b82f6',
     }))
-    render(
+    renderInEnglish(
       <UsersBulkSegmentBar
         selectedCount={1}
         manualSegments={manySegments}

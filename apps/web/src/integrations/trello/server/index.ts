@@ -6,6 +6,11 @@ import { trelloHook } from '@/integrations/trello/server/hook'
 import { getTrelloOAuthUrl, exchangeTrelloCode } from '@/integrations/trello/server/oauth'
 import { trelloCatalog } from '@/integrations/trello/server/catalog'
 import { trelloInboundHandler } from '@/integrations/trello/server/inbound'
+import {
+  registerTrelloWebhook,
+  deleteTrelloWebhook,
+} from '@/integrations/trello/server/webhook-registration'
+import { ValidationError } from '@/lib/shared/errors'
 
 export const trelloIntegration: IntegrationDefinition = {
   id: 'trello',
@@ -20,7 +25,22 @@ export const trelloIntegration: IntegrationDefinition = {
   hook: trelloHook,
   inbound: trelloInboundHandler,
   linkedItems: true,
-  webhookRegistration: 'manual',
+  webhookRegistration: {
+    register: async ({ accessToken, config, callbackUrl }) => {
+      const boardId = typeof config.boardId === 'string' ? config.boardId : ''
+      if (!boardId) throw new ValidationError('INTEGRATION_TARGET_REQUIRED', 'Choose a board first')
+      const apiKey = config.apiKey as string
+      const externalWebhookId = await registerTrelloWebhook(
+        apiKey,
+        accessToken,
+        boardId,
+        callbackUrl
+      )
+      return { externalWebhookId }
+    },
+    unregister: async ({ accessToken, config, externalWebhookId }) =>
+      deleteTrelloWebhook(config.apiKey as string, accessToken, externalWebhookId),
+  },
   listExternalStatuses: fetchTrelloStatuses,
   destinations: {
     board: {

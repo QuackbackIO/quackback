@@ -1,0 +1,980 @@
+[
+  {
+    "en": "post",
+    "lv": "ieraksts",
+    "note": "feedback item; pl. ieraksti; \"# ieraksts / # ieraksti\"; never \"publikācija\""
+  },
+  {
+    "en": "board",
+    "lv": "dēlis",
+    "note": "feedback board; pl. dēļi; loc. \"dēlī\"; \"dēlī {board}\""
+  },
+  {
+    "en": "feedback",
+    "lv": "atsauksmes",
+    "note": "plural noun; nav \"Atsauksmes\"; one item = \"ieraksts\""
+  },
+  {
+    "en": "roadmap",
+    "lv": "attīstības plāns",
+    "note": "nav \"Attīstības plāns\"; \"attīstības plānā\"; never \"ceļvedis\""
+  },
+  {
+    "en": "changelog",
+    "lv": "Jaunumi",
+    "note": "nav/section name; in text \"jaunumi\", \"jaunumu e-pasti\"; never \"izmaiņu žurnāls\""
+  },
+  {
+    "en": "changelog entry",
+    "lv": "jaunums",
+    "note": "pl. jaunumi; \"Jauns ieraksts jaunumos\" or \"Pievienot jaunumu\""
+  },
+  {
+    "en": "portal",
+    "lv": "portāls",
+    "note": "the public feedback site"
+  },
+  {
+    "en": "comment (noun)",
+    "lv": "komentārs",
+    "note": "pl. komentāri"
+  },
+  {
+    "en": "comment (verb/button)",
+    "lv": "Komentēt",
+    "note": "verb komentēt"
+  },
+  {
+    "en": "vote (noun)",
+    "lv": "balss",
+    "note": "fem.; pl. balsis, gen. pl. balsu; \"# balss / # balsis\"; most votes = \"Visvairāk balsu\""
+  },
+  {
+    "en": "vote / upvote (verb)",
+    "lv": "balsot",
+    "note": "button \"Balsot\"; done \"Nobalsots\"; remove vote = \"Atsaukt balsi\""
+  },
+  {
+    "en": "follow (a post)",
+    "lv": "sekot",
+    "note": "\"Sekot\" / \"Pārtraukt sekošanu\""
+  },
+  {
+    "en": "follower",
+    "lv": "sekotājs",
+    "note": "pl. sekotāji"
+  },
+  {
+    "en": "subscribe",
+    "lv": "abonēt",
+    "note": "button \"Abonēt\"; state \"Abonēts\""
+  },
+  {
+    "en": "unsubscribe",
+    "lv": "atteikties no abonēšanas",
+    "note": "button and email footer \"Atteikties no abonēšanas\""
+  },
+  {
+    "en": "subscriber",
+    "lv": "abonents",
+    "note": "pl. abonenti"
+  },
+  {
+    "en": "merge",
+    "lv": "apvienot",
+    "note": "button \"Apvienot\"; noun apvienošana; done \"Apvienots\""
+  },
+  {
+    "en": "duplicate",
+    "lv": "dublikāts",
+    "note": "adj. \"dublēts\""
+  },
+  {
+    "en": "pin / pinned",
+    "lv": "piespraust / Piesprausts",
+    "note": "unpin = \"Atspraust\""
+  },
+  {
+    "en": "moderation",
+    "lv": "moderēšana"
+  },
+  {
+    "en": "spam",
+    "lv": "spams",
+    "note": "label \"Spams\"; \"atzīmēt kā spamu\"; an email junk folder is \"surogātpasts\""
+  },
+  {
+    "en": "planned",
+    "lv": "Plānots",
+    "note": "default status name"
+  },
+  {
+    "en": "in progress",
+    "lv": "Procesā",
+    "note": "post/conversation; incident phase uses \"Notiek\""
+  },
+  {
+    "en": "under review",
+    "lv": "Izskatīšanā",
+    "note": "default status name"
+  },
+  {
+    "en": "complete / done",
+    "lv": "Pabeigts"
+  },
+  {
+    "en": "shipped",
+    "lv": "Ieviests",
+    "note": "shipped posts = \"ieviestie ieraksti\""
+  },
+  {
+    "en": "suggestion",
+    "lv": "ieteikums",
+    "note": "pl. ieteikumi"
+  },
+  {
+    "en": "category",
+    "lv": "kategorija",
+    "note": "pl. kategorijas"
+  },
+  {
+    "en": "help center",
+    "lv": "palīdzības centrs",
+    "note": "label \"Palīdzības centrs\"; lowercase in text"
+  },
+  {
+    "en": "knowledge base",
+    "lv": "zināšanu bāze"
+  },
+  {
+    "en": "article",
+    "lv": "raksts",
+    "note": "pl. raksti"
+  },
+  {
+    "en": "collection",
+    "lv": "kolekcija",
+    "note": "help center grouping; pl. kolekcijas"
+  },
+  {
+    "en": "knowledge",
+    "lv": "zināšanas",
+    "note": "plural noun; nav \"Zināšanas\"; knowledge sources = \"zināšanu avoti\""
+  },
+  {
+    "en": "source",
+    "lv": "avots",
+    "note": "pl. avoti"
+  },
+  {
+    "en": "inbox",
+    "lv": "iesūtne",
+    "note": "nav \"Iesūtne\"; \"iesūtnē\"; support inbox = \"atbalsta iesūtne\""
+  },
+  {
+    "en": "conversation",
+    "lv": "saruna",
+    "note": "pl. sarunas"
+  },
+  {
+    "en": "message",
+    "lv": "ziņa",
+    "note": "chat/email message; pl. ziņas; system notice = \"paziņojums\""
+  },
+  {
+    "en": "messenger",
+    "lv": "Messenger",
+    "note": "chat surface; keep English, capitalised; \"Messenger logā\", \"Messenger iestatījumi\""
+  },
+  {
+    "en": "widget",
+    "lv": "logrīks",
+    "note": "pl. logrīki; feedback widget = \"atsauksmju logrīks\""
+  },
+  {
+    "en": "launcher",
+    "lv": "palaišanas poga",
+    "note": "button that opens the Messenger"
+  },
+  {
+    "en": "home (tab)",
+    "lv": "Sākums"
+  },
+  {
+    "en": "ticket",
+    "lv": "pieteikums",
+    "note": "support ticket; pl. pieteikumi; \"Jauns pieteikums\"; ticket type = \"pieteikuma veids\""
+  },
+  {
+    "en": "reply",
+    "lv": "atbilde",
+    "note": "button \"Atbildēt\""
+  },
+  {
+    "en": "internal note",
+    "lv": "iekšēja piezīme",
+    "note": "note = piezīme"
+  },
+  {
+    "en": "mention",
+    "lv": "pieminējums",
+    "note": "verb pieminēt; \"@pieminēt\""
+  },
+  {
+    "en": "assign",
+    "lv": "piešķirt",
+    "note": "noun piešķiršana; \"Piešķirt sev\""
+  },
+  {
+    "en": "assignee",
+    "lv": "atbildīgais",
+    "note": "column/label \"Atbildīgais\""
+  },
+  {
+    "en": "unassigned",
+    "lv": "Nepiešķirts"
+  },
+  {
+    "en": "snooze",
+    "lv": "atlikt",
+    "note": "state \"Atlikts\"; \"Atlikts līdz: {date}\""
+  },
+  {
+    "en": "open (state)",
+    "lv": "Atvērts",
+    "note": "open action = \"Atvērt\""
+  },
+  {
+    "en": "closed",
+    "lv": "Slēgts",
+    "note": "verb slēgt"
+  },
+  {
+    "en": "resolved",
+    "lv": "Atrisināts",
+    "note": "conversation and incident state"
+  },
+  {
+    "en": "reopen",
+    "lv": "atvērt atkārtoti",
+    "note": "button \"Atvērt atkārtoti\""
+  },
+  {
+    "en": "priority",
+    "lv": "prioritāte"
+  },
+  {
+    "en": "unread",
+    "lv": "Nelasīts"
+  },
+  {
+    "en": "escalate / escalated",
+    "lv": "eskalēt / Eskalēts",
+    "note": "to a person: \"nodots cilvēkam\""
+  },
+  {
+    "en": "handoff",
+    "lv": "nodošana",
+    "note": "AI to human handoff; verb nodot"
+  },
+  {
+    "en": "triage",
+    "lv": "šķirošana",
+    "note": "verb šķirot"
+  },
+  {
+    "en": "macro",
+    "lv": "makross",
+    "note": "pl. makrosi"
+  },
+  {
+    "en": "snippet (saved text)",
+    "lv": "fragments",
+    "note": "nav \"Fragmenti\"; pl. fragmenti"
+  },
+  {
+    "en": "snippet (install code)",
+    "lv": "koda fragments",
+    "note": "\"Ielīmējiet šo koda fragmentu\""
+  },
+  {
+    "en": "SLA",
+    "lv": "SLA",
+    "note": "indeclinable: \"SLA termiņš\", \"SLA ir pārkāpts\""
+  },
+  {
+    "en": "office hours",
+    "lv": "darba laiks",
+    "note": "label \"Darba laiks\"; \"ārpus darba laika\""
+  },
+  {
+    "en": "availability",
+    "lv": "pieejamība",
+    "note": "presence/availability of teammates"
+  },
+  {
+    "en": "online now",
+    "lv": "Tagad tiešsaistē"
+  },
+  {
+    "en": "away",
+    "lv": "Prom",
+    "note": "presence state"
+  },
+  {
+    "en": "offline message",
+    "lv": "ziņa ārpus darba laika"
+  },
+  {
+    "en": "rating",
+    "lv": "vērtējums"
+  },
+  {
+    "en": "CSAT",
+    "lv": "CSAT"
+  },
+  {
+    "en": "survey",
+    "lv": "aptauja"
+  },
+  {
+    "en": "channel",
+    "lv": "kanāls",
+    "note": "pl. kanāli"
+  },
+  {
+    "en": "attachment",
+    "lv": "pielikums",
+    "note": "pl. pielikumi"
+  },
+  {
+    "en": "queue",
+    "lv": "rinda"
+  },
+  {
+    "en": "AI",
+    "lv": "MI",
+    "note": "mākslīgais intelekts; prefix \"MI aģents\", \"MI atbilde\"; never inside the brand \"Quackback AI\""
+  },
+  {
+    "en": "Quackback AI",
+    "lv": "Quackback AI",
+    "note": "product name, never translated or declined; frame it: \"Quackback AI atbilde\", \"ar Quackback AI\""
+  },
+  {
+    "en": "AI agent / Agent",
+    "lv": "MI aģents / Aģents",
+    "note": "the AI that answers customers; pl. aģenti"
+  },
+  {
+    "en": "human (to talk to)",
+    "lv": "cilvēks",
+    "note": "\"Vēlos runāt ar cilvēku\""
+  },
+  {
+    "en": "agent (human support person)",
+    "lv": "komandas biedrs",
+    "note": "never \"aģents\" for a human; \"operators\" only if the English says operator"
+  },
+  {
+    "en": "assistant",
+    "lv": "asistents",
+    "note": "AI assistant = \"MI asistents\""
+  },
+  {
+    "en": "copilot",
+    "lv": "Copilot",
+    "note": "feature name, keep English, capitalised; \"Copilot ieteikums\""
+  },
+  {
+    "en": "bot",
+    "lv": "bots",
+    "note": "pl. boti"
+  },
+  {
+    "en": "procedure",
+    "lv": "procedūra",
+    "note": "pl. procedūras"
+  },
+  {
+    "en": "guidance",
+    "lv": "norādījumi",
+    "note": "plural noun: \"Norādījumi\""
+  },
+  {
+    "en": "model",
+    "lv": "modelis",
+    "note": "AI model"
+  },
+  {
+    "en": "test agent",
+    "lv": "Pārbaudīt aģentu"
+  },
+  {
+    "en": "teammate",
+    "lv": "komandas biedrs",
+    "note": "pl. komandas biedri"
+  },
+  {
+    "en": "team",
+    "lv": "komanda",
+    "note": "pl. komandas"
+  },
+  {
+    "en": "member",
+    "lv": "dalībnieks",
+    "note": "pl. dalībnieki"
+  },
+  {
+    "en": "role",
+    "lv": "loma",
+    "note": "custom role = \"pielāgota loma\""
+  },
+  {
+    "en": "owner",
+    "lv": "īpašnieks"
+  },
+  {
+    "en": "admin",
+    "lv": "administrators",
+    "note": "short label \"Admins\""
+  },
+  {
+    "en": "permission",
+    "lv": "atļauja",
+    "note": "pl. atļaujas"
+  },
+  {
+    "en": "people",
+    "lv": "cilvēki",
+    "note": "nav \"Cilvēki\"; count \"# persona / # personas\""
+  },
+  {
+    "en": "person",
+    "lv": "persona"
+  },
+  {
+    "en": "user",
+    "lv": "lietotājs",
+    "note": "pl. lietotāji"
+  },
+  {
+    "en": "lead",
+    "lv": "potenciālais klients",
+    "note": "unidentified contact; pl. potenciālie klienti; short label may be \"Līdi\" only if space forces it, otherwise never"
+  },
+  {
+    "en": "visitor",
+    "lv": "apmeklētājs",
+    "note": "pl. apmeklētāji; anonymous visitor = \"anonīms apmeklētājs\""
+  },
+  {
+    "en": "customer",
+    "lv": "klients",
+    "note": "pl. klienti"
+  },
+  {
+    "en": "contact (record)",
+    "lv": "kontakts",
+    "note": "pl. kontakti; contact us = \"Sazinieties ar mums\"; contact support = \"Sazināties ar atbalstu\""
+  },
+  {
+    "en": "company",
+    "lv": "uzņēmums",
+    "note": "pl. uzņēmumi"
+  },
+  {
+    "en": "account",
+    "lv": "konts"
+  },
+  {
+    "en": "workspace",
+    "lv": "darbvieta",
+    "note": "pl. darbvietas; \"darbvietā {workspace}\""
+  },
+  {
+    "en": "segment",
+    "lv": "segments",
+    "note": "pl. segmenti"
+  },
+  {
+    "en": "tag",
+    "lv": "birka",
+    "note": "pl. birkas"
+  },
+  {
+    "en": "label (field label)",
+    "lv": "iezīme",
+    "note": "never \"birka\", which is tag"
+  },
+  {
+    "en": "attribute",
+    "lv": "atribūts"
+  },
+  {
+    "en": "custom field / field",
+    "lv": "pielāgots lauks / lauks"
+  },
+  {
+    "en": "profile",
+    "lv": "profils"
+  },
+  {
+    "en": "avatar",
+    "lv": "profila attēls"
+  },
+  {
+    "en": "seat",
+    "lv": "licence",
+    "note": "paid seat; pl. licences; \"Pārvaldīt licences\""
+  },
+  {
+    "en": "invite",
+    "lv": "uzaicinājums",
+    "note": "verb uzaicināt; pending invite = \"gaidošs uzaicinājums\""
+  },
+  {
+    "en": "block / unblock",
+    "lv": "bloķēt / atbloķēt"
+  },
+  {
+    "en": "status (state)",
+    "lv": "statuss",
+    "note": "pl. statusi"
+  },
+  {
+    "en": "status page",
+    "lv": "statusa lapa"
+  },
+  {
+    "en": "incident",
+    "lv": "incidents",
+    "note": "pl. incidenti"
+  },
+  {
+    "en": "maintenance",
+    "lv": "apkope",
+    "note": "scheduled maintenance = \"plānotā apkope\""
+  },
+  {
+    "en": "monitor",
+    "lv": "monitors",
+    "note": "uptime check; pl. monitori; \"Jauns monitors\""
+  },
+  {
+    "en": "investigating",
+    "lv": "Tiek izmeklēts",
+    "note": "incident phase"
+  },
+  {
+    "en": "identified",
+    "lv": "Cēlonis noskaidrots",
+    "note": "incident phase"
+  },
+  {
+    "en": "monitoring (incident phase)",
+    "lv": "Tiek uzraudzīts"
+  },
+  {
+    "en": "component",
+    "lv": "komponents",
+    "note": "pl. komponenti"
+  },
+  {
+    "en": "service",
+    "lv": "pakalpojums"
+  },
+  {
+    "en": "uptime",
+    "lv": "darbspējas laiks",
+    "note": "\"{pct}% darbspējas laiks\"; never \"pieejamība\" (that is availability)"
+  },
+  {
+    "en": "operational",
+    "lv": "Darbojas"
+  },
+  {
+    "en": "degraded performance",
+    "lv": "Pazemināta veiktspēja"
+  },
+  {
+    "en": "partial outage",
+    "lv": "Daļējs darbības pārtraukums",
+    "note": "short \"Daļējs pārtraukums\" in tight labels"
+  },
+  {
+    "en": "major outage",
+    "lv": "Būtisks darbības pārtraukums",
+    "note": "short \"Būtisks pārtraukums\" in tight labels"
+  },
+  {
+    "en": "workflow",
+    "lv": "darbplūsma",
+    "note": "pl. darbplūsmas"
+  },
+  {
+    "en": "automation",
+    "lv": "automatizācija"
+  },
+  {
+    "en": "rule",
+    "lv": "kārtula",
+    "note": "pl. kārtulas"
+  },
+  {
+    "en": "trigger",
+    "lv": "aktivizētājs",
+    "note": "pl. aktivizētāji; verb \"aktivizēt\""
+  },
+  {
+    "en": "action",
+    "lv": "darbība",
+    "note": "pl. darbības"
+  },
+  {
+    "en": "condition",
+    "lv": "nosacījums"
+  },
+  {
+    "en": "event",
+    "lv": "notikums"
+  },
+  {
+    "en": "step",
+    "lv": "solis",
+    "note": "pl. soļi"
+  },
+  {
+    "en": "delay / wait",
+    "lv": "gaidīšana",
+    "note": "\"Gaidīt {duration}\""
+  },
+  {
+    "en": "settings",
+    "lv": "Iestatījumi"
+  },
+  {
+    "en": "preferences",
+    "lv": "Preferences"
+  },
+  {
+    "en": "appearance",
+    "lv": "Izskats"
+  },
+  {
+    "en": "notification",
+    "lv": "paziņojums",
+    "note": "pl. paziņojumi"
+  },
+  {
+    "en": "sign in / log in",
+    "lv": "pierakstīties",
+    "note": "button \"Pierakstīties\"; noun \"pierakstīšanās\"; never \"ielogoties\""
+  },
+  {
+    "en": "sign out",
+    "lv": "izrakstīties",
+    "note": "button \"Izrakstīties\""
+  },
+  {
+    "en": "sign up",
+    "lv": "reģistrēties",
+    "note": "button \"Reģistrēties\"; noun \"reģistrācija\""
+  },
+  {
+    "en": "password",
+    "lv": "parole"
+  },
+  {
+    "en": "magic link",
+    "lv": "pierakstīšanās saite"
+  },
+  {
+    "en": "verification code",
+    "lv": "verifikācijas kods"
+  },
+  {
+    "en": "SSO",
+    "lv": "SSO",
+    "note": "vienotā pierakstīšanās, explain once if needed"
+  },
+  {
+    "en": "email",
+    "lv": "e-pasts",
+    "note": "pl. e-pasti; email address = \"e-pasta adrese\""
+  },
+  {
+    "en": "integration",
+    "lv": "integrācija"
+  },
+  {
+    "en": "API key",
+    "lv": "API atslēga",
+    "note": "pl. API atslēgas"
+  },
+  {
+    "en": "webhook",
+    "lv": "webhook",
+    "note": "keep English; pl. webhook (indeclinable) or \"webhook saites\""
+  },
+  {
+    "en": "domain",
+    "lv": "domēns",
+    "note": "custom domain = \"pielāgots domēns\""
+  },
+  {
+    "en": "template",
+    "lv": "veidne",
+    "note": "pl. veidnes"
+  },
+  {
+    "en": "branding",
+    "lv": "zīmols",
+    "note": "nav \"Zīmols\"; brand colours = \"zīmola krāsas\""
+  },
+  {
+    "en": "theme",
+    "lv": "motīvs",
+    "note": "light/dark = \"gaišais / tumšais motīvs\""
+  },
+  {
+    "en": "language",
+    "lv": "valoda",
+    "note": "language names lowercase: \"latviešu\""
+  },
+  {
+    "en": "translation",
+    "lv": "tulkojums"
+  },
+  {
+    "en": "plan (pricing)",
+    "lv": "plāns",
+    "note": "\"cenu plāns\" where it could be confused with the roadmap"
+  },
+  {
+    "en": "billing",
+    "lv": "norēķini",
+    "note": "nav \"Norēķini\""
+  },
+  {
+    "en": "analytics",
+    "lv": "Analītika"
+  },
+  {
+    "en": "overview",
+    "lv": "Pārskats"
+  },
+  {
+    "en": "audit log",
+    "lv": "Audita žurnāls"
+  },
+  {
+    "en": "session",
+    "lv": "sesija"
+  },
+  {
+    "en": "audience",
+    "lv": "auditorija"
+  },
+  {
+    "en": "content",
+    "lv": "saturs"
+  },
+  {
+    "en": "draft",
+    "lv": "melnraksts",
+    "note": "state \"Melnraksts\""
+  },
+  {
+    "en": "publish / published",
+    "lv": "publicēt / Publicēts"
+  },
+  {
+    "en": "archive / archived",
+    "lv": "arhivēt / Arhivēts"
+  },
+  {
+    "en": "pending",
+    "lv": "Gaida",
+    "note": "in text \"gaidošs\""
+  },
+  {
+    "en": "approved",
+    "lv": "Apstiprināts"
+  },
+  {
+    "en": "import / export",
+    "lv": "Importēt / Eksportēt",
+    "note": "noun imports / eksports"
+  },
+  {
+    "en": "upload",
+    "lv": "augšupielādēt",
+    "note": "noun augšupielāde"
+  },
+  {
+    "en": "tour (onboarding)",
+    "lv": "ievads",
+    "note": "\"Izlaist ievadu\""
+  },
+  {
+    "en": "checklist",
+    "lv": "kontrolsaraksts"
+  },
+  {
+    "en": "guide",
+    "lv": "ceļvedis",
+    "note": "setup guide = \"iestatīšanas ceļvedis\""
+  },
+  {
+    "en": "save",
+    "lv": "Saglabāt"
+  },
+  {
+    "en": "cancel",
+    "lv": "Atcelt"
+  },
+  {
+    "en": "delete",
+    "lv": "Dzēst"
+  },
+  {
+    "en": "remove",
+    "lv": "Noņemt"
+  },
+  {
+    "en": "edit",
+    "lv": "Rediģēt"
+  },
+  {
+    "en": "create",
+    "lv": "Izveidot",
+    "note": "\"Izveidot ierakstu\""
+  },
+  {
+    "en": "add",
+    "lv": "Pievienot"
+  },
+  {
+    "en": "search",
+    "lv": "Meklēt",
+    "note": "placeholder \"Meklēt ierakstus…\"; noun meklēšana"
+  },
+  {
+    "en": "filter",
+    "lv": "Filtrēt",
+    "note": "noun filtrs"
+  },
+  {
+    "en": "sort",
+    "lv": "Kārtot"
+  },
+  {
+    "en": "view (noun)",
+    "lv": "skats",
+    "note": "saved view = \"saglabātais skats\""
+  },
+  {
+    "en": "view (action)",
+    "lv": "Skatīt"
+  },
+  {
+    "en": "copy / copied",
+    "lv": "Kopēt / Nokopēts"
+  },
+  {
+    "en": "undo",
+    "lv": "Atsaukt"
+  },
+  {
+    "en": "continue",
+    "lv": "Turpināt"
+  },
+  {
+    "en": "next",
+    "lv": "Tālāk"
+  },
+  {
+    "en": "back",
+    "lv": "Atpakaļ"
+  },
+  {
+    "en": "close",
+    "lv": "Aizvērt"
+  },
+  {
+    "en": "done (button)",
+    "lv": "Gatavs"
+  },
+  {
+    "en": "retry / try again",
+    "lv": "Mēģināt vēlreiz",
+    "note": "in a sentence: \"Mēģiniet vēlreiz.\""
+  },
+  {
+    "en": "learn more",
+    "lv": "Uzzināt vairāk"
+  },
+  {
+    "en": "loading…",
+    "lv": "Ielādē…"
+  },
+  {
+    "en": "upvotes count",
+    "lv": "balsis",
+    "note": "\"{count, plural, zero {# balsis} one {# balss} other {# balsis}}\""
+  },
+  {
+    "en": "anonymous",
+    "lv": "anonīms"
+  },
+  {
+    "en": "private / public",
+    "lv": "privāts / publisks"
+  },
+  {
+    "en": "link",
+    "lv": "saite",
+    "note": "pl. saites"
+  },
+  {
+    "en": "file",
+    "lv": "fails",
+    "note": "pl. faili"
+  },
+  {
+    "en": "image",
+    "lv": "attēls"
+  },
+  {
+    "en": "preview",
+    "lv": "priekšskatījums",
+    "note": "button \"Priekšskatīt\""
+  },
+  {
+    "en": "schedule",
+    "lv": "ieplānot",
+    "note": "noun grafiks; scheduled = \"Ieplānots\""
+  },
+  {
+    "en": "deadline / due date",
+    "lv": "termiņš"
+  },
+  {
+    "en": "history / activity",
+    "lv": "vēsture / aktivitāte"
+  },
+  {
+    "en": "reaction",
+    "lv": "reakcija"
+  },
+  {
+    "en": "owner reply / official response",
+    "lv": "oficiāla atbilde"
+  },
+  {
+    "en": "embed",
+    "lv": "iegult",
+    "note": "noun iegulšana"
+  }
+]

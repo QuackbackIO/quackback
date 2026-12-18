@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from '@/lib/shared/errors'
+import { ServiceUnavailableError, withRefusalValues } from '@/lib/shared/errors'
 import { providerFetch } from '@/lib/server/integrations/provider-fetch'
 /**
  * Linear team listing via GraphQL.
@@ -24,9 +24,12 @@ export async function listLinearTeams(
   })
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list Linear teams: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list Linear teams: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 

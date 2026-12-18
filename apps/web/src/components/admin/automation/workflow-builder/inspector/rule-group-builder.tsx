@@ -27,6 +27,9 @@
  * Conversation attribute / User attribute / Company attribute registries)
  * via workflow-graph.ts's STATIC_CONDITION_FIELD_GROUPS.
  */
+import { useRef, useState, type ComponentProps } from 'react'
+import { useIntl } from 'react-intl'
+import { RULE_MESSAGES as R } from './messages'
 import { PlusIcon, SparklesIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import { cn } from '@/lib/shared/utils'
 import { Button } from '@/components/ui/button'
@@ -45,9 +48,9 @@ import {
   type AttributeInputValue,
 } from '@/components/admin/conversation/attribute-value-input'
 import type { ConversationAttributeItem } from '@/lib/client/queries/conversation-attributes'
+import { editorMessages as M } from '../editor-messages'
 import { useWorkflowEntities } from '../entities'
 import {
-  CONDITION_FIELD_META,
   OPERATORS_BY_KIND,
   STATIC_CONDITION_FIELD_GROUPS,
   VALUELESS_OPERATORS,
@@ -60,12 +63,13 @@ import {
   conditionToGroupDraft,
   groupsToCondition,
   defaultRule,
-  defaultRuleGroup,
   isAttributeField,
   isPersonAttributeField,
   isCompanyAttributeField,
   resolveConditionField,
-  OPERATOR_LABELS,
+  OPERATOR_MESSAGES,
+  CONDITION_FIELD_GROUP_MESSAGES,
+  CONDITION_FIELD_MESSAGES,
   type AttributeFieldDef,
   type PersonCompanyAttributeFieldDef,
   type PersonCompanyAttributeType,
@@ -76,17 +80,15 @@ import {
   type GraphCondition,
 } from '../../workflow-graph'
 
-const DEFAULT_ADVANCED_FALLBACK =
-  "This condition nests groups the visual editor can't show. Use JSON mode to change it."
-
 function AiFieldBadge() {
+  const intl = useIntl()
   return (
     <span
-      aria-label="AI"
+      aria-label={intl.formatMessage({ id: 'automation.condition.aiBadge', defaultMessage: 'AI' })}
       className="inline-flex items-center gap-0.5 rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary"
     >
       <SparklesIcon className="size-2.5" aria-hidden />
-      AI
+      {intl.formatMessage({ id: 'automation.condition.aiBadge', defaultMessage: 'AI' })}
     </span>
   )
 }
@@ -96,6 +98,7 @@ export function RuleGroupBuilder({
   condition,
   onChange,
   advancedFallback,
+  requireCondition = false,
 }: {
   subject: string
   condition: GraphCondition
@@ -104,7 +107,10 @@ export function RuleGroupBuilder({
    *  render (see the module doc). Callers with no JSON-mode escape hatch
    *  of their own (the trigger's Audience section) pass their own wording. */
   advancedFallback?: string
+  /** Empty audience filters allow everyone. A branch rule must be chosen. */
+  requireCondition?: boolean
 }) {
+  const intl = useIntl()
   const { attributes, personAttributes, companyAttributes, labels } = useWorkflowEntities()
   const attributeFieldDefs = labels.attributes ?? new Map<string, AttributeFieldDef>()
   const personAttributeFieldDefs =
@@ -118,7 +124,7 @@ export function RuleGroupBuilder({
   if (draft.kind === 'advanced') {
     return (
       <p className="text-xs text-muted-foreground">
-        {advancedFallback ?? DEFAULT_ADVANCED_FALLBACK}
+        {advancedFallback ?? intl.formatMessage(R.advancedFallback)}
       </p>
     )
   }
@@ -138,7 +144,17 @@ export function RuleGroupBuilder({
     if (draft.groups.length <= 1) return
     commitGroups(draft.groups.filter((_, i) => i !== index))
   }
-  const addGroup = () => commitGroups([...draft.groups, defaultRuleGroup()])
+  const fields = {
+    attributeFieldDefs,
+    personAttributeFieldDefs,
+    companyAttributeFieldDefs,
+    attributeItems: attributes,
+    personAttributeItems: personAttributes,
+    companyAttributeItems: companyAttributes,
+    teams,
+    ticketTypes,
+  }
+  const blank = requireCondition && draft.groups.length === 1 && draft.groups[0]?.rules.length === 0
 
   return (
     <div className="space-y-2">
@@ -147,21 +163,15 @@ export function RuleGroupBuilder({
           {i > 0 && (
             <div className="flex items-center gap-1.5 py-1 text-[11px] font-medium text-muted-foreground">
               <span className="h-px flex-1 bg-border" />
-              OR
+              {intl.formatMessage(R.or)}
               <span className="h-px flex-1 bg-border" />
             </div>
           )}
           <RuleGroup
             subject={subject}
             group={group}
-            attributeFieldDefs={attributeFieldDefs}
-            personAttributeFieldDefs={personAttributeFieldDefs}
-            companyAttributeFieldDefs={companyAttributeFieldDefs}
-            attributeItems={attributes}
-            personAttributeItems={personAttributes}
-            companyAttributeItems={companyAttributes}
-            teams={teams}
-            ticketTypes={ticketTypes}
+            blank={blank}
+            fields={fields}
             removable={draft.groups.length > 1}
             onChange={(g) => updateGroup(i, g)}
             onRemoveGroup={() => removeGroup(i)}
@@ -169,48 +179,35 @@ export function RuleGroupBuilder({
         </div>
       ))}
 
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="h-7 px-2 text-xs"
-        onClick={addGroup}
-      >
-        <PlusIcon className="size-3.5" /> Add group (OR)
-      </Button>
+      {!blank && (
+        <AddRule
+          fields={fields}
+          label={intl.formatMessage(R.addGroup)}
+          onPick={(rule) => commitGroups([...draft.groups, { mode: 'all', rules: [rule] }])}
+        />
+      )}
     </div>
   )
 }
 
 function RuleGroup({
   subject,
+  blank,
   group,
-  attributeFieldDefs,
-  personAttributeFieldDefs,
-  companyAttributeFieldDefs,
-  attributeItems,
-  personAttributeItems,
-  companyAttributeItems,
-  teams,
-  ticketTypes,
+  fields,
   removable,
   onChange,
   onRemoveGroup,
 }: {
   subject: string
+  blank: boolean
   group: RuleGroupDraft
-  attributeFieldDefs: ReadonlyMap<string, AttributeFieldDef>
-  personAttributeFieldDefs: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
-  companyAttributeFieldDefs: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
-  attributeItems: ConversationAttributeItem[]
-  personAttributeItems: PersonCompanyAttributeFieldDef[]
-  companyAttributeItems: PersonCompanyAttributeFieldDef[]
-  teams: ReadonlyMap<string, string>
-  ticketTypes: ReadonlyMap<string, string>
+  fields: RuleFields
   removable: boolean
   onChange: (group: RuleGroupDraft) => void
   onRemoveGroup: () => void
 }) {
+  const intl = useIntl()
   const updateRule = (index: number, rule: ConditionRuleDraft) =>
     onChange({ ...group, rules: group.rules.map((r, i) => (i === index ? rule : r)) })
 
@@ -228,69 +225,111 @@ function RuleGroup({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">all</SelectItem>
-                <SelectItem value="any">any</SelectItem>
+                <SelectItem value="all">{intl.formatMessage(R.all)}</SelectItem>
+                <SelectItem value="any">{intl.formatMessage(R.any)}</SelectItem>
               </SelectContent>
             </Select>
-            <span>of these match</span>
+            <span>{intl.formatMessage(R.ofTheseMatch)}</span>
           </>
         )}
         {removable && (
           <button
             type="button"
-            aria-label="Remove group"
+            aria-label={intl.formatMessage(R.removeGroup)}
             onClick={onRemoveGroup}
-            className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
+            className="ms-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
           >
             <XMarkIcon className="size-3.5" />
           </button>
         )}
       </div>
 
-      {group.rules.map((rule, i) => (
+      {(blank ? [defaultRule()] : group.rules).map((rule, i) => (
         <RuleRow
           key={i}
+          blank={blank}
           rule={rule}
-          attributeFieldDefs={attributeFieldDefs}
-          personAttributeFieldDefs={personAttributeFieldDefs}
-          companyAttributeFieldDefs={companyAttributeFieldDefs}
-          attributeItems={attributeItems}
-          personAttributeItems={personAttributeItems}
-          companyAttributeItems={companyAttributeItems}
-          teams={teams}
-          ticketTypes={ticketTypes}
-          onChange={(r) => updateRule(i, r)}
+          {...fields}
+          onChange={(r) => (blank ? onChange({ ...group, rules: [r] }) : updateRule(i, r))}
           onRemove={() => onChange({ ...group, rules: group.rules.filter((_, j) => j !== i) })}
         />
       ))}
 
-      {group.rules.length === 0 &&
+      {!blank &&
+        group.rules.length === 0 &&
         (removable ? (
           // One of several OR'd groups: an emptied group is dropped on save
           // (workflow-graph.ts's groupsToCondition), not treated as "matches
           // everything" — that would silently override the other groups.
-          <p className="text-xs text-muted-foreground">
-            No rules in this group. It's ignored until you add one.
-          </p>
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(R.emptyGroup)}</p>
         ) : (
-          <p className="text-xs text-muted-foreground">No rules yet, so everything matches.</p>
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(R.noRules)}</p>
         ))}
 
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="h-7 px-2 text-xs"
-        onClick={() => onChange({ ...group, rules: [...group.rules, defaultRule()] })}
-      >
-        <PlusIcon className="size-3.5" /> Add rule
-      </Button>
+      {!blank && (
+        <AddRule
+          fields={fields}
+          label={intl.formatMessage(R.addRule)}
+          onPick={(rule) => onChange({ ...group, rules: [...group.rules, rule] })}
+        />
+      )}
     </div>
   )
 }
 
+type RuleFields = Omit<
+  ComponentProps<typeof RuleRow>,
+  'blank' | 'rule' | 'onChange' | 'onRemove' | 'onDismiss'
+>
+
+/** Open a field picker before committing anything. Closing it must not
+ * silently save an "Open" filter or an unconditional OR group. */
+function AddRule({
+  fields,
+  label,
+  onPick,
+}: {
+  fields: RuleFields
+  label: string
+  onPick: (rule: ConditionRuleDraft) => void
+}) {
+  const [picking, setPicking] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const dismiss = () => {
+    setPicking(false)
+    requestAnimationFrame(() => button.current?.focus())
+  }
+  if (picking)
+    return (
+      <RuleRow
+        {...fields}
+        blank
+        rule={defaultRule()}
+        onChange={(rule) => {
+          onPick(rule)
+          dismiss()
+        }}
+        onDismiss={dismiss}
+      />
+    )
+  return (
+    <Button
+      ref={button}
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="h-7 px-2 text-xs"
+      onClick={() => setPicking(true)}
+    >
+      <PlusIcon className="size-3.5" /> {label}
+    </Button>
+  )
+}
+
 function RuleRow({
+  onDismiss,
   rule,
+  blank,
   attributeFieldDefs,
   personAttributeFieldDefs,
   companyAttributeFieldDefs,
@@ -303,6 +342,7 @@ function RuleRow({
   onRemove,
 }: {
   rule: ConditionRuleDraft
+  blank: boolean
   attributeFieldDefs: ReadonlyMap<string, AttributeFieldDef>
   personAttributeFieldDefs: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
   companyAttributeFieldDefs: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
@@ -312,9 +352,12 @@ function RuleRow({
   teams: ReadonlyMap<string, string>
   ticketTypes: ReadonlyMap<string, string>
   onChange: (rule: ConditionRuleDraft) => void
-  onRemove: () => void
+  onDismiss?: () => void
+  onRemove?: () => void
 }) {
+  const intl = useIntl()
   const meta = resolveConditionField(
+    intl,
     rule.field,
     attributeFieldDefs,
     teams,
@@ -337,7 +380,7 @@ function RuleRow({
   const setField = (field: ConditionField) => {
     if (isAttributeField(field)) {
       const def = attributeFieldDefs.get(attributeKeyFromField(field))
-      const op = resolveConditionField(field, attributeFieldDefs).operators[0]!
+      const op = resolveConditionField(intl, field, attributeFieldDefs).operators[0]!
       const value =
         def?.fieldType === 'select'
           ? (def.options?.[0]?.id ?? '')
@@ -355,6 +398,7 @@ function RuleRow({
         isPersonAttributeField(field) ? personAttributeFieldDefs : companyAttributeFieldDefs
       ).get(key)
       const op = resolveConditionField(
+        intl,
         field,
         undefined,
         undefined,
@@ -368,6 +412,7 @@ function RuleRow({
     // resolveConditionField (not the raw static meta) so conversation.team's
     // live-loaded options pick a real default instead of always landing on ''.
     const fieldMeta = resolveConditionField(
+      intl,
       field,
       attributeFieldDefs,
       teams,
@@ -388,68 +433,91 @@ function RuleRow({
   const setOp = (op: ConditionOperator) =>
     onChange({ ...rule, op, value: VALUELESS_OPERATORS.has(op) ? '' : rule.value })
 
-  return (
-    <div className="space-y-1.5 rounded-md border bg-muted/30 p-2">
-      <div className="flex items-center gap-1.5">
-        <Select value={rule.field} onValueChange={(f) => setField(f as ConditionField)}>
-          <SelectTrigger size="xs" className="min-w-0 flex-1">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {STATIC_CONDITION_FIELD_GROUPS.map(
-              (g) =>
-                g.fields.length > 0 && (
-                  <SelectGroup key={g.label}>
-                    <SelectLabel>{g.label}</SelectLabel>
-                    {g.fields.map((f) => (
-                      <SelectItem key={f} value={f}>
-                        {CONDITION_FIELD_META[f].label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                )
-            )}
-            {attributeItems.length > 0 && (
-              <SelectGroup>
-                <SelectLabel>Conversation attribute</SelectLabel>
-                {attributeItems.map((d) => (
-                  <SelectItem key={d.key} value={attributeFieldForKey(d.key)}>
-                    {d.label}
-                    {d.aiDetect ? <AiFieldBadge /> : null}
+  const fieldSelector = (
+    <Select
+      defaultOpen={!!onDismiss}
+      onOpenChange={(open) => {
+        if (!open) onDismiss?.()
+      }}
+      value={blank ? null : rule.field}
+      onValueChange={(f) => setField(f as ConditionField)}
+    >
+      <SelectTrigger
+        aria-label={intl.formatMessage(M.chooseField)}
+        size="sm"
+        className="min-w-0 flex-1"
+      >
+        <SelectValue placeholder={intl.formatMessage(M.configure)} />
+      </SelectTrigger>
+      <SelectContent>
+        {STATIC_CONDITION_FIELD_GROUPS.map(
+          (g) =>
+            g.fields.length > 0 && (
+              <SelectGroup key={g.label}>
+                <SelectLabel>
+                  {intl.formatMessage(
+                    CONDITION_FIELD_GROUP_MESSAGES[
+                      g.label as keyof typeof CONDITION_FIELD_GROUP_MESSAGES
+                    ]
+                  )}
+                </SelectLabel>
+                {g.fields.map((f) => (
+                  <SelectItem key={f} value={f}>
+                    {intl.formatMessage(CONDITION_FIELD_MESSAGES[f])}
                   </SelectItem>
                 ))}
               </SelectGroup>
-            )}
-            {personAttributeItems.length > 0 && (
-              <SelectGroup>
-                <SelectLabel>User attribute</SelectLabel>
-                {personAttributeItems.map((d) => (
-                  <SelectItem key={d.key} value={personAttributeFieldForKey(d.key)}>
-                    {d.label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            )}
-            {companyAttributeItems.length > 0 && (
-              <SelectGroup>
-                <SelectLabel>Company attribute</SelectLabel>
-                {companyAttributeItems.map((d) => (
-                  <SelectItem key={d.key} value={companyAttributeFieldForKey(d.key)}>
-                    {d.label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            )}
-            {/* A stored graph can reference an attribute key with no live
+            )
+        )}
+        {attributeItems.length > 0 && (
+          <SelectGroup>
+            <SelectLabel>{intl.formatMessage(R.conversationAttribute)}</SelectLabel>
+            {attributeItems.map((d) => (
+              <SelectItem key={d.key} value={attributeFieldForKey(d.key)}>
+                {d.label}
+                {d.aiDetect ? <AiFieldBadge /> : null}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        )}
+        {personAttributeItems.length > 0 && (
+          <SelectGroup>
+            <SelectLabel>{intl.formatMessage(R.userAttribute)}</SelectLabel>
+            {personAttributeItems.map((d) => (
+              <SelectItem key={d.key} value={personAttributeFieldForKey(d.key)}>
+                {d.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        )}
+        {companyAttributeItems.length > 0 && (
+          <SelectGroup>
+            <SelectLabel>{intl.formatMessage(R.companyAttribute)}</SelectLabel>
+            {companyAttributeItems.map((d) => (
+              <SelectItem key={d.key} value={companyAttributeFieldForKey(d.key)}>
+                {d.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        )}
+        {/* A stored graph can reference an attribute key with no live
                 definition (archived, or authored before/after the current
                 registry): inject a selectable item so the trigger still
                 displays it, instead of rendering blank. */}
-            {unknownAttributeKey && <SelectItem value={rule.field}>{meta.label}</SelectItem>}
-          </SelectContent>
-        </Select>
+        {unknownAttributeKey && <SelectItem value={rule.field}>{meta.label}</SelectItem>}
+      </SelectContent>
+    </Select>
+  )
+
+  if (blank) return <div className="flex">{fieldSelector}</div>
+
+  return (
+    <div className="space-y-1.5 rounded-md border bg-muted/30 p-2">
+      <div className="flex items-center gap-1.5">
+        {fieldSelector}
         <button
           type="button"
-          aria-label="Remove rule"
+          aria-label={intl.formatMessage(R.removeRule)}
           onClick={onRemove}
           className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
         >
@@ -458,21 +526,26 @@ function RuleRow({
       </div>
       {showAiHint && (
         <p className="text-[11px] text-muted-foreground">
-          Classified by Quackback AI when conversations settle. Requires Inbox AI.
+          {intl.formatMessage({
+            id: 'automation.condition.aiHint',
+            defaultMessage:
+              'Classified by Quackback AI when conversations settle. Requires Inbox AI.',
+          })}
         </p>
       )}
       <div className="flex items-center gap-1.5">
         <Select value={rule.op} onValueChange={(op) => setOp(op as ConditionOperator)}>
           <SelectTrigger
-            size="xs"
-            className={cn('min-w-0', needsValue ? 'w-32 shrink-0' : 'flex-1')}
+            size="sm"
+            aria-label={intl.formatMessage(M.fieldDetails)}
+            className={cn('min-w-0', needsValue ? 'max-w-[46%] shrink-0' : 'flex-1')}
           >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             {operators.map((op) => (
               <SelectItem key={op} value={op}>
-                {OPERATOR_LABELS[op]}
+                {intl.formatMessage(OPERATOR_MESSAGES[op])}
               </SelectItem>
             ))}
           </SelectContent>
@@ -510,6 +583,7 @@ function RuleValueEditor({
   ticketTypes: ReadonlyMap<string, string>
   onChange: (rule: ConditionRuleDraft) => void
 }) {
+  const intl = useIntl()
   if (isAttributeField(rule.field)) {
     return (
       <AttributeRuleValueEditor rule={rule} attributeItems={attributeItems} onChange={onChange} />
@@ -523,6 +597,7 @@ function RuleValueEditor({
   }
 
   const meta = resolveConditionField(
+    intl,
     rule.field,
     undefined,
     teams,
@@ -536,7 +611,7 @@ function RuleValueEditor({
     return (
       <Select value={rule.value} onValueChange={set}>
         <SelectTrigger size="xs" className="min-w-0 flex-1">
-          <SelectValue placeholder="Choose…" />
+          <SelectValue placeholder={intl.formatMessage(R.choose)} />
         </SelectTrigger>
         <SelectContent>
           {(meta.options ?? []).map((o) => (
@@ -555,8 +630,8 @@ function RuleValueEditor({
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="true">Yes</SelectItem>
-          <SelectItem value="false">No</SelectItem>
+          <SelectItem value="true">{intl.formatMessage(R.yes)}</SelectItem>
+          <SelectItem value="false">{intl.formatMessage(R.no)}</SelectItem>
         </SelectContent>
       </Select>
     )
@@ -608,6 +683,7 @@ function AttributeRuleValueEditor({
   attributeItems: ConversationAttributeItem[]
   onChange: (rule: ConditionRuleDraft) => void
 }) {
+  const intl = useIntl()
   // Only ever rendered when RuleValueEditor has already confirmed this, but
   // guard again here so the narrowing (and attributeKeyFromField's type) is
   // sound without a cast.
@@ -623,7 +699,7 @@ function AttributeRuleValueEditor({
       <Input
         value={rule.value}
         onChange={(e) => onChange({ ...rule, value: e.target.value })}
-        placeholder="Value"
+        placeholder={intl.formatMessage(R.value)}
         className="h-6 min-w-0 flex-1 px-1.5 text-xs"
       />
     )
@@ -669,6 +745,7 @@ function PersonCompanyAttributeRuleValueEditor({
   defs: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
   onChange: (rule: ConditionRuleDraft) => void
 }) {
+  const intl = useIntl()
   if (!(isPersonAttributeField(rule.field) || isCompanyAttributeField(rule.field))) return null
   const key = isPersonAttributeField(rule.field)
     ? personAttributeKeyFromField(rule.field)
@@ -683,7 +760,7 @@ function PersonCompanyAttributeRuleValueEditor({
       <Input
         value={rule.value}
         onChange={(e) => onChange({ ...rule, value: e.target.value })}
-        placeholder="Value"
+        placeholder={intl.formatMessage(R.value)}
         className="h-6 min-w-0 flex-1 px-1.5 text-xs"
       />
     )

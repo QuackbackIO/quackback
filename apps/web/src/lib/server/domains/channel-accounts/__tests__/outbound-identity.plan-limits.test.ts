@@ -60,6 +60,8 @@ describe('isSendingIdentityPermitted with held domains', () => {
     expect(isSendingIdentityPermitted('updates@news.example', held)).toBe(false)
     expect(isSendingIdentityPermitted('updates@mail.news.example', held)).toBe(false)
     expect(isSendingIdentityPermitted('hello@acme.example', held)).toBe(true)
+    // Holding one domain back says nothing about an address outside it.
+    expect(isSendingIdentityPermitted('anyone@elsewhere.example', held)).toBe(true)
   })
 
   it('still sends as the platform default and as a domain another kept domain covers', () => {

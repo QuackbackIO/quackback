@@ -6,14 +6,14 @@
  * for a misbehaving worker are written to a temporary directory.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import * as mupdf from 'mupdf'
 import XLSX from 'xlsx'
 import { zipSync, strToU8 } from 'fflate'
-import { deriveInWorker, PreviewCrashError } from '../sandbox'
+import { deriveInWorker, PreviewCrashError, readPdfTextInWorker } from '../sandbox'
 import { deriveFromBytes } from '../derive'
 import {
   NO_DEADLINE,
@@ -179,5 +179,110 @@ describe('deriveInWorker ending a worker', () => {
       { workerUrl }
     ).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(PreviewDependencyError)
+  })
+})
+
+describe('readPdfTextInWorker', () => {
+  /** Chrome's page.pdf(): Type0/Identity-H fonts, text as hex glyph ids. */
+  const fixture = (name: string) => new Uint8Array(readFileSync(join(__dirname, 'fixtures', name)))
+  const chromePdf = () => fixture('chrome-returns.pdf')
+
+  it('reads a PDF exported by LibreOffice Writer (a TrueType subset with a ToUnicode map)', async () => {
+    const result = await readPdfTextInWorker({
+      bytes: fixture('libreoffice-warranty.pdf'),
+      maxChars: 10_000,
+      deadlineAt: soon(),
+    })
+    expect(result).toMatchObject({ encrypted: false, pageCount: 1 })
+    const { text } = result as { text: string }
+    expect(text).toContain('Warranty terms')
+    expect(text).toContain('Every rocket is covered for 37 months from delivery.')
+    expect(text).toContain('Claims are answered within five working days.')
+  })
+
+  it('reads every page of a PDF, mapping glyph ids to characters', async () => {
+    const result = await readPdfTextInWorker({
+      bytes: chromePdf(),
+      maxChars: 10_000,
+      deadlineAt: soon(),
+    })
+    expect(result).toEqual({
+      encrypted: false,
+      pageCount: 1,
+      text: [
+        'Returns policy',
+        '',
+        'Refunds are paid within 14 days of the return arriving.',
+        '',
+        'Gift cards are valid for 37 months.',
+      ].join('\n'),
+    })
+  })
+
+  it('stops at the character cap, still counting every page', async () => {
+    const doc = new mupdf.PDFDocument()
+    const font = doc.addSimpleFont(new mupdf.Font('Helvetica'))
+    const resources = doc.addObject({ Font: { F1: font } })
+    for (const word of ['First', 'Second', 'Third']) {
+      doc.insertPage(
+        -1,
+        doc.addPage([0, 0, 612, 792], 0, resources, `BT /F1 18 Tf 20 700 Td (${word}) Tj ET`)
+      )
+    }
+    const bytes = doc.saveToBuffer('').asUint8Array().slice()
+    const result = await readPdfTextInWorker({ bytes, maxChars: 8, deadlineAt: soon() })
+    expect(result).toEqual({ encrypted: false, pageCount: 3, text: 'First' })
+  })
+
+  it('reports a PDF that needs a password, reading none of it', async () => {
+    const doc = new mupdf.PDFDocument()
+    const font = doc.addSimpleFont(new mupdf.Font('Helvetica'))
+    const resources = doc.addObject({ Font: { F1: font } })
+    doc.insertPage(
+      -1,
+      doc.addPage([0, 0, 612, 792], 0, resources, 'BT /F1 18 Tf 20 700 Td (Locked) Tj ET')
+    )
+    const bytes = doc
+      .saveToBuffer('encrypt=aes-256,user-password=open,owner-password=own')
+      .asUint8Array()
+      .slice()
+    const result = await readPdfTextInWorker({ bytes, maxChars: 10_000, deadlineAt: soon() })
+    expect(result).toEqual({ encrypted: true })
+  })
+
+  it('times out a read whose deadline has passed', async () => {
+    const err = await readPdfTextInWorker({
+      bytes: chromePdf(),
+      maxChars: 10_000,
+      deadlineAt: Date.now() - 1,
+    }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(PreviewTimeoutError)
+  })
+
+  it('terminates a worker still busy at the deadline', async () => {
+    const workerUrl = script(
+      'spin-text.mjs',
+      `import { parentPort } from 'node:worker_threads'
+       parentPort.once('message', () => { for (;;) {} })
+       parentPort.postMessage({ type: 'ready' })`
+    )
+    const started = Date.now()
+    const err = await readPdfTextInWorker(
+      { bytes: chromePdf(), maxChars: 10_000, deadlineAt: Date.now() + 300 },
+      { workerUrl }
+    ).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(PreviewTimeoutError)
+    expect(Date.now() - started).toBeLessThan(2_000)
+  })
+
+  it('throws for bytes that are not a PDF', async () => {
+    const err = await readPdfTextInWorker({
+      bytes: strToU8('%PDF-1.7\nnothing a reader can use'),
+      maxChars: 10_000,
+      deadlineAt: soon(),
+    }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(Error)
+    expect(err).not.toBeInstanceOf(PreviewTimeoutError)
+    expect(err).not.toBeInstanceOf(PreviewDependencyError)
   })
 })

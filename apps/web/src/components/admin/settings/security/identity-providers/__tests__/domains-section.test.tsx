@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import type { IdentityProvider } from '@/lib/server/domains/settings/identity-providers.service'
@@ -35,7 +36,7 @@ function renderSection(domains: VerifiedDomain[], covered: Record<string, string
   proofs.value = covered
   const provider = { id: 'idp_x', domains } as unknown as IdentityProvider
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  renderInEnglish(
     <QueryClientProvider client={qc}>
       <DomainsSection provider={provider} disabled={false} />
     </QueryClientProvider>
@@ -114,5 +115,39 @@ describe('ssoTxtRecord', () => {
     const record = ssoTxtRecord(pending, { verified: false, reason: 'mismatch' })
     expect(record.state).toBe('problem')
     expect(record.problem).toMatch(/didn't match/)
+  })
+})
+
+describe('the Require SSO toggle words its refusals by code', () => {
+  const coded = (code: string, message: string) => Object.assign(new Error(message), { code })
+
+  it('never shows the server English', async () => {
+    const { createIntl } = await import('react-intl')
+    const de = (await import('@/locales/de.json')).default as Record<string, string>
+    const { enforceRefusalText } = await import('../domains-section')
+    const german = createIntl({ locale: 'de', messages: de })
+    const english = createIntl({ locale: 'en', messages: {} })
+    const testRequired = coded(
+      'SSO_TEST_REQUIRED',
+      'Run a successful test sign-in before enabling enforcement.'
+    )
+    expect(enforceRefusalText(english, testRequired)).toBe(
+      'Run a successful test sign-in before requiring SSO.'
+    )
+    expect(enforceRefusalText(german, testRequired)).toBe(
+      de['admin.settings.workspace.domainsSection.testRequired']
+    )
+    expect(
+      enforceRefusalText(
+        german,
+        coded('VERIFIED_DOMAIN_NOT_FOUND', 'Domain is not linked to an identity provider.')
+      )
+    ).toBe(de['admin.settings.workspace.domainsSection.domainNotLinked'])
+    expect(
+      enforceRefusalText(german, coded('RECOVERY_CODES_REQUIRED', 'recovery_codes_required'))
+    ).toBe(de['admin.settings.workspace.domainsSection.recoveryRequired'])
+    expect(enforceRefusalText(german, coded('SOMETHING_ELSE', 'Some server sentence'))).toBe(
+      de['admin.settings.workspace.domainsSection.enforceFailed']
+    )
   })
 })

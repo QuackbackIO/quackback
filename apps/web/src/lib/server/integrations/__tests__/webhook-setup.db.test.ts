@@ -17,7 +17,7 @@ vi.mock('@/lib/server/functions/auth-helpers', () => ({ requireAuth: vi.fn(async
 import { createHmac } from 'node:crypto'
 import { integrations, integrationSyncOperations, eq } from '@/lib/server/db'
 import { encryptSecrets } from '../encryption'
-import { enableStatusSyncFn } from '@/lib/server/functions/status-sync'
+import { enableStatusSyncFn, disableStatusSyncFn } from '@/lib/server/functions/status-sync'
 import { handleInboundWebhook } from '../inbound-webhook-handler'
 import * as registration from '../webhook-registration'
 
@@ -35,14 +35,18 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
     await fixture.rollback()
   })
   afterAll(fixture.close)
-  async function seed(provider = 'asana', token = 'fake-token') {
+  async function seed(
+    provider = 'asana',
+    token = 'fake-token',
+    config: Record<string, unknown> = { channelId: 'project-1' }
+  ) {
     return (
       await testDb
         .insert(integrations)
         .values({
           integrationType: provider,
           status: 'active',
-          config: { channelId: 'project-1' },
+          config,
           secrets: encryptSecrets({ accessToken: token }),
         })
         .returning()
@@ -135,6 +139,107 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
         ?.config
     ).not.toHaveProperty('statusSyncEnabled')
   })
+  it('keeps the signing secret ClickUp issues and accepts deliveries it signs', async () => {
+    const integration = await seed('clickup', 'clickup-token', {
+      teamId: 'team-1',
+      spaceId: 'space-1',
+      channelId: 'list-1',
+    })
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === 'https://api.clickup.com/api/v2/team') {
+        return Response.json({ teams: [{ id: 'team-1', name: 'Acme' }] })
+      }
+      expect(url).toBe('https://api.clickup.com/api/v2/team/team-1/webhook')
+      expect(init?.method).toBe('POST')
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        endpoint: 'https://tenant.example/api/integrations/clickup/webhook',
+        events: ['taskStatusUpdated'],
+      })
+      return Response.json({
+        id: 'clickup-hook-1',
+        webhook: { id: 'clickup-hook-1', secret: 'CLICKUPISSUEDSECRET' },
+      })
+    })
+    expect(
+      await enableStatusSyncFn({
+        data: { integrationId: integration.id, integrationType: 'clickup' },
+      })
+    ).toMatchObject({ success: true, isManual: false })
+    const saved = await testDb.query.integrations.findFirst({
+      where: eq(integrations.id, integration.id),
+    })
+    expect(saved?.config).toMatchObject({
+      externalWebhookId: 'clickup-hook-1',
+      webhookSecret: 'CLICKUPISSUEDSECRET',
+      webhookSecretFromProvider: true,
+      statusSyncEnabled: true,
+    })
+    const body = JSON.stringify({ event: 'taskCreated', webhook_id: 'clickup-hook-1' })
+    const received = await handleInboundWebhook(
+      new Request('https://tenant.example/api/integrations/clickup/webhook', {
+        method: 'POST',
+        headers: {
+          'X-Signature': createHmac('sha256', 'CLICKUPISSUEDSECRET').update(body).digest('hex'),
+        },
+        body,
+      }),
+      'clickup'
+    )
+    expect(received.status).toBe(200)
+  })
+  it('does not enable ClickUp if its registration response omits the signing secret', async () => {
+    const integration = await seed('clickup', 'clickup-token', { teamId: 'team-1' })
+    vi.mocked(fetch).mockImplementation(async (input) =>
+      String(input).endsWith('/team')
+        ? Response.json({ teams: [{ id: 'team-1', name: 'Acme' }] })
+        : Response.json({ id: 'clickup-hook-1', webhook: { id: 'clickup-hook-1' } })
+    )
+    await expect(
+      enableStatusSyncFn({ data: { integrationId: integration.id, integrationType: 'clickup' } })
+    ).rejects.toThrow('signing secret')
+    expect(
+      (await testDb.query.integrations.findFirst({ where: eq(integrations.id, integration.id) }))
+        ?.config
+    ).not.toHaveProperty('statusSyncEnabled')
+  })
+  it('registers the ClickUp webhook on the workspace even after a space was saved over its id', async () => {
+    // Before spaceId existed, choosing a space overwrote teamId with the space id.
+    const integration = await seed('clickup', 'clickup-token', {
+      teamId: 'space-9',
+      channelId: 'list-1',
+    })
+    const urls: string[] = []
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      urls.push(String(input))
+      if (String(input).endsWith('/team')) {
+        return Response.json({ teams: [{ id: 'team-1', name: 'Acme' }] })
+      }
+      return Response.json({ id: 'clickup-hook-1', webhook: { id: 'clickup-hook-1', secret: 'S' } })
+    })
+    await enableStatusSyncFn({
+      data: { integrationId: integration.id, integrationType: 'clickup' },
+    })
+    expect(urls).toContain('https://api.clickup.com/api/v2/team/team-1/webhook')
+    expect(urls.some((u) => u.includes('space-9'))).toBe(false)
+  })
+  it('forgets the provider secret marker when status sync is turned off', async () => {
+    const integration = await seed('clickup', 'clickup-token', {
+      teamId: 'team-1',
+      statusSyncEnabled: true,
+      webhookSecret: 'S',
+      webhookSecretFromProvider: true,
+      externalWebhookId: 'clickup-hook-1',
+    })
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 200 }))
+    await disableStatusSyncFn({
+      data: { integrationId: integration.id, integrationType: 'clickup' },
+    })
+    expect(
+      (await testDb.query.integrations.findFirst({ where: eq(integrations.id, integration.id) }))
+        ?.config
+    ).toEqual({ teamId: 'team-1' })
+  })
   it('reports manual setup even when the connection has an access token', async () => {
     const integration = await seed('shortcut')
     expect(
@@ -143,6 +248,220 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
       })
     ).toMatchObject({ isManual: true })
     expect(fetch).not.toHaveBeenCalled()
+  })
+  it('registers the Trello webhook on the chosen board and remembers the callback URL', async () => {
+    const integration = await seed('trello', 'trello-token', {
+      apiKey: 'trello-key',
+      boardId: 'board-1',
+      channelId: 'list-1',
+    })
+    vi.mocked(fetch).mockResolvedValue(Response.json({ id: 'trello-hook-1' }))
+    expect(
+      await enableStatusSyncFn({
+        data: { integrationId: integration.id, integrationType: 'trello' },
+      })
+    ).toMatchObject({ success: true, isManual: false })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const [input, init] = vi.mocked(fetch).mock.calls[0]
+    const url = new URL(String(input))
+    expect(`${url.origin}${url.pathname}`).toBe(
+      'https://api.trello.com/1/tokens/trello-token/webhooks'
+    )
+    expect(init?.method).toBe('POST')
+    const sent = Object.fromEntries(new URLSearchParams(String(init?.body ?? '')))
+    expect({ ...Object.fromEntries(url.searchParams), ...sent }).toMatchObject({
+      key: 'trello-key',
+      idModel: 'board-1',
+      callbackURL: 'https://tenant.example/api/integrations/trello/webhook',
+    })
+    const saved = await testDb.query.integrations.findFirst({
+      where: eq(integrations.id, integration.id),
+    })
+    expect(saved?.config).toMatchObject({
+      externalWebhookId: 'trello-hook-1',
+      webhookCallbackUrl: 'https://tenant.example/api/integrations/trello/webhook',
+      statusSyncEnabled: true,
+    })
+  })
+  it('refuses Trello status sync before a board is chosen', async () => {
+    const integration = await seed('trello', 'trello-token', { apiKey: 'trello-key' })
+    await expect(
+      enableStatusSyncFn({ data: { integrationId: integration.id, integrationType: 'trello' } })
+    ).rejects.toThrow('Choose a board first')
+    expect(fetch).not.toHaveBeenCalled()
+    expect(
+      (await testDb.query.integrations.findFirst({ where: eq(integrations.id, integration.id) }))
+        ?.config
+    ).not.toHaveProperty('statusSyncEnabled')
+  })
+  it('explains a failed Trello reachability check in plain words', async () => {
+    const integration = await seed('trello', 'trello-token', {
+      apiKey: 'trello-key',
+      boardId: 'board-1',
+    })
+    vi.mocked(fetch).mockResolvedValue(
+      new Response('URL (https://tenant.example/...) did not return 200 status code, got 404', {
+        status: 400,
+      })
+    )
+    const error = await enableStatusSyncFn({
+      data: { integrationId: integration.id, integrationType: 'trello' },
+    }).catch((e: unknown) => e as Error)
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toContain("Trello could not reach this workspace's address")
+    expect(String(((error as Error).cause as Error | undefined)?.message)).toContain(
+      'did not return 200 status code, got 404'
+    )
+    expect(
+      (await testDb.query.integrations.findFirst({ where: eq(integrations.id, integration.id) }))
+        ?.config
+    ).not.toHaveProperty('statusSyncEnabled')
+  })
+  it('adopts the Trello webhook left behind for the same board and callback URL', async () => {
+    const integration = await seed('trello', 'trello-token', {
+      apiKey: 'trello-key',
+      boardId: 'board-1',
+    })
+    const callback = 'https://tenant.example/api/integrations/trello/webhook'
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      expect(url.pathname).toBe('/1/tokens/trello-token/webhooks')
+      if (init?.method === 'POST') {
+        return new Response('A webhook with that callback, model, and token already exists', {
+          status: 400,
+        })
+      }
+      expect(url.searchParams.get('key')).toBe('trello-key')
+      expect(url.searchParams.get('token')).toBe('trello-token')
+      return Response.json([
+        { id: 'other-board', idModel: 'board-2', callbackURL: callback },
+        { id: 'other-url', idModel: 'board-1', callbackURL: 'https://elsewhere.example/hook' },
+        { id: 'left-behind', idModel: 'board-1', callbackURL: callback },
+      ])
+    })
+    await enableStatusSyncFn({ data: { integrationId: integration.id, integrationType: 'trello' } })
+    expect(
+      (await testDb.query.integrations.findFirst({ where: eq(integrations.id, integration.id) }))
+        ?.config
+    ).toMatchObject({ externalWebhookId: 'left-behind', statusSyncEnabled: true })
+  })
+  const TRELLO_CALLBACK = 'https://tenant.example/api/integrations/trello/webhook'
+  const DUPLICATE = 'A webhook with that callback, model, and token already exists'
+  async function seedTrello() {
+    return seed('trello', 'trello-token', { apiKey: 'trello-key', boardId: 'board-1' })
+  }
+  async function enableTrello(id: string) {
+    return enableStatusSyncFn({ data: { integrationId: id, integrationType: 'trello' } }).then(
+      (): Error & { code?: string } => new Error('status sync was enabled'),
+      (e: unknown) => e as Error & { code?: string }
+    )
+  }
+  async function savedRow(id: string) {
+    return testDb.query.integrations.findFirst({ where: eq(integrations.id, id as never) })
+  }
+  it('reports a Trello duplicate it cannot find as an existing webhook', async () => {
+    const integration = await seedTrello()
+    const listed: string[] = []
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (init?.method === 'POST') return new Response(DUPLICATE, { status: 400 })
+      listed.push(String(input))
+      return Response.json([
+        { id: 'other-board', idModel: 'board-2', callbackURL: TRELLO_CALLBACK, active: true },
+        { id: 'other-url', idModel: 'board-1', callbackURL: 'https://x.example/', active: true },
+        { id: 'inactive', idModel: 'board-1', callbackURL: TRELLO_CALLBACK, active: false },
+        null,
+      ])
+    })
+    const error = await enableTrello(integration.id)
+    expect(error).toMatchObject({ code: 'STATUS_SYNC_WEBHOOK_EXISTS' })
+    expect(listed).toHaveLength(1)
+    expect(new URL(listed[0]).pathname).toBe('/1/tokens/trello-token/webhooks')
+    expect((await savedRow(integration.id))?.config).not.toHaveProperty('statusSyncEnabled')
+  })
+  it.each([
+    ['answers with an error', async () => new Response('boom', { status: 500 })],
+    [
+      'cannot be reached',
+      async () => {
+        throw Object.assign(new TypeError('fetch failed'), { code: 'ECONNRESET' })
+      },
+    ],
+  ])(
+    'reports a Trello duplicate as an existing webhook when the webhook list %s',
+    async (_label, listResponse) => {
+      const integration = await seedTrello()
+      vi.mocked(fetch).mockImplementation(async (input, init) =>
+        init?.method === 'POST' ? new Response(DUPLICATE, { status: 400 }) : listResponse()
+      )
+      expect(await enableTrello(integration.id)).toMatchObject({
+        code: 'STATUS_SYNC_WEBHOOK_EXISTS',
+      })
+    }
+  )
+  it('never reports or logs the Trello token or key', async () => {
+    const { logger } = await import('@/lib/server/logger')
+    const logged: unknown[] = []
+    const capture = (...args: unknown[]) => void logged.push(args)
+    vi.spyOn(logger, 'child').mockReturnValue({
+      info: capture,
+      warn: capture,
+      error: capture,
+      debug: capture,
+    } as never)
+    const integration = await seedTrello()
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(`invalid key trello-key for token trello-token ${'x'.repeat(2000)}`, {
+        status: 401,
+      })
+    )
+    const refused = await enableTrello(integration.id)
+    const leak = /trello-token|trello-key/
+    expect(refused.message).not.toMatch(leak)
+    expect(refused.message.length).toBeLessThan(700)
+    expect(refused.message).toContain('[token]')
+    const stored = (await savedRow(integration.id))?.lastError ?? ''
+    expect(stored).toContain('[key]')
+    expect(stored).not.toMatch(leak)
+    expect(logged.length).toBeGreaterThan(0)
+    expect(JSON.stringify(logged)).not.toMatch(leak)
+
+    vi.mocked(fetch).mockRejectedValue(
+      Object.assign(new TypeError('fetch failed'), {
+        code: 'ECONNREFUSED',
+        path: 'https://api.trello.com/1/tokens/trello-token/webhooks?key=trello-key',
+      })
+    )
+    const unreachable = await enableTrello(integration.id)
+    expect(unreachable.message).toContain('Trello request failed: ECONNREFUSED')
+    expect(unreachable.message).not.toMatch(leak)
+    expect(JSON.stringify(unreachable, Object.getOwnPropertyNames(unreachable))).not.toMatch(leak)
+    expect(String((unreachable.cause as Error | undefined)?.message ?? '')).not.toMatch(leak)
+    expect((await savedRow(integration.id))?.lastError ?? '').not.toMatch(leak)
+  })
+  it('deletes the Trello webhook and forgets the callback URL when status sync is turned off', async () => {
+    const integration = await seed('trello', 'trello-token', {
+      apiKey: 'trello-key',
+      boardId: 'board-1',
+      statusSyncEnabled: true,
+      webhookSecret: 'whsec',
+      externalWebhookId: 'trello-hook-1',
+      webhookCallbackUrl: 'https://tenant.example/api/integrations/trello/webhook',
+    })
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 404 }))
+    await disableStatusSyncFn({
+      data: { integrationId: integration.id, integrationType: 'trello' },
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const [input, init] = vi.mocked(fetch).mock.calls[0]
+    const url = new URL(String(input))
+    expect(`${url.origin}${url.pathname}`).toBe('https://api.trello.com/1/webhooks/trello-hook-1')
+    expect(url.searchParams.get('key')).toBe('trello-key')
+    expect(url.searchParams.get('token')).toBe('trello-token')
+    expect(init?.method).toBe('DELETE')
+    const config = (
+      await testDb.query.integrations.findFirst({ where: eq(integrations.id, integration.id) })
+    )?.config
+    expect(config).toEqual({ apiKey: 'trello-key', boardId: 'board-1' })
   })
   it('does not enable automatic registration without credentials', async () => {
     const integration = await seed('asana', '')

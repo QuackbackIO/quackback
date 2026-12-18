@@ -13,10 +13,17 @@ import { Route as EmailRoute } from '../admin/settings.channels_.email'
 import { Route as WorkspaceEmailRoute } from '../admin/settings.email'
 import { Route as GitHubRoute } from '../admin/settings.channels_.github'
 
-type LoaderFn = (ctx: { context: Record<string, unknown> }) => Promise<unknown>
+type LoaderFn = (ctx: {
+  context: Record<string, unknown>
+  deps: Record<string, unknown>
+}) => Promise<unknown>
 const loaderOf = (route: unknown) => (route as { options: { loader: LoaderFn } }).options.loader
 
-async function warmedKeys(route: unknown, permissions: PermissionKey[]) {
+async function warmedKeys(
+  route: unknown,
+  permissions: PermissionKey[],
+  deps: Record<string, unknown> = {}
+) {
   const keys: string[] = []
   const queryClient = {
     ensureQueryData: vi.fn((opts: { queryKey: readonly unknown[] }) => {
@@ -24,7 +31,7 @@ async function warmedKeys(route: unknown, permissions: PermissionKey[]) {
       return Promise.resolve(undefined)
     }),
   }
-  await loaderOf(route)({ context: { queryClient, permissions } })
+  await loaderOf(route)({ context: { queryClient, permissions }, deps })
   return keys
 }
 
@@ -77,11 +84,29 @@ describe('channels settings loaders', () => {
     expect(keys).toContain(key('email-activity'))
   })
 
-  it('workspace email: warms the addresses and the transport status', async () => {
-    const keys = await warmedKeys(WorkspaceEmailRoute, [PERMISSIONS.SETTINGS_MANAGE])
+  it('workspace email: the Sender tab warms the addresses and the transport status', async () => {
+    const keys = await warmedKeys(WorkspaceEmailRoute, [PERMISSIONS.SETTINGS_MANAGE], {
+      tab: 'sender',
+    })
     expect(keys).toEqual(
-      expect.arrayContaining([key('email-channel-config'), key('settings', 'email-channel-status')])
+      expect.arrayContaining([
+        key('settings', 'email-switches'),
+        key('email-channel-config'),
+        key('settings', 'email-channel-status'),
+      ])
     )
+  })
+
+  it('workspace email: the Emails tab reads only the switches', async () => {
+    for (const permissions of [[PERMISSIONS.SETTINGS_MANAGE], [PERMISSIONS.CHANGELOG_MANAGE]]) {
+      expect(await warmedKeys(WorkspaceEmailRoute, permissions)).toEqual([
+        key('settings', 'email-switches'),
+      ])
+    }
+    // Asking for Sender without its permission reads no sending settings.
+    expect(
+      await warmedKeys(WorkspaceEmailRoute, [PERMISSIONS.CHANGELOG_MANAGE], { tab: 'sender' })
+    ).toEqual([key('settings', 'email-switches')])
   })
 
   it('GitHub: warms the connection status, and opens with channel_account.manage alone', async () => {

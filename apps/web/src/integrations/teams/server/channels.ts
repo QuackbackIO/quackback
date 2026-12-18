@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from '@/lib/shared/errors'
+import { ServiceUnavailableError, withRefusalValues } from '@/lib/shared/errors'
 /**
  * Teams channel and team listing.
  */
@@ -25,9 +25,12 @@ export async function listTeams(accessToken: string): Promise<Array<{ id: string
   })
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list Teams: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list Teams: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 
@@ -54,9 +57,12 @@ export async function listTeamsChannels(
   )
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list Teams channels: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list Teams channels: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 

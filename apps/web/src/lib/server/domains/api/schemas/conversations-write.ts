@@ -19,6 +19,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
   AssignValidationErrorSchema,
+  NOTE_MENTION_DESCRIPTION,
 } from './common'
 import { CONVERSATION_STATUSES, CONVERSATION_PRIORITIES } from '@/lib/shared/db-types'
 import { ConversationSchema, MessageSchema, ConversationTagSchema } from './conversations'
@@ -122,7 +123,8 @@ registerPath('/conversations/{conversationId}/note', {
   post: {
     tags: ['Conversations'],
     summary: 'Add an internal note to a conversation',
-    description: 'Add an agent-only internal note (never visible to the visitor).',
+    description:
+      'Add an agent-only internal note (never visible to the visitor). ' + NOTE_MENTION_DESCRIPTION,
     parameters: [conversationIdParam],
     requestBody: {
       required: true,

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PortalSection } from '@/lib/shared/custom-domains'
 import { FULL_NAMES_NOTE, type DnsRecordRow } from '@/components/shared/dns-record-table'
@@ -28,7 +29,7 @@ const SECTIONS: PortalSection[] = ['feedback', 'help', 'status']
 type Props = Parameters<typeof SectionDomainDialog>[0]
 
 function renderDialog(overrides: Partial<Props> = {}) {
-  render(
+  renderInEnglish(
     <SectionDomainDialog
       open
       initial={null}
@@ -470,7 +471,7 @@ describe('Point DNS', () => {
       'Add this record where you manage DNS for acme.com, then select Verify.'
     )
     expect(within(dialog).getByRole('button', { name: 'Copy name help' })).toBeVisible()
-    expect(dialog).not.toHaveTextContent(FULL_NAMES_NOTE)
+    expect(dialog).not.toHaveTextContent(FULL_NAMES_NOTE.defaultMessage)
     // One record: no group label above it.
     expect(dialog.querySelector('[data-slot="dns-record"]')).not.toHaveTextContent('Routing')
     // Verify leads until the domain is verified; Verify later is the way out.
@@ -499,7 +500,7 @@ describe('Point DNS', () => {
       await within(dialog).findByText('Add this record at your DNS host, then select Verify.')
     ).toBeVisible()
     expect(within(dialog).getByRole('button', { name: 'Copy name status.other.org' })).toBeVisible()
-    expect(dialog).toHaveTextContent(FULL_NAMES_NOTE)
+    expect(dialog).toHaveTextContent(FULL_NAMES_NOTE.defaultMessage)
   })
 
   it('without a record to show, says where it is', async () => {
@@ -615,7 +616,7 @@ describe('Point DNS', () => {
     await waitFor(() => expect(done).toHaveFocus())
     expect(dialog).not.toHaveTextContent('Add this record')
     expect(dialog.querySelector('[data-slot="dns-record"]')).toBeNull()
-    expect(dialog).not.toHaveTextContent(FULL_NAMES_NOTE)
+    expect(dialog).not.toHaveTextContent(FULL_NAMES_NOTE.defaultMessage)
     // Still announced, but not shown twice beside the badge.
     const status = within(dialog).getByRole('status')
     expect(status).toHaveTextContent('Verified.')

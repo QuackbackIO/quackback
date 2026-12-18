@@ -90,7 +90,12 @@ export async function enqueueHookJobsWithIds(
 export async function addDelayedJob(
   name: string,
   data: HookJobData,
-  opts?: { delay?: number; jobId?: string }
+  opts?: {
+    delay?: number
+    jobId?: string
+    /** Caller's transaction: the insert commits (or rolls back) with it. */
+    executor?: import('@/lib/server/jobs/job-queue').JobSqlExecutor
+  }
 ): Promise<void> {
   const delay = Math.max(0, opts?.delay ?? 0)
   await enqueueJob({
@@ -99,6 +104,7 @@ export async function addDelayedJob(
     dedupeKey: opts?.jobId ?? null,
     runAt: new Date(Date.now() + delay),
     maxAttempts: HOOK_RETRY_ATTEMPTS,
+    executor: opts?.executor,
   })
 }
 

@@ -1,5 +1,7 @@
 import { OAuthConnectionActions } from '@/components/admin/settings/integrations/oauth-connection-actions'
 import { getClickUpConnectUrl } from '@/integrations/clickup/server/functions'
+import { useIntl } from 'react-intl'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
 
 interface ClickUpConnectionActionsProps {
   integrationId?: string
@@ -10,6 +12,7 @@ export function ClickUpConnectionActions({
   integrationId,
   isConnected,
 }: ClickUpConnectionActionsProps) {
+  const intl = useIntl()
   return (
     <OAuthConnectionActions
       integrationId={integrationId}
@@ -17,7 +20,7 @@ export function ClickUpConnectionActions({
       searchParamKey="clickup"
       getConnectUrl={getClickUpConnectUrl}
       displayName="ClickUp"
-      disconnectDescription="This will remove the ClickUp integration and stop all task syncing. You can reconnect at any time."
+      disconnectDescription={disconnectDescription(intl, 'taskSyncing', 'ClickUp')}
     />
   )
 }

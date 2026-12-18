@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { render, cleanup, screen, fireEvent, within } from '@testing-library/react'
+import { act, render, cleanup, screen, fireEvent, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import userEvent from '@testing-library/user-event'
 
@@ -100,6 +100,7 @@ vi.mock('@/lib/server/functions/owner-workspaces', () => ({
 }))
 
 import { AdminSidebar, buildRailItems } from '../admin-sidebar'
+import { CloudQuackbackWidget } from '@/components/shared/cloud-quackback-widget'
 import { DEFAULT_FEATURE_FLAGS } from '@/lib/shared/types/settings'
 import { ALL_PERMISSIONS, PERMISSIONS, SYSTEM_ROLE_PERMISSIONS } from '@/lib/shared/permissions'
 
@@ -213,7 +214,7 @@ const ALL_ON = {
 describe('buildRailItems', () => {
   it('orders Home, Feedback, Roadmap, Changelog, Support, Help center, Status, Analytics, Users', () => {
     const items = buildRailItems(ALL_ON, ALL_PERMISSIONS)
-    expect(items.map((i) => [i.label, i.href])).toEqual([
+    expect(items.map((i) => [i.label.defaultMessage, i.href])).toEqual([
       ['Home', '/admin'],
       ['Feedback', '/admin/feedback'],
       ['Roadmap', '/admin/roadmap'],
@@ -228,7 +229,7 @@ describe('buildRailItems', () => {
 
   it('keeps Home when every product is off', () => {
     const items = buildRailItems({}, ALL_PERMISSIONS)
-    expect(items.map((i) => i.label)).toEqual(['Home', 'Analytics', 'Users'])
+    expect(items.map((i) => i.label.defaultMessage)).toEqual(['Home', 'Analytics', 'Users'])
   })
 
   it('leaves out the pages a support-only custom role cannot open', () => {
@@ -240,36 +241,43 @@ describe('buildRailItems', () => {
       PERMISSIONS.CONVERSATION_SET_STATUS,
     ]
     // No roadmap.manage, so no Roadmap: its board opens on the roadmap list.
-    expect(buildRailItems(ALL_ON, billingAgent).map((i) => i.label)).toEqual(['Home', 'Support'])
-  })
-
-  it('leaves out Roadmap for a role that cannot list roadmaps, and Support for one that cannot list conversations or tickets', () => {
-    const triager = [PERMISSIONS.POST_VIEW_PRIVATE, PERMISSIONS.POST_SET_STATUS]
-    expect(buildRailItems(ALL_ON, triager).map((i) => i.label)).toEqual(['Home', 'Feedback'])
-    expect(
-      buildRailItems(ALL_ON, [...triager, PERMISSIONS.ROADMAP_MANAGE]).map((i) => i.label)
-    ).toEqual(['Home', 'Feedback', 'Roadmap'])
-    expect(buildRailItems(ALL_ON, [PERMISSIONS.TICKET_VIEW]).map((i) => i.label)).toEqual([
+    expect(buildRailItems(ALL_ON, billingAgent).map((i) => i.label.defaultMessage)).toEqual([
       'Home',
       'Support',
     ])
   })
 
+  it('leaves out Roadmap for a role that cannot list roadmaps, and Support for one that cannot list conversations or tickets', () => {
+    const triager = [PERMISSIONS.POST_VIEW_PRIVATE, PERMISSIONS.POST_SET_STATUS]
+    expect(buildRailItems(ALL_ON, triager).map((i) => i.label.defaultMessage)).toEqual([
+      'Home',
+      'Feedback',
+    ])
+    expect(
+      buildRailItems(ALL_ON, [...triager, PERMISSIONS.ROADMAP_MANAGE]).map(
+        (i) => i.label.defaultMessage
+      )
+    ).toEqual(['Home', 'Feedback', 'Roadmap'])
+    expect(
+      buildRailItems(ALL_ON, [PERMISSIONS.TICKET_VIEW]).map((i) => i.label.defaultMessage)
+    ).toEqual(['Home', 'Support'])
+  })
+
   it('leaves out Help center and Roadmap for the built-in Contributor, which cannot manage them', () => {
-    expect(buildRailItems(ALL_ON, SYSTEM_ROLE_PERMISSIONS.contributor).map((i) => i.label)).toEqual(
-      ['Home', 'Feedback', 'Changelog', 'Support', 'Status', 'Analytics', 'Users']
-    )
+    expect(
+      buildRailItems(ALL_ON, SYSTEM_ROLE_PERMISSIONS.contributor).map((i) => i.label.defaultMessage)
+    ).toEqual(['Home', 'Feedback', 'Changelog', 'Support', 'Status', 'Analytics', 'Users'])
   })
 
   it('shows Status to a role that only manages the page', () => {
-    expect(buildRailItems(ALL_ON, [PERMISSIONS.STATUS_PAGE_MANAGE]).map((i) => i.label)).toContain(
-      'Status'
-    )
+    expect(
+      buildRailItems(ALL_ON, [PERMISSIONS.STATUS_PAGE_MANAGE]).map((i) => i.label.defaultMessage)
+    ).toContain('Status')
   })
 
   it('matches Home on its own path only', () => {
     const items = buildRailItems(ALL_ON, ALL_PERMISSIONS)
-    expect(items.find((i) => i.label === 'Home')!.exact).toBe(true)
+    expect(items.find((i) => i.label.defaultMessage === 'Home')!.exact).toBe(true)
     expect(items.filter((i) => i.exact).length).toBe(1)
   })
 })
@@ -522,6 +530,32 @@ describe('AdminSidebar: help and the phone menu', () => {
     delete window.Quackback
   })
 
+  it('marks Help while our support has replied and the reply is unread', () => {
+    renderSidebar('admin', { cloudEnabled: true })
+    // A portal-scoped session: the launcher loads without identifying anyone.
+    const ctx = mockGetRouteContext() as { session: object }
+    mockGetRouteContext.mockReturnValue({
+      ...ctx,
+      session: { ...ctx.session, session: { scope: 'portal' } },
+    })
+    render(
+      <IntlProvider locale="en" messages={{}}>
+        <CloudQuackbackWidget launcherHidden />
+      </IntlProvider>
+    )
+    const queue = (window.Quackback as unknown as { q: unknown[][] }).q
+    const on = queue.find((args) => args[0] === 'on' && args[1] === 'unread')
+    const handler = on![2] as (e: Record<string, number>) => void
+    expect(screen.getByRole('button', { name: 'Help' })).toBeTruthy()
+
+    act(() => handler({ count: 1, messages: 1, changelog: 0, tickets: 0 }))
+    expect(screen.getByRole('button', { name: 'Help New reply from support' })).toBeTruthy()
+
+    act(() => handler({ count: 0, messages: 0, changelog: 0, tickets: 0 }))
+    expect(screen.getByRole('button', { name: 'Help' })).toBeTruthy()
+    delete window.Quackback
+  })
+
   it('has no Contact us where there is no help launcher', async () => {
     renderSidebar('admin', { cloudEnabled: false })
     await userEvent.setup().click(screen.getByRole('button', { name: 'Help' }))
@@ -543,7 +577,7 @@ describe('AdminSidebar: help and the phone menu', () => {
     expect(screen.queryByRole('menuitem', { name: 'Star on GitHub' })).toBeNull()
   })
 
-  it('offers the Launch plan beside the tour while a step is open, and only then', async () => {
+  it('offers the Launch plan beside the tour in the launch window, and only then', async () => {
     const now = Date.now()
     mockLaunchStatus.current = {
       hasBoards: true,
@@ -569,7 +603,11 @@ describe('AdminSidebar: help and the phone menu', () => {
     expect(launchQueryEnabled.current).toBe(false)
     cleanup()
 
-    mockLaunchStatus.current = { ...(mockLaunchStatus.current as object), launchWindow: null }
+    mockLaunchStatus.current = {
+      ...(mockLaunchStatus.current as object),
+      launchWindow: null,
+      inLaunchWindow: false,
+    }
     renderSidebar('admin')
     await userEvent.setup().click(screen.getByRole('button', { name: 'Help' }))
     await screen.findByRole('menuitem', { name: 'Documentation' })
@@ -579,8 +617,8 @@ describe('AdminSidebar: help and the phone menu', () => {
 
   it('carries the launch plan and the trial in the phone menu, and names Changelog once', () => {
     localStorage.setItem(
-      'quackback:launch-plan-dock:user_1',
-      JSON.stringify({ step: 2, total: 3, resolved: false })
+      'quackback:launch-plan-dock:v2:user_1',
+      JSON.stringify({ done: 2, total: 3, shown: true })
     )
     renderSidebar('admin', {
       flags: { feedback: true, changelog: true },
@@ -592,7 +630,7 @@ describe('AdminSidebar: help and the phone menu', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
     const menu = screen.getByRole('dialog')
-    expect(within(menu).getByRole('link', { name: /Step 2 of 3/ })).toHaveAttribute(
+    expect(within(menu).getByRole('link', { name: /2 of 3/ })).toHaveAttribute(
       'href',
       '/admin/getting-started'
     )

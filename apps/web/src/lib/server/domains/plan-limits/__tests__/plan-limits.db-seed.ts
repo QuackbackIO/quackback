@@ -173,6 +173,9 @@ export function projectedLimits(boards: number | null) {
     maxInboundEmailAddresses: null,
     maxHelpCenterLocales: null,
     maxStatusSubscribers: null,
+    maxStatusMonitors: null,
+    minStatusMonitorIntervalSeconds: null,
+    maxStatusMonitorLocations: null,
   }
 }
 

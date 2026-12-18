@@ -88,9 +88,8 @@ try {
     SELECT id FROM conversations
     WHERE visitor_principal_id = ${customerPrincipalId} AND subject = ${CSAT_SUBJECT}
     LIMIT 1`
-  let csatConversationId: string
   if (csat.length === 0) {
-    csatConversationId = toUuid(generateId('conversation'))
+    const csatConversationId = toUuid(generateId('conversation'))
     await sql`
       INSERT INTO conversations
         (id, visitor_principal_id, status, channel, priority, subject,
@@ -130,8 +129,6 @@ try {
       VALUES
         (${csatMsg}, ${csatConversationId}, ${authorPrincipalId}, 'agent', ${'How did we do?'}, false,
          ${sql.json({ block })}, NOW() - interval '1 minute')`
-  } else {
-    csatConversationId = csat[0].id
   }
 
   let statuses = await sql<{ id: string }[]>`

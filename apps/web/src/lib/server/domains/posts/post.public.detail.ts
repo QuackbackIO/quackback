@@ -13,7 +13,9 @@ import {
   postStatuses,
   principal as principalTable,
   user as userTable,
+  type ConversationAttachment as StoredAttachment,
 } from '@/lib/server/db'
+import { ownerAttachmentsForClient } from '@/lib/server/domains/files/files.links'
 import { toUuid, fromUuid, type PostId, type PostCommentId, type PrincipalId } from '@quackback/ids'
 import { buildCommentTree, toStatusChange } from '@/lib/shared'
 import type { PublicPostDetail, PublicComment, PinnedComment } from './post.types'
@@ -142,6 +144,7 @@ export async function getPublicPostDetail(
         title: posts.title,
         content: posts.content,
         contentJson: posts.contentJson,
+        attachments: posts.attachments,
         statusId: posts.statusId,
         voteCount: posts.voteCount,
         principalId: posts.principalId,
@@ -249,6 +252,7 @@ export async function getPublicPostDetail(
     author_name: string | null
     content: string
     content_json: unknown
+    attachments: StoredAttachment[] | null
     is_team_member: boolean
     is_private: boolean
     created_at: Date | string
@@ -284,7 +288,7 @@ export async function getPublicPostDetail(
       SELECT
         c.id, c.post_id, c.parent_id, c.principal_id,
         m.display_name as author_name,
-        c.content, c.content_json, c.is_team_member, c.is_private,
+        c.content, c.content_json, c.attachments, c.is_team_member, c.is_private,
         c.moderation_state,
         c.created_at, c.updated_at, c.deleted_at, c.deleted_by_principal_id,
         m.avatar_key, m.avatar_url, u.image as user_image, u.image_key as user_image_key,
@@ -466,6 +470,11 @@ export async function getPublicPostDetail(
       null,
     isTeamMember: comment.is_team_member,
     isPrivate: comment.is_private,
+    // Stable links only: this shape is cached, rendered and shared.
+    attachments: ownerAttachmentsForClient(
+      { commentId: fromUuid('post_comment', comment.id) as PostCommentId },
+      comment.attachments
+    ),
     moderationState: comment.moderation_state,
     createdAt: ensureDate(comment.created_at),
     updatedAt: comment.updated_at ? ensureDate(comment.updated_at) : null,
@@ -507,6 +516,7 @@ export async function getPublicPostDetail(
       avatarUrl: deleted ? null : (node.avatarUrl ?? null),
       statusChange: deleted ? null : (node.statusChange ?? null),
       moderationState: deleted ? 'published' : (node.moderationState ?? 'published'),
+      attachments: deleted ? [] : node.attachments,
       replies: node.replies.map(mapToPublicComment),
       reactions: deleted ? [] : node.reactions,
     }
@@ -561,6 +571,8 @@ export async function getPublicPostDetail(
     title: postResult.title,
     content: postResult.content,
     contentJson: hydratedPostContentJson,
+    // Stable links only: this shape is cached, rendered and shared.
+    attachments: ownerAttachmentsForClient({ postId: postResult.id }, postResult.attachments),
     statusId: postResult.statusId,
     voteCount: postResult.voteCount,
     authorName: postKeyAuthor ? postKeyAuthor.displayName : postResult.authorName,

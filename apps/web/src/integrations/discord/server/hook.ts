@@ -7,9 +7,19 @@ import { integrationFetch } from '@/lib/server/integrations/sync/transport'
 
 import type { IntegrationHook, DeliveryOutcome } from '@/lib/server/integrations/sync/outcomes'
 import type { EventData } from '@/lib/server/events/types'
-import { buildDiscordMessage } from '@/integrations/discord/server/message'
+import {
+  buildDiscordMessage,
+  buildDiscordMonitorAlert,
+} from '@/integrations/discord/server/message'
 import { logger } from '@/lib/server/logger'
 import { hookLinks } from '@/lib/server/integrations/message-utils'
+import { statusNoticeFor } from '@/lib/server/integrations/chat-status-notice'
+import {
+  followsDownAlert,
+  isMonitorAlertEvent,
+  monitorAlertFor,
+} from '@/lib/server/integrations/chat-monitor-alert'
+import type { MonitorAlert } from '@/lib/shared/status-monitor-alert'
 import type { SectionOrigins } from '@/lib/shared/section-links'
 
 const log = logger.child({ component: 'discord' })
@@ -27,6 +37,59 @@ export interface DiscordConfig {
   integrationId: string
 }
 
+/**
+ * A monitor alert. A Down alert is a new message, recorded so what follows
+ * finds it. When its incident posts, that message is edited in place (links
+ * gone, the public title) and a new message is posted too, since an edit
+ * notifies nobody. A recovery replies to the alert. Without the original
+ * message, each posts as a new message.
+ */
+async function deliverMonitorAlert(
+  accessToken: string,
+  route: { integrationId: string; channelId: string },
+  alert: MonitorAlert,
+  rootUrl: string
+): Promise<DeliveryOutcome> {
+  const { findDownAlertMessage, monitorAlertReceipt } =
+    await import('@/lib/server/integrations/monitor-alert-messages')
+  const message = buildDiscordMonitorAlert(alert, rootUrl)
+  const follows = followsDownAlert(alert)
+  const original =
+    follows && alert.downtimeId
+      ? await findDownAlertMessage({ provider: 'discord', ...route, downtimeId: alert.downtimeId })
+      : null
+  const headers = { Authorization: `Bot ${accessToken}`, 'Content-Type': 'application/json' }
+  const channelUrl = `${DISCORD_API}/channels/${route.channelId}/messages`
+
+  if (follows === 'edit') {
+    if (original) {
+      const edited = await integrationFetch(`${channelUrl}/${original}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ ...message, allowed_mentions: { parse: [] } }),
+      })
+      // An alert someone deleted still gets the new message.
+      if (!edited.ok) log.warn({ status: edited.status }, 'could not edit the down alert')
+    }
+  }
+
+  const response = await integrationFetch(channelUrl, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      ...message,
+      allowed_mentions: { parse: [] },
+      ...(follows === 'thread' && original
+        ? { message_reference: { message_id: original, fail_if_not_exists: false } }
+        : {}),
+    }),
+  })
+  if (!response.ok) return httpDeliveryFailure(response)
+  const data = (await response.json()) as { id: string }
+  log.info({ channel_id: route.channelId, message_id: data.id }, 'posted monitor alert')
+  return { state: 'succeeded', result: monitorAlertReceipt(data.id, alert.kind, route.channelId) }
+}
+
 export const discordHook: IntegrationHook = {
   async run(event: EventData, target: unknown, config: unknown): Promise<DeliveryOutcome> {
     const { channelId } = target as DiscordTarget
@@ -41,7 +104,21 @@ export const discordHook: IntegrationHook = {
 
     log.debug({ event_type: event.type, channel_id: channelId }, 'processing event')
 
-    const message = buildDiscordMessage(event, hookLinks({ rootUrl, links }))
+    // A monitor event is a team alert, for a channel chosen for it.
+    if (isMonitorAlertEvent(event.type)) {
+      const alert = await monitorAlertFor(event)
+      if (!alert) return { state: 'succeeded' }
+      try {
+        return await deliverMonitorAlert(accessToken, { integrationId, channelId }, alert, rootUrl)
+      } catch (error) {
+        log.error({ err: error, channel_id: channelId }, 'message delivery failed')
+        return deliveryError(error)
+      }
+    }
+
+    // A status event posts only what the public status page shows.
+    const status = await statusNoticeFor(event)
+    const message = buildDiscordMessage(event, hookLinks({ rootUrl, links }), status)
     if (!message) {
       log.debug({ event_type: event.type }, 'event produces no discord message, skipping')
       return { state: 'succeeded' }

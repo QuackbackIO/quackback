@@ -24,6 +24,21 @@ describe('readJsonBody', () => {
   })
 })
 
+describe('readJsonBody with deeply nested input', () => {
+  it('parses nesting far past any real payload without throwing', async () => {
+    for (const depth of [1_000, 100_000]) {
+      const arrays = await readJsonBody(post('['.repeat(depth) + ']'.repeat(depth)))
+      expect(Array.isArray(arrays)).toBe(true)
+      const objects = await readJsonBody(post('{"a":'.repeat(depth) + '1' + '}'.repeat(depth)))
+      expect(objects).toHaveProperty('a')
+    }
+  })
+
+  it('refuses unbalanced deep nesting as a ValidationError', async () => {
+    await expect(readJsonBody(post('['.repeat(100_000)))).rejects.toBeInstanceOf(ValidationError)
+  })
+})
+
 describe('parseLimit', () => {
   const url = (query: string) => new URL(`http://t/?${query}`)
 
@@ -71,5 +86,13 @@ describe('parseCursor', () => {
 
   it.each(['garbage', 'not-an-id', 'post_123'])('refuses cursor=%s', (cursor) => {
     expect(() => parseCursor(url(`cursor=${cursor}`))).toThrow('Invalid cursor format')
+  })
+
+  it('reads another id parameter by name and names it when refusing', () => {
+    const id = generateId('conversation_msg')
+    expect(parseCursor(url(`before=${id}`), 'before')).toBe(id)
+    expect(parseCursor(url(''), 'before')).toBeUndefined()
+    expect(() => parseCursor(url('before=abc'), 'before')).toThrow('Invalid before format')
+    expect(() => parseCursor(url('before=abc'), 'before')).toThrow(ValidationError)
   })
 })

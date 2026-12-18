@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
@@ -44,7 +45,7 @@ function SummaryProbe() {
 
 function mount(limits: PlanLimitsPage, permissions: PermissionKey[] = BILLING) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  renderInEnglish(
     <QueryClientProvider client={client}>
       <SummaryProbe />
       <PlanLimitsView limits={limits} permissions={new Set(permissions)} catalogue={null} />

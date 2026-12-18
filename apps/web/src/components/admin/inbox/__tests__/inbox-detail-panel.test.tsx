@@ -58,7 +58,7 @@ const filesHoisted = vi.hoisted(() => ({
 vi.mock('@/lib/server/functions/conversation-files', () => ({
   listConversationFilesFn: filesHoisted.listConversationFilesFn,
 }))
-vi.mock('@/components/shared/files/file-viewer-context', () => ({
+vi.mock('@/components/shared/files/use-file-viewer', () => ({
   useFileViewer: () => ({ open: filesHoisted.openViewer }),
 }))
 vi.mock('@/lib/server/functions/admin', () => ({
@@ -146,7 +146,7 @@ function renderPanel(
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const ui = (props: { openCopilotToken?: number; pairHidden?: boolean }) => (
-    <IntlProvider locale="en-US" messages={{}}>
+    <IntlProvider locale="en" messages={{}}>
       <QueryClientProvider client={client}>
         <InboxDetailPanel
           item={{ kind: 'conversation', id: conversation.id }}
@@ -481,6 +481,14 @@ describe('<InboxDetailPanel> paired ticket the viewer cannot open', () => {
     renderPanel(makeConversation(), { pairHidden: true })
     expect(screen.getByText("Linked ticket you can't open")).toBeTruthy()
     expect(screen.queryByText('Create ticket')).toBeNull()
+  })
+
+  it('the rating shows the face and word picked, the score, and the comment', () => {
+    renderPanel(makeConversation({ status: 'closed', csatRating: 2, csatComment: 'Took too long' }))
+    expect(screen.getByText('Bad')).toBeTruthy()
+    expect(screen.getByText('🙁')).toBeTruthy()
+    expect(screen.getByText('2/5')).toBeTruthy()
+    expect(screen.getByText('Took too long')).toBeTruthy()
   })
 
   it('offers Create ticket for a conversation with no ticket', () => {

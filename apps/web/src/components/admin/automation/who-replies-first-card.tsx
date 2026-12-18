@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { ChevronDownIcon, InformationCircleIcon } from '@heroicons/react/24/solid'
 import { Link, useRouterState } from '@tanstack/react-router'
 import { useIntl } from 'react-intl'
 import { useCanOpenSettingsPage, usePermission } from '@/lib/client/hooks/use-permission'
@@ -22,7 +23,7 @@ export function WhoRepliesFirstCard() {
   const canOfficeHours = usePermission(PERMISSIONS.OFFICE_HOURS_MANAGE)
   const settings = useWorkspaceSettings()
   const flags = settings?.featureFlags as FeatureFlags | undefined
-  const onAgentPage = pathname === '/admin/settings/agent'
+  const onAgentPage = pathname === '/admin/settings/ai/setup'
   const onWorkflowsPage =
     pathname === '/admin/settings/workflows' || pathname.startsWith('/admin/settings/workflows/')
   const showManageQuinn = canAgent && !onAgentPage
@@ -43,14 +44,13 @@ export function WhoRepliesFirstCard() {
     order,
   }
 
-  return (
-    <SettingsCard
-      title={intl.formatMessage({
-        id: WHO_REPLIES_FIRST.titleId,
-        defaultMessage: WHO_REPLIES_FIRST.title,
-      })}
-    >
-      <ol className="list-decimal space-y-0.5 pl-[18px] text-xs leading-[1.7] text-muted-foreground">
+  const title = intl.formatMessage({
+    id: WHO_REPLIES_FIRST.titleId,
+    defaultMessage: WHO_REPLIES_FIRST.title,
+  })
+  const body = (
+    <>
+      <ol className="list-decimal space-y-0.5 ps-[18px] text-xs leading-[1.7] text-muted-foreground">
         {WHO_REPLIES_FIRST.steps.map((step) => (
           <li key={step.id}>
             {intl.formatMessage({ id: step.id, defaultMessage: step.defaultMessage }, rich)}
@@ -61,7 +61,7 @@ export function WhoRepliesFirstCard() {
         <div className="mt-2 flex flex-wrap gap-3.5 text-xs">
           {showManageQuinn && (
             <Link
-              to="/admin/settings/agent"
+              to="/admin/settings/ai/setup"
               className={`${INLINE_LINK} focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50`}
             >
               {intl.formatMessage({
@@ -94,6 +94,17 @@ export function WhoRepliesFirstCard() {
           )}
         </div>
       )}
-    </SettingsCard>
+    </>
+  )
+  if (!onWorkflowsPage) return <SettingsCard title={title}>{body}</SettingsCard>
+  return (
+    <details className="group rounded-xl border bg-card">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-3 text-[13px] font-medium hover:bg-muted/40">
+        <InformationCircleIcon className="size-4 text-muted-foreground" />
+        {title}
+        <ChevronDownIcon className="ms-auto size-4 text-muted-foreground group-open:rotate-180" />
+      </summary>
+      <div className="px-4 pb-4">{body}</div>
+    </details>
   )
 }

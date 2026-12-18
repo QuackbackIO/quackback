@@ -205,7 +205,8 @@ describe('userEditComment', () => {
     expect(mockDispatchCommentUpdated).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ id: COMMENT_ID }),
-      expect.objectContaining({ id: 'post_test', boardId: 'board_test' })
+      expect.objectContaining({ id: 'post_test', boardId: 'board_test' }),
+      ['content']
     )
   })
 

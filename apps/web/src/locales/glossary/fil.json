@@ -1,0 +1,954 @@
+[
+  {
+    "en": "post (noun, feedback)",
+    "fil": "post",
+    "note": "A feedback post. \"3 post\", \"Mga post\". Never \"poste\"."
+  },
+  {
+    "en": "post (verb, button)",
+    "fil": "I-post",
+    "note": "\"Post comment\" = \"I-post ang komento\". Submitting generally = \"Ipadala\"."
+  },
+  {
+    "en": "posted",
+    "fil": "nai-post",
+    "note": "\"Posted by {name}\" = \"Nai-post ni {name}\"; \"Posted in {board}\" = \"Nai-post sa {board}\"."
+  },
+  {
+    "en": "feedback",
+    "fil": "feedback",
+    "note": "Loanword, uncountable: \"Magbigay ng feedback\". Never \"puna\" in labels."
+  },
+  {
+    "en": "board",
+    "fil": "board",
+    "note": "Feedback board. One word everywhere (es splits Categoría/Tablero; fil does not). \"Board name\" = \"Pangalan ng board\"."
+  },
+  {
+    "en": "roadmap",
+    "fil": "roadmap",
+    "note": "Keep the loanword."
+  },
+  {
+    "en": "changelog",
+    "fil": "changelog",
+    "note": "Kept as loanword so it never collides with \"update\" (I-update). Heading \"Changelog\"."
+  },
+  {
+    "en": "changelog entry",
+    "fil": "entry sa changelog",
+    "note": "Short form \"entry\"."
+  },
+  {
+    "en": "update (verb)",
+    "fil": "I-update",
+    "note": "\"Updated\" = \"Na-update\". Not a changelog entry."
+  },
+  {
+    "en": "update (noun, news)",
+    "fil": "update",
+    "note": "\"Get updates\" = \"Makatanggap ng mga update\"."
+  },
+  {
+    "en": "help center",
+    "fil": "help center",
+    "note": "Loanword, as Google Filipino uses. Lowercase mid-sentence."
+  },
+  {
+    "en": "article",
+    "fil": "artikulo"
+  },
+  {
+    "en": "collection",
+    "fil": "koleksyon",
+    "note": "Help center collection."
+  },
+  {
+    "en": "category",
+    "fil": "kategorya"
+  },
+  {
+    "en": "inbox",
+    "fil": "inbox"
+  },
+  {
+    "en": "conversation",
+    "fil": "pag-uusap",
+    "note": "\"New conversation\" = \"Bagong pag-uusap\"."
+  },
+  {
+    "en": "message",
+    "fil": "mensahe"
+  },
+  {
+    "en": "ticket",
+    "fil": "ticket",
+    "note": "\"Mga ticket\"."
+  },
+  {
+    "en": "ticket type",
+    "fil": "uri ng ticket"
+  },
+  {
+    "en": "teammate",
+    "fil": "kasamahan",
+    "note": "A person on the workspace team. Longer form \"kasamahan sa team\" only when needed for clarity."
+  },
+  {
+    "en": "team",
+    "fil": "team"
+  },
+  {
+    "en": "workspace",
+    "fil": "workspace"
+  },
+  {
+    "en": "contact",
+    "fil": "contact",
+    "note": "A person record in People. \"Mga contact\"."
+  },
+  {
+    "en": "company",
+    "fil": "kumpanya",
+    "note": "Spelling fixed: kumpanya, never kompanya."
+  },
+  {
+    "en": "customer",
+    "fil": "customer",
+    "note": "The workspace's end customer. Never \"subscriber\" or \"suki\"."
+  },
+  {
+    "en": "user",
+    "fil": "user"
+  },
+  {
+    "en": "portal user",
+    "fil": "user ng portal"
+  },
+  {
+    "en": "visitor",
+    "fil": "bisita",
+    "note": "Anonymous widget or portal visitor."
+  },
+  {
+    "en": "lead",
+    "fil": "lead",
+    "note": "CRM people type."
+  },
+  {
+    "en": "people (nav)",
+    "fil": "Mga tao"
+  },
+  {
+    "en": "member",
+    "fil": "miyembro"
+  },
+  {
+    "en": "role",
+    "fil": "tungkulin"
+  },
+  {
+    "en": "owner",
+    "fil": "may-ari",
+    "note": "Workspace owner."
+  },
+  {
+    "en": "admin",
+    "fil": "admin"
+  },
+  {
+    "en": "segment",
+    "fil": "segment"
+  },
+  {
+    "en": "tag (noun)",
+    "fil": "tag",
+    "note": "\"Add tag\" = \"Magdagdag ng tag\"."
+  },
+  {
+    "en": "tag (verb)",
+    "fil": "I-tag"
+  },
+  {
+    "en": "attribute",
+    "fil": "attribute"
+  },
+  {
+    "en": "custom field",
+    "fil": "custom field"
+  },
+  {
+    "en": "field",
+    "fil": "field",
+    "note": "Form field."
+  },
+  {
+    "en": "status",
+    "fil": "status"
+  },
+  {
+    "en": "workflow",
+    "fil": "workflow"
+  },
+  {
+    "en": "macro",
+    "fil": "macro"
+  },
+  {
+    "en": "assistant",
+    "fil": "assistant",
+    "note": "The AI assistant feature."
+  },
+  {
+    "en": "AI agent",
+    "fil": "AI agent",
+    "note": "The automated support agent."
+  },
+  {
+    "en": "agent (human)",
+    "fil": "agent",
+    "note": "A support teammate in the inbox. Say \"AI agent\" whenever the AI one is meant."
+  },
+  {
+    "en": "Quackback AI",
+    "fil": "Quackback AI",
+    "note": "Product name, never translate."
+  },
+  {
+    "en": "copilot",
+    "fil": "Copilot",
+    "note": "Name of the inbox helper; keep capital C."
+  },
+  {
+    "en": "knowledge",
+    "fil": "kaalaman",
+    "note": "\"Knowledge\" tab = \"Kaalaman\"."
+  },
+  {
+    "en": "knowledge base",
+    "fil": "knowledge base"
+  },
+  {
+    "en": "knowledge source",
+    "fil": "pinagmulan ng kaalaman",
+    "note": "Short: \"pinagmulan\"."
+  },
+  {
+    "en": "source",
+    "fil": "pinagmulan"
+  },
+  {
+    "en": "snippet (knowledge)",
+    "fil": "snippet",
+    "note": "Saved answer text used by AI and teammates."
+  },
+  {
+    "en": "snippet (install code)",
+    "fil": "code snippet",
+    "note": "\"Paste one snippet\" = \"Mag-paste ng isang code snippet\"."
+  },
+  {
+    "en": "guidance",
+    "fil": "gabay",
+    "note": "AI agent guidance."
+  },
+  {
+    "en": "procedure",
+    "fil": "procedure"
+  },
+  {
+    "en": "instructions",
+    "fil": "mga tagubilin"
+  },
+  {
+    "en": "audience",
+    "fil": "audience"
+  },
+  {
+    "en": "vote (noun)",
+    "fil": "boto",
+    "note": "\"{count} boto\"."
+  },
+  {
+    "en": "vote / upvote (verb)",
+    "fil": "Bumoto",
+    "note": "Button. \"Voted\" = \"Bumoto na\"; \"Remove vote\" = \"Bawiin ang boto\"."
+  },
+  {
+    "en": "voter",
+    "fil": "bumoto",
+    "note": "\"Voters\" = \"Mga bumoto\"."
+  },
+  {
+    "en": "subscribe",
+    "fil": "Mag-subscribe",
+    "note": "\"Subscribed\" = \"Naka-subscribe\"."
+  },
+  {
+    "en": "unsubscribe",
+    "fil": "Mag-unsubscribe"
+  },
+  {
+    "en": "subscriber",
+    "fil": "subscriber",
+    "note": "Status page / changelog email subscriber; never \"customer\"."
+  },
+  {
+    "en": "follow",
+    "fil": "Sundan",
+    "note": "\"Following\" = \"Sinusundan\"."
+  },
+  {
+    "en": "follower",
+    "fil": "tagasunod"
+  },
+  {
+    "en": "comment (noun)",
+    "fil": "komento"
+  },
+  {
+    "en": "comment (verb)",
+    "fil": "Magkomento"
+  },
+  {
+    "en": "reply (noun)",
+    "fil": "sagot"
+  },
+  {
+    "en": "reply (verb)",
+    "fil": "Sumagot",
+    "note": "\"Replied\" = \"Sumagot\"; \"{name} replied\" = \"Sumagot si {name}\"."
+  },
+  {
+    "en": "note",
+    "fil": "tala"
+  },
+  {
+    "en": "internal note",
+    "fil": "internal na tala"
+  },
+  {
+    "en": "mention",
+    "fil": "banggitin",
+    "note": "\"{name} mentioned you\" = \"Binanggit ka ni {name}\"."
+  },
+  {
+    "en": "reaction",
+    "fil": "reaksyon"
+  },
+  {
+    "en": "attachment",
+    "fil": "attachment"
+  },
+  {
+    "en": "assign",
+    "fil": "I-assign",
+    "note": "\"Assign to me\" = \"I-assign sa akin\"."
+  },
+  {
+    "en": "assignee",
+    "fil": "naka-assign"
+  },
+  {
+    "en": "assigned to",
+    "fil": "naka-assign kay",
+    "note": "\"Assigned to {name}\" = \"Naka-assign kay {name}\"; to a team: \"Naka-assign sa {team}\"."
+  },
+  {
+    "en": "unassigned",
+    "fil": "Walang naka-assign"
+  },
+  {
+    "en": "snooze",
+    "fil": "I-snooze"
+  },
+  {
+    "en": "snoozed",
+    "fil": "Naka-snooze"
+  },
+  {
+    "en": "open (state)",
+    "fil": "Bukas",
+    "note": "Collides with \"bukas\" = tomorrow: write \"Bukas\" only for the state; tomorrow = \"bukas\" in a sentence with a time cue (\"bukas ng {time}\")."
+  },
+  {
+    "en": "open (verb)",
+    "fil": "Buksan"
+  },
+  {
+    "en": "closed",
+    "fil": "Sarado",
+    "note": "State. Verb \"Close\" = \"Isara\"."
+  },
+  {
+    "en": "resolved",
+    "fil": "Naresolba",
+    "note": "Verb \"Resolve\" = \"Resolbahin\"."
+  },
+  {
+    "en": "done (button)",
+    "fil": "Tapos na"
+  },
+  {
+    "en": "completed / complete",
+    "fil": "Kumpleto"
+  },
+  {
+    "en": "pending",
+    "fil": "Nakabinbin"
+  },
+  {
+    "en": "waiting on customer",
+    "fil": "Naghihintay sa customer"
+  },
+  {
+    "en": "in progress",
+    "fil": "Isinasagawa"
+  },
+  {
+    "en": "planned",
+    "fil": "Nakaplano"
+  },
+  {
+    "en": "under review",
+    "fil": "Sinusuri"
+  },
+  {
+    "en": "priority",
+    "fil": "priyoridad"
+  },
+  {
+    "en": "merge",
+    "fil": "Pagsamahin",
+    "note": "\"Merged into {title}\" = \"Isinama sa {title}\"."
+  },
+  {
+    "en": "duplicate",
+    "fil": "duplicate"
+  },
+  {
+    "en": "escalate",
+    "fil": "I-escalate",
+    "note": "\"Escalated\" = \"Na-escalate\"."
+  },
+  {
+    "en": "hand off",
+    "fil": "Ipasa",
+    "note": "\"Hand off to a teammate\" = \"Ipasa sa isang kasamahan\"."
+  },
+  {
+    "en": "transcript",
+    "fil": "transcript"
+  },
+  {
+    "en": "rating",
+    "fil": "rating",
+    "note": "CSAT rating."
+  },
+  {
+    "en": "CSAT / SLA",
+    "fil": "CSAT / SLA"
+  },
+  {
+    "en": "office hours / business hours",
+    "fil": "oras ng opisina",
+    "note": "Both English terms map here."
+  },
+  {
+    "en": "queue",
+    "fil": "pila"
+  },
+  {
+    "en": "round robin",
+    "fil": "Round robin"
+  },
+  {
+    "en": "online",
+    "fil": "Online",
+    "note": "Presence."
+  },
+  {
+    "en": "away",
+    "fil": "Wala",
+    "note": "Presence."
+  },
+  {
+    "en": "channel",
+    "fil": "channel"
+  },
+  {
+    "en": "view (saved inbox view)",
+    "fil": "view",
+    "note": "\"New view\" = \"Bagong view\"."
+  },
+  {
+    "en": "view (verb)",
+    "fil": "Tingnan"
+  },
+  {
+    "en": "filter",
+    "fil": "filter",
+    "note": "Verb: \"I-filter\"."
+  },
+  {
+    "en": "search",
+    "fil": "Maghanap",
+    "note": "Field placeholder: \"Maghanap…\". Noun: \"paghahanap\"."
+  },
+  {
+    "en": "trigger",
+    "fil": "trigger"
+  },
+  {
+    "en": "action",
+    "fil": "aksyon"
+  },
+  {
+    "en": "condition",
+    "fil": "kondisyon"
+  },
+  {
+    "en": "rule",
+    "fil": "panuntunan"
+  },
+  {
+    "en": "incident",
+    "fil": "insidente"
+  },
+  {
+    "en": "monitor",
+    "fil": "monitor",
+    "note": "Status page check. Monitoring = \"pagmo-monitor\"."
+  },
+  {
+    "en": "status page",
+    "fil": "status page"
+  },
+  {
+    "en": "component",
+    "fil": "component"
+  },
+  {
+    "en": "service",
+    "fil": "serbisyo"
+  },
+  {
+    "en": "uptime",
+    "fil": "uptime",
+    "note": "\"{pct}% uptime\" stays in that order."
+  },
+  {
+    "en": "operational",
+    "fil": "Gumagana",
+    "note": "Status. All systems operational = \"Gumagana ang lahat ng system\"."
+  },
+  {
+    "en": "degraded performance",
+    "fil": "Mabagal ang performance"
+  },
+  {
+    "en": "partial outage",
+    "fil": "Bahagyang outage"
+  },
+  {
+    "en": "major outage",
+    "fil": "Malaking outage"
+  },
+  {
+    "en": "maintenance",
+    "fil": "maintenance"
+  },
+  {
+    "en": "scheduled maintenance",
+    "fil": "nakaiskedyul na maintenance"
+  },
+  {
+    "en": "portal",
+    "fil": "portal",
+    "note": "The public feedback portal."
+  },
+  {
+    "en": "widget",
+    "fil": "widget"
+  },
+  {
+    "en": "Messenger",
+    "fil": "Messenger",
+    "note": "Product surface name, keep."
+  },
+  {
+    "en": "launcher",
+    "fil": "launcher",
+    "note": "Messenger launcher button."
+  },
+  {
+    "en": "suggestion",
+    "fil": "mungkahi"
+  },
+  {
+    "en": "idea",
+    "fil": "ideya"
+  },
+  {
+    "en": "moderation",
+    "fil": "moderation"
+  },
+  {
+    "en": "settings",
+    "fil": "Mga setting",
+    "note": "Google Filipino form."
+  },
+  {
+    "en": "preferences",
+    "fil": "Mga kagustuhan"
+  },
+  {
+    "en": "profile",
+    "fil": "Profile"
+  },
+  {
+    "en": "account",
+    "fil": "account"
+  },
+  {
+    "en": "notifications",
+    "fil": "Mga notification"
+  },
+  {
+    "en": "appearance",
+    "fil": "Hitsura"
+  },
+  {
+    "en": "language",
+    "fil": "wika"
+  },
+  {
+    "en": "theme",
+    "fil": "tema"
+  },
+  {
+    "en": "light / dark",
+    "fil": "Maliwanag / Madilim"
+  },
+  {
+    "en": "branding / brand",
+    "fil": "branding"
+  },
+  {
+    "en": "customise",
+    "fil": "I-customize"
+  },
+  {
+    "en": "layout",
+    "fil": "layout"
+  },
+  {
+    "en": "page",
+    "fil": "page"
+  },
+  {
+    "en": "section",
+    "fil": "seksyon"
+  },
+  {
+    "en": "home",
+    "fil": "Home"
+  },
+  {
+    "en": "analytics",
+    "fil": "Analytics"
+  },
+  {
+    "en": "dashboard",
+    "fil": "dashboard"
+  },
+  {
+    "en": "report",
+    "fil": "ulat"
+  },
+  {
+    "en": "integration",
+    "fil": "integration"
+  },
+  {
+    "en": "connect / disconnect",
+    "fil": "Ikonekta / Idiskonekta",
+    "note": "\"Connected\" = \"Nakakonekta\"."
+  },
+  {
+    "en": "sync",
+    "fil": "I-sync",
+    "note": "Noun: \"sync\"."
+  },
+  {
+    "en": "webhook",
+    "fil": "webhook"
+  },
+  {
+    "en": "API key",
+    "fil": "API key"
+  },
+  {
+    "en": "token",
+    "fil": "token"
+  },
+  {
+    "en": "scope",
+    "fil": "scope",
+    "note": "OAuth / API key scope."
+  },
+  {
+    "en": "audit log",
+    "fil": "audit log"
+  },
+  {
+    "en": "tracker",
+    "fil": "tracker",
+    "note": "Issue tracker (Jira, Linear)."
+  },
+  {
+    "en": "issue (tracker)",
+    "fil": "issue",
+    "note": "A tracker issue. A problem = \"problema\"."
+  },
+  {
+    "en": "domain",
+    "fil": "domain"
+  },
+  {
+    "en": "custom domain",
+    "fil": "custom domain"
+  },
+  {
+    "en": "sending domain",
+    "fil": "sending domain"
+  },
+  {
+    "en": "email",
+    "fil": "email",
+    "note": "Verb: \"I-email\"."
+  },
+  {
+    "en": "link",
+    "fil": "link"
+  },
+  {
+    "en": "magic link",
+    "fil": "link sa pag-sign in"
+  },
+  {
+    "en": "sign in",
+    "fil": "Mag-sign in",
+    "note": "\"Signed in as {email}\" = \"Naka-sign in bilang {email}\"."
+  },
+  {
+    "en": "sign out",
+    "fil": "Mag-sign out"
+  },
+  {
+    "en": "sign up",
+    "fil": "Mag-sign up"
+  },
+  {
+    "en": "single sign-on",
+    "fil": "single sign-on (SSO)",
+    "note": "Then \"SSO\"."
+  },
+  {
+    "en": "password",
+    "fil": "password"
+  },
+  {
+    "en": "verification code",
+    "fil": "verification code"
+  },
+  {
+    "en": "invite",
+    "fil": "Mag-imbita",
+    "note": "Noun: \"imbitasyon\". \"Invite teammates\" = \"Mag-imbita ng mga kasamahan\"."
+  },
+  {
+    "en": "plan",
+    "fil": "plan",
+    "note": "Billing plan."
+  },
+  {
+    "en": "billing",
+    "fil": "billing",
+    "note": "\"Plan & billing\" = \"Plan at billing\"."
+  },
+  {
+    "en": "seat",
+    "fil": "seat",
+    "note": "Paid seat."
+  },
+  {
+    "en": "trial",
+    "fil": "trial"
+  },
+  {
+    "en": "upgrade / downgrade",
+    "fil": "Mag-upgrade / Mag-downgrade"
+  },
+  {
+    "en": "draft",
+    "fil": "draft"
+  },
+  {
+    "en": "publish",
+    "fil": "I-publish",
+    "note": "\"Published\" = \"Na-publish\"."
+  },
+  {
+    "en": "unpublish",
+    "fil": "I-unpublish"
+  },
+  {
+    "en": "archive",
+    "fil": "I-archive",
+    "note": "\"Archived\" = \"Naka-archive\"."
+  },
+  {
+    "en": "pin",
+    "fil": "I-pin",
+    "note": "\"Pinned\" = \"Naka-pin\"."
+  },
+  {
+    "en": "embed",
+    "fil": "I-embed"
+  },
+  {
+    "en": "import / export",
+    "fil": "Mag-import / Mag-export",
+    "note": "Noun: \"import\", \"export\"."
+  },
+  {
+    "en": "upload / download",
+    "fil": "I-upload / I-download"
+  },
+  {
+    "en": "anonymous",
+    "fil": "Anonymous"
+  },
+  {
+    "en": "untitled",
+    "fil": "Walang pamagat"
+  },
+  {
+    "en": "title",
+    "fil": "pamagat"
+  },
+  {
+    "en": "description",
+    "fil": "paglalarawan"
+  },
+  {
+    "en": "name",
+    "fil": "pangalan"
+  },
+  {
+    "en": "save",
+    "fil": "I-save",
+    "note": "\"Save changes\" = \"I-save ang mga pagbabago\"."
+  },
+  {
+    "en": "cancel",
+    "fil": "Kanselahin",
+    "note": "Dialog dismiss button."
+  },
+  {
+    "en": "delete",
+    "fil": "I-delete",
+    "note": "Permanent. \"Deleted\" = \"Na-delete\"."
+  },
+  {
+    "en": "remove",
+    "fil": "Alisin",
+    "note": "\"Removed\" = \"Inalis\"."
+  },
+  {
+    "en": "edit",
+    "fil": "I-edit"
+  },
+  {
+    "en": "add",
+    "fil": "Idagdag",
+    "note": "\"Add {x}\" = \"Magdagdag ng {x}\"; bare \"Add\" button = \"Idagdag\"."
+  },
+  {
+    "en": "create / new",
+    "fil": "Gumawa / Bago",
+    "note": "\"Create board\" = \"Gumawa ng board\"; \"New post\" = \"Bagong post\"."
+  },
+  {
+    "en": "send / submit",
+    "fil": "Ipadala / Isumite"
+  },
+  {
+    "en": "share",
+    "fil": "Ibahagi"
+  },
+  {
+    "en": "close (verb)",
+    "fil": "Isara"
+  },
+  {
+    "en": "copy / copied",
+    "fil": "Kopyahin / Nakopya"
+  },
+  {
+    "en": "back / next",
+    "fil": "Bumalik / Susunod"
+  },
+  {
+    "en": "continue",
+    "fil": "Magpatuloy"
+  },
+  {
+    "en": "turn on / turn off",
+    "fil": "I-on / I-off",
+    "note": "\"On\" / \"Off\" toggles stay \"On\" / \"Off\"."
+  },
+  {
+    "en": "enable / disable",
+    "fil": "I-enable / I-disable",
+    "note": "\"Enabled\" = \"Naka-enable\"."
+  },
+  {
+    "en": "try again",
+    "fil": "Subukan ulit"
+  },
+  {
+    "en": "loading…",
+    "fil": "Naglo-load…"
+  },
+  {
+    "en": "saving…",
+    "fil": "Sine-save…"
+  },
+  {
+    "en": "optional / required",
+    "fil": "Opsyonal / Kailangan"
+  },
+  {
+    "en": "today / yesterday / tomorrow",
+    "fil": "Ngayong araw / Kahapon / Bukas"
+  },
+  {
+    "en": "learn more",
+    "fil": "Matuto pa"
+  },
+  {
+    "en": "error",
+    "fil": "error",
+    "note": "\"Something went wrong\" = \"Nagkaproblema\"."
+  },
+  {
+    "en": "all / none",
+    "fil": "Lahat / Wala"
+  },
+  {
+    "en": "yes / no",
+    "fil": "Oo / Hindi"
+  }
+]

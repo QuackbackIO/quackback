@@ -52,6 +52,46 @@ beforeEach(() => {
 })
 
 describe('PUT /api/storage/* (proxy upload)', () => {
+  describe('knowledge documents', () => {
+    const PDF = 'application/pdf'
+    const DOC_KEY = 'assistant-documents/2026/12/abc-manual.pdf'
+    const PDF_BYTES = new Uint8Array(
+      Buffer.from('%PDF-1.7\n1 0 obj\n<< >>\nendobj\n%%EOF', 'latin1')
+    )
+
+    it('stores a PDF under the documents prefix, past the 5 MB media limit', async () => {
+      const body = new Uint8Array(MAX_FILE_SIZE + 1024)
+      body.set(PDF_BYTES)
+      const res = await handleProxyUpload({ request: makeRequest({ key: DOC_KEY, ct: PDF, body }) })
+      expect(res.status).toBe(200)
+      expect(mockUploadObject).toHaveBeenCalledWith(DOC_KEY, expect.any(Uint8Array), PDF)
+    })
+
+    it('refuses a document past the 50 MB limit', async () => {
+      const body = new Uint8Array(50 * 1024 * 1024 + 1)
+      body.set(PDF_BYTES)
+      const res = await handleProxyUpload({ request: makeRequest({ key: DOC_KEY, ct: PDF, body }) })
+      expect(res.status).toBe(413)
+      expect(mockUploadObject).not.toHaveBeenCalled()
+    })
+
+    it('refuses bytes that are not the signed document type', async () => {
+      const res = await handleProxyUpload({
+        request: makeRequest({ key: DOC_KEY, ct: PDF, body: PNG_BYTES }),
+      })
+      expect(res.status).toBe(400)
+      expect(mockUploadObject).not.toHaveBeenCalled()
+    })
+
+    it('refuses a PDF outside the documents prefix', async () => {
+      const res = await handleProxyUpload({
+        request: makeRequest({ key: 'avatars/2026/12/abc-manual.pdf', ct: PDF, body: PDF_BYTES }),
+      })
+      expect(res.status).toBe(400)
+      expect(mockUploadObject).not.toHaveBeenCalled()
+    })
+  })
+
   it('returns 503 when this workspace’s storage is not usable', async () => {
     // 503, not 403. "This deployment does not do proxy uploads" is a permanent
     // policy answer; "this workspace's storage credentials do not resolve" is a

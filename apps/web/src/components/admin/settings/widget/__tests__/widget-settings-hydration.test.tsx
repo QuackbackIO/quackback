@@ -37,8 +37,6 @@ vi.mock('@tanstack/react-router', async () => {
       }
       return opts?.select ? opts.select(context as never) : context
     },
-    useChildMatches: () => [],
-    Outlet: () => null,
     Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
   }
 })
@@ -70,7 +68,7 @@ vi.mock('@/components/admin/settings/widget/widget-preview', () => ({
   },
 }))
 
-const { WidgetSettingsGate } =
+const { WidgetSettingsPage } =
   await import('@/components/admin/settings/widget/widget-settings-page')
 
 function seededClient(statusAgeMs = 0) {
@@ -103,7 +101,7 @@ describe('widget settings page hydration', () => {
     const html = renderToString(
       <IntlProvider locale="en" defaultLocale="en">
         <QueryClientProvider client={serverClient}>
-          <WidgetSettingsGate />
+          <WidgetSettingsPage />
         </QueryClientProvider>
       </IntlProvider>
     )
@@ -120,7 +118,7 @@ describe('widget settings page hydration', () => {
         container,
         <IntlProvider locale="en" defaultLocale="en">
           <QueryClientProvider client={client}>
-            <WidgetSettingsGate />
+            <WidgetSettingsPage />
           </QueryClientProvider>
         </IntlProvider>
       )
@@ -142,7 +140,7 @@ describe('widget settings page hydration', () => {
     render(
       <IntlProvider locale="en" defaultLocale="en">
         <QueryClientProvider client={seededClient(2_000)}>
-          <WidgetSettingsGate />
+          <WidgetSettingsPage />
         </QueryClientProvider>
       </IntlProvider>
     )

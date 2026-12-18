@@ -52,19 +52,22 @@ export async function saveIntegration(
 
   let registeredConfig: Record<string, unknown> | undefined
   let integrationId: IntegrationId
+  let reconnected = false
   try {
     integrationId = await db.transaction(async (tx) => {
       // Serialize connect/reconnect for this provider before reading the old config.
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(hashtext(${`integration:${integrationType}`}))`
       )
-      // Check if integration already exists (for reconnect — keep existing service
-      // principal AND overlay OAuth config onto stored config so reconnect cannot
-      // wipe channelId / webhook ids).
-      const existing = await tx.query.integrations.findFirst({
-        where: eq(integrations.integrationType, integrationType),
-        columns: { principalId: true, config: true },
-      })
+      // Field mappings and sync progress are updated under a row lock. Take
+      // that lock before reading the config to merge so a reconnect cannot
+      // resurrect recently disabled fields or discard a committed change.
+      const [existing] = await tx
+        .select({ principalId: integrations.principalId, config: integrations.config })
+        .from(integrations)
+        .where(eq(integrations.integrationType, integrationType))
+        .for('update')
+      reconnected = !!existing
 
       const config = mergeIntegrationConfig(
         existing?.config as Record<string, unknown> | undefined,
@@ -115,6 +118,16 @@ export async function saveIntegration(
         })
         .returning({ id: integrations.id })
 
+      if (config.fieldSync && getIntegration(integrationType)?.readCustomerPage) {
+        const { startCustomerFields } = await import('./sync/customer-fields')
+        await startCustomerFields(tx, {
+          id: row.id,
+          integrationType,
+          config,
+          connectedAt: now,
+          status: 'active',
+        })
+      }
       const { registerInstall } = await import('./install-registry')
       await registerInstall(integrationType, config, accessToken)
       registeredConfig = config
@@ -157,6 +170,20 @@ export async function saveIntegration(
     }
     throw error
   }
+
+  // Every connect path ends here (a key or URL saved from the admin app, or the
+  // return leg of an OAuth flow), so the audit row is written here. Config
+  // values can hold tokens and private URLs, so only their keys are kept.
+  const { recordChangeByPrincipal } = await import('@/lib/server/audit/admin-change')
+  await recordChangeByPrincipal(principalId, {
+    event: 'integration.connected',
+    target: { type: 'integration', id: integrationId },
+    metadata: {
+      integrationType,
+      reconnected,
+      configKeys: Object.keys(oauthConfig ?? {}).sort(),
+    },
+  })
 
   // Run integration-specific post-connect hook (e.g. provision feedback source)
   const definition = getIntegration(integrationType)

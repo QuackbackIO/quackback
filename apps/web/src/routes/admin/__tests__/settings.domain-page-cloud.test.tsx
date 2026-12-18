@@ -5,7 +5,8 @@
  * whose projection has not landed is Cloud there, so the page never offers
  * the self-hosted hostname and check.
  */
-import { cleanup, render } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
+import { cleanup } from '@testing-library/react'
 import type { ComponentType } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -65,13 +66,13 @@ afterEach(() => {
 describe('a domain page section domain setup', () => {
   it('is Cloud on a pooled workspace before its projection lands, though billing is not on', () => {
     h.context = { ...h.context, cloudEnabled: false, sectionDomainsCloud: true }
-    render(<DomainPage />)
+    renderInEnglish(<DomainPage />)
     expect(h.setup?.cloud).toBe(true)
   })
 
   it('is self-hosted on a self-hosted server', () => {
     h.context = { ...h.context, cloudEnabled: false, sectionDomainsCloud: false }
-    render(<DomainPage />)
+    renderInEnglish(<DomainPage />)
     expect(h.setup?.cloud).toBe(false)
   })
 })

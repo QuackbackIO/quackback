@@ -11,6 +11,7 @@
 
 import { createWorkspaceHttp, type FetchLike } from './http'
 import { createWorkspaceDb, typeId, SETTINGS_ROW_SQL } from './db'
+import { usableStoredWidgetSecret } from './crypto'
 import {
   discoverMarkers,
   identityTokenFor,
@@ -328,9 +329,21 @@ export async function runPreflight(
   // database is reachable, so the operator does not have to plumb them by hand.
   if (!capabilities.has('widget-secret') && capabilities.has('db')) {
     const secrets: Partial<Record<WorkspaceSlot, string>> = {}
+    let sealed = false
     for (const handle of both) {
       const [row] = await handle.db!.query<{ widget_secret: string | null }>(SETTINGS_ROW_SQL)
-      if (row?.widget_secret) secrets[handle.slot] = row.widget_secret
+      const secret = usableStoredWidgetSecret(row?.widget_secret)
+      if (secret) secrets[handle.slot] = secret
+      else if (row?.widget_secret) sealed = true
+    }
+    if (sealed) {
+      steps.push({
+        name: 'credential:widget-secret',
+        ok: true,
+        detail:
+          'stored sealed, so it cannot be read from the database; supply it with ' +
+          '--alpha-widget-secret and --bravo-widget-secret, or dependent probes will report BLOCKED',
+      })
     }
     if (secrets.alpha && secrets.bravo) {
       config.alphaWidgetSecret = secrets.alpha

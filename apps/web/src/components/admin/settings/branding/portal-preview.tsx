@@ -1,3 +1,4 @@
+import { useIntl } from 'react-intl'
 import {
   useCallback,
   useEffect,
@@ -123,6 +124,7 @@ export function PortalPreview({
   overlay,
   className,
 }: PortalPreviewProps) {
+  const intl = useIntl()
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   // What the current frame document holds on each channel: no stylesheet and
@@ -264,7 +266,10 @@ export function PortalPreview({
           ref={iframeRef}
           key={remountKey}
           src={portalPreviewSrc(theme, srcPath)}
-          title="Portal preview"
+          title={intl.formatMessage({
+            id: 'admin.settings.portal.preview.portalPreview',
+            defaultMessage: 'Portal preview',
+          })}
           className={cn(
             'block h-full w-full border-0 bg-background transition-opacity duration-200 motion-reduce:transition-none',
             switching && 'opacity-35'

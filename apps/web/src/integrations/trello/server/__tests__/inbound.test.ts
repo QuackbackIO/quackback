@@ -1,6 +1,7 @@
 /**
  * Tests for the Trello inbound webhook handler.
- * Signature verification is covered by the shared signature matrix.
+ * Signature verification is covered by
+ * lib/server/integrations/__tests__/trello-inbound-signature.test.ts.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'

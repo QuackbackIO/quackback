@@ -1,8 +1,8 @@
 /**
  * Around a comment: emoji reactions, @-mentions in posts, how comment bodies
- * render, and the comment.created webhook.
+ * render, files attached to a comment, and the comment.created webhook.
  *
- * Journeys: FBP-C-14, FBP-C-15, FBP-C-17, FBP-C-19, FBP-C-20, FBP-C-24
+ * Journeys: FBP-C-14, FBP-C-15, FBP-C-17, FBP-C-19, FBP-C-20, FBP-C-24, FBP-C-25
  */
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
@@ -37,6 +37,7 @@ import {
   mailsFor,
   notificationsOf,
   waitForComment,
+  writeComment,
 } from '../../product/feedback-portal-notify'
 
 interface Reaction {
@@ -184,7 +185,7 @@ test.describe('portal comment extras', () => {
       // The mentioned customer: an email and a bell.
       const mail = await mailFor(cass.email, `mentioned you in "${title}"`)
       const body = mailText(mail)
-      expect(body).toContain('View Feedback')
+      expect(body).toContain('View feedback')
       expect(body).toContain('because you were mentioned')
       const postUuid = (await supportDb()`SELECT id FROM posts WHERE title = ${title}`)[0]
         .id as string
@@ -397,6 +398,46 @@ test.describe('portal comment extras', () => {
           await unsubscribe(api, hook)
         }
       })
+    }
+  )
+
+  test(
+    'FBP-C-25 a signed-in customer attaches a file to a comment and it shows under the comment',
+    { tag: '@core' },
+    async ({ browser, marker }) => {
+      const board = await createBoard(marker)
+      const post = await seedPost(board, { title: `${marker} post` })
+      const cass = await portalCustomer(browser, marker)
+      await cass.page.goto(postPath(post))
+
+      const name = `${marker}-steps.txt`
+      const file = { name, mimeType: 'text/plain', buffer: Buffer.from('1. Open the app\n') }
+      // A pick before hydration is lost; pick again until the tray shows it.
+      await expect(async () => {
+        await cass.page.getByTestId('attach-files-input').first().setInputFiles(file)
+        await expect(cass.page.getByText(name, { exact: true }).first()).toBeVisible({
+          timeout: 2_000,
+        })
+      }).toPass()
+      // Ready once its upload ends: the comment button no longer waits on it.
+      await expect(cass.page.getByText(`Uploading ${name}`)).toHaveCount(0)
+
+      const text = `${marker} steps attached`
+      await writeComment(cass.page, text)
+      const row = await waitForComment(post.uuid, text)
+      await expect(
+        commentEl(cass.page, row.typeId)
+          .getByLabel(new RegExp(`Open ${name}`))
+          .first()
+      ).toBeVisible()
+
+      // A reload shows it from the server, not the composer's copy.
+      await cass.page.reload()
+      await expect(
+        commentEl(cass.page, row.typeId)
+          .getByLabel(new RegExp(`Open ${name}`))
+          .first()
+      ).toBeVisible()
     }
   )
 })

@@ -37,7 +37,7 @@ function occurrences(value: string, needle: string): number {
 
 describe('assistant production system prompt', () => {
   it('uses the production prompt version', () => {
-    expect(ASSISTANT_PROMPT_VERSION).toBe('support-agent-v7')
+    expect(ASSISTANT_PROMPT_VERSION).toBe('support-agent-v8')
   })
 
   it('returns every optional block in the normative order', () => {
@@ -273,6 +273,82 @@ describe('assistant production system prompt', () => {
     expect(withHandoff).toContain('recommendedNextStep')
   })
 
+  it('tells the Agent it cannot transfer and to keep helping when handoff is off', () => {
+    const off = joined({ handoffEnabled: false })
+
+    expect(off).toContain(
+      'You cannot transfer this conversation or connect the customer with a person.'
+    )
+    expect(off).toContain(
+      'When the customer asks for a person, say plainly that you cannot transfer them, then keep\n  helping with their request as best you can.'
+    )
+    expect(off).toContain(
+      'Never offer or promise a person, a transfer, or a follow-up, and never claim a transfer\n  happened.'
+    )
+    // Ask-first actions still reach the team, so that one promise stays honest.
+    expect(off).toContain(
+      "when an action you requested needs the team's approval, say the team\n  will confirm that request."
+    )
+    expect(off).not.toContain('someone will follow up')
+    expect(off).not.toContain('handoff_to_human')
+    expect(off).not.toContain('offer the option of a teammate')
+    expect(off).not.toContain('OFFER to connect them with someone')
+    expect(off).not.toContain('Hand off when')
+  })
+
+  it("keeps today's human-support guidance when handoff is on or unset", () => {
+    const tools = [{ name: 'handoff_to_human', promptGuidance: 'Hand off when required.' }]
+
+    expect(joined({ tools, handoffEnabled: true })).toBe(joined({ tools }))
+    expect(joined({ handoffEnabled: true })).toBe(joined())
+    expect(joined({ tools })).toContain('OFFER to connect them with someone')
+    expect(joined({ tools })).not.toContain('You cannot transfer this conversation')
+  })
+
+  it('limits the customer-support Agent to its own workspace', () => {
+    const agent = joined()
+
+    expect(agent).toContain('# Scope')
+    expect(agent).toContain("You help with Acme's product, service, account and support matters.")
+    // An admin can still widen or narrow what counts as in scope.
+    expect(agent).toContain('Workspace instructions and guidance')
+    // A product question the sources do not cover stays a knowledge gap.
+    expect(agent).toContain('is NOT out of scope')
+    expect(agent).toContain('never hand off for it')
+    // An explicit request for a person keeps the handoff policy.
+    expect(agent).toContain(
+      'customer who explicitly asks for a person is still handled by the human-support rules above'
+    )
+  })
+
+  it('keeps the in-scope half of a mixed message an ordinary answer', () => {
+    const tools = [{ name: 'report_inability', promptGuidance: 'Record inability.' }]
+    expect(joined({ tools })).toContain('Do not\n  call report_inability for the unrelated part')
+    expect(joined()).toContain('decline the unrelated part in one short sentence.')
+  })
+
+  it('records a declined unrelated request through report_inability only when it is assembled', () => {
+    const tools = [{ name: 'report_inability', promptGuidance: 'Record inability.' }]
+
+    expect(joined({ tools })).toContain('call report_inability with reason "out_of_scope"')
+    expect(joined()).not.toContain('out_of_scope')
+  })
+
+  it('keeps the scope rule out of the Copilot and workspace-assistant prompts', () => {
+    const tools = [{ name: 'report_inability', promptGuidance: 'Record inability.' }]
+
+    for (const role of ['copilot_qa', 'workspace_assistant'] as const) {
+      expect(joined({ role, tools })).not.toContain('# Scope')
+      expect(joined({ role, tools })).not.toContain('out_of_scope')
+    }
+  })
+
+  it('leaves the Copilot prompt untouched by the Agent handoff setting', () => {
+    expect(joined({ role: 'copilot_qa', handoffEnabled: false })).toBe(
+      joined({ role: 'copilot_qa' })
+    )
+  })
+
   it('adds the live attribute catalogue only when set_attribute is assembled', () => {
     const attributeCatalogue = [
       {
@@ -440,6 +516,18 @@ describe('knowledge search guidance per role', () => {
       })
       expect(text).toContain(`- search: ${GENERIC}`)
     }
+  })
+})
+
+describe('the main language for a question whose language cannot be told', () => {
+  it("names the workspace's main language", () => {
+    expect(joined({ mainLanguage: 'pt-br' })).toContain(
+      "When you cannot tell the language of the latest message (it is only a name, an email address, a number, a link or a greeting used in many languages), reply in Portuguese (Brazil), the workspace's main language."
+    )
+  })
+
+  it('falls back to English without a main language', () => {
+    expect(joined()).toContain("reply in English, the workspace's main language")
   })
 })
 

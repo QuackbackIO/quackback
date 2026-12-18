@@ -640,6 +640,49 @@ describe('limitsKeyFor', () => {
       limitsKeyFor('free', FREE_LIMITS, { ...FREE_FEATURES, aiDrafts: false, apiAccess: false })
     ).toBe(base)
   })
+
+  it('keeps the key stored before checked monitors had a cap, while that cap is unset', () => {
+    // Written by a release without the checked monitor cap: a workspace in
+    // grace or paused must not be handed a new grace by the upgrade.
+    expect(limitsKeyFor('free', FREE_LIMITS, FREE_FEATURES)).toBe(
+      '["free",[1,1,3,0,0,1],["customDomain","sso","webhooks","workflows","integrations","customCss","aiAssistant","aiArticleTranslation"]]'
+    )
+    expect(limitsKeyFor('free', { ...FREE_LIMITS, maxStatusMonitors: null }, FREE_FEATURES)).toBe(
+      limitsKeyFor('free', FREE_LIMITS, FREE_FEATURES)
+    )
+  })
+
+  it('changes with the checked monitor cap once it is set', () => {
+    const base = limitsKeyFor('free', FREE_LIMITS, FREE_FEATURES)
+    const free = limitsKeyFor('free', { ...FREE_LIMITS, maxStatusMonitors: 0 }, FREE_FEATURES)
+    expect(free).not.toBe(base)
+    expect(limitsKeyFor('free', { ...FREE_LIMITS, maxStatusMonitors: 10 }, FREE_FEATURES)).not.toBe(
+      free
+    )
+  })
+})
+
+describe('computePlanLimits: checked monitors', () => {
+  it('starts a grace when checked monitors are over the cap, then pauses them', () => {
+    const limits = { ...FREE_LIMITS, maxStatusMonitors: 0 }
+    const result = computePlanLimits(
+      inputs({ limits, usage: { ...FITS, maxStatusMonitors: 3 } }),
+      NOW
+    )
+    expect(result.view.phase).toBe('grace')
+    expect(result.view.issues.map((issue) => issue.key)).toEqual(['maxStatusMonitors'])
+    expect(result.nextState?.overKeys).toEqual(['maxStatusMonitors'])
+    const later = computePlanLimits(
+      inputs({ limits, usage: { ...FITS, maxStatusMonitors: 3 }, stored: result.nextState }),
+      at(PLAN_LIMITS_GRACE_MS + DAY)
+    )
+    expect(later.view.phase).toBe('enforced')
+  })
+
+  it('is ok while no checked monitors are counted', () => {
+    const limits = { ...FREE_LIMITS, maxStatusMonitors: 0 }
+    expect(computePlanLimits(inputs({ limits }), NOW).view.phase).toBe('ok')
+  })
 })
 
 describe('parsePlanLimitsState', () => {
@@ -694,6 +737,54 @@ describe('seatHolderOrder', () => {
     lastActiveAt: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     ...over,
+  })
+
+  it('remembers activity for one enforcement period without turning it into an admin choice', () => {
+    const members = [
+      member('owner', { isOwner: true, canManageBilling: true }),
+      member('a', { lastActiveAt: '2026-01-03T00:00:00.000Z' }),
+      member('b', { lastActiveAt: '2026-01-04T00:00:00.000Z' }),
+    ]
+    const base = inputs({
+      usage: { ...FITS, maxTeamSeats: 3 },
+      limits: { ...FREE_LIMITS, maxTeamSeats: 2 },
+      candidates: { members },
+    })
+    const start = computePlanLimits(base, new Date('2026-02-01T00:00:00Z')).nextState!
+    expect(start.seatActivityOrder).toBeNull()
+    const now = new Date(start.graceEndsAt)
+    const first = computePlanLimits({ ...base, stored: start }, now)
+    expect(first.changed).toBe(true)
+    expect(first.view.seatHolderIds).toEqual(['owner', 'b'])
+    const stored = parsePlanLimitsState(JSON.parse(JSON.stringify(first.nextState)))!
+    expect(stored.seatHolderIds).toBeUndefined()
+
+    const later = {
+      ...base,
+      stored,
+      candidates: { members: members.map((m) => ({ ...m, lastActiveAt: null })) },
+    }
+    expect(computePlanLimits(later, now)).toMatchObject({
+      changed: false,
+      view: { seatHolderIds: ['owner', 'b'] },
+    })
+    const choice = computePlanLimits({ ...later, stored: { ...stored, seatHolderIds: ['a'] } }, now)
+    expect(choice.view.seatHolderIds).toEqual(['owner', 'a'])
+    const changed = computePlanLimits(
+      { ...later, limits: { ...FREE_LIMITS, maxTeamSeats: 1 } },
+      now
+    )
+    expect(changed.nextState?.seatActivityOrder).toBeNull()
+    const nextPeriod = computePlanLimits(
+      { ...later, stored: changed.nextState, limits: { ...FREE_LIMITS, maxTeamSeats: 1 } },
+      new Date(changed.nextState!.graceEndsAt)
+    )
+    expect(nextPeriod.nextState?.seatActivityOrder).toEqual([])
+
+    const promoted = members.map((m) => (m.id === 'a' ? { ...m, canManageBilling: true } : m))
+    expect(
+      computePlanLimits({ ...later, candidates: { members: promoted } }, now).view.seatHolderIds
+    ).toEqual(['owner', 'a'])
   })
 
   it('keeps the owner, then billing managers, then the most recently active', () => {

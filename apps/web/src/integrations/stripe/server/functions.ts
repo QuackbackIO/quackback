@@ -2,7 +2,7 @@
  * Stripe-specific server functions.
  * Stripe uses an API key (no OAuth) — admin pastes their restricted key.
  */
-import { ValidationError } from '@/lib/shared/errors'
+import { ValidationError, withRefusalValues } from '@/lib/shared/errors'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -24,9 +24,12 @@ export const saveStripeKeyFn = createServerFn({ method: 'POST' })
     })
 
     if (!response.ok) {
-      throw new ValidationError(
-        'CONNECTION_TEST_FAILED',
-        `Invalid Stripe API key: HTTP ${response.status}`
+      throw withRefusalValues(
+        new ValidationError(
+          'CONNECTION_TEST_FAILED',
+          `Invalid Stripe API key: HTTP ${response.status}`
+        ),
+        { status: response.status }
       )
     }
 

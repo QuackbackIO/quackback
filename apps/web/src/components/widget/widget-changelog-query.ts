@@ -8,15 +8,20 @@ import { INITIAL_SESSION_VERSION, widgetQueryKeys } from '@/lib/client/hooks/use
 
 const STALE_TIME_MEDIUM = 60 * 1000
 
-/** Identity-aware changelog feed for the widget (Bearer + sessionVersion). */
-export function widgetChangelogListQuery(sessionVersion: number) {
+/**
+ * Identity-aware changelog feed for the widget (Bearer + sessionVersion), in
+ * the language the widget shows: an entry's published version in it, else
+ * its own text.
+ */
+export function widgetChangelogListQuery(sessionVersion: number, locale: string) {
   return infiniteQueryOptions({
-    queryKey: widgetQueryKeys.changelogList.bySession(sessionVersion),
+    queryKey: widgetQueryKeys.changelogList.bySession(sessionVersion, locale),
     queryFn: ({ pageParam }) =>
       widgetListPublicChangelogsFn({
         data: {
           cursor: pageParam,
           limit: 10,
+          locale,
         },
         headers: getWidgetAuthHeaders(),
       }),

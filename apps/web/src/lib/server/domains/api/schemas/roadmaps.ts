@@ -17,7 +17,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
-import { ForbiddenErrorSchema } from './errors'
+import { ForbiddenErrorSchema, errorResponses } from './errors'
 
 const RoadmapBaseFilterSchema = z.object({
   statusIds: z.array(TypeIdSchema).optional(),
@@ -34,6 +34,21 @@ const RoadmapColumnSchema = z.object({
   icon: z.string().nullable(),
   color: z.string(),
   position: z.number(),
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+})
+
+/** A column as a request body gives it: the server sets the ids and timestamps. */
+const RoadmapColumnInputSchema = RoadmapColumnSchema.omit({
+  id: true,
+  roadmapId: true,
+  createdAt: true,
+  updatedAt: true,
+})
+
+/** A column in a roadmap update: an existing column keeps its id, a new one has none. */
+const RoadmapColumnUpdateSchema = RoadmapColumnInputSchema.extend({
+  id: TypeIdSchema.optional(),
 })
 
 // Roadmap schema
@@ -95,7 +110,7 @@ const CreateRoadmapSchema = z
     visibility: z.enum(['public', 'team', 'segment']).optional(),
     isPublic: LegacyIsPublicSchema,
     visibleSegmentIds: z.array(TypeIdSchema).nullable().optional(),
-    columns: z.array(RoadmapColumnSchema.omit({ id: true, roadmapId: true })).optional(),
+    columns: z.array(RoadmapColumnInputSchema).optional(),
   })
   .meta({ description: 'Create roadmap request body' })
 
@@ -110,7 +125,7 @@ const UpdateRoadmapSchema = z
     visibility: z.enum(['public', 'team', 'segment']).optional(),
     isPublic: LegacyIsPublicSchema,
     visibleSegmentIds: z.array(TypeIdSchema).nullable().optional(),
-    columns: z.array(RoadmapColumnSchema).optional(),
+    columns: z.array(RoadmapColumnUpdateSchema).optional(),
   })
   .meta({ description: 'Update roadmap request body' })
 
@@ -169,6 +184,7 @@ registerPath('/roadmaps', {
       },
     },
     responses: {
+      ...errorResponses(409),
       201: {
         description: 'Roadmap created',
         content: {
@@ -408,7 +424,7 @@ registerPath('/roadmaps/{roadmapId}/columns', {
       required: true,
       content: {
         'application/json': {
-          schema: asSchema(RoadmapColumnSchema.omit({ id: true, roadmapId: true })),
+          schema: asSchema(RoadmapColumnInputSchema),
         },
       },
     },

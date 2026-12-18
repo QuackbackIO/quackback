@@ -1,3 +1,4 @@
+import { FormattedMessage } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { EyeIcon } from '@heroicons/react/24/outline'
 import { changelogQueries } from '@/lib/client/queries/changelog'
@@ -28,7 +29,12 @@ export function ChangelogTopViewed({ onSelect }: ChangelogTopViewedProps) {
   return (
     <div className="rounded-xl border border-border/50 bg-card overflow-hidden">
       <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border/50">
-        <h3 className="text-sm font-semibold">Most viewed</h3>
+        <h3 className="text-sm font-semibold">
+          <FormattedMessage
+            id="admin.changelog.topViewed.mostViewed"
+            defaultMessage="Most viewed"
+          />
+        </h3>
       </div>
 
       <div className="divide-y divide-border/50">
@@ -38,7 +44,7 @@ export function ChangelogTopViewed({ onSelect }: ChangelogTopViewedProps) {
             type="button"
             data-slot="top-viewed-row"
             onClick={() => onSelect?.(entry.id)}
-            className="group flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-muted/20 transition-colors"
+            className="group flex w-full items-center gap-3 px-4 py-2.5 text-start hover:bg-muted/20 transition-colors"
           >
             <span
               data-slot="top-viewed-rank"
@@ -46,7 +52,10 @@ export function ChangelogTopViewed({ onSelect }: ChangelogTopViewedProps) {
             >
               {index + 1}
             </span>
-            <span className="min-w-0 flex-1 truncate text-sm text-foreground group-hover:underline underline-offset-2">
+            <span
+              dir="auto"
+              className="min-w-0 flex-1 truncate text-sm text-foreground group-hover:underline underline-offset-2"
+            >
               {entry.title}
             </span>
             <span className="flex shrink-0 items-center gap-1 text-xs tabular-nums text-muted-foreground">

@@ -17,6 +17,10 @@
  *   would skip all three. `/device/token` mints a first-party session token and
  *   is not how these clients exchange a code (`/oauth2/token` is).
  *   `/device/code`, the client's own request, stays open.
+ * - `/email-otp/request-password-reset`, `/forget-password/email-otp` and
+ *   `/email-otp/reset-password`: the email-code plugin's password reset. This
+ *   app resets a password through the emailed link (`/request-password-reset`
+ *   and `/reset-password`) and calls none of these.
  */
 export const HTTP_DISABLED_AUTH_PATHS = [
   '/token',
@@ -26,4 +30,7 @@ export const HTTP_DISABLED_AUTH_PATHS = [
   '/device/approve',
   '/device/deny',
   '/device/token',
+  '/email-otp/request-password-reset',
+  '/forget-password/email-otp',
+  '/email-otp/reset-password',
 ]

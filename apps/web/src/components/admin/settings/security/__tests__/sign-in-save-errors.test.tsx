@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SignInProvidersTab } from '../sign-in-providers-tab'
 import { updateAuthConfigFn } from '@/lib/server/functions/settings'
@@ -16,6 +17,7 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 vi.mock('@/lib/server/functions/settings', () => ({
   updateAuthConfigFn: vi.fn(),
+  fetchAuthConfigFn: vi.fn(),
   updatePortalConfigFn: vi.fn(),
 }))
 vi.mock('@/components/admin/settings/security/identity-providers/provider-list', () => ({
@@ -39,10 +41,10 @@ describe('sign-in save failures', () => {
     )
     const qc = new QueryClient({ mutationCache: createAutosaveMutationCache() })
     qc.setQueryData(['settings', 'identityProviders'], [])
-    render(
+    qc.setQueryData(['settings', 'authConfig'], teamAuth)
+    renderInEnglish(
       <QueryClientProvider client={qc}>
         <SignInProvidersTab
-          initialTeamAuthConfig={teamAuth}
           credentialStatus={{ _emailConfigured: true }}
           customOidcProviderTier={false}
         />

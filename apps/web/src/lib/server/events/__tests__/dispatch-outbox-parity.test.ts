@@ -27,8 +27,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 vi.mock('@/lib/server/db', async (importOriginal) => {
   // oxlint-disable-next-line no-restricted-imports -- sanctioned test fixture, same as db-test-fixture.ts
   const { createDb } = await import('@quackback/db/client')
-  const url =
-    process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
+  const url = process.env.DATABASE_URL!
   return {
     ...(await importOriginal<typeof import('@/lib/server/db')>()),
     db: createDb(url, { max: 5, prepare: false }),
@@ -185,7 +184,12 @@ const cases: Array<{ type: string; run: () => Promise<void> }> = [
   {
     type: 'comment.updated',
     run: () =>
-      d.dispatchCommentUpdated(actor(), { id: createId('post_comment'), content: 'hi' }, postRef()),
+      d.dispatchCommentUpdated(
+        actor(),
+        { id: createId('post_comment'), content: 'hi' },
+        postRef(),
+        ['content']
+      ),
   },
   {
     type: 'comment.deleted',

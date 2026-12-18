@@ -25,7 +25,10 @@ vi.mock('@/lib/client/hooks/use-similar-posts', () => ({
 vi.mock('@/lib/client/hooks/use-image-upload', () => ({
   usePostMediaUpload: () => ({ upload: vi.fn() }),
 }))
-vi.mock('@/components/ui/lazy-rich-text-editor', () => ({ LazyRichTextEditor: () => null }))
+vi.mock('@/components/ui/lazy-rich-text-editor', async () => ({
+  ...(await import('@/components/shared/files/attach-files-control')),
+  LazyRichTextEditor: () => null,
+}))
 vi.mock('@/components/shared/author-selector', () => ({ AuthorSelector: () => null }))
 
 import { CreatePostDialog } from '../create-post-dialog'

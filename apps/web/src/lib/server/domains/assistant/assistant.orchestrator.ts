@@ -1,9 +1,9 @@
 /**
- * Quinn turn orchestration — the assistant side of the conversation<->assistant
+ * Quackback AI turn orchestration — the assistant side of the conversation<->assistant
  * cycle. `runAssistantTurnForConversation` runs one out-of-band turn for a widget
- * conversation (persisting Quinn's reply and maintaining the involvement record);
+ * conversation (persisting Quackback AI's reply and maintaining the involvement record);
  * `attributeCsatIfLastHandler` mirrors a submitted CSAT rating onto the
- * involvement when Quinn was the last handler.
+ * involvement when Quackback AI was the last handler.
  *
  * Ownership lives in the assistant domain, but the cycle reaches back into the
  * conversation domain for the message-append + hand-off primitives it exports
@@ -17,6 +17,7 @@ import {
   isNull,
   desc,
   conversationMessages,
+  conversations,
   type AssistantHandoffReason,
 } from '@/lib/server/db'
 import type { AssistantInvolvementId, ConversationId, PrincipalId } from '@quackback/ids'
@@ -39,9 +40,7 @@ import {
   writeActivitySnapshot,
   clearActivitySnapshot,
 } from '@/lib/server/domains/assistant/assistant-activity-snapshot'
-import { enforceAiTokenBudget } from '@/lib/server/domains/settings/tier-enforce'
-import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
-import { isFeatureLive } from '@/lib/server/domains/plan-limits/plan-limits.service'
+import { assistantLiveness } from '@/lib/server/domains/assistant/assistant-liveness'
 import { getLiveWorkflowReferencedAttributeKeys } from '@/lib/server/domains/workflows/workflow.service'
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
 import {
@@ -56,7 +55,6 @@ import {
   recordHandoff,
   recordAssistantAnswer,
   setInvolvementRating,
-  isAssistantConfigured,
   respondEligible,
   runAssistantTurn,
   activityToStatus,
@@ -89,7 +87,7 @@ export function __resetAssistantPrincipalMemo(): void {
 
 /**
  * Phase 2 live re-check (AI-ATTRIBUTES-PARITY-SPEC.md §3): on an inbound
- * customer message, while Quinn is participating, re-classify JUST the
+ * customer message, while Quackback AI is participating, re-classify JUST the
  * attribute keys some LIVE workflow condition actually references — so a
  * mid-conversation intent change is fresh by the time a handoff-triggered
  * workflow branches on it. Mirrors both competitors' cost gate: no live
@@ -112,9 +110,9 @@ async function triggerLiveAttributeRecheck(conversationId: ConversationId): Prom
 }
 
 /**
- * Run one out-of-band assistant turn for a widget conversation. Gated on a
- * configured AI client and the `assistant.respond` setting; the silence rule
- * mutes it when a human has replied since Quinn's last message. Persists Quinn's
+ * Run one out-of-band assistant turn for a widget conversation. Gated on
+ * {@link assistantLiveness} (AI client, deployment, plan, allowance); the silence rule
+ * mutes it when a human has replied since Quackback AI's last message. Persists Quackback AI's
  * reply as an ordinary assistant-authored message, maintains the involvement
  * record, and executes any escalation the engine decided on. Best-effort
  * throughout — the caller invokes it fire-and-forget.
@@ -130,24 +128,14 @@ export type AssistantTurnEligibility = 'eligible' | 'declined'
 
 /**
  * Cheap gates the orchestrator would exit on before spending on the model.
- * A workflow "Let Quinn answer" node uses this so a decline can resume the
+ * A workflow "Let Quackback AI answer" node uses this so a decline can resume the
  * escalated edge immediately instead of parking forever.
  */
 export async function previewAssistantTurnForConversation(
   conversationId: ConversationId,
   opts?: { surface?: 'widget' | 'workflow_step' }
 ): Promise<AssistantTurnEligibility> {
-  if (!isAssistantConfigured()) return 'declined'
-  if (!(await isFeatureLive('aiAssistant'))) return 'declined'
-  try {
-    await enforceAiTokenBudget()
-  } catch (err) {
-    if (err instanceof TierLimitError) return 'declined'
-    throw err
-  }
-  const { getMessengerConfig } = await import('@/lib/server/domains/settings/settings.widget')
-  const messenger = await getMessengerConfig()
-  if (messenger.assistant?.respond !== true) return 'declined'
+  if ((await assistantLiveness()) !== 'live') return 'declined'
 
   const [assistantPrincipalId, threadRows] = await Promise.all([
     ensureAssistantPrincipalId(),
@@ -171,34 +159,19 @@ export async function runAssistantTurnForConversation(
     stepInstructions?: string | null
   }
 ): Promise<void> {
-  if (!isAssistantConfigured()) return
-
-  // The plan gate, kept live through the plan limits grace. Without it the
+  // The same verdict the widget fronts conversations by: without it the
   // conversation stays with the team.
-  if (!(await isFeatureLive('aiAssistant'))) {
-    log.info({ conversationId }, 'assistant turn skipped: ai assistant not on this plan')
+  const liveness = await assistantLiveness()
+  if (liveness !== 'live') {
+    if (liveness === 'not_on_plan' || liveness === 'budget_used_up') {
+      log.info({ conversationId, liveness }, 'assistant turn skipped')
+    }
     return
   }
 
-  try {
-    await enforceAiTokenBudget()
-  } catch (err) {
-    if (err instanceof TierLimitError) {
-      log.info({ conversationId }, 'assistant turn skipped: ai token budget exceeded')
-      return
-    }
-    throw err
-  }
-
-  // Messenger config is read uncached, but only past the sync AI-configured gate
-  // above — so it costs a settings round trip solely when AI is set up.
-  const { getMessengerConfig } = await import('@/lib/server/domains/settings/settings.widget')
-  const messenger = await getMessengerConfig()
-  if (messenger.assistant?.respond !== true) return
-
   // Overlap the principal find-or-create with the thread read: the raw read is
   // principal-independent (only the pure mapping needs the id), so both run at
-  // once, then the map labels Quinn's own turns.
+  // once, then the map labels Quackback AI's own turns.
   const [assistantPrincipalId, threadRows] = await Promise.all([
     ensureAssistantPrincipalId(),
     loadConversationThread(conversationId),
@@ -228,14 +201,14 @@ export async function runAssistantTurnForConversation(
   // conversation has at most one active involvement and it is always the most
   // recently created row (openInvolvement only inserts when none is active;
   // every other transition updates in place), so `latest.status` alone says
-  // whether Quinn is engaged ('active') and whether it bowed out ('handed_off').
+  // whether Quackback AI is engaged ('active') and whether it bowed out ('handed_off').
   const revived = await voidAssumedResolutionForConversation(conversationId)
   const latest = revived ?? (await getLatestInvolvement(conversationId))
   const active = latest?.status === 'active' ? latest : null
 
-  // Handoff silence: once Quinn hands a conversation to the team, the team
+  // Handoff silence: once Quackback AI hands a conversation to the team, the team
   // owns it — including the window before a teammate's first reply, which the
-  // message-based silence rule above cannot see. Quinn never re-enters on its
+  // message-based silence rule above cannot see. Quackback AI never re-enters on its
   // own; a workflow step is the explicit re-engagement path and bypasses this.
   if ((opts?.surface ?? 'widget') === 'widget' && latest?.status === 'handed_off') return
 
@@ -292,9 +265,11 @@ export async function runAssistantTurnForConversation(
       )
     if (mirrorScope) publishAgentConversationEvent(event, mirrorScope)
   }
-  // Mirrored into the KV cache on every publish (and cleared when the turn ends, in
-  // the finally below) so a subscriber that connects mid-turn can replay the
-  // current state instead of missing it — see assistant-activity-snapshot.ts.
+  // Mirrored into the KV cache on every publish (and cleared when the turn ends)
+  // so a subscriber that connects mid-turn can replay the current state
+  // instead of missing it — see assistant-activity-snapshot.ts. Writes are
+  // chained so they land in publish order and the clear can wait for them.
+  let snapshotWrites: Promise<void> = Promise.resolve()
   const publishActivity = (status: 'thinking' | 'searching_kb' | 'reviewing_conversation') => {
     const event = {
       kind: 'assistant_activity' as const,
@@ -303,12 +278,27 @@ export async function runAssistantTurnForConversation(
       at: new Date().toISOString(),
     }
     publishTurnSignal(event)
-    void writeActivitySnapshot(conversationId, event)
+    snapshotWrites = snapshotWrites
+      .then(() => writeActivitySnapshot(conversationId, event))
+      .catch((err: unknown) =>
+        log.warn({ err, conversationId }, 'assistant activity snapshot write failed')
+      )
   }
+  // Ends the live trace: drains the signals and the snapshot writes, then
+  // clears the snapshot. It runs BEFORE any terminal message (reply, hand-off,
+  // failure floor) is written, so a subscriber that connects on seeing that
+  // message never replays a stale "Thinking...". Memoized: every exit path
+  // calls it and the clear happens once.
+  let traceEnd: Promise<void> | null = null
+  const endActivityTrace = () =>
+    (traceEnd ??= (async () => {
+      await turnSignals
+      await snapshotWrites
+      await clearActivitySnapshot(conversationId)
+    })())
 
-  // The finally is the single place the snapshot is cleared: every exit —
-  // suppressed, hand-off, answered, or the failure floor below — must leave
-  // no stale trace for a later subscriber to replay.
+  // Every exit — suppressed, hand-off, answered, or the failure floor below —
+  // must leave no stale trace for a later subscriber to replay.
   try {
     const result = await runAssistantTurn({
       messages,
@@ -354,8 +344,9 @@ export async function runAssistantTurnForConversation(
         })
       },
     })
-    // Every streamed signal is out before the reply that replaces them.
-    await turnSignals
+    // Every streamed signal is out, and the trace is cleared, before the
+    // reply that replaces them.
+    await endActivityTrace()
     // Suppressed by the engine's own silence check — nothing to persist. An
     // honest cannot-answer outcome is still a customer-visible terminal reply
     // and must be persisted; it simply must not advance resolution state.
@@ -372,7 +363,7 @@ export async function runAssistantTurnForConversation(
     // A filed proposal ("ask first" write tool) waits on a teammate, so the
     // conversation goes to the team the same way a model-led handoff does.
     // The model's own handoff wins when it chose one (one handoff only), and a
-    // conversation Quinn already handed off (a workflow-step re-engagement) is
+    // conversation Quackback AI already handed off (a workflow-step re-engagement) is
     // left with the team it already has.
     const proposalHandoff =
       result.escalation?.mode !== 'handoff' &&
@@ -380,7 +371,7 @@ export async function runAssistantTurnForConversation(
       latest?.status !== 'handed_off'
     const handsOff = result.escalation?.mode === 'handoff' || proposalHandoff
 
-    // A substantive answer or escalation engages Quinn and needs an
+    // A substantive answer or escalation engages Quackback AI and needs an
     // involvement. A standalone inability reply does not open an involvement
     // that could otherwise sit active forever with no answer clock.
     const involvement =
@@ -418,6 +409,7 @@ export async function runAssistantTurnForConversation(
       closedThisTurn: result.trace.toolCalls.some(
         (call) => call.name === 'end_conversation' && call.outcome === 'executed'
       ),
+      answer: true,
     })
 
     if (result.escalation?.mode === 'handoff') {
@@ -479,7 +471,7 @@ export async function runAssistantTurnForConversation(
     } else {
       log.error({ err, conversationId }, 'assistant turn failed; escalating to a human')
     }
-    await turnSignals
+    await endActivityTrace()
     try {
       await runAssistantFailureFloor(conversationId, assistantPrincipalId)
     } catch (floorErr) {
@@ -489,9 +481,8 @@ export async function runAssistantTurnForConversation(
       throw err
     }
   } finally {
-    // Every exit drains its signals before the snapshot is cleared.
-    await turnSignals
-    await clearActivitySnapshot(conversationId)
+    // The abort path and any early exit end the trace here.
+    await endActivityTrace()
   }
 }
 
@@ -506,7 +497,7 @@ class InternalSourcedReplyError extends Error {
 /**
  * Failure floor: a hard turn failure must not strand the customer with a
  * vanished typing indicator and no reply. There is no model-authored text to
- * persist — and the server never authors words as Quinn — so the honest
+ * persist — and the server never authors words as Quackback AI — so the honest
  * terminal outcome is a human handoff: executeAssistantHandoff opens and
  * routes the conversation, and its system message ("Connecting you to the
  * team") is what the customer sees. Deliberately NOT surface-scoped: a
@@ -579,8 +570,8 @@ async function escalateToHuman(
 }
 
 /**
- * Mirror a submitted CSAT rating onto Quinn's involvement when it was the last
- * handler (the most recent visitor-facing reply was Quinn's). Best-effort: never
+ * Mirror a submitted CSAT rating onto Quackback AI's involvement when it was the last
+ * handler (the most recent visitor-facing reply was Quackback AI's). Best-effort: never
  * throws into the CSAT path.
  */
 export async function attributeCsatIfLastHandler(
@@ -588,7 +579,7 @@ export async function attributeCsatIfLastHandler(
   rating: number
 ): Promise<void> {
   try {
-    // Gate on the involvement first: no involvement means Quinn never engaged,
+    // Gate on the involvement first: no involvement means Quackback AI never engaged,
     // so skip the principal + last-message reads entirely.
     const involvement = await getLatestInvolvement(conversationId)
     if (!involvement) return
@@ -608,7 +599,14 @@ export async function attributeCsatIfLastHandler(
       .orderBy(desc(conversationMessages.createdAt), desc(conversationMessages.id))
       .limit(1)
     if (!last || last.principalId !== assistantPrincipal.id) return
-    await setInvolvementRating(involvement.id, rating)
+    // The rating on file, not the one this call was given: a change from the
+    // emailed link can land before an earlier call's attribution does.
+    const [current] = await db
+      .select({ rating: conversations.csatRating })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .limit(1)
+    await setInvolvementRating(involvement.id, current?.rating ?? rating)
   } catch (err) {
     log.warn({ err }, 'attribute csat to assistant involvement failed')
   }

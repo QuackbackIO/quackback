@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { CopyButton } from '@/components/shared/copy-button'
+import { useCanChangePlan } from '@/lib/client/hooks/use-permission'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { settingsQueries } from '@/lib/client/queries/settings'
 import { addTeamMembersFn } from '@/lib/server/functions/team-people'
@@ -58,7 +59,7 @@ export function InviteTeamSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-[480px]">
-        <header className="border-b px-5 py-4 pr-12">
+        <header className="border-b px-5 py-4 pe-12">
           <SheetTitle>
             <FormattedMessage id="onboarding.live.invite.title" defaultMessage="Invite your team" />
           </SheetTitle>
@@ -71,6 +72,7 @@ export function InviteTeamSheet({
 
 function InviteTeamBody({ onDone }: { onDone: () => void }) {
   const intl = useIntl()
+  const canChangePlan = useCanChangePlan()
   const queryClient = useQueryClient()
   const reasonId = useId()
   const [draft, setDraft] = useState('')
@@ -311,28 +313,30 @@ function InviteTeamBody({ onDone }: { onDone: () => void }) {
                   values={{ used: seats.used, limit: seats.limit }}
                 />
               </span>
-              <Link
-                to="/admin/settings/billing"
-                search={{ checkout: undefined, billing_error: undefined }}
-                className="shrink-0 underline underline-offset-2"
-              >
-                <FormattedMessage
-                  id="onboarding.live.invite.manageSeats"
-                  defaultMessage="Manage seats"
-                />
-              </Link>
+              {canChangePlan ? (
+                <Link
+                  to="/admin/settings/billing"
+                  search={{ checkout: undefined, billing_error: undefined }}
+                  className="shrink-0 underline underline-offset-2"
+                >
+                  <FormattedMessage
+                    id="onboarding.live.invite.comparePlans"
+                    defaultMessage="Compare plans"
+                  />
+                </Link>
+              ) : null}
             </div>
             {overSeats && (
               <p role="alert" className="text-destructive">
                 {seatsLeft === 0 ? (
                   <FormattedMessage
                     id="onboarding.live.invite.noSeatsLeft"
-                    defaultMessage="No seats left. Remove an address or add seats."
+                    defaultMessage="No seats left. Remove an address or upgrade your plan."
                   />
                 ) : (
                   <FormattedMessage
                     id="onboarding.live.invite.overSeats"
-                    defaultMessage="{left, plural, one {# seat left} other {# seats left}}. Remove an address or add seats."
+                    defaultMessage="{left, plural, one {# seat left} other {# seats left}}. Remove an address or upgrade your plan."
                     values={{ left: seatsLeft }}
                   />
                 )}
@@ -355,7 +359,7 @@ function InviteTeamBody({ onDone }: { onDone: () => void }) {
                   ) : r.seatLimit ? (
                     <FormattedMessage
                       id="onboarding.live.invite.noSeat"
-                      defaultMessage="No seat left for {email}. Add seats to invite them."
+                      defaultMessage="No seat left for {email}. Upgrade your plan to invite them."
                       values={{ email: r.email }}
                     />
                   ) : (

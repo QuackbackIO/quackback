@@ -81,6 +81,7 @@ describe('assistantConfigSchema', () => {
             status: false,
           },
           toolRules: {},
+          handoff: true,
         },
         copilot: {
           capabilities: { qa: true },
@@ -279,6 +280,28 @@ describe('assistant configuration normalization', () => {
 
     expect(normalized.agents.agent.knowledge.documents).toBe(true)
     expect(normalized.agents.copilot.knowledge.documents).toBe(true)
+  })
+
+  it('reads a stored config saved before the handoff setting existed as handoff on', () => {
+    const input = validConfig() as unknown as { agents: { agent: Record<string, unknown> } }
+    delete input.agents.agent.handoff
+
+    expect(assistantConfigSchema.parse(input).agents.agent.handoff).toBe(true)
+    expect(normalizeAssistantConfig(input).agents.agent.handoff).toBe(true)
+  })
+
+  it('keeps handoff turned off through normalization', () => {
+    const input = validConfig()
+    input.agents.agent.handoff = false
+
+    expect(normalizeAssistantConfig(input).agents.agent.handoff).toBe(false)
+  })
+
+  it('rejects a non-boolean handoff value', () => {
+    const input = validConfig() as unknown as { agents: { agent: Record<string, unknown> } }
+    input.agents.agent.handoff = 'no'
+
+    expect(() => normalizeAssistantConfig(input)).toThrow()
   })
 
   it('rejects normalized values over every limit rather than truncating them', () => {

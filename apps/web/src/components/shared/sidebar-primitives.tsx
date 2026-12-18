@@ -1,7 +1,8 @@
 'use client'
 
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { useState } from 'react'
-import { CheckIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/solid'
+import { CheckIcon, ChevronUpDownIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/solid'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/shared/utils'
@@ -27,7 +28,7 @@ export function SidebarContainer({ children, className }: SidebarContainerProps)
   return (
     <aside
       className={cn(
-        'hidden lg:block w-72 shrink-0 border-l border-border/30 bg-muted/5',
+        'hidden lg:block w-72 shrink-0 border-s border-border/30 bg-muted/5',
         'animate-in fade-in slide-in-from-bottom-2 duration-300 fill-mode-backwards',
         className
       )}
@@ -43,7 +44,7 @@ export function SidebarContainer({ children, className }: SidebarContainerProps)
  */
 export function SidebarSkeleton() {
   return (
-    <aside className="hidden lg:block w-72 shrink-0 border-l border-border/30 bg-muted/5 p-4 space-y-4">
+    <aside className="hidden lg:block w-72 shrink-0 border-s border-border/30 bg-muted/5 p-4 space-y-4">
       <Skeleton className="h-8 w-full rounded" />
       <Skeleton className="h-8 w-full rounded" />
       <Skeleton className="h-24 w-full rounded" />
@@ -64,8 +65,8 @@ interface SidebarRowProps {
  */
 export function SidebarRow({ icon, label, children, alignTop = false }: SidebarRowProps) {
   return (
-    <div className={cn('flex justify-between', alignTop ? 'items-start' : 'items-center')}>
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+    <div className={cn('flex justify-between gap-3', alignTop ? 'items-start' : 'items-center')}>
+      <div className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
         {icon}
         <span>{label}</span>
       </div>
@@ -85,7 +86,12 @@ export function SidebarDivider() {
  * None label for empty values
  */
 export function SidebarNoneLabel() {
-  return <span className="text-sm italic text-muted-foreground">None</span>
+  const intl = useOptionalIntl()
+  return (
+    <span className="text-sm italic text-muted-foreground">
+      {intl.formatMessage({ id: 'admin.shell.detailSidebar.none', defaultMessage: 'None' })}
+    </span>
+  )
 }
 
 // ============================================================================
@@ -103,13 +109,21 @@ interface StatusSelectProps {
   options: readonly StatusOption[]
   onChange: (value: string) => void
   disabled?: boolean
+  /** Adds an up-down chevron after the label, for places where the picker must read as clickable. */
+  chevron?: boolean
 }
 
 /**
  * Generic status dropdown with colored dot + text pattern.
  * Matches the visual style of StatusDropdown/StatusBadge used in feedback posts.
  */
-export function StatusSelect({ value, options, onChange, disabled = false }: StatusSelectProps) {
+export function StatusSelect({
+  value,
+  options,
+  onChange,
+  disabled = false,
+  chevron = false,
+}: StatusSelectProps) {
   const [open, setOpen] = useState(false)
   const currentOption = options.find((o) => o.value === value)
 
@@ -126,6 +140,9 @@ export function StatusSelect({ value, options, onChange, disabled = false }: Sta
           className={cn(
             'inline-flex items-center gap-1.5 text-xs font-medium text-foreground',
             'cursor-pointer hover:opacity-80 transition-opacity',
+            // The hover fill reaches past the dot and chevron without widening the button.
+            chevron &&
+              'relative isolate h-7 max-w-full whitespace-nowrap before:absolute before:-inset-x-2 before:inset-y-0 before:-z-10 before:rounded-md hover:opacity-100 hover:before:bg-muted',
             disabled && 'opacity-50 cursor-not-allowed'
           )}
         >
@@ -133,7 +150,15 @@ export function StatusSelect({ value, options, onChange, disabled = false }: Sta
             className="size-1.5 shrink-0 rounded-full"
             style={{ backgroundColor: currentOption?.color }}
           />
-          {currentOption?.label}
+          <span dir="auto" className={cn(chevron && 'min-w-0 truncate')}>
+            {currentOption?.label}
+          </span>
+          {chevron && (
+            <ChevronUpDownIcon
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-muted-foreground"
+            />
+          )}
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-44 p-1">
@@ -152,7 +177,9 @@ export function StatusSelect({ value, options, onChange, disabled = false }: Sta
               className="h-2 w-2 rounded-full shrink-0"
               style={{ backgroundColor: option.color }}
             />
-            <span className="flex-1 text-left truncate">{option.label}</span>
+            <span dir="auto" className="flex-1 text-start truncate">
+              {option.label}
+            </span>
             {value === option.value && <CheckIcon className="h-3.5 w-3.5 text-primary shrink-0" />}
           </button>
         ))}
@@ -192,6 +219,7 @@ export function BadgeList<T extends BadgeItem>({
   variant = 'blue',
   renderAddPopover,
 }: BadgeListProps<T>) {
+  const intl = useOptionalIntl()
   const visibleItems = items.slice(0, maxVisible)
   const overflowCount = items.length - maxVisible
 
@@ -208,7 +236,7 @@ export function BadgeList<T extends BadgeItem>({
           type="button"
           onClick={() => onRemove(item.id)}
           className={cn(
-            'group inline-flex items-center gap-0.5 pl-1.5 pr-1 py-0.5',
+            'group inline-flex items-center gap-0.5 ps-1.5 pe-1 py-0.5',
             'rounded-md text-[11px] font-medium border',
             'transition-all duration-150',
             badgeClasses
@@ -223,7 +251,9 @@ export function BadgeList<T extends BadgeItem>({
       )}
       {renderAddPopover?.()}
       {items.length === 0 && !renderAddPopover && (
-        <span className="text-xs text-muted-foreground/60 italic">None</span>
+        <span className="text-xs text-muted-foreground/60 italic">
+          {intl.formatMessage({ id: 'admin.shell.detailSidebar.none', defaultMessage: 'None' })}
+        </span>
       )}
     </div>
   )
@@ -236,6 +266,7 @@ export function AddBadgeButton({
   children: _children,
   ...props
 }: React.ComponentProps<typeof PopoverTrigger>) {
+  const intl = useOptionalIntl()
   return (
     <PopoverTrigger {...props} asChild>
       <button
@@ -250,7 +281,7 @@ export function AddBadgeButton({
         )}
       >
         <PlusIcon className="h-2.5 w-2.5" />
-        Add
+        {intl.formatMessage({ id: 'admin.shell.detailSidebar.add', defaultMessage: 'Add' })}
       </button>
     </PopoverTrigger>
   )
@@ -337,12 +368,16 @@ export function VoteCount({ count }: VoteCountProps) {
  * Remove button for list items
  */
 export function ListItemRemoveButton({ onClick, label }: { onClick: () => void; label?: string }) {
+  const intl = useOptionalIntl()
   return (
     <button
       type="button"
       onClick={onClick}
       className="p-1 rounded hover:bg-muted"
-      aria-label={label || 'Remove'}
+      aria-label={
+        label ||
+        intl.formatMessage({ id: 'admin.shell.detailSidebar.remove', defaultMessage: 'Remove' })
+      }
     >
       <XMarkIcon className="h-3.5 w-3.5 text-muted-foreground" />
     </button>

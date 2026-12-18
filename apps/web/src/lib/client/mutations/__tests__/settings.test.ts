@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const invalidateQueries = vi.fn()
+const refetchQueries = vi.fn()
 const setQueryData = vi.fn()
 const publishPortalCustomisationFn = vi.fn(
   async (_args: { data: Record<string, unknown> }): Promise<Record<string, unknown>> => ({
@@ -16,7 +17,7 @@ vi.mock('@tanstack/react-query', async () => {
   return {
     ...actual,
     useMutation: vi.fn((options: unknown) => options),
-    useQueryClient: vi.fn(() => ({ invalidateQueries, setQueryData })),
+    useQueryClient: vi.fn(() => ({ invalidateQueries, refetchQueries, setQueryData })),
   }
 })
 
@@ -29,6 +30,7 @@ describe('settings config mutations cache invalidation', () => {
     // mutation stays pending until the refetch settles (otherwise a fast
     // navigate-away/back can re-read the still-stale cache via ensureQueryData).
     invalidateQueries.mockResolvedValue(undefined)
+    refetchQueries.mockResolvedValue(undefined)
   })
 
   it('useUpdatePortalConfig.onSuccess awaits invalidation of the portalConfig query', async () => {
@@ -149,5 +151,36 @@ describe('settings config mutations cache invalidation', () => {
       queryKey: ['settings', 'helpCenterConfig'],
     })
     expect(result).toBeInstanceOf(Promise)
+  })
+
+  it('usePublishPortalCustomisation.onSuccess refetches the workspace icon when it publishes one', async () => {
+    const { usePublishPortalCustomisation } = await import('../settings')
+    const mutation = usePublishPortalCustomisation() as unknown as {
+      onSuccess?: (data: unknown, variables: Record<string, unknown>) => unknown
+    }
+
+    await mutation.onSuccess?.(undefined, {
+      before: {},
+      logo: { icon: { key: 'logos/icon.png', faviconKey: 'logos/favicon.png' } },
+    })
+
+    // Settings > General reads the icon from a disabled query, which only a
+    // refetch (not an invalidation) refreshes.
+    expect(refetchQueries).toHaveBeenCalledWith({ queryKey: ['settings', 'logo'] })
+    expect(invalidateQueries).not.toHaveBeenCalledWith({ queryKey: ['settings', 'logo'] })
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['settings', 'headerLogo'] })
+  })
+
+  it('usePublishPortalCustomisation.onSuccess leaves the workspace icon alone when only the header logo changes', async () => {
+    const { usePublishPortalCustomisation } = await import('../settings')
+    const mutation = usePublishPortalCustomisation() as unknown as {
+      onSuccess?: (data: unknown, variables: Record<string, unknown>) => unknown
+    }
+
+    await mutation.onSuccess?.(undefined, { before: {}, logo: { wideKey: 'logos/wide.png' } })
+
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['settings', 'headerLogo'] })
+    expect(invalidateQueries).not.toHaveBeenCalledWith({ queryKey: ['settings', 'logo'] })
+    expect(refetchQueries).not.toHaveBeenCalledWith({ queryKey: ['settings', 'logo'] })
   })
 })

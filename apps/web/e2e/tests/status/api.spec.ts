@@ -10,7 +10,14 @@
 import type { APIRequestContext } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { personApi } from '../../support/server-fns'
-import { apiFor, createKey, expectJson, type Wire } from '../../support/api-client'
+import {
+  apiFor,
+  createKey,
+  createKeys,
+  expectJson,
+  type KeyOptions,
+  type Wire,
+} from '../../support/api-client'
 import { supportEnv } from '../../support/env'
 import {
   createService,
@@ -40,15 +47,21 @@ type Person = 'admin' | 'contributor' | 'noAccess'
 /** The principal of the key keyApi made last (a key acts as its own principal). */
 let lastKeyPrincipal = ''
 
+function keyOptions(
+  people: { people: Record<Person, { email: string }> },
+  who: Person | 'workspace'
+): KeyOptions {
+  return who === 'workspace'
+    ? { creatorEmail: people.people.admin.email, kind: 'workspace' }
+    : { creatorEmail: people.people[who].email, kind: 'personal' }
+}
+
 async function keyApi(
   playwright: Parameters<typeof apiFor>[0],
   people: { people: Record<Person, { email: string }> },
   who: Person | 'workspace'
 ): Promise<APIRequestContext> {
-  const created =
-    who === 'workspace'
-      ? createKey({ creatorEmail: people.people.admin.email, kind: 'workspace' })
-      : createKey({ creatorEmail: people.people[who].email, kind: 'personal' })
+  const created = createKey(keyOptions(people, who))
   lastKeyPrincipal = created.principalId
   const api = await apiFor(playwright, supportEnv().baseUrl, created.key)
   opened.push(api)
@@ -108,6 +121,22 @@ test('STA-X-02 list and get services', { tag: '@core' }, async ({ playwright, pe
       position: expect.any(Number),
       showUptime: true,
       segmentIds: [],
+      // Every service is a monitor; a Contributor (publish, not manage) is
+      // not shown what a checked monitor checks.
+      checkType: 'manual',
+      visibility: 'everyone',
+      publicName: null,
+      paused: false,
+      intervalSeconds: null,
+      publishMode: 'confirm_first',
+      downStatus: 'major_outage',
+      escalationMinutes: 10,
+      slowThresholdMs: null,
+      slowAsDegraded: false,
+      showResponseTime: false,
+      checkSources: null,
+      downQuorum: null,
+      graceSeconds: null,
     })
     expect(list.data.map((c: Wire) => c.id)).not.toContain(gone.id)
   }
@@ -224,6 +253,43 @@ test(
     await expectJson(await contributor.patch(path, { data: { status: 'major_outage' } }), 403)
     await must(admin, 'deleteStatusComponentFn', { id: svc.id })
     await expectJson(await api.patch(path, { data: { status: 'major_outage' } }), 404)
+  }
+)
+
+test(
+  'STA-X-05b a rejected monitor edit leaves its original details and check intact',
+  { tag: '@core' },
+  async ({ playwright, people, marker }) => {
+    const api = await keyApi(playwright, people, 'admin')
+    const name = `${marker} Backup`
+    const svc = await createService(admin, name)
+    const path = `/api/v1/status/monitors/${svc.id}`
+    const heartbeat = { checkType: 'heartbeat', intervalSeconds: 60, graceSeconds: 60 }
+    const read = async () => (await expectJson<Wire>(await api.get(path), 200)).data
+    try {
+      await expectJson(await api.patch(path, { data: { name: 'Renamed', paused: true } }), 400)
+      expect(await read()).toMatchObject({ name, checkType: 'manual', paused: false })
+
+      const conflict = await expectJson<Wire>(
+        await api.patch(path, { data: { ...heartbeat, status: 'partial_outage' } }),
+        409
+      )
+      expect(conflict.error.code).toBe('MONITOR_CONTROLLED')
+      expect(await read()).toMatchObject({ name, checkType: 'manual', status: 'operational' })
+
+      const changed = await expectJson<Wire>(
+        await api.patch(path, { data: { ...heartbeat, paused: true } }),
+        200
+      )
+      expect(changed.data).toMatchObject({ checkType: 'heartbeat', paused: true })
+      expect(changed.data.pingUrl).toBeTruthy()
+      await expectJson(await api.patch(path, { data: { checkType: 'manual', paused: false } }), 400)
+      const saved = await read()
+      expect(saved).toMatchObject({ name, checkType: 'heartbeat', paused: true })
+      expect(saved.pingUrl).toBeUndefined()
+    } finally {
+      await must(admin, 'deleteStatusComponentFn', { id: svc.id })
+    }
   }
 )
 
@@ -579,8 +645,14 @@ test(
     }
     const made: string[] = []
     try {
-      for (const who of ['noAccess', 'contributor', 'admin', 'workspace'] as const) {
-        const api = await keyApi(playwright, people, who)
+      const actors = ['noAccess', 'contributor', 'admin', 'workspace'] as const
+      const keys = createKeys([
+        ...actors.map((who) => keyOptions(people, who)),
+        { ...keyOptions(people, 'admin'), scopes: ['read:feedback'] },
+      ])
+      for (const [index, who] of actors.entries()) {
+        const api = await apiFor(playwright, supportEnv().baseUrl, keys[index].key)
+        opened.push(api)
         // The public snapshot needs only read:feedback; services and incidents
         // (segment ids, audit fields) also need status_page.publish or manage.
         expect((await api.get('/api/v1/status/summary')).status(), `${who} summary`).toBe(200)
@@ -619,12 +691,7 @@ test(
         }
       }
       // A key scoped to reading feedback cannot write status.
-      const scoped = createKey({
-        creatorEmail: people.people.admin.email,
-        kind: 'personal',
-        scopes: ['read:feedback'],
-      }).key
-      const scopedApi = await apiFor(playwright, supportEnv().baseUrl, scoped)
+      const scopedApi = await apiFor(playwright, supportEnv().baseUrl, keys[actors.length].key)
       opened.push(scopedApi)
       expect(
         (await scopedApi.post('/api/v1/status/incidents', { data: incidentBody })).status()

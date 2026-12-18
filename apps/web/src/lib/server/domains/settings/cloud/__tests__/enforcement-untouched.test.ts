@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { OSS_TIER_LIMITS, type TierFeatureFlags } from '../../tier-limits.types'
 import { mergeTierLimits } from '../../tier-limits.service'
 import { ENTITLEMENTS, ENTITLEMENT_KEYS } from '../cloud.types'
+import { ENTITLEMENT_CHOKEPOINTS } from '../entitlement-chokepoints'
 
 describe('the numeric default path is unchanged', () => {
   it('an install with no tier-limits row still gets the identical OSS object', () => {
@@ -41,7 +42,7 @@ describe('the catalogue stays honest about its overlap with tier features', () =
 
   it('every entitlement documents where its gate sits', () => {
     for (const key of ENTITLEMENT_KEYS) {
-      expect(ENTITLEMENTS[key].chokepoint.length).toBeGreaterThan(0)
+      expect(ENTITLEMENT_CHOKEPOINTS[key].length).toBeGreaterThan(0)
       expect(ENTITLEMENTS[key].friendly.length).toBeGreaterThan(0)
     }
   })

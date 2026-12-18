@@ -14,7 +14,8 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }))
 
-import { HomeFirstWin, HomePlanDone } from '../home-first-win'
+import type { LaunchModule } from '@/lib/shared/launch-tabs'
+import { HomeFirstWin } from '../home-first-win'
 
 afterEach(cleanup)
 
@@ -29,10 +30,10 @@ const idea: FirstWinSummary = {
   href: '/admin/feedback?post=post_1',
 }
 
-function show(summary: FirstWinSummary | null) {
+function show(summary: FirstWinSummary | null, module: LaunchModule = 'feedback') {
   return render(
     <IntlProvider locale="en" messages={en}>
-      <HomeFirstWin summary={summary} pending={false} onDismiss={() => {}} />
+      <HomeFirstWin summary={summary} module={module} pending={false} onDismiss={() => {}} />
     </IntlProvider>
   )
 }
@@ -71,19 +72,55 @@ describe('the first win', () => {
     expect(screen.getByRole('region')).toHaveTextContent('An anonymous visitor')
   })
 
+  it('keeps what the customer wrote in its own direction, apart from our copy', () => {
+    show({ ...idea, name: 'Wild Otter', domain: 'acme.example', visitor: false, votes: 0 })
+    const card = screen.getByRole('region')
+    expect(within(card).getByText('Wild Otter').closest('[dir="auto"]')).not.toBeNull()
+    expect(within(card).getByText('acme.example').closest('[dir="auto"]')).not.toBeNull()
+    expect(within(card).getByText('Export ideas to CSV').closest('[dir="auto"]')).not.toBeNull()
+    // The sentence around them is ours, in the page's direction.
+    expect(within(card).getByText(/from/).closest('[dir="auto"]')).toBeNull()
+  })
+
   it('says what the goal reached, for each kind of first win', () => {
     const titles: Array<[FirstWinSummary['kind'], string]> = [
       ['vote', 'Your first customer vote is in'],
       ['teamIdea', 'Your team’s first post is in'],
-      ['conversation', 'Your first conversation'],
-      ['helpful', 'A customer found your article helpful'],
-      ['subscriber', 'Your first subscriber'],
+      ['conversation', 'A customer started your first conversation'],
+      ['helpful', 'Your first helpful vote on an article'],
+      ['subscriber', 'Your status page has its first subscriber'],
     ]
     for (const [kind, title] of titles) {
       show({ ...idea, kind })
       expect(screen.getByRole('heading', { name: title })).toBeTruthy()
       cleanup()
     }
+  })
+
+  it('names the module even when the record behind the win is gone', () => {
+    const titles: Array<[LaunchModule, string]> = [
+      ['feedback', 'Your feedback board has its first post or vote'],
+      ['support', 'A customer started your first conversation'],
+      ['helpCenter', 'Your first helpful vote on an article'],
+      ['status', 'Your status page has its first subscriber'],
+    ]
+    for (const [module, title] of titles) {
+      show(null, module)
+      expect(screen.getByRole('heading', { name: title })).toBeTruthy()
+      cleanup()
+    }
+  })
+
+  it('says a voter voted and a reader was helped, so neither reads as the author', () => {
+    show({ ...idea, kind: 'vote', votes: 3 })
+    expect(screen.getByRole('region')).toHaveTextContent(
+      'Ana Silva from northwind.example voted for this post · 3 votes'
+    )
+    cleanup()
+    show({ ...idea, kind: 'helpful', name: null, domain: null, visitor: true, votes: undefined })
+    expect(screen.getByRole('region')).toHaveTextContent(
+      'An anonymous visitor found this article helpful'
+    )
   })
 
   it('links a help center win to the article that helped', () => {
@@ -98,26 +135,9 @@ describe('the first win', () => {
       href: '/admin/help-center?article=article_1',
     })
     expect(screen.getByRole('region')).toHaveTextContent('How do I reset my password?')
-    expect(screen.getByRole('link', { name: 'See article' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'View article' })).toHaveAttribute(
       'href',
       '/admin/help-center?article=article_1'
     )
-  })
-})
-
-describe('the finished plan', () => {
-  it('stays as one quiet row that leads to the optional steps', () => {
-    render(
-      <IntlProvider locale="en" messages={en}>
-        <HomePlanDone optional={3} />
-      </IntlProvider>
-    )
-    const row = screen.getByRole('region', { name: 'Launch plan done.' })
-    expect(row).toHaveTextContent('Launch plan done. 3 optional steps')
-    expect(within(row).getByRole('link', { name: '3 optional steps' })).toHaveAttribute(
-      'href',
-      '/admin/getting-started'
-    )
-    expect(within(row).getByRole('heading')).toHaveAttribute('tabindex', '-1')
   })
 })

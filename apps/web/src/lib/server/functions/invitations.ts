@@ -140,6 +140,9 @@ const acceptInvitationSchema = z.object({
  * The claim and its principal/user side effects then commit atomically in one
  * transaction, so a failure rolls the claim back rather than resetting it by hand.
  *
+ * A session whose email is not verified is refused with a returned value
+ * (`ok: false`), the same rule the portal invite accept applies.
+ *
  * Note: Uses createServerFn directly instead of withAuth because this needs to be
  * accessible to newly authenticated users who may not yet have a member record.
  */
@@ -187,6 +190,17 @@ export const acceptInvitationFn = createServerFn({ method: 'POST' })
         'INVITATION_ALREADY_ACCEPTED',
         'This invitation has already been accepted'
       )
+    }
+
+    // Accepting takes proof of the invited mailbox, and a session's matching
+    // address alone is not that proof. The emailed link verifies the address
+    // as it signs the person in, so a session that is not verified did not
+    // come through it. Returned as a value, before any write, so the page can
+    // say what to do. It sits after the accepted check so a returning
+    // teammate still reads the accepted state.
+    if (!session.user.emailVerified) {
+      log.warn({ invitation_id: invitationId }, 'accept invitation: email not verified')
+      return { ok: false as const, code: 'EMAIL_NOT_VERIFIED' as const }
     }
 
     const isExpired = inv.status === 'expired' || new Date(inv.expiresAt) < new Date()
@@ -384,7 +398,7 @@ export const acceptInvitationFn = createServerFn({ method: 'POST' })
     }
 
     log.info({ invitation_id: invitationId }, 'accept invitation: accepted')
-    return { invitationId: invitationId as InviteId }
+    return { ok: true as const, invitationId: invitationId as InviteId }
   })
 
 /**

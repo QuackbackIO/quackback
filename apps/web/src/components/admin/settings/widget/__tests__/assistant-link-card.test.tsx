@@ -33,7 +33,7 @@ describe('AssistantLinkCard', () => {
   it('is a row named AI agent that links to AI & Automation', () => {
     renderCard({ enabled: true })
     const row = document.querySelector('[data-slot="settings-list-row"]') as HTMLElement
-    expect(row.getAttribute('href')).toBe('/admin/settings/agent')
+    expect(row.getAttribute('href')).toBe('/admin/settings/ai/setup')
     expect(row).toHaveTextContent('AI agent')
     expect(screen.queryByText('Assistant')).toBeNull()
     expect(screen.queryByText(/assistant off/i)).toBeNull()

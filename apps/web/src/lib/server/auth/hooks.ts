@@ -35,6 +35,7 @@ import { AUTH_BLOCK_MESSAGES } from './redirect-errors'
 import { handleRefreshGraceHeal } from './refresh-grace'
 import { isTwoFactorPendingSession, TWO_FACTOR_PENDING_ALLOWLIST } from './two-factor-pending'
 import { captureCountryFromHeaders } from './country-capture'
+import { handleDetectedLocaleCapture } from './locale-capture'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import { getClientIp } from '@/lib/server/domains/api/rate-limit'
 import {
@@ -58,10 +59,11 @@ import {
 } from './signin-device-cookie'
 import { getBaseUrl } from '@/lib/server/config'
 import { isSyntheticAnonEmail } from '@/lib/shared/anonymous-email'
+import { isSafeCallbackUrl } from '@/lib/shared/routing'
 import { readSsoClaims, readSsoClaimsWithProvenance, type ClaimRead } from './read-sso-claims'
 import { applyClaimAttributesAfter } from './apply-claim-attributes'
 import type { ResolvedProfile } from './resolved-claims-stash'
-import { profileSyncEnabled } from '@/lib/shared/oidc-claim-mapping'
+import { isNegativeClaim, profileSyncEnabled } from '@/lib/shared/oidc-claim-mapping'
 import { forgetRequestIdentity } from './request-session'
 import { logger } from '@/lib/server/logger'
 
@@ -145,10 +147,10 @@ export function inferProvider(ctx: {
  * post-session and revokes if the resulting principal/provider fails
  * the policy.
  *
- * `/sign-in/social` is included because Better-Auth's idToken-direct
- * flow (`POST /sign-in/social` with `idToken` in body) creates a
- * session synchronously without going through `/callback/:id` — Layer
- * B can't see the email pre-session, so Layer C is the only gate.
+ * `/sign-in/social` is included because the library can create a session
+ * there directly, from an ID token in the body, without going through
+ * `/callback/:id`. That form is refused in `hooks.before`
+ * ({@link handleIdTokenBodyGate}); this entry keeps Layer C behind it.
  */
 export const SESSION_CREATING_CALLBACK_PATHS = new Set<string>([
   '/callback/:id',
@@ -435,6 +437,32 @@ export async function handleSignInPreCheck(ctx: {
   }
 }
 
+/** Paths whose body may carry an ID token in place of the redirect flow. */
+const ID_TOKEN_BODY_PATHS = new Set<string>(['/sign-in/social', '/link-social'])
+
+/**
+ * Provider sign-in and linking go through the redirect flow only.
+ *
+ * The library also accepts an ID token posted straight to these endpoints and
+ * signs in, or links, from it. Nothing in this app uses that form: every
+ * provider sign-in starts with a redirect and completes on the provider's
+ * callback, which is where this app's sign-in rules run. A body carrying an
+ * ID token is answered the way the library answers a provider that does not
+ * take one, for every provider, before the library reads it.
+ */
+export function handleIdTokenBodyGate(ctx: {
+  path?: string
+  body?: Record<string, unknown>
+}): void {
+  if (!ID_TOKEN_BODY_PATHS.has(ctx.path ?? '')) return
+  const idToken = ctx.body?.idToken
+  if (idToken === undefined || idToken === null) return
+  throw new APIError('NOT_FOUND', {
+    code: 'ID_TOKEN_NOT_SUPPORTED',
+    message: 'Sign in with this provider through the sign-in page.',
+  })
+}
+
 /**
  * The "Email magic link" method at `/magic-link/verify`, for the links it
  * governs.
@@ -465,6 +493,168 @@ export async function handleMagicLinkVerifyGate(ctx: {
   )
   if (!result.allowed) {
     throw ctx.redirect(`/?auth=signin&error=${result.error ?? 'magic_link_method_not_allowed'}`)
+  }
+}
+
+/** The parts of the auth context the magic-link gates read and write through. */
+type MagicLinkGateContext = {
+  internalAdapter?: {
+    findVerificationValue?: (
+      identifier: string
+    ) => Promise<{ value?: unknown; expiresAt?: unknown } | null>
+    createUser?: (
+      user: { email: string; emailVerified: boolean; name: string },
+      source: { method: 'magic-link' }
+    ) => Promise<unknown>
+  }
+}
+
+/**
+ * The address a magic-link token signs in and whether the link is still live,
+ * read without consuming the link. Null when the row is gone or unreadable:
+ * the endpoint reports those itself.
+ */
+async function magicLinkTokenEmail(
+  ctx: { context?: MagicLinkGateContext },
+  token: string
+): Promise<{ email: string; live: boolean } | null> {
+  const { magicLinkIdentifier } = await import('./magic-link-mint')
+  const row = await ctx.context?.internalAdapter?.findVerificationValue?.(
+    magicLinkIdentifier(token)
+  )
+  if (typeof row?.value !== 'string') return null
+  try {
+    const email = (JSON.parse(row.value) as { email?: unknown } | null)?.email
+    if (typeof email !== 'string' || !email) return null
+    // A row read back from a cache carries its expiry as a string.
+    const expiresAt =
+      row.expiresAt instanceof Date || typeof row.expiresAt === 'string'
+        ? new Date(row.expiresAt).getTime()
+        : Number.NaN
+    return { email: email.trim().toLowerCase(), live: expiresAt > Date.now() }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * "Require SSO" at `/magic-link/verify`.
+ *
+ * The send side refuses an address at a domain that requires SSO, but a link
+ * can reach such an address another way: an invitation, or a link mailed
+ * before the domain was set to require SSO. The address travels in the link's
+ * verification row, so it is read from there and held to the same rule as
+ * every other email path (`isHardBound`, with its owner-scoped fail-open). The
+ * row is left in place and expires on its own.
+ *
+ * A refused link lands on the sign-in form with the link's destination
+ * carried, so an invited person who signs in with their provider arrives at
+ * the invitation they were sent.
+ *
+ * Recovery-code links pass (`isRecoveryToken`): they are the way in when the
+ * provider is unavailable.
+ *
+ * A refused link still opens the account of an invited teammate who has none
+ * ({@link openInvitedAccount}), so the provider has an account to sign in to.
+ */
+export async function handleMagicLinkVerifySsoGate(ctx: {
+  path?: string
+  query?: Record<string, unknown>
+  context?: MagicLinkGateContext
+  redirect: (url: string) => Error
+}): Promise<void> {
+  if (ctx.path !== '/magic-link/verify') return
+  const token = ctx.query?.token
+  if (typeof token !== 'string' || !token) return
+  const { isRecoveryToken } = await import('./magic-link-mint')
+  if (isRecoveryToken(token)) return
+
+  const { loadSsoDomains } = await import('./sso-managed-email')
+  const { providers, registered } = await loadSsoDomains()
+  // No domain requires SSO: nothing to hold the address to, so skip the read.
+  if (!providers.some((p) => p.domains.some((d) => d.enforced === true))) return
+
+  const link = await magicLinkTokenEmail(ctx, token)
+  if (!link) return
+  const { isHardBound } = await import('./auth-restrictions')
+  if (!isHardBound('magic-link', link.email, providers, registered)) return
+
+  if (link.live) await openInvitedAccount(ctx, link.email)
+
+  const params = new URLSearchParams({ auth: 'signin' })
+  const destination = sameSitePath(ctx.query?.callbackURL)
+  if (destination) params.set('callbackUrl', destination)
+  params.set('error', 'verified_domain_requires_sso')
+  throw ctx.redirect(`/?${params.toString()}`)
+}
+
+/**
+ * The account of an invited teammate who has none, at a domain that requires
+ * SSO.
+ *
+ * An invitation link opens the invitee's account when it signs them in. Here
+ * the link is refused, and the domain's provider may be set not to create
+ * accounts, which would leave the invitee with no way in. So the refused link
+ * opens the account itself, with no session and nothing to sign in with: its
+ * address is unverified and every email and password path is refused for it.
+ * The domain's provider is the only way in. Its first sign-in vouches for the
+ * account (`vouchForEnforcedAddress`) and the provider is linked to it.
+ *
+ * Only for a link that is still live, and an address that a pending team
+ * invitation names. The account goes through the same creation path, with the
+ * same checks, as one the link would have opened by signing in. A refusal or
+ * failure there leaves the link refused as it would have been.
+ */
+async function openInvitedAccount(
+  ctx: { context?: MagicLinkGateContext },
+  email: string
+): Promise<void> {
+  const createUser = ctx.context?.internalAdapter?.createUser
+  if (!createUser) return
+  const { db, user, invitation, and, eq, gt, sql } = await import('@/lib/server/db')
+  const existing = await db.query.user.findFirst({
+    where: sql`lower(${user.email}) = ${email}`,
+    columns: { id: true },
+  })
+  if (existing) return
+  const invited = await db.query.invitation.findFirst({
+    where: and(
+      sql`lower(${invitation.email}) = ${email}`,
+      eq(invitation.kind, 'team'),
+      eq(invitation.status, 'pending'),
+      gt(invitation.expiresAt, new Date())
+    ),
+    columns: { id: true, name: true },
+  })
+  if (!invited) return
+  try {
+    // Resolves to nothing when the creation checks refuse the account.
+    const created = await createUser(
+      { email, emailVerified: false, name: invited.name?.trim() ?? '' },
+      { method: 'magic-link' }
+    )
+    if (created) {
+      log.info({ invitation_id: invited.id }, 'opened account for invited teammate ahead of sso')
+    }
+  } catch (error) {
+    log.warn({ err: error, invitation_id: invited.id }, 'could not open invited account')
+  }
+}
+
+/**
+ * The path a link's `callbackURL` names, when it is safe to carry onto the
+ * sign-in form. The links this app mints carry an absolute URL, so only its
+ * path, query and hash are kept and the host is dropped.
+ */
+function sameSitePath(callbackURL: unknown): string | null {
+  if (typeof callbackURL !== 'string' || !callbackURL) return null
+  if (isSafeCallbackUrl(callbackURL)) return callbackURL
+  try {
+    const url = new URL(callbackURL)
+    const path = `${url.pathname}${url.search}${url.hash}`
+    return isSafeCallbackUrl(path) ? path : null
+  } catch {
+    return null
   }
 }
 
@@ -610,8 +800,10 @@ export const hooksBefore = createAuthMiddleware(async (ctx) => {
   // sign-in pre-check only touches sign-in/OTP paths. Widget-session
   // allowlist covers every Better Auth HTTP path.
   await handleRefreshGraceHeal(ctx)
+  handleIdTokenBodyGate(ctx as Parameters<typeof handleIdTokenBodyGate>[0])
   await handleSignInPreCheck(ctx as Parameters<typeof handleSignInPreCheck>[0])
   await handleMagicLinkVerifyGate(ctx as Parameters<typeof handleMagicLinkVerifyGate>[0])
+  await handleMagicLinkVerifySsoGate(ctx as Parameters<typeof handleMagicLinkVerifySsoGate>[0])
   await handleWidgetAccountMutationGate(ctx)
   // Provider sign-in asked for on a section host runs on the primary domain,
   // where its callback and state cookie live (section-sign-in.ts). Last, so
@@ -689,7 +881,10 @@ export async function handleSsoCallbackAfter(
   registeredOidcIds: Set<string>,
   /** Identity providers + their verified domains (from listIdentityProviders).
    *  Used to resolve the callback provider for the H8 promotion gate. */
-  providers: readonly ProviderWithDomains[]
+  providers: readonly ProviderWithDomains[],
+  /** The provider said this sign-in's address is not verified
+   *  ({@link providerDisavowsEmail}). Such a sign-in is never promoted. */
+  emailDisavowed = false
 ): Promise<void> {
   const providerId = oidcCallbackProviderId(ctx)
   if (!providerId || !isRegisteredOidcProvider(providerId, registeredOidcIds)) return
@@ -701,7 +896,7 @@ export async function handleSsoCallbackAfter(
   // the lock window. Eligible only when the email is at one of THIS provider's
   // verified domains — a button-only provider yields `false`.
   const callbackProvider = providers.find((p) => p.registrationId === providerId)
-  const eligibleForBootstrap = shouldBootstrapPromote(email, callbackProvider)
+  const eligibleForBootstrap = !emailDisavowed && shouldBootstrapPromote(email, callbackProvider)
 
   const { db } = await import('@/lib/server/db')
   const { bootstrapAdminLock, findHumanAdmin, isOpenToBootstrapClaim } =
@@ -765,6 +960,26 @@ export async function handleSsoCallbackAfter(
     const { cacheDel } = await import('@/lib/server/cache')
     await cacheDel(...bootstrapCacheKeys)
   }
+}
+
+/**
+ * Whether the provider said this sign-in's address is not verified.
+ *
+ * A role that comes from the provider (a mapped role, the default role, the
+ * first admin) rests on the provider's word about who signed in. A provider
+ * that says the address is unverified is not giving that word, so such a
+ * sign-in changes no role: it grants none and takes none away, sync included.
+ *
+ * Only an explicit "not verified" counts. Many providers never send
+ * `email_verified`, and their sign-ins are treated as they always were.
+ *
+ * Claims the resolver validated in this request carry its own answer, which
+ * follows the source the address came from. Claims read back from the stored
+ * ID token carry the raw claim.
+ */
+export function providerDisavowsEmail(read: ClaimRead): boolean {
+  if (read.fresh) return read.profile?.emailAssertedUnverified === true
+  return isNegativeClaim(read.claims.email_verified)
 }
 
 /**
@@ -839,7 +1054,10 @@ export async function handleAutoProvisionAfter(
   /** OIDC provider ids registered right now (from getRegisteredOidcProviderIds). */
   registeredOidcIds: Set<string>,
   /** Shared per-callback claim reader. Omitted, falls back to `readSsoClaims`. */
-  readClaims?: () => Promise<ClaimRead>
+  readClaims?: () => Promise<ClaimRead>,
+  /** The provider said this sign-in's address is not verified
+   *  ({@link providerDisavowsEmail}). Such a sign-in changes no role. */
+  emailDisavowed = false
 ): Promise<void> {
   const providerId = oidcCallbackProviderId(ctx)
   if (!providerId || !isRegisteredOidcProvider(providerId, registeredOidcIds)) return
@@ -852,6 +1070,8 @@ export async function handleAutoProvisionAfter(
   const provider = providers.find((p) => p.registrationId === providerId)
   if (!provider) return
   if (!provider.autoCreateUsers) return
+  // Before any role is read or written, so an existing role stays as it is.
+  if (emailDisavowed) return
 
   const { db, principal: principalTable, user: userTable, eq } = await import('@/lib/server/db')
   const { setPrincipalRole, ensurePrincipalForUser } =
@@ -1267,6 +1487,11 @@ async function refreshSsoProfile(
       return
     }
     log.info({ user_id: userId, provider_id: providerId, fields }, 'refreshed sso profile')
+    if (changes.name !== undefined) {
+      const { reevaluateSegmentsForPerson } =
+        await import('@/lib/server/domains/segments/segment-person-change')
+      await reevaluateSegmentsForPerson({ userId }, ['name'], 'sso_profile')
+    }
   }
 
   // Unknown state is left alone rather than overwritten.
@@ -1863,6 +2088,9 @@ export async function handleNewDeviceNotification(
       to
         ? sendNewSignInEmail({
             to,
+            i18n: await (
+              await import('@/lib/server/email/email-locale')
+            ).recipientEmailLocale({ userId }, { skipDetected: true }),
             workspaceName: workspace?.name,
             occurredAt,
             ipAddress: ip,
@@ -1870,7 +2098,6 @@ export async function handleNewDeviceNotification(
             location,
             settingsUrl: ssoEnforced ? undefined : settingsUrl,
             ssoEnforced,
-            logoUrl: workspace?.brandingData?.logoUrl ?? undefined,
           })
         : Promise.resolve(),
       recordAuditEvent({
@@ -1951,6 +2178,9 @@ export async function handleCountryCapture(ctx: {
       .update(userTable)
       .set({ country })
       .where(eq(userTable.id, userId as UserId))
+    const { reevaluateSegmentsForPerson } =
+      await import('@/lib/server/domains/segments/segment-person-change')
+    await reevaluateSegmentsForPerson({ userId: userId as UserId }, ['country'], 'country_capture')
   } catch (error) {
     log.error({ err: error }, 'country capture failed')
   }
@@ -2061,17 +2291,6 @@ export const hooksAfter = createAuthMiddleware(async (ctx) => {
     registeredOidcIds = await getRegisteredOidcProviderIds(providers)
   }
 
-  await handleSsoCallbackAfter(
-    ctx as Parameters<typeof handleSsoCallbackAfter>[0],
-    registeredOidcIds,
-    providers
-  )
-
-  // One settings fetch shared across all helpers below so we don't
-  // make 2-3 sequential cache round-trips per sign-in.
-  const { getWorkspaceSettings } = await import('@/lib/server/domains/settings/settings.service')
-  const workspace = await getWorkspaceSettings()
-
   // One claim read per callback. The stash is take-once, so role
   // provisioning, the profile refresh and attribute writes must share the
   // result rather than each calling `takeResolvedClaims`.
@@ -2091,11 +2310,45 @@ export const hooksAfter = createAuthMiddleware(async (ctx) => {
         }
       : undefined
 
+  // Asked once, for both role paths below. Only a registered provider's
+  // sign-in can change a role, so nothing else is read for.
+  let emailDisavowed = false
+  if (
+    readClaims &&
+    callbackProviderId !== null &&
+    isRegisteredOidcProvider(callbackProviderId, registeredOidcIds)
+  ) {
+    emailDisavowed = providerDisavowsEmail(await readClaims())
+    if (emailDisavowed) {
+      log.warn(
+        {
+          code: 'sso_role_email_unverified',
+          user_id: callbackUserId,
+          provider_id: callbackProviderId,
+        },
+        'provider says the address is unverified; this sign-in changes no role'
+      )
+    }
+  }
+
+  await handleSsoCallbackAfter(
+    ctx as Parameters<typeof handleSsoCallbackAfter>[0],
+    registeredOidcIds,
+    providers,
+    emailDisavowed
+  )
+
+  // One settings fetch shared across all helpers below so we don't
+  // make 2-3 sequential cache round-trips per sign-in.
+  const { getWorkspaceSettings } = await import('@/lib/server/domains/settings/settings.service')
+  const workspace = await getWorkspaceSettings()
+
   await handleAutoProvisionAfter(
     ctx as Parameters<typeof handleAutoProvisionAfter>[0],
     providers,
     registeredOidcIds,
-    readClaims
+    readClaims,
+    emailDisavowed
   )
   await handleCallbackPolicyCleanup(
     ctx as Parameters<typeof handleCallbackPolicyCleanup>[0],
@@ -2143,6 +2396,12 @@ export const hooksAfter = createAuthMiddleware(async (ctx) => {
   await handleSignInSuccessAudit(ctx as Parameters<typeof handleSignInSuccessAudit>[0])
   // Geo-IP country from CDN headers; written best-effort, never blocks.
   await handleCountryCapture(ctx as Parameters<typeof handleCountryCapture>[0])
+  // The browser's language, for emails; separate from the country so a
+  // request without a geo header still records it.
+  await handleDetectedLocaleCapture(
+    ctx as Parameters<typeof handleDetectedLocaleCapture>[0],
+    getRequestHeaders
+  )
   // Fires only on a real sign-in path when an additional device is unseen.
   await handleNewDeviceNotification(
     ctx as Parameters<typeof handleNewDeviceNotification>[0],

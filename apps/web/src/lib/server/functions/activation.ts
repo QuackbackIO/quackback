@@ -214,6 +214,24 @@ export const markStatusLinkCopiedFn = createServerFn({ method: 'POST' }).handler
   return value
 })
 
+/** Record the first time someone copied the help center link: the help center's share step. */
+export const markHelpCenterLinkCopiedFn = createServerFn({ method: 'POST' }).handler(async () => {
+  await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
+  const { value } = await mutateSetupStateAtomic(async (current) => {
+    const copiedAt =
+      current.activationMilestones?.helpCenterLinkCopiedAt ?? new Date().toISOString()
+    return {
+      state: {
+        ...current,
+        activationMilestones: { ...current.activationMilestones, helpCenterLinkCopiedAt: copiedAt },
+      },
+      value: { copiedAt },
+    }
+  })
+  log.info({ copied_at: value.copiedAt }, 'help center link copied')
+  return value
+})
+
 export const acknowledgeActivationHandoffFn = createServerFn({ method: 'POST' }).handler(
   async () => {
     await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })

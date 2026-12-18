@@ -1,14 +1,14 @@
 /**
- * Changelog grounding source for Quinn (Quinn Phase 4).
+ * Changelog grounding source for Quackback AI.
  *
  * A `KnowledgeSource` (see `./retrieval-sources`) over `changelog_entries`:
  * retrieval with the same audience-scoped hybrid shape as `posts-retrieval.ts`
  * — semantic (pgvector cosine over `changelogEntries.embedding`) blended with
  * a keyword arm when a query embedding is available, keyword-only otherwise.
- * Entries are embedded on publish/edit by `changelog-embedding.service.ts`;
- * `changelog_entries` has no tsvector column, so the keyword arm is an ILIKE
- * over title/content rather than a ts_rank (the one shape difference from
- * posts).
+ * Entries are embedded on publish/edit by `changelog-embedding.service.ts`.
+ * The keyword arm is word search (`./keyword-search`): an entry containing
+ * any of the question's words in its title or content, scored by how many it
+ * contains, over the `'simple'` GIN expression index (0336).
  *
  * THE VISIBILITY CEILING: a `public` ceiling (the Agent) sees PUBLISHED
  * entries only — the customer-facing changelog — cited with a public
@@ -18,14 +18,17 @@
  * Registered per the agent's config-v3 knowledge toggles (see
  * `resolveKnowledgeSources`); per-agent toggles arrive in Phase 3.
  */
+import { nativePassageSearch } from './native-passage-search'
 import { db, changelogEntries, and, isNull, sql } from '@/lib/server/db'
+import type { SQL } from 'drizzle-orm'
 import { isChangelogOpenToAnonymous } from '@/lib/server/domains/changelog/changelog.audience'
 import { categoryGateCondition } from '@/lib/server/domains/changelog/changelog-category.service'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import type { ContentAudience } from './audience'
+import { keywordMatch, keywordScore, keywordSearch, type KeywordSearch } from './keyword-search'
 import {
-  KNOWLEDGE_SNIPPET_CHARS,
+  KNOWLEDGE_PASSAGE_CHARS,
   type KnowledgeSource,
   type RetrievedItem,
 } from './retrieval-sources'
@@ -83,6 +86,22 @@ export function changelogVisibilityConditions(ceiling: ContentAudience) {
   return base
 }
 
+/**
+ * The entry's words, written exactly as `changelog_entries_simple_fts_idx`
+ * (0336) so the index answers the match. The content is capped there so a
+ * huge entry cannot pass the tsvector size limit.
+ */
+const entryWords = () => sql`to_tsvector('simple', ${entryText()})`
+
+/** The entry's text, capped as in `entryWords`, for substring words. */
+const entryText = () =>
+  sql`${changelogEntries.title} || ' ' || left(${changelogEntries.content}, 100000)`
+
+/** An entry matches the keyword arm: any word (from the index), then a score above 0. */
+function keywordHit(search: KeywordSearch | null, keyword: SQL): SQL {
+  return sql`(${keywordMatch(search, entryWords(), entryText())} AND ${keyword} > 0)`
+}
+
 /** Select the entry content pre-trimmed to the context budget. */
 const trimmedContent = () =>
   sql<string>`left(${changelogEntries.content}, ${CHANGELOG_CONTEXT_CHARS})`
@@ -121,32 +140,35 @@ interface ChangelogRow {
 
 /**
  * Hybrid retrieval: an entry matches on a keyword hit OR a semantic hit above
- * the floor, ranked by the weighted blend. The keyword arm is a case-
- * insensitive substring match over title+content (no tsvector on this table),
- * scored 1 when it matches so the blend still rewards a lexical hit.
+ * the floor, ranked by the weighted blend. Both arms are 0..1: the keyword
+ * arm is the share of the question's words the entry contains.
  */
 async function hybridQuery(
-  query: string,
+  search: KeywordSearch | null,
   embedding: number[],
   ceiling: ContentAudience,
   topK: number,
   minScore: number
 ): Promise<ChangelogRow[]> {
   const vectorStr = `[${embedding.join(',')}]`
-  const pattern = `%${query}%`
   const semantic = sql<number>`COALESCE(1 - (${changelogEntries.embedding} <=> ${vectorStr}::vector), 0)`
-  const keyword = sql<number>`(CASE WHEN (${changelogEntries.title} ILIKE ${pattern} OR ${changelogEntries.content} ILIKE ${pattern}) THEN 1 ELSE 0 END)`
-  // The weights ride as query parameters; without the cast postgres infers
-  // their type from the integer CASE arm and rejects the float literal
-  // ("invalid input syntax for type integer"), killing the whole query.
+  const keyword = keywordScore(search, entryWords(), entryText())
+  // The weights ride as query parameters, cast so postgres reads them as floats.
   const combined = sql<number>`(${CHANGELOG_KEYWORD_WEIGHT}::float8 * ${keyword} + ${CHANGELOG_SEMANTIC_WEIGHT}::float8 * ${semantic})`
 
+  const passages = nativePassageSearch(
+    'changelog',
+    changelogEntries.id,
+    search,
+    vectorStr,
+    minScore
+  )
   return db
     .select({
       id: changelogEntries.id,
       title: changelogEntries.title,
-      content: trimmedContent(),
-      score: combined.as('score'),
+      content: passages.excerpt(trimmedContent()),
+      score: passages.rank(combined).as('score'),
       isPublished: isPublished().as('is_published'),
       updatedAt: changelogEntries.updatedAt,
     })
@@ -155,11 +177,11 @@ async function hybridQuery(
       and(
         ...changelogVisibilityConditions(ceiling),
         sql`(
-          (${changelogEntries.title} ILIKE ${pattern} OR ${changelogEntries.content} ILIKE ${pattern})
+          ${keywordHit(search, keyword)}
           OR (
             ${changelogEntries.embedding} IS NOT NULL
             AND 1 - (${changelogEntries.embedding} <=> ${vectorStr}::vector) > ${minScore}
-          )
+          ) OR ${passages.hit}
         )`
       )
     )
@@ -167,22 +189,22 @@ async function hybridQuery(
     .limit(topK)
 }
 
-/** Keyword-only fallback when embedding generation is unavailable. An ILIKE
- *  hit carries no relevance signal, so its score is 0 (see the summaries
- *  source for why a no-signal row must sort behind genuinely scored items). */
+/** Keyword-only fallback when embedding generation is unavailable: ranked by
+ *  the keyword score, the newest entry first among equals. */
 async function keywordQuery(
-  query: string,
+  search: KeywordSearch | null,
   ceiling: ContentAudience,
   topK: number
 ): Promise<ChangelogRow[]> {
-  const pattern = `%${query}%`
+  const keyword = keywordScore(search, entryWords(), entryText())
 
+  const passages = nativePassageSearch('changelog', changelogEntries.id, search)
   return db
     .select({
       id: changelogEntries.id,
       title: changelogEntries.title,
-      content: trimmedContent(),
-      score: sql<number>`0`.as('score'),
+      content: passages.excerpt(trimmedContent()),
+      score: passages.rank(keyword).as('score'),
       isPublished: isPublished().as('is_published'),
       updatedAt: changelogEntries.updatedAt,
     })
@@ -190,17 +212,17 @@ async function keywordQuery(
     .where(
       and(
         ...changelogVisibilityConditions(ceiling),
-        sql`(${changelogEntries.title} ILIKE ${pattern} OR ${changelogEntries.content} ILIKE ${pattern})`
+        sql`(${keywordHit(search, keyword)} OR ${passages.hit})`
       )
     )
-    .orderBy(sql`${changelogEntries.publishedAt} DESC NULLS LAST`)
+    .orderBy(sql`score DESC`, sql`${changelogEntries.publishedAt} DESC NULLS LAST`)
     .limit(topK)
 }
 
 /**
  * Retrieve the top-k most relevant changelog entries for a query, scoped to
- * the turn's retrieval ceiling. Semantic when a query embedding is available,
- * keyword (ILIKE) otherwise. Always returns an array; empty means nothing
+ * the turn's retrieval ceiling. Hybrid when a query embedding is available,
+ * keyword (the question's words) otherwise. Always returns an array; empty means nothing
  * relevant (or visible) was found.
  */
 export async function retrieveChangelogEntries(
@@ -220,9 +242,10 @@ export async function retrieveChangelogEntries(
     pipelineStep: 'assistant_changelog_query',
   })
 
+  const search = keywordSearch(query)
   const rows = embedding
-    ? await hybridQuery(query, embedding, ceiling, topK, minScore)
-    : await keywordQuery(query, ceiling, topK)
+    ? await hybridQuery(search, embedding, ceiling, topK, minScore)
+    : await keywordQuery(search, ceiling, topK)
 
   return rows.map((r) => ({
     id: r.id,
@@ -241,13 +264,13 @@ export async function retrieveChangelogEntries(
  */
 export const changelogKnowledgeSource: KnowledgeSource = {
   sourceType: 'changelog',
-  async retrieve(query, ceiling) {
-    const rows = await retrieveChangelogEntries(query, ceiling)
+  async retrieve(query, ceiling, opts) {
+    const rows = await retrieveChangelogEntries(query, ceiling, { topK: opts.topK })
     return rows.map((e): RetrievedItem => ({
       id: e.id,
       sourceType: 'changelog' as const,
       title: e.title,
-      excerpt: e.content.slice(0, KNOWLEDGE_SNIPPET_CHARS),
+      excerpt: e.content.slice(0, KNOWLEDGE_PASSAGE_CHARS),
       score: e.score,
       updatedAt: e.updatedAt.toISOString(),
       citation: {

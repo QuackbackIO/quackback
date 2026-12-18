@@ -17,7 +17,7 @@
  */
 import { hasApiScope, viewPermissionsForCategory } from '@/lib/shared/api-key-scopes'
 import type { PermissionKey } from '@/lib/shared/permissions'
-import { ForbiddenError, ValidationError } from '@/lib/shared/errors'
+import { ForbiddenError, ValidationError, withRefusalValues } from '@/lib/shared/errors'
 import { getEventDefinition } from '@/lib/server/events/catalogue'
 import type { WebhookId } from '@quackback/ids'
 
@@ -40,18 +40,24 @@ export function assertCanSubscribeToEvents(
       throw new ValidationError('VALIDATION_ERROR', `Unknown webhook event '${event}'`)
     }
     if (!hasApiScope(subscriber.scopes, definition.requiredScope)) {
-      throw new ForbiddenError(
-        'FORBIDDEN',
-        `This API key is missing the '${definition.requiredScope}' scope required by the '${event}' event`
+      throw withRefusalValues(
+        new ForbiddenError(
+          'WEBHOOK_EVENT_NOT_ALLOWED',
+          `This API key is missing the '${definition.requiredScope}' scope required by the '${event}' event`
+        ),
+        { event }
       )
     }
     const viewPermissions = viewPermissionsForCategory(definition.category)
     if (viewPermissions.length > 0 && !viewPermissions.some((p) => held.has(p))) {
-      throw new ForbiddenError(
-        'FORBIDDEN',
-        `Subscribing to '${event}' requires the ${viewPermissions
-          .map((p) => `'${p}'`)
-          .join(' or ')} permission`
+      throw withRefusalValues(
+        new ForbiddenError(
+          'WEBHOOK_EVENT_NOT_ALLOWED',
+          `Subscribing to '${event}' requires the ${viewPermissions
+            .map((p) => `'${p}'`)
+            .join(' or ')} permission`
+        ),
+        { event }
       )
     }
   }

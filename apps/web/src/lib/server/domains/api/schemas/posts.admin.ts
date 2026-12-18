@@ -12,6 +12,7 @@ import {
 } from '../openapi'
 import { TimestampSchema } from './common'
 import { errorResponses } from './errors'
+import { STATUS_CHANGE_MAX_POSTS } from '@/lib/shared/status-change-limit'
 
 const ActivitySchema = z.object({
   id: TypeIdSchema,
@@ -155,6 +156,63 @@ registerPath('/suggestions/{suggestionId}/restore', {
     responses: {
       ...suggestionResult('restored', 'Suggestion restored'),
       ...errorResponses(400, 403, 404, 409),
+    },
+  },
+})
+
+const BulkStatusChangeSchema = z
+  .object({
+    postIds: z
+      .array(TypeIdSchema)
+      .min(1)
+      .max(STATUS_CHANGE_MAX_POSTS)
+      .meta({ description: `Posts to change (1 to ${STATUS_CHANGE_MAX_POSTS})` }),
+    statusId: TypeIdSchema.meta({ description: 'The new status ID' }),
+    comment: z.string().min(1).max(5000).optional().meta({
+      description:
+        'A comment (markdown) posted as the caller on each post with the change. Each follower gets one email and one notification per post they follow, carrying the new status and this comment. An @name in it is text, not a mention, so it notifies nobody. The comment needs no permission of its own: the change needs post.set_status, as the Change status dialog in the app does',
+    }),
+    notifySubscribers: z.boolean().optional().meta({
+      default: true,
+      description:
+        'False changes the statuses (and posts the comments) without emailing or notifying any follower. Webhooks and integrations still receive each change',
+    }),
+  })
+  .meta({ description: 'Bulk status change request body' })
+
+const BulkStatusChangeResultSchema = z.object({
+  succeeded: z.array(TypeIdSchema).meta({ description: 'Posts now at the new status' }),
+  failed: z
+    .array(
+      z.object({
+        id: TypeIdSchema,
+        code: z.string().meta({ example: 'POST_NOT_FOUND' }),
+        message: z.string(),
+      })
+    )
+    .meta({ description: 'Posts left as they were, each with the reason' }),
+})
+
+// Register POST /posts/bulk-status
+registerPath('/posts/bulk-status', {
+  post: {
+    tags: ['Posts'],
+    summary: 'Change the status of many posts',
+    description: `Changes up to ${STATUS_CHANGE_MAX_POSTS} posts to one status in one request. Each post changes as PATCH /posts/{postId} with statusId would change it. A post that cannot be changed (missing, deleted, or not visible to the key) is listed in failed and the others still change. Requires the post.set_status permission.`,
+    requestBody: {
+      required: true,
+      content: { 'application/json': { schema: asSchema(BulkStatusChangeSchema) } },
+    },
+    responses: {
+      200: {
+        description: 'Each post changed, or listed with the reason it was not',
+        content: {
+          'application/json': {
+            schema: createItemResponseSchema(BulkStatusChangeResultSchema, 'Bulk status change'),
+          },
+        },
+      },
+      ...errorResponses(400, 403, 404),
     },
   },
 })

@@ -55,8 +55,8 @@ describe('SettingsPage', () => {
   })
 
   it('resolves automation pages through their message descriptor', () => {
-    renderPage(<SettingsPage page="/admin/settings/connectors" />)
-    expect(screen.getByRole('heading', { level: 1, name: 'Connectors' })).toBeInTheDocument()
+    renderPage(<SettingsPage page="/admin/settings/workflows" />)
+    expect(screen.getByRole('heading', { level: 1, name: 'Workflows' })).toBeInTheDocument()
   })
 
   it('uses an explicit title for a dynamic page', () => {
@@ -129,11 +129,11 @@ describe('SettingsPage', () => {
   })
 
   it('gives an AI & Automation page the settings back link', () => {
-    renderPage(<SettingsPage page="/admin/settings/skills" />)
+    renderPage(<SettingsPage page="/admin/settings/workflows" />)
     expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe(
       '/admin/settings'
     )
-    expect(screen.getByRole('heading', { level: 1, name: 'Skills' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Workflows' })).toBeInTheDocument()
   })
 
   it('renders actions, the save status slot and children', () => {
@@ -200,6 +200,39 @@ describe('SettingsPage', () => {
       expect(
         tabs.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING
       ).toBeTruthy()
+    })
+
+    it('titles a Quackback AI tab with the module and shows the tabs, translated', () => {
+      render(
+        <IntlProvider
+          locale="de"
+          defaultLocale="en"
+          messages={{ 'automation.nav.setup': 'Einrichtung', 'automation.nav.skills': 'Skills' }}
+        >
+          <QueryClientProvider client={new QueryClient()}>
+            <SettingsNavContext.Provider
+              value={navSectionsFor(
+                buildNavSections({ supportInbox: true }),
+                new Set([PERMISSIONS.AI_TEAMMATE_MANAGE])
+              )}
+            >
+              <SettingsPage page="/admin/settings/ai/skills" />
+            </SettingsNavContext.Provider>
+          </QueryClientProvider>
+        </IntlProvider>
+      )
+      expect(screen.getByRole('heading', { level: 1, name: 'Quackback AI' })).toBeInTheDocument()
+      const tabs = within(screen.getByRole('navigation', { name: 'Quackback AI' }))
+      expect(tabs.getByRole('link', { name: 'Einrichtung' }).getAttribute('href')).toBe(
+        '/admin/settings/ai/setup'
+      )
+      expect(tabs.getByRole('link', { name: 'Skills' }).getAttribute('aria-current')).toBe('page')
+      expect(tabs.getAllByRole('link').map((link) => link.textContent)).toEqual([
+        'Einrichtung',
+        'Training',
+        'Skills',
+        'Actions',
+      ])
     })
 
     it('lists only the pages of the module the viewer can open', () => {

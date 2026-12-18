@@ -1,6 +1,9 @@
-import { Column, Heading, Link, Row, Section, Text } from '@react-email/components'
+import { Column, Heading, Row, Section, Text } from '@react-email/components'
 import { EmailLayout } from './email-layout'
-import { typography, colors, utils } from './shared-styles'
+import { WorkspaceFooterText } from './footer-text'
+import type { EmailLocale } from '../i18n'
+import { typography, colors } from './shared-styles'
+import { AccentColumn, BrandButton } from './brand'
 
 interface ConversationMessageEmailProps {
   heading: string
@@ -19,6 +22,7 @@ interface ConversationMessageEmailProps {
   organizationName: string
   reason: string
   logoUrl?: string
+  i18n?: EmailLocale
 }
 
 export function ConversationMessageEmail({
@@ -32,9 +36,10 @@ export function ConversationMessageEmail({
   organizationName,
   reason,
   logoUrl,
+  i18n,
 }: ConversationMessageEmailProps) {
   return (
-    <EmailLayout preview={heading} logoUrl={logoUrl} logoAlt={organizationName}>
+    <EmailLayout preview={heading} logoUrl={logoUrl} logoAlt={organizationName} i18n={i18n}>
       <Heading style={typography.h1}>{heading}</Heading>
       <Text style={typography.text}>{intro}</Text>
 
@@ -57,7 +62,7 @@ export function ConversationMessageEmail({
           {senderName}
         </Text>
         <Row>
-          <Column style={{ width: '3px', backgroundColor: colors.primary, borderRadius: '2px' }} />
+          <AccentColumn />
           <Column style={{ paddingLeft: '16px' }}>
             {bodyHtml ? (
               // The full message body. Pre-sanitized upstream (write-time TipTap
@@ -87,11 +92,10 @@ export function ConversationMessageEmail({
       </Section>
 
       <Section style={{ textAlign: 'center', marginTop: '24px', marginBottom: '24px' }}>
-        <Link href={ctaUrl} style={{ ...utils.link, fontWeight: 500, fontSize: '15px' }}>
-          {ctaLabel}
-        </Link>
+        <BrandButton href={ctaUrl}>{ctaLabel}</BrandButton>
       </Section>
 
+      <WorkspaceFooterText />
       <Text style={typography.footer}>{reason}</Text>
     </EmailLayout>
   )

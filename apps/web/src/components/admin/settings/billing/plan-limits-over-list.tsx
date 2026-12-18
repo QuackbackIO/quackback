@@ -1,3 +1,4 @@
+import { FormattedMessage } from 'react-intl'
 import type { PlanLimitsPage } from '@/lib/server/domains/plan-limits/plan-limits.page'
 import { Button } from '@/components/ui/button'
 import { PLAN_LIMITS_PATH } from '@/lib/shared/billing/plan-limits-path'
@@ -11,9 +12,19 @@ export default function PlanLimitsOverList(props: { limits: PlanLimitsPage }) {
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base font-semibold">Over your limits</h2>
+        <h2 className="text-base font-semibold">
+          <FormattedMessage
+            id="admin.settings.workspace.planLimitsOverList.overYourLimits"
+            defaultMessage="Over your limits"
+          />
+        </h2>
         <Button size="sm" variant="outline" asChild>
-          <a href={PLAN_LIMITS_PATH}>See plan limits</a>
+          <a href={PLAN_LIMITS_PATH}>
+            <FormattedMessage
+              id="admin.settings.workspace.planLimitsOverList.seePlanLimits"
+              defaultMessage="See plan limits"
+            />
+          </a>
         </Button>
       </div>
       <PlanLimitIssues

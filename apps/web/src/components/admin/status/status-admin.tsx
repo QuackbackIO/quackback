@@ -1,29 +1,32 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   CalendarIcon,
-  ClockIcon,
+  ChevronDownIcon,
   DocumentTextIcon,
   EnvelopeIcon,
   ExclamationTriangleIcon,
-  ServerStackIcon,
   SignalIcon,
+  ViewfinderCircleIcon,
 } from '@heroicons/react/24/solid'
-import { useNavigate } from '@tanstack/react-router'
+import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
+import { useIntl } from 'react-intl'
 import { AdminFilterLayout } from '@/components/admin/admin-filter-layout'
 import { FilterSection } from '@/components/shared/filter-section'
+import { Button } from '@/components/ui/button'
 import { MENU_ICON, MENU_ROW } from '@/components/ui/menu'
 import { cn } from '@/lib/shared/utils'
 import { Route } from '@/routes/admin/status'
 import { listStatusIncidentsAdminFn } from '@/lib/server/functions/status'
 import {
   statusComponentQueries,
+  statusDowntimeQueries,
+  statusIncidentQueries,
   statusKeys,
   statusSubscriberQueries,
 } from '@/lib/client/queries/status'
-import { StatusIncidentList } from './status-incident-list'
-import { StatusIncidentModal } from './status-incident-editor'
+import { MaintenanceListView } from './maintenance/maintenance-list-view'
+import { IncidentsView } from './incidents/incidents-view'
 import { StatusOverviewView } from './status-overview-view'
-import { StatusComponentsView } from './status-components-view'
 import { StatusTemplatesView } from './status-templates-view'
 import { StatusSubscribersView } from './status-subscribers-view'
 import {
@@ -52,10 +55,20 @@ function useIncidentCount(
   return data.hasMore ? `${data.items.length}+` : data.items.length
 }
 
-function CountBadge({ count }: { count: number | string | undefined }) {
+function CountBadge({ count, gold }: { count: number | string | undefined; gold?: boolean }) {
   if (count === undefined) return null
+  if (gold) {
+    return (
+      <span
+        data-attention-badge=""
+        className="ms-auto inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-medium tabular-nums text-primary-foreground"
+      >
+        {count}
+      </span>
+    )
+  }
   return (
-    <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">{count}</span>
+    <span className="ms-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">{count}</span>
   )
 }
 
@@ -65,12 +78,15 @@ function SideItem({
   icon: Icon,
   children,
   count,
+  gold,
 }: {
   active: boolean
   onClick: () => void
   icon: React.ElementType
   children: React.ReactNode
   count?: number | string
+  /** The one gold count in the menu: incidents that need attention. */
+  gold?: boolean
 }) {
   return (
     <button
@@ -86,17 +102,50 @@ function SideItem({
       )}
     >
       <Icon className={MENU_ICON} />
-      <span className="min-w-0 flex-1 truncate text-left">{children}</span>
-      <CountBadge count={count} />
+      <span className="min-w-0 flex-1 truncate text-start">{children}</span>
+      <CountBadge count={count} gold={gold} />
     </button>
   )
 }
 
-/** The views this role can open, and only those; counts are read only
- *  where the role can read what they count. */
-function StatusFilterNav({ view, access }: { view: StatusAdminView; access: StatusAccess }) {
+/** The view the menu marks: Monitors on its pages, Maintenance on a window's
+ *  occurrence, else the `view` search param. */
+function useActiveView(fallback: StatusAdminView, access: StatusAccess): StatusAdminView {
+  const search = Route.useSearch()
+  const pathname = useLocation({ select: (l) => l.pathname })
+  // An incident page's kind is in its incident, which that page loads anyway.
+  const incidentId = pathname.match(/^\/admin\/status\/incidents\/(status_incident_[^/]+)/)?.[1]
+  const { data: incident } = useQuery({
+    ...statusIncidentQueries.detail(incidentId ?? ''),
+    enabled: !!incidentId && access.canPublish,
+  })
+  if (pathname.startsWith('/admin/status/monitors')) return 'monitors'
+  if (pathname.startsWith('/admin/status/incidents')) {
+    return incident?.kind === 'maintenance' ? 'maintenance' : 'open'
+  }
+  if (pathname.startsWith('/admin/status/maintenance')) return 'maintenance'
+  const view = search.view ?? fallback
+  return view === 'components' ? 'monitors' : view
+}
+
+/**
+ * The menu: Overview, Monitors, Incidents, Maintenance, Subscribers, and
+ * Templates (the incident composer has no link to it). Only views this role
+ * can open, and counts only where the role can read what they count.
+ */
+function StatusFilterNav({
+  fallback,
+  access,
+  onSelect,
+}: {
+  fallback: StatusAdminView
+  access: StatusAccess
+  onSelect?: () => void
+}) {
+  const intl = useIntl()
+  const view = useActiveView(fallback, access)
   const navigate = useNavigate({ from: Route.fullPath })
-  const openCount = useIncidentCount('incident', 'active', access.canPublish)
+  const attention = useQuery({ ...statusDowntimeQueries.badge(), enabled: access.canPublish })
   const maintenanceCount = useIncidentCount('maintenance', 'active', access.canPublish)
   const componentsQuery = useQuery({ ...statusComponentQueries.list(), enabled: access.canManage })
   const subscriberCounts = useQuery({
@@ -104,39 +153,54 @@ function StatusFilterNav({ view, access }: { view: StatusAdminView; access: Stat
     enabled: access.canManage,
   })
 
-  const componentCount = componentsQuery.data
+  const monitorCount = componentsQuery.data
     ? componentsQuery.data.groups.reduce((n, g) => n + g.components.length, 0) +
       componentsQuery.data.ungrouped.length
     : undefined
 
   function go(next: StatusAdminView) {
-    void navigate({ to: '/admin/status', search: { view: next } })
+    onSelect?.()
+    if (next === 'monitors') void navigate({ to: '/admin/status/monitors' })
+    else void navigate({ to: '/admin/status', search: { view: next } })
   }
 
   return (
     <div className="space-y-0 flex flex-col h-full">
-      {access.canPublish && (
-        <>
-          <FilterSection title="Status page">
-            <div className="space-y-1">
+      <FilterSection
+        title={intl.formatMessage({
+          id: 'admin.status.nav.section',
+          defaultMessage: 'Status page',
+        })}
+      >
+        <div className="space-y-1">
+          {access.canPublish && (
+            <SideItem active={view === 'overview'} onClick={() => go('overview')} icon={SignalIcon}>
+              {intl.formatMessage({ id: 'admin.status.nav.overview', defaultMessage: 'Overview' })}
+            </SideItem>
+          )}
+          {access.canManage && (
+            <SideItem
+              active={view === 'monitors'}
+              icon={ViewfinderCircleIcon}
+              onClick={() => go('monitors')}
+              count={monitorCount}
+            >
+              {intl.formatMessage({ id: 'admin.status.nav.monitors', defaultMessage: 'Monitors' })}
+            </SideItem>
+          )}
+          {access.canPublish && (
+            <>
               <SideItem
-                active={view === 'overview'}
-                onClick={() => go('overview')}
-                icon={SignalIcon}
-              >
-                Overview
-              </SideItem>
-            </div>
-          </FilterSection>
-          <FilterSection title="Incidents">
-            <div className="space-y-1">
-              <SideItem
-                active={view === 'open'}
+                active={view === 'open' || view === 'all'}
                 onClick={() => go('open')}
                 icon={ExclamationTriangleIcon}
-                count={openCount}
+                count={attention.data || undefined}
+                gold
               >
-                Open incidents
+                {intl.formatMessage({
+                  id: 'admin.status.nav.incidents',
+                  defaultMessage: 'Incidents',
+                })}
               </SideItem>
               <SideItem
                 active={view === 'maintenance'}
@@ -144,36 +208,12 @@ function StatusFilterNav({ view, access }: { view: StatusAdminView; access: Stat
                 onClick={() => go('maintenance')}
                 count={maintenanceCount}
               >
-                Scheduled maintenance
+                {intl.formatMessage({
+                  id: 'admin.status.nav.maintenance',
+                  defaultMessage: 'Maintenance',
+                })}
               </SideItem>
-              <SideItem active={view === 'all'} onClick={() => go('all')} icon={ClockIcon}>
-                All incidents
-              </SideItem>
-            </div>
-          </FilterSection>
-        </>
-      )}
-
-      <FilterSection title="Manage">
-        <div className="space-y-1">
-          {access.canManage && (
-            <SideItem
-              active={view === 'components'}
-              icon={ServerStackIcon}
-              onClick={() => go('components')}
-              count={componentCount}
-            >
-              Services
-            </SideItem>
-          )}
-          {access.canPublish && (
-            <SideItem
-              active={view === 'templates'}
-              onClick={() => go('templates')}
-              icon={DocumentTextIcon}
-            >
-              Templates
-            </SideItem>
+            </>
           )}
           {access.canManage && (
             <SideItem
@@ -182,7 +222,22 @@ function StatusFilterNav({ view, access }: { view: StatusAdminView; access: Stat
               onClick={() => go('subscribers')}
               count={subscriberCounts.data?.total}
             >
-              Subscribers
+              {intl.formatMessage({
+                id: 'admin.status.nav.subscribers',
+                defaultMessage: 'Subscribers',
+              })}
+            </SideItem>
+          )}
+          {access.canPublish && (
+            <SideItem
+              active={view === 'templates'}
+              onClick={() => go('templates')}
+              icon={DocumentTextIcon}
+            >
+              {intl.formatMessage({
+                id: 'admin.status.nav.templates',
+                defaultMessage: 'Templates',
+              })}
             </SideItem>
           )}
         </div>
@@ -191,8 +246,28 @@ function StatusFilterNav({ view, access }: { view: StatusAdminView; access: Stat
   )
 }
 
-export function StatusAdmin() {
+/** The views on `/admin/status` itself, picked by the `view` search param. */
+export function StatusAdminViews() {
   const search = Route.useSearch()
+  const access = useStatusAccess()
+  const view = search.view ?? defaultStatusView(access)
+  if (!view) return null
+  if (!canOpenStatusView(view, access)) return <StatusNoAccess view={view} />
+  return (
+    <>
+      {view === 'overview' && <StatusOverviewView />}
+      {/* One page for both: `all` scrolls it to Past incidents. */}
+      {(view === 'open' || view === 'all') && <IncidentsView view={view} />}
+      {view === 'maintenance' && <MaintenanceListView />}
+      {view === 'templates' && <StatusTemplatesView />}
+      {view === 'subscribers' && <StatusSubscribersView />}
+    </>
+  )
+}
+
+/** The Status admin shell: the menu beside the page the route opens. */
+export function StatusAdmin() {
+  const intl = useIntl()
   const access = useStatusAccess()
   const fallback = defaultStatusView(access)
 
@@ -205,39 +280,27 @@ export function StatusAdmin() {
     )
   }
 
-  const view: StatusAdminView = search.view ?? fallback
-
+  const title = intl.formatMessage({
+    id: 'admin.status.admin.headerTitle',
+    defaultMessage: 'Status',
+  })
   return (
-    <>
-      <AdminFilterLayout
-        headerTitle="Status"
-        filters={<StatusFilterNav view={view} access={access} />}
-      >
-        {!canOpenStatusView(view, access) ? (
-          <StatusNoAccess view={view} />
-        ) : (
-          <>
-            {view === 'overview' && <StatusOverviewView />}
-            {view === 'open' && (
-              <StatusIncidentList kind="incident" state="active" emptyMessage="No open incidents" />
-            )}
-            {view === 'maintenance' && (
-              <StatusIncidentList
-                kind="maintenance"
-                state="active"
-                emptyMessage="No maintenance scheduled."
-              />
-            )}
-            {view === 'all' && <StatusIncidentList state="all" emptyMessage="No incidents yet." />}
-            {view === 'components' && <StatusComponentsView />}
-            {view === 'templates' && <StatusTemplatesView />}
-            {view === 'subscribers' && <StatusSubscribersView />}
-          </>
-        )}
-      </AdminFilterLayout>
-
-      {/* The editor reads and writes incidents, which is publish's to do. */}
-      {access.canPublish && <StatusIncidentModal incidentId={search.incident} />}
-    </>
+    <AdminFilterLayout
+      headerTitle={title}
+      filters={<StatusFilterNav fallback={fallback} access={access} />}
+      mobileNavigation={{
+        trigger: (
+          <Button size="sm" variant="ghost" className="max-w-full gap-1.5">
+            {title}
+            <ChevronDownIcon aria-hidden="true" className="size-4" />
+          </Button>
+        ),
+        content: (close) => (
+          <StatusFilterNav fallback={fallback} access={access} onSelect={close} />
+        ),
+      }}
+    >
+      <Outlet />
+    </AdminFilterLayout>
   )
 }

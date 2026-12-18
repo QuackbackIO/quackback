@@ -12,6 +12,7 @@
  * authenticate them; the ticket is opened through createTicket as POST
  * /api/v1/tickets and MCP create_ticket both do.
  */
+import { API_KEY_SCOPES } from '@/lib/shared/api-key-scopes'
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import {
   createId,
@@ -258,7 +259,7 @@ describe.skipIf(!fixture.available).each([
     const creator = await seedPerson('admin')
     const requester = await seedPerson('user')
     const { plainTextKey } = await createApiKey(
-      { name: 'ops-bot', kind: 'workspace', roleId: await managerRoleId() },
+      { name: 'ops-bot', kind: 'workspace', scopes: API_KEY_SCOPES, roleId: await managerRoleId() },
       creator,
       { permissions: ALL_PERMISSIONS, role: 'admin' }
     )
@@ -283,7 +284,7 @@ describe.skipIf(!fixture.available).each([
     const creator = await seedPerson('admin')
     const teammate = await seedPerson('member')
     const { plainTextKey } = await createApiKey(
-      { name: 'ops-bot', kind: 'workspace', roleId: await managerRoleId() },
+      { name: 'ops-bot', kind: 'workspace', scopes: API_KEY_SCOPES, roleId: await managerRoleId() },
       creator,
       { permissions: ALL_PERMISSIONS, role: 'admin' }
     )

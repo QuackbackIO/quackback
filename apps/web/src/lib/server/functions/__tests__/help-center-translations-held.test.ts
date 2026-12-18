@@ -27,7 +27,9 @@ vi.mock('@tanstack/react-start', () => ({
     return chain
   },
 }))
-vi.mock('../auth-helpers', () => ({ requireAuth: async () => ({}) }))
+vi.mock('../auth-helpers', () => ({
+  requireAuth: async () => ({ principal: { id: 'principal_writer' } }),
+}))
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   getHelpCenterConfig: async () => ({
     locales: { default: 'en', additional: ['fr', 'de'], chrome: {} },
@@ -45,6 +47,10 @@ vi.mock('@/lib/server/domains/help-center/help-center-translations.service', () 
       return {}
     }
   return {
+    getArticleLocale: async () => 'en',
+    getCategoryLocale: async () => 'en',
+    translatableLocales: () => [],
+    assertNotOwnLanguage: () => {},
     listArticleTranslations: async () => [],
     getArticleTranslationStatuses: async () => ({}),
     upsertArticleTranslation: write('upsertArticle'),

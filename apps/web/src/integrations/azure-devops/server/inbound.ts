@@ -101,6 +101,9 @@ export const azureDevOpsInboundHandler: InboundWebhookHandler = {
     return {
       externalId,
       externalStatus: current.state,
+      ...(current.title || current.assignee !== undefined
+        ? { presentation: { title: current.title, assignee: current.assignee } }
+        : {}),
       eventType: 'workitem.updated',
       destinationId: project && configuredProject ? channelId : undefined,
       occurredAt: isoTimestamp(current.changedDate),

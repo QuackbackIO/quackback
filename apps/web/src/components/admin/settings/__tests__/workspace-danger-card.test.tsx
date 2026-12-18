@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { wipeCloudWorkspaceFn } from '@/lib/server/functions/workspace-wipe'
 import { WorkspaceDangerCard } from '../workspace-danger-card'
 
@@ -20,12 +21,12 @@ describe('WorkspaceDangerCard', () => {
   afterEach(cleanup)
 
   it('renders nothing when there is no irreversible action to offer', () => {
-    const { container } = render(<WorkspaceDangerCard cloudEnabled={false} />)
+    const { container } = renderInEnglish(<WorkspaceDangerCard cloudEnabled={false} />)
     expect(container.textContent).toBe('')
   })
 
   it('holds only an outline Delete workspace action, never an export', () => {
-    render(<WorkspaceDangerCard cloudEnabled />)
+    renderInEnglish(<WorkspaceDangerCard cloudEnabled />)
     expect(screen.getByRole('heading', { name: 'Danger zone' })).toBeTruthy()
     const button = screen.getByRole('button', { name: 'Delete workspace' })
     expect(button.classList.contains('text-destructive')).toBe(true)
@@ -35,7 +36,7 @@ describe('WorkspaceDangerCard', () => {
   })
 
   it('names the restore window and what happens after it, and describes no hosting', () => {
-    render(<WorkspaceDangerCard cloudEnabled />)
+    renderInEnglish(<WorkspaceDangerCard cloudEnabled />)
     expect(screen.getByText(/restore it from your Quackback dashboard for 30 days/i)).toBeTruthy()
     expect(screen.queryByText(/until it is purged/i)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }))
@@ -47,7 +48,7 @@ describe('WorkspaceDangerCard', () => {
   })
 
   it('holds the delete back until the workspace name is typed', () => {
-    render(<WorkspaceDangerCard cloudEnabled workspaceName="Acme" />)
+    renderInEnglish(<WorkspaceDangerCard cloudEnabled workspaceName="Acme" />)
     fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }))
     const dialog = screen.getByRole('alertdialog')
     const confirm = Array.from(dialog.querySelectorAll('button')).find(
@@ -62,7 +63,7 @@ describe('WorkspaceDangerCard', () => {
     vi.mocked(wipeCloudWorkspaceFn).mockResolvedValue({ dashboardUrl: '/' } as never)
     const assign = vi.fn()
     Object.defineProperty(window, 'location', { value: { assign }, configurable: true })
-    render(<WorkspaceDangerCard cloudEnabled />)
+    renderInEnglish(<WorkspaceDangerCard cloudEnabled />)
     fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }))
     expect(wipeCloudWorkspaceFn).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('Type delete to confirm'), {

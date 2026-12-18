@@ -72,6 +72,47 @@ describe('StatusIncidentTiming', () => {
     })
     expect(screen.getByText('Started October 12, 2026 at 09:30 UTC')).toBeInTheDocument()
   })
+
+  it("stamps a monitor's incident at detection, and says when it was posted", () => {
+    renderTiming({
+      kind: 'incident',
+      status: 'investigating',
+      startedAt: '2026-12-01T09:41:00.000Z',
+      postedAt: '2026-12-01T09:51:00.000Z',
+      scheduledStartAt: null,
+      scheduledEndAt: null,
+    })
+    expect(
+      screen.getByText('Started December 1, 2026 at 09:41 UTC · posted 09:51 UTC')
+    ).toBeInTheDocument()
+  })
+
+  it('gives a resolved incident its time range and how long it lasted', () => {
+    renderTiming({
+      kind: 'incident',
+      status: 'resolved',
+      startedAt: '2026-12-01T09:41:00.000Z',
+      resolvedAt: '2026-12-01T10:04:00.000Z',
+      postedAt: '2026-12-01T09:51:00.000Z',
+      scheduledStartAt: null,
+      scheduledEndAt: null,
+    })
+    expect(screen.getByText('Dec 1, 09:41 to 10:04 UTC · lasted 23 min')).toBeInTheDocument()
+  })
+
+  it('names the end day of an incident that crossed midnight UTC', () => {
+    renderTiming({
+      kind: 'incident',
+      status: 'resolved',
+      startedAt: '2026-12-01T23:00:00.000Z',
+      resolvedAt: '2026-12-02T01:30:00.000Z',
+      scheduledStartAt: null,
+      scheduledEndAt: null,
+    })
+    expect(
+      screen.getByText('Dec 1, 23:00 to Dec 2, 01:30 UTC · lasted 2 hr 30 min')
+    ).toBeInTheDocument()
+  })
 })
 
 describe('formatMaintenanceWindow', () => {

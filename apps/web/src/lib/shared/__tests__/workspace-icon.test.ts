@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pageIconHref, QUACKBACK_ICON, DEFAULT_WORKSPACE_ICON } from '../workspace-icon'
+import { BLANK_ICON, pageIconHref, QUACKBACK_ICON, DEFAULT_WORKSPACE_ICON } from '../workspace-icon'
 
 const settings = (favicon: string | null, logo: string | null) => ({
   faviconData: favicon ? { url: favicon } : null,
@@ -51,5 +51,13 @@ describe('pageIconHref', () => {
     expect(pageIconHref('/', settings(null, '/l.png'))).toBe('/l.png')
     expect(pageIconHref('/', settings(null, null))).toBe(DEFAULT_WORKSPACE_ICON)
     expect(pageIconHref('/', null)).toBe(DEFAULT_WORKSPACE_ICON)
+  })
+
+  describe('once the workspace bought branding removal', () => {
+    it("replaces Quackback's default with a blank icon", () => {
+      expect(pageIconHref('/', settings(null, null), true)).toBe(BLANK_ICON)
+      expect(pageIconHref('/', settings(null, '/l.png'), true)).toBe('/l.png')
+      expect(pageIconHref('/admin', settings(null, null), true)).toBe(QUACKBACK_ICON)
+    })
   })
 })

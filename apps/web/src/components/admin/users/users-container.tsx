@@ -1,3 +1,4 @@
+import { useIntl } from 'react-intl'
 import { lazy, Suspense, useState } from 'react'
 import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
 import { UsersLayout } from '@/components/admin/users/users-layout'
@@ -29,10 +30,11 @@ import {
   serializeCondition,
   deserializeCondition,
 } from '@/components/admin/segments/segment-utils'
-import { companiesDirectoryQueries } from '@/lib/client/queries/users-page'
+import { companiesDirectoryQueries } from '@/lib/client/queries/companies-directory'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
+import { toastError } from '@/lib/client/error-notice'
 import { useOpenedOnce } from '@/lib/client/hooks/use-opened-once'
 import type { PrincipalId, SegmentId } from '@quackback/ids'
 import type { SegmentCondition } from '@/lib/shared/db-types'
@@ -50,23 +52,29 @@ const NewPersonDialog = lazy(() =>
   }))
 )
 
-// The page opens on the people list. A person's profile (with its composer and
-// channel icons) and the Companies tab load the first time one is shown.
-const UserDetail = lazy(() =>
-  import('@/components/admin/users/user-detail').then((m) => ({ default: m.UserDetail }))
-)
-const CompaniesView = lazy(() =>
-  import('@/components/admin/users/companies-view').then((m) => ({ default: m.CompaniesView }))
-)
-const CompanyDetail = lazy(() =>
-  import('@/components/admin/users/company-detail').then((m) => ({ default: m.CompanyDetail }))
-)
+// React.lazy remembers a rejected import. Keep the same views across renders,
+// but let a remount after a route error try the interrupted download again.
+function createUserViews() {
+  return {
+    UserDetail: lazy(() =>
+      import('@/components/admin/users/user-detail').then((m) => ({ default: m.UserDetail }))
+    ),
+    CompaniesView: lazy(() =>
+      import('@/components/admin/users/companies-view').then((m) => ({ default: m.CompaniesView }))
+    ),
+    CompanyDetail: lazy(() =>
+      import('@/components/admin/users/company-detail').then((m) => ({ default: m.CompanyDetail }))
+    ),
+  }
+}
 
 interface UsersContainerProps {
   currentMemberRole: string
 }
 
 export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
+  const intl = useIntl()
+  const [{ UserDetail, CompaniesView, CompanyDetail }] = useState(createUserViews)
   // URL-based filter state
   const {
     filters,
@@ -155,7 +163,12 @@ export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
   const evaluateSegment = useEvaluateSegment()
 
   // User mutations
-  const removePortalUser = useRemovePortalUser()
+  const removePortalUser = useRemovePortalUser(
+    intl.formatMessage({
+      id: 'admin.people.detail.removeFromPortalFailed',
+      defaultMessage: 'Failed to remove portal user',
+    })
+  )
 
   // Segment dialog state
   const [createOpen, setCreateOpen] = useState(false)
@@ -211,6 +224,7 @@ export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
     const segmentIndex = segments?.length ?? 0
     await createSegment.mutateAsync({
       name: values.name,
+      slug: values.slug,
       description: values.description || undefined,
       type: values.type,
       color: getAutoColor(segmentIndex),
@@ -235,6 +249,7 @@ export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
     await updateSegment.mutateAsync({
       segmentId: editTarget.id as SegmentId,
       name: values.name,
+      slug: values.slug,
       description: values.description || null,
       rules:
         editTarget.type === 'dynamic'
@@ -256,7 +271,20 @@ export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
 
   const handleDeleteSegment = async () => {
     if (!deleteTarget) return
-    await deleteSegment.mutateAsync(deleteTarget.id as SegmentId)
+    try {
+      await deleteSegment.mutateAsync(deleteTarget.id as SegmentId)
+    } catch (error) {
+      // The confirm dialog stays open; the toast says why, such as the
+      // boards whose access still depends on the segment.
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.people.container.deleteFailed',
+          defaultMessage: "Couldn't delete the segment",
+        })
+      )
+      return
+    }
     // Remove from selection if it was selected
     const currentIds = filters.segmentIds ?? []
     if (currentIds.includes(deleteTarget.id)) {
@@ -394,6 +422,7 @@ export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
                 ? {
                     id: editTarget.id as SegmentId,
                     name: editTarget.name,
+                    slug: editTarget.slug,
                     description: editTarget.description ?? '',
                     type: editTarget.type as 'manual' | 'dynamic',
                     rules: editTarget.rules
@@ -419,9 +448,19 @@ export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
       <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
-        title={`Delete "${deleteTarget?.name}"?`}
-        description="This will permanently delete the segment and remove all user memberships. This cannot be undone."
-        confirmLabel="Delete"
+        title={intl.formatMessage(
+          { id: 'admin.people.container.deleteTitle', defaultMessage: 'Delete "{name}"?' },
+          { name: deleteTarget?.name ?? '' }
+        )}
+        description={intl.formatMessage({
+          id: 'admin.people.container.deleteDescription',
+          defaultMessage:
+            'This will permanently delete the segment and remove all user memberships. This cannot be undone.',
+        })}
+        confirmLabel={intl.formatMessage({
+          id: 'admin.people.container.delete',
+          defaultMessage: 'Delete',
+        })}
         variant="destructive"
         isPending={deleteSegment.isPending}
         onConfirm={handleDeleteSegment}

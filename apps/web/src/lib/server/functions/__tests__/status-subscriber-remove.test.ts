@@ -1,7 +1,8 @@
 /**
  * removeStatusSubscriberFn: the admin Remove action on the subscriber list.
  * It runs behind the status_page.manage gate and hands the chosen principal
- * to the domain removal, which keeps the row and only sets the opt-out.
+ * to the domain removal, which keeps the row and only sets the opt-out. A
+ * removal is written to the audit log; a no-op is not.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -23,6 +24,15 @@ vi.mock('../auth-helpers', () => ({
   policyActorFromAuth: vi.fn(),
 }))
 vi.mock('../portal-access', () => ({ resolvePortalAccessForRequest: vi.fn() }))
+vi.mock('@tanstack/react-start/server', () => ({ getRequestHeaders: () => new Headers() }))
+const mockAudit = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/server/audit/log', () => ({
+  recordAuditEvent: (...args: unknown[]) => mockAudit(...args),
+  actorFromAuth: (auth: { principal: { id: string } }) => ({
+    type: 'user',
+    role: auth.principal.id,
+  }),
+}))
 vi.mock('@/lib/server/domains/settings/settings.status', () => ({
   getStatusSettings: vi.fn(),
   updateStatusSettings: vi.fn(),
@@ -47,6 +57,7 @@ const remove = removeStatusSubscriberFn as unknown as (args: {
 beforeEach(() => {
   mockRequireAuth.mockReset().mockResolvedValue({ principal: { id: 'principal_admin' } })
   mockRemove.mockReset().mockResolvedValue({ removed: true })
+  mockAudit.mockReset()
 })
 
 describe('removeStatusSubscriberFn', () => {
@@ -62,6 +73,12 @@ describe('removeStatusSubscriberFn', () => {
       removed: true,
     })
     expect(mockRemove).toHaveBeenCalledWith(PRINCIPAL_ID)
+    expect(mockAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'status.subscriber.removed',
+        target: { type: 'principal', id: PRINCIPAL_ID },
+      })
+    )
   })
 
   it('reports removed: false when the person was already opted out', async () => {
@@ -71,6 +88,7 @@ describe('removeStatusSubscriberFn', () => {
       success: true,
       removed: false,
     })
+    expect(mockAudit).not.toHaveBeenCalled()
   })
 
   it('does not remove anyone when the caller lacks the permission', async () => {

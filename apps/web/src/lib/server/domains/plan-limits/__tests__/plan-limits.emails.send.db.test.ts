@@ -68,6 +68,8 @@ import { writeBillingProjection } from '@/lib/server/domains/settings/cloud/bill
 import { emailsSentInUtcMonth } from '@/lib/server/email/email-budget'
 import { getPlanLimits, invalidatePlanLimits } from '../plan-limits.service'
 import { claimPlanLimitsEmail, deadlineText, sendPlanLimitsEmails } from '../plan-limits.emails'
+import { readNextPlanLimitsWorkAt } from '../plan-limits.deadline'
+import { PLAN_LIMITS_REMINDER_LEAD_MS } from '../plan-limits.rules'
 import { planBillingOn } from './plan-billing'
 
 const fixture = await createDbTestFixture()
@@ -84,7 +86,8 @@ type Sent = {
   fromPlanName: string | null
   deadline: string
   deadlineHeading: string
-  rows: { label: string; used: number; cap: number }[]
+  rows: { key: string; used: number; cap: number }[]
+  i18n?: { lang: string; t: (m: { id: string; defaultMessage: string }) => string }
   pausingFeatures: string[]
   limitsUrl: string | null
   planUrl: string | null
@@ -268,10 +271,41 @@ describe.skipIf(!fixture.available)('plan limits emails: content and recipients 
       limitsUrl: 'https://app.example.com/admin/settings/billing/limits',
       planUrl: 'https://app.example.com/admin/settings/billing',
       // Other test files commit rows of their own, so counts are at least ours.
-      rows: [expect.objectContaining({ label: 'Boards', used: expect.any(Number), cap: 1 })],
-      pausingFeatures: expect.arrayContaining(['Webhooks']),
+      rows: [expect.objectContaining({ key: 'maxBoards', used: expect.any(Number), cap: 1 })],
+      pausingFeatures: expect.arrayContaining(['webhooks']),
       ...deadlineText(new Date(`${view.deadlineDay}T12:00:00.000Z`), new Date()),
     })
+  })
+
+  it("writes each billing manager's email, and its dates, in their own language", async () => {
+    await testDb.update(user).set({ preferredLanguage: 'de' }).where(eq(user.email, owner.email))
+    await configure({ ...OSS_TIER_LIMITS, maxBoards: 1 })
+    const view = await getPlanLimits()
+    await settle()
+    const [sent] = sends().filter((s) => s.to === owner.email)
+    expect(sent?.i18n?.lang).toBe('de')
+    expect(
+      sent?.i18n?.t({ id: 'email.planLimits.reviewIssues', defaultMessage: 'Review issues' })
+    ).toBe('Probleme ansehen')
+    expect(sent).toMatchObject(
+      deadlineText(new Date(`${view.deadlineDay}T12:00:00.000Z`), new Date(), 'de')
+    )
+  })
+
+  it('moves the next wake on once each email is sent, so a woken workspace can park again', async () => {
+    await configure(null, { enabled: true, projection: projection(1, 'business', null) })
+    await writeBillingProjection('ws_acme', parseBillingProjection(projection(2, 'free', 1))!)
+    await settle()
+    await invalidatePlanLimits()
+    const view = await getPlanLimits()
+    const graceEnd = Date.parse(view.graceEndsAt!)
+    const remindAt = new Date(graceEnd - PLAN_LIMITS_REMINDER_LEAD_MS)
+    expect((await readNextPlanLimitsWorkAt())?.getTime()).toBe(remindAt.getTime())
+
+    // The hourly slot after the reminder falls due sends it, and the wake moves on.
+    const slot = new Date(remindAt.getTime() + 10 * 60_000)
+    await expect(sendPlanLimitsEmails(view, slot)).resolves.toBe('reminder')
+    expect((await readNextPlanLimitsWorkAt(slot))?.getTime()).toBe(graceEnd)
   })
 
   it('sends to everyone who holds billing rights, through any role, and skips the rest', async () => {

@@ -7,6 +7,10 @@ import type { ChangelogId, PostId } from '@quackback/ids'
 import type { JSONContent } from '@tiptap/react'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import { cn } from '@/lib/shared/utils'
+import {
+  ChangelogLanguageLabel,
+  changelogContentLang,
+} from '@/components/shared/changelog-language'
 
 interface LinkedPost {
   id: PostId
@@ -31,12 +35,17 @@ interface ChangelogEntryCardProps {
   content: string
   contentJson: TiptapContent | null
   publishedAt: string
+  dateOnly?: boolean
   linkedPosts: LinkedPost[]
   categories?: CategoryBadge[]
+  /** The language the title and body are written in. */
+  locale?: string
+  /** No version in the reader's language: its own text shows, labelled with its language. */
+  fellBack?: boolean
   className?: string
 }
 
-/** The entry's date, e.g. "October 1, 2026", in the reader's zone once hydrated. */
+/** Stored calendar overrides use UTC. Only publication times follow the reader's zone. */
 const ENTRY_DATE: Intl.DateTimeFormatOptions = { month: 'long', day: 'numeric', year: 'numeric' }
 
 export function ChangelogEntryCard({
@@ -45,8 +54,11 @@ export function ChangelogEntryCard({
   content,
   contentJson,
   publishedAt,
+  dateOnly,
   linkedPosts,
   categories = [],
+  locale,
+  fellBack = false,
   className,
 }: ChangelogEntryCardProps) {
   return (
@@ -55,7 +67,7 @@ export function ChangelogEntryCard({
       <div className="hidden md:block w-40 shrink-0 pt-1">
         <LocalDate
           date={publishedAt}
-          options={ENTRY_DATE}
+          options={dateOnly ? { ...ENTRY_DATE, timeZone: 'UTC' } : ENTRY_DATE}
           className="text-sm text-muted-foreground"
         />
       </div>
@@ -65,7 +77,7 @@ export function ChangelogEntryCard({
         {/* Mobile date */}
         <LocalDate
           date={publishedAt}
-          options={ENTRY_DATE}
+          options={dateOnly ? { ...ENTRY_DATE, timeZone: 'UTC' } : ENTRY_DATE}
           className="md:hidden text-sm text-muted-foreground mb-4 block"
         />
 
@@ -89,13 +101,15 @@ export function ChangelogEntryCard({
           to="/changelog/$entryId"
           params={{ entryId: id }}
           className="group inline-flex items-center gap-2"
+          {...changelogContentLang(locale)}
         >
           <h2 className="text-2xl font-bold group-hover:text-primary transition-colors">{title}</h2>
           <LinkIcon className="h-4 w-4 text-muted-foreground/40 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
         </Link>
+        {fellBack && locale && <ChangelogLanguageLabel locale={locale} className="ms-2" />}
 
         {/* Rich content body */}
-        <div className="mt-4">
+        <div className="written mt-4" {...changelogContentLang(locale)}>
           {contentJson && isRichTextContent(contentJson) ? (
             <RichTextContent content={contentJson as JSONContent} />
           ) : (

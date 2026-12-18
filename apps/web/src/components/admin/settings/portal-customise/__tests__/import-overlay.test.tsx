@@ -5,7 +5,8 @@
  * once, then gone. A refusal hides it; the error stays in the Import section.
  */
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrandImport } from '@/lib/shared/theme/brand-import'
 import { draftFromLoaded } from '../portal-draft'
@@ -58,7 +59,7 @@ const swatches = () =>
 
 /** A read that showed its card, then ended in `state`. */
 function readThen(state: ImportState) {
-  const view = render(<ImportOverlay state={reading} />)
+  const view = renderInEnglish(<ImportOverlay state={reading} />)
   wait(300)
   view.rerender(<ImportOverlay state={state} />)
   return view
@@ -72,19 +73,19 @@ afterEach(() => {
 
 describe('ImportOverlay', () => {
   it('shows nothing when idle', () => {
-    const { container } = render(<ImportOverlay state={idle} />)
+    const { container } = renderInEnglish(<ImportOverlay state={idle} />)
     wait(1000)
     expect(container).toBeEmptyDOMElement()
   })
 
   it('shows nothing for a result it did not watch arrive', () => {
-    const { container } = render(<ImportOverlay state={done()} />)
+    const { container } = renderInEnglish(<ImportOverlay state={done()} />)
     wait(1000)
     expect(container).toBeEmptyDOMElement()
   })
 
   it('waits 250 ms, then shows the host and four empty rows while reading', () => {
-    const { container } = render(<ImportOverlay state={reading} />)
+    const { container } = renderInEnglish(<ImportOverlay state={reading} />)
     wait(240)
     expect(container).toBeEmptyDOMElement()
     wait(20)
@@ -98,7 +99,7 @@ describe('ImportOverlay', () => {
   })
 
   it('is decorative: hidden from assistive tech and never takes a click', () => {
-    const { container } = render(<ImportOverlay state={reading} />)
+    const { container } = renderInEnglish(<ImportOverlay state={reading} />)
     wait(300)
     const root = container.firstElementChild!
     expect(root).toHaveAttribute('aria-hidden', 'true')
@@ -107,7 +108,7 @@ describe('ImportOverlay', () => {
   })
 
   it('never flashes for a result that arrives before the delay', () => {
-    const view = render(<ImportOverlay state={reading} />)
+    const view = renderInEnglish(<ImportOverlay state={reading} />)
     wait(100)
     view.rerender(<ImportOverlay state={done()} />)
     wait(5000)

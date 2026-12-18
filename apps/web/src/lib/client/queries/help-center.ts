@@ -4,6 +4,7 @@
  * Query key factories and query options for help center data.
  */
 
+import type { ArticleLanguageFilter } from '@/lib/shared/schemas/help-center'
 import { queryOptions, infiniteQueryOptions, keepPreviousData } from '@tanstack/react-query'
 import type { KbArticleId } from '@quackback/ids'
 import { canonicalArticleTypeId } from '@/lib/shared/widget/article-ref'
@@ -42,6 +43,9 @@ export const helpCenterKeys = {
   articleDetails: () => [...helpCenterKeys.articles(), 'detail'] as const,
   articleDetail: (id: KbArticleId) =>
     [...helpCenterKeys.articleDetails(), canonicalArticleTypeId(id) ?? id] as const,
+  /** The editor's language bar for one article: each language's state. */
+  articleLanguages: (id: string) =>
+    [...helpCenterKeys.all, 'article-languages', canonicalArticleTypeId(id) ?? id] as const,
   articleFeedbackReasons: (id: KbArticleId) =>
     [...helpCenterKeys.articleDetail(id), 'feedback-reasons'] as const,
   public: () => [...helpCenterKeys.all, 'public'] as const,
@@ -68,6 +72,8 @@ export const helpCenterQueries = {
     search?: string
     sort?: 'newest' | 'oldest'
     showDeleted?: boolean
+    languages?: ArticleLanguageFilter
+    language?: string
   }) =>
     infiniteQueryOptions({
       queryKey: helpCenterKeys.articleList(params),
@@ -81,6 +87,8 @@ export const helpCenterQueries = {
             cursor: pageParam,
             limit: 20,
             showDeleted: params.showDeleted,
+            languages: params.languages,
+            language: params.language,
           },
         }),
       initialPageParam: undefined as string | undefined,

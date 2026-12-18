@@ -10,7 +10,6 @@ import { requireAuth } from './auth-helpers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import {
   savePlatformCredentials,
-  deletePlatformCredentials,
   getPlatformCredentials,
   getConfiguredIntegrationTypes,
 } from '@/lib/server/domains/platform-credentials/platform-credential.service'
@@ -106,6 +105,14 @@ export const saveAuthProviderCredentialsFn = createServerFn({ method: 'POST' })
     const { resetAuth } = await import('@/lib/server/auth/index')
     resetAuth()
 
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'auth_provider.credentials.saved',
+      target: { type: 'auth_provider', id: provider.id },
+      // Which fields were saved, never what they hold.
+      metadata: { credentialType: data.credentialType, fields: Object.keys(cleaned).sort() },
+    })
+
     return { success: true }
   })
 
@@ -117,7 +124,7 @@ export const deleteAuthProviderCredentialsFn = createServerFn({ method: 'POST' }
   .validator(deleteSchema)
   .handler(async ({ data }) => {
     log.debug({ credential_type: data.credentialType }, 'delete auth provider credentials')
-    await requireAuth({ permission: PERMISSIONS.AUTH_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.AUTH_MANAGE })
 
     const { getAuthProvider } = await import('@/lib/server/auth/auth-providers')
     const provider = getAuthProvider(data.credentialType)
@@ -128,37 +135,32 @@ export const deleteAuthProviderCredentialsFn = createServerFn({ method: 'POST' }
       )
     }
 
-    // Lockout guard: deleting these credentials disables the provider via the
-    // low-level updateAuthConfig below, which bypasses updateAuthConfigFn's
-    // wouldLeaveNoWorkingSignInMethod check. Enforce the invariant here BEFORE
-    // anything is deleted — only matters when this provider is currently the
-    // enabled method (disabling an already-off provider can't cause a lockout).
-    const { getAuthConfig, updateAuthConfig } =
+    // The credentials go and the method is turned off in one transaction,
+    // judged by the sign-in method guard under the settings row lock against
+    // the providers and credentials as they stand then. That holds whether
+    // the method reads as on or off here: a save turning it on may commit
+    // first. A refusal (LAST_SIGN_IN_METHOD) keeps the credentials.
+    const { signInMethodGuard } = await import('@/lib/server/auth/sign-in-method-availability')
+    const { removeSignInProviderCredentials } =
       await import('@/lib/server/domains/settings/settings.service')
-    const authConfig = await getAuthConfig('fresh')
-    const oauthConfig = (authConfig.oauth ?? {}) as Record<string, boolean | undefined>
-    if (oauthConfig[provider.id]) {
-      const { wouldLeaveNoWorkingSignInMethod } =
-        await import('@/lib/server/auth/sign-in-method-availability')
-      if (await wouldLeaveNoWorkingSignInMethod({ ...oauthConfig, [provider.id]: false })) {
-        const { ConflictError } = await import('@/lib/shared/errors')
-        throw new ConflictError(
-          'LAST_SIGN_IN_METHOD',
-          'Cannot remove the credentials for the only enabled sign-in method. Enable another method first.'
-        )
+    const guard = await signInMethodGuard('removeCredentials')
+    const { wasEnabled } = await removeSignInProviderCredentials(
+      { providerId: provider.id, credentialType: data.credentialType },
+      {
+        assertMerged: (merged, lockedTx) =>
+          guard((merged.oauth ?? {}) as Record<string, boolean | undefined>, lockedTx),
       }
-    }
+    )
 
-    await deletePlatformCredentials(data.credentialType)
-
-    // Disable this provider in the unified auth config if it was enabled
-    if (oauthConfig[provider.id]) {
-      await updateAuthConfig({ oauth: { [provider.id]: false } })
-    }
-
-    // Reset auth instance
-    const { resetAuth } = await import('@/lib/server/auth/index')
-    resetAuth()
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'auth_provider.credentials.deleted',
+      target: { type: 'auth_provider', id: provider.id },
+      metadata: {
+        credentialType: data.credentialType,
+        signInMethodDisabled: wasEnabled,
+      },
+    })
 
     return { success: true }
   })

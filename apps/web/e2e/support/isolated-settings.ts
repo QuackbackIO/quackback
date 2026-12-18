@@ -12,8 +12,10 @@
  * writes the snapshot back in `finally`, so a failed test leaves the workspace
  * as it found it. A raw-SQL write is seen by the app at once: the suite runs
  * with QUACKBACK_SETTINGS_CACHE_MS=0 (no per-process copy), and the shared
- * cached row in kv_store is dropped after every write.
+ * cached row in kv_store is dropped in the same transaction as every write
+ * (see `writeAndDropCache`).
  */
+import type postgres from 'postgres'
 import { supportDb } from './db'
 import { ISOLATED } from './automation'
 
@@ -25,6 +27,8 @@ export type SettingsColumn =
   | 'help_center_config'
   | 'metadata'
   | 'developer_config'
+  | 'language_config'
+  | 'branding_config'
 
 /** Dotted path -> value, per column. A value of `undefined` deletes the key. */
 export type SettingsPatch = Partial<Record<SettingsColumn, Record<string, unknown>>>
@@ -40,6 +44,27 @@ export async function bustSettingsCache(): Promise<void> {
   await supportDb()`DELETE FROM kv_store WHERE key LIKE '%settings%'`
 }
 
+/**
+ * Write the settings row and drop the shared cached rows matching `keys` in
+ * one transaction that holds kv_store against writes. The app fills the cache
+ * only while the settings row is the version it read, but a fill that read
+ * the old row and has not committed when the write lands is invisible to a
+ * separate delete, and would then serve the old settings for its hour (a
+ * slow disk flush holds a commit open for seconds). The lock waits for such a
+ * fill so the delete removes it; a fill that starts while the lock is held
+ * waits too, then sees the new row and is refused.
+ */
+async function writeAndDropCache(
+  write: (sql: postgres.TransactionSql) => Promise<unknown>,
+  keys = '%settings%'
+): Promise<void> {
+  await supportDb().begin(async (sql) => {
+    await sql`LOCK TABLE kv_store IN EXCLUSIVE MODE`
+    await write(sql)
+    await sql`DELETE FROM kv_store WHERE key LIKE ${keys}`
+  })
+}
+
 /** The raw text of the given columns. */
 export async function snapshotSettings(columns: SettingsColumn[]): Promise<SettingsSnapshot> {
   const [row] = await supportDb()`SELECT ${supportDb()(columns)} FROM settings LIMIT 1`
@@ -51,8 +76,7 @@ export async function snapshotSettings(columns: SettingsColumn[]): Promise<Setti
 export async function restoreSettings(snapshot: SettingsSnapshot): Promise<void> {
   const entries = Object.entries(snapshot)
   if (entries.length === 0) return
-  await supportDb()`UPDATE settings SET ${supportDb()(Object.fromEntries(entries))}`
-  await bustSettingsCache()
+  await writeAndDropCache((sql) => sql`UPDATE settings SET ${sql(Object.fromEntries(entries))}`)
 }
 
 function parse(text: string | null): Record<string, unknown> {
@@ -90,8 +114,7 @@ export async function patchSettings(patch: SettingsPatch): Promise<void> {
     for (const [path, value] of Object.entries(patch[column] ?? {})) setPath(json, path, value)
     next[column] = JSON.stringify(json)
   }
-  await supportDb()`UPDATE settings SET ${supportDb()(next)}`
-  await bustSettingsCache()
+  await writeAndDropCache((sql) => sql`UPDATE settings SET ${sql(next)}`)
 }
 
 /**
@@ -227,12 +250,17 @@ export async function snapshotTierLimits(): Promise<TierLimitsSnapshot> {
 }
 
 /**
- * Drop the shared cached rows the limits feed, as the app's settings writes
- * do: the settings row (the plan limits rules read the limits from it) and the
- * plan limits inputs (usage counts).
+ * Write the limits and drop the shared cached rows they feed, as the app's
+ * settings writes do: the settings row (the plan limits rules read the limits
+ * from it) and the plan limits inputs (usage counts).
  */
-async function bustTierLimitsCaches(): Promise<void> {
-  await supportDb()`DELETE FROM kv_store WHERE key LIKE '%settings%' OR key LIKE '%plan-limits:%'`
+async function writeTierLimitsRow(
+  write: (sql: postgres.TransactionSql) => Promise<unknown>
+): Promise<void> {
+  await writeAndDropCache(async (sql) => {
+    await write(sql)
+    await sql`DELETE FROM kv_store WHERE key LIKE '%plan-limits:%'`
+  })
 }
 
 /**
@@ -246,21 +274,23 @@ async function bustTierLimitsCaches(): Promise<void> {
  */
 export async function writeTierLimits(text: string | null): Promise<void> {
   assertIsolated('writeTierLimits')
-  await supportDb()`
-    UPDATE settings
-    SET tier_limits = ${text}, auth_config_version = auth_config_version + 1`
-  await bustTierLimitsCaches()
+  await writeTierLimitsRow(
+    (sql) => sql`
+      UPDATE settings
+      SET tier_limits = ${text}, auth_config_version = auth_config_version + 1`
+  )
 }
 
 /** Put a snapshot back exactly: the limits and the plan limits state. */
 export async function restoreTierLimits(snapshot: TierLimitsSnapshot): Promise<void> {
   assertIsolated('restoreTierLimits')
-  await supportDb()`
-    UPDATE settings
-    SET tier_limits = ${snapshot.tierLimits},
-        plan_limits_state = ${snapshot.planLimitsState}::jsonb,
-        auth_config_version = auth_config_version + 1`
-  await bustTierLimitsCaches()
+  await writeTierLimitsRow(
+    (sql) => sql`
+      UPDATE settings
+      SET tier_limits = ${snapshot.tierLimits},
+          plan_limits_state = ${snapshot.planLimitsState}::jsonb,
+          auth_config_version = auth_config_version + 1`
+  )
 }
 
 /**

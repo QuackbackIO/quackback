@@ -1,5 +1,7 @@
 'use client'
 
+import { FormattedMessage } from 'react-intl'
+
 import { Suspense } from 'react'
 import {
   Dialog,
@@ -47,9 +49,19 @@ export function PlatformCredentialsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Configure {integrationName}</DialogTitle>
+          <DialogTitle>
+            <FormattedMessage
+              id="admin.settings.integrations.credentialsDialog.title"
+              defaultMessage="Configure {name}"
+              values={{ name: integrationName }}
+            />
+          </DialogTitle>
           <DialogDescription>
-            Enter your {integrationName} app credentials to enable the integration.
+            <FormattedMessage
+              id="admin.settings.integrations.credentialsDialog.description"
+              defaultMessage="Enter your {name} app credentials to enable the integration."
+              values={{ name: integrationName }}
+            />
           </DialogDescription>
         </DialogHeader>
         <Suspense fallback={<FormSkeleton fieldCount={fields.length || 2} />}>

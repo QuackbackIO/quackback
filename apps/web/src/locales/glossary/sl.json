@@ -1,0 +1,921 @@
+[
+  {
+    "en": "post",
+    "sl": "prispevek",
+    "note": "feedback item; never \"objava\" (that is publish); 1 prispevek, 2 prispevka, 3 prispevki, 5 prispevkov"
+  },
+  {
+    "en": "board",
+    "sl": "tabla",
+    "note": "feedback board; \"na tabli\"; 1 tabla, 2 tabli, 3 table, 5 tabel"
+  },
+  {
+    "en": "feedback",
+    "sl": "povratne informacije",
+    "note": "plural noun; nav \"Povratne informacije\"; many items in text = \"prispevki\""
+  },
+  {
+    "en": "roadmap",
+    "sl": "načrt razvoja",
+    "note": "nav \"Načrt razvoja\"; \"na načrtu razvoja\""
+  },
+  {
+    "en": "changelog",
+    "sl": "Novosti",
+    "note": "nav/section name; in text \"novosti\", \"e-poštna sporočila z novostmi\"; never \"changelog\" or \"dnevnik sprememb\""
+  },
+  {
+    "en": "changelog entry",
+    "sl": "novost",
+    "note": "pl. novosti; \"Dodaj novost\"; avoid \"Nova novost\", use \"Nova objava novosti\""
+  },
+  {
+    "en": "portal",
+    "sl": "portal",
+    "note": "the public feedback site; \"na portalu\""
+  },
+  {
+    "en": "comment (noun)",
+    "sl": "komentar",
+    "note": "pl. komentarji; 1 komentar, 2 komentarja, 3 komentarji, 5 komentarjev"
+  },
+  {
+    "en": "comment (verb/button)",
+    "sl": "Komentiraj",
+    "note": "verb: komentirati"
+  },
+  {
+    "en": "vote (noun)",
+    "sl": "glas",
+    "note": "1 glas, 2 glasova, 3 glasovi, 5 glasov; most votes = \"Največ glasov\""
+  },
+  {
+    "en": "vote / upvote (verb)",
+    "sl": "glasovati",
+    "note": "button \"Glasuj\"; done state \"Glas oddan\"; remove vote = \"Umakni glas\""
+  },
+  {
+    "en": "follow (a post)",
+    "sl": "slediti",
+    "note": "button \"Sledi\" / \"Ne sledi več\""
+  },
+  {
+    "en": "follower",
+    "sl": "sledilec",
+    "note": "pl. sledilci"
+  },
+  {
+    "en": "subscribe (status page, changelog, email)",
+    "sl": "naročiti se",
+    "note": "button \"Naroči se\"; state \"Naročeni ste\""
+  },
+  {
+    "en": "unsubscribe",
+    "sl": "odjaviti se od prejemanja",
+    "note": "button \"Odjavi se\"; email footer \"Odjava od prejemanja\""
+  },
+  {
+    "en": "subscriber",
+    "sl": "naročnik",
+    "note": "pl. naročniki"
+  },
+  {
+    "en": "merge",
+    "sl": "združiti",
+    "note": "button \"Združi\"; noun združitev; \"Združi z …\""
+  },
+  {
+    "en": "merged",
+    "sl": "Združeno"
+  },
+  {
+    "en": "duplicate",
+    "sl": "dvojnik",
+    "note": "adj. podvojen"
+  },
+  {
+    "en": "pin / pinned",
+    "sl": "pripni / Pripeto",
+    "note": "unpin = \"Odpni\""
+  },
+  {
+    "en": "moderation",
+    "sl": "moderiranje"
+  },
+  {
+    "en": "spam",
+    "sl": "neželena vsebina",
+    "note": "label \"Neželeno\"; \"spam\" acceptable in admin when space is tight"
+  },
+  {
+    "en": "planned",
+    "sl": "Načrtovano",
+    "note": "default status name"
+  },
+  {
+    "en": "in progress",
+    "sl": "V teku"
+  },
+  {
+    "en": "under review",
+    "sl": "V pregledu",
+    "note": "default status name"
+  },
+  {
+    "en": "complete / done",
+    "sl": "Dokončano"
+  },
+  {
+    "en": "shipped",
+    "sl": "Izdano",
+    "note": "shipped posts = \"izdani prispevki\""
+  },
+  {
+    "en": "suggestion",
+    "sl": "predlog",
+    "note": "pl. predlogi"
+  },
+  {
+    "en": "category",
+    "sl": "kategorija",
+    "note": "pl. kategorije"
+  },
+  {
+    "en": "help center",
+    "sl": "center za pomoč",
+    "note": "label \"Center za pomoč\"; lowercase in text; \"v centru za pomoč\""
+  },
+  {
+    "en": "knowledge base",
+    "sl": "baza znanja"
+  },
+  {
+    "en": "article",
+    "sl": "članek",
+    "note": "pl. članki; 1 članek, 2 članka, 3 članki, 5 člankov"
+  },
+  {
+    "en": "collection",
+    "sl": "zbirka",
+    "note": "help center grouping; 1 zbirka, 2 zbirki, 3 zbirke, 5 zbirk"
+  },
+  {
+    "en": "knowledge",
+    "sl": "znanje",
+    "note": "nav \"Znanje\"; knowledge sources = \"viri znanja\""
+  },
+  {
+    "en": "source",
+    "sl": "vir",
+    "note": "pl. viri"
+  },
+  {
+    "en": "inbox",
+    "sl": "nabiralnik",
+    "note": "nav \"Nabiralnik\"; \"v nabiralniku\"; never \"Prejeto\" (that is mail-client inbox)"
+  },
+  {
+    "en": "conversation",
+    "sl": "pogovor",
+    "note": "1 pogovor, 2 pogovora, 3 pogovori, 5 pogovorov"
+  },
+  {
+    "en": "message",
+    "sl": "sporočilo",
+    "note": "1 sporočilo, 2 sporočili, 3 sporočila, 5 sporočil"
+  },
+  {
+    "en": "messenger",
+    "sl": "Messenger",
+    "note": "the chat surface; keep English, capitalised; \"v Messengerju\""
+  },
+  {
+    "en": "widget",
+    "sl": "gradnik",
+    "note": "embeddable widget; pl. gradniki; feedback widget = \"gradnik za povratne informacije\""
+  },
+  {
+    "en": "launcher",
+    "sl": "zaganjalni gumb",
+    "note": "button that opens the Messenger"
+  },
+  {
+    "en": "banner",
+    "sl": "pasica"
+  },
+  {
+    "en": "home (widget/portal tab)",
+    "sl": "Domov"
+  },
+  {
+    "en": "ticket",
+    "sl": "zahtevek",
+    "note": "support ticket; pl. zahtevki; \"Nov zahtevek\"; ticket type = \"vrsta zahtevka\"; never \"vstopnica\""
+  },
+  {
+    "en": "reply",
+    "sl": "odgovor",
+    "note": "button \"Odgovori\"; verb odgovoriti"
+  },
+  {
+    "en": "internal note",
+    "sl": "interna opomba",
+    "note": "note = opomba"
+  },
+  {
+    "en": "mention",
+    "sl": "omemba",
+    "note": "verb: omeniti"
+  },
+  {
+    "en": "assign",
+    "sl": "dodeliti",
+    "note": "noun dodelitev; \"Dodeli meni\""
+  },
+  {
+    "en": "assignee",
+    "sl": "dodeljena oseba",
+    "note": "column/label \"Dodeljeno\""
+  },
+  {
+    "en": "unassigned",
+    "sl": "Nedodeljeno"
+  },
+  {
+    "en": "snooze",
+    "sl": "odložiti",
+    "note": "button \"Odloži\"; state \"Odloženo\"; \"Odloženo do {date}\""
+  },
+  {
+    "en": "open (state)",
+    "sl": "Odprto",
+    "note": "button to open something: \"Odpri\""
+  },
+  {
+    "en": "closed",
+    "sl": "Zaprto",
+    "note": "verb: zapreti"
+  },
+  {
+    "en": "resolved",
+    "sl": "Rešeno",
+    "note": "conversation and incident state"
+  },
+  {
+    "en": "reopen",
+    "sl": "znova odpreti",
+    "note": "button \"Znova odpri\""
+  },
+  {
+    "en": "priority",
+    "sl": "prioriteta"
+  },
+  {
+    "en": "unread",
+    "sl": "Neprebrano"
+  },
+  {
+    "en": "escalate",
+    "sl": "predati človeku",
+    "note": "AI to human; \"Predano človeku\"; \"eskalirati\" only in SLA/escalation-rule contexts"
+  },
+  {
+    "en": "handoff",
+    "sl": "predaja",
+    "note": "verb predati"
+  },
+  {
+    "en": "triage",
+    "sl": "razvrščanje",
+    "note": "verb razvrstiti"
+  },
+  {
+    "en": "macro",
+    "sl": "makro",
+    "note": "pl. makri"
+  },
+  {
+    "en": "snippet (saved text)",
+    "sl": "odlomek",
+    "note": "saved reply text; nav \"Odlomki\"; pl. odlomki"
+  },
+  {
+    "en": "snippet (install code)",
+    "sl": "delček kode",
+    "note": "\"Vstavite ta delček kode\""
+  },
+  {
+    "en": "SLA",
+    "sl": "SLA",
+    "note": "indeclinable; \"rok SLA\", \"kršitev SLA\""
+  },
+  {
+    "en": "office hours",
+    "sl": "delovni čas",
+    "note": "label \"Delovni čas\"; \"zunaj delovnega časa\""
+  },
+  {
+    "en": "availability",
+    "sl": "razpoložljivost"
+  },
+  {
+    "en": "online (presence)",
+    "sl": "Na voljo",
+    "note": "online now = \"Trenutno na voljo\""
+  },
+  {
+    "en": "away",
+    "sl": "Odsoten",
+    "note": "presence state, as in Slovenian Teams"
+  },
+  {
+    "en": "offline message",
+    "sl": "sporočilo zunaj delovnega časa"
+  },
+  {
+    "en": "rating",
+    "sl": "ocena"
+  },
+  {
+    "en": "CSAT",
+    "sl": "CSAT"
+  },
+  {
+    "en": "survey",
+    "sl": "anketa"
+  },
+  {
+    "en": "channel",
+    "sl": "kanal",
+    "note": "pl. kanali"
+  },
+  {
+    "en": "attachment",
+    "sl": "priloga",
+    "note": "pl. priloge"
+  },
+  {
+    "en": "queue",
+    "sl": "čakalna vrsta"
+  },
+  {
+    "en": "sender",
+    "sl": "pošiljatelj",
+    "note": "sending domain = \"domena za pošiljanje\""
+  },
+  {
+    "en": "AI",
+    "sl": "AI",
+    "note": "stays \"AI\", indeclinable, after the noun: \"agent AI\", \"odgovor AI\", \"povzetek AI\"; brand \"Quackback AI\" never changes"
+  },
+  {
+    "en": "Quackback AI",
+    "sl": "Quackback AI",
+    "note": "product name; never translated or declined; frame it: \"agent Quackback AI\""
+  },
+  {
+    "en": "AI agent / Agent",
+    "sl": "agent AI / Agent",
+    "note": "the AI that answers customers; pl. agenti"
+  },
+  {
+    "en": "human (to talk to)",
+    "sl": "človek",
+    "note": "customer's words: \"Želim govoriti s človekom\""
+  },
+  {
+    "en": "agent (human support person)",
+    "sl": "član ekipe",
+    "note": "never \"agent\" for a human"
+  },
+  {
+    "en": "assistant",
+    "sl": "pomočnik",
+    "note": "AI assistant = \"pomočnik AI\""
+  },
+  {
+    "en": "copilot",
+    "sl": "Copilot",
+    "note": "feature name; keep English, capitalised"
+  },
+  {
+    "en": "bot",
+    "sl": "bot",
+    "note": "pl. boti"
+  },
+  {
+    "en": "procedure",
+    "sl": "postopek",
+    "note": "pl. postopki"
+  },
+  {
+    "en": "guidance",
+    "sl": "smernice",
+    "note": "plural noun: \"Smernice\""
+  },
+  {
+    "en": "model",
+    "sl": "model"
+  },
+  {
+    "en": "teammate",
+    "sl": "član ekipe",
+    "note": "pl. člani ekipe; 5 članov ekipe"
+  },
+  {
+    "en": "team",
+    "sl": "ekipa",
+    "note": "pl. ekipe"
+  },
+  {
+    "en": "member",
+    "sl": "član",
+    "note": "pl. člani"
+  },
+  {
+    "en": "role",
+    "sl": "vloga",
+    "note": "custom role = \"vloga po meri\""
+  },
+  {
+    "en": "owner",
+    "sl": "lastnik"
+  },
+  {
+    "en": "admin",
+    "sl": "skrbnik",
+    "note": "role label \"Skrbnik\""
+  },
+  {
+    "en": "permission",
+    "sl": "dovoljenje",
+    "note": "pl. dovoljenja"
+  },
+  {
+    "en": "people",
+    "sl": "Ljudje",
+    "note": "nav \"Ljudje\"; count: 1 oseba, 2 osebi, 3 osebe, 5 oseb"
+  },
+  {
+    "en": "person",
+    "sl": "oseba"
+  },
+  {
+    "en": "user",
+    "sl": "uporabnik",
+    "note": "pl. uporabniki"
+  },
+  {
+    "en": "visitor",
+    "sl": "obiskovalec",
+    "note": "pl. obiskovalci; anonymous visitor = \"anonimni obiskovalec\""
+  },
+  {
+    "en": "customer",
+    "sl": "stranka",
+    "note": "pl. stranke"
+  },
+  {
+    "en": "contact (record)",
+    "sl": "stik",
+    "note": "pl. stiki; contact us = \"Pišite nam\"; contact support = \"Obrnite se na podporo\""
+  },
+  {
+    "en": "company",
+    "sl": "podjetje",
+    "note": "pl. podjetja"
+  },
+  {
+    "en": "account",
+    "sl": "račun",
+    "note": "user account; never confuse with invoice (\"račun\" for invoice only in billing context, else \"faktura\")"
+  },
+  {
+    "en": "workspace",
+    "sl": "delovni prostor",
+    "note": "pl. delovni prostori; \"v delovnem prostoru {workspace}\""
+  },
+  {
+    "en": "segment",
+    "sl": "segment",
+    "note": "pl. segmenti"
+  },
+  {
+    "en": "tag",
+    "sl": "oznaka",
+    "note": "pl. oznake"
+  },
+  {
+    "en": "label (field label)",
+    "sl": "napis",
+    "note": "never \"oznaka\", which is tag"
+  },
+  {
+    "en": "attribute",
+    "sl": "atribut"
+  },
+  {
+    "en": "custom field / field",
+    "sl": "polje po meri / polje"
+  },
+  {
+    "en": "profile",
+    "sl": "profil"
+  },
+  {
+    "en": "avatar",
+    "sl": "profilna slika"
+  },
+  {
+    "en": "invite",
+    "sl": "povabilo",
+    "note": "verb: povabiti; pending invite = \"povabilo v čakanju\""
+  },
+  {
+    "en": "block / unblock",
+    "sl": "blokiraj / odblokiraj"
+  },
+  {
+    "en": "status (state)",
+    "sl": "stanje",
+    "note": "pl. stanja; post status = \"stanje prispevka\""
+  },
+  {
+    "en": "status page",
+    "sl": "stran stanja"
+  },
+  {
+    "en": "incident",
+    "sl": "incident",
+    "note": "pl. incidenti"
+  },
+  {
+    "en": "maintenance",
+    "sl": "vzdrževanje",
+    "note": "scheduled maintenance = \"načrtovano vzdrževanje\""
+  },
+  {
+    "en": "monitor",
+    "sl": "nadzor",
+    "note": "uptime check; pl. nadzori; \"Nov nadzor\"; never \"monitor\" (a screen)"
+  },
+  {
+    "en": "investigating",
+    "sl": "Raziskujemo",
+    "note": "incident phase"
+  },
+  {
+    "en": "identified",
+    "sl": "Vzrok ugotovljen",
+    "note": "incident phase"
+  },
+  {
+    "en": "monitoring (incident phase)",
+    "sl": "Spremljamo"
+  },
+  {
+    "en": "component",
+    "sl": "komponenta",
+    "note": "pl. komponente"
+  },
+  {
+    "en": "service",
+    "sl": "storitev",
+    "note": "pl. storitve"
+  },
+  {
+    "en": "uptime",
+    "sl": "čas delovanja",
+    "note": "\"{pct} časa delovanja\"; \"čas delovanja v zadnjih {days} dneh\""
+  },
+  {
+    "en": "operational",
+    "sl": "Deluje"
+  },
+  {
+    "en": "degraded performance",
+    "sl": "Zmanjšana zmogljivost"
+  },
+  {
+    "en": "partial outage",
+    "sl": "Delni izpad"
+  },
+  {
+    "en": "major outage",
+    "sl": "Večji izpad"
+  },
+  {
+    "en": "workflow",
+    "sl": "potek dela",
+    "note": "pl. poteki dela; \"Nov potek dela\""
+  },
+  {
+    "en": "automation",
+    "sl": "avtomatizacija"
+  },
+  {
+    "en": "rule",
+    "sl": "pravilo"
+  },
+  {
+    "en": "trigger",
+    "sl": "sprožilec"
+  },
+  {
+    "en": "action",
+    "sl": "dejanje"
+  },
+  {
+    "en": "condition",
+    "sl": "pogoj"
+  },
+  {
+    "en": "event",
+    "sl": "dogodek"
+  },
+  {
+    "en": "step",
+    "sl": "korak"
+  },
+  {
+    "en": "delay / wait",
+    "sl": "čakanje",
+    "note": "\"Počakaj {duration}\""
+  },
+  {
+    "en": "settings",
+    "sl": "Nastavitve"
+  },
+  {
+    "en": "preferences",
+    "sl": "Osebne nastavitve",
+    "note": "personal settings; never plain \"Nastavitve\""
+  },
+  {
+    "en": "appearance",
+    "sl": "Videz"
+  },
+  {
+    "en": "notification",
+    "sl": "obvestilo",
+    "note": "pl. obvestila"
+  },
+  {
+    "en": "sign in / log in",
+    "sl": "prijaviti se",
+    "note": "label/button \"Prijava\"; in a sentence \"Prijavite se, da glasujete.\""
+  },
+  {
+    "en": "sign out",
+    "sl": "odjaviti se",
+    "note": "label/button \"Odjava\""
+  },
+  {
+    "en": "sign up",
+    "sl": "registrirati se",
+    "note": "label/button \"Registracija\""
+  },
+  {
+    "en": "password",
+    "sl": "geslo"
+  },
+  {
+    "en": "magic link",
+    "sl": "povezava za prijavo"
+  },
+  {
+    "en": "verification code",
+    "sl": "potrditvena koda"
+  },
+  {
+    "en": "SSO",
+    "sl": "SSO",
+    "note": "explain once if needed: enotna prijava"
+  },
+  {
+    "en": "email",
+    "sl": "e-pošta",
+    "note": "the medium; one email = \"e-poštno sporočilo\"; address = \"e-poštni naslov\"; never \"mail\" or \"email\""
+  },
+  {
+    "en": "link",
+    "sl": "povezava"
+  },
+  {
+    "en": "integration",
+    "sl": "integracija"
+  },
+  {
+    "en": "API key",
+    "sl": "ključ API",
+    "note": "pl. ključi API"
+  },
+  {
+    "en": "webhook",
+    "sl": "webhook",
+    "note": "pl. webhooki"
+  },
+  {
+    "en": "domain",
+    "sl": "domena",
+    "note": "custom domain = \"domena po meri\""
+  },
+  {
+    "en": "template",
+    "sl": "predloga"
+  },
+  {
+    "en": "branding",
+    "sl": "celostna podoba",
+    "note": "nav \"Celostna podoba\"; brand colours = \"barve blagovne znamke\""
+  },
+  {
+    "en": "theme",
+    "sl": "tema",
+    "note": "light/dark = \"svetla / temna tema\""
+  },
+  {
+    "en": "language",
+    "sl": "jezik",
+    "note": "language names lowercase: \"slovenščina\""
+  },
+  {
+    "en": "translation",
+    "sl": "prevod"
+  },
+  {
+    "en": "plan (pricing)",
+    "sl": "paket"
+  },
+  {
+    "en": "billing",
+    "sl": "obračunavanje"
+  },
+  {
+    "en": "invoice",
+    "sl": "račun",
+    "note": "billing context only"
+  },
+  {
+    "en": "analytics",
+    "sl": "Analitika"
+  },
+  {
+    "en": "overview",
+    "sl": "Pregled"
+  },
+  {
+    "en": "audit log",
+    "sl": "Revizijski dnevnik"
+  },
+  {
+    "en": "session",
+    "sl": "seja"
+  },
+  {
+    "en": "audience",
+    "sl": "občinstvo"
+  },
+  {
+    "en": "content",
+    "sl": "vsebina"
+  },
+  {
+    "en": "draft",
+    "sl": "osnutek",
+    "note": "state \"Osnutek\""
+  },
+  {
+    "en": "publish / published",
+    "sl": "objavi / Objavljeno"
+  },
+  {
+    "en": "archive / archived",
+    "sl": "arhiviraj / Arhivirano"
+  },
+  {
+    "en": "pending",
+    "sl": "V čakanju"
+  },
+  {
+    "en": "approved",
+    "sl": "Odobreno"
+  },
+  {
+    "en": "import / export",
+    "sl": "Uvozi / Izvozi",
+    "note": "noun uvoz / izvoz"
+  },
+  {
+    "en": "upload",
+    "sl": "naloži",
+    "note": "noun nalaganje"
+  },
+  {
+    "en": "tour (onboarding)",
+    "sl": "vodeni ogled",
+    "note": "\"Preskoči vodeni ogled\""
+  },
+  {
+    "en": "checklist",
+    "sl": "kontrolni seznam"
+  },
+  {
+    "en": "guide",
+    "sl": "vodnik",
+    "note": "setup guide = \"vodnik za nastavitev\""
+  },
+  {
+    "en": "save",
+    "sl": "Shrani"
+  },
+  {
+    "en": "cancel",
+    "sl": "Prekliči"
+  },
+  {
+    "en": "delete",
+    "sl": "Izbriši"
+  },
+  {
+    "en": "remove",
+    "sl": "Odstrani"
+  },
+  {
+    "en": "edit",
+    "sl": "Uredi"
+  },
+  {
+    "en": "create",
+    "sl": "Ustvari",
+    "note": "\"Ustvari prispevek\""
+  },
+  {
+    "en": "add",
+    "sl": "Dodaj"
+  },
+  {
+    "en": "search",
+    "sl": "Iskanje",
+    "note": "button \"Išči\"; placeholder \"Iščite prispevke …\" or \"Iskanje …\""
+  },
+  {
+    "en": "filter",
+    "sl": "Filtriraj",
+    "note": "noun filter"
+  },
+  {
+    "en": "sort",
+    "sl": "Razvrsti"
+  },
+  {
+    "en": "view (noun)",
+    "sl": "pogled",
+    "note": "saved view = \"shranjen pogled\""
+  },
+  {
+    "en": "view (action)",
+    "sl": "Prikaži"
+  },
+  {
+    "en": "copy / copied",
+    "sl": "Kopiraj / Kopirano"
+  },
+  {
+    "en": "undo",
+    "sl": "Razveljavi"
+  },
+  {
+    "en": "continue",
+    "sl": "Nadaljuj"
+  },
+  {
+    "en": "next",
+    "sl": "Naprej"
+  },
+  {
+    "en": "back",
+    "sl": "Nazaj"
+  },
+  {
+    "en": "close",
+    "sl": "Zapri"
+  },
+  {
+    "en": "done (button)",
+    "sl": "Končano"
+  },
+  {
+    "en": "retry / try again",
+    "sl": "Poskusi znova",
+    "note": "in a sentence: \"Poskusite znova.\""
+  },
+  {
+    "en": "learn more",
+    "sl": "Več o tem"
+  },
+  {
+    "en": "loading…",
+    "sl": "Nalaganje …"
+  }
+]

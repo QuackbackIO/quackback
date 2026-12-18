@@ -3,8 +3,9 @@
  * The Members tab opens the Add people dialog from its "Add people" button,
  * letting only an admin grant Admin.
  */
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
 
 const teamData = {
   members: [
@@ -56,7 +57,7 @@ describe('MembersTab add people', () => {
     ['admin', 'true'],
     ['member', 'false'],
   ] as const)('opens the dialog for a %s, who may grant Admin: %s', async (role, canGrant) => {
-    render(
+    renderInEnglish(
       <MembersTab
         currentMember={{ id: 'principal_admin' as never, role, userId: 'user_admin' as never }}
         canManageMembers
@@ -66,14 +67,14 @@ describe('MembersTab add people', () => {
     expect(screen.queryByRole('button', { name: /invite member/i })).toBeNull()
     // The seat count sits next to the button.
     expect(screen.getByText('1 of 5 seats')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Add people' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add people' })[0])
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toHaveAttribute('data-can-grant-admin', canGrant)
     expect(dialog).toHaveTextContent('Add people to Acme')
   })
 
   it('offers no Add people to someone who cannot manage members', () => {
-    render(
+    renderInEnglish(
       <MembersTab
         currentMember={{
           id: 'principal_admin' as never,
@@ -84,5 +85,61 @@ describe('MembersTab add people', () => {
       />
     )
     expect(screen.queryByRole('button', { name: 'Add people' })).toBeNull()
+  })
+
+  it('says what a teammate is for while the owner is on their own', async () => {
+    renderInEnglish(
+      <MembersTab
+        currentMember={{
+          id: 'principal_admin' as never,
+          role: 'admin',
+          userId: 'user_admin' as never,
+        }}
+        canManageMembers
+      />
+    )
+    expect(screen.getByText(/It’s just you so far/)).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add people' }).at(-1)!)
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Add people to Acme')
+  })
+
+  it('says nothing of it once someone else is on the team, or to someone who cannot invite', () => {
+    const solo = teamData.members
+    teamData.members = [
+      ...solo,
+      {
+        ...solo[0],
+        id: 'principal_bo',
+        userId: 'user_bo',
+        userName: 'Bo',
+        userEmail: 'bo@example.com',
+        role: 'member',
+      },
+    ]
+    renderInEnglish(
+      <MembersTab
+        currentMember={{
+          id: 'principal_admin' as never,
+          role: 'admin',
+          userId: 'user_admin' as never,
+        }}
+        canManageMembers
+      />
+    )
+    expect(screen.queryByText(/It’s just you so far/)).toBeNull()
+    cleanup()
+    teamData.members = solo
+
+    renderInEnglish(
+      <MembersTab
+        currentMember={{
+          id: 'principal_admin' as never,
+          role: 'member',
+          userId: 'user_admin' as never,
+        }}
+        canManageMembers={false}
+      />
+    )
+    expect(screen.queryByText(/It’s just you so far/)).toBeNull()
   })
 })

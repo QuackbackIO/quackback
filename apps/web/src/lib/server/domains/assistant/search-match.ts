@@ -6,11 +6,9 @@
  */
 import type { SQL } from 'drizzle-orm'
 import { sql } from '@/lib/server/db'
+import { likeText } from '@/lib/shared/keyword-terms'
 
-/** `like` pattern text with its wildcards taken literally. */
-export function likeText(text: string): string {
-  return text.replace(/[\\%_]/g, (char) => `\\${char}`)
-}
+export { likeText }
 
 /**
  * titleTier for one or more title columns: 3 the same as the query, 2 starts
@@ -56,9 +54,11 @@ export function textOrTitle(
   text: string,
   tsq: SQL | null,
   vector: SQL,
-  title: SQL
+  title: SQL,
+  /** The match of `vector`, when a plain `@@` would not use its index. */
+  vectorMatch: (tsq: SQL) => SQL = (q) => sql`${vector} @@ ${q}`
 ): { where: SQL; textScore: SQL } | null {
-  const fts = tsq ? sql`${vector} @@ ${tsq}` : null
+  const fts = tsq ? vectorMatch(tsq) : null
   const contains = titleContains(text, title)
   if (!fts) return contains ? { where: contains, textScore: sql`0` } : null
   return {

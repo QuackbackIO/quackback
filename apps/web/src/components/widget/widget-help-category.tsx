@@ -11,6 +11,7 @@ import {
   widgetHelpCategoryArticlesQuery,
 } from './widget-help-query'
 import { useWidgetAuth } from './widget-auth-provider'
+import { contentLangProps } from '@/lib/shared/i18n'
 
 interface WidgetHelpCategoryProps {
   categoryId: string
@@ -106,16 +107,22 @@ export function WidgetHelpCategory({
                   className="w-full text-start flex items-center gap-2 rounded-lg hover:bg-muted/30 transition-colors px-2.5 py-2.5 cursor-pointer group"
                 >
                   <div className="flex-1 min-w-0">
-                    <h3 className="text-sm font-medium text-foreground line-clamp-2 leading-snug">
+                    <h3
+                      {...contentLangProps(article.locale)}
+                      className="text-sm font-medium text-foreground line-clamp-2 leading-snug"
+                    >
                       {article.title}
                     </h3>
                     {article.description && (
-                      <p className="text-xs text-muted-foreground/70 mt-0.5 line-clamp-2 leading-relaxed">
+                      <p
+                        {...contentLangProps(article.locale)}
+                        className="text-xs text-muted-foreground/70 mt-0.5 line-clamp-2 leading-relaxed"
+                      >
                         {article.description}
                       </p>
                     )}
                   </div>
-                  <ChevronRightIcon className="w-3.5 h-3.5 text-muted-foreground/40 group-hover:text-muted-foreground/70 shrink-0 transition-colors" />
+                  <ChevronRightIcon className="rtl:-scale-x-100 w-3.5 h-3.5 text-muted-foreground/40 group-hover:text-muted-foreground/70 shrink-0 transition-colors" />
                 </button>
               ))}
             </div>

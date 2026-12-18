@@ -20,29 +20,65 @@ function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value ? value : null
 }
 
+function deliveryWebhookId(body: string): string | null {
+  try {
+    const payload = JSON.parse(body) as { webhook?: { id?: unknown } }
+    return nonEmptyString(payload.webhook?.id)
+  } catch {
+    return null
+  }
+}
+
 export const trelloInboundHandler: InboundWebhookHandler = {
   statusMode: 'automatic',
-  async verifySignature(request: Request, body: string, secret: string): Promise<true | Response> {
-    // Trello HEAD request for webhook verification
-    if (request.method === 'HEAD') {
-      return new Response('OK', { status: 200 })
-    }
+  handshake(request: Request): Response | null {
+    // Trello checks the callback URL with HEAD before it creates the webhook.
+    return request.method === 'HEAD' ? new Response(null, { status: 200 }) : null
+  },
 
-    const callbackUrl = request.url
-    const hash = createHmac('sha1', secret)
-      .update(body + callbackUrl)
-      .digest('base64')
-
+  /**
+   * Trello signs with the app's API secret over the body plus the callback URL
+   * given at registration, so the per-integration secret and the URL the request
+   * arrived on are not used. The app secret can be shared across workspaces, so
+   * the delivery must also name this workspace's webhook.
+   */
+  async verifySignature(
+    request: Request,
+    body: string,
+    _secret: string,
+    context?: { config: Record<string, unknown> }
+  ): Promise<true | Response> {
     const signature = request.headers.get('x-trello-webhook')
     if (!signature) {
       return new Response('Missing signature', { status: 401 })
     }
 
+    const { getPlatformCredentials } =
+      await import('@/lib/server/domains/platform-credentials/platform-credential.service')
+    const appSecret = nonEmptyString((await getPlatformCredentials('trello'))?.clientSecret)
+    if (!appSecret) {
+      return new Response('Trello credentials not configured', { status: 401 })
+    }
+
+    const config = context?.config ?? {}
+    const { buildWebhookCallbackUrl } =
+      await import('@/lib/server/integrations/webhook-registration')
+    const callbackUrl =
+      nonEmptyString(config.webhookCallbackUrl) ?? buildWebhookCallbackUrl('trello')
+    const hash = createHmac('sha1', appSecret)
+      .update(body + callbackUrl)
+      .digest('base64')
+
     const expected = Buffer.from(hash)
     const actual = Buffer.from(signature)
-
     if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
       return new Response('Invalid signature', { status: 401 })
+    }
+
+    // Without a registered webhook id there is nothing to bind the delivery to.
+    const webhookId = nonEmptyString(config.externalWebhookId)
+    if (!webhookId || deliveryWebhookId(body) !== webhookId) {
+      return new Response('Unknown webhook', { status: 401 })
     }
 
     return true

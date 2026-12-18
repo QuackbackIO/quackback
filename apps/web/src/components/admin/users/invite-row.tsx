@@ -1,3 +1,4 @@
+import { useIntl, FormattedMessage } from 'react-intl'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { Badge } from '@/components/ui/badge'
@@ -14,31 +15,33 @@ export function InviteStatusBadge({ status }: { status: string | null }) {
     case 'pending':
       return (
         <Badge variant="outline" className="text-[11px] px-1.5 py-0">
-          Pending
+          <FormattedMessage id="admin.people.inviteRow.pending" defaultMessage="Pending" />
         </Badge>
       )
     case 'accepted':
       return (
         <Badge variant="outline" className="border-success/40 text-success text-[11px] px-1.5 py-0">
-          Accepted
+          <FormattedMessage id="admin.people.inviteRow.accepted" defaultMessage="Accepted" />
         </Badge>
       )
     case 'canceled':
       return (
         <Badge variant="secondary" className="text-[11px] px-1.5 py-0">
-          Revoked
+          <FormattedMessage id="admin.people.inviteRow.revoked" defaultMessage="Revoked" />
         </Badge>
       )
     case 'expired':
       return (
         <Badge variant="destructive" className="text-[11px] px-1.5 py-0">
-          Expired
+          <FormattedMessage id="admin.people.inviteRow.expired" defaultMessage="Expired" />
         </Badge>
       )
     default:
       return (
         <Badge variant="outline" className="text-[11px] px-1.5 py-0">
-          {status ?? 'Unknown'}
+          {status ?? (
+            <FormattedMessage id="admin.people.inviteRow.unknown" defaultMessage="Unknown" />
+          )}
         </Badge>
       )
   }
@@ -62,6 +65,7 @@ interface InviteRowProps {
  * out of band when SMTP isn't reachable.
  */
 export function InviteRow({ invite, onRevoke, onResend, revoking, resending }: InviteRowProps) {
+  const intl = useIntl()
   const [confirmRevoke, setConfirmRevoke] = useState(false)
   const [copyState, setCopyState] = useState<'idle' | 'copying' | 'copied' | 'error'>('idle')
   // When the clipboard write is blocked (denied permission, unfocused doc), the
@@ -131,9 +135,15 @@ export function InviteRow({ invite, onRevoke, onResend, revoking, resending }: I
     <li className="rounded-md border border-border/50 bg-muted/20 px-3 py-2">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm">{invite.email}</p>
+          <p className="truncate text-sm" dir="auto">
+            {invite.email}
+          </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Sent <LocalDate date={sentDate} options={INVITE_DATE} locale="en-US" />
+            <FormattedMessage
+              id="admin.people.inviteRow.sent"
+              defaultMessage={'Sent {date}'}
+              values={{ date: <LocalDate date={sentDate} options={INVITE_DATE} /> }}
+            />
           </p>
         </div>
         <InviteStatusBadge status={invite.status} />
@@ -146,16 +156,28 @@ export function InviteRow({ invite, onRevoke, onResend, revoking, resending }: I
               onClick={() => void handleCopyLink()}
               disabled={copyState === 'copying' || revoking || resending}
               className="h-7 px-2 text-xs"
-              title="Mint a fresh sign-in link and copy it to your clipboard"
+              title={intl.formatMessage({
+                id: 'admin.people.inviteRow.copyHint',
+                defaultMessage: 'Mint a fresh sign-in link and copy it to your clipboard',
+              })}
             >
               {copyState === 'copying' && (
-                <ArrowPathIcon className="mr-1 h-3.5 w-3.5 animate-spin" />
+                <ArrowPathIcon className="me-1 h-3.5 w-3.5 animate-spin" />
               )}
               {copyState === 'copied'
-                ? 'Link copied'
+                ? intl.formatMessage({
+                    id: 'admin.people.inviteRow.copied',
+                    defaultMessage: 'Link copied',
+                  })
                 : copyState === 'error'
-                  ? 'Copy failed'
-                  : 'Copy link'}
+                  ? intl.formatMessage({
+                      id: 'admin.people.inviteRow.copyFailed',
+                      defaultMessage: 'Copy failed',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.people.inviteRow.copy',
+                      defaultMessage: 'Copy link',
+                    })}
             </Button>
             <Button
               type="button"
@@ -165,7 +187,11 @@ export function InviteRow({ invite, onRevoke, onResend, revoking, resending }: I
               disabled={resending || revoking}
               className="h-7 px-2 text-xs"
             >
-              {resending ? <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" /> : 'Resend'}
+              {resending ? (
+                <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FormattedMessage id="admin.people.inviteRow.resend" defaultMessage="Resend" />
+              )}
             </Button>
             <Button
               type="button"
@@ -183,9 +209,12 @@ export function InviteRow({ invite, onRevoke, onResend, revoking, resending }: I
               {revoking ? (
                 <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" />
               ) : confirmRevoke ? (
-                'Confirm revoke'
+                <FormattedMessage
+                  id="admin.people.inviteRow.confirmRevoke"
+                  defaultMessage="Confirm revoke"
+                />
               ) : (
-                'Revoke'
+                <FormattedMessage id="admin.people.inviteRow.revoke" defaultMessage="Revoke" />
               )}
             </Button>
           </div>
@@ -194,7 +223,10 @@ export function InviteRow({ invite, onRevoke, onResend, revoking, resending }: I
       {fallbackLink && (
         <div className="mt-2 space-y-1">
           <p className="text-xs text-muted-foreground">
-            Couldn't copy automatically. Select and copy this link:
+            <FormattedMessage
+              id="admin.people.inviteRow.copyManually"
+              defaultMessage="Couldn't copy automatically. Select and copy this link:"
+            />
           </p>
           <input
             readOnly

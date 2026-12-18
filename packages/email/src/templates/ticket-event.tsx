@@ -1,6 +1,8 @@
-import { Button, Heading, Section, Text } from '@react-email/components'
-import { EmailLayout, NotificationFooter } from './email-layout'
-import { typography, button, colors } from './shared-styles'
+import { Heading, Section, Text } from '@react-email/components'
+import { EmailLayout, NotificationFooter, LAYOUT_MESSAGES } from './email-layout'
+import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
+import { typography, colors } from './shared-styles'
+import { AccentSection, BrandButton } from './brand'
 
 interface TicketEventEmailProps {
   heading: string
@@ -25,6 +27,7 @@ interface TicketEventEmailProps {
   reason: string
   preferencesUrl?: string
   logoUrl?: string
+  i18n?: EmailLocale
 }
 
 /**
@@ -46,6 +49,7 @@ export function TicketEventEmail({
   reason,
   preferencesUrl,
   logoUrl,
+  i18n = ENGLISH_EMAIL,
 }: TicketEventEmailProps) {
   const paragraphs = messageBody
     ? messageBody
@@ -55,18 +59,17 @@ export function TicketEventEmail({
     : []
 
   return (
-    <EmailLayout preview={heading} logoUrl={logoUrl} logoAlt={organizationName}>
+    <EmailLayout preview={heading} logoUrl={logoUrl} logoAlt={organizationName} i18n={i18n}>
       <Heading style={typography.h1}>{heading}</Heading>
       <Text style={typography.text}>{intro}</Text>
 
       {paragraphs.length > 0 && (
-        <Section
+        <AccentSection
           style={{
             backgroundColor: colors.surfaceMuted,
             borderRadius: '8px',
             padding: '16px 20px',
             marginBottom: '16px',
-            borderLeft: `3px solid ${colors.primary}`,
           }}
         >
           {authorName && (
@@ -93,7 +96,7 @@ export function TicketEventEmail({
               {p}
             </Text>
           ))}
-        </Section>
+        </AccentSection>
       )}
 
       {statusChange && (
@@ -120,15 +123,14 @@ export function TicketEventEmail({
       {note && <Text style={{ ...typography.textSmall, color: colors.textMuted }}>{note}</Text>}
 
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-        <Button style={button.primary} href={ctaUrl}>
-          {ctaLabel}
-        </Button>
+        <BrandButton href={ctaUrl}>{ctaLabel}</BrandButton>
       </Section>
 
       <NotificationFooter
         reason={reason}
         unsubscribeUrl={preferencesUrl ?? ctaUrl}
-        unsubscribeLabel="Manage notification preferences"
+        unsubscribeLabel={i18n.t(LAYOUT_MESSAGES.preferences)}
+        i18n={i18n}
       />
     </EmailLayout>
   )

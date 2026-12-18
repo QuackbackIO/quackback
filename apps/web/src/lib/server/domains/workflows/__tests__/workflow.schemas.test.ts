@@ -545,6 +545,7 @@ describe('triggerTypeSchema', () => {
       'conversation.priority_changed',
       'conversation.attribute_changed',
       'conversation.csat_submitted',
+      'conversation.csat_changed',
       'message.created',
       'message.note_created',
       'assistant.handed_off',

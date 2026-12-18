@@ -259,6 +259,8 @@ describe('redactSettingsForClient — statusConfig redaction', () => {
     allowedSegmentIds: ['seg_1', 'seg_2'],
     emailsDisabled: true,
     pageDescription: 'All systems operational',
+    messengerBanner: 'major_critical' as const,
+    autoPostEmailsPerDay: 25,
   }
 
   it('strips allowedSegmentIds and other non-public fields from statusConfig', () => {
@@ -269,10 +271,13 @@ describe('redactSettingsForClient — statusConfig redaction', () => {
       enabled: true,
       audience: 'segments',
       pageDescription: 'All systems operational',
+      // The widget reads it to skip asking for a banner that is off.
+      messengerBanner: 'major_critical',
     })
     expect(result.statusConfig).not.toHaveProperty('allowedSegmentIds')
     expect(result.statusConfig).not.toHaveProperty('emailsDisabled')
     expect(result.statusConfig).not.toHaveProperty('portalTabEnabled')
+    expect(result.statusConfig).not.toHaveProperty('autoPostEmailsPerDay')
   })
 
   it('never leaks segment ids into the serialized SSR payload', () => {

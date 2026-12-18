@@ -23,6 +23,10 @@ import {
   eq,
 } from '@/lib/server/db'
 
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
+  getHelpCenterConfig: async () => ({ locales: { default: 'en', additional: [], chrome: {} } }),
+}))
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
@@ -43,6 +47,11 @@ import {
   getPublicArticleBySlug,
   recordArticleView,
 } from '../help-center.article.service'
+import {
+  CATEGORY_ARTICLES_CAP,
+  listPublicArticlesForCategory,
+  listPublicArticlesForCategories,
+} from '../help-center.article.query'
 import { localizeRelatedArticles } from '../help-center-locale.query'
 
 const fixture = await createDbTestFixture({
@@ -128,6 +137,41 @@ describe('article views', () => {
     expect(await views(article.id)).toBe(1)
   })
 
+  it('keeps the same article order after a view, including at the category cap', async () => {
+    const categoryId = await seedCategory()
+    const publishedAt = new Date(Date.now() - 60_000)
+    const articles = Array.from({ length: CATEGORY_ARTICLES_CAP + 1 }, (_, i) => {
+      const id = createId('kb_article') as KbArticleId
+      return {
+        id,
+        categoryId,
+        urlId: 1_000_000 + i,
+        slug: id,
+        title: `Step ${i}`,
+        content: 'Body',
+        principalId: author,
+        publishedAt,
+      }
+    })
+    // The heap order must not decide which tied article falls outside the cap.
+    await testDb.insert(helpCenterArticles).values([...articles].reverse())
+    const expected = articles.map((a) => a.id)
+
+    async function checkOrder() {
+      const list = await listPublicArticlesForCategory(categoryId)
+      const batch = await listPublicArticlesForCategories([categoryId])
+      expect(list.map((a) => a.id)).toEqual(expected)
+      expect(batch.get(categoryId)?.map((a) => a.id)).toEqual(
+        expected.slice(0, CATEGORY_ARTICLES_CAP)
+      )
+    }
+
+    await checkOrder()
+    await recordArticleView(articles[0].id)
+    expect(await views(articles[0].id)).toBe(1)
+    await checkOrder()
+  })
+
   it('does not count a draft or an article in a private category', async () => {
     const draft = await seedArticle(await seedCategory(), { published: false })
     const hidden = await seedArticle(await seedCategory(false))
@@ -173,6 +217,7 @@ describe('related articles in another language', () => {
       slug: a.slug,
       title: a.title,
       description: null,
+      locale: 'en',
       categorySlug: categoryId,
     }))
 
@@ -194,9 +239,10 @@ describe('related articles in another language', () => {
         slug: article.slug,
         title: article.title,
         description: null,
+        locale: 'en',
         categorySlug: 'c',
       },
     ]
-    expect(await localizeRelatedArticles(related, 'en')).toEqual([{ ...related[0], locale: 'en' }])
+    expect(await localizeRelatedArticles(related, 'en')).toEqual(related)
   })
 })

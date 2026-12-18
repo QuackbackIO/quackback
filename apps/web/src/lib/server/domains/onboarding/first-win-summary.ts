@@ -17,6 +17,7 @@ import {
   principal,
   statusSubscriptions,
   user,
+  type OnboardingOutcome,
   type SetupState,
 } from '@/lib/server/db'
 import {
@@ -25,6 +26,7 @@ import {
   winOutcome,
   winRules,
 } from '@/lib/server/activation-wins'
+import { isPersonalEmailDomain } from '@/lib/server/personal-email-domains'
 import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
 import { principalShownName } from '@/lib/shared/greeting-name'
 
@@ -36,7 +38,7 @@ export interface FirstWinSummary {
   visitor?: boolean
   /** Their picture, when they have one. */
   avatarUrl: string | null
-  /** Their email's domain, which names their company. */
+  /** Their email's domain, when it names a company rather than a personal provider. */
   domain: string | null
   /** The idea or article title, or the start of the message. */
   subject: string | null
@@ -50,7 +52,8 @@ export interface FirstWinSummary {
 function domainOf(email: string | null | undefined): string | null {
   if (!email || email.startsWith('temp-')) return null
   const at = email.lastIndexOf('@')
-  return at > 0 ? email.slice(at + 1).toLowerCase() : null
+  const domain = at > 0 ? email.slice(at + 1).toLowerCase() : null
+  return domain && !isPersonalEmailDomain(domain) ? domain : null
 }
 
 interface Who {
@@ -92,9 +95,14 @@ function snippet(text: string | null): string | null {
   return flat.length > 80 ? `${flat.slice(0, 79)}…` : flat
 }
 
-/** The record that made the workspace's first win, or null when there is none to name. */
-export async function firstWinSummary(state: SetupState | null): Promise<FirstWinSummary | null> {
-  const outcome = winOutcome(state)
+/**
+ * The record that made a first win, or null when there is none to name: the
+ * primary goal's by default, or one module's (its rule as an outcome).
+ */
+export async function firstWinSummary(
+  state: SetupState | null,
+  outcome: OnboardingOutcome = winOutcome(state)
+): Promise<FirstWinSummary | null> {
   const who = {
     principalType: principal.type,
     displayName: principal.displayName,

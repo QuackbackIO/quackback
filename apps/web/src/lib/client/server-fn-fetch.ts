@@ -1,5 +1,6 @@
 import { UNEXPECTED_ERROR_MESSAGE } from '@/lib/shared/error-reference'
 import { STALE_BUILD_HEADER, STALE_BUILD_MESSAGE } from '@/lib/shared/stale-build'
+import { frameRequestCredentials } from './widget-frame'
 
 /**
  * The fetch every server function call in the browser goes through
@@ -16,13 +17,17 @@ import { STALE_BUILD_HEADER, STALE_BUILD_MESSAGE } from '@/lib/shared/stale-buil
  *
  * A call this page's build makes to a function the server no longer has is
  * answered as a stale build (see lib/shared/stale-build.ts): the page reloads
- * once to pick up the new build, and the call fails either way.
+ * once unless an editor is open. The call fails either way.
+ *
+ * A widget frame that does not hold the visitor's portal session calls
+ * without cookies (see widget-frame.ts).
  */
 export async function serverFnFetch(
   input: RequestInfo | URL,
   init?: RequestInit
 ): Promise<Response> {
-  const response = await fetch(input, init)
+  const credentials = frameRequestCredentials()
+  const response = await fetch(input, credentials ? { ...init, credentials } : init)
   if (response.headers.get(STALE_BUILD_HEADER)) {
     reloadForNewBuild()
     throw new Error(STALE_BUILD_MESSAGE)
@@ -37,6 +42,18 @@ export async function serverFnFetch(
   return response
 }
 
+const editors = new Set<symbol>()
+
+/** Keep stale responses, including ones from background reads, from
+ * discarding an editor's in-memory state. Return its cleanup function. */
+export function deferAutomaticReload() {
+  const editor = Symbol()
+  editors.add(editor)
+  return () => {
+    editors.delete(editor)
+  }
+}
+
 const RELOAD_KEY = 'qb-stale-build-reload'
 // A reload that did not cure it (a cache still serving the old build) must not
 // turn into a loop; after this long a later update may reload again.
@@ -49,6 +66,8 @@ const RELOAD_COOLDOWN_MS = 5 * 60 * 1000
  * not reload and the call's error is shown instead.
  */
 export function reloadForNewBuild(now = Date.now()): boolean {
+  // Leave the cooldown available for the next call after the editors close.
+  if (editors.size) return false
   try {
     const last = Number(sessionStorage.getItem(RELOAD_KEY))
     if (last && now - last < RELOAD_COOLDOWN_MS) return false

@@ -24,13 +24,12 @@ import {
   sql,
   principal as principalTable,
 } from '@/lib/server/db'
-import { type BoardId, type PostId, type PrincipalId, type UserId, toUuid } from '@quackback/ids'
+import { type BoardId, type PostId, type PrincipalId, type UserId } from '@quackback/ids'
 import { scheduleDispatch } from '@/lib/server/events/scheduler'
-import { getExecuteRows } from '@/lib/server/utils'
 import { NotFoundError, ValidationError, ConflictError } from '@/lib/shared/errors'
 import { createActivity } from '@/lib/server/domains/activity/activity.service'
 import { ANONYMOUS_ACTOR, canViewPost, type Actor } from '@/lib/server/policy'
-import { recalculateCanonicalVoteCount } from './post.merge-ids'
+import { mergedThreadCounts, recalculateCanonicalVoteCount } from './post.merge-ids'
 import {
   dispatchPostMerged,
   dispatchPostUnmerged,
@@ -155,7 +154,7 @@ export async function mergePost(
     if (!freshCanonical || freshCanonical.canonicalPostId) {
       throw new ConflictError(
         'INVALID_MERGE_TARGET',
-        'The selected canonical post was merged elsewhere — refresh and try again.'
+        'The selected canonical post was merged elsewhere. Refresh and try again.'
       )
     }
     const claimed = await tx
@@ -178,7 +177,7 @@ export async function mergePost(
     if (claimed.length === 0) {
       throw new ConflictError(
         'ALREADY_MERGED',
-        'This post was just merged elsewhere — refresh and try again.'
+        'This post was just merged elsewhere. Refresh and try again.'
       )
     }
 
@@ -556,20 +555,8 @@ export async function previewMergedPost(
   ])
   const hasVoted = votedCanonical || votedDuplicate
 
-  // Compute deduplicated vote count across both posts (same SQL as real merge)
-  const canonicalUuid = toUuid(canonicalPostId)
-  const duplicateUuid = toUuid(duplicatePostId)
-  const result = await db.execute<{ unique_voters: number }>(sql`
-    SELECT COUNT(DISTINCT v.principal_id)::int AS unique_voters
-    FROM ${postVotes} v
-    WHERE v.post_id IN (${canonicalUuid}::uuid, ${duplicateUuid}::uuid)
-      AND ${notTestPrincipal(sql`v.principal_id`)}
-  `)
-  const rows = getExecuteRows<{ unique_voters: number }>(result)
-  const mergedVoteCount = rows[0]?.unique_voters ?? 0
-
-  // Combine comment counts from both posts
-  const combinedCommentCount = canonicalDetails.commentCount + duplicateDetails.commentCount
+  const { voteCount: mergedVoteCount, commentCount: combinedCommentCount } =
+    await mergedThreadCounts(canonicalPostId, duplicatePostId)
 
   return {
     post: {

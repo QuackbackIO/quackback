@@ -1,7 +1,8 @@
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import { memo, useEffect, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/shared/utils'
 import type { BrandImport } from '@/lib/shared/theme/brand-import'
-import { importRows } from './brand-apply'
+import { importRows, rowWords } from './brand-apply'
 import type { ImportState } from './import-section'
 
 /** A read shorter than this never shows the overlay. */
@@ -13,12 +14,7 @@ const HOLD_MS = 1200
 /** The card's slide out; matches `import-kit-out` in admin-theme.css. */
 const LEAVE_MS = 300
 
-const ROWS = [
-  { id: 'logo', label: 'Logo' },
-  { id: 'colours', label: 'Colours' },
-  { id: 'font', label: 'Font' },
-  { id: 'corners', label: 'Corners' },
-] as const
+const ROWS = [{ id: 'logo' }, { id: 'colours' }, { id: 'font' }, { id: 'corners' }] as const
 type RowId = (typeof ROWS)[number]['id']
 
 /**
@@ -44,6 +40,7 @@ function phaseAfter(phase: Phase, status: ImportState['status']): Phase {
  * only when the import's state changes, never with the editor's other edits.
  */
 export const ImportOverlay = memo(function ImportOverlay({ state }: { state: ImportState }) {
+  const intl = useIntl()
   const [phase, setPhase] = useState<Phase>('hidden')
   const [filled, setFilled] = useState(0)
   // Follows the status, never the state object: taking a row back gives a new
@@ -85,7 +82,7 @@ export const ImportOverlay = memo(function ImportOverlay({ state }: { state: Imp
 
   const brand = state.status === 'done' ? state.brand : null
   const found = brand !== null && filled > 0
-  const values = brand ? kitValues(brand) : null
+  const values = brand ? kitValues(intl, brand) : null
 
   return (
     <div
@@ -99,7 +96,7 @@ export const ImportOverlay = memo(function ImportOverlay({ state }: { state: Imp
       <div
         data-testid="import-kit"
         className={cn(
-          'import-kit absolute bottom-3.5 left-3.5 grid w-[min(264px,calc(100%-28px))] gap-1.5',
+          'import-kit absolute bottom-3.5 start-3.5 grid w-[min(264px,calc(100%-28px))] gap-1.5',
           'rounded-xl border border-border bg-popover px-3 py-2.5 text-popover-foreground shadow-lg',
           phase === 'leaving' && 'import-kit-leaving'
         )}
@@ -112,7 +109,17 @@ export const ImportOverlay = memo(function ImportOverlay({ state }: { state: Imp
               !found && 'import-kit-dots'
             )}
           >
-            {found ? 'Found' : 'Reading the site'}
+            {found ? (
+              <FormattedMessage
+                id="admin.settings.portal.importOverlay.found"
+                defaultMessage="Found"
+              />
+            ) : (
+              <FormattedMessage
+                id="admin.settings.portal.importOverlay.reading"
+                defaultMessage="Reading the site"
+              />
+            )}
           </span>
         </p>
         {ROWS.map((row, index) => {
@@ -122,7 +129,13 @@ export const ImportOverlay = memo(function ImportOverlay({ state }: { state: Imp
               key={row.id}
               className="grid min-h-5 grid-cols-[56px_1fr] items-center gap-2 text-[11.5px] leading-4"
             >
-              <span className="text-muted-foreground">{row.label}</span>
+              <span className="text-muted-foreground">
+                <FormattedMessage
+                  id="admin.settings.portal.importOverlay.row"
+                  defaultMessage="{row, select, logo {Logo} colours {Colours} font {Font} other {Corners}}"
+                  values={{ row: row.id }}
+                />
+              </span>
               <span
                 data-testid={`import-kit-${row.id}`}
                 data-filled={value !== null}
@@ -141,14 +154,21 @@ export const ImportOverlay = memo(function ImportOverlay({ state }: { state: Imp
   )
 })
 
-const NOT_FOUND = <span className="text-muted-foreground">Not found</span>
+const NOT_FOUND = (
+  <span className="text-muted-foreground">
+    <FormattedMessage
+      id="admin.settings.portal.importOverlay.notFound"
+      defaultMessage="Not found"
+    />
+  </span>
+)
 
 /** What each row shows once filled, in the Import section's own words. */
-function kitValues(brand: BrandImport): Record<RowId, ReactNode> {
+function kitValues(intl: IntlShape, brand: BrandImport): Record<RowId, ReactNode> {
   const rows = importRows(brand)
   const text = (key: 'font' | 'shape') => {
     const row = rows.find((r) => r.key === key)
-    return row && row.state !== 'missing' ? row.text : NOT_FOUND
+    return row && row.state !== 'missing' ? rowWords(intl, row.text) : NOT_FOUND
   }
   const colours = [brand.primary, brand.tokens?.header, brand.background, brand.text].filter(
     (c): c is NonNullable<typeof c> => !!c

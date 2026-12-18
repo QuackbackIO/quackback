@@ -221,7 +221,7 @@ describe.skipIf(!fixture.available)('removePortalUser (real DB, rolled back)', (
     expect(rows.map((r) => r.id).sort()).toEqual([firstPost, secondPost].sort())
 
     await expect(removePortalUser(DELETED_USER_PRINCIPAL_ID)).rejects.toMatchObject({
-      code: 'MEMBER_NOT_FOUND',
+      code: 'USER_NOT_FOUND',
     })
     const [stillThere] = await testDb
       .select({ id: principal.id })

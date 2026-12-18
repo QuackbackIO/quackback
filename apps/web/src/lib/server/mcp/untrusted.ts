@@ -259,6 +259,7 @@ export const UNTRUSTED_TOOL_FIELDS = {
   ],
 
   triage_post: ['title'],
+  set_posts_status: NONE,
   vote_post: NONE,
   proxy_vote: NONE,
   create_post: NONE,
@@ -286,6 +287,8 @@ export const UNTRUSTED_TOOL_FIELDS = {
   update_article: [ARTICLE_AUTHOR],
   delete_article: NONE,
   manage_category: NONE,
+  translate_article: NONE,
+  translate_changelog: NONE,
 
   // A subject is an email subject, an issue title, or a preview of the first message.
   list_conversations: ['conversations[].subject'],
@@ -294,6 +297,7 @@ export const UNTRUSTED_TOOL_FIELDS = {
   suggest_post: NONE,
   share_post: NONE,
   set_conversation_status: NONE,
+  set_person_language: NONE,
 
   // Requesters, email intake and workflows title tickets as well as teammates.
   list_tickets: ['tickets[].title'],
@@ -309,6 +313,32 @@ export const UNTRUSTED_TOOL_FIELDS = {
   widget_install_status: ['originHost'],
   get_settings: NONE,
   update_settings: NONE,
+  get_email_switches: NONE,
+  set_email_switch: NONE,
+  get_email_footer: NONE,
+  set_email_footer: NONE,
+  // Knowledge documents and snippets are written by the team.
+  list_knowledge_documents: NONE,
+  get_knowledge_document: NONE,
+  upload_knowledge_document: NONE,
+  update_knowledge_document: NONE,
+  delete_knowledge_document: NONE,
+  list_knowledge_snippets: NONE,
+  get_knowledge_snippet: NONE,
+  create_knowledge_snippet: NONE,
+  update_knowledge_snippet: NONE,
+  delete_knowledge_snippet: NONE,
+  // Status page monitors and incidents are written by the team. A root cause
+  // can be outside text: an Inbound alert monitor's is the message the
+  // monitoring tool sent to its webhook.
+  list_monitors: ['monitors[].openDowntime.rootCause'],
+  get_monitor: ['openDowntime.rootCause', 'downtimes[].rootCause'],
+  list_status_incidents: ['incidents[].rootCause'],
+  post_status_incident: NONE,
+  snooze_status_incident: NONE,
+  dismiss_status_incident: NONE,
+  add_status_incident_update: NONE,
+  create_maintenance_window: NONE,
   navigate_workspace: NONE,
 } satisfies Record<McpToolName, UntrustedSpec>
 

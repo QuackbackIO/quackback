@@ -13,7 +13,14 @@ import {
   tickets,
   ticketExternalLinks,
 } from '@/lib/server/db'
-import type { IntegrationId, PostId, TicketId, PostCommentId, ChangelogId } from '@quackback/ids'
+import type {
+  IntegrationId,
+  PostId,
+  TicketId,
+  PostCommentId,
+  ChangelogId,
+  WorkflowId,
+} from '@quackback/ids'
 import type { HookJobData } from '@/lib/server/events/hook-job'
 import { getIntegration } from '../index'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
@@ -22,7 +29,14 @@ import { getBaseUrl } from '@/lib/server/config'
 import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { getIntegrationAuth } from '../token-refresh'
 import { installationIdentity, syncDestination, syncHash, syncOperationKey } from './identity'
-import { queueSyncOperation, markSyncDispatched, type SyncTransaction } from './ledger'
+import { linkColumns } from '../tracker-items'
+import type { RemotePresentation } from '../types'
+import {
+  queueSyncOperation,
+  markSyncDispatched,
+  readSyncPayload,
+  type SyncTransaction,
+} from './ledger'
 import type { SyncClaim, SyncOutcome } from './types'
 import { withSyncTransport } from './transport'
 import { canDispatchSync } from './eligibility'
@@ -30,6 +44,7 @@ import { refreshSyncActor } from './sources'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { isBoardScopedEvent } from '@/lib/shared/board-scoped-events'
 import { getSectionOrigins } from '@/lib/server/domains/settings/section-links'
+import { monitorAlertRoutingType } from '@/lib/shared/status-monitor-alert'
 
 export function hookSource(data: HookJobData) {
   const content = data.event.data as {
@@ -40,6 +55,19 @@ export function hookSource(data: HookJobData) {
     changelog?: { id: string }
     conversation?: { id: string }
     message?: { id: string }
+    incident?: { id: string }
+    incidentId?: string
+    downtimeId?: string | null
+    componentId?: string
+  }
+  // Status events name what they are about: a monitor's downtime (so its
+  // alerts can find each other), an incident, or a service.
+  if (data.event.type.startsWith('status.')) {
+    if (content.downtimeId) return { sourceType: 'status_downtime', sourceId: content.downtimeId }
+    const incidentId = content.incident?.id ?? content.incidentId
+    if (incidentId) return { sourceType: 'status_incident', sourceId: incidentId }
+    if (content.componentId)
+      return { sourceType: 'status_component', sourceId: content.componentId }
   }
   if (content.message?.id) return { sourceType: 'message', sourceId: content.message.id }
   if (content.conversation?.id)
@@ -52,9 +80,19 @@ export function hookSource(data: HookJobData) {
   return { sourceType: 'event', sourceId: data.event.id }
 }
 
+/**
+ * A workflow's chat step names its own workflow and step as the authority to
+ * send, in place of an event mapping. At delivery the workflow must still be
+ * live and still hold that step for the same integration and channel.
+ */
+export interface WorkflowChatAuthority {
+  workflowId: string
+  nodeId: string
+}
+
 /** Producers queue durable intent with a connection reference, never credentials. */
 export async function queueHookSync(
-  data: HookJobData,
+  data: HookJobData & { authority?: WorkflowChatAuthority },
   executor?: JobSqlExecutor,
   requestedBy?: string
 ): Promise<{ id: string; state: string } | null> {
@@ -82,6 +120,19 @@ export async function queueHookSync(
   const destination = syncDestination(data.target, row?.config ?? {}, getIntegration(data.hookType))
   const source = hookSource(data)
   const kind = data.event.type === 'post.created' ? 'create' : 'notify'
+  // A labelled issue already owns its reference. Still fan out to every
+  // other configured destination, including notifications and webhooks.
+  if (
+    kind === 'create' &&
+    source.sourceType === 'post' &&
+    ['jira', 'linear'].includes(data.hookType) &&
+    getExecuteRows(
+      await executor.execute(
+        sql`SELECT 1 FROM post_external_links WHERE ${eq(postExternalLinks.integrationId, integrationId as IntegrationId)} AND ${eq(postExternalLinks.postId, source.sourceId as PostId)} AND origin='reference' LIMIT 1`
+      )
+    ).length
+  )
+    return null
   const operationKey = syncOperationKey({
     installation,
     kind,
@@ -117,11 +168,35 @@ export async function queueHookSync(
           hookType: data.hookType,
           event: source.sourceType === 'event' ? { ...data.event, data: {} } : data.event,
           target: data.target,
+          ...(data.authority ? { authority: data.authority } : {}),
         },
       },
     },
     executor
   )
+}
+
+/** Whether a live workflow still holds the chat step that queued this delivery. */
+export async function workflowChatStepAllows(
+  authority: WorkflowChatAuthority,
+  integrationId: string,
+  channel: unknown
+): Promise<boolean> {
+  const { getWorkflow } = await import('@/lib/server/domains/workflows/workflow.service')
+  const workflow = await getWorkflow(authority.workflowId as WorkflowId)
+  if (!workflow || workflow.status !== 'live') return false
+  const nodes = (workflow.graph as { nodes?: unknown }).nodes
+  if (!Array.isArray(nodes)) return false
+  return nodes.some((node: { id?: unknown; type?: unknown; action?: Record<string, unknown> }) => {
+    const action = node.action
+    return (
+      node.id === authority.nodeId &&
+      node.type === 'action' &&
+      action?.type === 'post_to_chat' &&
+      action.integrationId === integrationId &&
+      action.channelId === channel
+    )
+  })
 }
 
 export async function executeHookSync(
@@ -140,11 +215,12 @@ export async function executeHookSync(
     claim.operation.destinationKey
   )
     return { state: 'cancelled', errorCode: 'installation_changed' }
+  const authority = payload.authority as WorkflowChatAuthority | undefined
   // Resolve mappings afresh: cached routing or revoked board permission is not authority to send.
   const mappings = await db.query.integrationEventMappings.findMany({
     where: and(
       eq(integrationEventMappings.integrationId, integration.id),
-      eq(integrationEventMappings.eventType, event.type),
+      eq(integrationEventMappings.eventType, monitorAlertRoutingType(event.type)),
       eq(integrationEventMappings.enabled, true)
     ),
   })
@@ -160,7 +236,10 @@ export async function executeHookSync(
       })
     : null
   const channel = (target as { channelId?: unknown } | null)?.channelId
+  // A workflow's chat step, or a channel mapping (the two share one delivery
+  // when both name this channel), is the authority to send.
   if (
+    !(authority && (await workflowChatStepAllows(authority, integration.id, channel))) &&
     !mappings.some((m) => {
       const action = m.actionConfig as Record<string, unknown> | null
       const filters = m.filters as { boardIds?: string[] } | null
@@ -274,6 +353,11 @@ export async function persistSyncLink(
   if (op.kind !== 'create' || !getIntegration(op.provider)?.linkedItems) return
   const remoteUrl = typeof result.externalUrl === 'string' ? result.externalUrl : null
   const displayId = typeof result.externalDisplayId === 'string' ? result.externalDisplayId : null
+  // Read the requested title from the encrypted intent. The sync receipt only retains identifiers.
+  const payload = op.payload ? readSyncPayload(op) : null
+  const presentation = result as RemotePresentation
+  const title =
+    presentation.title ?? (typeof payload?.data.title === 'string' ? payload.data.title : undefined)
   if (op.sourceType === 'post') {
     // A missing/deleted source is not a successful association. Keep remote evidence for review.
     const post = await tx.query.posts.findFirst({ where: eq(posts.id, op.sourceId as PostId) })
@@ -288,7 +372,9 @@ export async function persistSyncLink(
         syncScope: `${op.installation}:${op.destinationKey}`,
         externalDisplayId: displayId,
         externalUrl: remoteUrl,
-        origin: 'event',
+        origin: payload?.executor === 'post-create' ? 'push' : 'event',
+        createdByPrincipalId: op.requestedBy,
+        ...linkColumns({ ...presentation, title: title ?? post.title }),
       })
       .onConflictDoNothing()
   } else if (op.sourceType === 'ticket' && op.kind === 'create') {
@@ -307,6 +393,8 @@ export async function persistSyncLink(
         externalUrl: remoteUrl,
         syncScope: `${op.installation}:${op.destinationKey}`,
         origin: 'push',
+        createdByPrincipalId: op.requestedBy,
+        ...linkColumns({ ...presentation, title: title ?? ticket.title }),
       })
       .onConflictDoNothing()
       .returning()

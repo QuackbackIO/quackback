@@ -13,18 +13,13 @@ import {
 import { EmptyState } from '@/components/shared/empty-state'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { ArchiveBoxIcon } from '@heroicons/react/24/solid'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { settingsQueries } from '@/lib/client/queries/settings'
+import { RUN_STATUS } from './imports-words'
+import { RunTotals } from './run-totals'
 import type { ImportRunListItem } from '@/lib/server/functions/data-runs'
 
 const IN_FLIGHT_STATUSES = new Set(['pending', 'dry_run', 'running'])
-
-const STATUS_LABEL: Record<ImportRunListItem['status'], string> = {
-  pending: 'Queued',
-  dry_run: 'Validating',
-  running: 'Importing',
-  completed: 'Completed',
-  failed: 'Failed',
-}
 
 const STATUS_VARIANT: Record<
   ImportRunListItem['status'],
@@ -57,6 +52,9 @@ function downloadErrorReport(run: ImportRunListItem): void {
 }
 
 export function ImportHistoryList() {
+  const intl = useIntl()
+  const statusLabel = (status: ImportRunListItem['status']) =>
+    intl.formatMessage(RUN_STATUS[status === 'running' ? 'importing' : status])
   const { data: runs, isLoading } = useQuery({
     ...settingsQueries.importRuns(),
     refetchInterval: (query) => {
@@ -66,15 +64,28 @@ export function ImportHistoryList() {
   })
 
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading import history…</p>
+    return (
+      <p className="text-sm text-muted-foreground">
+        <FormattedMessage
+          id="admin.settings.imports.importHistory.loading"
+          defaultMessage="Loading import history…"
+        />
+      </p>
+    )
   }
 
   if (!runs || runs.length === 0) {
     return (
       <EmptyState
         icon={ArchiveBoxIcon}
-        title="No imports yet"
-        description="Runs you start above show up here with their status and counts."
+        title={intl.formatMessage({
+          id: 'admin.settings.imports.importHistory.emptyTitle',
+          defaultMessage: 'No imports yet',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.imports.importHistory.emptyDescription',
+          defaultMessage: 'Runs you start above show up here with their status and counts.',
+        })}
         className="py-8"
       />
     )
@@ -85,43 +96,65 @@ export function ImportHistoryList() {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Source</TableHead>
-            <TableHead>File</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Counts</TableHead>
-            <TableHead>Started</TableHead>
-            <TableHead className="text-right">Errors</TableHead>
+            <TableHead>
+              <FormattedMessage
+                id="admin.settings.imports.importHistory.source"
+                defaultMessage="Source"
+              />
+            </TableHead>
+            <TableHead>
+              <FormattedMessage
+                id="admin.settings.imports.importHistory.file"
+                defaultMessage="File"
+              />
+            </TableHead>
+            <TableHead>
+              <FormattedMessage
+                id="admin.settings.imports.importHistory.status"
+                defaultMessage="Status"
+              />
+            </TableHead>
+            <TableHead>
+              <FormattedMessage
+                id="admin.settings.imports.importHistory.counts"
+                defaultMessage="Counts"
+              />
+            </TableHead>
+            <TableHead>
+              <FormattedMessage
+                id="admin.settings.imports.importHistory.started"
+                defaultMessage="Started"
+              />
+            </TableHead>
+            <TableHead className="text-end">
+              <FormattedMessage
+                id="admin.settings.imports.importHistory.errors"
+                defaultMessage="Errors"
+              />
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {runs.map((run) => (
             <TableRow key={run.id}>
               <TableCell>{SOURCE_LABEL[run.source]}</TableCell>
-              <TableCell className="max-w-[220px] truncate" title={run.fileName}>
+              <TableCell className="max-w-[220px] truncate" title={run.fileName} dir="auto">
                 {run.fileName}
               </TableCell>
               <TableCell>
                 {run.status === 'completed' ? (
-                  <span className="text-sm text-muted-foreground">{STATUS_LABEL[run.status]}</span>
+                  <span className="text-sm text-muted-foreground">{statusLabel(run.status)}</span>
                 ) : (
-                  <Badge variant={STATUS_VARIANT[run.status]}>{STATUS_LABEL[run.status]}</Badge>
+                  <Badge variant={STATUS_VARIANT[run.status]}>{statusLabel(run.status)}</Badge>
                 )}
               </TableCell>
               <TableCell className="text-sm text-muted-foreground">
-                {run.totals ? (
-                  <>
-                    {run.totals.created} created
-                    {run.totals.updated > 0 && `, ${run.totals.updated} updated`}
-                    {run.totals.skipped > 0 && `, ${run.totals.skipped} skipped`}
-                  </>
-                ) : (
-                  '-'
-                )}
+                {run.totals ? <RunTotals totals={run.totals} /> : '-'}
               </TableCell>
               <TableCell className="text-sm text-muted-foreground">
                 <TimeAgo date={run.createdAt} />
               </TableCell>
-              <TableCell className="text-right">
+              <TableCell className="text-end">
                 {run.errorReport && run.errorReport.length > 0 ? (
                   <Button variant="ghost" size="sm" onClick={() => downloadErrorReport(run)}>
                     <ArrowDownTrayIcon className="size-4" />

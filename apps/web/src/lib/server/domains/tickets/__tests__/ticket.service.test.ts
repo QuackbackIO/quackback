@@ -33,6 +33,7 @@ import {
   and,
   isNull,
   desc,
+  sql,
   PERMISSIONS,
   type PermissionKey,
 } from '@/lib/server/db'
@@ -1237,6 +1238,35 @@ describe.skipIf(!fixture.available)('ticket.service (real DB, rolled back)', () 
       expect(page2.tickets.map((t) => t.id)).toEqual([a.id])
       expect(page2.hasMore).toBe(false)
     })
+
+    it.each(['oldest', 'recent', 'created'] as const)(
+      'advances a one-ticket search page with sub-millisecond timestamps (%s)',
+      async (sort) => {
+        await seedSettings()
+        await seedStatuses()
+        const actor = adminActor()
+        // Two distinct instants in one millisecond and a tie at the later one.
+        for (const micros of [123, 456, 456]) {
+          const ticket = await createTicket({ type: 'back_office', title: 'Lapwing' }, actor)
+          const at = sql`timestamptz '2026-01-01 00:00:00+00' + ${micros} * interval '1 microsecond'`
+          await testDb
+            .update(tickets)
+            .set({ createdAt: at, updatedAt: at })
+            .where(eq(tickets.id, ticket.id))
+        }
+
+        const filter = { search: 'lapwing', sort }
+        const all = await listTickets(filter, actor)
+        expect(all.tickets).toHaveLength(3)
+        let cursor: TicketId | undefined
+        for (const [i, expected] of all.tickets.entries()) {
+          const page = await listTickets({ ...filter, limit: 1, cursor }, actor)
+          expect(page.tickets.map((ticket) => ticket.id)).toEqual([expected.id])
+          expect(page.hasMore).toBe(i < all.tickets.length - 1)
+          cursor = expected.id
+        }
+      }
+    )
 
     it('the priority sort ranks by priority, keyset intact across pages', async () => {
       await seedSettings()

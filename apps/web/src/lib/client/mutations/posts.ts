@@ -4,7 +4,13 @@
  * Mutation hooks for post CRUD and status/tag operations.
  */
 
-import { useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query'
+import { throwIfAttachmentRefusal } from '@/lib/shared/files/attachment-refusal'
+import {
+  useMutation,
+  useQueryClient,
+  type InfiniteData,
+  type MutationKey,
+} from '@tanstack/react-query'
 import {
   changePostStatusFn,
   changePostBoardFn,
@@ -52,6 +58,8 @@ interface UpdatePostInput {
   boardId?: string
   tagIds?: string[]
   allTags?: PostTag[]
+  /** The post's whole set of files; left out leaves them alone. */
+  attachments?: Array<{ fileId: string }>
 }
 
 interface UpdatePostResponse {
@@ -61,6 +69,7 @@ interface UpdatePostResponse {
   contentJson: unknown
   statusId: PostStatusId | null
   boardId: string
+  attachments?: PostDetails['attachments']
 }
 
 interface VotePostResponse {
@@ -103,7 +112,7 @@ function rollbackDetailAndLists<T>(
  * so a predicate can match the status wherever it appears rather than blowing
  * away `roadmapPostsKeys.all`.
  */
-function invalidateRoadmapForStatus(
+export function invalidateRoadmapForStatus(
   queryClient: ReturnType<typeof useQueryClient>,
   statusId: PostStatusId
 ): void {
@@ -132,6 +141,38 @@ function updatePostInLists(
 // ============================================================================
 
 /**
+ * What a status change can carry besides the new status (the Change status
+ * dialog): a comment posted as the caller, and whether followers are told.
+ * Left out, the server's defaults apply (no comment, followers told).
+ */
+export interface StatusChangeOptions {
+  comment?: string
+  notifySubscribers?: boolean
+}
+
+interface ChangePostStatusInput extends StatusChangeOptions {
+  postId: PostId
+  statusId: PostStatusId
+  /**
+   * Hold the followers' notice for a short window (a roadmap drag, a portal
+   * team action); the result's heldNotice says how many will be told and
+   * carries the token "Don't notify" cancels.
+   */
+  holdNotice?: boolean
+  /** An Undo: the status the post should have now and the undone move's held notice token. */
+  undo?: { expectedStatusId: PostStatusId; token?: string | null }
+}
+
+/** Only the options that were given, so a plain change sends just id and status. */
+export function statusChangeOptions({ comment, notifySubscribers }: StatusChangeOptions) {
+  const trimmed = comment?.trim()
+  return {
+    ...(trimmed ? { comment: trimmed } : {}),
+    ...(notifySubscribers !== undefined ? { notifySubscribers } : {}),
+  }
+}
+
+/**
  * Hook to change a post's status using TypeID-based statusId.
  *
  * Optimistic like its owner/tags/vote siblings (QC-4): patches the list + detail
@@ -148,8 +189,16 @@ export function useChangePostStatusId() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ postId, statusId }: { postId: PostId; statusId: PostStatusId }) =>
-      changePostStatusFn({ data: { id: postId, statusId } }),
+    mutationFn: ({ postId, statusId, holdNotice, undo, ...options }: ChangePostStatusInput) =>
+      changePostStatusFn({
+        data: {
+          id: postId,
+          statusId,
+          ...statusChangeOptions(options),
+          holdNotice,
+          undo,
+        },
+      }),
     onMutate: async ({ postId, statusId }) => {
       await queryClient.cancelQueries({ queryKey: inboxKeys.detail(postId) })
       await queryClient.cancelQueries({ queryKey: inboxKeys.lists() })
@@ -188,59 +237,6 @@ export function useChangePostStatusId() {
       const previousStatusId = context?.previousStatusId ?? null
       if (previousStatusId && previousStatusId !== statusId) {
         invalidateRoadmapForStatus(queryClient, previousStatusId)
-      }
-      invalidateRoadmapForStatus(queryClient, statusId)
-    },
-  })
-}
-
-/**
- * Per-item outcome of a bulk status change so the toolbar can toast partial
- * failures: a post that refuses the change (e.g. its status was archived
- * mid-batch) fails alone without aborting the rest of the selection.
- */
-export interface BulkPostStatusSummary {
-  succeeded: PostId[]
-  failed: { id: PostId; reason: string }[]
-}
-
-/**
- * Apply one status to many posts by REUSING the single-post changePostStatusFn:
- * the fan-out keeps each post on the exact path an individual status change
- * takes (validation, activity events, subscriber notifications), and a per-item
- * failure is isolated to that post rather than aborting the batch.
- */
-export async function bulkChangePostStatuses(
-  postIds: PostId[],
-  statusId: PostStatusId
-): Promise<BulkPostStatusSummary> {
-  const succeeded: PostId[] = []
-  const failed: { id: PostId; reason: string }[] = []
-  for (const postId of postIds) {
-    try {
-      await changePostStatusFn({ data: { id: postId, statusId } })
-      succeeded.push(postId)
-    } catch (err) {
-      failed.push({ id: postId, reason: err instanceof Error ? err.message : 'Unknown error' })
-    }
-  }
-  return { succeeded, failed }
-}
-
-/**
- * Bulk inbox status change behind the multi-select toolbar. No optimistic
- * writes (the selection can span pages and filters), so on success every inbox
- * list is invalidated along with the roadmap column the batch moved into.
- */
-export function useBulkChangePostStatus() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: ({ postIds, statusId }: { postIds: PostId[]; statusId: PostStatusId }) =>
-      bulkChangePostStatuses(postIds, statusId),
-    onSuccess: (summary, { statusId }) => {
-      queryClient.invalidateQueries({ queryKey: inboxKeys.lists() })
-      for (const postId of summary.succeeded) {
-        queryClient.invalidateQueries({ queryKey: inboxKeys.detail(postId) })
       }
       invalidateRoadmapForStatus(queryClient, statusId)
     },
@@ -396,29 +392,39 @@ export function useUpdatePostTags() {
 // Update Post Mutation (for edit dialog)
 // ============================================================================
 
-export function useUpdatePost() {
+export function useUpdatePost({
+  optimisticDetail = true,
+  mutationKey,
+}: { optimisticDetail?: boolean; mutationKey?: MutationKey } = {}) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({
+    mutationKey,
+    mutationFn: async ({
       postId,
       title,
       content,
       contentJson,
+      attachments,
     }: UpdatePostInput): Promise<UpdatePostResponse> =>
-      updatePostFn({
-        data: {
-          id: postId,
-          title,
-          content,
-          contentJson: contentJson as { type: 'doc'; content?: unknown[] },
-        },
-      }) as Promise<UpdatePostResponse>,
+      throwIfAttachmentRefusal(
+        await updatePostFn({
+          data: {
+            id: postId,
+            title,
+            content,
+            contentJson: contentJson as { type: 'doc'; content?: unknown[] },
+            ...(attachments ? { attachments } : {}),
+          },
+        })
+      ) as UpdatePostResponse,
     onMutate: async ({ postId, title, content, contentJson, statusId }) => {
       await queryClient.cancelQueries({ queryKey: inboxKeys.detail(postId) })
       await queryClient.cancelQueries({ queryKey: inboxKeys.lists() })
 
-      const previousDetail = queryClient.getQueryData<PostDetails>(inboxKeys.detail(postId))
+      const previousDetail = optimisticDetail
+        ? queryClient.getQueryData<PostDetails>(inboxKeys.detail(postId))
+        : undefined
       const previousLists = queryClient.getQueriesData<InfiniteData<InboxPostListResult>>({
         queryKey: inboxKeys.lists(),
       })
@@ -453,6 +459,7 @@ export function useUpdatePost() {
               content: data.content,
               contentJson: data.contentJson,
               statusId: data.statusId,
+              ...(data.attachments !== undefined ? { attachments: data.attachments } : {}),
             }
           : old
       )
@@ -518,18 +525,21 @@ export function useCreatePost() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (input: CreatePostInput & { authorPrincipalId?: string }) =>
-      createPostFn({
-        data: {
-          title: input.title,
-          content: input.content,
-          contentJson: input.contentJson as { type: 'doc'; content?: unknown[] },
-          boardId: input.boardId,
-          statusId: input.statusId,
-          tagIds: input.tagIds,
-          authorPrincipalId: input.authorPrincipalId,
-        },
-      }),
+    mutationFn: async (input: CreatePostInput & { authorPrincipalId?: string }) =>
+      throwIfAttachmentRefusal(
+        await createPostFn({
+          data: {
+            title: input.title,
+            content: input.content,
+            contentJson: input.contentJson as { type: 'doc'; content?: unknown[] },
+            boardId: input.boardId,
+            statusId: input.statusId,
+            tagIds: input.tagIds,
+            authorPrincipalId: input.authorPrincipalId,
+            ...(input.attachments?.length ? { attachments: [...input.attachments] } : {}),
+          },
+        })
+      ),
     onSuccess: (result) => {
       // Register the author's auto-vote in the votedPosts cache
       queryClient.setQueryData<Set<string>>(votedPostsKeys.byWorkspace(), (old) => {

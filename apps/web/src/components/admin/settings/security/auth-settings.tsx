@@ -1,3 +1,4 @@
+import { useIntl } from 'react-intl'
 import { FORM_WIDTH_CLASS } from '@/components/admin/settings/settings-page'
 import { useNavigate } from '@tanstack/react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -26,7 +27,7 @@ interface AuthSettingsProps {
   tabs?: readonly AuthTab[]
   /** Team-side auth config from settings.authConfig. */
   teamAuthConfig: AuthConfig
-  /** Full portal config, for the visibility card inside PortalAuthTab; read only with that tab. */
+  /** Full portal config; the Portal access tab shows only once it has loaded. */
   portalConfig?: PortalConfig
   credentialStatus: Record<string, boolean> & { _emailConfigured?: boolean }
   /** Tier flag for portal custom OIDC — passed through to <SignInProvidersTab>. */
@@ -60,6 +61,7 @@ export function AuthSettings({
   // relative-resolution rules. Same goes for useSearch.
   const navigate = useNavigate()
 
+  const intl = useIntl()
   return (
     <Tabs
       value={tab}
@@ -81,21 +83,37 @@ export function AuthSettings({
     >
       <TabsList className={FORM_WIDTH_CLASS}>
         {tabs.includes('portal-access') && (
-          <TabsTrigger value="portal-access">Portal access</TabsTrigger>
+          <TabsTrigger value="portal-access">
+            {intl.formatMessage({
+              id: 'admin.settings.workspace.authSettings.portalAccess',
+              defaultMessage: 'Portal access',
+            })}
+          </TabsTrigger>
         )}
-        <TabsTrigger value="sign-in">Sign-in</TabsTrigger>
-        {tabs.includes('audit-log') && <TabsTrigger value="audit-log">Audit log</TabsTrigger>}
+        <TabsTrigger value="sign-in">
+          {intl.formatMessage({
+            id: 'admin.settings.workspace.authSettings.signIn',
+            defaultMessage: 'Sign-in',
+          })}
+        </TabsTrigger>
+        {tabs.includes('audit-log') && (
+          <TabsTrigger value="audit-log">
+            {intl.formatMessage({
+              id: 'admin.settings.workspace.authSettings.auditLog',
+              defaultMessage: 'Audit log',
+            })}
+          </TabsTrigger>
+        )}
       </TabsList>
 
       {tabs.includes('portal-access') && portalConfig && (
         <TabsContent value="portal-access">
-          <PortalAuthTab portalConfig={portalConfig} teamOpenSignup={teamAuthConfig.openSignup} />
+          <PortalAuthTab teamOpenSignup={teamAuthConfig.openSignup} />
         </TabsContent>
       )}
 
       <TabsContent value="sign-in">
         <SignInProvidersTab
-          initialTeamAuthConfig={teamAuthConfig}
           credentialStatus={credentialStatus}
           customOidcProviderTier={customOidcProviderTier}
           ssoLive={ssoLive}

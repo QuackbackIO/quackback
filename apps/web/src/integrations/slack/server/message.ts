@@ -8,6 +8,20 @@ import { stripHtml, truncate, formatStatus, getStatusEmoji } from '@/lib/server/
 import { commentPlainText } from '@/lib/server/markdown-tiptap'
 import { getAuthorName, buildPostUrl } from '@/lib/server/integrations/message-utils'
 import { sectionUrl, type SectionOrigins } from '@/lib/shared/section-links'
+import {
+  isStatusNoticeEvent,
+  statusNoticeEmoji,
+  type StatusNotice,
+} from '@/lib/server/integrations/chat-status-notice'
+import {
+  isMonitorAlertEvent,
+  monitorAlertEmoji,
+  monitorAlertFields,
+  monitorAlertHeadline,
+  monitorAlertLine,
+  monitorAlertLinks,
+} from '@/lib/server/integrations/chat-monitor-alert'
+import type { MonitorAlert } from '@/lib/shared/status-monitor-alert'
 
 interface SlackMessage {
   text: string
@@ -37,14 +51,126 @@ function quoteText(text: string): string {
     .join('\n')
 }
 
+/** A status page event: what happened, the incident, its latest words, and where. */
+function statusMessage(notice: StatusNotice, links: SectionOrigins): SlackMessage {
+  const url = sectionUrl('status', notice.path, links)
+  const state = [notice.state, notice.impact].filter(Boolean).join(' · ')
+  const lines = [`> *<${url}|${escapeSlackMrkdwn(notice.title)}>*`, `> ${escapeSlackMrkdwn(state)}`]
+  if (notice.update) lines.push(quoteText(escapeSlackMrkdwn(truncate(notice.update, 500))))
+  const context = [
+    notice.window ? `Window: ${notice.window}` : null,
+    notice.services.length > 0 ? `Affected: ${notice.services.join(', ')}` : null,
+  ].filter((line): line is string => line !== null)
+
+  return {
+    text: `${notice.headline}: ${notice.title}`,
+    blocks: [
+      {
+        type: 'context',
+        elements: [{ type: 'mrkdwn', text: `${statusNoticeEmoji(notice)} *${notice.headline}*` }],
+      },
+      { type: 'section', text: { type: 'mrkdwn', text: lines.join('\n') } },
+      ...(context.length > 0
+        ? [
+            {
+              type: 'context',
+              elements: [{ type: 'mrkdwn', text: escapeSlackMrkdwn(context.join('  ·  ')) }],
+            },
+          ]
+        : []),
+    ],
+  }
+}
+
+/** A time Slack shows in each reader's own time zone, with UTC as the fallback. */
+function slackClock(iso: string): string {
+  const seconds = Math.floor(Date.parse(iso) / 1000)
+  return `<!date^${seconds}^{time}|${new Date(iso).toISOString().slice(11, 16)} UTC>`
+}
+
+/**
+ * Text with its times shown in each reader's time zone: `write` words it with
+ * a clock, everything else is escaped.
+ */
+function withSlackClock(write: (clock: (iso: string) => string) => string): string {
+  const times: string[] = []
+  const text = write((iso) => `\uE000${times.push(iso) - 1}\uE000`)
+  return escapeSlackMrkdwn(text).replace(/\uE000(\d+)\uE000/g, (_, i: string) =>
+    slackClock(times[Number(i)]!)
+  )
+}
+
+/**
+ * A monitor alert for the team: the headline, where the incident stands, the
+ * facts of a Down alert and its links. Its links open the incident page and
+ * act on nothing.
+ */
+export function buildSlackMonitorAlert(
+  alert: MonitorAlert,
+  rootUrl: string,
+  now: Date = new Date()
+): SlackMessage {
+  const headline = monitorAlertHeadline(alert)
+  const fields = monitorAlertFields(alert, (iso) => iso).map((f) => ({
+    label: f.label,
+    value:
+      f.label === 'Down since' ? slackClock(f.value) : escapeSlackMrkdwn(truncate(f.value, 300)),
+  }))
+  const links = monitorAlertLinks(alert, rootUrl)
+  return {
+    text: `${headline}. ${monitorAlertLine(alert, now)}`,
+    blocks: [
+      {
+        type: 'section',
+        text: {
+          type: 'mrkdwn',
+          text: `${monitorAlertEmoji(alert)} *${escapeSlackMrkdwn(headline)}*\n${withSlackClock((clock) => monitorAlertLine(alert, now, clock))}`,
+        },
+      },
+      ...(fields.length > 0
+        ? [
+            {
+              type: 'section',
+              fields: fields.map((f) => ({
+                type: 'mrkdwn',
+                text: `*${escapeSlackMrkdwn(f.label)}*\n${f.value}`,
+              })),
+            },
+          ]
+        : []),
+      {
+        type: 'actions',
+        elements: links.map((link) => ({
+          type: 'button',
+          text: { type: 'plain_text', text: link.label },
+          url: link.url,
+          ...(link.primary ? { style: 'primary' } : {}),
+        })),
+      },
+    ],
+  }
+}
+
 /**
  * Build a Slack message for an event.
  * Returns null when the event should not produce a Slack message
  * (e.g. agent-sent support messages — notifying on your own replies is noise).
  * @param event - The event data
  * @param links - Where each portal section is linked
+ * @param status - A status event's notice (see loadStatusNotice); without one
+ *   a status event posts nothing
  */
-export function buildSlackMessage(event: EventData, links: SectionOrigins): SlackMessage | null {
+export function buildSlackMessage(
+  event: EventData,
+  links: SectionOrigins,
+  status?: StatusNotice | null,
+  /** A monitor event's alert (see monitorAlertFor); without one it posts nothing. */
+  alert?: MonitorAlert | null
+): SlackMessage | null {
+  if (isStatusNoticeEvent(event.type)) return status ? statusMessage(status, links) : null
+  if (isMonitorAlertEvent(event.type))
+    return alert ? buildSlackMonitorAlert(alert, links.primary) : null
+
   switch (event.type) {
     case 'post.created': {
       const { post } = event.data

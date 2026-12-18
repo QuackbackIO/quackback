@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { WorkspaceIdentityCard } from '@/components/admin/settings/workspace-identity-card'
 
@@ -14,7 +15,7 @@ vi.mock('@/components/admin/settings/logo-uploader', () => ({
 
 describe('General workspace identity', () => {
   it('shows logo and name with no Workspace URL field', () => {
-    render(
+    renderInEnglish(
       <WorkspaceIdentityCard workspaceName="Acme" managed={false} onWorkspaceNameChange={vi.fn()} />
     )
     expect(screen.getByRole('heading', { name: 'Workspace' })).toBeInTheDocument()
@@ -29,7 +30,7 @@ describe('General workspace identity', () => {
   })
 
   it('passes the logo deep link through to the uploader', () => {
-    const { rerender } = render(
+    const { rerender } = renderInEnglish(
       <WorkspaceIdentityCard workspaceName="Acme" managed={false} onWorkspaceNameChange={vi.fn()} />
     )
     expect(screen.getByRole('button', { name: 'Change workspace logo' })).toHaveAttribute(

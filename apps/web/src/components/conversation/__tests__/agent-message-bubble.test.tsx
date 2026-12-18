@@ -9,7 +9,9 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
-import { AgentMessageBubble, VisitorMessageBubble } from '../message-bubble'
+import { AgentMessageBubble } from '../message-bubble'
+import { VisitorMessageBubble } from '../visitor-message-bubble'
+import de from '@/locales/de.json'
 import { canDeleteAgentMessage, canEditAgentMessage } from '../message-edit'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import type { AgentConversationMessageDTO } from '@/lib/shared/conversation/types'
@@ -52,6 +54,18 @@ describe('AgentMessageBubble — edited mark', () => {
     )
     expect(screen.getByText('(edited)')).toBeInTheDocument()
     expect(screen.getByTitle(/^Edited /)).toBeInTheDocument()
+  })
+
+  it("words the mark in the teammate's language", () => {
+    render(
+      <IntlProvider locale="de" messages={de as Record<string, string>}>
+        <AgentMessageBubble
+          message={baseMessage({ senderType: 'agent', editedAt: '2026-07-01T01:00:00.000Z' })}
+        />
+      </IntlProvider>
+    )
+    expect(screen.getByText('(bearbeitet)')).toBeInTheDocument()
+    expect(screen.queryByText('(edited)')).not.toBeInTheDocument()
   })
 
   it('omits the note on a message that was never edited', () => {
@@ -240,7 +254,7 @@ describe('AgentMessageBubble — inbox translation (P2-D.1)', () => {
         message={baseMessage({ senderType: 'agent', content: 'Bonjour, comment puis-je aider?' })}
         translation={{
           label: 'Translated to French',
-          translatedContent: 'Bonjour, comment puis-je aider?',
+          translatedContent: null,
           originalContent: 'Hi, how can I help?',
           showingOriginal: false,
           onToggleOriginal: () => {},
@@ -249,6 +263,75 @@ describe('AgentMessageBubble — inbox translation (P2-D.1)', () => {
     )
     expect(screen.getByText('Bonjour, comment puis-je aider?')).toBeInTheDocument()
     expect(screen.getByText('Translated to French · Show original')).toBeInTheDocument()
+  })
+})
+
+describe('AgentMessageBubble — a formatted customer message shown translated', () => {
+  const message = baseMessage({
+    content: 'Bonjour',
+    contentJson: {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Bonjour', marks: [{ type: 'bold' }] }],
+        },
+      ],
+    },
+  })
+  const display = (showingOriginal: boolean) => ({
+    label: 'Translated from French',
+    translatedContent: 'Hello',
+    originalContent: null,
+    showingOriginal,
+    onToggleOriginal: () => {},
+  })
+
+  it('shows the translation in place of its body', () => {
+    render(<AgentMessageBubble message={message} translation={display(false)} />)
+    expect(screen.getByText('Hello')).toBeInTheDocument()
+    expect(screen.queryByText('Bonjour')).not.toBeInTheDocument()
+    expect(screen.getByText('Translated from French · Show original')).toBeInTheDocument()
+  })
+
+  it('shows the original as it was written', () => {
+    render(<AgentMessageBubble message={message} translation={display(true)} />)
+    expect(screen.getByText('Bonjour').tagName).toBe('STRONG')
+    expect(screen.getByText('Show translation')).toBeInTheDocument()
+  })
+})
+
+describe('AgentMessageBubble — a workflow message sent translated', () => {
+  const sent = baseMessage({
+    senderType: 'agent',
+    isAssistant: true,
+    content: 'Comment pouvons-nous aider ?',
+    contentJson: {
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Comment pouvons-nous aider ?' }] },
+      ],
+    },
+  })
+  const display = (showingOriginal: boolean) => ({
+    label: 'Translated to French',
+    translatedContent: null,
+    originalContent: 'How can we help?',
+    showingOriginal,
+    onToggleOriginal: () => {},
+  })
+
+  it('shows its rich body as sent, with the toggle', () => {
+    render(<AgentMessageBubble message={sent} translation={display(false)} />)
+    expect(screen.getByText('Comment pouvons-nous aider ?')).toBeInTheDocument()
+    expect(screen.getByText('Translated to French · Show original')).toBeInTheDocument()
+  })
+
+  it('shows the original in place of the rich body once toggled', () => {
+    render(<AgentMessageBubble message={sent} translation={display(true)} />)
+    expect(screen.getByText('How can we help?')).toBeInTheDocument()
+    expect(screen.queryByText('Comment pouvons-nous aider ?')).not.toBeInTheDocument()
+    expect(screen.getByText('Show translation')).toBeInTheDocument()
   })
 })
 
@@ -426,7 +509,7 @@ describe('AgentMessageBubble — note attachments', () => {
 
   it("gives an internal note's attachments the note's amber border treatment", () => {
     render(
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <AgentMessageBubble
           message={baseMessage({
             senderType: 'agent',
@@ -442,7 +525,7 @@ describe('AgentMessageBubble — note attachments', () => {
 
   it("leaves a regular reply's attachments without the amber treatment", () => {
     render(
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <AgentMessageBubble
           message={baseMessage({
             senderType: 'agent',
@@ -460,7 +543,7 @@ describe('AgentMessageBubble — note attachments', () => {
 describe('AgentMessageBubble — via API mark', () => {
   function renderAgentMessage(author: AgentConversationMessageDTO['author']) {
     render(
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <AgentMessageBubble
           message={baseMessage({ senderType: 'agent', content: 'Your order shipped.', author })}
         />
@@ -494,5 +577,31 @@ describe('AgentMessageBubble — via API mark', () => {
     renderAgentMessage({ principalId: 'principal_a' as never, displayName: 'Sam', avatarUrl: null })
     expect(screen.getByText('Sam')).toBeInTheDocument()
     expect(screen.queryByText('via API')).not.toBeInTheDocument()
+  })
+})
+
+describe('AgentMessageBubble — Improve answer', () => {
+  const aiReply = baseMessage({
+    senderType: 'agent',
+    isAssistant: true,
+    content: 'Refunds take 5 days.',
+  })
+
+  it('offers Improve answer in the menu when the host wires it, and hands back the reply', () => {
+    const onImproveAnswer = vi.fn()
+    render(
+      <IntlProvider locale="en">
+        <AgentMessageBubble message={aiReply} onImproveAnswer={onImproveAnswer} />
+      </IntlProvider>
+    )
+    fireEvent.click(screen.getByLabelText('More actions'))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Improve answer' }))
+    expect(onImproveAnswer).toHaveBeenCalledWith(aiReply)
+  })
+
+  it('has no Improve answer without the handler', () => {
+    render(<AgentMessageBubble message={aiReply} />)
+    fireEvent.click(screen.getByLabelText('More actions'))
+    expect(screen.queryByRole('menuitem', { name: 'Improve answer' })).not.toBeInTheDocument()
   })
 })

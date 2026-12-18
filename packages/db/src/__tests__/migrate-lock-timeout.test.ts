@@ -15,11 +15,10 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import postgres from 'postgres'
-import { DEFAULT_MIGRATE_LOCK_TIMEOUT_MS, runMigrations } from '../migrate-runtime'
+import { DEFAULT_MIGRATE_LOCK_TIMEOUT_MS, upgradeDatabase } from '../upgrade'
 import { BUNDLED_MIGRATIONS, readAppliedLedger, truncateAppliedLedger } from '../schema-version'
 
-const ADMIN_URL =
-  process.env.DRIFT_CHECK_DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/postgres'
+const ADMIN_URL = process.env.DRIFT_CHECK_DATABASE_URL!
 const DB = `qb_lock_timeout_${randomUUID().replace(/-/g, '').slice(0, 10)}`
 const dsn = ADMIN_URL.replace(/\/[^/]+$/, `/${DB}`)
 const PACKAGE_DIR = path.resolve(__dirname, '../..')
@@ -64,7 +63,7 @@ function boot(limitMs: number): Promise<BootResult> {
 beforeAll(async () => {
   admin = postgres(ADMIN_URL, { max: 1, onnotice: () => {} })
   await admin.unsafe(`CREATE DATABASE ${DB}`)
-  await runMigrations(dsn, { requireSessionMode: false })
+  await upgradeDatabase(dsn, { requireSessionMode: false })
 }, 240_000)
 
 afterAll(async () => {

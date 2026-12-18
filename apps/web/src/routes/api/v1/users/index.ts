@@ -8,6 +8,7 @@ import {
   parsePaginationParams,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeIdArray } from '@/lib/server/domains/api/validation'
+import { parseDateParam } from '@/lib/server/domains/api/date-input'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { SegmentId } from '@quackback/ids'
 
@@ -30,8 +31,8 @@ export const Route = createFileRoute('/api/v1/users/')({
           if (verified === 'true') verifiedBool = true
           else if (verified === 'false') verifiedBool = false
 
-          const dateFrom = url.searchParams.get('dateFrom')
-          const dateTo = url.searchParams.get('dateTo')
+          const dateFrom = parseDateParam(url, 'dateFrom')
+          const dateTo = parseDateParam(url, 'dateTo')
           const sort = url.searchParams.get('sort') as
             | 'newest'
             | 'oldest'
@@ -58,8 +59,8 @@ export const Route = createFileRoute('/api/v1/users/')({
           const result = await listPortalUsers({
             search,
             verified: verifiedBool,
-            dateFrom: dateFrom ? new Date(dateFrom) : undefined,
-            dateTo: dateTo ? new Date(dateTo) : undefined,
+            dateFrom,
+            dateTo,
             sort: sort || 'newest',
             segmentIds,
             offset,
@@ -83,6 +84,7 @@ export const Route = createFileRoute('/api/v1/users/')({
               postCount: u.postCount,
               commentCount: u.commentCount,
               voteCount: u.voteCount,
+              language: u.language,
             })),
             {
               pagination: {

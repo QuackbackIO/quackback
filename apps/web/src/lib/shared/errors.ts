@@ -34,6 +34,18 @@ export abstract class DomainException extends Error {
 }
 
 /**
+ * Names values on a refusal (a count, a host, an HTTP status) for the page to
+ * word it with in the reader's language. Only strings and finite numbers
+ * cross to the browser (see `typed-error-serialization`).
+ */
+export function withRefusalValues<E extends DomainException>(
+  error: E,
+  values: Record<string, string | number>
+): E {
+  return Object.assign(error, { values })
+}
+
+/**
  * HTTP 404 - Resource not found
  * Use for: *_NOT_FOUND errors
  */

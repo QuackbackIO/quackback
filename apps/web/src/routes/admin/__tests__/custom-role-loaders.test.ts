@@ -202,7 +202,7 @@ describe('admin page loaders for a custom role', () => {
   })
 
   it('widget settings load without board.manage or member.view', async () => {
-    const loader = await loaderOf('@/routes/admin/settings.widget')
+    const loader = await loaderOf('@/routes/admin/settings.widget.index')
     const client = gatedQueryClient()
 
     await expect(
@@ -218,7 +218,7 @@ describe('admin page loaders for a custom role', () => {
 
     await expect(
       loader({ context: context([PERMISSIONS.SETTINGS_MANAGE], client) })
-    ).resolves.toBeUndefined()
+    ).resolves.toEqual({})
     expect(client.warmed).not.toContain(key('admin', 'onboarding'))
   })
 
@@ -288,13 +288,13 @@ const GATED_READS: Array<[string, PermissionKey[], string, PermissionKey]> = [
   ['roadmap', ROADMAP_GATE, key('admin', 'segments'), PERMISSIONS.SEGMENT_VIEW],
   ['users', [PERMISSIONS.PEOPLE_VIEW], key('admin', 'segments'), PERMISSIONS.SEGMENT_VIEW],
   [
-    'settings.widget',
+    'settings.widget.index',
     [PERMISSIONS.SETTINGS_MANAGE],
     key('admin', 'boards'),
     PERMISSIONS.BOARD_MANAGE,
   ],
   [
-    'settings.widget',
+    'settings.widget.index',
     [PERMISSIONS.SETTINGS_MANAGE],
     key('admin', 'onboarding'),
     PERMISSIONS.MEMBER_VIEW,

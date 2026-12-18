@@ -7,13 +7,42 @@ import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { useDeleteIntegration } from '@/lib/client/mutations'
 import { saveNtfyFn } from '@/integrations/ntfy/server/functions'
 import { errorText } from '@/lib/client/error-text'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
 
 interface NtfyConnectionActionsProps {
   integrationId?: string
   isConnected: boolean
 }
 
+const WORDS = {
+  saveFailed: {
+    id: 'admin.integrationProviders.ntfy.saveFailed',
+    defaultMessage: 'Failed to save ntfy settings',
+  },
+  saved: {
+    id: 'admin.integrationProviders.ntfy.saved',
+    defaultMessage: 'ntfy connected and verified!',
+  },
+  topicUrl: { id: 'admin.integrationProviders.ntfy.topicUrl', defaultMessage: 'ntfy Topic URL' },
+  topicHint: {
+    id: 'admin.integrationProviders.ntfy.topicHint',
+    defaultMessage: 'The full URL of your ntfy topic, e.g. https://ntfy.sh/my-topic',
+  },
+  token: { id: 'admin.integrationProviders.ntfy.token', defaultMessage: 'Access token' },
+  tokenPlaceholder: {
+    id: 'admin.integrationProviders.ntfy.tokenPlaceholder',
+    defaultMessage: 'tk_… (optional, for protected topics)',
+  },
+  tokenHint: {
+    id: 'admin.integrationProviders.ntfy.tokenHint',
+    defaultMessage: 'Required only for protected or self-hosted topics',
+  },
+} satisfies Record<string, MessageDescriptor>
+
 export function NtfyConnectionActions({ integrationId, isConnected }: NtfyConnectionActionsProps) {
+  const intl = useIntl()
   const deleteMutation = useDeleteIntegration()
   const [url, setUrl] = useState('')
   const [token, setToken] = useState('')
@@ -47,7 +76,7 @@ export function NtfyConnectionActions({ integrationId, isConnected }: NtfyConnec
       if (successTimer.current) clearTimeout(successTimer.current)
       successTimer.current = setTimeout(() => setShowSuccess(false), 3000)
     } catch (err) {
-      setError(errorText(err, 'Failed to save ntfy settings'))
+      setError(errorText(err, intl.formatMessage(WORDS.saveFailed)))
     } finally {
       setSaving(false)
     }
@@ -71,19 +100,19 @@ export function NtfyConnectionActions({ integrationId, isConnected }: NtfyConnec
         >
           {disconnecting ? (
             <>
-              <ArrowPathIcon className="mr-2 h-4 w-4 animate-spin" />
-              Disconnecting...
+              <ArrowPathIcon className="me-2 h-4 w-4 animate-spin" />
+              {intl.formatMessage(PROVIDER_WORDS.disconnecting)}
             </>
           ) : (
-            'Disconnect'
+            intl.formatMessage(PROVIDER_WORDS.disconnect)
           )}
         </Button>
         <ConfirmDialog
           open={disconnectDialogOpen}
           onOpenChange={setDisconnectDialogOpen}
-          title="Disconnect ntfy?"
-          description="This will remove the ntfy integration and stop all push notifications. You can reconnect at any time."
-          confirmLabel="Disconnect"
+          title={intl.formatMessage(PROVIDER_WORDS.disconnectTitle, { name: 'ntfy' })}
+          description={disconnectDescription(intl, 'pushNotifications', 'ntfy')}
+          confirmLabel={intl.formatMessage(PROVIDER_WORDS.disconnect)}
           isPending={disconnecting}
           onConfirm={handleDisconnect}
         />
@@ -96,7 +125,7 @@ export function NtfyConnectionActions({ integrationId, isConnected }: NtfyConnec
       {showSuccess && (
         <div className="flex items-center gap-2 rounded-lg border border-green-500/30 bg-green-500/10 px-3 py-2 text-sm text-green-600 dark:text-green-400">
           <CheckCircleIcon className="h-4 w-4" />
-          <span>ntfy connected and verified!</span>
+          <span>{intl.formatMessage(WORDS.saved)}</span>
         </div>
       )}
 
@@ -110,7 +139,7 @@ export function NtfyConnectionActions({ integrationId, isConnected }: NtfyConnec
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <Label htmlFor="ntfy-url" className="text-sm">
-            ntfy Topic URL
+            {intl.formatMessage(WORDS.topicUrl)}
           </Label>
           <Input
             id="ntfy-url"
@@ -120,37 +149,35 @@ export function NtfyConnectionActions({ integrationId, isConnected }: NtfyConnec
             onChange={(e) => setUrl(e.target.value)}
             disabled={saving}
           />
-          <p className="text-xs text-muted-foreground">
-            The full URL of your ntfy topic, e.g. https://ntfy.sh/my-topic
-          </p>
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.topicHint)}</p>
         </div>
 
         <div className="flex flex-col gap-2">
           <Label htmlFor="ntfy-token" className="text-sm">
-            Access token
-            <span className="ml-1 text-muted-foreground font-normal">(optional)</span>
+            {intl.formatMessage(WORDS.token)}
+            <span className="ms-1 text-muted-foreground font-normal">
+              {intl.formatMessage(PROVIDER_WORDS.optional)}
+            </span>
           </Label>
           <Input
             id="ntfy-token"
             type="password"
-            placeholder="tk_… (optional, for protected topics)"
+            placeholder={intl.formatMessage(WORDS.tokenPlaceholder)}
             value={token}
             onChange={(e) => setToken(e.target.value)}
             disabled={saving}
           />
-          <p className="text-xs text-muted-foreground">
-            Required only for protected or self-hosted topics
-          </p>
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.tokenHint)}</p>
         </div>
 
         <Button onClick={handleSave} disabled={saving || !url.trim()} className="self-start">
           {saving ? (
             <>
-              <ArrowPathIcon className="mr-2 h-4 w-4 animate-spin" />
-              Saving...
+              <ArrowPathIcon className="me-2 h-4 w-4 animate-spin" />
+              {intl.formatMessage(PROVIDER_WORDS.saving)}
             </>
           ) : (
-            'Save'
+            intl.formatMessage(PROVIDER_WORDS.save)
           )}
         </Button>
       </div>

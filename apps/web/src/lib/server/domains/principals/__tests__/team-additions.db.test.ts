@@ -98,12 +98,16 @@ async function seedPerson(opts: {
   type?: 'user' | 'anonymous' | 'support'
   account?: { providerId: string; accountId: string }
   session?: { scope: 'portal' | 'widget' | 'dashboard'; updatedAt?: Date }
+  /** Defaults to how the row is stored: verified for a real address, not for a placeholder. */
+  emailVerified?: boolean
 }): Promise<Person> {
   const userId = createId('user') as UserId
   const principalId = createId('principal') as PrincipalId
   const name = opts.name ?? `Person ${tag()}`
   const email = opts.email === undefined ? `p-${tag()}@example.com` : opts.email
-  await testDb.insert(user).values({ id: userId, name, email })
+  const emailVerified =
+    opts.emailVerified ?? (email != null && !email.endsWith('@anon.quackback.io'))
+  await testDb.insert(user).values({ id: userId, name, email, emailVerified })
   await testDb.insert(principal).values({
     id: principalId,
     userId,
@@ -167,7 +171,7 @@ function granterFor(p: Person, role: 'admin' | 'member') {
 }
 
 const ctx = {
-  workspace: { name: 'Acme', logoKey: null },
+  workspace: { name: 'Acme' },
   actor: { email: 'granter@example.com', role: 'admin', type: 'user' as const },
 }
 
@@ -262,6 +266,9 @@ describe.skipIf(!fixture.available)('findPeopleToAdd', () => {
     )
     const sso = byNameResult.people.find((p) => p.principalId === ssoOnly.principalId)
     expect(sso?.detail).toBe(`Signs in with Community Login · 7656119${t}`)
+    // A provider that releases no address leaves nothing verified to go on.
+    expect(sso).toMatchObject({ status: 'unverified' })
+    expect(sso).not.toHaveProperty('inviteAddress')
     expect(JSON.stringify(byNameResult)).not.toContain('anon.quackback.io')
   })
 
@@ -498,23 +505,38 @@ describe.skipIf(!fixture.available)('addTeamMembers', () => {
 
     await expect(add([], ['Pending@example.com'])).rejects.toMatchObject({
       code: 'INVITE_PENDING',
+      reason: 'invite_pending',
       email: 'pending@example.com',
     })
     await expect(add([teammate.principalId])).rejects.toMatchObject({
       code: 'ALREADY_MEMBER',
+      reason: 'member',
       principalId: teammate.principalId,
     })
-    await expect(add([admin.principalId])).rejects.toMatchObject({ code: 'ALREADY_MEMBER' })
+    await expect(add([admin.principalId])).rejects.toMatchObject({
+      code: 'ALREADY_MEMBER',
+      reason: 'self',
+    })
     for (const p of [contact, widgetOnly, anon]) {
       await expect(add([p.principalId])).rejects.toMatchObject({
         code: 'NOT_ELIGIBLE',
+        reason: expect.stringMatching(/^not_(a_person|signed_in)$/),
         principalId: p.principalId,
       })
     }
-    await expect(add([createId('principal')])).rejects.toMatchObject({ code: 'NOT_ELIGIBLE' })
+    await expect(add([createId('principal')])).rejects.toMatchObject({
+      code: 'NOT_ELIGIBLE',
+      reason: 'missing',
+    })
     await expect(add([], ['sso-x@anon.quackback.io'])).rejects.toMatchObject({
       code: 'NOT_ELIGIBLE',
+      reason: 'not_invitable',
       email: 'sso-x@anon.quackback.io',
+    })
+    await expect(add([], ['twice@example.com', 'Twice@example.com'])).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      reason: 'duplicate',
+      email: 'twice@example.com',
     })
     expect(await roleOf(contact.principalId)).toBe('user')
   })
@@ -713,3 +735,157 @@ describe.skipIf(!fixture.available)('addTeamMembers: invites, races and volume',
     expect(peak).toBeLessThanOrEqual(5)
   })
 })
+
+describe.skipIf(!fixture.available)(
+  'a verified email is what lets a portal user join at once',
+  () => {
+    const add = (admin: Person, principalIds: string[], emails: string[] = []) =>
+      addTeamMembers({ principalIds, emails, role: 'member' }, granterFor(admin, 'admin'), ctx)
+
+    it('offers a password sign-up with an unverified address as unverified, to invite', async () => {
+      const admin = await seedPerson({ role: 'admin', ...signedIn })
+      const t = tag()
+      const person = await seedPerson({
+        name: `Pat ${t}`,
+        email: `pat-${t}@example.com`,
+        emailVerified: false,
+        account: { providerId: 'credential', accountId: `acct-${t}` },
+        ...signedIn,
+      })
+
+      const searched = await findPeopleToAdd({
+        query: t,
+        callerPrincipalId: admin.principalId,
+        canSearchPeople: true,
+      })
+      expect(searched.people).toEqual([
+        expect.objectContaining({
+          principalId: person.principalId,
+          status: 'unverified',
+          inviteAddress: person.email,
+        }),
+      ])
+
+      const recent = await findPeopleToAdd({
+        query: '',
+        callerPrincipalId: admin.principalId,
+        canSearchPeople: true,
+      })
+      expect(recent.people.find((p) => p.principalId === person.principalId)).toMatchObject({
+        status: 'unverified',
+        inviteAddress: person.email,
+      })
+
+      // Their full address reads as someone to invite, never as someone to add.
+      const typed = await findPeopleToAdd({
+        query: person.email!,
+        callerPrincipalId: admin.principalId,
+        canSearchPeople: true,
+      })
+      expect(typed.email).toEqual({ address: person.email, status: 'new' })
+    })
+
+    it('does not add them directly, and invites their address instead', async () => {
+      const admin = await seedPerson({ role: 'admin', ...signedIn })
+      const person = await seedPerson({
+        emailVerified: false,
+        account: { providerId: 'credential', accountId: `acct-${tag()}` },
+        ...signedIn,
+      })
+
+      await expect(add(admin, [person.principalId])).rejects.toMatchObject({
+        code: 'NOT_ELIGIBLE',
+        reason: 'unverified',
+        principalId: person.principalId,
+      })
+      expect(await roleOf(person.principalId)).toBe('user')
+      expect(await pendingInvites()).toEqual([])
+
+      const result = await add(admin, [], [person.email!])
+      expect(result.added).toEqual([])
+      expect(result.invited).toHaveLength(1)
+      expect(await roleOf(person.principalId)).toBe('user')
+      expect(await pendingInvites()).toMatchObject([{ email: person.email, role: 'member' }])
+    })
+
+    it('refuses the whole batch when one chosen person is unverified', async () => {
+      const admin = await seedPerson({ role: 'admin', ...signedIn })
+      const verified = await seedPerson({ ...signedIn })
+      const unverified = await seedPerson({ emailVerified: false, ...signedIn })
+
+      await expect(
+        add(admin, [verified.principalId, unverified.principalId])
+      ).rejects.toMatchObject({ reason: 'unverified', principalId: unverified.principalId })
+      expect(await roleOf(verified.principalId)).toBe('user')
+    })
+
+    it('a provider sign-in whose address the provider did not verify needs an invite', async () => {
+      const admin = await seedPerson({ role: 'admin', ...signedIn })
+      const person = await seedPerson({
+        emailVerified: false,
+        account: { providerId: 'github', accountId: `gh-${tag()}` },
+      })
+
+      await expect(add(admin, [person.principalId])).rejects.toMatchObject({ reason: 'unverified' })
+      expect(await roleOf(person.principalId)).toBe('user')
+    })
+
+    it('a provider sign-in with a verified address joins at once', async () => {
+      const admin = await seedPerson({ role: 'admin', ...signedIn })
+      const person = await seedPerson({
+        emailVerified: true,
+        account: { providerId: 'github', accountId: `gh-${tag()}` },
+      })
+
+      const result = await add(admin, [person.principalId])
+      expect(result.added).toEqual([{ principalId: person.principalId, name: person.name }])
+      expect(await roleOf(person.principalId)).toBe('member')
+    })
+
+    it('a person with no address to verify is offered as unverified with nothing to invite', async () => {
+      const admin = await seedPerson({ role: 'admin', ...signedIn })
+      const t = tag()
+      const person = await seedPerson({
+        name: `Sam ${t}`,
+        email: `sso-community-${t}@anon.quackback.io`,
+        account: { providerId: 'github', accountId: `gh-${t}` },
+      })
+
+      const found = await findPeopleToAdd({
+        query: t,
+        callerPrincipalId: admin.principalId,
+        canSearchPeople: true,
+      })
+      const row = found.people.find((p) => p.principalId === person.principalId)
+      expect(row).toMatchObject({ status: 'unverified' })
+      expect(row).not.toHaveProperty('inviteAddress')
+      await expect(add(admin, [person.principalId])).rejects.toMatchObject({ reason: 'unverified' })
+
+      // Once they add an address and prove it, they join like anyone verified.
+      await testDb
+        .update(user)
+        .set({ email: `sam-${t}@example.com`, emailVerified: true })
+        .where(eq(user.id, person.userId))
+      const result = await add(admin, [person.principalId])
+      expect(result.added).toHaveLength(1)
+    })
+
+    it('checks the flag again inside the write: a person no longer verified is not promoted', async () => {
+      const person = await seedPerson({ emailVerified: false, ...signedIn })
+      const admin = await seedPerson({ role: 'admin', ...signedIn })
+      const { promotePortalUsers } = await import('../team-promotion')
+
+      await expect(
+        testDb.transaction((tx) =>
+          promotePortalUsers(
+            tx as never,
+            [{ id: person.principalId, userId: person.userId }],
+            'member',
+            { grantedBy: admin.principalId }
+          )
+        )
+      ).rejects.toMatchObject({ code: 'NOT_ELIGIBLE' })
+      expect(await roleOf(person.principalId)).toBe('user')
+    })
+  }
+)

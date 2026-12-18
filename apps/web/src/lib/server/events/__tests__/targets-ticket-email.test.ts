@@ -8,7 +8,7 @@
  * queued result per select() call (FIFO), so email/ticket-fact/conversation
  * lookups return exactly what each case wants.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mailSlugFor, withWorkspace } from '@/lib/server/__tests__/workspace-scope'
 import { SELF_HOSTED_MAIL_SLUG } from '@/lib/server/domains/conversation/conversation.mail-slug'
 import type { EventData } from '../types'
@@ -48,6 +48,13 @@ vi.mock('@/lib/server/domains/settings/settings.support', () => ({
   isSupportTicketsEnabled: () => isSupportTicketsEnabled(),
 }))
 
+// --- product flags: Support is on unless a case switches it off ---
+const featureFlags = vi.hoisted(() => ({ supportInbox: true, supportTickets: true }))
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
+  getFeatureFlags: async () => ({ ...featureFlags }),
+}))
+
 // --- watcher service ---
 const getTicketNotifiableWatchers = vi.fn<() => Promise<string[]>>()
 vi.mock('@/lib/server/domains/tickets/ticket-subscription.service', () => ({
@@ -67,7 +74,13 @@ const requesterWantsReplyEmail = vi.fn<(...args: unknown[]) => Promise<boolean>>
 // event's name.
 const replyAuthorNameForRequester =
   vi.fn<(messageId: unknown, fallback: string | null) => Promise<string | undefined>>()
+// The reply as it is stored, which runs over real rows in
+// domains/tickets/__tests__/ticket-reply-stored-content.db.test.ts. Default:
+// no stored row, so the body is read from the event's markdown.
+const storedReplyContent =
+  vi.fn<(messageId: unknown) => Promise<{ content: string; contentJson: unknown } | null>>()
 vi.mock('@/lib/server/domains/tickets/ticket-reply-email', () => ({
+  storedReplyContent: (messageId: unknown) => storedReplyContent(messageId),
   conversationEmailCarriesReplies: (...args: unknown[]) => conversationEmailCarriesReplies(...args),
   requesterWantsReplyEmail: (...args: unknown[]) => requesterWantsReplyEmail(...args),
   replyAuthorNameForRequester: (messageId: unknown, fallback: string | null) =>
@@ -135,6 +148,7 @@ beforeEach(() => {
   isSupportTicketsEnabled.mockReset().mockResolvedValue(true)
   getTicketNotifiableWatchers.mockReset().mockResolvedValue([])
   conversationEmailCarriesReplies.mockReset().mockResolvedValue(false)
+  storedReplyContent.mockReset().mockResolvedValue(null)
   requesterWantsReplyEmail.mockReset().mockResolvedValue(true)
   replyAuthorNameForRequester
     .mockReset()
@@ -197,6 +211,7 @@ describe('getTicketCreatedEmailTargets', () => {
     })
     expect(targets[0].config).toMatchObject({
       kind: 'created',
+      purpose: 'tickets.received',
       ticketLabel: '#1',
       title: 'Cannot log in',
       // Converged Messages: the requester CTA is the pair's conversation.
@@ -358,6 +373,171 @@ describe('getTicketRepliedEmailTargets', () => {
     })
   })
 
+  it('writes a mention in the reply as @Label, never the directive or its principal id', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_requester', 'principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ id: 'principal_requester', email: 'req@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({
+        content:
+          'Thanks [@ id="principal_01m98exay6e8h9qgfsgckp2crm" label="Quinn Johnson"] for this',
+      }),
+      context
+    )
+    expect(targets).toHaveLength(2)
+    for (const t of targets) {
+      expect((t.config as { messageBody: string }).messageBody).toBe(
+        'Thanks @Quinn Johnson for this'
+      )
+    }
+  })
+
+  it('shows a formatted reply as plain words, never its markdown', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_requester', 'principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ id: 'principal_requester', email: 'req@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({ content: 'RC-SMOKE reply with **bold words** from the inbox UI.' }),
+      context
+    )
+    expect(targets).toHaveLength(2)
+    for (const t of targets) {
+      expect((t.config as { messageBody: string }).messageBody).toBe(
+        'RC-SMOKE reply with bold words from the inbox UI.'
+      )
+    }
+  })
+
+  it('keeps paragraphs, list items and link addresses of a formatted reply readable', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({
+        content: [
+          '## Next steps',
+          '',
+          'Please _try_ the [reset page](https://example.com/reset) and tell us:',
+          '',
+          '- which `browser` you use',
+          '- the **exact** error',
+          '',
+          'See https://example.com/help for more.',
+        ].join('\n'),
+      }),
+      context
+    )
+    expect(targets).toHaveLength(1)
+    expect((targets[0].config as { messageBody: string }).messageBody).toBe(
+      [
+        'Next steps',
+        'Please try the reset page (https://example.com/reset) and tell us:',
+        '- which browser you use',
+        '- the exact error',
+        'See https://example.com/help for more.',
+      ].join('\n\n')
+    )
+  })
+
+  it('shows a reply stored as plain text exactly as it was written', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    const written = 'Rename __init__ to *args*\n# not a heading [x](y)'
+    storedReplyContent.mockResolvedValue({ content: written, contentJson: null })
+    const targets = await getTicketRepliedEmailTargets(repliedEvent({ content: written }), context)
+    expect(storedReplyContent).toHaveBeenCalledWith('conversation_message_1')
+    expect((targets[0].config as { messageBody: string }).messageBody).toBe(written)
+  })
+
+  it('takes the words of a formatted reply from its stored doc', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    const paragraph = (content: unknown[]) => ({ type: 'paragraph', content })
+    storedReplyContent.mockResolvedValue({
+      content: 'Call \\_\\_init\\_\\_ **first**\n\nThanks [@ id="principal_1" label="Quinn"]',
+      contentJson: {
+        type: 'doc',
+        content: [
+          paragraph([
+            { type: 'text', text: 'Call __init__ ' },
+            { type: 'text', text: 'first', marks: [{ type: 'bold' }] },
+          ]),
+          paragraph([
+            { type: 'text', text: 'Thanks ' },
+            { type: 'mention', attrs: { id: 'principal_1', label: 'Quinn' } },
+          ]),
+        ],
+      },
+    })
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({ content: 'Call \\_\\_init\\_\\_ **first**\n\nThanks @Quinn' }),
+      context
+    )
+    expect((targets[0].config as { messageBody: string }).messageBody).toBe(
+      'Call __init__ first\n\nThanks @Quinn'
+    )
+  })
+
+  it.each([
+    ['content that is not a list', { type: 'doc', content: 'oops' }],
+    ['a null child', { type: 'doc', content: [null] }],
+    [
+      'marks that are not a list',
+      {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x', marks: 'bold' }] }],
+      },
+    ],
+  ])('still sends, from the event markdown, when the stored doc has %s', async (_name, doc) => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    storedReplyContent.mockResolvedValue({ content: 'A **bold** reply', contentJson: doc })
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({ content: 'A **bold** reply' }),
+      context
+    )
+    expect(targets).toHaveLength(1)
+    expect((targets[0].config as { messageBody: string }).messageBody).toBe('A bold reply')
+  })
+
+  it('still reads the event markdown when the stored reply cannot be read', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    storedReplyContent.mockRejectedValue(new Error('connection lost'))
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({ content: 'A **bold** reply' }),
+      context
+    )
+    expect((targets[0].config as { messageBody: string }).messageBody).toBe('A bold reply')
+  })
+
+  it.each([
+    ['Sam [@ Ops', 'Sam [@ Ops'],
+    ['A [@ id="x', 'A [@ id="x'],
+    ['of 601 characters holding a quote', `${'a'.repeat(300)}"${'b'.repeat(300)}`],
+  ])('keeps the principal id out of the reply email for the name %s', async (_name, label) => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({
+        content: `Thanks [@ id="principal_01m98exay6e8h9qgfsgckp2crm" label="${label}"] for this`,
+      }),
+      context
+    )
+    expect(targets).toHaveLength(1)
+    const body = (targets[0].config as { messageBody: string }).messageBody
+    expect(body).toMatch(/^Thanks @/)
+    expect(body).not.toContain('principal_')
+    expect(body).not.toContain('[@ id="')
+  })
+
   it('emails the requester (portal CTA) and agent watchers (inbox CTA), actor excluded', async () => {
     getTicketNotifiableWatchers.mockResolvedValue([
       'principal_requester',
@@ -374,12 +554,15 @@ describe('getTicketRepliedEmailTargets', () => {
     )
     expect(byEmail['req@example.com']).toMatchObject({
       kind: 'reply',
+      // The customer's copy is a reply from the team; a watcher's is a ticket reply.
+      purpose: 'support.team_reply',
       ctaUrl: 'https://p/support/conversation_1',
       messageBody: 'Fix is queued.',
       authorName: 'Sarah',
     })
     expect(byEmail['agent1@example.com']).toMatchObject({
       kind: 'reply',
+      purpose: 'tickets.reply',
       ctaUrl: 'https://p/admin/inbox?i=ticket_1',
       messageBody: 'Fix is queued.',
     })
@@ -478,11 +661,33 @@ describe('getTicketResolvedEmailTargets', () => {
     expect(targets).toHaveLength(1)
     expect(targets[0].config).toMatchObject({
       kind: 'status_resolved',
+      purpose: 'tickets.resolved',
       ctaUrl: 'https://p/support/conversation_1',
       statusChange: { previousLabel: 'Received', newLabel: 'Resolved' },
     })
     // A staged (resolved) close is not the generic-close copy branch.
     expect(targets[0].config.closedGeneric).not.toBe(true)
+  })
+
+  it('sends a watching teammate the resolution as a watched-ticket email, the requester as their own', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_requester', 'principal_agent_1'])
+    queueSelect([
+      { id: 'principal_requester', email: 'req@example.com', contactEmail: null },
+      { id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null },
+    ])
+    queueSelect([{ conversationId: 'conversation_1' }]) // the pair (requester CTA target)
+    const targets = await getTicketResolvedEmailTargets(statusEvent(), context)
+    const byEmail = Object.fromEntries(
+      targets.map((t) => [(t.target as { email: string }).email, t.config])
+    )
+    expect(byEmail['req@example.com']).toMatchObject({
+      kind: 'status_resolved',
+      purpose: 'tickets.resolved',
+    })
+    expect(byEmail['agent1@example.com']).toMatchObject({
+      kind: 'status_resolved',
+      purpose: 'tickets.resolved_watching',
+    })
   })
 
   it('B18: an unwatched requester (row deleted via "Stop watching") is NOT emailed', async () => {
@@ -497,7 +702,7 @@ describe('getTicketResolvedEmailTargets', () => {
     expect(targets).toHaveLength(1)
     expect(targets[0].config).toMatchObject({
       kind: 'status_resolved',
-      statusChange: { previousLabel: 'Received', newLabel: 'Closed' },
+      statusChange: { previousLabel: 'Received', newLabel: null },
       closedGeneric: true,
     })
   })
@@ -553,6 +758,7 @@ describe('getTicketAssignedEmailTargets', () => {
     expect(targets).toHaveLength(1)
     expect(targets[0].config).toMatchObject({
       kind: 'assigned',
+      purpose: 'tickets.assigned',
       ctaUrl: 'https://p/admin/inbox?i=ticket_1',
     })
   })
@@ -567,7 +773,10 @@ describe('getTicketAssignedEmailTargets', () => {
     )
     expect(targets).toHaveLength(1)
     expect(targets[0].target).toMatchObject({ email: 'member1@example.com' })
-    expect(targets[0].config).toMatchObject({ kind: 'assigned_team' })
+    expect(targets[0].config).toMatchObject({
+      kind: 'assigned_team',
+      purpose: 'tickets.assigned',
+    })
   })
 
   it('returns [] when nothing changed', async () => {
@@ -601,6 +810,31 @@ function slaEvent(type: 'sla.approaching_breach' | 'sla.breached'): EventData {
 }
 
 describe('getSlaEmailTargets', () => {
+  afterEach(() => {
+    featureFlags.supportInbox = true
+    featureFlags.supportTickets = true
+  })
+
+  const agentRows = () => {
+    queueSelect([
+      { assignedAgentPrincipalId: 'principal_agent', assignedTeamId: null, visitorName: 'Jane' },
+    ])
+    queueSelect([{ id: 'principal_agent', email: 'agent@example.com', contactEmail: null }])
+  }
+
+  it('sends nothing while Support is off', async () => {
+    featureFlags.supportInbox = false
+    featureFlags.supportTickets = false
+    agentRows()
+    expect(await getSlaEmailTargets(slaEvent('sla.breached'), context)).toEqual([])
+  })
+
+  it('still sends when only one of the two Support capabilities is on', async () => {
+    featureFlags.supportInbox = false
+    agentRows()
+    expect(await getSlaEmailTargets(slaEvent('sla.breached'), context)).toHaveLength(1)
+  })
+
   it('prefers the assigned agent and propagates clock/due labels', async () => {
     queueSelect([
       {
@@ -614,6 +848,7 @@ describe('getSlaEmailTargets', () => {
     expect(targets).toHaveLength(1)
     expect(targets[0].config).toMatchObject({
       kind: 'sla_warning',
+      purpose: 'support.sla_warning',
       title: 'Jane Doe',
       clockLabel: 'first response',
       ctaUrl: 'https://p/admin/inbox?i=conversation_1',
@@ -627,7 +862,7 @@ describe('getSlaEmailTargets', () => {
     queueSelect([{ id: 'principal_member', email: 'member@example.com', contactEmail: null }])
     const targets = await getSlaEmailTargets(slaEvent('sla.breached'), context)
     expect(targets).toHaveLength(1)
-    expect(targets[0].config).toMatchObject({ kind: 'sla_breach' })
+    expect(targets[0].config).toMatchObject({ kind: 'sla_breach', purpose: 'support.sla_breach' })
     expect(targets[0].target).toMatchObject({ email: 'member@example.com' })
   })
 

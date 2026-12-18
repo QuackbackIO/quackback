@@ -6,8 +6,9 @@
  * Save changes appear only with edits, and one Save writes the rules (claim
  * mapping operations) and the default role (a provider patch).
  */
+import { renderInEnglish } from '@/test/english-intl'
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { generateId, type IdentityProviderId } from '@quackback/ids'
@@ -181,7 +182,7 @@ const TWO_RULES = {
 function renderCard(provider: IdentityProvider, roles: unknown[] = []) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   if (!rolesRef.pending) qc.setQueryData(['settings', 'roles'], { roles, maxCustomRoles: null })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={qc}>
       <RolesCard provider={provider} />
     </QueryClientProvider>
@@ -245,8 +246,8 @@ describe('<RolesCard> layout', () => {
     expect(screen.getAllByRole('combobox', { name: 'Claim to check' })).toHaveLength(1)
 
     const [first, second] = ruleRows()
-    expect(first).toHaveTextContent(/^1\s*If\s*groups\s*contains\s*admins\s*→\s*Admin/)
-    expect(second).toHaveTextContent(/^2\s*If\s*groups\s*contains\s*support\s*→\s*Member/)
+    expect(first).toHaveTextContent(/^1\s*If\s*groups\s*contains\s*admins\s*Admin/)
+    expect(second).toHaveTextContent(/^2\s*If\s*groups\s*contains\s*support\s*Member/)
     // One line from the number to Remove: the sentence and its actions share a
     // row that does not wrap at the card's width.
     for (const [row, n] of [
@@ -406,7 +407,7 @@ describe('<RolesCard> changes made elsewhere', () => {
         <RolesCard provider={p} />
       </QueryClientProvider>
     )
-    const view = render(ui(provider))
+    const view = renderInEnglish(ui(provider))
     return (next: Partial<IdentityProvider>) => view.rerender(ui({ ...provider, ...next }))
   }
   const NOTICE = /roles changed elsewhere/

@@ -119,7 +119,8 @@ function define(
         tx,
         actor,
         proposal,
-        proposal.changes.map((change) => change.id)
+        proposal.changes.map((change) => change.id),
+        patch
       )
       const [after] = await tx.select().from(settings).limit(1)
       return {
@@ -149,6 +150,7 @@ export const SETTINGS_REGISTRY: Record<SettingsArea, SettingsAreaEntry> = {
   messenger: define('messenger'),
   modules: define('modules'),
   changelog: define('changelog'),
+  languages: define('languages'),
 }
 
 /** The entry for an area id, or a not-found error for one the registry does not have. */

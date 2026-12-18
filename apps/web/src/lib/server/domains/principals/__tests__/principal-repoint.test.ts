@@ -68,6 +68,7 @@ describe('REPOINT_STEPS registry', () => {
       'channel_identities',
       'changelog_subscriptions',
       'status_subscriptions',
+      'status_incident_subscriptions',
     ]) {
       expect(operations, `expected an update for ${table}`).toContain(`update:${table}`)
     }
@@ -81,6 +82,7 @@ describe('REPOINT_STEPS registry', () => {
     ['channel_identities'],
     ['changelog_subscriptions'],
     ['status_subscriptions'],
+    ['status_incident_subscriptions'],
   ])('deletes colliding anon rows in %s before re-pointing', async (table) => {
     await repointPrincipalActivity(tx, FROM, TO)
 

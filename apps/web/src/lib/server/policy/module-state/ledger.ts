@@ -94,6 +94,27 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'Memoizes the import of the bundled PDF and raster engine (a WebAssembly module), so it initializes once per process. It holds library code, not data: every workspace would load the same module, and each preview opens its own document from its own bytes and frees it.',
   },
   {
+    file: 'apps/web/src/lib/shared/intl-calendar.ts',
+    name: 'PENDING',
+    category: 'fleet-wide',
+    reason:
+      'CLDR locale and time zone data from the bundled formatjs data modules, held only until the shipped formatter classes register at start. The data ships with the app and is the same for every workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/shared/intl-calendar.ts',
+    name: 'SHIPPED',
+    category: 'fleet-wide',
+    reason:
+      'The bundled formatjs formatter classes, registered once at start. They are the same code for every workspace, so a cross-workspace read returns the class any workspace would use.',
+  },
+  {
+    file: 'apps/web/src/lib/shared/intl-calendar.ts',
+    name: 'SHIPPED_LANGUAGES',
+    category: 'fleet-wide',
+    reason:
+      'The product languages whose bundled CLDR data has loaded (all of them on the server at start). Which languages format with shipped data is a property of the build, the same for every workspace.',
+  },
+  {
     file: 'apps/web/src/lib/shared/content-emoji.ts',
     name: 'byChar',
     category: 'fleet-wide',
@@ -113,6 +134,178 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     category: 'process-lifetime',
     reason:
       'The AsyncLocalStorage instance marking one plan limits evaluation in progress. evaluate() opens a new store per call and the store holds only `true`, so concurrent workspaces and requests never see each other’s evaluation; the instance holds no value outside those contexts.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/monitor/probe-limiter.ts',
+    name: 'shared',
+    category: 'process-lifetime',
+    reason:
+      'The process-wide uptime probe limiter: in-flight counts and waiters keyed by target host name and address. Sharing it across workspaces is the point, since the cap protects a target from this process as a whole. A cross-workspace hit only makes one probe wait for a slot; it returns no data, and nothing in it names a workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'runtime',
+    category: 'process-lifetime',
+    reason:
+      "The one prober this process runs, started and stopped with the process. It holds shard leases for its source, not for a workspace; each workspace it checks is loaded and written inside that workspace's own scope, and its fence row is in that workspace's database. A cross-workspace hit returns the runtime itself, which names no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'runtimeSourceId',
+    category: 'process-lifetime',
+    reason:
+      'The source the running prober checks for, set and cleared with `runtime`. It names a source (a location), never a workspace; a cross-workspace hit returns that source id, the same for every workspace the prober checks.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.heartbeat.ts',
+    name: 'unknownTokens',
+    category: 'process-lifetime',
+    reason:
+      "Counts of heartbeat token lookups that found no monitor, by sender address and by the request's workspaceKey(). It holds no token, monitor or workspace data, only counts. A sender's count is shared across workspaces on purpose: one sender guessing tokens is one guesser wherever it guesses, so a cross-workspace hit only makes it wait sooner.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.inbound-alert.ts',
+    name: 'unknownTokens',
+    category: 'process-lifetime',
+    reason:
+      "Counts of inbound alert token lookups that found no monitor, by sender address and by the request's workspaceKey(). It holds no token, monitor or workspace data, only counts. A sender's count is shared across workspaces on purpose: one sender guessing tokens is one guesser wherever it guesses, so a cross-workspace hit only makes it wait sooner.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.push-tokens.ts',
+    name: 'pushTokens',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceKey',
+    reason:
+      "This process's set of valid push monitor token hashes, one set per workspace, keyed by the request's workspaceKey() and read only inside that workspace's scope. A cross-workspace hit could only report a token hash of the workspace it was loaded for, which the database lookup that follows still checks against the request's own workspace. Bounded to 5,000 workspaces; only a known token makes a set the most recent or pushes the least recently known one out, so a miss never displaces a kept set.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.heartbeat.ts',
+    name: 'recentPings',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceKey',
+    reason:
+      "The per-token ping throttle, for tokens that named a heartbeat monitor. Each key is the request's workspaceKey() joined to the token's hash, so a hit is only ever for the same token in the same workspace, and it holds only a time.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.inbound-alert.ts',
+    name: 'budget',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceKey',
+    reason:
+      "The per-token inbound alert rate budget. Each key is the request's workspaceKey() joined to the token's hash, so a hit is only ever for the same token in the same workspace, and it holds only a count and a time.",
+  },
+  {
+    file: 'apps/web/src/lib/server/translation/in-flight.ts',
+    name: 'inFlight',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceScopedKey',
+    reason:
+      'One model call per translation or language detection at a time: a second request for the ' +
+      'same one waits for the first. Each key is workspaceScopedKey() of the item and its ' +
+      "language, so a hit only ever joins the same workspace's own call, and the entry is removed " +
+      'when the call settles.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/posts/post-language.detect.ts',
+    name: 'detector',
+    category: 'process-lifetime',
+    reason:
+      'A memoized dynamic import() of the language detector and its fixed n-gram database. It ' +
+      'holds no workspace data and no configuration; a cross-workspace hit returns the same ' +
+      'detector any workspace would load.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.inbound-alert.ts',
+    name: 'inFlight',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceKey',
+    reason:
+      "Deliveries for one monitor queued one at a time. Each key is the request's workspaceKey() joined to the monitor id, so a hit only ever waits behind the same monitor's own alert, and it holds only a promise that resolves to nothing.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.uptime-cache.ts',
+    name: 'entries',
+    category: 'workspace-scoped-key',
+    keyedBy: 'currentWorkspaceNamespace',
+    reason:
+      "Each component's public uptime series, kept for a minute. Each key starts with the request's currentWorkspaceNamespace(), then the window and the component's id and check, so a hit only ever returns the same workspace's own public series. Entries expire after the window and the map is bounded to 10,000.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/prober-coverage.ts',
+    name: 'watchTimers',
+    category: 'process-lifetime',
+    reason:
+      'The timers of the watch that warns when no process checks this location. It runs only on a single-database worker, and belongs to the process, not a workspace; a cross-workspace hit returns timer handles, which name no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.ingest-liveness.ts',
+    name: 'stampTimer',
+    category: 'process-lifetime',
+    reason:
+      'The timer that stamps this process as accepting heartbeat pings. Liveness belongs to the process (one row per role), not a workspace; a cross-workspace hit returns a timer handle, which names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.ingest-liveness.ts',
+    name: 'warnedMissing',
+    category: 'process-lifetime',
+    reason:
+      "A latch so the missing registry liveness table is logged once per process. The table is the registry database's, shared by every workspace; a cross-workspace hit returns a boolean that names no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'indexTimer',
+    category: 'process-lifetime',
+    reason:
+      "The timer that reads the registry database's monitoring index for this process's prober. It belongs to the process, not a workspace; a cross-workspace hit returns the timer handle, which names no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'freshCheckTimer',
+    category: 'process-lifetime',
+    reason:
+      "The timer that answers fresh check requests for this process's prober. It belongs to the process, not a workspace; each workspace's requests are read and answered inside that workspace's own scope. A cross-workspace hit returns the timer handle, which names no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.monitor-words.ts',
+    name: 'byLocale',
+    category: 'process-lifetime',
+    reason:
+      "The words a monitor posts, built once per language from the app's own catalogues. Keyed by language, never by workspace, and holding no workspace data; a cross-workspace hit returns the same translated phrases any workspace with that main language gets.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'preflightTimer',
+    category: 'process-lifetime',
+    reason:
+      "The timer that retries the prober's registry preflight at start. Process-level startup state; a cross-workspace hit returns a timer handle, which names no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'generation',
+    category: 'process-lifetime',
+    reason:
+      'A counter bumped by every prober start and stop, so a preflight that lands after a stop starts nothing. A cross-workspace hit returns a number that names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/prober-api.ts',
+    name: 'api',
+    category: 'process-lifetime',
+    reason:
+      "The prober HTTP interface's handler, built once per process. It holds the failure budget by caller address, the call budget by source id, and on a pooled deployment the monitoring index (workspace keys and config revisions, the same list the registry database gives every prober). It holds no workspace data; each request opens the scope of the workspace it names. A cross-workspace hit returns the handler, which names no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/prober-local.ts',
+    name: 'pooledState',
+    category: 'process-lifetime',
+    reason:
+      "A pooled deployment's prober state: the registry database's lease store and source registry, and the function that opens a workspace's scope. Built once per process and keyed by nothing; a cross-workspace hit returns the same registry-backed stores, which name no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'started',
+    category: 'process-lifetime',
+    reason:
+      'Whether this process has started its prober. Process-level; a cross-workspace hit returns a boolean that names no workspace.',
   },
   {
     file: 'apps/web/src/lib/server/integrations/sync/transport.ts',
@@ -147,11 +340,20 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'instance built for someone else.',
   },
   {
-    file: 'apps/web/src/lib/server/domains/conversation/conversation-translation.service.ts',
+    file: 'apps/web/src/lib/server/domains/changelog/changelog-email-version.ts',
+    name: 'rendered',
+    category: 'workspace-keyed',
+    reason:
+      "A changelog entry's email body rendered to HTML, by entry, language and the text's last " +
+      'change, so a broadcast renders each language once. Keyed per workspace like every content cache.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/ai/translate-call.ts',
     name: 'overAllowanceWarned',
     category: 'workspace-keyed',
     reason:
-      'Remembers which allowance windows already logged the over-allowance warning. Window start ' +
+      'Remembers which allowance windows already logged the over-allowance warning, per translation ' +
+      'pipeline step. Window start ' +
       'times are shared by every workspace on calendar months, so a cross-workspace hit would ' +
       "silence another workspace's one warning for the period.",
   },
@@ -427,6 +629,16 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'outlives the result once the response is sent.',
   },
   {
+    file: 'apps/web/src/lib/server/domains/settings/settings.after-commit.ts',
+    name: 'pending',
+    category: 'workspace-scoped-key',
+    keyedBy: 'executor',
+    reason:
+      "Keyed by one settings write's transaction object, which exists only for the request that " +
+      'opened it, so a lookup can only find its own write. It is a WeakMap and the entry is removed ' +
+      'when run or dropped, so nothing outlives the transaction.',
+  },
+  {
     file: 'apps/web/src/lib/server/response-hooks.ts',
     name: 'bodyEndHooks',
     category: 'workspace-scoped-key',
@@ -587,10 +799,35 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'Up to 32 theme stylesheets this module generated, as a set of their exact text, so reading one back trusts its picked colours. A cross-workspace hit means another workspace has byte-identical generated theme text, which reads back to the same palettes either way.',
   },
   {
+    file: 'apps/web/src/lib/server/email/email-locale.ts',
+    name: 'locales',
+    category: 'content-addressed',
+    reason:
+      'Email formatters keyed by locale, built from the static message catalogues in the bundle; ' +
+      'the same for every workspace.',
+  },
+  {
+    file: 'packages/email/src/i18n.ts',
+    name: 'registry',
+    category: 'process-lifetime',
+    reason:
+      'The email templates register their message ids and English at import time; static code, ' +
+      'the same for every workspace.',
+  },
+  {
     file: 'apps/web/src/lib/shared/i18n.ts',
     name: 'messageCache',
     category: 'content-addressed',
     reason: 'Message catalogues keyed by locale, imported from static files in the bundle.',
+  },
+  {
+    file: 'apps/web/src/lib/shared/country.ts',
+    name: 'regionNames',
+    category: 'content-addressed',
+    reason:
+      'Intl.DisplayNames instances keyed by locale. Each is a pure function of that locale and ' +
+      'the fixed region type, so a cross-workspace hit returns the names the requesting ' +
+      'workspace would have built for the same locale.',
   },
   {
     file: 'apps/web/src/lib/shared/utils/date.ts',
@@ -689,6 +926,16 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'key, and nothing inside either scope does.',
   },
   {
+    file: 'packages/email/src/preview.ts',
+    name: 'scope',
+    category: 'process-lifetime',
+    reason:
+      'The AsyncLocalStorage instance marking a send as an email preview or a test send. ' +
+      "previewEmail and sendTestEmail open a new store per call, holding only that call's " +
+      "rendered email and test address, so concurrent workspaces never read each other's " +
+      'store, and the instance holds no value outside those calls. Only the send point reads it.',
+  },
+  {
     file: 'packages/email/src/ses.ts',
     name: 'cachedClient',
     category: 'fleet-wide',
@@ -767,6 +1014,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'derives the tenant name from getCurrentWorkspace() and reads that workspace row through ' +
       'the scoped db Proxy, so two workspaces in one process get their own tenants. Nothing about ' +
       'a workspace is kept in here.',
+  },
+  {
+    file: 'packages/email/src/branding.ts',
+    name: 'resolver',
+    category: 'process-lifetime',
+    reason:
+      'Holds a function pointer installed at boot. Each send awaits it, and the function reads ' +
+      'the workspace brand and logo settings through the settings cache, so sharing the pointer is ' +
+      'not a cross-workspace cache.',
   },
   {
     file: 'packages/email/src/default-from.ts',
@@ -960,6 +1216,13 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'Warn-once latch for an invalid QUACKBACK_ROLE, which is a process-level environment variable.',
   },
   {
+    file: 'apps/web/src/lib/server/process-role.ts',
+    name: 'warnedInvalidProber',
+    category: 'process-lifetime',
+    reason:
+      'Warn-once latch for an invalid QUACKBACK_PROBER, which is a process-level environment variable.',
+  },
+  {
     file: 'apps/web/src/lib/server/realtime/pubsub.ts',
     name: 'connections',
     category: 'workspace-scoped-key',
@@ -1003,10 +1266,39 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'cross-replica-deduped by withSweepLock; this only stops a second timer in the same process.',
   },
   {
+    file: 'apps/web/src/lib/server/upgrade/instance-lease.ts',
+    name: 'running',
+    category: 'process-lifetime',
+    reason:
+      "This process's lease on the database: its instance id, the wait before its next renewal and " +
+      'the tick in flight. Never started under pooled tenancy (startInstanceLease returns before ' +
+      'setting it), so it only ever exists in a single-database process; a cross-workspace hit ' +
+      'returns a timer and a random instance id, which name no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/upgrade/startup-gate.ts',
+    name: 'gate',
+    category: 'process-lifetime',
+    reason:
+      'Two facts about the process, not about any workspace: whether its first app-floor check has ' +
+      'an answer (a promise and a flag, armed only by the single-database instance lease) and ' +
+      'whether shutdown has begun. A cross-workspace hit returns a settled promise or a boolean, ' +
+      'which name no workspace.',
+  },
+  {
     file: 'apps/web/src/lib/server/startup.ts',
     name: '_logged',
     category: 'process-lifetime',
     reason: 'Log-once latch. Named explicitly by §4.4 as a genuine process-lifetime case.',
+  },
+  {
+    file: 'apps/web/src/lib/server/startup.ts',
+    name: 'emailSettingsInstalled',
+    category: 'process-lifetime',
+    reason:
+      'Once-per-process memo of installing the email resolvers (log sink, default From, SES ' +
+      'tenant hooks). It is about this replica, not a workspace: the resolvers it installs read ' +
+      'the workspace scope on every send, so it is safe under pooled tenancy.',
   },
   {
     file: 'apps/web/src/lib/server/startup.ts',
@@ -1083,6 +1375,139 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'The control-plane database connection handle. One control store per fleet by definition.',
   },
   {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'current',
+    category: 'fleet-wide',
+    reason:
+      'The fleet directory: every registry record of this process\u2019s fleet, keyed by hostname and by ' +
+      'workspace key, swapped whole on each pull. It IS the resolution step for a process with a fleet ' +
+      'id, so its keys are the workspace discriminators rather than something needing one; a lookup ' +
+      'returns the record the registry holds for that hostname or key, the same answer the ' +
+      'single-host registry read would give.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'inFlight',
+    category: 'fleet-wide',
+    reason:
+      'The pull in progress, so a second tick joins it instead of starting another. It resolves to ' +
+      'nothing and names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'lastPullFailed',
+    category: 'fleet-wide',
+    reason:
+      'Whether the last pull of the shared control database failed. A fact about the one control ' +
+      'database every workspace of the fleet is read from; it names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'controlMisconfigured',
+    category: 'fleet-wide',
+    reason:
+      'Whether that failure was one retrying will not fix (authentication, configuration). Read by ' +
+      'readiness; a fact about the shared control database, naming no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'lastStaleLogAt',
+    category: 'fleet-wide',
+    reason:
+      'When the stale-directory error was last logged, so it fires at most once a minute. A fact about ' +
+      'this process\u2019s one directory; it names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/pool-cache.ts',
+    name: 'sweepHooks',
+    category: 'process-lifetime',
+    reason:
+      'Callbacks registered once at module load by modules that hold their own per-workspace ' +
+      'connections (realtime LISTEN), run after each pool sweep. Code, not data: it names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'lastMisconfiguredLogAt',
+    category: 'fleet-wide',
+    reason:
+      'When the misconfigured-pull error was last logged, so it fires at most once a minute. A fact ' +
+      'about this process\u2019s one directory; it names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'sqlFactory',
+    category: 'process-lifetime',
+    reason:
+      'A test seam that builds the directory\u2019s control-database handle. Null in production; when ' +
+      'set it builds the same single fleet-wide handle the driver would.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'timer',
+    category: 'process-lifetime',
+    reason:
+      'The directory refresh interval handle. One loop per process pulls for the whole fleet.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'directorySql',
+    category: 'process-lifetime',
+    reason:
+      'The directory\u2019s own one-connection handle to the control database, kept apart from the ' +
+      'request path\u2019s so a slow pull cannot starve it. One control store per fleet by definition.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/prober-status.ts',
+    name: 'refusedTables',
+    category: 'fleet-wide',
+    reason:
+      'The registry tables this process\u2019s prober found missing at its last preflight, reported ' +
+      'by readiness. A fact about the one registry database; it names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.fleet-state.ts',
+    name: 'refusedAt',
+    category: 'fleet-wide',
+    reason:
+      'Which per-fleet uptime tables (ingest liveness, breakers) this process found missing in the ' +
+      'registry database, and when it last logged so; reported by readiness. A fact about the one ' +
+      'registry database and this process\u2019s fleet; it names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.fleet-state-check.ts',
+    name: 'timer',
+    category: 'process-lifetime',
+    reason:
+      'The timer that looks for the per-fleet uptime tables each minute. It belongs to the process; ' +
+      'a cross-workspace hit returns a timer handle, which names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'firstSeen',
+    category: 'fleet-wide',
+    reason:
+      'When this process\u2019s fleet directory first held each workspace, keyed by workspace key. ' +
+      'Every workspace reads its own entry; a cross-workspace hit is a timestamp, the same for ' +
+      'whichever workspace asks about that key.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/resolver.ts',
+    name: 'clusterCheckInFlight',
+    category: 'fleet-wide',
+    reason:
+      'The one registry listing a cluster count is waiting on, shared by concurrent callers so a ' +
+      'burst of probes and wakes lists the registry once. Names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/resolver.ts',
+    name: 'clusterCheck',
+    category: 'fleet-wide',
+    reason:
+      'The last count of database clusters the shared registry\u2019s active rows name, with when it ' +
+      'was made, reused for 30 seconds by readiness, the prober index and job wakes. A fact about ' +
+      'the one registry every workspace is read from; it names no workspace.',
+  },
+  {
     file: 'apps/web/src/lib/server/fleet/schema-state.ts',
     name: 'controlDbMemo',
     category: 'process-lifetime',
@@ -1147,13 +1572,14 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'would be wrong.',
   },
   {
-    file: 'apps/web/src/lib/server/content/email-html-to-content.ts',
-    name: 'turndown',
+    file: 'apps/web/src/lib/server/markdown-tokenizers.ts',
+    name: 'chargeParse',
     category: 'process-lifetime',
     reason:
-      'A TurndownService configured with three literal style options (atx headings, fenced code, ' +
-      'dash bullets). Rules are registered at construction from constants and conversion is a pure ' +
-      'function of the HTML passed in, so a shared instance returns what a fresh one would.',
+      'The counter of the one parse under way. countRereading sets it, runs a parse that is ' +
+      'synchronous end to end, and puts back what was there in a finally, so nothing else runs ' +
+      'while it is set and no request finds it set. It holds a closure over a number, never content ' +
+      'or a workspace value. An await inside that call would break this.',
   },
   {
     file: 'apps/web/src/lib/server/auth/sso-test-callback.ts',
@@ -1470,6 +1896,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
   },
   {
     file: 'packages/email/src/index.ts',
+    name: 'emailPurposeGate',
+    category: 'process-lifetime',
+    reason:
+      'Holds a function pointer installed at boot. Each switchable send awaits it, and the ' +
+      'function reads the email switches from the active workspace settings, so sharing the ' +
+      'pointer is not a cross-workspace cache.',
+  },
+  {
+    file: 'packages/email/src/index.ts',
     name: 'emailLogSink',
     category: 'process-lifetime',
     reason:
@@ -1562,5 +1997,16 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'it has warned about, and the list it last saw fully built. A cross-workspace hit would skip ' +
       'a restart retry, drop a warning, or shut the build schedule for a workspace whose indexes ' +
       'are still missing.',
+  },
+  {
+    file: 'apps/web/src/lib/server/database-unavailable.ts',
+    name: 'storage',
+    category: 'process-lifetime',
+    reason:
+      'The AsyncLocalStorage instance noting, for one request, that a failure inside it said the ' +
+      'database was not there. trackDatabaseAvailability opens a new store per request holding a ' +
+      "single boolean, so concurrent workspaces and requests never read each other's flag, and the " +
+      'instance holds no value outside those contexts. A shared flag would turn an unrelated ' +
+      "request's 500 into a 503.",
   },
 ]

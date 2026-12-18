@@ -24,7 +24,8 @@ export function parseScopeList(raw: string | null | undefined): string[] {
   return raw.split(/[+\s]+/).filter(Boolean)
 }
 
-function isFullAsCatalogue(raw: string): boolean {
+/** True when `raw` is the whole AS allow-list: what the consent page needs on offer. */
+export function isFullAsCatalogue(raw: string): boolean {
   const held = new Set(parseScopeList(raw))
   return held.size === MCP_AS_SCOPES.length && MCP_AS_SCOPES.every((scope) => held.has(scope))
 }
@@ -35,10 +36,9 @@ export function expandAuthorizeScopes(): string {
 }
 
 /**
- * What the client asked for, used only to prefill the page.
- * After authorize rewrite, that lives on `qb_requested_scope`. If the
- * consent URL was expanded but the param is missing, the full catalogue
- * `scope=` is our own rewrite, not a request, so it reads as a plain connect.
+ * What the client asked for, used only to prefill the page. The authorize
+ * route writes it on `qb_requested_scope`. If a consent URL has the full
+ * catalogue and no such param, the catalogue reads as a plain connect.
  */
 export function clientRequestedFromConsentSearch(params: {
   requested?: string
@@ -50,27 +50,119 @@ export function clientRequestedFromConsentSearch(params: {
 }
 
 /**
- * Better Auth refuses any consent grant that was not on the authorize
- * request, and a client may have asked for less than the person wants to
- * give (an older client that cached a reads-only challenge, or one that reads
- * RFC 9728 `scopes_supported`). Expand `scope` to the full allow-list so the
- * consent page can grant any of it; keep the original request for defaults.
- *
- * A client-supplied `qb_requested_scope` is ignored on the first hop — only
- * `scope=` is the request. The second pass is identified by `scope` already
- * being the catalogue, not by the param being present.
+ * The scopes a request named that this server knows, in catalogue order. A
+ * scope from elsewhere (some clients send their own) is dropped rather than
+ * refused, so the request still goes through.
  */
-export function rewriteMcpAuthorizeRequest(request: Request): Request {
-  const url = new URL(request.url)
-  if (!url.pathname.endsWith('/oauth2/authorize')) return request
-  const scope = url.searchParams.get('scope') ?? ''
-  if (isFullAsCatalogue(scope)) {
-    if (url.searchParams.has(CLIENT_REQUESTED_SCOPE_PARAM)) return request
-    url.searchParams.set(CLIENT_REQUESTED_SCOPE_PARAM, scope)
-    return new Request(url, request)
+function knownScopes(raw: string | null | undefined): string[] {
+  const asked = new Set(parseScopeList(raw))
+  return MCP_AS_SCOPES.filter((scope) => asked.has(scope))
+}
+
+/** A request's scopes as a token carries them: a write brings its own read. */
+function withImpliedReads(scopes: readonly string[]): string {
+  const held = new Set<string>([...scopes, ...expandWriteGrants(scopes)])
+  return MCP_AS_SCOPES.filter((scope) => held.has(scope)).join(' ')
+}
+
+/**
+ * What a request is given when no page can be shown. One that names no
+ * capability gets the reads beside whatever else it named: never a write, and
+ * a refresh token only if it asked for one.
+ */
+function silentScope(requested: readonly string[]): string {
+  const namesCapability = API_KEY_SCOPES.some((scope) => requested.includes(scope))
+  if (namesCapability) return withImpliedReads(requested)
+  const held = new Set<string>([...requested, ...MCP_IDENTITY_SCOPES, ...MCP_FIRST_CONNECT_SCOPES])
+  return MCP_AS_SCOPES.filter((scope) => held.has(scope)).join(' ')
+}
+
+/**
+ * True when the consent page would offer this request a write it did not
+ * name: a plain connect (see {@link defaultSelectedScopes}) that stops short
+ * of every capability. Only the page can give such a client the access it is
+ * expected to have, so it is shown each time rather than answering from a
+ * stored consent with less than the person chose.
+ */
+function defaultExceedsRequest(requested: readonly string[]): boolean {
+  const named = new Set(requested)
+  return defaultSelectedScopes(requested).some(
+    (scope) => scope.startsWith('write:') && !named.has(scope)
+  )
+}
+
+/**
+ * Shapes the parameters of one authorize request before Better Auth reads
+ * them. Better Auth answers a request without a consent page whenever the
+ * person's stored consent covers its `scope`, and refuses any consent grant
+ * that was not on the request. So the two cases are kept apart:
+ *
+ * - The consent page is going to be shown (`prompt` has `consent`: the client
+ *   asked, the page's start route sent the request back here, or the request
+ *   is a plain connect whose default is wider than it asked). `scope` becomes
+ *   the whole allow-list, so the person can grant any of it, and the request
+ *   itself is kept on `qb_requested_scope` for the page's defaults.
+ * - Anything else goes on with the client's own scope, so an answer without
+ *   the page carries what was asked for and no more. `prompt=none` is always
+ *   this case: it is never widened, and with no capability named it gets the
+ *   reads.
+ *
+ * Better Auth never sees a request with no `scope`: it would read that as
+ * every scope the client is registered for. A repeated `scope` or `prompt`
+ * collapses to its first value. `qb_requested_scope` is always written here; a
+ * value the client sent is ignored.
+ */
+export function shapeMcpAuthorizeParams(params: URLSearchParams): void {
+  const requested = knownScopes(params.get('scope'))
+  const prompt = new Set(parseScopeList(params.get('prompt')))
+  params.set(CLIENT_REQUESTED_SCOPE_PARAM, requested.join(' '))
+
+  if (prompt.has('none')) {
+    params.set('prompt', [...prompt].join(' '))
+    params.set('scope', silentScope(requested))
+    return
   }
-  url.searchParams.set(CLIENT_REQUESTED_SCOPE_PARAM, scope)
-  url.searchParams.set('scope', expandAuthorizeScopes())
+
+  if (prompt.has('consent') || defaultExceedsRequest(requested)) {
+    prompt.add('consent')
+    params.set('prompt', [...prompt].join(' '))
+    params.set('scope', expandAuthorizeScopes())
+    return
+  }
+
+  if (prompt.size > 0) params.set('prompt', [...prompt].join(' '))
+  else params.delete('prompt')
+  params.set('scope', withImpliedReads(requested))
+}
+
+function isFormEncoded(request: Request): boolean {
+  return (request.headers.get('content-type') ?? '')
+    .toLowerCase()
+    .startsWith('application/x-www-form-urlencoded')
+}
+
+/**
+ * Applies {@link shapeMcpAuthorizeParams} to an `/oauth2/authorize` request:
+ * to the query of a GET, and to the form body of a POST, which is where Better
+ * Auth reads a POST's parameters from. A POST in any other encoding is handed
+ * an empty form, so nothing in it or in its address can stand in for a
+ * request. Any other request is returned untouched.
+ */
+export async function rewriteMcpAuthorizeRequest(request: Request): Promise<Request> {
+  const url = new URL(request.url)
+  if (!/\/oauth2\/authorize\/*$/.test(url.pathname)) return request
+
+  if (request.method === 'POST') {
+    const form = isFormEncoded(request)
+    const params = new URLSearchParams(form ? await request.text() : '')
+    if (form) shapeMcpAuthorizeParams(params)
+    const headers = new Headers(request.headers)
+    headers.set('content-type', 'application/x-www-form-urlencoded')
+    headers.delete('content-length')
+    return new Request(request.url, { method: 'POST', headers, body: params.toString() })
+  }
+
+  shapeMcpAuthorizeParams(url.searchParams)
   return new Request(url, request)
 }
 

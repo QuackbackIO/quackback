@@ -8,7 +8,8 @@
  */
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { englishIntl as intl, renderInEnglish } from '@/test/english-intl'
 import { CsatEditor } from '../csat-editor'
 import { createStep, newTree, type TreeStep } from '../../../workflow-graph'
 
@@ -51,12 +52,12 @@ function StatefulEditor({ initial }: { initial: CsatStep }) {
 
 function freshStep(): CsatStep {
   const tree = newTree()
-  return createStep(tree, 'request_csat') as CsatStep
+  return createStep(tree, 'request_csat', intl) as CsatStep
 }
 
 describe('CsatEditor', () => {
   it('starts with allow-typing on, no comment prompt, and no rating paths wired', () => {
-    render(<StatefulEditor initial={freshStep()} />)
+    renderInEnglish(<StatefulEditor initial={freshStep()} />)
     expect(screen.getByRole('switch', { name: /let customer type/i })).toHaveAttribute(
       'aria-checked',
       'true'
@@ -72,7 +73,7 @@ describe('CsatEditor', () => {
   })
 
   it('toggling "ask for a comment" reveals an editable prompt', () => {
-    render(<StatefulEditor initial={freshStep()} />)
+    renderInEnglish(<StatefulEditor initial={freshStep()} />)
     fireEvent.click(screen.getByRole('switch', { name: /ask for a comment/i }))
     const input = screen.getByPlaceholderText('Anything you want to add?')
     expect(input).toBeInTheDocument()
@@ -81,7 +82,7 @@ describe('CsatEditor', () => {
   })
 
   it('adds a path for a rating digit, moving it from the "add" menu to the wired list', () => {
-    render(<StatefulEditor initial={freshStep()} />)
+    renderInEnglish(<StatefulEditor initial={freshStep()} />)
     // Before wiring: only the dropdown's <button> option exists.
     expect(screen.getByRole('button', { name: '😞 Very unhappy' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '😞 Very unhappy' }))
@@ -93,7 +94,7 @@ describe('CsatEditor', () => {
 
   it('removes a wired rating path with no nested steps immediately, and it returns to the add menu', () => {
     const step = freshStep()
-    render(
+    renderInEnglish(
       <StatefulEditor
         initial={{ ...step, paths: [{ key: '1', label: '😞 Very unhappy', steps: [] }] }}
       />

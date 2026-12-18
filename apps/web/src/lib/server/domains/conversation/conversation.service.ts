@@ -78,6 +78,7 @@ import {
   type AgentConversationMessageDTO,
   type ConversationMessageDTO,
   type ConversationAuthorDTO,
+  asAgentMessage,
 } from '@/lib/shared/conversation/types'
 import {
   applyVisitorReopenStatus,
@@ -97,6 +98,7 @@ import {
   publishTyping,
 } from '@/lib/server/realtime/conversation-channels'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
+import { currentOwnerOf, hasNoCurrentOwnerSql } from '@/lib/server/policy/current-owner'
 import { conversationScopeOf } from '@/lib/server/realtime/inbox-envelope'
 import { publishInboxRemoval } from '@/lib/server/realtime/inbox-publish'
 import {
@@ -122,6 +124,7 @@ import {
   authorFromInput,
   resolveAuthor,
   resolveAuthorAudiences,
+  enrichMessageForAgent,
 } from './conversation.query'
 import {
   emitConversationCreated,
@@ -133,6 +136,7 @@ import {
   emitConversationPriorityChanged,
   emitConversationCsatSubmitted,
   emitConversationCsatCommentAdded,
+  emitConversationCsatChanged,
 } from './conversation.webhooks'
 import { dispatchAssistantHandedOff, buildEventActor } from '@/lib/server/events/dispatch'
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
@@ -140,6 +144,8 @@ import { extractMentions } from '@/lib/server/domains/posts/extract-mentions'
 import { syncConversationMessageMentions } from './sync-conversation-mentions'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import type { TiptapContent } from '@/lib/shared/db-types'
+import { CSAT_WORDS } from '@/lib/shared/csat-words'
+import { normalizeLocale } from '@/lib/shared/i18n'
 import type {
   ConversationAuthorInput,
   SendVisitorMessageInput,
@@ -147,6 +153,7 @@ import type {
   SendAgentMessageResult,
 } from './conversation.types'
 import { logger } from '@/lib/server/logger'
+import { ReplyAlreadySentError, claimReply, sentReplyId } from './reply-receipt'
 import { activeTestOwnerOf, notTestPrincipal, testOwnerOf } from '@/lib/server/test-data'
 
 const log = logger.child({ component: 'conversation' })
@@ -310,7 +317,13 @@ export async function sendVisitorMessage(
   /** `fromTicketThread`: the ticket side wrote this message onto its pair
    *  (ticket-message.service's redirect), and that caller decides whether it
    *  is a ticket reply, so this send does not signal one itself. */
-  opts: { fromTicketThread?: boolean } = {}
+  opts: {
+    fromTicketThread?: boolean
+    /** The longest `content` this send stores. The composer's limit unless
+     *  the caller is the inbound email path, whose bound is its own. Never
+     *  read from the request: only server code names another limit. */
+    maxContentLength?: number
+  } = {}
 ): Promise<SendVisitorMessageResult> {
   // Defense in depth: every visitor-ingress channel funnels through here, so a
   // blocked visitor is refused at the shared seam even if a future channel
@@ -360,7 +373,8 @@ export async function sendVisitorMessage(
     ? resolvedBlockReply.content
     : validateContent(
         resolveMessageContent(input.content, safeContentJson),
-        attachments.length > 0 || !!fallbackLabel
+        attachments.length > 0 || !!fallbackLabel,
+        opts.maxContentLength
       )
   // A stored blockReply only ever comes from the server match above: one a
   // caller supplies in metadata is dropped, so it cannot pose as a rating or
@@ -459,6 +473,8 @@ export async function sendVisitorMessage(
           channel: 'messenger',
           status: fixedSpamSignal ? 'closed' : 'open',
           subject: preview(singleLineSubject(content) || fallbackLabel, attachments),
+          // In the insert, so a workflow the creation fires already sees it.
+          visitorLocale: input.visitorLocale ? normalizeLocale(input.visitorLocale) : null,
           ...(testOwner ? { assignedAgentPrincipalId: testOwner } : {}),
           // The Spam-view shape autoFileConversationAsSpam writes, in the
           // insert so the thread is never open.
@@ -689,7 +705,7 @@ export async function sendVisitorMessage(
       .catch((err) => log.warn({ err }, 'spam classification failed'))
   }
 
-  // Quinn, out of band: a widget customer message may trigger an assistant turn.
+  // Quackback AI, out of band: a widget customer message may trigger an assistant turn.
   // Fire-and-forget with full error isolation so it never blocks or fails the
   // customer's send; the deep gate (respond flag, AI configured, silence rule)
   // lives inside the orchestration, which the assistant domain owns.
@@ -699,7 +715,7 @@ export async function sendVisitorMessage(
   // and the gate applies identically to the intake opening message and every
   // later visitor message on the pair. The workflow engine's explicit
   // `let_assistant_answer` action is NOT gated — a graph that deliberately
-  // hands a thread to Quinn is the workspace's own choice, and the intake
+  // hands a thread to Quackback AI is the workspace's own choice, and the intake
   // table's "workflows FIRE" row keeps those graphs working.
   if (shouldConsiderAssistant(txResult.conversation, priorStatus)) {
     void isPairedWithCustomerTicket(txResult.conversation.id)
@@ -889,6 +905,49 @@ export interface SendAgentMessageOptions extends SystemCascadeOptions {
   /** A shared card (a post or ticket embed), not a reply, so it signals
    *  nothing on the ticket. */
   card?: boolean
+  /** The composer's receipt for this send attempt (`replyReceiptKey`). A
+   *  second send with the same key stores nothing and tells nobody: it returns
+   *  the first send's message, marked `alreadySent`. */
+  receiptKey?: string
+}
+
+/**
+ * What an earlier send of this attempt stored, as the sender's inbox reads it
+ * now. Null when no send of the attempt has committed. A caller passing a
+ * `receiptKey` to `sendAgentMessage` asks this first, after its own visibility
+ * check and before any costly work (translating the reply); `sendAgentMessage`
+ * relies on its claim and reads the receipt only when that claim is lost.
+ */
+export async function findSentAgentReply(
+  receiptKey: string,
+  agent: ConversationAuthorInput
+): Promise<SendAgentMessageResult | null> {
+  const messageId = await sentReplyId(receiptKey)
+  if (!messageId) return null
+  const [row] = await db
+    .select({ message: conversationMessages, conversation: conversations })
+    .from(conversationMessages)
+    .innerJoin(conversations, eq(conversations.id, conversationMessages.conversationId))
+    .where(eq(conversationMessages.id, messageId))
+    .limit(1)
+  if (!row) return null
+  const [authored, conversation] = await Promise.all([
+    resolveAuthorAudiences(agent),
+    conversationToDTO(row.conversation, 'agent'),
+  ])
+  const message = await enrichMessageForAgent(
+    toMessageDTO(row.message, authored.supportAuthor),
+    agent.principalId
+  )
+  return {
+    conversation,
+    message: {
+      ...message,
+      translatedFrom: row.message.metadata?.translatedFrom ?? null,
+      channelDelivery: row.message.metadata?.channelDelivery ?? null,
+    },
+    alreadySent: true,
+  }
 }
 
 /**
@@ -916,6 +975,11 @@ export async function sendAgentMessage(
   // written, so the reply neither lands nor claims it.
   if (!opts?.systemCascade) await assertConversationVisible(conversationId, actor)
 
+  // Every caller with a receipt has already read it (before translating, or
+  // on the ticket side), so a retry that gets here is an overlapping send: the
+  // claim in the transaction below stops it without a second read here.
+  const receiptKey = opts?.receiptKey
+
   const attachments = await resolveAttachments(rawAttachments, {
     principalId: agent.principalId,
     canAttachAnyFile: true,
@@ -936,7 +1000,7 @@ export async function sendAgentMessage(
     attachments.length > 0 || !!fallbackLabel
   )
 
-  const txResult = await db.transaction(async (tx) => {
+  const sendTx = db.transaction(async (tx) => {
     const [existing] = await tx
       .select()
       .from(conversations)
@@ -945,6 +1009,13 @@ export async function sendAgentMessage(
     if (!existing) {
       throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
     }
+
+    // The owner as current work reads it: a removed teammate owns nothing, so
+    // a reply claims their conversation like an unassigned one.
+    const currentOwner =
+      existing.assignedAgentPrincipalId === agent.principalId
+        ? existing.assignedAgentPrincipalId
+        : await currentOwnerOf(existing.assignedAgentPrincipalId, tx)
 
     const channelDelivery = isThreadAddressedChannel(existing.channel)
       ? pendingChannelDelivery(existing.channel)
@@ -966,23 +1037,28 @@ export async function sendAgentMessage(
         metadata: Object.keys(metadata).length > 0 ? metadata : null,
       })
       .returning()
+    // An overlapping send of the same attempt committed first: this one stops
+    // here and its insert rolls back.
+    if (receiptKey) await claimReply(receiptKey, message!.id, tx)
     await linkFilesToMessage(tx, attachments, message!.id)
 
     const agentNextStatus = applyAgentReopenStatus(
       existing.status,
       getChannelDescriptor(existing.channel)?.reopenOnReply ?? 'always'
     )
+    const owner =
+      currentOwner ??
+      (actor.principalType === 'service' ? existing.assignedAgentPrincipalId : agent.principalId)
     const [updated] = await tx
       .update(conversations)
       .set({
         lastMessageAt: message.createdAt,
         lastMessagePreview: preview(content || fallbackLabel, attachments),
         // Replying counts as reading. A person claims the conversation if
-        // unassigned; a service principal is never a routing owner.
+        // unassigned; a service principal is never a routing owner and leaves
+        // the stored owner as it is.
         agentLastReadAt: message.createdAt,
-        assignedAgentPrincipalId:
-          existing.assignedAgentPrincipalId ??
-          (actor.principalType === 'service' ? null : agent.principalId),
+        assignedAgentPrincipalId: owner,
         status: agentNextStatus,
         // A teammate reply answers the customer — the wait clock stops. (A
         // snoozed thread stays snoozed on ANY teammate reply: send-and-stay, per
@@ -1002,8 +1078,18 @@ export async function sendAgentMessage(
       message,
       conversation: updated,
       previousAgentPrincipalId: existing.assignedAgentPrincipalId,
+      claimed: currentOwner === null && owner !== existing.assignedAgentPrincipalId,
     }
   })
+  const txResult = await sendTx.catch(async (error: unknown) => {
+    if (!receiptKey || !(error instanceof ReplyAlreadySentError)) throw error
+    return null
+  })
+  if (!txResult) {
+    const sent = await findSentAgentReply(receiptKey!, agent)
+    if (!sent) throw new ConflictError('REPLY_ALREADY_SENT', 'This reply was already sent')
+    return sent
+  }
 
   const authored = await resolveAuthorAudiences(agent)
   // Inbox sees the account name. The visitor channel keeps the public name,
@@ -1017,9 +1103,7 @@ export async function sendAgentMessage(
   // A reply that claims an unassigned conversation takes it out of the
   // Unassigned queue, so the update names it as it was: every other scoped
   // teammate who held it gets its removal.
-  const claimed =
-    txResult.previousAgentPrincipalId == null &&
-    txResult.conversation.assignedAgentPrincipalId != null
+  const claimed = txResult.claimed
   await publishConversationUpdate(
     conversationDTO.id,
     conversationDTO,
@@ -1099,10 +1183,7 @@ export async function sendAgentMessage(
         )
       )
   }
-  if (
-    txResult.previousAgentPrincipalId === null &&
-    txResult.conversation.assignedAgentPrincipalId !== null
-  ) {
+  if (txResult.claimed) {
     void emitConversationAssigned(
       actor,
       txResult.conversation,
@@ -1111,6 +1192,17 @@ export async function sendAgentMessage(
       // is just the still-current value, so the team side of the event
       // reports no change.
       txResult.conversation.assignedTeamId ?? null
+    )
+  }
+
+  // A teammate's own reply to their test customer finishes the launch plan's
+  // support try-out. Never the AI agent, an API key or a shared card.
+  if (actor.principalType === 'user' && !opts?.card) {
+    void import('@/lib/server/domains/onboarding/try-it').then((m) =>
+      m.markTriedForTestConversation(
+        txResult.conversation.visitorPrincipalId as PrincipalId | null,
+        'supportReplied'
+      )
     )
   }
 
@@ -1209,6 +1301,7 @@ export async function addAgentNote(
     authorPrincipalId: agent.principalId,
     authorName: noteAuthor.displayName ?? agent.displayName ?? 'A teammate',
     content,
+    contentJson: safeContentJson,
   })
 
   // Agent inbox only — the visitor's conversation channel never receives it.
@@ -1279,7 +1372,7 @@ export async function setConversationStatus(
   }
   // AI attribute classification (AI-ATTRIBUTES-PARITY-SPEC.md Phase 1,
   // detectOnClose): the teammate-close moment, only for a REAL teammate
-  // (principalType 'user') — never Quinn's own end_conversation tool or a
+  // (principalType 'user') — never Quackback AI's own end_conversation tool or a
   // workflow's `close` action, both of which also call this same function
   // but with a bounded service actor and have their own dedicated
   // classification hooks (assistant_closed / handoff). Fire-and-forget: the
@@ -1765,7 +1858,8 @@ export async function publishConversationStarted(
 export async function routeUnassignedConversation(
   conversation: Conversation
 ): Promise<PrincipalId | null> {
-  if (conversation.assignedAgentPrincipalId) return conversation.assignedAgentPrincipalId
+  const owner = await currentOwnerOf(conversation.assignedAgentPrincipalId)
+  if (owner) return owner
   return assignRoutedConversation(conversation)
 }
 
@@ -1787,13 +1881,17 @@ async function assignRoutedConversation(
   const { routeConversation } = await import('./routing')
   const { assignedPrincipalId } = await routeConversation(conversation)
   if (!assignedPrincipalId) return null
-  // Atomic claim — only assign while still unassigned, so concurrent routing
-  // (a racing first message, or two agents going offline) can't double-assign.
+  // Atomic claim: only assign while it still has no owner (none, or a
+  // removed teammate), so concurrent routing (a racing first message, or two
+  // agents going offline) can't double-assign.
   const [assigned] = await db
     .update(conversations)
     .set({ assignedAgentPrincipalId: assignedPrincipalId, updatedAt: new Date() })
     .where(
-      and(eq(conversations.id, conversation.id), isNull(conversations.assignedAgentPrincipalId))
+      and(
+        eq(conversations.id, conversation.id),
+        hasNoCurrentOwnerSql(conversations.assignedAgentPrincipalId)
+      )
     )
     .returning()
   if (!assigned) return null
@@ -2208,6 +2306,25 @@ export async function deleteConversationMessage(
   }
 }
 
+/**
+ * The rating a call leaves on file: the first stands unless `replace`, and a
+ * call without a rating keeps what is there (null when nothing is).
+ */
+function nextCsatRating(
+  previous: number | null,
+  given: number | undefined,
+  { replace }: { replace: boolean }
+): number | null {
+  if (given === undefined) return previous
+  if (previous === null || replace) return given
+  return previous
+}
+
+/** The word for a 1 to 5 rating, as the team reads it. */
+function csatWord(rating: number): string {
+  return CSAT_WORDS[rating - 1] ?? `${rating}`
+}
+
 /** The code recordCsat refuses a rating with while the conversation is open. */
 export const CSAT_CONVERSATION_OPEN = 'CSAT_CONVERSATION_OPEN'
 
@@ -2217,15 +2334,30 @@ export const CSAT_CONVERSATION_OPEN = 'CSAT_CONVERSATION_OPEN'
  * closed: while it is open (or snoozed) the call refuses with a ConflictError
  * coded CSAT_CONVERSATION_OPEN and writes nothing. The status is read under
  * the same row lock as the rating, so a reopen that lands first wins.
+ *
+ * The first score stands by default: the widget sends the rating and its
+ * comment as two unordered calls, and a workflow may record a reply. The
+ * emailed rating link passes `allowChange`, so a customer who tapped the wrong
+ * face can correct it. A change keeps the first submission time and the
+ * once-per-survey public event, and leaves an internal note for the team.
+ *
+ * A call that carries a comment never changes the rating, even with
+ * `allowChange`: a comment is sent from a page that may hold a rating changed
+ * since in another tab. `rating` may be left out of a comment, which needs a
+ * rating already on file.
  */
 export async function recordCsat(
   conversationId: ConversationId,
-  rating: number,
+  rating: number | undefined,
   comment: string | undefined,
-  actor: Actor
+  actor: Actor,
+  opts: { allowChange?: boolean } = {}
 ): Promise<void> {
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+  if (rating !== undefined && (!Number.isInteger(rating) || rating < 1 || rating > 5)) {
     throw new ValidationError('VALIDATION_ERROR', 'Rating must be between 1 and 5')
+  }
+  if (rating === undefined && !comment?.trim()) {
+    throw new ValidationError('VALIDATION_ERROR', 'A rating or a comment is required')
   }
   const conversation = await assertConversationVisible(conversationId, actor)
   // Only the visitor who owns the conversation can rate it.
@@ -2243,73 +2375,115 @@ export async function recordCsat(
   // without awaiting it, so a racing comment POST must serialize behind this
   // SELECT ... FOR UPDATE instead of both seeing a null rating and each emitting
   // conversation.csat_submitted.
-  const { updated, isFirstSubmission, commentJustAdded } = await db.transaction(async (tx) => {
-    const [prev] = await tx
-      .select({
-        status: conversations.status,
-        csatRating: conversations.csatRating,
-        csatComment: conversations.csatComment,
-        csatSubmittedAt: conversations.csatSubmittedAt,
+  const { updated, isFirstSubmission, commentJustAdded, previousRating, commentChanged } =
+    await db.transaction(async (tx) => {
+      const [prev] = await tx
+        .select({
+          status: conversations.status,
+          csatRating: conversations.csatRating,
+          csatComment: conversations.csatComment,
+          csatSubmittedAt: conversations.csatSubmittedAt,
+        })
+        .from(conversations)
+        .where(eq(conversations.id, conversationId))
+        .for('update')
+      if (prev && prev.status !== 'closed') {
+        throw new ConflictError(
+          CSAT_CONVERSATION_OPEN,
+          'This conversation is still open. It can be rated once it is resolved.'
+        )
+      }
+      const next = nextCsatRating(prev?.csatRating ?? null, rating, {
+        replace: !!opts.allowChange && trimmedComment === undefined,
       })
-      .from(conversations)
-      .where(eq(conversations.id, conversationId))
-      .for('update')
-    if (prev && prev.status !== 'closed') {
-      throw new ConflictError(
-        CSAT_CONVERSATION_OPEN,
-        'This conversation is still open. It can be rated once it is resolved.'
-      )
-    }
-    const [row] = await tx
-      .update(conversations)
-      .set({
-        // A survey's score and submission time are established by the first
-        // successful call. Follow-up/retried calls may add the optional comment
-        // but cannot make reporting diverge from the once-only submitted event.
-        csatRating: prev?.csatRating ?? rating,
-        ...(trimmedComment !== undefined ? { csatComment: trimmedComment } : {}),
-        csatSubmittedAt: prev?.csatSubmittedAt ?? new Date(),
-        updatedAt: new Date(),
-      })
-      .where(eq(conversations.id, conversationId))
-      .returning()
-    // Each public webhook fires on the single call that completes its meaning:
-    // csat_submitted on the first submission (the rating is banked instantly),
-    // csat_comment_added when a comment first lands. Deciding from the locked
-    // prev state keeps each event to once per survey under concurrent POSTs.
-    return {
-      updated: row,
-      isFirstSubmission: prev?.csatRating == null,
-      commentJustAdded: trimmedComment !== undefined && prev?.csatComment == null,
-    }
-  })
+      if (next === null) {
+        throw new ValidationError('VALIDATION_ERROR', 'Rate the conversation before commenting')
+      }
+      const [row] = await tx
+        .update(conversations)
+        .set({
+          // A survey's score and submission time are established by the first
+          // successful call. Follow-up/retried calls may add the optional comment
+          // but cannot make reporting diverge from the once-only submitted event.
+          csatRating: next,
+          ...(trimmedComment !== undefined ? { csatComment: trimmedComment } : {}),
+          csatSubmittedAt: prev?.csatSubmittedAt ?? new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(conversations.id, conversationId))
+        .returning()
+      // Each public webhook fires on the single call that completes its meaning:
+      // csat_submitted on the first submission (the rating is banked instantly),
+      // csat_comment_added when a comment first lands. Deciding from the locked
+      // prev state keeps each event to once per survey under concurrent POSTs.
+      return {
+        updated: row,
+        isFirstSubmission: prev?.csatRating == null,
+        commentJustAdded: trimmedComment !== undefined && prev?.csatComment == null,
+        previousRating: prev?.csatRating ?? null,
+        commentChanged: trimmedComment !== undefined && trimmedComment !== prev?.csatComment,
+      }
+    })
 
   // Surface the rating to the agent inbox live (agent-only fields stripped for
   // the visitor). This fires on every call so a follow-up comment still lands.
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
   // Emit after the transaction commits so a rolled-back write never webhooks.
+  // A change to a rating on file raises csat_changed below.
   if (isFirstSubmission) void emitConversationCsatSubmitted(actor, updated)
   if (commentJustAdded) void emitConversationCsatCommentAdded(actor, updated)
 
   // The rating is team-visible signal the visitor already knows they gave, so
   // the thread marker is internal-only and only posts once per survey.
+  const stored = updated.csatRating ?? 0
   if (isFirstSubmission) {
     await emitSystemMessage(
       conversationId,
-      `The customer rated this conversation ${updated.csatRating ?? rating} out of 5`,
-      { kind: 'csat_submitted', rating: updated.csatRating ?? rating },
+      `The customer rated this conversation ${csatWord(stored)} (${stored} out of 5)`,
+      { kind: 'csat_submitted', rating: stored },
+      { internal: true }
+    )
+  } else if (previousRating !== null && previousRating !== stored) {
+    void emitConversationCsatChanged(actor, updated, previousRating)
+    await emitSystemMessage(
+      conversationId,
+      `The customer changed their rating from ${csatWord(previousRating)} to ${csatWord(stored)} (${stored} out of 5)`,
+      { kind: 'csat_submitted', rating: stored },
+      { internal: true }
+    )
+    // A changed score follows the same outcome rule as a first one, so the AI
+    // agent's resolution never stays confirmed by a rating since taken back.
+    try {
+      const { reconcileResolutionAfterCsatChange } =
+        await import('@/lib/server/domains/assistant/assistant.involvement')
+      await reconcileResolutionAfterCsatChange(
+        conversationId,
+        stored,
+        updated.csatSubmittedAt ?? new Date()
+      )
+    } catch (err) {
+      log.warn({ err }, 'reconcile assistant resolution after csat change failed')
+    }
+  }
+  // The comment is the useful part of a low score, so the team reads it in
+  // the thread rather than only in a webhook.
+  if (commentChanged && updated.csatComment) {
+    await emitSystemMessage(
+      conversationId,
+      `The customer commented: "${updated.csatComment}"`,
+      undefined,
       { internal: true }
     )
   }
 
-  // Mirror the CSAT rating onto Quinn's involvement when it was the last handler
+  // Mirror the CSAT rating onto Quackback AI's involvement when it was the last handler
   // (best-effort — never fails the rating; the assistant domain owns it). The
   // resolved_confirmed trigger rides the csat_submitted event instead: the
   // assistant reaction in events/event-reactions.ts confirms the involvement off the
   // first submission, keeping cross-domain outcome logic on the bus.
   void import('@/lib/server/domains/assistant/assistant.orchestrator')
-    .then((m) => m.attributeCsatIfLastHandler(conversationId, updated.csatRating ?? rating))
+    .then((m) => m.attributeCsatIfLastHandler(conversationId, stored))
     .catch((err) => log.warn({ err }, 'attribute csat to assistant involvement failed'))
 }
 
@@ -2445,17 +2619,17 @@ export async function markConversationUnreadFromMessage(
   await applyAgentUnreadWatermark(conversation, message.createdAt)
 }
 
-// -------------------------------------------------------------- assistant (Quinn) ---
+// -------------------------------------------------------------- assistant (Quackback AI) ---
 
-/** Actor for an assistant-authored write: the system actor, carrying Quinn's principal id. */
+/** Actor for an assistant-authored write: the system actor, carrying Quackback AI's principal id. */
 function assistantActor(principalId: PrincipalId): Actor {
   return { ...systemActor(), principalId }
 }
 
 /**
  * Cheap synchronous gate before spending on an assistant turn: only the widget
- * channel triggers Quinn today (email + other sources join later phases), and a
- * thread a human deliberately closed must not summon Quinn on the reopen.
+ * channel triggers Quackback AI today (email + other sources join later phases), and a
+ * thread a human deliberately closed must not summon Quackback AI on the reopen.
  *
  * CONVERGENCE PHASE 1b: a conversation PAIRED with a customer ticket (a
  * "backing conversation") is additionally gated out at the dispatch site via
@@ -2478,11 +2652,11 @@ export function shouldConsiderAssistant(
  * this conversation is PAIRED with a CUSTOMER ticket — one `ticket_conversations`
  * row, ticket_type 'customer' (at most one can exist, per the partial unique
  * index). Pair conversations are gated OUT of the assistant turn: the thread
- * is the ticket's, governed by the ticket workflow, and Quinn fronting it
- * would double up. This is the PRIMARY Quinn gate (the intake-time source
+ * is the ticket's, governed by the ticket workflow, and Quackback AI fronting it
+ * would double up. This is the PRIMARY Quackback AI gate (the intake-time source
  * label only covers 1b-created rows) and it applies to every visitor message
  * on the pair, which closes the Phase 1a flag — a portal/widget requester
- * reply redirected onto the pair conversation no longer summons Quinn.
+ * reply redirected onto the pair conversation no longer summons Quackback AI.
  *
  * The probe lives here rather than in the tickets domain's pair-thread.service
  * because conversation.service.ts imports nothing from the tickets domain
@@ -2513,13 +2687,16 @@ interface AppendAssistantReplyOpts {
   /** The assistant closed this conversation earlier in the same turn
    *  (end_conversation): its closing words leave it closed. */
   closedThisTurn?: boolean
+  /** The AI agent's own answer in a turn, not a workflow's message: one to a
+   *  test customer finishes the launch plan's AI step. */
+  answer?: boolean
 }
 
 /**
  * Append a reply authored by the assistant service principal — the message-
- * append primitive for Quinn. Like an agent reply it bumps the last-message
+ * append primitive for Quackback AI. Like an agent reply it bumps the last-message
  * preview and reopens a closed thread (except a rating ask, or the AI agent's
- * last words after it closed the thread itself, which leave it closed), but it never claims assignment (Quinn
+ * last words after it closed the thread itself, which leave it closed), but it never claims assignment (Quackback AI
  * fronts, it does not own) and it never marks the agent side read. `waiting`
  * controls the customer wait clock: an answer stops it; a hand-off restarts it
  * so the team sees a thread waiting on a human. Delivered over the normal
@@ -2529,7 +2706,7 @@ interface AppendAssistantReplyOpts {
  *
  * `contentJson`/`metadata` (Phase C conversational block layer): a block send
  * carries its resolved rich body as contentJson and its structured payload as
- * metadata.block. Both default to null/undefined so Quinn's own two call
+ * metadata.block. Both default to null/undefined so Quackback AI's own two call
  * sites (a plain-text answer, the handover line) are unaffected. Returns the
  * posted message's DTO so a block send can read back its id (stamped onto an
  * InputWaitCursor when the plan parks right after).
@@ -2602,6 +2779,14 @@ export async function appendAssistantReply(
     return { conversation: updated, message }
   })
   if (!txResult) return null
+  if (opts.answer) {
+    void import('@/lib/server/domains/onboarding/try-it').then((m) =>
+      m.markTriedForTestConversation(
+        txResult.conversation.visitorPrincipalId as PrincipalId | null,
+        'agentAnswered'
+      )
+    )
+  }
 
   const authored = await resolveAuthorAudiences(author)
   const messageDTO = toMessageDTO(txResult.message, authored.supportAuthor, author.principalId)
@@ -2616,7 +2801,22 @@ export async function appendAssistantReply(
     { conversationUpdated: true },
     conversationScopeOf(txResult.conversation)
   )
-  // isFirstMessage only matters for a VISITOR message — this is Quinn's own
+  // A translated workflow message carries the original it was translated
+  // from. Like a teammate's translated reply, an open inbox thread gets it on
+  // an inbox-only message_updated event, so "Show original" appears live and
+  // the visitor's channel never sees it.
+  const translatedFrom = txResult.message.metadata?.translatedFrom
+  if (translatedFrom) {
+    publishAgentConversationEvent(
+      {
+        kind: 'message_updated',
+        conversationId: txResult.conversation.id,
+        message: { ...asAgentMessage(messageDTO), translatedFrom },
+      },
+      conversationScopeOf(txResult.conversation)
+    )
+  }
+  // isFirstMessage only matters for a VISITOR message — this is Quackback AI's own
   // reply, so false.
   void emitMessageCreated(
     assistantActor(author.principalId),
@@ -2629,7 +2829,7 @@ export async function appendAssistantReply(
 }
 
 /**
- * Post an agent-only internal note (authored by Quinn) recording why it handed
+ * Post an agent-only internal note (authored by Quackback AI) recording why it handed
  * off, so the teammate who picks the conversation up has context at a glance.
  * Inbox channel only — it never reaches the visitor, mirroring `addNote`.
  */
@@ -2669,7 +2869,7 @@ export async function appendAssistantHandoffNote(
 }
 
 /**
- * Post an agent-only internal note (authored by Quinn) announcing a write-tool
+ * Post an agent-only internal note (authored by Quackback AI) announcing a write-tool
  * proposal awaiting a teammate's approval. Inbox channel only, mirroring
  * `appendAssistantHandoffNote`; the note is a point-in-time snapshot, the
  * pending action row (not this message) drives the actual approve/reject.
@@ -2706,9 +2906,9 @@ export async function emitAssistantActionExpiredSystemMessage(
 }
 
 /**
- * Execute a hand-off Quinn decided on: record the structured reason on the
+ * Execute a hand-off Quackback AI decided on: record the structured reason on the
  * conversation for the receiving human, keep it open, and route it to a
- * teammate via the existing auto-assign strategy (Quinn never opens a stream, so
+ * teammate via the existing auto-assign strategy (Quackback AI never opens a stream, so
  * it is never a routing candidate). If nobody is routable it stays in the
  * unassigned queue with the wait clock running.
  */
@@ -2740,7 +2940,7 @@ export async function executeAssistantHandoff(
     log.warn({ err, conversationId }, 'failed to write escalation reason attribute')
   }
   // A visitor-visible transition marker so the customer clearly sees the shift
-  // from Quinn to the human team (localized on the client via systemEvent.kind).
+  // from Quackback AI to the human team (localized on the client via systemEvent.kind).
   await emitSystemMessage(conversationId, 'Connecting you to the team', {
     kind: 'assistant_handoff',
   })
@@ -2766,9 +2966,9 @@ export async function executeAssistantHandoff(
   } catch (err) {
     log.warn({ err, conversationId }, 'pre-handoff attribute classification failed')
   }
-  // Let workflows/webhooks react to the hand-off — Quinn (the assistant service
+  // Let workflows/webhooks react to the hand-off — Quackback AI (the assistant service
   // principal) performed it, so the actor mirrors other service-authored events.
-  // The caller already holds Quinn's identity; no principal lookup needed here.
+  // The caller already holds Quackback AI's identity; no principal lookup needed here.
   void dispatchAssistantHandedOff(
     buildEventActor({
       principalId: author.principalId,

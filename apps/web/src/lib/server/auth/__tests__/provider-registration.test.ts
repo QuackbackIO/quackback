@@ -712,3 +712,43 @@ describe('production profile mapping adapter', () => {
     expect(onIdentityFailure.mock.calls).toEqual([['oidc_abc', 'missing_email']])
   })
 })
+
+/**
+ * The resolver records, for the role paths that run after sign-in, whether the
+ * provider said the address is unverified. Saying nothing is not that.
+ */
+describe('buildGenericOAuthConfigs unverified-address record', () => {
+  async function resolvedProfile(userinfo: Record<string, unknown>) {
+    const onResolved = vi.fn()
+    const cfgs = await buildGenericOAuthConfigs({
+      providers: [
+        row({ discoveryUrl: null, userInfoUrl: 'https://idp.acme.example/userinfo' }),
+      ] as never,
+      creds: async () => ({ clientId: 'c', clientSecret: 's' }),
+      tierAllowsOidc: true,
+      fetchUserInfo: async () => userinfo,
+      onResolved,
+    })
+    await cfgs[0].getUserInfo?.({ idToken: undefined, accessToken: 'at' })
+    expect(onResolved).toHaveBeenCalledTimes(1)
+    return onResolved.mock.calls[0][2].profile as { emailAssertedUnverified?: true }
+  }
+
+  const person = { sub: 'sub-1', email: 'sam@acme.example' }
+
+  it.each([
+    ['false', false],
+    ['the string "false"', 'false'],
+  ])('records it when email_verified is %s', async (_name, value) => {
+    const profile = await resolvedProfile({ ...person, email_verified: value })
+    expect(profile.emailAssertedUnverified).toBe(true)
+  })
+
+  it.each([
+    ['is absent', {}],
+    ['is true', { email_verified: true }],
+  ])('records nothing when email_verified %s', async (_name, claim) => {
+    const profile = await resolvedProfile({ ...person, ...claim })
+    expect(profile).not.toHaveProperty('emailAssertedUnverified')
+  })
+})

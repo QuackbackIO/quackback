@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { hasPgErrorCode, isUniqueViolation } from '../pg-error'
+import { describe, expect, it, vi } from 'vitest'
+import { hasPgErrorCode, isUniqueViolation, retryOnDeadlock } from '../pg-error'
 
 describe('hasPgErrorCode', () => {
   it('detects a bare driver error (code on the error)', () => {
@@ -42,5 +42,27 @@ describe('isUniqueViolation', () => {
     expect(isUniqueViolation(undefined)).toBe(false)
     expect(isUniqueViolation('boom')).toBe(false)
     expect(isUniqueViolation({})).toBe(false)
+  })
+})
+
+describe('retryOnDeadlock', () => {
+  const deadlock = () => Object.assign(new Error('wrapped'), { cause: { code: '40P01' } })
+
+  it('runs the write again when Postgres aborts it as a deadlock', async () => {
+    const write = vi.fn().mockRejectedValueOnce(deadlock()).mockResolvedValueOnce('done')
+    await expect(retryOnDeadlock(write)).resolves.toBe('done')
+    expect(write).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not retry any other error', async () => {
+    const write = vi.fn().mockRejectedValue(Object.assign(new Error('dup'), { code: '23505' }))
+    await expect(retryOnDeadlock(write)).rejects.toThrow('dup')
+    expect(write).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives up after the last attempt and throws the deadlock', async () => {
+    const write = vi.fn().mockRejectedValue(deadlock())
+    await expect(retryOnDeadlock(write, 3)).rejects.toThrow('wrapped')
+    expect(write).toHaveBeenCalledTimes(3)
   })
 })

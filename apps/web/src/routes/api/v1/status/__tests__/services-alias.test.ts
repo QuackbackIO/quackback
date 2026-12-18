@@ -22,6 +22,8 @@ const componentsIdSource = readFileSync(join(statusDir, 'components/$componentId
 const servicesIndexSource = readFileSync(join(statusDir, 'services/index.ts'), 'utf-8')
 const servicesIdSource = readFileSync(join(statusDir, 'services/$serviceId.ts'), 'utf-8')
 const handlersSource = readFileSync(join(statusDir, '-service-handlers.ts'), 'utf-8')
+const monitorsIndexSource = readFileSync(join(statusDir, 'monitors/index.ts'), 'utf-8')
+const monitorsIdSource = readFileSync(join(statusDir, 'monitors/$monitorId.ts'), 'utf-8')
 
 /** Both route files import the same handler names from '../-service-handlers'. */
 function importedHandlerNames(source: string): string[] {
@@ -52,6 +54,19 @@ describe('status components/services alias', () => {
 
     expect(componentsHandlers).toEqual(['getStatusComponentHandler', 'patchStatusComponentHandler'])
     expect(servicesHandlers).toEqual(componentsHandlers)
+  })
+
+  it('the monitors routes delegate to the same handlers, with DELETE on the monitor', () => {
+    expect(importedHandlerNames(monitorsIndexSource)).toEqual(
+      importedHandlerNames(componentsIndexSource)
+    )
+    expect(importedHandlerNames(monitorsIdSource)).toEqual([
+      'deleteStatusComponentHandler',
+      'getStatusComponentHandler',
+      'patchStatusComponentHandler',
+    ])
+    expect(monitorsIdSource).toMatch(/id:\s*params\.monitorId/)
+    expect(monitorsIdSource).toMatch(/noun:\s*'monitor'/)
   })
 
   it('the services $serviceId route passes params.serviceId as the shared handler id', () => {

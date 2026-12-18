@@ -8,7 +8,7 @@
  *   const calls = await fakeOidc.requests(marker)
  *
  * The browser follows the authorize redirect to the fake, whose certificate is
- * the suite's own self-signed one: open that context with
+ * signed by the suite's own CA: open that context with
  * `ignoreHTTPSErrors: true`. The app trusts it through NODE_EXTRA_CA_CERTS.
  */
 import type { FakeOidcScript, RecordedOidcRequest } from './stand-ins/fake-oidc'

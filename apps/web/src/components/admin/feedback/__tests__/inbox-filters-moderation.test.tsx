@@ -1,6 +1,7 @@
+import { renderInEnglish } from '@/test/english-intl'
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 let canApprove = true
@@ -19,7 +20,7 @@ afterEach(cleanup)
 
 function renderPanel() {
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <InboxFiltersPanel
         filters={{ sort: 'newest' }}

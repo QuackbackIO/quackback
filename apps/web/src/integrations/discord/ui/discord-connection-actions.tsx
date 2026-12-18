@@ -1,5 +1,7 @@
 import { OAuthConnectionActions } from '@/components/admin/settings/integrations/oauth-connection-actions'
 import { getDiscordConnectUrl } from '@/integrations/discord/server/functions'
+import { useIntl } from 'react-intl'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
 
 interface DiscordConnectionActionsProps {
   integrationId?: string
@@ -10,6 +12,7 @@ export function DiscordConnectionActions({
   integrationId,
   isConnected,
 }: DiscordConnectionActionsProps) {
+  const intl = useIntl()
   return (
     <OAuthConnectionActions
       integrationId={integrationId}
@@ -17,7 +20,7 @@ export function DiscordConnectionActions({
       searchParamKey="discord"
       getConnectUrl={getDiscordConnectUrl}
       displayName="Discord"
-      disconnectDescription="This will remove the Discord integration and stop all notifications. You can reconnect at any time."
+      disconnectDescription={disconnectDescription(intl, 'notifications', 'Discord')}
     />
   )
 }

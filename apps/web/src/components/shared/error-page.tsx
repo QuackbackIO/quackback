@@ -1,10 +1,17 @@
 import { lazy, Suspense, useContext, useState } from 'react'
 import { IntlContext, useIntl, type MessageDescriptor } from 'react-intl'
+import { useRouter } from '@tanstack/react-router'
+import {
+  ErrorPageBrandContext,
+  type WorkspaceBrand,
+} from '@/components/shared/error-page-brand-context'
 import { DocumentLocaleContext } from '@/components/shared/document-locale-context'
+import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
 import { CheckIcon, ClipboardDocumentIcon } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/button'
-import { describePlanRefusal } from '@/lib/shared/describe-upgrade'
+import { isEntitlementRefusal } from '@/lib/shared/describe-upgrade'
 import { isSeatPausedError } from '@/lib/shared/billing/seat-paused'
+import { isModuleLoadError } from '@/lib/shared/describe-error'
 import { errorReferenceOf } from '@/lib/shared/error-reference'
 import { DEFAULT_LOCALE, messageArea, normalizeLocale } from '@/lib/shared/i18n'
 import { cn } from '@/lib/shared/utils'
@@ -20,16 +27,25 @@ interface FriendlyShellProps {
   fullPage?: boolean
 }
 
-type Copy = (message: MessageDescriptor & { defaultMessage: string }) => string
+type Copy = (
+  message: MessageDescriptor & { defaultMessage: string },
+  values?: Record<string, string>
+) => string
 
-const english: Copy = (message) => message.defaultMessage
+/** The English, formatted the way a provider would format it. */
+const english: Copy = (message, values) => ENGLISH_INTL.formatMessage(message, values)
 
 // Error pages render under every route, so the module that loads their strings
 // is fetched when one shows rather than shipped in the chunk every page loads
 // (the notification list does the same).
-const AreaMessages = lazy(() =>
-  import('@/components/shared/area-messages').then((m) => ({ default: m.AreaMessages }))
-)
+const AreaMessages = lazy<typeof import('./area-messages').AreaMessages>(async () => {
+  try {
+    return { default: (await import('./area-messages')).AreaMessages }
+  } catch {
+    // A stale build can also lose this chunk. Keep the English actions usable.
+    return { default: ({ fallback }) => <>{fallback}</> }
+  }
+})
 
 /**
  * Words an error page in the document's language, so it matches the page
@@ -40,7 +56,7 @@ const AreaMessages = lazy(() =>
  * error pages can also render above every IntlProvider; with none mounted they
  * stay English rather than throwing the way `useIntl` would.
  */
-function ErrorPageCopy({ children }: { children: (copy: Copy) => React.ReactNode }) {
+export function ErrorPageCopy({ children }: { children: (copy: Copy) => React.ReactNode }) {
   const intl = useContext(IntlContext)
   const documentLocale = useContext(DocumentLocaleContext)
   if (!intl || documentLocale === DEFAULT_LOCALE) return children(english)
@@ -63,10 +79,20 @@ function ErrorPageCopy({ children }: { children: (copy: Copy) => React.ReactNode
 
 function PageLanguage({ children }: { children: (copy: Copy) => React.ReactNode }) {
   const intl = useIntl()
-  return children((message) => intl.formatMessage(message))
+  return children((message, values) => intl.formatMessage(message, values))
+}
+
+function ShellMark({ name, logoUrl, headerLogoUrl }: WorkspaceBrand) {
+  const logo = logoUrl ?? headerLogoUrl
+  return logo ? (
+    <img src={logo} alt={name} className="mx-auto mb-6 h-16 max-w-60 object-contain" />
+  ) : (
+    <p className="mb-6 text-xl font-semibold">{name}</p>
+  )
 }
 
 export function FriendlyShell({ children, fullPage = true }: FriendlyShellProps) {
+  const brand = useContext(ErrorPageBrandContext) || { name: 'Quackback', logoUrl: '/logo.png' }
   return (
     <div
       className={cn(
@@ -75,7 +101,7 @@ export function FriendlyShell({ children, fullPage = true }: FriendlyShellProps)
       )}
     >
       <div className="w-full max-w-md text-center">
-        <img src="/logo.png" alt="Quackback" className="mx-auto mb-6 h-16 w-16" />
+        {brand !== true && <ShellMark {...brand} />}
         {children}
       </div>
     </div>
@@ -119,8 +145,7 @@ export function isAuthorizationError(error: unknown): boolean {
  * boundary. Those sentences are commercial outcomes, not crashes.
  */
 export function isEntitlementError(error: unknown): boolean {
-  const message = errorMessage(error)
-  return /upgrade to \w+ to enable it/i.test(message) || /not included in your plan/i.test(message)
+  return isEntitlementRefusal(errorMessage(error))
 }
 
 export function PermissionDeniedPage({ fullPage = true }: { fullPage?: boolean }) {
@@ -133,73 +158,89 @@ export function PermissionDeniedPage({ fullPage = true }: { fullPage?: boolean }
 
   return (
     <FriendlyShell fullPage={fullPage}>
-      <h1 className="text-2xl font-semibold tracking-tight">You don&apos;t have access</h1>
-      <p className="mt-2 text-sm text-muted-foreground">
-        Only people with the right permissions can open this page. Ask a workspace admin if you need
-        access.
-      </p>
-
-      <div className="mt-6 flex items-center justify-center gap-3">
-        {isAdminArea ? (
+      <ErrorPageCopy>
+        {(copy) => (
           <>
-            <Button asChild>
-              <a href="/admin">Back to Home</a>
-            </Button>
-            <Button variant="outline" asChild>
-              <a href="/">View public board</a>
-            </Button>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              {copy({
+                id: 'common.errorPage.denied.title',
+                defaultMessage: "You don't have access",
+              })}
+            </h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {copy({
+                id: 'common.errorPage.denied.description',
+                defaultMessage:
+                  'Only people with the right permissions can open this page. Ask a workspace admin if you need access.',
+              })}
+            </p>
+
+            <div className="mt-6 flex items-center justify-center gap-3">
+              {isAdminArea ? (
+                <>
+                  <Button asChild>
+                    <a href="/admin">
+                      {copy({
+                        id: 'common.errorPage.denied.backHome',
+                        defaultMessage: 'Back to Home',
+                      })}
+                    </a>
+                  </Button>
+                  <Button variant="outline" asChild>
+                    <a href="/">
+                      {copy({
+                        id: 'common.errorPage.denied.viewBoard',
+                        defaultMessage: 'View public board',
+                      })}
+                    </a>
+                  </Button>
+                </>
+              ) : (
+                <Button variant="outline" asChild>
+                  <a href="/">
+                    {copy({ id: 'common.errorPage.goHome', defaultMessage: 'Go home' })}
+                  </a>
+                </Button>
+              )}
+            </div>
           </>
-        ) : (
-          <Button variant="outline" asChild>
-            <a href="/">Go home</a>
-          </Button>
         )}
-      </div>
+      </ErrorPageCopy>
     </FriendlyShell>
   )
 }
 
 const SeatPausedPage = lazy(() => import('./seat-paused-page'))
+// The plan refusal page's words load when it shows, not with every page.
+const EntitlementRequiredPage = lazy(() => import('./plan-refusal-page'))
 
-export function EntitlementRequiredPage({
-  error,
-  fullPage = true,
-}: {
-  error: unknown
-  fullPage?: boolean
-}) {
-  const normalized = toError(error)
-  const isAdminArea = typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')
-  const refusal = describePlanRefusal(error, {
-    entitlement: null,
-    feature: 'This feature',
-    requiredPlan: null,
-    requiredPlanName: null,
-    headline: 'This is a plan feature',
-    body: normalized.message,
-  })
+// Custom route error pages need the same retry as the default boundary.
+export function useRouteErrorRetry(error: unknown, reset?: () => void) {
+  const router = useRouter({ warn: false })
+  return async function tryAgain() {
+    // Resetting the boundary alone rethrows a failed loader's stored error.
+    // Invalidate just that match and let its replacement reset the boundary.
+    const failed = router?.state.matches.find(
+      (match) => match.status === 'error' && match.error === error
+    )
+    if (failed) {
+      await router.invalidate({ filter: (match) => match.id === failed.id })
+      return
+    }
 
-  return (
-    <FriendlyShell fullPage={fullPage}>
-      <h1 className="text-2xl font-semibold tracking-tight">{refusal.headline}</h1>
-      <p className="mt-2 text-sm text-muted-foreground">{normalized.message}</p>
-      <div className="mt-6 flex items-center justify-center gap-3">
-        {isAdminArea ? (
-          <Button asChild>
-            <a href="/admin/settings/billing">
-              {refusal.requiredPlanName ? `Upgrade to ${refusal.requiredPlanName}` : 'See plans'}
-            </a>
-          </Button>
-        ) : null}
-        <Button variant="outline" asChild>
-          <a href={isAdminArea ? '/admin/settings' : '/'}>Go back</a>
-        </Button>
-      </div>
-    </FriendlyShell>
-  )
+    if (router && isModuleLoadError(errorMessage(error))) {
+      // A failed lazy route keeps throwing the same error until its preload runs
+      // again. Retry the active chunks before resetting the error boundary.
+      await Promise.allSettled(
+        router.state.matches.map(({ routeId }) => router.loadRouteChunk(router.routesById[routeId]))
+      )
+    }
+    reset?.()
+  }
 }
 
 export function DefaultErrorPage({ error, reset, fullPage = true }: ErrorPageProps) {
+  const tryAgain = useRouteErrorRetry(error, reset)
   if (isSeatPausedError(error)) {
     return (
       <Suspense fallback={null}>
@@ -211,14 +252,20 @@ export function DefaultErrorPage({ error, reset, fullPage = true }: ErrorPagePro
     return <PermissionDeniedPage fullPage={fullPage} />
   }
   if (isEntitlementError(error)) {
-    return <EntitlementRequiredPage error={error} fullPage={fullPage} />
+    return (
+      <Suspense fallback={null}>
+        <EntitlementRequiredPage error={error} fullPage={fullPage} />
+      </Suspense>
+    )
   }
 
   // A failure the server hid behind a plain sentence carries a reference code
   // in place of its detail. Production builds never print the raw message: it
   // can come from anywhere, including the browser's own runtime errors.
   const reference = errorReferenceOf(error)
-  const message = reference || import.meta.env.PROD ? '' : errorMessage(error)
+  const missingModule = isModuleLoadError(errorMessage(error))
+  const message = reference || missingModule || import.meta.env.PROD ? '' : errorMessage(error)
+
   return (
     <FriendlyShell fullPage={fullPage}>
       <ErrorPageCopy>
@@ -228,15 +275,20 @@ export function DefaultErrorPage({ error, reset, fullPage = true }: ErrorPagePro
               {copy({ id: 'common.errorPage.error.title', defaultMessage: 'Something went wrong' })}
             </h1>
             <p className="mt-2 text-sm text-muted-foreground">
-              {copy({
-                id: 'common.errorPage.error.description',
-                defaultMessage:
-                  'An unexpected error occurred. Try again, or return to the home page.',
-              })}
+              {missingModule
+                ? copy({
+                    id: 'common.errorPage.reloadDescription',
+                    defaultMessage: 'Reload to keep working.',
+                  })
+                : copy({
+                    id: 'common.errorPage.error.description',
+                    defaultMessage:
+                      'An unexpected error occurred. Try again, or return to the home page.',
+                  })}
             </p>
 
             {message && (
-              <details className="mt-4 rounded-md border bg-muted/40 px-4 py-3 text-left">
+              <details className="mt-4 rounded-md border bg-muted/40 px-4 py-3 text-start">
                 <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
                   {copy({
                     id: 'common.errorPage.technicalDetails',
@@ -247,9 +299,16 @@ export function DefaultErrorPage({ error, reset, fullPage = true }: ErrorPagePro
               </details>
             )}
 
-            <div className="mt-6 flex items-center justify-center gap-3">
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              {missingModule && (
+                <Button onClick={() => window.location.reload()}>
+                  {copy({ id: 'common.errorPage.reload', defaultMessage: 'Reload' })}
+                </Button>
+              )}
+              {/* A fresh page recovers a stale build. A route that recreates
+                  its lazy imports can also retry a temporary outage in place. */}
               {reset && (
-                <Button onClick={reset} variant="default">
+                <Button onClick={tryAgain} variant={missingModule ? 'outline' : 'default'}>
                   {copy({ id: 'common.errorPage.tryAgain', defaultMessage: 'Try again' })}
                 </Button>
               )}

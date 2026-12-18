@@ -41,6 +41,7 @@ import {
 test.describe.configure({ timeout: 60_000 })
 
 const LIST_ITEM_KEYS = [
+  'attachments',
   'authorName',
   'boardId',
   'boardName',
@@ -209,6 +210,7 @@ test.describe('REST posts: create', () => {
         })
         const { data } = await expectJson(res, 201)
         expect(Object.keys(data).sort()).toEqual([
+          'attachments',
           'authorName',
           'boardId',
           'content',
@@ -1394,6 +1396,7 @@ test.describe('REST posts: nightly', () => {
           200
         )
         expect(Object.keys(data).sort()).toEqual([
+          'attachments',
           'boardId',
           'content',
           'contentJson',

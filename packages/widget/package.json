@@ -1,6 +1,6 @@
 {
   "name": "@quackback/widget",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "license": "MIT",
   "description": "Official SDK for the Quackback widget: feedback, live chat and help articles in your app.",
   "type": "module",
@@ -36,6 +36,7 @@
   ],
   "scripts": {
     "build": "tsup && tsc --emitDeclarationOnly",
+    "check:size": "bun scripts/check-sdk-size.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"

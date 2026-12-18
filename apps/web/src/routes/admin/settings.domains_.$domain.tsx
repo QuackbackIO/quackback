@@ -1,3 +1,4 @@
+import { useIntl } from 'react-intl'
 import { createFileRoute, Navigate, useNavigate, useRouter } from '@tanstack/react-router'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
@@ -5,6 +6,7 @@ import { domainUseLinks } from '@/lib/shared/domains-permissions'
 import { visibleDomainUses } from '@/lib/shared/domain-uses'
 import { portalSectionsEnabled } from '@/lib/shared/section-domains'
 import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { DomainView } from '@/components/admin/settings/domain-view'
 import { domainRows } from '@/components/admin/settings/domains-overview'
@@ -17,7 +19,11 @@ export const Route = createFileRoute('/admin/settings/domains_/$domain')({
   loader: async ({ context, params }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/domains/$domain')
     const { loadDomainPage } = await import('@/lib/client/domain-page-loader')
-    return loadDomainPage(context, params.domain)
+    const [page, areaMessages] = await Promise.all([
+      loadDomainPage(context, params.domain),
+      seedAdminAreas(context.personLocale, 'adminWorkspaceSettings', 'adminDomainSettings'),
+    ])
+    return { ...page, ...areaMessages }
   },
   component: DomainPage,
 })
@@ -25,6 +31,7 @@ export const Route = createFileRoute('/admin/settings/domains_/$domain')({
 const DOMAIN_ROUTES = new Set<string>([Route.id, '/admin/settings/domains'])
 
 function DomainPage() {
+  const intl = useIntl()
   const { sending, signIn, sectionDomains, webAddresses, added, domain } = Route.useLoaderData()
   const params = Route.useParams()
   const context = Route.useRouteContext()
@@ -40,6 +47,7 @@ function DomainPage() {
     sectionDomains: sectionDomains?.sectionDomains,
     webAddresses,
     added,
+    intl,
   }).find((r) => r.name === name)
   if (!row) return <Navigate to="/admin/settings/domains" replace />
   const settings = context.settings
@@ -50,7 +58,18 @@ function DomainPage() {
   })
 
   return (
-    <SettingsPage title={row.name} crumbs={[{ label: 'Domains', to: '/admin/settings/domains' }]}>
+    <SettingsPage
+      title={row.name}
+      crumbs={[
+        {
+          label: intl.formatMessage({
+            id: 'admin.shell.settingsNav.domains',
+            defaultMessage: 'Domains',
+          }),
+          to: '/admin/settings/domains',
+        },
+      ]}
+    >
       <DomainView
         row={row}
         links={domainUseLinks({ permissions })}

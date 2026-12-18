@@ -26,6 +26,7 @@ import { safeEmail } from '@/lib/shared/utils/string'
 import { logger } from '@/lib/server/logger'
 import {
   ConflictError,
+  DomainException,
   NotFoundError,
   UnauthorizedError,
   ValidationError,
@@ -172,15 +173,16 @@ async function sendOnePortalInvite({
     magicLinkTokens: [magicLinkToken],
   })
 
-  const { getEmailSafeUrl } = await import('@/lib/server/storage/s3')
-  const logoUrl = getEmailSafeUrl(auth.settings.logoKey) ?? undefined
   // Sealed class: no account exists for the invitee.
   const { sealedRecipient } = await import('@/lib/server/email/recipient')
+  // The invitee has no account yet and the request is the inviter's, so the
+  // invitation is in the language visitors get: never the inviter's browser.
+  const { recipientEmailLocale } = await import('@/lib/server/email/email-locale')
   await sendPortalInviteEmail({
     to: sealedRecipient(minted),
+    i18n: await recipientEmailLocale({ email }),
     workspaceName: auth.settings.name,
     inviteLink,
-    logoUrl,
     personalMessage: message,
   })
 
@@ -208,7 +210,8 @@ async function sendOnePortalInvite({
 
 type SendPortalInviteResult = {
   results: Array<
-    { email: string; ok: true; inviteId: string } | { email: string; ok: false; error: string }
+    | { email: string; ok: true; inviteId: string }
+    | { email: string; ok: false; error: string; code?: string }
   >
 }
 
@@ -252,8 +255,11 @@ export const sendPortalInviteFn = createServerFn({ method: 'POST' })
         results.push({ email, ok: true, inviteId })
       } catch (err) {
         const errorMsg = err instanceof Error ? err.message : 'Unknown error'
+        // The app's own refusal code lets the admin word it in the teammate's
+        // language; other errors (a driver's, say) keep only their sentence.
+        const code = err instanceof DomainException ? err.code : undefined
         log.warn({ email_masked: safeEmail(email), error: errorMsg }, 'bulk send failed')
-        results.push({ email, ok: false, error: errorMsg })
+        results.push({ email, ok: false, error: errorMsg, ...(code ? { code } : {}) })
       }
     }
     return { results }
@@ -429,16 +435,16 @@ export const resendPortalInviteFn = createServerFn({ method: 'POST' })
       )
     }
 
-    const { getEmailSafeUrl } = await import('@/lib/server/storage/s3')
-    const logoUrl = getEmailSafeUrl(auth.settings.logoKey) ?? undefined
     let result: Awaited<ReturnType<typeof sendPortalInviteEmail>>
     try {
       const { sealedRecipient } = await import('@/lib/server/email/recipient')
+      // The same language as the first invitation, never the inviter's browser.
+      const { recipientEmailLocale } = await import('@/lib/server/email/email-locale')
       result = await sendPortalInviteEmail({
         to: sealedRecipient(minted),
+        i18n: await recipientEmailLocale({ email: inv.email }),
         workspaceName: auth.settings.name,
         inviteLink,
-        logoUrl,
       })
     } catch (sendError) {
       // The new link never went out — drop it from the set and revoke it.

@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  lazy,
+  Suspense,
+} from 'react'
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FormattedMessage, useIntl } from 'react-intl'
 import type { JSONContent } from '@tiptap/core'
@@ -21,7 +30,11 @@ import {
   type CsatSubmitOutcome,
   BlockReplyTimeCaption,
 } from './block-affordance'
-import { BackAtTime, ConversationPresenceBadge, hasBackAtTime } from './conversation-presence-badge'
+import { BackAtTime, hasBackAtTime } from './back-at-time'
+import { CsatFacePicker } from './csat-face-picker'
+import { ConversationTeamHeader } from './conversation-team-header'
+import type { TeamFace } from './team-facepile'
+import type { ReplyTime } from '@/lib/shared/widget/reply-time'
 import { ConversationThreadSkeleton } from './conversation-thread-skeleton'
 import { SystemEventNotice } from './system-event-notice'
 import { conversationAvailable } from '@/lib/shared/conversation/presence'
@@ -34,7 +47,6 @@ import { TypingDots } from '@/components/shared/typing-dots'
 import { personalizeMessage, firstNameOf } from '@/lib/shared/conversation/personalize'
 import { shownGreeting } from '@/lib/shared/conversation/default-greeting'
 import { useConversationStream } from '@/lib/client/hooks/use-conversation-stream'
-import { useHostVisibleCount } from '@/lib/client/hooks/use-host-visible'
 import { useConversationTyping } from '@/lib/client/hooks/use-conversation-typing'
 import { useAssistantTurn } from '@/lib/client/hooks/use-assistant-turn'
 import {
@@ -47,7 +59,7 @@ import {
   useGalleryValue,
 } from '@/components/shared/files/conversation-gallery'
 import { VISITOR_CONVERSATION_FEATURES } from '@/components/conversation/conversation-editor-features'
-import { VisitorMessageBubble } from '@/components/conversation/message-bubble'
+import { VisitorMessageBubble } from '@/components/conversation/visitor-message-bubble'
 import {
   ThreadViewport,
   docHasContentNode,
@@ -67,6 +79,7 @@ import {
   type VisitorThreadCache,
 } from '@/components/conversation/events-reducer'
 import { refreshVisitorUnreadCounts } from '@/lib/client/conversation/visitor-read'
+import { useHostShown } from '@/lib/client/hooks/use-host-shown'
 import { conversationKeys } from '@/components/conversation/query-keys'
 import type { EmbedOpenMode } from '@/components/shared/quackback-embed-card'
 import { LinkPreviews } from '@/components/shared/link-preview-card'
@@ -74,7 +87,7 @@ import type {
   ConversationMessageDTO,
   ConversationStreamEvent,
 } from '@/lib/shared/conversation/types'
-import { CSAT_FACES } from '@/lib/shared/db-types'
+import { CSAT_FACES, CSAT_RATING_MESSAGES } from '@/lib/shared/db-types'
 import type { BlockReplyMetadata } from '@/lib/shared/db-types'
 import { useVisitorSurfaceRpc } from '@/lib/client/visitor-surface-rpc'
 import { getWidgetCapabilitiesFn } from '@/lib/server/functions/widget-capabilities'
@@ -87,7 +100,16 @@ const TIME_LABEL: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-dig
 
 const NO_HEADERS = (): Record<string, string> => ({})
 const ALWAYS_READY = async (): Promise<boolean> => true
+const NO_TEAM: TeamFace[] = []
 const EMPTY_MESSAGES: ConversationMessageDTO[] = []
+
+function latestTicketEvent(messages: readonly ConversationMessageDTO[]) {
+  return messages.findLast(
+    (message) =>
+      message.systemEvent?.kind === 'ticket_created' ||
+      message.systemEvent?.kind === 'ticket_status_changed'
+  )?.id
+}
 
 /**
  * Whether a send was refused because the conversation is closed and the
@@ -177,6 +199,11 @@ export interface VisitorConversationThreadProps {
   /** Team availability (online agents / office hours), owned by the surface so
    *  every sibling view shares one poll. */
   presence: VisitorConversationThreadPresence
+  /** Teammates shown beside the team name in the built-in header. */
+  team?: TeamFace[]
+  /** The messenger's usual reply time as the surface knows it, so the header
+   *  words it right before the thread loads; a loaded value takes over. */
+  replyTime?: ReplyTime
   /** Live agent activity observed on the stream (message/typing) — lets the
    *  surface mark agents present in its own presence cache. */
   onAgentActivity?: () => void
@@ -187,7 +214,7 @@ export interface VisitorConversationThreadProps {
   }
   /** How embedded post cards open. The widget's iframe opens a new tab. */
   embedOpenMode?: EmbedOpenMode
-  /** Render the built-in header row (assistant identity / presence strip).
+  /** Render the built-in header row (assistant identity / team header).
    *  The widget passes false — its shell shows the same content in the top
    *  bar beside the back button, keeping one header row like the reference
    *  messengers. The portal keeps the built-in row. */
@@ -196,9 +223,12 @@ export interface VisitorConversationThreadProps {
   onConversationStarted?: (id: ConversationId) => void
   /** Notified with whether a reply can reach this visitor by email: false
    *  until the thread loads, then the server's verdict. A surface that draws
-   *  its own presence badge (the widget's header, with `showHeader` false)
+   *  its own team header (the widget's, with `showHeader` false)
    *  words its away copy from it. */
   onReplyByEmailChange?: (canReplyByEmail: boolean) => void
+  /** Notified with the email a visitor gives in the in-thread ticket form,
+   *  once the ticket is filed. The widget reports it to the host page. */
+  onEmailSubmitted?: (email: string) => void
   /**
    * Focus the composer as soon as it mounts. The surface decides: a "new
    * conversation" landing on a desktop host wants the cursor in the box; a
@@ -275,7 +305,7 @@ const SNAPSHOT_EVENT_KINDS: ReadonlySet<ConversationStreamEvent['kind']> = new S
 /**
  * The visitor side of a conversation: virtualized thread, live SSE updates,
  * composer (rich text + file attachments + emoji), pre-chat email capture,
- * presence strip, offline hints, and the post-conversation CSAT prompt.
+ * team header, offline hints, and the post-conversation CSAT prompt.
  *
  * Shared by the widget messenger tab and the portal Support tab — every
  * surface-specific dependency (auth headers, session minting, presence,
@@ -292,12 +322,15 @@ export function VisitorConversationThread({
   currentUser,
   uploadFile,
   presence,
+  team = NO_TEAM,
+  replyTime: surfaceReplyTime,
   onAgentActivity,
   helpSearch,
   embedOpenMode = 'newTab',
   showHeader = true,
   onConversationStarted,
   onReplyByEmailChange,
+  onEmailSubmitted,
   autofocusComposer = false,
   compact = false,
   initialDraft,
@@ -309,6 +342,20 @@ export function VisitorConversationThread({
   const firstName = firstNameOf(currentUser?.name)
 
   const [loading, setLoading] = useState(true)
+  // The skeleton belongs to the first load. Sending to an existing thread
+  // needs a confirmed destination on every session change and retry.
+  const [attempt, setAttempt] = useState(0)
+  const [settled, setSettled] = useState<{
+    sessionVersion: number | string
+    conversationTarget?: ConversationId | 'new'
+    attempt: number
+    failed: boolean
+  }>()
+  const readPending =
+    settled?.attempt !== attempt ||
+    settled.sessionVersion !== sessionVersion ||
+    settled.conversationTarget !== conversationTarget
+  const loadFailed = !readPending && settled.failed
   const [conversationId, setConversationId] = useState<ConversationId | null>(null)
   // The conversation the FIRST send created. A fresh visitor's first send
   // mints their anonymous session, which bumps sessionVersion and re-runs the
@@ -319,10 +366,20 @@ export function VisitorConversationThread({
   const [welcomeMessage, setWelcomeMessage] = useState<string | null>(null)
   const [offlineMessage, setOfflineMessage] = useState<string | null>(null)
   // The pair's ticket (converged Messages surface): set from the thread load,
-  // refreshed when a ticket system event lands on the stream. Null = no pair,
+  // refreshed from ticket events on the stream or in catch-up pages. Null = no pair,
   // no header card — a plain chat is completely untouched by ticket-ness.
   const [linkedTicket, setLinkedTicket] = useState<RequesterTicketDTO | null>(null)
+  // The ref belongs to one load of a thread. Reopening even the same thread
+  // gives it a new identity, so an old page or ticket response cannot win.
+  const ticketThread = useRef<{
+    conversationId: ConversationId
+    read?: { eventId: string }
+  } | null>(null)
   const [teamName, setTeamName] = useState<string | null>(null)
+  // The messenger's usual reply time (header line + reply-time caption): the
+  // thread load's value, else the surface's.
+  const [loadedReplyTime, setLoadedReplyTime] = useState<ReplyTime | undefined>(undefined)
+  const replyTime = loadedReplyTime ?? surfaceReplyTime
   // AI-assistant display identity (fronts new conversations); null when disabled.
   const [assistant, setAssistant] = useState<{
     name: string
@@ -381,6 +438,7 @@ export function VisitorConversationThread({
   // Monotonic CSAT submit counter: a later submit (comment) bumps it so a stale
   // rating-request failure can't roll back state the visitor has moved past.
   const csatSubmitGenRef = useRef(0)
+  const ratingWriteRef = useRef<{ conversationId: ConversationId; pending: boolean } | null>(null)
 
   // The thread's message model lives in the query cache (written by the load
   // below + the reducer): messages, backfill cursor, the agent read watermark,
@@ -473,12 +531,23 @@ export function VisitorConversationThread({
     [addFiles]
   )
 
+  // A different thread reopens its stream and catches up automatically.
+  // A session refresh of the same thread leaves the stream open. Read the
+  // latest id here since a first send can finish during the reload.
+  const catchUpAfterReload = useEffectEvent(() => {
+    if (conversationId && ticketThread.current?.conversationId === conversationId) {
+      void refreshMessages()
+    }
+  })
+
   // Initial load — resumes an existing conversation for the current principal
   // (works without forcing a session: getMyConversationFn returns just the greeting when
   // there's no session yet). Re-keyed on sessionVersion so it reloads after
   // identify swaps the actor.
   useEffect(() => {
     let cancelled = false
+    const request =
+      conversationTarget === 'new' ? null : { sessionVersion, conversationTarget, attempt }
     void (async () => {
       try {
         // 'new' → null (blank greeting) until the first send creates a thread,
@@ -492,6 +561,7 @@ export function VisitorConversationThread({
           headers: getAuthHeaders(),
         })
         if (cancelled) return
+        if (request) setSettled({ ...request, failed: false })
         // A 'new'-target reload can race the first send (minting the anonymous
         // session bumps sessionVersion mid-send): if the send has created a
         // thread meanwhile, drop this stale greeting-only response instead of
@@ -500,12 +570,16 @@ export function VisitorConversationThread({
         setWelcomeMessage(res.welcomeMessage)
         setOfflineMessage(res.offlineMessage)
         setTeamName(res.teamName)
+        setLoadedReplyTime(res.replyTime)
         setAssistant(res.assistant ?? null)
         setCanEmailReply(res.canEmailVisitor)
         setTicketFormAsksEmail(res.ticketFormAsksEmail)
         setReopensOnReply(res.reopensOnReply !== false)
         setLinkedTicket(res.linkedTicket ?? null)
         const conv = res.conversation
+        // The server loads the ticket and messages in parallel. The first
+        // catch-up must still check the latest event in that initial page.
+        ticketThread.current = conv ? { conversationId: conv.id as ConversationId } : null
         if (conv) {
           // Snapshot the thread into the query cache; stream events and sends
           // apply on top of it through the events reducer.
@@ -520,23 +594,55 @@ export function VisitorConversationThread({
         }
         setConversationId((conv?.id as ConversationId | undefined) ?? null)
       } catch {
-        /* leave greeting-only state */
+        if (!cancelled && request) setSettled({ ...request, failed: true })
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!cancelled) {
+          setLoading(false)
+          catchUpAfterReload()
+        }
       }
     })()
     return () => {
       cancelled = true
+      // Discard in-flight responses now, but keep the displayed thread able
+      // to poll in case the next session load fails.
+      const previous = ticketThread.current
+      if (previous) ticketThread.current = { conversationId: previous.conversationId }
     }
     // getAuthHeaders is identity-stable per surface; sessionVersion is the reload key.
-  }, [sessionVersion, conversationTarget])
+  }, [sessionVersion, conversationTarget, attempt])
 
-  // Counts the live stream events a refetch's snapshot could undo (messages
-  // and the conversation's status), so a refetch can tell whether one landed
-  // while it was in flight. Typing and assistant-progress frames don't count:
-  // they arrive constantly while the assistant writes, and the snapshot
-  // carries nothing of theirs.
+  // Count both stream events and confirmed sends that a pending read
+  // could undo. A polling visitor never gets a stream echo of their send.
+  // Typing and assistant progress do not affect the snapshot.
   const streamEventCountRef = useRef(0)
+
+  // Both delivery paths can bring the same ticket change. Only read a
+  // new event once, and discard a response overtaken by a newer change or
+  // thread load. A failed read can be retried on the next catch-up.
+  const refreshLinkedTicket = useCallback(
+    (events: readonly ConversationMessageDTO[]) => {
+      const thread = ticketThread.current
+      if (!conversationId || thread?.conversationId !== conversationId) return
+      const eventId = latestTicketEvent(events)
+      if (!eventId || thread.read?.eventId === eventId) return
+      const read = { eventId }
+      thread.read = read
+      void rpc
+        .getConversationLinkedTicket({
+          data: { conversationId },
+          headers: getAuthHeaders(),
+        })
+        .then((ticket) => {
+          if (ticketThread.current === thread && thread.read === read)
+            setLinkedTicket(ticket ?? null)
+        })
+        .catch(() => {
+          if (thread.read === read) thread.read = undefined
+        })
+    },
+    [conversationId, getAuthHeaders, rpc]
+  )
 
   // Refetch the authoritative thread (messages, status and rating) to catch up
   // on anything the stream did not deliver: when it opens or reopens, on a
@@ -544,9 +650,12 @@ export function VisitorConversationThread({
   // event overtook is thrown away and read again, so it never undoes that
   // event (bounded, so a busy thread still settles on the stream).
   const refreshMessages = useCallback(async () => {
-    if (!conversationId) return
+    const thread = ticketThread.current
+    if (!conversationId || thread?.conversationId !== conversationId) return
     for (let attempt = 0; attempt < 3; attempt++) {
       const eventsBefore = streamEventCountRef.current
+      const ratingBefore = ratingWriteRef.current
+      const wasSaving = ratingBefore?.pending
       let page: Awaited<ReturnType<typeof rpc.listConversationMessages>>
       try {
         page = await rpc.listConversationMessages({
@@ -556,36 +665,35 @@ export function VisitorConversationThread({
       } catch {
         return /* keep the current thread */
       }
+      if (ticketThread.current !== thread) return
       if (streamEventCountRef.current !== eventsBefore) continue
+      refreshLinkedTicket(page.messages)
       queryClient.setQueryData(
         conversationKeys.visitorThread(conversationId),
-        (prev: VisitorThreadCache | undefined) => ({
-          agentLastReadAt: null,
-          visitorLastReadAt: null,
-          ...prev,
-          messages: page.messages,
-          hasMore: page.hasMore,
-          status: page.status ?? prev?.status ?? null,
-          csatRating: page.status ? (page.csatRating ?? null) : (prev?.csatRating ?? null),
-        })
+        (prev: VisitorThreadCache | undefined) => {
+          // A read overlapping a write can still say "unrated" after the visitor
+          // started typing. Keep the rating, but apply new messages and reopens.
+          const rating = ratingWriteRef.current
+          const keepRating =
+            page.status === 'closed' &&
+            page.csatRating == null &&
+            rating?.conversationId === conversationId &&
+            (wasSaving || rating !== ratingBefore)
+          return {
+            agentLastReadAt: null,
+            visitorLastReadAt: null,
+            ...prev,
+            messages: page.messages,
+            hasMore: page.hasMore,
+            status: page.status ?? prev?.status ?? null,
+            csatRating:
+              page.status && !keepRating ? (page.csatRating ?? null) : (prev?.csatRating ?? null),
+          }
+        }
       )
       return
     }
-  }, [conversationId, getAuthHeaders, queryClient])
-
-  // Re-read the pair's ticket when a ticket system event lands (creation,
-  // stage crossing) so the header card's chip/tracker track the thread's own
-  // narration. Fire-and-forget: a failed refresh keeps the current header.
-  const refreshLinkedTicket = useCallback(() => {
-    if (!conversationId) return
-    void rpc
-      .getConversationLinkedTicket({
-        data: { conversationId },
-        headers: getAuthHeaders(),
-      })
-      .then((ticket) => setLinkedTicket(ticket ?? null))
-      .catch(() => {})
-  }, [conversationId, getAuthHeaders])
+  }, [conversationId, getAuthHeaders, queryClient, refreshLinkedTicket])
 
   // Prepend an older page (keyset cursor = oldest loaded message id).
   const { loadingOlder, loadOlder } = useOlderMessages({
@@ -636,14 +744,8 @@ export function VisitorConversationThread({
         clearRemoteTyping()
         clearAssistantTurn() // the persisted reply replaces the live trace/stream
         onAgentActivity?.() // an agent is clearly here right now
-      } else if (
-        evt.kind === 'message' &&
-        (evt.message.systemEvent?.kind === 'ticket_created' ||
-          evt.message.systemEvent?.kind === 'ticket_status_changed')
-      ) {
-        // A ticket was created from (or changed on) this thread — the header
-        // card appears/updates in place, no navigation.
-        refreshLinkedTicket()
+      } else if (evt.kind === 'message') {
+        refreshLinkedTicket([evt.message])
       } else if (evt.kind === 'typing' && evt.side === 'agent') {
         onRemoteTyping()
         onAgentActivity?.()
@@ -656,6 +758,17 @@ export function VisitorConversationThread({
     onCatchUp: () => void refreshMessages(),
   })
 
+  // A browser can throttle or drop a hidden frame's live stream, so a reply
+  // that arrives while the host hides the frame may never reach it. When the
+  // host shows the frame again, read the thread again to catch up.
+  const hostShown = useHostShown()
+  const wasShownRef = useRef(hostShown)
+  useEffect(() => {
+    const shownAgain = hostShown && !wasShownRef.current
+    wasShownRef.current = hostShown
+    if (shownAgain) void refreshMessages()
+  }, [hostShown, refreshMessages])
+
   // Ephemeral turn state is component-local (not keyed by resetKey); drop it when
   // switching threads so it can't bleed across conversations.
   useEffect(() => clearAssistantTurn, [conversationId, clearAssistantTurn])
@@ -665,6 +778,8 @@ export function VisitorConversationThread({
   // it as open so the rating prompt goes away instead of erroring.
   const markReopened = useCallback(() => {
     if (!conversationId) return
+    // An older thread read can still report the opposite status.
+    streamEventCountRef.current++
     queryClient.setQueryData(
       conversationKeys.visitorThread(conversationId),
       (prev: VisitorThreadCache | undefined) => (prev ? { ...prev, status: 'open' } : prev)
@@ -677,6 +792,8 @@ export function VisitorConversationThread({
     (rating: number) => {
       if (!conversationId) return
       const gen = ++csatSubmitGenRef.current
+      const write = { conversationId, pending: true }
+      ratingWriteRef.current = write
       const setRating = (value: number | null) =>
         queryClient.setQueryData(
           conversationKeys.visitorThread(conversationId),
@@ -705,6 +822,9 @@ export function VisitorConversationThread({
           markReopened()
         })
         .catch(rollBack)
+        .finally(() => {
+          write.pending = false
+        })
     },
     [conversationId, getAuthHeaders, queryClient, markReopened]
   )
@@ -749,6 +869,7 @@ export function VisitorConversationThread({
           markReopened()
           return 'refused'
         }
+        streamEventCountRef.current++
         queryClient.setQueryData(
           conversationKeys.visitorThread(conversationId),
           (prev: VisitorThreadCache | undefined) => appendSentVisitorMessage(prev, res)
@@ -898,7 +1019,11 @@ export function VisitorConversationThread({
   // during the initial load: assistant/email-reply state is unknown until the
   // thread arrives, and a hint that shows then vanishes reads as a glitch.
   const showOfflineHint =
-    !loading && !assistant && !available && (canEmailReply ? Boolean(offlineMessage) : true)
+    !loading &&
+    !loadFailed &&
+    !assistant &&
+    !available &&
+    (canEmailReply ? Boolean(offlineMessage) : true)
 
   // Phase C conversational block layer: every block's derived state, computed
   // ONCE per [messages, conversationStatus] change and threaded into rows,
@@ -915,7 +1040,7 @@ export function VisitorConversationThread({
   // messages stream in; getItemKey (message id) lets the virtualizer hold the
   // viewport when older history is prepended.
   const hasGreeting = !hasMoreOlder && !!welcomeMessage
-  const showEmpty = !loading && messages.length === 0 && !welcomeMessage
+  const showEmpty = !loading && !loadFailed && messages.length === 0 && !welcomeMessage
   const rows = useMemo(
     () =>
       buildConversationRows({
@@ -987,14 +1112,9 @@ export function VisitorConversationThread({
   // Clear unread on the visitor side once an agent reply newer than the
   // visitor's watermark is on screen. The visitor's own sends and system events
   // never trigger a write. A read changes the unread counts on the lists and
-  // badges outside this thread, so they refetch.
-  // A host that hid this frame says when it shows it again: catch up on any
-  // reply the live stream missed meanwhile, and read the newest one.
+  // badges outside this thread, so they refetch. While the host hides the
+  // frame nothing is read; showing it again reads the newest reply.
   const onVisitorRead = useCallback(() => refreshVisitorUnreadCounts(queryClient), [queryClient])
-  const shownAgain = useHostVisibleCount()
-  useEffect(() => {
-    if (shownAgain > 0) void refreshMessages()
-  }, [shownAgain, refreshMessages])
   useMarkReadOnIncoming({
     conversationId,
     messages,
@@ -1002,8 +1122,11 @@ export function VisitorConversationThread({
     readThrough: visitorReadAt,
     getHeaders: getAuthHeaders,
     onMarked: onVisitorRead,
-    recheck: shownAgain,
   })
+
+  // A missing id creates a conversation. Keep the draft editable until
+  // the read tells us which thread a reply belongs to.
+  const resolvingThread = conversationTarget !== 'new' && (readPending || loadFailed)
 
   const send = useCallback(async () => {
     const { text: typed, doc } = composerDraft.get()
@@ -1013,6 +1136,7 @@ export function VisitorConversationThread({
     if (
       (!text && !docHasContentNode(doc) && !hasAttachments) ||
       sending ||
+      resolvingThread ||
       uploading ||
       composerLock.disabled
     ) {
@@ -1053,18 +1177,31 @@ export function VisitorConversationThread({
           contentJson: doc,
           attachments: hasAttachments ? pendingAttachments : undefined,
           blockReply,
+          // A new conversation records the language this surface speaks.
+          locale: conversationId ? undefined : intl.locale,
         },
         headers: getAuthHeaders(),
       })
       // Only a rating can be refused this way, and the composer never sends one.
       if ('ok' in res) throw new Error('The message was not sent')
+      // Clear the composer only on success — the resetSignal bump empties the editor.
+      clearComposer()
+      clearAttachments()
+      sendThrottle.clear()
+      setClosedRefusal(false)
       const isNewConversation = !conversationId
       const newId = res.conversation.id as ConversationId
+      // A completed send belongs to the thread it started on. A first
+      // send can also race a session reload that has already adopted its id.
+      const activeId = ticketThread.current?.conversationId ?? null
+      if (activeId !== conversationId && activeId !== newId) return
       createdConversationIdRef.current = newId
+      if (activeId !== newId) ticketThread.current = { conversationId: newId }
       setConversationId(newId)
       // The reducer initializes the cache on a first send, dedupes the append,
       // and adopts the server's status so a reply that reopens a closed thread
       // clears the "closed / reply to reopen" hint (and its CSAT prompt).
+      streamEventCountRef.current++
       queryClient.setQueryData(
         conversationKeys.visitorThread(newId),
         (prev: VisitorThreadCache | undefined) => appendSentVisitorMessage(prev, res)
@@ -1072,15 +1209,12 @@ export function VisitorConversationThread({
       if (isNewConversation) {
         onConversationStarted?.(newId)
       }
-      // Clear the composer only on success — the resetSignal bump empties the editor.
-      clearComposer()
-      clearAttachments()
-      sendThrottle.clear()
-      setClosedRefusal(false)
     } catch (error) {
       // Leave the composer content intact for a retry.
       sendThrottle.noteFailure(error)
       if (conversationId && isClosedConversationRefusal(error)) {
+        // An older thread read can still report the opposite status.
+        streamEventCountRef.current++
         // Replies to closed conversations are refused here: show the thread
         // as closed, with the notice that says to start a new one.
         setReopensOnReply(false)
@@ -1095,6 +1229,7 @@ export function VisitorConversationThread({
     }
   }, [
     composerDraft,
+    resolvingThread,
     clearComposer,
     sending,
     conversationId,
@@ -1110,6 +1245,7 @@ export function VisitorConversationThread({
     blockStates,
     composerLock.disabled,
     sendThrottle,
+    intl,
   ])
 
   // Enter-to-send routes through the editor's keymap, whose closure is baked in
@@ -1163,7 +1299,13 @@ export function VisitorConversationThread({
         // chat bubble — localized client-side from `block.status` (the
         // stored `content` is only the English transcript/email fallback).
         if (block?.kind === 'replyTime') {
-          return <BlockReplyTimeCaption status={block.status} />
+          return (
+            <BlockReplyTimeCaption
+              status={block.status}
+              replyTime={block.replyTime}
+              liveReplyTime={replyTime}
+            />
+          )
         }
         const bubble = (
           <VisitorMessageBubble
@@ -1172,6 +1314,7 @@ export function VisitorConversationThread({
             isAssistant={m.isAssistant}
             content={m.content}
             contentJson={m.contentJson}
+            viaEmail={m.viaEmail}
             attachments={m.attachments}
             messageId={m.id}
             sentAt={m.createdAt}
@@ -1199,6 +1342,12 @@ export function VisitorConversationThread({
                 <LazyBlockTicketForm
                   getAuthHeaders={getAuthHeaders}
                   askEmail={ticketFormAsksEmail}
+                  onEmailSubmitted={(email) => {
+                    // The thread now has the visitor's email: later forms
+                    // stop asking for it, so it is reported only once.
+                    setTicketFormAsksEmail(false)
+                    onEmailSubmitted?.(email)
+                  }}
                 />
               </Suspense>
             </div>
@@ -1278,10 +1427,10 @@ export function VisitorConversationThread({
           </div>
         )
       case 'assistant-activity':
-        // Quinn's live working trace (thinking → searching the knowledge base).
+        // Quackback AI's live working trace (thinking → searching the knowledge base).
         return <AssistantWorkingTrace status={row.status} />
       case 'assistant-stream':
-        // Quinn's answer as it streams, before the persisted message lands.
+        // Quackback AI's answer as it streams, before the persisted message lands.
         return <AssistantStreamingBubble text={row.text} />
 
       case 'csat':
@@ -1296,32 +1445,25 @@ export function VisitorConversationThread({
                     defaultMessage="How was your conversation?"
                   />
                 </p>
-                <div className="flex justify-center gap-1">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => submitRating(n)}
-                      // Brand colour rather than a fixed amber: the stars are
-                      // the only element in the thread that ignored the theme.
-                      className="rounded text-lg leading-none text-muted-foreground/50 transition-colors hover:text-primary-ink focus-visible:text-primary-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                      aria-label={intl.formatMessage(
-                        {
-                          id: 'widget.messenger.csat.rateAria',
-                          defaultMessage: 'Rate {n} of 5',
-                        },
-                        { n }
-                      )}
-                    >
-                      ★
-                    </button>
-                  ))}
-                </div>
+                {/* The same faces and words as the rating emails and page. */}
+                <p className="text-xs text-muted-foreground">
+                  <FormattedMessage
+                    id="widget.ratingFeedback.tap"
+                    defaultMessage="Choose a face to submit your rating."
+                  />
+                </p>
+                <CsatFacePicker onPick={submitRating} />
               </>
             ) : csatJustRated && !csatCommentDone ? (
               // Step 2: rating recorded — offer an optional comment.
               <div className="flex flex-col gap-2">
                 <p className="text-xs text-muted-foreground">
+                  <span className="mb-1 block font-medium">
+                    <span aria-hidden="true" className="me-1 text-lg">
+                      {CSAT_FACES[csatRating - 1]}
+                    </span>
+                    {intl.formatMessage(CSAT_RATING_MESSAGES[csatRating - 1]!)}
+                  </span>
                   <FormattedMessage
                     id="widget.messenger.csat.commentPrompt"
                     defaultMessage="Thanks! Anything we could improve?"
@@ -1342,7 +1484,8 @@ export function VisitorConversationThread({
                     id: 'widget.messenger.csat.commentPlaceholder',
                     defaultMessage: 'Add a comment (optional)',
                   })}
-                  className="w-full resize-none rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring/20"
+                  dir="auto"
+                  className="typed-field w-full resize-none rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring/20"
                 />
                 <button
                   type="button"
@@ -1354,6 +1497,15 @@ export function VisitorConversationThread({
                     defaultMessage="Send feedback"
                   />
                 </button>
+                {!csatComment.trim() && (
+                  <button
+                    type="button"
+                    className="self-center text-xs text-muted-foreground hover:underline"
+                    onClick={() => setCsatCommentDone(true)}
+                  >
+                    <FormattedMessage id="widget.ratingFeedback.done" defaultMessage="Done" />
+                  </button>
+                )}
               </div>
             ) : (
               // Final state: commented, or a returning already-rated visitor.
@@ -1374,7 +1526,7 @@ export function VisitorConversationThread({
       {/* Header: with the assistant enabled the thread is always fronted by its
           identity — the AI is always available, so no availability promise is
           made at any point (matching the AI-first messenger model). Without an
-          assistant, the classic live presence strip shows. */}
+          assistant, the team header shows who replies and when. */}
       {showHeader && assistant ? (
         <div className="flex items-center gap-2.5 px-4 py-2 border-b border-border/40 shrink-0">
           <Avatar src={assistant.avatarUrl} name={assistant.name} className="size-7 text-xs" />
@@ -1390,7 +1542,15 @@ export function VisitorConversationThread({
         </div>
       ) : showHeader ? (
         <div className="flex items-center px-4 py-2 border-b border-border/40 shrink-0">
-          <ConversationPresenceBadge available={available} canReplyByEmail={canEmailReply} />
+          <ConversationTeamHeader
+            team={team}
+            teamName={teamName}
+            available={available}
+            replyTime={replyTime}
+            canReplyByEmail={canEmailReply}
+            nextOpenAt={presence.nextOpenAt}
+            ringClassName="ring-card"
+          />
         </div>
       ) : null}
 
@@ -1462,7 +1622,7 @@ export function VisitorConversationThread({
                 key={a.slug}
                 type="button"
                 onClick={() => helpSearch?.onSelect(a.slug)}
-                className="flex items-center gap-1.5 rounded-md border border-border/50 bg-muted/20 px-2 py-1.5 text-left text-xs hover:bg-muted/40 transition-colors"
+                className="flex items-center gap-1.5 rounded-md border border-border/50 bg-muted/20 px-2 py-1.5 text-start text-xs hover:bg-muted/40 transition-colors"
               >
                 <BookOpenIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <span className="truncate">{a.title}</span>
@@ -1487,7 +1647,8 @@ export function VisitorConversationThread({
               />
             )}
           </p>
-          {hasBackAtTime(presence.nextOpenAt) && (
+          {/* The built-in team header already says when the team is back. */}
+          {!showHeader && hasBackAtTime(presence.nextOpenAt) && (
             <p className="mt-0.5">
               <FormattedMessage
                 id="widget.messenger.offline.backAt"
@@ -1496,6 +1657,22 @@ export function VisitorConversationThread({
               />
             </p>
           )}
+        </div>
+      )}
+
+      {loadFailed && (
+        <div role="alert" className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+          <FormattedMessage
+            id="widget.postDetail.error.somethingWrong"
+            defaultMessage="Something went wrong"
+          />
+          <button
+            type="button"
+            className="underline"
+            onClick={() => setAttempt((value) => value + 1)}
+          >
+            <FormattedMessage id="widget.tickets.blockCard.retry" defaultMessage="Try again" />
+          </button>
         </div>
       )}
 
@@ -1601,10 +1778,12 @@ export function VisitorConversationThread({
                   // re-clicking. First mount focuses only when the surface asks
                   // (a fresh "new conversation" landing).
                   key={composer.resetSignal}
+                  className="written"
                   borderless
                   minHeight="1.5rem"
                   disabled={sending}
                   placeholder={composerPlaceholder}
+                  ariaLabel={composerPlaceholder}
                   features={VISITOR_CONVERSATION_FEATURES}
                   autofocus={composer.resetSignal > 0 || autofocusComposer ? 'end' : false}
                   value={composer.resetSignal === 0 ? initialDraftDoc : undefined}
@@ -1640,7 +1819,7 @@ export function VisitorConversationThread({
             <ComposerSendButton
               draft={composerDraft}
               hasAttachments={pendingAttachments.length > 0}
-              busy={sending || uploading || composerLock.disabled}
+              busy={sending || resolvingThread || uploading || composerLock.disabled}
               onSend={() => void send()}
               label={intl.formatMessage({
                 id: 'widget.messenger.send',

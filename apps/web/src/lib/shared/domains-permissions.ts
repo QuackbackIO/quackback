@@ -97,7 +97,8 @@ export function domainUseLinks({
 }): DomainUseLinks {
   const can = (permission: string) => permissions.includes(permission)
   const links: DomainUseLinks = {}
-  if (can(EMAIL_SENDING_PERMISSION)) links.email = { to: '/admin/settings/email' }
+  if (can(EMAIL_SENDING_PERMISSION))
+    links.email = { to: '/admin/settings/email', search: { tab: 'sender' } }
   if (can(PERMISSIONS.SETTINGS_CUSTOM_DOMAIN)) {
     links.customDomain = { to: CUSTOM_DOMAINS_LINK.to, search: { ...CUSTOM_DOMAINS_LINK.search } }
   }

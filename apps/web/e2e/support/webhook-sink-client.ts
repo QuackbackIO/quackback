@@ -42,8 +42,8 @@ export const sink = {
     )
   },
 
-  /** Answer this channel with `status` (null restores 200), for retry tests. */
-  async respondWith(channel: string, status: number | null): Promise<void> {
+  /** Return a status, hold the connection open, or restore the default 200 with null. */
+  async respondWith(channel: string, status: number | 'hold' | null): Promise<void> {
     const res = await fetch(`${supportEnv().sinkControlUrl}/__sink/channels/${channel}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

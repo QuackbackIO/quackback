@@ -15,11 +15,15 @@ import {
   listPublicCategoriesFn,
   listPopularPublicArticlesFn,
 } from '@/lib/server/functions/help-center'
-import { HC_LOCALE_COOKIE, resolveHcLandingLocale } from '@/lib/shared/help-center-url'
+import {
+  HC_LOCALE_COOKIE,
+  openHelpCenterLocales,
+  resolveHcLandingLocale,
+} from '@/lib/shared/help-center-url'
 import type { HelpCenterConfig } from '@/lib/shared/types/settings'
 import { landingCopy } from '@/components/help-center/help-center-landing-copy'
 import { useHelpCenterLandingCopy } from '@/components/help-center/use-help-center-landing-copy'
-import { resolvePortalOgImageUrl } from '@/lib/shared/portal-og-image'
+import { portalOgImageMeta, resolvePortalOgImageUrl } from '@/lib/shared/portal-og-image'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
 
 /**
@@ -43,14 +47,18 @@ const landingRequestContext = createIsomorphicFn()
   })
 
 /** Only meaningful during SSR (browser-detect needs the real request headers/cookies). */
-function landingLocaleRedirectTarget(helpCenterConfig?: HelpCenterConfig): string | null {
-  const additional = helpCenterConfig?.locales?.additional ?? []
+function landingLocaleRedirectTarget(
+  helpCenterConfig?: HelpCenterConfig,
+  chosenLocale?: string
+): string | null {
+  const additional = openHelpCenterLocales(helpCenterConfig?.locales)
   if (additional.length === 0) return null
   const req = landingRequestContext()
   if (!req) return null
   const cookieMatch = new RegExp(`${HC_LOCALE_COOKIE}=([^;]+)`).exec(req.cookieHeader)
   return resolveHcLandingLocale({
     cookieLocale: cookieMatch?.[1] ?? null,
+    chosenLocale,
     acceptLanguage: req.acceptLanguage,
     enabledAdditionalLocales: additional,
     defaultLocale: helpCenterConfig?.locales?.default ?? 'en',
@@ -61,7 +69,7 @@ export const Route = createFileRoute('/_portal/hc/')({
   beforeLoad: async ({ context }) => {
     const { settings } = context
     const helpCenterConfig = settings?.helpCenterConfig as HelpCenterConfig | undefined
-    const target = landingLocaleRedirectTarget(helpCenterConfig)
+    const target = landingLocaleRedirectTarget(helpCenterConfig, context.chosenLocale)
     if (target) throw redirect({ to: `/hc/${target}` as '/', replace: true })
   },
   loader: async ({ context }) => {
@@ -103,7 +111,7 @@ export const Route = createFileRoute('/_portal/hc/')({
         { name: 'description', content: description },
         { property: 'og:title', content: pageTitle },
         { property: 'og:description', content: description },
-        { property: 'og:image', content: logoUrl },
+        ...portalOgImageMeta(logoUrl, matches),
         { name: 'twitter:title', content: pageTitle },
         { name: 'twitter:description', content: description },
       ],

@@ -7,6 +7,7 @@
  * while the workflow_runs / workflow_run_events writes stay real. Runs inside the
  * fixture rollback.
  */
+import { randomUUID } from 'node:crypto'
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import {
   createId,
@@ -28,9 +29,10 @@ import {
   and,
   sql,
 } from '@/lib/server/db'
-import type { ConditionContext } from '../condition.evaluator'
-import type { WorkflowGraph } from '../graph'
+import type { ConditionContext } from '@/lib/shared/workflows/condition.evaluator'
+import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 import { makeConditionContext } from './workflow-test-utils'
+import { claimedDispatch } from './dispatch-fixture'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -102,7 +104,13 @@ import {
   updateWorkflow,
   softDeleteWorkflow,
 } from '../workflow.service'
-import { runWorkflow, resumeWorkflowRun, interruptWaitingRuns } from '../workflow.engine'
+import {
+  planWorkflow,
+  runWorkflow,
+  resumeWorkflowRun,
+  interruptWaitingRuns,
+  resumeRunWaitingOnRating,
+} from '../workflow.engine'
 import { workflowWaitJobId } from '../workflow-wait-queue'
 import { resolveConditionContext } from '../condition.context'
 import { resolveWorkflowVariables } from '../workflow-variables'
@@ -163,6 +171,135 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('rolls back a stale worker’s run and timeline when another worker owns the lease', async () => {
+    const read = await claimedDispatch()
+    const conversationId = await seedConversation()
+    const wf = await createWorkflow({
+      name: 'Close',
+      class: 'background',
+      triggerType: 'conversation.created',
+      graph: {
+        nodes: [
+          { id: 't', type: 'trigger' },
+          { id: 'act', type: 'action', action: { type: 'close' } },
+        ],
+        edges: [{ from: 't', to: 'act' }],
+      },
+    })
+
+    await expect(
+      runWorkflow(wf, ctx(), { conversationId, progress: await read(randomUUID()) })
+    ).rejects.toThrow('lease lost')
+    expect(
+      await testDb.select().from(workflowRuns).where(eq(workflowRuns.workflowId, wf.id))
+    ).toEqual([])
+    expect(
+      await testDb.select().from(workflowRunEvents).where(eq(workflowRunEvents.workflowId, wf.id))
+    ).toEqual([])
+    expect(applyAction).not.toHaveBeenCalled()
+    const retry = await read()
+    expect(retry.pending([wf])).toEqual([wf])
+    const run = await runWorkflow(wf, ctx(), { conversationId, progress: retry })
+    expect(run?.state).toBe('done')
+    expect(applyAction).toHaveBeenCalledTimes(1)
+    expect((await read()).pending([wf])).toEqual([])
+  })
+
+  it('keeps a rolled-back background start eligible when a sibling commits later', async () => {
+    const read = await claimedDispatch()
+    const progress = await read()
+    const rule = (name: string) =>
+      createWorkflow({
+        name,
+        class: 'background',
+        triggerType: 'conversation.created',
+        graph: {
+          nodes: [
+            { id: 't', type: 'trigger' },
+            { id: 'act', type: 'action', action: { type: 'close' } },
+          ],
+          edges: [{ from: 't', to: 'act' }],
+        },
+      })
+    const first = await rule('First')
+    const second = await rule('Second')
+    progress.selectBackground([first, second])
+    await expect(
+      testDb.transaction(async (tx) => {
+        await progress.recordStart(tx, first)
+        throw new Error('timeline unavailable')
+      })
+    ).rejects.toThrow('timeline unavailable')
+    await testDb.transaction((tx) => progress.recordStart(tx, second))
+    expect((await read()).pending([first, second])).toEqual([first])
+  })
+
+  it('replays the original branch only for the same revision and keeps customer text out of the receipt', async () => {
+    const read = await claimedDispatch()
+    const progress = await read()
+    const sibling = await createWorkflow({
+      name: 'Notify the right team',
+      class: 'background',
+      triggerType: 'conversation.created',
+      graph: {
+        nodes: [
+          { id: 't', type: 'trigger' },
+          {
+            id: 'b',
+            type: 'branch',
+            branches: [
+              {
+                key: 'urgent',
+                condition: { field: 'conversation.priority', op: 'eq', value: 'urgent' },
+              },
+              {
+                key: 'normal',
+                condition: { field: 'conversation.priority', op: 'eq', value: 'none' },
+              },
+            ],
+          },
+          { id: 'call', type: 'action', action: { type: 'add_note', body: 'Call the customer' } },
+          { id: 'log', type: 'action', action: { type: 'add_note', body: 'Schedule a check-in' } },
+        ],
+        edges: [
+          { from: 't', to: 'b' },
+          { from: 'b', to: 'call', branch: 'urgent' },
+          { from: 'b', to: 'log', branch: 'normal' },
+        ],
+      },
+    })
+    const first = await createWorkflow({
+      name: 'Escalate',
+      class: 'background',
+      triggerType: 'conversation.created',
+      graph: {
+        nodes: [
+          { id: 't', type: 'trigger' },
+          { id: 'p', type: 'action', action: { type: 'set_priority', priority: 'urgent' } },
+        ],
+        edges: [{ from: 't', to: 'p' }],
+      },
+    })
+    const before = planWorkflow(sibling, ctx(), progress)
+    expect(before?.actions).toEqual([{ type: 'add_note', body: 'Schedule a check-in' }])
+    progress.selectBackground([first, sibling])
+    await testDb.transaction((tx) => progress.recordStart(tx, first))
+
+    const retry = await read()
+    expect(retry.previous.remaining).toEqual({
+      [sibling.id]: { revision: sibling.updatedAt.getTime(), choices: [false, true] },
+    })
+    const edited = { ...sibling, updatedAt: new Date(sibling.updatedAt.getTime() + 1) }
+    expect(retry.pending([first, edited])).toEqual([])
+    expect(retry.pending([first, sibling])).toEqual([sibling])
+    const changed = ctx()
+    changed.conversation.priority = 'urgent'
+    expect(planWorkflow(sibling, changed, retry)).toEqual(before)
+    expect(planWorkflow(sibling, changed)?.actions).toEqual([
+      { type: 'add_note', body: 'Call the customer' },
+    ])
+  })
 
   it('runs each planned action in order and records a completed run + timeline', async () => {
     const conversationId = await seedConversation()
@@ -560,7 +697,7 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
     expect(new Date(resumedAt!).getTime()).toBeGreaterThanOrEqual(before - 1000)
   })
 
-  it('reverts the claim and rethrows when a resume fails post-claim, so a retry can claim again', async () => {
+  async function parkBeforeClose() {
     const conversationId = await seedConversation()
     const wf = await createWorkflow({
       name: 'wait then close',
@@ -581,21 +718,57 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
     await setWorkflowStatus(wf.id, 'live')
     const waiting = await runWorkflow(wf, ctx(), { conversationId })
     expect(waiting?.state).toBe('waiting')
+    return { conversationId, wf, run: waiting! }
+  }
 
-    // A transient failure after the claim (e.g. a DB blip loading the context)
-    // must propagate so the queue retries the job — and the claim must be
-    // reverted, or the retry's waiting -> running update would match zero rows
-    // and silently strand the run in 'running'.
+  it('leaves the wait untouched on a failed lookup so a retry can still claim it', async () => {
+    const { run } = await parkBeforeClose()
     vi.mocked(resolveConditionContext).mockRejectedValueOnce(new Error('transient blip'))
-    await expect(resumeWorkflowRun(waiting!.id)).rejects.toThrow('transient blip')
+    await expect(resumeWorkflowRun(run.id)).rejects.toThrow('transient blip')
 
-    const [row] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, waiting!.id))
-    expect(row.state).toBe('waiting') // claim reverted, not stuck 'running'
-
-    // The retry finds the run claimable and completes it.
-    const resumed = await resumeWorkflowRun(waiting!.id)
+    const [row] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+    expect(row.state).toBe('waiting')
+    expect(row.cursor).toEqual(run.cursor)
+    const resumed = await resumeWorkflowRun(run.id)
     expect(resumed?.state).toBe('done')
     expect(applyAction).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips an action if a teammate pauses the workflow during preparation', async () => {
+    const { wf, run } = await parkBeforeClose()
+    vi.mocked(resolveConditionContext).mockImplementationOnce(async () => {
+      await setWorkflowStatus(wf.id, 'paused')
+      return ctx()
+    })
+
+    expect((await resumeWorkflowRun(run.id))?.state).toBe('interrupted')
+    expect(applyAction).not.toHaveBeenCalled()
+  })
+
+  it('does not consume the next wait if another worker advances during preparation', async () => {
+    const { run } = await parkBeforeClose()
+    const next = { ...run.cursor, waitSeq: 2 }
+    vi.mocked(resolveConditionContext).mockImplementationOnce(async () => {
+      await testDb.update(workflowRuns).set({ cursor: next }).where(eq(workflowRuns.id, run.id))
+      return ctx()
+    })
+
+    // Callers without a sequence must still target only the cursor they observed.
+    expect(await resumeWorkflowRun(run.id)).toBeNull()
+    expect(applyAction).not.toHaveBeenCalled()
+    const [row] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+    expect(row).toMatchObject({ state: 'waiting', cursor: next })
+  })
+
+  it('lets a visitor cancel a timer during preparation', async () => {
+    const { conversationId, run } = await parkBeforeClose()
+    vi.mocked(resolveConditionContext).mockImplementationOnce(async () => {
+      await interruptWaitingRuns(conversationId)
+      return ctx()
+    })
+
+    expect(await resumeWorkflowRun(run.id)).toBeNull()
+    expect(applyAction).not.toHaveBeenCalled()
   })
 
   it('is a silent no-op (no run, no dispatch) when the entry gate matches nothing', async () => {
@@ -1113,6 +1286,187 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
     })
   })
 
+  describe('a request_csat step on a close the closing message already asked', () => {
+    /** Branches on the rating: 2 takes the low path, 5 the high one. */
+    function branchingGraph(): WorkflowGraph {
+      return {
+        nodes: [
+          { id: 't', type: 'trigger' },
+          {
+            id: 'csat',
+            type: 'request_csat',
+            body: { type: 'doc', content: [{ type: 'text', text: 'How did we do?' }] },
+            allowTypingInterrupt: false,
+          },
+          { id: 'low', type: 'action', action: { type: 'set_priority', priority: 'urgent' } },
+          { id: 'high', type: 'action', action: { type: 'close' } },
+        ],
+        edges: [
+          { from: 't', to: 'csat' },
+          { from: 'csat', to: 'low', branch: '2' },
+          { from: 'csat', to: 'high', branch: '5' },
+        ],
+      }
+    }
+
+    /** The ask lost to the closing message: the executor posted nothing. */
+    function askDeclined() {
+      applyAction.mockResolvedValueOnce({
+        label: 'csat skipped — already asked, or the conversation is open',
+        blockSkipped: true,
+      })
+    }
+
+    async function closedConversation(rating: number | null = null): Promise<ConversationId> {
+      const conversationId = await seedConversation()
+      await testDb
+        .update(conversations)
+        .set({
+          status: 'closed',
+          resolvedAt: new Date(),
+          csatRating: rating,
+          csatSubmittedAt: rating === null ? null : new Date(),
+        })
+        .where(eq(conversations.id, conversationId))
+      return conversationId
+    }
+
+    async function liveWorkflow() {
+      const wf = await createWorkflow({
+        name: 'Ask for a rating',
+        class: 'customer_facing',
+        triggerType: 'conversation.status_changed',
+        graph: branchingGraph(),
+      })
+      await setWorkflowStatus(wf.id, 'live')
+      return wf
+    }
+
+    it('waits without asking, then the rating from the closing message (2) takes the low branch', async () => {
+      askDeclined()
+      const conversationId = await closedConversation()
+      const wf = await liveWorkflow()
+
+      const run = await runWorkflow(wf, ctx('closed'), { conversationId })
+      expect(run?.state).toBe('waiting')
+      // Waiting on the close's rating, with no block of its own to answer.
+      expect(run?.cursor).toMatchObject({
+        waitKind: 'input',
+        blockKind: 'csat',
+        blockMessageId: '',
+        watchesRating: true,
+      })
+      expect(applyAction).toHaveBeenCalledTimes(1)
+      applyAction.mockClear()
+
+      // The customer rates 2 from the closing message's links.
+      await testDb
+        .update(conversations)
+        .set({ csatRating: 2, csatSubmittedAt: new Date() })
+        .where(eq(conversations.id, conversationId))
+      const resumed = await resumeRunWaitingOnRating(conversationId, {
+        rating: 2,
+        submittedAt: new Date(),
+      })
+      expect(resumed?.state).toBe('done')
+      expect(applyAction.mock.calls.map((c) => c[0])).toEqual([
+        { type: 'record_csat', rating: 2 },
+        { type: 'set_priority', priority: 'urgent' },
+      ])
+    })
+
+    it('continues at once down the matching branch when a rating is already on file', async () => {
+      askDeclined()
+      const conversationId = await closedConversation(5)
+      const wf = await liveWorkflow()
+
+      const run = await runWorkflow(wf, ctx('closed'), { conversationId })
+      expect(run?.state).toBe('done')
+      expect(applyAction.mock.calls.slice(1).map((c) => c[0])).toEqual([
+        { type: 'record_csat', rating: 5 },
+        { type: 'close' },
+      ])
+    })
+
+    it('gives up after the same timeout as its own ask, taking no branch', async () => {
+      getWorkflowAbandonedAutoCloseSettings.mockResolvedValueOnce({
+        enabled: true,
+        waitMinutes: 5,
+        keepIfEmailCaptured: true,
+      })
+      askDeclined()
+      const conversationId = await closedConversation()
+      const wf = await liveWorkflow()
+
+      const run = await runWorkflow(wf, ctx('closed'), { conversationId })
+      expect(run?.state).toBe('waiting')
+      const expiresAt = (run?.cursor as { expiresAt?: string | null }).expiresAt
+      expect(expiresAt).toBeTruthy()
+      // Five minutes, as for an ask the step posted itself.
+      expect(new Date(expiresAt!).getTime() - Date.now()).toBeGreaterThan(4 * 60_000)
+      applyAction.mockClear()
+
+      const { sweepExpiredInputWaits } = await import('../workflow-sweep')
+      expect(await sweepExpiredInputWaits(new Date(Date.now() + 10 * 60_000))).toBe(1)
+      const [after] = await testDb
+        .select({ state: workflowRuns.state })
+        .from(workflowRuns)
+        .where(eq(workflowRuns.id, run!.id))
+      expect(after?.state).toBe('interrupted')
+      expect(applyAction).not.toHaveBeenCalled()
+      // A rating after the timeout drives nothing.
+      expect(
+        await resumeRunWaitingOnRating(conversationId, { rating: 2, submittedAt: new Date() })
+      ).toBeNull()
+    })
+
+    it('a rating that lands while the step is deciding is not missed', async () => {
+      const conversationId = await closedConversation()
+      // The rating commits between the declined ask and the park.
+      applyAction.mockImplementationOnce(async () => {
+        await testDb
+          .update(conversations)
+          .set({ csatRating: 2, csatSubmittedAt: new Date(Date.now() - 60_000) })
+          .where(eq(conversations.id, conversationId))
+        return { label: 'csat skipped', blockSkipped: true }
+      })
+      const wf = await liveWorkflow()
+      const run = await runWorkflow(wf, ctx('closed'), { conversationId })
+      expect(run?.state).toBe('done')
+      expect(applyAction.mock.calls.at(-1)?.[0]).toEqual({
+        type: 'set_priority',
+        priority: 'urgent',
+      })
+    })
+
+    it('a rating from the link in its own rating email resumes a step that did ask', async () => {
+      applyAction.mockResolvedValueOnce({ label: 'sent csat block', blockMessageId: 'msg_csat' })
+      const conversationId = await closedConversation()
+      const wf = await liveWorkflow()
+      const run = await runWorkflow(wf, ctx('closed'), { conversationId })
+      expect(run?.state).toBe('waiting')
+      applyAction.mockClear()
+
+      // A rating from before the ask is not an answer to it.
+      expect(
+        await resumeRunWaitingOnRating(conversationId, {
+          rating: 5,
+          submittedAt: new Date(Date.now() - 60 * 60_000),
+        })
+      ).toBeNull()
+
+      const resumed = await resumeRunWaitingOnRating(conversationId, {
+        rating: 5,
+        submittedAt: new Date(Date.now() + 1_000),
+      })
+      expect(resumed?.state).toBe('done')
+      expect(applyAction.mock.calls.map((c) => c[0])).toEqual([
+        { type: 'record_csat', rating: 5 },
+        { type: 'close' },
+      ])
+    })
+  })
+
   describe('conversational block layer (Phase C, slice C-1)', () => {
     /** A graph with one interactive reply_buttons node, matching graph.test.ts's
      *  fixture: two labeled branches, keyed by the button's own key. */
@@ -1140,6 +1494,67 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
         ],
       } as WorkflowGraph
     }
+
+    it('can start on retry when preparing the first customer message fails', async () => {
+      const conversationId = await seedConversation()
+      const wf = await createWorkflow({
+        name: 'Send welcome',
+        class: 'customer_facing',
+        triggerType: 'conversation.created',
+        graph: buttonsGraph(),
+      })
+      const read = await claimedDispatch()
+      const first = await read()
+      first.pending([wf])
+      vi.mocked(resolveWorkflowVariables).mockRejectedValueOnce(new Error('cannot load greeting'))
+      await expect(runWorkflow(wf, ctx(), { conversationId, progress: first })).rejects.toThrow(
+        'cannot load greeting'
+      )
+      expect(applyAction).not.toHaveBeenCalled()
+      const retry = await read()
+      expect(retry.pending([wf])).toEqual([wf])
+      expect(
+        await testDb.select().from(workflowRuns).where(eq(workflowRuns.workflowId, wf.id))
+      ).toEqual([])
+      applyAction.mockResolvedValueOnce({
+        label: 'sent question',
+        blockMessageId: 'conversation_message_welcome',
+      })
+      expect((await runWorkflow(wf, ctx(), { conversationId, progress: retry }))?.state).toBe(
+        'waiting'
+      )
+      expect(applyAction).toHaveBeenCalledTimes(1)
+      expect((await read()).pending([wf])).toEqual([])
+    })
+
+    it('does not replay a sent question if reading settings fails before the input wait is saved', async () => {
+      const conversationId = await seedConversation()
+      const graph = buttonsGraph()
+      graph.nodes.push({ id: 'w', type: 'wait', seconds: 60 })
+      graph.edges = [{ from: 't', to: 'w' }, { from: 'w', to: 'b' }, ...graph.edges.slice(1)]
+      const wf = await createWorkflow({
+        name: 'Ask after a delay',
+        class: 'customer_facing',
+        triggerType: 'conversation.created',
+        graph,
+      })
+      await setWorkflowStatus(wf.id, 'live')
+      const waiting = await runWorkflow(wf, ctx(), { conversationId })
+      expect(waiting?.state).toBe('waiting')
+      applyAction.mockResolvedValueOnce({
+        label: 'sent buttons block',
+        blockMessageId: 'conversation_message_block1',
+      })
+      getWorkflowAbandonedAutoCloseSettings.mockRejectedValueOnce(new Error('read failed'))
+      expect((await resumeWorkflowRun(waiting!.id))?.state).toBe('interrupted')
+      expect(await resumeWorkflowRun(waiting!.id)).toBeNull()
+      expect(applyAction).toHaveBeenCalledTimes(1)
+      const events = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, waiting!.id))
+      expect(events.map((e) => e.kind)).toContain('resume_failed_after_side_effects')
+    })
 
     it('parks at an interactive block with an InputWaitCursor and schedules NO durable timer', async () => {
       applyAction.mockResolvedValueOnce({
@@ -1221,6 +1636,37 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       // 15 minutes after park time, park time bounded by [before, after].
       expect(expiresAtMs).toBeGreaterThanOrEqual(before + 15 * 60_000)
       expect(expiresAtMs).toBeLessThanOrEqual(after + 15 * 60_000)
+    })
+
+    it('records no checkpoint until the answer is ready to apply', async () => {
+      const read = await claimedDispatch()
+      applyAction.mockResolvedValueOnce({
+        label: 'sent buttons',
+        blockMessageId: 'conversation_message_question',
+      })
+      const conversationId = await seedConversation()
+      const wf = await createWorkflow({
+        name: 'Ask yes/no',
+        class: 'customer_facing',
+        triggerType: 'conversation.created',
+        graph: buttonsGraph(),
+      })
+      await setWorkflowStatus(wf.id, 'live')
+      const waiting = await runWorkflow(wf, ctx(), { conversationId })
+      const answer = {
+        blockAnswer: { kind: 'buttons' as const, buttonKey: 'yes' },
+        expectedWaitSeq: 1,
+      }
+      vi.mocked(resolveConditionContext).mockRejectedValueOnce(new Error('context unavailable'))
+
+      await expect(
+        resumeWorkflowRun(waiting!.id, { ...answer, progress: await read() })
+      ).rejects.toThrow('context unavailable')
+      const retry = await read()
+      expect(retry.previous.wait).toBeUndefined()
+      const done = await resumeWorkflowRun(waiting!.id, { ...answer, progress: retry })
+      expect(done?.state).toBe('done')
+      expect((await read()).previous.wait).toBe(waiting!.id)
     })
 
     it('resumes at the interactive node itself with a matching blockAnswer and routes by buttonKey', async () => {
@@ -1476,6 +1922,46 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
         ],
       } as WorkflowGraph
     }
+
+    it.each([false, true])(
+      'does not repeat a step after an assistant handoff (immediate: %s)',
+      async (immediate) => {
+        const graph = assistantGraph()
+        graph.nodes.push({ id: 'before', type: 'action', action: { type: 'close' } })
+        graph.edges[0] = { from: 't', to: 'before' }
+        graph.edges.push({ from: 'before', to: 'la' }, { from: 'a_escalated', to: 'before' })
+        const conversationId = await seedConversation()
+        const wf = await createWorkflow({
+          name: 'Route the escalation',
+          class: 'customer_facing',
+          triggerType: 'conversation.created',
+          graph,
+        })
+        await setWorkflowStatus(wf.id, 'live')
+        applyAction.mockResolvedValueOnce({ label: 'closed' }).mockResolvedValueOnce({
+          label: 'assistant',
+          assistantDeclined: immediate,
+        })
+        const run = await runWorkflow(wf, ctx(), { conversationId })
+        if (!immediate) {
+          expect(run?.cursor).toMatchObject({
+            waitKind: 'assistant',
+            visitedNodeIds: ['t', 'before'],
+          })
+          await resumeWorkflowRun(run!.id, { assistantOutcome: 'escalated', expectedWaitSeq: 1 })
+        }
+        expect(applyAction.mock.calls.map(([action]) => action.type)).toEqual([
+          'close',
+          'let_assistant_answer',
+          'set_priority',
+        ])
+        const [settled] = await testDb
+          .select()
+          .from(workflowRuns)
+          .where(eq(workflowRuns.id, run!.id))
+        expect(settled.state).toBe('done')
+      }
+    )
 
     it('parks with an assistant WaitCursor and schedules NO durable timer', async () => {
       applyAction.mockResolvedValueOnce({ label: 'handed to assistant' })

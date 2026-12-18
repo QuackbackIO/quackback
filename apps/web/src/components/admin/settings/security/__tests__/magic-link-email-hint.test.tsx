@@ -3,8 +3,9 @@
  * The "Email magic link" row explains how to enable it when no email
  * provider is configured. It must name every supported sending provider.
  */
+import { renderInEnglish } from '@/test/english-intl'
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SignInProvidersTab } from '../sign-in-providers-tab'
 import type { AuthConfig } from '@/lib/shared/types/settings'
@@ -16,6 +17,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 vi.mock('@/lib/server/functions/settings', () => ({
   updateAuthConfigFn: vi.fn(),
+  fetchAuthConfigFn: vi.fn(),
   updatePortalConfigFn: vi.fn(),
 }))
 
@@ -38,10 +40,10 @@ function renderTab(
 ) {
   const qc = new QueryClient()
   qc.setQueryData(['settings', 'identityProviders'], sso.providers)
-  return render(
+  qc.setQueryData(['settings', 'authConfig'], teamAuth)
+  return renderInEnglish(
     <QueryClientProvider client={qc}>
       <SignInProvidersTab
-        initialTeamAuthConfig={teamAuth}
         credentialStatus={{ _emailConfigured: emailConfigured }}
         customOidcProviderTier={false}
         ssoLive={sso.live}

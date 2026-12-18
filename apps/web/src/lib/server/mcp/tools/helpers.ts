@@ -21,6 +21,11 @@ import { resolveActorPermissions } from '@/lib/server/policy/permissions'
 import type { PermissionKey } from '@/lib/shared/permissions'
 import { principalIdsOnTeam } from '@/lib/server/domains/principals/principal-standing'
 import { logger } from '@/lib/server/logger'
+import {
+  ownerAttachmentsForApi,
+  type AttachmentOwner,
+} from '@/lib/server/domains/files/files.links'
+import type { AttachmentSender } from '@/lib/server/domains/files/files.service'
 import type { McpAuthContext, McpScope } from '../types'
 import {
   UNTRUSTED_TOOL_FIELDS,
@@ -30,7 +35,7 @@ import {
   type UntrustedSpec,
 } from '../untrusted'
 import { recordMcpToolCall, type McpToolErrorCode } from '../tool-call-audit'
-import { TOOL_SCOPES, declaredToolScopes } from '../required-scope'
+import { TOOL_SCOPES, acceptedToolScopes, declaredToolScopes } from '../required-scope'
 import { TOOL_OUTPUT_SCHEMAS } from './output-schemas'
 
 const log = logger.child({ component: 'mcp-tools' })
@@ -122,10 +127,17 @@ export function decodeSearchCursor(cursor?: string): { entity: string; value: nu
 
 /** Return an error if the token is missing a required scope. */
 export function requireScope(auth: McpAuthContext, scope: McpScope): CallToolResult | null {
-  if (hasApiScope(auth.scopes, scope)) return null
+  return requireAnyScope(auth, [scope])
+}
+
+/** Return an error if the token holds none of the scopes that admit a call. */
+function requireAnyScope(auth: McpAuthContext, scopes: readonly McpScope[]): CallToolResult | null {
+  if (scopes.some((scope) => hasApiScope(auth.scopes, scope))) return null
   return {
     isError: true,
-    content: [{ type: 'text', text: `Error: Insufficient scope. Required: ${scope}` }],
+    content: [
+      { type: 'text', text: `Error: Insufficient scope. Required: ${scopes.join(' or ')}` },
+    ],
   }
 }
 
@@ -337,7 +349,7 @@ async function runGuardedTool<TArgs>(
     if (denied) return { result: denied, errorCode: 'FEATURE_DISABLED' }
   }
   if (def.scope) {
-    const denied = requireScope(auth, def.scope)
+    const denied = requireAnyScope(auth, acceptedToolScopes(def.name))
     if (denied) return { result: denied, errorCode: 'INSUFFICIENT_SCOPE' }
   }
   if (def.teamOnly) {
@@ -379,6 +391,40 @@ export function attachmentsFromFileIds(
 ): ConversationAttachment[] | undefined {
   if (!fileIds || fileIds.length === 0) return undefined
   return fileIds.map((fileId) => ({ fileId })) as ConversationAttachment[]
+}
+
+/**
+ * Who attaches the files a post or comment tool was called with: the caller.
+ * A teammate may attach any staged file, as in the app; anyone else only
+ * their own uploads.
+ */
+export function mcpAttachmentSender(auth: McpAuthContext): AttachmentSender {
+  return { principalId: auth.principalId, canAttachAnyFile: isTeamMember(auth.role) }
+}
+
+/**
+ * The files a post or comment tool's result names: ids and stable links, the
+ * same link the REST API returns. Never a file name (it may be a customer's
+ * text) and never where the file is stored.
+ */
+export function attachedFiles(
+  owner: AttachmentOwner,
+  stored: readonly ConversationAttachment[] | null | undefined
+): Array<{ fileId: string; url: string }> {
+  return ownerAttachmentsForApi(owner, stored).map(({ fileId, url }) => ({ fileId, url }))
+}
+
+/**
+ * The files a post or comment carries, as a read names them: what each is and
+ * its stable link. Not its name, which is its uploader's text.
+ */
+export function readableFiles(
+  owner: AttachmentOwner,
+  stored: readonly ConversationAttachment[] | null | undefined
+): Array<{ fileId: string; url: string; contentType: string; size: number; family: string }> {
+  return ownerAttachmentsForApi(owner, stored).map(
+    ({ fileId, url, contentType, size, family }) => ({ fileId, url, contentType, size, family })
+  )
 }
 
 // ============================================================================
@@ -475,10 +521,19 @@ export async function articleResult(article: {
   notHelpfulCount: number
   createdAt: Date
   updatedAt: Date
+  /** The language the text is in, and, for a read in one language, what was asked. */
+  locale?: string
+  requestedLocale?: string
+  fallback?: boolean
+  translations?: unknown[]
 }): Promise<CallToolResult> {
   return withAuthorFacts(
     jsonResult({
       id: article.id,
+      ...(article.locale !== undefined ? { locale: article.locale } : {}),
+      ...(article.requestedLocale !== undefined
+        ? { requestedLocale: article.requestedLocale, fallback: article.fallback ?? false }
+        : {}),
       slug: article.slug,
       title: article.title,
       content: contentJsonToMarkdown(article.contentJson, article.content),
@@ -492,6 +547,7 @@ export async function articleResult(article: {
       notHelpfulCount: article.notHelpfulCount,
       createdAt: article.createdAt,
       updatedAt: article.updatedAt,
+      ...(article.translations !== undefined ? { translations: article.translations } : {}),
     }),
     [['author', article.author?.id]]
   )

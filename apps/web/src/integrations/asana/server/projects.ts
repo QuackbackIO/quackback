@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from '@/lib/shared/errors'
+import { ServiceUnavailableError, withRefusalValues } from '@/lib/shared/errors'
 /**
  * Asana project listing via REST API.
  */
@@ -23,9 +23,12 @@ export async function listAsanaProjects(
   })
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list Asana projects: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list Asana projects: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 

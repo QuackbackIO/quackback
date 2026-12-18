@@ -24,6 +24,7 @@ import type { ConversationAuthorDTO } from '@/lib/shared/conversation/types'
 import { rememberTestOwner } from '@/lib/server/test-data'
 import { supportContactName, supportTeamName } from '@/lib/shared/support-contact-name'
 import { displayAssistantName } from '@/lib/shared/assistant/config'
+import { isRemovedTeammate } from '@/lib/shared/roles'
 
 /**
  * Display URL: the public URL of an uploaded key, else an OAuth/external URL.
@@ -59,6 +60,9 @@ type AuthorRow = {
   userImage: string | null
   userImageKey: string | null
   serviceMetadata: ServiceMetadata | null
+  /** The principal's own kind and tier, which a key's creator overlay leaves as they are. */
+  type: string
+  role: string
   /** Set by showPersonalKeysAsCreator when the row now shows the key's creator. */
   shownAsCreator?: boolean
 }
@@ -129,6 +133,8 @@ async function selectAuthorRows(
       userImageKey: user.imageKey,
       testOwnerPrincipalId: principal.testOwnerPrincipalId,
       serviceMetadata: principal.serviceMetadata,
+      type: principal.type,
+      role: principal.role,
     })
     .from(principal)
     .leftJoin(user, eq(user.id, principal.userId))
@@ -253,17 +259,34 @@ export async function loadAuthors(
   ids: ReadonlyArray<PrincipalId | null | undefined>,
   opts?: { preferAccountName?: boolean; forCustomer?: boolean }
 ): Promise<Map<PrincipalId, ConversationAuthorDTO>> {
-  const map = new Map<PrincipalId, ConversationAuthorDTO>()
+  return (await loadAuthorsWithRemovedTeammates(ids, opts)).authors
+}
+
+/**
+ * `loadAuthors`, plus which of the ids are removed teammates who own nothing
+ * for current work (`isRemovedTeammate`), from the same read.
+ */
+export async function loadAuthorsWithRemovedTeammates(
+  ids: ReadonlyArray<PrincipalId | null | undefined>,
+  opts?: { preferAccountName?: boolean; forCustomer?: boolean }
+): Promise<{
+  authors: Map<PrincipalId, ConversationAuthorDTO>
+  removedTeammates: Set<PrincipalId>
+}> {
+  const authors = new Map<PrincipalId, ConversationAuthorDTO>()
   const rows = await selectAuthorRows(ids)
+  const removedTeammates = new Set(
+    rows.filter((row) => isRemovedTeammate(row)).map((row) => row.id)
+  )
   if (opts?.preferAccountName !== true && opts?.forCustomer === true) {
     const teamName = await teamNameFor(rows)
-    for (const row of rows) map.set(row.id, customerAuthorFromRow(row, teamName).author)
-    return map
+    for (const row of rows) authors.set(row.id, customerAuthorFromRow(row, teamName).author)
+    return { authors, removedTeammates }
   }
   for (const row of rows) {
-    map.set(row.id, authorFromRow(row, opts?.preferAccountName === true))
+    authors.set(row.id, authorFromRow(row, opts?.preferAccountName === true))
   }
-  return map
+  return { authors, removedTeammates }
 }
 
 /**

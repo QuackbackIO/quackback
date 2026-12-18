@@ -124,6 +124,26 @@ describe('NotificationMatrixForm', () => {
     expect(screen.getByLabelText('Ticket assigned - Email')).toBeTruthy()
   })
 
+  it('offers no email switch for the notifications that only ring the bell', async () => {
+    render(<NotificationMatrixForm surface="admin" initialPreferences={preferences} />)
+    const user = userEvent.setup()
+    // Post assigned sits on the Feedback tab, the rest on Support.
+    expect(await screen.findByLabelText('Post assigned - In-app')).toBeTruthy()
+    expect(screen.queryByLabelText('Post assigned - Email')).toBeNull()
+    await user.click(screen.getByRole('tab', { name: 'Support' }))
+    for (const label of [
+      'AI handed off to you',
+      'Ticket internal notes',
+      'Linked issue updates',
+      'Sending domain verified',
+    ]) {
+      expect(await screen.findByLabelText(`${label} - In-app`)).toBeTruthy()
+      expect(screen.queryByLabelText(`${label} - Email`)).toBeNull()
+    }
+    // A type that does send email keeps its email switch.
+    expect(screen.getByLabelText('Sending domain needs attention - Email')).toBeTruthy()
+  })
+
   it('offers a customer no in-app switch for the ticket receipt, which is email only', async () => {
     render(<NotificationMatrixForm surface="portal" initialPreferences={preferences} />)
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Support' }))

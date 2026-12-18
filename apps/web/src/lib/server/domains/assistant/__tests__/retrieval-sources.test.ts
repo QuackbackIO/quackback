@@ -72,6 +72,12 @@ vi.mock('../web-sources-retrieval', () => ({
   },
 }))
 
+// The help center's main language: citation links must open in it.
+const helpCenter = vi.hoisted(() => ({ main: 'de' }))
+vi.mock('@/lib/server/domains/settings/settings.service', () => ({
+  getHelpCenterMainLanguage: async () => helpCenter.main,
+}))
+
 // The member-scoped workspace conversation source; records what it was built with.
 const mockWorkspaceConversationSource = vi.fn()
 vi.mock('../workspace-retrieval', () => ({
@@ -87,7 +93,7 @@ import {
   resolveAssistantKnowledgeSnapshot,
   describeEnabledKnowledgeSources,
   kbKnowledgeSource,
-  KNOWLEDGE_SNIPPET_CHARS,
+  KNOWLEDGE_PASSAGE_CHARS,
 } from '../retrieval-sources'
 import { DEFAULT_ASSISTANT_CONFIG } from '@/lib/shared/assistant/config'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -186,13 +192,16 @@ describe('kbKnowledgeSource', () => {
       topK: 5,
     })
 
-    expect(mockRetrieveKbArticles).toHaveBeenCalledWith('reset password', { audience: 'public' })
+    expect(mockRetrieveKbArticles).toHaveBeenCalledWith('reset password', {
+      audience: 'public',
+      topK: 5,
+    })
     expect(items).toHaveLength(1)
     expect(items[0]).toEqual({
       id: 'article_1',
       sourceType: 'article',
       title: 'Title article_1',
-      excerpt: 'X'.repeat(KNOWLEDGE_SNIPPET_CHARS),
+      excerpt: 'X'.repeat(KNOWLEDGE_PASSAGE_CHARS),
       score: 0.87,
       // The row's own updated_at, ISO-encoded for the copilot freshness line —
       // on the item here; the runtime copies it onto the ledgered citation for
@@ -202,21 +211,35 @@ describe('kbKnowledgeSource', () => {
         type: 'article',
         id: 'article_1',
         title: 'Title article_1',
-        url: '/hc/en/articles/1-slug-article_1',
+        url: '/hc/de/articles/1-slug-article_1',
       },
     })
+  })
+
+  it('links each article to the help center in its current main language', async () => {
+    mockRetrieveKbArticles.mockResolvedValue([makeKbArticle('article_1')])
+    helpCenter.main = 'fr'
+    try {
+      const [item] = await kbKnowledgeSource.retrieve('q', 'public', { topK: 5 })
+      expect(item.citation.url).toBe('/hc/fr/articles/1-slug-article_1')
+    } finally {
+      helpCenter.main = 'de'
+    }
   })
 
   it('maps the team ceiling to the team HelpCenterAudience', async () => {
     mockRetrieveKbArticles.mockResolvedValue([])
     await kbKnowledgeSource.retrieve('escalation policy', 'team', { topK: 5 })
-    expect(mockRetrieveKbArticles).toHaveBeenCalledWith('escalation policy', { audience: 'team' })
+    expect(mockRetrieveKbArticles).toHaveBeenCalledWith('escalation policy', {
+      audience: 'team',
+      topK: 5,
+    })
   })
 
   it('maps the internal ceiling to the team HelpCenterAudience (no internal KB tier)', async () => {
     mockRetrieveKbArticles.mockResolvedValue([])
     await kbKnowledgeSource.retrieve('q', 'internal', { topK: 5 })
-    expect(mockRetrieveKbArticles).toHaveBeenCalledWith('q', { audience: 'team' })
+    expect(mockRetrieveKbArticles).toHaveBeenCalledWith('q', { audience: 'team', topK: 5 })
   })
 
   it('flags a team-only article as internal (isPublic: false)', async () => {
@@ -466,7 +489,7 @@ describe('retrieveKnowledge', () => {
       summary('conversation_e', 1),
     ])
 
-    const items = await retrieveKnowledge('q', 'public', { topK: 5, enabledSources: ALL_SOURCES })
+    const items = await retrieveKnowledge('q', 'team', { topK: 5, enabledSources: ALL_SOURCES })
 
     // Tier by tier: each source's #1 first (summary wins its tier on raw
     // score), then each #2, then each #3 — the KB survives into the budget
@@ -510,7 +533,7 @@ describe('retrieveKnowledge', () => {
       summary('conversation_e', 0),
     ])
 
-    const items = await retrieveKnowledge('q', 'public', { topK: 5, enabledSources: ALL_SOURCES })
+    const items = await retrieveKnowledge('q', 'team', { topK: 5, enabledSources: ALL_SOURCES })
 
     expect(items.map((i) => i.id)).toEqual([
       'kb_best',

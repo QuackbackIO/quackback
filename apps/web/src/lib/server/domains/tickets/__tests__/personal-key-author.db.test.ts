@@ -20,6 +20,7 @@
  * Keys come from createApiKey and authenticate through withApiKeyAuth; the
  * ticket is opened through createTicket exactly as POST /api/v1/tickets does.
  */
+import { API_KEY_SCOPES } from '@/lib/shared/api-key-scopes'
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import {
   createId,
@@ -470,7 +471,7 @@ describe.skipIf(!fixture.available)('messages sent through an API key', () => {
     await seedDefaultStatus()
     const creator = await seedCreator()
     const { apiKey, plainTextKey } = await createApiKey(
-      { name: 'ops-bot', kind: 'workspace', roleId: await managerRoleId() },
+      { name: 'ops-bot', kind: 'workspace', scopes: API_KEY_SCOPES, roleId: await managerRoleId() },
       creator,
       { permissions: ALL_PERMISSIONS, role: 'admin' }
     )
@@ -618,7 +619,7 @@ describe.skipIf(!fixture.available)('team lists that name an API key', () => {
     await seedDefaultStatus()
     const creator = await seedCreator()
     const { plainTextKey } = await createApiKey(
-      { name: 'ops-bot', kind: 'workspace', roleId: await managerRoleId() },
+      { name: 'ops-bot', kind: 'workspace', scopes: API_KEY_SCOPES, roleId: await managerRoleId() },
       creator,
       { permissions: ALL_PERMISSIONS, role: 'admin' }
     )

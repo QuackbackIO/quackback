@@ -1,3 +1,11 @@
+import { useIntl, FormattedMessage } from 'react-intl'
+import {
+  inviteFailureText,
+  inviteFormErrorText,
+  inviteSentText,
+  type InviteFailure,
+  type InviteFormError,
+} from './invite-words'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { Button } from '@/components/ui/button'
 import {
@@ -15,8 +23,8 @@ export interface InvitePeopleDialogProps {
   onOpenChange: (open: boolean) => void
   emailsInput: string
   messageInput: string
-  emailError: string | null
-  batchResults: null | { sent: number; failed: Array<{ email: string; error: string }> }
+  emailError: InviteFormError | null
+  batchResults: null | { sent: number; failed: InviteFailure[] }
   sendBusy: boolean
   onEmailsChange: (value: string) => void
   onMessageChange: (value: string) => void
@@ -45,13 +53,22 @@ export function InvitePeopleDialog({
   onMessageChange,
   onSend,
 }: InvitePeopleDialogProps) {
+  const intl = useIntl()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Invite users to the portal</DialogTitle>
+          <DialogTitle>
+            <FormattedMessage
+              id="admin.people.inviteDialog.title"
+              defaultMessage="Invite users to the portal"
+            />
+          </DialogTitle>
           <DialogDescription>
-            They&apos;ll get a magic link to sign in and access the portal, no password needed.
+            <FormattedMessage
+              id="admin.people.inviteDialog.description"
+              defaultMessage="They'll get a magic link to sign in and access the portal, no password needed."
+            />
           </DialogDescription>
         </DialogHeader>
 
@@ -63,7 +80,12 @@ export function InvitePeopleDialog({
           className="space-y-4"
         >
           <label className="block">
-            <span className="text-sm font-medium">Email addresses</span>
+            <span className="text-sm font-medium">
+              <FormattedMessage
+                id="admin.people.inviteDialog.emails"
+                defaultMessage="Email addresses"
+              />
+            </span>
             <Textarea
               value={emailsInput}
               onChange={(e) => onEmailsChange(e.target.value)}
@@ -71,32 +93,49 @@ export function InvitePeopleDialog({
               rows={4}
               className="mt-1.5 font-mono text-sm"
               disabled={sendBusy}
-              aria-label="Email addresses to invite"
+              aria-label={intl.formatMessage({
+                id: 'admin.people.inviteDialog.emailsLabel',
+                defaultMessage: 'Email addresses to invite',
+              })}
               aria-invalid={!!emailError}
               autoFocus
             />
             <span className="text-xs text-muted-foreground mt-1 block">
-              Separate addresses with commas, spaces, or newlines. Up to 50 at a time.
+              <FormattedMessage
+                id="admin.people.inviteDialog.emailsHint"
+                defaultMessage="Separate addresses with commas, spaces, or newlines. Up to 50 at a time."
+              />
             </span>
           </label>
 
           <label className="block">
-            <span className="text-sm font-medium">Personal message (optional)</span>
+            <span className="text-sm font-medium">
+              <FormattedMessage
+                id="admin.people.inviteDialog.message"
+                defaultMessage="Personal message (optional)"
+              />
+            </span>
             <Textarea
               value={messageInput}
               onChange={(e) => onMessageChange(e.target.value)}
-              placeholder="Hi, we'd love your feedback on the new beta."
+              placeholder={intl.formatMessage({
+                id: 'admin.people.inviteDialog.messagePlaceholder',
+                defaultMessage: "Hi, we'd love your feedback on the new beta.",
+              })}
               rows={3}
               className="mt-1.5 text-sm"
               maxLength={500}
               disabled={sendBusy}
-              aria-label="Optional personal message"
+              aria-label={intl.formatMessage({
+                id: 'admin.people.inviteDialog.messageLabel',
+                defaultMessage: 'Optional personal message',
+              })}
             />
           </label>
 
           {emailError && (
             <p className="text-xs text-destructive" role="alert">
-              {emailError}
+              {inviteFormErrorText(intl, emailError)}
             </p>
           )}
 
@@ -108,32 +147,60 @@ export function InvitePeopleDialog({
               role="status"
             >
               <p className="font-medium">
-                {batchResults.sent} sent, {batchResults.failed.length} failed.
+                <FormattedMessage
+                  id="admin.people.inviteDialog.partial"
+                  defaultMessage={'{sent} sent, {failed} failed.'}
+                  values={{ sent: batchResults.sent, failed: batchResults.failed.length }}
+                />
               </p>
-              <ul className="mt-1 list-disc pl-4 space-y-0.5">
+              <ul className="mt-1 list-disc ps-4 space-y-0.5">
                 {batchResults.failed.map((f) => (
                   <li key={f.email}>
-                    <span className="font-mono">{f.email}</span>: {f.error}
+                    <FormattedMessage
+                      id="admin.people.inviteDialog.failure"
+                      defaultMessage="{email}: {reason}"
+                      values={{
+                        email: (
+                          <span className="font-mono" dir="ltr">
+                            {f.email}
+                          </span>
+                        ),
+                        reason: inviteFailureText(intl, f),
+                      }}
+                    />
                   </li>
                 ))}
               </ul>
               <p className="mt-1.5">
-                The failed addresses have been kept in the field above. Fix them and try again.
+                <FormattedMessage
+                  id="admin.people.inviteDialog.retryHint"
+                  defaultMessage="The failed addresses have been kept in the field above. Fix them and try again."
+                />
               </p>
             </div>
           )}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
+              <FormattedMessage id="admin.people.inviteDialog.cancel" defaultMessage="Cancel" />
             </Button>
             <Button type="submit" disabled={sendBusy || !emailsInput.trim()}>
-              {sendBusy ? <ArrowPathIcon className="mr-2 h-3 w-3 animate-spin" /> : null}
-              Send invites
+              {sendBusy ? <ArrowPathIcon className="me-2 h-3 w-3 animate-spin" /> : null}
+              <FormattedMessage id="admin.people.inviteDialog.send" defaultMessage="Send invites" />
             </Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** The brief notice after every address was invited. */
+export function InviteSentNotice({ sent }: { sent: number }) {
+  const intl = useIntl()
+  return (
+    <p className="text-xs text-success" role="status">
+      {inviteSentText(intl, sent)}
+    </p>
   )
 }

@@ -23,17 +23,21 @@ import {
   type PlanCapKey,
   type PlanDowngradeIssue,
 } from '@/lib/shared/billing/plan-downgrade'
-import { parseEmailState, type PlanLimitsEmailState } from './plan-limits.email-state'
+import { isIso, parseEmailState, type PlanLimitsEmailState } from './plan-limits.email-state'
 import type { TierLimits } from '@/lib/server/domains/settings/tier-limits.types'
 import { isPlanId, type PlanId } from '@/lib/server/domains/settings/cloud/cloud.types'
 import {
+  adminChoicesOf,
+  stringList,
   guaranteedSeatHolders,
   openBoardOrder,
+  seatActivityOrder,
   seatHolderOrder,
   sendingDomainOrder,
   statusComponentOrder,
   type BoardCandidate,
   type MemberCandidate,
+  type PlanLimitsChoices,
   type SendingDomainCandidate,
   type StatusComponentCandidate,
 } from './plan-limits.order'
@@ -45,6 +49,9 @@ import {
 } from './plan-limits.features'
 
 export const PLAN_LIMITS_GRACE_MS = 7 * 24 * 60 * 60 * 1000
+
+/** How long before the grace ends the reminder email is due. */
+export const PLAN_LIMITS_REMINDER_LEAD_MS = 2 * 24 * 60 * 60 * 1000
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const NOON_UTC_MS = 12 * 60 * 60 * 1000
@@ -96,6 +103,7 @@ export const PLAN_LIMIT_ISSUE_KEYS = [
   'maxCustomRoles',
   'maxSendingDomains',
   'maxHelpCenterLocales',
+  'maxStatusMonitors',
 ] as const satisfies readonly PlanCapKey[]
 
 export type PlanLimitIssueKey = (typeof PLAN_LIMIT_ISSUE_KEYS)[number]
@@ -119,8 +127,9 @@ const METER_MESSAGE: Record<PlanLimitMeterKey, string> = {
 
 export type PlanLimitIssue = PlanDowngradeIssue & { key: PlanLimitIssueKey }
 
+/** A meter row's `skipped` (emails only) counts updates not sent this month. */
 export type PlanLimitInfoRow =
-  PlanCapInfo | { key: PlanLimitMeterKey; used: number; cap: number; message: string }
+  PlanCapInfo | (Omit<PlanCapInfo, 'key'> & { key: PlanLimitMeterKey; skipped?: number })
 
 /** A paid feature that is set up but not in the current plan. */
 export interface PlanFeatureIssue {
@@ -133,7 +142,7 @@ export interface PlanFeatureIssue {
 export type ConfiguredFeatures = Partial<Record<PlanFeatureKey, number>>
 
 /** The stored state. Absent (null) means the workspace has never been over these limits. */
-export interface PlanLimitsState extends PlanLimitsEmailState {
+export interface PlanLimitsState extends PlanLimitsEmailState, PlanLimitsChoices {
   /** First time seen over these limits, ISO. */
   since: string
   /** `since` + 7 days, ISO. */
@@ -148,14 +157,9 @@ export interface PlanLimitsState extends PlanLimitsEmailState {
   basis?: PlanLimitsBasis
   /** The caps that needed a fix at first detection, so a fixed one can show as fixed. */
   overKeys?: PlanLimitIssueKey[]
-  /** The admin's choice of the board that stays open. */
-  keptBoardId?: string
-  /** The admin's choice of who keeps a seat. */
-  seatHolderIds?: string[]
-  /** The admin's choice of status components that stay on the public page. */
-  visibleStatusComponentIds?: string[]
-  /** The admin's choice of sending domains that keep sending. */
-  sendingDomainIds?: string[]
+  /** Null while awaiting enforcement, then the order for this period.
+   * A missing value leaves an existing enforced period on session activity. */
+  seatActivityOrder?: string[] | null
 }
 
 export interface PlanLimitsCandidates {
@@ -292,13 +296,15 @@ export function needsUsage(
  * grace features that are off (the only ones that can raise a feature issue).
  * A grace belongs to one of these, so a change that cannot put the workspace
  * over (a meter, an at-once feature such as AI drafts) never starts another.
+ * The checked monitor cap, added after states were stored, joins only once set.
  */
 export function limitsKeyFor(
   plan: PlanId | null,
   limits: TierLimits,
   features: PlanFeatureSet
 ): string {
-  const caps = PLAN_LIMIT_ISSUE_KEYS.map((key) => limits[key])
+  const keyed = PLAN_LIMIT_ISSUE_KEYS.filter((k) => k !== 'maxStatusMonitors' || limits[k] !== null)
+  const caps = keyed.map((key) => limits[key])
   const off = PLAN_FEATURE_KEYS.filter((key) => PLAN_FEATURES[key].grace && !features[key])
   return JSON.stringify([plan, caps, off])
 }
@@ -398,7 +404,7 @@ export function computePlanLimits(input: PlanLimitsInputs, now: Date): PlanLimit
     }
   }
 
-  const nextState: PlanLimitsState = sameLimits
+  let nextState: PlanLimitsState = sameLimits
     ? input.stored!
     : {
         since: now.toISOString(),
@@ -408,7 +414,7 @@ export function computePlanLimits(input: PlanLimitsInputs, now: Date): PlanLimit
         limitsKey: key,
         ...(input.basis ? { basis: input.basis } : {}),
         overKeys: issues.map((issue) => issue.key),
-        ...choicesOf(input.stored),
+        ...adminChoicesOf(input.stored),
       }
   const phase: PlanLimitsPhase =
     now.getTime() < Date.parse(nextState.graceEndsAt) ? 'grace' : 'enforced'
@@ -419,6 +425,17 @@ export function computePlanLimits(input: PlanLimitsInputs, now: Date): PlanLimit
     .filter((k) => !over.has(k) && input.limits[k] !== null)
     .map((k) => ({ key: k, used: used[k] ?? 0, cap: cap(k) }))
   const { boards, members, statusComponents, sendingDomains } = input.candidates
+  // A later SSO sign-in replaces the only recorded timestamp. Keep the first
+  // enforced ranking stable, but still use current roles and explicit choices.
+  const seatMembers = over.has('maxTeamSeats') ? members : undefined
+  if (!behind && over.has('maxTeamSeats')) {
+    const order = nextState.seatActivityOrder
+    if (phase === 'grace' && order === undefined) {
+      nextState = { ...nextState, seatActivityOrder: null }
+    } else if (phase === 'enforced' && order === null && members?.length) {
+      nextState = { ...nextState, seatActivityOrder: seatActivityOrder(members) }
+    }
+  }
   const openBoardIds =
     over.has('maxBoards') && boards
       ? openBoardOrder(boards, cap('maxBoards'), nextState.keptBoardId)
@@ -441,10 +458,14 @@ export function computePlanLimits(input: PlanLimitsInputs, now: Date): PlanLimit
       fromFeatures: nextState.fromFeatures,
       openBoardIds,
       keptBoardId: openBoardIds?.[0] ?? null,
-      seatHolderIds:
-        over.has('maxTeamSeats') && members
-          ? seatHolderOrder(members, cap('maxTeamSeats'), nextState.seatHolderIds)
-          : null,
+      seatHolderIds: seatMembers
+        ? seatHolderOrder(
+            seatMembers,
+            cap('maxTeamSeats'),
+            nextState.seatHolderIds,
+            nextState.seatActivityOrder ?? undefined
+          )
+        : null,
       visibleStatusComponentIds:
         over.has('maxStatusComponents') && statusComponents
           ? statusComponentOrder(
@@ -461,18 +482,6 @@ export function computePlanLimits(input: PlanLimitsInputs, now: Date): PlanLimit
     nextState,
     changed: nextState !== input.stored,
   }
-}
-
-function choicesOf(state: PlanLimitsState | null): Partial<PlanLimitsState> {
-  if (!state) return {}
-  const choices: Partial<PlanLimitsState> = {}
-  if (state.keptBoardId) choices.keptBoardId = state.keptBoardId
-  if (state.seatHolderIds) choices.seatHolderIds = state.seatHolderIds
-  if (state.visibleStatusComponentIds) {
-    choices.visibleStatusComponentIds = state.visibleStatusComponentIds
-  }
-  if (state.sendingDomainIds) choices.sendingDomainIds = state.sendingDomainIds
-  return choices
 }
 
 /**
@@ -500,15 +509,6 @@ export function featurePaused(
 // ---------------------------------------------------------------------------
 // Stored state
 // ---------------------------------------------------------------------------
-
-function isIso(value: unknown): value is string {
-  return typeof value === 'string' && !Number.isNaN(Date.parse(value))
-}
-
-function stringList(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  return value.filter((item): item is string => typeof item === 'string')
-}
 
 /** Read a stored state, or null when absent or malformed. */
 export function parsePlanLimitsState(value: unknown): PlanLimitsState | null {
@@ -546,13 +546,9 @@ export function parsePlanLimitsState(value: unknown): PlanLimitsState | null {
     (PLAN_LIMIT_ISSUE_KEYS as readonly string[]).includes(key)
   )
   if (overKeys) state.overKeys = overKeys
-  if (typeof raw.keptBoardId === 'string') state.keptBoardId = raw.keptBoardId
-  const seats = stringList(raw.seatHolderIds)
-  if (seats) state.seatHolderIds = seats
-  const components = stringList(raw.visibleStatusComponentIds)
-  if (components) state.visibleStatusComponentIds = components
-  const domains = stringList(raw.sendingDomainIds)
-  if (domains) state.sendingDomainIds = domains
-  Object.assign(state, parseEmailState(raw))
+  const activity = raw.seatActivityOrder
+  if (activity === null || Array.isArray(activity))
+    state.seatActivityOrder = activity === null ? null : stringList(activity)
+  Object.assign(state, adminChoicesOf(raw), parseEmailState(raw))
   return state
 }

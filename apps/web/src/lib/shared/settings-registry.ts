@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { officeHoursScheduleSchema } from '@/lib/shared/office-hours'
 import { settingsPatchSchemas, type SettingsArea } from '@/lib/shared/assistant/settings-proposals'
+import { languagesValueSchema } from '@/lib/shared/languages-settings'
 
 export {
   SETTINGS_AREAS,
@@ -72,6 +73,14 @@ export const SETTINGS_AREA_META: Record<SettingsArea, SettingsAreaMeta> = {
     permission: PERMISSIONS.CHANGELOG_MANAGE,
     href: '/admin/settings/changelog',
   },
+  languages: {
+    id: 'languages',
+    title: 'Languages',
+    description:
+      "The languages the workspace offers its customers. defaultLanguage is the one the team writes in; extraLanguages are the others, in the order they were added, and everything that is translated is translated into them. translateArticles, translateChangelog, translatePosts and translateConversations turn each automatic translation on; each needs an AI model, and all but conversations need the AI translation plan feature. Adding the first extra language turns on the ones that can run. glossary lists terms: one with no translations is never translated, and one with translations is always translated that way. pageLabels are the words an extra language shows on its help center pages; an empty title or description shows the default language's. A new default language that is an extra language swaps in: its translations become the main articles.",
+    permission: PERMISSIONS.SETTINGS_MANAGE,
+    href: '/admin/settings/languages',
+  },
 }
 
 const themeVariables = z.record(z.string(), z.unknown())
@@ -99,6 +108,7 @@ export const settingsReadSchemas = {
     autoSubscribe: z.boolean(),
     emailsDisabled: z.boolean(),
   }),
+  languages: languagesValueSchema,
 } as const satisfies Record<SettingsArea, z.ZodType>
 
 /** The merge patch each area accepts. */
@@ -112,6 +122,7 @@ export const settingsAnyAreaPatchSchema = z.union([
   settingsPatchSchemas.modules,
   settingsPatchSchemas.office_hours,
   settingsPatchSchemas.changelog,
+  settingsPatchSchemas.languages,
 ])
 
 /** A field an operator or the config file holds, so no one may change it here. */

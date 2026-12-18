@@ -4,9 +4,19 @@ import type { CallToolResult } from '@modelcontextprotocol/server'
 
 const mockUpdatePost = vi.fn()
 const mockCreatePost = vi.fn()
+const mockAssertValid = vi.fn(async () => undefined)
 vi.mock('@/lib/server/domains/posts/post.service', () => ({
   createPost: (...args: unknown[]) => mockCreatePost(...args),
   updatePost: (...args: unknown[]) => mockUpdatePost(...args),
+  assertPostUpdateValid: (...args: unknown[]) => mockAssertValid(...(args as [])),
+}))
+const mockChangeStatus = vi.fn()
+vi.mock('@/lib/server/domains/posts/post.status', () => ({
+  changeStatus: (...args: unknown[]) => mockChangeStatus(...args),
+}))
+const mockChangeStatuses = vi.fn()
+vi.mock('@/lib/server/domains/posts/post.status-bulk', () => ({
+  changeStatuses: (...args: unknown[]) => mockChangeStatuses(...args),
 }))
 vi.mock('@/lib/server/domains/posts/post.voting', () => ({
   voteOnPost: vi.fn(),
@@ -89,8 +99,128 @@ describe('triage_post MCP tool', () => {
     expect(mockUpdatePost).toHaveBeenCalledWith(
       'post_1',
       expect.objectContaining({ ownerPrincipalId: 'principal_james' }),
-      expect.objectContaining({ principalId: 'principal_james' })
+      expect.objectContaining({ principalId: 'principal_james' }),
+      { notifySubscribers: undefined }
     )
+  })
+
+  const changed = {
+    id: 'post_1',
+    title: 'Dark mode',
+    statusId: 'post_status_2',
+    ownerPrincipalId: null,
+    updatedAt: '2026-09-07T00:00:00.000Z',
+  }
+
+  it('changes the status with a comment posted as the teammate', async () => {
+    mockChangeStatus.mockResolvedValue(changed)
+    const result = await collect(teamAuth).get('triage_post')!({
+      postId: 'post_1',
+      statusId: 'post_status_2',
+      comment: 'Shipping soon',
+      notifySubscribers: false,
+    })
+    expect(result.isError).toBeFalsy()
+    expect(mockChangeStatus).toHaveBeenCalledWith(
+      'post_1',
+      'post_status_2',
+      expect.objectContaining({ principalId: 'principal_james' }),
+      expect.objectContaining({
+        notifySubscribers: false,
+        comment: expect.objectContaining({
+          content: 'Shipping soon',
+          author: expect.objectContaining({ principalId: 'principal_james', role: 'admin' }),
+          actor: expect.objectContaining({ principalId: 'principal_james' }),
+        }),
+      })
+    )
+    expect(mockUpdatePost).not.toHaveBeenCalled()
+  })
+
+  it('passes notifySubscribers false on a plain status change', async () => {
+    mockUpdatePost.mockResolvedValue(changed)
+    await collect(teamAuth).get('triage_post')!({
+      postId: 'post_1',
+      statusId: 'post_status_2',
+      notifySubscribers: false,
+    })
+    expect(mockUpdatePost).toHaveBeenCalledWith(
+      'post_1',
+      expect.objectContaining({ statusId: 'post_status_2' }),
+      expect.anything(),
+      { notifySubscribers: false }
+    )
+    expect(mockChangeStatus).not.toHaveBeenCalled()
+  })
+
+  it('refuses a status change with a comment when the owner is invalid, before writing anything', async () => {
+    const { ValidationError } = await import('@/lib/shared/errors')
+    mockAssertValid.mockRejectedValueOnce(
+      new ValidationError('INVALID_OWNER', 'A post owner must be a teammate')
+    )
+    const result = await collect(teamAuth).get('triage_post')!({
+      postId: 'post_1',
+      statusId: 'post_status_2',
+      comment: 'Shipping soon',
+      ownerPrincipalId: 'principal_customer',
+    })
+    expect(result.isError).toBe(true)
+    expect(mockChangeStatus).not.toHaveBeenCalled()
+    expect(mockUpdatePost).not.toHaveBeenCalled()
+  })
+
+  it('refuses a comment without a status change', async () => {
+    const result = await collect(teamAuth).get('triage_post')!({
+      postId: 'post_1',
+      comment: 'Hello',
+    })
+    expect(result.isError).toBe(true)
+    expect(mockUpdatePost).not.toHaveBeenCalled()
+    expect(mockChangeStatus).not.toHaveBeenCalled()
+  })
+})
+
+describe('set_posts_status MCP tool', () => {
+  it('changes many posts in one call, with the comment posted as the teammate', async () => {
+    mockChangeStatuses.mockResolvedValue({
+      succeeded: ['post_1', 'post_3'],
+      failed: [{ id: 'post_2', code: 'POST_NOT_FOUND', reason: 'Post post_2 not found' }],
+    })
+    const result = await collect(teamAuth).get('set_posts_status')!({
+      postIds: ['post_1', 'post_2', 'post_3'],
+      statusId: 'post_status_2',
+      comment: 'Shipped',
+      notifySubscribers: false,
+    })
+    expect(result.isError).toBeFalsy()
+    expect(mockChangeStatuses).toHaveBeenCalledTimes(1)
+    expect(mockChangeStatuses).toHaveBeenCalledWith(
+      ['post_1', 'post_2', 'post_3'],
+      'post_status_2',
+      expect.objectContaining({ principalId: 'principal_james' }),
+      expect.objectContaining({
+        notifySubscribers: false,
+        policyActor: expect.objectContaining({ principalId: 'principal_james', role: 'admin' }),
+        comment: expect.objectContaining({
+          content: 'Shipped',
+          author: expect.objectContaining({ principalId: 'principal_james', role: 'admin' }),
+        }),
+      })
+    )
+    const body = JSON.parse((result.content[0] as { text: string }).text)
+    expect(body).toEqual({
+      succeeded: ['post_1', 'post_3'],
+      failed: [{ postId: 'post_2', code: 'POST_NOT_FOUND', reason: 'Post post_2 not found' }],
+    })
+  })
+
+  it('without a comment sends none', async () => {
+    mockChangeStatuses.mockResolvedValue({ succeeded: ['post_1'], failed: [] })
+    await collect(teamAuth).get('set_posts_status')!({
+      postIds: ['post_1'],
+      statusId: 'post_status_2',
+    })
+    expect(mockChangeStatuses.mock.calls[0]![3]).toMatchObject({ comment: undefined })
   })
 })
 
@@ -126,6 +256,27 @@ describe('create_post MCP tool', () => {
     expect(input).toMatchObject({ boardId: 'board_1', title: 'Dark mode' })
     expect(input.statusId).toBeUndefined()
     expect(input.tagIds).toBeUndefined()
+  })
+
+  it('passes fileIds through as the files the post carries, attached by the caller', async () => {
+    await collect(teamAuth).get('create_post')!({ ...args, fileIds: ['file_1', 'file_2'] })
+    const [input, , options] = mockCreatePost.mock.calls[0]
+    expect(input.attachments).toEqual([{ fileId: 'file_1' }, { fileId: 'file_2' }])
+    // A teammate may attach any staged file; the sender is the caller.
+    expect(options.attachmentSender).toEqual({
+      principalId: 'principal_james',
+      canAttachAnyFile: true,
+    })
+  })
+
+  it('a portal user attaches only their own uploads, and no fileIds means no attachments', async () => {
+    await collect(portalAuth).get('create_post')!({ ...args, fileIds: ['file_1'] })
+    expect(mockCreatePost.mock.calls[0][2].attachmentSender).toEqual({
+      principalId: 'principal_carl',
+      canAttachAnyFile: false,
+    })
+    await collect(portalAuth).get('create_post')!(args)
+    expect(mockCreatePost.mock.calls[1][0].attachments).toBeUndefined()
   })
 
   it("passes a teammate's status and tags through", async () => {

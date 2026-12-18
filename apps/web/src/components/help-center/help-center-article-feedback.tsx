@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link, useHydrated } from '@tanstack/react-router'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -21,6 +21,7 @@ export function HelpCenterArticleFeedback({
   supportHref,
 }: HelpCenterArticleFeedbackProps) {
   const intl = useIntl()
+  const hydrated = useHydrated()
   const [feedback, setFeedback] = useState<'helpful' | 'not-helpful' | null>(null)
   const [isPending, setIsPending] = useState(false)
   // Handle on the vote just cast. An anonymous visitor has no principal, so
@@ -92,20 +93,37 @@ export function HelpCenterArticleFeedback({
 
   return (
     <div className="mt-10 rounded-xl border border-border/50 bg-card px-5 py-4 flex items-center justify-between gap-4 flex-wrap">
-      <div>
-        <p className="text-sm font-semibold text-foreground">
-          <FormattedMessage
-            id="portal.hc.articleFeedback.question"
-            defaultMessage="Was this helpful?"
-          />
-        </p>
-        <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
+      <div className="flex gap-3 items-center">
+        {feedback === 'helpful' && (
+          <svg
+            className={`size-9 motion-safe:animate-in motion-safe:zoom-in-75 dark:stroke-zinc-900`}
+            aria-hidden="true"
+            viewBox="0 0 80 80"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="3"
+            strokeLinejoin="round"
+          >
+            <path d="M13 12h60v55H13q-7 0-7-8V20q0-8 7-8Z" fill="var(--primary)" />
+            <path d="M18 12v55M8 59h65" />
+            <path d="M44 12h16v28l-8-6-8 6Z" fill="#fff5cc" />
+          </svg>
+        )}
+        <div>
+          <p className="text-sm font-semibold text-foreground">
+            <FormattedMessage
+              id="portal.hc.articleFeedback.question"
+              defaultMessage="Was this helpful?"
+            />
+          </p>
+          <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
+        </div>
       </div>
       <div className="flex items-center gap-2 shrink-0">
         <button
           type="button"
           onClick={() => handleFeedback(true)}
-          disabled={isPending}
+          disabled={!hydrated || isPending}
           className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all disabled:opacity-50 ${
             feedback === 'helpful'
               ? 'bg-primary/10 border border-primary/20 text-primary'
@@ -118,7 +136,7 @@ export function HelpCenterArticleFeedback({
         <button
           type="button"
           onClick={() => handleFeedback(false)}
-          disabled={isPending}
+          disabled={!hydrated || isPending}
           className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all disabled:opacity-50 ${
             feedback === 'not-helpful'
               ? 'bg-primary/10 border border-primary/20 text-primary'
@@ -146,7 +164,8 @@ export function HelpCenterArticleFeedback({
             onChange={(event) => setReason(event.target.value)}
             maxLength={ARTICLE_FEEDBACK_REASON_MAX_LENGTH}
             rows={3}
-            className="mt-2 text-sm"
+            dir="auto"
+            className="typed-field mt-2 text-sm"
             placeholder={intl.formatMessage({
               id: 'portal.hc.articleFeedback.reasonPlaceholder',
               defaultMessage: 'Optional, but it tells us what to fix.',

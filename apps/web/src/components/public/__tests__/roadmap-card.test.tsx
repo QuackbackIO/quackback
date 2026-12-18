@@ -7,6 +7,7 @@
  */
 import { describe, expect, it, afterEach, vi } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -22,9 +23,31 @@ vi.mock('@tanstack/react-router', () => ({
   }) => <a {...(rest as React.HTMLAttributes<HTMLAnchorElement>)}>{children}</a>,
 }))
 
+const translation = vi.hoisted(() => ({
+  on: false,
+  title: null as string | null,
+  asked: [] as Array<{ surface: string; postId: string; enabled: boolean }>,
+}))
+vi.mock('@/lib/client/hooks/use-root-context', () => ({
+  usePostTranslationOn: () => translation.on,
+}))
+vi.mock('@/lib/client/hooks/use-post-translations', () => ({
+  useListedPostTitle: (surface: string, postId: string, title: string, enabled: boolean) => {
+    translation.asked.push({ surface, postId, enabled })
+    return enabled && translation.title
+      ? { title: translation.title, translated: true }
+      : { title, translated: false }
+  },
+}))
+
 import { RoadmapCard } from '../roadmap-card'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  translation.on = false
+  translation.title = null
+  translation.asked = []
+})
 
 describe('RoadmapCard', () => {
   it('renders the vote count and comment count side by side', () => {
@@ -54,5 +77,40 @@ describe('RoadmapCard', () => {
     )
 
     expect(screen.queryByTestId('roadmap-card-comment-count')).not.toBeInTheDocument()
+  })
+})
+
+describe('RoadmapCard translation', () => {
+  it('shows the title in the reader language, marked with it, when posts are translated', () => {
+    translation.on = true
+    translation.title = 'Mode sombre'
+    render(
+      <IntlProvider locale="fr">
+        <RoadmapCard
+          id="post_3"
+          title="Dunkelmodus"
+          voteCount={1}
+          commentCount={0}
+          board={{ slug: 'general', name: 'General' }}
+        />
+      </IntlProvider>
+    )
+    expect(screen.getByText('Mode sombre')).toHaveAttribute('lang', 'fr')
+    expect(screen.queryByText('Dunkelmodus')).not.toBeInTheDocument()
+    expect(translation.asked).toContainEqual({ surface: 'portal', postId: 'post_3', enabled: true })
+  })
+
+  it('asks nothing and shows the original when posts are not translated', () => {
+    render(
+      <RoadmapCard
+        id="post_4"
+        title="Dunkelmodus"
+        voteCount={1}
+        commentCount={0}
+        board={{ slug: 'general', name: 'General' }}
+      />
+    )
+    expect(screen.getByText('Dunkelmodus')).not.toHaveAttribute('lang')
+    expect(translation.asked.every((a) => !a.enabled)).toBe(true)
   })
 })

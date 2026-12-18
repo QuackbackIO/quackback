@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { checkedAgainstOutputSchema } from './output-schema-check'
 import type { CallToolResult } from '@modelcontextprotocol/server'
+import { createId } from '@quackback/ids'
 
 const mockListInboxPosts = vi.fn()
 vi.mock('@/lib/server/domains/posts/post.inbox', () => ({
@@ -140,5 +141,76 @@ describe('search MCP tool', () => {
     })
     const text = (result.content[0] as { text: string }).text
     expect(text).toContain('https://ideas.acme.com/b/ideas/posts/post_1')
+  })
+})
+
+describe('get_details MCP tool', () => {
+  const POST = createId('post')
+  it("returns a post's files and each comment's, by stable link and without their names", async () => {
+    const query = await import('@/lib/server/domains/posts/post.query')
+    const merge = await import('@/lib/server/domains/posts/post.merge')
+    const stored = (fileId: string) => ({
+      fileId,
+      url: '',
+      name: 'customer named this.png',
+      contentType: 'image/png',
+      size: 3,
+      family: 'image',
+      preview: { thumbKey: 'attachments/secret.thumb.webp' },
+    })
+    const comment = (id: string, fileId: string, replies: unknown[] = []) => ({
+      id,
+      postId: POST,
+      parentId: null,
+      content: 'See this',
+      contentJson: null,
+      authorName: 'Cass',
+      principalId: 'principal_cass',
+      isTeamMember: false,
+      isPrivate: false,
+      createdAt: new Date('2026-01-01'),
+      deletedAt: null,
+      attachments: [stored(fileId)],
+      replies,
+      reactions: [],
+    })
+    vi.mocked(query.getPostWithDetails).mockResolvedValue({
+      id: POST,
+      title: 'T',
+      content: 'c',
+      contentJson: null,
+      voteCount: 0,
+      commentCount: 2,
+      boardId: 'board_1',
+      tags: [],
+      pinnedComment: null,
+      attachments: [stored('file_p')],
+      createdAt: new Date('2026-01-01'),
+      updatedAt: new Date('2026-01-01'),
+    } as never)
+    vi.mocked(query.getCommentsWithReplies).mockResolvedValue([
+      comment('post_comment_a', 'file_c', [comment('post_comment_b', 'file_r')]),
+    ] as never)
+    vi.mocked(merge.getMergedPosts).mockResolvedValue([])
+
+    const result = await collect(teamAuth).get('get_details')!({ id: POST })
+    expect(result.isError, JSON.stringify(result.content)).not.toBe(true)
+    const out = JSON.parse((result.content[0] as { text: string }).text)
+    const file = (url: string, fileId: string) => ({
+      fileId,
+      url,
+      contentType: 'image/png',
+      size: 3,
+      family: 'image',
+    })
+    expect(out.attachments).toEqual([file(`/api/files/post/${POST}/file_p`, 'file_p')])
+    expect(out.comments[0].attachments).toEqual([
+      file('/api/files/comment/post_comment_a/file_c', 'file_c'),
+    ])
+    expect(out.comments[0].replies[0].attachments).toEqual([
+      file('/api/files/comment/post_comment_b/file_r', 'file_r'),
+    ])
+    expect(JSON.stringify(out)).not.toContain('secret')
+    expect(JSON.stringify(out)).not.toContain('customer named this')
   })
 })

@@ -53,6 +53,10 @@ export {
   APPROVAL_DECISION_CHANNELS,
   APPROVAL_EXECUTION_STATES,
 } from '@quackback/db/types'
+// The rating words sit beside CSAT_FACES in this module the entry already
+// loads, so the Messenger, the rating page and the inbox share them without a
+// chunk of their own (an extra request on every widget load).
+export { CSAT_RATING_MESSAGES, CSAT_WORDS } from './csat-words'
 export type {
   AccessTier,
   Channel,

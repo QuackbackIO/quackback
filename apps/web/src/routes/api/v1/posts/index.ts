@@ -14,10 +14,13 @@ import {
   parseOptionalTypeId,
   parseTypeIdArray,
 } from '@/lib/server/domains/api/validation'
+import { apiDateTime, parsePostDateRange } from '@/lib/server/domains/api/date-input'
 import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import type { BoardId, PrincipalId, PostStatusId, PostTagId } from '@quackback/ids'
 import { segmentIdsForPrincipal } from '@/lib/server/domains/segments/segment-membership.service'
 import { parseCursor, parseLimit, readJsonBody } from '@/lib/server/domains/api/request'
+import { ownerAttachmentsForApi } from '@/lib/server/domains/files/files.links'
+import { writeAttachmentsSchema } from '../-write-validation'
 
 // Input validation schemas
 const createPostSchema = z.object({
@@ -26,8 +29,9 @@ const createPostSchema = z.object({
   content: z.string().max(10000).optional().default(''),
   statusId: z.string().optional(),
   tagIds: z.array(z.string()).optional(),
-  createdAt: z.string().datetime().optional(),
+  createdAt: apiDateTime().optional(),
   authorPrincipalId: z.string().optional(),
+  attachments: writeAttachmentsSchema.optional(),
 })
 
 export const Route = createFileRoute('/api/v1/posts/')({
@@ -50,8 +54,7 @@ export const Route = createFileRoute('/api/v1/posts/')({
           const statusSlug = url.searchParams.get('status') ?? undefined
           const tagIdsParam = url.searchParams.get('tagIds') ?? undefined
           const search = url.searchParams.get('search') ?? undefined
-          const dateFromParam = url.searchParams.get('dateFrom') ?? undefined
-          const dateToParam = url.searchParams.get('dateTo') ?? undefined
+          const { dateFrom, dateTo } = parsePostDateRange(url)
           const sort = (url.searchParams.get('sort') as 'newest' | 'oldest' | 'votes') ?? 'newest'
           const showDeleted = url.searchParams.get('showDeleted') === 'true'
 
@@ -69,21 +72,14 @@ export const Route = createFileRoute('/api/v1/posts/')({
                 .filter((id) => id && isValidTypeId(id, 'post_tag')) as PostTagId[])
             : undefined
 
-          const dateFrom = dateFromParam ? new Date(dateFromParam) : undefined
-          const dateTo = dateToParam ? new Date(dateToParam) : undefined
-          // Treat date-only dateTo (e.g. "2024-06-30") as end-of-day so the full day is included
-          if (dateTo && dateToParam && /^\d{4}-\d{2}-\d{2}$/.test(dateToParam)) {
-            dateTo.setUTCHours(23, 59, 59, 999)
-          }
-
           const result = await listInboxPosts({
             excludeTest: true,
             boardIds: boardId ? [boardId] : undefined,
             statusSlugs: statusSlug ? [statusSlug] : undefined,
             tagIds: tagIdArray,
             search,
-            dateFrom: dateFrom && !isNaN(dateFrom.getTime()) ? dateFrom : undefined,
-            dateTo: dateTo && !isNaN(dateTo.getTime()) ? dateTo : undefined,
+            dateFrom,
+            dateTo,
             sort,
             showDeleted: showDeleted || undefined,
             limit,
@@ -108,6 +104,7 @@ export const Route = createFileRoute('/api/v1/posts/')({
               canonicalPostId: post.canonicalPostId ?? null,
               mergedAt: post.mergedAt?.toISOString() ?? null,
               isCommentsLocked: post.isCommentsLocked,
+              attachments: ownerAttachmentsForApi({ postId: post.id }, post.attachments),
               createdAt: post.createdAt.toISOString(),
               updatedAt: post.updatedAt.toISOString(),
               deletedAt: post.deletedAt?.toISOString() ?? null,
@@ -228,6 +225,7 @@ export const Route = createFileRoute('/api/v1/posts/')({
               statusId,
               tagIds,
               createdAt,
+              attachments: parsed.data.attachments,
             },
             {
               principalId: targetPrincipalId,
@@ -237,7 +235,13 @@ export const Route = createFileRoute('/api/v1/posts/')({
               email: principalRecord.user?.email ?? undefined,
               actor,
             },
-            { skipDispatch: auth.importMode, headers: request.headers }
+            {
+              skipDispatch: auth.importMode,
+              headers: request.headers,
+              // The key attaches, whoever the post is written for. A team key
+              // may attach any stored file, as a teammate's reply may.
+              attachmentSender: { principalId: auth.principalId, canAttachAnyFile: true },
+            }
           )
 
           return createdResponse({
@@ -248,6 +252,7 @@ export const Route = createFileRoute('/api/v1/posts/')({
             boardId: result.boardId,
             statusId: result.statusId,
             authorName: principalRecord.displayName ?? principalRecord.user?.name ?? null,
+            attachments: ownerAttachmentsForApi({ postId: result.id }, result.attachments),
             createdAt: result.createdAt.toISOString(),
             updatedAt: result.updatedAt.toISOString(),
           })

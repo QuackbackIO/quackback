@@ -1,3 +1,4 @@
+import { renderInEnglish } from '@/test/english-intl'
 // @vitest-environment happy-dom
 /**
  * A date filter is a calendar date ("2024-03-01"). Read as a moment it is UTC
@@ -7,7 +8,7 @@
  * The date is long past on purpose: a date some number of days before today
  * matches a preset and renders as its label ("Last 7 days") instead.
  */
-import { render, screen, cleanup } from '@testing-library/react'
+import { screen, cleanup } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { restoreRuntimeLocale, setRuntimeLocale } from '@/test/runtime-locale'
 import { ActiveFiltersBar } from '../active-filters-bar'
@@ -21,7 +22,7 @@ afterEach(() => {
 describe('ActiveFiltersBar date chip', () => {
   it('shows a date filter as the day it names, west of UTC', () => {
     setRuntimeLocale('en-US', 'America/Los_Angeles')
-    render(
+    renderInEnglish(
       <ActiveFiltersBar
         filters={{ dateFrom: '2024-03-01' } as InboxFilters}
         onFiltersChange={() => {}}

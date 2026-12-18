@@ -85,7 +85,7 @@ describe('isEntitled', () => {
     expect(granted).toEqual(['aiDrafts', 'apiAccess'])
   })
 
-  it('grants AI article translation from Business up, never on Free or Pro', () => {
+  it('grants AI translation from Business up, never on Free or Pro', () => {
     expect(isEntitled(cloud({ plan: 'free' }), 'aiArticleTranslation')).toBe(false)
     expect(isEntitled(cloud({ plan: 'pro' }), 'aiArticleTranslation')).toBe(false)
     expect(isEntitled(cloud({ plan: 'business' }), 'aiArticleTranslation')).toBe(true)

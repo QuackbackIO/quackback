@@ -4,6 +4,7 @@
  * Someone else's key and every workspace key read as not found. Admins revoke
  * any key but cannot rotate or rename someone else's personal key.
  */
+import { API_KEY_SCOPES } from '@/lib/shared/api-key-scopes'
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { createId, type PrincipalId, type RoleId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
@@ -198,7 +199,12 @@ describe.skipIf(!fixture.available)('self-service personal keys', () => {
     signInAs(me, 'admin')
     const theirs = await createApiKey({ name: 'Theirs' }, other)
     const workspace = await createApiKey(
-      { name: 'Mine but workspace', kind: 'workspace', roleId: await managerRoleId() },
+      {
+        name: 'Mine but workspace',
+        kind: 'workspace',
+        scopes: API_KEY_SCOPES,
+        roleId: await managerRoleId(),
+      },
       me,
       { permissions: ALL_PERMISSIONS, role: 'admin' }
     )
@@ -232,6 +238,20 @@ describe.skipIf(!fixture.available)('key manager functions', () => {
       data: { name: 'Sync', scopes: ['read:feedback'], roleId: await managerRoleId() },
     })
     expect(result).toMatchObject({ ok: true, apiKey: { kind: 'workspace' } })
+  })
+
+  it('refuses a workspace key without scopes and stores nothing', async () => {
+    const admin = await seedPerson('admin')
+    signInAs(admin, 'admin')
+    const roleId = await managerRoleId()
+
+    // The validator is stubbed out here, so this is the handler's own refusal.
+    expect(await createApiKeyFn({ data: { name: 'Unscoped', roleId } as never })).toMatchObject({
+      ok: false,
+      code: 'INVALID',
+    })
+    const listed = await fetchApiKeys()
+    expect(JSON.stringify(listed)).not.toContain('Unscoped')
   })
 
   it('returns the grant ceiling as a refusal', async () => {
@@ -270,7 +290,12 @@ describe.skipIf(!fixture.available)('key manager functions', () => {
       .from(roles)
       .where(eq(roles.key, SYSTEM_ROLES.OWNER))
     const { apiKey } = await createApiKey(
-      { name: 'Order export', kind: 'workspace', roleId: owner.id as RoleId },
+      {
+        name: 'Order export',
+        kind: 'workspace',
+        scopes: API_KEY_SCOPES,
+        roleId: owner.id as RoleId,
+      },
       admin,
       { permissions: ALL_PERMISSIONS, role: 'admin' }
     )

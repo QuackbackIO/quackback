@@ -115,21 +115,21 @@ test(
 )
 
 test(
-  'STA-S-03 STA-S-04 an anonymous visitor is sent through sign-in and subscribed on return',
+  'STA-S-03 STA-S-04 an anonymous visitor who signs in instead is subscribed on return',
   { tag: '@core' },
   async ({ browser, page, playwright, marker }) => {
     await page.goto('/status')
     await page.waitForLoadState('networkidle')
     await page.getByRole('button', { name: 'Subscribe', exact: true }).first().click()
     const dialog = page.getByRole('dialog', { name: 'Subscribe to updates' })
-    await expect(
-      dialog.getByText(/Email updates need a free portal account\. Or follow the/)
-    ).toBeVisible()
+    // Signed out, the dialog asks for an email; an account holder can sign in instead.
+    await expect(dialog.getByLabel('Email')).toBeVisible()
+    await expect(dialog.getByText(/Have an account\? Sign in instead\./)).toBeVisible()
     await expect(dialog.getByRole('link', { name: 'RSS feed' })).toHaveAttribute(
       'href',
       /\/status\/feed$/
     )
-    await dialog.getByRole('button', { name: 'Subscribe', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(page.getByText('Sign in to get status updates by email.')).toBeVisible()
     const saved = await page.evaluate(() =>
       localStorage.getItem('quackback:pending-status-subscription')

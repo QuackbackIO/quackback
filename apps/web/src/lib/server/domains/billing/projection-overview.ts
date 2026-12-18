@@ -13,7 +13,6 @@ export type BillingSeatsOverview = {
   used: number
   pending: number
   members: number
-  purchased: number | null
   /** Plan/enforcement cap. Null means unlimited. */
   limit?: number | null
 }
@@ -21,7 +20,6 @@ export type BillingSeatsOverview = {
 export type BillingAiOverview = {
   includedCents: number
   usedCents: number
-  extraCents: number
   /**
    * When the AI allowance resets, if that is not the start of the next
    * calendar month (a trial's allowance runs to the trial end). Null means
@@ -51,18 +49,14 @@ export interface BillingProjectionOverview {
 
 export function composeAiUsage(input: {
   usedTokens: number
-  tokenCap: number | null
   includedCents: number
   blendedCentsPerMTok: number
   window?: AiBudgetWindow
 }): BillingAiOverview {
   const rate = input.blendedCentsPerMTok
   const usedCents = rate > 0 ? Math.round((input.usedTokens * rate) / 1_000_000) : 0
-  const includedTokens = rate > 0 ? (input.includedCents * 1_000_000) / rate : 0
-  const extraTokens = input.tokenCap != null ? Math.max(0, input.tokenCap - includedTokens) : 0
-  const extraCents = rate > 0 ? Math.round((extraTokens * rate) / 1_000_000) : 0
   const resetsAt = input.window?.kind === 'trial' ? input.window.end.toISOString() : null
-  return { includedCents: input.includedCents, usedCents, extraCents, resetsAt }
+  return { includedCents: input.includedCents, usedCents, resetsAt }
 }
 
 export function catalogueAiIncludedCents(
@@ -73,13 +67,6 @@ export function catalogueAiIncludedCents(
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
-/**
- * Purchased seats are the billed projection quantity, not the operator
- * tier_limits overlay that getTierLimits() applies for enforcement.
- * Free, trial, workspace-billed, and missing billedPer (grandfathered /
- * catalogue unavailable) stay null so a workspace plan is never treated as
- * a purchased-seat overlay.
- */
 /** lastTrialPlanId is catalogue history. Only surface it while a product
  *  trial is running or in the 7-day ended window; a paid workspace must
  *  not keep a Continue-with CTA for a plan it already left. */
@@ -94,26 +81,6 @@ export function trialPlanIdForOverview(input: {
   return null
 }
 
-export function purchasedSeatsFromProjection(input: {
-  billedPer: 'seat' | 'workspace' | undefined
-  plan: PlanId
-  trialActive: boolean
-  planLimitsMaxTeamSeats: number | null
-}): number | null {
-  if (input.billedPer !== 'seat' || input.plan === 'free' || input.trialActive) {
-    return null
-  }
-  return input.planLimitsMaxTeamSeats
-}
-
-async function projectedPlanLimitsMaxTeamSeats(): Promise<number | null> {
-  const { db, settings } = await import('@/lib/server/db')
-  const { parseBillingProjection } =
-    await import('@/lib/server/domains/settings/cloud/billing-projection')
-  const [row] = await db.select({ cloud: settings.cloud }).from(settings).limit(1)
-  return parseBillingProjection(row?.cloud?.projection)?.planLimits.maxTeamSeats ?? null
-}
-
 export async function getBillingProjectionOverview(): Promise<BillingProjectionOverview | null> {
   const cloud = await getCloudConfig()
   if (!cloud.enabled || !cloud.plan) return null
@@ -124,30 +91,19 @@ export async function getBillingProjectionOverview(): Promise<BillingProjectionO
   const { aiTokensInWindow } = await import('@/lib/server/domains/ai/usage-counter')
   const aiWindow = aiBudgetWindow(cloud)
 
-  const [limits, seats, usedTokens, catalogue, planLimitsMaxTeamSeats] = await Promise.all([
+  const [limits, seats, usedTokens, catalogue] = await Promise.all([
     getTierLimits(),
     countSeatUsage(),
     aiTokensInWindow(aiWindow.start, aiWindow.end),
     loadCatalogue(),
-    projectedPlanLimitsMaxTeamSeats(),
   ])
 
-  const billedPer = catalogue?.plans.find(
-    (plan) => canonicalPlanId(plan.id) === cloud.plan
-  )?.billedPer
-  const purchased = purchasedSeatsFromProjection({
-    billedPer,
-    plan: cloud.plan,
-    trialActive: cloud.trialActive,
-    planLimitsMaxTeamSeats,
-  })
   const includedCents = catalogueAiIncludedCents(catalogue, cloud.plan)
   const blended = catalogue?.aiBlendedCentsPerMTok
   const ai =
     includedCents != null && typeof blended === 'number' && blended > 0
       ? composeAiUsage({
           usedTokens,
-          tokenCap: limits.aiTokensPerMonth,
           includedCents,
           blendedCentsPerMTok: blended,
           window: aiWindow,
@@ -190,20 +146,11 @@ export async function getBillingProjectionOverview(): Promise<BillingProjectionO
       used: seats.used,
       pending: seats.pendingInvites,
       members: seats.members,
-      purchased,
       limit: limits.maxTeamSeats,
     },
     ai,
     hideBranding: cloud.entitlements.hideBranding === true,
   }
-}
-
-export async function catalogueBilledPer(
-  planId: PlanId | null | undefined
-): Promise<'seat' | 'workspace' | undefined> {
-  if (!planId) return undefined
-  const catalogue = await loadCatalogue()
-  return catalogue?.plans.find((plan) => canonicalPlanId(plan.id) === planId)?.billedPer
 }
 
 async function loadCatalogue(): Promise<BillingCatalogue | null> {

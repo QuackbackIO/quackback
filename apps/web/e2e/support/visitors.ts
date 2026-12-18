@@ -15,6 +15,7 @@ import {
   expect,
   type APIRequestContext,
   type Browser,
+  type Locator,
   type Page,
   type PlaywrightWorkerArgs,
 } from '@playwright/test'
@@ -83,7 +84,8 @@ export async function openWidgetAs(
   }
   await page.goto('/widget')
   await expect(async () => {
-    await page.getByRole('button', { name: 'Messages', exact: true }).click()
+    // "Messages", or "1 unread Messages" once the unread count has loaded.
+    await page.getByRole('button', { name: /^(\d+ unread )?Messages$/ }).click()
     if (openText) {
       await page.getByText(openText).first().click({ timeout: 2_000 })
     }
@@ -246,4 +248,13 @@ export async function warmUpStream(
     }
   }
   throw new Error('the stream never delivered a warm-up typing frame')
+}
+
+/**
+ * The status line under the team name in the widget's conversation header:
+ * "Online now", or while away the reply promise ("We'll reply by email" /
+ * "We'll reply here") led by when the team is back or the usual reply time.
+ */
+export function teamStatusLine(widget: { locator(selector: string): Locator }): Locator {
+  return widget.locator('[data-slot="team-status"]')
 }

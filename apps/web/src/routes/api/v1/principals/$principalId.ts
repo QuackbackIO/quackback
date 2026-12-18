@@ -61,6 +61,7 @@ async function fetchTeamMemberWithUser(principalId: PrincipalId) {
   }
   if (!member.userId) throw new NotFoundError('USER_NOT_FOUND', 'User not found')
 
+  const { personLanguageOf } = await import('@/lib/server/domains/users/person-language')
   const userDetails = await db.query.user.findFirst({
     where: eq(user.id, member.userId),
   })
@@ -74,6 +75,11 @@ async function fetchTeamMemberWithUser(principalId: PrincipalId) {
     email: userDetails.email,
     image: userDetails.image,
     createdAt: member.createdAt.toISOString(),
+    language: personLanguageOf({
+      chosen: userDetails.preferredLanguage,
+      detected: userDetails.detectedLocale,
+      identityProvider: userDetails.locale,
+    }),
   }
 }
 

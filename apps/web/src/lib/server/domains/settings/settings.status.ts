@@ -16,7 +16,12 @@ import {
   type UpdateStatusSettingsInput,
 } from '@/lib/shared/status-settings'
 import { logger } from '@/lib/server/logger'
-import { wrapDbError, writeMetadataKey, requireSettingsCached } from './settings.helpers'
+import {
+  wrapDbError,
+  writeMetadataKey,
+  requireSettingsCached,
+  type SettingsWriteOptions,
+} from './settings.helpers'
 
 export { DEFAULT_STATUS_SETTINGS }
 export type { StatusSettings, UpdateStatusSettingsInput }
@@ -49,15 +54,20 @@ export async function getStatusSettings(): Promise<StatusSettings> {
 }
 
 export async function updateStatusSettings(
-  input: UpdateStatusSettingsInput
+  input: UpdateStatusSettingsInput,
+  options: SettingsWriteOptions = {}
 ): Promise<StatusSettings> {
   log.info(input, 'update status settings')
   try {
     const validated = statusSettingsSchema.parse(input)
-    return await writeMetadataKey(METADATA_KEY, (stored) => ({
-      ...resolveStatusSettings(stored),
-      ...validated,
-    }))
+    return await writeMetadataKey(
+      METADATA_KEY,
+      (stored) => ({
+        ...resolveStatusSettings(stored),
+        ...validated,
+      }),
+      options
+    )
   } catch (error) {
     log.error({ err: error }, 'update status settings failed')
     wrapDbError('update status settings', error)

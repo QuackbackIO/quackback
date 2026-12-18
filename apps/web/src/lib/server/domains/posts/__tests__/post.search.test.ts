@@ -17,6 +17,27 @@ describe('searchTerms', () => {
   it('caps the number of words', () => {
     expect(searchTerms('a b c d e f g h i j k l')).toHaveLength(10)
   })
+
+  it('reads only the first 200 characters of a search', () => {
+    expect(searchTerms(`${'x'.repeat(250)} tail`)).toEqual(['x'.repeat(200)])
+    expect(searchTerms(`${' '.repeat(200)}tail`)).toEqual([])
+  })
+
+  it('keeps pattern syntax out of the words, which are matched as a pattern in SQL', () => {
+    expect(searchTerms('(a+)+$ [b-z]* c{1,9} \\m.d|e?')).toEqual([
+      'a',
+      'b',
+      'z',
+      'c',
+      '1',
+      '9',
+      'm',
+      'd',
+      'e',
+    ])
+    for (const word of searchTerms('^(.*)+\\1{9}$ ~* %_ x'))
+      expect(word).toMatch(/^[\p{L}\p{N}]+$/u)
+  })
 })
 
 describe('canWidenSearch', () => {

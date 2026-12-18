@@ -45,13 +45,17 @@ import {
 test.describe.configure({ timeout: 60_000 })
 
 const ENTRY_KEYS = [
+  'announceOnLauncher',
   'content',
   'createdAt',
   'displayDate',
+  'fellBack',
   'id',
+  'language',
   'linkedPosts',
   'publishedAt',
   'title',
+  'translations',
   'updatedAt',
 ]
 

@@ -10,7 +10,13 @@ import { randomUUID } from 'node:crypto'
 import { db, eq, asc, and, isNull, conversationAttributeDefinitions } from '@/lib/server/db'
 import type { ConversationAttributeOption } from '@/lib/server/db'
 import type { ConversationAttributeId } from '@quackback/ids'
-import { NotFoundError, ValidationError, ConflictError, InternalError } from '@/lib/shared/errors'
+import {
+  NotFoundError,
+  ValidationError,
+  ConflictError,
+  InternalError,
+  withRefusalValues,
+} from '@/lib/shared/errors'
 import { isUniqueViolation } from '@/lib/server/utils'
 import type {
   ConversationAttribute,
@@ -189,7 +195,7 @@ export async function createConversationAttribute(
         requiredToClose: input.requiredToClose ?? false,
         sourceHint: input.sourceHint ?? null,
         // AI classification is on by default where supported (select), so
-        // Quinn assigns attributes automatically unless the author opts out.
+        // Quackback AI assigns attributes automatically unless the author opts out.
         aiDetect: input.aiDetect ?? input.fieldType === 'select',
         detectOnClose: input.detectOnClose ?? false,
       })
@@ -234,9 +240,13 @@ function mergeOptions(
   })
   const missing = existing.filter((o) => !seen.has(o.id))
   if (missing.length > 0) {
-    throw new ValidationError(
-      'VALIDATION_ERROR',
-      `Options cannot be removed (values may reference them): ${missing.map((o) => o.label).join(', ')}`
+    const names = missing.map((o) => o.label).join(', ')
+    throw withRefusalValues(
+      new ValidationError(
+        'OPTIONS_CANNOT_BE_REMOVED',
+        `Saved options cannot be removed because conversations may use them: ${names}. Rename them instead.`
+      ),
+      { names }
     )
   }
   return merged

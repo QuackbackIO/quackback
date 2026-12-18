@@ -27,6 +27,7 @@ import {
   boards,
   posts,
 } from '@/lib/server/db'
+import { componentReadFilter } from '@/lib/server/policy/status'
 import { permissionsForPrincipals } from '@/lib/server/policy/permissions'
 import { PERMISSIONS, SYSTEM_ROLES } from '@/lib/shared/permissions'
 import type { Role } from '@/lib/shared/roles'
@@ -46,6 +47,17 @@ import type {
   SendingDomainCandidate,
   StatusComponentCandidate,
 } from './plan-limits.rules'
+
+/** Cached inputs. Each part is loaded the first time something needs it. */
+export interface PlanLimitsSnapshot {
+  usage?: Record<string, number>
+  configured?: Partial<Record<PlanFeatureKey, number>>
+  boards?: BoardChoice[]
+  members?: MemberChoice[]
+  memberWindow?: string
+  statusComponents?: StatusComponentChoice[]
+  sendingDomains?: SendingDomainChoice[]
+}
 
 export interface BoardChoice extends BoardCandidate {
   name: string
@@ -207,13 +219,21 @@ export async function loadBoardChoices(): Promise<BoardChoice[]> {
  * before `activeBefore` (the grace end): a member without a seat who signs in
  * after it cannot take one from someone who has it.
  */
-export async function loadMemberChoices(activeBefore: Date | null = null): Promise<MemberChoice[]> {
+export async function loadMemberChoices(
+  activeBefore: Date | null = null,
+  includeSso = true
+): Promise<MemberChoice[]> {
   const lastSession = db
     .select({ userId: session.userId, lastSignInAt: max(session.createdAt).as('last_sign_in_at') })
     .from(session)
     .where(activeBefore ? lt(session.createdAt, activeBefore) : undefined)
     .groupBy(session.userId)
     .as('last_session')
+  // SSO activity can outlive its session. Apply the same strict grace cutoff
+  // to both sources before choosing the more recent timestamp.
+  const lastSso = activeBefore
+    ? sql`case when ${lt(principal.lastSsoSignInAt, activeBefore)} then ${principal.lastSsoSignInAt} end`
+    : principal.lastSsoSignInAt
   const people = await db
     .select({
       id: principal.id,
@@ -221,7 +241,9 @@ export async function loadMemberChoices(activeBefore: Date | null = null): Promi
       createdAt: principal.createdAt,
       name: user.name,
       email: user.email,
-      lastSignInAt: sql<Date | string | null>`${lastSession.lastSignInAt}`,
+      lastSignInAt: includeSso
+        ? sql<Date | string | null>`greatest(${lastSession.lastSignInAt}, ${lastSso})`
+        : lastSession.lastSignInAt,
     })
     .from(principal)
     .leftJoin(user, eq(principal.userId, user.id))
@@ -289,7 +311,7 @@ export async function loadStatusComponentChoices(): Promise<StatusComponentChoic
     })
     .from(statusComponents)
     .leftJoin(statusComponentGroups, eq(statusComponentGroups.id, statusComponents.groupId))
-    .where(isNull(statusComponents.deletedAt))
+    .where(componentReadFilter('public'))
   return rows.map((row) => ({
     id: row.id,
     name: row.name,

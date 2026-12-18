@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { safeFetch } from '@/lib/server/content/ssrf-guard'
 import { parseNtfyUrl } from '@/integrations/ntfy/server/url'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { ValidationError } from '@/lib/shared/errors'
+import { ValidationError, withRefusalValues } from '@/lib/shared/errors'
 
 /**
  * Save an ntfy topic URL (and optional access token) as the integration connection.
@@ -53,9 +53,9 @@ export const saveNtfyFn = createServerFn({ method: 'POST' })
       const status = testResponse.status
       const extra =
         status === 401 || status === 403 ? ' (check the access token / topic permissions)' : ''
-      throw new ValidationError(
-        'CONNECTION_TEST_FAILED',
-        `ntfy test failed: HTTP ${status}${extra}`
+      throw withRefusalValues(
+        new ValidationError('CONNECTION_TEST_FAILED', `ntfy test failed: HTTP ${status}${extra}`),
+        { status }
       )
     }
 

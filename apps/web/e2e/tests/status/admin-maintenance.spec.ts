@@ -1,6 +1,8 @@
 /**
- * Status admin: scheduled maintenance, from scheduling through the scheduler's
- * start and complete, start now, reschedule, move back and delete.
+ * Status admin: scheduled maintenance, from a window saved in the editor
+ * through the scheduler's start and complete, start now, reschedule, move
+ * back and delete. Windows that repeat or stay off the page are in
+ * admin-maintenance-windows.spec.ts.
  *
  * Journeys: STA-A-34, STA-A-35, STA-A-36, STA-A-37, STA-A-38, STA-A-39,
  * STA-A-40, STA-A-42, STA-A-43, STA-A-44, STA-A-45, STA-A-46.
@@ -25,17 +27,21 @@ import {
   minutesFromNow,
   must,
   openAdmin,
-  pickDateTime,
   postUpdate,
   publicSnapshot,
   runMaintenanceSweep,
   scheduleWindow,
   serviceEvents,
   serviceRow,
-  toggleService,
   tryCreateIncident,
   deleteMadeIncidents,
 } from '../../product/status'
+import {
+  deleteMadeWindows,
+  trackWindow,
+  windowIdByTitle,
+  windowRow,
+} from '../../product/status-maintenance'
 
 test.describe.configure({ timeout: 60_000 })
 
@@ -45,6 +51,7 @@ test.beforeEach(async ({ playwright }) => {
   admin = await personApi(playwright, 'admin')
 })
 test.afterEach(async () => {
+  await deleteMadeWindows(admin)
   await deleteMadeIncidents(admin)
   await admin.dispose()
 })
@@ -54,48 +61,56 @@ const STARTED_TEXT = 'This scheduled maintenance is now in progress.'
 const COMPLETED_TEXT = 'This scheduled maintenance is complete.'
 
 test(
-  'STA-A-34 schedule a maintenance window from the dialog',
+  'STA-A-34 schedule a maintenance window from the editor',
   { tag: '@smoke' },
   async ({ asPerson, marker }) => {
     const svc = await createService(admin, `${marker} Database`)
     const ui = await asPerson('admin')
     await openAdmin(ui, '/admin/status?view=maintenance')
-    await ui.getByRole('button', { name: 'Schedule maintenance' }).first().click()
-    const dialog = ui.getByRole('dialog', { name: 'Schedule maintenance' })
-    await expect(
-      dialog.getByText('Appears on your status page and emails subscribers once, when scheduled.')
-    ).toBeVisible()
-    await dialog.getByLabel('Title').fill(`${marker} upgrade`)
-    await dialog.getByLabel("What's planned?").fill('Upgrading the primary')
-    await toggleService(dialog, svc.name)
-    const tomorrow = new Date(Date.now() + 86_400_000)
-    const start = new Date(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate(), 10, 0)
-    const end = new Date(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate(), 12, 0)
-    const picker = (label: string) =>
-      dialog
-        .locator('div.space-y-2', { has: ui.getByText(label, { exact: true }) })
-        .getByRole('button')
-    const pickers = { nth: (i: number) => picker(i === 0 ? 'Scheduled start' : 'Scheduled end') }
-    // An end before the start keeps the button disabled.
-    await pickDateTime(ui, pickers.nth(0), end)
-    await pickDateTime(ui, pickers.nth(1), start)
-    await expect(dialog.getByText('The end must be after the start.')).toBeVisible()
-    const submit = dialog.getByRole('button', { name: 'Schedule maintenance' })
-    await expect(submit).toBeDisabled()
-    await pickDateTime(ui, pickers.nth(0), start)
-    await pickDateTime(ui, pickers.nth(1), end)
-    await expect(dialog.getByText('The end must be after the start.')).toBeHidden()
-    // Auto-start and auto-complete are on by default.
-    for (const sw of await dialog.getByRole('switch').all()) await expect(sw).toBeChecked()
-    // Keep the publish email off: other tests' subscribers would get it.
-    await dialog.getByRole('checkbox', { name: /Email subscribers/ }).click()
-    await submit.click()
+    await ui.getByRole('link', { name: 'Schedule maintenance' }).click()
+    await expect(ui).toHaveURL(/\/admin\/status\/maintenance\/new/)
+    await expect(ui.getByRole('switch', { name: 'Post on status page' })).toBeChecked()
+    // Saving with nothing filled in names what is missing.
+    await ui.getByRole('button', { name: 'Schedule maintenance' }).click()
+    await expect(ui.getByText('Add a title')).toBeVisible()
+    await expect(ui.getByText('Add at least one monitor')).toBeVisible()
 
-    await expect(dialog).toBeHidden()
+    await ui.getByLabel('Message to visitors').fill('Upgrading the primary')
+    const day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+    await ui.getByLabel('Date').fill(day)
+    await ui.getByLabel('Start time').fill('10:00')
+    await ui.getByLabel('Duration (minutes)').fill('120')
+    await ui.getByRole('combobox', { name: 'Timezone' }).click()
+    await ui.getByPlaceholder('Search…').fill('UTC')
+    await ui.getByRole('option', { name: 'UTC', exact: true }).click()
+    await ui.getByLabel('Title', { exact: true }).fill(`${marker} upgrade`)
+    await ui.getByLabel('Add monitors by name or URL').fill(svc.name)
+    await ui.getByRole('option', { name: svc.name }).click()
+    await expect(ui.getByText(`Shown as ${svc.name}`)).toBeVisible()
+    await expect(ui.getByText(`Affects: ${svc.name}`)).toBeVisible()
+    await expect(ui.getByText(/^Next: .*10:00 to 12:00 UTC$/)).toBeVisible()
+    await ui.getByRole('button', { name: 'Schedule maintenance' }).click()
+
     await expect(ui).toHaveURL(/view=maintenance/)
-    await expect(ui).toHaveURL(/incident=status_incident_/)
-    const id = new URL(ui.url()).searchParams.get('incident')!
-    const row = await incidentRow(id)
+    const id = await windowIdByTitle(`${marker} upgrade`)
+    trackWindow(id)
+    const start = new Date(`${day}T10:00:00Z`)
+    const end = new Date(start.getTime() + 2 * 3_600_000)
+    const w = await windowRow(id)
+    expect(w).toMatchObject({
+      starts_on: day,
+      start_time: '10:00',
+      timezone: 'UTC',
+      duration_minutes: 120,
+      repeat: 'none',
+      post_on_status_page: true,
+    })
+    expect(w.occurrence_start_at!.getTime()).toBe(start.getTime())
+    expect(w.announced_at).not.toBeNull()
+
+    // A posted window is a maintenance incident, scheduled for its occurrence.
+    const incidentId = w.incident_id!
+    const row = await incidentRow(incidentId)
     expect(row).toMatchObject({
       kind: 'maintenance',
       status: 'scheduled',
@@ -105,19 +120,19 @@ test(
     })
     expect(row.scheduled_start_at!.getTime()).toBe(start.getTime())
     expect(row.scheduled_end_at!.getTime()).toBe(end.getTime())
-    expect(row.started_at.getTime()).toBe(start.getTime())
     expect(await statusOf(svc.id)).toBe('operational')
-    expect(await domainEventTypes(id)).toEqual(['status.maintenance_scheduled'])
-    const jobs = await maintenanceJobs(id)
+    expect(await domainEventTypes(incidentId)).toEqual(['status.maintenance_scheduled'])
+    const jobs = await maintenanceJobs(incidentId)
     expect(jobs.map((j) => j.kind)).toEqual(['complete', 'start'])
-    expect(
-      Math.abs(jobs.find((j) => j.kind === 'start')!.runAt.getTime() - start.getTime())
-    ).toBeLessThan(1_000)
-    expect(
-      Math.abs(jobs.find((j) => j.kind === 'complete')!.runAt.getTime() - end.getTime())
-    ).toBeLessThan(1_000)
     const snap = await publicSnapshot(admin)
-    expect(snap.upcomingMaintenance.map((w) => w.id)).toContain(id)
+    expect(snap.upcomingMaintenance.map((x) => x.id)).toContain(incidentId)
+
+    const listed = ui.locator(`[data-maintenance-window="${id}"]`)
+    await expect(listed.getByText('10:00 UTC')).toBeVisible()
+    await expect(listed.locator('[data-window-repeat]')).toHaveText('One-off')
+    await expect(listed.getByText('2 h', { exact: true })).toBeVisible()
+    // Posting is the normal case, so the row says nothing about it.
+    await expect(listed.locator('[data-window-flag]')).toHaveCount(0)
   }
 )
 

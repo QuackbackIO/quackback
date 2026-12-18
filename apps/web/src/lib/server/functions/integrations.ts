@@ -6,6 +6,7 @@ import { db, integrations, integrationEventMappings, eq, and, sql } from '@/lib/
 import type { IntegrationId } from '@quackback/ids'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { logger } from '@/lib/server/logger'
+import { auditableDestination, changedFields } from '@/lib/server/audit/redact'
 // cacheDel/CACHE_KEYS are imported dynamically inside handlers to keep the
 // database stack out of the client bundle
 
@@ -18,7 +19,23 @@ const log = logger.child({ component: 'integrations' })
 const updateIntegrationSchema = z.object({
   id: z.string(),
   enabled: z.boolean().optional(),
-  config: z.record(z.string(), z.unknown()).optional(),
+  // These settings require a validated rule set or a verified webhook.
+  config: z
+    .record(z.string(), z.unknown())
+    .refine(
+      (config) =>
+        ![
+          'fieldSync',
+          'labelToPost',
+          'webhookSecret',
+          'externalWebhookId',
+          'statusRules',
+          'statusMappings',
+          'pushStatusMappings',
+          'statusSyncEnabled',
+        ].some((key) => Object.hasOwn(config, key))
+    )
+    .optional(),
   eventMappings: z
     .array(
       z.object({
@@ -47,7 +64,7 @@ export const updateIntegrationFn = createServerFn({ method: 'POST' })
   .validator(updateIntegrationSchema)
   .handler(async ({ data }) => {
     log.debug({ integration_id: data.id }, 'update integration')
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
 
     const integrationId = data.id as IntegrationId
 
@@ -59,7 +76,11 @@ export const updateIntegrationFn = createServerFn({ method: 'POST' })
       throw new NotFoundError('INTEGRATION_NOT_FOUND', 'Integration not found')
     }
 
-    const updates: Partial<typeof integrations.$inferInsert> = {
+    const updates: {
+      updatedAt: Date
+      status?: 'active' | 'paused'
+      config?: ReturnType<typeof sql>
+    } = {
       updatedAt: new Date(),
     }
 
@@ -68,8 +89,8 @@ export const updateIntegrationFn = createServerFn({ method: 'POST' })
     }
 
     if (data.config) {
-      const existingConfig = (integration.config as Record<string, unknown>) || {}
-      updates.config = { ...existingConfig, ...data.config }
+      // Preserve concurrent changes to other integration settings.
+      updates.config = sql`coalesce(${integrations.config},'{}'::jsonb) || ${JSON.stringify(data.config)}::jsonb`
     }
 
     await db.update(integrations).set(updates).where(eq(integrations.id, integrationId))
@@ -102,6 +123,22 @@ export const updateIntegrationFn = createServerFn({ method: 'POST' })
 
     const { cacheDel, CACHE_KEYS } = await import('@/lib/server/cache')
     await cacheDel(CACHE_KEYS.INTEGRATION_MAPPINGS)
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'integration.updated',
+      target: { type: 'integration', id: data.id },
+      // Config values can hold tokens and private URLs, so only their keys are kept.
+      metadata: {
+        integrationType: integration.integrationType,
+        changed: changedFields({
+          enabled: data.enabled,
+          config: data.config,
+          eventMappings: data.eventMappings,
+        }),
+        ...(data.enabled !== undefined ? { enabled: data.enabled } : {}),
+        ...(data.config ? { configKeys: Object.keys(data.config).sort() } : {}),
+      },
+    })
     log.info({ integration_id: data.id }, 'integration updated')
     return { success: true }
   })
@@ -113,7 +150,7 @@ export const deleteIntegrationFn = createServerFn({ method: 'POST' })
   .validator(deleteIntegrationSchema)
   .handler(async ({ data }) => {
     log.debug({ integration_id: data.id }, 'delete integration')
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
 
     const integrationId = data.id as IntegrationId
 
@@ -176,6 +213,12 @@ export const deleteIntegrationFn = createServerFn({ method: 'POST' })
     const { invalidatePlanLimits } =
       await import('@/lib/server/domains/plan-limits/plan-limits.cache')
     await invalidatePlanLimits()
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'integration.disconnected',
+      target: { type: 'integration', id: data.id },
+      metadata: { integrationType: integration.integrationType },
+    })
     log.info({ integration_id: data.id }, 'integration deleted')
     return { id: data.id }
   })
@@ -219,7 +262,7 @@ export const addNotificationChannelFn = createServerFn({ method: 'POST' })
   .validator(addNotificationChannelSchema)
   .handler(async ({ data }) => {
     log.debug({ channel_id: data.channelId }, 'add notification channel')
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
 
     const integrationId = data.integrationId as IntegrationId
     const { validateIntegrationDestination } = await import('@/lib/server/integrations/destination')
@@ -256,6 +299,16 @@ export const addNotificationChannelFn = createServerFn({ method: 'POST' })
 
     const { cacheDel, CACHE_KEYS } = await import('@/lib/server/cache')
     await cacheDel(CACHE_KEYS.INTEGRATION_MAPPINGS)
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'integration.channel.added',
+      target: { type: 'integration', id: data.integrationId },
+      metadata: {
+        destination: auditableDestination(data.channelId),
+        events: data.events,
+        boardIds: data.boardIds ?? null,
+      },
+    })
     log.info(
       { channel_id: data.channelId, event_count: data.events.length },
       'notification channel added'
@@ -270,7 +323,7 @@ export const updateNotificationChannelFn = createServerFn({ method: 'POST' })
   .validator(updateNotificationChannelSchema)
   .handler(async ({ data }) => {
     log.debug({ channel_id: data.channelId }, 'update notification channel')
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
 
     const integrationId = data.integrationId as IntegrationId
     const { validateIntegrationDestination } = await import('@/lib/server/integrations/destination')
@@ -318,6 +371,16 @@ export const updateNotificationChannelFn = createServerFn({ method: 'POST' })
 
     const { cacheDel, CACHE_KEYS } = await import('@/lib/server/cache')
     await cacheDel(CACHE_KEYS.INTEGRATION_MAPPINGS)
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'integration.channel.updated',
+      target: { type: 'integration', id: data.integrationId },
+      metadata: {
+        destination: auditableDestination(data.channelId),
+        events: data.events,
+        boardIds: data.boardIds ?? null,
+      },
+    })
     log.info({ channel_id: data.channelId }, 'notification channel updated')
     return { success: true }
   })
@@ -329,7 +392,7 @@ export const removeNotificationChannelFn = createServerFn({ method: 'POST' })
   .validator(removeNotificationChannelSchema)
   .handler(async ({ data }) => {
     log.debug({ channel_id: data.channelId }, 'remove notification channel')
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
 
     const integrationId = data.integrationId as IntegrationId
 
@@ -344,6 +407,12 @@ export const removeNotificationChannelFn = createServerFn({ method: 'POST' })
 
     const { cacheDel, CACHE_KEYS } = await import('@/lib/server/cache')
     await cacheDel(CACHE_KEYS.INTEGRATION_MAPPINGS)
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'integration.channel.removed',
+      target: { type: 'integration', id: data.integrationId },
+      metadata: { destination: auditableDestination(data.channelId) },
+    })
     log.info({ channel_id: data.channelId }, 'notification channel removed')
     return { success: true }
   })

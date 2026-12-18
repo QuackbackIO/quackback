@@ -1,4 +1,4 @@
-import type { ElementType } from 'react'
+import type { ElementType, ReactNode } from 'react'
 import { cn } from '@/lib/shared/utils'
 
 /** One consistent empty state for every analytics widget — same height, same
@@ -9,7 +9,7 @@ export function AnalyticsEmpty({
   className,
 }: {
   icon?: ElementType
-  message: string
+  message: ReactNode
   className?: string
 }) {
   return (

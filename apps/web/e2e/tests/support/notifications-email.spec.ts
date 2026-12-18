@@ -142,10 +142,12 @@ test.describe('team emails', () => {
         expect(mail.HTML).toContain(`${customer.name} started a conversation in Acme Corp.`)
         expect(mail.HTML).toContain('Open inbox')
         expect(linksIn(mail).some((l) => l.endsWith(`/admin/inbox?i=${conversationId}`))).toBe(true)
-        const row = await waitForEmailLog(teammate.email, {
+        // Every teammate gets every team alert, so another test's visitor can
+        // log one to this teammate meanwhile: look for this conversation's.
+        await waitForEmailLog(teammate.email, {
           email_type: 'ConversationMessageEmail',
+          conversation_id: uuidOf(conversationId),
         })
-        expect(row.conversation_id).toBe(uuidOf(conversationId))
       } finally {
         await customerApi.dispose()
         await retireTeammate(teammate)
@@ -506,8 +508,8 @@ test.describe('customer conversation emails', () => {
       const mail = await waitForMailWhere(customer.email, 'the opening message', (m) =>
         m.HTML.includes(`Reaching out ${marker}`)
       )
-      // The conversation's subject is its opening line, so the subject is Re: that.
-      expect(mail.Subject).toBe(`Re: Reaching out ${marker}`)
+      // The opening message is the subject, with no Re:.
+      expect(mail.Subject).toBe(`Reaching out ${marker}`)
       expect(mail.HTML).toContain('Ada Admin from Acme Corp sent you a message.')
       await admin.dispose()
     }

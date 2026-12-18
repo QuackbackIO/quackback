@@ -92,7 +92,7 @@ test(
       // The action id of another operation is refused.
       const foreign = await recover(admin, { id: second, version: 1, actionId, action: 'cancel' })
       expect(foreign.ok).toBe(false)
-      expect(foreign.code).toBe('SYNC_REQUEST_REJECTED')
+      expect(foreign.code).toBe('SYNC_INVALID_REQUEST')
       expect(foreign.error).toContain('Invalid recovery request')
 
       // A stale version is refused.
@@ -102,7 +102,7 @@ test(
         actionId: randomUUID(),
         action: 'cancel',
       })
-      expect(stale.code).toBe('SYNC_REQUEST_REJECTED')
+      expect(stale.code).toBe('SYNC_CHANGED')
       expect(stale.error).toContain('This sync changed. Refresh and try again.')
 
       // A cancelled operation has nothing left to do.
@@ -112,7 +112,7 @@ test(
         actionId: randomUUID(),
         action: 'cancel',
       })
-      expect(gone.code).toBe('SYNC_REQUEST_REJECTED')
+      expect(gone.code).toBe('SYNC_ACTION_UNAVAILABLE')
       expect(gone.error).toContain('This action is no longer available')
 
       // An operation that does not exist.
@@ -122,7 +122,7 @@ test(
         actionId: randomUUID(),
         action: 'cancel',
       })
-      expect(missing.code).toBe('SYNC_REQUEST_REJECTED')
+      expect(missing.code).toBe('SYNC_ITEM_UNAVAILABLE')
       expect(missing.error).toContain('Sync item unavailable')
 
       // The second operation is untouched by all of it.

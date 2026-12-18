@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { senderSurfacesFor } from '../workspace-email-page'
+import { senderSurfacesFor } from '../email/sender-tab'
 
 describe('senderSurfacesFor', () => {
   it('gives a row to each product that is on, and none to one that is off', () => {

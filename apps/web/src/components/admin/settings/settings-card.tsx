@@ -1,4 +1,53 @@
+import { Link } from '@tanstack/react-router'
+import { Button } from '@/components/ui/button'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
+import { usePermissions } from '@/lib/client/hooks/use-root-context'
+import type { PermissionKey } from '@/lib/shared/permissions'
 import { cn } from '@/lib/shared/utils'
+
+/**
+ * Who may open Settings > Email: the same list as `EMAIL_PAGE_PERMISSIONS`,
+ * written out so this card, which every settings page loads, does not pull the
+ * permission tables into that shared chunk. A test holds the two together.
+ */
+export const EMAIL_LINK_PERMISSIONS = [
+  'settings.manage',
+  'board.manage',
+  'settings.moderation',
+  'channel_account.manage',
+  'changelog.manage',
+  'status_page.manage',
+] as const satisfies readonly PermissionKey[]
+
+/** The groups of the Emails tab (Settings > Email) a module page can link to. */
+export type EmailGroupAnchorKey = 'feedback' | 'support' | 'changelog' | 'status'
+
+/** The id of a group's section on the Emails tab, which "All emails" links land on. */
+export function emailGroupAnchor(group: EmailGroupAnchorKey): string {
+  return `group-${group}`
+}
+
+/**
+ * "All emails ›" on a module page's email card: the way to Settings > Email
+ * (Emails tab), scrolled to that module's group. Shown only to a viewer who can
+ * open that page. Lives here, with the card every settings page already loads,
+ * so it does not add a chunk to each page that uses it.
+ */
+export function AllEmailsLink({ group }: { group: EmailGroupAnchorKey }) {
+  const intl = useOptionalIntl()
+  const permissions = usePermissions()
+  if (!EMAIL_LINK_PERMISSIONS.some((permission) => permissions.has(permission))) return null
+  return (
+    <Button variant="ghost" size="sm" className="-me-3" asChild>
+      <Link to="/admin/settings/email" search={{ tab: 'emails' }} hash={emailGroupAnchor(group)}>
+        {intl.formatMessage({
+          id: 'admin.shell.settingsCard.allEmails',
+          defaultMessage: 'All emails ›',
+        })}
+      </Link>
+    </Button>
+  )
+}
 
 interface SettingsCardProps {
   /** An anchor for a link that lands on this card. */

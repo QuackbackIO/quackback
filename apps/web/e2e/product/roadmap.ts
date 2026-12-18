@@ -20,6 +20,7 @@ import { supportDb } from '../support/db'
 import { supportEnv } from '../support/env'
 import type { SeededPeople } from '../support/people'
 import { callServerFn } from '../support/server-fns'
+import { waitForHydration } from '../utils/helpers'
 
 type Playwright = Parameters<typeof apiFor>[0]
 
@@ -206,6 +207,41 @@ export function monYear(iso: string): string {
     year: 'numeric',
     timeZone: 'UTC',
   })
+}
+
+// ---------------------------------------------------------------------------
+// The admin board
+// ---------------------------------------------------------------------------
+
+/** An admin board column, by its title. */
+export function adminColumn(page: Page, title: string): Locator {
+  return page
+    .locator('main')
+    .getByText(title, { exact: true })
+    .locator('xpath=ancestor::div[contains(@class,"rounded-xl")][1]')
+}
+
+/** A draggable admin board card, by the post title. */
+export function adminCard(scope: Locator | Page, title: string): Locator {
+  return scope.locator('[aria-roledescription="draggable"]').filter({ hasText: title })
+}
+
+/** Drag a card onto a column with the mouse (dnd-kit starts after 8px). */
+export async function dragCard(page: Page, card: Locator, target: Locator): Promise<void> {
+  await card.scrollIntoViewIfNeeded()
+  // A drag before hydration only selects text.
+  await waitForHydration(card)
+  const from = await card.boundingBox()
+  if (!from) throw new Error('card has no box')
+  const fx = from.x + from.width / 2
+  const fy = from.y + from.height / 2
+  await page.mouse.move(fx, fy)
+  await page.mouse.down()
+  await page.mouse.move(fx + 15, fy + 15, { steps: 5 })
+  const to = await target.boundingBox()
+  if (!to) throw new Error('column has no box')
+  await page.mouse.move(to.x + to.width / 2, to.y + Math.min(80, to.height / 2), { steps: 15 })
+  await page.mouse.up()
 }
 
 // ---------------------------------------------------------------------------

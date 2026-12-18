@@ -10,8 +10,10 @@ export interface StatusUptimeDay {
   /** UTC day, `YYYY-MM-DD`. */
   date: string
   worstStatus: StatusComponentStatus
-  /** 0-100, rounded to 2 decimal places. */
-  uptimePct: number
+  /** 0-100, rounded to 2 decimal places; null when nothing was measured. */
+  uptimePct: number | null
+  /** Incidents open on the service that day. */
+  incidents: number
 }
 
 interface StatusUptimeBarProps {
@@ -23,13 +25,9 @@ interface StatusUptimeBarProps {
 
 /** The days a bar shows below the `sm` breakpoint: at phone width, 90 days
  *  leave each under 3px wide, too thin to tap. */
-const SMALL_SCREEN_DAYS = 30
+export const SMALL_SCREEN_DAYS = 30
 /** Below Tailwind's `sm` breakpoint (`width >= 40rem`). */
 const SMALL_SCREEN_QUERY = '(width < 40rem)'
-
-function averageUptime(days: StatusUptimeDay[]): number {
-  return days.reduce((sum, day) => sum + day.uptimePct, 0) / days.length
-}
 
 function formatDayTitle(dateStr: string, locale: string): string {
   // dateStr is a UTC calendar day (YYYY-MM-DD) — parse as UTC midnight so the
@@ -40,9 +38,11 @@ function formatDayTitle(dateStr: string, locale: string): string {
 
 /**
  * 90-day (or however many days the caller passes) uptime history for a single
- * component — a full-width row of colored bars that stretch to fill the
+ * component: a full-width row of colored bars that stretch to fill the
  * container, one per day, worst-status-colored, with a tooltip per day
- * ("Jul 3: Partial outage, 99.2%"). The classic status-page bar chart: bars
+ * ("Jul 3: 99.2% uptime, Partial outage, 1 incident"), which says in words
+ * what the colour shows. A day with nothing measured is a muted bar ("Jul 3:
+ * No data"). The classic status-page bar chart: bars
  * flex to share the width, never scroll or clip, and stay readable down to a
  * 2px floor on the narrowest viewports.
  *
@@ -53,8 +53,9 @@ function formatDayTitle(dateStr: string, locale: string): string {
  *
  * Below the `sm` breakpoint the bar shows only the last 30 days, so each is
  * wide enough to tap. Every day is rendered and CSS hides the older ones, so
- * the server-rendered bar is right at any width; its range labels come in
- * both versions, switched the same way. Only what CSS can't reach follows
+ * the server-rendered bar is right at any width; the range labels
+ * (`StatusUptimeRangeLabels`) come in both versions, switched the same way.
+ * Only what CSS can't reach follows
  * the screen width at run time: the keyboard stays on the days shown, and
  * the bar's name gives their count.
  */
@@ -78,24 +79,28 @@ export function StatusUptimeBar({ days, componentName, className }: StatusUptime
   const tabStop =
     focusIndex >= firstShownDay && focusIndex < days.length ? focusIndex : days.length - 1
 
-  // The range labels for each width the bar can be shown at.
-  const ranges =
-    firstSmallScreenDay > 0
-      ? [
-          { key: 'small', days: days.slice(firstSmallScreenDay), className: 'sm:hidden' },
-          { key: 'all', days, className: 'hidden sm:inline' },
-        ]
-      : [{ key: 'all', days, className: undefined }]
-
-  const dayLabel = (day: StatusUptimeDay) =>
-    intl.formatMessage(
-      { id: 'portal.status.uptime.dayTooltip', defaultMessage: '{day}: {label}, {pct}%' },
+  const dayLabel = (day: StatusUptimeDay) => {
+    const date = formatDayTitle(day.date, intl.locale)
+    if (day.uptimePct === null) {
+      return intl.formatMessage(
+        { id: 'portal.status.uptime.dayNoData', defaultMessage: '{day}: No data' },
+        { day: date }
+      )
+    }
+    return intl.formatMessage(
       {
-        day: formatDayTitle(day.date, intl.locale),
-        label: intl.formatMessage(COMPONENT_STATUS_LABEL[day.worstStatus]),
+        id: 'portal.status.uptime.dayMeasured',
+        defaultMessage:
+          '{day}: {pct}% uptime, {label}, {incidents, plural, =0 {no incidents} one {# incident} other {# incidents}}',
+      },
+      {
+        day: date,
         pct: intl.formatNumber(day.uptimePct, { maximumFractionDigits: 2 }),
+        label: intl.formatMessage(COMPONENT_STATUS_LABEL[day.worstStatus]),
+        incidents: day.incidents,
       }
     )
+  }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const last = days.length - 1
@@ -141,7 +146,7 @@ export function StatusUptimeBar({ days, componentName, className }: StatusUptime
             className={cn(
               'h-full min-w-[2px] flex-1 rounded-xs transition-opacity outline-none hover:opacity-60',
               'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
-              COMPONENT_STATUS_STYLE[day.worstStatus].dot,
+              day.uptimePct === null ? 'bg-muted' : COMPONENT_STATUS_STYLE[day.worstStatus].bar,
               index < firstSmallScreenDay && 'hidden sm:block'
             )}
             onPointerEnter={(event) => {
@@ -167,36 +172,47 @@ export function StatusUptimeBar({ days, componentName, className }: StatusUptime
           {shown && days[shown.index] ? dayLabel(days[shown.index]) : null}
         </TooltipContent>
       </Tooltip>
-      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+    </div>
+  )
+}
+
+/**
+ * "90 days ago … Today" under a list of bars, once for all of them; below the
+ * `sm` breakpoint it reads "30 days ago", as the bars there show 30 days.
+ */
+export function StatusUptimeRangeLabels({
+  days,
+  className,
+}: {
+  /** The days each bar carries. */
+  days: number
+  className?: string
+}) {
+  const intl = useIntl()
+  const smallDays = Math.min(days, SMALL_SCREEN_DAYS)
+  const ago = (count: number) =>
+    intl.formatMessage(
+      { id: 'portal.status.uptime.daysAgo', defaultMessage: '{days} days ago' },
+      { days: count }
+    )
+  return (
+    <div
+      className={cn(
+        'flex items-center justify-between text-[11px] text-muted-foreground',
+        className
+      )}
+    >
+      {smallDays < days ? (
         <span>
-          {ranges.map((range) => (
-            <span key={range.key} className={range.className}>
-              {intl.formatMessage(
-                { id: 'portal.status.uptime.daysAgo', defaultMessage: '{days} days ago' },
-                { days: range.days.length }
-              )}
-            </span>
-          ))}
+          <span className="sm:hidden">{ago(smallDays)}</span>
+          <span className="hidden sm:inline">{ago(days)}</span>
         </span>
-        <span className="font-medium text-muted-foreground">
-          {ranges.map((range) => (
-            <span key={range.key} className={range.className}>
-              {intl.formatMessage(
-                { id: 'portal.status.uptime.pct', defaultMessage: '{pct}% uptime' },
-                {
-                  pct: intl.formatNumber(averageUptime(range.days), {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  }),
-                }
-              )}
-            </span>
-          ))}
-        </span>
-        <span>
-          {intl.formatMessage({ id: 'portal.status.uptime.today', defaultMessage: 'Today' })}
-        </span>
-      </div>
+      ) : (
+        <span>{ago(days)}</span>
+      )}
+      <span>
+        {intl.formatMessage({ id: 'portal.status.uptime.today', defaultMessage: 'Today' })}
+      </span>
     </div>
   )
 }

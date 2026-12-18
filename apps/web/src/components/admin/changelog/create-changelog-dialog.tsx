@@ -1,4 +1,9 @@
-import { useState, useCallback, useRef } from 'react'
+import { deferAutomaticReload } from '@/lib/client/server-fn-fetch'
+import { errorText } from '@/lib/client/error-text'
+import { CHANGELOG_SAVE_LABELS } from './changelog-status-labels'
+import { FormattedMessage, useIntl } from 'react-intl'
+import { createId, toUuid } from '@quackback/ids'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { ModalFooter } from '@/components/shared/modal-footer'
 import { useForm } from 'react-hook-form'
@@ -14,6 +19,7 @@ import { NewButton } from '@/components/shared/new-button'
 import { Form } from '@/components/ui/form'
 import { ChangelogFormFields } from './changelog-form-fields'
 import { ChangelogMetadataSidebar } from './changelog-metadata-sidebar'
+import { useWorkspaceLauncherUpdates } from './use-workspace-announces'
 import type { PublishState } from '@/lib/shared/schemas/changelog'
 import type { JSONContent } from '@tiptap/react'
 import type { EditorDocument } from '@/components/ui/rich-text-editor'
@@ -34,6 +40,7 @@ export function CreateChangelogDialog({
   open: openProp,
   onOpenChange,
 }: CreateChangelogDialogProps) {
+  const intl = useIntl()
   const [internalOpen, setInternalOpen] = useState(false)
   const isControlled = openProp !== undefined
   const open = isControlled ? openProp : internalOpen
@@ -45,7 +52,12 @@ export function CreateChangelogDialog({
   const [publishState, setPublishState] = useState<PublishState>({ type: 'draft' })
   const [displayDateOverride, setDisplayDateOverride] = useState<Date | undefined>(undefined)
   const [featuredImageUrl, setFeaturedImageUrl] = useState<string | null>(null)
+  const [announceOnLauncher, setAnnounceOnLauncher] = useState(true)
+  const launcherUpdates = useWorkspaceLauncherUpdates()
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false)
+  // A new dialog gets a new attempt. A network failure leaves this one
+  // available so retrying a committed save can recover the same entry.
+  const attemptId = useRef<string | undefined>(undefined)
   const createChangelogMutation = useCreateChangelog()
   const createMutationRef = useRef(createChangelogMutation)
   createMutationRef.current = createChangelogMutation
@@ -59,6 +71,10 @@ export function CreateChangelogDialog({
       publishState: { type: 'draft' as const },
     },
   })
+
+  useEffect(() => {
+    if (open) return deferAutomaticReload()
+  }, [open])
 
   const handleContentChange = useCallback(
     (document: EditorDocument) => {
@@ -92,6 +108,7 @@ export function CreateChangelogDialog({
   }
 
   function resetFormState() {
+    attemptId.current = undefined
     form.reset()
     setContentJson(null)
     setLinkedPostIds([])
@@ -101,12 +118,15 @@ export function CreateChangelogDialog({
     setPublishState({ type: 'draft' })
     setDisplayDateOverride(undefined)
     setFeaturedImageUrl(null)
+    setAnnounceOnLauncher(true)
     createChangelogMutation.reset()
   }
 
   const handleSubmit = form.handleSubmit((data) => {
+    attemptId.current ??= toUuid(createId('changelog'))
     createChangelogMutation.mutate(
       {
+        attemptId: attemptId.current,
         title: data.title,
         content: data.content,
         contentJson: contentJson as TiptapContent | null,
@@ -118,6 +138,7 @@ export function CreateChangelogDialog({
         ...(publishState.type === 'published' &&
           displayDateOverride !== undefined && { displayDate: displayDateOverride }),
         ...(featuredImageUrl !== null && { featuredImageUrl }),
+        announceOnLauncher,
       },
       {
         onSuccess: () => {
@@ -144,15 +165,19 @@ export function CreateChangelogDialog({
 
   const getSubmitButtonText = () => {
     if (createChangelogMutation.isPending) {
-      return publishState.type === 'published' ? 'Publishing…' : 'Saving…'
+      return intl.formatMessage(
+        publishState.type === 'published'
+          ? CHANGELOG_SAVE_LABELS.publishing
+          : CHANGELOG_SAVE_LABELS.saving
+      )
     }
     switch (publishState.type) {
       case 'draft':
-        return 'Save draft'
+        return intl.formatMessage(CHANGELOG_SAVE_LABELS.saveDraft)
       case 'scheduled':
-        return 'Schedule'
+        return intl.formatMessage(CHANGELOG_SAVE_LABELS.schedule)
       case 'published':
-        return 'Publish now'
+        return intl.formatMessage(CHANGELOG_SAVE_LABELS.publishNow)
     }
   }
 
@@ -160,7 +185,9 @@ export function CreateChangelogDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       {!isControlled && (
         <DialogTrigger asChild>
-          <NewButton noun="entry" />
+          <NewButton noun="entry">
+            <FormattedMessage id="admin.changelog.list.newEntry" defaultMessage="New entry" />
+          </NewButton>
         </DialogTrigger>
       )}
       <DialogContent
@@ -168,7 +195,12 @@ export function CreateChangelogDialog({
         onKeyDown={handleKeyDown}
         showCloseButton={false}
       >
-        <DialogTitle className="sr-only">Create changelog entry</DialogTitle>
+        <DialogTitle className="sr-only">
+          <FormattedMessage
+            id="admin.changelog.createDialog.createChangelogEntry"
+            defaultMessage="Create changelog entry"
+          />
+        </DialogTitle>
 
         <Form {...form}>
           <form onSubmit={handleSubmit} className="flex flex-col h-full">
@@ -182,7 +214,13 @@ export function CreateChangelogDialog({
                   onContentChange={handleContentChange}
                   error={
                     createChangelogMutation.isError
-                      ? createChangelogMutation.error.message
+                      ? errorText(
+                          createChangelogMutation.error,
+                          intl.formatMessage({
+                            id: 'admin.changelog.createDialog.saveFailed',
+                            defaultMessage: "Couldn't save the entry",
+                          })
+                        )
                       : undefined
                   }
                 />
@@ -205,6 +243,9 @@ export function CreateChangelogDialog({
                 onDisplayDateClear={handleDisplayDateClear}
                 featuredImageUrl={featuredImageUrl}
                 onFeaturedImageChange={setFeaturedImageUrl}
+                launcherUpdates={launcherUpdates}
+                announceOnLauncher={announceOnLauncher}
+                onAnnounceOnLauncherChange={setAnnounceOnLauncher}
               />
             </div>
 
@@ -218,13 +259,21 @@ export function CreateChangelogDialog({
               <Sheet open={mobileSettingsOpen} onOpenChange={setMobileSettingsOpen}>
                 <SheetTrigger asChild>
                   <Button type="button" variant="outline" size="sm" className="lg:hidden">
-                    <Cog6ToothIcon className="h-4 w-4 mr-1.5" />
-                    Settings
+                    <Cog6ToothIcon className="h-4 w-4 me-1.5" />
+                    <FormattedMessage
+                      id="admin.changelog.createDialog.settings"
+                      defaultMessage="Settings"
+                    />
                   </Button>
                 </SheetTrigger>
                 <SheetContent side="bottom" className="h-[70vh]">
                   <SheetHeader>
-                    <SheetTitle>Entry settings</SheetTitle>
+                    <SheetTitle>
+                      <FormattedMessage
+                        id="admin.changelog.createDialog.entrySettings"
+                        defaultMessage="Entry settings"
+                      />
+                    </SheetTitle>
                   </SheetHeader>
                   <div className="py-4 overflow-y-auto">
                     <ChangelogMetadataSidebarContent
@@ -243,6 +292,9 @@ export function CreateChangelogDialog({
                       onDisplayDateClear={handleDisplayDateClear}
                       featuredImageUrl={featuredImageUrl}
                       onFeaturedImageChange={setFeaturedImageUrl}
+                      launcherUpdates={launcherUpdates}
+                      announceOnLauncher={announceOnLauncher}
+                      onAnnounceOnLauncherChange={setAnnounceOnLauncher}
                     />
                   </div>
                 </SheetContent>

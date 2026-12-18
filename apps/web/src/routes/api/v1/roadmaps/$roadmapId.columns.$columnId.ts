@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
+import { PositionSchema } from '@/lib/shared/schemas/taxonomy'
 import type { RoadmapColumnId, RoadmapId } from '@quackback/ids'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import {
@@ -16,7 +17,7 @@ const updateColumnSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   icon: z.string().max(50).nullable().optional(),
   color: z.string().min(1).max(50).optional(),
-  position: z.number().int().min(0).optional(),
+  position: PositionSchema.optional(),
 })
 
 export const Route = createFileRoute('/api/v1/roadmaps/$roadmapId/columns/$columnId')({

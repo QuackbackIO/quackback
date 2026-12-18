@@ -1,3 +1,4 @@
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { useState } from 'react'
 import { FunnelIcon } from '@heroicons/react/24/solid'
 import { Button } from '@/components/ui/button'
@@ -16,6 +17,11 @@ interface AdminFilterLayoutProps {
   filters: React.ReactNode
   children: React.ReactNode
   hasActiveFilters?: boolean
+  /** A navigation pane uses an inline menu on small screens, and closes on selection. */
+  mobileNavigation?: {
+    trigger: React.ReactElement
+    content: (close: () => void) => React.ReactNode
+  }
   /** Whether main content area scrolls internally (default true). Set false for pages that manage their own scrolling. */
   scrollContent?: boolean
   /** Optional title heading at the top of the filter pane, matching the
@@ -27,13 +33,50 @@ export function AdminFilterLayout({
   filters,
   children,
   hasActiveFilters,
+  mobileNavigation,
   scrollContent = true,
   headerTitle,
 }: AdminFilterLayoutProps) {
+  const intl = useOptionalIntl()
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
 
+  const label =
+    mobileNavigation && headerTitle
+      ? headerTitle
+      : intl.formatMessage({
+          id: 'admin.shell.filterLayout.filters',
+          defaultMessage: 'Filters',
+        })
+  const mobileMenu = (
+    <Sheet open={mobileFiltersOpen} onOpenChange={setMobileFiltersOpen}>
+      <SheetTrigger asChild>
+        {mobileNavigation?.trigger ?? (
+          <Button size="lg">
+            <FunnelIcon className="h-4 w-4 me-2" />
+            {label}
+            {hasActiveFilters && (
+              <span className="ms-2 h-2 w-2 rounded-full bg-primary-foreground" />
+            )}
+          </Button>
+        )}
+      </SheetTrigger>
+      <SheetContent side="left" className="w-80 p-0">
+        <SheetHeader className="px-4 py-3 border-b border-border/50">
+          <SheetTitle>{label}</SheetTitle>
+        </SheetHeader>
+        <ScrollArea className="h-[calc(100vh-60px)]">
+          <div className="p-2.5">
+            {mobileNavigation
+              ? mobileNavigation.content(() => setMobileFiltersOpen(false))
+              : filters}
+          </div>
+        </ScrollArea>
+      </SheetContent>
+    </Sheet>
+  )
+
   return (
-    <div className="flex h-full">
+    <div className="group/filter-layout flex h-full">
       {/* Filters - Desktop */}
       <aside
         data-side-pane=""
@@ -58,31 +101,19 @@ export function AdminFilterLayout({
         )}
       </aside>
 
-      {/* Mobile filter button */}
-      <div className="lg:hidden fixed bottom-4 left-4 z-50">
-        <Sheet open={mobileFiltersOpen} onOpenChange={setMobileFiltersOpen}>
-          <SheetTrigger asChild>
-            <Button size="lg">
-              <FunnelIcon className="h-4 w-4 mr-2" />
-              Filters
-              {hasActiveFilters && (
-                <span className="ml-2 h-2 w-2 rounded-full bg-primary-foreground" />
-              )}
-            </Button>
-          </SheetTrigger>
-          <SheetContent side="left" className="w-80 p-0">
-            <SheetHeader className="px-4 py-3 border-b border-border/50">
-              <SheetTitle>Filters</SheetTitle>
-            </SheetHeader>
-            <ScrollArea className="h-[calc(100vh-60px)]">
-              <div className="p-2.5">{filters}</div>
-            </ScrollArea>
-          </SheetContent>
-        </Sheet>
-      </div>
+      {!mobileNavigation && (
+        <div className="max-sm:group-has-[[data-hides-filter-button]]/filter-layout:hidden lg:hidden fixed bottom-4 start-4 z-50">
+          {mobileMenu}
+        </div>
+      )}
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+        {mobileNavigation && (
+          <div className="shrink-0 border-b border-border/50 px-1.5 py-1 lg:hidden">
+            {mobileMenu}
+          </div>
+        )}
         {scrollContent ? (
           <ScrollArea className="h-full">
             <div className={PAGE_INSET}>{children}</div>

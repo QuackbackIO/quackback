@@ -40,7 +40,8 @@ describe('retired automation detail routes', () => {
         )?.[1]
         return parent
       }
-      expect(parentOf('automation\\.connectors_\\.\\$connectorId')).toBe('AdminRoute')
+      // A connector's old page is served by the catch-all, which sits under the admin layout.
+      expect(parentOf('automation\\.\\$')).toBe('AdminRoute')
       expect(parentOf('automation_\\.workflows\\.\\$workflowId')).toBe('AdminRoute')
     }
   )

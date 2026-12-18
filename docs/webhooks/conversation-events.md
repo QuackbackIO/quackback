@@ -13,6 +13,7 @@ are opt-in: a webhook only receives the event types listed in its subscription.
 | `conversation.priority_changed`   | A conversation's priority changes.                                                                               |
 | `conversation.csat_submitted`     | A visitor submits their satisfaction rating. Fires once per survey.                                              |
 | `conversation.csat_comment_added` | A visitor adds the optional free-text comment to their rating. Fires once per survey, only if a comment is left. |
+| `conversation.csat_changed`       | A visitor changes a rating they already gave, from the rating link in an email. Fires on each real change.       |
 | `message.created`                 | A visitor or agent sends a public message.                                                                       |
 | `message.note_created`            | An agent adds an **internal note**. Private content — subscribe only if your endpoint should receive it.         |
 | `message.deleted`                 | A public message is soft-deleted.                                                                                |
@@ -27,6 +28,13 @@ two events: `conversation.csat_submitted` fires once when the rating is recorded
 (both payloads carry the immutable first rating; comment text appears only on the
 comment event). A rating is only accepted once the conversation is closed, so
 neither event fires for an open conversation.
+
+The rating links in an email let a visitor change their rating later. Each change
+to a different rating fires `conversation.csat_changed`, whose `data` carries the
+new `rating`, the `previousRating` it replaced, the first `submittedAt` and the
+`changedAt` time. Sending the same rating again fires nothing. Webhooks subscribed
+to `conversation.csat_submitted` are not subscribed to changes: add the topic to
+receive them. Workflows can start on a changed rating too.
 
 `data.message.blockReplyKind` names the kind of conversation block a visitor message
 answers (`csat`, `buttons`, `collect` or `collectReply`), and is `null` for every

@@ -4,6 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import en from '@/locales/en.json'
+import de from '@/locales/de.json'
 import type { PlanLimitsPage } from '@/lib/server/domains/plan-limits/plan-limits.page'
 import type { PlanLimitsNotice } from '@/lib/server/domains/plan-limits/plan-limits.notice'
 import { PLAN_LIMITS_PATH } from '@/lib/shared/billing/plan-limits-path'
@@ -116,7 +117,7 @@ describe('PlanLimitsBanner', () => {
     expect(screen.getByText("Your workspace is over the Free plan's limits.")).toBeInTheDocument()
     expect(
       screen.getByText(
-        '4 boards are read-only and 2 teammates have no admin access. 1 more thing is paused. They come back when you upgrade.'
+        '4 boards are read-only. 2 teammates have no admin access. 1 more thing is paused. They come back when you upgrade.'
       )
     ).toBeInTheDocument()
     cleanup()
@@ -134,7 +135,7 @@ describe('PlanLimitsBanner', () => {
     )
     expect(
       screen.getByText(
-        '4 boards are read-only and 2 teammates have no admin access. 2 more things are paused. They come back when you upgrade.'
+        '4 boards are read-only. 2 teammates have no admin access. 2 more things are paused. They come back when you upgrade.'
       )
     ).toBeInTheDocument()
     cleanup()
@@ -146,7 +147,7 @@ describe('PlanLimitsBanner', () => {
     )
     expect(
       screen.getByText(
-        '4 boards are read-only and webhooks are paused. They come back when you upgrade.'
+        '4 boards are read-only. Webhooks are paused. They come back when you upgrade.'
       )
     ).toBeInTheDocument()
   })
@@ -168,6 +169,18 @@ describe('PlanLimitsBanner', () => {
       PLAN_LIMITS_PATH
     )
     expect(screen.queryByText(/keep everything|owner/)).not.toBeInTheDocument()
+  })
+
+  it('reads in the page language, link and all', () => {
+    render(
+      <IntlProvider locale="de" messages={de}>
+        <PlanLimitsBanner limits={limits({ phase: 'enforced' })} pathname="/admin" />
+      </IntlProvider>
+    )
+    const text = banner()?.textContent ?? ''
+    expect(text).toContain('Free')
+    expect(text).not.toMatch(/workspace|read-only|admin access|upgrade|Review issues/)
+    expect(screen.getByRole('link', { name: de['admin.planLimits.link.review'] })).toBeVisible()
   })
 
   it('is hidden on the Plan limits page itself', () => {
@@ -215,9 +228,15 @@ describe('PlanLimitsQuiet', () => {
     expect(screen.getByRole('link')).toHaveTextContent(/^Free planFix by Nov 24$/)
   })
 
-  it('needs no message catalogue, so nothing is seeded for it', () => {
+  it('reads in English without a catalogue, and in the page language with one', () => {
     render(<PlanLimitsQuiet limits={limits()} />)
     expect(screen.getByRole('link')).toHaveTextContent('Free plan · 2 issues')
+    cleanup()
+    mount(limits(), 'de', de)
+    const link = screen.getByRole('link')
+    expect(link).toHaveTextContent('Tarif Free · 2 Probleme')
+    expect(link).toHaveTextContent(/Bis 24\. Nov\. beheben$/)
+    expect(link).not.toHaveTextContent(/issue|Fix by/)
   })
 })
 
@@ -241,7 +260,7 @@ describe('for a viewer who cannot open the Plan limits page', () => {
     render(<PlanLimitsBanner limits={narrowed()} pathname="/admin" />)
     expect(
       screen.getByText(
-        '4 boards are read-only and some teammates have no admin access. Ask someone who manages billing to upgrade.'
+        '4 boards are read-only. Some teammates have no admin access. Ask someone who manages billing to upgrade.'
       )
     ).toBeInTheDocument()
     expect(screen.queryByRole('link')).toBeNull()

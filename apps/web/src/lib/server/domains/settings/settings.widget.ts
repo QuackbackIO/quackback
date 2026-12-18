@@ -18,6 +18,7 @@ import type {
 import { DEFAULT_MESSENGER_CONFIG, resolveFeatureFlags } from './settings.types'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import type { AssistantConfigAuditActor } from './settings.assistant'
+import { storeFirstWidgetSecret } from './widget-token-expiry'
 import { recordAuditEventInTransaction } from '@/lib/server/audit/log'
 import {
   assistantConfigSchema,
@@ -27,63 +28,13 @@ import {
 import { isWidgetMessengerEnabled } from '@/lib/shared/support-surfaces'
 
 import { logSettingsReadError } from './settings-log'
+import { externalWidgetOriginHostname, isLoopbackHostname } from './widget-origin'
+import { readStoredWidgetSecret } from './widget-secret-encryption'
+
+export { externalWidgetOriginHostname, isLoopbackHostname }
 
 const log = logger.child({ component: 'settings-widget' })
 export const WIDGET_OBSERVATION_THROTTLE_MS = 15 * 60 * 1000
-
-function hostnameFromHttpUrl(raw: string, originShaped: boolean): string | null {
-  try {
-    const url = new URL(raw)
-    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password)
-      return null
-    if (originShaped && (url.pathname !== '/' || url.search || url.hash)) return null
-    const hostname = url.hostname.toLowerCase().replace(/\.$/, '')
-    if (!hostname || hostname.length > 253) return null
-    return hostname
-  } catch {
-    return null
-  }
-}
-
-function endpointHostname(request: Request): string | null {
-  const forwarded = request.headers.get('x-forwarded-host') ?? request.headers.get('host')
-  if (forwarded && !forwarded.includes(',')) {
-    return hostnameFromHttpUrl(`http://${forwarded.trim()}`, false)
-  }
-  try {
-    return new URL(request.url).hostname.toLowerCase().replace(/\.$/, '') || null
-  } catch {
-    return null
-  }
-}
-
-/**
- * Return a normalized external hostname, or null for requests that must not
- * count as installation evidence. Prefers Origin (fetch/XHR). Classic script
- * tags often send no Origin, so Referer is the fallback — path/query/hash on
- * Referer are ignored. Malformed, opaque, same-host, and same-origin preview
- * requests are ignored.
- */
-export function externalWidgetOriginHostname(request: Request): string | null {
-  if (request.headers.get('sec-fetch-site') === 'same-origin') return null
-
-  const originHeader = request.headers.get('origin')
-  const fromOrigin =
-    originHeader && originHeader !== 'null' && !originHeader.includes(',')
-      ? hostnameFromHttpUrl(originHeader, true)
-      : null
-  const refererHeader = request.headers.get('referer')
-  const hostname =
-    fromOrigin ??
-    (refererHeader && !refererHeader.includes(',')
-      ? hostnameFromHttpUrl(refererHeader, false)
-      : null)
-  if (!hostname) return null
-
-  const endpoint = endpointHostname(request)
-  if (!endpoint || hostname === endpoint) return null
-  return hostname
-}
 
 /**
  * Record external widget installation evidence without touching the workspace
@@ -96,8 +47,20 @@ export async function observeExternalWidgetRequest(
 ): Promise<boolean> {
   const hostname = externalWidgetOriginHostname(request)
   if (!hostname) return false
-  const org = await db.query.settings.findFirst({ columns: { id: true } })
+  const org = await db.query.settings.findFirst({
+    columns: { id: true, widgetInstalledOriginHost: true },
+  })
   if (!org) return false
+
+  // Local development / launcher views should count for initial onboarding when no
+  // production host is recorded yet, without overwriting an established non-loopback host.
+  if (
+    isLoopbackHostname(hostname) &&
+    org.widgetInstalledOriginHost &&
+    !isLoopbackHostname(org.widgetInstalledOriginHost)
+  ) {
+    return false
+  }
 
   const sdkVersion = sdkVersionFromWidgetRequest(request, CURRENT_WIDGET_SDK_VERSION)
   const staleBefore = new Date(now.getTime() - WIDGET_OBSERVATION_THROTTLE_MS)
@@ -155,6 +118,12 @@ export function publicMessengerConfig(
     welcomeMessage: messenger.welcomeMessage,
     offlineMessage: messenger.offlineMessage,
     teamName: messenger.teamName,
+    replyTime: messenger.replyTime,
+    // Absent or unknown reads as a preview.
+    replyAlerts: ['badge', 'full'].includes(messenger.replyAlerts ?? '')
+      ? messenger.replyAlerts
+      : 'preview',
+    titleAlerts: messenger.titleAlerts === true,
     assistant: messenger.assistant
       ? {
           enabled: messenger.assistant.enabled,
@@ -177,6 +146,7 @@ import {
   parseWidgetConfig,
   deepMerge,
   invalidateSettingsCache,
+  writeLockedSettings,
 } from './settings.helpers'
 
 export async function getWidgetConfig(
@@ -198,23 +168,23 @@ export async function updateWidgetConfig(
 ): Promise<WidgetConfig> {
   log.info('update widget config')
   try {
-    const org = await requireSettings(options.executor)
-    const existing = parseWidgetConfig(org.widgetConfig)
-    const incoming = { ...input } as Partial<WidgetConfig>
-    if (incoming.messenger && 'routing' in incoming.messenger) {
-      const { routing: _routing, ...messenger } = incoming.messenger
-      incoming.messenger = messenger
-    }
-    const updated = deepMerge(existing, incoming)
-    // The translations map replaces wholesale — deepMerge would union locale
-    // keys, so a removed locale or a cleared field could never disappear.
-    if (input.translations !== undefined) updated.translations = input.translations
-    await (options.executor ?? db)
-      .update(settings)
-      .set({ widgetConfig: JSON.stringify(updated) })
-      .where(eq(settings.id, org.id))
-    if (!options.executor) await invalidateSettingsCache()
-    return updated
+    // Merged into the stored config under the row lock: overlapping saves both land.
+    return await writeLockedSettings(options, async (tx, org) => {
+      const incoming = { ...input } as Partial<WidgetConfig>
+      if (incoming.messenger && 'routing' in incoming.messenger) {
+        const { routing: _routing, ...messenger } = incoming.messenger
+        incoming.messenger = messenger
+      }
+      const updated = deepMerge(parseWidgetConfig(org.widgetConfig), incoming)
+      // The translations map replaces wholesale — deepMerge would union locale
+      // keys, so a removed locale or a cleared field could never disappear.
+      if (input.translations !== undefined) updated.translations = input.translations
+      await tx
+        .update(settings)
+        .set({ widgetConfig: JSON.stringify(updated) })
+        .where(eq(settings.id, org.id))
+      return updated
+    })
   } catch (error) {
     log.error({ err: error }, 'update widget config failed')
     wrapDbError('update widget config', error)
@@ -325,6 +295,11 @@ export function projectPublicWidgetConfig(
     launcherGreeting: config.launcherGreeting,
     launcherLabel: config.launcherLabel,
     tabs,
+    // The card above the launcher announces changelog entries, so it never
+    // shows without the changelog tab it opens.
+    changelog: {
+      announceOnLauncher: config.changelog?.announceOnLauncher === true && tabs.changelog,
+    },
     // Identify is verified-only (backend-signed ssoToken; GH issue #300).
     hmacRequired: true,
     // Home customisation is client-safe (greeting, hero style, quick links);
@@ -432,11 +407,14 @@ export function generateWidgetSecret(): string {
   return 'wgt_' + randomBytes(32).toString('hex')
 }
 
-/** Get the widget secret (admin only — never expose in WorkspaceSettings) */
+/**
+ * Get the widget secret. Admin only: never expose it in WorkspaceSettings.
+ * The stored value may be plain or sealed; callers always get the secret itself.
+ */
 export async function getWidgetSecret(): Promise<string | null> {
   try {
     const org = await requireSettings()
-    return org.widgetSecret ?? null
+    return org.widgetSecret ? readStoredWidgetSecret(org.widgetSecret) : null
   } catch (error) {
     log.error({ err: error }, 'get widget secret failed')
     wrapDbError('fetch widget secret', error)
@@ -451,25 +429,22 @@ export async function ensureWidgetSecret(): Promise<string> {
   log.debug('ensure widget secret')
   try {
     const org = await requireSettings()
-    if (org.widgetSecret) return org.widgetSecret
+    // A stored secret that cannot be read is an error, never a reason to mint:
+    // minting would replace the secret the host app signs with.
+    if (org.widgetSecret) return readStoredWidgetSecret(org.widgetSecret)
 
-    const secret = generateWidgetSecret()
-    const [updated] = await db
-      .update(settings)
-      .set({ widgetSecret: secret })
-      .where(and(eq(settings.id, org.id), isNull(settings.widgetSecret)))
-      .returning({ widgetSecret: settings.widgetSecret })
+    const [updated] = await storeFirstWidgetSecret(generateWidgetSecret())
     if (updated?.widgetSecret) {
       log.info('minted widget secret')
       await invalidateSettingsCache()
-      return updated.widgetSecret
+      return readStoredWidgetSecret(updated.widgetSecret)
     }
 
     const again = await requireSettings()
     if (!again.widgetSecret) {
       throw new Error('widget secret missing after ensure')
     }
-    return again.widgetSecret
+    return readStoredWidgetSecret(again.widgetSecret)
   } catch (error) {
     log.error({ err: error }, 'ensure widget secret failed')
     wrapDbError('ensure widget secret', error)

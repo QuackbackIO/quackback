@@ -41,6 +41,30 @@ describe('runImportCommitJob', () => {
     hoisted.failImportRun.mockResolvedValue(undefined)
   })
 
+  it('writes the full row error total alongside the capped error report', async () => {
+    const errors = Array.from({ length: 100 }, (_, i) => ({
+      row: i + 1,
+      message: 'Title is required',
+    }))
+    hoisted.processImport.mockResolvedValue({
+      imported: 1,
+      updated: 0,
+      skipped: 106,
+      errors,
+      createdTags: [],
+    })
+    await runImportCommitJob({
+      runId: 'import_run_1' as never,
+      source: 'csv',
+      input: { ...BASE_INPUT, totalRows: 107 },
+    })
+    expect(hoisted.completeImportRun).toHaveBeenCalledWith(
+      'import_run_1',
+      { rows: 107, created: 1, updated: 0, skipped: 106, errors: 106 },
+      errors
+    )
+  })
+
   it('creates the batch tag, marks the run running, then completes it with totals', async () => {
     hoisted.processImport.mockResolvedValue({
       imported: 4,

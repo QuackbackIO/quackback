@@ -1,0 +1,970 @@
+[
+  {
+    "en": "post",
+    "uz": "taklif",
+    "note": "Feedback post on a board. Plural takliflar. Verb \"post\" (publish a comment) = yuborish / joylash. Never \"post\". Do not confuse with invite (taklifnoma, taklif qilish): the object makes it clear."
+  },
+  {
+    "en": "feedback",
+    "uz": "fikr-mulohaza",
+    "note": "Module label: Fikr-mulohazalar. Never \"feedback\" in Uzbek text."
+  },
+  {
+    "en": "board",
+    "uz": "rukn",
+    "note": "A feedback board. Plural ruknlar: \"{board} rukniga koʻchirildi\". Not boʻlim (section) and not turkum (category); those are other things."
+  },
+  {
+    "en": "roadmap",
+    "uz": "yoʻl xaritasi",
+    "note": "Module label: Yoʻl xaritasi."
+  },
+  {
+    "en": "changelog",
+    "uz": "Yangiliklar",
+    "note": "Module name, capital Y as a name. In running text: yangiliklar sahifasi."
+  },
+  {
+    "en": "changelog entry",
+    "uz": "yangilik",
+    "note": "One entry: \"{count} ta yangilik\"."
+  },
+  {
+    "en": "release",
+    "uz": "versiya"
+  },
+  {
+    "en": "announcement",
+    "uz": "eʼlon"
+  },
+  {
+    "en": "idea",
+    "uz": "gʻoya"
+  },
+  {
+    "en": "request",
+    "uz": "soʻrov",
+    "note": "Generic request. A support ticket is murojaat."
+  },
+  {
+    "en": "comment",
+    "uz": "izoh",
+    "note": "Verb: izoh qoldirish."
+  },
+  {
+    "en": "reply (noun)",
+    "uz": "javob"
+  },
+  {
+    "en": "reply (verb)",
+    "uz": "javob berish",
+    "note": "Button: Javob berish."
+  },
+  {
+    "en": "vote (noun)",
+    "uz": "ovoz",
+    "note": "\"{count} ta ovoz\"."
+  },
+  {
+    "en": "upvote (verb/button)",
+    "uz": "ovoz berish",
+    "note": "Upvoted (state) = Ovoz berilgan; \"Upvoted\" tab = Ovoz berganlarim."
+  },
+  {
+    "en": "voter",
+    "uz": "ovoz bergan",
+    "note": "Plural ovoz berganlar."
+  },
+  {
+    "en": "proxy vote",
+    "uz": "birov nomidan ovoz",
+    "note": "A teammate votes on behalf of a customer."
+  },
+  {
+    "en": "subscribe",
+    "uz": "obuna boʻlish"
+  },
+  {
+    "en": "subscribed",
+    "uz": "Obuna boʻlingan",
+    "note": "Status label; in a sentence: obuna boʻlgansiz."
+  },
+  {
+    "en": "unsubscribe",
+    "uz": "obunani bekor qilish"
+  },
+  {
+    "en": "subscriber",
+    "uz": "obunachi",
+    "note": "Plural obunachilar."
+  },
+  {
+    "en": "follow",
+    "uz": "kuzatib borish"
+  },
+  {
+    "en": "status (post status)",
+    "uz": "holat"
+  },
+  {
+    "en": "planned",
+    "uz": "Rejada",
+    "note": "Default post status. Not Rejalashtirilgan (that is \"scheduled\")."
+  },
+  {
+    "en": "in progress",
+    "uz": "Jarayonda"
+  },
+  {
+    "en": "completed",
+    "uz": "Bajarildi"
+  },
+  {
+    "en": "under review",
+    "uz": "Koʻrib chiqilmoqda"
+  },
+  {
+    "en": "backlog",
+    "uz": "Zaxirada",
+    "note": "Status name."
+  },
+  {
+    "en": "closed",
+    "uz": "Yopiq"
+  },
+  {
+    "en": "open",
+    "uz": "Ochiq",
+    "note": "State. Verb open = ochish."
+  },
+  {
+    "en": "merge",
+    "uz": "birlashtirish",
+    "note": "Merged = birlashtirildi; merged into X = X bilan birlashtirildi."
+  },
+  {
+    "en": "duplicate",
+    "uz": "takroriy",
+    "note": "As a post state. Verb \"duplicate\" (copy) = nusxasini yaratish."
+  },
+  {
+    "en": "moderation",
+    "uz": "moderatsiya"
+  },
+  {
+    "en": "approval / approve",
+    "uz": "maʼqullash",
+    "note": "Approved = Maʼqullangan. Not tasdiqlash (that is verify/confirm)."
+  },
+  {
+    "en": "spam",
+    "uz": "spam"
+  },
+  {
+    "en": "category",
+    "uz": "turkum",
+    "note": "Help center and template categories. Plural turkumlar."
+  },
+  {
+    "en": "section",
+    "uz": "boʻlim",
+    "note": "A part of a page or settings."
+  },
+  {
+    "en": "portal",
+    "uz": "portal",
+    "note": "Customer-facing site: \"portalda\", \"portalga\"."
+  },
+  {
+    "en": "segment",
+    "uz": "segment"
+  },
+  {
+    "en": "tag",
+    "uz": "teg",
+    "note": "Plural teglar."
+  },
+  {
+    "en": "label",
+    "uz": "yorliq",
+    "note": "A tag-like label. A field caption = nom."
+  },
+  {
+    "en": "help center",
+    "uz": "Yordam markazi",
+    "note": "Module label; in text: yordam markazi."
+  },
+  {
+    "en": "article",
+    "uz": "maqola"
+  },
+  {
+    "en": "collection",
+    "uz": "toʻplam",
+    "note": "Help center grouping of articles."
+  },
+  {
+    "en": "knowledge",
+    "uz": "bilim"
+  },
+  {
+    "en": "knowledge base",
+    "uz": "bilimlar bazasi"
+  },
+  {
+    "en": "knowledge source",
+    "uz": "bilim manbasi",
+    "note": "Plural bilim manbalari."
+  },
+  {
+    "en": "source",
+    "uz": "manba"
+  },
+  {
+    "en": "snippet (saved text)",
+    "uz": "tayyor matn",
+    "note": "Copilot/inbox snippets. Plural tayyor matnlar."
+  },
+  {
+    "en": "snippet (code)",
+    "uz": "kod parchasi",
+    "note": "Install snippet."
+  },
+  {
+    "en": "draft",
+    "uz": "qoralama"
+  },
+  {
+    "en": "publish",
+    "uz": "nashr qilish",
+    "note": "Published (state) = Nashr qilingan."
+  },
+  {
+    "en": "unpublish",
+    "uz": "nashrdan olish"
+  },
+  {
+    "en": "schedule",
+    "uz": "rejalashtirish",
+    "note": "Scheduled = Rejalashtirilgan."
+  },
+  {
+    "en": "archive (verb)",
+    "uz": "arxivlash",
+    "note": "Noun: arxiv. Archived = Arxivlangan."
+  },
+  {
+    "en": "inbox",
+    "uz": "Kiruvchi xabarlar",
+    "note": "Module label; in text: kiruvchi xabarlar."
+  },
+  {
+    "en": "conversation",
+    "uz": "suhbat",
+    "note": "Plural suhbatlar."
+  },
+  {
+    "en": "message",
+    "uz": "xabar"
+  },
+  {
+    "en": "thread",
+    "uz": "yozishma"
+  },
+  {
+    "en": "ticket",
+    "uz": "murojaat",
+    "note": "Support ticket. Plural murojaatlar. Never \"tiket\"."
+  },
+  {
+    "en": "ticket type",
+    "uz": "murojaat turi"
+  },
+  {
+    "en": "tracker",
+    "uz": "treker",
+    "note": "Issue tracker (Jira, Linear)."
+  },
+  {
+    "en": "note",
+    "uz": "qayd",
+    "note": "Internal note = ichki qayd."
+  },
+  {
+    "en": "mention",
+    "uz": "eslatib oʻtish",
+    "note": "\"sizni eslatib oʻtdi\". Mentions (list) = Eslatib oʻtishlar."
+  },
+  {
+    "en": "assign",
+    "uz": "tayinlash"
+  },
+  {
+    "en": "assignee",
+    "uz": "ijrochi",
+    "note": "The person a conversation or ticket is assigned to."
+  },
+  {
+    "en": "unassigned",
+    "uz": "Tayinlanmagan"
+  },
+  {
+    "en": "owner (responsible)",
+    "uz": "masʼul",
+    "note": "Person in charge of a conversation or post."
+  },
+  {
+    "en": "owner (workspace role)",
+    "uz": "ega",
+    "note": "Role label: Ega."
+  },
+  {
+    "en": "snooze",
+    "uz": "kechiktirish",
+    "note": "Snoozed = Kechiktirilgan; snooze until X = X gacha kechiktirish."
+  },
+  {
+    "en": "resolve",
+    "uz": "hal qilish",
+    "note": "Resolved = Hal qilindi."
+  },
+  {
+    "en": "close",
+    "uz": "yopish"
+  },
+  {
+    "en": "reopen",
+    "uz": "qayta ochish"
+  },
+  {
+    "en": "pending",
+    "uz": "Kutilmoqda"
+  },
+  {
+    "en": "priority",
+    "uz": "ustuvorlik"
+  },
+  {
+    "en": "queue",
+    "uz": "navbat"
+  },
+  {
+    "en": "routing",
+    "uz": "yoʻnaltirish"
+  },
+  {
+    "en": "handoff",
+    "uz": "topshirish",
+    "note": "Hand off to a teammate = hamkasbga topshirish."
+  },
+  {
+    "en": "escalate",
+    "uz": "yuqori bosqichga oʻtkazish",
+    "note": "Escalated = Yuqori bosqichga oʻtkazildi."
+  },
+  {
+    "en": "triage",
+    "uz": "saralash"
+  },
+  {
+    "en": "office hours",
+    "uz": "ish vaqti"
+  },
+  {
+    "en": "SLA",
+    "uz": "SLA",
+    "note": "Stays English. SLA muddati; breach = SLA buzilishi."
+  },
+  {
+    "en": "breach (SLA)",
+    "uz": "buzilish",
+    "note": "Breached = buzildi."
+  },
+  {
+    "en": "CSAT",
+    "uz": "CSAT",
+    "note": "Stays English."
+  },
+  {
+    "en": "rating",
+    "uz": "baho"
+  },
+  {
+    "en": "survey",
+    "uz": "soʻrovnoma"
+  },
+  {
+    "en": "macro",
+    "uz": "makros"
+  },
+  {
+    "en": "attachment",
+    "uz": "biriktirilgan fayl",
+    "note": "Short label: Fayl. Never ilova (that means app)."
+  },
+  {
+    "en": "app",
+    "uz": "ilova"
+  },
+  {
+    "en": "channel",
+    "uz": "kanal"
+  },
+  {
+    "en": "email (channel, address)",
+    "uz": "elektron pochta",
+    "note": "Email address = elektron pochta manzili. Short label may be \"Email\" only where space is very tight; prefer Elektron pochta."
+  },
+  {
+    "en": "email (one message)",
+    "uz": "xat",
+    "note": "\"Xat yuborildi\"."
+  },
+  {
+    "en": "chat",
+    "uz": "chat"
+  },
+  {
+    "en": "suggestion",
+    "uz": "tavsiya",
+    "note": "AI or command suggestions. Never taklif (that is a post)."
+  },
+  {
+    "en": "view (saved view)",
+    "uz": "koʻrinish"
+  },
+  {
+    "en": "appearance",
+    "uz": "tashqi koʻrinish"
+  },
+  {
+    "en": "filter",
+    "uz": "filtr",
+    "note": "Verb: filtrlash."
+  },
+  {
+    "en": "search",
+    "uz": "qidirish",
+    "note": "Noun: qidiruv."
+  },
+  {
+    "en": "teammate",
+    "uz": "hamkasb",
+    "note": "A person on the workspace team. Plural hamkasblar."
+  },
+  {
+    "en": "team",
+    "uz": "jamoa"
+  },
+  {
+    "en": "member",
+    "uz": "aʼzo"
+  },
+  {
+    "en": "agent (human support agent)",
+    "uz": "operator",
+    "note": "Sender label \"Agent\" for a human = Operator."
+  },
+  {
+    "en": "customer",
+    "uz": "mijoz"
+  },
+  {
+    "en": "user",
+    "uz": "foydalanuvchi"
+  },
+  {
+    "en": "visitor",
+    "uz": "tashrif buyuruvchi"
+  },
+  {
+    "en": "contact",
+    "uz": "kontakt",
+    "note": "Customer record. \"Contacts\" list = Kontaktlar."
+  },
+  {
+    "en": "person / people",
+    "uz": "shaxs / odamlar",
+    "note": "Nav \"People\" = Odamlar."
+  },
+  {
+    "en": "lead",
+    "uz": "lid"
+  },
+  {
+    "en": "requester",
+    "uz": "murojaat egasi"
+  },
+  {
+    "en": "company",
+    "uz": "kompaniya"
+  },
+  {
+    "en": "organization",
+    "uz": "tashkilot"
+  },
+  {
+    "en": "attribute",
+    "uz": "atribut",
+    "note": "Custom attribute = maxsus atribut."
+  },
+  {
+    "en": "field",
+    "uz": "maydon",
+    "note": "Custom field = maxsus maydon."
+  },
+  {
+    "en": "property",
+    "uz": "xususiyat"
+  },
+  {
+    "en": "audience",
+    "uz": "auditoriya"
+  },
+  {
+    "en": "invite",
+    "uz": "taklif qilish",
+    "note": "Noun (an invitation) = taklifnoma."
+  },
+  {
+    "en": "role",
+    "uz": "rol"
+  },
+  {
+    "en": "permission",
+    "uz": "ruxsat"
+  },
+  {
+    "en": "admin (role)",
+    "uz": "administrator"
+  },
+  {
+    "en": "admin (app)",
+    "uz": "boshqaruv paneli"
+  },
+  {
+    "en": "AI",
+    "uz": "AI",
+    "note": "Stays AI: \"AI yordamchi\", \"AI javoblari\". Not SI, not sunʼiy intellekt (except one explanatory sentence where it helps)."
+  },
+  {
+    "en": "Quackback AI",
+    "uz": "Quackback AI",
+    "note": "Product name of the AI agent. Never translate."
+  },
+  {
+    "en": "agent (AI agent)",
+    "uz": "AI yordamchi",
+    "note": "Nav label \"Agent\" = Yordamchi. Never \"agent\"."
+  },
+  {
+    "en": "assistant",
+    "uz": "yordamchi"
+  },
+  {
+    "en": "Copilot",
+    "uz": "Copilot",
+    "note": "Feature name. Stays English."
+  },
+  {
+    "en": "guidance",
+    "uz": "koʻrsatmalar",
+    "note": "Tab and concept. Singular koʻrsatma."
+  },
+  {
+    "en": "procedure",
+    "uz": "protsedura"
+  },
+  {
+    "en": "persona",
+    "uz": "xarakter",
+    "note": "The AI agent's persona."
+  },
+  {
+    "en": "bot",
+    "uz": "bot"
+  },
+  {
+    "en": "model (AI)",
+    "uz": "model"
+  },
+  {
+    "en": "automation",
+    "uz": "avtomatlashtirish",
+    "note": "Module label: Avtomatlashtirish."
+  },
+  {
+    "en": "workflow",
+    "uz": "ish jarayoni",
+    "note": "Plural ish jarayonlari."
+  },
+  {
+    "en": "trigger",
+    "uz": "trigger",
+    "note": "Verb: ishga tushirish."
+  },
+  {
+    "en": "rule",
+    "uz": "qoida"
+  },
+  {
+    "en": "condition",
+    "uz": "shart"
+  },
+  {
+    "en": "action",
+    "uz": "amal"
+  },
+  {
+    "en": "test (verb)",
+    "uz": "sinash"
+  },
+  {
+    "en": "status page",
+    "uz": "holat sahifasi"
+  },
+  {
+    "en": "incident",
+    "uz": "hodisa",
+    "note": "Status-page incident. Plural hodisalar."
+  },
+  {
+    "en": "outage",
+    "uz": "uzilish"
+  },
+  {
+    "en": "maintenance",
+    "uz": "texnik ishlar",
+    "note": "Scheduled maintenance = rejalashtirilgan texnik ishlar."
+  },
+  {
+    "en": "monitor (noun)",
+    "uz": "kuzatuv",
+    "note": "An uptime check. Plural kuzatuvlar; \"Edit monitor\" = Kuzatuvni tahrirlash."
+  },
+  {
+    "en": "monitoring (incident phase)",
+    "uz": "Kuzatilmoqda"
+  },
+  {
+    "en": "uptime",
+    "uz": "ishlash vaqti",
+    "note": "\"{pct}% ishlash vaqti\"."
+  },
+  {
+    "en": "operational",
+    "uz": "Ishlamoqda"
+  },
+  {
+    "en": "degraded",
+    "uz": "Sekinlashgan"
+  },
+  {
+    "en": "component",
+    "uz": "komponent"
+  },
+  {
+    "en": "service",
+    "uz": "xizmat"
+  },
+  {
+    "en": "check (status check)",
+    "uz": "tekshiruv"
+  },
+  {
+    "en": "heartbeat",
+    "uz": "heartbeat",
+    "note": "Monitor type, stays English in labels."
+  },
+  {
+    "en": "widget",
+    "uz": "vidjet",
+    "note": "Plural vidjetlar."
+  },
+  {
+    "en": "Messenger",
+    "uz": "Messenger",
+    "note": "The in-app chat module name. Stays English."
+  },
+  {
+    "en": "launcher",
+    "uz": "ochish tugmasi",
+    "note": "The button that opens the Messenger."
+  },
+  {
+    "en": "settings",
+    "uz": "Sozlamalar",
+    "note": "Nav label; in text: sozlamalar."
+  },
+  {
+    "en": "preferences",
+    "uz": "shaxsiy sozlamalar"
+  },
+  {
+    "en": "theme",
+    "uz": "mavzu"
+  },
+  {
+    "en": "brand / branding",
+    "uz": "brend / brending"
+  },
+  {
+    "en": "language",
+    "uz": "til"
+  },
+  {
+    "en": "translation",
+    "uz": "tarjima"
+  },
+  {
+    "en": "workspace",
+    "uz": "ish maydoni"
+  },
+  {
+    "en": "integration",
+    "uz": "integratsiya"
+  },
+  {
+    "en": "webhook",
+    "uz": "webhook",
+    "note": "Stays English. Plural webhooklar."
+  },
+  {
+    "en": "API key",
+    "uz": "API kaliti"
+  },
+  {
+    "en": "token",
+    "uz": "token"
+  },
+  {
+    "en": "domain",
+    "uz": "domen",
+    "note": "Custom domain = maxsus domen."
+  },
+  {
+    "en": "link",
+    "uz": "havola"
+  },
+  {
+    "en": "sender",
+    "uz": "joʻnatuvchi"
+  },
+  {
+    "en": "template",
+    "uz": "shablon"
+  },
+  {
+    "en": "digest",
+    "uz": "sharh",
+    "note": "Daily digest = kunlik sharh."
+  },
+  {
+    "en": "notification",
+    "uz": "bildirishnoma"
+  },
+  {
+    "en": "reminder",
+    "uz": "eslatma"
+  },
+  {
+    "en": "due date",
+    "uz": "muddat"
+  },
+  {
+    "en": "plan (billing)",
+    "uz": "tarif"
+  },
+  {
+    "en": "billing",
+    "uz": "toʻlovlar",
+    "note": "Billing page label: Toʻlovlar."
+  },
+  {
+    "en": "seat",
+    "uz": "oʻrin",
+    "note": "\"{count} ta oʻrin\" (a paid user place)."
+  },
+  {
+    "en": "trial",
+    "uz": "sinov muddati"
+  },
+  {
+    "en": "analytics",
+    "uz": "analitika"
+  },
+  {
+    "en": "report",
+    "uz": "hisobot"
+  },
+  {
+    "en": "dashboard",
+    "uz": "koʻrsatkichlar paneli",
+    "note": "Not boshqaruv paneli (that is the admin app)."
+  },
+  {
+    "en": "import",
+    "uz": "import qilish"
+  },
+  {
+    "en": "export",
+    "uz": "eksport qilish"
+  },
+  {
+    "en": "upload",
+    "uz": "yuklash"
+  },
+  {
+    "en": "download",
+    "uz": "yuklab olish"
+  },
+  {
+    "en": "install",
+    "uz": "oʻrnatish",
+    "note": "Install the widget = vidjetni oʻrnating."
+  },
+  {
+    "en": "embed",
+    "uz": "joylashtirish"
+  },
+  {
+    "en": "preview",
+    "uz": "oldindan koʻrish"
+  },
+  {
+    "en": "public",
+    "uz": "ommaviy"
+  },
+  {
+    "en": "private",
+    "uz": "maxfiy",
+    "note": "Private note or board. Internal = ichki."
+  },
+  {
+    "en": "anonymous",
+    "uz": "anonim"
+  },
+  {
+    "en": "guest",
+    "uz": "mehmon"
+  },
+  {
+    "en": "sign in",
+    "uz": "kirish",
+    "note": "Never \"avtorizatsiya\" or \"login\". \"Sign in to comment\" = Izoh qoldirish uchun kiring."
+  },
+  {
+    "en": "sign out",
+    "uz": "chiqish"
+  },
+  {
+    "en": "sign up",
+    "uz": "roʻyxatdan oʻtish",
+    "note": "Create account = hisob yaratish."
+  },
+  {
+    "en": "account",
+    "uz": "hisob"
+  },
+  {
+    "en": "password",
+    "uz": "parol"
+  },
+  {
+    "en": "magic link",
+    "uz": "kirish havolasi"
+  },
+  {
+    "en": "SSO / single sign-on",
+    "uz": "SSO / yagona kirish",
+    "note": "Short labels: SSO."
+  },
+  {
+    "en": "verify / verification",
+    "uz": "tasdiqlash",
+    "note": "Verified = Tasdiqlangan."
+  },
+  {
+    "en": "confirm",
+    "uz": "tasdiqlash"
+  },
+  {
+    "en": "save",
+    "uz": "Saqlash"
+  },
+  {
+    "en": "cancel",
+    "uz": "Bekor qilish"
+  },
+  {
+    "en": "delete",
+    "uz": "Oʻchirish"
+  },
+  {
+    "en": "remove",
+    "uz": "Olib tashlash"
+  },
+  {
+    "en": "disable / turn off",
+    "uz": "Oʻchirib qoʻyish",
+    "note": "Enable / turn on = Yoqish."
+  },
+  {
+    "en": "edit",
+    "uz": "Tahrirlash"
+  },
+  {
+    "en": "add",
+    "uz": "Qoʻshish"
+  },
+  {
+    "en": "create",
+    "uz": "Yaratish"
+  },
+  {
+    "en": "update",
+    "uz": "Yangilash"
+  },
+  {
+    "en": "send",
+    "uz": "Yuborish"
+  },
+  {
+    "en": "copy",
+    "uz": "Nusxa olish",
+    "note": "Copied = Nusxa olindi."
+  },
+  {
+    "en": "done",
+    "uz": "Tayyor"
+  },
+  {
+    "en": "continue",
+    "uz": "Davom etish"
+  },
+  {
+    "en": "back",
+    "uz": "Orqaga"
+  },
+  {
+    "en": "next",
+    "uz": "Keyingi"
+  },
+  {
+    "en": "retry / try again",
+    "uz": "Qayta urinish",
+    "note": "In a sentence: Qayta urinib koʻring."
+  },
+  {
+    "en": "learn more",
+    "uz": "Batafsil"
+  },
+  {
+    "en": "untitled",
+    "uz": "Nomsiz"
+  },
+  {
+    "en": "loading…",
+    "uz": "Yuklanmoqda…"
+  }
+]

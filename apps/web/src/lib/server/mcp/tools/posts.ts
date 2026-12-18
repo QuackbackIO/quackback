@@ -5,9 +5,17 @@
 
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { isTeamMember } from '@/lib/shared/roles'
+import { ValidationError } from '@/lib/shared/errors'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/server'
-import { createPost, updatePost } from '@/lib/server/domains/posts/post.service'
+import {
+  assertPostUpdateValid,
+  createPost,
+  updatePost,
+} from '@/lib/server/domains/posts/post.service'
+import { changeStatus } from '@/lib/server/domains/posts/post.status'
+import { changeStatuses } from '@/lib/server/domains/posts/post.status-bulk'
+import { STATUS_CHANGE_MAX_POSTS } from '@/lib/shared/status-change-limit'
 import { assertNotBlocked } from '@/lib/server/domains/principals/blocking'
 import { segmentIdsForPrincipal } from '@/lib/server/domains/segments/segment-membership.service'
 import {
@@ -25,6 +33,8 @@ import { withItemFacts } from '../untrusted'
 import {
   registerTool,
   mcpMemberActor,
+  mcpAttachmentSender,
+  attachedFiles,
   jsonResult,
   READ_ONLY,
   WRITE,
@@ -48,6 +58,36 @@ const triagePostSchema = {
     .describe(
       'Assign to member TypeID, the token "me" for the authenticated teammate, or null to unassign'
     ),
+  comment: z
+    .string()
+    .trim()
+    .min(1)
+    .max(5000)
+    .optional()
+    .describe(
+      'With statusId: a comment (markdown) posted as you with the change. Followers get one email and notification with the new status and this comment. An @name in it is text, not a mention, so it notifies nobody. The comment needs no permission of its own: the change needs post.set_status, as the Change status dialog in the app does'
+    ),
+  notifySubscribers: z
+    .boolean()
+    .optional()
+    .describe(
+      'With statusId: false changes the status (and posts the comment) without emailing or notifying followers. Webhooks and integrations still receive the change. Default true'
+    ),
+}
+
+const setPostsStatusSchema = {
+  postIds: z
+    .array(z.string())
+    .min(1)
+    .max(STATUS_CHANGE_MAX_POSTS)
+    .describe(`Post TypeIDs to change (1 to ${STATUS_CHANGE_MAX_POSTS})`),
+  statusId: z.string().describe('New status TypeID'),
+  comment: triagePostSchema.comment.describe(
+    'A comment (markdown) posted as you on each post with the change. Each follower gets one email and notification per post they follow, with the new status and this comment. An @name in it is text, not a mention, so it notifies nobody. The comment needs no permission of its own: the change needs post.set_status, as the Change status dialog in the app does'
+  ),
+  notifySubscribers: triagePostSchema.notifySubscribers.describe(
+    'False changes the statuses (and posts the comments) without emailing or notifying followers. Webhooks and integrations still receive each change. Default true'
+  ),
 }
 
 /** Map the "me" token to the authenticated teammate; leave TypeIDs and null unchanged. */
@@ -78,6 +118,11 @@ const createPostSchema = {
     .describe(`Post content (max 10,000 characters). ${CONTENT_FIELD_DESCRIBE}`),
   statusId: z.string().optional().describe('Initial status TypeID (defaults to board default)'),
   tagIds: z.array(z.string()).optional().describe('PostTag TypeIDs to apply'),
+  fileIds: z
+    .array(z.string())
+    .max(10)
+    .optional()
+    .describe('File ids from upload_file to attach to the post (max 10)'),
 }
 
 const votePostSchema = {
@@ -127,6 +172,15 @@ type TriagePostArgs = {
   statusId?: string
   tagIds?: string[]
   ownerPrincipalId?: string | null
+  comment?: string
+  notifySubscribers?: boolean
+}
+
+type SetPostsStatusArgs = {
+  postIds: string[]
+  statusId: string
+  comment?: string
+  notifySubscribers?: boolean
 }
 
 type CreatePostArgs = {
@@ -135,6 +189,7 @@ type CreatePostArgs = {
   content?: string
   statusId?: string
   tagIds?: string[]
+  fileIds?: string[]
 }
 
 type VotePostArgs = { postId: string }
@@ -175,26 +230,62 @@ Examples:
 - Change status: triage_post({ postId: "post_01abc...", statusId: "post_status_01xyz..." })
 - Assign owner: triage_post({ postId: "post_01abc...", ownerPrincipalId: "principal_01xyz..." })
 - Assign to the authenticated teammate: triage_post({ postId: "post_01abc...", ownerPrincipalId: "me" })
-- Replace tags: triage_post({ postId: "post_01abc...", tagIds: ["tag_01a...", "tag_01b..."] })`,
+- Replace tags: triage_post({ postId: "post_01abc...", tagIds: ["tag_01a...", "tag_01b..."] })
+- Change status with a note to followers: triage_post({ postId: "post_01abc...", statusId: "post_status_01xyz...", comment: "Shipping next week." })
+- Change status quietly: triage_post({ postId: "post_01abc...", statusId: "post_status_01xyz...", notifySubscribers: false })`,
     schema: triagePostSchema,
     annotations: WRITE,
     scope: 'write:feedback',
     teamOnly: true,
     handler: async (args) => {
-      const result = await updatePost(
-        args.postId as PostId,
-        {
-          statusId: args.statusId as PostStatusId | undefined,
-          tagIds: args.tagIds as PostTagId[] | undefined,
-          ownerPrincipalId: resolveOwnerPrincipalId(args.ownerPrincipalId, auth.principalId),
-        },
-        {
-          principalId: auth.principalId,
-          userId: auth.userId,
-          email: auth.email,
-          displayName: auth.name,
-        }
-      )
+      if (args.comment !== undefined && args.statusId === undefined) {
+        throw new ValidationError(
+          'VALIDATION_ERROR',
+          'A comment is posted with a status change: send statusId'
+        )
+      }
+      const actor = {
+        principalId: auth.principalId,
+        userId: auth.userId,
+        email: auth.email,
+        displayName: auth.name,
+      }
+      const update = {
+        statusId: args.statusId as PostStatusId | undefined,
+        tagIds: args.tagIds as PostTagId[] | undefined,
+        ownerPrincipalId: resolveOwnerPrincipalId(args.ownerPrincipalId, auth.principalId),
+      }
+      // A status change with a comment posts the comment as the caller and
+      // moves the status with it (one email to followers, carrying both).
+      // Every field is checked first, so a refused call writes and sends nothing.
+      if (args.statusId && args.comment) await assertPostUpdateValid(args.postId as PostId, update)
+      const statusChange =
+        args.statusId && args.comment
+          ? await changeStatus(args.postId as PostId, args.statusId as PostStatusId, actor, {
+              notifySubscribers: args.notifySubscribers,
+              comment: {
+                content: args.comment,
+                author: {
+                  principalId: auth.principalId,
+                  userId: auth.userId,
+                  name: auth.name,
+                  email: auth.email,
+                  displayName: auth.name,
+                  role: auth.role,
+                },
+                actor: await mcpMemberActor(auth),
+              },
+            })
+          : null
+      const result =
+        statusChange && args.tagIds === undefined && args.ownerPrincipalId === undefined
+          ? statusChange
+          : await updatePost(
+              args.postId as PostId,
+              { ...update, statusId: statusChange ? undefined : update.statusId },
+              actor,
+              { notifySubscribers: args.notifySubscribers }
+            )
 
       return jsonResult({
         id: result.id,
@@ -202,6 +293,57 @@ Examples:
         statusId: result.statusId,
         ownerPrincipalId: result.ownerPrincipalId,
         updatedAt: result.updatedAt,
+      })
+    },
+  })
+
+  registerTool<SetPostsStatusArgs>(server, auth, {
+    name: 'set_posts_status',
+    title: 'Set status of many posts',
+    permissions: [PERMISSIONS.POST_SET_STATUS],
+    description: `Change the status of up to ${STATUS_CHANGE_MAX_POSTS} posts at once. Each post changes as triage_post would change it; a post that cannot be changed is listed in "failed" with a reason and the others still change.
+
+Examples:
+- Close three posts: set_posts_status({ postIds: ["post_01a...", "post_01b...", "post_01c..."], statusId: "post_status_01xyz..." })
+- With a note to followers: set_posts_status({ postIds: [...], statusId: "post_status_01xyz...", comment: "Shipped in 2.4." })
+- Quietly: set_posts_status({ postIds: [...], statusId: "post_status_01xyz...", notifySubscribers: false })`,
+    schema: setPostsStatusSchema,
+    annotations: WRITE,
+    scope: 'write:feedback',
+    teamOnly: true,
+    handler: async (args) => {
+      const policyActor = await mcpMemberActor(auth)
+      const result = await changeStatuses(
+        args.postIds as PostId[],
+        args.statusId as PostStatusId,
+        {
+          principalId: auth.principalId,
+          userId: auth.userId,
+          email: auth.email,
+          displayName: auth.name,
+        },
+        {
+          policyActor,
+          notifySubscribers: args.notifySubscribers,
+          comment: args.comment
+            ? {
+                content: args.comment,
+                author: {
+                  principalId: auth.principalId,
+                  userId: auth.userId,
+                  name: auth.name,
+                  email: auth.email,
+                  displayName: auth.name,
+                  role: auth.role,
+                },
+                actor: policyActor,
+              }
+            : undefined,
+        }
+      )
+      return jsonResult({
+        succeeded: result.succeeded,
+        failed: result.failed.map((f) => ({ postId: f.id, code: f.code, reason: f.reason })),
       })
     },
   })
@@ -322,7 +464,10 @@ Examples:
 
 Examples:
 - Minimal: create_post({ boardId: "board_01abc...", title: "Add dark mode" })
-- Full: create_post({ boardId: "board_01abc...", title: "Add dark mode", content: "Would love a dark theme option.", statusId: "post_status_01xyz...", tagIds: ["tag_01a..."] })${CONTENT_FORMAT_BLOCK}`,
+- Full: create_post({ boardId: "board_01abc...", title: "Add dark mode", content: "Would love a dark theme option.", statusId: "post_status_01xyz...", tagIds: ["tag_01a..."] })
+- With files: create_post({ boardId: "board_01abc...", title: "Crash on start", fileIds: ["file_01abc..."] })
+
+Attach files already uploaded with upload_file by passing their ids in fileIds (max 10).${CONTENT_FORMAT_BLOCK}`,
     schema: createPostSchema,
     annotations: WRITE,
     scope: 'write:feedback',
@@ -342,6 +487,7 @@ Examples:
           content: args.content ?? '',
           statusId: team ? (args.statusId as PostStatusId | undefined) : undefined,
           tagIds: team ? (args.tagIds as PostTagId[] | undefined) : undefined,
+          attachments: args.fileIds?.map((fileId) => ({ fileId })),
         },
         {
           principalId: auth.principalId,
@@ -350,7 +496,8 @@ Examples:
           email: auth.email,
           displayName: auth.name,
           actor,
-        }
+        },
+        { attachmentSender: mcpAttachmentSender(auth) }
       )
 
       return jsonResult({
@@ -358,6 +505,7 @@ Examples:
         title: result.title,
         boardId: result.boardId,
         statusId: result.statusId,
+        attachments: attachedFiles({ postId: result.id }, result.attachments),
         createdAt: result.createdAt,
       })
     },

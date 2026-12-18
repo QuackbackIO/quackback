@@ -1,7 +1,7 @@
 /** Revision-aware AI agent configuration and guidance mutations. */
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { AssistantGuidanceRuleId } from '@quackback/ids'
-import type { AssistantAgentKind } from '@/lib/shared/assistant/config'
+import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 import {
   createGuidanceRuleFn,
   updateGuidanceRuleFn,
@@ -16,6 +16,7 @@ import {
   updateAssistantAgentKnowledgeFn,
   updateAssistantCopilotKnowledgeFn,
   updateAssistantCopilotCapabilitiesFn,
+  updateAssistantHandoffFn,
   updateWidgetAssistantDeploymentFn,
 } from '@/lib/server/functions/assistant-settings'
 import { AUTOSAVE, isRevisionConflict } from '@/lib/client/autosave'
@@ -26,7 +27,7 @@ export interface GuidanceRuleInput {
   name: string
   appliesWhen: string | null
   instruction: string
-  agent: AssistantAgentKind
+  availability: AssistantAvailability
   enabled: boolean
   priority: number
 }
@@ -140,6 +141,16 @@ export function useUpdateAssistantCopilotCapabilities() {
     meta: AUTOSAVE,
     mutationFn: (data: Parameters<typeof updateAssistantCopilotCapabilitiesFn>[0]['data']) =>
       updateAssistantCopilotCapabilitiesFn({ data }),
+    onSuccess: (result) => setAssistantConfig(queryClient, result),
+  })
+}
+
+export function useUpdateAssistantHandoff() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    meta: AUTOSAVE,
+    mutationFn: (data: Parameters<typeof updateAssistantHandoffFn>[0]['data']) =>
+      updateAssistantHandoffFn({ data }),
     onSuccess: (result) => setAssistantConfig(queryClient, result),
   })
 }

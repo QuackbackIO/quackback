@@ -1,7 +1,7 @@
 import { assistantGateEnvelopeSchema, withGateEnvelope } from './tool-output'
 
 /**
- * Quinn's tool catalogue: one spec per tool, describing what it does, who can
+ * Quackback AI's tool catalogue: one spec per tool, describing what it does, who can
  * use it, and how it runs, alongside the model-facing definition and its
  * server implementation. `assistant.tools.ts` assembles the catalogue into
  * TanStack AI server tools; nothing here talks to the model runtime directly.
@@ -128,7 +128,7 @@ export interface AssistantToolOutcome {
   outcome: 'read' | 'simulated' | 'proposed' | 'executed' | 'failed'
 }
 
-/** A handoff Quinn explicitly requested through the handoff tool this attempt. */
+/** A handoff Quackback AI explicitly requested through the handoff tool this attempt. */
 export interface AssistantHandoffRequest {
   reason: AssistantHandoffReason
   customerNeed: string
@@ -140,6 +140,10 @@ export const ASSISTANT_INABILITY_REASONS = [
   'no_relevant_sources',
   'tool_unavailable',
   'insufficient_context',
+  // A request the active role's scope rule declines (today: the
+  // customer-support Agent, for a request unrelated to its workspace). Kept
+  // apart from no_relevant_sources so a decline never reads as a knowledge gap.
+  'out_of_scope',
 ] as const
 
 export type AssistantInabilityReason = (typeof ASSISTANT_INABILITY_REASONS)[number]
@@ -210,7 +214,7 @@ export function makeAssistantToolLedger(): AssistantToolLedger {
 
 /**
  * Request-local context threaded to server tools (and middleware). Carries the
- * workspace db handle, Quinn's service principal, the viewer audience for
+ * workspace db handle, Quackback AI's service principal, the viewer audience for
  * retrieval scoping, the linked conversation (null in the sandbox), and a
  * mutable `ledger` of sources surfaced and decisions emitted this run. It is
  * passed to `chat({ context })` and NEVER serialized into the model prompt.
@@ -273,6 +277,12 @@ export interface AssistantToolContext {
    */
   knowledge: AssistantKnowledgeSnapshot
   /**
+   * Whether the workspace lets the customer-facing Agent hand off to a
+   * teammate (`agents.agent.handoff`). False keeps `handoff_to_human` out of
+   * the turn entirely. Read once per turn, never mid-turn.
+   */
+  handoffEnabled: boolean
+  /**
    * The per-attempt mutable ledger: sources surfaced, calls/outcomes recorded,
    * and orchestration decisions (handoff/inability/proposals) emitted this
    * attempt. Reset as a whole between attempts by the runtime
@@ -294,7 +304,7 @@ export interface AssistantToolContext {
    * in the loop.
    * 'propose' (P2-C.4, the copilot Q&A surface) resolves every write to a
    * pending-action proposal. From a Copilot chat the proposal card itself is
-   * the confirmation UX, so nothing fires without a human decision. Quinn must
+   * the confirmation UX, so nothing fires without a human decision. Quackback AI must
    * never act in the conversation from a teammate's Q&A about it, only ever
    * suggest an action for a human to approve.
    * See `resolveEffectiveToolMode` in assistant.tools.ts.
@@ -310,14 +320,14 @@ export interface AssistantToolContext {
   /** The customer message this turn answers, keying the write-tool idempotency key. Null in the sandbox. */
   latestCustomerMessageId: string | null
   /**
-   * The bounded actor the pipeline authorizes and executes as. Quinn's actor
+   * The bounded actor the pipeline authorizes and executes as. Quackback AI's actor
    * by default; a future teammate-facing surface substitutes an
    * on-behalf-of-teammate actor without touching the pipeline or executors.
    */
   actor: Actor
   /**
    * The teammate this turn answers (the copilot's asker, the workspace
-   * assistant's requester). Separate from `actor`: Quinn still executes as its
+   * assistant's requester). Separate from `actor`: Quackback AI still executes as its
    * own bounded actor, but team-scoped retrieval is bounded by what this
    * teammate can see. Undefined on customer-facing turns.
    */
@@ -338,7 +348,7 @@ export interface AssistantToolContext {
 
 /**
  * Build a tool context with the shared defaults (fresh source ledger, zeroed
- * search budget, Quinn's bounded actor, sandbox-derived simulate). The single
+ * search budget, Quackback AI's bounded actor, sandbox-derived simulate). The single
  * construction point: the turn runtime and the approved-action executor both
  * use it, so a new context field lands everywhere at once.
  */
@@ -355,6 +365,7 @@ export function makeAssistantToolContext(init: {
   customerPrincipalId?: PrincipalId | null
   sourceTypes?: RetrievedItem['sourceType'][]
   knowledge?: AssistantKnowledgeSnapshot
+  handoffEnabled?: boolean
   involvementId?: AssistantInvolvementId | null
   latestCustomerMessageId?: string | null
   simulate?: boolean
@@ -386,6 +397,8 @@ export function makeAssistantToolContext(init: {
       sources: new Set<AssistantCitationType>(['article']),
       status: false,
     },
+    // On unless the turn says otherwise, matching the setting's default.
+    handoffEnabled: init.handoffEnabled ?? true,
     ledger: makeAssistantToolLedger(),
     simulate: init.simulate ?? (init.conversationId === null && !init.workspaceThreadKey),
     writeToolPolicy: init.writeToolPolicy,
@@ -429,7 +442,7 @@ type AssistantGateEnvelope = z.infer<typeof assistantGateEnvelopeSchema>
 type ToolSuccessOutput<TDef> = Exclude<InferToolOutput<TDef>, AssistantGateEnvelope>
 
 /**
- * One entry in Quinn's tool catalogue. Bundles the model-facing `definition`
+ * One entry in Quackback AI's tool catalogue. Bundles the model-facing `definition`
  * with the admin-facing metadata (label/description/risk/permissions) needed
  * to list, gate, and audit the tool, plus the actual `execute` body kept
  * separate from `definition` so the execution pipeline can wrap it without
@@ -562,7 +575,9 @@ async function executeSearchKnowledge(
   if (ctx.ledger.searchCalls > SEARCH_BUDGET_PER_TURN) {
     return {
       results: [],
-      note: 'Search limit reached for this turn. Answer the customer now using only the results already retrieved; if none were relevant, say you do not know and offer to connect a human.',
+      note: ctx.handoffEnabled
+        ? 'Search limit reached for this turn. Answer the customer now using only the results already retrieved; if none were relevant, say you do not know and offer to connect a human.'
+        : 'Search limit reached for this turn. Answer the customer now using only the results already retrieved; if none were relevant, say you do not know.',
     }
   }
   // Audience-scoped from day one: the citation set can never exceed what the
@@ -822,7 +837,9 @@ export const reportInabilityTool = toolDefinition({
   inputSchema: z.object({
     reason: z
       .enum(ASSISTANT_INABILITY_REASONS)
-      .describe('Why the request cannot be completed in this turn.'),
+      .describe(
+        'Why the request cannot be completed in this turn. Use out_of_scope only when your active role has a scope rule that tells you to decline the request.'
+      ),
   }),
   outputSchema: withGateEnvelope(reportInabilityOutputSchema),
 })
@@ -1201,7 +1218,10 @@ async function captureFeedback(
     const { createPost } = await import('@/lib/server/domains/posts/post.service')
     const post = await createPost(
       { boardId: args.boardId, title: args.title, content: args.content },
-      { principalId: ctx.actor.principalId, actor: ctx.actor }
+      { principalId: ctx.actor.principalId, actor: ctx.actor },
+      // The text may quote a link to an uploaded file; it is dropped rather
+      // than refusing the capture.
+      { unusableFiles: 'strip' }
     )
     return { created: true, postId: post.id }
   }
@@ -1216,6 +1236,8 @@ async function captureFeedback(
   if (!isTypeId(args.boardId, 'board')) {
     return { created: false, note: 'Unknown or invalid board id.' }
   }
+  // No files: a customer can steer the agent, and may know a file's id from
+  // their own upload. Files go onto a post only from a teammate's dialog.
   const result = await createPostFromConversation(
     {
       conversationId,
@@ -1410,8 +1432,10 @@ const SPECS: readonly AssistantToolSpec[] = [
     execute: executeHandoffToHuman,
     summarize: (args) => `Handoff to a human: ${args.reason}`,
     // The customer-facing widget is the public-audience turn with a real
-    // conversation. Never expose an operational handoff in sandbox/copilot.
-    availableWhen: (ctx) => ctx.audience === 'public' && ctx.conversationId !== null,
+    // conversation. Never expose an operational handoff in sandbox/copilot,
+    // nor when the workspace turned the Agent's handoff off.
+    availableWhen: (ctx) =>
+      ctx.handoffEnabled && ctx.audience === 'public' && ctx.conversationId !== null,
   }),
   defineToolSpec({
     label: 'Report inability',
@@ -1529,7 +1553,7 @@ const SPECS: readonly AssistantToolSpec[] = [
 ]
 
 /**
- * Static registry of Quinn's built-in tools, keyed by name: the read tools
+ * Static registry of Quackback AI's built-in tools, keyed by name: the read tools
  * plus the write tools that act on the conversation, a ticket, or a feedback
  * post.
  */
@@ -1538,7 +1562,7 @@ export const ASSISTANT_TOOL_SPECS: Record<string, AssistantToolSpec> = Object.fr
 )
 
 /**
- * Return Quinn's built-in tool catalogue. The registry is code-defined and
+ * Return Quackback AI's built-in tool catalogue. The registry is code-defined and
  * never reads workspace data.
  */
 export function resolveToolSpecs(): AssistantToolSpec[] {

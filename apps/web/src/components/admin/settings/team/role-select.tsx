@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { useIntl } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
+import { ROLE_PRESET_LABELS } from '@/components/admin/settings/security/identity-providers/role-outcome'
 import {
   Select,
   SelectContent,
@@ -22,13 +23,20 @@ const ADMIN_TIER_KEYS: ReadonlySet<string> = new Set([SYSTEM_ROLES.OWNER, SYSTEM
  * role the person holds now, which the list may not otherwise carry.
  */
 export function useRoleChoice(value: string, held?: RoleChoice): RoleChoice {
+  const intl = useIntl()
   const { data } = useQuery(settingsQueries.roles())
   if (held && value === roleValueOf(held)) return held
-  if (value === 'admin') return { role: 'admin', label: 'Admin' }
-  if (value === 'member') return { role: 'member', label: 'Member' }
+  if (value === 'admin')
+    return { role: 'admin', label: intl.formatMessage(ROLE_PRESET_LABELS.admin) }
+  if (value === 'member')
+    return { role: 'member', label: intl.formatMessage(ROLE_PRESET_LABELS.member) }
   const found = (data?.roles ?? []).find((r) => r.id === value)
   const tier = found?.isSystem && ADMIN_TIER_KEYS.has(found.key) ? 'admin' : 'member'
-  return { role: tier, roleId: value, label: found?.name ?? 'Member' }
+  return {
+    role: tier,
+    roleId: value,
+    label: found?.name ?? intl.formatMessage(ROLE_PRESET_LABELS.member),
+  }
 }
 
 /** The select's value for a role the person holds. */
@@ -82,10 +90,23 @@ export function RoleSelect({
       </SelectTrigger>
       <SelectContent>
         <SelectGroup>
-          <SelectLabel>Presets</SelectLabel>
-          <SelectItem value="member">Member - Can view and create feedback</SelectItem>
+          <SelectLabel>
+            {intl.formatMessage({
+              id: 'admin.settings.workspace.roleSelect.presets',
+              defaultMessage: 'Presets',
+            })}
+          </SelectLabel>
+          <SelectItem value="member">
+            {intl.formatMessage({
+              id: 'admin.settings.workspace.roleSelect.memberCanViewAnd',
+              defaultMessage: 'Member - Can view and create feedback',
+            })}
+          </SelectItem>
           <SelectItem value="admin" disabled={!canGrantAdmin}>
-            Admin - Can manage settings and members
+            {intl.formatMessage({
+              id: 'admin.settings.workspace.roleSelect.adminCanManageSettings',
+              defaultMessage: 'Admin - Can manage settings and members',
+            })}
           </SelectItem>
           {supportLead && (
             <SelectItem value={supportLead.id}>
@@ -100,10 +121,15 @@ export function RoleSelect({
         </SelectGroup>
         {customRoles.length > 0 && (
           <SelectGroup>
-            <SelectLabel>Custom</SelectLabel>
+            <SelectLabel>
+              {intl.formatMessage({
+                id: 'admin.settings.workspace.roleSelect.custom',
+                defaultMessage: 'Custom',
+              })}
+            </SelectLabel>
             {customRoles.map((r) => (
               <SelectItem key={r.id} value={r.id}>
-                {r.name}
+                <span dir="auto">{r.name}</span>
               </SelectItem>
             ))}
           </SelectGroup>
@@ -118,14 +144,20 @@ export function RoleNotes({ role, refused }: { role: RoleChoice; refused: boolea
   if (refused) {
     return (
       <p role="alert" className="text-xs text-destructive">
-        You can only give a role with no more access than your own. Choose another role.
+        <FormattedMessage
+          id="admin.settings.workspace.roleSelect.youCanOnlyGive"
+          defaultMessage="You can only give a role with no more access than your own. Choose another role."
+        />
       </p>
     )
   }
   if (role.role === 'admin') {
     return (
       <p className="text-xs text-warning">
-        Admins can change settings, billing, members and sign-in.
+        <FormattedMessage
+          id="admin.settings.workspace.roleSelect.adminsCanChangeSettings"
+          defaultMessage="Admins can change settings, billing, members and sign-in."
+        />
       </p>
     )
   }

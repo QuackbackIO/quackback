@@ -12,7 +12,8 @@
  */
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { WorkflowEntitiesProvider } from '../../entities'
 import { TriggerEditor } from '../trigger-editor'
@@ -22,7 +23,7 @@ import type { WorkflowClassValue } from '../../../workflow-graph'
 vi.mock('@/lib/client/hooks/use-team-members', () => ({
   useAdminTeamMembers: () => ({ data: [] }),
 }))
-vi.mock('@/components/admin/conversation/inbox-nav-sidebar', () => ({
+vi.mock('@/lib/client/queries/inbox-teams', () => ({
   useInboxTeams: () => ({ data: [] }),
 }))
 vi.mock('@/lib/server/functions/conversation-tags', () => ({
@@ -89,7 +90,7 @@ function StatefulTriggerEditor({ initial }: { initial: TriggerSettingsDraft }) {
 
 function renderEditor(initial: TriggerSettingsDraft = { channels: [] }) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={queryClient}>
       <WorkflowEntitiesProvider>
         <StatefulTriggerEditor initial={initial} />
@@ -104,9 +105,9 @@ function sendWindowSelect(): HTMLSelectElement {
   return label.parentElement!.querySelector('select') as HTMLSelectElement
 }
 
-/** The <select> under the "When this happens" field label — drives triggerType. */
+/** The <select> under the "When" field label — drives triggerType. */
 function triggerTypeSelect(): HTMLSelectElement {
-  const label = screen.getByText('When this happens')
+  const label = screen.getByText('When')
   return label.parentElement!.querySelector('select') as HTMLSelectElement
 }
 
@@ -154,7 +155,7 @@ describe('TriggerEditor — Audience', () => {
       )
     }
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(
+    renderInEnglish(
       <QueryClientProvider client={queryClient}>
         <WorkflowEntitiesProvider>
           <Harness />
@@ -163,6 +164,13 @@ describe('TriggerEditor — Audience', () => {
     )
 
     fireEvent.click(screen.getByText('Add rule'))
+    expect(latestSettings?.audience).toBeUndefined()
+    fireEvent.change(
+      Array.from(document.querySelectorAll('select')).find((s) =>
+        s.querySelector('[value="conversation.status"]')
+      )!,
+      { target: { value: 'conversation.status' } }
+    )
     expect(latestSettings?.audience).toEqual({
       field: 'conversation.status',
       op: 'eq',
@@ -245,7 +253,7 @@ describe('TriggerEditor — timer-driven trigger thresholds', () => {
       )
     }
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(
+    renderInEnglish(
       <QueryClientProvider client={queryClient}>
         <WorkflowEntitiesProvider>
           <Harness />

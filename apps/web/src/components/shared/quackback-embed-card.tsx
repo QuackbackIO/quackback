@@ -111,7 +111,7 @@ function EmbedShell({
       <div
         role="button"
         tabIndex={0}
-        className={cn(shellCls, 'cursor-pointer text-left')}
+        className={cn(shellCls, 'cursor-pointer text-start')}
         onClick={() => onOpenInModal(modalTarget)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -385,7 +385,12 @@ export function QuackbackEmbedCard({
         <p className="mt-1 text-[11px] text-muted-foreground">
           <LocalDate
             date={data.publishedAt}
-            options={{ month: 'short', day: 'numeric', year: 'numeric' }}
+            options={{
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+              ...(data.dateOnly && { timeZone: 'UTC' }),
+            }}
           />
         </p>
       )}

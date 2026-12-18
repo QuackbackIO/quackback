@@ -1,0 +1,977 @@
+[
+  {
+    "en": "post",
+    "mn": "санал",
+    "note": "feedback item on a board; pl. саналууд; \"Санал нэмэх\"; never нийтлэл (that is article). Verb \"to post\" = нийтлэх"
+  },
+  {
+    "en": "board",
+    "mn": "самбар",
+    "note": "feedback board; pl. самбарууд; \"{board} самбарт\""
+  },
+  {
+    "en": "feedback",
+    "mn": "санал хүсэлт",
+    "note": "nav \"Санал хүсэлт\"; uncountable"
+  },
+  {
+    "en": "roadmap",
+    "mn": "хөгжлийн төлөвлөгөө",
+    "note": "nav \"Хөгжлийн төлөвлөгөө\""
+  },
+  {
+    "en": "changelog",
+    "mn": "Шинэчлэлтүүд",
+    "note": "nav/section name; in text \"шинэчлэлтүүд\"; never \"changelog\""
+  },
+  {
+    "en": "changelog entry",
+    "mn": "шинэчлэлт",
+    "note": "pl. шинэчлэлтүүд; \"Шинэчлэлт нэмэх\""
+  },
+  {
+    "en": "portal",
+    "mn": "портал",
+    "note": "the public feedback site"
+  },
+  {
+    "en": "comment (noun)",
+    "mn": "сэтгэгдэл",
+    "note": "pl. сэтгэгдлүүд"
+  },
+  {
+    "en": "comment (verb/button)",
+    "mn": "Сэтгэгдэл бичих"
+  },
+  {
+    "en": "vote / upvote (noun)",
+    "mn": "дэмжлэг",
+    "note": "a vote on a post; \"# дэмжлэг\"; most votes = \"Хамгийн их дэмжлэгтэй\"; never санал (that is post)"
+  },
+  {
+    "en": "vote / upvote (verb)",
+    "mn": "дэмжих",
+    "note": "button \"Дэмжих\"; remove vote = \"Дэмжлэгээ цуцлах\""
+  },
+  {
+    "en": "upvoted",
+    "mn": "Дэмжсэн",
+    "note": "state label"
+  },
+  {
+    "en": "voter",
+    "mn": "дэмжигч",
+    "note": "pl. дэмжигчид"
+  },
+  {
+    "en": "follow (a post)",
+    "mn": "дагах",
+    "note": "\"Дагах\" / \"Дагахаа болих\""
+  },
+  {
+    "en": "follower",
+    "mn": "дагагч",
+    "note": "pl. дагагчид"
+  },
+  {
+    "en": "subscribe (status page, changelog, email)",
+    "mn": "захиалах",
+    "note": "button \"Захиалах\"; state \"Захиалсан\"; never бүртгүүлэх (that is sign up)"
+  },
+  {
+    "en": "unsubscribe",
+    "mn": "захиалга цуцлах",
+    "note": "button \"Захиалга цуцлах\""
+  },
+  {
+    "en": "subscriber",
+    "mn": "захиалагч",
+    "note": "pl. захиалагчид"
+  },
+  {
+    "en": "merge",
+    "mn": "нэгтгэх",
+    "note": "noun нэгтгэл; with a placeholder use a colon frame: \"Нэгтгэх: {title}\""
+  },
+  {
+    "en": "merged",
+    "mn": "Нэгтгэсэн"
+  },
+  {
+    "en": "duplicate",
+    "mn": "давхардсан",
+    "note": "noun давхардал"
+  },
+  {
+    "en": "pin / pinned",
+    "mn": "бэхлэх / Бэхэлсэн",
+    "note": "unpin = \"Бэхэлгээг авах\""
+  },
+  {
+    "en": "moderation",
+    "mn": "хянан зохицуулалт"
+  },
+  {
+    "en": "spam",
+    "mn": "спам"
+  },
+  {
+    "en": "planned",
+    "mn": "Төлөвлөсөн",
+    "note": "default status name"
+  },
+  {
+    "en": "in progress",
+    "mn": "Хийгдэж байна",
+    "note": "post status and incident/conversation state"
+  },
+  {
+    "en": "under review",
+    "mn": "Хянагдаж байна",
+    "note": "default status name"
+  },
+  {
+    "en": "complete / done (state)",
+    "mn": "Дууссан"
+  },
+  {
+    "en": "shipped",
+    "mn": "Гаргасан",
+    "note": "shipped posts = \"гаргасан саналууд\""
+  },
+  {
+    "en": "suggestion (AI-suggested item)",
+    "mn": "зөвлөмж",
+    "note": "pl. зөвлөмжүүд"
+  },
+  {
+    "en": "category",
+    "mn": "ангилал",
+    "note": "pl. ангиллууд"
+  },
+  {
+    "en": "help center",
+    "mn": "тусламжийн төв",
+    "note": "label \"Тусламжийн төв\""
+  },
+  {
+    "en": "knowledge base",
+    "mn": "мэдлэгийн сан"
+  },
+  {
+    "en": "article",
+    "mn": "нийтлэл",
+    "note": "help center article; pl. нийтлэлүүд"
+  },
+  {
+    "en": "collection",
+    "mn": "цуглуулга",
+    "note": "help center grouping; pl. цуглуулгууд"
+  },
+  {
+    "en": "knowledge",
+    "mn": "мэдлэг",
+    "note": "nav \"Мэдлэг\"; knowledge sources = \"мэдлэгийн эх сурвалжууд\""
+  },
+  {
+    "en": "source",
+    "mn": "эх сурвалж",
+    "note": "pl. эх сурвалжууд"
+  },
+  {
+    "en": "inbox",
+    "mn": "ирсэн хайрцаг",
+    "note": "nav \"Ирсэн хайрцаг\"; \"ирсэн хайрцагт\""
+  },
+  {
+    "en": "conversation",
+    "mn": "харилцан яриа",
+    "note": "pl. харилцан ярианууд; short contexts may use \"яриа\""
+  },
+  {
+    "en": "message",
+    "mn": "зурвас",
+    "note": "pl. зурвасууд"
+  },
+  {
+    "en": "messenger",
+    "mn": "Messenger",
+    "note": "the chat surface; keep English, capitalised; no suffix: \"Messenger дээр\""
+  },
+  {
+    "en": "widget",
+    "mn": "виджет",
+    "note": "pl. виджетүүд; feedback widget = \"санал хүсэлтийн виджет\""
+  },
+  {
+    "en": "launcher",
+    "mn": "нээх товч",
+    "note": "the button that opens the Messenger"
+  },
+  {
+    "en": "home (widget/portal tab)",
+    "mn": "Нүүр"
+  },
+  {
+    "en": "help",
+    "mn": "Тусламж"
+  },
+  {
+    "en": "ticket",
+    "mn": "тикет",
+    "note": "pl. тикетүүд; \"Шинэ тикет\"; ticket type = \"тикетийн төрөл\""
+  },
+  {
+    "en": "reply",
+    "mn": "хариу",
+    "note": "button \"Хариулах\""
+  },
+  {
+    "en": "answer (AI/help)",
+    "mn": "хариулт"
+  },
+  {
+    "en": "internal note",
+    "mn": "дотоод тэмдэглэл",
+    "note": "note = тэмдэглэл"
+  },
+  {
+    "en": "mention",
+    "mn": "дурдах",
+    "note": "noun дурдалт"
+  },
+  {
+    "en": "assign",
+    "mn": "хуваарилах",
+    "note": "\"Өөртөө хуваарилах\""
+  },
+  {
+    "en": "assignee",
+    "mn": "хариуцагч",
+    "note": "label \"Хариуцагч\""
+  },
+  {
+    "en": "unassigned",
+    "mn": "Хуваарилаагүй"
+  },
+  {
+    "en": "snooze",
+    "mn": "хойшлуулах",
+    "note": "state \"Хойшлуулсан\"; \"{date} хүртэл хойшлуулсан\""
+  },
+  {
+    "en": "open (state)",
+    "mn": "Нээлттэй",
+    "note": "button to open something: \"Нээх\""
+  },
+  {
+    "en": "closed",
+    "mn": "Хаагдсан",
+    "note": "verb хаах"
+  },
+  {
+    "en": "resolved",
+    "mn": "Шийдвэрлэсэн",
+    "note": "conversation and incident state"
+  },
+  {
+    "en": "reopen",
+    "mn": "дахин нээх",
+    "note": "button \"Дахин нээх\""
+  },
+  {
+    "en": "priority",
+    "mn": "ач холбогдол",
+    "note": "levels: Бага, Дунд, Өндөр, Яаралтай"
+  },
+  {
+    "en": "unread",
+    "mn": "Уншаагүй"
+  },
+  {
+    "en": "escalate / escalated",
+    "mn": "дээш шилжүүлэх / Дээш шилжүүлсэн"
+  },
+  {
+    "en": "handoff",
+    "mn": "хүнд шилжүүлэх",
+    "note": "AI to human handoff; noun шилжүүлэлт"
+  },
+  {
+    "en": "triage",
+    "mn": "эрэмбэлэн ангилах"
+  },
+  {
+    "en": "macro",
+    "mn": "макро",
+    "note": "pl. макронууд"
+  },
+  {
+    "en": "snippet (saved text)",
+    "mn": "бэлэн текст",
+    "note": "nav \"Бэлэн текстүүд\""
+  },
+  {
+    "en": "snippet (install code)",
+    "mn": "кодын хэсэг",
+    "note": "\"Энэ кодын хэсгийг оруулна уу\""
+  },
+  {
+    "en": "SLA",
+    "mn": "SLA"
+  },
+  {
+    "en": "office hours",
+    "mn": "ажлын цаг",
+    "note": "\"ажлын цагаас гадуур\""
+  },
+  {
+    "en": "availability",
+    "mn": "бэлэн байдал"
+  },
+  {
+    "en": "online now",
+    "mn": "Одоо онлайн"
+  },
+  {
+    "en": "away",
+    "mn": "Түр байхгүй",
+    "note": "presence state"
+  },
+  {
+    "en": "offline message",
+    "mn": "ажлын бус цагийн зурвас"
+  },
+  {
+    "en": "rating",
+    "mn": "үнэлгээ"
+  },
+  {
+    "en": "CSAT",
+    "mn": "CSAT"
+  },
+  {
+    "en": "survey",
+    "mn": "судалгаа"
+  },
+  {
+    "en": "channel",
+    "mn": "суваг",
+    "note": "pl. сувгууд"
+  },
+  {
+    "en": "attachment",
+    "mn": "хавсралт"
+  },
+  {
+    "en": "queue",
+    "mn": "дараалал"
+  },
+  {
+    "en": "issue (linked tracker issue)",
+    "mn": "асуудал",
+    "note": "\"GitHub-ийн асуудал\""
+  },
+  {
+    "en": "AI",
+    "mn": "AI",
+    "note": "stays AI in labels: \"AI агент\", \"AI хариулт\"; \"хиймэл оюун\" only in longer prose if it reads better"
+  },
+  {
+    "en": "Quackback AI",
+    "mn": "Quackback AI",
+    "note": "product name, never translated or suffixed"
+  },
+  {
+    "en": "AI agent / Agent",
+    "mn": "AI агент / Агент",
+    "note": "the AI that answers customers; pl. агентууд"
+  },
+  {
+    "en": "human (to talk to)",
+    "mn": "хүн",
+    "note": "\"Хүнтэй ярих\""
+  },
+  {
+    "en": "agent (human support person)",
+    "mn": "багийн гишүүн",
+    "note": "never агент for a human; \"ажилтан\" only if English says staff"
+  },
+  {
+    "en": "assistant",
+    "mn": "туслах",
+    "note": "AI assistant = \"AI туслах\""
+  },
+  {
+    "en": "copilot",
+    "mn": "Copilot",
+    "note": "feature name, keep English"
+  },
+  {
+    "en": "bot",
+    "mn": "бот"
+  },
+  {
+    "en": "procedure",
+    "mn": "журам",
+    "note": "pl. журмууд"
+  },
+  {
+    "en": "guidance",
+    "mn": "удирдамж",
+    "note": "AI guidance"
+  },
+  {
+    "en": "model (AI)",
+    "mn": "модель",
+    "note": "never загвар (that is template)"
+  },
+  {
+    "en": "teammate",
+    "mn": "багийн гишүүн",
+    "note": "pl. багийн гишүүд"
+  },
+  {
+    "en": "team",
+    "mn": "баг"
+  },
+  {
+    "en": "member",
+    "mn": "гишүүн",
+    "note": "pl. гишүүд"
+  },
+  {
+    "en": "role",
+    "mn": "үүрэг",
+    "note": "custom role = \"өөрийн үүрэг\""
+  },
+  {
+    "en": "owner",
+    "mn": "эзэмшигч"
+  },
+  {
+    "en": "admin",
+    "mn": "админ"
+  },
+  {
+    "en": "permission",
+    "mn": "эрх",
+    "note": "pl. эрхүүд"
+  },
+  {
+    "en": "people",
+    "mn": "Хүмүүс",
+    "note": "nav label"
+  },
+  {
+    "en": "person",
+    "mn": "хүн"
+  },
+  {
+    "en": "user",
+    "mn": "хэрэглэгч",
+    "note": "pl. хэрэглэгчид"
+  },
+  {
+    "en": "lead",
+    "mn": "лид",
+    "note": "unidentified contact; pl. лидүүд"
+  },
+  {
+    "en": "visitor",
+    "mn": "зочин",
+    "note": "pl. зочид; anonymous visitor = \"нэргүй зочин\""
+  },
+  {
+    "en": "anonymous",
+    "mn": "нэргүй"
+  },
+  {
+    "en": "customer",
+    "mn": "үйлчлүүлэгч",
+    "note": "pl. үйлчлүүлэгчид"
+  },
+  {
+    "en": "contact (record)",
+    "mn": "харилцагч",
+    "note": "pl. харилцагчид; contact us = \"Бидэнтэй холбогдох\""
+  },
+  {
+    "en": "company",
+    "mn": "компани",
+    "note": "pl. компаниуд"
+  },
+  {
+    "en": "account",
+    "mn": "бүртгэл"
+  },
+  {
+    "en": "workspace",
+    "mn": "ажлын орчин",
+    "note": "\"{workspace} ажлын орчинд\""
+  },
+  {
+    "en": "segment",
+    "mn": "сегмент",
+    "note": "pl. сегментүүд"
+  },
+  {
+    "en": "tag",
+    "mn": "шошго",
+    "note": "pl. шошгууд"
+  },
+  {
+    "en": "label (field label)",
+    "mn": "нэр",
+    "note": "\"Талбарын нэр\"; never шошго (that is tag)"
+  },
+  {
+    "en": "attribute",
+    "mn": "шинж чанар"
+  },
+  {
+    "en": "custom field / field",
+    "mn": "нэмэлт талбар / талбар"
+  },
+  {
+    "en": "profile",
+    "mn": "профайл"
+  },
+  {
+    "en": "avatar",
+    "mn": "профайл зураг"
+  },
+  {
+    "en": "seat",
+    "mn": "лиценз",
+    "note": "paid seat; \"Лиценз удирдах\""
+  },
+  {
+    "en": "invite",
+    "mn": "урилга",
+    "note": "verb урих; pending invite = \"хүлээгдэж буй урилга\""
+  },
+  {
+    "en": "block / unblock",
+    "mn": "блоклох / блокоос гаргах",
+    "note": "never хаах (that is close)"
+  },
+  {
+    "en": "status (state)",
+    "mn": "төлөв",
+    "note": "pl. төлөвүүд"
+  },
+  {
+    "en": "status page",
+    "mn": "төлөвийн хуудас"
+  },
+  {
+    "en": "incident",
+    "mn": "доголдол",
+    "note": "pl. доголдлууд"
+  },
+  {
+    "en": "maintenance",
+    "mn": "засвар үйлчилгээ",
+    "note": "scheduled maintenance = \"төлөвлөсөн засвар үйлчилгээ\""
+  },
+  {
+    "en": "monitor",
+    "mn": "монитор",
+    "note": "uptime check; pl. мониторууд; \"Шинэ монитор\""
+  },
+  {
+    "en": "investigating",
+    "mn": "Шалгаж байна",
+    "note": "incident phase"
+  },
+  {
+    "en": "identified",
+    "mn": "Шалтгааныг тогтоосон",
+    "note": "incident phase"
+  },
+  {
+    "en": "monitoring (incident phase)",
+    "mn": "Хянаж байна"
+  },
+  {
+    "en": "component",
+    "mn": "бүрэлдэхүүн хэсэг"
+  },
+  {
+    "en": "service",
+    "mn": "үйлчилгээ"
+  },
+  {
+    "en": "uptime",
+    "mn": "ажиллагаа",
+    "note": "\"{pct}% ажиллагаа\"; \"сүүлийн {days} хоногийн ажиллагаа\""
+  },
+  {
+    "en": "operational",
+    "mn": "Хэвийн ажиллаж байна",
+    "note": "short \"Хэвийн\""
+  },
+  {
+    "en": "degraded performance",
+    "mn": "Гүйцэтгэл буурсан"
+  },
+  {
+    "en": "partial outage",
+    "mn": "Хэсэгчилсэн тасалдал"
+  },
+  {
+    "en": "major outage",
+    "mn": "Ноцтой тасалдал"
+  },
+  {
+    "en": "workflow",
+    "mn": "ажлын урсгал",
+    "note": "pl. ажлын урсгалууд"
+  },
+  {
+    "en": "automation",
+    "mn": "автоматжуулалт"
+  },
+  {
+    "en": "rule",
+    "mn": "дүрэм"
+  },
+  {
+    "en": "trigger",
+    "mn": "өдөөгч"
+  },
+  {
+    "en": "action",
+    "mn": "үйлдэл"
+  },
+  {
+    "en": "condition",
+    "mn": "нөхцөл"
+  },
+  {
+    "en": "event",
+    "mn": "үйл явдал"
+  },
+  {
+    "en": "step",
+    "mn": "алхам"
+  },
+  {
+    "en": "delay / wait",
+    "mn": "хүлээлт"
+  },
+  {
+    "en": "settings",
+    "mn": "Тохиргоо"
+  },
+  {
+    "en": "preferences",
+    "mn": "Хувийн тохиргоо"
+  },
+  {
+    "en": "appearance",
+    "mn": "Харагдах байдал"
+  },
+  {
+    "en": "notification",
+    "mn": "мэдэгдэл",
+    "note": "pl. мэдэгдлүүд"
+  },
+  {
+    "en": "sign in / log in",
+    "mn": "нэвтрэх",
+    "note": "button \"Нэвтрэх\""
+  },
+  {
+    "en": "sign out",
+    "mn": "гарах",
+    "note": "button \"Гарах\""
+  },
+  {
+    "en": "sign up",
+    "mn": "бүртгүүлэх",
+    "note": "button \"Бүртгүүлэх\""
+  },
+  {
+    "en": "password",
+    "mn": "нууц үг"
+  },
+  {
+    "en": "magic link",
+    "mn": "нэвтрэх холбоос"
+  },
+  {
+    "en": "verification code",
+    "mn": "баталгаажуулах код"
+  },
+  {
+    "en": "verify / verified",
+    "mn": "баталгаажуулах / Баталгаажсан"
+  },
+  {
+    "en": "SSO",
+    "mn": "SSO"
+  },
+  {
+    "en": "email",
+    "mn": "имэйл",
+    "note": "email address = \"имэйл хаяг\""
+  },
+  {
+    "en": "integration",
+    "mn": "интеграц",
+    "note": "pl. интеграцууд"
+  },
+  {
+    "en": "connect / disconnect",
+    "mn": "холбох / салгах",
+    "note": "reconnect = \"дахин холбох\""
+  },
+  {
+    "en": "provider",
+    "mn": "үйлчилгээ үзүүлэгч"
+  },
+  {
+    "en": "API key",
+    "mn": "API түлхүүр"
+  },
+  {
+    "en": "token",
+    "mn": "токен"
+  },
+  {
+    "en": "secret",
+    "mn": "нууц түлхүүр"
+  },
+  {
+    "en": "webhook",
+    "mn": "webhook",
+    "note": "keep English"
+  },
+  {
+    "en": "domain",
+    "mn": "домэйн",
+    "note": "custom domain = \"өөрийн домэйн\""
+  },
+  {
+    "en": "website",
+    "mn": "вэбсайт"
+  },
+  {
+    "en": "template",
+    "mn": "загвар"
+  },
+  {
+    "en": "branding",
+    "mn": "Брэнд",
+    "note": "brand colours = \"брэндийн өнгө\""
+  },
+  {
+    "en": "theme",
+    "mn": "өнгө төрх",
+    "note": "light/dark = \"цайвар / бараан\""
+  },
+  {
+    "en": "language",
+    "mn": "хэл",
+    "note": "language names lowercase: \"монгол хэл\""
+  },
+  {
+    "en": "translation",
+    "mn": "орчуулга"
+  },
+  {
+    "en": "plan (pricing)",
+    "mn": "багц"
+  },
+  {
+    "en": "billing",
+    "mn": "төлбөр тооцоо"
+  },
+  {
+    "en": "upgrade",
+    "mn": "ахиулах",
+    "note": "\"Багцаа ахиулах\""
+  },
+  {
+    "en": "analytics",
+    "mn": "Аналитик"
+  },
+  {
+    "en": "overview",
+    "mn": "Тойм"
+  },
+  {
+    "en": "activity",
+    "mn": "үйл ажиллагаа"
+  },
+  {
+    "en": "audit log",
+    "mn": "Аудитын бүртгэл"
+  },
+  {
+    "en": "session",
+    "mn": "сесс"
+  },
+  {
+    "en": "audience",
+    "mn": "хамрах хүрээ",
+    "note": "who sees something"
+  },
+  {
+    "en": "content",
+    "mn": "агуулга"
+  },
+  {
+    "en": "draft",
+    "mn": "ноорог",
+    "note": "state \"Ноорог\""
+  },
+  {
+    "en": "publish / published",
+    "mn": "нийтлэх / Нийтэлсэн"
+  },
+  {
+    "en": "archive / archived",
+    "mn": "архивлах / Архивласан"
+  },
+  {
+    "en": "pause / paused",
+    "mn": "түр зогсоох / Түр зогссон"
+  },
+  {
+    "en": "scheduled",
+    "mn": "Товлосон"
+  },
+  {
+    "en": "pending",
+    "mn": "Хүлээгдэж буй"
+  },
+  {
+    "en": "approved",
+    "mn": "Зөвшөөрсөн"
+  },
+  {
+    "en": "import / export",
+    "mn": "импортлох / экспортлох"
+  },
+  {
+    "en": "upload",
+    "mn": "байршуулах"
+  },
+  {
+    "en": "tour (onboarding)",
+    "mn": "танилцуулга",
+    "note": "\"Танилцуулгыг алгасах\""
+  },
+  {
+    "en": "checklist",
+    "mn": "хяналтын жагсаалт"
+  },
+  {
+    "en": "guide",
+    "mn": "гарын авлага",
+    "note": "setup guide = \"тохируулгын гарын авлага\""
+  },
+  {
+    "en": "save",
+    "mn": "Хадгалах"
+  },
+  {
+    "en": "cancel",
+    "mn": "Цуцлах"
+  },
+  {
+    "en": "delete",
+    "mn": "Устгах"
+  },
+  {
+    "en": "remove",
+    "mn": "Хасах"
+  },
+  {
+    "en": "edit",
+    "mn": "Засах"
+  },
+  {
+    "en": "create",
+    "mn": "Үүсгэх"
+  },
+  {
+    "en": "add",
+    "mn": "Нэмэх"
+  },
+  {
+    "en": "search",
+    "mn": "Хайх",
+    "note": "placeholder \"Санал хайх…\"; noun хайлт"
+  },
+  {
+    "en": "filter",
+    "mn": "Шүүх",
+    "note": "noun шүүлтүүр"
+  },
+  {
+    "en": "sort",
+    "mn": "Эрэмбэлэх"
+  },
+  {
+    "en": "view (noun)",
+    "mn": "харагдац",
+    "note": "saved view = \"хадгалсан харагдац\""
+  },
+  {
+    "en": "view (action)",
+    "mn": "Харах"
+  },
+  {
+    "en": "copy / copied",
+    "mn": "Хуулах / Хуулсан"
+  },
+  {
+    "en": "share",
+    "mn": "Хуваалцах"
+  },
+  {
+    "en": "restore",
+    "mn": "Сэргээх"
+  },
+  {
+    "en": "undo",
+    "mn": "Буцаах"
+  },
+  {
+    "en": "continue",
+    "mn": "Үргэлжлүүлэх"
+  },
+  {
+    "en": "next",
+    "mn": "Дараах"
+  },
+  {
+    "en": "back",
+    "mn": "Буцах"
+  },
+  {
+    "en": "close",
+    "mn": "Хаах"
+  },
+  {
+    "en": "done (button)",
+    "mn": "Болсон"
+  },
+  {
+    "en": "retry / try again",
+    "mn": "Дахин оролдох",
+    "note": "in a sentence: \"Дахин оролдоно уу.\""
+  },
+  {
+    "en": "learn more",
+    "mn": "Дэлгэрэнгүй"
+  },
+  {
+    "en": "loading…",
+    "mn": "Ачаалж байна…"
+  }
+]

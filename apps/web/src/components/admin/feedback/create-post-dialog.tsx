@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { Component, useState, Suspense, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { NewButton } from '@/components/shared/new-button'
@@ -58,6 +59,7 @@ export function CreatePostDialog({
   trigger,
   ...props
 }: CreatePostDialogProps) {
+  const intl = useIntl()
   const [internalOpen, setInternalOpen] = useState(false)
   const isControlled = controlledOpen !== undefined
   const open = controlledOpen ?? internalOpen
@@ -74,7 +76,13 @@ export function CreatePostDialog({
   function handleLoadError(error: unknown) {
     form = loadForm()
     setOpen(false)
-    toastError(error, "Couldn't open the new post form")
+    toastError(
+      error,
+      intl.formatMessage({
+        id: 'admin.feedback.createPost.loadFailed',
+        defaultMessage: "Couldn't open the new post form",
+      })
+    )
   }
 
   const Form = form.Component
@@ -82,7 +90,11 @@ export function CreatePostDialog({
     <Dialog open={open} onOpenChange={(isOpen) => setOpen(isOpen)}>
       {(!isControlled || trigger) && (
         <DialogTrigger asChild onPointerEnter={preloadForm} onFocus={preloadForm}>
-          {trigger ?? <NewButton noun="post" />}
+          {trigger ?? (
+            <NewButton noun="post">
+              <FormattedMessage id="admin.feedback.createPost.newPost" defaultMessage="New post" />
+            </NewButton>
+          )}
         </DialogTrigger>
       )}
       {session > 0 && (
@@ -90,7 +102,12 @@ export function CreatePostDialog({
           <Suspense
             fallback={
               <DialogContent className={CONTENT_CLASS}>
-                <DialogTitle className="sr-only">Create new post</DialogTitle>
+                <DialogTitle className="sr-only">
+                  <FormattedMessage
+                    id="admin.feedback.createPost.createNewPost"
+                    defaultMessage="Create new post"
+                  />
+                </DialogTitle>
                 <div className="min-h-[420px] animate-pulse bg-muted/20" aria-busy="true" />
               </DialogContent>
             }

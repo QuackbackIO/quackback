@@ -39,18 +39,18 @@ function CardContent({ post }: { post: RoadmapViewPost }) {
   const etaLabel = formatMonthYear(post.eta)
   return (
     <>
-      <div className="flex flex-col items-center justify-center w-14 shrink-0 border-r border-border/50 text-muted-foreground">
+      <div className="flex flex-col items-center justify-center w-14 shrink-0 border-e border-border/50 text-muted-foreground">
         <ChevronUpIcon className="h-4 w-4" />
         <span className="text-sm font-semibold text-foreground">{post.voteCount}</span>
       </div>
       <div className="flex-1 min-w-0 p-4">
-        <p className="text-sm font-medium text-foreground line-clamp-2 leading-snug">
+        <p dir="auto" className="text-sm font-medium text-foreground line-clamp-2 leading-snug">
           {post.title}
         </p>
         <div className="mt-2.5 flex flex-wrap items-center gap-1">
           <Badge variant="secondary" className="text-xs inline-flex items-center gap-0.5">
             <Squares2X2Icon className="h-3 w-3 text-muted-foreground/40" />
-            {post.board.name}
+            <span dir="auto">{post.board.name}</span>
           </Badge>
           {etaLabel && (
             <Badge variant="secondary" className="text-xs inline-flex items-center gap-0.5">

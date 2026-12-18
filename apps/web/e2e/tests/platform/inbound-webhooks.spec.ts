@@ -2,7 +2,7 @@
  * Inbound status webhooks from an issue tracker: refusals, a signed Linear
  * status change reaching the linked post, and redelivery.
  *
- * Journeys: INT-I-49, INT-I-50, INT-I-52.
+ * Journeys: INT-I-49, INT-I-50, INT-I-52, EML-STATUS-8.
  *
  * The test signs each body itself with the webhook secret it seeded; nothing
  * calls Linear. This file owns the Linear row (`integrations` is unique per
@@ -12,6 +12,8 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import type { APIRequestContext } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { pollFor, supportDb } from '../../support/db'
+import { emailLogFor, mailTo, getMail } from '../../support/mailpit'
+import { mintCustomer } from '../../support/widget-portal'
 import {
   createPost,
   linearSignature,
@@ -186,5 +188,39 @@ test(
     const [row] = await supportDb()<{ status_id: string }[]>`
       SELECT status_id FROM posts WHERE id = ${target.uuid}`
     expect(row.status_id).toBe(complete.uuid)
+  }
+)
+
+test(
+  'EML-STATUS-8 a tracker status change still emails the post followers once, with no comment',
+  { tag: '@nightly' },
+  async ({ request, marker, people }) => {
+    const target = await createPost(`${marker}-follow`, people.people.admin.principalId)
+    const follower = await mintCustomer({ email: `${marker}-f@customers.example`, name: 'Fay' })
+    await supportDb()`
+      INSERT INTO post_subscriptions (id, post_id, principal_id, reason)
+      VALUES (gen_random_uuid(), ${target.uuid}, ${follower.principalUuid}, 'vote')`
+    const issueId = randomUUID()
+    await linkPost(linear, target.uuid, issueId, linkScope(linear, TEAM, LINEAR_SCOPE_KEYS))
+
+    const body = linearStateChange({ issueId, teamId: TEAM, state: 'Done' })
+    expect((await signed(request, body)).status()).toBe(200)
+
+    const mails = await pollFor(
+      'the follower status email',
+      async () => {
+        const found = (await mailTo(follower.email)).filter((m) =>
+          m.Subject.includes('A post you follow is now')
+        )
+        return found.length > 0 ? found : null
+      },
+      { timeoutMs: 30_000 }
+    )
+    expect(mails).toHaveLength(1)
+    const mail = await getMail(mails[0].ID)
+    expect(mail.Text).toContain('Open → Complete')
+    expect(mail.Text).not.toContain('wrote:')
+    const log = (await emailLogFor(follower.email)).map((r) => r.email_type)
+    expect(log).toEqual(['StatusChangeEmail'])
   }
 )

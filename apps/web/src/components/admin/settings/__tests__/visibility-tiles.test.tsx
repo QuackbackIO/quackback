@@ -2,7 +2,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { VISIBILITY_LABELS, VisibilityTiles } from '../visibility-tiles'
+import { VisibilityTiles } from '../visibility-tiles'
+import en from '@/locales/en.json'
+import de from '@/locales/de.json'
+import ar from '@/locales/ar.json'
 
 afterEach(cleanup)
 
@@ -126,11 +129,37 @@ describe('VisibilityTiles', () => {
     )
   })
 
-  it('has the shared labels', () => {
-    expect(VISIBILITY_LABELS).toEqual({
-      everyone: 'Everyone',
-      signedIn: 'Signed-in users',
-      segments: 'Specific segments',
-    })
+  it('names the audiences alike on the changelog and status page settings, in every language', () => {
+    for (const catalog of [en, de, ar] as Record<string, string>[]) {
+      for (const tier of ['everyone', 'signedIn']) {
+        expect(catalog[`admin.settings.changelogSettings.visibility.${tier}`]).toBe(
+          catalog[`admin.settings.statusPage.visibility.${tier}`]
+        )
+      }
+    }
+    expect((en as Record<string, string>)['admin.settings.statusPage.visibility.segments']).toBe(
+      'Specific segments'
+    )
+  })
+
+  it('lays the tiles three across from md up, stacked on a phone, only when asked', () => {
+    const { rerender } = render(
+      <VisibilityTiles
+        name="v"
+        value="everyone"
+        onChange={() => {}}
+        options={options}
+        threeAcross
+      />
+    )
+    expect(screen.getByRole('radiogroup').className).toContain('md:grid-cols-3')
+    rerender(<VisibilityTiles name="v" value="everyone" onChange={() => {}} options={options} />)
+    expect(screen.getByRole('radiogroup').className).not.toContain('md:grid-cols-3')
+  })
+
+  it('marks the selected tile without a heavy ring', () => {
+    render(<VisibilityTiles name="v" value="everyone" onChange={() => {}} options={options} />)
+    const tile = document.querySelector('[data-selected="true"]')!
+    expect(tile.className).not.toContain('ring-1')
   })
 })

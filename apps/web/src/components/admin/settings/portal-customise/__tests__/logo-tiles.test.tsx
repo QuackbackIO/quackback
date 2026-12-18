@@ -6,7 +6,8 @@
  * into the draft, the icon with the favicon made from it; nothing is saved
  * until Publish. Refusals read as plain words.
  */
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ValidationError } from '@/lib/shared/errors'
 import type { LogoDraft } from '../portal-draft'
@@ -58,7 +59,9 @@ function renderTiles(props: Partial<Parameters<typeof LogoTiles>[0]> = {}) {
     onShowIconAndName: vi.fn(),
     onRemoveLogo: vi.fn(),
   }
-  render(<LogoTiles workspaceName="Acme" logo={NONE} canChangeIcon {...handlers} {...props} />)
+  renderInEnglish(
+    <LogoTiles workspaceName="Acme" logo={NONE} canChangeIcon {...handlers} {...props} />
+  )
   return handlers
 }
 

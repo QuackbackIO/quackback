@@ -113,3 +113,20 @@ describe('status colors reach WCAG AA for small text', () => {
     expect(contrast(text, chipOnDark)).toBeGreaterThanOrEqual(AA)
   })
 })
+
+describe('uptime bar colors reach 3:1 against the page (WCAG 1.4.11)', () => {
+  const NON_TEXT = 3
+  const barStyles = Object.entries(COMPONENT_STATUS_STYLE)
+
+  it.each(barStyles)('%s, light mode', (_, style) => {
+    expect(contrast(color(classColor(style.bar, 'bg')!), LIGHT_SURFACE)).toBeGreaterThanOrEqual(
+      NON_TEXT
+    )
+  })
+
+  it.each(barStyles)('%s, dark mode', (_, style) => {
+    expect(
+      contrast(color(classColor(style.bar, 'bg', true)!), DARK_SURFACE)
+    ).toBeGreaterThanOrEqual(NON_TEXT)
+  })
+})

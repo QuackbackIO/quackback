@@ -87,6 +87,9 @@ export async function vouchForEnforcedAddress(opts: {
   })
   if (!vouched) return
 
+  const { reevaluateSegmentsForPerson } =
+    await import('@/lib/server/domains/segments/segment-person-change')
+  await reevaluateSegmentsForPerson({ userId: target }, ['email_verified'], 'enforcing_provider')
   log.info(
     { user_id: target, provider_id: owner, linked: !endSessions },
     'enforcing provider verified the account it signs in to'

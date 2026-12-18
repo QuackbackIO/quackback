@@ -37,6 +37,7 @@ import {
 import type { ConversationId, PrincipalId, TeamId, TicketId } from '@quackback/ids'
 import { permissionsForPrincipals } from '@/lib/server/policy/permissions'
 import { rowInScope, type ScopedRow } from '@/lib/server/policy/row-scope'
+import { currentOwnerSql } from '@/lib/server/policy/current-owner'
 import { canViewTicket, type TicketVisibilityFacts } from '@/lib/server/policy/tickets'
 import type { Actor } from '@/lib/server/policy/types'
 import { isTeamMember, type Role } from '@/lib/shared/roles'
@@ -87,7 +88,8 @@ async function readFacts(item: ScopedItemRef): Promise<ScopedItemRef['facts'] | 
   if (item.kind === 'conversation') {
     const [row] = await db
       .select({
-        assigneePrincipalId: conversations.assignedAgentPrincipalId,
+        // The owner as the inbox reads it: a removed teammate is no owner.
+        assigneePrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
         teamId: conversations.assignedTeamId,
       })
       .from(conversations)

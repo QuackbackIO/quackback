@@ -34,6 +34,7 @@ export type {
   PublicWidgetConfig,
   UpdateWidgetConfigInput,
   HelpCenterConfig,
+  LanguageConfig,
   HelpCenterHeaderLink,
   HelpCenterSeoConfig,
   HelpCenterDomainConfig,

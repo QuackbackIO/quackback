@@ -57,12 +57,14 @@ export async function conversationEnvelope(
 /**
  * Record the id an email went out under: the provider's when it gave one,
  * else the one minted for it, so a reply to it routes back to the conversation.
+ * An email the workspace turned off went nowhere, so it records nothing.
  */
 export async function recordSent(
   conversationId: ConversationId,
   minted: string | undefined,
-  result: { messageId?: string | null } | null | undefined
+  result: { messageId?: string | null; reason?: string } | null | undefined
 ): Promise<void> {
+  if (result?.reason === 'workspace_off') return
   const id = result?.messageId === undefined ? minted : (result.messageId ?? undefined)
   if (id) await recordOutboundEmail(id, conversationId)
 }

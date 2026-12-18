@@ -27,11 +27,17 @@ const GRID_MASK = 'radial-gradient(ellipse 80% 62% at 50% 0%, #000 30%, transpar
  * Full-bleed hero band shared across the help-center pages. The <section> itself
  * is never clipped so the search autocomplete dropdown and Ask-AI answer panel can
  * overflow below it; only the decorative background layer clips its own glow.
+ * The section stacks at z-20 (under the z-40 sticky portal header) so those
+ * panels paint over page content below the hero, even content that sets its
+ * own z-index.
  */
 export function HelpCenterHero({ variant, title, description, children }: HelpCenterHeroProps) {
   return (
     <section
-      className={cn('relative w-full', variant === 'home' ? 'py-16 sm:py-24' : 'py-8 sm:py-10')}
+      className={cn(
+        'relative z-20 w-full',
+        variant === 'home' ? 'py-16 sm:py-24' : 'py-8 sm:py-10'
+      )}
     >
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
         <div

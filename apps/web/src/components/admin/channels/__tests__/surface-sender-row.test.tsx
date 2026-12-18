@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const canChange = vi.hoisted(() => ({ value: true }))
@@ -26,7 +27,7 @@ afterEach(() => {
 function renderRow(from: string | null) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
   client.setQueryData(surfaceSenderQuery('changelog').queryKey, { from })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <SurfaceSenderRow surface="changelog" />
     </QueryClientProvider>

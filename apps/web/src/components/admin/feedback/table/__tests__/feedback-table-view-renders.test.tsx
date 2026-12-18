@@ -1,3 +1,4 @@
+import { renderInEnglish } from '@/test/english-intl'
 // @vitest-environment happy-dom
 /**
  * Typing in the feedback search box re-renders the search box, not the list
@@ -6,7 +7,7 @@
  * costs no row renders, and new results render only the rows that changed.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { useCallback, useState } from 'react'
 import type { PostId } from '@quackback/ids'
 import type { PostListItem, PostStatusEntity } from '@/lib/shared/db-types'
@@ -127,7 +128,7 @@ function rendersSoFar() {
 
 describe('FeedbackTableView renders', () => {
   it('renders no row while the search is typed', () => {
-    render(<Harness />)
+    renderInEnglish(<Harness />)
     expect(rendersSoFar()).toEqual({ post_a: 1, post_b: 1, post_c: 1 })
 
     const search = screen.getByPlaceholderText('Search posts…')
@@ -143,7 +144,7 @@ describe('FeedbackTableView renders', () => {
   })
 
   it('leaves the sort menu alone while the search is typed, until it lands', () => {
-    render(<Harness />)
+    renderInEnglish(<Harness />)
     expect(sortMenuRenders).toBe(1)
 
     const search = screen.getByPlaceholderText('Search posts…')
@@ -163,7 +164,7 @@ describe('FeedbackTableView renders', () => {
   })
 
   it('renders no row when the debounced search lands with the old rows still showing', () => {
-    render(<Harness />)
+    renderInEnglish(<Harness />)
     fireEvent.change(screen.getByPlaceholderText('Search posts…'), {
       target: { value: 'export' },
     })
@@ -178,7 +179,7 @@ describe('FeedbackTableView renders', () => {
   })
 
   it('renders only the rows whose post changed when results arrive', () => {
-    render(<Harness />)
+    renderInEnglish(<Harness />)
 
     act(() => {
       setPosts([FIRST[0]!, post('post_b', 'Beta, renamed'), post('post_d', 'Delta')])
@@ -190,7 +191,7 @@ describe('FeedbackTableView renders', () => {
   })
 
   it('opens the clicked row', () => {
-    render(<Harness />)
+    renderInEnglish(<Harness />)
     fireEvent.click(screen.getByText('Beta'))
     expect(opened).toEqual(['post_b'])
   })

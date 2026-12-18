@@ -67,7 +67,9 @@ export async function handleInboundWebhook(
   }
 
   // Verify signature — may return a Response for handshake/challenge or auth failure
-  const verification = await definition.inbound.verifySignature(request, body, webhookSecret)
+  const verification = await definition.inbound.verifySignature(request, body, webhookSecret, {
+    config,
+  })
   if (verification !== true) {
     return verification
   }

@@ -1,3 +1,5 @@
+import type { MonitorAlert } from '@/lib/shared/status-monitor-alert'
+
 /**
  * Metadata values a notification's English title and body were worded from.
  * The server sends them with each row so the bell can word the row again in
@@ -15,11 +17,15 @@ export interface NotificationTextParams {
   ticketTitle?: string
   stageLabel?: string
   previousStageLabel?: string
+  /** ticket_status_changed: a close with no public stage; `stageLabel` is then the stored English 'Closed'. */
+  closedGeneric?: boolean
   /** post_moderated: 'approved' or 'rejected'. */
   moderationDecision?: string
   /** post_moderated: 'post' or 'comment'. */
   moderatedItem?: string
   isTeamMember?: boolean
+  /** status_monitor_alert: the alert the row tells. */
+  monitorAlert?: MonitorAlert
 }
 
 const TEXT_PARAM_KEYS = [
@@ -51,5 +57,10 @@ export function notificationTextParams(
     if (typeof value === 'string') params[key] = value
   }
   if (metadata.isTeamMember === true) params.isTeamMember = true
+  if (metadata.closedGeneric === true) params.closedGeneric = true
+  const alert = metadata.monitorAlert
+  if (alert && typeof alert === 'object' && typeof (alert as MonitorAlert).kind === 'string') {
+    params.monitorAlert = alert as MonitorAlert
+  }
   return params
 }

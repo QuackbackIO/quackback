@@ -13,7 +13,7 @@ import {
   type ChannelAccount,
   type EmailSendingDomain,
 } from '@/lib/server/db'
-import { assertAnyPermission, requireAuth } from './auth-helpers'
+import { assertAnyPermission, requireAuth, type AuthContext } from './auth-helpers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import {
   PRODUCT_SENDER_SURFACES,
@@ -26,6 +26,8 @@ import { resolveSender } from '@/lib/server/domains/channel-accounts/sender-reso
 import {
   defaultTeamId,
   getInboundRoute,
+  getChannelAccount,
+  getSendingDomain,
   listChannelAccounts,
   listSendingDomains,
   setInboundForwardingTarget,
@@ -57,6 +59,7 @@ import {
   addressModeFor,
 } from '@/lib/server/domains/channel-accounts/sending-address'
 import {
+  domainActionFailure,
   domainActionMessage,
   isDomainActionRefusal,
   type DomainAction,
@@ -81,10 +84,14 @@ async function withDomainActionMessage<T>(action: DomainAction, run: () => Promi
   } catch (error) {
     if (!isDomainActionRefusal(error)) {
       log.error({ err: error, action }, 'sending domain action failed')
-      throw new ServiceUnavailableError(
-        'SENDING_DOMAIN_ACTION_FAILED',
-        domainActionMessage(error, action),
-        error
+      // The values cross with the code, so the page words the failure itself.
+      throw Object.assign(
+        new ServiceUnavailableError(
+          'SENDING_DOMAIN_ACTION_FAILED',
+          domainActionMessage(error, action),
+          error
+        ),
+        { values: domainActionFailure(error, action) }
       )
     }
     throw new ValidationError(
@@ -378,17 +385,22 @@ export const getEmailChannelConfigFn = createServerFn({ method: 'GET' }).handler
 export const createInboundRouteFn = createServerFn({ method: 'POST' })
   .validator(z.object({ forwardingTarget: z.string().email() }))
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
     const teamId = await requireDefaultTeam()
     // Sets the forwarding address ON the workspace's one inbound route, which by
     // now may already exist as the platform default. Adding forwarding is a
     // widening, so nothing the route already answered for is given up.
-    return toAccount(
-      await setInboundForwardingTarget({
-        owningTeamId: teamId,
-        forwardingTarget: data.forwardingTarget,
-      })
-    )
+    const route = await setInboundForwardingTarget({
+      owningTeamId: teamId,
+      forwardingTarget: data.forwardingTarget,
+    })
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'email.inbound_forwarding.set',
+      target: { type: 'channel_account', id: route.id },
+      after: { forwardingTarget: data.forwardingTarget },
+    })
+    return toAccount(route)
   })
 
 /** A sender name as typed; blank means the workspace name. */
@@ -397,7 +409,7 @@ const senderNameSchema = z.string().max(100).nullable().optional()
 export const createSendingAddressFn = createServerFn({ method: 'POST' })
   .validator(z.object({ address: z.string().email(), senderName: senderNameSchema }))
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
     const teamId = await requireDefaultTeam()
     // On a shared server the address has to be on a Verified domain, and that
     // refusal comes back as a value the dialog shows. An accepted address
@@ -416,6 +428,13 @@ export const createSendingAddressFn = createServerFn({ method: 'POST' })
       // one time adding an address changes what email sends from: the page
       // says so.
       const madeDefault = (await getEmailSenders()).get('default')?.account?.id === added.id
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'email.sending_address.added',
+        target: { type: 'channel_account', id: added.id },
+        after: { address: added.address, senderName: data.senderName ?? null },
+        metadata: { madeDefault },
+      })
       return { ok: true as const, ...toAccount(added), madeDefault }
     })
   })
@@ -423,13 +442,18 @@ export const createSendingAddressFn = createServerFn({ method: 'POST' })
 export const updateSendingAddressNameFn = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string(), senderName: senderNameSchema }))
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
-    return toAccount(
-      await updateSendingAddressName({
-        id: data.id as ChannelAccountId,
-        senderName: data.senderName ?? null,
-      })
-    )
+    const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    const renamed = await updateSendingAddressName({
+      id: data.id as ChannelAccountId,
+      senderName: data.senderName ?? null,
+    })
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'email.sending_address.renamed',
+      target: { type: 'channel_account', id: data.id },
+      after: { address: renamed.address, senderName: data.senderName ?? null },
+    })
+    return toAccount(renamed)
   })
 
 export const setEmailSenderFn = createServerFn({ method: 'POST' })
@@ -448,9 +472,11 @@ export const setEmailSenderFn = createServerFn({ method: 'POST' })
     // A support lead chooses where support replies come from; every other
     // sender is a workspace setting (EMAIL_SENDING_PERMISSION, written out so
     // the authorization scan can read it).
-    if (data.surface === 'support')
-      assertAnyPermission(await requireAuth(), SUPPORT_SENDER_PERMISSIONS)
-    else await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    let auth: AuthContext
+    if (data.surface === 'support') {
+      auth = await requireAuth()
+      assertAnyPermission(auth, SUPPORT_SENDER_PERMISSIONS)
+    } else auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
     const { choice } = data
     await setEmailSender(
       data.surface,
@@ -460,6 +486,16 @@ export const setEmailSenderFn = createServerFn({ method: 'POST' })
           ? { mode: 'inbox' }
           : { mode: 'address', channelAccountId: choice.id as ChannelAccountId }
     )
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'email.sender.changed',
+      target: { type: 'settings' },
+      after: {
+        surface: data.surface,
+        mode: choice?.mode ?? 'default',
+        channelAccountId: choice?.mode === 'address' ? choice.id : null,
+      },
+    })
     return { surface: data.surface }
   })
 
@@ -487,12 +523,18 @@ export const getSurfaceSenderFn = createServerFn({ method: 'GET' })
 export const restartSendingDomainChecksFn = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
     // "Verify": a fresh 72 hour window of automatic checks, and one check
     // now, for a domain whose window ran out before its records appeared.
     return withDomainActionMessage('verify', async () => {
       const refreshed = await restartSendingDomainChecks(data.id as SendingDomainId)
       if (!refreshed) throw new SendingDomainRefusedError('That sending domain no longer exists.')
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'email.sending_domain.check_restarted',
+        target: { type: 'sending_domain', id: data.id },
+        metadata: { domain: refreshed.domain },
+      })
       return toDomain(refreshed)
     })
   })
@@ -500,10 +542,11 @@ export const restartSendingDomainChecksFn = createServerFn({ method: 'POST' })
 export const deleteSendingDomainFn = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
     // Removes our row and the plan slot it held. The identity on the shared
     // provider account is deliberately left for an operator to reap; see
     // `deleteSendingDomain` for why nothing here is allowed to delete one.
+    const removed = await getSendingDomain(data.id as SendingDomainId)
     await withDomainActionMessage('remove', async () => {
       await deleteSendingDomain(data.id as SendingDomainId)
     })
@@ -511,33 +554,67 @@ export const deleteSendingDomainFn = createServerFn({ method: 'POST' })
     // unless another row here still uses it. Off the request path; a no-op
     // when tenants are off.
     await enqueueSesTenantReconcile('sending-domain-removed')
+    // A domain already gone is no change.
+    if (removed) {
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'email.sending_domain.removed',
+        target: { type: 'sending_domain', id: data.id },
+        before: { domain: removed.domain },
+      })
+    }
     return { id: data.id }
   })
 
 export const updateInboundTrustFn = createServerFn({ method: 'POST' })
   .validator(z.object({ inboundTrust: z.enum(['strict', 'lenient']) }))
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
     const teamId = await requireDefaultTeam()
-    return toAccount(
-      await updateInboundTrust({ owningTeamId: teamId, inboundTrust: data.inboundTrust })
-    )
+    const route = await updateInboundTrust({
+      owningTeamId: teamId,
+      inboundTrust: data.inboundTrust,
+    })
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'email.inbound_trust.changed',
+      target: { type: 'channel_account', id: route.id },
+      after: { inboundTrust: data.inboundTrust },
+    })
+    return toAccount(route)
   })
 
 export const clearInboundForwardingFn = createServerFn({ method: 'POST' }).handler(async () => {
-  await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
+  const auth = await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
   const teamId = await requireDefaultTeam()
   const row = await clearInboundForwarding(teamId)
+  if (row) {
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'email.inbound_forwarding.cleared',
+      target: { type: 'channel_account', id: row.id },
+    })
+  }
   return row ? toAccount(row) : null
 })
 
 export const deleteChannelAccountFn = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
     // The domain the last address on it was using, so the page can offer to
     // remove that too and free its plan slot.
+    const removed = await getChannelAccount(data.id as ChannelAccountId)
     const { lastOnDomain } = await removeSendingAddress(data.id as ChannelAccountId)
+    // An address already gone is no change.
+    if (removed) {
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'email.sending_address.removed',
+        target: { type: 'channel_account', id: data.id },
+        before: { address: removed.address, senderName: removed.senderName },
+      })
+    }
     return { id: data.id, lastOnDomain }
   })
 

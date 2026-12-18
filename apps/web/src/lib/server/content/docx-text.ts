@@ -1,9 +1,9 @@
 /**
  * Minimal Word (.docx) text extraction for knowledge-document ingest.
  *
- * Deliberately dependency-free in the same sense as `./pdf-text`: a .docx is
- * a zip of XML, so the zip reader in `lib/shared/files/zip-budget` checks the archive
- * against its budget, inflates only `word/document.xml`, and a small scanner
+ * Deliberately dependency-free: a .docx is a zip of XML, so the zip reader
+ * in `lib/shared/files/zip-budget` checks the archive against its budget,
+ * inflates only `word/document.xml`, and a small scanner
  * pulls the text layer out of it — `<w:t>` run contents joined within a
  * paragraph, `</w:p>` treated as a line break, `<w:tab/>`/`<w:br/>` as their
  * characters, with XML entities decoded.
@@ -15,6 +15,7 @@
  * rather than storing an empty document.
  */
 import { openZip } from '@/lib/shared/files/zip-budget'
+import { tidyExtractedText } from './extracted-text'
 
 /** A numeric character reference, or nothing when it names no character text can hold. */
 function codePoint(n: number): string {
@@ -107,11 +108,24 @@ export function docxDocumentText(documentXml: string): string {
     if (text.trim()) lines.push(text)
   }
 
-  return lines
-    .join('\n')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
+  return tidyExtractedText(lines.join('\n'))
+}
+
+/**
+ * Read a .docx: its text layer, one line per paragraph, and whether the
+ * archive could be opened at all. `readable` is false when the bytes are not
+ * a zip, the archive is over the zip budget, or it has no
+ * `word/document.xml`; a readable document with no text runs has empty text.
+ */
+export function readDocx(bytes: Uint8Array): { text: string; readable: boolean } {
+  let documentXml: Uint8Array | null
+  try {
+    documentXml = openZip(bytes).read('word/document.xml')
+  } catch {
+    return { text: '', readable: false } // Not a readable zip, or one over budget.
+  }
+  if (!documentXml) return { text: '', readable: false }
+  return { text: docxDocumentText(new TextDecoder().decode(documentXml)), readable: true }
 }
 
 /**
@@ -121,12 +135,5 @@ export function docxDocumentText(documentXml: string): string {
  * the caller decides what that means.
  */
 export function extractDocxText(bytes: Uint8Array): string {
-  let documentXml: Uint8Array | null
-  try {
-    documentXml = openZip(bytes).read('word/document.xml')
-  } catch {
-    return '' // Not a readable zip, or one over budget.
-  }
-  if (!documentXml) return ''
-  return docxDocumentText(new TextDecoder().decode(documentXml))
+  return readDocx(bytes).text
 }

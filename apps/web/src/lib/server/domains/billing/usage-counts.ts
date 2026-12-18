@@ -16,6 +16,7 @@ import {
   and,
   eq,
   isNull,
+  ne,
   sql,
   posts,
   boards,
@@ -23,13 +24,14 @@ import {
   statusComponents,
   emailSendingDomains,
   channelAccounts,
-  statusSubscriptions,
 } from '@/lib/server/db'
+import { componentReadFilter } from '@/lib/server/policy/status'
 import { getHelpCenterConfig } from '@/lib/server/domains/settings/settings.service'
 import { DEFAULT_HELP_CENTER_CONFIG } from '@/lib/server/domains/settings/settings.types'
 import { ConflictError, NotFoundError } from '@/lib/shared/errors'
 import { aiTokensThisWindow } from '@/lib/server/domains/ai/ai-budget'
 import { countSeatUsage } from '@/lib/server/domains/principals/seat-usage'
+import { countStatusSubscriberSlots } from '@/lib/server/domains/status/status.subscription'
 import { emailsSentThisMonth } from '@/lib/server/email/email-budget'
 import { apiRequestsThisMonth } from '@/lib/server/domains/api/monthly-usage'
 import { planDowngradeIssues } from '@/lib/shared/billing/plan-downgrade'
@@ -46,13 +48,14 @@ export async function loadUsageCounts(): Promise<Record<string, number>> {
     postRow,
     seats,
     statusRow,
+    monitorRow,
     roleRow,
     domainRow,
     aiTokens,
     emailsSent,
     apiRequests,
     inboundRow,
-    subscriberRow,
+    subscriberCount,
     helpCenter,
   ] = await Promise.all([
     db
@@ -67,7 +70,12 @@ export async function loadUsageCounts(): Promise<Record<string, number>> {
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(statusComponents)
-      .where(isNull(statusComponents.deletedAt)),
+      .where(componentReadFilter('public')),
+    // Checked monitors, hidden and paused ones included; manual ones never count.
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(statusComponents)
+      .where(and(ne(statusComponents.checkType, 'manual'), componentReadFilter('team'))),
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(roles)
@@ -86,10 +94,8 @@ export async function loadUsageCounts(): Promise<Record<string, number>> {
           isNull(channelAccounts.deletedAt)
         )
       ),
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(statusSubscriptions)
-      .where(isNull(statusSubscriptions.unsubscribedAt)),
+    // People, not rows: a page subscriber who also follows an incident counts once.
+    countStatusSubscriberSlots(),
     // Fresh, not cached: this count can decide a downgrade, and another
     // process may have enabled a language since this one cached settings.
     // A workspace without a settings row only has the default language.
@@ -103,6 +109,7 @@ export async function loadUsageCounts(): Promise<Record<string, number>> {
     maxPosts: postRow[0]?.count ?? 0,
     maxTeamSeats: seats.used,
     maxStatusComponents: statusRow[0]?.count ?? 0,
+    maxStatusMonitors: monitorRow[0]?.count ?? 0,
     maxCustomRoles: roleRow[0]?.count ?? 0,
     maxSendingDomains: domainRow[0]?.count ?? 0,
     aiTokensPerMonth: aiTokens,
@@ -111,7 +118,7 @@ export async function loadUsageCounts(): Promise<Record<string, number>> {
     maxInboundEmailAddresses: inboundRow[0]?.count ?? 0,
     // The default language counts toward the plan's language cap.
     maxHelpCenterLocales: 1 + helpCenter.locales.additional.length,
-    maxStatusSubscribers: subscriberRow[0]?.count ?? 0,
+    maxStatusSubscribers: subscriberCount,
   }
 }
 

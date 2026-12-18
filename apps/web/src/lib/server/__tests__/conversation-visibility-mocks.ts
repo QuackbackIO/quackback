@@ -53,6 +53,7 @@ export function conversationWebhookMocks() {
     emitConversationPriorityChanged: resolved(),
     emitConversationCsatSubmitted: resolved(),
     emitConversationCsatCommentAdded: resolved(),
+    emitConversationCsatChanged: resolved(),
   }
 }
 

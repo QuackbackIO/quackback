@@ -35,7 +35,9 @@ import { logger } from '@/lib/server/logger'
 import { scheduleDispatch, cancelScheduledDispatch } from '@/lib/server/events/scheduler'
 import type { EventActor } from '@/lib/server/events/dispatch'
 import type { StatusMaintenanceStatus } from './status.types'
-import { reconcileComponentStatuses, writeStatusEvent, holdsComponents } from './status.components'
+import { writeStatusEvent } from './status.components'
+import { recomputeComponents, holdsComponents } from './status.recompute'
+import { retryOnDeadlock } from '@/lib/server/utils'
 
 const log = logger.child({ component: 'status-maintenance' })
 
@@ -223,66 +225,67 @@ async function beginMaintenance(
   { scheduler }: { scheduler: boolean }
 ) {
   const incidentId = incident.id
-  const started = await db.transaction(async (tx) => {
-    // started_at becomes the real start; until now it held the planned one.
-    // The update claims the start: it only matches a window still scheduled,
-    // so when the start job and the sweep (or "Start now") both read the
-    // window as scheduled, the one that commits second matches nothing and
-    // stops here instead of starting it again. Its row lock is the one
-    // manual lifecycle writes take first (lockIncident in status.service.ts),
-    // so one racing this waits for it and then sees the window started. The
-    // scheduler's checks of the plan and the automation ran on its read; the
-    // claim repeats them, so a reschedule to later or auto-start switched
-    // off, committed while it waited (or before a stale job fired), stops it.
-    const now = new Date()
-    const [claimed] = await tx
-      .update(statusIncidents)
-      .set({ status: 'in_progress', startedAt: now, updatedAt: now })
-      .where(
-        and(
-          eq(statusIncidents.id, incidentId),
-          eq(statusIncidents.status, 'scheduled'),
-          isNull(statusIncidents.deletedAt),
-          scheduler
-            ? and(eq(statusIncidents.autoStart, true), lte(statusIncidents.scheduledStartAt, now))
-            : undefined
+  const started = await retryOnDeadlock(() =>
+    db.transaction(async (tx) => {
+      // started_at becomes the real start; until now it held the planned one.
+      // The update claims the start: it only matches a window still scheduled,
+      // so when the start job and the sweep (or "Start now") both read the
+      // window as scheduled, the one that commits second matches nothing and
+      // stops here instead of starting it again. Its row lock is the one
+      // manual lifecycle writes take first (lockIncident in status.service.ts),
+      // so one racing this waits for it and then sees the window started. The
+      // scheduler's checks of the plan and the automation ran on its read; the
+      // claim repeats them, so a reschedule to later or auto-start switched
+      // off, committed while it waited (or before a stale job fired), stops it.
+      const now = new Date()
+      const [claimed] = await tx
+        .update(statusIncidents)
+        .set({ status: 'in_progress', startedAt: now, updatedAt: now })
+        .where(
+          and(
+            eq(statusIncidents.id, incidentId),
+            eq(statusIncidents.status, 'scheduled'),
+            isNull(statusIncidents.deletedAt),
+            scheduler
+              ? and(eq(statusIncidents.autoStart, true), lte(statusIncidents.scheduledStartAt, now))
+              : undefined
+          )
         )
+        .returning()
+      if (!claimed) return null
+
+      const links = await affectedComponentIds(incidentId, tx)
+      await recomputeComponents(
+        links.map((link) => link.componentId),
+        tx,
+        { source: 'maintenance', incidentId }
       )
-      .returning()
-    if (!claimed) return null
 
-    const links = await affectedComponentIds(incidentId, tx)
-    await reconcileComponentStatuses(
-      links.map((link) => link.componentId),
-      'maintenance',
-      incidentId,
-      tx
-    )
-
-    // Dated at the start it records, so started_at and the window's start
-    // update agree exactly (migration 0298 dates a window by that update).
-    await tx.insert(statusIncidentUpdates).values({
-      incidentId,
-      status: 'in_progress',
-      body: 'This scheduled maintenance is now in progress.',
-      createdBy: null,
-      createdAt: now,
-    })
-    await settleMaintenanceStart(incidentId, tx)
-    // Written with the claim, so the start and its event commit together: a
-    // window can't be started with its event lost, or announced and not started.
-    await writeStatusEvent(
-      'status.maintenance_started',
-      SCHEDULER_ACTOR,
-      {
+      // Dated at the start it records, so started_at and the window's start
+      // update agree exactly (migration 0298 dates a window by that update).
+      await tx.insert(statusIncidentUpdates).values({
         incidentId,
-        title: claimed.title,
-        componentIds: links.map((l) => l.componentId),
-      },
-      tx
-    )
-    return { window: claimed, links }
-  })
+        status: 'in_progress',
+        body: 'This scheduled maintenance is now in progress.',
+        createdBy: null,
+        createdAt: now,
+      })
+      await settleMaintenanceStart(incidentId, tx)
+      // Written with the claim, so the start and its event commit together: a
+      // window can't be started with its event lost, or announced and not started.
+      await writeStatusEvent(
+        'status.maintenance_started',
+        SCHEDULER_ACTOR,
+        {
+          incidentId,
+          title: claimed.title,
+          componentIds: links.map((l) => l.componentId),
+        },
+        tx
+      )
+      return { window: claimed, links }
+    })
+  )
   if (!started) return null
 
   return started.window
@@ -303,63 +306,64 @@ export async function handleMaintenanceComplete(incidentId: StatusIncidentId): P
   // Status, restored components and the timeline row commit together: a
   // failure can't leave the window completed with its services still under
   // maintenance.
-  const links = await db.transaction(async (tx) => {
-    // Claimed like a start, against the status just read: of two callers
-    // that both read the window as open, only one completes it, and whether
-    // it was holding its services is known. A window whose status changed
-    // since the read is left for the sweep, which reads it afresh. The end
-    // must still have passed and completion still be automatic, so an end
-    // moved later or auto-complete switched off, committed while this waited
-    // (or before a stale job fired), stops it.
-    const now = new Date()
-    const [claimed] = await tx
-      .update(statusIncidents)
-      .set({
-        status: 'completed',
-        resolvedAt: incident.resolvedAt ?? now,
-        updatedAt: now,
-      })
-      .where(
-        and(
-          eq(statusIncidents.id, incidentId),
-          eq(statusIncidents.status, incident.status),
-          isNull(statusIncidents.deletedAt),
-          eq(statusIncidents.autoComplete, true),
-          lte(statusIncidents.scheduledEndAt, now)
+  const links = await retryOnDeadlock(() =>
+    db.transaction(async (tx) => {
+      // Claimed like a start, against the status just read: of two callers
+      // that both read the window as open, only one completes it, and whether
+      // it was holding its services is known. A window whose status changed
+      // since the read is left for the sweep, which reads it afresh. The end
+      // must still have passed and completion still be automatic, so an end
+      // moved later or auto-complete switched off, committed while this waited
+      // (or before a stale job fired), stops it.
+      const now = new Date()
+      const [claimed] = await tx
+        .update(statusIncidents)
+        .set({
+          status: 'completed',
+          resolvedAt: incident.resolvedAt ?? now,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(statusIncidents.id, incidentId),
+            eq(statusIncidents.status, incident.status),
+            isNull(statusIncidents.deletedAt),
+            eq(statusIncidents.autoComplete, true),
+            lte(statusIncidents.scheduledEndAt, now)
+          )
         )
-      )
-      .returning({ id: statusIncidents.id, title: statusIncidents.title })
-    if (!claimed) return null
+        .returning({ id: statusIncidents.id, title: statusIncidents.title })
+      if (!claimed) return null
 
-    const links = await affectedComponentIds(incidentId, tx)
-    if (holdsComponents(incident.kind, incident.status)) {
-      await reconcileComponentStatuses(
-        links.map((link) => link.componentId),
-        'maintenance',
+      const links = await affectedComponentIds(incidentId, tx)
+      if (holdsComponents(incident.kind, incident.status)) {
+        await recomputeComponents(
+          links.map((link) => link.componentId),
+          tx,
+          { source: 'maintenance', incidentId }
+        )
+      }
+
+      await tx.insert(statusIncidentUpdates).values({
         incidentId,
+        status: 'completed',
+        body: 'This scheduled maintenance is complete.',
+        createdBy: null,
+      })
+      await settleMaintenanceStart(incidentId, tx)
+      await writeStatusEvent(
+        'status.maintenance_completed',
+        SCHEDULER_ACTOR,
+        {
+          incidentId,
+          title: claimed.title,
+          componentIds: links.map((l) => l.componentId),
+        },
         tx
       )
-    }
-
-    await tx.insert(statusIncidentUpdates).values({
-      incidentId,
-      status: 'completed',
-      body: 'This scheduled maintenance is complete.',
-      createdBy: null,
+      return links
     })
-    await settleMaintenanceStart(incidentId, tx)
-    await writeStatusEvent(
-      'status.maintenance_completed',
-      SCHEDULER_ACTOR,
-      {
-        incidentId,
-        title: claimed.title,
-        componentIds: links.map((l) => l.componentId),
-      },
-      tx
-    )
-    return links
-  })
+  )
   if (!links) return
 }
 

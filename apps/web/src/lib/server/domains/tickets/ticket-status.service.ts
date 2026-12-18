@@ -188,9 +188,13 @@ export async function softDeleteTicketStatus(id: TicketStatusId): Promise<void> 
     .from(tickets)
     .where(and(eq(tickets.statusId, id), isNull(tickets.deletedAt)))
   if (Number(usage) > 0) {
-    throw new ForbiddenError(
-      'CANNOT_DELETE_IN_USE',
-      `Cannot delete status. ${Number(usage)} ticket(s) use it. Reassign them first.`
+    // The count crosses as a refusal value, so the page words the refusal itself.
+    throw Object.assign(
+      new ForbiddenError(
+        'CANNOT_DELETE_IN_USE',
+        `Cannot delete status. ${Number(usage)} ticket(s) use it. Reassign them first.`
+      ),
+      { values: { count: Number(usage) } }
     )
   }
 

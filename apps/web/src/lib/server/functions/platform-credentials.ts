@@ -84,7 +84,10 @@ export const savePlatformCredentialsFn = createServerFn({ method: 'POST' })
       if (!value) continue
       const verdict = await checkUrlSafety(value)
       if (!verdict.safe) {
-        throw new ValidationError('VALIDATION_ERROR', `${field.label} must be a valid public URL`)
+        throw new ValidationError(
+          'CREDENTIAL_URL_NOT_PUBLIC',
+          `${field.label} must be a valid public URL`
+        )
       }
     }
 
@@ -94,19 +97,46 @@ export const savePlatformCredentialsFn = createServerFn({ method: 'POST' })
       principalId: auth.principal.id,
     })
 
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'platform_credentials.saved',
+      target: { type: 'integration_credentials', id: data.integrationType },
+      // Which fields were saved, never what they hold.
+      metadata: { integrationType: data.integrationType, fields: Object.keys(cleaned).sort() },
+    })
+
     return { success: true }
   })
 
 /**
- * Delete platform credentials for an integration type.
+ * Delete platform credentials for an integration type. Only an integration's
+ * own: sign-in provider credentials share the table, but removing them can
+ * take away a way to sign in, so they go only through the sign-in settings
+ * (`deleteAuthProviderCredentialsFn`, the identity-provider functions), under
+ * `auth.manage` and the keep-one-method rule.
  */
 export const deletePlatformCredentialsFn = createServerFn({ method: 'POST' })
   .validator(deletePlatformCredentialsSchema)
   .handler(async ({ data }) => {
     log.debug({ integration_type: data.integrationType }, 'delete platform credentials')
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+
+    const { getIntegration } = await import('@/lib/server/integrations')
+    if (!getIntegration(data.integrationType)) {
+      throw new ValidationError(
+        'UNKNOWN_INTEGRATION_TYPE',
+        `Unknown integration type: ${data.integrationType}`
+      )
+    }
 
     await deletePlatformCredentials(data.integrationType)
+
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'platform_credentials.deleted',
+      target: { type: 'integration_credentials', id: data.integrationType },
+      metadata: { integrationType: data.integrationType },
+    })
 
     return { success: true }
   })

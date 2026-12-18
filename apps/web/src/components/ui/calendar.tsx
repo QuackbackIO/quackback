@@ -2,16 +2,67 @@
 
 import * as React from 'react'
 import { ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline'
+import { IntlContext, type MessageDescriptor } from 'react-intl'
+import { useDirection } from '@base-ui/react/direction-provider'
 import { DayFlag, DayPicker, SelectionState, UI } from 'react-day-picker'
 
 import { cn } from '@/lib/shared/utils'
 import { buttonVariants } from '@/components/ui/button'
+import { usePageLocale } from '@/components/ui/local-date'
 
 export type CalendarProps = React.ComponentProps<typeof DayPicker>
 
+const LABELS = {
+  previous: {
+    id: 'admin.shell.calendar.previousMonth',
+    defaultMessage: 'Go to the previous month',
+  },
+  next: { id: 'admin.shell.calendar.nextMonth', defaultMessage: 'Go to the next month' },
+} satisfies Record<string, MessageDescriptor & { defaultMessage: string }>
+
+/**
+ * Month and weekday names, and the day and button labels screen readers
+ * announce, in the page's language. English keeps the picker's own wording;
+ * outside an IntlProvider the button labels stay English.
+ */
+function useCalendarLanguage(): Pick<CalendarProps, 'formatters' | 'labels'> {
+  const locale = usePageLocale()
+  const intl = React.useContext(IntlContext)
+  return React.useMemo(() => {
+    if (locale.toLowerCase().startsWith('en')) return {}
+    const caption = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' })
+    // The weekday column is two letters wide: a language whose short names
+    // run longer (Arabic, Polish) uses the narrow form for every day.
+    const short = new Intl.DateTimeFormat(locale, { weekday: 'short' })
+    const week = Array.from({ length: 7 }, (_, i) => new Date(Date.UTC(2026, 2, 1 + i)))
+    const fits = week.every((date) => short.format(date).length <= 3)
+    const weekdays = fits ? short : new Intl.DateTimeFormat(locale, { weekday: 'narrow' })
+    const weekday = (date: Date) => weekdays.format(date)
+    const day = new Intl.DateTimeFormat(locale, { dateStyle: 'full' })
+    const label = (message: (typeof LABELS)[keyof typeof LABELS]) =>
+      intl ? intl.formatMessage(message) : message.defaultMessage
+    return {
+      formatters: {
+        formatCaption: (month) => caption.format(month),
+        formatWeekdayName: (date) => weekday(date),
+      },
+      labels: {
+        labelPrevious: () => label(LABELS.previous),
+        labelNext: () => label(LABELS.next),
+        labelDayButton: (date) => day.format(date),
+      },
+    }
+  }, [locale, intl])
+}
+
 function Calendar({ className, classNames, showOutsideDays = true, ...props }: CalendarProps) {
+  const language = useCalendarLanguage()
+  // The day grid's arrow keys follow the page's direction: right to left,
+  // Left goes to the next day.
+  const dir = useDirection()
   return (
     <DayPicker
+      {...language}
       showOutsideDays={showOutsideDays}
       className={cn('p-2', className)}
       classNames={{
@@ -33,7 +84,7 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
         [UI.Weekday]: 'text-muted-foreground rounded-md w-8 font-normal text-xs',
         [UI.Week]: 'flex w-full mt-1',
         [UI.Day]:
-          'h-8 w-8 text-center rounded-md text-sm p-0 relative [&:has([aria-selected].day-range-end)]:rounded-r-md [&:has([aria-selected].day-outside)]:bg-accent/50 [&:has([aria-selected])]:bg-accent first:[&:has([aria-selected])]:rounded-l-md last:[&:has([aria-selected])]:rounded-r-md focus-within:relative focus-within:z-20',
+          'h-8 w-8 text-center rounded-md text-sm p-0 relative [&:has([aria-selected].day-range-end)]:rounded-e-md [&:has([aria-selected].day-outside)]:bg-accent/50 [&:has([aria-selected])]:bg-accent first:[&:has([aria-selected])]:rounded-s-md last:[&:has([aria-selected])]:rounded-e-md focus-within:relative focus-within:z-20',
         [UI.DayButton]: cn(
           buttonVariants({ variant: 'ghost' }),
           'h-8 w-8 p-0 font-normal text-xs aria-selected:opacity-100'
@@ -50,12 +101,13 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
         [DayFlag.hidden]: 'invisible',
         ...classNames,
       }}
+      dir={dir}
       components={{
         Chevron: ({ orientation }) => {
           if (orientation === 'left') {
-            return <ChevronLeftIcon className="h-4 w-4" />
+            return <ChevronLeftIcon className="rtl:-scale-x-100 h-4 w-4" />
           }
-          return <ChevronRightIcon className="h-4 w-4" />
+          return <ChevronRightIcon className="rtl:-scale-x-100 h-4 w-4" />
         },
       }}
       {...props}

@@ -28,15 +28,8 @@ import {
 import {
   updateHelpCenterConfigFn,
   updateHelpCenterSeoFn,
-  enableHelpCenterLocaleFn,
-  disableHelpCenterLocaleFn,
   updateHelpCenterLocaleChromeFn,
-  updateHelpCenterAutoTranslateFn,
-} from '@/lib/server/functions/help-center-settings'
-import {
-  createRedirectRuleFn,
-  deleteRedirectRuleFn,
-} from '@/lib/server/functions/help-center-redirect-rules'
+} from '@/lib/server/functions/help-center-settings-changes'
 import {
   getLogoUploadUrlFn,
   getWidgetHeroUploadUrlFn,
@@ -208,7 +201,10 @@ export function useUpdateModerationDefault() {
     mutationFn: (data: NonNullable<Parameters<typeof updateModerationDefaultFn>[0]>['data']) =>
       updateModerationDefaultFn({ data }),
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: settingsQueries.portalConfig().queryKey }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: settingsQueries.portalConfig().queryKey }),
+        queryClient.invalidateQueries({ queryKey: settingsQueries.emailSwitchesKey }),
+      ]),
   })
 }
 
@@ -216,6 +212,8 @@ export function useUpdateWidgetConfig() {
   const queryClient = useQueryClient()
 
   return useMutation({
+    // One save at a time, so the last one made is the one kept.
+    scope: { id: 'widget-config' },
     meta: AUTOSAVE,
     mutationFn: (data: Parameters<typeof updateWidgetConfigFn>[0]['data']) =>
       updateWidgetConfigFn({ data }),
@@ -300,30 +298,6 @@ export function useUpdateHelpCenterSeo() {
   })
 }
 
-export function useEnableHelpCenterLocale() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    scope: HELP_CENTER_CONFIG_SCOPE,
-    mutationFn: (data: Parameters<typeof enableHelpCenterLocaleFn>[0]['data']) =>
-      enableHelpCenterLocaleFn({ data }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: settingsQueries.helpCenterConfig().queryKey }),
-  })
-}
-
-export function useDisableHelpCenterLocale() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    scope: HELP_CENTER_CONFIG_SCOPE,
-    mutationFn: (locale: Parameters<typeof disableHelpCenterLocaleFn>[0]['data']['locale']) =>
-      disableHelpCenterLocaleFn({ data: { locale } }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: settingsQueries.helpCenterConfig().queryKey }),
-  })
-}
-
 export function useUpdateHelpCenterLocaleChrome() {
   const queryClient = useQueryClient()
 
@@ -334,44 +308,6 @@ export function useUpdateHelpCenterLocaleChrome() {
       updateHelpCenterLocaleChromeFn({ data }),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: settingsQueries.helpCenterConfig().queryKey }),
-  })
-}
-
-export function useUpdateHelpCenterAutoTranslate() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    scope: HELP_CENTER_CONFIG_SCOPE,
-    meta: AUTOSAVE,
-    mutationFn: (data: Parameters<typeof updateHelpCenterAutoTranslateFn>[0]['data']) =>
-      updateHelpCenterAutoTranslateFn({ data }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: settingsQueries.helpCenterConfig().queryKey }),
-  })
-}
-
-export function useCreateHelpCenterRedirectRule() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (data: Parameters<typeof createRedirectRuleFn>[0]['data']) =>
-      createRedirectRuleFn({ data }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: settingsQueries.helpCenterRedirectRules().queryKey,
-      }),
-  })
-}
-
-export function useDeleteHelpCenterRedirectRule() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (id: string) => deleteRedirectRuleFn({ data: { id } }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: settingsQueries.helpCenterRedirectRules().queryKey,
-      }),
   })
 }
 
@@ -472,6 +408,11 @@ export function usePublishPortalCustomisation() {
           : []),
         ...(input.logo !== undefined
           ? [queryClient.invalidateQueries({ queryKey: settingsQueries.headerLogo().queryKey })]
+          : []),
+        // The icon is the workspace's own, which Settings > General shows. It
+        // reads it with a disabled query, so refetch rather than invalidate.
+        ...(input.logo?.icon !== undefined
+          ? [queryClient.refetchQueries({ queryKey: settingsQueries.logo().queryKey })]
           : []),
       ]),
   })

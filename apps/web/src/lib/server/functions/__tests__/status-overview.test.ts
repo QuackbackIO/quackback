@@ -35,9 +35,7 @@ vi.mock('@/lib/server/domains/status', () => ({
   listStatusComponentGroupsWithComponents: vi.fn().mockResolvedValue([]),
   listUngroupedStatusComponents: vi.fn().mockResolvedValue([]),
   listStatusIncidents: (...args: unknown[]) => mockListStatusIncidents(...args),
-  getStatusSubscriptionCounts: vi.fn().mockResolvedValue({ active: 0, total: 0 }),
-  countStatusSubscriptionsSince: vi.fn().mockResolvedValue(0),
-  countStatusIncidentsSince: vi.fn().mockResolvedValue(0),
+  getOverviewMonitors: vi.fn().mockResolvedValue({ monitors: [], decisions: [] }),
   getVisitorTopLevelStatus: vi.fn().mockResolvedValue('operational'),
   getUptimeSeries: vi.fn().mockResolvedValue([]),
 }))

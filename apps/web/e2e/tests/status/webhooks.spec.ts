@@ -210,10 +210,12 @@ test(
       'api:degraded_performance->partial_outage',
       'manual:operational->degraded_performance',
     ])
-    // An incident moving the service sends only the incident's own event.
+    // An incident moving the service sends only the incident's own events,
+    // and so does its resolve returning the service to its hand-set status.
     const inc = await createIncident(admin, { title: marker, services: [[svc.id, 'major_outage']] })
     await deliveriesOf(marker, 'status.incident_created', inc.id)
     await waitForEventHandled(inc.id, { type: 'status.incident_created' })
+    await postUpdate(admin, inc.id, 'resolved', 'fixed')
     await setServiceStatus(admin, svc.id, 'operational')
     await deliveriesOf(marker, 'status.component_changed', svc.id, { count: 3 })
     expect(

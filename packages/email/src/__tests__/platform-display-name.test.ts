@@ -126,6 +126,13 @@ const workspaceSenders: Record<string, Drive> = {
   sendNewSignInEmail: (w) => email.sendNewSignInEmail({ to, workspaceName: w, occurredAt: 'now' }),
   sendVerifyAddressEmail: (w) =>
     email.sendVerifyAddressEmail({ to, code: '123456', workspaceName: w }),
+  sendStatusSubscribeConfirmEmail: (w) =>
+    email.sendStatusSubscribeConfirmEmail({
+      to,
+      workspaceName: w!,
+      scope: { kind: 'page' },
+      confirmUrl: 'https://acme.test/status/confirm?token=t',
+    }),
   sendStatusChangeEmail: (w, extra) =>
     email.sendStatusChangeEmail({
       to,
@@ -153,6 +160,7 @@ const workspaceSenders: Record<string, Drive> = {
     email.sendConversationMessageEmail({
       to,
       direction: 'visitor_message',
+      purpose: 'support.new_message',
       senderName: 'Visitor',
       messagePreview: 'Hello',
       ctaUrl: 'https://acme.test/admin/inbox',
@@ -166,6 +174,7 @@ const workspaceSenders: Record<string, Drive> = {
     email.sendTicketEventEmail({
       to,
       kind: 'assigned',
+      purpose: 'tickets.assigned',
       ticketLabel: '#1',
       title: 'Broken',
       workspaceName: w!,
@@ -191,6 +200,32 @@ const workspaceSenders: Record<string, Drive> = {
       postUrl: 'https://acme.test/p/1',
       workspaceName: w!,
       ...extra,
+    }),
+  sendStatusDownAlertEmail: (w) =>
+    email.sendStatusDownAlertEmail({
+      to,
+      name: 'Checkout API health',
+      monitorName: 'Checkout API health',
+      posted: false,
+      hidden: false,
+      neverUp: false,
+      startedAt: null,
+      postAt: null,
+      postedAt: null,
+      rootCause: null,
+      statusPageShows: 'operational',
+      ifPosted: null,
+      incidentUrl: null,
+      workspaceName: w,
+    }),
+  sendStatusCertExpiringEmail: (w) =>
+    email.sendStatusCertExpiringEmail({
+      to,
+      name: 'Checkout API health',
+      expiresAt: '2026-12-15T12:00:00Z',
+      daysLeft: 14,
+      monitorUrl: null,
+      workspaceName: w,
     }),
   sendNoteMentionEmail: (w) =>
     email.sendNoteMentionEmail({
@@ -219,6 +254,20 @@ const workspaceSenders: Record<string, Drive> = {
       impact: 'minor',
       statusLabel: 'Investigating',
       body: 'Looking into it',
+      affectedComponents: [],
+      incidentUrl: 'https://acme.test/status/1',
+      unsubscribeUrl: 'https://acme.test/u',
+    }),
+  sendStatusIncidentUpdateEmail: (w, extra) =>
+    email.sendStatusIncidentUpdateEmail({
+      to,
+      workspaceName: w!,
+      ...extra,
+      kind: 'update',
+      incidentTitle: 'API errors',
+      impact: 'minor',
+      statusLabel: 'Identified',
+      body: 'Found it',
       affectedComponents: [],
       incidentUrl: 'https://acme.test/status/1',
       unsubscribeUrl: 'https://acme.test/u',
@@ -324,6 +373,7 @@ describe('platform mail for a workspace with a name (registry From installed)', 
     await email.sendConversationMessageEmail({
       to,
       direction: 'agent_reply',
+      purpose: 'support.team_reply',
       senderName: 'Sam',
       messagePreview: 'Hi',
       ctaUrl: 'https://acme.test/p',
@@ -359,6 +409,7 @@ const NAMED_BY_CALLERS = [
   'sendChangelogPublishedEmail',
   'sendStatusIncidentPublishedEmail',
   'sendStatusMaintenanceScheduledEmail',
+  'sendStatusIncidentUpdateEmail',
   'sendTicketEventEmail',
 ] as const
 

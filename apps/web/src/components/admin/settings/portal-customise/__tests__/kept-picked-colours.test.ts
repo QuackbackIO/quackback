@@ -5,6 +5,7 @@
  * and a reload shows the same picked colour.
  */
 import { describe, expect, it } from 'vitest'
+import { englishIntl } from '@/test/english-intl'
 import { portalThemeSchema } from '@/lib/shared/schemas/portal-customise'
 import { contrastRatio } from '@/lib/shared/theme/colour-setters'
 import { extractCssVariables } from '@/lib/shared/theme/css-parser'
@@ -57,13 +58,13 @@ describe.each([
     expect(lightVars(draft)['--primary']).toBe(drawn)
     expect(lightVars(draft)['--picked-primary']).toBe(picked)
     expect(contrastRatio('#ffffff', drawn)).toBeGreaterThanOrEqual(4.5)
-    expect(drawnNote(draftPalette(draft, 'light'), 'primary')).toBe(
+    expect(drawnNote(englishIntl, draftPalette(draft, 'light'), 'primary')).toBe(
       'Buttons are drawn a little deeper so their text reads.'
     )
   })
 
   it('is the colour the change summary, Ask and the Portal summary name', () => {
-    const line = summariseChange(start, draft).lines[0]!
+    const line = summariseChange(englishIntl, start, draft).lines[0]!
     expect(line.swatch).toBe(picked)
     expect(summariseDraftForAsk(draft).colours.light.main).toBe(picked)
     const rows = portalSummary({
@@ -74,7 +75,7 @@ describe.each([
       headerLogo: null,
       gatedTypes: new Set(),
     })
-    expect(rows.find((row) => row.label === 'Main colour')!.value).toBe(picked)
+    expect(rows.find((row) => row.key === 'primary')).toMatchObject({ value: picked })
   })
 
   it('is stored on publish, and comes back the same on reload and on later edits', () => {
@@ -104,7 +105,7 @@ describe.each([
     const next = editTheme.setColour(draft, 'primary', 'light', '#1d4ed8')
     expect(lightVars(next)['--primary']).toBe('#1d4ed8')
     expect(lightVars(next)['--picked-primary']).toBeUndefined()
-    expect(drawnNote(draftPalette(next, 'light'), 'primary')).toBeNull()
+    expect(drawnNote(englishIntl, draftPalette(next, 'light'), 'primary')).toBeNull()
   })
 
   it('gives way to a main colour typed into the stylesheet by hand', () => {
@@ -129,7 +130,7 @@ describe('page text picked too pale', () => {
     const palette = draftPalette(draft, 'light')
     expect(pickedHex(palette, 'foreground')).toBe('#bbbbbb')
     expect(contrastRatio(palette.foreground!, '#ffffff')).toBeGreaterThanOrEqual(4.5)
-    expect(drawnNote(palette, 'foreground')).toBe('Text is drawn darker so it reads.')
+    expect(drawnNote(englishIntl, palette, 'foreground')).toBe('Text is drawn darker so it reads.')
     expect(summariseDraftForAsk(draft).colours.light.text).toBe('#bbbbbb')
   })
 

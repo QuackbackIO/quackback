@@ -7,9 +7,9 @@
  * reads the fresh row, sees 21:00 > now, and no-ops rather than trusting
  * the job's original timing.
  *
- * Split into its own file (rather than folded into status.reconcile.test.ts)
+ * Split into its own file (rather than folded into status.recompute.test.ts)
  * because it mocks '../status.components' to isolate the guard from
- * reconcileComponentStatus, which the sibling file mocks `db` underneath
+ * recompute, which the sibling file mocks `db` underneath
  * directly to unit-test.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -19,7 +19,7 @@ const mockIncidentFindFirst = vi.fn()
 const mockIncidentComponentsFindMany = vi.fn()
 const mockIncidentUpdateSet = vi.fn()
 const mockUpdatesInsertValues = vi.fn()
-const mockReconcileComponentStatus = vi.fn()
+const mockRecompute = vi.fn()
 const mockDispatchStatusEvent = vi.fn().mockResolvedValue(undefined)
 
 vi.mock('@/lib/server/db', async (importOriginal) => {
@@ -59,13 +59,17 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
   return { ...(await importOriginal<typeof import('@/lib/server/db')>()), db }
 })
 
+vi.mock('../status.recompute', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../status.recompute')>()),
+  recompute: (...args: unknown[]) => mockRecompute(...args),
+  // The batch form recomputes each component in id order through the single one.
+  recomputeComponents: async (ids: Iterable<string>, ...rest: unknown[]) => {
+    for (const id of [...new Set(ids)].sort()) await mockRecompute(id, ...rest)
+  },
+}))
+
 vi.mock('../status.components', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../status.components')>()),
-  reconcileComponentStatus: (...args: unknown[]) => mockReconcileComponentStatus(...args),
-  // The batch form recomputes each component in id order through the single one.
-  reconcileComponentStatuses: async (ids: Iterable<string>, ...rest: unknown[]) => {
-    for (const id of [...new Set(ids)].sort()) await mockReconcileComponentStatus(id, ...rest)
-  },
   writeStatusEvent: (...args: unknown[]) => {
     // Status events are written on the change's own transaction.
     expect((args[3] as { isTransaction?: boolean }).isTransaction).toBe(true)
@@ -117,7 +121,7 @@ describe('handleMaintenanceStart — stale reschedule boundary', () => {
     // against Date.now() (17:00) and must no-op: no status flip, no
     // component reconciliation, no "started" update row, no event.
     expect(mockIncidentUpdateSet).not.toHaveBeenCalled()
-    expect(mockReconcileComponentStatus).not.toHaveBeenCalled()
+    expect(mockRecompute).not.toHaveBeenCalled()
     expect(mockUpdatesInsertValues).not.toHaveBeenCalled()
     expect(mockDispatchStatusEvent).not.toHaveBeenCalled()
   })
@@ -143,12 +147,10 @@ describe('handleMaintenanceStart — stale reschedule boundary', () => {
     expect(mockIncidentUpdateSet).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'in_progress' })
     )
-    expect(mockReconcileComponentStatus).toHaveBeenCalledWith(
-      COMPONENT_ID,
-      'maintenance',
-      INCIDENT_B,
-      expect.anything()
-    )
+    expect(mockRecompute).toHaveBeenCalledWith(COMPONENT_ID, expect.anything(), {
+      source: 'maintenance',
+      incidentId: INCIDENT_B,
+    })
     expect(mockDispatchStatusEvent).toHaveBeenCalledWith(
       'status.maintenance_started',
       expect.anything(),
@@ -175,6 +177,6 @@ describe('handleMaintenanceStart — stale reschedule boundary', () => {
     await handleMaintenanceStart(INCIDENT_A)
 
     expect(mockIncidentUpdateSet).not.toHaveBeenCalled()
-    expect(mockReconcileComponentStatus).not.toHaveBeenCalled()
+    expect(mockRecompute).not.toHaveBeenCalled()
   })
 })

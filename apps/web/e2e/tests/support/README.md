@@ -42,6 +42,54 @@ The app server never reads the repo-root `.env`, so a local run cannot send
 real mail or spend AI credit. Its log is `e2e/.auth/support/app.log`. A
 running server is never reused unless you set `PLAYWRIGHT_REUSE_SERVER=1`.
 
+## Workflow recovery
+
+After the build and database steps above, run the recovery suite by itself
+from `apps/web`. Use a disposable loopback database with a `test` or `e2e`
+segment in its name. Stop other local app processes that use that database.
+
+```sh
+bun run test:e2e:workflows
+```
+
+The single Playwright worker owns the production app. It applies the
+isolated widget settings so an AI agent left on by a previous test cannot
+answer these messages. Teardown restores the previous settings. The worker
+sends real widget messages, kills only the process it launched, then starts
+a fresh process against the same Postgres database.
+
+The status cases create a service and an incident through the app, with
+subscriber notifications off. They check the public timeline after a lost
+acknowledgement and after a crash between two independent workflows.
+Only the original workflows can add an update when the job is retried.
+
+The tests advance their own timer and lease deadlines in SQL. Database row
+and table locks let a test stop the worker during a workflow lookup, while
+claiming a wait or between an action and its acknowledgement. The tests
+check the blocked query instead of sleeping for a fixed time.
+
+Checks cover graph snapshots, replies and branches, concurrent deliveries,
+lost timers, expired leases, pauses, and recovery after a partial action.
+Paths that loop back across waits must stop without sending a second
+receipt or asking an answered question again, even after a restart.
+The dispatch cases also replay a job after its worker has committed the
+effects. They reconstruct a lost acknowledgement while the app is stopped
+and kill the app during a separate set of in-flight dispatches. A retry can
+start a missing background rule without re-sending the customer's receipt.
+Once a reply may have committed, a failed run is interrupted to avoid a
+second reply.
+
+Webhook cases send a booking request to the local HTTPS sink. The sink can
+return success, return an error, or keep the connection open while the app
+is killed. After restart, the tests count received requests and check what
+the visitor actually saw. A failed or uncertain booking gets no confirmation.
+These cases exercise app crashes with Postgres still running.
+
+GitHub Actions runs `*.recovery.ts` in `support-isolated` before the other
+isolated specs. The normal support and serial projects pick up `*.spec.ts`
+and never share an app process with recovery. Check `e2e/.auth/support/app.log`
+and the failure trace when a run fails.
+
 ## Writing a test
 
 ```ts
@@ -118,7 +166,7 @@ Anonymous visitors are made by the widget itself (`/e2e/widget?persona=anon`).
 | Inbound email                   | Signed JSON posted to `/api/chat/email/inbound` with the suite's `EMAIL_INBOUND_SIGNING_SECRET`; reply addresses minted with the app's own helpers on `EMAIL_INBOUND_DOMAIN=inbound.test`.                                                                                                                                                                | `support/inbound-email.ts`: `sendInboundEmail`, `supportInboxAddress`, `conversationReplyAddress`, `ticketReplyAddress` |
 | AI                              | `support/stand-ins/fake-ai.ts`, an OpenAI-compatible server on `OPENAI_BASE_URL`: chat (plain, streaming, structured, tool calls) and embeddings (1536-d unit vectors). Rules are keyed on a marker in the prompt; `[[fake-ai:fail]]` answers 500 and `[[fake-ai:stall]]` waits 120 s. The SDK retries a 500 twice; a rule with `status: 400` fails once. | `support/fake-ai-client.ts`: `fakeAi.script`, `fakeAi.waitForRequests`                                                  |
 | File storage                    | The S3-compatible container from `docker-compose.yml` (CI runs the same image). The setup project creates the bucket.                                                                                                                                                                                                                                     | none needed                                                                                                             |
-| Outgoing webhooks               | `support/stand-ins/webhook-sink.ts`: https on `webhook-sink.localhost`, with a self-signed certificate the app trusts through `NODE_EXTRA_CA_CERTS`; a plain-http control port for reading deliveries.                                                                                                                                                    | `support/webhook-sink-client.ts`: `sink.url(channel)`, `sink.waitForDeliveries`, `sink.respondWith`                     |
+| Outgoing webhooks               | `support/stand-ins/webhook-sink.ts`: https on `webhook-sink.localhost`, with a certificate signed by the suite's own CA, which the app trusts through `NODE_EXTRA_CA_CERTS`; a plain-http control port for reading deliveries.                                                                                                                            | `support/webhook-sink-client.ts`: `sink.url(channel)`, `sink.waitForDeliveries`, `sink.respondWith`                     |
 | Timers (SLA, snooze, workflows) | `POST /api/e2e/sweep` runs one sweep now, optionally `asOf` a later time.                                                                                                                                                                                                                                                                                 | `support/sweeps.ts`: `runSweep(request, 'snooze-sweep', { asOf })`                                                      |
 | Presence                        | The admin app keeps presence off in automated browsers. `?e2e-presence=1` turns it on for that tab; `holdPresence` holds it from the test process. Note the inbox page's own live stream counts as presence.                                                                                                                                              | `support/presence.ts`: `withPresenceFlag`, `holdPresence`, `waitForPresence`, `setAvailability`                         |
 

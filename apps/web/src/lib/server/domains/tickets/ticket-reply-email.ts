@@ -22,6 +22,7 @@ import {
   tickets,
 } from '@/lib/server/db'
 import type { ConversationId, ConversationMessageId, PrincipalId, TicketId } from '@quackback/ids'
+import type { TiptapContent } from '@/lib/shared/db-types'
 import { loadAuthors } from '@/lib/server/domains/principals/principal-display'
 import { batchGetNotificationPreferences } from '@/lib/server/domains/subscriptions/subscription.service'
 import { wantsTicketReplyEmail } from '@/lib/server/domains/subscriptions/notification-matrix'
@@ -108,4 +109,24 @@ export async function replyAuthorNameForRequester(
   if (!row?.principalId) return fallback ?? undefined
   const author = (await loadAuthors([row.principalId], { forCustomer: true })).get(row.principalId)
   return author?.displayName ?? fallback ?? undefined
+}
+
+/**
+ * A reply as it is stored: its text and, when it was written in the rich
+ * composer, its doc. The ticket reply email reads its words from here, since
+ * the event carries markdown and cannot say whether the reply was written as
+ * markdown or as plain text. Null when the message is gone.
+ */
+export async function storedReplyContent(
+  messageId: ConversationMessageId
+): Promise<{ content: string; contentJson: TiptapContent | null } | null> {
+  const [row] = await db
+    .select({
+      content: conversationMessages.content,
+      contentJson: conversationMessages.contentJson,
+    })
+    .from(conversationMessages)
+    .where(eq(conversationMessages.id, messageId))
+    .limit(1)
+  return row ?? null
 }

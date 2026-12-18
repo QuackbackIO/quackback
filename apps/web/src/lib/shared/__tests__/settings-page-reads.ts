@@ -33,6 +33,8 @@ import {
 } from '@/lib/shared/settings-read-permissions'
 import { portalTabPermissions, type PortalTab } from '@/lib/shared/portal-settings-tabs'
 import { authTabPermissions, type AuthTab } from '@/lib/shared/authentication-tabs'
+import { emailTabPermissions, type EmailSettingsTab } from '@/lib/shared/email-settings-tabs'
+import { EMAIL_SWITCH_READ_PERMISSIONS } from '@/lib/shared/email-switch-permissions'
 
 export const SRC = resolve(__dirname, '../../..')
 
@@ -43,6 +45,7 @@ const KNOWN_PERMISSION_LISTS: Record<string, readonly PermissionKey[]> = {
   GITHUB_CHANNEL_STATUS_READ_PERMISSIONS,
   PORTAL_PAGE_CONFIG_READ_PERMISSIONS,
   PORTAL_DESIGN_READ_PERMISSIONS,
+  EMAIL_SWITCH_READ_PERMISSIONS,
 }
 const KNOWN_PERMISSIONS: Record<string, PermissionKey> = { EMAIL_SENDING_PERMISSION }
 /** Lists keyed by the request (`RECORD[data.x]`): any list's permission may pass. */
@@ -344,6 +347,7 @@ export type ReadKind = 'essential' | 'warm' | 'guarded'
 const TAB_HELPERS: Record<string, (tab: string) => readonly PermissionKey[]> = {
   portalTabsFor: (tab) => portalTabPermissions(tab as PortalTab),
   authTabsFor: (tab) => authTabPermissions(tab as AuthTab),
+  emailTabsFor: (tab) => emailTabPermissions(tab as EmailSettingsTab),
 }
 
 /** A local `const name = …` in `scope`, or a top-level one in its file. */

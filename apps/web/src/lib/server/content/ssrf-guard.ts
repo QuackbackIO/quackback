@@ -42,7 +42,7 @@ export function isSafeScheme(url: string): boolean {
  * Parse an IPv4 dotted-quad string to a 32-bit number.
  * Returns null for any input that isn't a well-formed IPv4 address.
  */
-function parseIpv4(addr: string): number | null {
+export function parseIpv4(addr: string): number | null {
   const parts = addr.split('.')
   if (parts.length !== 4) return null
   let result = 0
@@ -70,7 +70,7 @@ function ipv4InRange(ip: number, baseCidr: string): boolean {
  * Parse an IPv6 address (compressed or not, with an optional zone and an
  * optional dotted IPv4 tail) into its eight hextets, or null.
  */
-function parseIpv6(addr: string): number[] | null {
+export function parseIpv6(addr: string): number[] | null {
   let text = addr.toLowerCase()
   const zone = text.indexOf('%')
   if (zone !== -1) text = text.slice(0, zone)

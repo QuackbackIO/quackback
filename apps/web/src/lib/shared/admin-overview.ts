@@ -10,7 +10,6 @@
  * The page is workspace-wide. Personal relevance is expressed by ordering
  * (`mine` first within a kind) and the owner avatar, not by a scope filter.
  */
-import { priorityMeta } from '@/lib/shared/conversation/priority-meta'
 import type { ConversationPriority } from '@/lib/shared/conversation/types'
 import { getInitials } from '@/lib/shared/utils'
 
@@ -24,20 +23,43 @@ export type OverviewAttentionItem = {
   id: string
   kind: OverviewAttentionKind
   entity: AdminEntity
-  title: string
+  /** Null for a conversation with no subject and no message text yet. */
+  title: string | null
   link: OverviewLink
-  /** Displayed dot + label — a real priority label, "Unassigned", "Waiting on reply", or a post status name. */
-  reason: string
+  /** Why the row is here: the page words it in the teammate's language. */
+  reason: OverviewReason
   reasonTone: OverviewReasonTone
   /** Status or priority hex, when the reason maps to a real colored field. */
   reasonColor?: string | null
-  /** At most two facts, e.g. "Feature Requests · 9d". */
-  meta: string
+  /**
+   * At most two facts the page words: a conversation's visitor and how long
+   * it has waited, or a post's board and age ("Feature Requests · 9d").
+   */
+  meta: OverviewAttentionMeta
   ownerName: string | null
   ownerInitials: string | null
   /** Assigned to or owned by the viewer. */
   mine: boolean
 }
+
+/**
+ * Why a row needs attention: a conversation's real priority, no assignee, or
+ * a wait for a reply; or the name of a post's status as the workspace wrote it.
+ */
+export type OverviewReason =
+  | { kind: 'priority'; priority: 'urgent' | 'high' }
+  | { kind: 'unassigned' }
+  | { kind: 'waiting' }
+  | { kind: 'status'; name: string }
+
+/**
+ * A row's facts: the visitor's name (null when the visitor gave none) and
+ * when they began waiting, or a post's board name and when it was posted or
+ * shipped.
+ */
+export type OverviewAttentionMeta =
+  | { kind: 'support'; visitorName: string | null; waitingSince: string | null }
+  | { kind: 'feedback'; boardName: string; at: string }
 
 export type OverviewLink = {
   to: string
@@ -179,13 +201,16 @@ export type OverviewPublishItem = {
   title: string
   link: OverviewLink
   status: OverviewPublishStatus
-  /** Author name, or the scheduled time for scheduled changelogs. */
-  meta: string
+  /** The author's name, shown for a draft. */
+  authorName: string | null
+  /** When a scheduled changelog goes out (ISO), shown in place of the author. */
+  scheduledAt: string | null
 }
 
 export type OverviewSectionState = {
   enabled: boolean
-  error: string | null
+  /** Why the section is missing, as a code the page words in its language. */
+  error: 'load_failed' | null
 }
 
 export type AdminOverviewData = {
@@ -210,28 +235,9 @@ export function ownerInitials(name: string | null | undefined): string | null {
   return value === '?' ? null : value
 }
 
-/** Compact age for waitingSince / createdAt / publishedAt. */
-export function formatCompactAge(fromIso: string, now = Date.now()): string {
-  const ms = now - new Date(fromIso).getTime()
-  if (!Number.isFinite(ms)) return ''
-  const waiting = ms < 0
-  const abs = Math.abs(ms)
-  const minutes = Math.floor(abs / 60_000)
-  if (minutes < 1) return waiting ? 'in <1m' : '<1m'
-  if (minutes < 60) return waiting ? `in ${minutes}m` : `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  const rem = minutes % 60
-  if (hours < 24) {
-    const body = rem === 0 ? `${hours}h` : `${hours}h ${rem}m`
-    return waiting ? `in ${body}` : body
-  }
-  const days = Math.floor(hours / 24)
-  return waiting ? `in ${days}d` : `${days}d`
-}
-
-export function conversationTitle(subject: string | null, preview: string | null): string {
-  const title = subject?.trim() || preview?.trim()
-  return title || 'Conversation'
+/** A conversation's subject, else its last message's text; null when it has neither. */
+export function conversationTitle(subject: string | null, preview: string | null): string | null {
+  return subject?.trim() || preview?.trim() || null
 }
 
 /**
@@ -242,12 +248,12 @@ export function conversationTitle(subject: string | null, preview: string | null
 export function supportAttentionReason(input: {
   priority: ConversationPriority
   assigned: boolean
-}): { reason: string; tone: OverviewReasonTone } {
+}): { reason: OverviewReason; tone: OverviewReasonTone } {
   if (input.priority === 'urgent' || input.priority === 'high') {
-    return { reason: priorityMeta(input.priority).label, tone: 'urgent' }
+    return { reason: { kind: 'priority', priority: input.priority }, tone: 'urgent' }
   }
-  if (!input.assigned) return { reason: 'Unassigned', tone: 'neutral' }
-  return { reason: 'Waiting on reply', tone: 'neutral' }
+  if (!input.assigned) return { reason: { kind: 'unassigned' }, tone: 'neutral' }
+  return { reason: { kind: 'waiting' }, tone: 'neutral' }
 }
 
 /**
@@ -290,8 +296,4 @@ export function mixAttention(
     if (!added) break
   }
   return mixed
-}
-
-export function publishStatusLabel(status: OverviewPublishStatus): string {
-  return status === 'scheduled' ? 'Scheduled' : 'Draft'
 }

@@ -4,6 +4,7 @@ import { render as rtlRender, screen, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { IntlProvider } from 'react-intl'
 import en from '@/locales/en.json'
+import de from '@/locales/de.json'
 import type { AdminOverviewData } from '@/lib/shared/admin-overview'
 
 const render = (ui: ReactElement) =>
@@ -13,7 +14,10 @@ const render = (ui: ReactElement) =>
     </IntlProvider>
   )
 
-const { state } = vi.hoisted(() => {
+const { state, TWELVE_DAYS_AGO, NINE_DAYS_AGO } = vi.hoisted(() => {
+  const DAY = 24 * 60 * 60 * 1000
+  const TWELVE_DAYS_AGO = new Date(Date.now() - 12 * DAY - 60_000).toISOString()
+  const NINE_DAYS_AGO = new Date(Date.now() - 9 * DAY - 60_000).toISOString()
   const data: AdminOverviewData = {
     metrics: [
       {
@@ -56,9 +60,9 @@ const { state } = vi.hoisted(() => {
         entity: 'conversation',
         title: 'Hello! I have just created my boards in a new cloud workspace',
         link: { to: '/admin/inbox' },
-        reason: 'Waiting on reply',
+        reason: { kind: 'waiting' },
         reasonTone: 'neutral',
-        meta: 'Noble Dolphin · waiting 12d',
+        meta: { kind: 'support', visitorName: 'Noble Dolphin', waitingSince: TWELVE_DAYS_AGO },
         ownerName: 'James',
         ownerInitials: 'JM',
         mine: true,
@@ -75,7 +79,7 @@ const { state } = vi.hoisted(() => {
       status: { enabled: false, error: null },
     },
   }
-  return { state: { data } }
+  return { state: { data }, TWELVE_DAYS_AGO, NINE_DAYS_AGO }
 })
 
 vi.mock('@/lib/client/queries/admin-overview', () => ({
@@ -237,10 +241,12 @@ describe('OverviewDashboard', () => {
   it('keeps attention rows to two lines: title, then reason and meta', () => {
     render(<OverviewDashboard />)
     const title = screen.getByText('Hello! I have just created my boards in a new cloud workspace')
+    // What the visitor wrote reads in its own direction, its line included.
+    expect(title).toHaveAttribute('dir', 'auto')
     expect(title.className).toContain('line-clamp-2')
     expect(title.className).toContain('sm:line-clamp-1')
     expect(screen.getByText('Waiting on reply')).toBeInTheDocument()
-    expect(screen.getByText('Noble Dolphin · waiting 12d')).toBeInTheDocument()
+    expect(title.closest('a')?.textContent).toContain('Noble Dolphin · waiting 12d')
     expect(title.closest('a')?.querySelector('[data-entity="conversation"]')).not.toBeNull()
   })
 
@@ -254,9 +260,9 @@ describe('OverviewDashboard', () => {
           entity: 'post',
           title: 'Allow disabling votes',
           link: { to: '/admin', search: { post: 'p1' } },
-          reason: 'Open',
+          reason: { kind: 'status', name: 'Open' },
           reasonTone: 'info',
-          meta: 'Feature Requests · 9d',
+          meta: { kind: 'feedback', boardName: 'Feature Requests', at: NINE_DAYS_AGO },
           ownerName: null,
           ownerInitials: null,
           mine: false,
@@ -288,7 +294,8 @@ describe('OverviewDashboard', () => {
           title: 'September updates',
           link: { to: '/admin', search: { entry: 'e1' } },
           status: 'draft',
-          meta: 'James',
+          authorName: 'James',
+          scheduledAt: null,
         },
       ],
       helpCenter: [
@@ -299,7 +306,8 @@ describe('OverviewDashboard', () => {
           title: 'Environment Variables',
           link: { to: '/admin', search: { article: 'a1' } },
           status: 'draft',
-          meta: 'James Morton',
+          authorName: 'James Morton',
+          scheduledAt: null,
         },
       ],
     }
@@ -335,12 +343,13 @@ describe('OverviewDashboard', () => {
           title: 'Environment Variables',
           link: { to: '/admin', search: { article: 'a1' } },
           status: 'draft',
-          meta: 'James Morton',
+          authorName: 'James Morton',
+          scheduledAt: null,
         },
       ],
       sections: {
         ...state.data.sections,
-        changelog: { enabled: true, error: 'Couldn’t load this section.' },
+        changelog: { enabled: true, error: 'load_failed' },
         helpCenter: { enabled: true, error: null },
       },
     }
@@ -362,9 +371,9 @@ describe('OverviewDashboard', () => {
           entity: 'conversation',
           title: 'Hello! I have just created my boards in a new cloud workspace',
           link: { to: '/admin/inbox' },
-          reason: 'Waiting on reply',
+          reason: { kind: 'waiting' },
           reasonTone: 'neutral',
-          meta: 'Noble Dolphin · waiting 12d',
+          meta: { kind: 'support', visitorName: 'Noble Dolphin', waitingSince: TWELVE_DAYS_AGO },
           ownerName: 'James',
           ownerInitials: 'JM',
           mine: true,
@@ -374,7 +383,7 @@ describe('OverviewDashboard', () => {
       helpCenter: [],
       sections: {
         support: { enabled: true, error: null },
-        feedback: { enabled: true, error: 'Couldn’t load this section.' },
+        feedback: { enabled: true, error: 'load_failed' },
         changelog: { enabled: true, error: null },
         helpCenter: { enabled: true, error: null },
         status: { enabled: false, error: null },
@@ -417,5 +426,70 @@ describe('OverviewDashboard', () => {
     render(<OverviewDashboard />)
     expect(screen.getByText('Nothing to review')).toBeInTheDocument()
     expect(screen.queryByText(/caught up/i)).not.toBeInTheDocument()
+  })
+
+  it('words each row in the teammate language, around what people wrote', () => {
+    const previous = state.data
+    state.data = {
+      ...state.data,
+      attention: [
+        {
+          id: 'c2',
+          kind: 'support',
+          entity: 'conversation',
+          link: { to: '/admin/inbox' },
+          reasonTone: 'neutral',
+          ownerName: 'James',
+          ownerInitials: 'JM',
+          mine: true,
+          title: null,
+          reason: { kind: 'unassigned' },
+          meta: { kind: 'support', visitorName: null, waitingSince: TWELVE_DAYS_AGO },
+        },
+        {
+          id: 'p2',
+          kind: 'feedback',
+          entity: 'post',
+          title: 'Dark mode, please.',
+          link: { to: '/admin', search: { post: 'p2' } },
+          reason: { kind: 'status', name: 'Open' },
+          reasonTone: 'info',
+          meta: { kind: 'feedback', boardName: 'Feature Requests', at: NINE_DAYS_AGO },
+          ownerName: null,
+          ownerInitials: null,
+          mine: false,
+        },
+      ],
+      changelog: [
+        {
+          id: 'e2',
+          product: 'changelog',
+          entity: 'changelog',
+          title: 'October updates',
+          link: { to: '/admin', search: { entry: 'e2' } },
+          status: 'scheduled',
+          authorName: null,
+          scheduledAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000 + 60_000).toISOString(),
+        },
+      ],
+    }
+    try {
+      rtlRender(
+        <IntlProvider locale="de" messages={de}>
+          <OverviewDashboard />
+        </IntlProvider>
+      )
+      const untitled = screen.getByText('Unterhaltung').closest('a')!
+      expect(untitled.textContent).toContain('Nicht zugewiesen')
+      expect(untitled.textContent).toContain('Kunde · wartet seit 12 T')
+      const post = screen.getByText('Dark mode, please.')
+      expect(post).toHaveAttribute('dir', 'auto')
+      expect(post.closest('a')!.textContent).toContain('Feature Requests · 9 T')
+      const entry = screen.getByText('October updates').closest('a')!
+      expect(entry.textContent).toContain('Geplant')
+      expect(entry.textContent).toContain('in 3 Tagen')
+    } finally {
+      state.data = previous
+    }
   })
 })

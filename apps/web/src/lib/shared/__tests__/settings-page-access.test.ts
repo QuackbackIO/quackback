@@ -36,8 +36,11 @@ import {
 /** Settings routes with no gate: each redirects, lays out, or is personal. */
 const OPEN_PAGES: Record<string, string> = {
   '/admin/settings': 'the settings layout and its index, which redirect to a page the viewer has',
+  '/admin/settings/integrations':
+    'the layout holds directory filters only. Its index and app pages enforce their own gates.',
   '/admin/settings/notifications': "the viewer's own notification preferences",
-  '/admin/settings/ai': 'moved: redirects to Agent',
+  '/admin/settings/$':
+    'catch-all: the Quackback AI hub and the retired AI pages redirect to a tab; anything else is not found',
   '/admin/settings/branding': 'moved: redirects to Portal',
   '/admin/settings/conversations': 'moved: redirects',
   '/admin/settings/feedback': "a module's hub: redirects to its first page the viewer has",
@@ -81,6 +84,16 @@ function gateOf(route: RouteReads) {
 }
 
 describe('settings routes', () => {
+  it('keeps the integration directory and app gates independent of the layout', () => {
+    const gate = (file: string) => routes.find((route) => route.file === file)?.gatePath
+    expect(gate('routes/admin/settings.integrations.index.tsx')).toBe(
+      '/admin/settings/integrations'
+    )
+    expect(gate('routes/admin/settings/integrations/$type.tsx')).toBe(
+      '/admin/settings/integrations/$type'
+    )
+  })
+
   it('reads every route', () => {
     expect(routes.length).toBeGreaterThan(50)
     for (const route of routes) expect(route.unresolved, route.file).toEqual([])

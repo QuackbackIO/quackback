@@ -35,6 +35,18 @@ const mocks = vi.hoisted(() => ({
   principalIdsOnTeam: vi.fn(),
 }))
 
+vi.mock('@/lib/server/domains/help-center/help-center-translation-api', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/lib/server/domains/help-center/help-center-translation-api')
+  >()),
+  listArticleTranslationSummaries: async () => [],
+}))
+vi.mock('@/lib/server/domains/changelog/changelog-translation-api', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/lib/server/domains/changelog/changelog-translation-api')
+  >()),
+  listChangelogTranslationSummaries: async () => [],
+}))
 vi.mock('@/lib/server/config', () => ({
   config: { baseUrl: 'https://example.com' },
   getBaseUrl: () => 'https://example.com',
@@ -58,6 +70,9 @@ vi.mock('@/lib/server/domains/changelog/changelog.query', () => ({
 vi.mock('@/lib/server/domains/changelog/changelog.service', () => ({
   getChangelogById: mocks.getChangelogById,
   createChangelog: mocks.createChangelog,
+}))
+vi.mock('@/lib/server/domains/users/person-language', () => ({
+  readPersonLanguage: async () => ({ chosen: null, detected: 'de' }),
 }))
 vi.mock('@/lib/server/domains/conversation/conversation.query', () => ({
   listConversationsForAgent: mocks.listConversationsForAgent,
@@ -419,6 +434,7 @@ describe('get_details', () => {
       isPrivate: c.isPrivate,
       createdAt: ISO1,
       deletedAt: null,
+      attachments: [],
       replies: (c.replies as ReturnType<typeof comment>[]).map(serialized),
     }
   }
@@ -533,6 +549,7 @@ describe('get_details', () => {
         createdAt: ISO1,
         updatedAt: ISO2,
         deletedAt: null,
+        attachments: [],
         comments: comments.map(serialized),
       })
     )
@@ -635,6 +652,7 @@ describe('get_details', () => {
         createdAt: ISO1,
         updatedAt: ISO2,
         deletedAt: null,
+        attachments: [],
         comments: comments.map(serialized),
       })
     )
@@ -656,6 +674,7 @@ describe('get_details', () => {
       title: 'October release',
       contentJson: null,
       content: 'Team-written notes',
+      locale: 'en',
       status: 'published',
       author: { id: 'principal_jane', name: 'Jane Teammate' },
       linkedPosts: [],
@@ -672,6 +691,9 @@ describe('get_details', () => {
         id: changelogId,
         title: 'October release',
         content: 'Team-written notes',
+        language: 'en',
+        fellBack: false,
+        translations: [],
         status: 'published',
         authorName: 'Jane Teammate',
         linkedPosts: [],
@@ -754,6 +776,7 @@ describe('author names of teammates who have left the team', () => {
         subject: null,
         visitorPrincipalId: 'principal_ada',
         visitorEmail: null,
+        visitorLanguage: { chosen: null, detected: 'de' },
         assignedAgentPrincipalId: null,
         lastMessageAt: ISO2,
         resolvedAt: null,
@@ -897,6 +920,7 @@ describe('author names of teammates who have left the team', () => {
       title: 'Release',
       contentJson: null,
       content: 'Notes',
+      locale: 'en',
       status: 'draft',
       author: { id: FORMER.principalId, name: FORMER.displayName },
       linkedPosts: [],
@@ -914,6 +938,9 @@ describe('author names of teammates who have left the team', () => {
         id: changelogId,
         title: 'Release',
         content: 'Notes',
+        language: 'en',
+        fellBack: false,
+        translations: [],
         status: 'draft',
         authorName: FORMER.displayName,
         linkedPosts: [],
@@ -962,6 +989,7 @@ describe('author names of teammates who have left the team', () => {
       notHelpfulCount: 0,
       createdAt: ISO1,
       updatedAt: ISO2,
+      translations: [],
     })
   }
 
@@ -1073,6 +1101,7 @@ describe('get_conversation', () => {
           subject: 'Re: refund',
           visitorPrincipalId: 'principal_ada',
           visitorEmail: 'ada@acme.com',
+          visitorLanguage: { chosen: null, detected: 'de' },
           assignedAgentPrincipalId: 'principal_jane',
           lastMessageAt: ISO2,
           resolvedAt: null,

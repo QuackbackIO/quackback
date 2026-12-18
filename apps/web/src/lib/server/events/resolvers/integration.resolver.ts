@@ -14,6 +14,7 @@ import type { SinkResolver } from './registry'
 import type { DomainEvent } from '../envelope'
 import { isNotificationOnlyEvent } from '../types'
 import type { HookTarget } from '../hook-types'
+import { monitorAlertRoutingType } from '@/lib/shared/status-monitor-alert'
 
 const log = logger.child({ component: 'integration-resolver' })
 
@@ -119,10 +120,12 @@ export const integrationResolver: SinkResolver = {
     // a mapping names.
     if (isNotificationOnlyEvent(event.type) || isPrivateComment(event)) return []
     const mappings = await loadMappings()
-    const relevant = mappings.filter((m) => m.eventType === event.type)
+    // What follows a monitor's Down alert goes where the Down alert went.
+    const routedAs = monitorAlertRoutingType(event.type)
+    const relevant = mappings.filter((m) => m.eventType === routedAs)
     if (relevant.length === 0) return []
     // Paused after the plan limits grace: nothing is queued for later.
     if (await isFeaturePaused('integrations')) return []
-    return buildIntegrationTargets(relevant, event.type, boardIdsFromEvent(event))
+    return buildIntegrationTargets(relevant, routedAs, boardIdsFromEvent(event))
   },
 }

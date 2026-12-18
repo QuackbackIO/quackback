@@ -8,7 +8,7 @@
  * subject or body, a fresh customer address). Nothing clears Mailpit or counts
  * all rows.
  */
-import { createHmac, randomUUID } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import {
   expect,
   type APIRequestContext,
@@ -63,7 +63,12 @@ export async function apiAs(
 ): Promise<APIRequestContext> {
   return playwright.request.newContext({
     baseURL,
-    extraHTTPHeaders: { authorization: `Bearer ${key}` },
+    extraHTTPHeaders: {
+      authorization: `Bearer ${key}`,
+      // Its own REST rate-limit bucket (TRUSTED_CLIENT_IP_HEADER in
+      // support.env), so parallel tests never share loopback's 100 a minute.
+      'x-e2e-client-ip': `10.${randomBytes(3).join('.')}`,
+    },
   })
 }
 

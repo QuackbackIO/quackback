@@ -21,9 +21,13 @@ const log = logger.child({ component: 'workflow-hook' })
 export const workflowHook: HookHandler = {
   async run(event: EventData): Promise<HookResult> {
     try {
-      const { eventToWorkflowTrigger } =
-        await import('@/lib/server/domains/workflows/event-trigger')
-      if (!eventToWorkflowTrigger(event)) return { success: true }
+      const [{ eventToWorkflowTrigger }, { statusEventToWorkflowTrigger }] = await Promise.all([
+        import('@/lib/server/domains/workflows/event-trigger'),
+        import('@/lib/server/domains/workflows/status-trigger'),
+      ])
+      if (!eventToWorkflowTrigger(event) && !statusEventToWorkflowTrigger(event)) {
+        return { success: true }
+      }
 
       const { hasAnyLiveWorkflow } = await import('@/lib/server/domains/workflows/workflow.service')
       if (!(await hasAnyLiveWorkflow())) return { success: true }

@@ -1,9 +1,40 @@
-import { ServiceUnavailableError } from '@/lib/shared/errors'
+import { providerFetch } from '@/lib/server/integrations/provider-fetch'
+import { ServiceUnavailableError, ValidationError, withRefusalValues } from '@/lib/shared/errors'
 /**
  * ClickUp space and list listing via REST API.
  */
 
 const CLICKUP_API = 'https://api.clickup.com/api/v2'
+
+/**
+ * The ClickUp workspace (team) the stored config names, checked against the
+ * token's workspaces. Older installs saved the chosen space over `teamId`, so a
+ * value the token cannot see falls back to its first workspace, as at connect.
+ */
+export async function resolveClickUpTeamId(
+  accessToken: string,
+  config: Record<string, unknown>
+): Promise<string> {
+  const response = await providerFetch(`${CLICKUP_API}/team`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!response.ok) {
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to read ClickUp workspaces: HTTP ${response.status}`
+      ),
+      { status: response.status }
+    )
+  }
+  const { teams = [] } = (await response.json()) as { teams?: Array<{ id?: unknown }> }
+  const ids = teams.map((team) => String(team?.id ?? '')).filter(Boolean)
+  const saved = typeof config.teamId === 'string' ? config.teamId : ''
+  const teamId = ids.includes(saved) ? saved : ids[0]
+  if (!teamId)
+    throw new ValidationError('INTEGRATION_RECONNECT_REQUIRED', 'No ClickUp workspace found')
+  return teamId
+}
 
 /**
  * List ClickUp spaces accessible in a team (workspace).
@@ -17,9 +48,12 @@ export async function listClickUpSpaces(
   })
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list ClickUp spaces: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list ClickUp spaces: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 
@@ -45,9 +79,12 @@ export async function listClickUpLists(
   })
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list ClickUp lists: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list ClickUp lists: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 

@@ -9,7 +9,8 @@
  *   - Removing shows an "Undo" action that re-assigns the same segment
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { UserSegmentBadges } from '../user-segments'
 import type { UserSegmentSummary } from '@/lib/shared/types'
 import type { PrincipalId, SegmentId } from '@quackback/ids'
@@ -76,7 +77,7 @@ beforeEach(() => {
 
 describe('<UserSegmentBadges>', () => {
   it('renders a badge per current segment', () => {
-    render(
+    renderInEnglish(
       <UserSegmentBadges
         principalId={PRINCIPAL_ID}
         segments={[MANUAL_SEGMENT, DYNAMIC_SEGMENT]}
@@ -88,7 +89,7 @@ describe('<UserSegmentBadges>', () => {
   })
 
   it('only shows a remove control for manual segments', () => {
-    render(
+    renderInEnglish(
       <UserSegmentBadges
         principalId={PRINCIPAL_ID}
         segments={[MANUAL_SEGMENT, DYNAMIC_SEGMENT]}
@@ -100,7 +101,7 @@ describe('<UserSegmentBadges>', () => {
   })
 
   it('Add popover excludes manual segments the user is already in', () => {
-    render(
+    renderInEnglish(
       <UserSegmentBadges
         principalId={PRINCIPAL_ID}
         segments={[MANUAL_SEGMENT, DYNAMIC_SEGMENT]}
@@ -114,7 +115,7 @@ describe('<UserSegmentBadges>', () => {
   })
 
   it('assigning a segment shows a success toast', async () => {
-    render(<UserSegmentBadges principalId={PRINCIPAL_ID} segments={[]} canManage />)
+    renderInEnglish(<UserSegmentBadges principalId={PRINCIPAL_ID} segments={[]} canManage />)
     fireEvent.click(screen.getByRole('button', { name: /add/i }))
     fireEvent.click(screen.getByText('Enterprise'))
 
@@ -129,7 +130,7 @@ describe('<UserSegmentBadges>', () => {
 
   it('shows an error toast when assigning fails, without crashing', async () => {
     assignMutateAsync.mockRejectedValueOnce(new Error('network blip'))
-    render(<UserSegmentBadges principalId={PRINCIPAL_ID} segments={[]} canManage />)
+    renderInEnglish(<UserSegmentBadges principalId={PRINCIPAL_ID} segments={[]} canManage />)
     fireEvent.click(screen.getByRole('button', { name: /add/i }))
     fireEvent.click(screen.getByText('Enterprise'))
 
@@ -137,7 +138,9 @@ describe('<UserSegmentBadges>', () => {
   })
 
   it('removing a segment shows a success toast with an Undo action', async () => {
-    render(<UserSegmentBadges principalId={PRINCIPAL_ID} segments={[MANUAL_SEGMENT]} canManage />)
+    renderInEnglish(
+      <UserSegmentBadges principalId={PRINCIPAL_ID} segments={[MANUAL_SEGMENT]} canManage />
+    )
     fireEvent.click(screen.getByLabelText('Remove from Beta Testers'))
 
     await waitFor(() =>
@@ -155,7 +158,9 @@ describe('<UserSegmentBadges>', () => {
   })
 
   it('clicking Undo on the remove toast re-assigns the same segment', async () => {
-    render(<UserSegmentBadges principalId={PRINCIPAL_ID} segments={[MANUAL_SEGMENT]} canManage />)
+    renderInEnglish(
+      <UserSegmentBadges principalId={PRINCIPAL_ID} segments={[MANUAL_SEGMENT]} canManage />
+    )
     fireEvent.click(screen.getByLabelText('Remove from Beta Testers'))
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled())
 
@@ -170,7 +175,7 @@ describe('<UserSegmentBadges>', () => {
 
   it('calls onSegmentsChange again once the Undo re-assign succeeds', async () => {
     const onSegmentsChange = vi.fn()
-    render(
+    renderInEnglish(
       <UserSegmentBadges
         principalId={PRINCIPAL_ID}
         segments={[MANUAL_SEGMENT]}
@@ -193,7 +198,9 @@ describe('<UserSegmentBadges>', () => {
   })
 
   it('shows an error toast if the Undo re-assign itself fails', async () => {
-    render(<UserSegmentBadges principalId={PRINCIPAL_ID} segments={[MANUAL_SEGMENT]} canManage />)
+    renderInEnglish(
+      <UserSegmentBadges principalId={PRINCIPAL_ID} segments={[MANUAL_SEGMENT]} canManage />
+    )
     fireEvent.click(screen.getByLabelText('Remove from Beta Testers'))
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled())
 
@@ -210,7 +217,9 @@ describe('<UserSegmentBadges>', () => {
 
   it('shows an error toast when removal fails', async () => {
     removeMutateAsync.mockRejectedValueOnce(new Error('network blip'))
-    render(<UserSegmentBadges principalId={PRINCIPAL_ID} segments={[MANUAL_SEGMENT]} canManage />)
+    renderInEnglish(
+      <UserSegmentBadges principalId={PRINCIPAL_ID} segments={[MANUAL_SEGMENT]} canManage />
+    )
     fireEvent.click(screen.getByLabelText('Remove from Beta Testers'))
 
     await waitFor(() =>

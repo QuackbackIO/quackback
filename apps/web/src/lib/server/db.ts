@@ -310,6 +310,8 @@ export {
   workflowRuns,
   workflowRunEvents,
   workflowVersions,
+  workflowBlockTranslations,
+  postTranslations,
   // Schema tables - integrations
   integrationEventMappings,
   integrationEventMappingsRelations,
@@ -333,6 +335,8 @@ export {
   changelogEntriesRelations,
   changelogEntryPosts,
   changelogEntryPostsRelations,
+  changelogEntryTranslations,
+  changelogEntryTranslationsRelations,
   changelogCategories,
   changelogCategoriesRelations,
   changelogEntryCategories,
@@ -358,10 +362,10 @@ export {
   conversationMessageFlagsRelations,
   conversationMessageTranslations,
   conversationMessageTranslationsRelations,
-  // Schema tables - past-conversation summaries (Quinn grounding, P2-A.4)
+  // Schema tables - past-conversation summaries (Quackback AI grounding, P2-A.4)
   conversationSummaries,
   conversationSummariesRelations,
-  // Schema tables - closed-ticket resolution summaries (Quinn grounding, Phase 4)
+  // Schema tables - closed-ticket resolution summaries (Quackback AI grounding, Phase 4)
   ticketSummaries,
   ticketSummariesRelations,
   // Schema tables - custom saved inbox views + per-user pins
@@ -468,9 +472,11 @@ export {
   helpCenterArticleTranslationsRelations,
   helpCenterCategoryTranslations,
   helpCenterCategoryTranslationsRelations,
+  helpCenterTranslationFailures,
   helpCenterSearchQueries,
   LOCALE_TO_REGCONFIG,
   regconfigForLocale,
+  localeRegconfigCaseSql,
   // Schema tables - status page
   statusComponentGroups,
   statusComponentGroupsRelations,
@@ -486,10 +492,30 @@ export {
   statusIncidentComponentsRelations,
   statusSubscriptions,
   statusSubscriptionsRelations,
+  statusIncidentSubscriptions,
+  statusIncidentSubscriptionsRelations,
+  statusSubscriptionRequests,
   statusIncidentTemplates,
+  // Schema tables - uptime monitoring
+  statusMonitorSources,
+  statusMonitorLeases,
+  statusMonitorLeasesRelations,
+  statusMonitorProberClaims,
+  statusIngestLiveness,
+  statusMonitorState,
+  statusMonitorStateRelations,
+  statusMonitorSourceState,
+  statusMonitorSourceStateRelations,
+  statusMonitorDowntimes,
+  statusMonitorDowntimesRelations,
+  statusMonitorRollups,
+  statusMonitorFailures,
+  statusMaintenanceWindows,
+  statusIncidentConversations,
+  statusGroupDrafts,
   // Schema tables - push devices
   pushDevices,
-  // Schema tables - assistant (Quinn) involvement record
+  // Schema tables - assistant (Quackback AI) involvement record
   assistantInvolvements,
   ASSISTANT_INVOLVEMENT_TRIGGERS,
   ASSISTANT_INVOLVEMENT_STATUSES,
@@ -514,10 +540,18 @@ export {
   // Schema tables - assistant knowledge documents
   assistantDocuments,
   assistantDocumentsRelations,
+  assistantDocumentUploadParts,
+  assistantDocumentPendingUploads,
+  ASSISTANT_DOCUMENT_STATUSES,
+  ASSISTANT_DOCUMENT_FAILURE_REASONS,
   files,
   filesRelations,
   // Schema tables - assistant web sources
   assistantWebSources,
+  assistantWebsites,
+  // Schema tables - assistant knowledge chunks (document and web page passages)
+  assistantKnowledgeChunks,
+  assistantNativePassages,
   // Schema tables - assistant pending actions
   assistantPendingActions,
   ASSISTANT_PENDING_ACTION_STATUSES,
@@ -578,6 +612,19 @@ export {
   type ConcurrentIndexSpec,
 } from '@quackback/db/schema-ops'
 
+// Instance leases, the served-version record and the app floor.
+export {
+  APP_VERSION,
+  AppBelowFloorError,
+  INSTANCE_LEASE_RENEW_SECONDS,
+  evaluateAppFloor,
+  readMinAppVersion,
+  recordServedVersion,
+  releaseInstanceLease,
+  upsertInstanceLease,
+  type UpgradeStateReader,
+} from '@quackback/db/upgrade-state'
+
 // Re-export schema types not covered by @quackback/db/types
 export type {
   AssistantInvolvementSource,
@@ -588,6 +635,9 @@ export type {
   AssistantToolCallStatus,
   AssistantSnippet,
   AssistantWebSource,
+  AssistantWebsite,
+  AssistantWebsiteMode,
+  WebPageFailureReason,
   ConversationSummary,
   MacroScope,
   MacroPriority,
@@ -595,6 +645,12 @@ export type {
   MacroAction,
 } from '@quackback/db'
 export type { ServiceMetadata } from '@quackback/db'
+export type {
+  TranslationCheckProblem,
+  TranslationCheckResult,
+  TranslationSourceText,
+  ChangelogSourceText,
+} from '@quackback/db'
 export type { Domain, DomainStatus } from '@quackback/db'
 export type { FileRecord, NewFileRecord } from '@quackback/db'
 export type { IdentityProviderClaimMapping, ClaimRoleMapping } from '@quackback/db'
@@ -625,8 +681,21 @@ export type {
   StatusIncidentKind,
   StatusIncidentImpact,
   StatusComponentEventSource,
+  StatusMonitorState,
   StatusSubscriptionScope,
   StatusSubscriptionSource,
+  StatusSubscriptionRequestScope,
+  StatusSourceVerdict,
+  StatusMonitorSourceKind,
+  StatusDowntimeEndReason,
+  StatusPostBlockedReason,
+  StatusMaintenanceRepeat,
+  StatusDowntimeState,
+  StatusLinkReplyState,
+  StatusCheckSample,
+  StatusCheckType,
+  StatusComponentVisibility,
+  StatusPublishMode,
 } from '@quackback/db'
 export type { SlaPolicy, SlaEvent } from '@quackback/db'
 export type {
@@ -641,6 +710,9 @@ export type {
   WorkflowRun,
   WorkflowRunEvent,
   WorkflowVersion,
+  WorkflowBlockTranslation,
+  PostTranslation,
+  WorkflowBlockTranslatedLabels,
   WorkflowClass,
   WorkflowStatus,
   WorkflowRunState,

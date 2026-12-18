@@ -1,6 +1,8 @@
 {
   "name": "quackback",
   "devDependencies": {
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@types/node": "^26.6.6",
     "@typescript/typescript6": "^6.0.2",
@@ -36,6 +38,7 @@
     "build": "bun run --filter @quackback/web build",
     "lint": "oxlint",
     "test": "vitest",
+    "test:mutation": "stryker run",
     "test:api": "cd apps/web && vitest src/lib/server/domains/api/__tests__/api-integration.test.ts",
     "test:e2e": "bun run --filter @quackback/web test:e2e",
     "db:generate": "bun run --cwd packages/db db:generate",
@@ -67,6 +70,7 @@
     "body-parser": "2.4.0",
     "@tiptap/extension-floating-menu": "3.35.0",
     "prosemirror-model": "1.25.11",
-    "prosemirror-view": "1.42.3"
+    "prosemirror-view": "1.42.3",
+    "postcss-selector-parser": "6.1.6"
   }
 }

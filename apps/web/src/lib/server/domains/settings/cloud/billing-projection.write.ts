@@ -7,6 +7,7 @@ import { bumpAuthConfigVersionInTx } from '@/lib/server/auth/config-version'
 import { invalidateSettingsCache } from '../settings.helpers'
 import { invalidateTierLimitsCache } from '../tier-limits.service'
 import { parseBillingProjection, type BillingProjection } from './billing-projection'
+import { nextPlanLimitsWorkAt } from '@/lib/server/domains/plan-limits/plan-limits.deadline'
 
 const log = logger.child({ component: 'billing-projection' })
 
@@ -49,6 +50,26 @@ function changesPlan(current: BillingProjection | null, incoming: BillingProject
   )
 }
 
+/**
+ * This push does not count as the workspace being used (`isActivitySignal`),
+ * so it does not wake a parked workspace. When it moved the workspace's next
+ * plan limits moment (a new term expiry, a grace it started), ask the worker to
+ * look again, so the parked workspace is woken in time for it
+ * (`plan-limits.deadline.ts`). Never throws: the push has already applied.
+ */
+async function wakeIfPlanLimitsWorkMoved(before: Date | null): Promise<void> {
+  try {
+    const { readNextPlanLimitsWorkAt } =
+      await import('@/lib/server/domains/plan-limits/plan-limits.deadline')
+    const after = await readNextPlanLimitsWorkAt()
+    if ((before?.getTime() ?? null) === (after?.getTime() ?? null)) return
+    const { postJobWake } = await import('@/lib/server/jobs/wake')
+    postJobWake()
+  } catch (err) {
+    log.warn({ err }, 'could not check whether the projection moved plan limits work')
+  }
+}
+
 function expectedWorkspaceKey(): string | null {
   return getCurrentWorkspace()?.workspaceKey ?? process.env.QUACKBACK_INSTANCE_ID ?? null
 }
@@ -63,9 +84,15 @@ export async function writeBillingProjection(
 
   const appliedAt = new Date()
   let replaced: unknown = null
+  let workBefore: Date | null = null
   const applied = await db.transaction(async (tx) => {
     const [row] = await tx
-      .select({ id: settings.id, cloud: settings.cloud, cloudRevision: settings.cloudRevision })
+      .select({
+        id: settings.id,
+        cloud: settings.cloud,
+        cloudRevision: settings.cloudRevision,
+        planLimitsState: settings.planLimitsState,
+      })
       .from(settings)
       .limit(1)
       .for('update')
@@ -75,6 +102,10 @@ export async function writeBillingProjection(
     const decision = decideBillingProjectionWrite(current, projection)
     if (decision === 'idempotent') return false
     replaced = row.cloud?.projection ?? null
+    workBefore = nextPlanLimitsWorkAt(
+      { planLimitsState: row.planLimitsState, cloud: row.cloud ?? null },
+      appliedAt
+    )
 
     // The projection is the entire commercial state a workspace may retain.
     // Replacing the block also guarantees old local provider references cannot
@@ -99,6 +130,7 @@ export async function writeBillingProjection(
     const { detectPlanLimitsAfterProjectionWrite } =
       await import('@/lib/server/domains/plan-limits/plan-limits.service')
     await detectPlanLimitsAfterProjectionWrite(replaced, appliedAt)
+    await wakeIfPlanLimitsWorkMoved(workBefore)
   }
   log.info(
     { workspace_key: workspaceKey, projection_version: projection.version, applied },

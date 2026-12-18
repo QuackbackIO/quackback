@@ -58,6 +58,9 @@ describe('model-facing tool examples', () => {
     '%s examples parse with its input schema',
     (_name, tool) => {
       const examples = jsonExamples(tool.description)
+      // A tool that takes nothing and shows no example has nothing to check;
+      // any other tool must show one, and every one shown must parse.
+      if (Object.keys(tool.schema).length === 0 && examples.length === 0) return
       expect(examples.length).toBeGreaterThan(0)
       for (const example of examples) expect(z.object(tool.schema).parse(example)).toBeTruthy()
     }

@@ -327,9 +327,14 @@ export async function enableTicketSurfaces(): Promise<void> {
   await supportDb()`DELETE FROM kv_store WHERE key = 'settings:workspace'`
 }
 
-/** Clear the per-IP identify budget (every test client shares 127.0.0.1). */
+/**
+ * Clear the shared identify budget (test clients without their own address
+ * share the loopback address). Per-test 10.x addresses are left alone, so a
+ * reset never zeroes another test's own count.
+ */
 export async function resetIdentifyBudget(): Promise<void> {
-  await supportDb()`DELETE FROM rate_bucket WHERE key LIKE 'widget:identify:ip:%'`
+  await supportDb()`DELETE FROM rate_bucket WHERE key LIKE 'widget:identify:ip:%'
+                    AND key NOT LIKE 'widget:identify:ip:10.%'`
 }
 
 /**
@@ -342,7 +347,7 @@ export async function resetIdentifyBudget(): Promise<void> {
  */
 export async function openWidget(
   page: Page,
-  opts: { ssoToken?: string; visitorToken?: string } = {}
+  opts: { ssoToken?: string; visitorToken?: string; locale?: string } = {}
 ) {
   const env = supportEnv()
   const path = `/e2e/host-${randomBytes(6).toString('hex')}`
@@ -366,6 +371,7 @@ export async function openWidget(
   const init = {
     instanceUrl: env.baseUrl,
     ...(opts.ssoToken ? { identity: { ssoToken: opts.ssoToken } } : {}),
+    ...(opts.locale ? { locale: opts.locale } : {}),
   }
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>host</title></head>
 <body><h1>Widget host</h1>
@@ -735,7 +741,9 @@ type Frame = ReturnType<Page['frameLocator']>
 
 /** A widget bottom-bar tab; its name carries an unread prefix when badged. */
 export function widgetTab(widget: Frame, label: 'Messages' | 'Tickets' | 'Home' | 'Help') {
-  return widget.getByRole('button', { name: new RegExp(`^(?:\\d+ unread )?${label}$`) })
+  return widget.getByRole('button', {
+    name: new RegExp(`^(?:\\d+ (?:unread|tickets? updated|new updates?) )?${label}$`),
+  })
 }
 
 /** Open the visitor's thread whose list row shows `preview`. */
@@ -783,12 +791,11 @@ export async function visitorType(scope: Frame | Page, text: string) {
  * can land before the page hydrates.
  */
 export async function inboxWrite(admin: Page, mode: 'Reply' | 'Note', text: string) {
-  const other = mode === 'Reply' ? 'Note' : 'Reply'
-  const trigger = admin.getByRole('button', { name: /^(Reply|Note)$/ })
+  const trigger = admin.getByRole('button', { name: /^(Reply(?: to .+)?|Internal note)$/ })
   await expect(trigger).toBeVisible({ timeout: 15_000 })
-  if ((await trigger.textContent())?.trim() !== mode) {
+  if (((await trigger.textContent())?.trim() === 'Internal note') !== (mode === 'Note')) {
     await expect(async () => {
-      await admin.getByRole('button', { name: other, exact: true }).click()
+      await trigger.click()
       await admin.getByRole('menuitemradio', { name: mode }).click({ timeout: 2_000 })
     }).toPass({ timeout: 15_000 })
   }

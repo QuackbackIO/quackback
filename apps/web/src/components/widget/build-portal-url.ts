@@ -1,4 +1,5 @@
 import { widgetHandoffPath } from '@/lib/shared/routing'
+import type { PortalSection } from '@/lib/shared/custom-domains'
 import { sectionUrl, type SectionOrigins } from '@/lib/shared/section-links'
 
 /**
@@ -33,12 +34,28 @@ export function appendWidgetOtt(url: string, isIdentified: boolean, ott: string 
 }
 
 /**
- * "View on portal" for a changelog entry. An anonymous visitor goes straight
- * to the changelog's own host when it has one. An identified visitor signs in
- * through widget-handoff on the widget's origin first; it lands on the entry
+ * A portal page opened from the widget. An anonymous visitor goes straight to
+ * the section's own host when it has one. An identified visitor signs in
+ * through widget-handoff on the widget's origin first; it lands on the page
  * there, and the section host middleware carries the session on to the
- * changelog's host through the section handoff.
+ * section's host through the section handoff.
  */
+export function widgetSectionUrl(params: {
+  origin: string
+  section: PortalSection
+  path: string
+  origins: SectionOrigins | null | undefined
+  isIdentified: boolean
+  ott: string | null
+}): string {
+  const { origin, section, path, origins, isIdentified, ott } = params
+  if (isIdentified && ott) {
+    return `${origin}${widgetHandoffPath(ott, path)}`
+  }
+  return origins ? sectionUrl(section, path, origins) : `${origin}${path}`
+}
+
+/** "View on portal" for a changelog entry. */
 export function widgetChangelogUrl(params: {
   origin: string
   entryId: string
@@ -46,9 +63,6 @@ export function widgetChangelogUrl(params: {
   isIdentified: boolean
   ott: string | null
 }): string {
-  const path = `/changelog/${params.entryId}`
-  if (params.isIdentified && params.ott) {
-    return `${params.origin}${widgetHandoffPath(params.ott, path)}`
-  }
-  return params.origins ? sectionUrl('changelog', path, params.origins) : `${params.origin}${path}`
+  const { entryId, ...rest } = params
+  return widgetSectionUrl({ ...rest, section: 'changelog', path: `/changelog/${entryId}` })
 }

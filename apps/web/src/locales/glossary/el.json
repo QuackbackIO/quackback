@@ -1,0 +1,970 @@
+[
+  {
+    "en": "post",
+    "el": "ανάρτηση",
+    "note": "f., pl. αναρτήσεις. Verb \"to post\" = δημοσιεύω (\"Δημοσίευση\")"
+  },
+  {
+    "en": "posts",
+    "el": "αναρτήσεις"
+  },
+  {
+    "en": "feedback",
+    "el": "feedback",
+    "note": "n., invariable: το feedback. Never \"σχόλια\" (that is comment) and never \"ανατροφοδότηση\". \"Give feedback\" = \"Πείτε μας τη γνώμη σας\" in end-customer CTAs"
+  },
+  {
+    "en": "board",
+    "el": "πίνακας",
+    "note": "m., pl. πίνακες. A feedback board: \"πίνακας feedback\""
+  },
+  {
+    "en": "boards",
+    "el": "πίνακες"
+  },
+  {
+    "en": "roadmap",
+    "el": "οδικός χάρτης",
+    "note": "m., pl. οδικοί χάρτες; capitalise only as a page title: \"Οδικός χάρτης\""
+  },
+  {
+    "en": "changelog",
+    "el": "Νέα",
+    "note": "n. pl., the section name, capitalised: \"στα Νέα\". Never \"changelog\" or \"αρχείο αλλαγών\""
+  },
+  {
+    "en": "changelog entry",
+    "el": "καταχώριση",
+    "note": "f., pl. καταχωρίσεις: \"Νέα καταχώριση\", \"Διαγραφή καταχώρισης;\""
+  },
+  {
+    "en": "product update",
+    "el": "ενημέρωση",
+    "note": "f., what the widget calls a changelog entry: \"# νέες ενημερώσεις\""
+  },
+  {
+    "en": "help center",
+    "el": "Κέντρο βοήθειας",
+    "note": "n.; lowercase κ inside a sentence: \"στο κέντρο βοήθειας\""
+  },
+  {
+    "en": "article",
+    "el": "άρθρο",
+    "note": "n., pl. άρθρα"
+  },
+  {
+    "en": "collection",
+    "el": "συλλογή",
+    "note": "f., help center grouping"
+  },
+  {
+    "en": "category",
+    "el": "κατηγορία",
+    "note": "f."
+  },
+  {
+    "en": "section",
+    "el": "ενότητα",
+    "note": "f."
+  },
+  {
+    "en": "inbox",
+    "el": "Εισερχόμενα",
+    "note": "n. pl.: \"στα Εισερχόμενα\". Never \"inbox\""
+  },
+  {
+    "en": "conversation",
+    "el": "συνομιλία",
+    "note": "f., pl. συνομιλίες"
+  },
+  {
+    "en": "ticket",
+    "el": "αίτημα",
+    "note": "n., pl. αιτήματα. Never \"εισιτήριο\""
+  },
+  {
+    "en": "requester",
+    "el": "αιτών",
+    "note": "label only; in sentences rephrase: \"το άτομο που υπέβαλε το αίτημα\" or \"ο πελάτης\""
+  },
+  {
+    "en": "teammate",
+    "el": "συνάδελφος",
+    "note": "m./f., pl. συνάδελφοι. Prefer the plural or \"μέλος της ομάδας\" to avoid choosing a gender"
+  },
+  {
+    "en": "team",
+    "el": "ομάδα",
+    "note": "f."
+  },
+  {
+    "en": "member",
+    "el": "μέλος",
+    "note": "n., pl. μέλη"
+  },
+  {
+    "en": "role",
+    "el": "ρόλος",
+    "note": "m."
+  },
+  {
+    "en": "owner",
+    "el": "κάτοχος",
+    "note": "m./f."
+  },
+  {
+    "en": "admin",
+    "el": "διαχειριστής",
+    "note": "pl. διαχειριστές; role label: \"Διαχειριστής\""
+  },
+  {
+    "en": "workspace",
+    "el": "χώρος εργασίας",
+    "note": "m., pl. χώροι εργασίας"
+  },
+  {
+    "en": "contact",
+    "el": "επαφή",
+    "note": "f."
+  },
+  {
+    "en": "company",
+    "el": "εταιρεία",
+    "note": "f., pl. εταιρείες (spelled -εία)"
+  },
+  {
+    "en": "customer",
+    "el": "πελάτης",
+    "note": "m./f., pl. πελάτες"
+  },
+  {
+    "en": "user",
+    "el": "χρήστης",
+    "note": "pl. χρήστες"
+  },
+  {
+    "en": "visitor",
+    "el": "επισκέπτης",
+    "note": "pl. επισκέπτες"
+  },
+  {
+    "en": "lead",
+    "el": "lead",
+    "note": "n., invariable: το lead, τα lead"
+  },
+  {
+    "en": "anonymous",
+    "el": "ανώνυμος",
+    "note": "agree: ανώνυμη ανάρτηση, ανώνυμος χρήστης"
+  },
+  {
+    "en": "segment",
+    "el": "τμήμα",
+    "note": "n., pl. τμήματα (audience segment). \"Τμήμα πελατών\" where it could be misread"
+  },
+  {
+    "en": "tag",
+    "el": "ετικέτα",
+    "note": "f., pl. ετικέτες. Verb: προσθέτω ετικέτα"
+  },
+  {
+    "en": "label",
+    "el": "(by context)",
+    "note": "a UI/field label = \"κείμενο\" or \"όνομα\" (\"Button label\" = \"Κείμενο κουμπιού\"). Never \"ετικέτα\", which is reserved for tag"
+  },
+  {
+    "en": "attribute",
+    "el": "χαρακτηριστικό",
+    "note": "n."
+  },
+  {
+    "en": "property",
+    "el": "ιδιότητα",
+    "note": "f."
+  },
+  {
+    "en": "custom field",
+    "el": "προσαρμοσμένο πεδίο",
+    "note": "n."
+  },
+  {
+    "en": "status",
+    "el": "κατάσταση",
+    "note": "f., pl. καταστάσεις"
+  },
+  {
+    "en": "status page",
+    "el": "σελίδα κατάστασης",
+    "note": "f."
+  },
+  {
+    "en": "workflow",
+    "el": "ροή εργασιών",
+    "note": "f., pl. ροές εργασιών"
+  },
+  {
+    "en": "automation",
+    "el": "αυτοματοποίηση",
+    "note": "f."
+  },
+  {
+    "en": "macro",
+    "el": "μακροεντολή",
+    "note": "f., pl. μακροεντολές"
+  },
+  {
+    "en": "rule",
+    "el": "κανόνας",
+    "note": "m."
+  },
+  {
+    "en": "trigger",
+    "el": "έναυσμα",
+    "note": "n., pl. εναύσματα, in automation"
+  },
+  {
+    "en": "action",
+    "el": "ενέργεια",
+    "note": "f."
+  },
+  {
+    "en": "condition",
+    "el": "συνθήκη",
+    "note": "f."
+  },
+  {
+    "en": "audience",
+    "el": "κοινό",
+    "note": "n."
+  },
+  {
+    "en": "routing",
+    "el": "δρομολόγηση",
+    "note": "f."
+  },
+  {
+    "en": "assignment",
+    "el": "ανάθεση",
+    "note": "f."
+  },
+  {
+    "en": "assign",
+    "el": "Ανάθεση",
+    "note": "button; verb: αναθέτω (\"Ανάθεση σε...\")"
+  },
+  {
+    "en": "assignee",
+    "el": "υπεύθυνος",
+    "note": "label \"Ανάθεση σε\" where possible; in sentences \"ο υπεύθυνος\" is acceptable"
+  },
+  {
+    "en": "unassigned",
+    "el": "Χωρίς ανάθεση",
+    "note": "invariable phrase, no agreement needed"
+  },
+  {
+    "en": "Quackback AI",
+    "el": "Quackback AI",
+    "note": "product name, never translate"
+  },
+  {
+    "en": "AI",
+    "el": "AI",
+    "note": "kept in Latin, invariable, after the noun: \"βοηθός AI\", \"απαντήσεις AI\". Never ΤΝ, never \"ΑΙ\" in Greek letters"
+  },
+  {
+    "en": "AI model",
+    "el": "μοντέλο AI",
+    "note": "n."
+  },
+  {
+    "en": "AI agent",
+    "el": "πράκτορας AI",
+    "note": "m., pl. πράκτορες AI"
+  },
+  {
+    "en": "Agent",
+    "el": "Πράκτορας",
+    "note": "when it names the Quackback AI part (automation.nav.agent): capital Π. A HUMAN support agent (files.sender.agent etc.) = \"Εκπρόσωπος\""
+  },
+  {
+    "en": "Copilot",
+    "el": "Copilot",
+    "note": "name, keep; article ο: \"στο Copilot\""
+  },
+  {
+    "en": "assistant",
+    "el": "βοηθός",
+    "note": "m./f."
+  },
+  {
+    "en": "knowledge",
+    "el": "γνώση",
+    "note": "f."
+  },
+  {
+    "en": "knowledge base",
+    "el": "βάση γνώσεων",
+    "note": "f."
+  },
+  {
+    "en": "knowledge source",
+    "el": "πηγή γνώσεων",
+    "note": "f., pl. πηγές γνώσεων"
+  },
+  {
+    "en": "guidance",
+    "el": "οδηγίες",
+    "note": "f. pl."
+  },
+  {
+    "en": "skill",
+    "el": "δεξιότητα",
+    "note": "f., pl. δεξιότητες (a procedure Quackback AI follows)"
+  },
+  {
+    "en": "procedure",
+    "el": "διαδικασία",
+    "note": "f."
+  },
+  {
+    "en": "connector",
+    "el": "connector",
+    "note": "n., invariable (MCP connector): το connector"
+  },
+  {
+    "en": "snippet",
+    "el": "απόσπασμα",
+    "note": "n., pl. αποσπάσματα (knowledge snippet). Install code: \"απόσπασμα κώδικα\""
+  },
+  {
+    "en": "handoff",
+    "el": "μεταβίβαση",
+    "note": "f., to a human: \"μεταβίβαση σε άνθρωπο\""
+  },
+  {
+    "en": "escalate",
+    "el": "κλιμάκωση",
+    "note": "noun; verb: κλιμακώνω; Escalated = \"Σε κλιμάκωση\" / \"Κλιμακώθηκε\""
+  },
+  {
+    "en": "triage",
+    "el": "διαλογή",
+    "note": "f."
+  },
+  {
+    "en": "vote",
+    "el": "ψήφος",
+    "note": "f., pl. ψήφοι; verb: ψηφίζω"
+  },
+  {
+    "en": "upvote",
+    "el": "ψήφος",
+    "note": "same word as vote; Upvoted = \"Ψηφίσατε\""
+  },
+  {
+    "en": "proxy vote",
+    "el": "ψήφος εκ μέρους χρήστη",
+    "note": "f."
+  },
+  {
+    "en": "comment",
+    "el": "σχόλιο",
+    "note": "n., pl. σχόλια; verb: σχολιάζω"
+  },
+  {
+    "en": "reply",
+    "el": "απάντηση",
+    "note": "f.; button: \"Απάντηση\""
+  },
+  {
+    "en": "note",
+    "el": "σημείωση",
+    "note": "f.; internal note = \"εσωτερική σημείωση\""
+  },
+  {
+    "en": "mention",
+    "el": "επισήμανση",
+    "note": "f.; verb: επισημαίνω (\"{name} σας επισήμανε\"). Never \"αναφορά\", which is report"
+  },
+  {
+    "en": "follower",
+    "el": "ακόλουθος",
+    "note": "m./f., pl. ακόλουθοι; follow = \"Παρακολούθηση\" (button)"
+  },
+  {
+    "en": "subscriber",
+    "el": "συνδρομητής",
+    "note": "pl. συνδρομητές"
+  },
+  {
+    "en": "subscribe",
+    "el": "Εγγραφή",
+    "note": "button; noun: συνδρομή (\"Η συνδρομή σας...\")"
+  },
+  {
+    "en": "unsubscribe",
+    "el": "Απεγγραφή",
+    "note": "button and noun"
+  },
+  {
+    "en": "notification",
+    "el": "ειδοποίηση",
+    "note": "f., pl. ειδοποιήσεις"
+  },
+  {
+    "en": "incident",
+    "el": "συμβάν",
+    "note": "n., pl. συμβάντα (status page)"
+  },
+  {
+    "en": "monitor",
+    "el": "έλεγχος",
+    "note": "m., pl. έλεγχοι (an uptime check): \"Νέος έλεγχος\". Never \"οθόνη\""
+  },
+  {
+    "en": "maintenance",
+    "el": "συντήρηση",
+    "note": "f.; scheduled maintenance = \"προγραμματισμένη συντήρηση\""
+  },
+  {
+    "en": "uptime",
+    "el": "διαθεσιμότητα",
+    "note": "f."
+  },
+  {
+    "en": "outage",
+    "el": "διακοπή λειτουργίας",
+    "note": "f.; partial outage = \"μερική διακοπή λειτουργίας\"; major outage = \"σοβαρή διακοπή λειτουργίας\""
+  },
+  {
+    "en": "degraded performance",
+    "el": "μειωμένη απόδοση",
+    "note": "f."
+  },
+  {
+    "en": "operational",
+    "el": "Σε λειτουργία",
+    "note": "invariable phrase"
+  },
+  {
+    "en": "component",
+    "el": "στοιχείο",
+    "note": "n."
+  },
+  {
+    "en": "service",
+    "el": "υπηρεσία",
+    "note": "f."
+  },
+  {
+    "en": "settings",
+    "el": "Ρυθμίσεις",
+    "note": "f. pl."
+  },
+  {
+    "en": "preferences",
+    "el": "Προτιμήσεις",
+    "note": "f. pl."
+  },
+  {
+    "en": "sign in",
+    "el": "Σύνδεση",
+    "note": "button/noun; sentence: \"Συνδεθείτε για να...\""
+  },
+  {
+    "en": "sign out",
+    "el": "Αποσύνδεση"
+  },
+  {
+    "en": "sign up",
+    "el": "Δημιουργία λογαριασμού",
+    "note": "button; noun: εγγραφή"
+  },
+  {
+    "en": "single sign-on",
+    "el": "καθολική σύνδεση (SSO)",
+    "note": "first mention; then \"SSO\""
+  },
+  {
+    "en": "two-factor authentication",
+    "el": "έλεγχος ταυτότητας δύο παραγόντων",
+    "note": "m."
+  },
+  {
+    "en": "magic link",
+    "el": "σύνδεσμος σύνδεσης",
+    "note": "m., the emailed one-click sign-in link"
+  },
+  {
+    "en": "password",
+    "el": "κωδικός πρόσβασης",
+    "note": "m."
+  },
+  {
+    "en": "account",
+    "el": "λογαριασμός",
+    "note": "m."
+  },
+  {
+    "en": "claim",
+    "el": "claim",
+    "note": "n., invariable, OIDC term"
+  },
+  {
+    "en": "portal",
+    "el": "πύλη",
+    "note": "f."
+  },
+  {
+    "en": "widget",
+    "el": "widget",
+    "note": "n., invariable: το widget"
+  },
+  {
+    "en": "Messenger",
+    "el": "Messenger",
+    "note": "name of the chat widget, keep: \"το Messenger\""
+  },
+  {
+    "en": "launcher",
+    "el": "κουμπί εκκίνησης",
+    "note": "n., the Messenger button"
+  },
+  {
+    "en": "home",
+    "el": "Αρχική",
+    "note": "tab/page name"
+  },
+  {
+    "en": "header / footer",
+    "el": "κεφαλίδα / υποσέλιδο",
+    "note": "header = κεφαλίδα (f.); footer = υποσέλιδο (n.)"
+  },
+  {
+    "en": "channel",
+    "el": "κανάλι",
+    "note": "n."
+  },
+  {
+    "en": "email",
+    "el": "email",
+    "note": "n., invariable: το email, τα email. Also the address: \"διεύθυνση email\""
+  },
+  {
+    "en": "chat",
+    "el": "chat",
+    "note": "n., invariable; live chat = \"ζωντανό chat\". A chat thread in Copilot = \"συνομιλία\""
+  },
+  {
+    "en": "website",
+    "el": "ιστότοπος",
+    "note": "m."
+  },
+  {
+    "en": "survey",
+    "el": "έρευνα",
+    "note": "f."
+  },
+  {
+    "en": "rating",
+    "el": "βαθμολογία",
+    "note": "f."
+  },
+  {
+    "en": "CSAT",
+    "el": "CSAT",
+    "note": "keep"
+  },
+  {
+    "en": "SLA",
+    "el": "SLA",
+    "note": "n., invariable"
+  },
+  {
+    "en": "first response",
+    "el": "πρώτη απάντηση",
+    "note": "f."
+  },
+  {
+    "en": "due",
+    "el": "προθεσμία",
+    "note": "\"due {due}\" = \"προθεσμία: {due}\""
+  },
+  {
+    "en": "priority",
+    "el": "προτεραιότητα",
+    "note": "f."
+  },
+  {
+    "en": "draft",
+    "el": "πρόχειρο",
+    "note": "n., pl. πρόχειρα"
+  },
+  {
+    "en": "publish",
+    "el": "Δημοσίευση",
+    "note": "button; verb: δημοσιεύω"
+  },
+  {
+    "en": "published",
+    "el": "Δημοσιευμένο",
+    "note": "agree with the noun: δημοσιευμένη ανάρτηση"
+  },
+  {
+    "en": "unpublish",
+    "el": "Κατάργηση δημοσίευσης"
+  },
+  {
+    "en": "archive",
+    "el": "Αρχειοθέτηση",
+    "note": "button; Archived = \"Αρχειοθετημένο\" (agree)"
+  },
+  {
+    "en": "merge",
+    "el": "Συγχώνευση",
+    "note": "button; Merged = \"Συγχωνεύθηκε\"; \"merged into\" = \"συγχωνεύθηκε με\""
+  },
+  {
+    "en": "snooze",
+    "el": "Αναβολή",
+    "note": "button; Snoozed = \"Σε αναβολή\""
+  },
+  {
+    "en": "open",
+    "el": "Ανοιχτή",
+    "note": "status; agree with the noun (ανοιχτό αίτημα)"
+  },
+  {
+    "en": "closed",
+    "el": "Κλειστή",
+    "note": "status; agree (κλειστό αίτημα)"
+  },
+  {
+    "en": "resolved",
+    "el": "Επιλυμένη",
+    "note": "status; agree (επιλυμένο αίτημα)"
+  },
+  {
+    "en": "pending",
+    "el": "Σε αναμονή",
+    "note": "invariable"
+  },
+  {
+    "en": "reopen",
+    "el": "Επανάνοιγμα",
+    "note": "button"
+  },
+  {
+    "en": "resolve",
+    "el": "Επίλυση",
+    "note": "button"
+  },
+  {
+    "en": "spam",
+    "el": "ανεπιθύμητο",
+    "note": "n.; \"Mark as spam\" = \"Σήμανση ως ανεπιθύμητου\""
+  },
+  {
+    "en": "trash",
+    "el": "κάδος απορριμμάτων",
+    "note": "m."
+  },
+  {
+    "en": "pinned",
+    "el": "καρφιτσωμένο",
+    "note": "agree; pin = \"Καρφίτσωμα\""
+  },
+  {
+    "en": "moderation",
+    "el": "εποπτεία",
+    "note": "f."
+  },
+  {
+    "en": "integration",
+    "el": "ενοποίηση",
+    "note": "f., pl. ενοποιήσεις"
+  },
+  {
+    "en": "tracker",
+    "el": "tracker",
+    "note": "n., invariable: issue tracker such as Jira or Linear; an issue = \"ζήτημα\""
+  },
+  {
+    "en": "webhook",
+    "el": "webhook",
+    "note": "n., invariable"
+  },
+  {
+    "en": "API key",
+    "el": "κλειδί API",
+    "note": "n., pl. κλειδιά API"
+  },
+  {
+    "en": "domain",
+    "el": "τομέας",
+    "note": "m., pl. τομείς"
+  },
+  {
+    "en": "custom domain",
+    "el": "προσαρμοσμένος τομέας",
+    "note": "m."
+  },
+  {
+    "en": "sending domain",
+    "el": "τομέας αποστολής",
+    "note": "m."
+  },
+  {
+    "en": "branding",
+    "el": "εταιρική ταυτότητα",
+    "note": "f."
+  },
+  {
+    "en": "brand",
+    "el": "επωνυμία",
+    "note": "f."
+  },
+  {
+    "en": "theme",
+    "el": "θέμα",
+    "note": "n."
+  },
+  {
+    "en": "billing",
+    "el": "χρέωση",
+    "note": "f."
+  },
+  {
+    "en": "invoice",
+    "el": "τιμολόγιο",
+    "note": "n."
+  },
+  {
+    "en": "plan",
+    "el": "πρόγραμμα",
+    "note": "n. (pricing plan)"
+  },
+  {
+    "en": "seat",
+    "el": "θέση",
+    "note": "f.; \"# seats left\" = \"# διαθέσιμες θέσεις\""
+  },
+  {
+    "en": "trial",
+    "el": "δοκιμαστική περίοδος",
+    "note": "f.; \"{plan} trial\" = \"δοκιμαστική περίοδος {plan}\""
+  },
+  {
+    "en": "upgrade",
+    "el": "Αναβάθμιση",
+    "note": "button; \"Upgrade to {plan}\" = \"Αναβάθμιση σε {plan}\""
+  },
+  {
+    "en": "search",
+    "el": "Αναζήτηση",
+    "note": "noun and button"
+  },
+  {
+    "en": "filter",
+    "el": "φίλτρο",
+    "note": "n.; verb: φιλτράρω"
+  },
+  {
+    "en": "view",
+    "el": "προβολή",
+    "note": "f. (saved view); verb: \"Προβολή\" / \"Δείτε\""
+  },
+  {
+    "en": "analytics",
+    "el": "Αναλυτικά στοιχεία",
+    "note": "section name"
+  },
+  {
+    "en": "report",
+    "el": "αναφορά",
+    "note": "f., pl. αναφορές"
+  },
+  {
+    "en": "dashboard",
+    "el": "πίνακας εργαλείων",
+    "note": "m.; always the full phrase so it is never confused with board"
+  },
+  {
+    "en": "language",
+    "el": "γλώσσα",
+    "note": "f."
+  },
+  {
+    "en": "translation",
+    "el": "μετάφραση",
+    "note": "f."
+  },
+  {
+    "en": "source",
+    "el": "πηγή",
+    "note": "f."
+  },
+  {
+    "en": "suggestion",
+    "el": "πρόταση",
+    "note": "f."
+  },
+  {
+    "en": "idea",
+    "el": "ιδέα",
+    "note": "f."
+  },
+  {
+    "en": "upload",
+    "el": "Μεταφόρτωση",
+    "note": "button; verb: ανεβάζω (\"Ανεβάστε ένα αρχείο\")"
+  },
+  {
+    "en": "attachment",
+    "el": "συνημμένο",
+    "note": "n., pl. συνημμένα"
+  },
+  {
+    "en": "file",
+    "el": "αρχείο",
+    "note": "n."
+  },
+  {
+    "en": "template",
+    "el": "πρότυπο",
+    "note": "n."
+  },
+  {
+    "en": "embed",
+    "el": "Ενσωμάτωση",
+    "note": "button and noun"
+  },
+  {
+    "en": "link",
+    "el": "σύνδεσμος",
+    "note": "m., pl. σύνδεσμοι; verb (link to): συνδέω με"
+  },
+  {
+    "en": "preview",
+    "el": "Προεπισκόπηση"
+  },
+  {
+    "en": "save",
+    "el": "Αποθήκευση"
+  },
+  {
+    "en": "cancel",
+    "el": "Ακύρωση"
+  },
+  {
+    "en": "delete",
+    "el": "Διαγραφή"
+  },
+  {
+    "en": "remove",
+    "el": "Κατάργηση",
+    "note": "remove from a list/link; Delete is Διαγραφή"
+  },
+  {
+    "en": "edit",
+    "el": "Επεξεργασία"
+  },
+  {
+    "en": "done",
+    "el": "Τέλος"
+  },
+  {
+    "en": "close",
+    "el": "Κλείσιμο"
+  },
+  {
+    "en": "back",
+    "el": "Πίσω"
+  },
+  {
+    "en": "continue",
+    "el": "Συνέχεια"
+  },
+  {
+    "en": "copy",
+    "el": "Αντιγραφή",
+    "note": "Copied = \"Αντιγράφηκε\""
+  },
+  {
+    "en": "learn more",
+    "el": "Μάθετε περισσότερα"
+  },
+  {
+    "en": "try again",
+    "el": "Δοκιμάστε ξανά"
+  },
+  {
+    "en": "invite",
+    "el": "Πρόσκληση",
+    "note": "button and noun; verb: προσκαλώ"
+  },
+  {
+    "en": "mute",
+    "el": "Σίγαση"
+  },
+  {
+    "en": "office hours",
+    "el": "ωράριο λειτουργίας",
+    "note": "n.; also \"business hours\""
+  },
+  {
+    "en": "online",
+    "el": "Σε σύνδεση",
+    "note": "presence; invariable"
+  },
+  {
+    "en": "away",
+    "el": "Εκτός",
+    "note": "presence; invariable"
+  },
+  {
+    "en": "tour",
+    "el": "ξενάγηση",
+    "note": "f."
+  },
+  {
+    "en": "onboarding",
+    "el": "αρχική ρύθμιση",
+    "note": "f."
+  },
+  {
+    "en": "audit log",
+    "el": "αρχείο καταγραφής ελέγχου",
+    "note": "n."
+  },
+  {
+    "en": "activity",
+    "el": "δραστηριότητα",
+    "note": "f."
+  },
+  {
+    "en": "history",
+    "el": "ιστορικό",
+    "note": "n."
+  },
+  {
+    "en": "profile",
+    "el": "προφίλ",
+    "note": "n., invariable"
+  },
+  {
+    "en": "avatar",
+    "el": "εικόνα προφίλ",
+    "note": "f."
+  },
+  {
+    "en": "message",
+    "el": "μήνυμα",
+    "note": "n., pl. μηνύματα"
+  },
+  {
+    "en": "Powered by {brand}",
+    "el": "Με την τεχνολογία του {brand}"
+  }
+]

@@ -11,6 +11,7 @@
  * Runs against copies of `identity_provider` and `settings` in a schema of
  * this suite's own, so nothing it writes is visible to any other suite.
  */
+import { testDatabaseUnusable } from '@/lib/server/__tests__/test-database'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 
@@ -92,8 +93,9 @@ try {
   suite.db = createDbFromSql(pool)
   await db.select().from(identityProvider).limit(0)
   available = true
-} catch {
-  // Local/unit-only runs without Postgres skip this integration proof.
+} catch (error) {
+  // A test database that cannot be used fails this file. It never skips.
+  throw testDatabaseUnusable(error)
 }
 
 afterAll(async () => {

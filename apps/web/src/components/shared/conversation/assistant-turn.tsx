@@ -78,7 +78,7 @@ const ACTIVITY: Record<AssistantActivityStatus, { id: string; defaultMessage: st
   },
 }
 
-/** The live working trace shown while Quinn's turn runs (thinking → searching). */
+/** The live working trace shown while Quackback AI's turn runs (thinking → searching). */
 export function AssistantWorkingTrace({ status }: { status: AssistantActivityStatus }) {
   const label = ACTIVITY[status]
   return (
@@ -176,14 +176,14 @@ function CitationDot({
         {isInternal && (
           <LockClosedIcon
             aria-hidden
-            className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-500 p-[1.5px] text-white"
+            className="absolute -end-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-500 p-[1.5px] text-white"
           />
         )}
         <TooltipContent
-          className="w-56 max-w-[calc(100vw-1rem)] rounded-xl p-3 text-left"
+          className="w-56 max-w-[calc(100vw-1rem)] rounded-xl p-3 text-start"
           sideOffset={8}
         >
-          <span className="mb-1.5 block text-[13px] font-semibold leading-snug text-foreground">
+          <span className="written mb-1.5 block text-[13px] font-semibold leading-snug text-foreground">
             {citation.title}
           </span>
           {isInternal && !hasUrl ? (
@@ -217,7 +217,7 @@ function AnswerCaret() {
   )
 }
 
-/** Quinn's Markdown answer, shared by the inbox, widget and Help Center.
+/** Quackback AI's Markdown answer, shared by the inbox, widget and Help Center.
  * Citation dots are added only to prose, after parsing links and code. */
 export function AssistantAnswer({
   text,
@@ -247,7 +247,7 @@ export function AssistantAnswer({
   )
 }
 
-/** Quinn's answer as it streams, before the persisted message row lands.
+/** Quackback AI's answer as it streams, before the persisted message row lands.
  *  Citations resolve on the final message, so [n] markers render as nothing yet. */
 export function AssistantStreamingBubble({ text }: { text: string }) {
   return (
@@ -286,7 +286,7 @@ export function AssistantSourcesTrace({ citations }: { citations: RenderableCita
             const label = (
               <>
                 <span className="tabular-nums text-muted-foreground/40">{i + 1}</span>
-                {c.title}
+                <span className="written">{c.title}</span>
               </>
             )
             const className =

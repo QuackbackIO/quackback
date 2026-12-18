@@ -368,7 +368,47 @@ export interface ActivationMilestones {
   publicBoardLinkCopiedAt?: string
   /** A workspace admin copied the status page link. */
   statusLinkCopiedAt?: string
+  /**
+   * When each module got its first customer, stamped the first time the app
+   * saw it. A stamp stays when the record behind it is later deleted.
+   */
+  firstWins?: Partial<Record<LaunchWinModule, string>>
+  /** A workspace admin copied the help center link. */
+  helpCenterLinkCopiedAt?: string
+  /**
+   * When the team first tried each module as its test customer: posted a test
+   * idea, gave it a status, sent a test message, replied to it, saw the AI
+   * agent answer it, and got the status email subscribers get. Stamps stay
+   * when the test data behind them is deleted.
+   */
+  tried?: Partial<Record<TryItMark, string>>
 }
+
+/** One thing the team did while trying a module as its test customer. */
+export type TryItMark =
+  | 'feedbackPosted'
+  | 'feedbackStatused'
+  | 'supportStarted'
+  | 'supportReplied'
+  | 'agentAnswered'
+  | 'statusEmailSent'
+export const TRY_IT_MARKS: readonly TryItMark[] = [
+  'feedbackPosted',
+  'feedbackStatused',
+  'supportStarted',
+  'supportReplied',
+  'agentAnswered',
+  'statusEmailSent',
+]
+
+/** A module with its own first customer in the launch plan. */
+export type LaunchWinModule = 'feedback' | 'support' | 'helpCenter' | 'status'
+const LAUNCH_WIN_MODULES: readonly LaunchWinModule[] = [
+  'feedback',
+  'support',
+  'helpCenter',
+  'status',
+]
 
 export type SetupCompletionSource = 'wizard' | 'managed' | 'legacy'
 
@@ -537,9 +577,25 @@ export function normalizeSetupStateV2(value: unknown): SetupState | null {
       : undefined
     const publicBoardLinkCopiedAt = asIsoString(storedMilestones?.publicBoardLinkCopiedAt)
     const statusLinkCopiedAt = asIsoString(storedMilestones?.statusLinkCopiedAt)
+    const storedWins = isRecord(storedMilestones?.firstWins) ? storedMilestones.firstWins : {}
+    const firstWins: Partial<Record<LaunchWinModule, string>> = {}
+    for (const module of LAUNCH_WIN_MODULES) {
+      const at = asIsoString(storedWins[module])
+      if (at) firstWins[module] = at
+    }
+    const helpCenterLinkCopiedAt = asIsoString(storedMilestones?.helpCenterLinkCopiedAt)
+    const storedTried = isRecord(storedMilestones?.tried) ? storedMilestones.tried : {}
+    const tried: Partial<Record<TryItMark, string>> = {}
+    for (const mark of TRY_IT_MARKS) {
+      const at = asIsoString(storedTried[mark])
+      if (at) tried[mark] = at
+    }
     const activationMilestones = {
       ...(publicBoardLinkCopiedAt ? { publicBoardLinkCopiedAt } : {}),
       ...(statusLinkCopiedAt ? { statusLinkCopiedAt } : {}),
+      ...(Object.keys(firstWins).length > 0 ? { firstWins } : {}),
+      ...(helpCenterLinkCopiedAt ? { helpCenterLinkCopiedAt } : {}),
+      ...(Object.keys(tried).length > 0 ? { tried } : {}),
     }
     return {
       version: 2,
@@ -873,6 +929,12 @@ export interface FilePreviewMeta {
   renditionKey?: string
   /** An Office file that carries a VBA project. */
   macro?: boolean
+  /**
+   * Public copies made to show the file inline in content, by content prefix
+   * (`post-images` -> key), so showing it again reuses the copy. Never sent to
+   * a client: `withFilePreview` leaves it out.
+   */
+  promoted?: Record<string, string>
 }
 
 // A source the AI assistant grounded a message in (conversation_messages.citations).
@@ -974,7 +1036,7 @@ export interface PostSuggestion {
   content: string
 }
 
-// A write-tool call Quinn proposed but has not executed, surfaced on an
+// A write-tool call Quackback AI proposed but has not executed, surfaced on an
 // internal note (conversation_messages.metadata) so the team sees it without
 // polling. A point-in-time snapshot only — the pending action row is the live
 // source of truth an agent approves/rejects from.
@@ -1095,7 +1157,13 @@ export type WorkflowBlockPayload =
       allowTypingInterrupt: boolean
       commentPrompt: string
     })
-  | (WorkflowBlockPayloadBase & { kind: 'replyTime'; status: 'online' | 'away' })
+  | (WorkflowBlockPayloadBase & {
+      kind: 'replyTime'
+      status: 'online' | 'away'
+      /** The messenger's usual reply time when posted, so the caption keeps
+       *  that wording after the setting changes. Absent on older blocks. */
+      replyTime?: 'minutes' | 'hour' | 'hours' | 'day' | 'off'
+    })
 
 /** The customer's structured reply to a block, stored on the VISITOR message
  *  it was sent as. `inReplyToMessageId` is the block message's own id — the
@@ -1140,6 +1208,13 @@ export interface ConversationMessageMetadata {
   inboundDeliveryKey?: string
   /** Provider Message-ID for an inbound email, used to dedupe webhook retries. */
   emailMessageId?: string
+  /** An inbound email longer than a message holds: the message is its start.
+   *  `'attached'` when `content` was cut and the whole text was kept as an
+   *  attached file, `'dropped'` when it could not be (no file storage, or the
+   *  file was refused), `'html'` when the email's HTML was longer than is
+   *  converted, so the formatted body stops there and nothing attached is the
+   *  whole email. */
+  emailBodyCut?: 'attached' | 'dropped' | 'html'
   /** RFC 5322 threading of an inbound email message: the parent it replied to
    *  and the full References chain (bare ids). Populated on the email channel. */
   inReplyTo?: string
@@ -1154,7 +1229,7 @@ export interface ConversationMessageMetadata {
   /** Agent-only suggestion (on an internal note) to track this conversation as a
    *  feedback post. Surfaced only via the agent DTO, never to the visitor. */
   postSuggestion?: PostSuggestion
-  /** Agent-only snapshot (on an internal note) of a write-tool proposal Quinn
+  /** Agent-only snapshot (on an internal note) of a write-tool proposal Quackback AI
    *  surfaced for approval. Surfaced only via the agent DTO, never to the visitor. */
   assistantPendingAction?: AssistantPendingActionSurface
   /** Agent-only (P2-D.1 inbox translation): set on an OUTGOING reply sent while
@@ -1180,6 +1255,10 @@ export interface ConversationMessageMetadata {
    *  carrying it never fans again, so a copy that finds its way back onto a
    *  tracker thread stops there. */
   repliedAllFromTicketId?: TicketId
+  /** The status incident link whose planned reply this message is, set on the
+   *  reply sent when the incident resolves. A link whose message carries it is
+   *  never sent again. */
+  statusIncidentLinkId?: string
 }
 
 /** See `ConversationMessageMetadata.translatedFrom`. */

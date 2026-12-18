@@ -10,16 +10,32 @@ import { saveShortcutTokenFn } from '@/integrations/shortcut/server/functions'
 import { useDeleteIntegration } from '@/lib/client/mutations'
 import { useQueryClient } from '@tanstack/react-query'
 import { errorText } from '@/lib/client/error-text'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
 
 interface ShortcutConnectionActionsProps {
   integrationId?: string
   isConnected: boolean
 }
 
+const WORDS = {
+  saveFailed: {
+    id: 'admin.integrationProviders.shortcut.saveFailed',
+    defaultMessage: 'Failed to save API token',
+  },
+  token: { id: 'admin.integrationProviders.shortcut.token', defaultMessage: 'API Token' },
+  tokenPlaceholder: {
+    id: 'admin.integrationProviders.shortcut.tokenPlaceholder',
+    defaultMessage: 'Paste your Shortcut API token',
+  },
+} satisfies Record<string, MessageDescriptor>
+
 export function ShortcutConnectionActions({
   integrationId,
   isConnected,
 }: ShortcutConnectionActionsProps) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const deleteMutation = useDeleteIntegration()
   const [apiToken, setApiToken] = useState('')
@@ -36,7 +52,7 @@ export function ShortcutConnectionActions({
       setApiToken('')
       queryClient.invalidateQueries({ queryKey: ['admin', 'integrations'] })
     } catch (err) {
-      setError(errorText(err, 'Failed to save API token'))
+      setError(errorText(err, intl.formatMessage(WORDS.saveFailed)))
     } finally {
       setSaving(false)
     }
@@ -60,13 +76,13 @@ export function ShortcutConnectionActions({
       {!isConnected && (
         <div className="flex flex-col gap-2">
           <Label htmlFor="shortcut-token" className="text-sm">
-            API Token
+            {intl.formatMessage(WORDS.token)}
           </Label>
           <div className="flex items-center gap-2">
             <Input
               id="shortcut-token"
               type="password"
-              placeholder="Paste your Shortcut API token"
+              placeholder={intl.formatMessage(WORDS.tokenPlaceholder)}
               value={apiToken}
               onChange={(e) => setApiToken(e.target.value)}
               disabled={saving}
@@ -75,11 +91,11 @@ export function ShortcutConnectionActions({
             <Button onClick={handleSaveToken} disabled={saving || !apiToken.trim()}>
               {saving ? (
                 <>
-                  <ArrowPathIcon className="mr-2 h-4 w-4 animate-spin" />
-                  Saving...
+                  <ArrowPathIcon className="me-2 h-4 w-4 animate-spin" />
+                  {intl.formatMessage(PROVIDER_WORDS.saving)}
                 </>
               ) : (
-                'Save'
+                intl.formatMessage(PROVIDER_WORDS.save)
               )}
             </Button>
           </div>
@@ -96,19 +112,19 @@ export function ShortcutConnectionActions({
           >
             {disconnecting ? (
               <>
-                <ArrowPathIcon className="mr-2 h-4 w-4 animate-spin" />
-                Disconnecting...
+                <ArrowPathIcon className="me-2 h-4 w-4 animate-spin" />
+                {intl.formatMessage(PROVIDER_WORDS.disconnecting)}
               </>
             ) : (
-              'Disconnect'
+              intl.formatMessage(PROVIDER_WORDS.disconnect)
             )}
           </Button>
           <ConfirmDialog
             open={disconnectDialogOpen}
             onOpenChange={setDisconnectDialogOpen}
-            title="Disconnect Shortcut?"
-            description="This will remove the Shortcut integration and stop all story syncing. You can reconnect at any time."
-            confirmLabel="Disconnect"
+            title={intl.formatMessage(PROVIDER_WORDS.disconnectTitle, { name: 'Shortcut' })}
+            description={disconnectDescription(intl, 'storySyncing', 'Shortcut')}
+            confirmLabel={intl.formatMessage(PROVIDER_WORDS.disconnect)}
             isPending={disconnecting}
             onConfirm={handleDisconnect}
           />

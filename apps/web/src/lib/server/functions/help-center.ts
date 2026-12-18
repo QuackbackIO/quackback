@@ -15,7 +15,6 @@ import {
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import {
   listCategories,
-  listPublicCategoryEditors,
   getCategoryById,
   createCategory,
   updateCategory,
@@ -64,7 +63,7 @@ import {
 import { z } from 'zod'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
 import { logger } from '@/lib/server/logger'
-import { formatHcIdSlug, parseHcIdSlug } from '@/lib/shared/help-center-url'
+import { formatHcIdSlug, parseHcIdSlug, openHelpCenterLocales } from '@/lib/shared/help-center-url'
 
 const log = logger.child({ component: 'help-center' })
 
@@ -78,6 +77,33 @@ async function portalLetsCallerIn(): Promise<boolean> {
 
 /** For a write or a single read: "not found" when the portal turns the
  *  caller away, as the page's sign-in wall has it. */
+
+/**
+ * The language a visitor reads in: the one asked for when its pages are open
+ * or stand in for it, else the help center's main language.
+ */
+async function helpCenterReaderLocale(requested?: string): Promise<string> {
+  const [{ resolveSearchLocale }, { getHelpCenterConfig }] = await Promise.all([
+    import('@/lib/server/domains/help-center/help-center-search.service'),
+    import('@/lib/server/domains/settings/settings.service'),
+  ])
+  const { locales } = await getHelpCenterConfig()
+  return resolveSearchLocale(requested, openHelpCenterLocales(locales), locales.default)
+}
+
+/**
+ * The page canonical for help center text in `contentLocale`: that language's
+ * own page where the help center offers it, else the main language's page.
+ * A page showing text from another language points search engines there.
+ */
+async function canonicalHelpLocale(contentLocale: string): Promise<string> {
+  const { getHelpCenterConfig } = await import('@/lib/server/domains/settings/settings.service')
+  const { locales } = await getHelpCenterConfig()
+  return contentLocale === locales.default || openHelpCenterLocales(locales).includes(contentLocale)
+    ? contentLocale
+    : locales.default
+}
+
 export const assertHelpCenterOpenToRequest = createServerOnlyFn(
   async function assertHelpCenterOpenToRequest(): Promise<void> {
     if (!(await portalLetsCallerIn())) {
@@ -171,10 +197,10 @@ export const listPublicCategoriesFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const reader = await resolveHelpPublicReader()
     if (!reader) return []
-    const { listPublicCategoriesForLocale } =
+    const { listPublicCategoriesWithFallback } =
       await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const { DEFAULT_LOCALE } = await import('@/lib/shared/i18n')
-    const categories = await listPublicCategoriesForLocale(data.locale ?? DEFAULT_LOCALE, reader)
+    const locale = await helpCenterReaderLocale(data.locale)
+    const categories = await listPublicCategoriesWithFallback(locale, reader)
     return categories.map(serializeCategory)
   })
 
@@ -189,18 +215,13 @@ export const getCategoryFn = createServerFn({ method: 'GET' })
 export const getPublicCategoryBySlugFn = createServerFn({ method: 'GET' })
   .validator(getCategoryBySlugSchema)
   .handler(async ({ data }) => {
-    // Use the locale-aware public lookup so categories an admin marked
-    // private, or that have no translation in the requested locale, aren't
+    // Use the public lookup so categories an admin marked private aren't
     // reachable by direct-slug lookup. The route serves unauthenticated
     // help-center traffic.
     const { getPublicCategoryBySlugForLocale } =
       await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const { DEFAULT_LOCALE } = await import('@/lib/shared/i18n')
-    const category = await getPublicCategoryBySlugForLocale(
-      data.slug,
-      data.locale ?? DEFAULT_LOCALE,
-      await publicViewer()
-    )
+    const locale = await helpCenterReaderLocale(data.locale)
+    const category = await getPublicCategoryBySlugForLocale(data.slug, locale, await publicViewer())
     return serializeCategory(category)
   })
 
@@ -237,9 +258,23 @@ export const listArticlesFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
     const result = await listArticles(data)
+    const [{ listArticleLanguageSummaries }, { getHelpCenterConfig }] = await Promise.all([
+      import('@/lib/server/domains/help-center/help-center-translation-list'),
+      import('@/lib/server/domains/settings/settings.service'),
+    ])
+    const { locales } = await getHelpCenterConfig()
+    const languagesOffered = locales.additional.length > 0
+    const languages = languagesOffered
+      ? await listArticleLanguageSummaries(result.items, [locales.default, ...locales.additional])
+      : new Map<string, never[]>()
     return {
       ...result,
-      items: result.items.map(serializeArticle),
+      /** The help center has more than one language (the list's Languages filter). */
+      languagesOffered,
+      items: result.items.map((a) => ({
+        ...serializeArticle(a),
+        languages: languages.get(a.id) ?? [],
+      })),
     }
   })
 
@@ -297,12 +332,12 @@ export const listPublicArticlesForCategoryFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const reader = await resolveHelpPublicReader()
     if (!reader) return []
-    const { listPublicArticlesForCategoryLocale } =
+    const { listPublicArticlesForCategoryWithFallback } =
       await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const { DEFAULT_LOCALE } = await import('@/lib/shared/i18n')
-    const articles = await listPublicArticlesForCategoryLocale(
+    const locale = await helpCenterReaderLocale(data.locale)
+    const articles = await listPublicArticlesForCategoryWithFallback(
       data.categoryId,
-      data.locale ?? DEFAULT_LOCALE,
+      locale,
       reader
     )
     return articles.map((a) => ({
@@ -325,20 +360,19 @@ export const getPublicCategoryPageFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const {
       getPublicCategoryBySlugForLocale,
-      listPublicCategoriesForLocale,
-      listPublicArticlesForCategoriesLocale,
+      listPublicCategoriesWithFallback,
+      listPublicArticlesForCategoriesWithFallback,
     } = await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const { DEFAULT_LOCALE } = await import('@/lib/shared/i18n')
-    const locale = data.locale ?? DEFAULT_LOCALE
+    const locale = await helpCenterReaderLocale(data.locale)
     const viewer = await publicViewer()
 
     const category = await getPublicCategoryBySlugForLocale(data.slug, locale, viewer)
-    const allCategories = await listPublicCategoriesForLocale(locale, viewer)
+    const allCategories = await listPublicCategoriesWithFallback(locale, viewer)
     const subcategories = allCategories.filter((c) => c.parentId === category.id)
 
     // One batched query for the parent + all subcategory ids, grouped by
     // category, then split back out per category below.
-    const articlesByCategory = await listPublicArticlesForCategoriesLocale(
+    const articlesByCategory = await listPublicArticlesForCategoriesWithFallback(
       [category.id, ...subcategories.map((s) => s.id)],
       locale,
       viewer
@@ -381,22 +415,21 @@ export const getPublicArticlePageFn = createServerFn({ method: 'GET' })
 
     const {
       getPublicArticleByUrlIdForLocale,
-      listPublicCategoriesForLocale,
-      listPublicArticlesForCategoryLocale,
+      listPublicCategoriesWithFallback,
+      listPublicArticlesForCategoryWithFallback,
       localizeRelatedArticles,
     } = await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const { DEFAULT_LOCALE } = await import('@/lib/shared/i18n')
     const { getRelatedArticles, RELATED_ARTICLES_LIMIT } =
       await import('@/lib/server/domains/help-center/help-center-related.service')
-    const locale = data.locale ?? DEFAULT_LOCALE
+    const locale = await helpCenterReaderLocale(data.locale)
     const viewer = await publicViewer()
 
     const article = await getPublicArticleByUrlIdForLocale(parsed.urlId, locale, viewer)
     const canonicalIdSlug = formatHcIdSlug(article.urlId, article.slug)
 
     const [allCategories, siblings] = await Promise.all([
-      listPublicCategoriesForLocale(locale, viewer),
-      listPublicArticlesForCategoryLocale(article.category.id, locale, viewer),
+      listPublicCategoriesWithFallback(locale, viewer),
+      listPublicArticlesForCategoryWithFallback(article.category.id, locale, viewer),
     ])
 
     let related: Awaited<ReturnType<typeof localizeRelatedArticles>> = []
@@ -413,6 +446,7 @@ export const getPublicArticlePageFn = createServerFn({ method: 'GET' })
 
     return {
       canonicalIdSlug,
+      canonicalLocale: await canonicalHelpLocale(article.locale),
       article: publicArticle,
       category: article.category,
       articles: siblings.map((a) => ({
@@ -436,17 +470,16 @@ export const getPublicCollectionPageFn = createServerFn({ method: 'GET' })
 
     const {
       getPublicCategoryByUrlIdForLocale,
-      listPublicCategoriesForLocale,
-      listPublicArticlesForCategoriesLocale,
+      listPublicCategoriesWithFallback,
+      listPublicArticlesForCategoriesWithFallback,
     } = await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const { DEFAULT_LOCALE } = await import('@/lib/shared/i18n')
-    const locale = data.locale ?? DEFAULT_LOCALE
+    const locale = await helpCenterReaderLocale(data.locale)
     const viewer = await publicViewer()
 
     const category = await getPublicCategoryByUrlIdForLocale(parsed.urlId, locale, viewer)
-    const allCategories = await listPublicCategoriesForLocale(locale, viewer)
+    const allCategories = await listPublicCategoriesWithFallback(locale, viewer)
     const subcategories = allCategories.filter((c) => c.parentId === category.id)
-    const articlesByCategory = await listPublicArticlesForCategoriesLocale(
+    const articlesByCategory = await listPublicArticlesForCategoriesWithFallback(
       [category.id, ...subcategories.map((s) => s.id)],
       locale,
       viewer
@@ -459,6 +492,7 @@ export const getPublicCollectionPageFn = createServerFn({ method: 'GET' })
 
     return {
       canonicalIdSlug: formatHcIdSlug(category.urlId, category.slug),
+      canonicalLocale: await canonicalHelpLocale(category.locale),
       category: serializeCategory(category),
       articles: serializeArticles(category.id),
       subcategories: subcategories.map((sub) => ({
@@ -467,13 +501,6 @@ export const getPublicCollectionPageFn = createServerFn({ method: 'GET' })
       })),
       allCategories: allCategories.map(serializeCategory),
     }
-  })
-
-export const listPublicCategoryEditorsFn = createServerFn({ method: 'GET' })
-  .validator(z.object({}))
-  .handler(async () => {
-    if (!(await portalLetsCallerIn())) return []
-    return listPublicCategoryEditors()
   })
 
 export const listPopularPublicArticlesFn = createServerFn({ method: 'GET' })
@@ -497,12 +524,8 @@ export const getPublicArticleBySlugFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const { getPublicArticleBySlugForLocale } =
       await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const { DEFAULT_LOCALE } = await import('@/lib/shared/i18n')
-    const article = await getPublicArticleBySlugForLocale(
-      data.slug,
-      data.locale ?? DEFAULT_LOCALE,
-      await publicViewer()
-    )
+    const locale = await helpCenterReaderLocale(data.locale)
+    const article = await getPublicArticleBySlugForLocale(data.slug, locale, await publicViewer())
     const { helpfulCount: _h, notHelpfulCount: _n, ...publicArticle } = serializeArticle(article)
     return publicArticle
   })
@@ -548,7 +571,9 @@ export const createArticleFn = createServerFn({ method: 'POST' })
     const article = await createArticle(
       {
         ...data,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : null,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+          : null,
       },
       auth.principal.id as PrincipalId
     )
@@ -558,11 +583,18 @@ export const createArticleFn = createServerFn({ method: 'POST' })
 export const updateArticleFn = createServerFn({ method: 'POST' })
   .validator(updateArticleSchema)
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
-    const article = await updateArticle(data.id as KbArticleId, {
-      ...data,
-      contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : data.contentJson,
-    })
+    const auth = await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
+    const article = await updateArticle(
+      data.id as KbArticleId,
+      {
+        ...data,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+          : data.contentJson,
+      },
+      undefined,
+      auth.principal.id as PrincipalId
+    )
     return serializeArticle(article)
   })
 
@@ -594,13 +626,18 @@ export const deleteArticleFn = createServerFn({ method: 'POST' })
 export const recordArticleFeedbackFn = createServerFn({ method: 'POST' })
   .validator(articleFeedbackSchema)
   .handler(async ({ data }) => {
-    await assertHelpCenterOpenToRequest()
     const auth = await getOptionalAuth()
+    // "Not found" when the portal turns the caller away, and for an article
+    // the caller cannot open.
+    const viewer = await resolveHelpPublicViewer(auth)
     const feedbackId = await recordArticleFeedback(
       data.articleId as KbArticleId,
       data.helpful,
       (auth?.principal?.id as PrincipalId) ?? null,
-      { replaces: (data.replacesFeedbackId as KbArticleFeedbackId | undefined) ?? null }
+      {
+        replaces: (data.replacesFeedbackId as KbArticleFeedbackId | undefined) ?? null,
+        visibleTo: viewer,
+      }
     )
     // The id is the visitor's handle on their own vote, and the only one an
     // anonymous visitor has for attaching a reason to it, or for changing it.
@@ -642,17 +679,9 @@ export const searchPublicArticlesFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const reader = await resolveHelpPublicReader()
     if (!reader) return []
-    const [{ hybridSearchForLocale, resolveSearchLocale }, { getHelpCenterConfig }] =
-      await Promise.all([
-        import('@/lib/server/domains/help-center/help-center-search.service'),
-        import('@/lib/server/domains/settings/settings.service'),
-      ])
-    const config = await getHelpCenterConfig()
-    const locale = resolveSearchLocale(
-      data.locale,
-      config.locales.additional,
-      config.locales.default
-    )
+    const { hybridSearchForLocale } =
+      await import('@/lib/server/domains/help-center/help-center-search.service')
+    const locale = await helpCenterReaderLocale(data.locale)
     return hybridSearchForLocale(data.query, locale, data.limit ?? 10, reader)
   })
 
@@ -668,26 +697,18 @@ export const resolvePublicArticleRefFn = createServerFn({ method: 'GET' })
     const { canonicalArticleTypeId } = await import('@/lib/shared/widget/article-ref')
     const { getPublicArticleByIdForLocale, getPublicArticleBySlugForLocale } =
       await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const { DEFAULT_LOCALE } = await import('@/lib/shared/i18n')
     const { NotFoundError } = await import('@/lib/shared/errors')
-    const { withDefaultLocaleFallback } = await import('@/lib/shared/widget/article-locale')
     const viewer = await resolveHelpPublicReader()
     if (!viewer) return null
-    const locale = data.locale ?? DEFAULT_LOCALE
+    const locale = await helpCenterReaderLocale(data.locale)
     try {
       const kbId = canonicalArticleTypeId(data.ref)
-      const load = (loc: string) =>
-        kbId
-          ? getPublicArticleByIdForLocale(kbId, loc, viewer)
-          : getPublicArticleBySlugForLocale(data.ref, loc, viewer)
-      const { value: article, locale: resolvedLocale } = await withDefaultLocaleFallback(
-        locale,
-        DEFAULT_LOCALE,
-        load,
-        (err) => err instanceof NotFoundError
-      )
+      // An article with no version in the language reads in its own.
+      const article = kbId
+        ? await getPublicArticleByIdForLocale(kbId, locale, viewer)
+        : await getPublicArticleBySlugForLocale(data.ref, locale, viewer)
       const { helpfulCount: _h, notHelpfulCount: _n, ...publicArticle } = serializeArticle(article)
-      return { ...publicArticle, resolvedLocale }
+      return { ...publicArticle, resolvedLocale: locale }
     } catch (err) {
       if (err instanceof NotFoundError) return null
       throw err

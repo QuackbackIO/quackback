@@ -1,6 +1,7 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useMutationState, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { z } from 'zod'
 import { Badge } from '@/components/ui/badge'
@@ -26,9 +27,13 @@ import { Switch } from '@/components/ui/switch'
 import { WorkspaceDataCard } from '@/components/admin/settings/workspace-data-card'
 import { WorkspaceDangerCard } from '@/components/admin/settings/workspace-danger-card'
 import { WorkspaceIdentityCard } from '@/components/admin/settings/workspace-identity-card'
-import { readBatch } from '@/lib/client/queries/read-batch'
 import { useManagedFieldPaths, useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
 import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
+import { PRODUCT_WORDS } from '@/components/admin/settings/product-words'
+
+/** Every module switch save, so any copy of the page knows one is on its way. */
+const PRODUCT_SAVE_KEY = ['settings', 'featureFlags', 'save'] as const
 
 const searchSchema = z.object({
   /** `logo` scrolls to the workspace logo and highlights it. */
@@ -40,17 +45,20 @@ export const Route = createFileRoute('/admin/settings/general')({
   validateSearch: searchSchema,
   loader: async ({ context }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/general')
-    const ensure = readBatch(context.queryClient)
     const [cloudIdentity] = await Promise.all([
       getCloudIdentityFn(),
-      ensure(settingsQueries.logo()),
+      context.queryClient.ensureQueryData(settingsQueries.logo()),
     ])
-    return { cloudIdentity }
+    return {
+      cloudIdentity,
+      ...(await seedAdminAreas(context.personLocale, 'adminWorkspaceSettings')),
+    }
   },
   component: GeneralSettingsPage,
 })
 
 function GeneralSettingsPage() {
+  const intl = useIntl()
   const settings = useWorkspaceSettings()
   const managedFieldPaths = useManagedFieldPaths()
   const { cloudIdentity } = Route.useLoaderData()
@@ -63,23 +71,27 @@ function GeneralSettingsPage() {
   const [workspaceName, setWorkspaceName] = useState(
     cloudIdentity?.displayName ?? settings?.name ?? ''
   )
-  const [localFlags, setLocalFlags] = useState<FeatureFlags>(
-    (settings?.featureFlags as FeatureFlags | undefined) ?? DEFAULT_FEATURE_FLAGS
-  )
   const queryClient = useQueryClient()
   const router = useRouter()
 
+  // The switches show the saved flags with any save still on its way laid over
+  // them, so a copy of the page mounted mid-save (after a trip to another page)
+  // shows the choice too, and a failed save drops out on its own.
+  const pendingFlagUpdates = useMutationState({
+    filters: { mutationKey: PRODUCT_SAVE_KEY, status: 'pending' },
+    select: (mutation) => mutation.state.variables as Partial<FeatureFlags>,
+  })
+  const localFlags: FeatureFlags = Object.assign(
+    {},
+    (settings?.featureFlags as FeatureFlags | undefined) ?? DEFAULT_FEATURE_FLAGS,
+    ...pendingFlagUpdates
+  )
+  const productBusy = useIsMutating({ mutationKey: PRODUCT_SAVE_KEY }) > 0
+
   const productMutation = useMutation({
+    mutationKey: PRODUCT_SAVE_KEY,
     meta: AUTOSAVE,
     mutationFn: (update: Partial<FeatureFlags>) => updateFeatureFlagsFn({ data: update }),
-    onMutate: (update) => {
-      let previous = localFlags
-      setLocalFlags((current) => {
-        previous = current
-        return { ...current, ...update }
-      })
-      return { previous }
-    },
     onSuccess: () => {
       // A product toggle flips feature-flag-driven nav entries and routes. Those
       // flags live in the root route context (getBootstrapData → settings.
@@ -87,11 +99,10 @@ function GeneralSettingsPage() {
       // router.invalidate() re-runs the root beforeLoad and refreshes the flags —
       // the nav updates without a full page reload. Also refresh the portalConfig
       // query, the one settings query whose payload reflects product flags.
-      void router.invalidate()
+      // Held until the flags are fresh, so the switch does not show the old
+      // value between the save and the refresh.
       void queryClient.invalidateQueries({ queryKey: ['settings', 'portalConfig'] })
-    },
-    onError: (_error, _update, context) => {
-      if (context?.previous) setLocalFlags(context.previous)
+      return router.invalidate()
     },
   })
 
@@ -138,8 +149,14 @@ function GeneralSettingsPage() {
       />
 
       <SettingsCard
-        title="Modules"
-        description="Choose the Quackback modules available to your team and customers."
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.general.modules',
+          defaultMessage: 'Modules',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.workspace.general.chooseTheQuackbackModules',
+          defaultMessage: 'Choose the Quackback modules available to your team and customers.',
+        })}
       >
         <SettingRows>
           {PRODUCT_DEFINITIONS.map((product) => {
@@ -149,20 +166,23 @@ function GeneralSettingsPage() {
             return (
               <SettingRow
                 key={product.id}
-                label={product.label}
-                description={product.description}
+                label={intl.formatMessage(PRODUCT_WORDS[product.id].label)}
+                description={intl.formatMessage(PRODUCT_WORDS[product.id].description)}
                 htmlFor={alwaysOn ? undefined : `product-${product.id}`}
                 control={
                   alwaysOn ? (
                     <Badge id={`product-${product.id}`} variant="secondary">
-                      Always on
+                      <FormattedMessage
+                        id="admin.settings.workspace.general.alwaysOn"
+                        defaultMessage="Always on"
+                      />
                     </Badge>
                   ) : (
                     <Switch
                       id={`product-${product.id}`}
                       checked={isProductEnabled(localFlags, product.id)}
                       onCheckedChange={(checked) => handleProductToggle(product.id, checked)}
-                      disabled={productMutation.isPending}
+                      disabled={productBusy}
                     />
                   )
                 }

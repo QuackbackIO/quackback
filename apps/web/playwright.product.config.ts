@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 import { SUPPORT_ENV_FILE, supportEnv } from './e2e/support/env'
-import { ensureSinkCertificate } from './e2e/support/stand-ins/tls'
+import { ensureStandInCertificates } from './e2e/support/stand-ins/tls'
 
 /**
  * The product suite: feedback, roadmap, changelog, status page, help center,
@@ -17,9 +17,9 @@ import { ensureSinkCertificate } from './e2e/support/stand-ins/tls'
  */
 const env = supportEnv()
 
-// The sink certificate must exist before the app starts, since the app reads
-// NODE_EXTRA_CA_CERTS once at boot. Idempotent.
-ensureSinkCertificate(env.sinkCertPath, env.sinkKeyPath)
+// The stand-ins' CA and certificates must exist before the app starts, since
+// the app reads NODE_EXTRA_CA_CERTS once at boot. Idempotent.
+ensureStandInCertificates(env)
 
 // What the e2e scripts (db-helpers) and test workers read: the suite's env
 // file instead of the repo-root .env, with the derived and overridden values
@@ -139,6 +139,13 @@ export default defineConfig({
     {
       command: 'bun e2e/support/stand-ins/fake-oidc.ts',
       url: `${env.oidcFakeControlUrl}/__oidc/health`,
+      reuseExistingServer,
+      timeout: 30_000,
+    },
+    // The site uptime monitors check (e2e/tests/status/monitors-*.spec.ts).
+    {
+      command: 'bun e2e/support/stand-ins/monitor-target.ts',
+      url: `${env.monitorTargetControlUrl}/__target/health`,
       reuseExistingServer,
       timeout: 30_000,
     },

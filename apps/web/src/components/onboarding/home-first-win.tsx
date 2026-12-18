@@ -1,36 +1,53 @@
 import { Link } from '@tanstack/react-router'
-import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
-import { CheckCircleIcon, UserIcon } from '@heroicons/react/24/outline'
+import { FormattedMessage, useIntl } from 'react-intl'
+import type { ReactNode } from 'react'
+import { UserIcon } from '@heroicons/react/24/outline'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
+import type { LaunchModule } from '@/lib/shared/launch-tabs'
 import type { FirstWinSummary } from '@/lib/server/domains/onboarding/first-win-summary'
 
 /** The first win's heading: where focus goes when it arrives while someone is on Home. */
 export const HOME_WIN_HEADING_ID = 'home-first-win'
-/** The finished plan's row heading, for the same reason after Dismiss. */
-export const HOME_PLAN_DONE_HEADING_ID = 'home-plan-done'
 
-/** What the first win means for the goal, said as the outcome. */
+/**
+ * What the first win means for the goal, said as the outcome. Each names what
+ * was acted on: nothing else on the card, or in its announcement, says which
+ * module it is about.
+ */
 const TITLE = {
   idea: { id: 'onboarding.win.title.idea', defaultMessage: 'Your first customer post is in' },
   vote: { id: 'onboarding.win.title.vote', defaultMessage: 'Your first customer vote is in' },
   teamIdea: { id: 'onboarding.win.title.teamIdea', defaultMessage: 'Your team’s first post is in' },
   conversation: {
     id: 'onboarding.win.title.conversation',
-    defaultMessage: 'Your first conversation',
+    defaultMessage: 'A customer started your first conversation',
   },
   helpful: {
     id: 'onboarding.win.title.helpful',
-    defaultMessage: 'A customer found your article helpful',
+    defaultMessage: 'Your first helpful vote on an article',
   },
-  subscriber: { id: 'onboarding.win.title.subscriber', defaultMessage: 'Your first subscriber' },
+  subscriber: {
+    id: 'onboarding.win.title.subscriber',
+    defaultMessage: 'Your status page has its first subscriber',
+  },
 } as const
 
+/** The title of a module's first win whose record is gone, so there is no one to name. */
+const MODULE_TITLE = {
+  // True of a customer's post, their vote, and a teammate's post alike.
+  feedback: {
+    id: 'onboarding.win.title.feedback',
+    defaultMessage: 'Your feedback board has its first post or vote',
+  },
+  support: TITLE.conversation,
+  helpCenter: TITLE.helpful,
+  status: TITLE.subscriber,
+} as const satisfies Record<LaunchModule, unknown>
+
 /** The first win's title, as its card says it. */
-export function winTitleMessage(summary: FirstWinSummary | null) {
-  return summary
-    ? TITLE[summary.kind]
-    : { id: 'onboarding.win.generic', defaultMessage: 'Your first customer is here' }
+export function winTitleMessage(summary: FirstWinSummary | null, module: LaunchModule) {
+  return summary ? TITLE[summary.kind] : MODULE_TITLE[module]
 }
 
 const VIEW = {
@@ -38,8 +55,8 @@ const VIEW = {
   vote: { id: 'onboarding.win.view.idea', defaultMessage: 'View post' },
   teamIdea: { id: 'onboarding.win.view.idea', defaultMessage: 'View post' },
   conversation: { id: 'onboarding.win.view.conversation', defaultMessage: 'View conversation' },
-  helpful: { id: 'onboarding.win.view.article', defaultMessage: 'See article' },
-  subscriber: { id: 'onboarding.win.view.subscribers', defaultMessage: 'See subscribers' },
+  helpful: { id: 'onboarding.win.view.article', defaultMessage: 'View article' },
+  subscriber: { id: 'onboarding.win.view.subscribers', defaultMessage: 'View subscribers' },
 } as const
 
 /**
@@ -47,13 +64,16 @@ const VIEW = {
  * signed-out visitor is named as one, so a generated name never reads as a
  * real person's.
  */
-function useWho(summary: FirstWinSummary): string {
+/** A name or domain as written: its own direction, and never read as our copy. */
+const written = (text: string) => <bdi dir="auto">{text}</bdi>
+
+function useWho(summary: FirstWinSummary): ReactNode {
   const intl = useIntl()
   if (summary.visitor) {
     return summary.name
       ? intl.formatMessage(
           { id: 'onboarding.win.who.anonymous', defaultMessage: '{name} (an anonymous visitor)' },
-          { name: summary.name }
+          { name: written(summary.name) }
         )
       : intl.formatMessage({
           id: 'onboarding.win.who.anonymousUnnamed',
@@ -63,14 +83,14 @@ function useWho(summary: FirstWinSummary): string {
   if (summary.name && summary.domain) {
     return intl.formatMessage(
       { id: 'onboarding.win.who.nameDomain', defaultMessage: '{name} from {domain}' },
-      { name: summary.name, domain: summary.domain }
+      { name: written(summary.name), domain: written(summary.domain) }
     )
   }
-  if (summary.name) return summary.name
+  if (summary.name) return written(summary.name)
   if (summary.domain) {
     return intl.formatMessage(
       { id: 'onboarding.win.who.domain', defaultMessage: 'Someone from {domain}' },
-      { domain: summary.domain }
+      { domain: written(summary.domain) }
     )
   }
   return summary.kind === 'teamIdea'
@@ -101,7 +121,8 @@ function WinAvatar({ summary }: { summary: FirstWinSummary }) {
 
 function WhoLine({ summary }: { summary: FirstWinSummary }) {
   const intl = useIntl()
-  const who = useWho(summary)
+  // One node, so it can be a value in the line below.
+  const who = <>{useWho(summary)}</>
   const votes = summary.votes
     ? intl.formatMessage(
         {
@@ -111,20 +132,45 @@ function WhoLine({ summary }: { summary: FirstWinSummary }) {
         { count: summary.votes }
       )
     : null
-  return <p className="text-sm text-muted-foreground">{[who, votes].filter(Boolean).join(' · ')}</p>
+  // The card quotes a title under this line. A voter or reader did not write
+  // it, so say what they did.
+  const line =
+    summary.kind === 'vote'
+      ? intl.formatMessage(
+          { id: 'onboarding.win.line.vote', defaultMessage: '{who} voted for this post' },
+          { who }
+        )
+      : summary.kind === 'helpful'
+        ? intl.formatMessage(
+            {
+              id: 'onboarding.win.line.helpful',
+              defaultMessage: '{who} found this article helpful',
+            },
+            { who }
+          )
+        : who
+  return (
+    <p className="text-sm text-muted-foreground">
+      {line}
+      {votes ? ` · ${votes}` : null}
+    </p>
+  )
 }
 
 /**
  * Home's celebration once someone outside the team acts: the outcome for the
  * goal, who it was, their idea, article or message in their words, and the
- * one way to see it.
+ * one way to see it. Dismiss ends the launch plan, everywhere it shows.
  */
 export function HomeFirstWin({
   summary,
+  module,
   pending,
   onDismiss,
 }: {
   summary: FirstWinSummary | null
+  /** The module whose first customer this is. */
+  module: LaunchModule
   pending: boolean
   onDismiss: () => void
 }) {
@@ -134,23 +180,35 @@ export function HomeFirstWin({
       lang={intl.locale}
       aria-labelledby={HOME_WIN_HEADING_ID}
       data-home-card="first-win"
-      className="rounded-panel border border-border bg-card p-5 [--ring:var(--muted-foreground)]"
+      data-module={module}
+      data-testid="first-win-card"
+      className="group rounded-panel border border-border bg-card p-5 [--ring:var(--muted-foreground)]"
     >
       <div className="flex gap-4">
         {summary ? <WinAvatar summary={summary} /> : null}
         <div className="min-w-0 flex-1 space-y-3">
           <div className="space-y-1">
+            {summary && (
+              <img
+                alt=""
+                src={`/illustrations/${module === 'helpCenter' ? 'guide' : module}.svg`}
+                className="float-end ms-3 w-11 rotate-6 motion-safe:transition-transform group-hover:rotate-12"
+              />
+            )}
             <h2
               id={HOME_WIN_HEADING_ID}
               tabIndex={-1}
               className="text-lg font-semibold text-pretty outline-none"
             >
-              <FormattedMessage {...winTitleMessage(summary)} />
+              <FormattedMessage {...winTitleMessage(summary, module)} />
             </h2>
             {summary ? <WhoLine summary={summary} /> : null}
           </div>
           {summary?.subject ? (
-            <blockquote className="border-s-2 border-border ps-3 text-[15px] font-medium break-words">
+            <blockquote
+              dir="auto"
+              className="border-s-2 border-border ps-3 text-[15px] font-medium break-words"
+            >
               {summary.subject}
             </blockquote>
           ) : null}
@@ -168,45 +226,6 @@ export function HomeFirstWin({
           </div>
         </div>
       </div>
-    </section>
-  )
-}
-
-const PLAN_DONE = { id: 'onboarding.home.planDone', defaultMessage: 'Launch plan done.' } as const
-const PLAN_DONE_STEPS = {
-  id: 'onboarding.home.planDoneSteps',
-  defaultMessage: '{count, plural, one {# optional step} other {# optional steps}}',
-} as const
-
-/** The finished plan's row as one sentence, for saying it aloud. */
-export function planDoneText(intl: IntlShape, optional: number): string {
-  return `${intl.formatMessage(PLAN_DONE)} ${intl.formatMessage(PLAN_DONE_STEPS, { count: optional })}`
-}
-
-/**
- * Home's quiet line once the launch plan is done, while optional steps are
- * still open: it leads to the Launch plan page, where they are.
- */
-export function HomePlanDone({ optional }: { optional: number }) {
-  return (
-    <section
-      aria-labelledby={HOME_PLAN_DONE_HEADING_ID}
-      className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-sm text-muted-foreground [--ring:var(--muted-foreground)]"
-    >
-      <CheckCircleIcon className="size-4 shrink-0" aria-hidden="true" />
-      <h2
-        id={HOME_PLAN_DONE_HEADING_ID}
-        tabIndex={-1}
-        className="font-medium text-foreground outline-none"
-      >
-        <FormattedMessage {...PLAN_DONE} />
-      </h2>{' '}
-      <Link
-        to="/admin/getting-started"
-        className="underline underline-offset-2 hover:text-foreground"
-      >
-        <FormattedMessage {...PLAN_DONE_STEPS} values={{ count: optional }} />
-      </Link>
     </section>
   )
 }

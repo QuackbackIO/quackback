@@ -6,6 +6,7 @@
  * and the same link records once the conversation is closed again.
  */
 import { test, expect } from '../../support/fixtures'
+import { waitForHydration } from '../../utils/helpers'
 import { pollFor, supportDb } from '../../support/db'
 import { getMail, linksIn, mailTo } from '../../support/mailpit'
 import { apiFor, createKey, emailConversation, expectJson, uuidOf } from '../../support/api-client'
@@ -43,12 +44,12 @@ test(
 
       // A teammate reopens the conversation before the customer gets to the email.
       await setStatus('open')
+      // The page says so as it opens, before anyone picks a rating.
       await page.goto(rateFour)
-      await expect(page.getByRole('heading', { name: 'How did we do?' })).toBeVisible()
-      await page.getByRole('button', { name: 'Rate 4 of 5' }).click()
       await expect(
         page.getByRole('heading', { name: 'This conversation is open again' })
       ).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Send rating' })).toHaveCount(0)
       await expect(page.getByText('You can rate it once it has been resolved.')).toBeVisible()
       await expect(page.getByText('Something went wrong')).toHaveCount(0)
       expect(await csatOf(conversationId)).toEqual({ status: 'open', csat_rating: null })
@@ -56,8 +57,10 @@ test(
       // Closed again: the same link now records the rating.
       await setStatus('closed')
       await page.goto(rateFour)
-      await page.getByRole('button', { name: 'Rate 4 of 5' }).click()
-      await expect(page.getByRole('heading', { name: 'Thanks for the feedback' })).toBeVisible()
+      const sendButton = page.getByRole('button', { name: 'Send rating' })
+      await waitForHydration(sendButton)
+      await sendButton.click()
+      await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()
       await expect
         .poll(async () => (await csatOf(conversationId)).csat_rating, { timeout: 10_000 })
         .toBe(4)

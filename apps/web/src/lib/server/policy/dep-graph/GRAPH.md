@@ -25,7 +25,7 @@ Hard rule (test-enforced, not just snapshotted): no package imports app code.
 Top-level directories of src, with lib split one level deeper; root-level files form `(root)`. The components -> lib/server edge is the TanStack Start server-function pattern, recorded as reality.
 
 Nodes (12): (root), components, integrations, lib/build, lib/client, lib/server, lib/shared, locales, routes, styles, test, types
-Edges (30):
+Edges (31):
 
 - (root) -> components
 - (root) -> lib/client
@@ -49,6 +49,7 @@ Edges (30):
 - lib/shared -> lib/server
 - lib/shared -> locales
 - lib/shared -> styles
+- locales -> lib/shared
 - routes -> (root)
 - routes -> components
 - routes -> integrations
@@ -61,7 +62,7 @@ Edges (30):
 ## 3. Server domains (lib/server/domains)
 
 Nodes (57): activity, admin-overview, ai, analytics, api, api-keys, assistant, attribute-definitions, billing, boards, brand-import, changelog, channel-accounts, channels, comments, companies, company-attributes, conversation, conversation-attributes, conversation-views, domain-proof, embeddings, export, files, help-center, import, inbox, macros, merge-suggestions, moderation, notifications, office-hours, onboarding, plan-limits, platform-credentials, post-tags, post-views, posts, principals, push-devices, roadmaps, roles, segments, sentiment, settings, settings-registry, sla, status, statuses, subscriptions, summary, teams, tickets, user-attributes, users, webhooks, workflows
-Edges (182):
+Edges (223):
 
 - activity -> principals
 - admin-overview -> changelog
@@ -72,6 +73,8 @@ Edges (182):
 - analytics -> settings
 - analytics -> workflows
 - api -> api-keys
+- api -> assistant
+- api -> segments
 - api -> settings
 - api -> webhooks
 - api-keys -> plan-limits
@@ -100,12 +103,15 @@ Edges (182):
 - billing -> plan-limits
 - billing -> principals
 - billing -> settings
+- billing -> status
 - boards -> plan-limits
 - boards -> posts
 - boards -> settings
 - brand-import -> settings
 - changelog -> ai
 - changelog -> embeddings
+- changelog -> files
+- changelog -> plan-limits
 - changelog -> settings
 - channel-accounts -> conversation
 - channel-accounts -> domain-proof
@@ -115,11 +121,14 @@ Edges (182):
 - channel-accounts -> subscriptions
 - channels -> conversation
 - comments -> activity
+- comments -> files
 - comments -> plan-limits
 - comments -> posts
+- comments -> principals
 - comments -> settings
 - comments -> subscriptions
 - companies -> principals
+- companies -> segments
 - company-attributes -> attribute-definitions
 - conversation -> ai
 - conversation -> assistant
@@ -130,6 +139,7 @@ Edges (182):
 - conversation -> conversation-attributes
 - conversation -> files
 - conversation -> notifications
+- conversation -> onboarding
 - conversation -> posts
 - conversation -> principals
 - conversation -> settings
@@ -151,13 +161,19 @@ Edges (182):
 - export -> companies
 - export -> conversation
 - export -> users
+- files -> api
+- files -> posts
 - files -> principals
+- files -> settings
 - help-center -> ai
 - help-center -> api
+- help-center -> changelog
+- help-center -> files
 - help-center -> plan-limits
 - help-center -> principals
 - help-center -> settings
 - import -> plan-limits
+- import -> posts
 - import -> principals
 - import -> settings
 - inbox -> conversation
@@ -173,8 +189,14 @@ Edges (182):
 - onboarding -> api
 - onboarding -> api-keys
 - onboarding -> assistant
+- onboarding -> channel-accounts
+- onboarding -> conversation
+- onboarding -> help-center
+- onboarding -> posts
 - onboarding -> principals
 - onboarding -> settings
+- onboarding -> status
+- onboarding -> statuses
 - onboarding -> users
 - plan-limits -> ai
 - plan-limits -> billing
@@ -183,9 +205,13 @@ Edges (182):
 - plan-limits -> settings
 - posts -> activity
 - posts -> ai
+- posts -> assistant
 - posts -> changelog
+- posts -> comments
 - posts -> embeddings
+- posts -> files
 - posts -> merge-suggestions
+- posts -> onboarding
 - posts -> plan-limits
 - posts -> principals
 - posts -> settings
@@ -193,18 +219,23 @@ Edges (182):
 - principals -> plan-limits
 - principals -> posts
 - principals -> roles
+- principals -> segments
 - principals -> settings
 - principals -> teams
+- principals -> users
 - roadmaps -> posts
 - roles -> plan-limits
 - roles -> settings
+- segments -> boards
 - sentiment -> ai
 - sentiment -> settings
 - settings -> ai
 - settings -> channel-accounts
 - settings -> domain-proof
+- settings -> help-center
 - settings -> plan-limits
 - settings -> platform-credentials
+- settings -> posts
 - settings -> sla
 - settings-registry -> api
 - settings-registry -> api-keys
@@ -212,7 +243,12 @@ Edges (182):
 - settings-registry -> settings
 - sla -> office-hours
 - sla -> settings
+- status -> api
+- status -> channel-accounts
+- status -> conversation
 - status -> plan-limits
+- status -> principals
+- status -> segments
 - status -> settings
 - subscriptions -> changelog
 - subscriptions -> posts
@@ -223,6 +259,7 @@ Edges (182):
 - tickets -> files
 - tickets -> notifications
 - tickets -> plan-limits
+- tickets -> posts
 - tickets -> principals
 - tickets -> settings
 - tickets -> sla
@@ -231,17 +268,22 @@ Edges (182):
 - user-attributes -> attribute-definitions
 - users -> posts
 - users -> principals
+- users -> segments
 - webhooks -> plan-limits
 - webhooks -> settings
+- workflows -> ai
 - workflows -> assistant
 - workflows -> conversation
 - workflows -> conversation-attributes
 - workflows -> inbox
+- workflows -> notifications
 - workflows -> office-hours
 - workflows -> plan-limits
 - workflows -> segments
 - workflows -> settings
 - workflows -> sla
+- workflows -> status
+- workflows -> subscriptions
 - workflows -> tickets
 - workflows -> users
 - workflows -> webhooks
@@ -250,4 +292,4 @@ Edges (182):
 
 Strongly connected components with more than one domain. A new entry here is a new cycle and needs an explicit decision.
 
-- activity <-> ai <-> api <-> api-keys <-> assistant <-> billing <-> boards <-> changelog <-> channel-accounts <-> channels <-> comments <-> conversation <-> conversation-attributes <-> domain-proof <-> embeddings <-> files <-> help-center <-> inbox <-> merge-suggestions <-> plan-limits <-> posts <-> principals <-> roles <-> settings <-> sla <-> status <-> subscriptions <-> tickets <-> users <-> webhooks <-> workflows
+- activity <-> ai <-> api <-> api-keys <-> assistant <-> billing <-> boards <-> changelog <-> channel-accounts <-> channels <-> comments <-> conversation <-> conversation-attributes <-> domain-proof <-> embeddings <-> files <-> help-center <-> inbox <-> merge-suggestions <-> onboarding <-> plan-limits <-> posts <-> principals <-> roles <-> segments <-> settings <-> sla <-> status <-> subscriptions <-> tickets <-> users <-> webhooks <-> workflows

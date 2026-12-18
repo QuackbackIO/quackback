@@ -1,7 +1,7 @@
 import { cn } from '@/lib/shared/utils'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useIntl } from 'react-intl'
+import { useIntl, type MessageDescriptor } from 'react-intl'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { Button } from '@/components/ui/button'
 import { RADIO_TILE_DOT, RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
@@ -21,33 +21,57 @@ import {
   useUnsavedChanges,
 } from './assistant-form'
 
-const TONE_MESSAGES: Record<AssistantTone, { label: string; description: string }> = {
+const TONE_MESSAGES: Record<
+  AssistantTone,
+  { label: MessageDescriptor; description: MessageDescriptor }
+> = {
   warm: {
-    label: 'Warm',
-    description: 'Friendly, empathetic, and conversational.',
+    label: { id: 'automation.agent.voice.tone.warm.label', defaultMessage: 'Warm' },
+    description: {
+      id: 'automation.agent.voice.tone.warm.description',
+      defaultMessage: 'Friendly, empathetic, and conversational.',
+    },
   },
   balanced: {
-    label: 'Balanced',
-    description: 'Clear, calm, and natural. Recommended.',
+    label: { id: 'automation.agent.voice.tone.balanced.label', defaultMessage: 'Balanced' },
+    description: {
+      id: 'automation.agent.voice.tone.balanced.description',
+      defaultMessage: 'Clear, calm, and natural. Recommended.',
+    },
   },
   professional: {
-    label: 'Professional',
-    description: 'Polished and more formal.',
+    label: { id: 'automation.agent.voice.tone.professional.label', defaultMessage: 'Professional' },
+    description: {
+      id: 'automation.agent.voice.tone.professional.description',
+      defaultMessage: 'Polished and more formal.',
+    },
   },
 }
 
-const LENGTH_MESSAGES: Record<AssistantResponseLength, { label: string; description: string }> = {
+const LENGTH_MESSAGES: Record<
+  AssistantResponseLength,
+  { label: MessageDescriptor; description: MessageDescriptor }
+> = {
   brief: {
-    label: 'Brief',
-    description: 'Gives the answer and immediate next step.',
+    label: { id: 'automation.agent.voice.length.brief.label', defaultMessage: 'Brief' },
+    description: {
+      id: 'automation.agent.voice.length.brief.description',
+      defaultMessage: 'Gives the answer and immediate next step.',
+    },
   },
   balanced: {
-    label: 'Balanced',
-    description: 'Adds useful context without over-explaining. Recommended.',
+    label: { id: 'automation.agent.voice.length.balanced.label', defaultMessage: 'Balanced' },
+    description: {
+      id: 'automation.agent.voice.length.balanced.description',
+      defaultMessage: 'Adds useful context without over-explaining. Recommended.',
+    },
   },
   detailed: {
-    label: 'Detailed',
-    description: 'Uses fuller explanations or steps when helpful.',
+    label: { id: 'automation.agent.voice.length.detailed.label', defaultMessage: 'Detailed' },
+    description: {
+      id: 'automation.agent.voice.length.detailed.description',
+      defaultMessage: 'Uses fuller explanations or steps when helpful.',
+    },
   },
 }
 
@@ -190,16 +214,10 @@ export function AssistantVoiceCard() {
                   />
                   <span>
                     <span className="block text-sm font-medium">
-                      {intl.formatMessage({
-                        id: `automation.agent.voice.tone.${value}.label`,
-                        defaultMessage: TONE_MESSAGES[value].label,
-                      })}
+                      {intl.formatMessage(TONE_MESSAGES[value].label)}
                     </span>
                     <span id={descriptionId} className="mt-0.5 block text-xs text-muted-foreground">
-                      {intl.formatMessage({
-                        id: `automation.agent.voice.tone.${value}.description`,
-                        defaultMessage: TONE_MESSAGES[value].description,
-                      })}
+                      {intl.formatMessage(TONE_MESSAGES[value].description)}
                     </span>
                   </span>
                 </label>
@@ -240,16 +258,10 @@ export function AssistantVoiceCard() {
                   />
                   <span>
                     <span className="block text-sm font-medium">
-                      {intl.formatMessage({
-                        id: `automation.agent.voice.length.${value}.label`,
-                        defaultMessage: LENGTH_MESSAGES[value].label,
-                      })}
+                      {intl.formatMessage(LENGTH_MESSAGES[value].label)}
                     </span>
                     <span id={descriptionId} className="mt-0.5 block text-xs text-muted-foreground">
-                      {intl.formatMessage({
-                        id: `automation.agent.voice.length.${value}.description`,
-                        defaultMessage: LENGTH_MESSAGES[value].description,
-                      })}
+                      {intl.formatMessage(LENGTH_MESSAGES[value].description)}
                     </span>
                   </span>
                 </label>

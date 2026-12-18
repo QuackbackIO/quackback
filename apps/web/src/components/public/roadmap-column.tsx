@@ -51,7 +51,7 @@ export function RoadmapColumn({
   })
 
   return (
-    <Card className="flex-1 min-w-[300px] max-w-[350px] flex flex-col h-full">
+    <Card className="flex flex-col h-full">
       <CardHeader className="pb-3 shrink-0">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -62,7 +62,7 @@ export function RoadmapColumn({
                   {icon}
                 </span>
               )}
-              {title}
+              <span>{title}</span>
             </CardTitle>
           </div>
           <Badge variant="secondary" className="text-xs">

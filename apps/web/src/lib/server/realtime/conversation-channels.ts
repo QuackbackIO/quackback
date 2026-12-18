@@ -224,6 +224,7 @@ export async function publishConversationUpdate(
       visitorEmail: null,
       tags: [],
       endNote: null,
+      csatComment: null,
       sla: null,
       snoozedUntil: null,
       assignedTeamId: null,

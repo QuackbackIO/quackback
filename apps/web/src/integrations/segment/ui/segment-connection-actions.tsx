@@ -7,8 +7,36 @@ import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { useDeleteIntegration } from '@/lib/client/mutations'
 import { saveSegmentConnectionFn } from '@/lib/server/functions/segment-integration'
 import { errorText } from '@/lib/client/error-text'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
+
+const WORDS = {
+  disconnectDescription: {
+    id: 'admin.integrationProviders.segment.disconnectDescription',
+    defaultMessage: 'Inbound identify events and outbound membership sync will stop immediately.',
+  },
+  signingSecret: {
+    id: 'admin.integrationProviders.segment.signingSecret',
+    defaultMessage: 'Inbound signing secret',
+  },
+  writeKey: {
+    id: 'admin.integrationProviders.segment.writeKey',
+    defaultMessage: 'Source write key (optional)',
+  },
+  pushMembership: {
+    id: 'admin.integrationProviders.segment.pushMembership',
+    defaultMessage: 'Push segment membership changes back to Segment',
+  },
+  connectFailed: {
+    id: 'admin.integrationProviders.segment.connectFailed',
+    defaultMessage: 'Failed to connect Segment',
+  },
+  saving: { id: 'admin.integrationProviders.segment.saving', defaultMessage: 'Saving…' },
+  connect: { id: 'admin.integrationProviders.segment.connect', defaultMessage: 'Connect Segment' },
+} satisfies Record<string, MessageDescriptor>
 
 export function SegmentConnectionActions(props: { integrationId?: string; isConnected: boolean }) {
+  const intl = useIntl()
   const [incomingSecret, setIncomingSecret] = useState('')
   const [writeKey, setWriteKey] = useState('')
   const [outgoingEnabled, setOutgoingEnabled] = useState(false)
@@ -21,14 +49,14 @@ export function SegmentConnectionActions(props: { integrationId?: string; isConn
     return (
       <>
         <Button variant="outline" size="sm" onClick={() => setConfirmOpen(true)}>
-          Disconnect
+          {intl.formatMessage(PROVIDER_WORDS.disconnect)}
         </Button>
         <ConfirmDialog
           open={confirmOpen}
           onOpenChange={setConfirmOpen}
-          title="Disconnect Segment?"
-          description="Inbound identify events and outbound membership sync will stop immediately."
-          confirmLabel="Disconnect"
+          title={intl.formatMessage(PROVIDER_WORDS.disconnectTitle, { name: 'Segment' })}
+          description={intl.formatMessage(WORDS.disconnectDescription)}
+          confirmLabel={intl.formatMessage(PROVIDER_WORDS.disconnect)}
           isPending={deleteMutation.isPending}
           onConfirm={() => {
             if (props.integrationId) deleteMutation.mutate({ id: props.integrationId })
@@ -41,7 +69,7 @@ export function SegmentConnectionActions(props: { integrationId?: string; isConn
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        <Label htmlFor="segment-incoming-secret">Inbound signing secret</Label>
+        <Label htmlFor="segment-incoming-secret">{intl.formatMessage(WORDS.signingSecret)}</Label>
         <Input
           id="segment-incoming-secret"
           type="password"
@@ -51,7 +79,7 @@ export function SegmentConnectionActions(props: { integrationId?: string; isConn
         />
       </div>
       <div className="space-y-2">
-        <Label htmlFor="segment-write-key">Source write key (optional)</Label>
+        <Label htmlFor="segment-write-key">{intl.formatMessage(WORDS.writeKey)}</Label>
         <Input
           id="segment-write-key"
           type="password"
@@ -66,7 +94,7 @@ export function SegmentConnectionActions(props: { integrationId?: string; isConn
           onCheckedChange={(checked) => setOutgoingEnabled(checked === true)}
           data-in-label
         />
-        Push segment membership changes back to Segment
+        {intl.formatMessage(WORDS.pushMembership)}
       </label>
       {error && (
         <p className="text-sm text-destructive" role="alert">
@@ -88,13 +116,13 @@ export function SegmentConnectionActions(props: { integrationId?: string; isConn
             })
             window.location.reload()
           } catch (cause) {
-            setError(errorText(cause, 'Failed to connect Segment'))
+            setError(errorText(cause, intl.formatMessage(WORDS.connectFailed)))
           } finally {
             setSaving(false)
           }
         }}
       >
-        {saving ? 'Saving…' : 'Connect Segment'}
+        {saving ? intl.formatMessage(WORDS.saving) : intl.formatMessage(WORDS.connect)}
       </Button>
     </div>
   )

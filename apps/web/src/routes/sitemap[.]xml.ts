@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { notTestPrincipal } from '@/lib/server/test-data'
-import { publicWorkspaceCacheHeaders } from '@/lib/server/workspaces/http-cache'
+import { privateWorkspaceCacheHeaders } from '@/lib/server/workspaces/http-cache'
 
 export const Route = createFileRoute('/sitemap.xml')({
   server: {
@@ -40,7 +40,7 @@ export const Route = createFileRoute('/sitemap.xml')({
           return new Response(renderSitemap([], baseUrl, null) ?? '', {
             headers: {
               'Content-Type': 'application/xml; charset=utf-8',
-              ...publicWorkspaceCacheHeaders(3600),
+              ...privateWorkspaceCacheHeaders(3600),
             },
           })
         }
@@ -54,14 +54,17 @@ export const Route = createFileRoute('/sitemap.xml')({
         const xml = renderSitemap(allUrls, baseUrl, isNaN(page as number) ? null : page)
 
         if (!xml) {
-          return new Response('Not Found', { status: 404 })
+          return new Response('Not Found', {
+            status: 404,
+            headers: { 'Cache-Control': 'no-store' },
+          })
         }
 
         return new Response(xml, {
           headers: {
             'Content-Type': 'application/xml; charset=utf-8',
             // The sitemap is per-workspace content on a path every workspace shares.
-            ...publicWorkspaceCacheHeaders(3600),
+            ...privateWorkspaceCacheHeaders(3600),
           },
         })
       },

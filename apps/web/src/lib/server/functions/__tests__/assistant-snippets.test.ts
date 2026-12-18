@@ -4,7 +4,7 @@
  * so the real zod validator runs on each call.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { PERMISSIONS } from '@/lib/shared/permissions'
+import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 
 vi.mock('@tanstack/react-start', () => ({
   createServerFn: () => {
@@ -52,34 +52,134 @@ import {
 } from '../assistant-snippets'
 import { dashboardAuth } from './ai-auth-mock'
 
+type Sides = { agent: boolean; copilot: boolean }
+const AGENT: Sides = { agent: true, copilot: false }
+const COPILOT: Sides = { agent: false, copilot: true }
+const BOTH: Sides = { agent: true, copilot: true }
+const NEITHER: Sides = { agent: false, copilot: false }
+const CUSTOMER = PERMISSIONS.AI_CUSTOMER_MANAGE
+const TEAMMATE = PERMISSIONS.AI_TEAMMATE_MANAGE
+
+/** Current availability per stored snippet, handed to the authorizer as the real service does. */
+const stored: Record<string, Sides> = {
+  assistant_snippet_1: COPILOT,
+  assistant_snippet_agent: AGENT,
+  assistant_snippet_both: BOTH,
+  assistant_snippet_neither: NEITHER,
+}
+const writes: string[] = []
+
 beforeEach(() => {
   vi.clearAllMocks()
-  hoisted.requireAuth.mockResolvedValue(
-    dashboardAuth([PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE])
-  )
+  writes.length = 0
+  hoisted.requireAuth.mockResolvedValue(dashboardAuth([CUSTOMER, TEAMMATE]))
   hoisted.listSnippets.mockResolvedValue([])
+  hoisted.createSnippet.mockImplementation(async (input: { availability: Sides }) => {
+    writes.push(`create ${JSON.stringify(input.availability)}`)
+    return { id: 'assistant_snippet_new' }
+  })
+  hoisted.updateSnippet.mockImplementation(
+    async (id: string, _patch: unknown, authorize?: (current: Sides) => void) => {
+      authorize?.(stored[id])
+      writes.push(`update ${id}`)
+      return { id }
+    }
+  )
+  hoisted.deleteSnippet.mockImplementation(
+    async (id: string, authorize?: (current: Sides) => void) => {
+      authorize?.(stored[id])
+      writes.push(`delete ${id}`)
+    }
+  )
 })
 
 describe('permission gates', () => {
-  it('every fn opens to either AI permission and refuses everyone else', async () => {
-    hoisted.createSnippet.mockResolvedValue({ id: 'assistant_snippet_1' })
-    hoisted.updateSnippet.mockResolvedValue({ id: 'assistant_snippet_1' })
-    hoisted.deleteSnippet.mockResolvedValue(undefined)
-    const calls = [
-      () => listSnippetsFn(),
-      () =>
-        createSnippetFn({
-          data: { title: 'Refund window', content: 'Refunds within 30 days.' },
-        }),
-      () => updateSnippetFn({ data: { id: 'assistant_snippet_1', enabled: false } }),
-      () => deleteSnippetFn({ data: { id: 'assistant_snippet_1' } }),
-    ]
-    for (const held of [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE]) {
+  it('listing opens to either AI permission and refuses everyone else', async () => {
+    for (const held of [CUSTOMER, TEAMMATE]) {
       hoisted.requireAuth.mockResolvedValue(dashboardAuth([held]))
-      for (const call of calls) await expect(call()).resolves.toBeDefined()
+      await expect(listSnippetsFn()).resolves.toBeDefined()
     }
     hoisted.requireAuth.mockResolvedValue(dashboardAuth([PERMISSIONS.TAG_MANAGE]))
-    for (const call of calls) await expect(call()).rejects.toThrow('Access denied')
+    await expect(listSnippetsFn()).rejects.toThrow('Access denied')
+    await expect(
+      updateSnippetFn({ data: { id: 'assistant_snippet_neither', enabled: false } })
+    ).rejects.toThrow('Access denied')
+    await expect(deleteSnippetFn({ data: { id: 'assistant_snippet_neither' } })).rejects.toThrow(
+      'Access denied'
+    )
+    expect(writes).toEqual([])
+  })
+
+  it('only a customer AI manager can put a snippet in front of customers', async () => {
+    const create = (availability: Sides) =>
+      createSnippetFn({ data: { title: 'T', content: 'C', availability } })
+    hoisted.requireAuth.mockResolvedValue(dashboardAuth([TEAMMATE]))
+    await expect(create(AGENT)).rejects.toThrow('Access denied')
+    await expect(create(BOTH)).rejects.toThrow('Access denied')
+    await expect(
+      updateSnippetFn({ data: { id: 'assistant_snippet_1', availability: BOTH } })
+    ).rejects.toThrow('Access denied')
+    expect(writes).toEqual([])
+    await expect(create(COPILOT)).resolves.toBeDefined()
+    await expect(create(NEITHER)).resolves.toBeDefined()
+  })
+
+  it('refuses a Copilot-only manager saving an Agent Q&A from the inbox Improve answer', async () => {
+    hoisted.requireAuth.mockResolvedValue(dashboardAuth([TEAMMATE]))
+    // New from the reply, Agent on.
+    await expect(
+      createSnippetFn({
+        data: { title: 'How long do refunds take?', content: 'Ten days.', availability: AGENT },
+      })
+    ).rejects.toThrow('Access denied')
+    // Update of the Agent Q&A the reply cited.
+    await expect(
+      updateSnippetFn({ data: { id: 'assistant_snippet_agent', content: 'Ten days.' } })
+    ).rejects.toThrow('Access denied')
+    expect(writes).toEqual([])
+  })
+
+  it('a one-permission manager cannot change or delete a snippet the other side uses', async () => {
+    hoisted.requireAuth.mockResolvedValue(dashboardAuth([TEAMMATE]))
+    for (const id of ['assistant_snippet_agent', 'assistant_snippet_both']) {
+      await expect(updateSnippetFn({ data: { id, content: 'Changed' } })).rejects.toThrow(
+        'Access denied'
+      )
+      await expect(updateSnippetFn({ data: { id, availability: COPILOT } })).rejects.toThrow(
+        'Access denied'
+      )
+      await expect(deleteSnippetFn({ data: { id } })).rejects.toThrow('Access denied')
+    }
+    hoisted.requireAuth.mockResolvedValue(dashboardAuth([CUSTOMER]))
+    for (const id of ['assistant_snippet_1', 'assistant_snippet_both']) {
+      await expect(updateSnippetFn({ data: { id, enabled: false } })).rejects.toThrow(
+        'Access denied'
+      )
+      await expect(deleteSnippetFn({ data: { id } })).rejects.toThrow('Access denied')
+    }
+    expect(writes).toEqual([])
+
+    // Each keeps their own side.
+    await expect(
+      updateSnippetFn({ data: { id: 'assistant_snippet_agent', content: 'Changed' } })
+    ).resolves.toBeDefined()
+    hoisted.requireAuth.mockResolvedValue(dashboardAuth([TEAMMATE]))
+    await expect(deleteSnippetFn({ data: { id: 'assistant_snippet_1' } })).resolves.toBeDefined()
+  })
+
+  it('a new snippet with no availability goes to every assistant the creator manages', async () => {
+    const cases: Array<[PermissionKey[], Sides]> = [
+      [[CUSTOMER, TEAMMATE], BOTH],
+      [[CUSTOMER], AGENT],
+      [[TEAMMATE], COPILOT],
+    ]
+    for (const [held, expected] of cases) {
+      hoisted.requireAuth.mockResolvedValue(dashboardAuth(held))
+      await createSnippetFn({ data: { title: 'T', content: 'C' } })
+      expect(hoisted.createSnippet).toHaveBeenLastCalledWith(
+        expect.objectContaining({ availability: expected })
+      )
+    }
   })
 
   it('propagates an auth rejection without touching the domain layer', async () => {
@@ -113,10 +213,10 @@ describe('createSnippetFn', () => {
     expect(hoisted.createSnippet).not.toHaveBeenCalled()
   })
 
-  it('rejects an unknown audience at the boundary', async () => {
+  it('rejects a malformed availability at the boundary', async () => {
     await expect(
       createSnippetFn({
-        data: { title: 'Title', content: 'Body.', audience: 'super-secret' } as never,
+        data: { title: 'Title', content: 'Body.', availability: { agent: 'yes' } } as never,
       })
     ).rejects.toThrow()
     expect(hoisted.createSnippet).not.toHaveBeenCalled()
@@ -125,13 +225,13 @@ describe('createSnippetFn', () => {
   it('passes a valid snippet through with the caller as creator', async () => {
     hoisted.createSnippet.mockResolvedValue({ id: 'assistant_snippet_1' })
     const result = await createSnippetFn({
-      data: { title: 'Refund window', content: 'Refunds within 30 days.', audience: 'public' },
+      data: { title: 'Refund window', content: 'Refunds within 30 days.', availability: BOTH },
     })
     expect(result).toEqual({ id: 'assistant_snippet_1' })
     expect(hoisted.createSnippet).toHaveBeenCalledWith({
       title: 'Refund window',
       content: 'Refunds within 30 days.',
-      audience: 'public',
+      availability: BOTH,
       enabled: undefined,
       createdById: 'principal_admin',
     })
@@ -139,33 +239,35 @@ describe('createSnippetFn', () => {
 })
 
 describe('updateSnippetFn', () => {
-  it('rejects an unknown audience at the boundary', async () => {
+  it('rejects a malformed availability at the boundary', async () => {
     await expect(
-      updateSnippetFn({ data: { id: 'assistant_snippet_1', audience: 'super-secret' } as never })
+      updateSnippetFn({ data: { id: 'assistant_snippet_1', availability: 'public' } as never })
     ).rejects.toThrow()
     expect(hoisted.updateSnippet).not.toHaveBeenCalled()
   })
 
   it('passes a partial patch through to the domain layer', async () => {
-    hoisted.updateSnippet.mockResolvedValue({ id: 'assistant_snippet_1', enabled: false })
     const result = await updateSnippetFn({
       data: { id: 'assistant_snippet_1', enabled: false },
     })
-    expect(result).toEqual({ id: 'assistant_snippet_1', enabled: false })
-    expect(hoisted.updateSnippet).toHaveBeenCalledWith('assistant_snippet_1', {
-      title: undefined,
-      content: undefined,
-      audience: undefined,
-      enabled: false,
-    })
+    expect(result).toEqual({ id: 'assistant_snippet_1' })
+    expect(hoisted.updateSnippet).toHaveBeenCalledWith(
+      'assistant_snippet_1',
+      {
+        title: undefined,
+        content: undefined,
+        availability: undefined,
+        enabled: false,
+      },
+      expect.any(Function)
+    )
   })
 })
 
 describe('deleteSnippetFn', () => {
   it('deletes by id', async () => {
-    hoisted.deleteSnippet.mockResolvedValue(undefined)
     const result = await deleteSnippetFn({ data: { id: 'assistant_snippet_1' } })
     expect(result).toEqual({ id: 'assistant_snippet_1' })
-    expect(hoisted.deleteSnippet).toHaveBeenCalledWith('assistant_snippet_1')
+    expect(hoisted.deleteSnippet).toHaveBeenCalledWith('assistant_snippet_1', expect.any(Function))
   })
 })

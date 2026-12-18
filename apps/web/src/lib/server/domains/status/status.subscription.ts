@@ -1,29 +1,29 @@
 /**
  * Status page subscriber pipeline (Status Product Spec §5, §7 decision 1).
  * Subscribers are always principals — no raw-email store, mirroring
- * `changelog-subscription.service.ts`. Unique per principal (upsert on
- * conflict), page-wide or component-scoped.
+ * `changelog-subscription.service.ts`. A visitor without an account becomes a
+ * contact principal once they confirm their address
+ * (`status.email-subscription.ts`). One page-wide or component-scoped
+ * subscription per principal (upsert on conflict), plus any number of
+ * single-incident follows (`status_incident_subscriptions`).
  */
 import {
   db,
   eq,
   and,
-  gte,
   isNull,
-  desc,
   or,
-  ilike,
   sql,
   statusSubscriptions,
+  statusIncidentSubscriptions,
+  statusIncidents,
   principal,
   user,
+  notInArray,
+  inArray,
 } from '@/lib/server/db'
-import {
-  isTypeId,
-  type PrincipalId,
-  type StatusComponentId,
-  type StatusSubscriptionId,
-} from '@quackback/ids'
+import { realEmail } from '@/lib/shared/anonymous-email'
+import type { PrincipalId, StatusComponentId, StatusIncidentId } from '@quackback/ids'
 import { NotFoundError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
 import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service'
@@ -32,21 +32,63 @@ import type {
   StatusSubscriptionScope,
   StatusSubscriptionSource,
   StatusSubscriptionStatus,
-  StatusSubscriptionAdminRow,
-  StatusSubscriptionListResult,
-  StatusSubscriptionCounts,
   StatusSubscriptionCsvImportResult,
-  StatusSubscriptionExportRow,
 } from './status.types'
 
 const log = logger.child({ component: 'status-subscriptions' })
 
-/** Subscribe (or re-subscribe) a principal. Idempotent: clears a prior
- *  unsubscribe but always applies the new scope/componentIds/source. Only for
- *  the person's own action (self-serve); admin paths use
- *  `subscribeUnlessOptedOut`, which never overrides an opt-out. */
 /** A transaction handle, or the shared client, for the subscriber writes below. */
 type StatusDb = Pick<typeof db, 'select' | 'execute' | 'insert'>
+
+/** Lifecycle states after which an incident or maintenance takes no follows. */
+export const ENDED_INCIDENT_STATUSES = ['resolved', 'completed'] as const
+
+/**
+ * Who holds a subscriber slot: everyone with an active page or service
+ * subscription, and everyone actively following an incident that is still
+ * open. A person counts once however many of these they hold. Pass
+ * `principalId` to ask about one person.
+ */
+function slotHoldersSql(principalId?: PrincipalId) {
+  const page = db
+    .select({ principalId: statusSubscriptions.principalId })
+    .from(statusSubscriptions)
+    .where(
+      and(
+        isNull(statusSubscriptions.unsubscribedAt),
+        principalId ? eq(statusSubscriptions.principalId, principalId) : undefined
+      )
+    )
+  const follows = db
+    .select({ principalId: statusIncidentSubscriptions.principalId })
+    .from(statusIncidentSubscriptions)
+    .innerJoin(statusIncidents, eq(statusIncidents.id, statusIncidentSubscriptions.incidentId))
+    .where(
+      and(
+        isNull(statusIncidentSubscriptions.unsubscribedAt),
+        isNull(statusIncidents.deletedAt),
+        notInArray(statusIncidents.status, [...ENDED_INCIDENT_STATUSES]),
+        principalId ? eq(statusIncidentSubscriptions.principalId, principalId) : undefined
+      )
+    )
+  return sql`(${page}) UNION (${follows})`
+}
+
+/** How many people hold a subscriber slot: what the plan's subscriber cap counts. */
+export async function countStatusSubscriberSlots(exec: StatusDb = db): Promise<number> {
+  const rows = await exec.execute<{ count: number }>(
+    sql`SELECT count(*)::int AS count FROM (${slotHoldersSql()}) AS holders`
+  )
+  return Number(rows[0]?.count ?? 0)
+}
+
+/** Whether this person already holds a slot, so a new subscription of theirs takes none. */
+async function holdsSubscriberSlot(exec: StatusDb, principalId: PrincipalId): Promise<boolean> {
+  const rows = await exec.execute<{ held: boolean }>(
+    sql`SELECT EXISTS (${slotHoldersSql(principalId)}) AS held`
+  )
+  return rows[0]?.held === true
+}
 
 /**
  * The page-wide active-subscriber budget for one transaction. The transaction
@@ -60,7 +102,7 @@ interface SubscriberSlots {
 
 /** The plan's subscriber cap, read before a transaction opens: the read uses
  *  its own connection, which a transaction holding the only one would wait on. */
-async function subscriberLimit(): Promise<number | null> {
+export async function subscriberLimit(): Promise<number | null> {
   return (await getTierLimits()).maxStatusSubscribers
 }
 
@@ -70,11 +112,7 @@ async function lockSubscriberSlots(exec: StatusDb, limit: number | null): Promis
   await exec.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext('quackback:status_subscriber_slot'))`
   )
-  const [row] = await exec
-    .select({ count: sql<number>`count(*)::int` })
-    .from(statusSubscriptions)
-    .where(isNull(statusSubscriptions.unsubscribedAt))
-  return { limit, active: row?.count ?? 0 }
+  return { limit, active: await countStatusSubscriberSlots(exec) }
 }
 
 /** Takes one slot for a new active subscription, or refuses once the plan's cap is full. */
@@ -91,7 +129,18 @@ function admitNewSubscriber(slots: SubscriberSlots): void {
   slots.active += 1
 }
 
-/** Whether the person has a row at all, and whether that row is active. */
+/** Takes a slot for this person unless they already hold one (another
+ *  subscription or a follow). No cap: nothing to count or take. */
+async function admitUnlessHolding(
+  exec: StatusDb,
+  slots: SubscriberSlots,
+  principalId: PrincipalId
+): Promise<void> {
+  if (slots.limit === null) return
+  if (!(await holdsSubscriberSlot(exec, principalId))) admitNewSubscriber(slots)
+}
+
+/** Whether the person has a page or service subscription row at all, and whether it is active. */
 async function subscriptionState(
   exec: StatusDb,
   principalId: PrincipalId
@@ -104,6 +153,14 @@ async function subscriptionState(
   return { exists: row !== undefined, active: row !== undefined && row.unsubscribedAt === null }
 }
 
+/** A transaction, for the writes a caller enlists in its own. */
+export type StatusSubscriptionTx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+/** Subscribe (or re-subscribe) a principal. Idempotent: clears a prior
+ *  unsubscribe but always applies the new scope/componentIds/source. Only for
+ *  the person's own action (self-serve, or an address its owner confirmed);
+ *  admin paths use `subscribeUnlessOptedOut`, which never overrides an
+ *  opt-out. */
 export async function subscribe(
   principalId: PrincipalId,
   scope: StatusSubscriptionScope,
@@ -112,18 +169,57 @@ export async function subscribe(
 ): Promise<void> {
   log.debug({ principal_id: principalId, scope, source }, 'status subscribe')
   const limit = await subscriberLimit()
-  await db.transaction(async (tx) => {
-    const slots = await lockSubscriberSlots(tx, limit)
-    const state = await subscriptionState(tx, principalId)
-    if (!state.active) admitNewSubscriber(slots)
-    await tx
-      .insert(statusSubscriptions)
-      .values({ principalId, scope, componentIds, source, unsubscribedAt: null })
-      .onConflictDoUpdate({
-        target: statusSubscriptions.principalId,
-        set: { scope, componentIds, unsubscribedAt: null },
-      })
-  })
+  await db.transaction((tx) =>
+    writeSubscription(tx, limit, principalId, scope, componentIds, source)
+  )
+}
+
+/**
+ * `subscribe`, inside the caller's transaction. `limit` is the plan's cap,
+ * read with `subscriberLimit()` before the transaction opened.
+ */
+export async function writeSubscription(
+  tx: StatusSubscriptionTx,
+  limit: number | null,
+  principalId: PrincipalId,
+  scope: StatusSubscriptionScope,
+  componentIds: StatusComponentId[],
+  source: StatusSubscriptionSource
+): Promise<void> {
+  const slots = await lockSubscriberSlots(tx, limit)
+  await admitUnlessHolding(tx, slots, principalId)
+  await tx
+    .insert(statusSubscriptions)
+    .values({ principalId, scope, componentIds, source, unsubscribedAt: null })
+    .onConflictDoUpdate({
+      target: statusSubscriptions.principalId,
+      set: { scope, componentIds, unsubscribedAt: null, updatedAt: new Date() },
+    })
+}
+
+/**
+ * Follow one incident's updates, inside the caller's transaction (the
+ * person's own action, like `subscribe`): clears a prior unsubscribe of the
+ * same follow. Takes a subscriber slot unless the person already holds one.
+ * `limit` is the plan's cap, read before the transaction opened.
+ */
+export async function writeIncidentFollow(
+  tx: StatusSubscriptionTx,
+  limit: number | null,
+  principalId: PrincipalId,
+  incidentId: StatusIncidentId,
+  source: StatusSubscriptionSource
+): Promise<void> {
+  log.debug({ principal_id: principalId, incident_id: incidentId, source }, 'status follow')
+  const slots = await lockSubscriberSlots(tx, limit)
+  await admitUnlessHolding(tx, slots, principalId)
+  await tx
+    .insert(statusIncidentSubscriptions)
+    .values({ principalId, incidentId, source, unsubscribedAt: null })
+    .onConflictDoUpdate({
+      target: [statusIncidentSubscriptions.principalId, statusIncidentSubscriptions.incidentId],
+      set: { unsubscribedAt: null, updatedAt: new Date() },
+    })
 }
 
 /** Admin-side subscribe (manual add, CSV import), page-wide. Someone who
@@ -138,7 +234,7 @@ async function subscribeUnlessOptedOut(
   slots: SubscriberSlots
 ): Promise<boolean> {
   const state = await subscriptionState(exec, principalId)
-  if (!state.exists) admitNewSubscriber(slots)
+  if (!state.exists) await admitUnlessHolding(exec, slots, principalId)
   const rows = await exec
     .insert(statusSubscriptions)
     .values({ principalId, scope: 'page', componentIds: [], source, unsubscribedAt: null })
@@ -151,13 +247,61 @@ async function subscribeUnlessOptedOut(
   return rows.length > 0
 }
 
-/** Soft opt-out — keeps the row (and its `source` provenance) for audit. */
+/** Soft opt-out from every status email: the page or service subscription
+ *  and every incident follow. Keeps the rows (and their `source` provenance)
+ *  for audit. An address can be held by both an account and a contact (an
+ *  email subscriber who later signed up), and an unsubscribe link speaks for
+ *  the address, so every principal holding it is opted out. */
 export async function unsubscribe(principalId: PrincipalId): Promise<void> {
   log.debug({ principal_id: principalId }, 'status unsubscribe')
-  await db
-    .update(statusSubscriptions)
-    .set({ unsubscribedAt: new Date() })
-    .where(eq(statusSubscriptions.principalId, principalId))
+  const now = new Date()
+  await db.transaction(async (tx) => {
+    const holders = await principalsSharingAddress(tx, principalId)
+    await tx
+      .update(statusSubscriptions)
+      .set({ unsubscribedAt: now, updatedAt: now })
+      .where(
+        and(
+          inArray(statusSubscriptions.principalId, holders),
+          isNull(statusSubscriptions.unsubscribedAt)
+        )
+      )
+    await tx
+      .update(statusIncidentSubscriptions)
+      .set({ unsubscribedAt: now, updatedAt: now })
+      .where(
+        and(
+          inArray(statusIncidentSubscriptions.principalId, holders),
+          isNull(statusIncidentSubscriptions.unsubscribedAt)
+        )
+      )
+  })
+}
+
+/** This principal, plus the account or contacts reached at the same address. */
+async function principalsSharingAddress(
+  tx: StatusSubscriptionTx,
+  principalId: PrincipalId
+): Promise<PrincipalId[]> {
+  const [self] = await tx
+    .select({ email: user.email, contactEmail: principal.contactEmail })
+    .from(principal)
+    .leftJoin(user, eq(principal.userId, user.id))
+    .where(eq(principal.id, principalId))
+    .limit(1)
+  const address = (realEmail(self?.email) ?? self?.contactEmail)?.toLowerCase()
+  if (!address) return [principalId]
+  const others = await tx
+    .select({ id: principal.id })
+    .from(principal)
+    .leftJoin(user, eq(principal.userId, user.id))
+    .where(
+      or(
+        sql`lower(${user.email}) = ${address}`,
+        and(isNull(principal.userId), sql`lower(${principal.contactEmail}) = ${address}`)
+      )
+    )
+  return [...new Set([principalId, ...others.map((o) => o.id)])]
 }
 
 /** Clears a prior unsubscribe and updates scope/componentIds; a no-op create
@@ -195,82 +339,6 @@ export async function getMySubscription(
     source: row.source,
     unsubscribedAt: row.unsubscribedAt,
   }
-}
-
-export async function listStatusSubscriptions(params: {
-  cursor?: string
-  limit?: number
-  search?: string
-}): Promise<StatusSubscriptionListResult> {
-  const { cursor, limit = 20, search } = params
-  const conditions = []
-
-  // Keyset on (created_at, id): one import inserts every row in one
-  // transaction, so they share a created_at, and paging on created_at alone
-  // skipped the rest of them after the first page. Compared in SQL, at the
-  // column's own (microsecond) precision, which a JS Date would round off.
-  if (cursor && isTypeId(cursor, 'status_sub')) {
-    const cursorRow = db
-      .select({ createdAt: statusSubscriptions.createdAt, id: statusSubscriptions.id })
-      .from(statusSubscriptions)
-      .where(eq(statusSubscriptions.id, cursor as StatusSubscriptionId))
-    conditions.push(
-      sql`(${statusSubscriptions.createdAt}, ${statusSubscriptions.id}) < (${cursorRow})`
-    )
-  }
-
-  const term = search?.trim()
-  if (term) {
-    const pattern = `%${term}%`
-    conditions.push(or(ilike(user.email, pattern), ilike(principal.displayName, pattern)))
-  }
-
-  const rows = await db
-    .select({
-      id: statusSubscriptions.id,
-      principalId: statusSubscriptions.principalId,
-      scope: statusSubscriptions.scope,
-      componentIds: statusSubscriptions.componentIds,
-      source: statusSubscriptions.source,
-      unsubscribedAt: statusSubscriptions.unsubscribedAt,
-      createdAt: statusSubscriptions.createdAt,
-      displayName: principal.displayName,
-      email: user.email,
-    })
-    .from(statusSubscriptions)
-    .innerJoin(principal, eq(statusSubscriptions.principalId, principal.id))
-    .leftJoin(user, eq(principal.userId, user.id))
-    .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(desc(statusSubscriptions.createdAt), desc(statusSubscriptions.id))
-    .limit(limit + 1)
-
-  const hasMore = rows.length > limit
-  const items = hasMore ? rows.slice(0, limit) : rows
-
-  const result: StatusSubscriptionAdminRow[] = items.map((r) => ({
-    id: r.id,
-    principalId: r.principalId,
-    displayName: r.displayName,
-    email: r.email,
-    scope: r.scope,
-    componentIds: r.componentIds as StatusComponentId[],
-    source: r.source,
-    unsubscribedAt: r.unsubscribedAt,
-    createdAt: r.createdAt,
-  }))
-
-  return {
-    items: result,
-    nextCursor: hasMore && items.length > 0 ? items[items.length - 1].id : null,
-    hasMore,
-  }
-}
-
-export async function getStatusSubscriptionCounts(): Promise<StatusSubscriptionCounts> {
-  const rows = await db.query.statusSubscriptions.findMany({ columns: { unsubscribedAt: true } })
-  const total = rows.length
-  const active = rows.filter((r) => r.unsubscribedAt === null).length
-  return { total, active, unsubscribed: total - active }
 }
 
 /** Admin "add a subscriber" by a single email. Matches an EXISTING account
@@ -348,140 +416,33 @@ export async function importStatusSubscribersFromEmails(
 }
 
 /** Admin "remove" on one subscriber from the list. Sets the same opt-out
- *  `unsubscribe` sets and keeps the row, so the person's history and their own
+ *  `unsubscribe` sets (their page or service subscription and every incident
+ *  follow) and keeps the rows, so the person's history and their own
  *  re-subscribe path are unchanged. Someone already opted out is left alone
  *  (their original opt-out time stays), and reports `{ removed: false }`. */
 export async function removeStatusSubscriberByAdmin(
   principalId: PrincipalId
 ): Promise<{ removed: boolean }> {
   const state = await subscriptionState(db, principalId)
-  if (!state.active) return { removed: false }
+  const [follow] = await db
+    .select({ id: statusIncidentSubscriptions.id })
+    .from(statusIncidentSubscriptions)
+    .where(
+      and(
+        eq(statusIncidentSubscriptions.principalId, principalId),
+        isNull(statusIncidentSubscriptions.unsubscribedAt)
+      )
+    )
+    .limit(1)
+  if (!state.active && !follow) return { removed: false }
   await unsubscribe(principalId)
   log.info({ principal_id: principalId }, 'status subscriber removed by admin')
   return { removed: true }
 }
 
-/** Full unpaginated subscriber set for the admin CSV export — the same
- *  principal + user join the list read uses, minus the cursor/limit window. */
-export async function listAllStatusSubscribersForExport(): Promise<StatusSubscriptionExportRow[]> {
-  const rows = await db
-    .select({
-      scope: statusSubscriptions.scope,
-      componentIds: statusSubscriptions.componentIds,
-      source: statusSubscriptions.source,
-      unsubscribedAt: statusSubscriptions.unsubscribedAt,
-      createdAt: statusSubscriptions.createdAt,
-      displayName: principal.displayName,
-      email: user.email,
-    })
-    .from(statusSubscriptions)
-    .innerJoin(principal, eq(statusSubscriptions.principalId, principal.id))
-    .leftJoin(user, eq(principal.userId, user.id))
-    .orderBy(desc(statusSubscriptions.createdAt))
-
-  return rows.map((r) => ({
-    displayName: r.displayName,
-    email: r.email,
-    scope: r.scope,
-    componentCount: (r.componentIds as StatusComponentId[]).length,
-    source: r.source,
-    createdAt: r.createdAt,
-    unsubscribedAt: r.unsubscribedAt,
-  }))
-}
-
-/** Still-active subscriptions created since `date` (the overview's weekly delta). */
-export async function countStatusSubscriptionsSince(date: Date): Promise<number> {
-  const [row] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(statusSubscriptions)
-    .where(
-      and(gte(statusSubscriptions.createdAt, date), isNull(statusSubscriptions.unsubscribedAt))
-    )
-  return row?.count ?? 0
-}
-
-/** Count-only variant of `getActiveSubscribersForComponents` — same pool,
- *  without materializing every principal id (the editor's "emailed ~N"
- *  marker only needs the number). */
-export async function countActiveSubscribersForComponents(
-  affectedComponentIds: StatusComponentId[]
-): Promise<number> {
-  const scopeFilter =
-    affectedComponentIds.length === 0
-      ? eq(statusSubscriptions.scope, 'page')
-      : or(
-          eq(statusSubscriptions.scope, 'page'),
-          and(
-            eq(statusSubscriptions.scope, 'components'),
-            sql`
-              EXISTS (
-                SELECT 1 FROM jsonb_array_elements_text(${statusSubscriptions.componentIds}) cid
-                WHERE cid = ANY(ARRAY[${sql.join(
-                  affectedComponentIds.map((id) => sql`${id}`),
-                  sql`, `
-                )}]::text[])
-              )
-            `
-          )
-        )
-
-  const [row] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(statusSubscriptions)
-    .where(and(isNull(statusSubscriptions.unsubscribedAt), scopeFilter))
-  return row?.count ?? 0
-}
-
-/** Principals actively subscribed to the whole page or to at least one of
- *  `affectedComponentIds` — the base pool events/targets.ts's
- *  `getStatusSubscriberTargets` should further gate by audience visibility. */
-export async function getActiveSubscribersForComponents(
-  affectedComponentIds: StatusComponentId[]
-): Promise<PrincipalId[]> {
-  const rows = await getActiveSubscriptionsForComponents(affectedComponentIds)
-  return rows.map((r) => r.principalId)
-}
-
-/** The active subscriptions an incident affecting these components reaches,
- *  with what each one follows: the whole page, or the components it chose. */
-export async function getActiveSubscriptionsForComponents(
-  affectedComponentIds: StatusComponentId[]
-): Promise<
-  Array<{ principalId: PrincipalId; scope: StatusSubscriptionScope; componentIds: string[] }>
-> {
-  const columns = {
-    principalId: statusSubscriptions.principalId,
-    scope: statusSubscriptions.scope,
-    componentIds: statusSubscriptions.componentIds,
-  }
-  if (affectedComponentIds.length === 0) {
-    return db
-      .select(columns)
-      .from(statusSubscriptions)
-      .where(and(isNull(statusSubscriptions.unsubscribedAt), eq(statusSubscriptions.scope, 'page')))
-  }
-
-  const componentOverlap = sql`
-    EXISTS (
-      SELECT 1 FROM jsonb_array_elements_text(${statusSubscriptions.componentIds}) cid
-      WHERE cid = ANY(ARRAY[${sql.join(
-        affectedComponentIds.map((id) => sql`${id}`),
-        sql`, `
-      )}]::text[])
-    )
-  `
-
-  return db
-    .select(columns)
-    .from(statusSubscriptions)
-    .where(
-      and(
-        isNull(statusSubscriptions.unsubscribedAt),
-        or(
-          eq(statusSubscriptions.scope, 'page'),
-          and(eq(statusSubscriptions.scope, 'components'), componentOverlap)
-        )
-      )
-    )
-}
+export {
+  countActiveSubscribersForComponents,
+  getActiveSubscribersForComponents,
+  getActiveSubscriptionsForComponents,
+  type ActiveStatusSubscription,
+} from './status.subscription-reach'

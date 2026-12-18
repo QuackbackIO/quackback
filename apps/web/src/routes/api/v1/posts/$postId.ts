@@ -19,6 +19,9 @@ import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import type { PostId, PostStatusId, PostTagId, PrincipalId } from '@quackback/ids'
 import type { MergedPostSummary } from '@/lib/server/domains/posts/post.types'
 import { readJsonBody } from '@/lib/server/domains/api/request'
+import { apiCommentAuthor } from '@/lib/server/domains/api/comment-author'
+import { ownerAttachmentsForApi } from '@/lib/server/domains/files/files.links'
+import { writeAttachmentsSchema } from '../-write-validation'
 
 // Input validation schema
 const updatePostSchema = z.object({
@@ -27,12 +30,17 @@ const updatePostSchema = z.object({
   statusId: z.string().optional(),
   tagIds: z.array(z.string()).optional(),
   ownerPrincipalId: z.string().nullable().optional(),
+  comment: z.string().trim().min(1).max(5000).optional(),
+  notifySubscribers: z.boolean().optional(),
+  attachments: writeAttachmentsSchema.optional(),
 })
 
 /** Every granular permission a posts PATCH body implies; the caller must hold all of them. */
 function permissionsForPostPatch(body: z.infer<typeof updatePostSchema>): PermissionKey[] {
   const perms: PermissionKey[] = []
-  if (body.title !== undefined || body.content !== undefined) perms.push(PERMISSIONS.POST_EDIT)
+  // A post's files are part of what it says: the content-edit gate.
+  if (body.title !== undefined || body.content !== undefined || body.attachments !== undefined)
+    perms.push(PERMISSIONS.POST_EDIT)
   if (body.statusId !== undefined) perms.push(PERMISSIONS.POST_SET_STATUS)
   if (body.tagIds !== undefined) perms.push(PERMISSIONS.POST_SET_TAGS)
   if (body.ownerPrincipalId !== undefined) perms.push(PERMISSIONS.POST_SET_OWNER)
@@ -92,6 +100,7 @@ export const Route = createFileRoute('/api/v1/posts/$postId')({
             canonicalPostId: post.canonicalPostId ?? null,
             mergedAt: post.mergedAt?.toISOString() ?? null,
             isCommentsLocked: post.isCommentsLocked,
+            attachments: ownerAttachmentsForApi({ postId: post.id }, post.attachments),
             eta: post.eta ? new Date(post.eta).toISOString() : null,
             mergedPosts: mergedPosts.map((mp: MergedPostSummary) => ({
               id: mp.id,
@@ -139,6 +148,10 @@ export const Route = createFileRoute('/api/v1/posts/$postId')({
             return badRequestResponse('The request body has no field to update')
           }
 
+          if (parsed.data.comment !== undefined && parsed.data.statusId === undefined) {
+            return badRequestResponse('A comment is posted with a status change: send statusId')
+          }
+
           const statusId = parseOptionalTypeId<PostStatusId>(
             parsed.data.statusId,
             'post_status',
@@ -148,23 +161,60 @@ export const Route = createFileRoute('/api/v1/posts/$postId')({
             parsed.data.tagIds !== undefined
               ? parseTypeIdArray<PostTagId>(parsed.data.tagIds, 'post_tag', 'tag IDs')
               : undefined
+          // null clears the owner; a field left out leaves the owner alone.
+          const ownerPrincipalId =
+            parsed.data.ownerPrincipalId === null
+              ? null
+              : parseOptionalTypeId<PrincipalId>(
+                  parsed.data.ownerPrincipalId,
+                  'principal',
+                  'owner principal ID'
+                )
 
-          const { updatePost } = await import('@/lib/server/domains/posts/post.service')
+          const postService = await import('@/lib/server/domains/posts/post.service')
+          const { updatePost, assertPostUpdateValid } = postService
+          const actor = { principalId: auth.principalId, displayName: auth.apiKey.name }
+          const update = {
+            title: parsed.data.title,
+            content: parsed.data.content,
+            statusId,
+            tagIds,
+            ownerPrincipalId,
+          }
 
-          const result = await updatePost(
-            postId,
-            {
-              title: parsed.data.title,
-              content: parsed.data.content,
-              statusId,
-              tagIds,
-              ownerPrincipalId: parsed.data.ownerPrincipalId as PrincipalId | null | undefined,
-            },
-            {
-              principalId: auth.principalId,
-              displayName: auth.apiKey.name,
-            }
-          )
+          // A status change with a comment posts the comment as the caller and
+          // moves the status with it (one email to followers, carrying both).
+          const comment = parsed.data.comment
+          const attachments = parsed.data.attachments
+          // Files count as a field to check: a file that cannot be attached
+          // refuses the request before the comment is posted and emailed.
+          // The key takes files, whoever the post is written for. A team key may
+          // use any staged file, as a teammate's reply may.
+          const sender = { principalId: auth.principalId, canAttachAnyFile: true }
+          if ((statusId && comment) || attachments || update.content !== undefined) {
+            await assertPostUpdateValid(postId, update, sender)
+          }
+          const note =
+            statusId && comment
+              ? { content: comment, ...(await apiCommentAuthor(auth)) }
+              : undefined
+          const otherFields =
+            update.title !== undefined ||
+            update.content !== undefined ||
+            tagIds !== undefined ||
+            ownerPrincipalId !== undefined ||
+            attachments !== undefined
+          const notifySubscribers = parsed.data.notifySubscribers
+          const result =
+            statusId && note && !otherFields
+              ? await (
+                  await import('@/lib/server/domains/posts/post.status')
+                ).changeStatus(postId, statusId, actor, { notifySubscribers, comment: note })
+              : await updatePost(postId, { ...update, attachments }, actor, {
+                  notifySubscribers,
+                  attachmentSender: sender,
+                  statusComment: note,
+                })
 
           return successResponse({
             id: result.id,
@@ -175,6 +225,7 @@ export const Route = createFileRoute('/api/v1/posts/$postId')({
             boardId: result.boardId,
             statusId: result.statusId,
             ownerPrincipalId: result.ownerPrincipalId,
+            attachments: ownerAttachmentsForApi({ postId: result.id }, result.attachments),
             createdAt: result.createdAt.toISOString(),
             updatedAt: result.updatedAt.toISOString(),
           })

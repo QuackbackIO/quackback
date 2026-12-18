@@ -30,7 +30,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose'
 import { supportEnv } from '../env'
-import { ensureSinkCertificate } from './tls'
+import { ensureStandInCertificates } from './tls'
 
 export interface FakeOidcScript {
   /** Claims for the signed-in person (ID token and userinfo). `sub` and `email` at least. */
@@ -93,7 +93,7 @@ function defaultClaims(tenant: string): Record<string, unknown> {
 
 if (import.meta.main) {
   const env = supportEnv()
-  ensureSinkCertificate(env.sinkCertPath, env.sinkKeyPath)
+  ensureStandInCertificates(env)
   const origin = env.oidcFakeOrigin
 
   const { privateKey, publicKey } = await generateKeyPair('RS256', { extractable: true })

@@ -6,6 +6,10 @@ import {
   type Editor,
   type JSONContent,
 } from '@tiptap/react'
+import type { IntlShape } from 'react-intl'
+import { useMediaInserts } from './use-media-inserts'
+import { createMediaPasteTargets } from './media-paste-targets'
+import { ENGLISH_INTL, useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { BubbleMenu, type BubbleMenuProps } from '@tiptap/react/menus'
 import { redoDepth, undoDepth } from '@tiptap/pm/history'
 import StarterKit from '@tiptap/starter-kit'
@@ -115,6 +119,89 @@ import { ScrollArea } from './scroll-area'
 // Extension builder (exported for testing)
 // ============================================================================
 
+/** The editor's own words (its toolbars, menus and notices), in `ui.editor.`. */
+const M = {
+  text: { id: 'ui.editor.text', defaultMessage: 'Text' },
+  textHint: { id: 'ui.editor.textHint', defaultMessage: 'Plain paragraph text' },
+  heading1: { id: 'ui.editor.heading1', defaultMessage: 'Heading 1' },
+  heading1Hint: { id: 'ui.editor.heading1Hint', defaultMessage: 'Large section heading' },
+  heading2: { id: 'ui.editor.heading2', defaultMessage: 'Heading 2' },
+  heading2Hint: { id: 'ui.editor.heading2Hint', defaultMessage: 'Medium section heading' },
+  heading3: { id: 'ui.editor.heading3', defaultMessage: 'Heading 3' },
+  heading3Hint: { id: 'ui.editor.heading3Hint', defaultMessage: 'Small section heading' },
+  bulletList: { id: 'ui.editor.bulletList', defaultMessage: 'Bullet List' },
+  bulletListHint: { id: 'ui.editor.bulletListHint', defaultMessage: 'Unordered list' },
+  numberedList: { id: 'ui.editor.numberedList', defaultMessage: 'Numbered List' },
+  numberedListHint: { id: 'ui.editor.numberedListHint', defaultMessage: 'Ordered list' },
+  checklist: { id: 'ui.editor.checklist', defaultMessage: 'Checklist' },
+  checklistHint: { id: 'ui.editor.checklistHint', defaultMessage: 'Task list with checkboxes' },
+  quote: { id: 'ui.editor.quote', defaultMessage: 'Quote' },
+  quoteHint: { id: 'ui.editor.quoteHint', defaultMessage: 'Blockquote for citations' },
+  divider: { id: 'ui.editor.divider', defaultMessage: 'Divider' },
+  dividerHint: { id: 'ui.editor.dividerHint', defaultMessage: 'Horizontal line separator' },
+  codeBlock: { id: 'ui.editor.codeBlock', defaultMessage: 'Code Block' },
+  codeBlockHint: { id: 'ui.editor.codeBlockHint', defaultMessage: 'Syntax highlighted code' },
+  image: { id: 'ui.editor.image', defaultMessage: 'Image' },
+  imageHint: { id: 'ui.editor.imageHint', defaultMessage: 'Upload an image' },
+  video: { id: 'ui.editor.video', defaultMessage: 'Video' },
+  videoHint: {
+    id: 'ui.editor.videoHint',
+    defaultMessage: 'Upload an MP4, WebM, MOV, or M4V video',
+  },
+  table: { id: 'ui.editor.table', defaultMessage: 'Table' },
+  tableHint: { id: 'ui.editor.tableHint', defaultMessage: 'Insert a table' },
+  youtube: { id: 'ui.editor.youtube', defaultMessage: 'YouTube' },
+  youtubeHint: { id: 'ui.editor.youtubeHint', defaultMessage: 'Embed a YouTube video' },
+  youtubePrompt: { id: 'ui.editor.youtubePrompt', defaultMessage: 'Paste YouTube video URL:' },
+  groupLists: { id: 'ui.editor.groupLists', defaultMessage: 'Lists' },
+  groupBlocks: { id: 'ui.editor.groupBlocks', defaultMessage: 'Blocks' },
+  groupAdvanced: { id: 'ui.editor.groupAdvanced', defaultMessage: 'Advanced' },
+  noCommands: { id: 'ui.editor.noCommands', defaultMessage: 'No matching commands' },
+  imageUploadFailed: {
+    id: 'ui.editor.imageUploadFailed',
+    defaultMessage: "Couldn't upload image. Try again.",
+  },
+  videoUploadFailed: {
+    id: 'ui.editor.videoUploadFailed',
+    defaultMessage: "Couldn't upload video. Try again.",
+  },
+  viewImage: { id: 'ui.editor.viewImage', defaultMessage: 'View image' },
+  download: { id: 'ui.editor.download', defaultMessage: 'Download' },
+  copyToClipboard: { id: 'ui.editor.copyToClipboard', defaultMessage: 'Copy to clipboard' },
+  copyLink: { id: 'ui.editor.copyLink', defaultMessage: 'Copy link' },
+  delete: { id: 'ui.editor.delete', defaultMessage: 'Delete' },
+  boldShortcut: { id: 'ui.editor.boldShortcut', defaultMessage: 'Bold (Cmd+B)' },
+  italicShortcut: { id: 'ui.editor.italicShortcut', defaultMessage: 'Italic (Cmd+I)' },
+  underlineShortcut: { id: 'ui.editor.underlineShortcut', defaultMessage: 'Underline (Cmd+U)' },
+  strikeShortcut: { id: 'ui.editor.strikeShortcut', defaultMessage: 'Strikethrough (Cmd+Shift+S)' },
+  inlineCodeShortcut: { id: 'ui.editor.inlineCodeShortcut', defaultMessage: 'Inline Code (Cmd+E)' },
+  insertLink: { id: 'ui.editor.insertLink', defaultMessage: 'Insert Link' },
+  updateLink: { id: 'ui.editor.updateLink', defaultMessage: 'Update' },
+  addLink: { id: 'ui.editor.addLink', defaultMessage: 'Add' },
+  removeLink: { id: 'ui.editor.removeLink', defaultMessage: 'Remove link' },
+  addRowAbove: { id: 'ui.editor.addRowAbove', defaultMessage: 'Add row above' },
+  addRowBelow: { id: 'ui.editor.addRowBelow', defaultMessage: 'Add row below' },
+  addColumnLeft: { id: 'ui.editor.addColumnLeft', defaultMessage: 'Add column left' },
+  addColumnRight: { id: 'ui.editor.addColumnRight', defaultMessage: 'Add column right' },
+  deleteRow: { id: 'ui.editor.deleteRow', defaultMessage: 'Delete row' },
+  deleteColumn: { id: 'ui.editor.deleteColumn', defaultMessage: 'Delete column' },
+  deleteTable: { id: 'ui.editor.deleteTable', defaultMessage: 'Delete table' },
+  imageOptions: { id: 'ui.editor.imageOptions', defaultMessage: 'Image options' },
+  viewImageAria: { id: 'ui.editor.viewImageAria', defaultMessage: 'View image in new tab' },
+  downloadAria: { id: 'ui.editor.downloadAria', defaultMessage: 'Download image' },
+  copyAria: { id: 'ui.editor.copyAria', defaultMessage: 'Copy image to clipboard' },
+  copyLinkAria: { id: 'ui.editor.copyLinkAria', defaultMessage: 'Copy image link' },
+  deleteAria: { id: 'ui.editor.deleteAria', defaultMessage: 'Delete image' },
+  bold: { id: 'ui.editor.bold', defaultMessage: 'Bold' },
+  italic: { id: 'ui.editor.italic', defaultMessage: 'Italic' },
+  orderedList: { id: 'ui.editor.orderedList', defaultMessage: 'Ordered List' },
+  insertImage: { id: 'ui.editor.insertImage', defaultMessage: 'Insert Image' },
+  insertVideo: { id: 'ui.editor.insertVideo', defaultMessage: 'Insert Video' },
+  undo: { id: 'ui.editor.undo', defaultMessage: 'Undo' },
+  redo: { id: 'ui.editor.redo', defaultMessage: 'Redo' },
+  placeholder: { id: 'ui.editor.placeholder', defaultMessage: 'Write something...' },
+} as const
+
 /**
  * Build the TipTap extension list for a given feature set.
  * Extracted as a pure function so it can be memoized with useMemo
@@ -128,13 +215,17 @@ export function buildExtensions(
     placeholder: string
     onImageUpload?: (file: File) => Promise<string>
     onVideoUpload?: (file: File) => Promise<string>
+    startMediaInsert?: () => () => void
     /** When set, Enter submits (chat-send) instead of splitting the block. */
     onSubmit?: () => void
     /** Replaces the default `@` extension (see `RichTextEditorProps.mentionItem`). */
     mentionExtension?: typeof MentionExtension
+    /** Words the slash menu and its upload notices; English when omitted. */
+    intl?: IntlShape
   }
 ) {
   const { placeholder, onImageUpload, onVideoUpload, onSubmit, mentionExtension } = options
+  const intl = options.intl ?? ENGLISH_INTL
   return [
     StarterKit.configure({
       heading: features.headings ? { levels: [1, 2, 3] } : false,
@@ -226,7 +317,7 @@ export function buildExtensions(
           TableRow,
           TableHeader.configure({
             HTMLAttributes: {
-              class: 'border border-border bg-muted/50 p-2 text-left font-semibold',
+              class: 'border border-border bg-muted/50 p-2 text-start font-semibold',
             },
           }),
           TableCell.configure({
@@ -249,7 +340,15 @@ export function buildExtensions(
         ]
       : []),
     ...(features.slashMenu !== false
-      ? [createSlashCommands(features, onImageUpload, onVideoUpload)]
+      ? [
+          createSlashCommands(
+            features,
+            intl,
+            onImageUpload,
+            onVideoUpload,
+            options.startMediaInsert
+          ),
+        ]
       : []),
     ...(features.emojiPicker !== false ? [createEmojiExtension()] : []),
     // Enter-key bindings, highest precedence first. createSubmitOnEnter registers
@@ -332,15 +431,21 @@ function createSubmitOnEnter(onSubmit: () => void) {
 // MentionExtension constructs an anonymous key per instance and isn't reachable
 // from here. Non-object states are skipped — those are unrelated plugins.
 /**
- * Stop Enter (and Shift+Enter) bubbling out of the editor so a parent <form>
- * cannot treat it as implicit submit. Cmd/Ctrl+Enter is left alone — comment
- * composers listen for that chord in capture on the wrapper. Returns false so
- * TipTap keymaps still insert the break / split the block / send (onSubmit).
+ * Plain Enter stays in the editor for newlines or chat send. If the parent
+ * submits on Cmd/Ctrl+Enter, let the event bubble but handle it here before
+ * TipTap's Mod-Enter binding replaces the selection with a hard break.
  */
-export function stopEnterFromReachingParentForm(event: KeyboardEvent): boolean {
-  if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey) {
-    event.stopPropagation()
+export function stopEnterFromReachingParentForm(
+  event: KeyboardEvent,
+  parentHandlesModEnter = false
+): boolean {
+  if (event.key !== 'Enter') return false
+  if (event.metaKey || event.ctrlKey) {
+    if (!parentHandlesModEnter) return false
+    event.preventDefault()
+    return true
   }
+  event.stopPropagation()
   return false
 }
 
@@ -477,6 +582,51 @@ function editorDocument(
   return snapshot
 }
 
+// A parent may commit a render after later keystrokes. Only values read
+// from this editor and still awaiting their first render count as echoes.
+// An acknowledged edit retires older snapshots in either format, including
+// edits the parent skipped when it batched its updates.
+function editorEchoes() {
+  let revision = 0
+  let applied = 0
+  const json = new WeakMap<JSONContent, number>()
+  // Unlike JSON, strings cannot be weak keys. Limit retention for hosts
+  // that read markdown for validation or submission without rendering it.
+  const markdown = new Map<string, number>()
+
+  function reset() {
+    applied = revision
+    markdown.clear()
+  }
+
+  return {
+    reset,
+    begin: () => ++revision,
+    record(edit: number, value: JSONContent | string) {
+      if (edit <= applied) return
+      if (typeof value === 'string') {
+        markdown.delete(value)
+        markdown.set(value, edit)
+        if (markdown.size > 16) markdown.delete(markdown.keys().next().value!)
+      } else {
+        json.set(value, edit)
+      }
+    },
+    consume(value: JSONContent | string | undefined) {
+      const edit = typeof value === 'string' ? markdown.get(value) : value && json.get(value)
+      if (edit === undefined || edit <= applied) {
+        reset()
+        return false
+      }
+      applied = edit
+      for (const [text, version] of markdown) {
+        if (version <= applied) markdown.delete(text)
+      }
+      return true
+    },
+  }
+}
+
 export function seedMarkdownFallback(
   value: string | JSONContent | undefined | null,
   editor?: { getMarkdown?: () => string }
@@ -547,7 +697,10 @@ export interface EditorFeatures {
 // ============================================================================
 
 interface SlashMenuItem {
+  /** In the page's language. */
   title: string
+  /** The English title, which the search also matches. */
+  english?: string
   description: string
   icon: React.ReactNode
   command: (props: { editor: Editor; range: Range }) => void
@@ -557,14 +710,17 @@ interface SlashMenuItem {
 
 function getSlashMenuItems(
   features: EditorFeatures,
+  intl: IntlShape,
   onImageUpload?: (file: File) => Promise<string>,
-  onVideoUpload?: (file: File) => Promise<string>
+  onVideoUpload?: (file: File) => Promise<string>,
+  startMediaInsert?: () => () => void
 ): SlashMenuItem[] {
   const items: SlashMenuItem[] = [
     // Text group - always available
     {
-      title: 'Text',
-      description: 'Plain paragraph text',
+      title: intl.formatMessage(M.text),
+      english: M.text.defaultMessage,
+      description: intl.formatMessage(M.textHint),
       icon: <Type className="size-4" />,
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).setParagraph().run()
@@ -578,8 +734,9 @@ function getSlashMenuItems(
   if (features.headings) {
     items.push(
       {
-        title: 'Heading 1',
-        description: 'Large section heading',
+        title: intl.formatMessage(M.heading1),
+        english: M.heading1.defaultMessage,
+        description: intl.formatMessage(M.heading1Hint),
         icon: <Heading1 className="size-4" />,
         command: ({ editor, range }) => {
           editor.chain().focus().deleteRange(range).setHeading({ level: 1 }).run()
@@ -588,8 +745,9 @@ function getSlashMenuItems(
         group: 'text',
       },
       {
-        title: 'Heading 2',
-        description: 'Medium section heading',
+        title: intl.formatMessage(M.heading2),
+        english: M.heading2.defaultMessage,
+        description: intl.formatMessage(M.heading2Hint),
         icon: <Heading2 className="size-4" />,
         command: ({ editor, range }) => {
           editor.chain().focus().deleteRange(range).setHeading({ level: 2 }).run()
@@ -598,8 +756,9 @@ function getSlashMenuItems(
         group: 'text',
       },
       {
-        title: 'Heading 3',
-        description: 'Small section heading',
+        title: intl.formatMessage(M.heading3),
+        english: M.heading3.defaultMessage,
+        description: intl.formatMessage(M.heading3Hint),
         icon: <Heading3 className="size-4" />,
         command: ({ editor, range }) => {
           editor.chain().focus().deleteRange(range).setHeading({ level: 3 }).run()
@@ -613,8 +772,9 @@ function getSlashMenuItems(
   // Lists - always available (part of StarterKit)
   items.push(
     {
-      title: 'Bullet List',
-      description: 'Unordered list',
+      title: intl.formatMessage(M.bulletList),
+      english: M.bulletList.defaultMessage,
+      description: intl.formatMessage(M.bulletListHint),
       icon: <ListBulletIcon className="size-4" />,
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).toggleBulletList().run()
@@ -623,8 +783,9 @@ function getSlashMenuItems(
       group: 'lists',
     },
     {
-      title: 'Numbered List',
-      description: 'Ordered list',
+      title: intl.formatMessage(M.numberedList),
+      english: M.numberedList.defaultMessage,
+      description: intl.formatMessage(M.numberedListHint),
       icon: <ListOrdered className="size-4" />,
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).toggleOrderedList().run()
@@ -637,8 +798,9 @@ function getSlashMenuItems(
   // Task list - conditional
   if (features.taskLists) {
     items.push({
-      title: 'Checklist',
-      description: 'Task list with checkboxes',
+      title: intl.formatMessage(M.checklist),
+      english: M.checklist.defaultMessage,
+      description: intl.formatMessage(M.checklistHint),
       icon: <CheckSquare className="size-4" />,
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).toggleTaskList().run()
@@ -651,8 +813,9 @@ function getSlashMenuItems(
   // Blockquote - conditional
   if (features.blockquotes) {
     items.push({
-      title: 'Quote',
-      description: 'Blockquote for citations',
+      title: intl.formatMessage(M.quote),
+      english: M.quote.defaultMessage,
+      description: intl.formatMessage(M.quoteHint),
       icon: <Quote className="size-4" />,
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).toggleBlockquote().run()
@@ -665,8 +828,9 @@ function getSlashMenuItems(
   // Horizontal divider - conditional
   if (features.dividers) {
     items.push({
-      title: 'Divider',
-      description: 'Horizontal line separator',
+      title: intl.formatMessage(M.divider),
+      english: M.divider.defaultMessage,
+      description: intl.formatMessage(M.dividerHint),
       icon: <Minus className="size-4" />,
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).setHorizontalRule().run()
@@ -679,8 +843,9 @@ function getSlashMenuItems(
   // Code blocks - conditional
   if (features.codeBlocks) {
     items.push({
-      title: 'Code Block',
-      description: 'Syntax highlighted code',
+      title: intl.formatMessage(M.codeBlock),
+      english: M.codeBlock.defaultMessage,
+      description: intl.formatMessage(M.codeBlockHint),
       icon: <Code2 className="size-4" />,
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).toggleCodeBlock().run()
@@ -693,8 +858,9 @@ function getSlashMenuItems(
   // Images - conditional
   if (features.images && onImageUpload) {
     items.push({
-      title: 'Image',
-      description: 'Upload an image',
+      title: intl.formatMessage(M.image),
+      english: M.image.defaultMessage,
+      description: intl.formatMessage(M.imageHint),
       icon: <ImagePlus className="size-4" />,
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).run()
@@ -705,13 +871,16 @@ function getSlashMenuItems(
         input.onchange = async () => {
           const file = input.files?.[0]
           if (!file) return
+          const finish = startMediaInsert?.()
           try {
             const src = await onImageUpload(file)
             editor.commands.setResizableImage(await resizableImageInsertAttrs(src, file))
           } catch (error) {
             console.error('Failed to upload image:', error)
             const { toast } = await import('sonner')
-            toast.error("Couldn't upload image. Try again.")
+            toast.error(intl.formatMessage(M.imageUploadFailed))
+          } finally {
+            finish?.()
           }
         }
         input.click()
@@ -723,8 +892,9 @@ function getSlashMenuItems(
 
   if (features.videos && onVideoUpload) {
     items.push({
-      title: 'Video',
-      description: 'Upload an MP4, WebM, MOV, or M4V video',
+      title: intl.formatMessage(M.video),
+      english: M.video.defaultMessage,
+      description: intl.formatMessage(M.videoHint),
       icon: <VideoIcon className="size-4" />,
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).run()
@@ -734,6 +904,7 @@ function getSlashMenuItems(
         input.onchange = async () => {
           const file = input.files?.[0]
           if (!file) return
+          const finish = startMediaInsert?.()
           try {
             const src = await onVideoUpload(file)
             editor
@@ -751,7 +922,9 @@ function getSlashMenuItems(
           } catch (error) {
             console.error('Failed to upload video:', error)
             const { toast } = await import('sonner')
-            toast.error("Couldn't upload video. Try again.")
+            toast.error(intl.formatMessage(M.videoUploadFailed))
+          } finally {
+            finish?.()
           }
         }
         input.click()
@@ -764,8 +937,9 @@ function getSlashMenuItems(
   // Table - conditional
   if (features.tables) {
     items.push({
-      title: 'Table',
-      description: 'Insert a table',
+      title: intl.formatMessage(M.table),
+      english: M.table.defaultMessage,
+      description: intl.formatMessage(M.tableHint),
       icon: <TableIcon className="size-4" />,
       command: ({ editor, range }) => {
         editor
@@ -783,12 +957,13 @@ function getSlashMenuItems(
   // YouTube embed - conditional
   if (features.embeds) {
     items.push({
-      title: 'YouTube',
-      description: 'Embed a YouTube video',
+      title: intl.formatMessage(M.youtube),
+      english: M.youtube.defaultMessage,
+      description: intl.formatMessage(M.youtubeHint),
       icon: <YoutubeIcon className="size-4" />,
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).run()
-        const url = window.prompt('Paste YouTube video URL:')
+        const url = window.prompt(intl.formatMessage(M.youtubePrompt))
         if (url && url.trim()) {
           editor.commands.setYoutubeVideo({
             src: url.trim(),
@@ -811,8 +986,14 @@ function filterSlashItems(items: SlashMenuItem[], query: string): SlashMenuItem[
   return items.filter(
     (item) =>
       item.title.toLowerCase().includes(lowerQuery) ||
+      item.english?.toLowerCase().includes(lowerQuery) ||
       item.aliases?.some((alias) => alias.toLowerCase().includes(lowerQuery))
   )
+}
+
+/** The slash menu's items for a query, worded by `intl`. */
+export function slashMenuItems(features: EditorFeatures, intl: IntlShape, query = '') {
+  return filterSlashItems(getSlashMenuItems(features, intl), query)
 }
 
 // Group items by their group property
@@ -842,6 +1023,7 @@ interface SlashMenuListProps {
 
 export const SlashMenuList = forwardRef<SlashMenuListRef, SlashMenuListProps>(
   ({ items, command, query = '' }, ref) => {
+    const intl = useOptionalIntl()
     const [selectedIndex, setSelectedIndex] = useState(0)
     const containerRef = useRef<HTMLDivElement>(null)
     const selectedRef = useRef(0)
@@ -898,7 +1080,7 @@ export const SlashMenuList = forwardRef<SlashMenuListRef, SlashMenuListProps>(
       return (
         <div className="z-50 w-52 rounded-lg border bg-popover p-2 shadow-lg">
           <div className="px-2 py-3 text-center text-xs text-muted-foreground">
-            No matching commands
+            {intl.formatMessage(M.noCommands)}
           </div>
         </div>
       )
@@ -906,10 +1088,10 @@ export const SlashMenuList = forwardRef<SlashMenuListRef, SlashMenuListProps>(
 
     const groupedItems = groupSlashItems(items)
     const groupLabels: Record<string, string> = {
-      text: 'Text',
-      lists: 'Lists',
-      blocks: 'Blocks',
-      advanced: 'Advanced',
+      text: intl.formatMessage(M.text),
+      lists: intl.formatMessage(M.groupLists),
+      blocks: intl.formatMessage(M.groupBlocks),
+      advanced: intl.formatMessage(M.groupAdvanced),
     }
 
     // Calculate global index for selection tracking
@@ -972,13 +1154,15 @@ SlashMenuList.displayName = 'SlashMenuList'
 // Create the slash commands extension
 function createSlashCommands(
   features: EditorFeatures,
+  intl: IntlShape,
   onImageUpload?: (file: File) => Promise<string>,
-  onVideoUpload?: (file: File) => Promise<string>
+  onVideoUpload?: (file: File) => Promise<string>,
+  startMediaInsert?: () => () => void
 ) {
   // Compute once per extension instance. Since buildExtensions() is wrapped in
   // useMemo, this only re-runs when features or onImageUpload actually changes —
   // NOT on every keystroke.
-  const allItems = getSlashMenuItems(features, onImageUpload, onVideoUpload)
+  const allItems = getSlashMenuItems(features, intl, onImageUpload, onVideoUpload, startMediaInsert)
 
   return Extension.create({
     name: 'slashCommands',
@@ -1124,6 +1308,7 @@ function emojiSuggestionProps(props: SuggestionProps<EmojiItem>): EmojiSuggestio
 
 export const EmojiSuggestionList = forwardRef<EmojiSuggestionListRef, EmojiSuggestionListProps>(
   ({ items, command, recentCount = 0, query = '' }, ref) => {
+    const intl = useOptionalIntl()
     const [selectedIndex, setSelectedIndex] = useState(0)
     const containerRef = useRef<HTMLDivElement>(null)
     const selectedRef = useRef(0)
@@ -1188,10 +1373,17 @@ export const EmojiSuggestionList = forwardRef<EmojiSuggestionListRef, EmojiSugge
             return (
               <div key={item.name}>
                 {recentCount > 0 && index === 0 && (
-                  <div className="px-2 py-1 text-xs font-medium text-muted-foreground">Recent</div>
+                  <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
+                    {intl.formatMessage({ id: 'ui.emojiPicker.recent', defaultMessage: 'Recent' })}
+                  </div>
                 )}
                 {recentCount > 0 && index === recentCount && (
-                  <div className="px-2 py-1 text-xs font-medium text-muted-foreground">Popular</div>
+                  <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
+                    {intl.formatMessage({
+                      id: 'ui.emojiPicker.popular',
+                      defaultMessage: 'Popular',
+                    })}
+                  </div>
                 )}
                 <button
                   type="button"
@@ -1315,6 +1507,10 @@ interface RichTextEditorProps {
    */
   onDocumentChange?: (document: EditorDocument) => void
   placeholder?: string
+  /** Reserve Cmd/Ctrl+Enter for the surrounding form's keydown handler. */
+  parentHandlesModEnter?: boolean
+  /** The editor's accessible name; the placeholder is not one. */
+  ariaLabel?: string
   className?: string
   disabled?: boolean
   minHeight?: string
@@ -1338,6 +1534,8 @@ interface RichTextEditorProps {
   onImageUpload?: (file: File) => Promise<string>
   /** Callback for uploading an MP4/WebM/MOV/M4V recording. */
   onVideoUpload?: (file: File) => Promise<string>
+  /** True while pasted, dropped or picked media is still being inserted. */
+  onMediaPendingChange?: (pending: boolean) => void
   /** When set, Enter submits (chat-send) instead of splitting the block and
    * Shift+Enter / Alt+Enter insert a line break. Yields to an open
    * slash/mention/emoji popover. MUST be a stable callback (wrap churning state
@@ -1352,6 +1550,10 @@ interface RichTextEditorProps {
    * only, and a teammate who cannot see the item shows muted with "No access"
    * and cannot be picked. Changing it rebuilds the editor. */
   mentionItem?: MentionItemRef
+  /** The language the text is written in, and its direction: set on the
+   * writing surface only, so the toolbar keeps the page's own direction. */
+  lang?: string
+  dir?: 'ltr' | 'rtl'
 }
 
 // ============================================================================
@@ -1361,7 +1563,9 @@ interface RichTextEditorProps {
 function RichTextEditorBase({
   value,
   onDocumentChange,
-  placeholder = 'Write something...',
+  placeholder: placeholderProp,
+  parentHandlesModEnter,
+  ariaLabel,
   className,
   disabled = false,
   minHeight = '120px',
@@ -1372,10 +1576,17 @@ function RichTextEditorBase({
   features = {},
   onImageUpload,
   onVideoUpload,
+  onMediaPendingChange,
   onSubmit,
   editorRef,
   mentionItem,
+  lang,
+  dir,
 }: RichTextEditorProps) {
+  const startMediaInsert = useMediaInserts(onMediaPendingChange)
+  const [pasteTargets] = useState(createMediaPasteTargets)
+  const intl = useOptionalIntl()
+  const placeholder = placeholderProp ?? intl.formatMessage(M.placeholder)
   // One extension per item, kept while the item is open, so the extensions
   // memo below stays stable across renders. A new item remounts the editor
   // (the `RichTextEditor` wrapper keys it on the item).
@@ -1399,8 +1610,10 @@ function RichTextEditorBase({
         placeholder,
         onImageUpload,
         onVideoUpload,
+        startMediaInsert,
         onSubmit,
         mentionExtension,
+        intl,
       }),
 
     [
@@ -1420,9 +1633,11 @@ function RichTextEditorBase({
       features.mentions,
       onImageUpload,
       onVideoUpload,
+      startMediaInsert,
       onSubmit,
       placeholder,
       mentionExtension,
+      intl,
     ]
   )
 
@@ -1437,45 +1652,55 @@ function RichTextEditorBase({
           borderless ? 'py-0' : 'px-3 py-2'
         ),
         style: `--editor-min-height: ${minHeight}`,
+        ...(ariaLabel ? { 'aria-label': ariaLabel } : {}),
+        ...(lang ? { lang } : {}),
+        ...(dir ? { dir } : {}),
       },
       handleDrop:
         (features.images && onImageUpload) || (features.videos && onVideoUpload)
           ? handleMediaDrop(
+              intl,
+              pasteTargets,
               features.images ? onImageUpload : undefined,
-              features.videos ? onVideoUpload : undefined
+              features.videos ? onVideoUpload : undefined,
+              startMediaInsert
             )
           : undefined,
       handlePaste:
         (features.images && onImageUpload) || (features.videos && onVideoUpload)
           ? handleMediaPaste(
+              intl,
+              pasteTargets,
               features.images ? onImageUpload : undefined,
-              features.videos ? onVideoUpload : undefined
+              features.videos ? onVideoUpload : undefined,
+              startMediaInsert
             )
           : undefined,
       handleDOMEvents: {
         keydown: (_view: import('@tiptap/pm/view').EditorView, event: KeyboardEvent) =>
-          stopEnterFromReachingParentForm(event),
+          stopEnterFromReachingParentForm(event, parentHandlesModEnter),
       },
     }),
 
-    [features.images, features.videos, onImageUpload, onVideoUpload, borderless, minHeight]
+    [
+      features.images,
+      features.videos,
+      onImageUpload,
+      onVideoUpload,
+      startMediaInsert,
+      pasteTargets,
+      borderless,
+      minHeight,
+      intl,
+      parentHandlesModEnter,
+      ariaLabel,
+      lang,
+      dir,
+    ]
   )
 
-  // Stores the last JSON emitted by onUpdate so the value-sync useEffect can
-  // skip the redundant setContent when the value prop is the same object we
-  // just emitted. Using the object reference (not a boolean flag) avoids the
-  // edge case where a batched external reset (e.g. collapseForm → null) would
-  // be incorrectly skipped by a stale boolean flag.
-  const lastEmittedJsonRef = useRef<unknown>(null)
-  // Parallel guard for string-shaped callers (markdown). When the form's
-  // `value` is the markdown we just serialized, skip the sync so we don't
-  // bulldoze the user's typing — e.g. `# ` produces an empty heading whose
-  // markdown serialization is "", which without this guard would round-trip
-  // back through clearContent() and erase the heading they just created.
-  const lastEmittedMarkdownRef = useRef<string | null>(null)
-  // Last markdown that actually serialized. Distinct from the sync sentinel
-  // above, which is cleared after a controlled-value round trip; comment
-  // composers need this if a later getMarkdown() throw would otherwise emit ''.
+  const [echoes] = useState(editorEchoes)
+  // Comment composers need the last successful value when serialization fails.
   const lastSuccessfulMarkdownRef = useRef(seedMarkdownFallback(value))
   // The latest edit's document. Only its reads count as what the editor
   // emitted, for the guards above; a host reading an older document later (on
@@ -1498,26 +1723,22 @@ function RichTextEditorBase({
     content: initialContentRef.current,
     autofocus,
     editable: !disabled,
+    onTransaction: pasteTargets.onTransaction,
     onCreate: ({ editor }) => {
       lastSuccessfulMarkdownRef.current = seedMarkdownFallback(initialContentRef.current, editor)
     },
     onUpdate: ({ editor }) => {
       if (!onDocumentChange) return
+      const edit = echoes.begin()
       const edited = editorDocument(editor, {
         markdownFallback: () => lastSuccessfulMarkdownRef.current,
         onSerialize: (format, serialized) => {
           if (latestDocumentRef.current !== edited) return
-          if (format === 'json') {
-            lastEmittedJsonRef.current = serialized
-          } else {
-            lastEmittedMarkdownRef.current = serialized as string
-            lastSuccessfulMarkdownRef.current = serialized as string
-          }
+          echoes.record(edit, serialized)
+          if (format === 'markdown') lastSuccessfulMarkdownRef.current = serialized as string
         },
       })
       latestDocumentRef.current = edited
-      lastEmittedJsonRef.current = null
-      lastEmittedMarkdownRef.current = null
       onDocumentChange(edited)
     },
     editorProps,
@@ -1531,16 +1752,22 @@ function RichTextEditorBase({
     () => ({
       focus: (position: 'start' | 'end' | number = 'end') =>
         withLiveEditor(editor, (live) => live.commands.focus(position)),
-      clear: () => withLiveEditor(editor, (live) => live.commands.clearContent()),
+      clear: () =>
+        withLiveEditor(editor, (live) => {
+          // Send clears in place. The host may restore the same saved JSON
+          // if delivery fails, even if it never rendered the original edit.
+          echoes.reset()
+          pasteTargets.clear()
+          live.commands.clearContent()
+        }),
     }),
-    [editor]
+    [editor, echoes, pasteTargets]
   )
 
   // The editor instance the value-sync below last ran for.
   const syncedEditorRef = useRef<Editor | null>(null)
 
   // Sync external value changes into the editor.
-  // Skipped when the value is the exact object/string we just emitted via onUpdate.
   useEffect(() => {
     if (!editor) return
 
@@ -1552,30 +1779,18 @@ function RichTextEditorBase({
     syncedEditorRef.current = editor
     if (firstSync && value === initialContentRef.current) return
 
-    if (value === lastEmittedJsonRef.current) {
-      lastEmittedJsonRef.current = null
-      return
-    }
-    lastEmittedJsonRef.current = null
+    if (echoes.consume(value)) return
 
     if (typeof value === 'string') {
-      // The string path is for markdown-shaped callers (react-hook-form
-      // tracking a markdown field). If the form's value matches the markdown
-      // we just emitted, the user is the source of truth - don't bulldoze
-      // their doc. This matters for transient states like an empty heading
-      // (`# ` then nothing typed yet) where the markdown serializes to "".
-      if (value === lastEmittedMarkdownRef.current) {
-        lastEmittedMarkdownRef.current = null
-        return
-      }
-      lastEmittedMarkdownRef.current = null
       if (value === '' && !editor.isEmpty) {
+        pasteTargets.clear()
         editor.commands.clearContent()
       }
       return
     }
 
     if (value === undefined) {
+      pasteTargets.clear()
       if (!editor.isEmpty) editor.commands.clearContent()
       return
     }
@@ -1584,10 +1799,11 @@ function RichTextEditorBase({
       const currentContent = JSON.stringify(editor.getJSON())
       const newContent = JSON.stringify(value)
       if (currentContent !== newContent) {
+        pasteTargets.clear()
         editor.commands.setContent(value)
       }
     }
-  }, [value, editor])
+  }, [value, editor, echoes, pasteTargets])
 
   // Update editable state. Editability is not a change to the document, so
   // it emits no update (which would reach the host as an onDocumentChange).
@@ -1626,6 +1842,7 @@ function RichTextEditorBase({
       features={features}
       onImageUpload={onImageUpload}
       onVideoUpload={onVideoUpload}
+      startMediaInsert={startMediaInsert}
     />
   )
 }
@@ -1658,6 +1875,7 @@ interface EditorChromeProps {
   features: EditorFeatures
   onImageUpload?: (file: File) => Promise<string>
   onVideoUpload?: (file: File) => Promise<string>
+  startMediaInsert: () => () => void
 }
 
 /**
@@ -1677,7 +1895,9 @@ const EditorChrome = memo(function EditorChrome({
   features,
   onImageUpload,
   onVideoUpload,
+  startMediaInsert,
 }: EditorChromeProps) {
+  const intl = useOptionalIntl()
   // Image context menu state - stores the src of the right-clicked image
   const [contextMenuImageSrc, setContextMenuImageSrc] = useState<string | null>(null)
 
@@ -1749,6 +1969,7 @@ const EditorChrome = memo(function EditorChrome({
               features={features}
               onImageUpload={onImageUpload}
               onVideoUpload={onVideoUpload}
+              startMediaInsert={startMediaInsert}
               variant="top"
             />
           )}
@@ -1765,6 +1986,7 @@ const EditorChrome = memo(function EditorChrome({
               features={features}
               onImageUpload={onImageUpload}
               onVideoUpload={onVideoUpload}
+              startMediaInsert={startMediaInsert}
               variant="bottom"
               borderless={borderless}
             />
@@ -1775,25 +1997,25 @@ const EditorChrome = memo(function EditorChrome({
       {contextMenuImageSrc && (
         <ContextMenuContent className="min-w-[180px]">
           <ContextMenuItem onClick={contextMenuActions.viewImage}>
-            <Expand className="mr-3 size-4 text-muted-foreground" />
-            View image
+            <Expand className="me-3 size-4 text-muted-foreground" />
+            {intl.formatMessage(M.viewImage)}
           </ContextMenuItem>
           <ContextMenuItem onClick={contextMenuActions.downloadImage}>
-            <Download className="mr-3 size-4 text-muted-foreground" />
-            Download
+            <Download className="me-3 size-4 text-muted-foreground" />
+            {intl.formatMessage(M.download)}
           </ContextMenuItem>
           <ContextMenuItem onClick={contextMenuActions.copyImage}>
-            <Copy className="mr-3 size-4 text-muted-foreground" />
-            Copy to clipboard
+            <Copy className="me-3 size-4 text-muted-foreground" />
+            {intl.formatMessage(M.copyToClipboard)}
           </ContextMenuItem>
           <ContextMenuItem onClick={contextMenuActions.copyLink}>
-            <Link2 className="mr-3 size-4 text-muted-foreground" />
-            Copy link
+            <Link2 className="me-3 size-4 text-muted-foreground" />
+            {intl.formatMessage(M.copyLink)}
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem onClick={contextMenuActions.deleteImage}>
-            <Trash2 className="mr-3 size-4 text-muted-foreground" />
-            Delete
+            <Trash2 className="me-3 size-4 text-muted-foreground" />
+            {intl.formatMessage(M.delete)}
           </ContextMenuItem>
         </ContextMenuContent>
       )}
@@ -1847,6 +2069,7 @@ function sameChromeProps(prev: EditorChromeProps, next: EditorChromeProps): bool
     prev.toolbarPosition === next.toolbarPosition &&
     prev.onImageUpload === next.onImageUpload &&
     prev.onVideoUpload === next.onVideoUpload &&
+    prev.startMediaInsert === next.startMediaInsert &&
     sameFeatures(prev.features, next.features)
   )
 }
@@ -1885,15 +2108,19 @@ const MemoRichTextEditor = memo(RichTextEditorBase, (prev, next) => {
     prev.onDocumentChange !== next.onDocumentChange ||
     prev.onImageUpload !== next.onImageUpload ||
     prev.onVideoUpload !== next.onVideoUpload ||
+    prev.onMediaPendingChange !== next.onMediaPendingChange ||
     prev.onSubmit !== next.onSubmit ||
     prev.disabled !== next.disabled ||
     prev.placeholder !== next.placeholder ||
+    prev.ariaLabel !== next.ariaLabel ||
     prev.minHeight !== next.minHeight ||
     prev.fill !== next.fill ||
     prev.borderless !== next.borderless ||
     prev.toolbarPosition !== next.toolbarPosition ||
     prev.className !== next.className ||
-    prev.editorRef !== next.editorRef
+    prev.editorRef !== next.editorRef ||
+    prev.lang !== next.lang ||
+    prev.dir !== next.dir
   )
     return false
   return sameFeatures(prev.features, next.features)
@@ -1938,8 +2165,11 @@ export function resolveEditorMediaKind(
  * Handle image/video drop events in the editor.
  */
 function handleMediaDrop(
+  intl: IntlShape,
+  targets: ReturnType<typeof createMediaPasteTargets>,
   onImageUpload?: (file: File) => Promise<string>,
-  onVideoUpload?: (file: File) => Promise<string>
+  onVideoUpload?: (file: File) => Promise<string>,
+  startMediaInsert?: () => () => void
 ): (
   view: import('@tiptap/pm/view').EditorView,
   event: DragEvent,
@@ -1971,6 +2201,8 @@ function handleMediaDrop(
       const isVideo = kind === 'video'
       const upload = isVideo ? onVideoUpload : onImageUpload
       if (!upload) return
+      const target = coordinates && targets.capture(view, coordinates.pos)
+      const finish = startMediaInsert?.()
       upload(file)
         .then(async (src) => {
           const nodeType = isVideo
@@ -1984,16 +2216,17 @@ function handleMediaDrop(
               }
             : await resizableImageInsertAttrs(src, file)
           const node = nodeType?.create(attrs)
-          if (node && coordinates) {
-            const transaction = view.state.tr.insert(coordinates.pos, node)
-            view.dispatch(transaction)
-          }
+          if (node) target?.insert(node)
         })
         .catch((err) => {
           console.error('[RichTextEditor] Media drop upload failed:', err)
           void import('sonner').then(({ toast }) =>
-            toast.error(`Couldn't upload ${isVideo ? 'video' : 'image'}. Try again.`)
+            toast.error(intl.formatMessage(isVideo ? M.videoUploadFailed : M.imageUploadFailed))
           )
+        })
+        .finally(() => {
+          target?.release()
+          finish?.()
         })
     })
 
@@ -2005,8 +2238,11 @@ function handleMediaDrop(
  * Handle image/video paste events in the editor.
  */
 function handleMediaPaste(
+  intl: IntlShape,
+  pasteTargets: ReturnType<typeof createMediaPasteTargets>,
   onImageUpload?: (file: File) => Promise<string>,
-  onVideoUpload?: (file: File) => Promise<string>
+  onVideoUpload?: (file: File) => Promise<string>,
+  startMediaInsert?: () => () => void
 ): (view: import('@tiptap/pm/view').EditorView, event: ClipboardEvent, slice: unknown) => boolean {
   return (view, event) => {
     const media = Array.from(event.clipboardData?.items ?? [])
@@ -2029,6 +2265,8 @@ function handleMediaPaste(
       const upload = isVideo ? onVideoUpload : onImageUpload
       if (!upload) return
 
+      const target = pasteTargets.capture(view)
+      const finish = startMediaInsert?.()
       upload(file)
         .then(async (src) => {
           const { schema } = view.state
@@ -2043,16 +2281,17 @@ function handleMediaPaste(
               }
             : await resizableImageInsertAttrs(src, file)
           const node = nodeType?.create(attrs)
-          if (node) {
-            const transaction = view.state.tr.replaceSelectionWith(node)
-            view.dispatch(transaction)
-          }
+          if (node) target.insert(node)
         })
         .catch((err) => {
           console.error('[RichTextEditor] Media paste upload failed:', err)
           void import('sonner').then(({ toast }) =>
-            toast.error(`Couldn't upload ${isVideo ? 'video' : 'image'}. Try again.`)
+            toast.error(intl.formatMessage(isVideo ? M.videoUploadFailed : M.imageUploadFailed))
           )
+        })
+        .finally(() => {
+          target.release()
+          finish?.()
         })
     })
 
@@ -2063,6 +2302,15 @@ function handleMediaPaste(
 // ============================================================================
 // Toolbar Components
 // ============================================================================
+
+/** Column arrows point at the side the column goes on, so they turn round in a right-to-left table. */
+function ColumnBeforeIcon({ className }: { className?: string }) {
+  return <ArrowLeft className={cn(className, 'rtl:-scale-x-100')} />
+}
+
+function ColumnAfterIcon({ className }: { className?: string }) {
+  return <ArrowRight className={cn(className, 'rtl:-scale-x-100')} />
+}
 
 interface ToolbarButtonProps {
   /** Drawn at size-4. A component rather than an element, so a memoized
@@ -2163,6 +2411,7 @@ function useToolbarCommands(editor: Editor) {
 }
 
 function BubbleMenuContent({ editor, disabled }: BubbleMenuContentProps) {
+  const intl = useOptionalIntl()
   // Same subscription as MenuBar: re-renders only when a mark it shows flips.
   const active = useEditorState({ editor, selector: selectBubbleMarks })
   const commands = useToolbarCommands(editor)
@@ -2173,28 +2422,28 @@ function BubbleMenuContent({ editor, disabled }: BubbleMenuContentProps) {
         onClick={commands.bold}
         disabled={disabled}
         isActive={active.bold}
-        title="Bold (Cmd+B)"
+        title={intl.formatMessage(M.boldShortcut)}
       />
       <ToolbarButton
         icon={Italic}
         onClick={commands.italic}
         disabled={disabled}
         isActive={active.italic}
-        title="Italic (Cmd+I)"
+        title={intl.formatMessage(M.italicShortcut)}
       />
       <ToolbarButton
         icon={UnderlineIcon}
         onClick={commands.underline}
         disabled={disabled}
         isActive={active.underline}
-        title="Underline (Cmd+U)"
+        title={intl.formatMessage(M.underlineShortcut)}
       />
       <ToolbarButton
         icon={Strikethrough}
         onClick={commands.strike}
         disabled={disabled}
         isActive={active.strike}
-        title="Strikethrough (Cmd+Shift+S)"
+        title={intl.formatMessage(M.strikeShortcut)}
       />
       <ToolbarDivider />
       <ToolbarButton
@@ -2202,7 +2451,7 @@ function BubbleMenuContent({ editor, disabled }: BubbleMenuContentProps) {
         onClick={commands.code}
         disabled={disabled}
         isActive={active.code}
-        title="Inline Code (Cmd+E)"
+        title={intl.formatMessage(M.inlineCodeShortcut)}
       />
       <LinkButton editor={editor} disabled={disabled} isActive={active.link} />
       <ToolbarDivider />
@@ -2220,6 +2469,7 @@ function LinkButton({
   disabled: boolean
   isActive: boolean
 }) {
+  const intl = useOptionalIntl()
   const [isOpen, setIsOpen] = useState(false)
   const [url, setUrl] = useState('')
 
@@ -2246,7 +2496,7 @@ function LinkButton({
             setUrl((editor.getAttributes('link').href as string | undefined) || '')
             setIsOpen(true)
           }}
-          title="Insert Link"
+          title={intl.formatMessage(M.insertLink)}
         >
           <LinkIcon className="size-4" />
         </Button>
@@ -2267,7 +2517,7 @@ function LinkButton({
             autoFocus
           />
           <Button size="sm" className="h-8" onClick={applyLink}>
-            {isActive ? 'Update' : 'Add'}
+            {intl.formatMessage(isActive ? M.updateLink : M.addLink)}
           </Button>
         </div>
         {isActive && (
@@ -2281,7 +2531,7 @@ function LinkButton({
               setIsOpen(false)
             }}
           >
-            Remove link
+            {intl.formatMessage(M.removeLink)}
           </Button>
         )}
       </PopoverContent>
@@ -2298,13 +2548,14 @@ const selectBlockType = ({ editor: e }: { editor: Editor }) => {
 }
 
 function HeadingDropdown({ editor, disabled }: { editor: Editor; disabled: boolean }) {
+  const intl = useOptionalIntl()
   const currentType = useEditorState({ editor, selector: selectBlockType })
 
   const blockTypes = [
-    { label: 'Text', value: 'paragraph', icon: <Type className="size-4" /> },
-    { label: 'Heading 1', value: 'h1', icon: <Heading1 className="size-4" /> },
-    { label: 'Heading 2', value: 'h2', icon: <Heading2 className="size-4" /> },
-    { label: 'Heading 3', value: 'h3', icon: <Heading3 className="size-4" /> },
+    { label: intl.formatMessage(M.text), value: 'paragraph', icon: <Type className="size-4" /> },
+    { label: intl.formatMessage(M.heading1), value: 'h1', icon: <Heading1 className="size-4" /> },
+    { label: intl.formatMessage(M.heading2), value: 'h2', icon: <Heading2 className="size-4" /> },
+    { label: intl.formatMessage(M.heading3), value: 'h3', icon: <Heading3 className="size-4" /> },
   ]
 
   const handleSelect = (value: string) => {
@@ -2334,7 +2585,7 @@ function HeadingDropdown({ editor, disabled }: { editor: Editor; disabled: boole
           className="h-7 px-2 gap-1 text-xs font-medium"
           disabled={disabled}
         >
-          {currentType}
+          {currentType === 'Text' ? intl.formatMessage(M.text) : currentType}
           <ChevronDown className="size-3" />
         </Button>
       </DropdownMenuTrigger>
@@ -2366,6 +2617,7 @@ interface TableToolbarProps {
 }
 
 function TableToolbar({ editor, disabled }: TableToolbarProps) {
+  const intl = useOptionalIntl()
   return (
     <div className="flex items-center gap-0.5 rounded-lg border bg-popover p-1 shadow-md">
       {/* Add row above */}
@@ -2373,29 +2625,29 @@ function TableToolbar({ editor, disabled }: TableToolbarProps) {
         icon={ArrowUp}
         onClick={() => editor.chain().focus().addRowBefore().run()}
         disabled={disabled}
-        title="Add row above"
+        title={intl.formatMessage(M.addRowAbove)}
       />
       {/* Add row below */}
       <ToolbarButton
         icon={ArrowDown}
         onClick={() => editor.chain().focus().addRowAfter().run()}
         disabled={disabled}
-        title="Add row below"
+        title={intl.formatMessage(M.addRowBelow)}
       />
       <ToolbarDivider />
       {/* Add column left */}
       <ToolbarButton
-        icon={ArrowLeft}
+        icon={ColumnBeforeIcon}
         onClick={() => editor.chain().focus().addColumnBefore().run()}
         disabled={disabled}
-        title="Add column left"
+        title={intl.formatMessage(M.addColumnLeft)}
       />
       {/* Add column right */}
       <ToolbarButton
-        icon={ArrowRight}
+        icon={ColumnAfterIcon}
         onClick={() => editor.chain().focus().addColumnAfter().run()}
         disabled={disabled}
-        title="Add column right"
+        title={intl.formatMessage(M.addColumnRight)}
       />
       <ToolbarDivider />
       {/* Delete row */}
@@ -2417,19 +2669,19 @@ function TableToolbar({ editor, disabled }: TableToolbarProps) {
             onClick={() => editor.chain().focus().deleteRow().run()}
             className="gap-2"
           >
-            Delete row
+            {intl.formatMessage(M.deleteRow)}
           </DropdownMenuItem>
           <DropdownMenuItem
             onClick={() => editor.chain().focus().deleteColumn().run()}
             className="gap-2"
           >
-            Delete column
+            {intl.formatMessage(M.deleteColumn)}
           </DropdownMenuItem>
           <DropdownMenuItem
             onClick={() => editor.chain().focus().deleteTable().run()}
             className="gap-2 text-destructive focus:text-destructive"
           >
-            Delete table
+            {intl.formatMessage(M.deleteTable)}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -2515,6 +2767,7 @@ const selectImageSrc = ({ editor: e }: { editor: Editor }) =>
   e.getAttributes('resizableImage').src as string | undefined
 
 function ImageToolbar({ editor, disabled }: ImageToolbarProps) {
+  const intl = useOptionalIntl()
   const src = useEditorState({ editor, selector: selectImageSrc })
 
   const { viewImage, downloadImage, copyImage, copyLink, deleteImage } = useImageActions({
@@ -2526,43 +2779,43 @@ function ImageToolbar({ editor, disabled }: ImageToolbarProps) {
     <div
       className="flex items-center gap-0.5 rounded-lg border bg-popover p-1 shadow-md"
       role="toolbar"
-      aria-label="Image options"
+      aria-label={intl.formatMessage(M.imageOptions)}
     >
       <ToolbarButton
         icon={Expand}
         onClick={viewImage}
         disabled={disabled}
-        title="View image"
-        aria-label="View image in new tab"
+        title={intl.formatMessage(M.viewImage)}
+        aria-label={intl.formatMessage(M.viewImageAria)}
       />
       <ToolbarButton
         icon={Download}
         onClick={downloadImage}
         disabled={disabled}
-        title="Download"
-        aria-label="Download image"
+        title={intl.formatMessage(M.download)}
+        aria-label={intl.formatMessage(M.downloadAria)}
       />
       <ToolbarButton
         icon={Copy}
         onClick={copyImage}
         disabled={disabled}
-        title="Copy to clipboard"
-        aria-label="Copy image to clipboard"
+        title={intl.formatMessage(M.copyToClipboard)}
+        aria-label={intl.formatMessage(M.copyAria)}
       />
       <ToolbarButton
         icon={Link2}
         onClick={copyLink}
         disabled={disabled}
-        title="Copy link"
-        aria-label="Copy image link"
+        title={intl.formatMessage(M.copyLink)}
+        aria-label={intl.formatMessage(M.copyLinkAria)}
       />
       <ToolbarDivider />
       <ToolbarButton
         icon={Trash2}
         onClick={deleteImage}
         disabled={disabled}
-        title="Delete"
-        aria-label="Delete image"
+        title={intl.formatMessage(M.delete)}
+        aria-label={intl.formatMessage(M.deleteAria)}
       />
     </div>
   )
@@ -2578,6 +2831,7 @@ interface MenuBarProps {
   features?: EditorFeatures
   onImageUpload?: (file: File) => Promise<string>
   onVideoUpload?: (file: File) => Promise<string>
+  startMediaInsert: () => () => void
   /** 'top' is the classic bordered strip; 'bottom' is a quiet transparent row
    * of ghost icon buttons rendered below the content. Both render the same
    * feature-gated button set. */
@@ -2614,9 +2868,11 @@ function MenuBar({
   features = {},
   onImageUpload,
   onVideoUpload,
+  startMediaInsert,
   variant = 'top',
   borderless = false,
 }: MenuBarProps) {
+  const intl = useOptionalIntl()
   const isBottom = variant === 'bottom'
   // Muted ghost buttons on the transparent bottom row; filled active-state on top.
   const btn = isBottom ? ('quiet' as const) : ('default' as const)
@@ -2652,17 +2908,20 @@ function MenuBar({
       const file = input.files?.[0]
       if (!file) return
 
+      const finish = startMediaInsert()
       try {
         const src = await onImageUpload(file)
         editor.commands.setResizableImage(await resizableImageInsertAttrs(src, file))
       } catch (error) {
         console.error('Failed to upload image:', error)
         const { toast } = await import('sonner')
-        toast.error("Couldn't upload image. Try again.")
+        toast.error(intl.formatMessage(M.imageUploadFailed))
+      } finally {
+        finish?.()
       }
     }
     input.click()
-  }, [editor, onImageUpload])
+  }, [editor, onImageUpload, intl, startMediaInsert])
 
   const insertVideo = useCallback(() => {
     if (!onVideoUpload) return
@@ -2673,6 +2932,7 @@ function MenuBar({
     input.onchange = async () => {
       const file = input.files?.[0]
       if (!file) return
+      const finish = startMediaInsert()
       try {
         const src = await onVideoUpload(file)
         editor
@@ -2690,11 +2950,13 @@ function MenuBar({
       } catch (error) {
         console.error('Failed to upload video:', error)
         const { toast } = await import('sonner')
-        toast.error("Couldn't upload video. Try again.")
+        toast.error(intl.formatMessage(M.videoUploadFailed))
+      } finally {
+        finish?.()
       }
     }
     input.click()
-  }, [editor, onVideoUpload])
+  }, [editor, onVideoUpload, intl, startMediaInsert])
 
   return (
     <div
@@ -2717,7 +2979,7 @@ function MenuBar({
             onClick={commands.heading1}
             disabled={disabled}
             isActive={active.heading1}
-            title="Heading 1"
+            title={intl.formatMessage(M.heading1)}
           />
           <ToolbarButton
             variant={btn}
@@ -2725,7 +2987,7 @@ function MenuBar({
             onClick={commands.heading2}
             disabled={disabled}
             isActive={active.heading2}
-            title="Heading 2"
+            title={intl.formatMessage(M.heading2)}
           />
           <ToolbarButton
             variant={btn}
@@ -2733,7 +2995,7 @@ function MenuBar({
             onClick={commands.heading3}
             disabled={disabled}
             isActive={active.heading3}
-            title="Heading 3"
+            title={intl.formatMessage(M.heading3)}
           />
           <ToolbarDivider />
         </>
@@ -2746,7 +3008,7 @@ function MenuBar({
         onClick={commands.bold}
         disabled={disabled}
         isActive={active.bold}
-        title="Bold"
+        title={intl.formatMessage(M.bold)}
       />
       <ToolbarButton
         variant={btn}
@@ -2754,7 +3016,7 @@ function MenuBar({
         onClick={commands.italic}
         disabled={disabled}
         isActive={active.italic}
-        title="Italic"
+        title={intl.formatMessage(M.italic)}
       />
       <ToolbarDivider />
 
@@ -2765,7 +3027,7 @@ function MenuBar({
         onClick={commands.bulletList}
         disabled={disabled}
         isActive={active.bulletList}
-        title="Bullet List"
+        title={intl.formatMessage(M.bulletList)}
       />
       <ToolbarButton
         variant={btn}
@@ -2773,7 +3035,7 @@ function MenuBar({
         onClick={commands.orderedList}
         disabled={disabled}
         isActive={active.orderedList}
-        title="Ordered List"
+        title={intl.formatMessage(M.orderedList)}
       />
       <ToolbarDivider />
 
@@ -2784,7 +3046,7 @@ function MenuBar({
         onClick={setLink}
         disabled={disabled}
         isActive={active.link}
-        title="Insert Link"
+        title={intl.formatMessage(M.insertLink)}
       />
 
       {/* Code block button */}
@@ -2795,7 +3057,7 @@ function MenuBar({
           onClick={commands.codeBlock}
           disabled={disabled}
           isActive={active.codeBlock}
-          title="Code Block"
+          title={intl.formatMessage(M.codeBlock)}
         />
       )}
 
@@ -2806,7 +3068,7 @@ function MenuBar({
           icon={ImagePlus}
           onClick={insertImage}
           disabled={disabled}
-          title="Insert Image"
+          title={intl.formatMessage(M.insertImage)}
         />
       )}
 
@@ -2816,7 +3078,7 @@ function MenuBar({
           icon={VideoIcon}
           onClick={insertVideo}
           disabled={disabled}
-          title="Insert Video"
+          title={intl.formatMessage(M.insertVideo)}
         />
       )}
 
@@ -2830,14 +3092,14 @@ function MenuBar({
         icon={ArrowUturnLeftIcon}
         onClick={commands.undo}
         disabled={disabled || !active.canUndo}
-        title="Undo"
+        title={intl.formatMessage(M.undo)}
       />
       <ToolbarButton
         variant={btn}
         icon={ArrowUturnRightIcon}
         onClick={commands.redo}
         disabled={disabled || !active.canRedo}
-        title="Redo"
+        title={intl.formatMessage(M.redo)}
       />
     </div>
   )

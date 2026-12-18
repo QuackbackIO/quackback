@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { PERMISSIONS } from '@/lib/shared/permissions'
+import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 
 vi.mock('@tanstack/react-start', () => ({
   createServerFn: () => {
@@ -63,13 +63,53 @@ import {
 } from '../assistant-guidance'
 import { dashboardAuth } from './ai-auth-mock'
 
+type Sides = { agent: boolean; copilot: boolean }
+const AGENT: Sides = { agent: true, copilot: false }
+const COPILOT: Sides = { agent: false, copilot: true }
+const BOTH: Sides = { agent: true, copilot: true }
+const CUSTOMER = PERMISSIONS.AI_CUSTOMER_MANAGE
+const TEAMMATE = PERMISSIONS.AI_TEAMMATE_MANAGE
+
+/**
+ * The stored rules' current availability. The service fakes hand it to the
+ * fn's authorizer exactly as the real service does under its row lock, and
+ * write only when the authorizer lets them.
+ */
+let stored: Record<string, Sides>
+const writes: string[] = []
+
 beforeEach(() => {
   vi.clearAllMocks()
-  hoisted.requireAuth.mockResolvedValue(
-    dashboardAuth([PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE])
-  )
+  writes.length = 0
+  stored = {
+    assistant_guidance_agent: AGENT,
+    assistant_guidance_copilot: COPILOT,
+    assistant_guidance_both: BOTH,
+    assistant_guidance_1: AGENT,
+    assistant_guidance_2: COPILOT,
+  }
+  hoisted.requireAuth.mockResolvedValue(dashboardAuth([CUSTOMER, TEAMMATE]))
   hoisted.listGuidanceRules.mockResolvedValue([])
   hoisted.resolveToolSpecs.mockResolvedValue([])
+  hoisted.updateGuidanceRule.mockImplementation(
+    async (id: string, _patch: unknown, authorize?: (current: Sides) => void) => {
+      authorize?.(stored[id])
+      writes.push(`update ${id}`)
+      return { id }
+    }
+  )
+  hoisted.deleteGuidanceRule.mockImplementation(
+    async (id: string, authorize?: (current: Sides) => void) => {
+      authorize?.(stored[id])
+      writes.push(`delete ${id}`)
+    }
+  )
+  hoisted.reorderGuidanceRules.mockImplementation(
+    async (ids: string[], authorize?: (current: Sides) => void) => {
+      for (const id of ids) authorize?.(stored[id])
+      writes.push(`reorder ${ids.join(',')}`)
+    }
+  )
 })
 
 describe('permission gates', () => {
@@ -84,45 +124,126 @@ describe('permission gates', () => {
     await expect(listAssistantToolsFn()).rejects.toThrow('Access denied')
   })
 
-  it('a rule is written with the permission of the agent it belongs to', async () => {
+  it('creating a rule takes the permission of every assistant it is put on', async () => {
     hoisted.createGuidanceRule.mockResolvedValue({ id: 'assistant_guidance_1' })
-    const create = (agent: 'agent' | 'copilot' | 'workspace') =>
-      createGuidanceRuleFn({ data: { name: 'Refunds', instruction: 'Explain refunds.', agent } })
-    hoisted.requireAuth.mockResolvedValue(dashboardAuth([PERMISSIONS.AI_CUSTOMER_MANAGE]))
-    await expect(create('agent')).resolves.toBeDefined()
-    await expect(create('copilot')).rejects.toThrow('Access denied')
-    await expect(create('workspace')).rejects.toThrow('Access denied')
+    const create = (availability: Sides) =>
+      createGuidanceRuleFn({
+        data: { name: 'Refunds', instruction: 'Explain refunds.', availability },
+      })
+    hoisted.requireAuth.mockResolvedValue(dashboardAuth([CUSTOMER]))
+    await expect(create(AGENT)).resolves.toBeDefined()
+    await expect(create(COPILOT)).rejects.toThrow('Access denied')
+    await expect(create(BOTH)).rejects.toThrow('Access denied')
 
-    hoisted.requireAuth.mockResolvedValue(dashboardAuth([PERMISSIONS.AI_TEAMMATE_MANAGE]))
-    await expect(create('copilot')).resolves.toBeDefined()
-    await expect(create('workspace')).resolves.toBeDefined()
-    await expect(create('agent')).rejects.toThrow('Access denied')
+    hoisted.requireAuth.mockResolvedValue(dashboardAuth([TEAMMATE]))
+    await expect(create(COPILOT)).resolves.toBeDefined()
+    await expect(create(AGENT)).rejects.toThrow('Access denied')
+    await expect(create(BOTH)).rejects.toThrow('Access denied')
+
+    hoisted.requireAuth.mockResolvedValue(dashboardAuth([CUSTOMER, TEAMMATE]))
+    await expect(create(BOTH)).resolves.toBeDefined()
+    expect(hoisted.createGuidanceRule).toHaveBeenCalledTimes(3)
   })
 
-  it('editing, reordering and deleting follow the agent that owns the rule', async () => {
-    hoisted.listGuidanceRules.mockResolvedValue([
-      { id: 'assistant_guidance_1', agent: 'agent' },
-      { id: 'assistant_guidance_2', agent: 'copilot' },
+  it('a new rule with no availability goes to every assistant the creator manages', async () => {
+    hoisted.createGuidanceRule.mockResolvedValue({ id: 'assistant_guidance_1' })
+    const cases: Array<[PermissionKey[], Sides]> = [
+      [[CUSTOMER, TEAMMATE], BOTH],
+      [[CUSTOMER], AGENT],
+      [[TEAMMATE], COPILOT],
+    ]
+    for (const [held, expected] of cases) {
+      hoisted.requireAuth.mockResolvedValue(dashboardAuth(held))
+      await createGuidanceRuleFn({ data: { name: 'Default', instruction: 'Do it.' } })
+      expect(hoisted.createGuidanceRule).toHaveBeenLastCalledWith(
+        expect.objectContaining({ availability: expected })
+      )
+    }
+  })
+
+  it('a one-permission manager cannot edit, toggle or delete a rule the other assistant uses', async () => {
+    for (const [held, other] of [
+      [TEAMMATE, 'assistant_guidance_agent'],
+      [CUSTOMER, 'assistant_guidance_copilot'],
+    ] as const) {
+      hoisted.requireAuth.mockResolvedValue(dashboardAuth([held]))
+      for (const id of [other, 'assistant_guidance_both']) {
+        await expect(updateGuidanceRuleFn({ data: { id, enabled: false } })).rejects.toThrow(
+          'Access denied'
+        )
+        await expect(updateGuidanceRuleFn({ data: { id, name: 'Renamed' } })).rejects.toThrow(
+          'Access denied'
+        )
+        await expect(deleteGuidanceRuleFn({ data: { id } })).rejects.toThrow('Access denied')
+      }
+    }
+    expect(writes).toEqual([])
+  })
+
+  it('taking a rule off a side, or putting it on one, needs that side', async () => {
+    // A Copilot-only manager cannot put their rule in front of customers...
+    hoisted.requireAuth.mockResolvedValue(dashboardAuth([TEAMMATE]))
+    await expect(
+      updateGuidanceRuleFn({ data: { id: 'assistant_guidance_copilot', availability: BOTH } })
+    ).rejects.toThrow('Access denied')
+    // ...nor take a shared rule off the Agent and keep it for themselves.
+    await expect(
+      updateGuidanceRuleFn({ data: { id: 'assistant_guidance_both', availability: COPILOT } })
+    ).rejects.toThrow('Access denied')
+    expect(writes).toEqual([])
+
+    // Their own side is theirs.
+    await expect(
+      updateGuidanceRuleFn({ data: { id: 'assistant_guidance_copilot', enabled: false } })
+    ).resolves.toBeDefined()
+    await expect(
+      deleteGuidanceRuleFn({ data: { id: 'assistant_guidance_copilot' } })
+    ).resolves.toBeDefined()
+
+    // A holder of both moves a rule anywhere.
+    hoisted.requireAuth.mockResolvedValue(dashboardAuth([CUSTOMER, TEAMMATE]))
+    await expect(
+      updateGuidanceRuleFn({ data: { id: 'assistant_guidance_both', availability: COPILOT } })
+    ).resolves.toBeDefined()
+    expect(writes).toEqual([
+      'update assistant_guidance_copilot',
+      'delete assistant_guidance_copilot',
+      'update assistant_guidance_both',
     ])
-    hoisted.updateGuidanceRule.mockResolvedValue({ id: 'assistant_guidance_1' })
-    hoisted.requireAuth.mockResolvedValue(dashboardAuth([PERMISSIONS.AI_TEAMMATE_MANAGE]))
+  })
+
+  it('reordering takes the permission of every assistant any listed rule is on', async () => {
+    hoisted.requireAuth.mockResolvedValue(dashboardAuth([TEAMMATE]))
+    await expect(
+      reorderGuidanceRulesFn({
+        data: { ids: ['assistant_guidance_copilot', 'assistant_guidance_agent'] },
+      })
+    ).rejects.toThrow('Access denied')
+    await expect(
+      reorderGuidanceRulesFn({ data: { ids: ['assistant_guidance_copilot'] } })
+    ).resolves.toBeDefined()
+    hoisted.requireAuth.mockResolvedValue(dashboardAuth([CUSTOMER, TEAMMATE]))
+    await expect(
+      reorderGuidanceRulesFn({
+        data: { ids: ['assistant_guidance_copilot', 'assistant_guidance_agent'] },
+      })
+    ).resolves.toBeDefined()
+    expect(writes).toEqual([
+      'reorder assistant_guidance_copilot',
+      'reorder assistant_guidance_copilot,assistant_guidance_agent',
+    ])
+  })
+
+  it('no AI permission at all is refused before the service is called', async () => {
+    hoisted.requireAuth.mockResolvedValue(dashboardAuth([PERMISSIONS.TAG_MANAGE]))
     await expect(
       updateGuidanceRuleFn({ data: { id: 'assistant_guidance_1', enabled: false } })
     ).rejects.toThrow('Access denied')
     await expect(deleteGuidanceRuleFn({ data: { id: 'assistant_guidance_1' } })).rejects.toThrow(
       'Access denied'
     )
-    await expect(
-      reorderGuidanceRulesFn({ data: { ids: ['assistant_guidance_1', 'assistant_guidance_2'] } })
-    ).rejects.toThrow('Access denied')
-    await expect(
-      deleteGuidanceRuleFn({ data: { id: 'assistant_guidance_2' } })
-    ).resolves.toBeDefined()
-    // Moving a rule to an agent needs that agent's permission as well.
-    hoisted.requireAuth.mockResolvedValue(dashboardAuth([PERMISSIONS.AI_CUSTOMER_MANAGE]))
-    await expect(
-      updateGuidanceRuleFn({ data: { id: 'assistant_guidance_1', agent: 'copilot' } })
-    ).rejects.toThrow('Access denied')
+    expect(hoisted.updateGuidanceRule).not.toHaveBeenCalled()
+    expect(hoisted.deleteGuidanceRule).not.toHaveBeenCalled()
   })
 
   it('propagates auth rejection before the domain call', async () => {
@@ -149,7 +270,7 @@ describe('V2 guidance boundary', () => {
         name: ' Refunds\u0000 ',
         appliesWhen: ' When a customer asks for a refund ',
         instruction: ' Explain the policy. ',
-        agent: 'agent',
+        availability: AGENT,
       },
     })
 
@@ -157,7 +278,7 @@ describe('V2 guidance boundary', () => {
       name: 'Refunds',
       appliesWhen: 'When a customer asks for a refund',
       instruction: 'Explain the policy.',
-      agent: 'agent',
+      availability: AGENT,
       enabled: true,
       priority: 0,
       createdById: 'principal_admin',
@@ -178,7 +299,7 @@ describe('V2 guidance boundary', () => {
     { name: 'x'.repeat(81), instruction: 'Fine.' },
     { name: 'Fine', appliesWhen: 'x'.repeat(501), instruction: 'Fine.' },
     { name: 'Fine', instruction: 'x'.repeat(1_001) },
-    { name: 'Fine', instruction: 'Fine.', agent: 'unknown' },
+    { name: 'Fine', instruction: 'Fine.', availability: { agent: false, copilot: false } },
   ])('rejects invalid create input %#', async (data) => {
     await expect(createGuidanceRuleFn({ data: data as never })).rejects.toThrow()
     expect(hoisted.createGuidanceRule).not.toHaveBeenCalled()
@@ -187,14 +308,18 @@ describe('V2 guidance boundary', () => {
   it('passes a V3 partial update without injecting defaults', async () => {
     hoisted.updateGuidanceRule.mockResolvedValue({ id: 'assistant_guidance_1', enabled: false })
     await updateGuidanceRuleFn({ data: { id: 'assistant_guidance_1', enabled: false } })
-    expect(hoisted.updateGuidanceRule).toHaveBeenCalledWith('assistant_guidance_1', {
-      name: undefined,
-      appliesWhen: undefined,
-      instruction: undefined,
-      agent: undefined,
-      enabled: false,
-      priority: undefined,
-    })
+    expect(hoisted.updateGuidanceRule).toHaveBeenCalledWith(
+      'assistant_guidance_1',
+      {
+        name: undefined,
+        appliesWhen: undefined,
+        instruction: undefined,
+        availability: undefined,
+        enabled: false,
+        priority: undefined,
+      },
+      expect.any(Function)
+    )
   })
 
   it('validates reorder and delete inputs', async () => {
@@ -204,13 +329,16 @@ describe('V2 guidance boundary', () => {
     await reorderGuidanceRulesFn({
       data: { ids: ['assistant_guidance_2', 'assistant_guidance_1'] },
     })
-    expect(hoisted.reorderGuidanceRules).toHaveBeenCalledWith([
-      'assistant_guidance_2',
-      'assistant_guidance_1',
-    ])
+    expect(hoisted.reorderGuidanceRules).toHaveBeenCalledWith(
+      ['assistant_guidance_2', 'assistant_guidance_1'],
+      expect.any(Function)
+    )
 
     await deleteGuidanceRuleFn({ data: { id: 'assistant_guidance_1' } })
-    expect(hoisted.deleteGuidanceRule).toHaveBeenCalledWith('assistant_guidance_1')
+    expect(hoisted.deleteGuidanceRule).toHaveBeenCalledWith(
+      'assistant_guidance_1',
+      expect.any(Function)
+    )
   })
 })
 
@@ -221,6 +349,7 @@ describe('privacy-safe audit logging', () => {
     appliesWhen: 'When a customer requests a refund',
     instruction: 'Private instruction body',
     agent: 'agent',
+    availability: AGENT,
     enabled: true,
     priority: 2,
   }
@@ -232,7 +361,7 @@ describe('privacy-safe audit logging', () => {
         name: persistedRule.name,
         appliesWhen: persistedRule.appliesWhen,
         instruction: persistedRule.instruction,
-        agent: 'agent',
+        availability: AGENT,
         priority: 2,
       },
     })
@@ -245,7 +374,7 @@ describe('privacy-safe audit logging', () => {
         name: persistedRule.name,
         alwaysOn: false,
         enabled: true,
-        agent: 'agent',
+        availability: AGENT,
         priority: 2,
       },
     })

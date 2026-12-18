@@ -27,6 +27,12 @@ import { subscribeStatusFn, unsubscribeStatusFn } from '@/lib/server/functions/s
 import type { StatusComponentId } from '@quackback/ids'
 import { useStatusFeedOffered } from './use-status-feed-offered'
 import {
+  StatusCheckEmailNotice,
+  StatusEmailField,
+  StatusSubscribeError,
+  useEmailSubscribe,
+} from './status-email-subscribe'
+import {
   resumeSubscribeUrl,
   savePendingStatusSubscription,
   takePendingStatusSubscription,
@@ -63,12 +69,11 @@ interface StatusSubscribeButtonProps {
 /**
  * Self-serve Subscribe/Subscribed toggle for the public status page. Unlike
  * `ChangelogSubscribeButton` (only rendered once the caller is already
- * identified), this one is always visible: an anonymous visitor can open the
- * dialog and pick a scope, and submitting opens the portal sign-in dialog,
- * since `subscribeStatusFn` requires a real signed-in principal. The chosen
- * scope is held across sign-in (see `pending-status-subscription.ts`) and
- * the subscription completes once the visitor is back, signed in.
- * Unsubscribing asks first.
+ * identified), this one is always visible. A signed-in visitor subscribes
+ * straight away. A visitor without an account gives an email address and
+ * confirms it from the emailed link; they can sign in instead, and the
+ * chosen scope is held across sign-in (see `pending-status-subscription.ts`)
+ * and completed once they are back. Unsubscribing asks first.
  */
 export function StatusSubscribeButton({ className }: StatusSubscribeButtonProps) {
   const intl = useIntl()
@@ -82,6 +87,9 @@ export function StatusSubscribeButton({ className }: StatusSubscribeButtonProps)
   const [selectedIds, setSelectedIds] = useState<StatusComponentId[]>([])
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [confirmMounted, setConfirmMounted] = useState(false)
+  const [email, setEmail] = useState('')
+  const [sentTo, setSentTo] = useState<string | null>(null)
+  const emailRequest = useEmailSubscribe()
 
   // Only a signed-in visitor has a subscription to look up; for anyone else
   // the read could only fail (and retry).
@@ -245,16 +253,36 @@ export function StatusSubscribeButton({ className }: StatusSubscribeButtonProps)
     )
   }
 
+  function chosen(): PendingStatusSubscription {
+    return { scope, componentIds: scope === 'components' ? selectedIds : [] }
+  }
+
   function handleSubscribe() {
-    const pending: PendingStatusSubscription = {
-      scope,
-      componentIds: scope === 'components' ? selectedIds : [],
-    }
-    if (!signedIn) {
-      requestSignIn(pending)
+    if (signedIn) {
+      subscribeMutation.mutate(chosen())
       return
     }
-    subscribeMutation.mutate(pending)
+    const address = email.trim()
+    if (!address) return
+    const pending = chosen()
+    emailRequest.mutate(
+      {
+        email: address,
+        target:
+          pending.scope === 'components'
+            ? { scope: 'components', componentIds: pending.componentIds }
+            : { scope: 'page' },
+      },
+      { onSuccess: () => setSentTo(address) }
+    )
+  }
+
+  function handleOpenChange(next: boolean) {
+    setOpen(next)
+    if (!next) {
+      setSentTo(null)
+      emailRequest.reset()
+    }
   }
 
   function toggleComponent(id: StatusComponentId, checked: boolean) {
@@ -275,7 +303,7 @@ export function StatusSubscribeButton({ className }: StatusSubscribeButtonProps)
         </span>
       </Button>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -290,124 +318,174 @@ export function StatusSubscribeButton({ className }: StatusSubscribeButtonProps)
                 defaultMessage: "We'll email you when incidents and maintenance are posted.",
               })}
             </DialogDescription>
-            {/* Said before the visitor picks a scope, not after Subscribe. Only
-                a signed-out visitor needs it, and a page they can see signed
-                out is public, so it always has a feed to offer. */}
-            {!signedIn && feedOffered && (
-              <p className="text-xs text-muted-foreground">
-                <FormattedMessage
-                  id="portal.status.subscribeDialog.accountNote"
-                  defaultMessage="Email updates need a free portal account. Or follow the <rss>RSS feed</rss>."
-                  values={{
-                    rss: (chunks) => (
-                      <a
-                        href="/status/feed"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="underline underline-offset-2 hover:text-foreground"
-                      >
-                        {chunks}
-                      </a>
-                    ),
-                  }}
-                />
-              </p>
-            )}
           </DialogHeader>
 
-          <RadioGroup
-            value={scope}
-            onValueChange={(value) => setScope(value as 'page' | 'components')}
-          >
-            <label
-              className={cn(
-                'flex cursor-pointer items-start gap-3 rounded-lg border p-3',
-                scope === 'page' ? 'border-primary/60 bg-primary/5' : 'border-border/60'
-              )}
+          {sentTo ? (
+            <StatusCheckEmailNotice email={sentTo} onDone={() => handleOpenChange(false)} />
+          ) : (
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault()
+                handleSubscribe()
+              }}
             >
-              <RadioGroupItem value="page" className="mt-0.5" />
-              <span>
-                <span className="block text-sm font-medium">
-                  {intl.formatMessage({
-                    id: 'portal.status.subscribeDialog.page.title',
-                    defaultMessage: 'All updates',
-                  })}
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {intl.formatMessage({
-                    id: 'portal.status.subscribeDialog.page.description',
-                    defaultMessage:
-                      'Every incident and scheduled maintenance across the whole page.',
-                  })}
-                </span>
-              </span>
-            </label>
-            <label
-              className={cn(
-                'flex cursor-pointer items-start gap-3 rounded-lg border p-3',
-                scope === 'components' ? 'border-primary/60 bg-primary/5' : 'border-border/60'
+              {!signedIn && (
+                <StatusEmailField
+                  id="status-subscribe-email"
+                  value={email}
+                  onChange={setEmail}
+                  autoFocus
+                />
               )}
-            >
-              <RadioGroupItem value="components" className="mt-0.5" />
-              <span>
-                <span className="block text-sm font-medium">
-                  {intl.formatMessage({
-                    id: 'portal.status.subscribeDialog.components.title',
-                    defaultMessage: 'Specific services',
-                  })}
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {intl.formatMessage({
-                    id: 'portal.status.subscribeDialog.components.description',
-                    defaultMessage: 'Only the services you pick below.',
-                  })}
-                </span>
-              </span>
-            </label>
-          </RadioGroup>
 
-          {scope === 'components' && (
-            <div className="max-h-56 space-y-2 overflow-y-auto rounded-lg border border-border/50 p-3">
-              {components.length === 0 ? (
+              <RadioGroup
+                value={scope}
+                onValueChange={(value) => setScope(value as 'page' | 'components')}
+              >
+                <label
+                  className={cn(
+                    'flex cursor-pointer items-start gap-3 rounded-lg border p-3',
+                    scope === 'page' ? 'border-primary/60 bg-primary/5' : 'border-border/60'
+                  )}
+                >
+                  <RadioGroupItem value="page" className="mt-0.5" />
+                  <span>
+                    <span className="block text-sm font-medium">
+                      {intl.formatMessage({
+                        id: 'portal.status.subscribeDialog.page.title',
+                        defaultMessage: 'All updates',
+                      })}
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                      {intl.formatMessage({
+                        id: 'portal.status.subscribeDialog.page.description',
+                        defaultMessage:
+                          'Every incident and scheduled maintenance across the whole page.',
+                      })}
+                    </span>
+                  </span>
+                </label>
+                <label
+                  className={cn(
+                    'flex cursor-pointer items-start gap-3 rounded-lg border p-3',
+                    scope === 'components' ? 'border-primary/60 bg-primary/5' : 'border-border/60'
+                  )}
+                >
+                  <RadioGroupItem value="components" className="mt-0.5" />
+                  <span>
+                    <span className="block text-sm font-medium">
+                      {intl.formatMessage({
+                        id: 'portal.status.subscribeDialog.components.title',
+                        defaultMessage: 'Specific services',
+                      })}
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                      {intl.formatMessage({
+                        id: 'portal.status.subscribeDialog.components.description',
+                        defaultMessage: 'Only the services you pick below.',
+                      })}
+                    </span>
+                  </span>
+                </label>
+              </RadioGroup>
+
+              {scope === 'components' && (
+                <div className="max-h-56 space-y-2 overflow-y-auto rounded-lg border border-border/50 p-3">
+                  {components.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      {intl.formatMessage({
+                        id: 'portal.status.subscribeDialog.components.loading',
+                        defaultMessage: 'Loading services…',
+                      })}
+                    </p>
+                  ) : (
+                    components.map((component) => (
+                      <label key={component.id} className="flex items-center gap-2.5 text-sm">
+                        <Checkbox
+                          checked={selectedIds.includes(component.id)}
+                          onCheckedChange={(checked) =>
+                            toggleComponent(component.id, checked === true)
+                          }
+                          data-in-label
+                        />
+                        {component.name}
+                      </label>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {!signedIn && emailRequest.errorMessage && (
+                <StatusSubscribeError>{emailRequest.errorMessage}</StatusSubscribeError>
+              )}
+
+              {/* A visitor with an account can sign in instead; a page they
+                  can see signed out is public, so it always has a feed too. */}
+              {!signedIn && (
                 <p className="text-xs text-muted-foreground">
-                  {intl.formatMessage({
-                    id: 'portal.status.subscribeDialog.components.loading',
-                    defaultMessage: 'Loading services…',
-                  })}
+                  <FormattedMessage
+                    id="portal.status.subscribeDialog.signInNote"
+                    defaultMessage="Have an account? <signin>Sign in</signin> instead."
+                    values={{
+                      signin: (chunks) => (
+                        <button
+                          type="button"
+                          className="underline underline-offset-2 hover:text-foreground"
+                          onClick={() => requestSignIn(chosen())}
+                        >
+                          {chunks}
+                        </button>
+                      ),
+                    }}
+                  />
+                  {feedOffered && (
+                    <>
+                      {' '}
+                      <FormattedMessage
+                        id="portal.status.subscribeDialog.rssNote"
+                        defaultMessage="Or follow the <rss>RSS feed</rss>."
+                        values={{
+                          rss: (chunks) => (
+                            <a
+                              href="/status/feed"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="underline underline-offset-2 hover:text-foreground"
+                            >
+                              {chunks}
+                            </a>
+                          ),
+                        }}
+                      />
+                    </>
+                  )}
                 </p>
-              ) : (
-                components.map((component) => (
-                  <label key={component.id} className="flex items-center gap-2.5 text-sm">
-                    <Checkbox
-                      checked={selectedIds.includes(component.id)}
-                      onCheckedChange={(checked) => toggleComponent(component.id, checked === true)}
-                      data-in-label
-                    />
-                    {component.name}
-                  </label>
-                ))
               )}
-            </div>
-          )}
 
-          <DialogFooter>
-            <Button
-              onClick={handleSubscribe}
-              disabled={
-                subscribeMutation.isPending || (scope === 'components' && selectedIds.length === 0)
-              }
-            >
-              {subscribeMutation.isPending
-                ? intl.formatMessage({
-                    id: 'portal.status.subscribeDialog.submitting',
-                    defaultMessage: 'Subscribing…',
-                  })
-                : intl.formatMessage({
-                    id: 'portal.status.subscribeDialog.submit',
-                    defaultMessage: 'Subscribe',
-                  })}
-            </Button>
-          </DialogFooter>
+              <DialogFooter>
+                <Button
+                  type="submit"
+                  disabled={
+                    subscribeMutation.isPending ||
+                    emailRequest.isPending ||
+                    (!signedIn && !email.trim()) ||
+                    (scope === 'components' && selectedIds.length === 0)
+                  }
+                >
+                  {subscribeMutation.isPending || emailRequest.isPending
+                    ? intl.formatMessage({
+                        id: 'portal.status.subscribeDialog.submitting',
+                        defaultMessage: 'Subscribing…',
+                      })
+                    : intl.formatMessage({
+                        id: 'portal.status.subscribeDialog.submit',
+                        defaultMessage: 'Subscribe',
+                      })}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
     </>

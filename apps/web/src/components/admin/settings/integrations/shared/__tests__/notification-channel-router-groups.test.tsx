@@ -6,7 +6,8 @@
  * applies (posts and comments).
  */
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { render, screen, cleanup, fireEvent, within } from '@testing-library/react'
+import { screen, cleanup, fireEvent, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const addFn = vi.fn(async (_input: unknown): Promise<unknown> => ({ success: true }))
@@ -69,7 +70,7 @@ function renderRouter(notificationChannels: NotificationChannel[] = []) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <NotificationChannelRouter<Channel>
         integrationId="integration_1"
@@ -142,9 +143,9 @@ describe('NotificationChannelRouter with grouped events', () => {
 
   it('hides the board filter on a support-only channel', () => {
     renderRouter([routed('c1', ['conversation.created']), routed('c2', ['post.created'])])
-    fireEvent.click(screen.getByText('support-alerts'))
+    fireEvent.click(screen.getByRole('button', { name: 'support-alerts' }))
     expect(screen.queryByRole('combobox', { name: 'Board filter' })).toBeNull()
-    fireEvent.click(screen.getByText('feedback'))
+    fireEvent.click(screen.getByRole('button', { name: 'feedback' }))
     expect(screen.getByRole('combobox', { name: 'Board filter' })).toBeTruthy()
   })
 })

@@ -1,10 +1,14 @@
 /**
  * PDF: page count, page one as a PNG thumbnail, and the text of the first
- * pages. An encrypted or unreadable document throws.
+ * pages (`derivePdfPreview`), or the whole text layer of a knowledge
+ * document (`readPdfText`). An unreadable document throws.
  */
+import { tidyExtractedText } from '@/lib/server/content/extracted-text'
 import { loadMupdf, destroy, cappedRenderScale, renderThumbnail } from './mupdf'
 import {
   NO_DEADLINE,
+  cleanText,
+  clip,
   normalizeExcerpt,
   EXCERPT_MAX_CHARS,
   type DerivedObject,
@@ -69,6 +73,63 @@ export async function derivePdfPreview(
       excerpt: normalizeExcerpt(parts.join('\n\n')),
       derived: [thumb],
     }
+  } finally {
+    destroy(doc)
+  }
+}
+
+/** A PDF's whole text layer, or that it is locked. */
+export type PdfText =
+  | { encrypted: true }
+  | {
+      encrypted: false
+      /** Clean, tidied text of the pages read, at most `maxChars` characters. */
+      text: string
+      /** Pages in the document, whether or not every one was read. */
+      pageCount: number
+    }
+
+/**
+ * Every page's text, in order, until `maxChars` characters are collected.
+ * mupdf maps each font's glyphs to characters (ToUnicode maps, Type0 fonts,
+ * hex strings), so a PDF printed by a browser or exported by an office suite
+ * reads as it shows. A document that will not open, or opens with no pages,
+ * throws; one with pages but no text layer (a scan) returns empty text. A
+ * password is an answer, not an error, so it returns rather than throws.
+ */
+export async function readPdfText(
+  bytes: Uint8Array,
+  maxChars: number,
+  deadline: Pick<Deadline, 'check'> = NO_DEADLINE
+): Promise<PdfText> {
+  const mupdf = await loadMupdf()
+  const doc = mupdf.Document.openDocument(bytes, 'application/pdf')
+  try {
+    if (doc.needsPassword()) return { encrypted: true }
+    const pageCount = doc.countPages()
+    if (!Number.isSafeInteger(pageCount) || pageCount < 1) throw new Error('PDF has no pages')
+
+    const parts: string[] = []
+    let length = 0
+    for (let i = 0; i < pageCount && length < maxChars; i++) {
+      deadline.check()
+      const page = doc.loadPage(i)
+      try {
+        const text = page.toStructuredText('preserve-whitespace')
+        const s = text.asText()
+        destroy(text)
+        parts.push(s)
+        length += s.length
+      } finally {
+        destroy(page)
+      }
+    }
+    deadline.check()
+
+    // Clean before tidying: a control character removed can leave a line
+    // with only trailing spaces, which tidying then drops.
+    const joined = cleanText(clip(parts.join('\n\n'), maxChars)).replace(/\r\n?/g, '\n')
+    return { encrypted: false, text: tidyExtractedText(joined), pageCount }
   } finally {
     destroy(doc)
   }

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -35,7 +36,7 @@ it('creates the category without submitting the article form it sits in', async 
   const outerSubmit = vi.fn((e: React.FormEvent) => e.preventDefault())
   const onCreated = vi.fn()
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  renderInEnglish(
     <QueryClientProvider client={client}>
       <form onSubmit={outerSubmit}>
         <CategoryFormDialog open onOpenChange={() => {}} onCreated={onCreated} />

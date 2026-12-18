@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import userEvent from '@testing-library/user-event'
 import { ThemeModeTiles } from '../theme-mode-tiles'
 
@@ -8,7 +9,7 @@ afterEach(cleanup)
 
 describe('ThemeModeTiles', () => {
   it('offers Light, Dark and Visitor chooses as radios', () => {
-    render(<ThemeModeTiles value="user" onChange={() => {}} />)
+    renderInEnglish(<ThemeModeTiles value="user" onChange={() => {}} />)
     expect(screen.getAllByRole('radio').map((r) => r.getAttribute('aria-checked'))).toEqual([
       'false',
       'false',
@@ -21,7 +22,7 @@ describe('ThemeModeTiles', () => {
 
   it('selects Light and Dark from a visitor-chooses value', async () => {
     const onChange = vi.fn()
-    render(<ThemeModeTiles value="user" onChange={onChange} />)
+    renderInEnglish(<ThemeModeTiles value="user" onChange={onChange} />)
     const user = userEvent.setup()
     await user.click(screen.getByText('Light'))
     await user.click(screen.getByText('Dark'))
@@ -30,7 +31,7 @@ describe('ThemeModeTiles', () => {
 
   it('maps each tile to its theme mode', async () => {
     const onChange = vi.fn()
-    render(<ThemeModeTiles value="light" onChange={onChange} />)
+    renderInEnglish(<ThemeModeTiles value="light" onChange={onChange} />)
     const user = userEvent.setup()
     await user.click(screen.getByText('Dark'))
     await user.click(screen.getByText('Visitor chooses'))

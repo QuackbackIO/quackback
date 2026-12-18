@@ -212,6 +212,10 @@ function apiKeyAuditActor(auth: ApiAuthContext): AuditActor {
     role: auth.role,
     type: (auth.principal?.type as AuditActorType | undefined) ?? 'service',
     authMethod: 'api_key',
+    // A workspace key holds its own role, which the row names. A personal key
+    // acts within its creator's access, so the API write row keeps only the
+    // tier; rows whose actor is the creator name the creator's role.
+    principalId: auth.apiKey.kind === 'workspace' ? auth.principalId : null,
   }
 }
 
@@ -274,6 +278,22 @@ export function assertApiReadAccess(
     throw new ForbiddenError(
       'FORBIDDEN',
       `Requires the ${anyOf.map((p) => `'${p}'`).join(' or ')} permission`
+    )
+  }
+}
+
+/**
+ * Assert a key may make a write that serves several features, any one of whose
+ * permissions is enough (uploading a file, which a reply, a ticket, a post or
+ * a comment can then carry). One permission must supply both halves: the
+ * key's authority holds it AND the key holds the scope it maps to. A key that
+ * holds `post.create` with only a read scope uploads nothing.
+ */
+export function assertApiWriteAccess(auth: ApiAuthContext, anyOf: readonly PermissionKey[]): void {
+  if (!anyOf.some((permission) => apiKeyHolds(auth, permission))) {
+    throw new ForbiddenError(
+      'FORBIDDEN',
+      `Requires the ${anyOf.map((p) => `'${p}'`).join(' or ')} permission, and the API key scope that carries it`
     )
   }
 }

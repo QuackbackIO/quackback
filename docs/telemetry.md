@@ -31,3 +31,14 @@ Counts are reported in bands: `0`, `1-10`, `11-50`, `51-200`, `201-1000`, `1001-
 | `health.failedJobs24h`                                               | banded                                                                                                                  | Whether a release breaks background work                                             |
 
 The snapshot is built in `apps/web/src/lib/server/telemetry/payload.ts`.
+
+## Other outbound calls
+
+Two more requests leave the server on their own. Neither is telemetry, neither sends anything about the install beyond the request itself, and `DISABLE_TELEMETRY` does not change them. Each has its own switch.
+
+| Call         | What it does                                                                                                                                                            | Switch                            |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Update check | The admin app reads the latest published release from the public GitHub releases API, at most once an hour, to show a notice when a newer version is out                | `DISABLE_UPDATE_CHECK=true`       |
+| Star count   | When a team member is about to be shown the one-time prompt to star the project, the server reads the repository's public star count from the GitHub API for the button | `DISABLE_GITHUB_STAR_PROMPT=true` |
+
+With `DISABLE_UPDATE_CHECK=true` the admin app stops showing update notices, so follow the releases page yourself.

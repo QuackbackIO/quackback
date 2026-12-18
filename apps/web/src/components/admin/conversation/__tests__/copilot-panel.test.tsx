@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * <CopilotPanel>: the Quinn Copilot sidebar thread (COPILOT-SIDEBAR-UX.md
+ * <CopilotPanel>: the Copilot sidebar thread (COPILOT-SIDEBAR-UX.md
  * B.3/B.4). Covers the ask -> stream -> answer flow, the insert eligibility
  * rule ("Add to composer" only on a finalized, non-internal-sourced
  * draft_reply — analysis and internal-sourced answers are read-only text,

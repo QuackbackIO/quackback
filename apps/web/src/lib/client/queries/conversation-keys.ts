@@ -46,7 +46,7 @@ export const conversationKeys = {
   agentContactDetail: (principalId: PrincipalId | undefined) =>
     ['admin', 'inbox', 'visitor', principalId] as const,
 
-  /** The detail panel's Quinn AI activity summary for one conversation. */
+  /** The detail panel's Quackback AI activity summary for one conversation. */
   agentAssistantActivity: (conversationId: ConversationId | undefined) =>
     ['admin', 'inbox', 'assistant-activity', conversationId] as const,
 
@@ -76,6 +76,17 @@ export const conversationKeys = {
   /** The widget Messages tab badge, re-keyed when identify swaps the actor. */
   widgetMessengerUnread: (sessionVersion: number | string) =>
     [...conversationKeys.widgetMessengerUnreads(), sessionVersion] as const,
+
+  /** Prefix of every widget Home "Recent message" card, across sessions. */
+  widgetConversationSummaries: () => ['widget', 'conversation-summary'] as const,
+
+  /** The widget Home "Recent message" card, re-keyed when identify swaps the actor. */
+  widgetConversationSummary: (sessionVersion: number | string) =>
+    [...conversationKeys.widgetConversationSummaries(), sessionVersion] as const,
+
+  /** The widget's reply preview above the closed launcher, per session. */
+  widgetReplyPreview: (sessionVersion: number | string) =>
+    ['widget', 'reply-preview', sessionVersion] as const,
 
   /** The portal Support tab list. */
   portalConversationList: () => ['portal', 'my-conversations'] as const,

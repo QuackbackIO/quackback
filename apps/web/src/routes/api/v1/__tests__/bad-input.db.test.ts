@@ -39,6 +39,8 @@ import { Route as postsList } from '../posts/index'
 import { Route as incidentsList } from '../status/incidents/index'
 import { Route as servicesList } from '../status/services/index'
 import { Route as serviceOne } from '../status/services/$serviceId'
+import { Route as monitorsList } from '../status/monitors/index'
+import { Route as monitorOne } from '../status/monitors/$monitorId'
 import { Route as categoriesList } from '../help-center/categories/index'
 import { Route as categoryOne } from '../help-center/categories/$categoryId'
 import { Route as articlesList } from '../help-center/articles/index'
@@ -48,6 +50,8 @@ import { Route as conversationsList } from '../conversations/index'
 import { Route as conversationMessages } from '../conversations/$conversationId.messages'
 
 import { Route as ticketsList } from '../tickets/index'
+import { Route as statusesList } from '../statuses/index'
+import { Route as roadmapsList } from '../roadmaps/index'
 
 type Handler = (ctx: { request: Request; params: Record<string, string> }) => Promise<Response>
 const handlers = (route: unknown) =>
@@ -118,6 +122,13 @@ describe('a body that is not JSON is a 400', () => {
     ['POST changelog', changelogList, 'changelog', {}],
     ['PATCH changelog entry', changelogEntry, 'changelog/x', { entryId: generateId('changelog') }],
     ['POST status services', servicesList, 'status/services', {}],
+    ['POST status monitors', monitorsList, 'status/monitors', {}],
+    [
+      'PATCH status monitor',
+      monitorOne,
+      'status/monitors/x',
+      { monitorId: generateId('status_component') },
+    ],
     ['POST status incidents', incidentsList, 'status/incidents', {}],
     ['POST help center categories', categoriesList, 'help-center/categories', {}],
     [
@@ -271,5 +282,58 @@ describe('the services path names a service', () => {
     })
     expect(missing.status).toBe(404)
     expect(missing.body.error?.message).toMatch(/service/i)
+  })
+})
+
+describe('a position is a whole number an integer column can hold', () => {
+  type Refusal = { error?: { code: string; details?: { errors?: Record<string, string[]> } } }
+  const status = (position: number) =>
+    call(statusesList, 'POST', 'statuses', {
+      body: JSON.stringify({
+        name: 'Later',
+        slug: `later_${position}`,
+        color: '#3b82f6',
+        category: 'active',
+        position,
+      }),
+    })
+
+  it('the largest one is stored', async () => {
+    const res = await status(2147483647)
+    expect(res.status, JSON.stringify(res.body)).toBe(201)
+    expect((res.body as unknown as { data: { position: number } }).data.position).toBe(2147483647)
+  })
+
+  it.each([2147483648, 212923966124])('%d is refused by name, before the database', async (n) => {
+    const res = await status(n)
+    expect(res.status, JSON.stringify(res.body)).toBe(400)
+    const body = res.body as Refusal
+    expect(body.error?.code).toBe('BAD_REQUEST')
+    expect(body.error?.details?.errors?.position).toBeDefined()
+  })
+
+  it('the same bound holds for a help center category and a roadmap', async () => {
+    const category = await call(categoriesList, 'POST', 'help-center/categories', {
+      body: JSON.stringify({ name: 'Far', position: 2147483648 }),
+    })
+    expect(category.status, JSON.stringify(category.body)).toBe(400)
+    expect((category.body as Refusal).error?.details?.errors?.position).toBeDefined()
+
+    const roadmap = await call(roadmapsList, 'POST', 'roadmaps', {
+      body: JSON.stringify({
+        name: 'Far',
+        slug: 'far',
+        columns: [
+          {
+            statusId: generateId('post_status'),
+            name: 'Now',
+            color: '#3b82f6',
+            position: 2147483648,
+          },
+        ],
+      }),
+    })
+    expect(roadmap.status, JSON.stringify(roadmap.body)).toBe(400)
+    expect((roadmap.body as Refusal).error?.details?.errors?.columns).toBeDefined()
   })
 })

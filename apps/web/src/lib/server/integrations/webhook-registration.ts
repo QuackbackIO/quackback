@@ -25,11 +25,15 @@ export function buildWebhookCallbackUrl(integrationType: string): string {
 
 /**
  * Store webhook registration details in the integration config.
+ * `webhookSecretFromProvider` marks a secret the provider issued at registration
+ * (ClickUp, Asana); an install enabled before that was kept lacks the mark.
  */
 export async function storeWebhookConfig(
   integrationId: IntegrationId,
   webhookSecret: string,
-  externalWebhookId?: string
+  externalWebhookId?: string,
+  webhookCallbackUrl?: string,
+  webhookSecretFromProvider = false
 ): Promise<void> {
   const integration = await db.query.integrations.findFirst({
     where: eq(integrations.id, integrationId),
@@ -37,7 +41,8 @@ export async function storeWebhookConfig(
   })
   if (!integration) return
 
-  const existingConfig = (integration.config ?? {}) as Record<string, unknown>
+  const { webhookSecretFromProvider: _stale, ...existingConfig } = (integration.config ??
+    {}) as Record<string, unknown>
   await db
     .update(integrations)
     .set({
@@ -46,6 +51,8 @@ export async function storeWebhookConfig(
         webhookSecret,
         statusSyncEnabled: true,
         ...(externalWebhookId ? { externalWebhookId } : {}),
+        ...(webhookCallbackUrl ? { webhookCallbackUrl } : {}),
+        ...(webhookSecretFromProvider ? { webhookSecretFromProvider } : {}),
       },
       updatedAt: new Date(),
     })
@@ -117,6 +124,8 @@ export async function clearWebhookConfig(integrationId: IntegrationId): Promise<
     statusSyncEnabled: ___,
     externalWebhookExpiresAt: ____,
     externalWebhookRetryAt: _____,
+    webhookCallbackUrl: ______,
+    webhookSecretFromProvider: _______,
     ...rest
   } = existingConfig
   await db

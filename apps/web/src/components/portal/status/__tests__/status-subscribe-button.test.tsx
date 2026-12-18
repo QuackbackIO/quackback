@@ -11,6 +11,7 @@ const hoisted = vi.hoisted(() => ({
   openAuthPopover: vi.fn(),
   subscribeStatusFn: vi.fn(),
   unsubscribeStatusFn: vi.fn(),
+  requestStatusEmailSubscriptionFn: vi.fn(),
   mineQueryFn: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -25,6 +26,7 @@ vi.mock('@/components/auth/auth-popover-context', () => ({
 vi.mock('@/lib/server/functions/status-subscriptions', () => ({
   subscribeStatusFn: hoisted.subscribeStatusFn,
   unsubscribeStatusFn: hoisted.unsubscribeStatusFn,
+  requestStatusEmailSubscriptionFn: hoisted.requestStatusEmailSubscriptionFn,
 }))
 vi.mock('sonner', () => ({ toast: hoisted.toast }))
 // A native checkbox in place of the Base UI one, whose hidden input beside its
@@ -78,6 +80,7 @@ beforeEach(() => {
   hoisted.openAuthPopover.mockReset()
   hoisted.subscribeStatusFn.mockReset().mockResolvedValue({ subscribed: true })
   hoisted.unsubscribeStatusFn.mockReset().mockResolvedValue({ subscribed: false })
+  hoisted.requestStatusEmailSubscriptionFn.mockReset().mockResolvedValue({ requested: true })
   hoisted.mineQueryFn.mockReset().mockResolvedValue({ subscribed: false })
   hoisted.toast.success.mockReset()
   hoisted.toast.error.mockReset()
@@ -108,10 +111,11 @@ function pendingSubscription() {
   return raw ? (JSON.parse(raw) as { scope: string; componentIds: string[] }) : null
 }
 
-it('tells a signed-out visitor that email needs an account and offers the RSS feed', async () => {
+it('asks a signed-out visitor for an email, and offers sign-in and the RSS feed', async () => {
   hoisted.session = null
   await openDialog()
-  expect(screen.getByText(/Email updates need a free portal account/)).toBeInTheDocument()
+  expect(screen.getByLabelText('Email')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'RSS feed' })).toHaveAttribute('href', '/status/feed')
 })
 
@@ -122,10 +126,11 @@ it('offers no RSS feed when the page is not public, since a feed reader would ge
   expect(screen.queryByRole('link', { name: 'RSS feed' })).toBeNull()
 })
 
-it('says nothing about accounts to a signed-in visitor', async () => {
+it('asks a signed-in visitor for no email', async () => {
   hoisted.session = { user: { id: 'user_1', principalType: 'user' } }
   await openDialog()
-  expect(screen.queryByText(/Email updates need a free portal account/)).toBeNull()
+  expect(screen.queryByLabelText('Email')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
 })
 
 it('keeps its name for screen readers on narrow screens, where the label is visually hidden', async () => {
@@ -148,12 +153,48 @@ describe('signed out', () => {
     expect(hoisted.mineQueryFn).not.toHaveBeenCalled()
   })
 
-  it('opens sign-in, returning to this page, and keeps the chosen services for after', async () => {
+  it('asks for an email subscription to the services chosen, then says to check email', async () => {
+    const user = await openDialog()
+    expect(screen.getByRole('button', { name: 'Subscribe' })).toBeDisabled()
+    await user.type(screen.getByLabelText('Email'), 'you@example.com')
+    await user.click(screen.getByRole('radio', { name: /Specific services/ }))
+    await user.click(await screen.findByRole('checkbox', { name: 'Website' }))
+    await user.click(screen.getByRole('button', { name: 'Subscribe' }))
+
+    await waitFor(() =>
+      expect(hoisted.requestStatusEmailSubscriptionFn).toHaveBeenCalledWith({
+        data: {
+          email: 'you@example.com',
+          scope: 'components',
+          componentIds: ['status_component_web'],
+          incidentId: undefined,
+        },
+      })
+    )
+    expect(await screen.findByText('Check your email')).toBeInTheDocument()
+    expect(hoisted.subscribeStatusFn).not.toHaveBeenCalled()
+    expect(hoisted.openAuthPopover).not.toHaveBeenCalled()
+  })
+
+  it('says so when the visitor has asked too often', async () => {
+    hoisted.requestStatusEmailSubscriptionFn.mockRejectedValue(
+      Object.assign(new Error('Too many requests'), { code: 'RATE_LIMITED' })
+    )
+    const user = await openDialog()
+    await user.type(screen.getByLabelText('Email'), 'you@example.com')
+    await user.click(screen.getByRole('button', { name: 'Subscribe' }))
+    expect(
+      await screen.findByText('Too many requests. Please try again later.')
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Check your email')).toBeNull()
+  })
+
+  it('opens sign-in instead, returning to this page, and keeps the chosen services for after', async () => {
     window.history.replaceState(null, '', '/status')
     const user = await openDialog()
     await user.click(screen.getByRole('radio', { name: /Specific services/ }))
     await user.click(await screen.findByRole('checkbox', { name: 'Website' }))
-    await user.click(screen.getByRole('button', { name: 'Subscribe' }))
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
 
     expect(hoisted.subscribeStatusFn).not.toHaveBeenCalled()
     expect(hoisted.openAuthPopover).toHaveBeenCalledWith(
@@ -173,7 +214,7 @@ describe('signed out', () => {
 
   it('subscribes as soon as a sign-in finishes in the dialog', async () => {
     const user = await openDialog()
-    await user.click(screen.getByRole('button', { name: 'Subscribe' }))
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
     const { onSuccess } = hoisted.openAuthPopover.mock.calls[0][0] as { onSuccess: () => void }
 
     onSuccess()

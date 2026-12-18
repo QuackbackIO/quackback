@@ -46,7 +46,7 @@ describe('runGetPublicChangelog id validation', () => {
   it('still queries for a well-formed id and surfaces its not-found', async () => {
     const id = generateId('changelog')
     await expect(runGetPublicChangelog(null, { id })).rejects.toBeInstanceOf(NotFoundError)
-    expect(mockGetPublicChangelogById).toHaveBeenCalledWith(id, expect.anything())
+    expect(mockGetPublicChangelogById).toHaveBeenCalledWith(id, expect.anything(), null)
   })
 
   it('returns a found entry for a well-formed id', async () => {

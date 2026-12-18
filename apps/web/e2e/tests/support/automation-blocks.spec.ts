@@ -560,7 +560,7 @@ test(
         )
         expect(block?.metadata).toMatchObject({ block: { kind: 'csat' } })
 
-        await page.getByRole('button', { name: '4 of 5' }).click()
+        await page.getByRole('button', { name: 'Good', exact: true }).click()
         await expect(page.getByText(`Tell us more ${marker}`)).toBeVisible({ timeout: 10_000 })
         await page.getByRole('textbox', { name: 'Add a comment (optional)' }).fill(`Nice ${marker}`)
         await page.getByRole('button', { name: 'Send feedback' }).click()
@@ -580,7 +580,7 @@ test(
         expect(row.status).toBe('closed')
         expect(String(row.resolved_at)).toBe(String(resolvedAt))
         const note = (await messagesOf(conversationId)).find((m) =>
-          m.content.includes('The customer rated this conversation 4 out of 5')
+          m.content.includes('The customer rated this conversation Good (4 out of 5)')
         )
         expect(note?.is_internal).toBe(true)
         await pollFor('csat_submitted event', async () => {

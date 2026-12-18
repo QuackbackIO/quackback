@@ -12,9 +12,28 @@ vi.mock('@tanstack/react-router', async () => {
   return {
     ...actual,
     useRouter: () => ({ invalidate }),
-    Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
+    Link: ({
+      children,
+      to,
+      search,
+      hash,
+    }: {
+      children: ReactNode
+      to: string
+      search?: Record<string, string>
+      hash?: string
+    }) => (
+      <a href={`${to}${search ? `?${new URLSearchParams(search)}` : ''}${hash ? `#${hash}` : ''}`}>
+        {children}
+      </a>
+    ),
   }
 })
+
+let permissions: string[] = ['settings.moderation']
+vi.mock('@/lib/client/hooks/use-root-context', () => ({
+  usePermissions: () => new Set(permissions),
+}))
 
 const portalConfig = {
   features: { allowAnonymous: true },
@@ -51,7 +70,26 @@ beforeEach(() => {
   mutateAsync.mockReset().mockResolvedValue({})
   invalidate.mockReset()
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  permissions = ['settings.moderation']
+})
+
+describe('Moderation page link to all emails', () => {
+  it('links the decision email row to the Feedback group of Settings > Email', () => {
+    renderPage()
+    expect(screen.getByRole('link', { name: /All emails/ }).getAttribute('href')).toBe(
+      '/admin/settings/email?tab=emails#group-feedback'
+    )
+    expect(screen.getByLabelText('Email authors the decision')).toBeInTheDocument()
+  })
+
+  it('hides the link from a viewer who cannot open the Email page', () => {
+    permissions = ['feedback.view']
+    renderPage()
+    expect(screen.queryByRole('link', { name: /All emails/ })).toBeNull()
+  })
+})
 
 describe('Moderation page', () => {
   it('has the standard header, with no breadcrumb of its own and a link to the review queue', () => {

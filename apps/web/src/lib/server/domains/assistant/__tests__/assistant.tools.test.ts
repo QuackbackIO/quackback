@@ -61,6 +61,7 @@ vi.mock('../documents-retrieval', () => ({
 const mockIsFeatureEnabled = vi.fn()
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   isFeatureEnabled: (...args: unknown[]) => mockIsFeatureEnabled(...args),
+  getHelpCenterMainLanguage: async () => 'en',
 }))
 
 const mockClaimToolCall = vi.fn()
@@ -197,7 +198,7 @@ describe('search', () => {
       results: Array<{ id: string; title: string; snippet: string }>
     }
 
-    expect(mockRetrieve).toHaveBeenCalledWith('billing', { audience: 'team' })
+    expect(mockRetrieve).toHaveBeenCalledWith('billing', { audience: 'team', topK: 15 })
     expect(out.results).toHaveLength(1)
     expect(out.results[0]).toEqual({
       id: 'article_1',
@@ -206,7 +207,7 @@ describe('search', () => {
       url: '/hc/en/articles/1-slug-article_1',
       snippet: expect.any(String),
     })
-    expect(out.results[0].snippet.length).toBeLessThanOrEqual(1200)
+    expect(out.results[0].snippet).toBe('X'.repeat(2000))
     expect(c.ledger.sources.get('article_1')).toEqual({
       type: 'article',
       id: 'article_1',
@@ -338,6 +339,23 @@ describe('assembleAssistantToolset: built-in actions', () => {
   })
 })
 
+describe('assembleAssistantToolset: Agent handoff setting', () => {
+  const customerTurn = { audience: 'public' as const, conversationId: 'conversation_1' as never }
+
+  it('offers handoff_to_human on a real customer turn by default', async () => {
+    const names = (await assembleTools(ctx(customerTurn))).map((t) => t.name)
+    expect(names).toContain('handoff_to_human')
+  })
+
+  it('never offers handoff_to_human when the workspace turned handoff off', async () => {
+    const names = (await assembleTools(ctx({ ...customerTurn, handoffEnabled: false }))).map(
+      (t) => t.name
+    )
+    expect(names).not.toContain('handoff_to_human')
+    expect(names).toContain('report_inability')
+  })
+})
+
 describe('assembleAssistantToolset: write-policy gating', () => {
   it('registers a write tool for a real customer-support turn (autonomous execution)', async () => {
     const tools = await assembleTools(
@@ -401,6 +419,32 @@ describe('assembleAssistantToolset', () => {
     expect(
       activeSpecs.every((s) => typeof s.promptGuidance === 'string' && s.promptGuidance.length > 0)
     ).toBe(true)
+  })
+})
+
+describe('assembleAssistantToolset: proposal note follows the Agent handoff setting', () => {
+  async function proposalNote(handoffEnabled: boolean) {
+    mockProposePendingAction.mockResolvedValue({ id: 'assistant_action_1' })
+    const c = ctx({
+      conversationId: 'conversation_1' as never,
+      involvementId: 'assistant_involvement_1' as never,
+      writeToolPolicy: 'propose',
+      handoffEnabled,
+    })
+    const tool = await findTool(c, 'close_conversation', [makeFakeWriteSpec()])
+    const out = (await tool.execute({ reason: 'resolved' }, toolCtx(c))) as { note: string }
+    return out.note
+  }
+
+  it('says a teammate will pick the conversation up while handoff is on', async () => {
+    expect(await proposalNote(true)).toContain('a teammate will pick it up')
+  })
+
+  it('promises only that the team will confirm the request when handoff is off', async () => {
+    const note = await proposalNote(false)
+    expect(note).toContain('Tell the customer the team will confirm this request')
+    expect(note).not.toContain('pick it up')
+    expect(note).not.toContain('passed to the team')
   })
 })
 
@@ -1005,7 +1049,7 @@ describe('private workspace proposal enforcement', () => {
     const query = 'Acme setup guide'
     mockRetrieve.mockImplementation(async (actualQuery, options) => {
       expect(actualQuery).toBe(query)
-      expect(options).toEqual({ audience: 'team' })
+      expect(options).toEqual({ audience: 'team', topK: 15 })
       return [makeKbArticle('article_setup', { content: 'Configure the workspace.' })]
     })
     mockDocumentsRetrieve.mockImplementation(async (actualQuery, audience) => {
@@ -1083,7 +1127,7 @@ describe('private workspace proposal enforcement', () => {
   it('never re-enables a disabled knowledge source through model arguments', async () => {
     mockRetrieve.mockImplementation(async (query, options) => {
       expect(query).toBe('Acme privacy policy')
-      expect(options).toEqual({ audience: 'team' })
+      expect(options).toEqual({ audience: 'team', topK: 15 })
       return []
     })
     const workspace = ctx({

@@ -1,6 +1,10 @@
-import { Button, Column, Heading, Row, Section, Text } from '@react-email/components'
-import { EmailLayout, NotificationFooter } from './email-layout'
-import { typography, button, colors } from './shared-styles'
+import { Column, Heading, Row, Section, Text } from '@react-email/components'
+import { EmailLayout, NotificationFooter, TransactionalFooter } from './email-layout'
+import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
+import { MENTION_MESSAGES as M } from './note-mention'
+import { typography, colors } from './shared-styles'
+import { AccentColumn, BrandButton } from './brand'
+import { FileLinks, type EmailFileLink } from './file-links'
 
 export interface PostMentionEmailProps {
   mentionerName: string
@@ -12,6 +16,9 @@ export interface PostMentionEmailProps {
   unsubscribeUrl?: string
   preferencesUrl?: string
   logoUrl?: string
+  /** The files of the post or comment the mention is in, linked by their stable links. */
+  attachments?: readonly EmailFileLink[]
+  i18n?: EmailLocale
 }
 
 export function PostMentionEmail({
@@ -23,21 +30,23 @@ export function PostMentionEmail({
   unsubscribeUrl,
   preferencesUrl,
   logoUrl,
+  attachments,
+  i18n = ENGLISH_EMAIL,
 }: PostMentionEmailProps) {
-  const displayName = mentionerName || 'Anonymous user'
+  const { t } = i18n
+  const displayName = mentionerName || t(M.anonymous)
   const hasExcerpt = excerpt.length > 0
 
   return (
     <EmailLayout
-      preview={`${displayName} mentioned you in "${postTitle}"`}
+      preview={t(M.postSubject, { name: displayName, post: postTitle })}
       logoUrl={logoUrl}
       logoAlt={workspaceName}
+      i18n={i18n}
     >
       {/* Content */}
-      <Heading style={typography.h1}>You were mentioned</Heading>
-      <Text style={typography.text}>
-        {displayName} mentioned you in {postTitle}.
-      </Text>
+      <Heading style={typography.h1}>{t(M.postHeading)}</Heading>
+      <Text style={typography.text}>{t(M.postBody, { name: displayName, post: postTitle })}</Text>
 
       {/* Post Title */}
       <Section
@@ -56,7 +65,7 @@ export function PostMentionEmail({
             color: colors.textMuted,
           }}
         >
-          Feedback
+          {t(M.postLabel)}
         </Text>
         <Text style={{ ...typography.text, marginTop: '0', marginBottom: '0', fontWeight: '600' }}>
           {postTitle}
@@ -66,7 +75,7 @@ export function PostMentionEmail({
       {/* Excerpt — using Row/Column instead of border-left for Outlook compatibility */}
       {hasExcerpt ? (
         <Row style={{ marginBottom: '24px' }}>
-          <Column style={{ width: '3px', backgroundColor: colors.primary, borderRadius: '2px' }} />
+          <AccentColumn />
           <Column style={{ paddingLeft: '16px' }}>
             <Text
               style={{
@@ -82,25 +91,24 @@ export function PostMentionEmail({
         </Row>
       ) : null}
 
+      <FileLinks files={attachments} i18n={i18n} />
+
       {/* CTA Button */}
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-        <Button style={button.primary} href={postUrl}>
-          View Feedback
-        </Button>
+        <BrandButton href={postUrl}>{t(M.viewFeedback)}</BrandButton>
       </Section>
 
       {/* Footer */}
       {unsubscribeUrl ? (
         <NotificationFooter
-          reason={`You received this email because you were mentioned in ${workspaceName}.`}
+          reason={t(M.reason, { workspace: workspaceName })}
           unsubscribeUrl={unsubscribeUrl}
-          unsubscribeLabel="Turn off all email"
+          unsubscribeLabel={t(M.turnOff)}
           preferencesUrl={preferencesUrl}
+          i18n={i18n}
         />
       ) : (
-        <Text style={typography.footer}>
-          You received this email because you were mentioned in {workspaceName}.
-        </Text>
+        <TransactionalFooter>{t(M.reason, { workspace: workspaceName })}</TransactionalFooter>
       )}
     </EmailLayout>
   )

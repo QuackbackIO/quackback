@@ -3,6 +3,7 @@
  * manages it sees the address before anything goes out. Chosen on Settings →
  * Email; this only shows it, with a way there for someone who may change it.
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { SettingRow } from '@/components/admin/settings/setting-row'
@@ -32,16 +33,21 @@ export function useSurfaceSender(surface: ProductSenderSurface): string | null {
 export function SurfaceSenderRow({ surface }: { surface: ProductSenderSurface }) {
   const { data } = useQuery(surfaceSenderQuery(surface))
   const canChange = useHasPermission(EMAIL_SENDING_PERMISSION)
+  const intl = useIntl()
   if (!data?.from) return null
   return (
     <SettingRow
-      label="Sent from"
-      description={data.from}
+      label={intl.formatMessage({
+        id: 'admin.shell.senderRow.sentFrom',
+        defaultMessage: 'Sent from',
+      })}
+      // The address as written: a name and an email, kept left to right.
+      description={<span dir="auto">{data.from}</span>}
       control={
         canChange ? (
-          <Button variant="ghost" size="sm" asChild>
-            <Link to="/admin/settings/email" hash={SEND_FROM_ANCHOR}>
-              Change
+          <Button variant="ghost" size="sm" className="-me-3" asChild>
+            <Link to="/admin/settings/email" search={{ tab: 'sender' }} hash={SEND_FROM_ANCHOR}>
+              <FormattedMessage id="admin.shell.senderRow.change" defaultMessage="Change" />
             </Link>
           </Button>
         ) : null

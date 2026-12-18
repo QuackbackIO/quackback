@@ -10,7 +10,7 @@
  * workflow's builder.
  */
 import { useState } from 'react'
-import { useIntl } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
@@ -58,13 +58,25 @@ export function AbandonedJourneyAutoCloseCard() {
 
   return (
     <SettingsCard
-      title="Abandoned journeys"
-      description="Close conversations whose interactive step went unanswered."
+      title={intl.formatMessage({
+        id: 'admin.automation.abandonedJourneys.title',
+        defaultMessage: 'Abandoned journeys',
+      })}
+      description={intl.formatMessage({
+        id: 'admin.automation.abandonedJourneys.description',
+        defaultMessage: 'Close conversations whose interactive step went unanswered.',
+      })}
     >
       <SettingRows>
         <SettingRow
-          label="Auto-close abandoned journeys"
-          description="Ends a run when an interactive step stalls"
+          label={intl.formatMessage({
+            id: 'admin.automation.abandonedJourneys.enabled',
+            defaultMessage: 'Auto-close abandoned journeys',
+          })}
+          description={intl.formatMessage({
+            id: 'admin.automation.abandonedJourneys.enabledDescription',
+            defaultMessage: 'Ends a run when an interactive step stalls',
+          })}
           htmlFor="abandoned-auto-close-enabled"
           control={
             <Switch
@@ -79,8 +91,14 @@ export function AbandonedJourneyAutoCloseCard() {
         {settings.enabled && (
           <>
             <SettingRow
-              label="Wait before closing"
-              description="How long a step waits for a reply before it counts as abandoned"
+              label={intl.formatMessage({
+                id: 'admin.automation.abandonedJourneys.waitBeforeClosing',
+                defaultMessage: 'Wait before closing',
+              })}
+              description={intl.formatMessage({
+                id: 'admin.automation.abandonedJourneys.waitDescription',
+                defaultMessage: 'How long a step waits for a reply before it counts as abandoned',
+              })}
               htmlFor="abandoned-auto-close-wait"
               control={
                 <>
@@ -91,14 +109,26 @@ export function AbandonedJourneyAutoCloseCard() {
                     onCommit={(waitMinutes) => save({ ...settings, waitMinutes })}
                     className="h-8 w-20 text-sm"
                   />
-                  <span className="text-xs text-muted-foreground">minutes</span>
+                  <span className="text-xs text-muted-foreground">
+                    <FormattedMessage
+                      id="admin.automation.abandonedJourneys.minutes"
+                      defaultMessage="minutes"
+                    />
+                  </span>
                 </>
               }
             />
 
             <SettingRow
-              label="Keep open if an email was captured"
-              description="Leaves the conversation open for follow-up when there is a contact email"
+              label={intl.formatMessage({
+                id: 'admin.automation.abandonedJourneys.keepIfEmail',
+                defaultMessage: 'Keep open if an email was captured',
+              })}
+              description={intl.formatMessage({
+                id: 'admin.automation.abandonedJourneys.keepIfEmailDescription',
+                defaultMessage:
+                  'Leaves the conversation open for follow-up when there is a contact email',
+              })}
               htmlFor="abandoned-auto-close-keep-email"
               control={
                 <Switch

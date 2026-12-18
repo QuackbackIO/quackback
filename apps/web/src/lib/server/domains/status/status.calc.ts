@@ -34,7 +34,10 @@ void _impactPin
 void _impactPinReverse
 
 /** Statuses that do NOT count against uptime (Status Product Spec §2, decision 2). */
-const UPTIME_STATUSES = new Set<StatusComponentStatus>(['operational', 'under_maintenance'])
+export const UPTIME_STATUSES: ReadonlySet<StatusComponentStatus> = new Set<StatusComponentStatus>([
+  'operational',
+  'under_maintenance',
+])
 
 export interface UptimeStatusEvent {
   status: StatusComponentStatus
@@ -42,11 +45,47 @@ export interface UptimeStatusEvent {
 }
 
 /**
- * Derive a daily uptime series from an append-only status-event log.
+ * The status in effect over `[windowStartMs, nowMs)` as step segments, from
+ * an append-only status-event log. A status holds from its `createdAt` until
+ * the next event; `initialStatus` holds at the window start when no event
+ * predates it.
+ */
+export function statusSegments(
+  events: UptimeStatusEvent[],
+  initialStatus: StatusComponentStatus,
+  windowStartMs: number,
+  nowMs: number
+): { start: number; end: number; status: StatusComponentStatus }[] {
+  const sorted = [...events]
+    .filter((e) => e.createdAt.getTime() <= nowMs)
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+
+  // Status in effect at windowStartMs: the last event at or before it, else the baseline.
+  let currentStatus = initialStatus
+  for (const e of sorted) {
+    if (e.createdAt.getTime() > windowStartMs) break
+    currentStatus = e.status
+  }
+
+  const segments: { start: number; end: number; status: StatusComponentStatus }[] = []
+  let cursor = windowStartMs
+  for (const e of sorted) {
+    const t = e.createdAt.getTime()
+    if (t <= windowStartMs) continue
+    if (t > cursor) {
+      segments.push({ start: cursor, end: t, status: currentStatus })
+      cursor = t
+    }
+    currentStatus = e.status
+  }
+  if (cursor < nowMs) segments.push({ start: cursor, end: nowMs, status: currentStatus })
+  return segments
+}
+
+/**
+ * Derive a daily uptime series from an append-only status-event log
+ * ({@link statusSegments}).
  *
- * Events are a step function: a status is active from its `createdAt` until
- * the next event (or `now` for the most recent). `initialStatus` is the
- * status in effect at the start of the window when no event predates it.
  * For each UTC day, `worstStatus` is the worst status active at any point
  * during the day; `uptimePct` is the time-weighted share of that day spent
  * in an uptime status (`operational` / `under_maintenance`). The final day
@@ -64,37 +103,7 @@ export function deriveUptimeDays(
   const nowMs = now.getTime()
   const todayStartMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
   const windowStartMs = todayStartMs - (windowDays - 1) * DAY_MS
-
-  const sorted = [...events]
-    .filter((e) => e.createdAt.getTime() <= nowMs)
-    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-
-  // Status in effect at windowStartMs: the last event at or before it, else the baseline.
-  let statusAtWindowStart = initialStatus
-  for (const e of sorted) {
-    if (e.createdAt.getTime() <= windowStartMs) {
-      statusAtWindowStart = e.status
-    } else {
-      break
-    }
-  }
-
-  // Build step segments covering [windowStartMs, nowMs).
-  const segments: { start: number; end: number; status: StatusComponentStatus }[] = []
-  let cursor = windowStartMs
-  let currentStatus = statusAtWindowStart
-  for (const e of sorted) {
-    const t = e.createdAt.getTime()
-    if (t <= windowStartMs) continue
-    if (t > cursor) {
-      segments.push({ start: cursor, end: t, status: currentStatus })
-      cursor = t
-    }
-    currentStatus = e.status
-  }
-  if (cursor < nowMs) {
-    segments.push({ start: cursor, end: nowMs, status: currentStatus })
-  }
+  const segments = statusSegments(events, initialStatus, windowStartMs, nowMs)
 
   const days: UptimeDay[] = []
   for (let i = 0; i < windowDays; i++) {
@@ -120,6 +129,7 @@ export function deriveUptimeDays(
       date: new Date(dayStart).toISOString().slice(0, 10),
       worstStatus: SEVERITY_ORDER[worstRank],
       uptimePct: totalMs > 0 ? Math.round((upMs / totalMs) * 10000) / 100 : 100,
+      incidents: 0,
     })
   }
   return days

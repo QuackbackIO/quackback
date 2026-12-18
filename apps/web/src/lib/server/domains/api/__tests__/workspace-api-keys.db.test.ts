@@ -8,6 +8,7 @@
  * removeTeamMember, and requests authenticate through withApiKeyAuth inside a
  * rolled-back transaction.
  */
+import { API_KEY_SCOPES } from '@/lib/shared/api-key-scopes'
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { createId, type PrincipalId, type RoleId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
@@ -57,6 +58,7 @@ import { serviceActorFromApiAuth } from '../service-actor'
 import {
   createApiKey,
   revokeApiKey,
+  rotateApiKey,
   setWorkspaceKeyRole,
 } from '@/lib/server/domains/api-keys/api-key.service'
 import {
@@ -129,7 +131,7 @@ async function seedWorkspaceKey(roleKey: string = SYSTEM_ROLES.SUPPORT_LEAD) {
   const manager = await seedTeammate('admin')
   const roleId = await systemRoleId(roleKey)
   const { apiKey, plainTextKey } = await createApiKey(
-    { name: 'CRM sync', kind: 'workspace', roleId },
+    { name: 'CRM sync', kind: 'workspace', scopes: API_KEY_SCOPES, roleId },
     creator,
     ADMIN_GRANTER
   )
@@ -193,10 +195,14 @@ describe.skipIf(!fixture.available)('workspace API keys (real Postgres)', () => 
     )
 
     await expect(
-      createApiKey({ name: 'Too wide', kind: 'workspace', roleId }, creator, {
-        permissions: held,
-        role: 'member',
-      })
+      createApiKey(
+        { name: 'Too wide', kind: 'workspace', scopes: API_KEY_SCOPES, roleId },
+        creator,
+        {
+          permissions: held,
+          role: 'member',
+        }
+      )
     ).rejects.toThrow(ForbiddenError)
   })
 
@@ -205,10 +211,14 @@ describe.skipIf(!fixture.available)('workspace API keys (real Postgres)', () => 
     const roleId = await systemRoleId(SYSTEM_ROLES.OWNER)
 
     await expect(
-      createApiKey({ name: 'Owner key', kind: 'workspace', roleId }, creator, {
-        permissions: ALL_PERMISSIONS,
-        role: 'member',
-      })
+      createApiKey(
+        { name: 'Owner key', kind: 'workspace', scopes: API_KEY_SCOPES, roleId },
+        creator,
+        {
+          permissions: ALL_PERMISSIONS,
+          role: 'member',
+        }
+      )
     ).rejects.toThrow('Only an admin can grant the Admin role')
   })
 
@@ -217,11 +227,64 @@ describe.skipIf(!fixture.available)('workspace API keys (real Postgres)', () => 
     const roleId = await systemRoleId(SYSTEM_ROLES.SUPPORT_LEAD)
 
     await expect(
-      createApiKey({ name: 'No role', kind: 'workspace' }, creator, ADMIN_GRANTER)
+      createApiKey(
+        { name: 'No role', kind: 'workspace', scopes: API_KEY_SCOPES },
+        creator,
+        ADMIN_GRANTER
+      )
     ).rejects.toThrow('A workspace key needs a role')
     await expect(
-      createApiKey({ name: 'No granter', kind: 'workspace', roleId }, creator)
+      createApiKey(
+        { name: 'No granter', kind: 'workspace', scopes: API_KEY_SCOPES, roleId },
+        creator
+      )
     ).rejects.toThrow(ForbiddenError)
+  })
+
+  it('is refused without scopes, and nothing is stored', async () => {
+    const creator = await seedTeammate('admin')
+    const roleId = await systemRoleId(SYSTEM_ROLES.SUPPORT_LEAD)
+
+    await expect(
+      createApiKey({ name: 'No scopes', kind: 'workspace', roleId }, creator, ADMIN_GRANTER)
+    ).rejects.toThrow('Select at least one scope')
+    const rows = await testDb.select().from(apiKeys).where(eq(apiKeys.name, 'No scopes'))
+    expect(rows).toEqual([])
+  })
+
+  it('stores the scopes it was created with and is held to them', async () => {
+    const creator = await seedTeammate('admin')
+    const roleId = await systemRoleId(SYSTEM_ROLES.SUPPORT_LEAD)
+    const { apiKey, plainTextKey } = await createApiKey(
+      { name: 'Reader', kind: 'workspace', scopes: ['read:chat'], roleId },
+      creator,
+      ADMIN_GRANTER
+    )
+
+    expect(apiKey.scopes).toEqual(['read:chat'])
+    const auth = await withApiKeyAuth(bearer(plainTextKey), { permission: PERMISSIONS.TICKET_VIEW })
+    expect(auth.apiKey.scopes).toEqual(['read:chat'])
+    await expect(
+      withApiKeyAuth(bearer(plainTextKey), { permission: PERMISSIONS.TICKET_REPLY })
+    ).rejects.toThrow(ForbiddenError)
+  })
+
+  it('keeps a stored key without scopes working with its whole role, through a rotation', async () => {
+    const { apiKey, roleId, token } = await seedWorkspaceKey()
+    await testDb.update(apiKeys).set({ scopes: null }).where(eq(apiKeys.id, apiKey.id))
+
+    const auth = await withApiKeyAuth(bearer(token), { permission: PERMISSIONS.TICKET_REPLY })
+    expect(auth.apiKey.scopes).toBeNull()
+    expect(new Set(auth.permissions)).toEqual(await rolePermissionKeys(roleId))
+
+    const rotated = await rotateApiKey(apiKey.id, { kind: 'workspace', granter: ADMIN_GRANTER })
+    const [row] = await testDb.select().from(apiKeys).where(eq(apiKeys.id, apiKey.id))
+    expect(row.scopes).toBeNull()
+    await expect(withApiKeyAuth(bearer(token))).rejects.toThrow(UnauthorizedError)
+    const after = await withApiKeyAuth(bearer(rotated.plainTextKey), {
+      permission: PERMISSIONS.TICKET_REPLY,
+    })
+    expect(after.apiKey.scopes).toBeNull()
   })
 
   it('takes a new role on the next request', async () => {

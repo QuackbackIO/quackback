@@ -1,0 +1,41 @@
+/**
+ * DELETE /api/v1/users/:principalId: a principal that is not a portal user
+ * (unknown, or a teammate) is refused as a missing user. The real service and
+ * error mapping run; only the database lookup is stubbed to find nothing.
+ */
+import { describe, expect, it, vi } from 'vitest'
+import { generateId } from '@quackback/ids'
+
+vi.mock('@tanstack/react-router', () => ({
+  createFileRoute: vi.fn(() => (opts: unknown) => ({ options: opts })),
+}))
+vi.mock('@/lib/server/domains/api/auth', () => ({
+  withApiKeyAuth: vi.fn(async () => ({ role: 'admin' })),
+}))
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  db: { query: { principal: { findFirst: vi.fn(async () => undefined) } } },
+}))
+
+import { Route } from '../$principalId'
+
+type Del = (args: { request: Request; params: Record<string, string> }) => Promise<Response>
+
+describe('DELETE /api/v1/users/:principalId', () => {
+  it('refuses a principal that is not a portal user as a missing user', async () => {
+    const principalId = generateId('principal')
+    const { DELETE } = (Route as unknown as { options: { server: { handlers: { DELETE: Del } } } })
+      .options.server.handlers
+
+    const res = await DELETE({
+      request: new Request(`http://test/api/v1/users/${principalId}`, { method: 'DELETE' }),
+      params: { principalId },
+    })
+
+    expect(res.status).toBe(404)
+    const { error } = await res.json()
+    expect(error.code).toBe('NOT_FOUND')
+    expect(error.message).toMatch(/user not found/i)
+    expect(error.message).not.toContain('Member')
+  })
+})

@@ -11,6 +11,7 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import { WEBHOOK_EVENTS } from '@/lib/server/events/integrations/webhook/constants'
 import type { WebhookId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
+import { changedFields, urlHost } from '@/lib/server/audit/redact'
 
 const log = logger.child({ component: 'webhooks' })
 
@@ -39,6 +40,24 @@ const deleteWebhookSchema = z.object({
 const rotateWebhookSecretSchema = z.object({
   webhookId: z.string(),
 })
+
+/**
+ * A webhook as an audit row shows it. The destination is named by host only:
+ * its path and query can carry a token. The signing secret is never included.
+ */
+function webhookAuditView(webhook: {
+  url: string
+  events: string[]
+  boardIds: string[] | null
+  status: string
+}) {
+  return {
+    urlHost: urlHost(webhook.url),
+    events: webhook.events,
+    boardIds: webhook.boardIds,
+    status: webhook.status,
+  }
+}
 
 // ============================================
 // Type Exports
@@ -95,6 +114,13 @@ export const createWebhookFn = createServerFn({ method: 'POST' })
       auth.principal.id
     )
 
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'webhook.created',
+      target: { type: 'webhook', id: result.webhook.id },
+      after: webhookAuditView(result.webhook),
+    })
+
     log.info({ webhook_id: result.webhook.id }, 'webhook created')
     return result
   })
@@ -124,6 +150,21 @@ export const updateWebhookFn = createServerFn({ method: 'POST' })
       status: data.status,
     })
 
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'webhook.updated',
+      target: { type: 'webhook', id: webhook.id },
+      after: webhookAuditView(webhook),
+      metadata: {
+        changed: changedFields({
+          url: data.url,
+          events: data.events,
+          boardIds: data.boardIds,
+          status: data.status,
+        }),
+      },
+    })
+
     log.info({ webhook_id: webhook.id }, 'webhook updated')
     return webhook
   })
@@ -135,10 +176,19 @@ export const deleteWebhookFn = createServerFn({ method: 'POST' })
   .validator(deleteWebhookSchema)
   .handler(async ({ data }) => {
     log.debug({ webhook_id: data.webhookId }, 'delete webhook')
-    await requireAuth({ permission: PERMISSIONS.WEBHOOK_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.WEBHOOK_MANAGE })
 
-    const { deleteWebhook } = await import('@/lib/server/domains/webhooks/webhook.service')
+    const { deleteWebhook, getWebhookById } =
+      await import('@/lib/server/domains/webhooks/webhook.service')
+    const removed = await getWebhookById(data.webhookId as WebhookId)
     await deleteWebhook(data.webhookId as WebhookId)
+
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'webhook.deleted',
+      target: { type: 'webhook', id: data.webhookId },
+      before: webhookAuditView(removed),
+    })
 
     log.info({ webhook_id: data.webhookId }, 'webhook deleted')
     return { id: data.webhookId as WebhookId }
@@ -152,10 +202,16 @@ export const rotateWebhookSecretFn = createServerFn({ method: 'POST' })
   .validator(rotateWebhookSecretSchema)
   .handler(async ({ data }) => {
     log.debug({ webhook_id: data.webhookId }, 'rotate webhook secret')
-    await requireAuth({ permission: PERMISSIONS.WEBHOOK_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.WEBHOOK_MANAGE })
 
     const { rotateWebhookSecret } = await import('@/lib/server/domains/webhooks/webhook.service')
     const result = await rotateWebhookSecret(data.webhookId as WebhookId)
+
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'webhook.secret_rotated',
+      target: { type: 'webhook', id: data.webhookId },
+    })
 
     log.info({ webhook_id: data.webhookId }, 'webhook secret rotated')
     return result

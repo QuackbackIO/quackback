@@ -1,8 +1,9 @@
 /**
- * The two setup emails: the one "workspace is ready" email when a new
- * workspace's owner first lands, naming the link to share and the next step on
- * their goal path, and one nudge on day two if the first real result has not
- * happened. Both are written in the owner's language, go only inside the
+ * The setup emails: the one "workspace is ready" email when a new workspace's
+ * owner first lands, naming the link to share and the next step on their goal
+ * path, a nudge on day two if the first real result has not happened, and a
+ * last one on day ten, before the launch window closes, naming the step the
+ * plan is still waiting on. All are written in the owner's language, go only inside the
  * launch window, never to an established workspace after an upgrade, never to
  * someone who muted email or stopped setup tips, and never twice: the
  * `onboarding_emails` row is claimed before sending.
@@ -22,14 +23,8 @@ import {
 } from '@/lib/server/db'
 import { getSetupState } from '@/lib/shared/db-types'
 import { isLaunchWindowOpen, launchWindowFor } from '@/lib/shared/launch-window'
-import {
-  BRAND_STEP_ID,
-  isOpenLaunchStep,
-  launchPath,
-  type LaunchPath,
-  type LaunchStatus,
-  type LaunchTask,
-} from '@/lib/shared/launch-checklist'
+import type { LaunchStatus, LaunchTask } from '@/lib/shared/launch-checklist'
+import { launchEmailFocus } from '@/lib/shared/launch-tabs'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { isTeamMember } from '@/lib/shared/roles'
 import { enqueueJob, type JobSqlExecutor } from '@/lib/server/jobs/job-queue'
@@ -39,16 +34,17 @@ import { ONBOARDING_TIPS_KEY } from '@/lib/shared/onboarding-tips'
 import { loadLaunchStatus } from './launch-status'
 import { permissionsForLegacyRole } from '@/lib/server/policy/permissions'
 import type { Role } from '@/lib/shared/roles'
-import { detectFirstWin } from '@/lib/server/activation-wins'
 import { getCloudConfig } from '@/lib/server/domains/settings/cloud/cloud.service'
 import { PLAN_CATALOGUE } from '@/lib/server/domains/settings/cloud/cloud.types'
 import { sendOnboardingNudgeEmail, sendOnboardingWelcomeEmail } from '@quackback/email'
 import type { SupportedLocale } from '@/lib/shared/i18n'
+import { emailLocaleOf } from '@/lib/server/email/email-locale'
+import { getMainLanguage } from '@/lib/server/domains/settings/settings.service'
 import type { OnboardingOutcome } from '@/lib/shared/db-types'
 import {
   nudgeEmailCopy,
   readyEmailCopy,
-  recipientLocale,
+  stalledEmailCopy,
   type EmailStep,
 } from './onboarding-email-copy'
 
@@ -56,8 +52,12 @@ const log = logger.child({ component: 'onboarding-emails' })
 
 export const ONBOARDING_EMAIL_QUEUE = 'onboarding-email'
 export const NUDGE_DELAY_MS = 48 * 60 * 60 * 1000
+/** Day ten: late enough to be stuck, early enough to land inside the 14-day window. */
+export const STALLED_DELAY_MS = 10 * 24 * 60 * 60 * 1000
 
-export type OnboardingEmailKind = 'welcome' | 'nudge'
+export type OnboardingEmailKind = 'welcome' | 'nudge' | 'stalled'
+
+const ONBOARDING_EMAIL_KINDS: readonly OnboardingEmailKind[] = ['welcome', 'nudge', 'stalled']
 
 export type OnboardingEmailSkip =
   | 'no-workspace'
@@ -70,25 +70,25 @@ export type OnboardingEmailSkip =
   | 'first-result-reached'
 
 /**
- * Queue the welcome now and the nudge for day two; the job decides at run time.
- * `locale` is the language the owner's browser asked for when they landed,
- * used when they have not chosen one of their own. Pass the transaction that
- * marks setup handed off as `executor`, so the jobs commit with it or not at
- * all: a stamp without its jobs would never be retried.
+ * Queue the welcome now, the nudge for day two and the last nudge for day ten;
+ * each job decides at run time whether it is still due, language included.
+ * Pass the transaction that marks setup handed off as `executor`, so the jobs
+ * commit with it or not at all: a stamp without its jobs would never be
+ * retried.
  */
 export async function scheduleOnboardingEmails(
   ownerPrincipalId: PrincipalId,
   now = new Date(),
-  locale?: SupportedLocale,
   executor?: JobSqlExecutor
 ): Promise<void> {
   for (const [kind, runAt] of [
     ['welcome', now],
     ['nudge', new Date(now.getTime() + NUDGE_DELAY_MS)],
+    ['stalled', new Date(now.getTime() + STALLED_DELAY_MS)],
   ] as const) {
     await enqueueJob({
       queue: ONBOARDING_EMAIL_QUEUE,
-      payload: { kind, principalId: ownerPrincipalId, ...(locale ? { locale } : {}) },
+      payload: { kind, principalId: ownerPrincipalId },
       dedupeKey: `${ONBOARDING_EMAIL_QUEUE}:${kind}:${ownerPrincipalId}`,
       runAt,
       maxAttempts: 3,
@@ -105,20 +105,17 @@ interface EmailContext {
   locale: SupportedLocale
   workspaceName: string
   status: LaunchStatus
-  /** The launch plan's one path, the same steps Home shows. */
-  path: LaunchPath
-  /** Path steps already done (the goal step once it is), in order. */
-  done: LaunchTask[]
-  /** Path steps still to do, the next one first. */
-  tasks: LaunchTask[]
+  /** The goal of the module tab nearest its first customer: its share link and wording. */
+  goal: OnboardingOutcome | null
+  /** That tab's step the email names, or null once every module has its first customer. */
+  nextStep: LaunchTask | null
 }
 
 /** Why this email should not go out, or what it needs when it should. */
 export async function onboardingEmailContext(
   kind: OnboardingEmailKind,
   principalId: PrincipalId,
-  now = new Date(),
-  requestLocale?: string
+  now = new Date()
 ): Promise<{ ok: true; context: EmailContext } | { ok: false; reason: OnboardingEmailSkip }> {
   const [org] = await db.select().from(settings).limit(1)
   if (!org) return { ok: false, reason: 'no-workspace' }
@@ -134,7 +131,7 @@ export async function onboardingEmailContext(
       email: user.email,
       userName: user.name,
       preferredLanguage: user.preferredLanguage,
-      accountLocale: user.locale,
+      detectedLocale: user.detectedLocale,
     })
     .from(principal)
     .innerJoin(user, eq(user.id, principal.userId))
@@ -160,11 +157,6 @@ export async function onboardingEmailContext(
     .limit(1)
   if (sent) return { ok: false, reason: 'already-sent' }
 
-  if (kind === 'nudge') {
-    if ((await detectFirstWin(setupState)).reached)
-      return { ok: false, reason: 'first-result-reached' }
-  }
-
   // The plan as this teammate would see it on Home.
   const status: LaunchStatus = await loadLaunchStatus({
     principalId,
@@ -172,20 +164,17 @@ export async function onboardingEmailContext(
     role: person.role as Role,
     permissions: permissionsForLegacyRole(person.role as Role),
   })
-  // The path as Home shows it. Only the first win closes it: a workspace that
-  // has done every chore still gets the nudge toward its first customer.
-  const path = launchPath(status)
-  if (path.complete) return { ok: false, reason: 'first-result-reached' }
-  // The emails are about reaching the first customer, so they lead with the
-  // goal step. The brand step is Home's to offer: it is optional there too.
-  const steps = path.steps.filter((task) => task.id !== BRAND_STEP_ID)
-  const next =
-    path.next?.id === BRAND_STEP_ID
-      ? (steps.find((task) => !task.isReady && isOpenLaunchStep(task)) ?? null)
-      : path.next
+  // The module tab nearest its first customer, as Home shows it. Only every
+  // module's first customer ends the emails: a workspace that has done every
+  // step still gets the nudge toward the customers it is waiting on.
+  const focus = launchEmailFocus(status)
+  if (!focus && kind !== 'welcome') return { ok: false, reason: 'first-result-reached' }
   const name = (person.userName || person.displayName || '').trim().split(/\s+/)[0] || null
-  // Their own choice first, then their sign-in provider's, then their browser's.
-  const locale = recipientLocale(person.preferredLanguage, person.accountLocale, requestLocale)
+  const locale = emailLocaleOf({
+    chosen: person.preferredLanguage,
+    detected: person.detectedLocale,
+    mainLanguage: await getMainLanguage(),
+  })
   return {
     ok: true,
     context: {
@@ -194,13 +183,8 @@ export async function onboardingEmailContext(
       locale,
       workspaceName: org.name,
       status,
-      path,
-      done: steps.filter((task) => task.isCompleted || task.isReady),
-      // The next step first: the ready email and the nudge lead with it.
-      tasks: [
-        ...(next ? [next] : []),
-        ...steps.filter((task) => task !== next && !task.isCompleted && !task.isReady),
-      ],
+      goal: focus?.goal ?? null,
+      nextStep: focus?.step ?? null,
     },
   }
 }
@@ -257,10 +241,9 @@ async function unsubscribeUrl(principalId: PrincipalId, base: string): Promise<s
 export async function sendOnboardingEmail(
   kind: OnboardingEmailKind,
   principalId: PrincipalId,
-  now = new Date(),
-  requestLocale?: string
+  now = new Date()
 ): Promise<{ sent: true } | { sent: false; reason: OnboardingEmailSkip }> {
-  const result = await onboardingEmailContext(kind, principalId, now, requestLocale)
+  const result = await onboardingEmailContext(kind, principalId, now)
   if (!result.ok) {
     log.info({ kind, principal_id: principalId, reason: result.reason }, 'onboarding email skipped')
     return { sent: false, reason: result.reason }
@@ -296,12 +279,12 @@ async function deliver(
   unsubscribe: string
 ): Promise<void> {
   const root = base.replace(/\/$/, '')
-  const next = context.tasks[0]
+  const next = context.nextStep
   const common = {
     locale: context.locale,
     name: context.name,
     workspaceName: context.workspaceName,
-    goal: primaryGoal(context.status),
+    goal: context.goal ?? primaryGoal(context.status),
     base,
   }
   if (kind === 'welcome') {
@@ -318,10 +301,13 @@ async function deliver(
       ...copy,
     })
   } else {
-    const copy = await nudgeEmailCopy({
-      ...common,
-      nextStep: emailStep(next ?? context.path.steps.at(-1)!, base),
-    })
+    // A nudge is only built while some module waits, so there is a step to name.
+    const nextStep = emailStep(next!, base)
+    const copy =
+      kind === 'stalled'
+        ? await stalledEmailCopy({ ...common, nextStep })
+        : await nudgeEmailCopy({ ...common, nextStep })
+    // The last nudge goes as a nudge: same template, same setup-tips switch.
     await sendOnboardingNudgeEmail({
       to: context.to,
       workspaceName: context.workspaceName,
@@ -337,7 +323,10 @@ export async function runOnboardingEmailJob(job: {
 }): Promise<void> {
   const kind = job.payload.kind
   const principalId = job.payload.principalId
-  const locale = typeof job.payload.locale === 'string' ? job.payload.locale : undefined
-  if ((kind !== 'welcome' && kind !== 'nudge') || typeof principalId !== 'string') return
-  await sendOnboardingEmail(kind, principalId as PrincipalId, new Date(), locale)
+  if (
+    !ONBOARDING_EMAIL_KINDS.includes(kind as OnboardingEmailKind) ||
+    typeof principalId !== 'string'
+  )
+    return
+  await sendOnboardingEmail(kind as OnboardingEmailKind, principalId as PrincipalId, new Date())
 }

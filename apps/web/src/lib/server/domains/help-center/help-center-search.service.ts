@@ -4,6 +4,8 @@
  * Combines tsvector keyword search with pgvector semantic search
  * for improved article discovery. Falls back to keyword-only search
  * when embedding generation is unavailable.
+ * A question's Chinese, Japanese, Thai or Korean words also match as substrings
+ * (see help-center-unspaced-match.ts).
  */
 
 import {
@@ -17,14 +19,28 @@ import {
   isNull,
   isNotNull,
   lte,
+  ne,
   sql,
   regconfigForLocale,
+  localeRegconfigCaseSql,
 } from '@/lib/server/db'
+import type { AnyColumn, SQL } from 'drizzle-orm'
 import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
+import { closestOfferedLocale } from '@/lib/shared/help-center-url'
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import { segmentGateFilter } from '@/lib/server/policy/segment-gate'
 import { generateKbQueryEmbedding } from './help-center-embedding.service'
 import { logSearchQuery } from './help-center.search-analytics'
+import {
+  articleUnspacedScore,
+  keywordHitConditions,
+  byScore,
+  orUnspacedHit,
+  unspacedWordScore,
+  withUnspacedScore,
+} from './help-center-unspaced-match'
+import { substringPatterns, textFilterByRowLocale } from './help-center-keyword-match'
+import { searchVectorMatches, searchVectorOf } from './help-center-search-vector'
 
 export const KEYWORD_WEIGHT = 0.4
 export const SEMANTIC_WEIGHT = 0.6
@@ -64,29 +80,78 @@ const CORPUS_STOPWORDS = new Set(['quackback'])
  * websearch; an empty query yields a match-nothing tsquery.
  */
 export function orTermsTsQuery(query: string) {
-  const orQuery = query
+  return sql`websearch_to_tsquery('english', ${orTermsText(query)})`
+}
+
+function orTermsText(query: string): string {
+  return query
     .trim()
     .split(/\s+/)
     .filter((w) => w && !CORPUS_STOPWORDS.has(w.toLowerCase().replace(/[^a-z0-9]/g, '')))
     .join(' or ')
-  return sql`websearch_to_tsquery('english', ${orQuery})`
+}
+
+/**
+ * {@link orTermsTsQuery} for main-language help center articles: each row is
+ * matched with its own language's text-search config, the one its
+ * search_vector_v2 was built with (kb_articles.locale, the workspace's main
+ * language). The query must run against `kb_articles` unaliased.
+ */
+export function orTermsTsQueryForArticles(query: string) {
+  const regconfig = sql.raw(localeRegconfigCaseSql('"kb_articles"."locale"'))
+  return sql`websearch_to_tsquery(${regconfig}, ${orTermsText(query)})`
+}
+
+/**
+ * The text-search config of each row's language column `locale`, as SQL.
+ * Takes the column itself, so it also works where a query aliases the table.
+ */
+export function regconfigByLocale(locale: SQL | AnyColumn): SQL {
+  const [head, tail] = localeRegconfigCaseSql('\u0000').split('\u0000')
+  return sql`${sql.raw(head!)}${locale}${sql.raw(tail!)}`
+}
+
+/** The search as written (websearch syntax, every word required), each row in its own language. */
+export function websearchTsQueryByLocale(locale: SQL | AnyColumn, search: string) {
+  return sql`websearch_to_tsquery(${regconfigByLocale(locale)}, ${search})`
+}
+
+/**
+ * A plain text filter (no score) over main-language articles, each in its
+ * own language: its search vector, or a substring for a language without
+ * spaces between words. An id subquery, so it also works where a query
+ * aliases the table (the relational `findMany`): the vector read names the
+ * table itself.
+ */
+export function articleTextFilter(search: string): SQL {
+  const matching = db
+    .select({ id: helpCenterArticles.id })
+    .from(helpCenterArticles)
+    .where(
+      textFilterByRowLocale({
+        locale: helpCenterArticles.locale,
+        title: helpCenterArticles.title,
+        content: helpCenterArticles.content,
+        vectorMatch: searchVectorMatches(
+          helpCenterArticles,
+          websearchTsQueryByLocale(helpCenterArticles.locale, search)
+        ),
+        patterns: substringPatterns(search),
+      })
+    )
+  return sql`${helpCenterArticles.id} IN ${matching}`
 }
 
 /**
  * Same OR-of-terms construction as {@link orTermsTsQuery}, but keyed off a
  * locale's regconfig (domains/languages §2) instead of hardcoded 'english' --
- * used against kb_article_translations.search_vector, which is itself
+ * used against kb_article_translations.search_vector_v2, which is itself
  * generated with the same per-locale config (see LOCALE_TO_REGCONFIG /
  * localeRegconfigCaseSql in packages/db/src/schema/kb.ts).
  */
 export function orTermsTsQueryForLocale(query: string, locale: string) {
-  const orQuery = query
-    .trim()
-    .split(/\s+/)
-    .filter((w) => w && !CORPUS_STOPWORDS.has(w.toLowerCase().replace(/[^a-z0-9]/g, '')))
-    .join(' or ')
   const regconfig = regconfigForLocale(locale)
-  return sql`websearch_to_tsquery(${regconfig}::regconfig, ${orQuery})`
+  return sql`websearch_to_tsquery(${regconfig}::regconfig, ${orTermsText(query)})`
 }
 
 /** Which slice of the knowledge base a caller may see. */
@@ -216,7 +281,12 @@ async function hybridQuery(
   viewer: Actor
 ): Promise<HybridSearchResult[]> {
   const vectorStr = `[${embedding.join(',')}]`
-  const tsQuery = orTermsTsQuery(query)
+  const tsQuery = orTermsTsQueryForArticles(query)
+  const unspaced = articleUnspacedScore(query, KEYWORD_RANK_FLOOR)
+  const keyword = withUnspacedScore(
+    sql`COALESCE(ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery}), 0)`,
+    unspaced
+  )
 
   const results = await db
     .select({
@@ -230,7 +300,7 @@ async function hybridQuery(
       categorySlug: helpCenterCategories.slug,
       categoryName: helpCenterCategories.name,
       combinedScore: sql<number>`(
-        ${KEYWORD_WEIGHT} * COALESCE(ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}), 0) +
+        ${KEYWORD_WEIGHT} * ${keyword} +
         ${SEMANTIC_WEIGHT} * COALESCE(1 - (${helpCenterArticles.embedding} <=> ${vectorStr}::vector), 0)
       )`.as('combined_score'),
     })
@@ -252,9 +322,9 @@ async function hybridQuery(
         // floor always qualifies.
         sql`(
           (
-            ${helpCenterArticles.searchVector} @@ ${tsQuery}
-            AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
-          )
+            ${searchVectorMatches(helpCenterArticles, tsQuery)}
+            AND ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
+          )${orUnspacedHit(unspaced, KEYWORD_RANK_FLOOR)}
           OR (
             ${helpCenterArticles.embedding} IS NOT NULL
             AND 1 - (${helpCenterArticles.embedding} <=> ${vectorStr}::vector) > ${SEMANTIC_SIMILARITY_FLOOR}
@@ -262,7 +332,7 @@ async function hybridQuery(
         )`
       )
     )
-    .orderBy(sql`combined_score DESC`)
+    .orderBy(byScore('combined_score', sql`${helpCenterArticles.id}`, unspaced))
     .limit(limit)
 
   return results.map((r) => ({
@@ -328,22 +398,30 @@ export async function searchArticleIdsRanked(
     }
   }
 
-  const tsQuery = orTermsTsQuery(query)
+  const tsQuery = orTermsTsQueryForArticles(query)
   const queryEmbedding = await generateKbQueryEmbedding(query, {
     pipelineStep: 'kb_search_query_embedding',
   })
 
-  const keywordMatch = sql`(
-    ${helpCenterArticles.searchVector} @@ ${tsQuery}
-    AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
+  const unspaced = articleUnspacedScore(query, KEYWORD_RANK_FLOOR)
+  const fullTextMatch = sql`(
+    ${searchVectorMatches(helpCenterArticles, tsQuery)}
+    AND ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
   )`
+  const keywordMatch = unspaced
+    ? sql`(${fullTextMatch} OR ${unspaced} > ${KEYWORD_RANK_FLOOR})`
+    : fullTextMatch
 
   let scoreExpr
   let matchCondition
   if (queryEmbedding) {
     const vectorStr = `[${queryEmbedding.join(',')}]`
+    const keyword = withUnspacedScore(
+      sql`COALESCE(ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery}), 0)`,
+      unspaced
+    )
     scoreExpr = sql<number>`(
-      ${KEYWORD_WEIGHT} * COALESCE(ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}), 0) +
+      ${KEYWORD_WEIGHT} * ${keyword} +
       ${SEMANTIC_WEIGHT} * COALESCE(1 - (${helpCenterArticles.embedding} <=> ${vectorStr}::vector), 0)
     )`.as('rank_score')
     matchCondition = sql`(
@@ -354,10 +432,13 @@ export async function searchArticleIdsRanked(
       )
     )`
   } else {
-    scoreExpr = sql<number>`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`.as(
-      'rank_score'
-    )
-    matchCondition = keywordMatch
+    scoreExpr = withUnspacedScore(
+      sql`ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery})`,
+      unspaced
+    ).as('rank_score')
+    matchCondition = unspaced
+      ? keywordHitConditions(helpCenterArticles, tsQuery, unspaced, KEYWORD_RANK_FLOOR)[0]
+      : keywordMatch
   }
 
   const rows = await db
@@ -368,7 +449,7 @@ export async function searchArticleIdsRanked(
       sql`${helpCenterArticles.categoryId} = ${helpCenterCategories.id}`
     )
     .where(and(...conditions, matchCondition))
-    .orderBy(sql`rank_score DESC`)
+    .orderBy(byScore('rank_score', sql`${helpCenterArticles.id}`, unspaced))
     .limit(limit)
 
   return rows.map((r) => r.id as string)
@@ -382,7 +463,8 @@ async function keywordOnlyQuery(
   limit: number,
   viewer: Actor
 ): Promise<HybridSearchResult[]> {
-  const tsQuery = orTermsTsQuery(query)
+  const tsQuery = orTermsTsQueryForArticles(query)
+  const unspaced = articleUnspacedScore(query, KEYWORD_RANK_FLOOR)
 
   const results = await db
     .select({
@@ -395,7 +477,10 @@ async function keywordOnlyQuery(
       categoryId: helpCenterArticles.categoryId,
       categorySlug: helpCenterCategories.slug,
       categoryName: helpCenterCategories.name,
-      score: sql<number>`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`.as('score'),
+      score: withUnspacedScore(
+        sql`ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery})`,
+        unspaced
+      ).as('score'),
     })
     .from(helpCenterArticles)
     .innerJoin(
@@ -405,11 +490,10 @@ async function keywordOnlyQuery(
     .where(
       and(
         ...helpCenterVisibilityConditions('public', viewer),
-        sql`${helpCenterArticles.searchVector} @@ ${tsQuery}`,
-        sql`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}`
+        ...keywordHitConditions(helpCenterArticles, tsQuery, unspaced, KEYWORD_RANK_FLOOR)
       )
     )
-    .orderBy(sql`score DESC`)
+    .orderBy(byScore('score', sql`${helpCenterArticles.id}`, unspaced))
     .limit(limit)
 
   return results.map((r) => ({
@@ -431,12 +515,14 @@ async function keywordOnlyQuery(
 // ============================================================================
 
 /**
- * Keyword-only search over kb_article_translations for an ADDITIONAL locale.
- * Embeddings stay default-locale only (a cost decision, not a correctness
- * one), so there is no semantic component here -- this is the per-locale
- * analogue of {@link keywordOnlyQuery}, not of the full hybrid query.
- * Only published translations of published, public, non-deleted articles
- * are eligible (the shared visibility predicate still gates the base row).
+ * Keyword-only search for an ADDITIONAL locale, over each article's version
+ * in it: its published translation, or its own text when that is in the
+ * locale (an article left in a former main language). Embeddings stay
+ * main-language only (a cost decision, not a correctness one), so there is
+ * no semantic component here -- this is the per-locale analogue of
+ * {@link keywordOnlyQuery}, not of the full hybrid query. Only published,
+ * public, non-deleted articles are eligible (the shared visibility predicate
+ * gates the base row).
  */
 async function keywordOnlyQueryForLocale(
   query: string,
@@ -445,67 +531,71 @@ async function keywordOnlyQueryForLocale(
   viewer: Actor
 ): Promise<HybridSearchResult[]> {
   const tsQuery = orTermsTsQueryForLocale(query, locale)
-
-  const results = await db
-    .select({
-      id: helpCenterArticles.id,
-      urlId: helpCenterArticles.urlId,
-      slug: helpCenterArticles.slug,
-      title: helpCenterArticleTranslations.title,
-      description: helpCenterArticleTranslations.description,
-      content: helpCenterArticleTranslations.content,
-      categoryId: helpCenterArticles.categoryId,
-      categorySlug: helpCenterCategories.slug,
-      categoryName: sql<string>`COALESCE(NULLIF(${helpCenterCategoryTranslations.name}, ''), ${helpCenterCategories.name})`,
-      score: sql<number>`ts_rank(${helpCenterArticleTranslations.searchVector}, ${tsQuery})`.as(
-        'score'
-      ),
-    })
-    .from(helpCenterArticleTranslations)
-    .innerJoin(
-      helpCenterArticles,
-      eq(helpCenterArticleTranslations.articleId, helpCenterArticles.id)
+  const t = helpCenterArticleTranslations
+  const a = helpCenterArticles
+  const search = (from: typeof a | typeof t, inLocale: SQL | undefined) => {
+    const unspaced = unspacedWordScore(
+      query,
+      sql`${from.title}`,
+      sql`${from.content}`,
+      KEYWORD_RANK_FLOOR
     )
-    .innerJoin(
-      helpCenterCategories,
-      sql`${helpCenterArticles.categoryId} = ${helpCenterCategories.id}`
-    )
-    .leftJoin(
-      helpCenterCategoryTranslations,
-      and(
-        eq(helpCenterCategoryTranslations.categoryId, helpCenterCategories.id),
-        eq(helpCenterCategoryTranslations.locale, locale)
+    return db
+      .select({
+        id: a.id,
+        urlId: a.urlId,
+        slug: a.slug,
+        title: sql<string>`${from.title}`,
+        description: sql<string | null>`${from.description}`,
+        content: sql<string>`${from.content}`,
+        categoryId: a.categoryId,
+        categorySlug: helpCenterCategories.slug,
+        categoryName: sql<string>`COALESCE(NULLIF(${helpCenterCategoryTranslations.name}, ''), ${helpCenterCategories.name})`,
+        score: withUnspacedScore(sql`ts_rank(${searchVectorOf(from)}, ${tsQuery})`, unspaced).as(
+          'score'
+        ),
+      })
+      .from(a)
+      .leftJoin(t, and(eq(t.articleId, a.id), eq(t.locale, locale)))
+      .innerJoin(helpCenterCategories, sql`${a.categoryId} = ${helpCenterCategories.id}`)
+      .leftJoin(
+        helpCenterCategoryTranslations,
+        and(
+          eq(helpCenterCategoryTranslations.categoryId, helpCenterCategories.id),
+          eq(helpCenterCategoryTranslations.locale, locale)
+        )
       )
-    )
-    .where(
-      and(
-        eq(helpCenterArticleTranslations.locale, locale),
-        eq(helpCenterArticleTranslations.status, 'published'),
-        ...helpCenterVisibilityConditions('public', viewer),
-        sql`${helpCenterArticleTranslations.searchVector} @@ ${tsQuery}`,
-        sql`ts_rank(${helpCenterArticleTranslations.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}`
+      .where(
+        and(
+          inLocale,
+          ...helpCenterVisibilityConditions('public', viewer),
+          ...keywordHitConditions(
+            from,
+            tsQuery,
+            unspaced,
+            KEYWORD_RANK_FLOOR,
+            sql`${from.locale} = ${locale}`
+          )
+        )
       )
-    )
-    .orderBy(sql`score DESC`)
-    .limit(limit)
+      .orderBy(byScore('score', sql`${a.id}`, unspaced))
+      .limit(limit)
+  }
 
-  return results.map((r) => ({
-    id: r.id,
-    urlId: r.urlId,
-    slug: r.slug,
-    title: r.title,
-    description: r.description,
-    content: r.content,
-    categoryId: r.categoryId,
-    categorySlug: r.categorySlug,
-    categoryName: r.categoryName,
-    score: Number(r.score),
-  }))
+  const [ownText, translated] = await Promise.all([
+    // An article whose own text is in the locale is read in it, never in a translation.
+    search(a, eq(a.locale, locale)),
+    search(t, and(ne(a.locale, locale), eq(t.status, 'published'))),
+  ])
+  return [...ownText, ...translated]
+    .sort((x, y) => Number(y.score) - Number(x.score) || x.id.localeCompare(y.id))
+    .slice(0, limit)
+    .map((r) => ({ ...r, score: Number(r.score) }))
 }
 
 /**
- * Locale-dispatching entry point for the public /hc search box. The default
- * locale keeps the full hybrid (keyword + semantic) search unchanged;
+ * Locale-dispatching entry point for the public /hc search box. The main
+ * language keeps the full hybrid (keyword + semantic) search unchanged;
  * additional locales get keyword-only search against their translations.
  *
  * Every call is a visitor search, so the query + result count are logged
@@ -517,8 +607,10 @@ export async function hybridSearchForLocale(
   limit = 10,
   viewer: Actor = ANONYMOUS_ACTOR
 ): Promise<HybridSearchResult[]> {
+  const { getHelpCenterConfig } = await import('@/lib/server/domains/settings/settings.service')
+  const mainLanguage = (await getHelpCenterConfig()).locales?.default ?? DEFAULT_LOCALE
   const results =
-    locale === DEFAULT_LOCALE
+    locale === mainLanguage
       ? await hybridSearch(query, limit, viewer)
       : await keywordOnlyQueryForLocale(query, locale, limit, viewer)
   logSearchQuery({ query, locale, resultsCount: results.length })
@@ -529,15 +621,15 @@ export async function hybridSearchForLocale(
  * A caller-supplied locale (portal route param, widget's own UI locale) is
  * only honored when that locale is actually enabled for this help center --
  * otherwise every translation-table query would just come back empty and
- * search would silently look broken. Falls back to the default locale.
+ * search would silently look broken. A language the help center lacks reads
+ * another regional form of it when one is offered, and the default locale
+ * otherwise.
  */
 export function resolveSearchLocale(
   requestedLocale: string | undefined,
   enabledAdditionalLocales: string[],
   defaultLocale: string
 ): string {
-  if (requestedLocale && enabledAdditionalLocales.includes(requestedLocale)) {
-    return requestedLocale
-  }
-  return defaultLocale
+  if (!requestedLocale || requestedLocale === defaultLocale) return defaultLocale
+  return closestOfferedLocale(requestedLocale, enabledAdditionalLocales) ?? defaultLocale
 }

@@ -166,4 +166,25 @@ describe.skipIf(!enabled)('legacy relocation against a real S3 server', () => {
       alreadyPresent: bare.length,
     })
   }, 120_000)
+
+  it('copies one object to another key in the workspace, and says when the source is missing', async () => {
+    const { copyObject, uploadObject, StorageObjectMissingError } = await import('../s3')
+    const from = 'files/2026/12/a b+c&d=e.txt'
+    const to = 'attachments/2026/12/copy.txt'
+    await uploadObject(from, Buffer.from('hello'), 'text/plain')
+
+    await copyObject(from, to)
+
+    const copy = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key: `${NS}${to}` }))
+    expect(copy.ContentType).toBe('text/plain')
+    expect(await copy.Body?.transformToString()).toBe('hello')
+    const original = await client.send(
+      new GetObjectCommand({ Bucket: BUCKET, Key: `${NS}${from}` })
+    )
+    expect(await original.Body?.transformToString()).toBe('hello')
+
+    await expect(copyObject('files/2026/12/missing.txt', to)).rejects.toBeInstanceOf(
+      StorageObjectMissingError
+    )
+  })
 })

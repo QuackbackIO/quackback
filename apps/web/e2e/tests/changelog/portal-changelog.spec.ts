@@ -453,7 +453,7 @@ test(
     for (const path of ['/changelog', `/changelog/${entry.id}`]) {
       const res = await anonymous.get(path)
       expect(res.headers()['cache-control'], path).toBe(
-        'public, s-maxage=60, stale-while-revalidate=600'
+        'public, s-maxage=60, stale-while-revalidate=600, stale-if-error=86400'
       )
     }
     const customer = await mintCustomer({ email: `${marker}@customers.example` })

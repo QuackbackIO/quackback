@@ -54,6 +54,9 @@ const LIMIT_KEYS = [
   'maxInboundEmailAddresses',
   'maxHelpCenterLocales',
   'maxStatusSubscribers',
+  'maxStatusMonitors',
+  'minStatusMonitorIntervalSeconds',
+  'maxStatusMonitorLocations',
 ]
 const BUSINESS = [
   'customDomain',

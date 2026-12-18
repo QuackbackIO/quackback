@@ -58,8 +58,10 @@ export function useUpdatePortalUser() {
 /**
  * Hook to remove a portal user from an organization.
  * This deletes their member record and org-scoped user account.
+ * `failedText` is the toast for a failure with no wording of its own, in the
+ * caller's language (the people area's strings stay with the people area).
  */
-export function useRemovePortalUser() {
+export function useRemovePortalUser(failedText: string) {
   const queryClient = useQueryClient()
 
   return useMutation({
@@ -99,7 +101,7 @@ export function useRemovePortalUser() {
           }
         }
       }
-      toastError(err, 'Failed to remove portal user')
+      toastError(err, failedText)
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: usersKeys.lists() })

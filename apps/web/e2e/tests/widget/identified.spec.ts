@@ -7,7 +7,9 @@ function widgetFrame(page: Page): FrameLocator {
 
 /** Tab labels include an unread prefix (`1 unread Messages`) when badged. */
 function tabButton(widget: FrameLocator, label: 'Messages' | 'Tickets') {
-  return widget.getByRole('button', { name: new RegExp(`^(?:\\d+ unread )?${label}$`) })
+  return widget.getByRole('button', {
+    name: new RegExp(`^(?:\\d+ (?:unread|tickets? updated|new updates?) )?${label}$`),
+  })
 }
 
 async function openIdentified(page: Page, persona: 'customer' | 'teammate' | 'anon') {
@@ -34,7 +36,7 @@ test.describe('Identified widget harness', { tag: '@smoke' }, () => {
     const widget = await openIdentified(page, 'customer')
     await tabButton(widget, 'Messages').click()
     await widget.getByText('How did we do?').click()
-    await widget.getByRole('button', { name: '5 of 5' }).click()
+    await widget.getByRole('button', { name: 'Great', exact: true }).click()
     await expect(widget.getByText(/thanks/i).first()).toBeVisible({ timeout: 10000 })
   })
 

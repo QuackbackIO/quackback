@@ -8,8 +8,10 @@ import type {
   ConversationId,
   ConversationMessageId,
   PostId,
+  PostCommentId,
   PrincipalId,
   SegmentId,
+  StatusIncidentId,
   TeamId,
   TicketId,
   UserId,
@@ -20,14 +22,17 @@ import {
   and,
   inArray,
   isNull,
+  isNotNull,
   principal,
   user,
   posts,
   boards,
   userSegments,
   conversations,
+  conversationMessages,
   tickets,
   ticketConversations,
+  conversationMessageMentions,
   type StatusIncidentImpact,
 } from '@/lib/server/db'
 import {
@@ -38,6 +43,7 @@ import {
 import { formatTicketNumber } from '@/lib/shared/tickets'
 import { isTeamMember } from '@/lib/shared/roles'
 import { MODERATION_DECISION_EMAIL_MAX_AGE_DAYS } from '@/lib/shared/moderation-policy'
+import { ticketEmailPurpose, type TicketEmailKind } from '@quackback/email/purposes'
 import { isSupportTicketsEnabled } from '@/lib/server/domains/settings/settings.support'
 import { canViewPost, type Actor } from '@/lib/server/policy'
 import {
@@ -52,24 +58,43 @@ import {
   inScopeRecipients,
   type Candidate,
 } from '@/lib/server/domains/notifications/recipient-scope'
+import { currentOwnerSql } from '@/lib/server/policy/current-owner'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
 import type { HookTarget, EmailTarget, NoteMentionEmailConfig } from './hook-types'
 import { truncate } from './hook-utils'
-import { commentPlainText } from '@/lib/server/markdown-tiptap'
+import {
+  commentPlainText,
+  markdownToEmailText,
+  mentionDirectivesToText,
+  tiptapJsonToEmailText,
+} from '@/lib/server/markdown-tiptap'
 import { type HookContext } from './hook-context'
 import { hookOrigins } from './hook-origins'
+import {
+  commentFileLinksForEmail,
+  emailFileLinks,
+  fileLinksConfig,
+  postFileLinksForEmail,
+} from './email-file-links'
 import { sectionUrl, type SectionOrigins } from '@/lib/shared/section-links'
 import {
   isModerationDecisionEventType,
   type EventData,
   type EventActor,
+  type EventStatusChangeComment,
   type ModerationDecisionPayload,
   type PostMergedPayload,
   type PostUnmergedPayload,
+  type StatusIncidentEventData,
+  type StatusIncidentUpdatedPayload,
 } from './types'
 import { logger } from '@/lib/server/logger'
+import type { TiptapContent } from '@/lib/shared/db-types'
+import { isProductEnabled, type ProductId } from '@/lib/shared/types/settings'
 import { NotFoundError } from '@/lib/shared/errors'
 import { isTestEvent } from './test-event'
+import { emailPurposeOfTarget } from './email-switch-filter'
+import { isEmailPurposeOn } from '@/lib/server/domains/settings/settings.email-switches'
 import { loadApiKeyFeedbackAuthors } from '@/lib/server/domains/principals/principal-display'
 import { DELETED_USER_PRINCIPAL_ID } from '@/lib/server/domains/principals/deleted-user-principal'
 import { isBlockedCustomer } from '@/lib/server/domains/principals/blocking'
@@ -274,11 +299,108 @@ export async function getSubscriberTargets(
   event: EventData,
   context: HookContext
 ): Promise<HookTarget[]> {
+  // A status change the team chose not to announce, or a comment that rides on
+  // a status change's email: no follower hears of it, by email or in the app.
+  // The incident flag works the same way (getStatusSubscriberTargets).
+  if (
+    (event.type === 'post.status_changed' || event.type === 'comment.created') &&
+    event.data.notifySubscribers === false
+  )
+    return []
+  // Followers hear of this move by their own notice (held, or one that took a
+  // held move over); see domains/posts/post.status-hold.ts.
+  if (event.type === 'post.status_changed' && event.data.followersToldSeparately) return []
+
   const postId = extractPostId(event)
   if (!postId) return []
 
   const notifEventType = getNotificationEventType(event.type)
   if (!notifEventType) return []
+
+  const audience = await subscribersToTell(event, postId, notifEventType)
+  if (audience.length === 0) return []
+
+  // A comment posted with a status change: the status email and bell carry it,
+  // so it is told here only to the followers they do not reach (someone who
+  // turned status emails off but wants comments still hears it, once).
+  let emailAudience = audience
+  let bellAudience = audience
+  if (event.type === 'comment.created' && event.data.postedWithStatusChange) {
+    const reached = await statusChangeReach(event.actor, postId)
+    emailAudience = audience.filter((s) => !reached.email.has(s.principalId))
+    bellAudience = audience.filter((s) => !reached.inApp.has(s.principalId))
+  }
+
+  const targets: HookTarget[] = []
+
+  // Email targets: further filter by global email preferences
+  if (await isProductOn('feedback')) {
+    targets.push(...(await buildEmailTargets(event, emailAudience, postId, context)))
+  }
+
+  // Notification targets: all non-actor subscribers get in-app notifications
+  const notificationTarget =
+    bellAudience.length > 0 ? await buildNotificationTarget(event, bellAudience, context) : null
+  if (notificationTarget) {
+    targets.push(notificationTarget)
+  }
+
+  return targets
+}
+
+/**
+ * A post.status_changed event by `actor` on the post, shaped as the relay
+ * rebuilds one (the actor known by principal only), for the questions below.
+ */
+function statusChangeEventFor(postId: PostId, actor: EventActor): EventData {
+  return {
+    id: 'status-change-reach',
+    type: 'post.status_changed',
+    timestamp: new Date().toISOString(),
+    actor,
+    data: { post: { id: postId }, previousStatus: '', newStatus: '' },
+  } as unknown as EventData
+}
+
+/**
+ * Who a status change by `actor` on the post reaches: by email (the status
+ * email's recipients) and in the app (its bell's audience, less anyone whose
+ * in-app preference turns status notices off, as the bell hook drops them).
+ */
+async function statusChangeReach(
+  actor: EventActor,
+  postId: PostId
+): Promise<{ email: Set<string>; inApp: Set<string> }> {
+  const event = statusChangeEventFor(postId, actor)
+  const audience = await subscribersToTell(event, postId, 'status_change')
+  const [recipients, prefsMap] = await Promise.all([
+    statusEmailRecipientsOf(audience),
+    batchGetNotificationPreferences(audience.map((s) => s.principalId)),
+  ])
+  return {
+    email: new Set(recipients.map((r) => r.subscriber.principalId)),
+    inApp: new Set(
+      audience
+        .filter((s) => {
+          const prefs = prefsMap.get(s.principalId)
+          return !prefs || shouldNotify(prefs, 'post_status_changed', 'inApp')
+        })
+        .map((s) => s.principalId)
+    ),
+  }
+}
+
+/**
+ * The followers a post event may reach at all: the post's subscribers for
+ * this kind of event, without the actor (nobody is told about their own
+ * action), without anyone who can no longer view the post, and only the team
+ * for a private comment. Empty for a test post or a test actor.
+ */
+async function subscribersToTell(
+  event: EventData,
+  postId: PostId,
+  notifEventType: NotificationEventType
+): Promise<Subscriber[]> {
   if (
     await isTestEvent({ entityId: postId, payload: event.data, actorId: event.actor.principalId })
   )
@@ -311,22 +433,109 @@ export async function getSubscriberTargets(
   // For private comments, only notify team member subscribers
   if (event.type === 'comment.created' && event.data.comment.isPrivate) {
     nonActorSubscribers = await filterToTeamMembers(nonActorSubscribers)
-    if (nonActorSubscribers.length === 0) return []
   }
+  return nonActorSubscribers
+}
 
-  const targets: HookTarget[] = []
+/**
+ * The subscribers an email goes to, with the address it goes to: those whose
+ * preferences allow this kind of email, who have an address to reach, and who
+ * are not blocked (the email hook sends no automated email to a blocked
+ * person, so they are dropped here too and a count of these is the number of
+ * emails sent). The plan's email budget is not checked: it applies to
+ * broadcasts, not to feedback emails.
+ */
+async function emailRecipientsOf(
+  eventType: string,
+  subscribers: Subscriber[]
+): Promise<Array<{ subscriber: Subscriber; to: ContactEmail }>> {
+  const notificationType = EVENT_TO_NOTIFICATION_TYPE[eventType]
+  if (!notificationType || subscribers.length === 0) return []
+  const ids = subscribers.map((s) => s.principalId as PrincipalId)
+  // Batch get notification preferences (single query instead of N queries)
+  const [prefsMap, blockedRows] = await Promise.all([
+    batchGetNotificationPreferences(ids),
+    db
+      .select({ id: principal.id })
+      .from(principal)
+      .where(and(inArray(principal.id, ids), isNotNull(principal.blockedAt))),
+  ])
+  const blocked = new Set<string>(blockedRows.map((r) => r.id))
 
-  // Email targets: further filter by global email preferences
-  const emailTargets = await buildEmailTargets(event, nonActorSubscribers, postId, context)
-  targets.push(...emailTargets)
+  // `Subscriber.email` is the IDENTITY field `isActorSubscriber` compares
+  // against the actor, so it is read, never overwritten. The delivery address is
+  // decided separately and may differ — a placeholder account reachable only
+  // via its contact address is the case that motivates this. Both fields come
+  // from the subscriber query, so this costs no extra round trip.
+  return subscribers.flatMap((subscriber) => {
+    // Filter by per-type x per-channel notification preferences
+    if (blocked.has(subscriber.principalId)) return []
+    const prefs = prefsMap.get(subscriber.principalId)
+    if (!prefs || !shouldNotify(prefs, notificationType, 'email')) return []
+    const to = contactRecipientFrom({
+      accountEmail: subscriber.email,
+      contactEmail: subscriber.contactEmail,
+    })
+    return to ? [{ subscriber, to }] : []
+  })
+}
 
-  // Notification targets: all non-actor subscribers get in-app notifications
-  const notificationTarget = await buildNotificationTarget(event, nonActorSubscribers, context)
-  if (notificationTarget) {
-    targets.push(notificationTarget)
+/**
+ * What a status change on these posts, made by `actorPrincipalId`, would
+ * send: `emails` (one per follower per post) and `people` (each follower once,
+ * however many of the posts they follow). The Change status dialog shows
+ * people; each of them gets one email per post they follow. Writes nothing.
+ */
+export async function statusEmailFollowerSummary(
+  postIds: readonly PostId[],
+  actorPrincipalId: PrincipalId
+): Promise<{ people: number; emails: number }> {
+  const people = new Set<string>()
+  let emails = 0
+  // A few posts at a time: each reads subscribers, audience and preferences.
+  for (let i = 0; i < postIds.length; i += 8) {
+    const batch = await Promise.all(
+      postIds.slice(i, i + 8).map((id) => statusEmailRecipientIds(id, actorPrincipalId))
+    )
+    for (const ids of batch) {
+      emails += ids.length
+      for (const id of ids) people.add(id)
+    }
   }
+  return { people: people.size, emails }
+}
 
-  return targets
+/**
+ * Who a status change on this post, made by `actorPrincipalId`, would email:
+ * one principal per email, through the same checks as the status email's
+ * targets. Writes nothing.
+ */
+export async function statusEmailRecipientIds(
+  postId: PostId,
+  actorPrincipalId: PrincipalId
+): Promise<PrincipalId[]> {
+  const event = statusChangeEventFor(postId, { type: 'user', principalId: actorPrincipalId })
+  const audience = await subscribersToTell(event, postId, 'status_change')
+  return (await statusEmailRecipientsOf(audience)).map(
+    (r) => r.subscriber.principalId as PrincipalId
+  )
+}
+
+/**
+ * The status email's recipients among these followers. None when the status
+ * email is not sent at all: the Feedback product is off, or the workspace
+ * turned the status update email off (the same switch the fan-out applies).
+ */
+async function statusEmailRecipientsOf(
+  audience: Subscriber[]
+): Promise<Array<{ subscriber: Subscriber; to: ContactEmail }>> {
+  if (audience.length === 0) return []
+  const [productOn, purposeOn] = await Promise.all([
+    isProductOn('feedback'),
+    isEmailPurposeOn(emailPurposeOfTarget('post.status_changed', {})),
+  ])
+  if (!productOn || !purposeOn) return []
+  return emailRecipientsOf('post.status_changed', audience)
 }
 
 /**
@@ -345,6 +554,21 @@ async function surfaceSender(
 }
 
 /**
+ * Whether a product module is on. Email builders check this so a module that
+ * is switched off sends nothing; in-app targets are not gated here. Fails open:
+ * an unreadable setting must not drop the bell built next to the email.
+ */
+async function isProductOn(productId: ProductId): Promise<boolean> {
+  try {
+    const { getFeatureFlags } = await import('@/lib/server/domains/settings/settings.service')
+    return isProductEnabled(await getFeatureFlags(), productId)
+  } catch (err) {
+    log.warn({ err, product_id: productId }, 'product flag read failed; treating module as on')
+    return true
+  }
+}
+
+/**
  * Build email hook targets from pre-filtered subscribers.
  */
 async function buildEmailTargets(
@@ -356,24 +580,15 @@ async function buildEmailTargets(
   const eventConfig = await buildEmailEventConfig(event, hookOrigins(context))
   if (!eventConfig) return []
 
-  // Batch get notification preferences (single query instead of N queries)
-  const principalIds = subscribers.map((s) => s.principalId)
-  const prefsMap = await batchGetNotificationPreferences(principalIds)
-
-  // Filter by per-type x per-channel notification preferences
-  const notificationType = EVENT_TO_NOTIFICATION_TYPE[event.type]
-  const eligibleSubscribers = subscribers.filter((subscriber) => {
-    const prefs = prefsMap.get(subscriber.principalId)
-    return prefs && notificationType && shouldNotify(prefs, notificationType, 'email')
-  })
-  if (eligibleSubscribers.length === 0) return []
+  const recipients = await emailRecipientsOf(event.type, subscribers)
+  if (recipients.length === 0) return []
 
   // Batch generate unsubscribe tokens (single insert instead of N inserts)
   const [sender, tokenMap, postAuthorId] = await Promise.all([
     surfaceSender('feedback'),
     batchGenerateUnsubscribeTokens(
-      eligibleSubscribers.map((s) => ({
-        principalId: s.principalId,
+      recipients.map(({ subscriber }) => ({
+        principalId: subscriber.principalId,
         postId,
         action: 'unsubscribe_post' as const,
       }))
@@ -381,32 +596,20 @@ async function buildEmailTargets(
     postAuthorOf(postId),
   ])
 
-  // `Subscriber.email` is the IDENTITY field `isActorSubscriber` compares
-  // against the actor, so it is read, never overwritten. The delivery address is
-  // decided separately and may differ — a placeholder account reachable only
-  // via its contact address is the case that motivates this. Both fields come
-  // from the subscriber query, so this costs no extra round trip.
-  return eligibleSubscribers.flatMap((subscriber) => {
-    const to = contactRecipientFrom({
-      accountEmail: subscriber.email,
-      contactEmail: subscriber.contactEmail,
-    })
-    if (!to) return []
-    return [
-      emailTarget(
-        { principalId: subscriber.principalId, email: to },
-        `${context.portalBaseUrl}/unsubscribe?token=${tokenMap.get(subscriber.principalId)}`,
-        {
-          workspaceName: context.workspaceName,
-          logoUrl: context.logoUrl ?? undefined,
-          preferencesUrl: `${context.portalBaseUrl}/settings/preferences`,
-          ...eventConfig,
-          ...sender,
-          isPostAuthor: subscriber.principalId === postAuthorId,
-        }
-      ),
-    ]
-  })
+  return recipients.map(({ subscriber, to }) =>
+    emailTarget(
+      { principalId: subscriber.principalId, email: to },
+      `${context.portalBaseUrl}/unsubscribe?token=${tokenMap.get(subscriber.principalId)}`,
+      {
+        workspaceName: context.workspaceName,
+        logoUrl: context.logoUrl ?? undefined,
+        preferencesUrl: `${context.portalBaseUrl}/settings/preferences`,
+        ...eventConfig,
+        ...sender,
+        isPostAuthor: subscriber.principalId === postAuthorId,
+      }
+    )
+  )
 }
 
 /**
@@ -533,6 +736,18 @@ async function feedbackCommenterName(
   return resolveCommenterName(comment)
 }
 
+/** The comment posted with a status change, for its email and bell. */
+function statusCommentConfig(
+  comment: EventStatusChangeComment | undefined
+): Record<string, unknown> {
+  if (!comment) return {}
+  return {
+    commentId: comment.id,
+    commenterName: comment.authorName,
+    commentPreview: comment.excerpt,
+  }
+}
+
 /**
  * Build event-specific email config.
  */
@@ -541,12 +756,17 @@ async function buildEmailEventConfig(
   origins: SectionOrigins
 ): Promise<Record<string, unknown> | null> {
   if (event.type === 'post.status_changed') {
-    const { post, previousStatus, newStatus } = event.data
+    const { post, previousStatus, newStatus, comment } = event.data
     return {
       postTitle: post.title,
       postUrl: buildPostUrl(origins, post),
       previousStatus,
       newStatus,
+      ...statusCommentConfig(comment),
+      // The comment's files, read from it: the event names only its text.
+      ...(comment
+        ? fileLinksConfig(await commentFileLinksForEmail(comment.id as PostCommentId, origins))
+        : {}),
     }
   }
 
@@ -558,6 +778,7 @@ async function buildEmailEventConfig(
       commenterName: await feedbackCommenterName(event.actor, comment),
       commentPreview: truncate(commentPlainText(comment), 200),
       isTeamMember: await isActorTeamMember(event.actor),
+      ...fileLinksConfig(emailFileLinks(comment.attachments, origins)),
     }
   }
 
@@ -592,7 +813,7 @@ async function buildNotificationConfig(
   origins: SectionOrigins
 ): Promise<Record<string, unknown> | null> {
   if (event.type === 'post.status_changed') {
-    const { post, previousStatus, newStatus } = event.data
+    const { post, previousStatus, newStatus, comment } = event.data
     return {
       postId: post.id,
       postTitle: post.title,
@@ -600,6 +821,7 @@ async function buildNotificationConfig(
       postUrl: buildPostUrl(origins, post),
       previousStatus,
       newStatus,
+      ...statusCommentConfig(comment),
     }
   }
 
@@ -764,7 +986,7 @@ export async function getMentionTargets(
     accountEmail: row.email,
     contactEmail: row.contactEmail,
   })
-  if (mentionTo) {
+  if (mentionTo && (await isProductOn('feedback'))) {
     // Honour the per-type x per-channel preference matrix (this subsumes the
     // global emailMuted kill switch). Without this, a user who hit
     // unsubscribe-all (which sets emailMuted=true) would still get direct
@@ -784,6 +1006,14 @@ export async function getMentionTargets(
         ]),
       ])
       const token = tokenMap.get(row.id as PrincipalId)
+      // The files of the post or comment the mention is in; a private
+      // comment's only for a teammate.
+      const origins = hookOrigins(context)
+      const fileLinks = comment
+        ? await commentFileLinksForEmail(comment.commentId as PostCommentId, origins, {
+            includePrivate: isTeamMember(row.role),
+          })
+        : await postFileLinksForEmail(event.data.postId as PostId, origins)
       targets.push(
         emailTarget(
           { principalId: row.id as PrincipalId, email: mentionTo },
@@ -796,6 +1026,7 @@ export async function getMentionTargets(
             preferencesUrl: `${context.portalBaseUrl}/settings/preferences`,
             eventType: event.type,
             mentionerName,
+            ...fileLinksConfig(fileLinks),
             ...sender,
           }
         )
@@ -949,6 +1180,7 @@ export async function getModerationDecisionTargets(
 
   const to = contactRecipientFrom({ accountEmail: row.email, contactEmail: row.contactEmail })
   if (!to) return targets
+  if (!(await isProductOn('feedback'))) return targets
   if (!isRecentModerationDecision(data.submittedAt, event.timestamp)) return targets
   if (!(await moderationDecisionEmailsEnabled())) return targets
   const prefs = (await batchGetNotificationPreferences([authorId])).get(authorId)
@@ -1135,7 +1367,7 @@ export async function getTicketAssignedTargets(event: EventData): Promise<HookTa
  * `{ conversationId, reason }`, so this re-reads the conversation for its
  * current team assignment — the assigned team's members when one is set,
  * else every admin/member principal (the whole agent team), each kept only
- * while their own scope holds the conversation. The actor (Quinn's service
+ * while their own scope holds the conversation. The actor (Quackback AI's service
  * principal) is always excluded.
  */
 export async function getAssistantHandedOffTargets(event: EventData): Promise<HookTarget | null> {
@@ -1144,7 +1376,7 @@ export async function getAssistantHandedOffTargets(event: EventData): Promise<Ho
 
   const [conv] = await db
     .select({
-      assigneePrincipalId: conversations.assignedAgentPrincipalId,
+      assigneePrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
       teamId: conversations.assignedTeamId,
     })
     .from(conversations)
@@ -1192,28 +1424,43 @@ export function getPostOwnerAssignedTargets(event: EventData): HookTarget | null
 }
 
 /**
+ * The mentioned teammates whose own scope still holds the note's thread: its
+ * conversation, or its ticket for a note on a ticket's own thread.
+ */
+function noteMentionRecipients(data: {
+  conversationId?: string
+  ticketId?: string
+  mentionedPrincipalIds: string[]
+}): Promise<PrincipalId[]> {
+  const candidates = data.mentionedPrincipalIds as PrincipalId[]
+  if (data.ticketId) {
+    return inScopeRecipients({ kind: 'ticket', id: data.ticketId as TicketId }, candidates)
+  }
+  if (data.conversationId) return conversationRecipients(data.conversationId, candidates)
+  return Promise.resolve([])
+}
+
+/**
  * Notification target for `conversation.note_mentioned` (WO-3 slice 3):
  * `mentionedPrincipalIds` is already eligibility-filtered (team-only, in
  * scope) and author-excluded by the emit site (sync-conversation-mentions.ts).
- * The scope check runs again here, against where the conversation is when the
- * notice goes out, so a mention of a teammate it has since moved away from
- * stays silent. Exported (like its siblings) for direct unit testing.
+ * The scope check runs again here, against where the conversation (or ticket)
+ * is when the notice goes out, so a mention of a teammate it has since moved
+ * away from stays silent. Exported (like its siblings) for direct unit testing.
  */
 export async function getConversationNoteMentionedTargets(
   event: EventData
 ): Promise<HookTarget | null> {
   if (event.type !== 'conversation.note_mentioned') return null
-  const { conversationId, conversationMessageId, mentionedPrincipalIds, authorName, preview } =
-    event.data
-  const recipients = await conversationRecipients(
-    conversationId,
-    mentionedPrincipalIds as PrincipalId[]
-  )
+  const { conversationId, ticketId, conversationMessageId, authorName, preview } = event.data
+  const recipients = await noteMentionRecipients(event.data)
   if (recipients.length === 0) return null
   return {
     type: 'notification',
     target: { principalIds: recipients },
-    config: { conversationId, conversationMessageId, authorName, preview },
+    config: ticketId
+      ? { ticketId, conversationMessageId, authorName, preview }
+      : { conversationId, conversationMessageId, authorName, preview },
   }
 }
 
@@ -1239,11 +1486,10 @@ export async function getConversationNoteMentionedEmailTargets(
   context: HookContext
 ): Promise<HookTarget[]> {
   if (event.type !== 'conversation.note_mentioned') return []
-  const { conversationId, mentionedPrincipalIds, authorName, preview } = event.data
-  const inScope = await conversationRecipients(
-    conversationId,
-    mentionedPrincipalIds as PrincipalId[]
-  )
+  const { conversationId, ticketId, authorName, preview } = event.data
+  const itemId = ticketId ?? conversationId
+  if (!itemId) return []
+  const inScope = await noteMentionRecipients(event.data)
   if (inScope.length === 0) return []
 
   const { recipients, emailMap } = await resolveEligibleRecipients(inScope, 'chat_mention')
@@ -1251,10 +1497,10 @@ export async function getConversationNoteMentionedEmailTargets(
 
   const config = {
     workspaceName: context.workspaceName,
-    conversationId,
+    ...(ticketId ? { ticketId } : { conversationId }),
     authorName,
     preview,
-    ctaUrl: inboxUrl(context.portalBaseUrl, conversationId),
+    ctaUrl: inboxUrl(context.portalBaseUrl, itemId),
     logoUrl: context.logoUrl ?? undefined,
     preferencesUrl: `${context.portalBaseUrl}/settings/preferences`,
   } satisfies NoteMentionEmailConfig
@@ -1351,6 +1597,9 @@ export async function getTicketStatusChangedTargets(event: EventData): Promise<H
       title,
       stageLabel,
       previousStageLabel,
+      // The English 'Closed' above is the stored wording; the flag lets the bell
+      // word a close that has no public stage in the reader's language.
+      ...(stage ? {} : { closedGeneric: true }),
       requesterPrincipalId: (requesterPrincipalId as string | undefined) ?? null,
     },
   }
@@ -1396,7 +1645,7 @@ export async function getTicketRepliedTargets(event: EventData): Promise<HookTar
       title,
       authorName: authorName ?? (senderType === 'visitor' ? 'The requester' : 'A teammate'),
       ...(requesterAuthorName && requesterAuthorName !== authorName ? { requesterAuthorName } : {}),
-      preview: truncate(content, 140),
+      preview: truncate(mentionDirectivesToText(content), 140),
       requesterPrincipalId: requesterPrincipalId ?? null,
     },
   }
@@ -1406,19 +1655,67 @@ export async function getTicketRepliedTargets(event: EventData): Promise<HookTar
  * Notification target for `ticket.note_added`: watching TEAM MEMBERS only —
  * a requester-watcher is structurally excluded by the role filter, so an
  * internal note can never leak to a customer through the watcher path.
- * Actor excluded.
+ * Actor excluded. A watcher the note @-mentions is left out too: they get the
+ * mention notice (conversation.note_mentioned) instead of a second, generic
+ * one. addTicketNote writes the mention rows before it emits this event.
  */
 export async function getTicketNoteAddedTargets(event: EventData): Promise<HookTarget | null> {
   if (event.type !== 'ticket.note_added') return null
-  const { ticket, content, title, authorName } = event.data
+  const { ticket, messageId, content, title, authorName } = event.data
 
-  const recipients = await actorExcludedTicketWatchers(
+  const watchers = await actorExcludedTicketWatchers(
     ticket.id as TicketId,
     event.actor.principalId,
     {
       agentsOnly: true,
     }
   )
+  if (watchers.length === 0) return null
+
+  // Both reads below key on the event's message id. Without one, or when it
+  // is malformed or a read fails, the bell still rings: every watcher hears
+  // it and the preview is the event's own content read as plain text.
+  // The event carries markdown, where a mention is a directive holding the
+  // principal id, so the preview prefers the stored doc, which shows `@Label`.
+  let mentioned = new Set<PrincipalId>()
+  let note: Parameters<typeof commentPlainText>[0] = { content: mentionDirectivesToText(content) }
+  if (messageId) {
+    try {
+      const id = messageId as ConversationMessageId
+      const [mentionRows, [stored]] = await Promise.all([
+        db
+          .select({ principalId: conversationMessageMentions.principalId })
+          .from(conversationMessageMentions)
+          .where(
+            and(
+              eq(conversationMessageMentions.conversationMessageId, id),
+              inArray(conversationMessageMentions.principalId, watchers)
+            )
+          ),
+        db
+          .select({
+            content: conversationMessages.content,
+            contentJson: conversationMessages.contentJson,
+          })
+          .from(conversationMessages)
+          .where(
+            and(
+              eq(conversationMessages.id, id),
+              eq(conversationMessages.ticketId, ticket.id as TicketId)
+            )
+          )
+          .limit(1),
+      ])
+      mentioned = new Set(mentionRows.map((r) => r.principalId))
+      if (stored) note = stored
+    } catch (error) {
+      log.warn(
+        { err: error, ticketId: ticket.id, messageId },
+        'ticket note bell: note lookup failed, using the event content'
+      )
+    }
+  }
+  const recipients = watchers.filter((id) => !mentioned.has(id))
   if (recipients.length === 0) return null
 
   return {
@@ -1428,7 +1725,7 @@ export async function getTicketNoteAddedTargets(event: EventData): Promise<HookT
       ticketId: ticket.id,
       title,
       authorName: authorName ?? 'A teammate',
-      preview: truncate(content, 140),
+      preview: truncate(mentionDirectivesToText(commentPlainText(note)), 140),
     },
   }
 }
@@ -1621,7 +1918,7 @@ async function filterByEmailPreference(
  * needs both and neither depends on the other. Returning the map alongside the
  * list saves each caller re-deriving it.
  */
-async function resolveEligibleRecipients(
+export async function resolveEligibleRecipients(
   principalIds: PrincipalId[],
   matrixKey: string
 ): Promise<{ recipients: PrincipalId[]; emailMap: Map<PrincipalId, ContactEmail> }> {
@@ -1692,15 +1989,6 @@ function ticketEmailTarget(
   return emailTarget(to, '', config)
 }
 
-type TicketEmailKind =
-  | 'created'
-  | 'reply'
-  | 'status_resolved'
-  | 'assigned'
-  | 'assigned_team'
-  | 'sla_warning'
-  | 'sla_breach'
-
 interface BaseTicketConfigParams {
   kind: TicketEmailKind
   ticketId?: TicketId
@@ -1710,7 +1998,7 @@ interface BaseTicketConfigParams {
   context: HookContext
   messageBody?: string
   authorName?: string
-  statusChange?: { previousLabel: string | null; newLabel: string }
+  statusChange?: { previousLabel: string | null; newLabel: string | null }
   /** B22: a null-stage close ("Won't do"/"Duplicate") renders generic "was
    *  closed" copy instead of the "was resolved" copy (see ticketEventCopy). */
   closedGeneric?: boolean
@@ -1764,6 +2052,7 @@ async function requesterFacingConfig(
   const replyTo = inboundTicketReplyToAddress(params.ticketId, currentMailSlug()) ?? undefined
   return {
     ...baseTicketConfig(params),
+    purpose: ticketEmailPurpose(params.kind, 'customers'),
     from: sender?.from,
     fromDisplayName: sender?.senderName ?? params.context.workspaceName,
     replyTo,
@@ -1772,9 +2061,22 @@ async function requesterFacingConfig(
 
 /** Agent-facing config: branded EMAIL_FROM, no reply-by-email, inbox CTA. */
 function agentFacingConfig(
-  params: BaseTicketConfigParams & { clockLabel?: string; dueLabel?: string }
+  params: BaseTicketConfigParams & {
+    clockLabel?: string
+    dueLabel?: string
+    clock?: string
+    dueAt?: string
+  }
 ): Record<string, unknown> {
-  return { ...baseTicketConfig(params), clockLabel: params.clockLabel, dueLabel: params.dueLabel }
+  return {
+    ...baseTicketConfig(params),
+    purpose: ticketEmailPurpose(params.kind, 'team'),
+    clockLabel: params.clockLabel,
+    dueLabel: params.dueLabel,
+    // Raw facts, so the email names the clock and due time in the reader's language.
+    ...(params.clock ? { clock: params.clock } : {}),
+    ...(params.dueAt ? { dueAt: params.dueAt } : {}),
+  }
 }
 
 /**
@@ -1797,7 +2099,7 @@ async function buildRequesterOrAgentTargets(params: {
   authorName?: string
   /** The author's name on the requester's copy, when it differs from `authorName`. */
   requesterAuthorName?: string
-  statusChange?: { previousLabel: string | null; newLabel: string }
+  statusChange?: { previousLabel: string | null; newLabel: string | null }
   /** B22: forwarded onto the email config (see BaseTicketConfigParams). */
   closedGeneric?: boolean
 }): Promise<HookTarget[]> {
@@ -1889,6 +2191,41 @@ export async function getTicketCreatedEmailTargets(
 }
 
 /**
+ * The plain-text body of the ticket reply email. The event carries the reply
+ * as markdown, but a reply is not always written as markdown, so the stored
+ * message decides how it reads:
+ * - a reply with a doc (the rich composer) shows the doc's words;
+ * - a reply with no doc was written as plain text, and shows exactly that
+ *   (`__init__` stays `__init__`);
+ * - when the message cannot be read, the event's markdown is read as words.
+ * One read by primary key per email-bound reply. A mention is `@Label` on
+ * every path, cleaned before a parse and after it.
+ */
+async function ticketReplyEmailBody(
+  eventMarkdown: string,
+  messageId: ConversationMessageId,
+  loadStored: () => Promise<{ content: string; contentJson: TiptapContent | null } | null>
+): Promise<string> {
+  // The read and the doc walk are both guarded: a lost connection or a stored
+  // doc of an unexpected shape must not cost every recipient their email.
+  try {
+    const stored = await loadStored()
+    if (stored?.contentJson) {
+      const words = tiptapJsonToEmailText(stored.contentJson)
+      if (words) return mentionDirectivesToText(words)
+    } else if (stored?.content.trim()) {
+      return mentionDirectivesToText(stored.content)
+    }
+  } catch (error) {
+    log.warn(
+      { err: error, messageId },
+      'ticket reply email: stored reply unreadable, using the event content'
+    )
+  }
+  return mentionDirectivesToText(markdownToEmailText(mentionDirectivesToText(eventMarkdown)))
+}
+
+/**
  * `ticket.replied` (agent reply only) → the ticket's team-member watchers plus
  * the emailable (customer-ticket) requester while they watch, minus the actor,
  * filtered by email preference. Each recipient gets kind `reply` with the
@@ -1934,8 +2271,8 @@ export async function getTicketRepliedEmailTargets(
   // the reply: on a ticket's conversation the conversation email is their one
   // copy (see domains/tickets/ticket-reply-email.ts). A reply is not a
   // notification, so "Pause all email" does not stop it here either.
+  const ticketEmail = await import('@/lib/server/domains/tickets/ticket-reply-email')
   if (requester && watchers.includes(requester)) {
-    const ticketEmail = await import('@/lib/server/domains/tickets/ticket-reply-email')
     const sendsHere =
       !(await ticketEmail.conversationEmailCarriesReplies(ticketId, requester)) &&
       (await ticketEmail.requesterWantsReplyEmail(ticketId, requester))
@@ -1966,7 +2303,9 @@ export async function getTicketRepliedEmailTargets(
     title,
     assignedTeamId,
     context,
-    messageBody: content,
+    messageBody: await ticketReplyEmailBody(content, messageId as ConversationMessageId, () =>
+      ticketEmail.storedReplyContent(messageId as ConversationMessageId)
+    ),
     authorName: authorName ?? undefined,
     requesterAuthorName,
   })
@@ -2025,7 +2364,7 @@ export async function getTicketResolvedEmailTargets(
 
   const { getStageLabels } = await import('@/lib/server/domains/settings/settings.tickets')
   const stageLabels = await getStageLabels()
-  const newLabel = stage ? (stageLabels[stage as keyof typeof stageLabels] ?? stage) : 'Closed'
+  const newLabel = stage ? (stageLabels[stage as keyof typeof stageLabels] ?? stage) : null
   const previousLabel = previousStage
     ? (stageLabels[previousStage as keyof typeof stageLabels] ?? previousStage)
     : null
@@ -2121,11 +2460,13 @@ export async function getSlaEmailTargets(
 ): Promise<HookTarget[]> {
   if (event.type !== 'sla.approaching_breach' && event.type !== 'sla.breached') return []
   const { conversationId, clock, dueAt, ticketId } = event.data
+  if (!(await isProductOn('support'))) return []
 
   const [conv] = await db
     .select({
       status: conversations.status,
-      assignedAgentPrincipalId: conversations.assignedAgentPrincipalId,
+      // A removed teammate is never alerted: their conversation falls back to its team.
+      assignedAgentPrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
       assignedTeamId: conversations.assignedTeamId,
       visitorName: principal.displayName,
     })
@@ -2149,8 +2490,8 @@ export async function getSlaEmailTargets(
   } else {
     return []
   }
-  // A direct assignee is not role-checked, and removing a teammate does not
-  // unassign them, so the scope rule decides who still hears.
+  // The scope rule still decides who hears: a team member whose own scope
+  // does not hold the conversation is not mailed.
   recipientIds = await conversationRecipients(conversationId, recipientIds, {
     assigneePrincipalId: conv.assignedAgentPrincipalId,
     teamId: conv.assignedTeamId,
@@ -2179,7 +2520,17 @@ export async function getSlaEmailTargets(
   return recipients.map((id) =>
     ticketEmailTarget(
       { principalId: id, email: emailMap.get(id)! },
-      agentFacingConfig({ kind, ticketLabel: '', title, ctaUrl, context, clockLabel, dueLabel })
+      agentFacingConfig({
+        kind,
+        ticketLabel: '',
+        title,
+        ctaUrl,
+        context,
+        clockLabel,
+        dueLabel,
+        clock,
+        dueAt,
+      })
     )
   )
 }
@@ -2261,27 +2612,25 @@ async function filterChangelogReaders(
   return candidates.filter((s) => readers.has(s.principalId))
 }
 
+/** One person a changelog announcement is emailed to, at their delivery address. */
+export interface ChangelogEmailRecipient {
+  subscriber: Subscriber
+  to: ContactEmail
+}
+
 /**
- * Get subscriber targets for changelog.published events: the UNION of the
- * dedicated `changelog_subscriptions` table (primary, opt-out source) and
- * the legacy linked-post subscribers (additive — "subscribers of a feature
- * also hear it shipped"). An explicit changelog unsubscribe always wins over
- * the linked-post source, even for a principal who never had a
- * `changelog_subscriptions` row: {@link unsubscribeChangelog} upserts one.
+ * Who a changelog announcement reaches, less the person announcing it: every
+ * subscriber who may read the entry (in-app), and of those the ones it is
+ * emailed to, at their delivery address. The publish fan-out and the
+ * editor's count by language both read it, so the count is the send.
+ * `segmentIds` stands in for the entry's stored targeting (the editor's
+ * unsaved choice).
  */
-export async function getChangelogSubscriberTargets(
-  event: EventData,
-  context: HookContext
-): Promise<HookTarget[]> {
-  if (event.type !== 'changelog.published') return []
-
-  const changelogId = event.data.changelog.id
-  if (!changelogId) return []
-
-  // With the Changelog product off the entry has nowhere to be read.
-  const { isFeatureEnabled } = await import('@/lib/server/domains/settings/settings.service')
-  if (!(await isFeatureEnabled('changelog'))) return []
-
+export async function changelogAudienceOf(
+  changelogId: ChangelogId,
+  actor: EventActor,
+  opts: { segmentIds?: readonly string[] } = {}
+): Promise<{ subscribers: Subscriber[]; emailRecipients: ChangelogEmailRecipient[] }> {
   const {
     changelogEntries,
     changelogEntryPosts,
@@ -2291,8 +2640,6 @@ export async function getChangelogSubscriberTargets(
     eq: eqOp,
   } = await import('@/lib/server/db')
   const { getChangelogSettings } = await import('@/lib/server/domains/settings/settings.changelog')
-  const { batchGenerateChangelogUnsubscribeTokens } =
-    await import('@/lib/server/domains/subscriptions/subscription.service')
 
   // 1. Legacy linked-post subscribers (additive source).
   const linkedPosts = await db.query.changelogEntryPosts.findMany({
@@ -2363,12 +2710,16 @@ export async function getChangelogSubscriberTargets(
   // holding at least one targeted segment. An empty list broadcasts to every
   // subscriber — same "segment list, [] = everyone" convention as the
   // segment-gate primitive.
-  const entryRows = await db
-    .select({ segmentIds: changelogEntries.segmentIds })
-    .from(changelogEntries)
-    .where(eqOp(changelogEntries.id, changelogId as import('@quackback/ids').ChangelogId))
-    .limit(1)
-  const targetedSegmentIds = entryRows[0]?.segmentIds ?? []
+  const targetedSegmentIds =
+    opts.segmentIds ??
+    (
+      await db
+        .select({ segmentIds: changelogEntries.segmentIds })
+        .from(changelogEntries)
+        .where(eqOp(changelogEntries.id, changelogId as import('@quackback/ids').ChangelogId))
+        .limit(1)
+    )[0]?.segmentIds ??
+    []
   if (targetedSegmentIds.length > 0) {
     const memberRows = await db
       .select({ principalId: userSegments.principalId })
@@ -2392,11 +2743,85 @@ export async function getChangelogSubscriberTargets(
     },
     'found unique changelog subscribers (dedicated + linked-post union)'
   )
-  if (subscribers.length === 0) return []
-
   // Filter out the actor
   const nonActorSubscribers = subscribers.filter(
-    (subscriber) => !isActorSubscriber(subscriber, event.actor)
+    (subscriber) => !isActorSubscriber(subscriber, actor)
+  )
+
+  // Email targets — gated on the per-principal notification matrix
+  // (changelog_published/email, which subsumes emailMuted) and the
+  // changelog.emailsDisabled kill switch (in-app notification targets below
+  // are unaffected by emailsDisabled — that switch is email-specific).
+  const { emailsDisabled } = await getChangelogSettings()
+  const eligibleSubscribers =
+    emailsDisabled || nonActorSubscribers.length === 0
+      ? []
+      : await (async () => {
+          const principalIds = nonActorSubscribers.map((s) => s.principalId)
+          const prefsMap = await batchGetNotificationPreferences(principalIds)
+          return nonActorSubscribers.filter((subscriber) => {
+            const prefs = prefsMap.get(subscriber.principalId)
+            return prefs ? shouldNotify(prefs, 'changelog_published', 'email') : true
+          })
+        })()
+
+  // A blocked person gets no automated email (the delivery skips them too), so
+  // they are no recipient and the count by language leaves them out.
+  const blocked = new Set<string>()
+  if (eligibleSubscribers.length > 0) {
+    const blockedRows = await db
+      .select({ id: principal.id })
+      .from(principal)
+      .where(
+        and(
+          inArray(
+            principal.id,
+            eligibleSubscribers.map((s) => s.principalId as PrincipalId)
+          ),
+          isNotNull(principal.blockedAt)
+        )
+      )
+    for (const row of blockedRows) blocked.add(String(row.id))
+  }
+
+  // Both address fields already came back with the subscriber rows, so the
+  // delivery address is decided here rather than in a second batched query.
+  const emailRecipients: ChangelogEmailRecipient[] = []
+  for (const subscriber of eligibleSubscribers) {
+    if (blocked.has(subscriber.principalId)) continue
+    const to = contactRecipientFrom({
+      accountEmail: subscriber.email,
+      contactEmail: subscriber.contactEmail,
+    })
+    if (to) emailRecipients.push({ subscriber, to })
+  }
+  return { subscribers: nonActorSubscribers, emailRecipients }
+}
+
+/**
+ * Get subscriber targets for changelog.published events: the UNION of the
+ * dedicated `changelog_subscriptions` table (primary, opt-out source) and
+ * the legacy linked-post subscribers (additive — "subscribers of a feature
+ * also hear it shipped"). An explicit changelog unsubscribe always wins over
+ * the linked-post source, even for a principal who never had a
+ * `changelog_subscriptions` row: {@link unsubscribeChangelog} upserts one.
+ */
+export async function getChangelogSubscriberTargets(
+  event: EventData,
+  context: HookContext
+): Promise<HookTarget[]> {
+  if (event.type !== 'changelog.published') return []
+
+  const changelogId = event.data.changelog.id
+  if (!changelogId) return []
+
+  // With the Changelog product off the entry has nowhere to be read.
+  const { isFeatureEnabled } = await import('@/lib/server/domains/settings/settings.service')
+  if (!(await isFeatureEnabled('changelog'))) return []
+
+  const { subscribers: nonActorSubscribers, emailRecipients } = await changelogAudienceOf(
+    changelogId as ChangelogId,
+    event.actor
   )
   if (nonActorSubscribers.length === 0) return []
 
@@ -2405,36 +2830,14 @@ export async function getChangelogSubscriberTargets(
   // The email button and the bell open the entry itself, not the index.
   const changelogUrl = sectionUrl('changelog', `/changelog/${changelogId}`, hookOrigins(context))
 
-  // Email targets — gated on the per-principal notification matrix
-  // (changelog_published/email, which subsumes emailMuted) and the
-  // changelog.emailsDisabled kill switch (in-app notification targets below
-  // are unaffected by emailsDisabled — that switch is email-specific).
-  const { emailsDisabled } = await getChangelogSettings()
-  const eligibleSubscribers = emailsDisabled
-    ? []
-    : await (async () => {
-        const principalIds = nonActorSubscribers.map((s) => s.principalId)
-        const prefsMap = await batchGetNotificationPreferences(principalIds)
-        return nonActorSubscribers.filter((subscriber) => {
-          const prefs = prefsMap.get(subscriber.principalId)
-          return prefs ? shouldNotify(prefs, 'changelog_published', 'email') : true
-        })
-      })()
-
-  if (eligibleSubscribers.length > 0) {
+  if (emailRecipients.length > 0) {
+    const { batchGenerateChangelogUnsubscribeTokens } =
+      await import('@/lib/server/domains/subscriptions/subscription.service')
     const [sender, tokenMap] = await Promise.all([
       surfaceSender('changelog'),
-      batchGenerateChangelogUnsubscribeTokens(eligibleSubscribers.map((s) => s.principalId)),
+      batchGenerateChangelogUnsubscribeTokens(emailRecipients.map((r) => r.subscriber.principalId)),
     ])
-
-    // Both address fields already came back with the subscriber rows, so the
-    // delivery address is decided here rather than in a second batched query.
-    for (const subscriber of eligibleSubscribers) {
-      const to = contactRecipientFrom({
-        accountEmail: subscriber.email,
-        contactEmail: subscriber.contactEmail,
-      })
-      if (!to) continue
+    for (const { subscriber, to } of emailRecipients) {
       targets.push(
         emailTarget(
           { principalId: subscriber.principalId, email: to },
@@ -2443,6 +2846,9 @@ export async function getChangelogSubscriberTargets(
             workspaceName: context.workspaceName,
             logoUrl: context.logoUrl ?? undefined,
             preferencesUrl: `${context.portalBaseUrl}/settings/preferences`,
+            // The entry's own text; the email picks the version in the
+            // reader's language by changelogId when it is sent.
+            changelogId,
             changelogTitle: event.data.changelog.title,
             changelogUrl,
             contentPreview: event.data.changelog.contentPreview,
@@ -2480,8 +2886,71 @@ export async function getChangelogSubscriberTargets(
 // ============================================================================
 
 /**
+ * The incident an update posted with "Notify subscribers" is about, as the
+ * publish events carry it, with the update's own status and body. Null when
+ * the update is not to be emailed: posted without it, or its row was never
+ * stamped as emailed (the stamp commits with the event, so a row without it is
+ * one the event must not speak for), or the incident has since been deleted.
+ */
+async function notifiedStatusUpdate(
+  data: StatusIncidentUpdatedPayload
+): Promise<{ incident: StatusIncidentEventData; body: string } | null> {
+  if (data.notifySubscribers !== true || !data.updateId) return null
+  const {
+    statusIncidents,
+    statusIncidentUpdates,
+    statusIncidentComponents,
+    isNull: isNullOp,
+    eq: eqOp,
+  } = await import('@/lib/server/db')
+  const [update] = await db
+    .select({
+      status: statusIncidentUpdates.status,
+      body: statusIncidentUpdates.body,
+      notifiedAt: statusIncidentUpdates.notifiedAt,
+    })
+    .from(statusIncidentUpdates)
+    .where(
+      and(
+        eqOp(statusIncidentUpdates.id, data.updateId as never),
+        eqOp(statusIncidentUpdates.incidentId, data.incidentId as never)
+      )
+    )
+    .limit(1)
+  if (!update?.notifiedAt) return null
+  const [row] = await db
+    .select()
+    .from(statusIncidents)
+    .where(
+      and(eqOp(statusIncidents.id, data.incidentId as never), isNullOp(statusIncidents.deletedAt))
+    )
+    .limit(1)
+  if (!row) return null
+  const links = await db
+    .select({ componentId: statusIncidentComponents.componentId })
+    .from(statusIncidentComponents)
+    .where(eqOp(statusIncidentComponents.incidentId, row.id))
+  return {
+    incident: {
+      id: row.id,
+      kind: row.kind,
+      title: row.title,
+      status: update.status,
+      impact: row.impact,
+      scheduledStartAt: row.scheduledStartAt?.toISOString() ?? null,
+      scheduledEndAt: row.scheduledEndAt?.toISOString() ?? null,
+      startedAt: row.startedAt.toISOString(),
+      componentIds: links.map((l) => l.componentId),
+    },
+    body: update.body,
+  }
+}
+
+/**
  * Subscriber targets for the two status publish events (incident_created,
- * maintenance_scheduled). Nothing goes out while the page is unpublished. A
+ * maintenance_scheduled) and for an incident update posted with "Notify
+ * subscribers" (incident_updated; email only, no bell). Nothing goes out while
+ * the page is unpublished. A
  * subscriber is notified iff (a) the portal lets them in (a private portal
  * turns some away), (b) they pass the page-level audience gate AND (c) they
  * can see at least one affected component (Status Product Spec §4). Email is additionally gated on the
@@ -2489,31 +2958,45 @@ export async function getChangelogSubscriberTargets(
  * matrix (`status_incident`/email, which subsumes `emailMuted`); the in-app
  * notification ignores `emailsDisabled` (it's email-specific).
  *
- * Each email lists only the affected components its recipient can see, with
- * the status the incident set on each one, as the public page shows them.
+ * Each email lists only the affected components its recipient can see, as
+ * the public page shows them: a publish with the status the incident set on
+ * each one, an update with each one's status as it stands.
  */
 export async function getStatusSubscriberTargets(
   event: EventData,
   context: HookContext
 ): Promise<HookTarget[]> {
-  if (event.type !== 'status.incident_created' && event.type !== 'status.maintenance_scheduled') {
+  let incident: StatusIncidentEventData
+  // The update's body, for an update; a publish reads its first update below.
+  let updateBody: string | null = null
+  if (event.type === 'status.incident_updated') {
+    const notified = await notifiedStatusUpdate(event.data)
+    if (!notified) return []
+    incident = notified.incident
+    updateBody = notified.body
+  } else if (
+    event.type === 'status.incident_created' ||
+    event.type === 'status.maintenance_scheduled'
+  ) {
+    incident = event.data.incident
+    // Published without emailing subscribers: the event still goes to webhooks
+    // and workflows, but no subscriber email or bell comes of it.
+    if (incident.notifySubscribers === false) return []
+  } else {
     return []
   }
-  const incident = event.data.incident
-  // Published without emailing subscribers: the event still goes to webhooks
-  // and workflows, but no subscriber email or bell comes of it.
-  if (incident.notifySubscribers === false) return []
+  const isUpdate = updateBody !== null
   const affectedComponentIds = incident.componentIds
 
   const {
     statusComponents,
     statusIncidentComponents,
     statusIncidentUpdates,
-    isNull: isNullOp,
     inArray: inArrayOp,
     eq: eqOp,
     asc: ascOp,
   } = await import('@/lib/server/db')
+  const { componentPublicName, componentReadFilter } = await import('@/lib/server/policy/status')
   const { STATUS_COMPONENT_STATUS_LABELS, statusLifecycleLabel } =
     await import('@/lib/server/domains/status/status.labels')
   const { deriveViewerImpact } = await import('@/lib/server/domains/status/status.calc')
@@ -2541,7 +3024,7 @@ export async function getStatusSubscriberTargets(
     ? await db
         .select({
           id: statusComponents.id,
-          name: statusComponents.name,
+          name: componentPublicName(),
           segmentIds: statusComponents.segmentIds,
           liveStatus: statusComponents.status,
           linkedStatus: statusIncidentComponents.componentStatus,
@@ -2557,16 +3040,40 @@ export async function getStatusSubscriberTargets(
         .where(
           and(
             inArrayOp(statusComponents.id, affectedComponentIds as never),
-            isNullOp(statusComponents.deletedAt)
+            componentReadFilter('public')
           )
         )
     : []
+  // With no live public service left, there is none to check readers
+  // against, and finding none must not read as "no services" and reach every
+  // page subscriber. An incident whose services are all hidden is not on the
+  // status page (toPublicIncident), so it is never announced; someone who
+  // followed it while it was on the page still hears how it ends, and no one
+  // else does. One still on the page through a deleted service is told to
+  // exactly the readers its page shows it to (pageOnly, below).
+  let followersOnly = false
+  let pageOnly = false
+  if (affectedComponentIds.length > 0 && affected.length === 0) {
+    const [onPage] = await db
+      .select({ id: statusComponents.id })
+      .from(statusComponents)
+      .where(
+        and(
+          inArrayOp(statusComponents.id, affectedComponentIds as never),
+          componentReadFilter('public', { includeDeleted: true })
+        )
+      )
+      .limit(1)
+    if (!onPage && !isUpdate) return []
+    followersOnly = !onPage
+    pageOnly = !!onPage
+  }
   // Components the plan hides from the public page (past its cap, after the
   // grace) are left out of subscriber notifications the same way: never
   // listed, never followed. An incident on hidden components alone tells nobody.
   const { visibleStatusComponentIds } =
     await import('@/lib/server/domains/plan-limits/plan-limits.service')
-  const planVisible = affected.length > 0 ? await visibleStatusComponentIds() : null
+  const planVisible = await visibleStatusComponentIds()
   const shownAffected =
     planVisible === null ? affected : affected.filter((c) => planVisible.includes(String(c.id)))
   if (affected.length > 0 && shownAffected.length === 0) return []
@@ -2576,24 +3083,30 @@ export async function getStatusSubscriberTargets(
     .map((id) => affectedById.get(String(id)))
     .filter((c): c is NonNullable<typeof c> => !!c)
 
-  // The base subscriber pool (page-wide OR overlapping an affected component),
-  // with the components each one chose (null: the whole page).
-  const subscriptions = await getActiveSubscriptionsForComponents(affectedComponentIds as never)
+  // The base subscriber pool (page-wide, overlapping an affected component, or
+  // following this incident), with the components each person chose (null:
+  // every affected one). A person with several subscriptions follows the
+  // widest of them, and is told once.
+  const subscriptions = (
+    await getActiveSubscriptionsForComponents(
+      affectedComponentIds as never,
+      incident.id as StatusIncidentId
+    )
+  ).filter((s) => !followersOnly || s.scope === 'incident')
   if (subscriptions.length === 0) return []
+  const chosenComponents = new Map<string, Set<string> | null>()
+  for (const s of subscriptions) {
+    const key = String(s.principalId)
+    const prior = chosenComponents.get(key)
+    if (s.scope !== 'components' || prior === null) chosenComponents.set(key, null)
+    else chosenComponents.set(key, new Set([...(prior ?? []), ...s.componentIds]))
+  }
   // A private portal keeps its status page from whoever it would turn away.
   const { principalsWithPortalAccess } =
     await import('@/lib/server/domains/settings/portal-access.recipients')
-  const admitted = await principalsWithPortalAccess(
-    subscriptions.map((s) => s.principalId as PrincipalId)
-  )
+  const admitted = await principalsWithPortalAccess([...chosenComponents.keys()] as PrincipalId[])
   const principalIds = [...admitted]
   if (principalIds.length === 0) return []
-  const chosenComponents = new Map(
-    subscriptions.map((s) => [
-      String(s.principalId),
-      s.scope === 'components' ? new Set(s.componentIds) : null,
-    ])
-  )
 
   // Batch-load role/type + segments + email for each subscriber.
   const principals = await db
@@ -2603,6 +3116,8 @@ export async function getStatusSubscriberTargets(
       type: principal.type,
       email: user.email,
       contactEmail: principal.contactEmail,
+      userId: principal.userId,
+      blockedAt: principal.blockedAt,
     })
     .from(principal)
     .leftJoin(user, eq(principal.userId, user.id))
@@ -2619,6 +3134,16 @@ export async function getStatusSubscriberTargets(
     set.add(row.segmentId as SegmentId)
     segmentsByPrincipal.set(key, set)
   }
+
+  // The incident's own page shows it to a reader by the rule below
+  // (getPublicStatusIncident); an update must not link a page its reader
+  // finds missing, as a follower does once every service is hidden.
+  const { getComponentLinksForIncidents, publicIncidentLinks } =
+    await import('@/lib/server/domains/status/status.projection')
+  const pageLinks =
+    isUpdate || pageOnly
+      ? await getComponentLinksForIncidents([incident.id as StatusIncidentId])
+      : []
 
   // Eligible = passes page gate AND can see ≥1 affected component it follows
   // (any, for a whole-page subscriber; one it chose, otherwise). A subscriber
@@ -2650,7 +3175,12 @@ export async function getStatusSubscriberTargets(
       // the page works it out (toPublicIncident).
       visibleAffected.length < affected.length
     )
-    return [{ ...p, visibleAffected, impact }]
+    // A publish on a live service reaches only those who see a service on
+    // the page, so the page shows them the incident.
+    const pageShowsIncident =
+      (!isUpdate && !pageOnly) || publicIncidentLinks(pageLinks, actor, planVisible).length > 0
+    if (pageOnly && !pageShowsIncident) return []
+    return [{ ...p, visibleAffected, impact, pageShowsIncident }]
   })
   if (eligible.length === 0) return []
 
@@ -2659,24 +3189,31 @@ export async function getStatusSubscriberTargets(
 
   // The publish payload doesn't carry the first update body; fetch the
   // earliest update (the one written at create time) for the email body.
-  const [firstUpdate] = await db
-    .select({ body: statusIncidentUpdates.body })
-    .from(statusIncidentUpdates)
-    .where(eqOp(statusIncidentUpdates.incidentId, incident.id as never))
-    .orderBy(ascOp(statusIncidentUpdates.createdAt))
-    .limit(1)
-  const firstUpdateBody = firstUpdate?.body ?? ''
+  let body = updateBody
+  if (body === null) {
+    const [firstUpdate] = await db
+      .select({ body: statusIncidentUpdates.body })
+      .from(statusIncidentUpdates)
+      .where(eqOp(statusIncidentUpdates.incidentId, incident.id as never))
+      .orderBy(ascOp(statusIncidentUpdates.createdAt), ascOp(statusIncidentUpdates.id))
+      .limit(1)
+    body = firstUpdate?.body ?? ''
+  }
 
+  // An update shows each service as it stands: once resolved, the status the
+  // incident set on it no longer holds.
   const affectedForEmail = (components: typeof affectedInOrder) =>
-    components.map((c) => ({
-      name: c.name,
-      status: STATUS_COMPONENT_STATUS_LABELS[c.linkedStatus ?? c.liveStatus],
-    }))
+    components.map((c) => {
+      const status = isUpdate ? c.liveStatus : (c.linkedStatus ?? c.liveStatus)
+      return { name: c.name, status: STATUS_COMPONENT_STATUS_LABELS[status], statusKey: status }
+    })
 
   // In-app notification targets (all eligible; ignores emailsDisabled), one
   // per impact, since the notification carries the impact its recipients see.
+  // An update is told by email only. A contact subscribed by email alone has
+  // no account to sign in to, so no bell.
   const principalIdsByImpact = new Map<StatusIncidentImpact, PrincipalId[]>()
-  for (const p of eligible) {
+  for (const p of isUpdate ? [] : eligible.filter((e) => e.userId !== null)) {
     const ids = principalIdsByImpact.get(p.impact) ?? []
     ids.push(p.id as PrincipalId)
     principalIdsByImpact.set(p.impact, ids)
@@ -2699,10 +3236,22 @@ export async function getStatusSubscriberTargets(
 
   // Email targets — gated by emailsDisabled + per-principal notification matrix.
   if (!settings.emailsDisabled) {
-    const withEmail = eligible.flatMap((p) => {
+    // One email per address: someone who subscribed by email and later
+    // signed up holds two principals with the same address. The account's
+    // subscription is the one that speaks for it.
+    const byAddress = new Map<string, (typeof eligible)[number] & { to: ContactEmail }>()
+    for (const p of eligible) {
       const to = contactRecipientFrom({ accountEmail: p.email, contactEmail: p.contactEmail })
-      return to ? [{ ...p, to }] : []
-    })
+      if (!to) continue
+      const key = to.toLowerCase()
+      const held = byAddress.get(key)
+      if (!held || (held.userId === null && p.userId !== null)) byAddress.set(key, { ...p, to })
+    }
+    // A blocked person gets no automated email (the email hook skips them
+    // too, for a block that lands after queueing), so they are no target and
+    // the stored "emailed N subscribers" leaves them out. Dropped after the
+    // one-per-address choice: a blocked account still speaks for its address.
+    const withEmail = [...byAddress.values()].filter((p) => p.blockedAt === null)
     if (withEmail.length > 0) {
       const prefsMap = await batchGetNotificationPreferences(
         withEmail.map((p) => p.id as PrincipalId)
@@ -2725,12 +3274,15 @@ export async function getStatusSubscriberTargets(
                 eventType: event.type,
                 workspaceName: context.workspaceName,
                 logoUrl: context.logoUrl ?? undefined,
-                preferencesUrl: `${context.portalBaseUrl}/settings/preferences`,
+                // Only an account has preferences to open.
+                preferencesUrl:
+                  p.userId !== null ? `${context.portalBaseUrl}/settings/preferences` : undefined,
                 incidentTitle: incident.title,
-                incidentUrl,
+                incidentUrl: p.pageShowsIncident ? incidentUrl : null,
                 impact: p.impact,
                 statusLabel: statusLifecycleLabel(incident.status),
-                body: firstUpdateBody,
+                incidentStatus: incident.status,
+                body,
                 affectedComponents: affectedForEmail(p.visibleAffected),
                 scheduledStartLabel: incident.scheduledStartAt
                   ? formatStatusDate(incident.scheduledStartAt)
@@ -2738,6 +3290,8 @@ export async function getStatusSubscriberTargets(
                 scheduledEndLabel: incident.scheduledEndAt
                   ? formatStatusDate(incident.scheduledEndAt)
                   : null,
+                scheduledStartAt: incident.scheduledStartAt ?? null,
+                scheduledEndAt: incident.scheduledEndAt ?? null,
                 ...sender,
               }
             )

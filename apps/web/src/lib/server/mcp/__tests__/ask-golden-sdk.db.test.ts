@@ -207,6 +207,9 @@ describe('Ask golden contracts through the actual in-memory MCP SDK', () => {
       try {
         expect(
           parseAskSdkResult(await admin.call('navigate_workspace', { destination: 'email' }))
+        ).toMatchObject({ navigation: { href: '/admin/settings/email?tab=sender' } })
+        expect(
+          parseAskSdkResult(await admin.call('navigate_workspace', { destination: 'emails' }))
         ).toMatchObject({ navigation: { href: '/admin/settings/email' } })
       } finally {
         await admin.close()

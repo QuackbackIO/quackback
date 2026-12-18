@@ -29,7 +29,7 @@ function PortalWelcomeCardImpl({ welcomeCard }: PortalWelcomeCardProps) {
       data-qb-edit="welcome"
       className="portal-card portal-welcome [--portal-card-edge:60%] [--portal-card-fill:60%] [--portal-card-rest-shadow:none] mb-6 rounded-xl border p-5 sm:p-6"
     >
-      <RichTextContent content={welcomeCard.body} />
+      <RichTextContent content={welcomeCard.body} className="written" />
     </section>
   )
 }

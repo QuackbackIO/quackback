@@ -9,7 +9,7 @@ import { afterCommit } from '@/lib/server/workspaces/after-commit'
 /**
  * Forget the cached plan limits inputs, so the next read recounts. Call it
  * from every mutation of a counted resource: boards, members and roles,
- * custom roles, status components, sending domains, help center languages.
+ * custom roles, status components, sending domains, languages.
  * `invalidateSettingsCache()` drops it too.
  *
  * Inside a transaction the drop waits for the commit, so a concurrent read

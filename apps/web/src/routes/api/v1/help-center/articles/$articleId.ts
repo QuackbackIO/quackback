@@ -15,6 +15,7 @@ import {
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId, parseOptionalTypeId } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import { isFeatureEnabled } from '@/lib/server/domains/settings/settings.service'
 import {
   getArticleById,
@@ -27,19 +28,26 @@ import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import type { TiptapContent } from '@/lib/server/db'
 import type { KbArticleId, KbCategoryId, PrincipalId } from '@quackback/ids'
 import { readJsonBody } from '@/lib/server/domains/api/request'
+import {
+  listArticleTranslationSummaries,
+  parseTranslationLocale,
+  readArticleInLanguage,
+} from '@/lib/server/domains/help-center/help-center-translation-api'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 const updateArticleBody = z.object({
   categoryId: z.string().optional(),
   title: z.string().trim().min(1).max(200).optional(),
-  content: z.string().min(1).optional(),
+  content: z.string().min(1).max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG).optional(),
   slug: z.string().max(200).optional(),
   description: z.string().max(300).optional(),
-  publishedAt: z.string().datetime().nullable().optional(),
+  publishedAt: apiDateTime().nullable().optional(),
   authorId: z.string().optional(),
 })
 
 function formatArticle(article: {
   id: string
+  locale: string
   slug: string
   title: string
   description: string | null
@@ -56,6 +64,7 @@ function formatArticle(article: {
 }) {
   return {
     id: article.id,
+    locale: article.locale,
     slug: article.slug,
     title: article.title,
     description: article.description,
@@ -88,7 +97,22 @@ export const Route = createFileRoute('/api/v1/help-center/articles/$articleId')(
           // help_center.manage.
           await assertArticleOpenToKey(access, articleId)
           const article = await getArticleById(articleId)
-          return successResponse(formatArticle(article))
+          const requested = new URL(request.url).searchParams.get('locale')
+          const [translations, text] = await Promise.all([
+            listArticleTranslationSummaries(articleId, article.textRevision, {
+              includeDrafts: access.manages,
+            }),
+            requested
+              ? readArticleInLanguage(article, parseTranslationLocale(requested), {
+                  includeDrafts: access.manages,
+                })
+              : null,
+          ])
+          return successResponse({
+            ...formatArticle(article),
+            ...(text ?? {}),
+            translations,
+          })
         } catch (error) {
           return handleDomainError(error)
         }
@@ -98,7 +122,7 @@ export const Route = createFileRoute('/api/v1/help-center/articles/$articleId')(
         if (!(await isFeatureEnabled('helpCenter'))) return notFoundResponse('Knowledge base')
 
         try {
-          await withApiKeyAuth(request, { permission: PERMISSIONS.HELP_CENTER_MANAGE })
+          const auth = await withApiKeyAuth(request, { permission: PERMISSIONS.HELP_CENTER_MANAGE })
 
           const articleId = parseTypeId<KbArticleId>(params.articleId, 'article', 'article ID')
 
@@ -136,7 +160,12 @@ export const Route = createFileRoute('/api/v1/help-center/articles/$articleId')(
           // never leaves the article in a partially-published state.
           let currentArticle = null
           if (hasUpdates) {
-            currentArticle = await updateArticle(articleId, updateData, authorPrincipalId)
+            currentArticle = await updateArticle(
+              articleId,
+              updateData,
+              authorPrincipalId,
+              auth.principalId
+            )
           }
 
           // Only change publish state after all validation passes

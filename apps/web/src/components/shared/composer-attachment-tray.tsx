@@ -2,7 +2,7 @@ import { memo } from 'react'
 import { useIntl, type IntlShape } from 'react-intl'
 import { XMarkIcon } from '@heroicons/react/24/solid'
 import { FileBadge } from '@/components/shared/files/file-badge'
-import { useFileViewer } from '@/components/shared/files/file-viewer-context'
+import { useFileViewer } from '@/components/shared/files/use-file-viewer'
 import { toViewerFile } from '@/components/shared/files/types'
 import { Progress } from '@/components/ui/progress'
 import { formatBytes, maxBytesForFamily } from '@/lib/shared/files/file-types'
@@ -69,7 +69,7 @@ function RemoveButton({ item, onRemove }: Omit<TileProps, 'onRetry'>) {
         { id: 'files.tray.remove', defaultMessage: 'Remove {name}' },
         { name: item.name || 'file' }
       )}
-      className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm transition-colors hover:text-foreground"
+      className="absolute -end-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm transition-colors hover:text-foreground"
     >
       <XMarkIcon className="h-3 w-3" />
     </button>
@@ -239,7 +239,7 @@ function FileTile({ item, onRemove, onRetry, onOpen }: TileProps) {
             { id: 'files.card.open', defaultMessage: 'Open {name}' },
             { name: item.name || 'file' }
           )}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          className="flex min-w-0 flex-1 items-center gap-2 text-start"
         >
           {body}
         </button>
@@ -298,7 +298,10 @@ export const ComposerAttachmentTray = memo(function ComposerAttachmentTray({
   onRetry: (localId: string) => void
 }) {
   const { open } = useFileViewer()
+  const intl = useIntl()
   if (items.length === 0) return null
+  const files = items.filter((it) => it.errorReason !== 'cap')
+  const ready = files.filter((it) => it.status === 'ready').length
 
   // Only computed on open (not on every render, which an upload progress
   // tick triggers for every tile in the tray) since nothing else needs it.
@@ -314,6 +317,14 @@ export const ComposerAttachmentTray = memo(function ComposerAttachmentTray({
 
   return (
     <div className="flex flex-wrap gap-2 pt-2">
+      {files.length > 1 && (
+        <div role="status" className="w-full text-xs text-muted-foreground">
+          {intl.formatMessage(
+            { id: 'files.uploads.ready', defaultMessage: '{ready} of {total} files ready' },
+            { ready, total: files.length }
+          )}
+        </div>
+      )}
       {items.map((item) =>
         item.errorReason === 'cap' ? (
           <CapNoticeLine key={item.localId} item={item} onRemove={onRemove} />

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import userEvent from '@testing-library/user-event'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -24,7 +25,7 @@ const BUILTIN: AttributeListItem = {
 
 describe('AttributeList', () => {
   it('renders the Attributes card with label, mono key, muted type and description', () => {
-    render(
+    renderInEnglish(
       <AttributeList
         onNew={() => {}}
         items={[{ ...BUILTIN, id: 'mrr', label: 'Monthly spend', attrKey: 'mrr', builtin: false }]}
@@ -39,7 +40,7 @@ describe('AttributeList', () => {
 
   it('built-in rows show no badge and offer only a disabled Delete with a hint', async () => {
     const user = userEvent.setup()
-    render(<AttributeList onNew={() => {}} items={[BUILTIN]} />)
+    renderInEnglish(<AttributeList onNew={() => {}} items={[BUILTIN]} />)
     expect(screen.queryByText('Built-in')).toBeNull()
     await user.click(screen.getByRole('button', { name: `Actions for ${BUILTIN.label}` }))
     const del = await screen.findByRole('menuitem', { name: /Delete/ })
@@ -52,7 +53,7 @@ describe('AttributeList', () => {
     const onEdit = vi.fn()
     const onDelete = vi.fn()
     const user = userEvent.setup()
-    render(
+    renderInEnglish(
       <AttributeList
         onNew={() => {}}
         items={[
@@ -77,7 +78,7 @@ describe('AttributeList', () => {
   })
 
   it('extra badges render beside the label and archived rows are dimmed', () => {
-    render(
+    renderInEnglish(
       <AttributeList
         onNew={() => {}}
         items={[{ ...BUILTIN, builtin: false, badges: <span>AI</span>, muted: true }]}
@@ -91,7 +92,7 @@ describe('AttributeList', () => {
   it('New attribute in the card header calls onNew', async () => {
     const onNew = vi.fn()
     const user = userEvent.setup()
-    render(<AttributeList onNew={onNew} items={[BUILTIN]} />)
+    renderInEnglish(<AttributeList onNew={onNew} items={[BUILTIN]} />)
     await user.click(screen.getByRole('button', { name: /new attribute/i }))
     expect(onNew).toHaveBeenCalledTimes(1)
   })
@@ -99,7 +100,9 @@ describe('AttributeList', () => {
   it('shows the compact empty state with a New attribute action when there are no rows', async () => {
     const onNew = vi.fn()
     const user = userEvent.setup()
-    render(<AttributeList onNew={onNew} items={[]} emptyDescription="Capture structured data." />)
+    renderInEnglish(
+      <AttributeList onNew={onNew} items={[]} emptyDescription="Capture structured data." />
+    )
     expect(screen.getByText('No attributes yet')).toBeTruthy()
     expect(screen.getByText('Capture structured data.')).toBeTruthy()
     const buttons = screen.getAllByRole('button', { name: /new attribute/i })

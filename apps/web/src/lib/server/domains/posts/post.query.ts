@@ -6,6 +6,7 @@
  * - post.export.ts - Export and feedback source queries
  */
 
+import { ownerAttachmentsForClient } from '@/lib/server/domains/files/files.links'
 import {
   db,
   posts,
@@ -75,6 +76,7 @@ export async function getPostWithDetails(postId: PostId): Promise<PostWithDetail
       mergedAt: true,
       summaryJson: true,
       summaryUpdatedAt: true,
+      attachments: true,
     },
     where: eq(posts.id, postId),
     with: {
@@ -156,6 +158,9 @@ export async function getPostWithDetails(postId: PostId): Promise<PostWithDetail
   const postWithDetails = {
     ...post,
     contentJson: hydratedPostContentJson,
+    // As a client may hold them: stable links, no storage keys. Done at the
+    // source, like the author email below, so no consumer can pass them on raw.
+    attachments: ownerAttachmentsForClient({ postId: post.id }, post.attachments),
     board: {
       id: board.id,
       name: board.name,
@@ -220,6 +225,8 @@ export async function getCommentsWithReplies(
   // Build nested tree using the utility function
   const commentsWithAuthor = allComments.map((c) => ({
     ...c,
+    // As a client may hold them: stable links, no storage keys.
+    attachments: ownerAttachmentsForClient({ commentId: c.id }, c.attachments),
     authorName: c.author?.displayName ?? null,
     statusChange: toStatusChange(c.statusChangeFrom, c.statusChangeTo),
   }))
@@ -264,8 +271,8 @@ async function resolveThreadPostIds(postId: PostId): Promise<PostId[]> {
 
 /**
  * Paginated variant of {@link getCommentsWithReplies} for the admin post
- * detail. Keyset-paginates by ROOT comment on `(created_at, id)` ascending so
- * a heavily-commented post no longer ships every rich-text doc in one payload.
+ * detail. Page through roots by `(created_at, id)` descending so the first
+ * request only loads the newest threads.
  * Each returned root carries its full reply subtree.
  *
  * The unbounded `getCommentsWithReplies` is kept for the REST/MCP contract
@@ -294,29 +301,34 @@ export async function getPaginatedCommentsWithReplies(
   // Page of root comments (parent_id IS NULL), keyset on (created_at, id)
   // DESCENDING so page 1 is the newest roots (matching the newest-first UI);
   // "show more" walks toward older roots via the strict `<` compare.
-  const rootConditions = [postFilter, isNull(postComments.parentId)]
-  if (cursor) {
-    rootConditions.push(
-      or(
-        lt(postComments.createdAt, new Date(cursor.createdAt)),
-        and(
-          eq(postComments.createdAt, new Date(cursor.createdAt)),
-          lt(postComments.id, cursor.id as PostCommentId)
-        )
-      )!
-    )
-  }
+  const roots = and(postFilter, isNull(postComments.parentId))
   const [rootRows, [totalRootRow]] = await Promise.all([
     db.query.postComments.findMany({
-      where: and(...rootConditions),
-      columns: { id: true, createdAt: true },
+      where: ({ createdAt, id }, { sql }) => {
+        if (!cursor) return roots
+        // Normalize legacy inputs through Date as before. Pass through the exact
+        // UTC timestamp only when it matches the cursor format we emit.
+        const millis = new Date(cursor.createdAt).toISOString()
+        const canonical = cursor.createdAt.replace(/(\.\d{3})\d{3}Z$/, '$1Z') === millis
+        const at = sql`${canonical ? cursor.createdAt : millis}::timestamptz`
+        return and(
+          roots,
+          or(lt(createdAt, at), and(eq(createdAt, at), lt(id, cursor.id as PostCommentId)))
+        )
+      },
+      columns: { id: true },
+      // Keep PostgreSQL's microseconds on both sides of the page boundary.
+      // A JS Date rounds the cursor down and skips older roots in the same millisecond.
+      extras: ({ createdAt }, { sql }) => ({
+        cursorTime:
+          sql<string>`to_char(${createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as(
+            'cursor_time'
+          ),
+      }),
       orderBy: [desc(postComments.createdAt), desc(postComments.id)],
       limit: rootLimit + 1,
     }),
-    db
-      .select({ count: count() })
-      .from(postComments)
-      .where(and(postFilter, isNull(postComments.parentId))),
+    db.select({ count: count() }).from(postComments).where(roots),
   ])
   const hasMore = rootRows.length > rootLimit
   const pageRoots = hasMore ? rootRows.slice(0, rootLimit) : rootRows
@@ -326,7 +338,7 @@ export async function getPaginatedCommentsWithReplies(
   const nextCursor =
     hasMore && pageRoots.length > 0
       ? encodeCommentCursor(
-          pageRoots[pageRoots.length - 1].createdAt,
+          pageRoots[pageRoots.length - 1].cursorTime,
           pageRoots[pageRoots.length - 1].id
         )
       : null
@@ -353,6 +365,8 @@ export async function getPaginatedCommentsWithReplies(
 
   const commentsWithAuthor = allComments.map((c) => ({
     ...c,
+    // As a client may hold them: stable links, no storage keys.
+    attachments: ownerAttachmentsForClient({ commentId: c.id }, c.attachments),
     authorName: c.author?.displayName ?? null,
     statusChange: toStatusChange(c.statusChangeFrom, c.statusChangeTo),
   }))

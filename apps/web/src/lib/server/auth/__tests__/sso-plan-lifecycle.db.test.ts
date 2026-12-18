@@ -80,6 +80,9 @@ const LIMITS = {
   maxInboundEmailAddresses: null,
   maxHelpCenterLocales: null,
   maxStatusSubscribers: null,
+  maxStatusMonitors: null,
+  minStatusMonitorIntervalSeconds: null,
+  maxStatusMonitorLocations: null,
 }
 
 const projection = (

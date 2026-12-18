@@ -1,6 +1,7 @@
+import { renderInEnglish } from '@/test/english-intl'
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 vi.mock('@/components/admin/feedback/create-post-dialog', () => ({
@@ -49,7 +50,7 @@ const allOn = {
 describe('HomeActions', () => {
   it('lists create actions grouped by module', async () => {
     const user = userEvent.setup()
-    render(<HomeActions flags={allOn} />)
+    renderInEnglish(<HomeActions flags={allOn} />)
 
     await user.click(screen.getByRole('button', { name: 'Actions' }))
 
@@ -64,7 +65,7 @@ describe('HomeActions', () => {
 
   it('opens the matching create dialog', async () => {
     const user = userEvent.setup()
-    render(<HomeActions flags={{ feedback: true, changelog: true }} />)
+    renderInEnglish(<HomeActions flags={{ feedback: true, changelog: true }} />)
 
     await user.click(screen.getByRole('button', { name: 'Actions' }))
     await user.click(screen.getByRole('menuitem', { name: 'New changelog' }))

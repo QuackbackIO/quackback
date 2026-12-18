@@ -19,12 +19,17 @@ import { ensurePrincipalForUser } from '@/lib/server/domains/principals/principa
 import { isBlocked } from '@/lib/server/domains/principals/blocking'
 import { isTeamMember } from '@/lib/shared/roles'
 import { getWidgetConfig, getWidgetSecret } from '@/lib/server/domains/settings/settings.widget'
+import { recordTokenExpiryWarning } from '@/lib/server/domains/settings/widget-token-expiry'
 import { getAllUserVotedPostIds } from '@/lib/server/domains/posts/post.public'
 import { absolutizeOffHostAssetUrl } from '@/lib/server/storage/asset-url'
 import { getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { resolveAndMergeAnonymousToken } from '@/lib/server/auth/identify-merge'
-import { verifyHS256JWT } from '@/lib/server/widget/identity-token'
+import {
+  verifyWidgetIdentityToken,
+  type WidgetTokenExpiry,
+} from '@/lib/server/widget/identity-token'
 import { getClientIp } from '@/lib/server/domains/api/rate-limit'
+import { safeEmail } from '@/lib/shared/utils/string'
 import { checkWidgetIdentifyRateLimit } from '@/lib/server/auth/widget-rate-limit'
 import {
   EXTERNAL_ID_KEY,
@@ -32,8 +37,18 @@ import {
   validateAndCoerceAttributes,
 } from '@/lib/server/domains/users/user.attributes'
 import { reconcileWidgetMemberships } from '@/lib/server/domains/segments/segment-membership.service'
+import { reevaluateSegmentsForPerson } from '@/lib/server/domains/segments/segment-person-change'
+import { writeUserUpdates } from '@/lib/server/domains/users/user.identify'
+import {
+  EVERY_PERSON_FIELD,
+  changedMetadataFields,
+  type PersonField,
+} from '@/lib/server/domains/segments/segment-person-fields'
 import { captureCountryFromHeaders } from '@/lib/server/auth/country-capture'
+import { detectLocale } from '@/lib/server/auth/locale-capture'
+import { normalizeLocale } from '@/lib/shared/i18n'
 import { logger } from '@/lib/server/logger'
+import { SEGMENT_SLUG_MAX } from '@/lib/shared/schemas/segments'
 
 const log = logger.child({ component: 'widget-identify' })
 
@@ -46,6 +61,9 @@ const identifySchema = z.object({
   ssoToken: z.string().min(1),
   // Anonymous→identified merge: previous widget session token
   previousToken: z.string().optional(),
+  // The host page's widget `locale`, recorded as the person's detected
+  // language when the product has it (else the browser's language is).
+  locale: z.string().max(64).optional(),
 })
 
 /** JWT claims that are identity fields or standard JWT metadata — not custom attributes */
@@ -78,9 +96,45 @@ export function extractCustomClaims(payload: Record<string, unknown>): Record<st
 }
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
+/** How many unknown claimed segment slugs one warning lists. */
+const UNKNOWN_SLUGS_LOGGED = 20
 
 function jsonError(code: string, message: string, status: number): Response {
   return Response.json({ error: { code, message } }, { status })
+}
+
+/**
+ * Decide what a verified token's expiry means for this workspace. Returns a
+ * refusal, or null to carry on.
+ *
+ * A token whose `exp` is no more than a day ahead needs nothing. One with no
+ * `exp` is refused where the workspace requires an expiry. Everywhere else a
+ * token with no `exp`, or one too far ahead, is accepted, recorded for the
+ * Install page and logged, at most once an hour. Recording is best effort: a
+ * failed write never fails the identify.
+ */
+async function checkTokenExpiry(expiry: WidgetTokenExpiry): Promise<Response | null> {
+  if (expiry === 'ok') return null
+  if (expiry === 'missing' && (await getWidgetConfig()).requireTokenExpiry === true) {
+    return jsonError(
+      'TOKEN_INVALID',
+      'ssoToken must carry an exp claim, in seconds since the epoch',
+      403
+    )
+  }
+  try {
+    if (await recordTokenExpiryWarning(expiry)) {
+      log.warn(
+        { token_expiry: expiry },
+        expiry === 'missing'
+          ? 'widget identity token accepted with no exp claim: it stays valid until the signing secret is regenerated'
+          : 'widget identity token accepted with an exp more than 24 hours ahead: exp is in seconds, not milliseconds'
+      )
+    }
+  } catch (err) {
+    log.error({ err }, 'could not record the widget token expiry warning')
+  }
+  return null
 }
 
 /**
@@ -194,11 +248,13 @@ export const Route = createFileRoute('/api/widget/identify')({
         if (!widgetSecret) {
           return jsonError('SERVER_ERROR', 'Widget secret not configured', 500)
         }
-        const payload = verifyHS256JWT(body.ssoToken, widgetSecret)
-        if (!payload) {
+        const verified = verifyWidgetIdentityToken(body.ssoToken, widgetSecret)
+        if (!verified) {
           return jsonError('TOKEN_INVALID', 'Invalid or expired ssoToken', 403)
         }
-        const claims: Record<string, unknown> = payload
+        const expiryRefusal = await checkTokenExpiry(verified.expiry)
+        if (expiryRefusal) return expiryRefusal
+        const claims: Record<string, unknown> = verified.payload
 
         // Extract identity fields from the JWT claims
         const sub =
@@ -291,7 +347,7 @@ export const Route = createFileRoute('/api/widget/identify')({
               log.warn(
                 {
                   external_id: externalId,
-                  claimed_email: normalizedEmail,
+                  claimed_email_masked: safeEmail(normalizedEmail),
                   matched_user_id: userRecord.id,
                   bound_external_id: userRecord.externalId,
                   email_verified: emailVerifiedClaim,
@@ -310,7 +366,10 @@ export const Route = createFileRoute('/api/widget/identify')({
         }
 
         const country = captureCountryFromHeaders(request.headers)
+        const detectedLocale = detectLocale(request.headers.get('accept-language'), body.locale)
 
+        // The segment-readable details this identify changes.
+        const segmentFields: PersonField[] = []
         if (userRecord) {
           // Do not write host-app profile fields onto a teammate row.
           const existingPrincipal = await db.query.principal.findFirst({
@@ -346,8 +405,8 @@ export const Route = createFileRoute('/api/widget/identify')({
                 log.warn(
                   {
                     external_id: externalId,
-                    claimed_email: normalizedEmail,
-                    bound_email: userRecord.email,
+                    claimed_email_masked: safeEmail(normalizedEmail),
+                    bound_email_masked: safeEmail(userRecord.email),
                     bound_user_id: userRecord.id,
                     holder_user_id: emailHolder.id,
                   },
@@ -364,6 +423,10 @@ export const Route = createFileRoute('/api/widget/identify')({
             if (country && country !== userRecord.country) {
               updates.country = country
             }
+            if (detectedLocale && detectedLocale !== userRecord.detectedLocale) {
+              updates.detectedLocale = detectedLocale
+              updates.detectedLocaleAt = new Date()
+            }
             if (externalId && userRecord.externalId !== externalId) {
               // Stamp the durable subject: first sight of an unbound account, or
               // a rebind the host app vouched for with `email_verified: true`.
@@ -376,7 +439,19 @@ export const Route = createFileRoute('/api/widget/identify')({
           }
 
           if (Object.keys(updates).length > 0) {
-            await db.update(user).set(updates).where(eq(user.id, userRecord.id))
+            // A token that first verifies the address also clears the sign-in
+            // links and sessions that predate it, in the same transaction.
+            // Clearing them changes the sign-up source, which it reports.
+            segmentFields.push(
+              ...(await writeUserUpdates(userRecord.id, updates, userRecord.emailVerified))
+            )
+            if ('name' in updates) segmentFields.push('name')
+            if ('email' in updates) segmentFields.push('email')
+            if ('emailVerified' in updates) segmentFields.push('email_verified')
+            if ('country' in updates) segmentFields.push('country')
+            if ('metadata' in updates) {
+              segmentFields.push(...changedMetadataFields(userRecord.metadata, validAttrs, []))
+            }
             if (typeof updates.name === 'string') userRecord.name = updates.name
             if (typeof updates.email === 'string') userRecord.email = updates.email
             if ('image' in updates) userRecord.image = (updates.image as string | null) ?? null
@@ -396,6 +471,8 @@ export const Route = createFileRoute('/api/widget/identify')({
               image: identified.avatarURL ?? null,
               metadata: hasAttrs ? JSON.stringify(validAttrs) : null,
               country: country ?? null,
+              detectedLocale,
+              detectedLocaleAt: detectedLocale ? new Date() : null,
               // Only the verified path supplies a trusted subject; null otherwise.
               externalId,
               createdAt: new Date(),
@@ -403,23 +480,32 @@ export const Route = createFileRoute('/api/widget/identify')({
             })
             .returning()
           userRecord = created
+          segmentFields.push(EVERY_PERSON_FIELD)
         }
 
         const userId = userRecord.id as UserId
 
         // Ensure principal record exists (read-first, race-safe).
-        const { principal: principalRecord } = await ensurePrincipalForUser({
-          userId,
-          role: 'user',
-          displayName: userRecord.name,
-          avatarUrl: userRecord.image ?? null,
-        })
+        const { principal: principalRecord, created: principalCreated } =
+          await ensurePrincipalForUser({
+            userId,
+            role: 'user',
+            displayName: userRecord.name,
+            avatarUrl: userRecord.image ?? null,
+          })
 
         const principalId = principalRecord.id as PrincipalId
+        // Before the response, so the session it returns already sees the
+        // segments the new details grant (a plan upgrade, say). A principal
+        // created just now was evaluated on every segment as it was made.
+        if (!principalCreated) {
+          await reevaluateSegmentsForPerson({ principalId }, segmentFields, 'widget_identify')
+        }
 
         // Segments claim — the customer can tag the identified user with one
-        // or more segment slugs in the signed JWT. Unknown slugs are silently
-        // skipped. Lookup by slug (unique), not name.
+        // or more segment slugs in the signed JWT. Lookup by slug (unique),
+        // not name. A slug that matches no live segment grants nothing and is
+        // logged, since it usually means the token and the workspace disagree.
         //
         // The reconcile is what makes the claim authoritative on every
         // identify: adding NEW slugs grants membership, dropping a slug
@@ -429,10 +515,8 @@ export const Route = createFileRoute('/api/widget/identify')({
         // allowedSegmentIds. Manual / sso / api memberships are sticky
         // (addedBy='widget' filter inside reconcileWidgetMemberships).
         const rawSegments = Array.isArray(claims.segments) ? claims.segments : []
-        // Dedupe + filter non-strings BEFORE the DB lookup so we don't
-        // round-trip per duplicate. Previously this was a per-slug
-        // findFirst loop — a 10-slug claim was 10 sequential queries
-        // on the identify hot path. Batch via inArray.
+        // Dedupe and drop non-strings, then resolve every slug in one query:
+        // this runs on the identify hot path.
         const slugSet = new Set<string>()
         for (const slug of rawSegments) {
           if (typeof slug === 'string' && slug.length > 0) slugSet.add(slug)
@@ -443,9 +527,24 @@ export const Route = createFileRoute('/api/widget/identify')({
           const { inArray } = await import('@/lib/server/db')
           const rows = await db.query.segments.findMany({
             where: and(inArray(segments.slug, slugList), isNull(segments.deletedAt)),
-            columns: { id: true },
+            columns: { id: true, slug: true },
           })
           resolvedSegmentIds = rows.map((r) => r.id)
+          const found = new Set(rows.map((r) => r.slug))
+          const unknownSlugs = slugList.filter((slug) => !found.has(slug))
+          if (unknownSlugs.length > 0) {
+            // The claim is the host app's input: log a bounded sample.
+            log.warn(
+              {
+                unknown_slugs: unknownSlugs
+                  .slice(0, UNKNOWN_SLUGS_LOGGED)
+                  .map((slug) => slug.slice(0, SEGMENT_SLUG_MAX)),
+                unknown_slug_count: unknownSlugs.length,
+                principal_id: principalId,
+              },
+              'widget identify claimed unknown segment slugs'
+            )
+          }
         }
         await reconcileWidgetMemberships({
           principalId,
@@ -520,6 +619,11 @@ export const Route = createFileRoute('/api/widget/identify')({
             email: userRecord.email,
             avatarUrl,
           },
+          // The language the person chose in Preferences, which the widget
+          // shows before the host page's locale; null for "Automatic".
+          language: userRecord.preferredLanguage
+            ? normalizeLocale(userRecord.preferredLanguage)
+            : null,
           votedPostIds,
           // Teammates may use the widget as customers but must not mint a
           // portal OTT — that cookie would replace a dashboard login.

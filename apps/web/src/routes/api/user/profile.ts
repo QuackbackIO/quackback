@@ -5,6 +5,7 @@ import { getSession } from '@/lib/server/auth/session'
 import { toSessionScope } from '@/lib/shared/roles'
 import { deleteObject } from '@/lib/server/storage/s3'
 import { syncPrincipalProfile } from '@/lib/server/domains/principals/principal.service'
+import { reevaluateSegmentsForPerson } from '@/lib/server/domains/segments/segment-person-change'
 import { logger } from '@/lib/server/logger'
 import { internalRouteErrorResponse } from '@/lib/server/domains/api/responses'
 
@@ -103,6 +104,11 @@ export const Route = createFileRoute('/api/user/profile')({
           // Sync display name to principal record
           if (updates.name) {
             await syncPrincipalProfile(updated.id as UserId, { displayName: updates.name })
+            await reevaluateSegmentsForPerson(
+              { userId: updated.id as UserId },
+              ['name'],
+              'profile_name'
+            )
           }
 
           log.info({ user_id: session.user.id }, 'profile updated')

@@ -1,4 +1,10 @@
-import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
+import {
+  Component,
+  lazy,
+  type ComponentType,
+  type LazyExoticComponent,
+  type ReactNode,
+} from 'react'
 
 // The loaded component keeps its own props type through M[K]; `any` here only
 // admits every props type, as React.lazy's own constraint does.
@@ -51,4 +57,28 @@ export function lazyOptional<K extends string, M extends Record<K, AnyComponent>
       }
     }
   })
+}
+
+/**
+ * Keeps a lazily loaded part that failed to load (or crashed) from taking the
+ * page down: it renders nothing and tells `onError`, which reports it. Lives
+ * here, beside the loader, so pages that use it pull in no extra chunk.
+ */
+export class LoadBoundary extends Component<
+  { onError: (error: unknown) => void; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  componentDidCatch(error: unknown) {
+    this.props.onError(error)
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children
+  }
 }

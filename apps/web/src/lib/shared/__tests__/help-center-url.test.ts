@@ -3,10 +3,14 @@ import {
   localizedHcPath,
   parseHcLocalePath,
   resolveHcLandingLocale,
+  closestOfferedLocale,
   formatHcIdSlug,
   parseHcIdSlug,
+  hcPathLocale,
   hcArticlePath,
   hcCollectionPath,
+  hcLocationHref,
+  openHelpCenterLocales,
 } from '../help-center-url'
 
 describe('formatHcIdSlug / parseHcIdSlug', () => {
@@ -123,6 +127,45 @@ describe('parseHcLocalePath', () => {
   })
 })
 
+describe('openHelpCenterLocales', () => {
+  it('is every extra language until a new one starts to wait', () => {
+    expect(openHelpCenterLocales({ additional: ['de', 'fr'] })).toEqual(['de', 'fr'])
+    expect(openHelpCenterLocales(undefined)).toEqual([])
+  })
+
+  it('is the open ones after that, in the order they were added', () => {
+    expect(openHelpCenterLocales({ additional: ['de', 'fr', 'es'], open: ['es', 'de'] })).toEqual([
+      'de',
+      'es',
+    ])
+    expect(openHelpCenterLocales({ additional: ['de'], open: [] })).toEqual([])
+  })
+
+  it('leaves out a language that was removed', () => {
+    expect(openHelpCenterLocales({ additional: ['fr'], open: ['de', 'fr'] })).toEqual(['fr'])
+  })
+})
+
+describe('closestOfferedLocale', () => {
+  it('returns the language itself when it is offered', () => {
+    expect(closestOfferedLocale('pt-pt', ['pt-br', 'pt-pt'])).toBe('pt-pt')
+  })
+
+  it('returns another regional form of the same language', () => {
+    expect(closestOfferedLocale('pt-pt', ['de', 'pt-br'])).toBe('pt-br')
+    expect(closestOfferedLocale('pt-br', ['pt-pt'])).toBe('pt-pt')
+  })
+
+  it('never crosses between Chinese scripts', () => {
+    expect(closestOfferedLocale('zh-tw', ['zh-cn'])).toBeNull()
+    expect(closestOfferedLocale('zh-cn', ['zh-tw'])).toBeNull()
+  })
+
+  it('returns null for an unrelated language', () => {
+    expect(closestOfferedLocale('fr', ['de', 'pt-br'])).toBeNull()
+  })
+})
+
 describe('resolveHcLandingLocale', () => {
   const base = { enabledAdditionalLocales: ['de', 'fr'], defaultLocale: 'en' }
 
@@ -157,6 +200,62 @@ describe('resolveHcLandingLocale', () => {
     ).toBe('de')
   })
 
+  it('opens the Brazilian Portuguese home for a European Portuguese browser', () => {
+    expect(
+      resolveHcLandingLocale({
+        cookieLocale: null,
+        acceptLanguage: 'pt-PT,pt;q=0.9,en;q=0.8',
+        enabledAdditionalLocales: ['pt-br', 'nb'],
+        defaultLocale: 'en',
+      })
+    ).toBe('pt-br')
+  })
+
+  it('opens the European Portuguese home when the help center offers it', () => {
+    expect(
+      resolveHcLandingLocale({
+        cookieLocale: null,
+        acceptLanguage: 'pt-PT,pt;q=0.9',
+        enabledAdditionalLocales: ['pt-br', 'pt-pt'],
+        defaultLocale: 'en',
+      })
+    ).toBe('pt-pt')
+  })
+
+  it("opens a sibling of a signed-in person's chosen language", () => {
+    expect(
+      resolveHcLandingLocale({
+        cookieLocale: null,
+        chosenLocale: 'pt-pt',
+        acceptLanguage: null,
+        enabledAdditionalLocales: ['pt-br'],
+        defaultLocale: 'en',
+      })
+    ).toBe('pt-br')
+  })
+
+  it('keeps a cookie for a language no longer offered on the default home', () => {
+    expect(
+      resolveHcLandingLocale({
+        cookieLocale: 'pt-pt',
+        acceptLanguage: null,
+        enabledAdditionalLocales: ['pt-br'],
+        defaultLocale: 'en',
+      })
+    ).toBeNull()
+  })
+
+  it('keeps a browser in the main language home when a sibling is an extra language', () => {
+    expect(
+      resolveHcLandingLocale({
+        cookieLocale: null,
+        acceptLanguage: 'pt-BR',
+        enabledAdditionalLocales: ['pt-pt'],
+        defaultLocale: 'pt-br',
+      })
+    ).toBeNull()
+  })
+
   it('stays on default when Accept-Language does not match an enabled locale', () => {
     expect(resolveHcLandingLocale({ ...base, cookieLocale: null, acceptLanguage: 'ja' })).toBeNull()
   })
@@ -165,5 +264,83 @@ describe('resolveHcLandingLocale', () => {
     expect(
       resolveHcLandingLocale({ ...base, cookieLocale: null, acceptLanguage: 'en-US' })
     ).toBeNull()
+  })
+
+  it("a signed-in person's own language opens its home before the browser language", () => {
+    expect(
+      resolveHcLandingLocale({
+        ...base,
+        cookieLocale: null,
+        chosenLocale: 'de',
+        acceptLanguage: 'fr-FR,fr;q=0.9',
+      })
+    ).toBe('de')
+  })
+
+  it('a person who chose the main language stays on its home whatever the browser says', () => {
+    expect(
+      resolveHcLandingLocale({
+        ...base,
+        cookieLocale: null,
+        chosenLocale: 'en',
+        acceptLanguage: 'fr',
+      })
+    ).toBeNull()
+  })
+
+  it('a person whose language the help center does not offer is not sent on by the browser', () => {
+    expect(
+      resolveHcLandingLocale({
+        ...base,
+        cookieLocale: null,
+        chosenLocale: 'uk',
+        acceptLanguage: 'fr',
+      })
+    ).toBeNull()
+  })
+
+  it("a switcher choice still wins over the person's own language", () => {
+    expect(
+      resolveHcLandingLocale({
+        ...base,
+        cookieLocale: 'fr',
+        chosenLocale: 'de',
+        acceptLanguage: null,
+      })
+    ).toBe('fr')
+  })
+})
+
+describe('hcPathLocale', () => {
+  it('reads the language a help center address names', () => {
+    expect(hcPathLocale('/hc/fr')).toBe('fr')
+    expect(hcPathLocale('/hc/fr/articles/12-set-up')).toBe('fr')
+    expect(hcPathLocale('/hc/pt-br/collections/3-billing')).toBe('pt-br')
+    expect(hcPathLocale('/hc/zh-TW/articles/1')).toBe('zh-tw')
+  })
+
+  it('returns null for an address without a supported language', () => {
+    expect(hcPathLocale('/hc')).toBeNull()
+    expect(hcPathLocale('/hc/categories/getting-started')).toBeNull()
+    expect(hcPathLocale('/hc/getting-started')).toBeNull()
+    expect(hcPathLocale('/hc/eo/articles/1')).toBeNull()
+    expect(hcPathLocale('/roadmap')).toBeNull()
+    expect(hcPathLocale('/hcx/fr')).toBeNull()
+  })
+})
+
+describe('hcLocationHref', () => {
+  it('percent-encodes letters outside ASCII and spaces, so the path fits a Location header', () => {
+    expect(hcLocationHref('/hc/de/articles/133-使い方')).toBe(
+      '/hc/de/articles/133-%E4%BD%BF%E3%81%84%E6%96%B9'
+    )
+    expect(hcLocationHref('/hc/de/articles/1-rückgabe')).toBe('/hc/de/articles/1-r%C3%BCckgabe')
+    expect(hcLocationHref('/hc/de/articles/1-a b')).toBe('/hc/de/articles/1-a%20b')
+    expect(() => new Headers({ Location: hcLocationHref('/hc/de/articles/1-你好') })).not.toThrow()
+  })
+
+  it('leaves an ASCII path as it is', () => {
+    expect(hcLocationHref('/hc/en/articles/1-billing')).toBe('/hc/en/articles/1-billing')
+    expect(hcLocationHref('/hc/en/articles/1-100%')).toBe('/hc/en/articles/1-100%')
   })
 })

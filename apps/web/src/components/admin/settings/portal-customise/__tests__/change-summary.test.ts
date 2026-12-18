@@ -4,6 +4,7 @@
  * and after, never from model text.
  */
 import { describe, expect, it } from 'vitest'
+import { englishIntl } from '@/test/english-intl'
 import {
   draftFromLoaded,
   editLogo,
@@ -46,13 +47,16 @@ const draft = (overrides: Partial<LoadedPortal> = {}): PortalDraft =>
   draftFromLoaded(loaded(overrides))
 const userTheme = { ...loaded().theme, themeMode: 'user' as const }
 const texts = (before: PortalDraft, after: PortalDraft) =>
-  summariseChange(before, after).lines.map((line) => line.text)
+  summariseChange(englishIntl, before, after).lines.map((line) => line.text)
 
 describe('summariseChange: what changed', () => {
   it('says nothing for a draft that did not change', () => {
     const d = draft()
-    expect(summariseChange(d, d)).toEqual({ lines: [], adjustments: [] })
-    expect(summariseChange(d, applyDraftPatch(d, {}))).toEqual({ lines: [], adjustments: [] })
+    expect(summariseChange(englishIntl, d, d)).toEqual({ lines: [], adjustments: [] })
+    expect(summariseChange(englishIntl, d, applyDraftPatch(d, {}))).toEqual({
+      lines: [],
+      adjustments: [],
+    })
   })
 
   it('names a header colour with a swatch, and square corners and buttons in one line', () => {
@@ -62,7 +66,7 @@ describe('summariseChange: what changed', () => {
       buttonShape: 'corners',
       corners: 0,
     })
-    const { lines } = summariseChange(before, after)
+    const { lines } = summariseChange(englishIntl, before, after)
     expect(lines).toEqual([
       { text: 'Header is now navy', swatch: '#0b1f3a', target: 'header', section: 'colours' },
       {
@@ -80,7 +84,7 @@ describe('summariseChange: what changed', () => {
     const after = applyDraftPatch(before, {
       colours: { light: { main: '#ea580c', background: '#f8f6f1', text: '#0b1f3a' } },
     })
-    expect(summariseChange(before, after).lines).toEqual([
+    expect(summariseChange(englishIntl, before, after).lines).toEqual([
       {
         text: 'Main colour is now orange',
         swatch: '#ea580c',
@@ -119,7 +123,7 @@ describe('summariseChange: what changed', () => {
   it('says the header matches the page again when it goes back to Auto', () => {
     const navy = applyDraftPatch(draft(), { colours: { light: { header: '#0b1f3a' } } })
     const auto = applyDraftPatch(navy, { colours: { light: { header: 'auto' } } })
-    expect(summariseChange(navy, auto)).toEqual({
+    expect(summariseChange(englishIntl, navy, auto)).toEqual({
       lines: [{ text: 'Header matches the page again', target: 'header', section: 'colours' }],
       adjustments: [],
     })
@@ -147,7 +151,7 @@ describe('summariseChange: what changed', () => {
   it('names tab changes: first, renamed, hidden and shown', () => {
     const before = draft()
     const first = applyDraftPatch(before, { tabs: { order: ['roadmap'] } })
-    expect(summariseChange(before, first).lines).toEqual([
+    expect(summariseChange(englishIntl, before, first).lines).toEqual([
       { text: 'Roadmap is now first', target: 'nav', section: 'header' },
     ])
     const changed = applyDraftPatch(before, {
@@ -182,7 +186,7 @@ describe('summariseChange: what changed', () => {
       welcomeMessage: 'Hi there!',
       helpCenter: { homepageTitle: 'Answers', homepageDescription: 'Guides for everything' },
     })
-    expect(summariseChange(before, after).lines).toEqual([
+    expect(summariseChange(englishIntl, before, after).lines).toEqual([
       { text: 'Welcome message updated', target: 'welcome', section: 'welcome' },
       { text: 'Help Center title is now “Answers”', target: 'hc-home', section: 'hc-home' },
       { text: 'Help Center description updated', target: 'hc-home', section: 'hc-home' },
@@ -195,7 +199,7 @@ describe('summariseChange: what changed', () => {
   it('names a new logo', () => {
     const before = draft()
     const after = editLogo.setUploadedWide(before, 'header-logos/new.svg')
-    expect(summariseChange(before, after).lines).toEqual([
+    expect(summariseChange(englishIntl, before, after).lines).toEqual([
       { text: 'Logo updated', target: 'logo', section: 'header' },
     ])
   })
@@ -206,7 +210,7 @@ describe('summariseChange: what the editor adjusted', () => {
     const before = editTheme.setColour(draft(), 'primary', 'light', '#1e3a8a')
     const after = applyDraftPatch(before, { colours: { light: { header: '#0b1f3a' } } })
     // Dark blue on navy is under 3:1, so the main button is turned over as well.
-    expect(summariseChange(before, after).adjustments).toEqual([
+    expect(summariseChange(englishIntl, before, after).adjustments).toEqual([
       "The header's text and tabs are now white so they read on navy.",
       "The header's button is now white too, so it stands out.",
     ])
@@ -221,7 +225,7 @@ describe('summariseChange: what the editor adjusted', () => {
     const after = applyDraftPatch(before, {
       colours: { light: { header: '#0b1f3a' }, dark: { header: '#0b1f3a' } },
     })
-    expect(summariseChange(before, after).adjustments).toEqual([
+    expect(summariseChange(englishIntl, before, after).adjustments).toEqual([
       "The header's text and tabs are now white so they read on navy.",
       "The header's button is now white too, so it stands out.",
     ])
@@ -230,7 +234,7 @@ describe('summariseChange: what the editor adjusted', () => {
   it('leaves the button alone when it shows on the bar', () => {
     const before = draft()
     const after = applyDraftPatch(before, { colours: { light: { header: '#0b1f3a' } } })
-    expect(summariseChange(before, after).adjustments).toEqual([
+    expect(summariseChange(englishIntl, before, after).adjustments).toEqual([
       "The header's text and tabs are now white so they read on navy.",
     ])
   })
@@ -238,7 +242,7 @@ describe('summariseChange: what the editor adjusted', () => {
   it('says the text turned dark on a light bar over a dark page', () => {
     const before = draft({ theme: { ...loaded().theme, themeMode: 'dark' } })
     const after = applyDraftPatch(before, { colours: { dark: { header: '#fef3c7' } } })
-    expect(summariseChange(before, after).adjustments[0]).toBe(
+    expect(summariseChange(englishIntl, before, after).adjustments[0]).toBe(
       "The header's text and tabs are now dark so they read on light yellow."
     )
   })
@@ -246,20 +250,24 @@ describe('summariseChange: what the editor adjusted', () => {
   it('says nothing when the page text already reads on the bar', () => {
     const before = draft()
     const after = applyDraftPatch(before, { colours: { light: { header: '#f8f6f1' } } })
-    expect(summariseChange(before, after).adjustments).toEqual([])
+    expect(summariseChange(englishIntl, before, after).adjustments).toEqual([])
   })
 
   it('does not call a button turned over just because its own text is the bar colour', () => {
     // A near-black main colour has white text of its own; on a white bar it shows as it is.
     const before = editTheme.setColour(draft(), 'primary', 'light', '#171717')
     const after = applyDraftPatch(before, { colours: { light: { header: '#ffffff' } } })
-    expect(summariseChange(before, after).lines.map((l) => l.text)).toEqual(['Header is now white'])
-    expect(summariseChange(before, after).adjustments).toEqual([])
+    expect(summariseChange(englishIntl, before, after).lines.map((l) => l.text)).toEqual([
+      'Header is now white',
+    ])
+    expect(summariseChange(englishIntl, before, after).adjustments).toEqual([])
   })
 
   it('says nothing about a header that did not change', () => {
     const navy = applyDraftPatch(draft(), { colours: { light: { header: '#0b1f3a' } } })
-    expect(summariseChange(navy, applyDraftPatch(navy, { font: 'lora' })).adjustments).toEqual([])
+    expect(
+      summariseChange(englishIntl, navy, applyDraftPatch(navy, { font: 'lora' })).adjustments
+    ).toEqual([])
   })
 
   it('says the button was turned over when a new main colour vanishes into the bar', () => {
@@ -270,7 +278,7 @@ describe('summariseChange: what the editor adjusted', () => {
       '#0b1f3a'
     )
     const after = applyDraftPatch(before, { colours: { light: { main: '#1e3a8a' } } })
-    expect(summariseChange(before, after).adjustments).toEqual([
+    expect(summariseChange(englishIntl, before, after).adjustments).toEqual([
       "The header's button is now white so it stands out.",
     ])
   })
@@ -284,7 +292,7 @@ describe('flashTargets', () => {
       buttonShape: 'corners',
       corners: 0,
     })
-    expect(flashTargets(summariseChange(before, after))).toEqual(['header', 'colours'])
+    expect(flashTargets(summariseChange(englishIntl, before, after))).toEqual(['header', 'colours'])
   })
 
   it('outlines nothing for broad changes: a font, the theme mode, the background', () => {
@@ -294,8 +302,8 @@ describe('flashTargets', () => {
       themeMode: 'user',
       colours: { light: { background: '#f8f6f1' } },
     })
-    expect(summariseChange(before, after).lines).toHaveLength(3)
-    expect(flashTargets(summariseChange(before, after))).toEqual([])
+    expect(summariseChange(englishIntl, before, after).lines).toHaveLength(3)
+    expect(flashTargets(summariseChange(englishIntl, before, after))).toEqual([])
   })
 
   it('outlines three areas, and none at all when more would show', () => {
@@ -304,14 +312,19 @@ describe('flashTargets', () => {
       colours: { light: { header: '#0b1f3a', main: '#ea580c' } },
       tabs: { order: ['roadmap'] },
     })
-    expect(flashTargets(summariseChange(before, three))).toEqual(['colours', 'header', 'nav'])
+    expect(flashTargets(summariseChange(englishIntl, before, three))).toEqual([
+      'colours',
+      'header',
+      'nav',
+    ])
     const four = applyDraftPatch(three, { welcomeMessage: 'Hi there!' })
-    expect(flashTargets(summariseChange(before, four))).toEqual([])
+    expect(flashTargets(summariseChange(englishIntl, before, four))).toEqual([])
   })
 })
 
 describe('summariseChange: headings, cards and the name', () => {
-  const lines = (before: PortalDraft, after: PortalDraft) => summariseChange(before, after).lines
+  const lines = (before: PortalDraft, after: PortalDraft) =>
+    summariseChange(englishIntl, before, after).lines
 
   it('names a new headings font, and says when headings match the text again', () => {
     const before = draft()
@@ -359,7 +372,7 @@ describe('summariseChange: headings, cards and the name', () => {
     expect(lines(after, editHeaderName(after, ''))).toEqual([
       { text: 'Portal name is now Acme Corp', target: 'logo', section: 'header' },
     ])
-    expect(flashTargets(summariseChange(before, after))).toEqual(['logo'])
+    expect(flashTargets(summariseChange(englishIntl, before, after))).toEqual(['logo'])
   })
 })
 
@@ -370,7 +383,7 @@ describe('summariseChange: what Ask sets beyond colours and shape', () => {
   it('says what the header shows, as its tiles name it', () => {
     const before = withLogo()
     const after = applyDraftPatch(before, { headerShows: 'logo' })
-    expect(summariseChange(before, after).lines).toEqual([
+    expect(summariseChange(englishIntl, before, after).lines).toEqual([
       { text: 'Header now shows the logo', target: 'logo', section: 'header' },
     ])
     expect(texts(after, applyDraftPatch(after, { headerShows: 'icon_and_name' }))).toEqual([

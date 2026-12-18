@@ -46,6 +46,8 @@ import { updateFeatureFlags } from '@/lib/server/domains/settings/settings.servi
 import { updateWidgetConfig } from '@/lib/server/domains/settings/settings.widget'
 import { updateOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
 import { updateChangelogSettings } from '@/lib/server/domains/settings/settings.changelog'
+import { writeLanguagesArea } from '@/lib/server/domains/settings/settings.languages-area'
+import { switchesForFirstLanguage } from '@/lib/server/domains/settings/supported-languages.write'
 import {
   deepMerge,
   parseJsonOrNull,
@@ -67,10 +69,12 @@ export async function prepareSettingsChanges(
   const row = await requireSettings(executor)
   const changes = new Map<string, SettingsChange>()
   for (const input of inputs) {
-    const { area, patch } = settingsChangeInputSchema.parse(input)
+    const { area, patch: asked } = settingsChangeInputSchema.parse(input)
     await requireAreaPermission(actor, area, executor)
     if (area === 'portal') assertWorkspaceNameWritable(row)
     const before = areaValues(row, area)
+    const patch =
+      area === 'languages' ? { ...switchesForFirstLanguage(row, asked), ...asked } : asked
     for (const entry of leaves(patch)) {
       const previous = at(before, entry.path) ?? null
       const id = `${area}.${entry.path.join('.')}`
@@ -101,6 +105,7 @@ export async function prepareSettingsChanges(
 }
 
 const MESSENGER_SWITCH = 'messenger.enabled'
+const DEFAULT_LANGUAGE = 'languages.defaultLanguage'
 
 /**
  * Messenger is live when Support is on, the widget is on and its Messages tab
@@ -140,7 +145,8 @@ async function writeArea(
   tx: Transaction,
   area: SettingsArea,
   patch: Record<string, unknown>,
-  effects: ReadonlySet<MessengerEffect>
+  effects: ReadonlySet<MessengerEffect>,
+  unchanged: Record<string, unknown>
 ) {
   const options = { executor: tx }
   switch (area) {
@@ -202,13 +208,33 @@ async function writeArea(
     case 'changelog':
       await updateChangelogSettings(settingsPatchSchemas.changelog.parse(patch), options)
       break
+    case 'languages':
+      await writeLanguagesArea(tx, settingsPatchSchemas.languages.parse({ ...unchanged, ...patch }))
+      break
   }
+}
+/** The permissions a caller needs to make, or undo, one change. */
+async function requireChangePermissions(
+  tx: Transaction,
+  actor: Actor,
+  change: Pick<SettingsChange, 'area' | 'path'>
+): Promise<void> {
+  await requireAreaPermission(
+    actor,
+    change.area,
+    tx,
+    change.area === 'branding' && change.path[0] === 'logoKey'
+      ? PERMISSIONS.SETTINGS_MANAGE
+      : AREAS[change.area].permission
+  )
 }
 export async function applySettingsChangesInTransaction(
   tx: Transaction,
   actor: Actor,
   input: SettingsProposal,
-  selectedChangeIds: string[]
+  selectedChangeIds: string[],
+  /** Fields sent with the value they hold: a translation kept off as a language is added. */
+  unchanged: Record<string, unknown> = {}
 ): Promise<SettingsApplyReceipt> {
   const proposal = settingsProposalSchema.parse(input)
   const selected = selectSettingsChanges(proposal, selectedChangeIds)
@@ -216,14 +242,7 @@ export async function applySettingsChangesInTransaction(
   if (!before) throw new NotFoundError('SETTINGS_NOT_FOUND', 'Settings not found')
   const patches = new Map<SettingsArea, Record<string, unknown>>()
   for (const change of selected) {
-    await requireAreaPermission(
-      actor,
-      change.area,
-      tx,
-      change.area === 'branding' && change.path[0] === 'logoKey'
-        ? PERMISSIONS.SETTINGS_MANAGE
-        : AREAS[change.area].permission
-    )
+    await requireChangePermissions(tx, actor, change)
     if (change.area === 'portal') assertWorkspaceNameWritable(before)
     if (
       !equal(at(areaValues(before, change.area), change.path) ?? null, change.before) ||
@@ -254,13 +273,17 @@ export async function applySettingsChangesInTransaction(
       })
     else settingsPatchSchemas[area].parse(patch)
   }
-  for (const [area, patch] of patches) await writeArea(tx, area, patch, effects)
+  for (const [area, patch] of patches) await writeArea(tx, area, patch, effects, unchanged)
   const after = await requireSettings(tx)
   return {
     kind: 'settings',
     version: 1,
     changes: selected,
-    storageEffects: settingsStorageEffects(before, after),
+    // A new default language moves help center content, which restoring the
+    // settings columns cannot move back: that change is made again instead.
+    storageEffects: selected.some((change) => change.id === DEFAULT_LANGUAGE)
+      ? []
+      : settingsStorageEffects(before, after),
     appliedAt: new Date().toISOString(),
   }
 }
@@ -271,15 +294,9 @@ export async function undoSettingsChangesInTransaction(
 ): Promise<void> {
   if (receipt.kind !== 'settings' || receipt.version !== 1 || receipt.storageEffects.length === 0)
     throw new ValidationError('INVALID_SETTINGS_UNDO', 'This change cannot be undone.')
-  for (const change of receipt.changes)
-    await requireAreaPermission(
-      actor,
-      change.area,
-      tx,
-      change.area === 'branding' && change.path[0] === 'logoKey'
-        ? PERMISSIONS.SETTINGS_MANAGE
-        : AREAS[change.area].permission
-    )
+  // Undoing a change writes the same settings as making it, so it asks for
+  // the same permissions.
+  for (const change of receipt.changes) await requireChangePermissions(tx, actor, change)
   const [row] = await tx.select().from(settings).limit(1).for('update')
   if (!row) throw new NotFoundError('SETTINGS_NOT_FOUND', 'Settings not found')
   if (receipt.storageEffects.some((effect) => effect.column === 'name'))

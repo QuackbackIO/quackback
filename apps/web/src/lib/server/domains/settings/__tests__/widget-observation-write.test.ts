@@ -118,4 +118,57 @@ describe('observeExternalWidgetRequest writes', () => {
     expect(hoisted.setValues).toHaveBeenCalledOnce()
     expect(hoisted.invalidate).not.toHaveBeenCalled()
   })
+
+  it.each([
+    'http://127.0.0.1:8766',
+    'http://localhost:3000',
+    'http://[::1]:3000',
+    'http://dev.localhost:5173',
+  ])('preserves an existing non-loopback origin host when %s arrives', async (loopbackOrigin) => {
+    hoisted.findSettings.mockResolvedValue({
+      id: 'workspace_1',
+      widgetInstalledOriginHost: 'customer.example',
+    })
+    const observed = await observeExternalWidgetRequest(requestWithOrigin(loopbackOrigin))
+    expect(observed).toBe(false)
+    expect(hoisted.updateSettings).not.toHaveBeenCalled()
+  })
+
+  it('still records a loopback host when no origin host or another loopback is recorded', async () => {
+    hoisted.findSettings.mockResolvedValue({
+      id: 'workspace_1',
+      widgetInstalledOriginHost: 'localhost',
+    })
+    const now = new Date('2026-07-13T12:00:00.000Z')
+    const observed = await observeExternalWidgetRequest(
+      requestWithOrigin('http://127.0.0.1:8766'),
+      now
+    )
+    expect(observed).toBe(true)
+    expect(hoisted.setValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        widgetInstalledLastSeenAt: now,
+        widgetInstalledOriginHost: '127.0.0.1',
+      })
+    )
+  })
+
+  it('allows a non-loopback production host to replace a previously recorded loopback host', async () => {
+    hoisted.findSettings.mockResolvedValue({
+      id: 'workspace_1',
+      widgetInstalledOriginHost: '127.0.0.1',
+    })
+    const now = new Date('2026-07-13T12:00:00.000Z')
+    const observed = await observeExternalWidgetRequest(
+      requestWithOrigin('https://customer.example'),
+      now
+    )
+    expect(observed).toBe(true)
+    expect(hoisted.setValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        widgetInstalledLastSeenAt: now,
+        widgetInstalledOriginHost: 'customer.example',
+      })
+    )
+  })
 })

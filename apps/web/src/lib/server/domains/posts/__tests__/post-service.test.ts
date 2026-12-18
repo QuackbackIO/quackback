@@ -73,6 +73,13 @@ vi.mock('@/lib/server/domains/subscriptions/subscription.service', () => ({
   subscribeToPost: vi.fn(),
 }))
 
+// The held-notice hand-off reads the job queue; no notice is held in these tests
+// (post-status-hold.db.test.ts covers it on a real database).
+vi.mock('@/lib/server/domains/posts/post.status-hold', () => ({
+  takeHeldStatusNotice: vi.fn(async () => null),
+  takeOverHeldStatusNotice: vi.fn(async () => false),
+  announceStatusChangeToFollowers: vi.fn(async () => undefined),
+}))
 vi.mock('@/lib/server/domains/activity/activity.service', () => ({
   createActivity,
 }))

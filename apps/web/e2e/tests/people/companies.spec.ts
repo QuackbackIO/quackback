@@ -363,7 +363,7 @@ test.describe('companies directory and profile', () => {
       await page.getByPlaceholder('Search or create…').fill(`Existing ${marker}`)
       await page.getByRole('button', { name: `Existing ${marker}`, exact: true }).click()
       await expect(page.getByText('Pro · $100/mo')).toBeVisible()
-      await expect(page.getByRole('link', { name: 'View company →' })).toHaveAttribute(
+      await expect(page.getByRole('link', { name: 'View company', exact: true })).toHaveAttribute(
         'href',
         new RegExp(`company=${existing.id}`)
       )

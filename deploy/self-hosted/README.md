@@ -84,11 +84,11 @@ With `docker-compose.prod.yml`, pin the release with `QUACKBACK_TAG` in `.env`.
 
 ### Required
 
-| Variable       | Description                     | Example                                           |
-| -------------- | ------------------------------- | ------------------------------------------------- |
-| `DATABASE_URL` | PostgreSQL connection string    | `postgresql://user:pass@localhost:5432/quackback` |
-| `SECRET_KEY`   | Auth encryption key (32+ chars) | `your-very-long-random-secret-key`                |
-| `BASE_URL`     | Public URL of your instance     | `https://feedback.yourcompany.com`                |
+| Variable       | Description                                                                              | Example                                           |
+| -------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `DATABASE_URL` | PostgreSQL connection string                                                             | `postgresql://user:pass@localhost:5432/quackback` |
+| `SECRET_KEY`   | Encryption key (32+ chars). Permanent: never change it, and back it up with the database | `your-very-long-random-secret-key`                |
+| `BASE_URL`     | Public URL of your instance                                                              | `https://feedback.yourcompany.com`                |
 
 ### Optional
 
@@ -96,8 +96,10 @@ With `docker-compose.prod.yml`, pin the release with `QUACKBACK_TAG` in `.env`.
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
 | `PORT`                             | Server port                                                                                                                                                                                                                                                                                             | `3000`       |
 | `NODE_ENV`                         | Environment                                                                                                                                                                                                                                                                                             | `production` |
-| `QUACKBACK_ROLE`                   | Process role: `all`, `web`, or `worker` (see [Scaling Out](#scaling-out))                                                                                                                                                                                                                               | `all`        |
-| `SKIP_MIGRATIONS`                  | Skip the startup migration step (run migrations out-of-band instead)                                                                                                                                                                                                                                    | `false`      |
+| `QUACKBACK_ROLE`                   | Process role: `all`, `web`, `worker`, or `prober` (see [Scaling Out](#scaling-out))                                                                                                                                                                                                                     | `all`        |
+| `QUACKBACK_PROBER`                 | Which processes run uptime checks: `auto` (the `prober` and `all` roles), `on` (a `worker` too) or `off` (none). See [Uptime checks](#uptime-checks)                                                                                                                                                    | `auto`       |
+| `QUACKBACK_MONITOR_CANARY_URLS`    | 3 or more URLs on unrelated providers; when most fail, uptime checks stop marking monitors Down. See [Uptime checks](#uptime-checks)                                                                                                                                                                    | none         |
+| `SKIP_MIGRATIONS`                  | Skip the startup migration step (run migrations out-of-band instead). A `prober` with `QUACKBACK_PROBER_API_URL` always skips it                                                                                                                                                                        | `false`      |
 | `QUACKBACK_DISABLED_JOBS`          | Comma list of job names to pause, such as `spam-retention,file-retention`. A paused job writes and runs nothing and its queued jobs wait; each start logs one `job paused` line per name. Remove the name and restart to resume                                                                         | unset        |
 | `SETUP_OWNER_EMAIL`                | Hands an unfinished setup to this address. Use it when the first account created is not yours or you can't sign in to it, then restart; that address can create its account and finish setup. No effect once setup is finished                                                                          | -            |
 | `EMAIL_SMTP_HOST`                  | SMTP server for outbound email; with `EMAIL_SMTP_PORT`, `EMAIL_SMTP_USER`, `EMAIL_SMTP_PASS`                                                                                                                                                                                                            | -            |
@@ -167,6 +169,8 @@ pg_dump -Fc quackback > quackback_backup.dump
 pg_restore -d quackback quackback_backup.dump
 ```
 
+Keep a copy of `SECRET_KEY` with every backup. Stored secrets are sealed under it, so a restore needs the same key the backup was made with. See [SECRET_KEY is permanent](../../docs/configuration.md#secret_key-is-permanent).
+
 ---
 
 ## Building from Source
@@ -216,6 +220,12 @@ bun run dev
 ---
 
 ## Reverse Proxy
+
+`docker-compose.prod.yml` publishes the app's plain-http port on every host interface, and Docker publishes ports past host firewalls such as ufw. Close it to everything but your proxy:
+
+- **Proxy on the same host** (the Nginx and Caddy examples below): set `APP_BIND=127.0.0.1` in `.env` and restart. The app then answers only on `localhost:3000`.
+- **Proxy in another container**: `127.0.0.1` on the host is not reachable from a container, so do not rely on `APP_BIND`. Put the proxy on the app's Compose network, point it at `app:3000`, and remove the `ports:` entry from the `app` service so nothing is published.
+- **Proxy on another machine**: keep the default and restrict the port with your network's own firewall or security group.
 
 ### Nginx
 
@@ -283,23 +293,38 @@ services:
       - 'traefik.http.routers.quackback.tls.certresolver=letsencrypt'
 ```
 
+### Caching the status page
+
+Your status page matters most when Quackback itself is down. For anonymous visitors, the status page (`/status`), its incident pages (`/status/<id>`) and its RSS feed (`/status/feed`) send:
+
+```
+Cache-Control: public, s-maxage=60, stale-while-revalidate=600, stale-if-error=86400
+```
+
+Put a caching CDN or proxy in front and turn caching on for these paths. It then serves the last good copy for up to a day while the app is unreachable or returning errors. Requests with a `Cookie` or `Authorization` header get no shared-cache header; if your CDN ignores `Vary: Cookie`, set it to bypass the cache for requests that carry either header.
+
+If you can, serve the status page from its own domain (for example `status.yourcompany.com`, added under Settings > Domains) and keep that domain's DNS and CDN separate from the infrastructure the app runs on, so an outage of the app does not also take down the page that reports it.
+
 ---
 
 ## Scaling Out
 
 For deployments with higher load or stricter uptime requirements, run multiple instances:
 
-| Role     | Purpose                                  | Replicas | Notes                                    |
-| -------- | ---------------------------------------- | -------- | ---------------------------------------- |
-| `all`    | HTTP, background workers, and sweepers   | 1        | Default; suitable for single-node setups |
-| `web`    | HTTP only, enqueues but does not consume | 1+       | Safe to scale horizontally               |
-| `worker` | Background workers and sweepers          | 1+       | Required for background jobs to run      |
+| Role     | Purpose                                                                    | Replicas | Notes                                    |
+| -------- | -------------------------------------------------------------------------- | -------- | ---------------------------------------- |
+| `all`    | HTTP, background workers, sweepers and uptime checks                       | 1        | Default; suitable for single-node setups |
+| `web`    | HTTP only, enqueues but does not consume                                   | 1+       | Safe to scale horizontally               |
+| `worker` | Background workers, sweepers, and uptime checks with `QUACKBACK_PROBER=on` | 1+       | Required for background jobs to run      |
+| `prober` | Uptime checks only                                                         | 0+       | See [Uptime checks](#uptime-checks)      |
 
 All replicas must share the same PostgreSQL and S3-compatible storage.
 
 Sticky sessions are not required. Realtime features use PostgreSQL `LISTEN`/`NOTIFY`.
 
 Run at least one `worker` replica (or use `all`) at all times, or background jobs like email polling, workflow timers, and analytics refresh will not execute. Multiple worker replicas are safe; jobs are processed exactly once via the shared queue tables in PostgreSQL.
+
+Give every replica a health check on `/api/health/ready`, as in the example below. A process starts its background work and uptime checks on its first request, and a `worker` or `prober` gets no other traffic, so without a health check it never starts them.
 
 With Amazon SES, each replica paces its own sends (`EMAIL_SES_MAX_SEND_RATE`, default 10 per second), but the sending quota belongs to the AWS account. With several replicas sending, set `EMAIL_SES_MAX_SEND_RATE` on each to roughly the account quota divided by the number of replicas.
 
@@ -324,6 +349,19 @@ services:
     depends_on:
       - postgres
       - minio
+    healthcheck:
+      # Also starts the process's background work: it starts on the first request.
+      test:
+        [
+          'CMD',
+          'bun',
+          '-e',
+          "fetch('http://localhost:3000/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
     deploy:
       replicas: 3
 
@@ -331,6 +369,8 @@ services:
     image: ghcr.io/quackbackio/quackback:latest
     environment:
       QUACKBACK_ROLE: worker
+      # Runs uptime checks. Leave it out if you run a `prober` replica.
+      QUACKBACK_PROBER: 'on'
       SKIP_MIGRATIONS: 'true'
       DATABASE_URL: postgresql://postgres:password@postgres:5432/quackback
       SECRET_KEY: ${SECRET_KEY}
@@ -340,11 +380,48 @@ services:
     depends_on:
       - postgres
       - minio
+    healthcheck:
+      # Also starts the process's background work: it starts on the first request.
+      test:
+        [
+          'CMD',
+          'bun',
+          '-e',
+          "fetch('http://localhost:3000/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
     deploy:
       replicas: 1
 
 # volumes: same as docker-compose.prod.yml
 ```
+
+### Uptime checks
+
+Uptime checks for status page monitors run in one process at a time. While there is at least one checked monitor, that process holds a lease in the database and renews it every 10 seconds; if it cannot renew, it stops checking before any other process could take over, so two processes never check the same monitor. On shutdown it gives the lease up first, and another process takes over within about 10 seconds. If it crashes, the lease lapses and another process takes over within about 30 seconds.
+
+Which processes run checks:
+
+- `QUACKBACK_ROLE=all` runs them, so a single container needs nothing more.
+- `QUACKBACK_ROLE=prober` runs only checks: no background workers or sweepers. A check that finds an outage still sends its alerts through a `worker` (or `all`) replica, so keep one running.
+- `QUACKBACK_ROLE=worker` does not run them unless you set `QUACKBACK_PROBER=on`. Use that when you run web and worker replicas and no separate prober, as in the example above. Without it, and with no `prober` replica, nothing checks your monitors: they stay Pending, and a worker on `auto` logs a warning about every hour while that lasts (once its health check has started it).
+- `QUACKBACK_ROLE=web` never runs them.
+- `QUACKBACK_PROBER=off` stops checks in every process.
+
+If many sites fail at once, Quackback suspects its own network rather than every site: a circuit breaker stops marking monitors Down until most of them pass again (recoveries are still recorded), then checks each held monitor once more. It needs at least 20 monitored sites to trip on its own. To cover a smaller install, set `QUACKBACK_MONITOR_CANARY_URLS` to 3 or more URLs on unrelated providers that should always be up; when most of them fail, the breaker opens. Leave it unset if the server has no outbound internet access. When the breaker opens, the process logs an error.
+
+Running checks in more than one process is safe: the others wait and take over if the one holding the lease stops. A busy process makes healthy sites look slow, so checks that ran while the process was stalled are discarded rather than counted. If your workers are often busy, a small `prober` replica keeps checks accurate.
+
+With a separate `prober` replica, set `QUACKBACK_JOB_WORKER_URL` to the worker's private origin on the prober, and the same `QUACKBACK_FLEET_INTERNAL_TOKEN` on the prober and the worker, so the alerts for an outage it finds start at once. Without them the worker picks them up on its next poll.
+
+To check from more than one place, run a `prober` in each with `QUACKBACK_PROBER_API_URL` and its own key: it needs no database access, and each monitor can then be Down when X of Y locations fail. See [Adding a location](UPTIME-MONITORING.md#adding-a-location).
+
+For egress addresses, private targets, canaries, every monitoring environment variable and pooled deployments, see [Uptime monitoring](UPTIME-MONITORING.md).
+
+Heartbeat monitors work the other way round: your job calls the monitor's ping URL (`BASE_URL/api/v1/status/heartbeat/<token>`, GET, POST or HEAD), so the `web` (or `all`) service must be reachable from wherever the job runs, at the same address as `BASE_URL`. A job on a private network that cannot reach that address will look Down. While the `web` and `all` processes are up they record that they are accepting pings; if none of them is up for a while (an outage or a slow deploy), a heartbeat that misses its window in that time is not marked Down, and gets a full period from when pings could reach the server again. The `worker` (or `all`) process checks for missed heartbeats once a minute.
 
 ### Database Migrations at Scale
 

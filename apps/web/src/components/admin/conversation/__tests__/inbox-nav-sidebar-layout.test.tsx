@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The Support pane: titled like its rail entry, no search box (search lives in
- * the list column), Quinn activity listed with the conversations, and no
+ * the list column), Quackback AI activity listed with the conversations, and no
  * filler sentence under an empty Saved views section.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'

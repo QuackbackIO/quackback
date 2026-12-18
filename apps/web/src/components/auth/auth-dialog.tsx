@@ -16,6 +16,7 @@ import { useSignInFromAnotherTab } from './use-sign-in-from-another-tab'
 import { signOut } from '@/lib/client/auth-client'
 import type { OidcSignInButton } from '@/lib/shared/oidc-sign-in-button'
 import { isTeamCallback } from '@/lib/shared/routing'
+import { Written } from '@/components/shared/written'
 
 // Every portal page mounts this dialog, but only a visitor who opens it needs
 // the sign-in form and the steps it carries, so the form loads on first open.
@@ -133,7 +134,7 @@ export function AuthDialog({ authConfig, workspaceName }: AuthDialogProps) {
                 id="portal.auth.team.notOnTeam"
                 defaultMessage="Not on the team? <link>Go to the {workspace} portal</link>"
                 values={{
-                  workspace,
+                  workspace: <Written>{workspace}</Written>,
                   link: (chunks) => (
                     <a
                       href="/"

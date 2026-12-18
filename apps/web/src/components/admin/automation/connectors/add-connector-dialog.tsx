@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useIntl } from 'react-intl'
+import { useIntl, type IntlShape } from 'react-intl'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ChevronDownIcon } from '@heroicons/react/24/outline'
@@ -16,10 +16,40 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useCreateConnector } from '@/lib/client/mutations/assistant-connectors'
 import {
+  CONNECTOR_NAME_MAX_LENGTH,
   connectorCreateInputSchema,
   type ConnectorAuthMode,
 } from '@/lib/shared/assistant/connectors'
 import { errorText } from '@/lib/client/error-text'
+
+/** What to fix in the connector form, by the first field the check refused. */
+export function connectorIssueText(intl: IntlShape, field: PropertyKey | undefined): string {
+  if (field === 'name') {
+    return intl.formatMessage(
+      {
+        id: 'admin.automation.addConnector.nameInvalid',
+        defaultMessage: 'Enter a name of up to {max, number} characters.',
+      },
+      { max: CONNECTOR_NAME_MAX_LENGTH }
+    )
+  }
+  if (field === 'url') {
+    return intl.formatMessage({
+      id: 'admin.automation.addConnector.urlInvalid',
+      defaultMessage: 'Enter an HTTPS MCP server URL',
+    })
+  }
+  if (field === 'bearerToken') {
+    return intl.formatMessage({
+      id: 'admin.automation.addConnector.tokenInvalid',
+      defaultMessage: 'The bearer token is too long.',
+    })
+  }
+  return intl.formatMessage({
+    id: 'admin.automation.addConnector.invalid',
+    defaultMessage: 'Check the connector and try again.',
+  })
+}
 
 export function AddConnectorDialog({
   open,
@@ -55,7 +85,7 @@ export function AddConnectorDialog({
       bearerToken: authMode === 'bearer' ? bearerToken : undefined,
     })
     if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? 'Invalid connector')
+      setError(connectorIssueText(intl, parsed.error.issues[0]?.path[0]))
       return
     }
     setError(null)
@@ -74,12 +104,20 @@ export function AddConnectorDialog({
         onOpenChange(false)
         reset()
         void navigate({
-          to: '/admin/settings/connectors/$connectorId',
+          to: '/admin/settings/ai/actions/$connectorId',
           params: { connectorId: row.id },
         })
       },
       onError: (err) => {
-        setError(errorText(err, 'Could not connect'))
+        setError(
+          errorText(
+            err,
+            intl.formatMessage({
+              id: 'admin.automation.addConnector.couldNotConnect',
+              defaultMessage: 'Could not connect',
+            })
+          )
+        )
       },
     })
   }
@@ -127,6 +165,7 @@ export function AddConnectorDialog({
             </Label>
             <Input
               id="connector-url"
+              type="url"
               className="font-mono text-[13px]"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
@@ -145,7 +184,7 @@ export function AddConnectorDialog({
             onClick={() => setAdvanced((value) => !value)}
           >
             <ChevronDownIcon
-              className={`size-3.5 transition-transform ${advanced ? '' : '-rotate-90'}`}
+              className={`size-3.5 transition-transform ${advanced ? '' : '-rotate-90 rtl:rotate-90'}`}
             />
             {intl.formatMessage({
               id: 'automation.connectors.add.advanced',

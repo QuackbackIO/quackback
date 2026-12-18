@@ -71,21 +71,32 @@ describe('widgetQueryKeys', () => {
   })
 
   describe('changelogDetail', () => {
-    it('byId includes entryId and version', () => {
-      expect(widgetQueryKeys.changelogDetail.byId('changelog_1', 2)).toEqual([
+    it('byId includes entryId, language and version', () => {
+      expect(widgetQueryKeys.changelogDetail.byId('changelog_1', 2, 'de')).toEqual([
         'widget',
         'changelog',
         'changelog_1',
+        'de',
         2,
       ])
     })
   })
 
   describe('changelogList', () => {
-    it('bySession includes version', () => {
+    it('bySession includes language and version', () => {
       expect(widgetQueryKeys.changelogList.all).toEqual(['widget', 'changelogs'])
-      expect(widgetQueryKeys.changelogList.bySession(0)).toEqual(['widget', 'changelogs', 0])
-      expect(widgetQueryKeys.changelogList.bySession(2)).toEqual(['widget', 'changelogs', 2])
+      expect(widgetQueryKeys.changelogList.bySession(0, 'en')).toEqual([
+        'widget',
+        'changelogs',
+        'en',
+        0,
+      ])
+      expect(widgetQueryKeys.changelogList.bySession(2, 'fr')).toEqual([
+        'widget',
+        'changelogs',
+        'fr',
+        2,
+      ])
     })
   })
 

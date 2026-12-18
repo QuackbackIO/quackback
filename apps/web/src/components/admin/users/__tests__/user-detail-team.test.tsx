@@ -7,7 +7,8 @@
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import type { ReactElement, ReactNode } from 'react'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { screen, cleanup, fireEvent } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { PortalUserDetail } from '@/lib/shared/types'
 import type { PrincipalId } from '@quackback/ids'
@@ -137,6 +138,7 @@ const BASE_USER: PortalUserDetail = {
   contactEmail: null,
   lastSeenAt: new Date('2026-04-01T12:00:00.000Z'),
   country: 'DE',
+  language: { language: null, source: null, chosen: null, detected: null },
   teamRole: null,
   hasSignedIn: true,
   engagedPosts: [],
@@ -144,7 +146,7 @@ const BASE_USER: PortalUserDetail = {
 
 function renderDetail(ui: ReactElement) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const view = render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
+  const view = renderInEnglish(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
   return {
     rerender: (next: ReactElement) =>
       view.rerender(<QueryClientProvider client={queryClient}>{next}</QueryClientProvider>),
@@ -250,6 +252,13 @@ describe('UserDetail team actions', () => {
     renderDetail(detail({ ...BASE_USER, hasSignedIn: false }))
     await openMenu()
     expect(screen.queryByRole('menuitem', { name: 'Make teammate…' })).toBeNull()
+  })
+
+  it('does not offer someone whose email is not verified', async () => {
+    renderDetail(detail({ ...BASE_USER, emailVerified: false }))
+    await openMenu()
+    expect(screen.queryByRole('menuitem', { name: 'Make teammate…' })).toBeNull()
+    expect(dialogs.add).toBeNull()
   })
 
   it('does not offer a lead to the team', async () => {

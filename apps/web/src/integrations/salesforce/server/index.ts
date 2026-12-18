@@ -1,3 +1,4 @@
+import { readSalesforceCustomers } from './customer-page'
 import type { IntegrationDefinition } from '@/lib/server/integrations/types'
 import { salesforceContext } from '@/integrations/salesforce/server/enrichment'
 import {
@@ -15,6 +16,7 @@ export const salesforceIntegration: IntegrationDefinition = {
     buildAuthUrl: getSalesforceOAuthUrl,
     exchangeCode: exchangeSalesforceCode,
   },
+  readCustomerPage: readSalesforceCustomers,
   context: salesforceContext,
   refreshToken: refreshSalesforceToken,
   platformCredentials: [

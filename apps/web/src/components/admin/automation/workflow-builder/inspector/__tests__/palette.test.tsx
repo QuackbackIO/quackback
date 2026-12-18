@@ -5,14 +5,17 @@
  * still inserts the right step kind/action type at the active point.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { StepPalette } from '../palette'
+
+const render = renderInEnglish
 
 afterEach(cleanup)
 
 describe('StepPalette', () => {
   it('lists both groups with no query', () => {
-    render(<StepPalette onInsert={vi.fn()} />)
+    renderInEnglish(<StepPalette onInsert={vi.fn()} />)
     expect(screen.getByText('Logic')).toBeInTheDocument()
     expect(screen.getByText('Actions')).toBeInTheDocument()
     expect(screen.getByText('Condition')).toBeInTheDocument()
@@ -20,7 +23,7 @@ describe('StepPalette', () => {
   })
 
   it('filters items by label, case-insensitively, and hides empty groups', () => {
-    render(<StepPalette onInsert={vi.fn()} />)
+    renderInEnglish(<StepPalette onInsert={vi.fn()} />)
     fireEvent.change(screen.getByPlaceholderText('Search steps…'), { target: { value: 'tag' } })
 
     expect(screen.getByText('Add tag')).toBeInTheDocument()
@@ -31,7 +34,7 @@ describe('StepPalette', () => {
   })
 
   it('shows a no-match message when nothing filters in', () => {
-    render(<StepPalette onInsert={vi.fn()} />)
+    renderInEnglish(<StepPalette onInsert={vi.fn()} />)
     fireEvent.change(screen.getByPlaceholderText('Search steps…'), {
       target: { value: 'zzz-nope' },
     })
@@ -40,7 +43,7 @@ describe('StepPalette', () => {
 
   it('inserts a condition, a branch, and a typed action', () => {
     const onInsert = vi.fn()
-    render(<StepPalette onInsert={onInsert} />)
+    renderInEnglish(<StepPalette onInsert={onInsert} />)
 
     fireEvent.click(screen.getByText('Condition'))
     expect(onInsert).toHaveBeenLastCalledWith('condition')
@@ -53,7 +56,7 @@ describe('StepPalette', () => {
   })
 
   it('lists the Send and Collect conversational-block groups above Logic/Actions', () => {
-    render(<StepPalette onInsert={vi.fn()} />)
+    renderInEnglish(<StepPalette onInsert={vi.fn()} />)
     expect(screen.getByText('Send')).toBeInTheDocument()
     expect(screen.getByText('Collect')).toBeInTheDocument()
     expect(screen.getByText('Message')).toBeInTheDocument()
@@ -68,7 +71,7 @@ describe('StepPalette', () => {
 
   it('inserts a conversational block step with no action type', () => {
     const onInsert = vi.fn()
-    render(<StepPalette onInsert={onInsert} />)
+    renderInEnglish(<StepPalette onInsert={onInsert} />)
 
     fireEvent.click(screen.getByText('Reply buttons'))
     expect(onInsert).toHaveBeenLastCalledWith('reply_buttons')
@@ -77,9 +80,47 @@ describe('StepPalette', () => {
     expect(onInsert).toHaveBeenLastCalledWith('request_csat')
   })
 
+  it('offers a status trigger its own actions only: no blocks, logic or conversation actions', () => {
+    const onInsert = vi.fn()
+    render(
+      <StepPalette
+        onInsert={onInsert}
+        workflowClass="background"
+        triggerType="status.monitor_down"
+      />
+    )
+    for (const group of ['Send', 'Collect', 'Logic']) {
+      expect(screen.queryByText(group)).not.toBeInTheDocument()
+    }
+    expect(screen.queryByText('Set priority')).not.toBeInTheDocument()
+    for (const label of [
+      'Notify teammates',
+      'Post to a chat channel',
+      'Post the incident',
+      'Snooze the incident',
+      'Add an incident update',
+      'Send webhook',
+    ]) {
+      expect(screen.getByText(label)).toBeInTheDocument()
+    }
+    fireEvent.click(screen.getByText('Post the incident'))
+    expect(onInsert).toHaveBeenLastCalledWith('action', 'post_status_incident')
+  })
+
+  it('offers Post and Snooze on "Monitor went down" only, and no status action to a conversation', () => {
+    render(<StepPalette onInsert={vi.fn()} triggerType="status.incident_resolved" />)
+    expect(screen.getByText('Notify teammates')).toBeInTheDocument()
+    expect(screen.queryByText('Post the incident')).not.toBeInTheDocument()
+    expect(screen.queryByText('Snooze the incident')).not.toBeInTheDocument()
+    cleanup()
+    render(<StepPalette onInsert={vi.fn()} triggerType="conversation.created" />)
+    expect(screen.queryByText('Notify teammates')).not.toBeInTheDocument()
+    expect(screen.getByText('Set priority')).toBeInTheDocument()
+  })
+
   it('disables Let the AI agent answer in a background workflow with the wait reason', () => {
     const onInsert = vi.fn()
-    render(<StepPalette onInsert={onInsert} workflowClass="background" />)
+    renderInEnglish(<StepPalette onInsert={onInsert} workflowClass="background" />)
 
     const quinn = screen.getByRole('button', { name: /Let the AI agent answer/ })
     expect(quinn).toBeDisabled()

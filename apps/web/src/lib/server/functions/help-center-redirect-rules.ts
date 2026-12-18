@@ -1,5 +1,8 @@
 /**
  * Server Functions for Help Center redirect rules (domains/languages §2)
+ *
+ * @deprecated Help center redirect rules are hidden from the admin UI and
+ * slated for removal. Existing rules still resolve; do not build on this.
  */
 
 import { createServerFn } from '@tanstack/react-start'
@@ -19,6 +22,8 @@ import {
 import type { HcRedirectRuleId } from '@quackback/ids'
 
 /**
+ * @deprecated Removed with redirect rules.
+ *
  * Public (unauthenticated) lookup used by the /hc 404 handler -- any visitor
  * can hit an unmatched /hc path and needs the same 301 an admin configured.
  */
@@ -28,6 +33,7 @@ export const resolveHelpCenterRedirectFn = createServerFn({ method: 'GET' })
     return resolveRedirectRule(data.path)
   })
 
+/** @deprecated No admin UI calls this; removed with redirect rules. */
 export const listRedirectRulesFn = createServerFn({ method: 'GET' })
   .validator(z.object({}))
   .handler(async () => {
@@ -35,6 +41,7 @@ export const listRedirectRulesFn = createServerFn({ method: 'GET' })
     return listRedirectRules()
   })
 
+/** @deprecated No admin UI calls this; removed with redirect rules. */
 export const createRedirectRuleFn = createServerFn({ method: 'POST' })
   .validator(createRedirectRuleSchema)
   .handler(async ({ data }) => {
@@ -42,6 +49,7 @@ export const createRedirectRuleFn = createServerFn({ method: 'POST' })
     return createRedirectRule(data)
   })
 
+/** @deprecated No admin UI calls this; removed with redirect rules. */
 export const deleteRedirectRuleFn = createServerFn({ method: 'POST' })
   .validator(deleteRedirectRuleSchema)
   .handler(async ({ data }) => {

@@ -13,7 +13,9 @@ import {
   createRequestBodySchema,
   asSchema,
 } from '../openapi'
-import { TimestampSchema, NullableTimestampSchema } from './common'
+import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
+import { INT4_MAX } from '@/lib/shared/schemas/taxonomy'
+import { MarkdownBodySchema, TimestampSchema, NullableTimestampSchema } from './common'
 import { errorResponses } from './errors'
 
 const CategorySchema = z.object({
@@ -35,6 +37,11 @@ const CategoryWithCountSchema = CategorySchema.extend({
 
 const ArticleSchema = z.object({
   id: TypeIdSchema.meta({ example: 'article_01h455vb4pex5vsknk084sn02q' }),
+  locale: z.string().meta({
+    description:
+      "The language the title, description and content are in: the article's own language, or the requested one when it has a version in it",
+    example: 'en',
+  }),
   slug: z.string(),
   title: z.string(),
   description: z.string().nullable(),
@@ -51,6 +58,33 @@ const ArticleSchema = z.object({
     .nullable(),
 })
 
+/** One translation of an article (see the translations endpoints). */
+export const ArticleTranslationSummarySchema = z.object({
+  locale: z.string().meta({ example: 'de' }),
+  status: z.enum(['draft', 'published']),
+  title: z.string(),
+  updatedAt: TimestampSchema,
+  needsUpdate: z
+    .boolean()
+    .meta({ description: 'The article changed after this translation was made' }),
+  updateReady: z.boolean().meta({
+    description:
+      'An AI update is waiting for review beside the live text (publish-update or discard-update)',
+  }),
+})
+
+const ArticleWithLanguagesSchema = ArticleSchema.extend({
+  requestedLocale: z
+    .string()
+    .optional()
+    .meta({ description: 'The locale asked for, when one was' }),
+  fallback: z.boolean().optional().meta({
+    description:
+      'True when the article has no version in the requested language and its own text is returned',
+  }),
+  translations: z.array(ArticleTranslationSummarySchema),
+})
+
 const CreateCategoryBodySchema = createRequestBodySchema({
   name: z.string().min(1).max(200),
   slug: z
@@ -60,7 +94,7 @@ const CreateCategoryBodySchema = createRequestBodySchema({
     .meta({ description: 'Generated from the name when omitted' }),
   description: z.string().max(2000).optional(),
   isPublic: z.boolean().optional(),
-  position: z.number().int().min(0).optional(),
+  position: z.number().int().min(0).max(INT4_MAX).optional(),
   parentId: TypeIdSchema.nullable().optional(),
   icon: z.string().max(50).nullable().optional(),
 })
@@ -70,7 +104,7 @@ const UpdateCategoryBodySchema = createRequestBodySchema({
   slug: z.string().max(200).optional(),
   description: z.string().max(2000).nullable().optional(),
   isPublic: z.boolean().optional(),
-  position: z.number().int().min(0).optional(),
+  position: z.number().int().min(0).max(INT4_MAX).optional(),
   parentId: TypeIdSchema.nullable().optional(),
   icon: z.string().max(50).nullable().optional(),
 })
@@ -78,7 +112,7 @@ const UpdateCategoryBodySchema = createRequestBodySchema({
 const CreateArticleBodySchema = createRequestBodySchema({
   categoryId: TypeIdSchema.meta({ description: 'Category the article belongs to' }),
   title: z.string().min(1).max(200),
-  content: z.string().min(1).meta({ description: 'Article body as markdown' }),
+  content: MarkdownBodySchema.meta({ description: 'Article body as markdown' }),
   slug: z
     .string()
     .max(200)
@@ -94,7 +128,7 @@ const CreateArticleBodySchema = createRequestBodySchema({
 const UpdateArticleBodySchema = createRequestBodySchema({
   categoryId: TypeIdSchema.optional(),
   title: z.string().min(1).max(200).optional(),
-  content: z.string().min(1).optional().meta({ description: 'Article body as markdown' }),
+  content: MarkdownBodySchema.optional().meta({ description: 'Article body as markdown' }),
   slug: z.string().max(200).optional(),
   description: z.string().max(300).optional(),
   publishedAt: z.string().datetime().nullable().optional().meta({
@@ -303,13 +337,24 @@ registerPath('/help-center/articles/{articleId}', {
   get: {
     tags: ['Help Center'],
     summary: 'Get a help center article',
-    description: PUBLIC_READ,
-    parameters: [articleIdParam],
+    description: `${PUBLIC_READ} With locale, the title, description and content are the article's version in that language; when it has none a reader would get (a published one, or any for a key with help_center.manage), they are the article's own and fallback is true. The translations list each version the article has; a key without help_center.manage sees the published ones.`,
+    parameters: [
+      articleIdParam,
+      {
+        name: 'locale',
+        in: 'query',
+        required: false,
+        schema: { type: 'string' },
+        description: `Read the article in this language (${SUPPORTED_LOCALES.join(', ')})`,
+      },
+    ],
     responses: {
       200: {
         description: 'Article details',
         content: {
-          'application/json': { schema: createItemResponseSchema(ArticleSchema, 'Article') },
+          'application/json': {
+            schema: createItemResponseSchema(ArticleWithLanguagesSchema, 'ArticleWithLanguages'),
+          },
         },
       },
       ...errorResponses(400, 403),

@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useIntl } from 'react-intl'
-import { PauseIcon, PlayIcon } from '@heroicons/react/24/solid'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
-import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import { assistantQueries } from '@/lib/client/queries/assistant'
 import { useUpdateAssistantCopilotCapabilities } from '@/lib/client/mutations/assistant'
 import { isAssistantFieldManaged, ManagedSettingHint } from './assistant-form'
@@ -42,8 +41,15 @@ export function useCopilotStatusLine(availableOverride?: boolean) {
       })
 }
 
-/** The header action that pauses or resumes Copilot for teammates. */
-export function CopilotPauseControl({ available: availableOverride }: { available?: boolean }) {
+/** The switch that pauses or resumes Copilot for teammates, after a confirmation. */
+export function CopilotPauseControl({
+  id,
+  available: availableOverride,
+}: {
+  /** The switch's id, for the row label that names it. */
+  id?: string
+  available?: boolean
+}) {
   const intl = useIntl()
   const settingsQuery = useQuery(assistantQueries.settings())
   const available = availableOverride ?? settingsQuery.data?.aiAvailable !== false
@@ -79,24 +85,12 @@ export function CopilotPauseControl({ available: availableOverride }: { availabl
 
   return (
     <>
-      <Button
-        type="button"
-        variant={on ? 'outline' : 'default'}
-        size="sm"
+      <Switch
+        id={id}
+        checked={on}
         disabled={update.isPending}
-        onClick={() => setConfirmingEnabled(!on)}
-      >
-        {on ? <PauseIcon className="size-4" /> : <PlayIcon className="size-4" />}
-        {on
-          ? intl.formatMessage({
-              id: 'automation.copilot.deployment.pause',
-              defaultMessage: 'Pause Copilot',
-            })
-          : intl.formatMessage({
-              id: 'automation.copilot.deployment.resume',
-              defaultMessage: 'Resume',
-            })}
-      </Button>
+        onCheckedChange={(next) => setConfirmingEnabled(next)}
+      />
 
       <ConfirmDialog
         open={confirmingEnabled !== null}

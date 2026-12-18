@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import userEvent from '@testing-library/user-event'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -73,7 +74,7 @@ const ENTITIES = [
 
 describe.each(ENTITIES)('ScalarAttributeList for $name', (entity) => {
   const renderList = (attrs: ReturnType<typeof stored>[] = [stored()]) =>
-    render(<entity.Component initialAttributes={attrs as never} />)
+    renderInEnglish(<entity.Component initialAttributes={attrs as never} />)
 
   it('lists the built-in fields without a badge and with a locked menu, then the custom rows', () => {
     renderList()

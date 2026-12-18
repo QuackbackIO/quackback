@@ -2,6 +2,8 @@
  * The `let_assistant_answer` block editor. Runtime seam: action.executor.ts
  * invokes runAssistantTurnForConversation with `stepInstructions`.
  */
+import { useIntl } from 'react-intl'
+import { BLOCK_EDITOR_MESSAGES as M } from './block-messages'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Textarea } from '@/components/ui/textarea'
@@ -23,40 +25,37 @@ export function LetAssistantAnswerEditor({
   const canAgent = usePermission(PERMISSIONS.AI_CUSTOMER_MANAGE)
   const autoClose = useQuery(settingsQueries.workflowAbandonedAutoClose())
   const escalateMinutes = assistantWaitMinutes(autoClose.data)
+  const intl = useIntl()
+  const agentSettings = intl.formatMessage(M.agentSettings)
 
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        Hands the turn to the AI agent using its{' '}
-        {canAgent ? (
-          <Link to="/admin/settings/agent" className={INLINE_LINK}>
-            Agent settings
-          </Link>
-        ) : (
-          'Agent settings'
-        )}
-        , plus any one-time instruction below for just this step. Escalates after {escalateMinutes}{' '}
-        {escalateMinutes === 1 ? 'minute' : 'minutes'} if the agent can&apos;t reply.
+        {intl.formatMessage(M.assistantIntro, {
+          minutes: escalateMinutes,
+          link: () =>
+            canAgent ? (
+              <Link to="/admin/settings/ai/setup" className={INLINE_LINK}>
+                {agentSettings}
+              </Link>
+            ) : (
+              agentSettings
+            ),
+        })}
       </p>
 
-      <Field label="Instructions for this step (optional)">
+      <Field label={intl.formatMessage(M.assistantInstructions)}>
         <Textarea
           value={step.instructions ?? ''}
           onChange={(e) => onChange({ ...step, instructions: e.target.value || undefined })}
           maxLength={MAX_ASSISTANT_STEP_INSTRUCTIONS}
-          placeholder="e.g. Focus only on billing questions; hand off anything else."
+          placeholder={intl.formatMessage(M.assistantPlaceholder)}
           className="min-h-20 text-sm"
         />
-        <p className="text-[11px] text-muted-foreground">
-          Added to the agent's prompt for this turn only. It never changes the workspace-wide
-          configuration.
-        </p>
+        <p className="text-[11px] text-muted-foreground">{intl.formatMessage(M.assistantHint)}</p>
       </Field>
 
-      <p className="text-xs text-muted-foreground">
-        Continues on its default path once the agent answers. If the conversation escalates to a
-        human, the run instead follows the “If escalated to a human” path below.
-      </p>
+      <p className="text-xs text-muted-foreground">{intl.formatMessage(M.assistantPaths)}</p>
     </div>
   )
 }

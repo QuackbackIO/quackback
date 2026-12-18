@@ -13,6 +13,7 @@ const dispatch = vi.hoisted(() => ({
   dispatchMessageCreated: vi.fn().mockResolvedValue(undefined),
   dispatchMessageNoteCreated: vi.fn().mockResolvedValue(undefined),
   dispatchMessageDeleted: vi.fn().mockResolvedValue(undefined),
+  dispatchMessageUpdated: vi.fn().mockResolvedValue(undefined),
 }))
 const testCustomers = vi.hoisted(() => new Set<string>())
 vi.mock('@/lib/server/test-data', () => ({
@@ -44,6 +45,7 @@ import {
   emitMessageCreated,
   emitMessageNoteCreated,
   emitMessageDeleted,
+  emitMessageUpdated,
   emitConversationCsatSubmitted,
   emitConversationCsatCommentAdded,
 } from '../conversation.webhooks'
@@ -290,6 +292,24 @@ describe('conversation.webhooks emit helpers', () => {
     expect(previousPriority).toBe('none')
     expect(newPriority).toBe('high')
   })
+
+  it.each([
+    ['message.created', emitMessageCreated, dispatch.dispatchMessageCreated],
+    ['message.note_created', emitMessageNoteCreated, dispatch.dispatchMessageNoteCreated],
+    ['message.updated', emitMessageUpdated, dispatch.dispatchMessageUpdated],
+  ] as const)(
+    '%s writes a teammate mention as @Label, never its principal id',
+    async (_event, emit, dispatched) => {
+      const mention = {
+        ...message,
+        senderType: 'agent',
+        content: 'Asking [@ id="principal_01m98exjfee01v75hhe8j245hj" label="Ben Agent"] now',
+      } as unknown as ConversationMessage
+      await emit(visitorActor, anonAuthor, mention, baseConversation, false)
+      const data = dispatched.mock.calls[0][1] as { content: string }
+      expect(data.content).toBe('Asking @Ben Agent now')
+    }
+  )
 
   it('emitMessageDeleted sends only the message id + conversationId (no author)', async () => {
     await emitMessageDeleted(visitorActor, message, baseConversation)

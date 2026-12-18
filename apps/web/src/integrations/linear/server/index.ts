@@ -8,7 +8,7 @@ import {
 } from '@/integrations/linear/server/webhook-registration'
 import { linearHook } from '@/integrations/linear/server/hook'
 import { linearInboundHandler } from '@/integrations/linear/server/inbound'
-import { linearIssues } from '@/integrations/linear/server/issues'
+import { linearIssues, searchIssues } from '@/integrations/linear/server/issues'
 import {
   getLinearOAuthUrl,
   exchangeLinearCode,
@@ -39,6 +39,7 @@ export const linearIntegration: IntegrationDefinition = {
   hook: linearHook,
   inbound: linearInboundHandler,
   issues: linearIssues,
+  externalLinks: { search: searchIssues },
   linkedItems: true,
   formatReviewContent: (content, rootUrl) => absolutizeMarkdownUrls(content, rootUrl, true),
   webhookRegistration: {

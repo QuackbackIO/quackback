@@ -87,6 +87,8 @@ vi.mock(
     getInboundRoute: hoisted.getInboundRoute,
     listChannelAccounts: hoisted.listChannelAccounts,
     updateSendingAddressName: hoisted.updateName,
+    getChannelAccount: async () => null,
+    getSendingDomain: async () => null,
   })
 )
 

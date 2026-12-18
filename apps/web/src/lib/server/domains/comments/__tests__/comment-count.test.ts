@@ -543,7 +543,7 @@ describe('Comment count maintenance', () => {
       // published, non-deleted descendant. Model a root with 3 countable
       // replies (a private reply and a pending reply are excluded by the
       // CTE's own WHERE clause, which is DB-side logic this unit test can't
-      // exercise — see status.reconcile.test.ts's docblock for the same
+      // exercise — see status.recompute.test.ts's docblock for the same
       // caveat pattern). What we CAN prove here is that the decrement
       // applied to commentCount is exactly the CTE's returned count (4),
       // not a hardcoded 1 — i.e. the wiring from query result to the

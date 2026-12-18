@@ -21,7 +21,10 @@ const { mockIlike, mockEq, mockInArray, mockSql, mockOr, mockAnd, selectCallCoun
     mockIlike: vi.fn(() => 'ilike_result'),
     mockEq: vi.fn(() => 'eq_result'),
     mockInArray: vi.fn(() => 'inArray_result'),
-    mockSql: vi.fn(() => ({ as: vi.fn().mockReturnValue('mock_sql_result') })),
+    mockSql: Object.assign(
+      vi.fn(() => ({ as: vi.fn().mockReturnValue('mock_sql_result') })),
+      { join: vi.fn(() => ({ kind: 'joined' })) }
+    ),
     mockOr: vi.fn((...args: unknown[]) => args),
     mockAnd: vi.fn((...args: unknown[]) => args),
     selectCallCount: { count: 0 },
@@ -44,6 +47,7 @@ const mockUserRows = [
     commentCount: 5,
     voteCount: 10,
     country: 'US',
+    language: { chosen: null, detected: null, identityProvider: null },
   },
 ]
 
@@ -266,6 +270,8 @@ describe('listPortalUsers', () => {
 
   it('should filter by segment membership using inArray', async () => {
     const { listPortalUsers } = await import('../user.service')
+    // The segment filter's subquery is built with a select of its own first.
+    selectCallCount.count = -1
     await listPortalUsers({
       segmentIds: ['seg_123' as unknown as import('@quackback/ids').SegmentId],
     })

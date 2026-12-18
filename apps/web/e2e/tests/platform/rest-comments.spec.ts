@@ -36,6 +36,7 @@ import {
 test.describe.configure({ timeout: 90_000 })
 
 const CREATED_KEYS = [
+  'attachments',
   'authorName',
   'content',
   'createdAt',
@@ -406,6 +407,7 @@ test.describe('REST comments: read', () => {
       }
       expect(Object.keys(rootBody).sort()).toEqual(
         [
+          'attachments',
           'authorName',
           'content',
           'contentJson',
@@ -425,6 +427,18 @@ test.describe('REST comments: read', () => {
       expect(rootBody.replies.map((r) => r.id)).toEqual([reply])
       expect(rootBody.replies[0]).toMatchObject({ parentId: root, isTeamMember: true })
       expect(rootBody.reactions).toEqual([expect.objectContaining({ emoji: '👍', count: 1 })])
+      const spec = await expectJson(await api.get('/api/v1/openapi/json'), 200)
+      const response = spec.paths['/posts/{postId}/comments'].get.responses['200']
+      const item = response.content['application/json'].schema.properties.data.items
+      const comment = item.$ref ? spec.components.schemas[item.$ref.split('/').pop()] : item
+      const reaction = comment.properties.reactions.items
+      expect(Object.keys(reaction.properties).sort()).toEqual(
+        Object.keys(rootBody.reactions[0]).sort()
+      )
+      expect(reaction.properties.reactors).toMatchObject({
+        type: 'array',
+        items: { type: 'string' },
+      })
       expect(byId.get(note)).toMatchObject({ isPrivate: true })
       expect(byId.get(selfDeleted)).toMatchObject({
         deletedAt: expect.any(String),
@@ -457,6 +471,7 @@ test.describe('REST comments: read', () => {
       const { data } = await expectJson(await api.get(`/api/v1/comments/${live.id}`), 200)
       expect(Object.keys(data).sort()).toEqual(
         [
+          'attachments',
           'authorEmail',
           'authorName',
           'content',

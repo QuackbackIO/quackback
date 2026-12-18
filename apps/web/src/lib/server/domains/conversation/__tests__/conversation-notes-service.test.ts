@@ -204,8 +204,11 @@ describe('addAgentNote', () => {
       conversationId: string
       mentionedIds: Set<string>
       authorPrincipalId: string
+      contentJson: unknown
     }
     expect(arg.mentionedIds).toEqual(new Set(['principal_p1']))
+    // The preview is read from the doc, so the sync must receive it.
+    expect(arg.contentJson).toEqual(doc)
     expect(arg.conversationMessageId).toBe('conversation_msg_new')
     expect(arg.conversationId).toBe(conversationId)
     expect(arg.authorPrincipalId).toBe(agent.principalId)

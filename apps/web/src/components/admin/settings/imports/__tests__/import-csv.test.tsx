@@ -5,7 +5,8 @@
  * the template.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ImportCsv } from '../import-csv'
 
@@ -93,7 +94,7 @@ function jsonResponse(body: unknown, status = 200) {
 function renderCsv() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const invalidate = vi.spyOn(client, 'invalidateQueries')
-  render(
+  renderInEnglish(
     <QueryClientProvider client={client}>
       <ImportCsv />
     </QueryClientProvider>
@@ -117,9 +118,11 @@ afterEach(() => {
 describe('<ImportCsv>', () => {
   it('states the column rules in the dropzone hint', () => {
     renderCsv()
-    expect(screen.getByText(/Needs title and content columns/)).toBeTruthy()
-    expect(screen.getByText(/Each row needs author_email or author_name/)).toBeTruthy()
-    expect(screen.getByText(/Keep source_id filled/)).toBeTruthy()
+    // The column names sit in their own left-to-right spans inside one sentence.
+    const hint = screen.getByText(/columns, up to 10MB/)
+    expect(hint.textContent).toContain('Needs title and content columns')
+    expect(hint.textContent).toContain('Each row needs author_email or author_name')
+    expect(hint.textContent).toContain('Keep source_id filled')
   })
 
   it('offers a Source choice that keeps every migration path, defaulting to the feedback portal', () => {
@@ -185,6 +188,46 @@ describe('<ImportCsv>', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['import-runs'] })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin', 'settings', 'boards'] })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin', 'boards', 'with-counts'] })
+  })
+
+  it('uses the full skipped total when the preview only includes the first 100 errors', async () => {
+    const errors = Array.from({ length: 100 }, (_, i) => ({
+      row: i + 1,
+      message: 'Title is required',
+    }))
+    const preview = { ...PREVIEW, totalRows: 108, skipped: 106, errors, updatedCount: 1 }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(jsonResponse(preview)))
+    )
+
+    renderCsv()
+    chooseCsvFile()
+
+    expect(await screen.findByText(/108 rows: 1 new post, 1 update, 106 skipped/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Import 1 post' })).toBeTruthy()
+    const messages = screen.getAllByText('Title is required')
+    expect(messages).toHaveLength(5)
+    expect(messages[4].parentElement?.textContent).toBe('Row 5: Title is required')
+    expect(screen.queryByText(/full list available/)).toBeNull()
+  })
+
+  it('keeps the history hint when all 100 errors fit the report', async () => {
+    const errors = Array.from({ length: 100 }, (_, i) => ({
+      row: i + 1,
+      message: 'Title is required',
+    }))
+    const preview = { ...PREVIEW, totalRows: 102, skipped: 100, errors }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(jsonResponse(preview)))
+    )
+
+    renderCsv()
+    chooseCsvFile()
+
+    expect(await screen.findByText(/102 rows: 2 new posts, 0 updates, 100 skipped/)).toBeTruthy()
+    expect(screen.getByText(/95 more .*full list available/)).toBeTruthy()
   })
 
   it('stays on the upload step and toasts when the dry run is rejected', async () => {
