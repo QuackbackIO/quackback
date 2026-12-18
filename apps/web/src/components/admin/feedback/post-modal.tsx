@@ -201,7 +201,9 @@ export const PostModalContent = memo(function PostModalContent({
   const navigationContext = useNavigationContext(post.id)
 
   // Mutations
-  const updatePost = useUpdatePost()
+  // The form resets from the detail query. Rolling back an optimistic edit
+  // there would replace a draft the author still needs to retry.
+  const updatePost = useUpdatePost({ optimisticDetail: false })
   const updateTags = useUpdatePostTags()
   const pinComment = usePinComment({ postId: post.id as PostId })
   const unpinComment = useUnpinComment({ postId: post.id as PostId })
@@ -417,7 +419,7 @@ export const PostModalContent = memo(function PostModalContent({
       return
     }
 
-    if (attach.holdSubmit || mediaPending) return
+    if (updatePost.isPending || attach.holdSubmit || mediaPending) return
     try {
       await updatePost.mutateAsync({
         postId: post.id as PostId,
