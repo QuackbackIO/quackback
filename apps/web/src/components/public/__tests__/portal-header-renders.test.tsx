@@ -166,12 +166,16 @@ describe('PortalHeader renders', () => {
     expect(counts.themeMenu).toBe(themeMenu)
   })
 
-  it('sets the logo, the tabs and the account controls in one row', async () => {
+  it('sets the logo, the tabs and the account controls in one row and wraps nav cleanly below xl viewports', async () => {
     const { container } = await mount()
     const row = container.querySelector('[data-header-row]')
     expect(row).not.toBeNull()
+    expect(row!.className).toMatch(/\bxl:flex-nowrap\b/)
+    expect(row!.className).not.toMatch(/\bmd:flex-nowrap\b/)
     expect(row!.querySelector('[data-qb-edit="logo"]')).not.toBeNull()
-    expect(row!.querySelector('nav.portal-nav')).not.toBeNull()
+    const nav = row!.querySelector('nav.portal-nav')
+    expect(nav).not.toBeNull()
+    expect(nav!.className).toMatch(/\bmd:flex-wrap\b/)
     expect(row!.contains(screen.getByRole('button', { name: 'Toggle theme' }))).toBe(true)
   })
 
