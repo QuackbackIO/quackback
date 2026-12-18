@@ -1,7 +1,7 @@
 import { nameInitial } from '@/lib/shared/utils/initial'
 import { QuackbackPageMark } from '@/components/auth/quackback-page-mark'
 import { createFileRoute, isRedirect } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { Spinner } from '@/components/shared/spinner'
 import { Button } from '@/components/ui/button'
@@ -204,6 +204,11 @@ function WelcomeContent({
 }) {
   const { id } = Route.useParams()
   const [name, setName] = useState(invite.name ?? '')
+  // The server-rendered input can already contain a name typed before hydration.
+  // Read it once when React attaches, then let onChange keep it up to date.
+  const readInitialName = useCallback((input: HTMLInputElement | null) => {
+    if (input) setName(input.value)
+  }, [])
   const [password, setPassword] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
@@ -289,6 +294,7 @@ function WelcomeContent({
               Your name
             </label>
             <Input
+              ref={readInitialName}
               id="name"
               type="text"
               value={name}

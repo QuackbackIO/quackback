@@ -66,11 +66,13 @@ export async function listPostVoters(
   if (cursor) {
     const cursorVote = await db.query.postVotes.findFirst({
       where: eq(postVotes.id, cursor),
-      columns: { id: true, createdAt: true },
+      columns: { id: true },
+      // A Date loses microseconds, skipping votes from the same millisecond.
+      extras: { cursorTime: sql<string>`${postVotes.createdAt}::text`.as('cursor_time') },
     })
     if (cursorVote) {
       conditions.push(
-        sql`(${postVotes.createdAt}, ${postVotes.id}) < (${cursorVote.createdAt.toISOString()}::timestamptz, ${toUuid(cursorVote.id)}::uuid)`
+        sql`(${postVotes.createdAt}, ${postVotes.id}) < (${cursorVote.cursorTime}::timestamptz, ${toUuid(cursorVote.id)}::uuid)`
       )
     }
   }

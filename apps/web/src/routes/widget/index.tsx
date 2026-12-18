@@ -1,18 +1,12 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { CatchBoundary, createFileRoute, type ErrorComponentProps } from '@tanstack/react-router'
 import { cn } from '@/lib/shared/utils'
+import { DefaultErrorPage } from '@/components/shared/error-page'
+import { createWidgetEditorLoader } from '@/components/widget/widget-editor-view'
+import { lazyWidgetView, WidgetViewLoadError } from '@/components/widget/lazy-widget-view'
 import type { BoardPermission } from '@/lib/shared/types/boards'
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
-import {
-  lazy,
-  Suspense,
-  useState,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  type ReactNode,
-} from 'react'
+import { Suspense, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { CheckCircleIcon } from '@heroicons/react/24/solid'
 import { ArrowLeftIcon } from '@heroicons/react/24/outline'
@@ -91,29 +85,49 @@ import '@/lib/client/widget-host-safe-area'
 // The shared import thunks below also feed an idle-time warm-up of the enabled
 // tabs' views once the widget is shown (useWarmLazyViews), so by the time a
 // visitor clicks a tab the chunk is already cached.
-const loadPostDetail = () => import('@/components/widget/widget-post-detail')
+const loadEditorView = createWidgetEditorLoader()
+const loadPostDetail = () => loadEditorView(() => import('@/components/widget/widget-post-detail'))
 const loadChangelog = () => import('@/components/widget/widget-changelog')
 const loadChangelogDetail = () => import('@/components/widget/widget-changelog-detail')
 const loadHelp = () => import('@/components/widget/widget-help')
 const loadHelpCategory = () => import('@/components/widget/widget-help-category')
 const loadHelpDetail = () => import('@/components/widget/widget-help-detail')
-const loadMessenger = () => import('@/components/widget/widget-messenger')
+const loadMessenger = () => loadEditorView(() => import('@/components/widget/widget-messenger'))
 const loadMessagesView = () => import('@/components/widget/widget-messages')
 const loadTicketsView = () => import('@/components/widget/widget-tickets')
 
-const WidgetPostDetail = lazy(() => loadPostDetail().then((m) => ({ default: m.WidgetPostDetail })))
-const WidgetChangelog = lazy(() => loadChangelog().then((m) => ({ default: m.WidgetChangelog })))
-const WidgetChangelogDetail = lazy(() =>
-  loadChangelogDetail().then((m) => ({ default: m.WidgetChangelogDetail }))
-)
-const WidgetHelp = lazy(() => loadHelp().then((m) => ({ default: m.WidgetHelp })))
-const WidgetHelpCategory = lazy(() =>
-  loadHelpCategory().then((m) => ({ default: m.WidgetHelpCategory }))
-)
-const WidgetHelpDetail = lazy(() => loadHelpDetail().then((m) => ({ default: m.WidgetHelpDetail })))
-const WidgetMessenger = lazy(() => loadMessenger().then((m) => ({ default: m.WidgetMessenger })))
-const WidgetMessages = lazy(() => loadMessagesView().then((m) => ({ default: m.WidgetMessages })))
-const WidgetTickets = lazy(() => loadTicketsView().then((m) => ({ default: m.WidgetTickets })))
+// React.lazy keeps a failed import on the component. Give each widget its own
+// handles so a retry can replace them without losing the requested destination.
+function createLazyViews(previousFailure?: Error) {
+  return {
+    previousFailure,
+    WidgetPostDetail: lazyWidgetView(() =>
+      loadPostDetail().then((m) => ({ default: m.WidgetPostDetail }))
+    ),
+    WidgetChangelog: lazyWidgetView(() =>
+      loadChangelog().then((m) => ({ default: m.WidgetChangelog }))
+    ),
+    WidgetChangelogDetail: lazyWidgetView(() =>
+      loadChangelogDetail().then((m) => ({ default: m.WidgetChangelogDetail }))
+    ),
+    WidgetHelp: lazyWidgetView(() => loadHelp().then((m) => ({ default: m.WidgetHelp }))),
+    WidgetHelpCategory: lazyWidgetView(() =>
+      loadHelpCategory().then((m) => ({ default: m.WidgetHelpCategory }))
+    ),
+    WidgetHelpDetail: lazyWidgetView(() =>
+      loadHelpDetail().then((m) => ({ default: m.WidgetHelpDetail }))
+    ),
+    WidgetMessenger: lazyWidgetView(() =>
+      loadMessenger().then((m) => ({ default: m.WidgetMessenger }))
+    ),
+    WidgetMessages: lazyWidgetView(() =>
+      loadMessagesView().then((m) => ({ default: m.WidgetMessages }))
+    ),
+    WidgetTickets: lazyWidgetView(() =>
+      loadTicketsView().then((m) => ({ default: m.WidgetTickets }))
+    ),
+  }
+}
 
 /** The lazy views a visitor can reach from the enabled tabs. */
 function lazyViewLoadersFor(tabs: {
@@ -470,6 +484,33 @@ function ViewTransition({
 }
 
 function WidgetPage() {
+  const [views, setViews] = useState(() => createLazyViews())
+  // CatchBoundary renders this as a component. Keep it stable so that a new
+  // open command from the host doesn't replace the focused retry button.
+  const ViewError = useCallback(
+    ({ error }: ErrorComponentProps) => {
+      if (!(error instanceof WidgetViewLoadError)) throw error
+      // WebKit can replay the very same rejection for a failed dependency
+      // without fetching it again. Only a new document can recover in that case.
+      const reset =
+        error.failure === views.previousFailure
+          ? undefined
+          : () => setViews(createLazyViews(error.failure))
+      return <DefaultErrorPage error={error} reset={reset} />
+    },
+    [views.previousFailure]
+  )
+  const {
+    WidgetPostDetail,
+    WidgetChangelog,
+    WidgetChangelogDetail,
+    WidgetHelp,
+    WidgetHelpCategory,
+    WidgetHelpDetail,
+    WidgetMessenger,
+    WidgetMessages,
+    WidgetTickets,
+  } = views
   const {
     posts,
     postsHasMore,
@@ -593,7 +634,11 @@ function WidgetPage() {
 
   // Warm the enabled tabs' lazy view chunks once the widget is shown, so tab
   // clicks resolve from cache instead of hitting the network.
-  const warmLoaders = useMemo(() => lazyViewLoadersFor(tabs), [tabs])
+  // Defer the Tickets list until it has a destination for this visitor.
+  const warmLoaders = useMemo(() => {
+    const loaders = lazyViewLoadersFor(tabs)
+    return hasTickets ? loaders : loaders.filter((load) => load !== loadTicketsView)
+  }, [tabs, hasTickets])
   useWarmLazyViews(warmLoaders)
 
   // Where a cross-navigation came from (e.g. Home's "Search for help" jumping
@@ -1007,7 +1052,7 @@ function WidgetPage() {
       )
     ) : undefined
 
-  return (
+  const shell = (
     <WidgetShell
       orgSlug={orgSlug}
       activeTab={activeTab}
@@ -1287,6 +1332,14 @@ function WidgetPage() {
         </ViewTransition>
       )}
     </WidgetShell>
+  )
+
+  // Keep the selected post, article or thread above the error boundary. A
+  // route reset would remount the widget on Home, losing the host's open command.
+  return (
+    <CatchBoundary getResetKey={() => views} errorComponent={ViewError}>
+      {shell}
+    </CatchBoundary>
   )
 }
 

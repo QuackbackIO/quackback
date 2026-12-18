@@ -4,10 +4,14 @@
  * history rendering (empty/completed/expired/failed) and the start button's
  * in-flight behavior.
  */
+import { act } from 'react'
+import { hydrateRoot, type Root } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
+import { formatIn, restoreRuntimeLocale, setRuntimeLocale } from '@/test/runtime-locale'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createIntl } from 'react-intl'
+import { createIntl, IntlProvider } from 'react-intl'
 import de from '@/locales/de.json'
 import { englishIntl, renderInEnglish } from '@/test/english-intl'
 
@@ -107,6 +111,51 @@ describe('<ExportHistoryList>', () => {
     expect(screen.getByText('Completed').getAttribute('data-slot')).not.toBe('badge')
     const link = screen.getByRole('link', { name: /ZIP/ })
     expect(link.getAttribute('href')).toBe('/api/export/runs/export_run_1/download')
+  })
+
+  it('keeps the server download link when the browser formats expiry in a different zone', async () => {
+    const client = new QueryClient()
+    const year = new Date().getUTCFullYear() + 1
+    const expiresAt = `${year}-06-30T21:15:00-04:00`
+    client.setQueryData(['export-runs'], [{ ...completedRun, expiresAt }])
+    const view = (
+      <IntlProvider locale="en" messages={{}}>
+        <QueryClientProvider client={client}>
+          <ExportHistoryList />
+        </QueryClientProvider>
+      </IntlProvider>
+    )
+    const container = document.createElement('div')
+    const errors: unknown[] = []
+    let root: Root | undefined
+    try {
+      setRuntimeLocale('en-US', 'America/Los_Angeles')
+      container.innerHTML = renderToString(view)
+      const link = container.querySelector('a[href$="/download"]')
+      expect(link).not.toBeNull()
+      const serverText = container.textContent
+
+      setRuntimeLocale('en-US', 'Pacific/Kiritimati')
+      await act(async () => {
+        root = hydrateRoot(container, view, { onRecoverableError: (error) => errors.push(error) })
+      })
+
+      expect(errors).toEqual([])
+      expect(container.querySelector('a[href$="/download"]')).toBe(link)
+      expect(serverText).toContain(`Available until ${year}-07-01 01:15 UTC`)
+      const localExpiry = formatIn('en', 'Pacific/Kiritimati', expiresAt, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      })
+      expect(container.textContent).toContain(`Available until ${localExpiry}`)
+    } finally {
+      await act(async () => root?.unmount())
+      restoreRuntimeLocale()
+      client.clear()
+    }
   })
 
   it('shows Expired instead of a link past expires_at', async () => {

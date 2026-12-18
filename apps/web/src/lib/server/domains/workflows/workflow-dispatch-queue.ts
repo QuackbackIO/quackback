@@ -44,6 +44,7 @@ import { enqueueJob, type ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
 import type { EventData } from '@/lib/server/events/types'
 import { dispatchWorkflowsForEvent } from './event-trigger'
+import { DispatchProgress } from './workflow-dispatch-progress'
 
 const log = logger.child({ component: 'workflow-dispatch-queue' })
 
@@ -77,5 +78,7 @@ export async function runWorkflowDispatch(job: ClaimedJob): Promise<void> {
     log.error({ jobId: job.jobId }, 'workflow dispatch job carried no event')
     return
   }
-  await dispatchWorkflowsForEvent(event)
+  const progress = new DispatchProgress(job)
+  await dispatchWorkflowsForEvent(event, progress)
+  await progress.finish()
 }

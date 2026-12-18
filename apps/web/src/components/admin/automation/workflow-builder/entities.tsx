@@ -84,7 +84,7 @@ const toMap = (items: EntityOption[]) => new Map(items.map((i) => [i.id, i.name]
 
 export function WorkflowEntitiesProvider({ children }: { children: ReactNode }) {
   const { data: members } = useAdminTeamMembers()
-  const { data: teams } = useInboxTeams()
+  const { data: teams, isLoading: loadingTeams } = useInboxTeams()
   const { data: tags } = useQuery({
     queryKey: ['admin', 'conversation-tags', 'all'],
     queryFn: () => fetchConversationTagsFn(),
@@ -132,20 +132,23 @@ export function WorkflowEntitiesProvider({ children }: { children: ReactNode }) 
       personAttributes: personAttributeDefs ?? [],
       companyAttributes: companyAttributeDefs ?? [],
       labels: {
-        members: toMap(memberOptions),
-        teams: toMap(teamOptions),
-        tags: toMap(tagOptions),
-        slaPolicies: toMap(slaOptions),
+        // A missing map means the labels haven't arrived yet. An empty map
+        // would make cards display the raw IDs as if the records were gone.
+        members: members && toMap(memberOptions),
+        teams: loadingTeams || !teams ? undefined : toMap(teamOptions),
+        tags: tags && toMap(tagOptions),
+        slaPolicies: slaPolicies && toMap(slaOptions),
         attributes: toAttributeFieldDefs(attributes ?? []),
         personAttributes: toPersonCompanyAttributeFieldDefs(personAttributeDefs ?? []),
         companyAttributes: toPersonCompanyAttributeFieldDefs(companyAttributeDefs ?? []),
-        ticketStatuses: toMap(ticketStatusOptions),
-        ticketTypes: toMap(ticketTypeOptions),
+        ticketStatuses: ticketStatuses && toMap(ticketStatusOptions),
+        ticketTypes: registryTicketTypes && toMap(ticketTypeOptions),
       },
     }
   }, [
     members,
     teams,
+    loadingTeams,
     tags,
     slaPolicies,
     ticketStatuses,

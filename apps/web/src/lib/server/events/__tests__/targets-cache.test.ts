@@ -5,8 +5,7 @@
  * - Integration mappings are fetched from cache when available
  * - Integration mappings are queried from DB and cached on miss
  * - Event type filtering happens in JS after cache hit
- * - Webhook targets are fetched from cache when available
- * - Webhook targets are queried from DB and cached on miss
+ * - Webhook routing sees current subscriptions even if an older lookup finishes late
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -89,20 +88,15 @@ beforeEach(() => {
   vi.clearAllMocks()
   mockCacheGet.mockResolvedValue(null)
   mockCacheSet.mockResolvedValue(undefined)
+  mockFindMany.mockResolvedValue([])
 })
 
 // Key-based cacheGet mock. The resolver registry runs sinks CONCURRENTLY, so
 // call-order (mockResolvedValueOnce) mocks are non-deterministic; match on the
 // cache key instead. `undefined` for a response means "cache miss" (null).
-function cacheByKey(opts: { mappings?: unknown; webhooks?: unknown }) {
+function cacheByKey(opts: { mappings?: unknown }) {
   mockCacheGet.mockImplementation((key: string) =>
-    Promise.resolve(
-      key === 'hooks:integration-mappings'
-        ? (opts.mappings ?? null)
-        : key === 'hooks:webhooks-active'
-          ? (opts.webhooks ?? null)
-          : null
-    )
+    Promise.resolve(key === 'hooks:integration-mappings' ? (opts.mappings ?? null) : null)
   )
 }
 
@@ -151,8 +145,7 @@ describe('integration mapping caching', () => {
       },
     ]
 
-    // First call returns null (integration mappings), second returns null (webhooks)
-    cacheByKey({ mappings: cachedMappings, webhooks: [] })
+    cacheByKey({ mappings: cachedMappings })
 
     const targets = await getHookTargets(makePostCreatedEvent())
 
@@ -194,7 +187,7 @@ describe('integration mapping caching', () => {
       },
     ]
 
-    cacheByKey({ mappings: cachedMappings, webhooks: [] })
+    cacheByKey({ mappings: cachedMappings })
 
     const targets = await getHookTargets(makePostCreatedEvent())
 
@@ -209,7 +202,6 @@ describe('integration mapping caching', () => {
       mappings: [
         { eventType: 'post.created', integrationType: 'slack', actionConfig: { channelId: 'OLD' } },
       ],
-      webhooks: [],
     })
     const current = [
       {
@@ -246,7 +238,7 @@ describe('integration mapping caching', () => {
       },
     ]
 
-    cacheByKey({ webhooks: [] })
+    cacheByKey({})
 
     setupIntegrationDbChain(dbRows)
 
@@ -276,7 +268,7 @@ describe('integration hook config', () => {
 
   async function targetsFor(row: Record<string, unknown>) {
     // Key-based mock — sinks resolve concurrently, so Once-order is a race.
-    cacheByKey({ mappings: [row], webhooks: [] })
+    cacheByKey({ mappings: [row] })
     return getHookTargets(makePostCreatedEvent())
   }
 
@@ -319,7 +311,6 @@ describe('integration hook config', () => {
           actionConfig: { channelId: 'ch-1' },
         }),
       ],
-      webhooks: [],
     })
 
     const targets = await getHookTargets(makePostCreatedEvent())
@@ -356,66 +347,57 @@ describe('integration hook config', () => {
 })
 
 // ============================================================================
-// Webhook caching
+// Webhook routing
 // ============================================================================
 
-describe('webhook caching', () => {
-  it('uses cached webhooks when available', async () => {
-    const cachedWebhooks = [
-      {
-        id: 'wh_1',
-        url: 'https://example.com/hook',
-        secret: 'encrypted-secret',
-        events: ['post.created'],
-        boardIds: null,
-        status: 'active',
-      },
-    ]
+describe('webhook routing', () => {
+  it('includes a new webhook even when an earlier lookup finishes after creation', async () => {
+    const hook = {
+      id: 'wh_1',
+      url: 'https://example.com/hook',
+      events: ['post.created'],
+      boardIds: null,
+    }
+    const cache = new Map<string, unknown>([['hooks:integration-mappings', []]])
+    mockCacheGet.mockImplementation(async (key: string) => cache.get(key) ?? null)
+    mockCacheSet.mockImplementation(async (key: string, value: unknown) => {
+      cache.set(key, value)
+    })
 
-    cacheByKey({ mappings: [], webhooks: cachedWebhooks })
+    let active: (typeof hook)[] = []
+    mockFindMany.mockImplementation(async () => {
+      const snapshot = active
+      if (!active.length) {
+        // The create commits and clears the cached list before the old read returns.
+        active = [hook]
+        cache.delete('hooks:webhooks-active')
+      }
+      return snapshot
+    })
 
-    // No DB setup needed for integration mappings since we return empty cache
-    setupIntegrationDbChain([])
-
-    const targets = await getHookTargets(makePostCreatedEvent())
-
-    expect(mockCacheGet).toHaveBeenCalledWith('hooks:webhooks-active')
-    // DB findMany should NOT have been called for webhooks (cache hit)
-    expect(mockFindMany).not.toHaveBeenCalled()
-    const webhookTargets = targets.filter((t) => t.type === 'webhook')
-    expect(webhookTargets).toHaveLength(1)
-    expect(webhookTargets[0].target).toEqual({ url: 'https://example.com/hook' })
+    const first = await getHookTargets(makePostCreatedEvent())
+    expect(first.filter((t) => t.type === 'webhook')).toEqual([])
+    const next = await getHookTargets({ ...makePostCreatedEvent(), id: 'evt-2' })
+    expect(next.filter((t) => t.type === 'webhook')).toMatchObject([
+      { target: { url: hook.url }, config: { webhookId: hook.id } },
+    ])
   })
 
-  it('queries DB and caches on miss', async () => {
-    const dbWebhooks = [
-      {
-        id: 'wh_2',
-        url: 'https://example.com/hook2',
-        secret: 'encrypted-secret-2',
-        events: ['post.created'],
-        boardIds: null,
-        status: 'active',
-      },
-    ]
-
-    cacheByKey({ mappings: [] })
-
-    setupIntegrationDbChain([])
-    mockFindMany.mockResolvedValue(dbWebhooks)
+  it('reads only routing fields even if the old cache still has an empty list', async () => {
+    mockCacheGet.mockResolvedValue([])
+    mockFindMany.mockResolvedValue([
+      { id: 'wh_2', url: 'https://example.com/hook2', events: ['post.created'], boardIds: null },
+    ])
 
     const targets = await getHookTargets(makePostCreatedEvent())
-
-    // DB was queried
-    expect(mockFindMany).toHaveBeenCalled()
-    // Result was cached
-    expect(mockCacheSet).toHaveBeenCalledWith('hooks:webhooks-active', dbWebhooks, 300)
-    const webhookTargets = targets.filter((t) => t.type === 'webhook')
-    expect(webhookTargets).toHaveLength(1)
+    expect(mockFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ columns: { id: true, url: true, events: true, boardIds: true } })
+    )
+    expect(targets.filter((t) => t.type === 'webhook')).toHaveLength(1)
   })
 
-  it('filters cached webhooks by event type', async () => {
-    const cachedWebhooks = [
+  it('filters active webhooks by event type', async () => {
+    const activeWebhooks = [
       {
         id: 'wh_1',
         url: 'https://example.com/hook',
@@ -434,7 +416,8 @@ describe('webhook caching', () => {
       },
     ]
 
-    cacheByKey({ mappings: [], webhooks: cachedWebhooks })
+    cacheByKey({ mappings: [] })
+    mockFindMany.mockResolvedValue(activeWebhooks)
 
     setupIntegrationDbChain([])
 
@@ -446,8 +429,8 @@ describe('webhook caching', () => {
     expect(webhookTargets[0].target).toEqual({ url: 'https://example.com/hook' })
   })
 
-  it('filters cached webhooks by board', async () => {
-    const cachedWebhooks = [
+  it('filters active webhooks by board', async () => {
+    const activeWebhooks = [
       {
         id: 'wh_1',
         url: 'https://example.com/hook',
@@ -466,7 +449,8 @@ describe('webhook caching', () => {
       },
     ]
 
-    cacheByKey({ mappings: [], webhooks: cachedWebhooks })
+    cacheByKey({ mappings: [] })
+    mockFindMany.mockResolvedValue(activeWebhooks)
 
     setupIntegrationDbChain([])
 

@@ -1,0 +1,228 @@
+import {
+  evaluateCondition,
+  type ConditionContext,
+} from '@/lib/shared/workflows/condition.evaluator'
+import { walkWorkflow, type WorkflowGraph, type WorkflowVisit } from '@/lib/shared/workflows/graph'
+import {
+  CONDITION_FIELD_META,
+  findStepById,
+  isConditionField,
+  MESSAGE_CARRYING_TRIGGER_TYPES,
+  stepPaths,
+  treeToGraph,
+  pathNeedsSetup,
+  conditionNeedsSetup,
+  type ConditionField,
+  type GraphCondition,
+  type TreeStep,
+  type WorkflowTree,
+} from '../workflow-graph'
+import type { TriggerSettingsDraft } from './use-workflow-builder'
+
+export type Example = Partial<Record<ConditionField, string>>
+export type Target = { id: string; key: string }
+export type SampleResult = {
+  trace: WorkflowVisit[]
+  status: 'filtered' | 'incomplete' | 'waiting' | 'completed' | 'halted'
+  missed?: boolean
+  filter?: GraphCondition | 'channels' | 'sendWindow'
+}
+
+function conditions(
+  condition: GraphCondition,
+  visit: (field: ConditionField, value: unknown) => void
+) {
+  if ('field' in condition) {
+    if (isConditionField(condition.field))
+      visit(
+        condition.field,
+        condition.op === 'eq' || condition.op === 'contains' ? condition.value : undefined
+      )
+    return
+  }
+  for (const child of [...(condition.all ?? []), ...(condition.any ?? [])]) conditions(child, visit)
+}
+
+/** Show only inputs used by this workflow. A path pre-fills straightforward
+ * equalities, never forces a match past an earlier rule or a trigger filter. */
+export function initialSample(
+  tree: WorkflowTree,
+  settings: TriggerSettingsDraft,
+  target?: Target,
+  triggerType = 'conversation.created'
+): Example {
+  const sample: Example = { 'conversation.channel': settings.channels[0] ?? 'email' }
+  function include(c: GraphCondition) {
+    conditions(c, (field) => {
+      sample[field] ??= ''
+    })
+  }
+  function seed(c: GraphCondition) {
+    if (conditionNeedsSetup(c)) return
+    conditions(c, (field, value) => {
+      if (typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string')
+        sample[field] = String(value)
+    })
+  }
+  if (settings.audience) {
+    include(settings.audience as GraphCondition)
+    seed(settings.audience as GraphCondition)
+  }
+  const scan = (steps: TreeStep[]) => {
+    for (const step of steps) {
+      if (step.kind === 'condition') include(step.condition)
+      if (step.kind === 'branch') step.paths.forEach((p) => include(p.condition))
+      stepPaths(step)?.forEach((path) => scan(path.steps))
+    }
+  }
+  scan(tree.steps)
+  if (settings.sendWindow) sample.office_hours ??= ''
+  if (sample['conversation.status'] === '') sample['conversation.status'] = 'open'
+  if (sample['conversation.priority'] === '') sample['conversation.priority'] = 'medium'
+  if (sample.office_hours === '')
+    sample.office_hours = settings.sendWindow === 'outside_office_hours' ? 'false' : 'true'
+  if (target) {
+    const found = findStepById(tree, target.id)
+    const hops = [...(found?.location.path ?? []), { branchId: target.id, pathKey: target.key }]
+    for (const hop of hops) {
+      const step = findStepById(tree, hop.branchId)?.step
+      if (step?.kind !== 'branch') continue
+      const index = step.paths.findIndex((p) => p.key === hop.pathKey)
+      const path = step.paths[index]
+      if (!path) continue
+      if (!path.otherwise) {
+        seed(path.condition)
+        continue
+      }
+      // Try real choices, never skip earlier paths in the evaluator. If the
+      // fallback is unreachable the receipt will show which rule won.
+      const earlier = step.paths.slice(0, index)
+      const reachesFallback = (example: Example) => {
+        const ctx = sampleContext(triggerType, example)
+        return (
+          !failedFilter(settings, ctx) && earlier.every((p) => !evaluateCondition(p.condition, ctx))
+        )
+      }
+      if (reachesFallback(sample)) continue
+      const fields = new Set<ConditionField>()
+      for (const p of earlier) conditions(p.condition, (field) => fields.add(field))
+      for (const field of fields) {
+        const meta = CONDITION_FIELD_META[field]
+        const options =
+          meta?.kind === 'boolean'
+            ? ['true', 'false']
+            : (meta?.options?.map((o) => o.value) ?? [''])
+        const choice = options.find((value) => reachesFallback({ ...sample, [field]: value }))
+        if (choice !== undefined) {
+          sample[field] = choice
+          break
+        }
+      }
+    }
+  }
+  return sample
+}
+
+const list = (text = '') =>
+  text
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+
+export function sampleContext(triggerType: string, values: Example): ConditionContext {
+  const attrs = (prefix: string) =>
+    Object.fromEntries(
+      Object.entries(values)
+        .filter(([key, value]) => key.startsWith(prefix) && value !== '')
+        .map(([key, value]) => [
+          key.slice(prefix.length),
+          value === 'true' || value === 'false' ? value === 'true' : value,
+        ])
+    )
+  const carriesMessage = (MESSAGE_CARRYING_TRIGGER_TYPES as readonly string[]).includes(triggerType)
+  return {
+    conversation: {
+      channel: values['conversation.channel'] ?? 'email',
+      status: values['conversation.status'] || 'open',
+      priority: values['conversation.priority'] || 'medium',
+      tagIds: list(values['conversation.tags']),
+      waitingMinutes: values['conversation.waiting_minutes']
+        ? Number(values['conversation.waiting_minutes'])
+        : null,
+      assignedTeamId: values['conversation.team'] || null,
+      attributes: attrs('conversation.attr.'),
+    },
+    person: {
+      email: values['person.email'] || null,
+      country: values['person.country'] || null,
+      locale: values['person.locale'] || null,
+      plan: values['person.plan'] || null,
+      segmentIds: list(values['person.segments']),
+      attributes: attrs('person.attr.'),
+    },
+    company: { attributes: attrs('company.attr.') },
+    ticket: { typeId: values['ticket.type'] || null },
+    officeHours: values.office_hours !== 'false',
+    csatRating: values['csat.rating'] ? Number(values['csat.rating']) : null,
+    message: carriesMessage
+      ? {
+          body: values['message.body'] ?? '',
+          senderType: values['message.sender'] === 'agent' ? 'agent' : 'visitor',
+        }
+      : null,
+  }
+}
+
+function failedFilter(
+  settings: TriggerSettingsDraft,
+  ctx: ConditionContext
+): SampleResult['filter'] {
+  if (settings.channels.length && !settings.channels.includes(ctx.conversation.channel))
+    return 'channels'
+  if (
+    (settings.sendWindow === 'inside_office_hours' && !ctx.officeHours) ||
+    (settings.sendWindow === 'outside_office_hours' && ctx.officeHours)
+  )
+    return 'sendWindow'
+  const audience = settings.audience as GraphCondition | undefined
+  if (audience && !evaluateCondition(audience, ctx)) {
+    // An AND group fails on its first false term. An OR group fails as a whole.
+    return ('all' in audience && audience.all?.find((c) => !evaluateCondition(c, ctx))) || audience
+  }
+}
+
+/** Runs the same pure planner as the dispatcher against a made-up first
+ * event. Never calls the executor, acquires locks or creates a run. */
+export function runSample(
+  tree: WorkflowTree,
+  settings: TriggerSettingsDraft,
+  ctx: ConditionContext,
+  issues: ReadonlyMap<string, unknown>,
+  target?: Target
+): SampleResult {
+  if (issues.has('trigger-audience') || !tree.steps.length)
+    return { trace: [], status: 'incomplete' }
+  const filter = failedFilter(settings, ctx)
+  if (filter) return { trace: [], status: 'filtered', filter }
+  const trace: WorkflowVisit[] = []
+  // Client graph ids are plain strings. The walker never opens database entities.
+  const result = walkWorkflow(treeToGraph(tree) as WorkflowGraph, ctx, undefined, trace)
+  for (const [index, visit] of trace.entries()) {
+    if (!issues.has(visit.nodeId)) continue
+    const step = findStepById(tree, visit.nodeId)?.step
+    if (step?.kind === 'branch') {
+      const matched = step.paths.findIndex((p) => p.key === visit.branchKey)
+      const incomplete = step.paths.findIndex(pathNeedsSetup)
+      if (matched !== -1 && incomplete > matched) continue
+      // The planner assumes an empty condition is true. Stop before
+      // claiming a match when an unfinished earlier rule can change it.
+      return { trace: [...trace.slice(0, index), { nodeId: visit.nodeId }], status: 'incomplete' }
+    }
+    return { trace: trace.slice(0, index + 1), status: 'incomplete' }
+  }
+  return {
+    trace,
+    status: result.status,
+    missed: !!target && !trace.some((v) => v.nodeId === target.id && v.branchKey === target.key),
+  }
+}

@@ -28,6 +28,7 @@ import {
 import { bellsFor, mentionDoc } from '../../support/access-bells'
 import { callServerFn, personApi } from '../../support/server-fns'
 import { openStream } from '../../support/streams'
+import { threadMessages } from '../../support/inbox'
 import { createTeam } from '../../support/teammates'
 import { createSupportApiKey } from '../../utils/db-helpers'
 import type { Page } from '@playwright/test'
@@ -314,14 +315,14 @@ test.describe('opening by id', () => {
         content: `${marker} live note`,
       })
       expect(note.ok, note.error).toBe(true)
-      await expect(scoped.getByText(`${marker} live note`)).toBeVisible({ timeout: 10_000 })
+      await expect(threadMessages(scoped, `${marker} live note`)).toBeVisible({ timeout: 10_000 })
 
       // The reply claims it.
       const composer = scoped.locator('.ProseMirror[contenteditable="true"]')
       await composer.click()
       await composer.fill(`${marker} scoped reply`)
       await scoped.getByRole('button', { name: 'Send reply' }).click()
-      await expect(scoped.getByText(`${marker} scoped reply`).first()).toBeVisible({
+      await expect(threadMessages(scoped, `${marker} scoped reply`)).toBeVisible({
         timeout: 10_000,
       })
       await expect

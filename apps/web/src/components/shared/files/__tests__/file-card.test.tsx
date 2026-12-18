@@ -14,11 +14,11 @@ import {
 import type { ConversationAttachment } from '@/lib/shared/conversation/types'
 import { downloadUrl } from '../download-url'
 
-const intl = createIntl({ locale: 'en-US', messages: {} })
+const intl = createIntl({ locale: 'en', messages: {} })
 
 function render(node: React.ReactNode) {
   return rtlRender(
-    <IntlProvider locale="en-US" messages={{}}>
+    <IntlProvider locale="en" messages={{}}>
       {node}
     </IntlProvider>
   )

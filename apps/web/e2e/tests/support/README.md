@@ -42,6 +42,54 @@ The app server never reads the repo-root `.env`, so a local run cannot send
 real mail or spend AI credit. Its log is `e2e/.auth/support/app.log`. A
 running server is never reused unless you set `PLAYWRIGHT_REUSE_SERVER=1`.
 
+## Workflow recovery
+
+After the build and database steps above, run the recovery suite by itself
+from `apps/web`. Use a disposable loopback database with a `test` or `e2e`
+segment in its name. Stop other local app processes that use that database.
+
+```sh
+bun run test:e2e:workflows
+```
+
+The single Playwright worker owns the production app. It applies the
+isolated widget settings so an AI agent left on by a previous test cannot
+answer these messages. Teardown restores the previous settings. The worker
+sends real widget messages, kills only the process it launched, then starts
+a fresh process against the same Postgres database.
+
+The status cases create a service and an incident through the app, with
+subscriber notifications off. They check the public timeline after a lost
+acknowledgement and after a crash between two independent workflows.
+Only the original workflows can add an update when the job is retried.
+
+The tests advance their own timer and lease deadlines in SQL. Database row
+and table locks let a test stop the worker during a workflow lookup, while
+claiming a wait or between an action and its acknowledgement. The tests
+check the blocked query instead of sleeping for a fixed time.
+
+Checks cover graph snapshots, replies and branches, concurrent deliveries,
+lost timers, expired leases, pauses, and recovery after a partial action.
+Paths that loop back across waits must stop without sending a second
+receipt or asking an answered question again, even after a restart.
+The dispatch cases also replay a job after its worker has committed the
+effects. They reconstruct a lost acknowledgement while the app is stopped
+and kill the app during a separate set of in-flight dispatches. A retry can
+start a missing background rule without re-sending the customer's receipt.
+Once a reply may have committed, a failed run is interrupted to avoid a
+second reply.
+
+Webhook cases send a booking request to the local HTTPS sink. The sink can
+return success, return an error, or keep the connection open while the app
+is killed. After restart, the tests count received requests and check what
+the visitor actually saw. A failed or uncertain booking gets no confirmation.
+These cases exercise app crashes with Postgres still running.
+
+GitHub Actions runs `*.recovery.ts` in `support-isolated` before the other
+isolated specs. The normal support and serial projects pick up `*.spec.ts`
+and never share an app process with recovery. Check `e2e/.auth/support/app.log`
+and the failure trace when a run fails.
+
 ## Writing a test
 
 ```ts

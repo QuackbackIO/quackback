@@ -9,7 +9,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
-import { AgentMessageBubble, VisitorMessageBubble } from '../message-bubble'
+import { AgentMessageBubble } from '../message-bubble'
+import { VisitorMessageBubble } from '../visitor-message-bubble'
 import de from '@/locales/de.json'
 import { canDeleteAgentMessage, canEditAgentMessage } from '../message-edit'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
@@ -508,7 +509,7 @@ describe('AgentMessageBubble — note attachments', () => {
 
   it("gives an internal note's attachments the note's amber border treatment", () => {
     render(
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <AgentMessageBubble
           message={baseMessage({
             senderType: 'agent',
@@ -524,7 +525,7 @@ describe('AgentMessageBubble — note attachments', () => {
 
   it("leaves a regular reply's attachments without the amber treatment", () => {
     render(
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <AgentMessageBubble
           message={baseMessage({
             senderType: 'agent',
@@ -542,7 +543,7 @@ describe('AgentMessageBubble — note attachments', () => {
 describe('AgentMessageBubble — via API mark', () => {
   function renderAgentMessage(author: AgentConversationMessageDTO['author']) {
     render(
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <AgentMessageBubble
           message={baseMessage({ senderType: 'agent', content: 'Your order shipped.', author })}
         />

@@ -12,6 +12,7 @@
  * never touches status: a live/paused/draft workflow stays exactly as it
  * was before the restore.
  */
+import type { WorkflowDTO } from '@/lib/server/functions/workflows'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useIntl } from 'react-intl'
@@ -80,9 +81,13 @@ export function VersionHistorySheet({
   workflowId,
   open,
   onOpenChange,
+  onRestore,
+  revision,
   dirty,
 }: {
   workflowId: string
+  onRestore?: (workflow: WorkflowDTO) => void
+  revision?: Pick<WorkflowDTO, 'status' | 'updatedAt'>
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Disables Restore while the builder has unsaved changes — restoring
@@ -110,8 +115,9 @@ export function VersionHistorySheet({
 
   const restoreMutation = useMutation({
     mutationFn: (versionId: string) =>
-      restoreWorkflowVersionFn({ data: { workflowId, versionId } }),
-    onSuccess: () => {
+      restoreWorkflowVersionFn({ data: { workflowId, versionId, revision } }),
+    onSuccess: (row) => {
+      onRestore?.(row)
       queryClient.invalidateQueries({ queryKey: workflowKeys.detail(workflowId) })
       queryClient.invalidateQueries({ queryKey: workflowKeys.versions(workflowId) })
       queryClient.invalidateQueries({ queryKey: workflowKeys.all() })
