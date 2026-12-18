@@ -220,6 +220,9 @@ export function FeedbackHeaderAnimated({
   // editor writes them: a closing one is still on screen while it animates
   // out, and the next one opens empty.
   const detailsRef = useRef<EditorDocument | null>(null)
+  // Reopening during the exit animation can reuse the closing editor.
+  // Start a new document after a cancel or a successful post.
+  const [draftId, setDraftId] = useState(0)
   const expandedRef = useRef(expanded)
   expandedRef.current = expanded
   const handleContentChange = useCallback((document: EditorDocument) => {
@@ -394,6 +397,7 @@ export function FeedbackHeaderAnimated({
     setSelectedBoardId(defaultBoardId || '')
     title.set('')
     detailsRef.current = null
+    setDraftId((id) => id + 1)
     attemptId.current = undefined
     setCustomFieldValues({})
     setError('')
@@ -510,6 +514,7 @@ export function FeedbackHeaderAnimated({
               <Suspense fallback={<RichTextEditorPlaceholder minHeight="150px" />}>
                 <LazyRichTextEditor
                   value=""
+                  key={draftId}
                   onDocumentChange={handleContentChange}
                   placeholder={intl.formatMessage({
                     id: 'portal.feedback.header.detailsPlaceholder',
