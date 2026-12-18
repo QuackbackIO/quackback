@@ -178,6 +178,7 @@ export function PostContentSection({
   const [editMarkdown, setEditMarkdown] = useState(post.content ?? '')
   // The post's files, edited with its words.
   const attach = useAttachFiles(post.attachments)
+  const [mediaPending, setMediaPending] = useState(false)
   const { reset: resetAttach, setRefusal: setAttachRefusal } = attach
 
   useEffect(() => {
@@ -201,7 +202,7 @@ export function PostContentSection({
   }, [])
 
   function handleSave(): void {
-    if (!editTitle.trim() || !onEditSave || attach.holdSubmit) return
+    if (!editTitle.trim() || !onEditSave || attach.holdSubmit || mediaPending) return
 
     onEditSave({
       title: editTitle.trim(),
@@ -270,6 +271,7 @@ export function PostContentSection({
               features={editorFeatures}
               onImageUpload={onImageUpload}
               onVideoUpload={onImageUpload}
+              onMediaPendingChange={setMediaPending}
               className="typed-field"
             />
           </Suspense>
@@ -300,7 +302,7 @@ export function PostContentSection({
           <Button
             size="sm"
             onClick={handleSave}
-            disabled={!isValid || !hasChanges || isSaving || attach.holdSubmit}
+            disabled={!isValid || !hasChanges || isSaving || attach.holdSubmit || mediaPending}
           >
             {isSaving ? (
               <FormattedMessage id="portal.postDetail.edit.saving" defaultMessage="Saving..." />
