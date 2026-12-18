@@ -160,6 +160,81 @@ describe('WidgetCommentList — reaction session guard (GH #464)', () => {
     }
   )
 
+  it('shows the saved choice immediately when a cached post is reopened', async () => {
+    session.token = 'anon-existing'
+    const key = widgetQueryKeys.postDetail.byId('post_1', 0)
+    const other = widgetQueryKeys.postDetail.byId('post_1', 1)
+    const root = {
+      ...comment,
+      id: 'pcm_root' as PostCommentId,
+      reactions: [],
+      replies: [{ ...comment, parentId: 'pcm_root' as PostCommentId }],
+    }
+    const page = { comments: [root], commentsNextCursor: 'more', commentsHasMore: true }
+    queryClient.setQueryData(key, page, { updatedAt: 12345 })
+    queryClient.setQueryData(other, page)
+    function cachedThread() {
+      const saved = queryClient.getQueryData<typeof page>(key)
+      return render(
+        <WidgetCommentList
+          postId="post_1"
+          comments={saved?.comments ?? []}
+          pinnedCommentId={null}
+        />,
+        { wrapper }
+      )
+    }
+    const first = cachedThread()
+    fireEvent.click(screen.getByTestId('reaction-badge'))
+    await waitFor(() =>
+      expect(screen.getByTestId('reaction-badge').getAttribute('aria-pressed')).toBe('true')
+    )
+    first.unmount()
+    cachedThread()
+    const reopened = screen.getByTestId('reaction-badge')
+    expect(reopened.textContent).toContain('2')
+    expect(reopened.getAttribute('aria-pressed')).toBe('true')
+    expect(queryClient.getQueryState(key)?.dataUpdatedAt).toBe(12345)
+    expect(queryClient.getQueryData(key)).toMatchObject({
+      commentsNextCursor: 'more',
+      commentsHasMore: true,
+    })
+    expect(queryClient.getQueryData(other)).toEqual(page)
+    expect(addReactionFn).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['invalidated', 'refreshing'])(
+    'preserves a %s discussion until it refreshes',
+    async (state) => {
+      session.token = 'anon-existing'
+      const key = widgetQueryKeys.postDetail.byId('post_1', 0)
+      const page = { comments: [comment] }
+      queryClient.setQueryData(key, page)
+      const pending = Promise.withResolvers<typeof page>()
+      if (state === 'invalidated') {
+        await queryClient.invalidateQueries({ queryKey: key })
+      }
+      const refresh =
+        state === 'refreshing'
+          ? queryClient.fetchQuery({ queryKey: key, queryFn: () => pending.promise })
+          : undefined
+      try {
+        render(<WidgetCommentList postId="post_1" comments={[comment]} pinnedCommentId={null} />, {
+          wrapper,
+        })
+        fireEvent.click(screen.getByTestId('reaction-badge'))
+        await waitFor(() =>
+          expect(screen.getByTestId('reaction-badge').getAttribute('aria-pressed')).toBe('true')
+        )
+        expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+        expect(queryClient.getQueryData(key)).toEqual(page)
+      } finally {
+        pending.resolve(page)
+        await refresh
+      }
+    }
+  )
+
   it('does not refetch when the current visitor has no pending detail read', async () => {
     session.token = 'anon-existing'
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
