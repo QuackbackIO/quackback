@@ -511,6 +511,7 @@ function WidgetCommentItem({
                 depth={depth + 1}
                 canComment={canComment}
                 onSubmitComment={onSubmitComment}
+                onImageUpload={onImageUpload}
               />
             ))}
           </div>
