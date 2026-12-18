@@ -431,15 +431,21 @@ function createSubmitOnEnter(onSubmit: () => void) {
 // MentionExtension constructs an anonymous key per instance and isn't reachable
 // from here. Non-object states are skipped — those are unrelated plugins.
 /**
- * Stop Enter (and Shift+Enter) bubbling out of the editor so a parent <form>
- * cannot treat it as implicit submit. Cmd/Ctrl+Enter is left alone — comment
- * composers listen for that chord in capture on the wrapper. Returns false so
- * TipTap keymaps still insert the break / split the block / send (onSubmit).
+ * Plain Enter stays in the editor for newlines or chat send. If the parent
+ * submits on Cmd/Ctrl+Enter, let the event bubble but handle it here before
+ * TipTap's Mod-Enter binding replaces the selection with a hard break.
  */
-export function stopEnterFromReachingParentForm(event: KeyboardEvent): boolean {
-  if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey) {
-    event.stopPropagation()
+export function stopEnterFromReachingParentForm(
+  event: KeyboardEvent,
+  parentHandlesModEnter = false
+): boolean {
+  if (event.key !== 'Enter') return false
+  if (event.metaKey || event.ctrlKey) {
+    if (!parentHandlesModEnter) return false
+    event.preventDefault()
+    return true
   }
+  event.stopPropagation()
   return false
 }
 
@@ -1501,6 +1507,8 @@ interface RichTextEditorProps {
    */
   onDocumentChange?: (document: EditorDocument) => void
   placeholder?: string
+  /** Reserve Cmd/Ctrl+Enter for the surrounding form's keydown handler. */
+  parentHandlesModEnter?: boolean
   /** The editor's accessible name; the placeholder is not one. */
   ariaLabel?: string
   className?: string
@@ -1556,6 +1564,7 @@ function RichTextEditorBase({
   value,
   onDocumentChange,
   placeholder: placeholderProp,
+  parentHandlesModEnter,
   ariaLabel,
   className,
   disabled = false,
@@ -1668,7 +1677,7 @@ function RichTextEditorBase({
           : undefined,
       handleDOMEvents: {
         keydown: (_view: import('@tiptap/pm/view').EditorView, event: KeyboardEvent) =>
-          stopEnterFromReachingParentForm(event),
+          stopEnterFromReachingParentForm(event, parentHandlesModEnter),
       },
     }),
 
@@ -1682,6 +1691,7 @@ function RichTextEditorBase({
       borderless,
       minHeight,
       intl,
+      parentHandlesModEnter,
       ariaLabel,
       lang,
       dir,

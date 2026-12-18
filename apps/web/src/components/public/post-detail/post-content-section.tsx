@@ -258,6 +258,7 @@ export function PostContentSection({
               read-view bundle. Only mounts here inside the isEditing branch. */}
           <Suspense fallback={<EditorPlaceholder />}>
             <LazyRichTextEditor
+              parentHandlesModEnter
               value={editContentJson || ''}
               onDocumentChange={handleContentChange}
               placeholder={intl.formatMessage({
