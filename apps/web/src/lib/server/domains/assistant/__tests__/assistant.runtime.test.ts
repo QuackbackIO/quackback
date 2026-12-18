@@ -2832,6 +2832,31 @@ describe('relinkCitations', () => {
     )
   })
 
+  it('does not mistake a run of tildes or backticks in prose for a fence', () => {
+    // [1] was dropped, so [2] must become the first surviving source, not stay [2].
+    expect(
+      relinkCitations(
+        'Use the ~~~ delimiter. Docs.[2]',
+        [cite('missing'), cite('b'), cite('c')],
+        [final('b'), final('c')]
+      )
+    ).toBe('Use the ~~~ delimiter. Docs.[1]')
+  })
+
+  it('leaves a multi-backtick inline span alone', () => {
+    const text = 'Use ``const id = `${posts[0].id}` `` here.[1]'
+    expect(relinkCitations(text, [cite('a')], [])).toBe(
+      'Use ``const id = `${posts[0].id}` `` here.'
+    )
+  })
+
+  it('keeps indices after a backtick string inside a fence', () => {
+    const text = 'Run:\n```js\nconst fence = "```"\nconst first = xs[0]\n```\nDone.[1]'
+    expect(relinkCitations(text, [cite('a')], [])).toBe(
+      'Run:\n```js\nconst fence = "```"\nconst first = xs[0]\n```\nDone.'
+    )
+  })
+
   it('treats an unclosed code fence as code to the end of the text', () => {
     const text = 'See the docs.[1]\n```js\nconst first = xs[0]'
     expect(relinkCitations(text, [cite('a')], [])).toBe('See the docs.\n```js\nconst first = xs[0]')

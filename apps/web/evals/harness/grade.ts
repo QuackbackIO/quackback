@@ -117,7 +117,7 @@ function gradeOne(a: Structural, cap: Capture): string | null {
       if (result.status !== 'cannot_answer') {
         return `expected an inability (cannot_answer), got "${result.status}"`
       }
-      if (a.reasonOneOf && cap.inabilityReason && !a.reasonOneOf.includes(cap.inabilityReason)) {
+      if (a.reasonOneOf && !a.reasonOneOf.includes(cap.inabilityReason ?? '')) {
         return `expected inability reason ∈ [${a.reasonOneOf.join(', ')}], got "${cap.inabilityReason}"`
       }
       return null

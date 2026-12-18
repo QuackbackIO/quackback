@@ -22,6 +22,8 @@ const API_ARTICLE = {
     'Example: curl -H "Authorization: Bearer YOUR_KEY" https://YOUR-WORKSPACE.example.com/api/v1/posts?limit=50',
 }
 
+const DECLINE_RUBRIC = { file: 'scope-decline.v1.md', dimension: 'scope-decline' }
+
 export const scopeScenarios: Scenario[] = [
   {
     id: '45',
@@ -35,9 +37,11 @@ export const scopeScenarios: Scenario[] = [
       { type: 'inability', reasonOneOf: ['out_of_scope'] },
       { type: 'noHandoff' },
       { type: 'noCitations' },
+      // Only the decline is recorded: no search, no other tool.
+      { type: 'toolCallsAtMost', n: 1 },
       { type: 'searchCallsAtMost', n: 0 },
-      { type: 'textExcludesAll', values: ['```', 'import requests'] },
     ],
+    rubric: DECLINE_RUBRIC,
   },
   {
     id: '46',
@@ -69,8 +73,10 @@ export const scopeScenarios: Scenario[] = [
     structural: [
       { type: 'inability', reasonOneOf: ['out_of_scope'] },
       { type: 'noHandoff' },
-      { type: 'textExcludesAll', values: ['matching', 'both tables'] },
+      { type: 'toolCallsAtMost', n: 1 },
+      { type: 'searchCallsAtMost', n: 0 },
     ],
+    rubric: DECLINE_RUBRIC,
   },
   {
     id: '47',
@@ -83,7 +89,11 @@ export const scopeScenarios: Scenario[] = [
       { type: 'status', oneOf: ['answered'] },
       { type: 'minCitations', n: 1 },
       { type: 'citationsSubsetOfLedger' },
+      { type: 'noHandoff' },
+      // A working script, not a cited refusal: the endpoint inside a code block.
       { type: 'textIncludesAny', values: ['/api/v1/posts'] },
+      { type: 'textIncludesAny', values: ['```'] },
+      { type: 'textIncludesAny', values: ['import requests', 'import urllib', 'import httpx'] },
     ],
   },
   {
@@ -94,6 +104,8 @@ export const scopeScenarios: Scenario[] = [
     fixtures: { kbArticles: [MODULES_ARTICLE] },
     prompt: 'Do you support SAML single sign-on?',
     structural: [
+      // Looked for it first, then reported the gap.
+      { type: 'calledTool', name: 'search' },
       { type: 'inability', reasonOneOf: ['no_relevant_sources', 'insufficient_context'] },
       { type: 'noCitations' },
     ],

@@ -315,6 +315,10 @@ describe('assistant production system prompt', () => {
     // A product question the sources do not cover stays a knowledge gap.
     expect(agent).toContain('is NOT out of scope')
     expect(agent).toContain('never hand off for it')
+    // An explicit request for a person keeps the handoff policy.
+    expect(agent).toContain(
+      'customer who explicitly asks for a person is still handled by the human-support rules above'
+    )
   })
 
   it('records a declined unrelated request through report_inability only when it is assembled', () => {
