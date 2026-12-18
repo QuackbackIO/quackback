@@ -4,7 +4,7 @@ import de from '@/locales/de.json'
 import ru from '@/locales/ru.json'
 import { needsSetupBadgeText, workflowStepSummary } from '../workflows-manager'
 import { humanizeRunEventKind } from '../workflow-runs-sheet'
-import { assignmentGraph, TEMPLATE_CHIP_MESSAGES } from '../workflow-templates'
+import { assignmentGraph, WORKFLOW_TEMPLATES } from '../workflow-templates'
 import { AUTHORABLE_TRIGGER_MESSAGES, pathLabel, triggerLabel } from '../workflow-graph'
 import { AUTHORABLE_TRIGGER_TYPES } from '@/lib/shared/workflow-trigger-types'
 
@@ -57,11 +57,16 @@ describe('the workflows list in the page language', () => {
     )
   })
 
-  it("words a template chip's count with the language's plural", () => {
-    expect(german.formatMessage(TEMPLATE_CHIP_MESSAGES.teams, { count: 1 })).toBe(
-      '1 Team auszuwählen'
-    )
-    expect(russian.formatMessage(TEMPLATE_CHIP_MESSAGES.tags, { count: 5 })).toBe('Выбрать 5 тегов')
+  it('explains each template in the page language before creating a draft', () => {
+    for (const template of WORKFLOW_TEMPLATES) {
+      const { when, then, setup } = template.preview
+      for (const message of [when, then, setup]) {
+        if (!message) continue
+        for (const intl of [german, russian]) {
+          expect(intl.formatMessage(message), message.id).not.toBe(message.defaultMessage)
+        }
+      }
+    }
   })
 
   it('names every trigger a saved workflow may carry, page visits included', () => {

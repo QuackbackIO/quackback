@@ -510,15 +510,29 @@ test(
     }).toPass({ timeout: 30_000 })
     await admin.getByRole('menuitem', { name: 'Create from template' }).click()
     await expect(gallery).toBeVisible()
-    await gallery.getByRole('button', { name: /^Customer facing/ }).click()
-    await gallery.getByRole('button', { name: /Front-door triage bot/ }).click()
+    await gallery.getByRole('button', { name: 'Messages', exact: true }).click()
+    await gallery.getByRole('searchbox').fill('bug')
+    const card = gallery.getByRole('button', { name: /Offer a menu in chat/ })
+    await expect(gallery.getByRole('button', { name: 'Report a bug' })).toHaveCount(0)
+    await card.click()
+    const preview = admin.getByRole('dialog', { name: 'Offer a menu in chat' })
+    await preview.getByRole('button', { name: 'Report a bug' }).click()
+    await expect(preview.getByRole('status').getByText(/^Create a ticket/)).toBeVisible()
+    await preview.getByRole('button', { name: 'Billing', exact: true }).click()
+    await expect(preview.getByRole('status').getByText(/^Create a ticket/)).toBeHidden()
+    await expect(preview.getByRole('status').getByText(/^Assign a team/)).toBeVisible()
+    await admin.keyboard.press('Escape')
+    await expect(card).toBeFocused()
+    await expect(gallery.getByRole('searchbox')).toHaveValue('bug')
+    await card.press('Enter')
+    await preview.getByRole('button', { name: 'Create draft' }).click()
     await expect(admin).toHaveURL(/\/admin\/settings\/workflows\/workflow_[a-z0-9]+$/, {
       timeout: 15_000,
     })
     const id = admin.url().split('/').pop()!
     try {
       await expect(admin.getByRole('textbox', { name: 'Workflow name' })).toHaveValue(
-        'Front-door triage bot',
+        'Offer a menu in chat',
         { timeout: 15_000 }
       )
       const canvas = admin.getByRole('region', { name: 'Workflow canvas' })

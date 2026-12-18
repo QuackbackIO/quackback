@@ -3,6 +3,7 @@
  * trigger the manager can label. Refs must be sentinels, never bare literals.
  */
 import { describe, it, expect } from 'vitest'
+import { createIntl } from 'react-intl'
 import {
   workflowGraphSchema,
   classRestrictedNodeIssue,
@@ -18,10 +19,8 @@ import {
 import {
   WORKFLOW_TEMPLATES,
   assertTemplateRefsAreSentinels,
-  templateGalleryChips,
-  TEMPLATE_CHIP_MESSAGES,
-  templateNeedsInboxAi,
-  templateNeedsQuinn,
+  usesAiAgent,
+  findWorkflowTemplates,
   workflowTemplatesByCategory,
 } from '../workflow-templates'
 
@@ -75,14 +74,15 @@ describe('WORKFLOW_TEMPLATES', () => {
     }
   })
 
-  it('filters templates by category', () => {
-    const popular = workflowTemplatesByCategory('popular')
-    expect(popular.map((t) => t.id)).toEqual([
-      'front-door-triage-bot',
-      'route-by-issue-type',
-      'after-hours-front-door',
-      'rescue-approaching-breaches',
-      'handoff-triage',
+  it('includes customer messages even when the workflow runs in the background', () => {
+    const withMessages = WORKFLOW_TEMPLATES.filter((t) =>
+      t.payload.graph.nodes.some((n) => n.type === 'message' || n.type === 'request_csat')
+    )
+    expect(workflowTemplatesByCategory('messages')).toEqual(withMessages)
+    expect(workflowTemplatesByCategory('follow_up').map((t) => t.id)).toEqual([
+      'auto-close-idle',
+      'post-resolution-follow-up',
+      'close-the-loop-ticket',
     ])
   })
 
@@ -182,7 +182,7 @@ describe('conversational and new primitives', () => {
 
   it('front-door-triage-bot converts the bug path to a ticket', () => {
     const t = byId('front-door-triage-bot')
-    expect(t.categories).toEqual(expect.arrayContaining(['popular', 'customer_facing']))
+    expect(t.categories).toEqual(expect.arrayContaining(['routing', 'messages']))
     expect(t.payload.class).toBe('customer_facing')
     const convert = t.payload.graph.nodes.find(
       (n) => n.type === 'action' && n.action.type === 'convert_to_ticket'
@@ -195,7 +195,7 @@ describe('conversational and new primitives', () => {
 
   it('ai-first-support hands the turn to Quinn with an honest escalation path', () => {
     const t = byId('ai-first-support')
-    expect(t.categories).toContain('customer_facing')
+    expect(t.categories).toContain('messages')
     const kinds = t.payload.graph.nodes.map((n) => n.type)
     expect(kinds).toContain('let_assistant_answer')
     expect(kinds).toContain('request_csat')
@@ -275,33 +275,70 @@ describe('vip-concierge-lane', () => {
   it('is customer_facing on conversation.created', () => {
     expect(t().payload.class).toBe('customer_facing')
     expect(t().payload.triggerType).toBe('conversation.created')
-    expect(t().categories).toContain('customer_facing')
+    expect(t().categories).toContain('messages')
   })
 
   it('ships an audience condition gating on company.attr.plan', () => {
     const audience = t().payload.triggerSettings?.audience as
       { field: string; op: string; value?: unknown } | undefined
     expect(audience).toEqual({ field: 'company.attr.plan', op: 'eq', value: 'enterprise' })
-    expect(String(t().benefit.defaultMessage).toLowerCase()).toContain('adjust')
+    expect(t().preview.when.defaultMessage).toContain('enterprise')
+    expect(t().preview.setup?.defaultMessage).toContain('company plan')
   })
 })
 
-describe('templateGalleryChips', () => {
-  it('hides the Quinn prereq when the workspace already has it', () => {
-    const front = WORKFLOW_TEMPLATES.find((t) => t.id === 'front-door-triage-bot')!
-    expect(templateNeedsQuinn(front)).toBe(true)
-    const off = templateGalleryChips(front, { quinnOn: false })
-    expect(off.some((c) => c.label.defaultMessage === 'Needs AI agent on')).toBe(true)
-    const on = templateGalleryChips(front, { quinnOn: true })
-    expect(on.some((c) => c.label.defaultMessage === 'Needs AI agent on')).toBe(false)
+describe('template search', () => {
+  const intl = createIntl({ locale: 'en' })
+  it.each([
+    ['after-hours', 'after-hours-front-door'],
+    ['OUT of office', 'after-hours-front-door'],
+    ['offline', 'after-hours-front-door'],
+    ['report a bug', 'front-door-triage-bot'],
+    ['talk to sales', 'front-door-triage-bot'],
+    ['silent', 'auto-close-idle'],
+    ['mailbox', 'route-by-inbound-address'],
+    ['email routing', 'route-by-inbound-address'],
+    ['support email', 'route-by-inbound-address'],
+    ['rating', 'post-resolution-follow-up'],
+    ['CSAT', 'post-resolution-follow-up'],
+  ])('finds %s without showing setup details', (query, id) => {
+    expect(findWorkflowTemplates(intl, 'all', query).map((t) => t.id)).toContain(id)
   })
 
-  it('marks route-by-issue-type as needing 2 options', () => {
-    const t = WORKFLOW_TEMPLATES.find((tpl) => tpl.id === 'route-by-issue-type')!
-    expect(templateNeedsInboxAi(t)).toBe(true)
-    const chips = templateGalleryChips(t, { quinnOn: true })
-    expect(
-      chips.some((c) => c.label === TEMPLATE_CHIP_MESSAGES.options && c.values?.count === 2)
-    ).toBe(true)
+  it('prefers a matching phrase and respects the current category', () => {
+    expect(findWorkflowTemplates(intl, 'all', 'Received at').map((t) => t.id)).toEqual([
+      'route-by-inbound-address',
+    ])
+    expect(findWorkflowTemplates(intl, 'priority', '  support email ')).toEqual([])
+    expect(findWorkflowTemplates(intl, 'all', '   ')).toEqual(WORKFLOW_TEMPLATES)
+  })
+})
+
+describe('template previews', () => {
+  it.each(WORKFLOW_TEMPLATES)('$id describes the draft and any required setup', (template) => {
+    expect(template.title.defaultMessage).toBe(template.payload.name)
+    expect(template.preview.when.defaultMessage).toBeTruthy()
+    expect(template.preview.then.defaultMessage).toBeTruthy()
+    const tree = graphToTree(template.payload.graph)
+    expect(tree.ok).toBe(true)
+    if (tree.ok && collectStepIssues(tree.value).size > 0)
+      expect(template.preview.setup?.defaultMessage).toBeTruthy()
+  })
+
+  it('identifies both AI replies and handoff triggers', () => {
+    expect(WORKFLOW_TEMPLATES.filter(usesAiAgent).map((t) => t.id)).toEqual([
+      'front-door-triage-bot',
+      'route-by-issue-type',
+      'handoff-triage',
+      'ai-first-support',
+    ])
+  })
+
+  it('does not promise a shipped fix on an arbitrary ticket closure', () => {
+    const ticket = WORKFLOW_TEMPLATES.find((t) => t.id === 'close-the-loop-ticket')!
+    expect(ticket.payload.triggerSettings).toEqual({ ticketStatusCategory: 'closed' })
+    const message = ticket.payload.graph.nodes.find((n) => n.type === 'message')
+    expect(JSON.stringify(message?.body)).toContain('ticket is now closed')
+    expect(JSON.stringify(message?.body)).not.toMatch(/shipped|fixed/i)
   })
 })

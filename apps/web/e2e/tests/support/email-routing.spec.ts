@@ -79,8 +79,9 @@ test(
       await admin.getByRole('menuitem', { name: 'Create from template' }).click()
       await admin
         .getByRole('dialog')
-        .getByRole('button', { name: /^Route by inbound address/ })
+        .getByRole('button', { name: /^Route by email address/ })
         .click()
+      await button('Create draft').click()
       await expect(admin).toHaveURL(/\/workflows\/workflow_[a-z0-9]+$/)
       workflowId = admin.url().split('/').pop()!
       await admin.getByRole('button', { name: /^If Choose an address/ }).click()
@@ -135,7 +136,7 @@ test(
       await expect(rule).toHaveCount(0)
 
       await admin.goto(email)
-      const link = admin.getByRole('link', { name: /Used in Route by inbound address.*Live/ })
+      const link = admin.getByRole('link', { name: /Used in Route by email address.*Live/ })
       await expect(link).toHaveAttribute('href', '/admin/settings/workflows/' + workflowId)
       await expect(
         admin.getByText(docs, { exact: true }).locator('..').getByRole('link')
@@ -146,7 +147,7 @@ test(
       await button('Actions for ' + studio).click()
       await admin.getByRole('menuitem', { name: 'Remove', exact: true }).click()
       const confirm = admin.locator('[role=alertdialog],[role=dialog]').filter({ hasText: studio })
-      await expect(confirm).toContainText('Route by inbound address')
+      await expect(confirm).toContainText('Route by email address')
       await expect(confirm).toContainText('(Live)')
       expect(await confirm.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
       await confirm.getByRole('button', { name: 'Cancel' }).click()

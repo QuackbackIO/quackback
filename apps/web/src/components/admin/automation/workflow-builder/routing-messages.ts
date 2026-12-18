@@ -4,10 +4,10 @@ export const routingMessages = {
   received: { id: 'admin.automation.routing.received', defaultMessage: 'Received at' },
   manage: { id: 'admin.automation.routing.manage', defaultMessage: 'Manage email addresses' },
   choose: { id: 'admin.automation.routing.choose', defaultMessage: 'Choose an address' },
-  template: { id: 'admin.automation.routing.template', defaultMessage: 'Route by inbound address' },
+  template: { id: 'admin.automation.routing.template', defaultMessage: 'Route by email address' },
   benefit: {
     id: 'admin.automation.routing.benefit',
-    defaultMessage: 'Send new email to the right team based on the address the customer wrote to.',
+    defaultMessage: 'Send new emails to a team based on the receiving address.',
   },
   hint: {
     id: 'admin.automation.routing.hint',
