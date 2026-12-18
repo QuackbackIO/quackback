@@ -130,6 +130,7 @@ export function FeedbackHeaderAnimated({
   const ensureAnonSession = useEnsureAnonSession()
   const richMediaEnabled = true
   const attach = useAttachFiles()
+  const [mediaPending, setMediaPending] = useState(false)
   const attemptId = useRef<string | undefined>(undefined)
 
   // Identified users post as themselves; anonymous posting is handled separately.
@@ -230,7 +231,7 @@ export function FeedbackHeaderAnimated({
   }, [])
 
   async function handleSubmit() {
-    if (attach.holdSubmit) return
+    if (attach.holdSubmit || mediaPending) return
     setError('')
     attach.setRefusal(null)
     const typedTitle = title.get()
@@ -530,6 +531,7 @@ export function FeedbackHeaderAnimated({
                   }}
                   onImageUpload={canUploadMedia ? uploadMediaWithSession : undefined}
                   onVideoUpload={canUploadMedia ? uploadMediaWithSession : undefined}
+                  onMediaPendingChange={setMediaPending}
                   // Each paragraph reads in its own direction, like the title.
                   className="typed-field"
                 />
@@ -659,7 +661,7 @@ export function FeedbackHeaderAnimated({
                 <Button
                   size="sm"
                   onClick={handleSubmit}
-                  disabled={createPost.isPending || attach.holdSubmit || !canSubmit}
+                  disabled={createPost.isPending || attach.holdSubmit || mediaPending || !canSubmit}
                   title={
                     !canSubmit
                       ? noAccess
