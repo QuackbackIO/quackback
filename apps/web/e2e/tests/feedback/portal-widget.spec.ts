@@ -6,7 +6,7 @@
  * api journeys run in the shared shards; the browser journeys need the widget
  * switched on (off on a fresh workspace) and run in product-isolated.
  *
- * Journeys: FBP-W-03 FBP-W-05 FBP-W-07 FBP-W-12 FBP-W-13 FBP-W-14 FBP-W-15 FBP-W-16 FBP-W-17 FBP-W-17b FBP-W-17c FBP-W-17d FBP-W-18 FBP-W-18b FBP-W-18c FBP-W-18d FBP-W-18e
+ * Journeys: FBP-W-03 FBP-W-05 FBP-W-07 FBP-W-12 FBP-W-13 FBP-W-14 FBP-W-15 FBP-W-16 FBP-W-17 FBP-W-17b FBP-W-17c FBP-W-17d FBP-W-18 FBP-W-18b FBP-W-18c FBP-W-18d FBP-W-18e FBP-W-18f FBP-W-18g
  */
 import type { FrameLocator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -223,13 +223,18 @@ test.describe('widget feedback', () => {
     }
 
     type WidgetAsset =
-      'widget-post-detail' | 'widget-home-animated' | 'post-attachments' | 'use-widget-image-upload'
+      | 'widget-post-detail'
+      | 'widget-home-animated'
+      | 'post-attachments'
+      | 'use-widget-image-upload'
+      | 'rich-text-editor'
     async function blockWidgetDownload(page: Page, asset: WidgetAsset, postId: string) {
       // Keep preloads and the view itself offline until the visitor can retry.
       let offline = true
       let failed = 0
       let retried = 0
-      await page.route(new RegExp(`/assets/${asset}-[\\w-]+\\.js$`), (route) => {
+      const extension = asset === 'rich-text-editor' ? 'css' : 'js'
+      await page.route(new RegExp(`/assets/${asset}-[\\w-]+\\.${extension}$`), (route) => {
         if (offline) {
           failed++
           return route.fulfill({ status: 503, body: '' })
@@ -389,11 +394,81 @@ test.describe('widget feedback', () => {
       }
     )
 
+    async function expectStyledPost(widget: FrameLocator, title: string) {
+      await expect(widget.locator('h2').filter({ hasText: title })).toBeVisible()
+      const sheet = widget.locator('link[rel="stylesheet"][href*="/assets/rich-text-editor-"]')
+      await expect(sheet).toHaveCount(1)
+      expect(
+        await sheet.evaluate((el: HTMLLinkElement) => el.sheet?.cssRules.length)
+      ).toBeGreaterThan(0)
+    }
+
+    test(
+      'FBP-W-18f Try again reloads the editor stylesheet and keeps the requested post',
+      { tag: ['@core', '@isolated'] },
+      async ({ page, marker }) => {
+        await withSettings(WIDGET_ON, async () => {
+          const board = await createBoard(marker)
+          const post = await seedPost(board, { title: marker + ' delayed editor' })
+          const widget = await retryWidgetDownload(page, 'rich-text-editor', post.id)
+          await expectStyledPost(widget, post.title)
+        })
+      }
+    )
+
+    test(
+      'FBP-W-18g a failed idle preload recovers when the visitor first opens the post',
+      { tag: ['@nightly', '@isolated'] },
+      async ({ page, marker }) => {
+        await withSettings(WIDGET_ON, async () => {
+          const board = await createBoard(marker)
+          const post = await seedPost(board, { title: marker + ' idle recovery' })
+          // Wait for the browser to observe the failed preload before opening the post.
+          await page.addInitScript(() => {
+            window.addEventListener('vite:preloadError', (event) => {
+              const { payload } = event as Event & { payload?: Error }
+              if (
+                payload?.message.includes('rich-text-editor-') &&
+                payload.message.includes('.css')
+              ) {
+                document.documentElement.dataset.editorPreload = 'failed'
+              }
+            })
+          })
+          let offline = true
+          await page.route(/\/assets\/rich-text-editor-[\w-]+\.css$/, (route) =>
+            offline ? route.fulfill({ status: 503, body: '' }) : route.continue()
+          )
+          const widget = await openWidgetAt(page, {})
+          await expect(widget.locator('html')).toHaveAttribute('data-editor-preload', 'failed', {
+            timeout: 15_000,
+          })
+          offline = false
+          await page.evaluate((postId) => {
+            const host = window as unknown as { Quackback: (action: string, arg: unknown) => void }
+            host.Quackback('open', { postId })
+          }, post.id)
+          await expectStyledPost(widget, post.title)
+        })
+      }
+    )
+
     test(
       'FBP-W-18e retrying a failed widget dependency opens the post or offers a working reload',
       { tag: ['@nightly', '@isolated'] },
       async ({ page, marker }) => {
-        await withSettings(WIDGET_ON, async () => {
+        // Reload lands on the initial tab. Use Feedback alone here so a
+        // workspace with Messages enabled doesn't land on Home instead.
+        const feedbackOnly = {
+          widget_config: {
+            ...WIDGET_ON.widget_config,
+            'tabs.messenger': false,
+            'tabs.tickets': false,
+            'tabs.help': false,
+            'tabs.changelog': false,
+          },
+        }
+        await withSettings(feedbackOnly, async () => {
           const board = await createBoard(marker)
           const post = await seedPost(board, { title: marker + ' dependency' })
           const { widget, retry, resume, requests } = await blockWidgetDownload(
