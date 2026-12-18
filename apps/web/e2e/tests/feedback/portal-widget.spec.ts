@@ -6,25 +6,33 @@
  * api journeys run in the shared shards; the browser journeys need the widget
  * switched on (off on a fresh workspace) and run in product-isolated.
  *
- * Journeys: FBP-W-03 FBP-W-05 FBP-W-07 FBP-W-12 FBP-W-13 FBP-W-14 FBP-W-15 FBP-W-16 FBP-W-17 FBP-W-17b FBP-W-17c FBP-W-17d
+ * Journeys: FBP-W-03 FBP-W-05 FBP-W-07 FBP-W-12 FBP-W-13 FBP-W-14 FBP-W-15 FBP-W-16 FBP-W-17 FBP-W-17b FBP-W-17c FBP-W-17d FBP-W-18 FBP-W-18b FBP-W-18c FBP-W-18d FBP-W-18e
  */
 import type { FrameLocator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
-import { withSettings } from '../../support/isolated-settings'
+import { SUPPORT_FLAGS_ON, WIDGET_BASELINE, withSettings } from '../../support/isolated-settings'
+import { openWidgetAt } from '../../support/languages'
 import {
+  conversationWithMessage,
   mintCustomer,
   mintSessionToken,
   openWidget,
+  openWidgetThread,
+  seedBlockMessage,
   signSsoToken,
+  visitorType,
   widgetSecret,
+  widgetTab,
 } from '../../support/widget-portal'
 import {
   createBoard,
   fbFn,
   ipFor,
+  portalCustomer,
   postByTitle,
+  randomUUID,
   seedComment,
   seedPost,
   seedVotes,
@@ -213,6 +221,210 @@ test.describe('widget feedback', () => {
       await widget.getByRole('option', { name: board.name }).click()
       await widget.getByRole('button', { name: 'Post', exact: true }).click()
     }
+
+    type WidgetAsset =
+      'widget-post-detail' | 'widget-home-animated' | 'post-attachments' | 'use-widget-image-upload'
+    async function blockWidgetDownload(page: Page, asset: WidgetAsset, postId: string) {
+      // Keep preloads and the view itself offline until the visitor can retry.
+      let offline = true
+      let failed = 0
+      let retried = 0
+      await page.route(new RegExp(`/assets/${asset}-[\\w-]+\\.js$`), (route) => {
+        if (offline) {
+          failed++
+          return route.fulfill({ status: 503, body: '' })
+        }
+        retried++
+        return route.continue()
+      })
+      const widget = await openWidgetAt(page, { postId })
+      const retry = widget.getByRole('button', { name: 'Try again' })
+      await expect(retry).toBeVisible({ timeout: 15_000 })
+      expect(failed).toBeGreaterThan(0)
+      return {
+        widget,
+        retry,
+        resume: () => {
+          offline = false
+        },
+        requests: () => retried,
+      }
+    }
+
+    async function retryWidgetDownload(
+      page: Page,
+      asset: WidgetAsset,
+      postId: string,
+      nextPostId?: string
+    ) {
+      const { widget, retry, resume, requests } = await blockWidgetDownload(page, asset, postId)
+      if (nextPostId) {
+        await retry.focus()
+        await expect(retry).toBeFocused()
+        await page.evaluate(async (id) => {
+          const host = window as unknown as { Quackback: (action: string, arg: unknown) => void }
+          host.Quackback('open', { postId: id })
+          // Let the SDK's focus callback and the widget's render run.
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
+        }, nextPostId)
+        await expect(retry).toBeFocused()
+      }
+      resume()
+      if (nextPostId) await page.keyboard.press('Enter')
+      else await retry.click()
+      await expect.poll(requests, { timeout: 15_000 }).toBeGreaterThan(0)
+      return widget
+    }
+
+    test(
+      'FBP-W-18 Try again reopens the same widget post after its code fails to load',
+      { tag: ['@core', '@isolated'] },
+      async ({ page, marker }) => {
+        await withSettings(WIDGET_ON, async () => {
+          const board = await createBoard(marker)
+          const post = await seedPost(board, { title: marker + ' delayed post' })
+          const widget = await retryWidgetDownload(page, 'widget-post-detail', post.id)
+          await expect(widget.locator('h2').filter({ hasText: post.title })).toBeVisible()
+        })
+      }
+    )
+
+    test(
+      'FBP-W-18b Try again honors a new post selected while the feedback form was unavailable',
+      { tag: ['@nightly', '@isolated'] },
+      async ({ page, marker }) => {
+        await withSettings(WIDGET_ON, async () => {
+          const board = await createBoard(marker)
+          const first = await seedPost(board, { title: marker + ' first' })
+          const last = await seedPost(board, { title: marker + ' last' })
+          const widget = await retryWidgetDownload(page, 'widget-home-animated', first.id, last.id)
+          await expect(widget.locator('h2').filter({ hasText: last.title })).toBeVisible()
+          await widget.getByRole('button', { name: 'Go back' }).click()
+          const title = widget.getByRole('textbox', { name: 'Feedback title' })
+          await expect(title).toBeVisible()
+          await expect(title).toBeEditable()
+        })
+      }
+    )
+
+    test(
+      'FBP-W-18c Try again restores the post and its attached file when the file cards fail to load',
+      { tag: ['@nightly', '@isolated'] },
+      async ({ page, browser, marker }) => {
+        await withSettings(WIDGET_ON, async () => {
+          const board = await createBoard(marker)
+          const who = await portalCustomer(browser, marker)
+          try {
+            const name = marker + '.txt'
+            const upload = await who.request.post(
+              '/api/portal/files?name=' + encodeURIComponent(name),
+              {
+                data: Buffer.from('Feedback ' + marker),
+                headers: { 'content-type': 'text/plain' },
+              }
+            )
+            expect(upload.ok(), await upload.text()).toBe(true)
+            const { fileId } = await upload.json()
+            const title = marker + ' attached'
+            const post = await fbFn<{ id: string }>(
+              who.request,
+              'publicPosts',
+              'createPublicPostFn',
+              {
+                boardId: board.id,
+                title,
+                attemptId: randomUUID(),
+                attachments: [{ fileId }],
+              }
+            )
+            expect(post.error).toBeUndefined()
+            const widget = await retryWidgetDownload(page, 'post-attachments', post.value!.id)
+            await expect(widget.locator('h2').filter({ hasText: title })).toBeVisible()
+            await expect(widget.getByText(name, { exact: true })).toBeVisible()
+          } finally {
+            await who.context.close()
+          }
+        })
+      }
+    )
+
+    test(
+      'FBP-W-18d a failed conversation ticket form still lets the visitor get back to feedback',
+      { tag: ['@nightly', '@isolated'] },
+      async ({ page, marker }) => {
+        // This exercises two complete widget loads and a conversation round trip.
+        test.setTimeout(60_000)
+        // The ticket form has its own lazy component. Reloading the outer view
+        // cannot refresh it, so keep the existing route back to Home.
+        const settings = {
+          feature_flags: SUPPORT_FLAGS_ON,
+          widget_config: { ...WIDGET_BASELINE, 'tabs.feedback': true, 'tabs.tickets': true },
+        }
+        await withSettings(settings, async () => {
+          const widget = await openWidget(page)
+          await widgetTab(widget, 'Messages').click()
+          await widget.getByRole('button', { name: /Ask a question/ }).click()
+          await visitorType(widget, marker)
+          const conversation = await conversationWithMessage(marker)
+          await seedBlockMessage(conversation.typeId, marker + ' ticket form', {
+            kind: 'ticketForm',
+          })
+          let failures = 0
+          await page.route(/\/assets\/block-ticket-form-[\w-]+\.js$/, (route) => {
+            failures++
+            return route.fulfill({ status: 503, body: '' })
+          })
+          // Reload so the thread reads the newly seeded workflow message.
+          await page.reload()
+          await openWidgetThread(widget, marker)
+          const retry = widget.getByRole('button', { name: 'Try again' })
+          await expect(retry).toBeVisible({ timeout: 15_000 })
+          expect(failures).toBeGreaterThan(0)
+          await retry.click()
+          await widget.getByRole('button', { name: 'Feedback', exact: true }).click()
+          await expect(widget.getByRole('textbox', { name: 'Feedback title' })).toBeEditable()
+        })
+      }
+    )
+
+    test(
+      'FBP-W-18e retrying a failed widget dependency opens the post or offers a working reload',
+      { tag: ['@nightly', '@isolated'] },
+      async ({ page, marker }) => {
+        await withSettings(WIDGET_ON, async () => {
+          const board = await createBoard(marker)
+          const post = await seedPost(board, { title: marker + ' dependency' })
+          const { widget, retry, resume, requests } = await blockWidgetDownload(
+            page,
+            'use-widget-image-upload',
+            post.id
+          )
+          const heading = widget.locator('h2').filter({ hasText: post.title })
+          const reload = widget.getByRole('button', { name: 'Reload', exact: true })
+          resume()
+          await retry.click()
+          await expect(retry).toHaveCount(0)
+          await expect(heading.or(reload)).toBeVisible({ timeout: 15_000 })
+          if (await reload.isVisible()) {
+            // WebKit can replay the same failure without another request.
+            expect(requests()).toBe(0)
+            await expect(retry).toHaveCount(0)
+            await reload.click()
+            await expect(widget.getByRole('textbox', { name: 'Feedback title' })).toBeEditable()
+            await page.evaluate((postId) => {
+              const host = window as unknown as {
+                Quackback: (action: string, arg: unknown) => void
+              }
+              host.Quackback('open', { postId })
+            }, post.id)
+          }
+          await expect(heading).toBeVisible()
+          expect(requests()).toBeGreaterThan(0)
+        })
+      }
+    )
 
     test(
       'FBP-W-13 retrying a widget post after a lost response submits it once',

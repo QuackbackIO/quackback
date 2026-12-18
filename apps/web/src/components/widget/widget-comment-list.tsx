@@ -1,5 +1,5 @@
 import { createId, toUuid } from '@quackback/ids'
-import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   ArrowUturnLeftIcon,
@@ -23,6 +23,7 @@ import { getWidgetAuthHeaders } from '@/lib/client/widget-auth'
 import { throwIfPortalAccessRefusal } from '@/lib/shared/widget/portal-access-refusal'
 import { widgetQueryKeys } from '@/lib/client/hooks/use-widget-vote'
 import { useWidgetAuth } from './widget-auth-provider'
+import { WidgetPostAttachments } from './widget-post-attachments'
 import { cn } from '@/lib/shared/utils'
 import { CommentContent } from '@/components/public/comment-content'
 import { RichTextEditor } from '@/components/ui/rich-text-editor'
@@ -30,13 +31,6 @@ import { COMMENT_EDITOR_FEATURES } from '@/components/public/comment-editor-feat
 import type { PublicCommentView } from '@/lib/client/queries/portal-detail'
 import type { CommentReactionCount } from '@/lib/shared'
 import type { TiptapContent } from '@/lib/shared/db-types'
-
-// The file cards load only for a comment that has files.
-const PostAttachments = lazy(() =>
-  import('@/components/shared/files/post-attachments').then((m) => ({
-    default: m.PostAttachments,
-  }))
-)
 
 const MAX_WIDGET_DEPTH = 2
 
@@ -333,20 +327,16 @@ function WidgetCommentItem({
           className="written text-xs text-foreground/90 mt-1 ms-7 leading-relaxed"
         />
         {comment.attachments?.length ? (
-          <Suspense fallback={null}>
-            <PostAttachments
-              attachments={comment.attachments}
-              loadLinks={() =>
-                widgetGetCommentAttachmentLinksFn({
-                  data: { commentId: comment.id },
-                  headers: getWidgetAuthHeaders(),
-                })
-              }
-              drawFromLinks
-              compact
-              className="mt-1.5 ms-7"
-            />
-          </Suspense>
+          <WidgetPostAttachments
+            attachments={comment.attachments}
+            loadLinks={() =>
+              widgetGetCommentAttachmentLinksFn({
+                data: { commentId: comment.id },
+                headers: getWidgetAuthHeaders(),
+              })
+            }
+            className="mt-1.5 ms-7"
+          />
         ) : null}
 
         {/* Actions row: collapse, reactions, emoji picker, reply */}
