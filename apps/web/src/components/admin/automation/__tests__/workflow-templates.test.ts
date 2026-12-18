@@ -53,8 +53,15 @@ describe('WORKFLOW_TEMPLATES', () => {
     }
   )
 
-  it('has the 12 refined templates', () => {
-    expect(WORKFLOW_TEMPLATES).toHaveLength(12)
+  it('includes the channel routing template', () => {
+    const template = WORKFLOW_TEMPLATES.find((t) => t.id === 'route-by-channel')!
+    expect(template.payload.triggerType).toBe('conversation.created')
+    expect(template.payload.class).toBe('background')
+    expect(template.payload.graph.nodes.find((n) => n.type === 'branch')?.branches).toMatchObject([
+      { condition: { field: 'conversation.channel', op: 'eq', value: 'email' } },
+      { condition: { field: 'conversation.channel', op: 'eq', value: 'messenger' } },
+      { condition: {}, otherwise: true },
+    ])
   })
 
   it('gives every template a unique id', () => {
@@ -248,10 +255,17 @@ describe('conversational and new primitives', () => {
     ).toBe(true)
   })
 
-  it('route-by-keywords is the renamed no-AI fallback', () => {
+  it('routes incoming customer messages by keyword only before a team takes over', () => {
     const t = byId('route-by-keywords')
     expect(t.title.defaultMessage).toBe('Route by keywords')
-    expect(t.payload.triggerType).toBe('conversation.created')
+    expect(t.payload.triggerType).toBe('message.created')
+    expect(t.payload.class).toBe('background')
+    expect(t.payload.triggerSettings?.audience).toEqual({
+      all: [
+        { field: 'message.sender', op: 'eq', value: 'visitor' },
+        { field: 'conversation.team', op: 'is_empty' },
+      ],
+    })
   })
 })
 

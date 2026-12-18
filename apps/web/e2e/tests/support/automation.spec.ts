@@ -3,11 +3,12 @@
  * workflow runs: the workflows page, create/publish/pause/delete, first-match
  * order, templates, the abandoned-journey card, the automated-actor loop
  * guard, audience, ticket triggers, manual runs, run history and macros.
- * Journeys WFL-01..83 (e2e-plan section 9).
+ * Journeys WFL-01..85 (e2e-plan section 9).
  *
  * Workflows made by scripts are scoped to the test's own conversations and
  * deleted afterwards; workflows made in the UI are deleted in the UI.
  */
+import { waitForHydration } from '../../utils/helpers'
 import { toUuid } from '@quackback/ids'
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -40,9 +41,11 @@ function wfUuid(id: string): string {
   return toUuid(id as `workflow_${string}`)
 }
 
-/** A list row on the workflows page (a div[role=button] in the group list). */
+/** A workflow row includes separate edit, run history and menu buttons. */
 function workflowRow(page: Page, name: string) {
-  return page.locator('.divide-y > div').filter({ hasText: name }).first()
+  return page
+    .locator('[data-workflow-row]')
+    .filter({ has: page.getByRole('button', { name, exact: true }) })
 }
 
 /** Pick an item from a row's actions menu (retried past hydration). */
@@ -53,20 +56,29 @@ async function rowAction(page: Page, name: string, item: string): Promise<void> 
     await row.getByRole('button', { name: `Actions for ${name}` }).click({ timeout: 2_000 })
     await expect(page.getByRole('menuitem', { name: item })).toBeVisible({ timeout: 1_500 })
   }).toPass({ timeout: 20_000 })
+  if (item === 'Set live') {
+    await expect(page.getByRole('menuitem', { name: 'Pause', exact: true })).toHaveCount(0)
+  }
   await page.getByRole('menuitem', { name: item }).click()
+  if (item === 'Set live' || item === 'Pause') {
+    const dialog = page.getByRole('alertdialog')
+    await expect(dialog.getByText(name, { exact: true })).toBeVisible()
+    await expect(dialog.getByText('Message received', { exact: true })).toBeVisible()
+    await expect(dialog).not.toContainText('Set priority')
+    await dialog.getByRole('button', { name: item, exact: true }).click()
+  }
 }
 
 /** Save the builder (a committed name change may already have saved itself). */
 async function saveBuilder(page: Page, id: string, expectedName: string): Promise<void> {
-  const save = page.getByRole('button', { name: 'Save', exact: true })
   const name = page.getByRole('textbox', { name: 'Workflow name' })
+  await waitForHydration(name)
   await expect(async () => {
-    // A rename typed before hydration is lost: retype it until it sticks.
-    if ((await name.inputValue()).trim() !== expectedName) {
+    if (!(await page.getByRole('heading', { name: expectedName, exact: true }).isVisible())) {
       await name.fill(expectedName)
       await name.press('Enter')
     }
-    if (await save.isEnabled()) await save.click({ timeout: 2_000 })
+    // A committed name edit autosaves on drafts.
     const [row] = await supportDb()`SELECT name FROM workflows WHERE id = ${wfUuid(id)}`
     expect(row.name).toBe(expectedName)
   }).toPass({ timeout: 20_000 })
@@ -129,6 +141,10 @@ test(
       await expect(admin.getByRole('menu')).toBeVisible({ timeout: 1_500 })
     }).toPass({ timeout: 30_000 })
     await admin.getByRole('menuitem', { name: 'Create from scratch' }).click()
+    await admin
+      .getByRole('dialog')
+      .getByRole('button', { name: /^New conversation/ })
+      .click()
     await expect(admin).toHaveURL(/\/admin\/settings\/workflows\/workflow_[a-z0-9]+$/, {
       timeout: 15_000,
     })
@@ -325,11 +341,112 @@ test(
 )
 
 test(
+  'WFL-84 check a run in the editor without publishing or losing a pending change',
+  { tag: '@core' },
+  async ({ asPerson, request, marker }) => {
+    const name = `Triage ${marker}`
+    await withWorkflows(
+      [
+        {
+          name,
+          class: 'background',
+          triggerType: 'message.created',
+          live: true,
+          graph: markerChain(marker, [
+            { id: 'priority', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+          ]),
+        },
+      ],
+      async ([id]) => {
+        const conversation = await emailConversation(request, `${marker}@customers.example`, marker)
+        await waitForRun(conversation, id, 'done')
+        const admin = await asPerson('admin')
+        await admin.setViewportSize({ width: 390, height: 844 })
+        await admin.goto(`${WORKFLOWS_URL}/${id}`)
+        const input = admin.getByRole('textbox', { name: 'Workflow name' })
+        await waitForHydration(input)
+        await input.fill('New name')
+        await input.press('Enter')
+        await admin.getByRole('button', { name: 'Workflow options' }).click()
+        await admin.getByRole('menuitem', { name: 'View runs' }).click()
+        const sheet = admin.getByRole('dialog', { name: 'Run history' })
+        await expect(sheet.getByText(name, { exact: true })).toBeVisible()
+        await expect(sheet.getByText('Completed', { exact: true }).first()).toBeVisible()
+        await admin.keyboard.press('Escape')
+        await expect(sheet).toBeHidden()
+        await expect(input).toHaveValue('New name')
+        const [stored] =
+          await supportDb()`SELECT name, status FROM workflows WHERE id = ${wfUuid(id)}`
+        expect(stored).toMatchObject({ name, status: 'live' })
+      }
+    )
+  }
+)
+
+test(
+  'WFL-85 direct loads are styled before hydration and renaming keeps the status beside the title',
+  { tag: '@smoke' },
+  async ({ asPerson, marker }) => {
+    const name = 'Route new conversations'
+    await withWorkflows(
+      [
+        {
+          name,
+          class: 'background',
+          triggerType: 'message.created',
+          live: true,
+          graph: markerChain(marker, [
+            { id: 'priority', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+          ]),
+        },
+      ],
+      async ([id]) => {
+        const admin = await asPerson('admin')
+        const url = `${WORKFLOWS_URL}/${id}`
+        // Let the inline script reveal the streamed HTML, but keep the
+        // client bundle (and any styles it imports) out of the first paint.
+        const cold = await admin.context().newPage()
+        await cold.route('**/*', (route) =>
+          route.request().resourceType() === 'script' ? route.abort() : route.fallback()
+        )
+        await cold.goto(url)
+        await expect(cold.getByRole('textbox', { name: 'Workflow name' })).toBeVisible()
+        await expect(cold.locator('.wf-head')).toHaveCSS('display', 'grid')
+        await expect(cold.locator('.wf-canvas')).toHaveCSS('container-name', 'wf-canvas')
+        await cold.close()
+
+        await admin.goto(url)
+        const input = admin.getByRole('textbox', { name: 'Workflow name' })
+        const badge = admin.locator('header').getByText('Live', { exact: true })
+        await waitForHydration(input)
+        const badgeLeft = () => badge.evaluate((el) => el.getBoundingClientRect().left)
+        await admin.evaluate(() => document.fonts.ready)
+        for (const width of [1680, 820, 320]) {
+          await admin.setViewportSize({ width, height: 800 })
+          await expect(badge).toBeInViewport({ ratio: 1 })
+          const before = await badgeLeft()
+          await input.focus()
+          expect(await badgeLeft()).toBe(before)
+          await input.fill('R')
+          expect(await badgeLeft()).toBe(before)
+          await input.fill('W'.repeat(120))
+          await expect(badge).toBeInViewport({ ratio: 1 })
+          await input.press('Escape')
+          await expect(input).toHaveValue(name)
+          await expect(admin.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+        }
+      }
+    )
+  }
+)
+
+test(
   'WFL-10 each content save adds a version; History lists them and restore brings one back',
   { tag: '@nightly' },
   async ({ asPerson, marker }) => {
     const id = await createWorkflow({
       name: `Versions ${marker}`,
+      live: false,
       class: 'background',
       triggerType: 'message.created',
       graph: markerChain(marker, []),
@@ -339,8 +456,6 @@ test(
       await admin.goto(`${WORKFLOWS_URL}/${id}`)
       const name = admin.getByRole('textbox', { name: 'Workflow name' })
       await expect(name).toHaveValue(`Versions ${marker}`, { timeout: 15_000 })
-      await name.fill(`Versions two ${marker}`)
-      await name.press('Enter')
       await saveBuilder(admin, id, `Versions two ${marker}`)
       const versions = async () =>
         (
@@ -352,7 +467,8 @@ test(
       await supportDb()`UPDATE workflows SET sort_order = 7 WHERE id = ${wfUuid(id)}`
       expect(await versions()).toBe(2)
 
-      await admin.getByRole('button', { name: 'History' }).click()
+      await admin.getByRole('button', { name: 'Workflow options' }).click()
+      await admin.getByRole('menuitem', { name: 'Version history' }).click()
       const sheet = admin.getByRole('dialog', { name: 'Version history' })
       await expect(sheet).toBeVisible()
       // The admin's save is authored by name (the script-made first version has no author).
@@ -387,7 +503,7 @@ test(
   async ({ asPerson }) => {
     const admin = await asPerson('admin')
     await admin.goto(WORKFLOWS_URL)
-    const gallery = admin.getByRole('dialog', { name: 'Start from a template' })
+    const gallery = admin.getByRole('dialog', { name: 'Choose a template' })
     await expect(async () => {
       await admin.getByRole('button', { name: 'New workflow' }).click({ timeout: 2_000 })
       await expect(admin.getByRole('menu')).toBeVisible({ timeout: 1_500 })
@@ -405,8 +521,10 @@ test(
         'Front-door triage bot',
         { timeout: 15_000 }
       )
-      const outline = admin.getByRole('navigation', { name: 'Workflow outline' })
-      await expect(outline.getByText('Path A · Product question')).toBeVisible()
+      const canvas = admin.getByRole('region', { name: 'Workflow canvas' })
+      await expect(
+        canvas.getByRole('button', { name: 'Product question', exact: true })
+      ).toBeVisible()
       const [row] = await supportDb()`SELECT status, class FROM workflows WHERE id = ${wfUuid(id)}`
       expect(row).toMatchObject({ status: 'draft', class: 'customer_facing' })
     } finally {

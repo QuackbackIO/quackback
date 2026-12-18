@@ -32,7 +32,7 @@ export function inboxTeamsQueryOptions() {
 /** The team roster, read only by a viewer holding member.view (what its server
  *  function requires): for anyone else there are no teams, so the team rows
  *  and pickers stay empty rather than asking to be refused. */
-export function useInboxTeams(): { data: InboxTeam[] | undefined } {
+export function useInboxTeams(): { data: InboxTeam[] | undefined; isLoading: boolean } {
   const canView = usePermission(PERMISSIONS.MEMBER_VIEW)
   return useQuery({ ...inboxTeamsQueryOptions(), enabled: canView })
 }

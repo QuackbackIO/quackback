@@ -51,6 +51,7 @@ import {
   treeToGraph,
   TRIGGER_LABELS,
   TRIGGER_TYPES,
+  triggerText,
   validateGraph,
   type GraphAction,
   type GraphCondition,
@@ -62,6 +63,22 @@ import {
 import { createIntl } from 'react-intl'
 
 const intl = createIntl({ locale: 'en', defaultLocale: 'en' })
+
+describe('triggerText', () => {
+  it('shows silence thresholds on configured triggers and keeps picker labels short', () => {
+    const customer = 'conversation.customer_unresponsive'
+    expect(triggerText(intl, customer)).toBe('Customer stopped responding')
+    expect(triggerText(intl, customer, { inactivityMinutes: 1440 })).toBe(
+      'Customer stopped responding · 1 day'
+    )
+    expect(triggerText(intl, 'conversation.teammate_unresponsive', {})).toBe(
+      'Teammate hasn’t responded · 1 hour'
+    )
+    expect(triggerText(intl, 'conversation.created', { inactivityMinutes: 30 })).toBe(
+      'New conversation'
+    )
+  })
+})
 
 /** A canvas-shaped graph in canonical DFS order: trigger -> condition ->
  *  action -> branch with two labeled paths (one nested wait + action). */

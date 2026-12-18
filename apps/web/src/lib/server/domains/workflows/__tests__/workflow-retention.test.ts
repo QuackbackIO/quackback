@@ -7,7 +7,7 @@
 import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from 'vitest'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { workflowRuns, workflowRunEvents, eq } from '@/lib/server/db'
-import type { WorkflowGraph } from '../graph'
+import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),

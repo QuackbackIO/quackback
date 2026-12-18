@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-/**
- * Smoke coverage for the React Flow canvas: renders the trigger card and a
- * trailing "Add step" node for an empty tree, and wires clicks through to the
- * select/insert callbacks. This is the "the builder must render" gate from
- * the React Flow rebuild brief — the layout math itself is covered
- * exhaustively (and independent of React/RF) by flow-layout.test.ts.
- */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { englishIntl as intl, renderInEnglish } from '@/test/english-intl'
@@ -68,12 +61,11 @@ function renderCanvas(props: Partial<Parameters<typeof WorkflowBuilderCanvas>[0]
   return { ...utils, onSelectNode, onSelectInsertion, onRemoveStep }
 }
 
-describe('WorkflowBuilderCanvas (React Flow)', () => {
+describe('WorkflowBuilderCanvas', () => {
   it('renders the trigger card and a trailing Add step node for an empty tree', async () => {
     renderCanvas()
     expect(await screen.findByText('New conversation')).toBeInTheDocument()
     expect(await screen.findByText('Trigger')).toBeInTheDocument()
-    expect(await screen.findByText('Start')).toBeInTheDocument()
     expect(await screen.findByText('Add step')).toBeInTheDocument()
   })
 
@@ -91,17 +83,16 @@ describe('WorkflowBuilderCanvas (React Flow)', () => {
     expect(onSelectInsertion).toHaveBeenCalledWith(ROOT_LOCATION, 0)
   })
 
-  it('renders a branch card, its rule pills, and the path steps', async () => {
+  it('shows each path as a selectable rule with a distinct fallback', async () => {
     let tree = newTree()
     const branch = createStep(tree, 'branch', intl) as Extract<TreeStep, { kind: 'branch' }>
     tree = insertStepAt(tree, ROOT_LOCATION, 0, branch)
-
-    renderCanvas({ tree })
-
-    expect(await screen.findByText('2 paths')).toBeInTheDocument()
-    expect(await screen.findByText('Branch · first match')).toBeInTheDocument()
-    expect(await screen.findByText(branch.paths[0]!.key)).toBeInTheDocument()
-    expect(await screen.findByText(branch.paths[1]!.key)).toBeInTheDocument()
+    const { onSelectNode } = renderCanvas({ tree })
+    expect(await screen.findByText('Split into paths')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Choose a condition'))
+    expect(onSelectNode).toHaveBeenCalledWith(branch.id, branch.paths[0]!.key)
+    fireEvent.click(screen.getByText('Otherwise'))
+    expect(onSelectNode).toHaveBeenLastCalledWith(branch.id, branch.paths[1]!.key)
   })
 
   it('shows the warn icon and amber ring context for a step with an issue', async () => {
