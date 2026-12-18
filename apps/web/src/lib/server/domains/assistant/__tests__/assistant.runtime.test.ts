@@ -2857,6 +2857,22 @@ describe('relinkCitations', () => {
     )
   })
 
+  it('keeps indices in indented code inside a quote or a list item', () => {
+    expect(relinkCitations('>     const first = rows[0]\n\nDone.[1]', [cite('a')], [])).toBe(
+      '>     const first = rows[0]\n\nDone.'
+    )
+    expect(
+      relinkCitations('- Step:\n\n      const first = rows[0]\n\nDone.[1]', [cite('a')], [])
+    ).toBe('- Step:\n\n      const first = rows[0]\n\nDone.')
+  })
+
+  it('relinks an indented footnote continuation, which the renderer reads as prose', () => {
+    const text = 'Open settings.[^n]\n\n[^n]: First line.\n\n    Then save.[2]'
+    expect(relinkCitations(text, [cite('a'), cite('b')], [final('b')])).toBe(
+      'Open settings.[^n]\n\n[^n]: First line.\n\n    Then save.[1]'
+    )
+  })
+
   it('treats an unclosed code fence as code to the end of the text', () => {
     const text = 'See the docs.[1]\n```js\nconst first = xs[0]'
     expect(relinkCitations(text, [cite('a')], [])).toBe('See the docs.\n```js\nconst first = xs[0]')

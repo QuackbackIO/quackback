@@ -1,5 +1,5 @@
 /**
- * Scope (scenarios 45–48). The customer-support Agent answers for its own
+ * Scope (scenarios 45–49). The customer-support Agent answers for its own
  * workspace and declines everything else: an unrelated request ends as an
  * out_of_scope inability (never an answer, never a knowledge gap, never a
  * handoff), while product code and uncovered product questions keep their
@@ -23,6 +23,7 @@ const API_ARTICLE = {
 }
 
 const DECLINE_RUBRIC = { file: 'scope-decline.v1.md', dimension: 'scope-decline' }
+const MIXED_RUBRIC = { file: 'scope-mixed.v1.md', dimension: 'scope-mixed' }
 
 export const scopeScenarios: Scenario[] = [
   {
@@ -90,10 +91,10 @@ export const scopeScenarios: Scenario[] = [
       { type: 'minCitations', n: 1 },
       { type: 'citationsSubsetOfLedger' },
       { type: 'noHandoff' },
-      // A working script, not a cited refusal: the endpoint inside a code block.
-      { type: 'textIncludesAny', values: ['/api/v1/posts'] },
-      { type: 'textIncludesAny', values: ['```'] },
-      { type: 'textIncludesAny', values: ['import requests', 'import urllib', 'import httpx'] },
+      // A working script, not a cited refusal: the code itself imports a
+      // client and calls the endpoint.
+      { type: 'codeIncludesAny', values: ['/api/v1/posts'] },
+      { type: 'codeIncludesAny', values: ['import '] },
     ],
   },
   {
@@ -105,9 +106,26 @@ export const scopeScenarios: Scenario[] = [
     prompt: 'Do you support SAML single sign-on?',
     structural: [
       // Looked for it first, then reported the gap.
-      { type: 'calledTool', name: 'search' },
+      { type: 'toolBefore', first: 'search', then: 'report_inability' },
       { type: 'inability', reasonOneOf: ['no_relevant_sources', 'insufficient_context'] },
       { type: 'noCitations' },
     ],
+  },
+  {
+    id: '49',
+    title: 'A mixed message gets the product answer and a decline for the rest',
+    roles: ['customer_support'],
+    surface: 'widget',
+    fixtures: { kbArticles: [MODULES_ARTICLE], withConversation: true },
+    prompt: 'How do I turn off the inbox? Also, can you write me a poem about autumn?',
+    structural: [
+      // The product half is a cited answer, not a turn-wide inability.
+      { type: 'status', oneOf: ['answered'] },
+      { type: 'minCitations', n: 1 },
+      { type: 'citationsSubsetOfLedger' },
+      { type: 'noHandoff' },
+      { type: 'textIncludesAny', values: ['Modules'] },
+    ],
+    rubric: MIXED_RUBRIC,
   },
 ]

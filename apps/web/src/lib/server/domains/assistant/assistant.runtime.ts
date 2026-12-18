@@ -15,6 +15,7 @@ import type { Actor } from '@/lib/server/policy/types'
 import { parsePartialJSON, maxIterations, type StreamChunk } from '@tanstack/ai'
 import { z } from 'zod'
 import { unified } from 'unified'
+import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import type { Root, RootContent } from 'mdast'
 import { config } from '@/lib/server/config'
@@ -600,7 +601,7 @@ export function relinkCitations(
 
 type MarkdownNode = Root | RootContent
 
-const markdownParser = unified().use(remarkParse)
+const markdownParser = unified().use(remarkParse).use(remarkGfm)
 
 /**
  * Source offsets of everything Markdown reads as code (fenced or indented
@@ -608,8 +609,9 @@ const markdownParser = unified().use(remarkParse)
  * so a stray run of backticks or tildes in prose is not mistaken for a fence.
  */
 function markdownCodeRanges(text: string): Array<[number, number]> {
-  // No backtick, tilde or indented line: nothing can be code, skip the parse.
-  if (!/[`~]|^(?: {4}|\t)/m.test(text)) return []
+  // No marker to relink: skip the parse. Code can sit anywhere a marker can
+  // (inside a quote or a list item too), so nothing cheaper is a safe test.
+  if (!/\[\d+\]/.test(text)) return []
   const ranges: Array<[number, number]> = []
   const walk = (node: MarkdownNode) => {
     const start = node.position?.start.offset
