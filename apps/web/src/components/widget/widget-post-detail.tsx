@@ -159,7 +159,14 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
         commentId: result.comment.id,
         parentId: parentId ?? null,
       })
-      queryClient.invalidateQueries({ queryKey: widgetQueryKeys.postDetail.all })
+      // A visitor's first write starts a new detail read with placeholder
+      // data. Invalidation alone would reuse that pending read even if it
+      // fetched the post before this comment was saved.
+      await queryClient.cancelQueries({
+        queryKey: [...widgetQueryKeys.postDetail.all, postId],
+        predicate: (query) => query.state.data === undefined,
+      })
+      void queryClient.invalidateQueries({ queryKey: widgetQueryKeys.postDetail.all })
     },
     [ensureSession, emitEvent, postId, queryClient, intl]
   )
