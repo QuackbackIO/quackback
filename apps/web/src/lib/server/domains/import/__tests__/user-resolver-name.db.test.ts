@@ -21,7 +21,9 @@ vi.mock('@/lib/server/cache', () => ({
 
 import { ImportUserResolver } from '../user-resolver'
 
+const statements: string[] = []
 const fixture = await createDbTestFixture({
+  logger: { logQuery: (query) => statements.push(query) },
   probe: async (db) => {
     await db
       .select({ id: user.id, email: user.email, verified: user.emailVerified })
@@ -66,6 +68,36 @@ describe.skipIf(!fixture.available)('ImportUserResolver name-only authors', () =
   beforeEach(() => fixture.begin())
   afterEach(() => fixture.rollback())
   afterAll(() => fixture.close())
+
+  it('batches lookups without creating users or changing name and email precedence', async () => {
+    const suffix = runSuffix()
+    const name = 'Tess ' + suffix
+    const email = 'tess-' + suffix + '@example.com'
+    const userId = await seedIdentifiedUser(name, email)
+    const [identified] = await testDb
+      .select({ id: principal.id })
+      .from(principal)
+      .where(eq(principal.userId, userId))
+    const first = await seedNameOnlyPerson(name, new Date(1000))
+    await seedNameOnlyPerson(name.toUpperCase(), new Date(2000))
+    const resolver = new ImportUserResolver()
+    const people = Array.from({ length: 510 }, (_, i) => ({
+      email: 'batch-' + i + '-' + suffix + '@example.com',
+    }))
+    statements.length = 0
+    await resolver.preload([
+      ...people,
+      { name: name.toUpperCase() },
+      { email: email.toUpperCase(), name },
+    ])
+    expect(resolver.pendingCount).toBe(0)
+    expect(await resolver.resolve(email, name)).toBe(identified.id)
+    expect(await resolver.resolve(null, name)).toBe(first)
+    for (const person of people) await resolver.resolve(person.email, null)
+    expect(resolver.pendingCount).toBe(people.length)
+    // Two bounded email lookups and one lookup for all name-only contacts.
+    expect(statements).toHaveLength(3)
+  })
 
   it('creates a name-only portal person when email is empty', async () => {
     const resolver = new ImportUserResolver()

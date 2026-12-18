@@ -29,7 +29,9 @@ export function AnalyticsSectionSelect({ items, value, onChange }: AnalyticsSect
           defaultMessage: 'Section',
         })}
       >
-        <SelectValue />
+        {/* Translators can replace the text node. Remount the selected
+            value on change while leaving the focused trigger intact. */}
+        <SelectValue key={value} />
       </SelectTrigger>
       <SelectContent>
         {items.map(({ key, label, icon: Icon }) => (

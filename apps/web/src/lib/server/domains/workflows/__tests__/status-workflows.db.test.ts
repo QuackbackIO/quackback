@@ -67,6 +67,7 @@ import {
   incidents,
   updatesOf,
 } from '../../status/__tests__/status-monitor-post-harness'
+import { claimedDispatch } from './dispatch-fixture'
 import { dispatchWorkflowsForEvent } from '../event-trigger'
 import { toLegacyEvent } from '@/lib/server/events/to-legacy-event'
 
@@ -155,6 +156,19 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
   })
   afterEach(() => fixture.rollback())
   afterAll(() => fixture.close())
+
+  it('does not ring the bell twice for a redelivered monitor event', async () => {
+    const read = await claimedDispatch()
+    const wf = await addStatusWorkflow('status.monitor_down', [
+      { type: 'notify_team', principalIds: [teammate] },
+    ])
+    await goDown(monitor)
+    const event = await lastEvent('status.monitor_down')
+    await dispatchWorkflowsForEvent(event, await read())
+    await dispatchWorkflowsForEvent(event, await read())
+    expect(await runsOf(wf)).toMatchObject([{ state: 'done' }])
+    expect(await bellsFor(teammate)).toHaveLength(1)
+  })
 
   it('"Monitor went down" runs with no conversation: it rings the bell and snoozes the incident', async () => {
     const wf = await addStatusWorkflow(

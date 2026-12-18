@@ -13,6 +13,8 @@ export const commentSchema = z.object({
 export type CommentInput = z.infer<typeof commentSchema>
 
 export const createCommentSchema = z.object({
+  /** One logical draft, including retries after a lost response. */
+  attemptId: z.uuid().optional(),
   postId: z.string(),
   content: z.string().min(1).max(5000),
   contentJson: z.unknown().nullable().optional(),

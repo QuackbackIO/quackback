@@ -468,6 +468,7 @@ function CommentItem({
   })
   // The comment's files, edited with its words.
   const editAttach = useAttachFiles(comment.attachments)
+  const [editMediaPending, setEditMediaPending] = useState(false)
   const EditAttachField = attachFrom ? attachFieldFor(attachFrom) : null
 
   useEffect(() => {
@@ -525,7 +526,7 @@ function CommentItem({
   async function handleSaveEdit(): Promise<void> {
     const trimmed = editContent.trim()
     if (!trimmed) return
-    if (editAttach.holdSubmit) return
+    if (editAttach.holdSubmit || editMediaPending) return
     setEditError(null)
     try {
       await editMutation.mutateAsync({
@@ -824,6 +825,7 @@ function CommentItem({
                       features={COMMENT_EDITOR_FEATURES}
                       onImageUpload={onImageUpload}
                       onVideoUpload={onImageUpload}
+                      onMediaPendingChange={setEditMediaPending}
                       disabled={editMutation.isPending}
                       onDocumentChange={(document) => {
                         editJsonRef.current = document.json() as TiptapContent
@@ -848,7 +850,12 @@ function CommentItem({
                   size="sm"
                   className="h-7 px-3 text-xs"
                   onClick={handleSaveEdit}
-                  disabled={editMutation.isPending || editAttach.holdSubmit || !editContent.trim()}
+                  disabled={
+                    editMutation.isPending ||
+                    editAttach.holdSubmit ||
+                    editMediaPending ||
+                    !editContent.trim()
+                  }
                 >
                   <CheckIcon className="h-3 w-3 me-1" />
                   {editMutation.isPending

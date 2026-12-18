@@ -24,7 +24,7 @@ const {
 }))
 vi.mock('../workflow.service', () => ({ listLiveWorkflowsForTrigger, getWorkflow }))
 vi.mock('../condition.context', () => ({ resolveConditionContext }))
-vi.mock('../workflow.engine', () => ({ runWorkflow }))
+vi.mock('../workflow.engine', () => ({ runWorkflow, planWorkflow: () => ({}) }))
 // channelAllows is left real (pure, no IO) so these tests exercise the actual
 // channel-scoping logic; only the DB-backed guards are mocked.
 vi.mock('../dispatcher.guards', async (importOriginal) => ({
@@ -33,6 +33,7 @@ vi.mock('../dispatcher.guards', async (importOriginal) => ({
   hasActiveCustomerFacingRun,
 }))
 
+import { DispatchProgress } from '../workflow-dispatch-progress'
 import { dispatchWorkflowTrigger, type WorkflowTrigger } from '../dispatcher'
 
 const conversationId = 'conversation_1' as ConversationId
@@ -40,7 +41,7 @@ const wf = (
   id: string,
   cls: 'customer_facing' | 'background',
   triggerSettings: Record<string, unknown> = {}
-) => ({ id, class: cls, triggerSettings }) as never
+) => ({ id, class: cls, triggerSettings, updatedAt: new Date(0) }) as never
 const trigger = (over: Partial<WorkflowTrigger> = {}): WorkflowTrigger => ({
   triggerType: 'conversation.created',
   conversationId,
@@ -173,6 +174,40 @@ describe('dispatchWorkflowTrigger', () => {
     })
     await expect(dispatchWorkflowTrigger(trigger())).resolves.toBeUndefined()
     expect(ranIds()).toEqual(['bg1', 'bg2']) // both were attempted; bg1's run stands
+  })
+
+  it('reports a queued failure after the other recipients finish, then retries only the missing rule', async () => {
+    listLiveWorkflowsForTrigger.mockResolvedValue([
+      wf('bg1', 'background'),
+      wf('bg2', 'background'),
+    ])
+    const committed: string[] = []
+    runWorkflow.mockImplementation(async (w: { id: string }) => {
+      if (w.id === 'bg2') throw new Error('connection failed')
+      await Promise.resolve()
+      committed.push(w.id)
+      return { id: 'run_1' }
+    })
+    const progress = new DispatchProgress({ id: '1', leaseToken: 'one', payload: {} })
+    await expect(dispatchWorkflowTrigger(trigger(), { progress })).rejects.toThrow(
+      'connection failed'
+    )
+    expect(committed).toEqual(['bg1'])
+
+    listLiveWorkflowsForTrigger.mockResolvedValue([
+      wf('cf', 'customer_facing'),
+      wf('bg1', 'background'),
+      wf('bg2', 'background'),
+      wf('new', 'background'),
+    ])
+    runWorkflow.mockResolvedValue({ id: 'run_2' })
+    const retry = new DispatchProgress({
+      id: '1',
+      leaseToken: 'two',
+      payload: { progress: { wait: 'handled', remaining: { bg2: { revision: 0 } } } },
+    })
+    await dispatchWorkflowTrigger(trigger(), { progress: retry })
+    expect(ranIds()).toEqual(['bg1', 'bg2', 'bg2'])
   })
 
   it('a failure before any run starts (condition resolution) still propagates for a clean retry', async () => {

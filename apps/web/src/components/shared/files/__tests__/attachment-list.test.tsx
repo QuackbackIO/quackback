@@ -8,14 +8,14 @@ import type { ConversationAttachment } from '@/lib/shared/conversation/types'
 
 function render(node: React.ReactNode) {
   return rtlRender(
-    <IntlProvider locale="en-US" messages={{}}>
+    <IntlProvider locale="en" messages={{}}>
       {node}
     </IntlProvider>
   )
 }
 
 const open = vi.fn()
-vi.mock('../file-viewer-context', () => ({
+vi.mock('../use-file-viewer', () => ({
   useFileViewer: () => ({ open }),
 }))
 

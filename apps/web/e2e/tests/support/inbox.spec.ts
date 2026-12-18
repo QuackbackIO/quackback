@@ -1,6 +1,6 @@
 /**
  * Support inbox: opening the inbox, its views, filters, search and the live
- * list (journeys INB-01..INB-31, INB-92, INB-96).
+ * list (journeys INB-01..INB-31, INB-92, INB-96, INB-98).
  *
  * The admin inbox is shared by every test in the shard, so each test finds its
  * own rows by marker (`?q=<marker>` or a minted teammate's own views) and never
@@ -75,6 +75,25 @@ async function pickFacet(page: Page, current: string, next: string) {
 }
 
 test.describe('inbox views', () => {
+  test('INB-98 the inbox switcher and compose button stay separate on narrow screens', async ({
+    teammate,
+  }) => {
+    const { page } = await teammate()
+    await page.setViewportSize({ width: 820, height: 1180 })
+    await page.goto('/admin/inbox')
+    const scope = page.getByRole('button', { name: 'All conversations', exact: true })
+    const compose = page.getByRole('button', { name: 'New conversation', exact: true })
+    await expect(scope).toBeVisible()
+    await expect(compose).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    for (const width of [820, 320]) {
+      await page.setViewportSize({ width, height: 900 })
+      const right = await scope.evaluate((el) => el.getBoundingClientRect().right)
+      const left = await compose.evaluate((el) => el.getBoundingClientRect().left)
+      expect(right).toBeLessThan(left)
+    }
+  })
+
   test(
     'INB-01 the inbox opens on All conversations, open, most recent, with exact badges',
     {

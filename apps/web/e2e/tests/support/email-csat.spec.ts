@@ -14,6 +14,7 @@
  */
 import type { APIRequestContext, Page, Playwright } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
+import { waitForHydration } from '../../utils/helpers'
 import { conversationReplyAddress } from '../../support/inbound-email'
 import { linksIn, type MailpitMessage } from '../../support/mailpit'
 import { ratingLinks } from '../../product/email-brand'
@@ -76,7 +77,9 @@ function choice(page: Page, rating: number) {
 }
 
 async function send(page: Page) {
-  await page.getByRole('button', { name: /^(Send|Update) rating$/ }).click()
+  const sendButton = page.getByRole('button', { name: /^(Send|Update) rating$/ })
+  await waitForHydration(sendButton)
+  await sendButton.click()
   await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()
 }
 

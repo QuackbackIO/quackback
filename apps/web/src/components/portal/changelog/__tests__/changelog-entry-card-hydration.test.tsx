@@ -20,18 +20,35 @@ import { ChangelogEntryCard } from '../changelog-entry-card'
 
 afterEach(restoreRuntimeLocale)
 
-const card = () => (
+const card = (dateOnly = false) => (
   <ChangelogEntryCard
     id={'changelog_1' as ChangelogId}
     title="Faster search"
     content="Search is faster."
     contentJson={null}
-    publishedAt="2026-10-01T20:30:00.000Z"
+    publishedAt={dateOnly ? '2026-10-01T12:00:00.000Z' : '2026-10-01T20:30:00.000Z'}
+    dateOnly={dateOnly}
     linkedPosts={[]}
   />
 )
 
 describe('ChangelogEntryCard hydration', () => {
+  it('keeps an explicitly picked calendar date in UTC+14 after hydration', async () => {
+    setRuntimeLocale('en-US', 'UTC')
+    const container = document.createElement('div')
+    container.innerHTML = renderToString(card(true))
+    setRuntimeLocale('en-US', 'Pacific/Kiritimati')
+    const errors: unknown[] = []
+    await act(async () => {
+      hydrateRoot(container, card(true), { onRecoverableError: (error) => errors.push(error) })
+    })
+    expect(errors).toEqual([])
+    expect([...container.querySelectorAll('time')].map((time) => time.textContent)).toEqual([
+      'October 1, 2026',
+      'October 1, 2026',
+    ])
+  })
+
   it("hydrates the date without error, then shows the reader's day", async () => {
     setRuntimeLocale('en-US', 'UTC')
     const container = document.createElement('div')

@@ -14,7 +14,7 @@ import {
   parseOptionalTypeId,
   parseTypeIdArray,
 } from '@/lib/server/domains/api/validation'
-import { apiDateTime } from '@/lib/server/domains/api/date-input'
+import { apiDateTime, parsePostDateRange } from '@/lib/server/domains/api/date-input'
 import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import type { BoardId, PrincipalId, PostStatusId, PostTagId } from '@quackback/ids'
 import { segmentIdsForPrincipal } from '@/lib/server/domains/segments/segment-membership.service'
@@ -54,8 +54,7 @@ export const Route = createFileRoute('/api/v1/posts/')({
           const statusSlug = url.searchParams.get('status') ?? undefined
           const tagIdsParam = url.searchParams.get('tagIds') ?? undefined
           const search = url.searchParams.get('search') ?? undefined
-          const dateFromParam = url.searchParams.get('dateFrom') ?? undefined
-          const dateToParam = url.searchParams.get('dateTo') ?? undefined
+          const { dateFrom, dateTo } = parsePostDateRange(url)
           const sort = (url.searchParams.get('sort') as 'newest' | 'oldest' | 'votes') ?? 'newest'
           const showDeleted = url.searchParams.get('showDeleted') === 'true'
 
@@ -73,21 +72,14 @@ export const Route = createFileRoute('/api/v1/posts/')({
                 .filter((id) => id && isValidTypeId(id, 'post_tag')) as PostTagId[])
             : undefined
 
-          const dateFrom = dateFromParam ? new Date(dateFromParam) : undefined
-          const dateTo = dateToParam ? new Date(dateToParam) : undefined
-          // Treat date-only dateTo (e.g. "2024-06-30") as end-of-day so the full day is included
-          if (dateTo && dateToParam && /^\d{4}-\d{2}-\d{2}$/.test(dateToParam)) {
-            dateTo.setUTCHours(23, 59, 59, 999)
-          }
-
           const result = await listInboxPosts({
             excludeTest: true,
             boardIds: boardId ? [boardId] : undefined,
             statusSlugs: statusSlug ? [statusSlug] : undefined,
             tagIds: tagIdArray,
             search,
-            dateFrom: dateFrom && !isNaN(dateFrom.getTime()) ? dateFrom : undefined,
-            dateTo: dateTo && !isNaN(dateTo.getTime()) ? dateTo : undefined,
+            dateFrom,
+            dateTo,
             sort,
             showDeleted: showDeleted || undefined,
             limit,

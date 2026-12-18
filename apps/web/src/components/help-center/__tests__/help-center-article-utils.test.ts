@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { extractHeadings, computePrevNext } from '../help-center-article-utils'
+import { generateArticleHTML, extractHeadings, computePrevNext } from '../help-center-article-utils'
 import type { JSONContent } from '@tiptap/core'
-import { generateContentHTML } from '@/lib/shared/content-html'
 
 // =============================================================================
 // extractHeadings
@@ -283,7 +282,7 @@ describe('extractHeadings with repeated heading text', () => {
   })
 
   it('matches the ids the article HTML renders, so the table of contents finds every heading', () => {
-    const html = generateContentHTML(doc as JSONContent)
+    const html = generateArticleHTML(doc as JSONContent)
     const rendered = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1])
     expect(extractHeadings(doc).map((heading) => heading.id)).toEqual(rendered)
   })
@@ -293,7 +292,7 @@ describe('extractHeadings with repeated heading text', () => {
       type: 'doc',
       content: [h(4, 'Notes'), h(2, 'Notes'), h(3, 'Notes')],
     }
-    const html = generateContentHTML(mixed as JSONContent)
+    const html = generateArticleHTML(mixed as JSONContent)
     const rendered = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1])
     expect(rendered).toEqual(['notes', 'notes-1', 'notes-2'])
     expect(extractHeadings(mixed).map((heading) => heading.id)).toEqual(['notes-1', 'notes-2'])
@@ -313,7 +312,7 @@ describe('extractHeadings with repeated heading text', () => {
   })
 
   it('renders the same anchors in the article HTML for that case', () => {
-    const html = generateContentHTML(setupDoc as JSONContent)
+    const html = generateArticleHTML(setupDoc as JSONContent)
     const rendered = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1])
     expect(rendered).toEqual(['setup', 'setup-2', 'setup-1'])
     expect(extractHeadings(setupDoc).map((heading) => heading.id)).toEqual(rendered)

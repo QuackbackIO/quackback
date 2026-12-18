@@ -22,6 +22,7 @@ interface EditorDocumentStub {
 
 const probe = vi.hoisted(() => ({
   threadRenders: 0,
+  poll: null as (() => Promise<void>) | null,
   editorMounts: 0,
   onDocumentChange: null as ((document: EditorDocumentStub) => void) | null,
   onSubmit: null as (() => void) | null,
@@ -69,7 +70,11 @@ vi.mock('@/components/conversation/thread', async (importOriginal) => {
   }
 })
 
-vi.mock('@/lib/client/hooks/use-conversation-stream', () => ({ useConversationStream: () => {} }))
+vi.mock('@/lib/client/hooks/use-conversation-stream', () => ({
+  useConversationStream: ({ enabled, poll }: { enabled: boolean; poll: () => Promise<void> }) => {
+    probe.poll = enabled ? poll : null
+  },
+}))
 vi.mock('@/lib/server/functions/widget-capabilities', () => ({
   getWidgetCapabilitiesFn: vi.fn(async () => ({ chat: { mode: 'poll', pollIntervalMs: 60_000 } })),
 }))
@@ -110,6 +115,7 @@ afterEach(() => {
   probe.onDocumentChange = null
   probe.previewed = []
   probe.markRead = null
+  probe.poll = null
 })
 
 const CONVERSATION_ID = 'conversation_01h00000000000000000000000' as ConversationId
@@ -170,6 +176,8 @@ function makeRpc(existing: boolean) {
 
 async function renderThread({
   existing = false,
+  rpc = makeRpc(existing),
+  implicit = false,
   helpSearch,
   linkPreviews = false,
   initialDraft,
@@ -177,17 +185,18 @@ async function renderThread({
 }: {
   queryClient?: QueryClient
   existing?: boolean
+  rpc?: ReturnType<typeof makeRpc>
+  implicit?: boolean
   helpSearch?: (q: string) => Promise<Array<{ slug: string; title: string }>>
   linkPreviews?: boolean
   initialDraft?: string
 } = {}) {
-  const rpc = makeRpc(existing)
   render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={{}} onError={() => {}}>
         <VisitorSurfaceRpcProvider value={rpc as unknown as VisitorSurfaceRpc}>
           <VisitorConversationThread
-            conversationTarget={existing ? CONVERSATION_ID : 'new'}
+            conversationTarget={implicit ? undefined : existing ? CONVERSATION_ID : 'new'}
             uploadFile={async (file) => ({
               fileId: 'file_1',
               url: 'https://example.com/a.png',
@@ -228,6 +237,66 @@ describe('VisitorConversationThread composer', () => {
     await waitFor(() => expect(probe.editorValue).toBeUndefined())
   })
 
+  it.each([false, true])(
+    'keeps a reply until the thread loads, including Enter (implicit %s)',
+    async (implicit) => {
+      const rpc = makeRpc(true)
+      const pending = Promise.withResolvers<void>()
+      const read = rpc.getMyConversation.getMockImplementation()!
+      rpc.getMyConversation.mockReturnValueOnce(pending.promise.then(read))
+      await renderThread({ existing: true, rpc, implicit })
+      type('', 'Hello')
+      expect(sendButton()).toBeDisabled()
+      await act(async () => probe.onSubmit!())
+      expect(rpc.sendConversationMessage).not.toHaveBeenCalled()
+      await act(async () => pending.resolve())
+      expect(sendButton()).toBeEnabled()
+      fireEvent.click(sendButton())
+      await waitFor(() => expect(rpc.sendConversationMessage).toHaveBeenCalledTimes(1))
+      expect(rpc.sendConversationMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ conversationId: CONVERSATION_ID, content: 'Hello' }),
+        })
+      )
+    }
+  )
+
+  it('preserves a draft across a failed read and retries the read before sending', async () => {
+    const rpc = makeRpc(true)
+    rpc.getMyConversation.mockRejectedValueOnce(new Error('offline'))
+    await renderThread({ existing: true, rpc })
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    type('', 'Hello')
+    expect(sendButton()).toBeDisabled()
+    await act(async () => probe.onSubmit!())
+    expect(rpc.sendConversationMessage).not.toHaveBeenCalled()
+    fireEvent.click(retry)
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    expect(rpc.getMyConversation).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    act(() => probe.onSubmit!())
+    await waitFor(() => expect(rpc.sendConversationMessage).toHaveBeenCalledTimes(1))
+    expect(rpc.sendConversationMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ conversationId: CONVERSATION_ID, content: 'Hello' }),
+      })
+    )
+  })
+
+  it('still starts a new thread before the greeting loads', async () => {
+    const rpc = makeRpc(false)
+    rpc.getMyConversation.mockReturnValueOnce(new Promise(() => {}))
+    await renderThread({ rpc })
+    type('', 'Hi')
+    fireEvent.click(sendButton())
+    await waitFor(() => expect(rpc.sendConversationMessage).toHaveBeenCalledTimes(1))
+    expect(rpc.sendConversationMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ conversationId: undefined, content: 'Hi' }),
+      })
+    )
+  })
+
   it('does not re-render the thread per keystroke', async () => {
     await renderThread()
     expect(sendButton()).toBeDisabled()
@@ -255,6 +324,43 @@ describe('VisitorConversationThread composer', () => {
     // The editor remounts empty, and there is nothing left to send.
     await waitFor(() => expect(probe.editorMounts).toBe(2))
     expect(sendButton()).toBeDisabled()
+  })
+
+  it('keeps a confirmed reply when an older poll finishes after the send', async () => {
+    const queryClient = new QueryClient()
+    const key = conversationKeys.visitorThread(CONVERSATION_ID)
+    const rpc = await renderThread({ existing: true, queryClient })
+    await waitFor(() => expect(probe.poll).toBeTypeOf('function'))
+
+    let answer!: (page: unknown) => void
+    rpc.listConversationMessages.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve))
+    )
+    const poll = probe.poll!()
+    expect(rpc.listConversationMessages).toHaveBeenCalledTimes(1)
+
+    type('', 'Hello there')
+    fireEvent.click(sendButton())
+    await waitFor(() => expect(probe.editorValue).toBeUndefined())
+    const { message } = await rpc.sendConversationMessage.mock.results[0]!.value
+    const ids = () =>
+      queryClient.getQueryData<{ messages: { id: string }[] }>(key)?.messages.map((m) => m.id)
+    expect(ids()).toEqual([message.id])
+
+    // The stale response must trigger a new read. It can also discover an
+    // agent message that arrived between the poll and the send.
+    const incoming = { ...message, id: 'message_2', senderType: 'agent', content: 'Hi' }
+    rpc.listConversationMessages.mockResolvedValue({
+      status: 'open',
+      messages: [incoming, message],
+      hasMore: false,
+    })
+    await act(async () => {
+      answer({ status: 'open', messages: [], hasMore: false })
+      await poll
+    })
+    expect(ids()).toEqual([incoming.id, message.id])
+    expect(rpc.listConversationMessages).toHaveBeenCalledTimes(2)
   })
 
   it('sends on Enter what was typed last', async () => {

@@ -7,6 +7,7 @@
  * that looks live. See `assertTemplateRefsAreSentinels`.
  */
 import type { ComponentType, SVGProps } from 'react'
+import { workflowMessages as M } from './workflow-messages'
 import type { MessageDescriptor } from 'react-intl'
 import {
   ArrowsRightLeftIcon,
@@ -76,8 +77,7 @@ const NEEDS_SETUP_POLICY = `${NEEDS_SETUP_PREFIX}sla-policy`
 const NEEDS_SETUP_TAG = `${NEEDS_SETUP_PREFIX}tag`
 const NEEDS_SETUP_ATTRIBUTE = `${NEEDS_SETUP_PREFIX}attribute`
 
-/** Catch-all branch path: always true, so it is not a "pick an option" hole. */
-const CATCH_ALL: GraphCondition = { field: 'conversation.status', op: 'is_set' }
+const OTHERWISE = { key: 'everything_else', condition: {}, otherwise: true } as const
 
 function body(text: string): BlockBody {
   return { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }
@@ -87,7 +87,48 @@ function unsetAttr(key: string): GraphCondition {
   return { field: `conversation.attr.${key}`, op: 'eq', value: '' }
 }
 
+/** One unresolved team per path. Only the final, explicit fallback is
+ * unconditional. Ordinary blank rules still need configuring before publish. */
+export function assignmentGraph(
+  paths: { key: string; condition: GraphCondition }[]
+): WorkflowGraphJson {
+  const branches = [...paths, OTHERWISE]
+  return {
+    nodes: [
+      { id: 'trigger', type: 'trigger' },
+      { id: 'route', type: 'branch', branches },
+      ...branches.map((_, i) => ({
+        id: `assign_${i}`,
+        type: 'action' as const,
+        action: { type: 'assign_team' as const, teamId: NEEDS_SETUP_TEAM },
+      })),
+    ],
+    edges: [
+      { from: 'trigger', to: 'route' },
+      ...branches.map(({ key }, i) => ({ from: 'route', to: `assign_${i}`, branch: key })),
+    ],
+  }
+}
+
 export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
+  {
+    id: 'route-by-channel',
+    title: M.byChannel,
+    benefit: M.channelBenefit,
+    categories: ['routing'],
+    icon: ArrowsRightLeftIcon,
+    payload: {
+      name: M.byChannel.defaultMessage,
+      class: 'background',
+      triggerType: 'conversation.created',
+      graph: assignmentGraph(
+        ['email', 'messenger'].map((channel) => ({
+          key: channel,
+          condition: { field: 'conversation.channel', op: 'eq', value: channel },
+        }))
+      ),
+    },
+  },
   {
     id: 'front-door-triage-bot',
     title: {
@@ -132,7 +173,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
             branches: [
               { key: 'billing_issue', condition: unsetAttr('issue_type') },
               { key: 'bug_issue', condition: unsetAttr('issue_type') },
-              { key: 'everything_else', condition: CATCH_ALL },
+              OTHERWISE,
             ],
           },
           {
@@ -242,10 +283,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
       id: 'admin.automation.templates.routeByIssueType.title',
       defaultMessage: 'Route by issue type',
     },
-    benefit: {
-      id: 'admin.automation.templates.routeByIssueType.benefit',
-      defaultMessage: 'Quackback AI classifies, the workflow routes. The modern pattern.',
-    },
+    benefit: M.issueBenefit,
     categories: ['popular', 'routing'],
     icon: FunnelIcon,
     payload: {
@@ -261,7 +299,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
             branches: [
               { key: 'billing', condition: unsetAttr('issue_type') },
               { key: 'bug_report', condition: unsetAttr('issue_type') },
-              { key: 'everything_else', condition: CATCH_ALL },
+              OTHERWISE,
             ],
           },
           {
@@ -419,7 +457,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
                 condition: unsetAttr('assistant_escalation_reason'),
               },
               { key: 'frustrated', condition: unsetAttr('sentiment') },
-              { key: 'everything_else', condition: CATCH_ALL },
+              OTHERWISE,
             ],
           },
           {
@@ -523,10 +561,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
           {
             id: 'branch_sentiment',
             type: 'branch',
-            branches: [
-              { key: 'negative', condition: unsetAttr('sentiment') },
-              { key: 'everything_else', condition: CATCH_ALL },
-            ],
+            branches: [{ key: 'negative', condition: unsetAttr('sentiment') }, OTHERWISE],
           },
           {
             id: 'set_priority_negative',
@@ -637,47 +672,26 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
       id: 'admin.automation.templates.routeByKeywords.title',
       defaultMessage: 'Route by keywords',
     },
-    benefit: {
-      id: 'admin.automation.templates.routeByKeywords.benefit',
-      defaultMessage: 'The no-AI fallback: branch on words in the first message.',
-    },
+    benefit: M.keywordBenefit,
     categories: ['routing'],
     icon: ArrowsRightLeftIcon,
     payload: {
       name: 'Route by keywords',
-      class: 'customer_facing',
-      triggerType: 'conversation.created',
-      graph: {
-        nodes: [
-          { id: 'trigger', type: 'trigger' },
-          {
-            id: 'branch_topic',
-            type: 'branch',
-            branches: [
-              {
-                key: 'billing',
-                condition: { field: 'message.body', op: 'contains', value: 'billing' },
-              },
-              { key: 'everything_else', condition: CATCH_ALL },
-            ],
-          },
-          {
-            id: 'assign_billing',
-            type: 'action',
-            action: { type: 'assign_team', teamId: NEEDS_SETUP_TEAM },
-          },
-          {
-            id: 'assign_support',
-            type: 'action',
-            action: { type: 'assign_team', teamId: NEEDS_SETUP_TEAM },
-          },
-        ],
-        edges: [
-          { from: 'trigger', to: 'branch_topic' },
-          { from: 'branch_topic', to: 'assign_billing', branch: 'billing' },
-          { from: 'branch_topic', to: 'assign_support', branch: 'everything_else' },
-        ],
+      class: 'background',
+      // Only a message event carries the text. Keep an existing team when
+      // a customer replies and never route on the teammate's own response.
+      triggerType: 'message.created',
+      triggerSettings: {
+        audience: {
+          all: [
+            { field: 'message.sender', op: 'eq', value: 'visitor' },
+            { field: 'conversation.team', op: 'is_empty' },
+          ],
+        },
       },
+      graph: assignmentGraph([
+        { key: 'billing', condition: { field: 'message.body', op: 'contains', value: 'billing' } },
+      ]),
     },
   },
   {

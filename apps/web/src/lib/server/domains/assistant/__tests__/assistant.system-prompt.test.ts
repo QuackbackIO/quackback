@@ -37,7 +37,7 @@ function occurrences(value: string, needle: string): number {
 
 describe('assistant production system prompt', () => {
   it('uses the production prompt version', () => {
-    expect(ASSISTANT_PROMPT_VERSION).toBe('support-agent-v7')
+    expect(ASSISTANT_PROMPT_VERSION).toBe('support-agent-v8')
   })
 
   it('returns every optional block in the normative order', () => {
@@ -303,6 +303,44 @@ describe('assistant production system prompt', () => {
     expect(joined({ handoffEnabled: true })).toBe(joined())
     expect(joined({ tools })).toContain('OFFER to connect them with someone')
     expect(joined({ tools })).not.toContain('You cannot transfer this conversation')
+  })
+
+  it('limits the customer-support Agent to its own workspace', () => {
+    const agent = joined()
+
+    expect(agent).toContain('# Scope')
+    expect(agent).toContain("You help with Acme's product, service, account and support matters.")
+    // An admin can still widen or narrow what counts as in scope.
+    expect(agent).toContain('Workspace instructions and guidance')
+    // A product question the sources do not cover stays a knowledge gap.
+    expect(agent).toContain('is NOT out of scope')
+    expect(agent).toContain('never hand off for it')
+    // An explicit request for a person keeps the handoff policy.
+    expect(agent).toContain(
+      'customer who explicitly asks for a person is still handled by the human-support rules above'
+    )
+  })
+
+  it('keeps the in-scope half of a mixed message an ordinary answer', () => {
+    const tools = [{ name: 'report_inability', promptGuidance: 'Record inability.' }]
+    expect(joined({ tools })).toContain('Do not\n  call report_inability for the unrelated part')
+    expect(joined()).toContain('decline the unrelated part in one short sentence.')
+  })
+
+  it('records a declined unrelated request through report_inability only when it is assembled', () => {
+    const tools = [{ name: 'report_inability', promptGuidance: 'Record inability.' }]
+
+    expect(joined({ tools })).toContain('call report_inability with reason "out_of_scope"')
+    expect(joined()).not.toContain('out_of_scope')
+  })
+
+  it('keeps the scope rule out of the Copilot and workspace-assistant prompts', () => {
+    const tools = [{ name: 'report_inability', promptGuidance: 'Record inability.' }]
+
+    for (const role of ['copilot_qa', 'workspace_assistant'] as const) {
+      expect(joined({ role, tools })).not.toContain('# Scope')
+      expect(joined({ role, tools })).not.toContain('out_of_scope')
+    }
   })
 
   it('leaves the Copilot prompt untouched by the Agent handoff setting', () => {
