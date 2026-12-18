@@ -194,6 +194,7 @@ test('a path back across a wait cannot repeat an earlier reply after a restart',
     ])
     expect(await waitJobsOf(parked.id)).toHaveLength(1)
     await expectCompletedOnce(conversation, id, parked.id)
+    expect(await runEventKinds(parked.id)).toContain('cycle_stopped')
   })
 })
 

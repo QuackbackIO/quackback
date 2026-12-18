@@ -4965,6 +4965,7 @@
   "admin.automation.runs.event.started": "เริ่มแล้ว",
   "admin.automation.runs.event.waiting": "รอ",
   "admin.automation.runs.event.completed": "เสร็จสิ้น",
+  "admin.automation.runs.event.cycleStopped": "หยุดก่อนทำขั้นตอนซ้ำ",
   "admin.automation.runs.event.interrupted": "ถูกขัดจังหวะ",
   "admin.automation.runs.event.sweptStale": "ล้างแล้ว (ค้างนาน)",
   "admin.automation.runs.event.sweptRescheduled": "ล้างแล้ว (กำหนดเวลาใหม่)",

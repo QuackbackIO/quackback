@@ -4965,6 +4965,7 @@
   "admin.automation.runs.event.started": "已開始",
   "admin.automation.runs.event.waiting": "等待",
   "admin.automation.runs.event.completed": "已完成",
+  "admin.automation.runs.event.cycleStopped": "已在重複步驟前停止",
   "admin.automation.runs.event.interrupted": "已中斷",
   "admin.automation.runs.event.sweptStale": "已清理（過期）",
   "admin.automation.runs.event.sweptRescheduled": "已清理（已重新排程）",

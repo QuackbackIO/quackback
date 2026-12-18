@@ -556,7 +556,7 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       expect(events.map((e) => e.kind)).toEqual(['swept_rescheduled'])
     })
 
-    it('keeps a translating run translating when it reschedules its wait', async () => {
+    it('preserves the original message checks, origin and translation when repairing a wait', async () => {
       getWorkflowWaitJob.mockResolvedValue(undefined)
       const conversationId = await seedConversation()
       const wf = await seedWorkflow()
@@ -567,6 +567,8 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
         waitSeq: 2,
         waitStartedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
         autoTranslate: true,
+        fromConversationCreated: true,
+        messageFacts: [true, false],
       }
       const [run] = await testDb
         .insert(workflowRuns)
@@ -576,7 +578,12 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       expect(await sweepOrphanedWaitingRuns(new Date())).toBe(1)
 
       const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
-      expect(after.cursor).toMatchObject({ waitSeq: 2, autoTranslate: true })
+      expect(after.cursor).toMatchObject({
+        waitSeq: 2,
+        autoTranslate: true,
+        fromConversationCreated: true,
+        messageFacts: [true, false],
+      })
     })
 
     it('keeps the finished steps when it reschedules a wait, so the resume cannot repeat them', async () => {

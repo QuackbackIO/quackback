@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Başladı",
   "admin.automation.runs.event.waiting": "Bekliyor",
   "admin.automation.runs.event.completed": "Tamamlandı",
+  "admin.automation.runs.event.cycleStopped": "Bir adımı tekrarlamadan önce durdu",
   "admin.automation.runs.event.interrupted": "Kesildi",
   "admin.automation.runs.event.sweptStale": "Temizlendi (eskimiş)",
   "admin.automation.runs.event.sweptRescheduled": "Temizlendi (yeniden zamanlandı)",

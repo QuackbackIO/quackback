@@ -146,8 +146,11 @@ export interface WalkResult {
   /** Actions to run now, in order (empty if the path halts before any action). */
   actions: WorkflowAction[]
   /** completed = reached the end; waiting = hit a wait; halted = a gate/branch
-   *  matched nothing (the path stops, no more actions). */
-  status: 'completed' | 'waiting' | 'halted'
+   *  matched nothing. A refresh asks the runner to commit a collected answer
+   *  before testing the next condition in this same job. */
+  status: 'completed' | 'waiting' | 'halted' | 'refresh'
+  /** A path tried to repeat a completed step. Leave its terminal state intact. */
+  cycleStopped?: true
   /** Seconds to wait (status = waiting, waitKind = 'timer'). */
   waitSeconds?: number
   /** The node to resume from after the wait (status = waiting). For a timer
@@ -232,12 +235,17 @@ export function walkWorkflow(
   // paragraph. Read from `ctx` exactly once, here, then cleared by whichever
   // case below actually consumes one, so a second node of the same kind
   // later in this same walk never mistakes itself for already answered.
+  let collected = false
   let blockAnswer = ctx.blockAnswer
   let assistantOutcome = ctx.assistantOutcome
 
   for (let step = 0; step < MAX_STEPS && node; step++) {
     // A cycle (or a re-entered node) ends the path rather than looping forever.
-    if (visited.has(node.id)) return { actions, status: 'completed' }
+    if (visited.has(node.id)) return { actions, status: 'completed', cycleStopped: true }
+    if (collected && (node.type === 'branch' || node.type === 'condition')) {
+      // Keep the decision unvisited until the validated answer is stored.
+      return { actions, status: 'refresh', resumeNodeId: node.id, visitedNodeIds: [...visited] }
+    }
     visited.add(node.id)
     if (trace) trace.push({ nodeId: node.id })
 
@@ -372,6 +380,7 @@ export function walkWorkflow(
             src: 'customer',
           })
           nextId = successorId(graph, node.id)
+          collected = true
           // Consume-once: a second collect_data node later in this same walk
           // must park fresh, not write this same answer again.
           blockAnswer = undefined
@@ -408,6 +417,7 @@ export function walkWorkflow(
             src: 'customer',
           })
           nextId = successorId(graph, node.id)
+          collected = true
           // Consume-once: a second collect_reply node later in this same walk
           // must park fresh, not write this same answer again.
           blockAnswer = undefined

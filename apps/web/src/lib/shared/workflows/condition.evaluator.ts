@@ -49,6 +49,8 @@ export interface ConditionContext {
     visitorPrincipalId?: string | null
   }
   message?: { body: string; senderType?: 'visitor' | 'agent' } | null
+  /** Outcomes for just the initiating message's leaves in the pinned graph. */
+  messageMatches?: ReadonlyMap<ConditionLeaf, boolean>
   person?: {
     segmentIds: string[]
     /** The account email, else the principal's contact email (an email
@@ -403,7 +405,9 @@ function applyOp(actual: unknown, op: ConditionOperator, value: unknown): boolea
  */
 export function evaluateCondition(cond: WorkflowCondition, ctx: ConditionContext): boolean {
   if ('field' in cond) {
-    return applyOp(resolveField(cond.field, ctx), cond.op, cond.value)
+    return (
+      ctx.messageMatches?.get(cond) ?? applyOp(resolveField(cond.field, ctx), cond.op, cond.value)
+    )
   }
   if (cond.all && !cond.all.every((c) => evaluateCondition(c, ctx))) return false
   if (cond.any && cond.any.length > 0 && !cond.any.some((c) => evaluateCondition(c, ctx))) {

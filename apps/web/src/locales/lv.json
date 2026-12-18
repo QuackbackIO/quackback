@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Sākts",
   "admin.automation.runs.event.waiting": "Gaida",
   "admin.automation.runs.event.completed": "Pabeigts",
+  "admin.automation.runs.event.cycleStopped": "Apturēts pirms soļa atkārtošanas",
   "admin.automation.runs.event.interrupted": "Pārtraukts",
   "admin.automation.runs.event.sweptStale": "Notīrīts (novecojis)",
   "admin.automation.runs.event.sweptRescheduled": "Notīrīts (pārplānots)",

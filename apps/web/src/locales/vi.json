@@ -4879,6 +4879,7 @@
   "admin.automation.runs.event.started": "Đã bắt đầu",
   "admin.automation.runs.event.waiting": "Đang chờ",
   "admin.automation.runs.event.completed": "Đã hoàn thành",
+  "admin.automation.runs.event.cycleStopped": "Đã dừng trước khi lặp lại một bước",
   "admin.automation.runs.event.interrupted": "Bị gián đoạn",
   "admin.automation.runs.event.sweptStale": "Đã dọn (quá cũ)",
   "admin.automation.runs.event.sweptRescheduled": "Đã dọn (lên lịch lại)",

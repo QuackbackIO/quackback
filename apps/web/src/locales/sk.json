@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Spustené",
   "admin.automation.runs.event.waiting": "Čaká",
   "admin.automation.runs.event.completed": "Dokončené",
+  "admin.automation.runs.event.cycleStopped": "Zastavené pred zopakovaním kroku",
   "admin.automation.runs.event.interrupted": "Prerušené",
   "admin.automation.runs.event.sweptStale": "Vyčistené (neaktuálne)",
   "admin.automation.runs.event.sweptRescheduled": "Vyčistené (preplánované)",

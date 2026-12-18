@@ -35,6 +35,7 @@ import { logger } from '@/lib/server/logger'
 import { kvGetOrCreate } from '@/lib/server/kv/pg-kv'
 import { settleRunning } from './workflow-checkpoint'
 import { sweepSilences, type SilenceCounts } from './workflow-silence-sweep'
+import { pinnedRunValues } from './workflow-values'
 import { logRunEvent } from './workflow-run-events'
 import { setConversationStatus } from '@/lib/server/domains/conversation/conversation.service'
 import { resolveReplyRecipient } from '@/lib/server/domains/conversation/conversation.recipient'
@@ -194,8 +195,7 @@ export async function sweepOrphanedWaitingRuns(now: Date): Promise<number> {
       waitSeconds: remainingSeconds,
       waitSeq,
       waitStartedAt: now.toISOString(),
-      // A translating run keeps translating after its wait is rescheduled.
-      ...(cursor.autoTranslate ? { autoTranslate: true } : {}),
+      ...pinnedRunValues(cursor),
     }
     // Lock this exact park before making a replacement job visible. A
     // worker may already have advanced to the next wait on the same run.

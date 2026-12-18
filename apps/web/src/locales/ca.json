@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Iniciada",
   "admin.automation.runs.event.waiting": "En espera",
   "admin.automation.runs.event.completed": "Completada",
+  "admin.automation.runs.event.cycleStopped": "S’ha aturat abans de repetir un pas",
   "admin.automation.runs.event.interrupted": "Interrompuda",
   "admin.automation.runs.event.sweptStale": "Netejada (obsoleta)",
   "admin.automation.runs.event.sweptRescheduled": "Netejada (reprogramada)",

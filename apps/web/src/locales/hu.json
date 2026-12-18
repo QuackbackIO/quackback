@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Elindult",
   "admin.automation.runs.event.waiting": "Várakozik",
   "admin.automation.runs.event.completed": "Befejeződött",
+  "admin.automation.runs.event.cycleStopped": "Leállt egy lépés megismétlése előtt",
   "admin.automation.runs.event.interrupted": "Megszakadt",
   "admin.automation.runs.event.sweptStale": "Takarítva (elavult)",
   "admin.automation.runs.event.sweptRescheduled": "Takarítva (átütemezve)",

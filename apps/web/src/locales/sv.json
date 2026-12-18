@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Startad",
   "admin.automation.runs.event.waiting": "Väntar",
   "admin.automation.runs.event.completed": "Slutförd",
+  "admin.automation.runs.event.cycleStopped": "Stoppades innan ett steg upprepades",
   "admin.automation.runs.event.interrupted": "Avbruten",
   "admin.automation.runs.event.sweptStale": "Rensad (inaktuell)",
   "admin.automation.runs.event.sweptRescheduled": "Rensad (omplanerad)",

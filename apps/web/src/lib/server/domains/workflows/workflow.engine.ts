@@ -38,6 +38,7 @@ import { runWithAuditAttribution, workflowAttribution } from '@/lib/server/audit
 import { isUniqueViolation } from '@/lib/server/utils'
 import { routesIncomingEmail } from './email-routing'
 import { silenceSkipReason } from './workflow-silence'
+import { captureMessageFacts, pinnedRunValues, withMessageFacts } from './workflow-values'
 import { applyAction, type ResolvedBlockDeps } from './action.executor'
 import { walkWorkflow, type WorkflowGraph, type WalkResult } from '@/lib/shared/workflows/graph'
 import type {
@@ -225,6 +226,8 @@ export async function runWorkflow(
 
   // Read before the run's transaction, which holds the only pooled connection.
   const autoTranslate = await workflowMessagesTranslate()
+  const messageFacts =
+    plan.status === 'waiting' ? captureMessageFacts(readGraph(workflow.graph), ctx) : {}
   // A failed lookup has sent nothing. Leave the job free to retry, without
   // consuming a frequency-cap slot or the customer's exclusive run.
   const blocks = await prepareBlocks(plan, workflow, opts.conversationId, autoTranslate)
@@ -265,6 +268,7 @@ export async function runWorkflow(
           // Pin the actual origin across edits and waits.
           cursor: {
             ...(autoTranslate ? { autoTranslate: true } : {}),
+            ...messageFacts,
             ...startCheckpoint(opts.progress?.jobId, plan),
             ...(opts.fromConversationCreated ? { fromConversationCreated: true } : {}),
           },
@@ -368,7 +372,9 @@ function applyPlanAndSettle(
         blocks
       )
     } catch (err) {
-      if (!effects.started) throw err
+      // A committed answer must never be rolled back to its input wait.
+      // A redelivery can resume at the checkpoint before the decision.
+      if (!effects.started || (plan.status === 'refresh' && checkpoint(run))) throw err
       log.error(
         { err, workflowId: workflow.id, runId: run.id },
         'Workflow failed after an action may have committed'
@@ -401,8 +407,7 @@ async function prepareResponseWait(run: WorkflowRun, plan: WalkResult) {
       waitSeconds: 0,
       waitSeq: (prior.waitSeq ?? 0) + 1,
       waitStartedAt: new Date(now).toISOString(),
-      ...(prior.autoTranslate ? { autoTranslate: true } : {}),
-      ...(prior.fromConversationCreated ? { fromConversationCreated: true } : {}),
+      ...pinnedRunValues(prior),
     }
     return plan.waitKind === 'input'
       ? ({
@@ -440,10 +445,7 @@ async function runPlanAndSettle(
 
   const prior = readCursor(run)
   const autoTranslate = prior.autoTranslate === true
-  const runSettings = {
-    ...(autoTranslate ? { autoTranslate: true } : {}),
-    ...(prior.fromConversationCreated ? { fromConversationCreated: true } : {}),
-  }
+  const runSettings = pinnedRunValues(prior)
   const first = saved?.next ?? 0
   if (first < plan.actions.length) {
     const resolvedBlockDeps =
@@ -506,6 +508,7 @@ async function runPlanAndSettle(
               }
             : undefined,
         })
+        if (action.type === 'set_attribute' && action.src === 'customer') effects.started = true
         if (result.blockMessageId) {
           blockMessageId = result.blockMessageId
           if (sending) {
@@ -545,17 +548,32 @@ async function runPlanAndSettle(
     }
   }
 
+  if (plan.status === 'refresh') {
+    // The write has succeeded and its checkpoint is durable. Read the
+    // normalized attribute, consume the answer only once and save the
+    // chosen path before attempting any action on it.
+    const updated = await resolveConditionContext(conversationId)
+    if (!updated) return settleTerminal(run, 'interrupted')
+    const next = walkPinned(run, updated, plan)
+    if (!(await continuePlan(run, next))) return currentRun(run.id)
+    return runPlanAndSettle(
+      run,
+      workflow,
+      next,
+      conversationId,
+      subjectPrincipalId,
+      updated,
+      effects
+    )
+  }
+
   if (
     assistantDeclined &&
     plan.status === 'waiting' &&
     plan.waitKind === 'assistant' &&
     plan.resumeNodeId
   ) {
-    const next = walkWorkflow(
-      readGraph(run.graph ?? workflow.graph),
-      { ...ctx, assistantOutcome: 'escalated' },
-      plan
-    )
+    const next = walkPinned(run, { ...ctx, assistantOutcome: 'escalated' }, plan, workflow.graph)
     if (!(await continuePlan(run, next))) return currentRun(run.id)
     return runPlanAndSettle(
       run,
@@ -652,6 +670,17 @@ async function runPlanAndSettle(
     return waiting
   }
 
+  if (plan.cycleStopped) {
+    // Keep reporting a completed run, with the reason for the early exit.
+    const done = await db.transaction(async (tx) => {
+      const ended = await settleRunning(run, { state: 'done', endedAt: new Date() }, tx)
+      if (!ended) return null
+      await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'cycle_stopped', tx)
+      await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'completed', tx)
+      return ended
+    })
+    return done ?? currentRun(run.id)
+  }
   const done = await settleRunning(run, { state: 'done', endedAt: new Date() })
   if (!done) return currentRun(run.id)
   await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'completed')
@@ -693,7 +722,7 @@ async function continueWithRating(
   effects: EffectState
 ): Promise<WorkflowRun | null> {
   const answered: ConditionContext = { ...ctx, blockAnswer: answer }
-  const next = walkWorkflow(readGraph(run.graph ?? workflow.graph), answered, plan)
+  const next = walkPinned(run, answered, plan, workflow.graph)
   if (!(await continuePlan(run, next))) return currentRun(run.id)
   return runPlanAndSettle(
     run,
@@ -758,6 +787,18 @@ async function settleTerminal(
   return settled ?? (await currentRun(run.id))
 }
 
+/** Bind the saved comparisons to the exact graph being walked. A claim
+ * reads the same JSONB graph back as new objects, even in the same worker. */
+function walkPinned(
+  run: WorkflowRun,
+  ctx: ConditionContext,
+  position: Parameters<typeof walkWorkflow>[2],
+  legacyGraph?: unknown
+) {
+  const graph = readGraph(run.graph ?? legacyGraph)
+  return walkWorkflow(graph, withMessageFacts(graph, ctx, readCursor(run).messageFacts), position)
+}
+
 /** The job already claimed this run. Finish the original plan without
  * entering the dispatcher again, spending the cap or selecting a new branch. */
 export async function recoverConversationRun(run: WorkflowRun, workflow: Workflow) {
@@ -796,7 +837,7 @@ async function prepareResume(
   if (!ctx) return 'interrupted' as const
 
   // Edits apply to new runs. This visitor continues on the original graph.
-  const plan = walkWorkflow(readGraph(run.graph), ctx, cursor)
+  const plan = walkPinned(run, ctx, cursor)
   const blocks = await prepareBlocks(
     plan,
     workflow,
@@ -913,7 +954,11 @@ export async function resumeWorkflowRun(
       prepared.blocks
     )
   } catch (err) {
-    if (effects.started) throw err
+    if (
+      effects.started ||
+      (typeof prepared !== 'string' && prepared.plan.status === 'refresh' && checkpoint(claimed))
+    )
+      throw err
     const release = (executor: typeof db | Transaction) =>
       executor
         .update(workflowRuns)

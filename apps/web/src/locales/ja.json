@@ -4879,6 +4879,7 @@
   "admin.automation.runs.event.started": "開始",
   "admin.automation.runs.event.waiting": "待機中",
   "admin.automation.runs.event.completed": "完了",
+  "admin.automation.runs.event.cycleStopped": "ステップの繰り返しを避けるため停止",
   "admin.automation.runs.event.interrupted": "中断",
   "admin.automation.runs.event.sweptStale": "整理済み（古い実行）",
   "admin.automation.runs.event.sweptRescheduled": "整理済み（再スケジュール）",

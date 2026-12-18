@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Aloitettu",
   "admin.automation.runs.event.waiting": "Odottaa",
   "admin.automation.runs.event.completed": "Valmis",
+  "admin.automation.runs.event.cycleStopped": "Pysäytetty ennen vaiheen toistamista",
   "admin.automation.runs.event.interrupted": "Keskeytetty",
   "admin.automation.runs.event.sweptStale": "Siivottu (vanhentunut)",
   "admin.automation.runs.event.sweptRescheduled": "Siivottu (ajastettu uudelleen)",

@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Dimulai",
   "admin.automation.runs.event.waiting": "Menunggu",
   "admin.automation.runs.event.completed": "Selesai",
+  "admin.automation.runs.event.cycleStopped": "Berhenti sebelum mengulangi langkah",
   "admin.automation.runs.event.interrupted": "Terputus",
   "admin.automation.runs.event.sweptStale": "Dibersihkan (usang)",
   "admin.automation.runs.event.sweptRescheduled": "Dibersihkan (dijadwalkan ulang)",

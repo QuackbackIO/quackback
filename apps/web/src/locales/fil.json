@@ -4879,6 +4879,7 @@
   "admin.automation.runs.event.started": "Nagsimula",
   "admin.automation.runs.event.waiting": "Naghihintay",
   "admin.automation.runs.event.completed": "Kumpleto",
+  "admin.automation.runs.event.cycleStopped": "Huminto bago maulit ang isang hakbang",
   "admin.automation.runs.event.interrupted": "Naantala",
   "admin.automation.runs.event.sweptStale": "Nilinis (luma na)",
   "admin.automation.runs.event.sweptRescheduled": "Nilinis (na-reschedule)",

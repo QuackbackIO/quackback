@@ -4879,6 +4879,7 @@
   "admin.automation.runs.event.started": "শুরু হয়েছে",
   "admin.automation.runs.event.waiting": "অপেক্ষা করছে",
   "admin.automation.runs.event.completed": "সম্পন্ন",
+  "admin.automation.runs.event.cycleStopped": "একটি ধাপ পুনরাবৃত্তির আগে থেমেছে",
   "admin.automation.runs.event.interrupted": "বাধাপ্রাপ্ত",
   "admin.automation.runs.event.sweptStale": "পরিষ্কার করা হয়েছে (পুরোনো)",
   "admin.automation.runs.event.sweptRescheduled": "পরিষ্কার করা হয়েছে (পুনর্নির্ধারিত)",
