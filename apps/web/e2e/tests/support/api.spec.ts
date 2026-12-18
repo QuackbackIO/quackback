@@ -59,6 +59,7 @@ const CONVERSATION_KEYS = [
   'visitorPrincipalId',
 ]
 const MESSAGE_KEYS = [
+  'attachments',
   'authorName',
   'authorPrincipalId',
   'content',
