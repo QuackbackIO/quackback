@@ -387,7 +387,7 @@ export function useUpdatePostTags() {
 // Update Post Mutation (for edit dialog)
 // ============================================================================
 
-export function useUpdatePost() {
+export function useUpdatePost({ optimisticDetail = true }: { optimisticDetail?: boolean } = {}) {
   const queryClient = useQueryClient()
 
   return useMutation({
@@ -413,7 +413,9 @@ export function useUpdatePost() {
       await queryClient.cancelQueries({ queryKey: inboxKeys.detail(postId) })
       await queryClient.cancelQueries({ queryKey: inboxKeys.lists() })
 
-      const previousDetail = queryClient.getQueryData<PostDetails>(inboxKeys.detail(postId))
+      const previousDetail = optimisticDetail
+        ? queryClient.getQueryData<PostDetails>(inboxKeys.detail(postId))
+        : undefined
       const previousLists = queryClient.getQueriesData<InfiniteData<InboxPostListResult>>({
         queryKey: inboxKeys.lists(),
       })
