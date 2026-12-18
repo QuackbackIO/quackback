@@ -75,7 +75,15 @@ export function CreatePostDialogContent({
   const [contentJson, setContentJson] = useState<JSONContent | null>(null)
 
   const { upload: uploadMedia } = usePostMediaUpload()
-  const [authorPrincipalId, setAuthorPrincipalId] = useState(currentUser.principalId)
+  const [authorChoice, setAuthorChoice] = useState({ principalId: currentUser.principalId })
+  const authorPrincipalId = authorChoice.principalId
+  const chooseAuthor = (principalId: string, source: 'select' | 'create') => {
+    // A pending creation keeps the callback from when it started. Even
+    // reselecting the same author is a new choice that should win.
+    setAuthorChoice((latest) =>
+      source === 'create' && latest !== authorChoice ? latest : { principalId }
+    )
+  }
   const createPostMutation = useCreatePost()
   const createUserMutation = useCreatePortalUser()
   const updateUserMutation = useUpdatePortalUser()
@@ -284,7 +292,7 @@ export function CreatePostDialogContent({
                   </div>
                   <AuthorSelector
                     value={authorPrincipalId}
-                    onChange={setAuthorPrincipalId}
+                    onChange={chooseAuthor}
                     fallbackName={currentUser.name}
                     onCreateUser={handleCreateUser}
                     onEditUser={handleEditUser}
@@ -452,7 +460,7 @@ export function CreatePostDialogContent({
             <div className="flex flex-wrap items-center gap-3">
               <AuthorSelector
                 value={authorPrincipalId}
-                onChange={setAuthorPrincipalId}
+                onChange={chooseAuthor}
                 fallbackName={currentUser.name}
                 onCreateUser={handleCreateUser}
                 onEditUser={handleEditUser}

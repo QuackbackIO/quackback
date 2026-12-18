@@ -57,12 +57,12 @@
  * than guessing, exactly like an unwired reply_buttons/request_csat branch),
  * 'resolved' follows the unlabeled default edge.
  */
-import type { WorkflowAction } from './action.executor'
+import type { WorkflowAction } from '@/lib/server/domains/workflows/action.executor'
 import type {
   WorkflowBlockKind,
   WorkflowBlockButtonOption,
   WorkflowBlockAttributeOption,
-} from '@/lib/server/db'
+} from '@/lib/shared/db-types'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import {
   evaluateCondition,
@@ -81,7 +81,11 @@ export type WorkflowNode =
   | { id: string; type: 'trigger' }
   | { id: string; type: 'action'; action: WorkflowAction }
   | { id: string; type: 'condition'; condition: WorkflowCondition }
-  | { id: string; type: 'branch'; branches: { key: string; condition: WorkflowCondition }[] }
+  | {
+      id: string
+      type: 'branch'
+      branches: { key: string; condition: WorkflowCondition; otherwise?: true }[]
+    }
   | { id: string; type: 'wait'; seconds: number }
   // Conversational block kinds (Phase C, slice C-1) — see the module doc.
   | { id: string; type: 'message'; body: TiptapContent }
@@ -193,6 +197,10 @@ function successorId(graph: WorkflowGraph, nodeId: string, branch?: string): str
   return edge?.to
 }
 
+/** Optional diagnostics for the editor. The walker only plans actions.
+ * Executing those plans remains a separate, server-only responsibility. */
+export type WorkflowVisit = { nodeId: string; branchKey?: string }
+
 /**
  * Walk the graph from the trigger or a saved position, collecting
  * actions until the end, a wait, or an unmatched branch/gate.
@@ -201,6 +209,7 @@ export function walkWorkflow(
   graph: WorkflowGraph,
   ctx: ConditionContext,
   start?: string | WalkPosition,
+  trace?: WorkflowVisit[],
   decide?: (evaluate: () => boolean) => boolean
 ): WalkResult {
   // A redelivered background rule can replay just the gate and branch
@@ -230,6 +239,7 @@ export function walkWorkflow(
     // A cycle (or a re-entered node) ends the path rather than looping forever.
     if (visited.has(node.id)) return { actions, status: 'completed' }
     visited.add(node.id)
+    if (trace) trace.push({ nodeId: node.id })
 
     let nextId: string | undefined
     switch (node.type) {
@@ -251,6 +261,7 @@ export function walkWorkflow(
         // First matching branch wins; none matching halts the path.
         const match = node.branches.find((b) => matches(b.condition))
         if (!match) return { actions, status: 'halted' }
+        if (trace) trace[trace.length - 1]!.branchKey = match.key
         nextId = successorId(graph, node.id, match.key)
         break
       }

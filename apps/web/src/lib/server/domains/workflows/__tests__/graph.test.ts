@@ -6,8 +6,12 @@
  * kinds' park-then-resume-at-self semantics.
  */
 import { describe, it, expect } from 'vitest'
-import { walkWorkflow, type WorkflowGraph } from '../graph'
-import type { ConditionContext, BlockAnswer, AssistantOutcome } from '../condition.evaluator'
+import { walkWorkflow, type WorkflowGraph } from '@/lib/shared/workflows/graph'
+import type {
+  ConditionContext,
+  BlockAnswer,
+  AssistantOutcome,
+} from '@/lib/shared/workflows/condition.evaluator'
 import { makeConditionContext } from './workflow-test-utils'
 
 // This suite only ever branches on conversation.priority and ticket.type (see

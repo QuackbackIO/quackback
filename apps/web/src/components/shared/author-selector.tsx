@@ -26,7 +26,7 @@ export interface NewAuthor {
 
 interface AuthorSelectorProps {
   value: string
-  onChange: (principalId: string) => void
+  onChange: (principalId: string, source: 'select' | 'create') => void
   /** Display name when no member is selected */
   fallbackName?: string | null
   /** Pre-populated authors not in search results (e.g. external feedback authors). Shown with "New" badge. */
@@ -174,7 +174,7 @@ export function AuthorSelector({
       })
       setCreatedIds((prev) => new Set(prev).add(result.principalId))
       setLocalUsers((prev) => [...prev, result])
-      onChange(result.principalId)
+      onChange(result.principalId, 'create')
       setOpen(false)
     } catch (err) {
       setFormError(
@@ -348,7 +348,7 @@ export function AuthorSelector({
                       <button
                         type="button"
                         onClick={() => {
-                          onChange(member.id)
+                          onChange(member.id, 'select')
                           setOpen(false)
                         }}
                         className="flex items-center gap-2 min-w-0 flex-1 text-start"
