@@ -51,8 +51,8 @@ import {
   PERSON_ATTRIBUTE_FIELD_PREFIX,
   COMPANY_ATTRIBUTE_FIELD_PREFIX,
   type WorkflowCondition,
-} from './condition.evaluator'
-import type { WorkflowNode } from './graph'
+} from '@/lib/shared/workflows/condition.evaluator'
+import type { WorkflowNode } from '@/lib/shared/workflows/graph'
 
 const log = logger.child({ component: 'workflow-dispatcher' })
 

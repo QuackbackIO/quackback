@@ -24,7 +24,7 @@ import {
   COMPANY_ATTRIBUTE_FIELD_PREFIX,
   CONDITION_FIELDS,
   type WorkflowCondition,
-} from './condition.evaluator'
+} from '@/lib/shared/workflows/condition.evaluator'
 import {
   AUTHORABLE_TRIGGER_TYPES,
   MAX_NOTIFY_TEAM_PRINCIPALS,
@@ -266,7 +266,25 @@ const nodeSchema = z.discriminatedUnion('type', [
   z.object({
     id: z.string().min(1),
     type: z.literal('branch'),
-    branches: z.array(z.object({ key: z.string().min(1), condition: conditionSchema })),
+    // The engine matches {} unconditionally. An editor must distinguish a
+    // deliberately added fallback from a condition still being filled out.
+    branches: z
+      .array(
+        z.object({
+          key: z.string().min(1),
+          condition: conditionSchema,
+          otherwise: z.literal(true).optional(),
+        })
+      )
+      .refine(
+        (paths) =>
+          paths.every(
+            (path, index) =>
+              !path.otherwise ||
+              (index === paths.length - 1 && Object.keys(path.condition).length === 0)
+          ),
+        'An Otherwise path must be last and have no conditions'
+      ),
   }),
   z.object({
     id: z.string().min(1),

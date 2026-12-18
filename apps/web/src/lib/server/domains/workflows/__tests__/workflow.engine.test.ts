@@ -29,8 +29,8 @@ import {
   and,
   sql,
 } from '@/lib/server/db'
-import type { ConditionContext } from '../condition.evaluator'
-import type { WorkflowGraph } from '../graph'
+import type { ConditionContext } from '@/lib/shared/workflows/condition.evaluator'
+import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 import { makeConditionContext } from './workflow-test-utils'
 import { claimedDispatch } from './dispatch-fixture'
 

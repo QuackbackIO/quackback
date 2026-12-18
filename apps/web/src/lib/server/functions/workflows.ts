@@ -38,7 +38,7 @@ import { resolveConditionContext } from '@/lib/server/domains/workflows/conditio
 import { hasActiveCustomerFacingRun } from '@/lib/server/domains/workflows/dispatcher.guards'
 
 export type { WorkflowPreviewResult, WorkflowPreviewTraceEntry }
-import type { WorkflowGraph } from '@/lib/server/domains/workflows/graph'
+import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 import {
   workflowGraphSchema,
   triggerSettingsSchema,
@@ -131,7 +131,14 @@ const createSchema = z.object({
   graph: workflowGraphSchema.optional(),
   sortOrder: z.number().int().optional(),
 })
+const revision = z
+  .object({
+    updatedAt: z.iso.datetime(),
+    status: z.enum(['draft', 'live', 'paused']),
+  })
+  .optional()
 const updateSchema = z.object({
+  revision,
   id: z.string(),
   name: z.string().min(1).max(120).optional(),
   class: workflowClass.optional(),
@@ -140,7 +147,11 @@ const updateSchema = z.object({
   graph: workflowGraphSchema.optional(),
   sortOrder: z.number().int().optional(),
 })
-const setStatusSchema = z.object({ id: z.string(), status: z.enum(['draft', 'live', 'paused']) })
+const setStatusSchema = z.object({
+  revision,
+  id: z.string(),
+  status: z.enum(['draft', 'live', 'paused']),
+})
 const idSchema = z.object({ id: z.string() })
 const reorderSchema = z.object({ ids: z.array(z.string()).min(1) })
 
@@ -244,6 +255,7 @@ export const updateWorkflowFn = createServerFn({ method: 'POST' })
           triggerType: data.triggerType,
           triggerSettings: data.triggerSettings,
           graph: toGraph(data.graph),
+          revision: data.revision,
           sortOrder: data.sortOrder,
         },
         ctx.principal.id
@@ -259,7 +271,9 @@ export const setWorkflowStatusFn = createServerFn({ method: 'POST' })
       const stored = await getWorkflow(data.id as WorkflowId)
       if (stored) await assertWorkflowSubject(stored, ctx.permissions, { graphChanged: false })
     }
-    return serializeWorkflow(await setWorkflowStatus(data.id as WorkflowId, data.status))
+    return serializeWorkflow(
+      await setWorkflowStatus(data.id as WorkflowId, data.status, data.revision)
+    )
   })
 
 /**
@@ -339,6 +353,7 @@ export const listWorkflowVersionsFn = createServerFn({ method: 'GET' })
   })
 
 const restoreWorkflowVersionSchema = z.object({
+  revision,
   workflowId: z.string(),
   versionId: z.string(),
 })
@@ -397,6 +412,7 @@ export const restoreWorkflowVersionFn = createServerFn({ method: 'POST' })
         parsed.id as WorkflowId,
         {
           name: parsed.name,
+          revision: data.revision,
           triggerType: parsed.triggerType,
           triggerSettings: parsed.triggerSettings,
           graph: toGraph(parsed.graph),

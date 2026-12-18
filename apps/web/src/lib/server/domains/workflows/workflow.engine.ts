@@ -37,8 +37,12 @@ import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.se
 import { runWithAuditAttribution, workflowAttribution } from '@/lib/server/audit/attribution'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { applyAction, type ResolvedBlockDeps } from './action.executor'
-import { walkWorkflow, type WorkflowGraph, type WalkResult } from './graph'
-import type { ConditionContext, BlockAnswer, AssistantOutcome } from './condition.evaluator'
+import { walkWorkflow, type WorkflowGraph, type WalkResult } from '@/lib/shared/workflows/graph'
+import type {
+  ConditionContext,
+  BlockAnswer,
+  AssistantOutcome,
+} from '@/lib/shared/workflows/condition.evaluator'
 import { getWorkflow } from './workflow.service'
 import { resolveConditionContext } from './condition.context'
 import { resolveWorkflowVariables } from './workflow-variables'
@@ -143,6 +147,7 @@ export function planWorkflow(
   const plan = walkWorkflow(
     readGraph(workflow.graph),
     ctx,
+    undefined,
     undefined,
     progress?.decideFor(workflow.id)
   )

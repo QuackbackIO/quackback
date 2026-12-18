@@ -37,7 +37,7 @@ import type {
 import type { PrincipalType } from '@/lib/server/policy/types'
 import type { BlockReplyMetadata, WorkflowRun } from '@/lib/server/db'
 import type { TicketStatusCategory } from '@/lib/shared/db-types'
-import type { BlockAnswer, AssistantOutcome } from './condition.evaluator'
+import type { BlockAnswer, AssistantOutcome } from '@/lib/shared/workflows/condition.evaluator'
 import { resolvePairConversationId } from '@/lib/server/domains/tickets/pair-thread.service'
 import { dispatchWorkflowTrigger, type WorkflowTrigger } from './dispatcher'
 import {
