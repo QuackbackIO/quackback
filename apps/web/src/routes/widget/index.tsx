@@ -1,6 +1,7 @@
 import { CatchBoundary, createFileRoute, type ErrorComponentProps } from '@tanstack/react-router'
 import { cn } from '@/lib/shared/utils'
 import { DefaultErrorPage } from '@/components/shared/error-page'
+import { createWidgetEditorLoader } from '@/components/widget/widget-editor-view'
 import { lazyWidgetView, WidgetViewLoadError } from '@/components/widget/lazy-widget-view'
 import type { BoardPermission } from '@/lib/shared/types/boards'
 import { useQuery } from '@tanstack/react-query'
@@ -84,13 +85,14 @@ import '@/lib/client/widget-host-safe-area'
 // The shared import thunks below also feed an idle-time warm-up of the enabled
 // tabs' views once the widget is shown (useWarmLazyViews), so by the time a
 // visitor clicks a tab the chunk is already cached.
-const loadPostDetail = () => import('@/components/widget/widget-post-detail')
+const loadEditorView = createWidgetEditorLoader()
+const loadPostDetail = () => loadEditorView(() => import('@/components/widget/widget-post-detail'))
 const loadChangelog = () => import('@/components/widget/widget-changelog')
 const loadChangelogDetail = () => import('@/components/widget/widget-changelog-detail')
 const loadHelp = () => import('@/components/widget/widget-help')
 const loadHelpCategory = () => import('@/components/widget/widget-help-category')
 const loadHelpDetail = () => import('@/components/widget/widget-help-detail')
-const loadMessenger = () => import('@/components/widget/widget-messenger')
+const loadMessenger = () => loadEditorView(() => import('@/components/widget/widget-messenger'))
 const loadMessagesView = () => import('@/components/widget/widget-messages')
 const loadTicketsView = () => import('@/components/widget/widget-tickets')
 
@@ -632,7 +634,11 @@ function WidgetPage() {
 
   // Warm the enabled tabs' lazy view chunks once the widget is shown, so tab
   // clicks resolve from cache instead of hitting the network.
-  const warmLoaders = useMemo(() => lazyViewLoadersFor(tabs), [tabs])
+  // Defer the Tickets list until it has a destination for this visitor.
+  const warmLoaders = useMemo(() => {
+    const loaders = lazyViewLoadersFor(tabs)
+    return hasTickets ? loaders : loaders.filter((load) => load !== loadTicketsView)
+  }, [tabs, hasTickets])
   useWarmLazyViews(warmLoaders)
 
   // Where a cross-navigation came from (e.g. Home's "Search for help" jumping
