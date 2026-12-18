@@ -337,6 +337,7 @@ export async function dispatchWorkflowTrigger(
   const start = (wf: Workflow) =>
     runWorkflow(wf, ctx, {
       conversationId: trigger.conversationId,
+      ...(trigger.triggerType === 'conversation.created' ? { fromConversationCreated: true } : {}),
       subjectPrincipalId: subject,
       progress,
       plan: background.get(wf),

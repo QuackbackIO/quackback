@@ -1368,7 +1368,7 @@ export async function setConversationStatus(
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
   if (updated.status !== previous) {
-    void emitConversationStatusChanged(actor, updated, previous)
+    void emitConversationStatusChanged(actor, updated, previous, attribution?.workflowRunId)
   }
   // AI attribute classification (AI-ATTRIBUTES-PARITY-SPEC.md Phase 1,
   // detectOnClose): the teammate-close moment, only for a REAL teammate
@@ -1689,6 +1689,8 @@ export async function deleteConversationPermanently(
  */
 export interface SystemNoticeAttribution {
   workflowName?: string
+  /** For the internal close event only. Never rendered on the system notice. */
+  workflowRunId?: string
 }
 
 /**

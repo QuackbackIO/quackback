@@ -447,12 +447,13 @@ export async function dispatchConversationStatusChanged(
   actor: EventActor,
   conversation: EventConversationRef,
   previousStatus: string,
-  newStatus: string
+  newStatus: string,
+  workflowRunId?: string
 ): Promise<void> {
   await dispatchEvent({
     ...eventEnvelope(actor),
     type: 'conversation.status_changed',
-    data: { conversation, previousStatus, newStatus },
+    data: { conversation, previousStatus, newStatus, ...(workflowRunId ? { workflowRunId } : {}) },
   })
 }
 

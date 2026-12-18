@@ -369,7 +369,7 @@ describe('applyAction', () => {
       conversationId,
       'closed',
       actor,
-      undefined,
+      { workflowRunId: ctx.runId },
       'closed',
       WORKFLOW_WRITE
     )
@@ -392,7 +392,7 @@ describe('applyAction', () => {
       conversationId,
       'closed',
       actor,
-      { workflowName: 'Auto-close after CSAT' },
+      { workflowName: 'Auto-close after CSAT', workflowRunId: ctx.runId },
       'closed',
       WORKFLOW_WRITE
     )
