@@ -1,7 +1,15 @@
 'use client'
 
 import { useIntl, FormattedMessage } from 'react-intl'
-import { Suspense, memo, useState, useCallback, useSyncExternalStore } from 'react'
+import {
+  Suspense,
+  memo,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useCallback,
+  useSyncExternalStore,
+} from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { CustomerContextPanel } from '@/components/admin/feedback/customer-context-panel'
 import { ModalFooter } from '@/components/shared/modal-footer'
@@ -408,6 +416,15 @@ export const PostModalContent = memo(function PostModalContent({
     setContentMarkdown(document.markdown())
   }, [])
 
+  // A save can finish after Next, closing, or reopening the same post. The
+  // URL modal's close callback always acts on the currently visible post.
+  const editSession = useRef(0)
+  useLayoutEffect(() => {
+    return () => {
+      editSession.current++
+    }
+  }, [post.id])
+
   const handleSubmit = async () => {
     if (!title.trim()) {
       toast.error(
@@ -420,6 +437,7 @@ export const PostModalContent = memo(function PostModalContent({
     }
 
     if (updatePost.isPending || attach.holdSubmit || mediaPending) return
+    const session = editSession.current
     try {
       await updatePost.mutateAsync({
         postId: post.id as PostId,
@@ -434,10 +452,10 @@ export const PostModalContent = memo(function PostModalContent({
           defaultMessage: 'Post updated',
         })
       )
-      onClose()
+      if (session === editSession.current) onClose()
     } catch (err) {
       const refusal = attachmentRefusalCodeOf(err)
-      if (refusal) {
+      if (refusal && session === editSession.current) {
         attach.setRefusal(refusal)
         return
       }
