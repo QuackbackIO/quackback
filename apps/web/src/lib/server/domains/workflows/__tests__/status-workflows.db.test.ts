@@ -351,7 +351,7 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
     expect(bell.title).toBe('Up again: Acme API health')
   })
 
-  it('a failing step is recorded and the next one still runs', async () => {
+  it('a failing step stops later notifications by default', async () => {
     const wf = await addStatusWorkflow('status.monitor_down', [
       // Not posted yet: there is no incident to update.
       {
@@ -368,9 +368,9 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
     expect(await runEventKinds(run.id)).toEqual([
       'started',
       'action_failed:add_status_incident_update',
-      'completed',
     ])
-    expect(await bellsFor(teammate)).toHaveLength(1)
+    expect(run.state).toBe('interrupted')
+    expect(await bellsFor(teammate)).toHaveLength(0)
   })
 
   it('notifies only teammates who still manage or publish the status page', async () => {

@@ -732,12 +732,11 @@ for (const status of [200, 503]) {
           expect(await runsFor(conversation, id)).toMatchObject([
             { id: run.id, state: 'interrupted' },
           ])
-          expect(await runEventKinds(run.id)).toEqual(
-            expect.arrayContaining([
-              'action_failed:send_webhook',
-              'resume_failed_after_side_effects',
-            ])
-          )
+          expect(await runEventKinds(run.id)).toEqual([
+            'started',
+            'waiting',
+            'action_failed:send_webhook',
+          ])
           expect(await transcript(conversation)).toEqual([marker])
         }
       })

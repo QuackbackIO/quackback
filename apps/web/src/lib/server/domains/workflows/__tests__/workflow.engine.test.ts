@@ -34,6 +34,7 @@ import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 import { makeConditionContext } from './workflow-test-utils'
 import type { WorkflowContext } from '../action.executor'
 import { claimedDispatch } from './dispatch-fixture'
+import { interruptWithReason } from '../workflow-failure'
 import {
   beginAction,
   finishAction,
@@ -248,7 +249,46 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
     expect(resumed?.id).toBe(original.id)
     expect(await beginAction(original, { type: 'close' })).toBe(false)
     expect(await finishAction(original, 0)).toBe(false)
+    expect(await interruptWithReason(original, 'action_failed:close')).toBeNull()
     expect(await finishAction(resumed!, 0)).toBe(true)
+    expect(
+      await testDb.select().from(workflowRunEvents).where(eq(workflowRunEvents.runId, original.id))
+    ).toEqual([])
+  })
+
+  it('rolls back the interruption if its reason cannot be committed', async () => {
+    const wf = await createWorkflow({
+      name: 'Failure receipt',
+      class: 'background',
+      triggerType: 'conversation.created',
+      graph: {
+        nodes: [
+          { id: 't', type: 'trigger' },
+          { id: 'last', type: 'action', action: { type: 'close' } },
+        ],
+        edges: [{ from: 't', to: 'last' }],
+      },
+    })
+    const [run] = await testDb
+      .insert(workflowRuns)
+      .values({
+        workflowId: wf.id,
+        conversationId: await seedConversation(),
+        cursor: startCheckpoint(randomUUID()),
+      })
+      .returning()
+    // Refuse only the event insert via its workflow foreign key.
+    const invalid = { ...run, workflowId: createId('workflow') }
+    await expect(interruptWithReason(invalid, 'action_failed:close')).rejects.toThrow()
+    const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+    expect(after).toMatchObject({ state: 'running', cursor: run.cursor })
+    expect(await interruptWithReason(run, 'action_failed:close')).toMatchObject({
+      state: 'interrupted',
+    })
+    expect(await interruptWithReason(run, 'action_failed:close')).toBeNull()
+    expect(
+      await testDb.select().from(workflowRunEvents).where(eq(workflowRunEvents.runId, run.id))
+    ).toMatchObject([{ kind: 'action_failed:close' }])
   })
 
   it('keeps a rolled-back background start eligible when a sibling commits later', async () => {
@@ -887,7 +927,7 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
     expect(runs).toHaveLength(0)
   })
 
-  it('continues past a failing action and marks it on the timeline', async () => {
+  it('stops on the first failed action and marks it on the timeline by default', async () => {
     const conversationId = await seedConversation()
     applyAction.mockRejectedValueOnce(new Error('boom')) // first action throws
     const wf = await createWorkflow({
@@ -908,17 +948,13 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
     })
 
     const run = await runWorkflow(wf, ctx(), { conversationId })
-    expect(run?.state).toBe('done') // one bad action doesn't strand the run
-    expect(applyAction).toHaveBeenCalledTimes(2) // still ran the second
+    expect(run?.state).toBe('interrupted')
+    expect(applyAction).toHaveBeenCalledTimes(1)
     const events = await testDb
       .select()
       .from(workflowRunEvents)
       .where(eq(workflowRunEvents.runId, run!.id))
-    expect(events.map((e) => e.kind).sort()).toEqual([
-      'action_failed:set_priority',
-      'completed',
-      'started',
-    ])
+    expect(events.map((e) => e.kind).sort()).toEqual(['action_failed:set_priority', 'started'])
   })
 
   it('enforces the customer_facing exclusive lock at the DB level: a lock-lost race is skipped, not thrown', async () => {
@@ -2427,6 +2463,52 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
   })
 
   describe('side-effect replay guard', () => {
+    it('carries on after a queued message commits and its follow-up work throws', async () => {
+      const read = await claimedDispatch()
+      const conversationId = await seedConversation()
+      const wf = await createWorkflow({
+        name: 'Message then close',
+        class: 'background',
+        triggerType: 'conversation.created',
+        graph: {
+          nodes: [
+            { id: 't', type: 'trigger' },
+            {
+              id: 'm',
+              type: 'message',
+              body: { type: 'doc', content: [{ type: 'text', text: 'Hello' }] },
+            },
+            { id: 'a', type: 'action', action: { type: 'close' } },
+          ],
+          edges: [
+            { from: 't', to: 'm' },
+            { from: 'm', to: 'a' },
+          ],
+        } as WorkflowGraph,
+      })
+      applyAction.mockImplementationOnce(async (_action, context: WorkflowContext) => {
+        if (!context.onBlockInserted) throw new Error('Missing queued message receipt')
+        await testDb.transaction((tx) =>
+          context.onBlockInserted!(tx, createId('conversation_message'))
+        )
+        throw new Error('publish failed after commit')
+      })
+      applyAction.mockResolvedValueOnce({ label: 'closed' })
+
+      const progress = await read()
+      progress.pending([wf])
+      const run = await runWorkflow(wf, ctx(), { conversationId, progress })
+
+      expect(run?.state).toBe('done')
+      expect(applyAction).toHaveBeenCalledTimes(2)
+      expect(applyAction.mock.calls[1]![0]).toMatchObject({ type: 'close' })
+      const events = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, run!.id))
+      expect(events.map((e) => e.kind)).not.toContain('action_failed:send_block')
+    })
+
     it('interrupts a resumed run after a committed webhook when a later action fails', async () => {
       const conversationId = await seedConversation()
       const wf = await createWorkflow({
@@ -2472,7 +2554,7 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
         .from(workflowRunEvents)
         .where(eq(workflowRunEvents.runId, waiting!.id))
       expect(events.map((e) => e.kind).sort()).toEqual(
-        ['started', 'waiting', 'action_failed:close', 'resume_failed_after_side_effects'].sort()
+        ['started', 'waiting', 'action_failed:close'].sort()
       )
     })
   })

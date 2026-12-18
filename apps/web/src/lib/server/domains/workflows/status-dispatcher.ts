@@ -10,9 +10,8 @@
  *   no person to cap runs for.
  * - A run walks the trigger's line of action steps (workflow-subject.ts keeps
  *   a status workflow to those) and applies each with
- *   status-action.executor.ts. A failing step is recorded and the next one
- *   runs, like a conversation workflow's background actions. The run is
- *   recorded with no conversation.
+ *   status-action.executor.ts. A failing step follows the same policy as a
+ *   conversation workflow. The run is recorded with no conversation.
  * - The facts every filter and step reads (the monitors, their groups, the
  *   impact) are read once per dispatch, from the team's view (hidden monitors
  *   included).
@@ -45,8 +44,15 @@ import { componentReadFilter } from '@/lib/server/policy/status'
 import { deriveImpact } from '@/lib/server/domains/status/status.calc'
 import { listLiveWorkflowsForTrigger } from './workflow.service'
 import { logRunEvent } from './workflow-run-events'
-import { currentRun, settleRunning } from './workflow.engine'
-import { beginAction, checkpoint, finishAction, startCheckpoint } from './workflow-checkpoint'
+import { currentRun } from './workflow.engine'
+import { stopFailedAction } from './workflow-failure'
+import {
+  beginAction,
+  checkpoint,
+  finishAction,
+  settleRunning,
+  startCheckpoint,
+} from './workflow-checkpoint'
 import { applyStatusAction, isStatusRunAction } from './status-action.executor'
 import { statusTriggerFilterSchema, type StatusTriggerFilter } from './workflow.schemas'
 import type { WorkflowAction } from './action.executor'
@@ -201,7 +207,7 @@ export async function continueStatusRun(
   facts: StatusFacts,
   steps = statusSteps(run.graph)
 ) {
-  await runWithAuditAttribution(workflowAttribution(workflow), async () => {
+  const finished = await runWithAuditAttribution(workflowAttribution(workflow), async () => {
     for (let index = checkpoint(run)?.next ?? 0; index < steps.length; index++) {
       const step = steps[index]!
       if (!(await beginAction(run, step.action))) return
@@ -221,12 +227,15 @@ export async function continueStatusRun(
           { err, action: step.action.type, workflowId: workflow.id, runId: run.id },
           'status workflow action failed'
         )
-        await logRunEvent(run.id, workflow.id, null, `action_failed:${step.action.type}`)
+        await stopFailedAction(run, step.action.type, err)
+        return
       }
       if (!(await finishAction(run, index))) return
     }
+    return true
   })
 
+  if (!finished) return currentRun(run.id)
   const done = await settleRunning(run, { state: 'done', endedAt: new Date() })
   if (!done) return currentRun(run.id)
   await logRunEvent(run.id, workflow.id, null, 'completed')
