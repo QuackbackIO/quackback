@@ -159,6 +159,7 @@ export const PostModalContent = memo(function PostModalContent({
   // The post's files, edited with the words: loaded for a post that has files,
   // or once one is picked.
   const attach = useAttachFiles(post.attachments)
+  const [mediaPending, setMediaPending] = useState(false)
 
   // UI state
   const [isUpdating, setIsUpdating] = useState(false)
@@ -416,7 +417,7 @@ export const PostModalContent = memo(function PostModalContent({
       return
     }
 
-    if (attach.holdSubmit) return
+    if (attach.holdSubmit || mediaPending) return
     try {
       await updatePost.mutateAsync({
         postId: post.id as PostId,
@@ -626,6 +627,7 @@ export const PostModalContent = memo(function PostModalContent({
                 }}
                 onImageUpload={uploadMedia}
                 onVideoUpload={uploadMedia}
+                onMediaPendingChange={setMediaPending}
               />
 
               <AttachFilesField
@@ -803,7 +805,7 @@ export const PostModalContent = memo(function PostModalContent({
         isPending={updatePost.isPending}
         submitType="button"
         onSubmit={handleSubmit}
-        submitDisabled={!hasChanges || attach.holdSubmit}
+        submitDisabled={!hasChanges || attach.holdSubmit || mediaPending}
       />
 
       {/* Delete confirmation dialog */}
