@@ -322,7 +322,7 @@ describe('assistant production system prompt', () => {
   })
 
   it('keeps the in-scope half of a mixed message an ordinary answer', () => {
-    const tools = [{ name: 'report_inability', description: 'record a gap' }]
+    const tools = [{ name: 'report_inability', promptGuidance: 'Record inability.' }]
     expect(joined({ tools })).toContain('Do not\n  call report_inability for the unrelated part')
     expect(joined()).toContain('decline the unrelated part in one short sentence.')
   })
