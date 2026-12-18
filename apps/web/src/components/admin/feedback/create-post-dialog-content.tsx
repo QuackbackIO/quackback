@@ -212,6 +212,7 @@ export function CreatePostDialogContent({
                           }
                         >
                           <LazyRichTextEditor
+                            parentHandlesModEnter
                             value={contentJson || ''}
                             onDocumentChange={handleContentChange}
                             placeholder={intl.formatMessage({

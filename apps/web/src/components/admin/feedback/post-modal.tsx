@@ -601,6 +601,7 @@ export const PostModalContent = memo(function PostModalContent({
 
               {/* Rich text editor */}
               <RichTextEditor
+                parentHandlesModEnter
                 value={contentJson || ''}
                 onDocumentChange={handleContentChange}
                 placeholder={intl.formatMessage({

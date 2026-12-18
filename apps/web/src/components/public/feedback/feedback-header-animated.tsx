@@ -514,6 +514,7 @@ export function FeedbackHeaderAnimated({
             >
               <Suspense fallback={<RichTextEditorPlaceholder minHeight="150px" />}>
                 <LazyRichTextEditor
+                  parentHandlesModEnter
                   value=""
                   key={draftId}
                   onDocumentChange={handleContentChange}
