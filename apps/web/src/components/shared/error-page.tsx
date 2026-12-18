@@ -214,8 +214,33 @@ const SeatPausedPage = lazy(() => import('./seat-paused-page'))
 // The plan refusal page's words load when it shows, not with every page.
 const EntitlementRequiredPage = lazy(() => import('./plan-refusal-page'))
 
-export function DefaultErrorPage({ error, reset, fullPage = true }: ErrorPageProps) {
+// Custom route error pages need the same retry as the default boundary.
+export function useRouteErrorRetry(error: unknown, reset?: () => void) {
   const router = useRouter({ warn: false })
+  return async function tryAgain() {
+    // Resetting the boundary alone rethrows a failed loader's stored error.
+    // Invalidate just that match and let its replacement reset the boundary.
+    const failed = router?.state.matches.find(
+      (match) => match.status === 'error' && match.error === error
+    )
+    if (failed) {
+      await router.invalidate({ filter: (match) => match.id === failed.id })
+      return
+    }
+
+    if (router && isModuleLoadError(errorMessage(error))) {
+      // A failed lazy route keeps throwing the same error until its preload runs
+      // again. Retry the active chunks before resetting the error boundary.
+      await Promise.allSettled(
+        router.state.matches.map(({ routeId }) => router.loadRouteChunk(router.routesById[routeId]))
+      )
+    }
+    reset?.()
+  }
+}
+
+export function DefaultErrorPage({ error, reset, fullPage = true }: ErrorPageProps) {
+  const tryAgain = useRouteErrorRetry(error, reset)
   if (isSeatPausedError(error)) {
     return (
       <Suspense fallback={null}>
@@ -240,27 +265,6 @@ export function DefaultErrorPage({ error, reset, fullPage = true }: ErrorPagePro
   const reference = errorReferenceOf(error)
   const missingModule = isModuleLoadError(errorMessage(error))
   const message = reference || missingModule || import.meta.env.PROD ? '' : errorMessage(error)
-
-  async function tryAgain() {
-    // Resetting the boundary alone rethrows a failed loader's stored error.
-    // Invalidate just that match and let its replacement reset the boundary.
-    const failed = router?.state.matches.find(
-      (match) => match.status === 'error' && match.error === error
-    )
-    if (failed) {
-      await router.invalidate({ filter: (match) => match.id === failed.id })
-      return
-    }
-
-    if (missingModule && router) {
-      // A failed lazy route keeps throwing the same error until its preload runs
-      // again. Retry the active chunks before resetting the error boundary.
-      await Promise.allSettled(
-        router.state.matches.map(({ routeId }) => router.loadRouteChunk(router.routesById[routeId]))
-      )
-    }
-    reset?.()
-  }
 
   return (
     <FriendlyShell fullPage={fullPage}>

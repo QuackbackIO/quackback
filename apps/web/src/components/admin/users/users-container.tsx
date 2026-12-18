@@ -30,7 +30,7 @@ import {
   serializeCondition,
   deserializeCondition,
 } from '@/components/admin/segments/segment-utils'
-import { companiesDirectoryQueries } from '@/lib/client/queries/users-page'
+import { companiesDirectoryQueries } from '@/lib/client/queries/companies-directory'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
