@@ -1,6 +1,6 @@
 import { errorText } from '@/lib/client/error-text'
 import { FormattedMessage, useIntl } from 'react-intl'
-import { useState, useCallback, lazy, Suspense } from 'react'
+import { useState, useCallback, useRef, lazy, Suspense } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { ModalFooter } from '@/components/shared/modal-footer'
 import { useForm, Controller } from 'react-hook-form'
@@ -119,8 +119,11 @@ export function CreatePostDialogContent({
   const attach = useAttachFiles()
   const [mediaPending, setMediaPending] = useState(false)
 
+  // The shortcut can submit again before the button reflects the pending save.
+  const creating = useRef(false)
   const handleSubmit = form.handleSubmit((data) => {
-    if (attach.holdSubmit || mediaPending) return
+    if (creating.current || attach.holdSubmit || mediaPending) return
+    creating.current = true
     createPostMutation.mutate(
       {
         title: data.title,
@@ -138,7 +141,10 @@ export function CreatePostDialogContent({
           setOpen(false)
           onPostCreated?.()
         },
-        onError: (err) => attach.setRefusal(attachmentRefusalCodeOf(err)),
+        onError: (err) => {
+          creating.current = false
+          attach.setRefusal(attachmentRefusalCodeOf(err))
+        },
       }
     )
   })
