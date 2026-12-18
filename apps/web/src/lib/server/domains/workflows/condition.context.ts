@@ -46,7 +46,7 @@ import { isWithinOfficeHours } from '@/lib/shared/office-hours'
 import { parseUserAttributes } from '@/lib/server/domains/users/user.attributes'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { SENDER_AUTH_FAILED_ATTRIBUTE } from '@/lib/server/domains/conversation/conversation.spam-signals'
-import type { ConditionContext } from './condition.evaluator'
+import type { ConditionContext } from '@/lib/shared/workflows/condition.evaluator'
 
 /**
  * The visitor principal's own attributes/email plus their company's

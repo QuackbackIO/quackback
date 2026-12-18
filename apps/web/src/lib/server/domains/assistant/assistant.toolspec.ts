@@ -140,6 +140,10 @@ export const ASSISTANT_INABILITY_REASONS = [
   'no_relevant_sources',
   'tool_unavailable',
   'insufficient_context',
+  // A request the active role's scope rule declines (today: the
+  // customer-support Agent, for a request unrelated to its workspace). Kept
+  // apart from no_relevant_sources so a decline never reads as a knowledge gap.
+  'out_of_scope',
 ] as const
 
 export type AssistantInabilityReason = (typeof ASSISTANT_INABILITY_REASONS)[number]
@@ -833,7 +837,9 @@ export const reportInabilityTool = toolDefinition({
   inputSchema: z.object({
     reason: z
       .enum(ASSISTANT_INABILITY_REASONS)
-      .describe('Why the request cannot be completed in this turn.'),
+      .describe(
+        'Why the request cannot be completed in this turn. Use out_of_scope only when your active role has a scope rule that tells you to decline the request.'
+      ),
   }),
   outputSchema: withGateEnvelope(reportInabilityOutputSchema),
 })

@@ -57,12 +57,12 @@
  * than guessing, exactly like an unwired reply_buttons/request_csat branch),
  * 'resolved' follows the unlabeled default edge.
  */
-import type { WorkflowAction } from './action.executor'
+import type { WorkflowAction } from '@/lib/server/domains/workflows/action.executor'
 import type {
   WorkflowBlockKind,
   WorkflowBlockButtonOption,
   WorkflowBlockAttributeOption,
-} from '@/lib/server/db'
+} from '@/lib/shared/db-types'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import {
   evaluateCondition,
@@ -81,7 +81,11 @@ export type WorkflowNode =
   | { id: string; type: 'trigger' }
   | { id: string; type: 'action'; action: WorkflowAction }
   | { id: string; type: 'condition'; condition: WorkflowCondition }
-  | { id: string; type: 'branch'; branches: { key: string; condition: WorkflowCondition }[] }
+  | {
+      id: string
+      type: 'branch'
+      branches: { key: string; condition: WorkflowCondition; otherwise?: true }[]
+    }
   | { id: string; type: 'wait'; seconds: number }
   // Conversational block kinds (Phase C, slice C-1) — see the module doc.
   | { id: string; type: 'message'; body: TiptapContent }
@@ -131,6 +135,13 @@ export interface WorkflowGraph {
   edges: WorkflowEdge[]
 }
 
+/** A parked path includes the steps it has left behind. A timer continues
+ * at its successor. An unanswered question resumes at the question itself. */
+interface WalkPosition {
+  resumeNodeId?: string | null
+  visitedNodeIds?: string[]
+}
+
 export interface WalkResult {
   /** Actions to run now, in order (empty if the path halts before any action). */
   actions: WorkflowAction[]
@@ -145,6 +156,8 @@ export interface WalkResult {
    *  it with the answer in scope. Undefined if a timer wait has no successor
    *  (treated as completed-after-wait). */
   resumeNodeId?: string
+  /** Finished nodes on the actual path, across all earlier waits. */
+  visitedNodeIds?: string[]
   /** 'timer' = a plain `wait` node (the existing durable BullMQ timer);
    *  'input' = an interactive block parked awaiting the customer's structured
    *  reply (no timer — resumed by event-trigger.ts on a matching reply);
@@ -184,18 +197,37 @@ function successorId(graph: WorkflowGraph, nodeId: string, branch?: string): str
   return edge?.to
 }
 
+/** Optional diagnostics for the editor. The walker only plans actions.
+ * Executing those plans remains a separate, server-only responsibility. */
+export type WorkflowVisit = { nodeId: string; branchKey?: string }
+
 /**
- * Walk the graph from the trigger (or `startNodeId` when resuming) collecting
+ * Walk the graph from the trigger or a saved position, collecting
  * actions until the end, a wait, or an unmatched branch/gate.
  */
 export function walkWorkflow(
   graph: WorkflowGraph,
   ctx: ConditionContext,
-  startNodeId?: string
+  start?: string | WalkPosition,
+  trace?: WorkflowVisit[],
+  decide?: (evaluate: () => boolean) => boolean
 ): WalkResult {
+  // A redelivered background rule can replay just the gate and branch
+  // outcomes from its original walk, without retaining customer attributes.
+  const matches = (condition: WorkflowCondition) =>
+    decide ? decide(() => evaluateCondition(condition, ctx)) : evaluateCondition(condition, ctx)
   const actions: WorkflowAction[] = []
-  const visited = new Set<string>()
-  let node = startNode(graph, startNodeId)
+  const position = typeof start === 'string' ? { resumeNodeId: start } : start
+  if (position && !position.resumeNodeId) return { actions, status: 'completed' }
+  const visited = new Set(Array.isArray(position?.visitedNodeIds) ? position.visitedNodeIds : [])
+  let node = startNode(graph, position?.resumeNodeId ?? undefined)
+  function park(wait: Omit<WalkResult, 'actions' | 'status' | 'visitedNodeIds'>): WalkResult {
+    // Input and assistant steps must re-enter once to consume their answer.
+    // A timer has already finished its step, including a self-looping one.
+    if (wait.waitKind !== 'timer' && wait.resumeNodeId) visited.delete(wait.resumeNodeId)
+    return { actions, status: 'waiting', ...wait, visitedNodeIds: [...visited] }
+  }
+
   // Consume-once locals — see the module doc's "Consume-once resume answers"
   // paragraph. Read from `ctx` exactly once, here, then cleared by whichever
   // case below actually consumes one, so a second node of the same kind
@@ -207,6 +239,7 @@ export function walkWorkflow(
     // A cycle (or a re-entered node) ends the path rather than looping forever.
     if (visited.has(node.id)) return { actions, status: 'completed' }
     visited.add(node.id)
+    if (trace) trace.push({ nodeId: node.id })
 
     let nextId: string | undefined
     switch (node.type) {
@@ -221,25 +254,24 @@ export function walkWorkflow(
         break
       case 'condition':
         // A gate: continue only if it holds, else the path halts.
-        if (!evaluateCondition(node.condition, ctx)) return { actions, status: 'halted' }
+        if (!matches(node.condition)) return { actions, status: 'halted' }
         nextId = successorId(graph, node.id)
         break
       case 'branch': {
         // First matching branch wins; none matching halts the path.
-        const match = node.branches.find((b) => evaluateCondition(b.condition, ctx))
+        const match = node.branches.find((b) => matches(b.condition))
         if (!match) return { actions, status: 'halted' }
+        if (trace) trace[trace.length - 1]!.branchKey = match.key
         nextId = successorId(graph, node.id, match.key)
         break
       }
       case 'wait':
         // Pause here; resume from this wait's successor so we never re-wait.
-        return {
-          actions,
-          status: 'waiting',
+        return park({
           waitKind: 'timer',
           waitSeconds: node.seconds,
           resumeNodeId: successorId(graph, node.id),
-        }
+        })
 
       // ── Conversational block kinds (Phase C, slice C-1) ──────────────────
       case 'message':
@@ -284,12 +316,10 @@ export function walkWorkflow(
         // see the module doc for why this is a third parking kind, not a
         // pass-through SEND kind.
         actions.push({ type: 'let_assistant_answer', instructions: node.instructions })
-        return {
-          actions,
-          status: 'waiting',
+        return park({
           waitKind: 'assistant',
           resumeNodeId: node.id,
-        }
+        })
       }
 
       case 'disable_composer':
@@ -323,14 +353,12 @@ export function walkWorkflow(
             allowTyping: node.allowTyping,
           },
         })
-        return {
-          actions,
-          status: 'waiting',
+        return park({
           waitKind: 'input',
           resumeNodeId: node.id,
           blockKind: 'buttons',
           allowTypingInterrupt: node.allowTyping,
-        }
+        })
       }
 
       case 'collect_data': {
@@ -361,16 +389,14 @@ export function walkWorkflow(
             required: node.required,
           },
         })
-        return {
-          actions,
-          status: 'waiting',
+        return park({
           waitKind: 'input',
           resumeNodeId: node.id,
           blockKind: 'collect',
           // Collect blocks always leave the composer enabled; a non-matching
           // reply is an interrupt by design (per the contract's interrupt matrix).
           allowTypingInterrupt: true,
-        }
+        })
       }
 
       case 'collect_reply': {
@@ -392,14 +418,12 @@ export function walkWorkflow(
           nodeId: node.id,
           block: { kind: 'collectReply', body: node.body, attributeKey: node.attributeKey },
         })
-        return {
-          actions,
-          status: 'waiting',
+        return park({
           waitKind: 'input',
           resumeNodeId: node.id,
           blockKind: 'collectReply',
           allowTypingInterrupt: true,
-        }
+        })
       }
 
       case 'request_csat': {
@@ -429,14 +453,12 @@ export function walkWorkflow(
             commentPrompt: node.commentPrompt,
           },
         })
-        return {
-          actions,
-          status: 'waiting',
+        return park({
           waitKind: 'input',
           resumeNodeId: node.id,
           blockKind: 'csat',
           allowTypingInterrupt: node.allowTypingInterrupt,
-        }
+        })
       }
     }
 

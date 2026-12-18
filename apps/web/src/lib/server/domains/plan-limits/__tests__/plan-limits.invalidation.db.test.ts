@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { createId, type PrincipalId, type WorkflowId, type WebhookId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { CACHE_KEYS } from '@/lib/server/cache'
-import { emailSendingDomains, eq, user, principal, webhooks } from '@/lib/server/db'
+import { emailSendingDomains, eq, user, principal, webhooks, workflows } from '@/lib/server/db'
 import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
 
 const spies = vi.hoisted(() => ({ cache: new Map<string, unknown>() }))
@@ -149,6 +149,13 @@ describe.skipIf(!fixture.available)('plan limits inputs invalidation (real DB)',
 
   it('drops on a workflow paused or deleted', async () => {
     const id = createId('workflow') as WorkflowId
+    await testDb.insert(workflows).values({
+      id,
+      name: 'Auto assign',
+      class: 'background',
+      triggerType: 'conversation.created',
+      status: 'live',
+    })
     await expectDropped(() => setWorkflowStatus(id, 'paused'))
     await expectDropped(() => softDeleteWorkflow(id))
   })

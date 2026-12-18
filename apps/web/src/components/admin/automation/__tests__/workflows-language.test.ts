@@ -4,7 +4,7 @@ import de from '@/locales/de.json'
 import ru from '@/locales/ru.json'
 import { needsSetupBadgeText, workflowStepSummary } from '../workflows-manager'
 import { humanizeRunEventKind } from '../workflow-runs-sheet'
-import { TEMPLATE_CHIP_MESSAGES } from '../workflow-templates'
+import { assignmentGraph, TEMPLATE_CHIP_MESSAGES } from '../workflow-templates'
 import { AUTHORABLE_TRIGGER_MESSAGES, pathLabel, triggerLabel } from '../workflow-graph'
 import { AUTHORABLE_TRIGGER_TYPES } from '@/lib/shared/workflow-trigger-types'
 
@@ -30,6 +30,14 @@ const graph = {
 describe('the workflows list in the page language', () => {
   it("names a workflow's steps in the page language", () => {
     expect(workflowStepSummary(german, graph)).toBe('Nachrichtentext · Priorität festlegen')
+  })
+
+  it('summarizes repeated assignment actions only once across paths', () => {
+    const routes = assignmentGraph([
+      { key: 'email', condition: { field: 'conversation.channel', op: 'eq', value: 'email' } },
+    ])
+    const english = createIntl({ locale: 'en' })
+    expect(workflowStepSummary(english, routes)).toBe('Branch on Channel · Assign to team')
   })
 
   it('words the setup badge with its plural', () => {

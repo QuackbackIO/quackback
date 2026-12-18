@@ -10,13 +10,17 @@
  * attribute re-check — see that function's doc.
  */
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
-import { db, eq, and, isNull, inArray, asc, workflows, type Workflow } from '@/lib/server/db'
+import { PreconditionFailedError } from '@/lib/shared/errors'
+import { db, eq, and, isNull, inArray, asc, workflows, sql, type Workflow } from '@/lib/server/db'
 import type { WorkflowClass, WorkflowStatus } from '@/lib/server/db'
 import type { WorkflowId, PrincipalId } from '@quackback/ids'
 import { positionCaseSql } from '@/lib/server/utils'
 import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
-import type { WorkflowGraph, WorkflowNode } from './graph'
-import { ATTRIBUTE_FIELD_PREFIX, type WorkflowCondition } from './condition.evaluator'
+import type { WorkflowGraph, WorkflowNode } from '@/lib/shared/workflows/graph'
+import {
+  ATTRIBUTE_FIELD_PREFIX,
+  type WorkflowCondition,
+} from '@/lib/shared/workflows/condition.evaluator'
 import {
   writeWorkflowVersion,
   workflowVersionFieldsChanged,
@@ -91,6 +95,32 @@ export async function getWorkflow(id: WorkflowId): Promise<Workflow | null> {
   return row ?? null
 }
 
+/** A late draft save must never land on a workflow another tab just
+ * published. Match inside the UPDATE, at the precision exposed in the DTO. */
+type WorkflowRevision = { updatedAt: string; status: WorkflowStatus }
+
+function editableRevision(id: WorkflowId, revision?: WorkflowRevision) {
+  return and(
+    eq(workflows.id, id),
+    isNull(workflows.deletedAt),
+    revision && eq(workflows.status, revision.status),
+    revision &&
+      sql`date_trunc('milliseconds', ${workflows.updatedAt}) = ${revision.updatedAt}::timestamptz`
+  )
+}
+
+function nextRevision(revision?: WorkflowRevision) {
+  return revision ? new Date(Math.max(Date.now(), Date.parse(revision.updatedAt) + 1)) : new Date()
+}
+
+function checkRevision(row: Workflow | undefined): asserts row is Workflow {
+  if (!row)
+    throw new PreconditionFailedError(
+      'REVISION_MISMATCH',
+      'The workflow changed in another session. Reload it before saving again.'
+    )
+}
+
 /**
  * Update a workflow. `versionAuthor` attributes the version snapshot this
  * write may produce (support platform §4.6 version history + rollback) — the
@@ -115,7 +145,7 @@ export async function getWorkflow(id: WorkflowId): Promise<Workflow | null> {
  */
 export async function updateWorkflow(
   id: WorkflowId,
-  patch: Partial<Omit<WorkflowInput, 'createdBy'>>,
+  patch: Partial<Omit<WorkflowInput, 'createdBy'>> & { revision?: WorkflowRevision },
   versionAuthor?: PrincipalId | null
 ): Promise<Workflow> {
   // Whether this patch COULD touch a version-worthy field is knowable from
@@ -141,13 +171,14 @@ export async function updateWorkflow(
         ...(patch.triggerSettings !== undefined ? { triggerSettings: patch.triggerSettings } : {}),
         ...(patch.graph !== undefined ? { graph: asJson(patch.graph) } : {}),
         ...(patch.sortOrder !== undefined ? { sortOrder: patch.sortOrder } : {}),
-        updatedAt: new Date(),
+        updatedAt: nextRevision(patch.revision),
       })
-      .where(and(eq(workflows.id, id), isNull(workflows.deletedAt)))
+      .where(editableRevision(id, patch.revision))
       .returning()
+    checkRevision(row)
 
     let versionWritten = false
-    if (mayAffectVersion && row && before && workflowVersionFieldsChanged(before, row)) {
+    if (mayAffectVersion && before && workflowVersionFieldsChanged(before, row)) {
       await writeWorkflowVersion(row, versionAuthor ?? null, tx)
       versionWritten = true
     }
@@ -161,12 +192,17 @@ export async function updateWorkflow(
 }
 
 /** Transition a workflow's lifecycle (draft -> live -> paused and back). */
-export async function setWorkflowStatus(id: WorkflowId, status: WorkflowStatus): Promise<Workflow> {
+export async function setWorkflowStatus(
+  id: WorkflowId,
+  status: WorkflowStatus,
+  revision?: WorkflowRevision
+): Promise<Workflow> {
   const [row] = await db
     .update(workflows)
-    .set({ status, updatedAt: new Date() })
-    .where(and(eq(workflows.id, id), isNull(workflows.deletedAt)))
+    .set({ status, updatedAt: nextRevision(revision) })
+    .where(editableRevision(id, revision))
     .returning()
+  checkRevision(row)
   invalidateHasLiveWorkflowCache()
   // Pausing a live workflow may be the fix for a workflows plan limit.
   await invalidatePlanLimits()
@@ -231,28 +267,10 @@ export async function listLiveWorkflowsForTrigger(triggerType: string): Promise<
 
 // --- Any-live-workflow gate (support platform §4.6 hardening) ---
 //
-// events/process.ts pays a job-queue enqueue for the durable workflow-dispatch
-// queue on every message/status event, even in a workspace with zero
-// configured workflows. hasAnyLiveWorkflow() is the cheap "is there anything
-// to enqueue for at all" pre-check that gate uses: cached briefly (like
-// getLiveWorkflowReferencedAttributeKeys above) since it's read on the same
-// hot per-message path, but ALSO invalidated eagerly by every mutation that
-// can change liveness, so a workflow going live is visible immediately
-// instead of waiting out the TTL.
-
+// A live workspace can skip repeated probes on the hot message path.
+// The dispatcher still reads the current workflows before it runs one.
 const HAS_LIVE_WORKFLOW_CACHE_TTL_MS = 30_000
-
-/**
- * Per workspace, because the answer is a fact about one workspace's rows.
- *
- * The two failure directions are not symmetric and both are silent. A shared
- * `true` from a workspace that has workflows makes a workspace with none pay
- * the enqueue and dispatch path on every inbound message. A shared `false`
- * from a workspace that has none makes a workspace with live workflows **stop
- * running them** — the gate is read before the enqueue, so nothing dispatches,
- * nothing errors, and no run row is ever written to notice was missing.
- */
-const hasLiveWorkflowCache = new WorkspaceKeyedCache<{ value: boolean; expiresAt: number }>(2_048)
+const hasLiveWorkflowCache = new WorkspaceKeyedCache<number>(2_048)
 const HAS_LIVE_KEY = 'has-live'
 
 /**
@@ -296,27 +314,22 @@ export async function hasLiveWorkflowForTrigger(triggerType: string): Promise<bo
  * this check to the current event's trigger type would wrongly skip that
  * interrupt when no live workflow happens to subscribe to it.
  *
- * A stale `false` (the cache hasn't yet noticed a workflow just went live) is
- * safe to gate the enqueue on: nothing can be waiting on a workflow that
- * hasn't dispatched a single run yet, so there's nothing to interrupt or
- * resume prematurely. Symmetrically, if the workspace's last live workflow is
- * paused while runs are still parked waiting on it, resumeWorkflowRun's own
- * paused-workflow check settles those runs as 'interrupted' when their timer
- * fires (see workflow.engine.ts) — so even a stale-false cache here can never
- * strand a waiting run un-resolved.
+ * Only cache a positive answer. The web process publishing the first
+ * workflow cannot invalidate a worker's local negative cache. A stale
+ * negative would discard the next event permanently, before enqueue.
  */
 export async function hasAnyLiveWorkflow(): Promise<boolean> {
   const now = Date.now()
-  const cached = hasLiveWorkflowCache.get(HAS_LIVE_KEY)
-  if (cached && cached.expiresAt > now) return cached.value
+  const expiresAt = hasLiveWorkflowCache.get(HAS_LIVE_KEY)
+  if (expiresAt !== undefined && expiresAt > now) return true
   const [row] = await db
     .select({ id: workflows.id })
     .from(workflows)
     .where(and(eq(workflows.status, 'live'), isNull(workflows.deletedAt)))
     .limit(1)
-  const value = Boolean(row)
-  hasLiveWorkflowCache.set(HAS_LIVE_KEY, { value, expiresAt: now + HAS_LIVE_WORKFLOW_CACHE_TTL_MS })
-  return value
+  if (!row) return false
+  hasLiveWorkflowCache.set(HAS_LIVE_KEY, now + HAS_LIVE_WORKFLOW_CACHE_TTL_MS)
+  return true
 }
 
 // --- Live-workflow attribute references (AI-ATTRIBUTES-PARITY-SPEC.md Phase 2) ---

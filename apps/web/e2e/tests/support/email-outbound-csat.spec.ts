@@ -9,6 +9,7 @@
 import type { APIRequestContext, Page } from '@playwright/test'
 import { generateId, toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
+import { waitForHydration } from '../../utils/helpers'
 import { pollFor, supportDb } from '../../support/db'
 import { supportEnv } from '../../support/env'
 import { conversationReplyAddress } from '../../support/inbound-email'
@@ -111,8 +112,10 @@ function choice(page: Page, rating: number) {
 
 /** Pick a rating on the page and send it. */
 async function rateOnPage(page: Page, rating: number) {
+  const sendButton = page.getByRole('button', { name: /^(Send|Update) rating$/ })
+  await waitForHydration(sendButton)
   await choice(page, rating).check({ force: true })
-  await page.getByRole('button', { name: /^(Send|Update) rating$/ }).click()
+  await sendButton.click()
   await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()
 }
 
