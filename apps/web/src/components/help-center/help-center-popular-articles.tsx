@@ -16,12 +16,14 @@ export interface PopularArticle {
 
 interface HelpCenterPopularArticlesProps {
   articles: PopularArticle[]
+  locale?: string
 }
 
-export function HelpCenterPopularArticles({ articles }: HelpCenterPopularArticlesProps) {
+export function HelpCenterPopularArticles({ articles, locale }: HelpCenterPopularArticlesProps) {
   const mainLanguage = useHelpCenterMainLanguage()
   // The articles are in the main language; the list around them is in the visitor's.
   const textLang = contentLangProps(mainLanguage)
+  const pageLocale = locale ?? mainLanguage
   if (articles.length === 0) return null
 
   return (
@@ -35,7 +37,7 @@ export function HelpCenterPopularArticles({ articles }: HelpCenterPopularArticle
             key={article.id}
             to={
               hcArticlePath({
-                locale: mainLanguage,
+                locale: pageLocale,
                 urlId: article.urlId,
                 slug: article.slug,
               }) as '/hc'

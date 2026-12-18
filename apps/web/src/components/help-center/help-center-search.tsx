@@ -206,6 +206,7 @@ export function HelpCenterHeroSearch({ askAiEnabled = false, locale }: HelpCente
             state={askAiState}
             onDismiss={dismissAnswer}
             onSourceClick={handleSourceClick}
+            locale={locale}
           />
         </div>
       )}
