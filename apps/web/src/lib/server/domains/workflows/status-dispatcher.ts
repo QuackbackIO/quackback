@@ -45,7 +45,7 @@ import { componentReadFilter } from '@/lib/server/policy/status'
 import { deriveImpact } from '@/lib/server/domains/status/status.calc'
 import { listLiveWorkflowsForTrigger } from './workflow.service'
 import { logRunEvent } from './workflow-run-events'
-import { settleRunning } from './workflow.engine'
+import { currentRun, holdsRunClaim, settleRunning } from './workflow.engine'
 import { applyStatusAction, isStatusRunAction } from './status-action.executor'
 import { statusTriggerFilterSchema, type StatusTriggerFilter } from './workflow.schemas'
 import type { WorkflowAction } from './action.executor'
@@ -191,6 +191,7 @@ export async function runStatusWorkflow(
 
   await runWithAuditAttribution(workflowAttribution(workflow), async () => {
     for (const step of steps) {
+      if (!(await holdsRunClaim(run))) return
       try {
         if (!isStatusRunAction(step.action)) {
           throw new Error(`${step.action.type} needs a conversation`)
@@ -212,8 +213,8 @@ export async function runStatusWorkflow(
     }
   })
 
-  const done = await settleRunning(run.id, { state: 'done', endedAt: new Date() })
-  if (!done) return run
+  const done = await settleRunning(run, { state: 'done', endedAt: new Date() })
+  if (!done) return currentRun(run.id)
   await logRunEvent(run.id, workflow.id, null, 'completed')
   return done
 }

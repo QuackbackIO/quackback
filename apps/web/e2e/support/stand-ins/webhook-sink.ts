@@ -11,7 +11,7 @@
  * Control API (http://127.0.0.1:<control port>, via e2e/support/webhook-sink-client.ts):
  *   GET  /__sink/deliveries?channel=...    recorded deliveries, oldest first
  *   POST /__sink/channels/<channel>        { "status": 500 } answer that channel with a status
- *                                          { "status": "hold" } record and withhold the response
+ *                                          { "status": "hold" } hold until a numeric status is set
  *   GET  /__sink/health
  *
  * Run: bun e2e/support/stand-ins/webhook-sink.ts   (ports from support.env)
@@ -62,6 +62,7 @@ if (import.meta.main) {
 
   const deliveries: SinkDelivery[] = []
   const channelStatus = new Map<string, number | 'hold'>()
+  const held = new Map<string, Set<(status: number) => void>>()
   let seq = 0
 
   const sink = createHttpsServer(
@@ -82,7 +83,7 @@ if (import.meta.main) {
       } catch {
         json = null
       }
-      deliveries.push({
+      const delivery: SinkDelivery = {
         seq: ++seq,
         at: new Date().toISOString(),
         channel,
@@ -92,15 +93,25 @@ if (import.meta.main) {
         body,
         json,
         status: status === 'hold' ? null : status,
-      })
-      if (deliveries.length > MAX_RECORDED) deliveries.splice(0, deliveries.length - MAX_RECORDED)
-      if (status === 'hold') {
-        // Keep the request in flight until the app disconnects. Bound the
-        // socket lifetime in case the test exits before stopping its worker.
-        res.setTimeout(15_000, () => res.destroy())
-        return
       }
-      res.writeHead(status, { 'content-type': 'text/plain' }).end(status < 300 ? 'ok' : 'nope')
+      deliveries.push(delivery)
+      if (deliveries.length > MAX_RECORDED) deliveries.splice(0, deliveries.length - MAX_RECORDED)
+      const reply = (code: number) => {
+        delivery.status = code
+        res.writeHead(code, { 'content-type': 'text/plain' }).end(code < 300 ? 'ok' : 'nope')
+      }
+      if (status !== 'hold') return reply(status)
+
+      // A test can let an interrupted worker finish its in-flight request,
+      // or kill it and leave this delivery without an acknowledgement.
+      const waiting = held.get(channel) ?? new Set()
+      held.set(channel, waiting)
+      waiting.add(reply)
+      res.on('close', () => {
+        waiting.delete(reply)
+        if (!waiting.size && held.get(channel) === waiting) held.delete(channel)
+      })
+      res.setTimeout(15_000, () => res.destroy())
     }
   )
   // Dual-stack: the name resolves to ::1 first on some machines, 127.0.0.1 on others.
@@ -121,9 +132,14 @@ if (import.meta.main) {
     const channelMatch = /^\/__sink\/channels\/([A-Za-z0-9._-]+)$/.exec(url.pathname)
     if (channelMatch && req.method === 'POST') {
       const { status } = JSON.parse((await readBody(req)) || '{}') as { status?: number | 'hold' }
-      if (typeof status === 'number' || status === 'hold')
-        channelStatus.set(channelMatch[1], status)
-      else channelStatus.delete(channelMatch[1])
+      const channel = channelMatch[1]
+      if (typeof status === 'number' || status === 'hold') channelStatus.set(channel, status)
+      else channelStatus.delete(channel)
+      if (typeof status === 'number') {
+        const pending = held.get(channel)
+        held.delete(channel)
+        pending?.forEach((reply) => reply(status))
+      }
       return send(200, { ok: true })
     }
     return send(404, { error: 'unknown control path' })

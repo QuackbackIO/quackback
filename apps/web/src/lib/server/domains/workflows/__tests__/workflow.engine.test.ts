@@ -559,6 +559,47 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
     expect(applyAction).not.toHaveBeenCalled()
   })
 
+  it.each([true, false])(
+    'leaves a newer claim of the same run alone (another action pending: %s)',
+    async (anotherAction) => {
+      const conversationId = await seedConversation()
+      const wf = await createWorkflow({
+        name: 'Wait and prioritise',
+        class: 'background',
+        triggerType: 'conversation.created',
+        graph: {
+          nodes: [
+            { id: 't', type: 'trigger' },
+            { id: 'w', type: 'wait', seconds: 60 },
+            { id: 'a', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+            ...(anotherAction
+              ? [{ id: 'b', type: 'action' as const, action: { type: 'close' as const } }]
+              : []),
+          ],
+          edges: [
+            { from: 't', to: 'w' },
+            { from: 'w', to: 'a' },
+            ...(anotherAction ? [{ from: 'a', to: 'b' }] : []),
+          ],
+        },
+      })
+      await setWorkflowStatus(wf.id, 'live')
+      const waiting = await runWorkflow(wf, ctx(), { conversationId })
+      const newer = { ...waiting!.cursor, resumedAt: new Date(Date.now() + 60_000).toISOString() }
+      applyAction.mockImplementationOnce(async () => {
+        await testDb
+          .update(workflowRuns)
+          .set({ cursor: newer })
+          .where(eq(workflowRuns.id, waiting!.id))
+        return 'ok'
+      })
+
+      const result = await resumeWorkflowRun(waiting!.id)
+      expect(applyAction).toHaveBeenCalledTimes(1)
+      expect(result).toMatchObject({ state: 'running', cursor: newer, endedAt: null })
+    }
+  )
+
   it('keeps a run interrupted (not resurrected) when the interrupt lands mid-run, before the settle', async () => {
     const conversationId = await seedConversation()
     const wf = await createWorkflow({
