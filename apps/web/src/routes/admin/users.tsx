@@ -5,7 +5,7 @@ import { UsersContainer } from '@/components/admin/users/users-container'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { ExclamationCircleIcon } from '@heroicons/react/24/solid'
 import { Button } from '@/components/ui/button'
-import { errorMessage } from '@/components/shared/error-page'
+import { errorMessage, useRouteErrorRetry } from '@/components/shared/error-page'
 import { adminPageHead } from '@/lib/client/admin-head'
 import { AdminPageGate } from '@/components/admin/admin-page-gate'
 import { canOpenAdminPage } from '@/lib/shared/admin-page-access'
@@ -93,6 +93,7 @@ export const Route = createFileRoute('/admin/users')({
 
 function UsersErrorComponent({ error, reset }: { error: unknown; reset: () => void }) {
   const message = errorMessage(error)
+  const tryAgain = useRouteErrorRetry(error, reset)
   return (
     <div className="flex items-center justify-center min-h-[400px] p-4">
       <Alert variant="destructive" className="max-w-2xl">
@@ -105,7 +106,7 @@ function UsersErrorComponent({ error, reset }: { error: unknown; reset: () => vo
         </AlertTitle>
         <AlertDescription className="mt-2">
           <p className="mb-4">{message}</p>
-          <Button onClick={reset} variant="outline" size="sm">
+          <Button onClick={tryAgain} variant="outline" size="sm">
             <FormattedMessage id="admin.shell.usersLoadError.retry" defaultMessage="Try again" />
           </Button>
         </AlertDescription>
