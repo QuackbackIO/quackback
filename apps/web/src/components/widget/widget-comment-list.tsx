@@ -28,7 +28,7 @@ import { cn } from '@/lib/shared/utils'
 import { CommentContent } from '@/components/public/comment-content'
 import { RichTextEditor } from '@/components/ui/rich-text-editor'
 import { COMMENT_EDITOR_FEATURES } from '@/components/public/comment-editor-features'
-import type { PublicCommentView } from '@/lib/client/queries/portal-detail'
+import type { PublicCommentView, PublicPostDetailView } from '@/lib/client/queries/portal-detail'
 import type { CommentReactionCount } from '@/lib/shared'
 import type { TiptapContent } from '@/lib/shared/db-types'
 
@@ -91,6 +91,18 @@ export function WidgetCommentList({
       ))}
     </div>
   )
+}
+
+function withReactions(
+  comments: PublicCommentView[],
+  commentId: PublicCommentView['id'],
+  reactions: CommentReactionCount[]
+): PublicCommentView[] {
+  return comments.map((item) => {
+    if (item.id === commentId) return { ...item, reactions }
+    if (!item.replies.length) return item
+    return { ...item, replies: withReactions(item.replies, commentId, reactions) }
+  })
 }
 
 interface WidgetCommentItemProps {
@@ -162,6 +174,7 @@ function WidgetCommentItem({
       // Bearer and requireAuth() rejects it silently (GH #464).
       const versionBefore = getSessionVersion()
       await ensureSessionThen(async () => {
+        const detailKey = widgetQueryKeys.postDetail.byId(postId, getSessionVersion())
         const result = throwIfPortalAccessRefusal(
           await fn({
             data: { commentId: comment.id, emoji },
@@ -169,6 +182,20 @@ function WidgetCommentItem({
           })
         )
         setReactions(result.reactions)
+
+        // Reopening the post during its stale time reads this cached thread.
+        // Keep the rest of the discussion, its pagination and its original age.
+        const detail = queryClient.getQueryState<PublicPostDetailView>(detailKey)
+        if (detail?.data && !detail.isInvalidated && detail.fetchStatus === 'idle') {
+          queryClient.setQueryData<PublicPostDetailView>(
+            detailKey,
+            {
+              ...detail.data,
+              comments: withReactions(detail.data.comments, comment.id, result.reactions),
+            },
+            { updatedAt: detail.dataUpdatedAt }
+          )
+        }
       })
       const queryKey = [...widgetQueryKeys.postDetail.all, postId]
       if (getSessionVersion() !== versionBefore || queryClient.isFetching({ queryKey })) {
