@@ -62,6 +62,7 @@ import { hookOrigins } from '@/lib/server/events/hook-origins'
 import { sectionUrl, type SectionOrigins } from '@/lib/shared/section-links'
 import { truncate } from '@/lib/shared/utils/string'
 import { resolveReplyRecipient } from './conversation.recipient'
+import { deliverInboundNotification } from './conversation.inbound-notifications'
 import {
   inboundReplyToAddress,
   isEmailInboundConfigured,
@@ -372,7 +373,8 @@ export async function notifyVisitorMessage(opts: {
     const ctx = await buildHookContext()
     if (!ctx) return
     const ctaUrl = `${ctx.portalBaseUrl.replace(/\/$/, '')}/admin/inbox?i=${opts.conversation.id}`
-    const { sendConversationMessageEmail } = await import('@quackback/email')
+    const { getEmailProvider, sendConversationMessageEmail } = await import('@quackback/email')
+    const provider = getEmailProvider()
     const { teamThreadRootMessageId, mintTeamOutboundMessageId } =
       await import('@/lib/server/domains/conversation/conversation.email-channel')
     const teamRoot = teamThreadRootMessageId(opts.conversation.id)
@@ -395,25 +397,27 @@ export async function notifyVisitorMessage(opts: {
           const to = contactRecipientFrom({ accountEmail: t.email, contactEmail: t.contactEmail })
           return to ? [{ ...t, to }] : []
         })
-        .map(async (t) =>
-          mailContact(sendConversationMessageEmail, t.to, {
-            i18n: await recipientEmailLocale({ principalId: t.principalId }),
-            direction: 'visitor_message',
-            purpose: 'support.new_message',
-            senderName: opts.authorName,
-            messagePreview: body,
-            bodyHtml: resolvedBody.bodyHtml,
-            attachments: resolvedBody.attachments,
-            ctaUrl,
-            workspaceName: ctx.workspaceName,
-            logoUrl: ctx.logoUrl ?? undefined,
-            isFirstMessage: opts.isFirstMessage,
-            conversationSubject: opts.conversation.subject,
-            messageId: mintTeamOutboundMessageId(opts.conversation.id) ?? undefined,
-            inReplyTo: teamRoot ?? undefined,
-            references: teamRoot ? [teamRoot] : undefined,
-            conversationId: opts.conversation.id,
-          })
+        .map((t) =>
+          deliverInboundNotification(provider, async () =>
+            mailContact(sendConversationMessageEmail, t.to, {
+              i18n: await recipientEmailLocale({ principalId: t.principalId }),
+              direction: 'visitor_message',
+              purpose: 'support.new_message',
+              senderName: opts.authorName,
+              messagePreview: body,
+              bodyHtml: resolvedBody.bodyHtml,
+              attachments: resolvedBody.attachments,
+              ctaUrl,
+              workspaceName: ctx.workspaceName,
+              logoUrl: ctx.logoUrl ?? undefined,
+              isFirstMessage: opts.isFirstMessage,
+              conversationSubject: opts.conversation.subject,
+              messageId: mintTeamOutboundMessageId(opts.conversation.id) ?? undefined,
+              inReplyTo: teamRoot ?? undefined,
+              references: teamRoot ? [teamRoot] : undefined,
+              conversationId: opts.conversation.id,
+            })
+          )
         )
     )
   } catch (err) {
