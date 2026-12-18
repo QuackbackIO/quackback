@@ -117,9 +117,10 @@ export function CreatePostDialogContent({
   )
 
   const attach = useAttachFiles()
+  const [mediaPending, setMediaPending] = useState(false)
 
   const handleSubmit = form.handleSubmit((data) => {
-    if (attach.holdSubmit) return
+    if (attach.holdSubmit || mediaPending) return
     createPostMutation.mutate(
       {
         title: data.title,
@@ -236,6 +237,7 @@ export function CreatePostDialogContent({
                             }}
                             onImageUpload={uploadMedia}
                             onVideoUpload={uploadMedia}
+                            onMediaPendingChange={setMediaPending}
                           />
                         </Suspense>
                       </FormControl>
@@ -586,7 +588,7 @@ export function CreatePostDialogContent({
                   })
             }
             isPending={createPostMutation.isPending}
-            submitDisabled={attach.holdSubmit}
+            submitDisabled={attach.holdSubmit || mediaPending}
             hintAction={intl.formatMessage({
               id: 'admin.feedback.createPost.hintToCreate',
               defaultMessage: 'to create',
