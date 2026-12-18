@@ -143,6 +143,57 @@ describe('DefaultErrorPage', () => {
     }
   })
 
+  it('runs the failed loader again and keeps fresh parent data', async () => {
+    const parent = vi.fn(async () => 'workspace')
+    const root = createRootRoute({ loader: parent, staleTime: Infinity })
+    const load = vi.fn(async () => 'Updated overview')
+    load.mockRejectedValueOnce(new Error('Temporarily unavailable'))
+    const home = createRoute({
+      getParentRoute: () => root,
+      path: '/admin',
+      loader: load,
+      component: () => <p>Updated overview</p>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([home]),
+      history: createMemoryHistory({ initialEntries: ['/admin'] }),
+      defaultErrorComponent: DefaultErrorPage,
+    })
+    render(<RouterProvider router={router} />)
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    expect(load).toHaveBeenCalledTimes(1)
+    fireEvent.click(retry)
+    expect(await screen.findByText('Updated overview')).toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(parent).toHaveBeenCalledTimes(1)
+  })
+
+  it('resets a render error without rerunning a successful loader', async () => {
+    const root = createRootRoute()
+    const load = vi.fn(async () => 'loaded')
+    let failed = true
+    const home = createRoute({
+      getParentRoute: () => root,
+      path: '/admin',
+      loader: load,
+      component: () => {
+        if (failed) throw new Error('Could not render')
+        return <p>Rendered overview</p>
+      },
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([home]),
+      history: createMemoryHistory({ initialEntries: ['/admin'] }),
+      defaultErrorComponent: DefaultErrorPage,
+    })
+    render(<RouterProvider router={router} />)
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    failed = false
+    fireEvent.click(retry)
+    expect(await screen.findByText('Rendered overview')).toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+
   it('reloads once without resetting the same stale route', () => {
     const reset = vi.fn()
     const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})

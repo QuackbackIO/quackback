@@ -242,6 +242,16 @@ export function DefaultErrorPage({ error, reset, fullPage = true }: ErrorPagePro
   const message = reference || missingModule || import.meta.env.PROD ? '' : errorMessage(error)
 
   async function tryAgain() {
+    // Resetting the boundary alone rethrows a failed loader's stored error.
+    // Invalidate just that match and let its replacement reset the boundary.
+    const failed = router?.state.matches.find(
+      (match) => match.status === 'error' && match.error === error
+    )
+    if (failed) {
+      await router.invalidate({ filter: (match) => match.id === failed.id })
+      return
+    }
+
     if (missingModule && router) {
       // A failed lazy route keeps throwing the same error until its preload runs
       // again. Retry the active chunks before resetting the error boundary.
