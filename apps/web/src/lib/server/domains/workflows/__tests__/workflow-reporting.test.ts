@@ -212,8 +212,39 @@ describe.skipIf(!fixture.available)('listWorkflowRuns (real DB, rolled back)', (
       startedAt: older,
       endedAt: new Date('2026-01-05T10:05:00Z'),
       conversationId,
+      lastIssue: null,
     })
     expect(rows[0]).toMatchObject({ id: run2.id, state: 'waiting', endedAt: null })
+  })
+
+  it('flags failed actions and uncertain stops, even when a later step completes', async () => {
+    const wf = await seedWorkflow()
+    const cases = [
+      ['interrupted', 'interrupted', false],
+      ['interrupted', 'swept_expired', false],
+      ['waiting', 'swept_rescheduled', false],
+      ['interrupted', 'swept_stale', true],
+      ['interrupted', 'resume_failed_after_side_effects', true],
+      ['done', 'action_failed:add_note', true],
+    ] as const
+    const expected = new Map<string, string | null>()
+    for (const [state, kind, issue] of cases) {
+      const [run] = await testDb
+        .insert(workflowRuns)
+        .values({ workflowId: wf.id, state })
+        .returning()
+      const event = { runId: run.id, workflowId: wf.id }
+      await testDb
+        .insert(workflowRunEvents)
+        .values([
+          ...(state === 'done' ? [{ ...event, kind: 'action_failed:close', at: new Date(0) }] : []),
+          { ...event, kind },
+          ...(state === 'done' ? [{ ...event, kind: 'completed' }] : []),
+        ])
+      expected.set(run.id, issue ? kind : null)
+    }
+    const rows = await listWorkflowRuns(wf.id)
+    expect(new Map(rows.map((run) => [run.id, run.lastIssue]))).toEqual(expected)
   })
 
   it("never returns another workflow's runs", async () => {

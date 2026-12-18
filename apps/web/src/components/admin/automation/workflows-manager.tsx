@@ -5,7 +5,7 @@
  * template gallery or a blank draft. Editing happens on the fullscreen
  * builder route; this component lists, filters, and manages lifecycle.
  */
-import { useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { FormattedMessage, useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
@@ -66,7 +66,6 @@ import { WorkflowTemplateGallery } from './workflow-template-gallery'
 import type { WorkflowTemplate } from './workflow-templates'
 import { UpgradeModal } from '@/components/admin/upgrade'
 import { isPlanRefusal } from '@/lib/shared/describe-upgrade'
-import { WorkflowRunsSheet } from './workflow-runs-sheet'
 import { cn } from '@/lib/shared/utils'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
@@ -84,6 +83,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+
+const WorkflowRunsSheet = lazy(() =>
+  import('./workflow-runs-sheet').then((m) => ({ default: m.WorkflowRunsSheet }))
+)
 
 const CLASSES = [
   {
@@ -670,12 +673,16 @@ export function WorkflowsManager({
         />
       )}
 
-      <WorkflowRunsSheet
-        workflowId={runsWorkflow?.id ?? null}
-        workflowName={runsWorkflow?.name ?? ''}
-        open={runsWorkflow !== null}
-        onOpenChange={(open) => !open && setRunsWorkflow(null)}
-      />
+      {runsWorkflow && (
+        <Suspense fallback={null}>
+          <WorkflowRunsSheet
+            workflowId={runsWorkflow.id}
+            workflowName={runsWorkflow.name}
+            open
+            onOpenChange={(open) => !open && setRunsWorkflow(null)}
+          />
+        </Suspense>
+      )}
       {after}
     </SettingsPage>
   )
