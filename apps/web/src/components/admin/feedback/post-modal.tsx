@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   useCallback,
+  useMemo,
   useSyncExternalStore,
 } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
@@ -211,7 +212,19 @@ export const PostModalContent = memo(function PostModalContent({
   // Mutations
   // The form resets from the detail query. Rolling back an optimistic edit
   // there would replace a draft the author still needs to retry.
-  const updatePost = useUpdatePost({ optimisticDetail: false })
+  // Closing and reopening the modal drops the local mutation observer,
+  // but an earlier save can still replace the details for this post.
+  const saveKey = useMemo(() => ['inbox', 'save-post', post.id] as const, [post.id])
+  const updatePost = useUpdatePost({ optimisticDetail: false, mutationKey: saveKey })
+  const subscribeToMutations = useCallback(
+    (onChange: () => void) => queryClient.getMutationCache().subscribe(onChange),
+    [queryClient]
+  )
+  const saving = useSyncExternalStore(
+    subscribeToMutations,
+    () => queryClient.isMutating({ mutationKey: saveKey }) > 0,
+    () => false
+  )
   const updateTags = useUpdatePostTags()
   const pinComment = usePinComment({ postId: post.id as PostId })
   const unpinComment = useUnpinComment({ postId: post.id as PostId })
@@ -436,7 +449,8 @@ export const PostModalContent = memo(function PostModalContent({
       return
     }
 
-    if (updatePost.isPending || attach.holdSubmit || mediaPending) return
+    if (queryClient.isMutating({ mutationKey: saveKey }) || attach.holdSubmit || mediaPending)
+      return
     const session = editSession.current
     try {
       await updatePost.mutateAsync({
@@ -615,7 +629,7 @@ export const PostModalContent = memo(function PostModalContent({
                 })}
                 maxLength={200}
                 autoFocus
-                disabled={updatePost.isPending}
+                disabled={saving}
                 className="w-full bg-transparent border-0 outline-none text-2xl font-semibold text-foreground placeholder:text-muted-foreground/60 placeholder:font-normal caret-primary mb-4"
               />
 
@@ -629,7 +643,7 @@ export const PostModalContent = memo(function PostModalContent({
                   defaultMessage: 'Add more details… Type / for commands',
                 })}
                 minHeight="200px"
-                disabled={updatePost.isPending}
+                disabled={saving}
                 borderless
                 toolbarPosition="bottom"
                 features={{
@@ -657,11 +671,7 @@ export const PostModalContent = memo(function PostModalContent({
                 initial={post.attachments}
                 className="mt-2"
               />
-              <AttachFilesButton
-                control={attach}
-                disabled={updatePost.isPending}
-                className="mt-1"
-              />
+              <AttachFilesButton control={attach} disabled={saving} className="mt-1" />
 
               {!hasSidebar && linkedItems}
               {/* AI section — summary + similar posts */}
@@ -813,7 +823,7 @@ export const PostModalContent = memo(function PostModalContent({
       <ModalFooter
         onCancel={onClose}
         submitLabel={
-          updatePost.isPending
+          saving
             ? intl.formatMessage({
                 id: 'admin.feedback.postModal.saving',
                 defaultMessage: 'Saving…',
@@ -823,7 +833,7 @@ export const PostModalContent = memo(function PostModalContent({
                 defaultMessage: 'Save changes',
               })
         }
-        isPending={updatePost.isPending}
+        isPending={saving}
         submitType="button"
         onSubmit={handleSubmit}
         submitDisabled={!hasChanges || attach.holdSubmit || mediaPending}
