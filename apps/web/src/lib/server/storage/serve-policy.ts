@@ -9,7 +9,7 @@
  * <video>) are unaffected: browsers ignore Content-Disposition on embeds.
  */
 import { stripInvisible } from '@/lib/shared/files/file-name'
-import { savedNameFor } from '@/lib/shared/files/file-types'
+import { PIPELINE_FILES_PREFIX, savedNameFor } from '@/lib/shared/files/file-types'
 
 const INLINE_TYPES = new Set([
   'image/jpeg',
@@ -149,9 +149,21 @@ export function downloadHeaders(name: string): Record<string, string> {
   }
 }
 
+/**
+ * A pipeline file (`files/…`) is what a customer sent, stored from this app and
+ * served from its origin. A PDF is an inline type elsewhere, but a PDF viewer
+ * runs script and form actions, so a customer's PDF is a sandboxed download here.
+ */
+function isPipelinePdf(key: string, contentType: string): boolean {
+  return (
+    key.startsWith(`${PIPELINE_FILES_PREFIX}/`) &&
+    contentType.split(';')[0]!.trim().toLowerCase() === 'application/pdf'
+  )
+}
+
 /** Headers that make a proxied response a download, unless its type is safe inline. */
 export function servedFileHeaders(key: string, contentType: string): Record<string, string> {
-  if (isInlineType(contentType)) return {}
+  if (isInlineType(contentType) && !isPipelinePdf(key, contentType)) return {}
   if (isInlineSvg(key, contentType)) return { 'Content-Security-Policy': DOWNLOAD_CSP }
   return {
     'Content-Disposition': `attachment; filename="${downloadFileName(key)}"`,
@@ -164,5 +176,7 @@ export function redirectPolicy(key: string): { inlineType: string } | { download
   const name = key.slice(key.lastIndexOf('/') + 1)
   const dot = name.lastIndexOf('.')
   const inlineType = dot > 0 ? INLINE_EXTENSIONS[name.slice(dot + 1).toLowerCase()] : undefined
-  return inlineType ? { inlineType } : { downloadName: downloadFileName(key) }
+  // A pipeline-file PDF is a download on this path too, as in servedFileHeaders.
+  if (inlineType && !isPipelinePdf(key, inlineType)) return { inlineType }
+  return { downloadName: downloadFileName(key) }
 }

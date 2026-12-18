@@ -3,6 +3,7 @@ import { readBodyWithLimit, readUploadBody } from '@/lib/server/utils/read-body'
 import { logger } from '@/lib/server/logger'
 import { safeStorageKey } from '@/lib/server/storage/asset-url'
 import { currentWorkspaceNamespace } from '@/lib/server/workspaces/workspace-keyed'
+import { PIPELINE_FILES_PREFIX } from '@/lib/shared/files/file-types'
 import {
   downloadHeaders,
   downloadNameFor,
@@ -454,8 +455,14 @@ async function serveStorageGet(request: Request): Promise<Response> {
   // cannot read a cross-origin redirect target the bucket has no CORS grant for.
   // Header logos too: one may be an SVG, which the redirect would make a
   // download. And a portal font, fetched in CORS mode by @font-face.
+  // A pipeline file (`files/…`) is always proxied: a redirect skips the
+  // attachment, sandbox and nosniff headers below, so a stored text/html would
+  // open as a page from the bucket.
   const forceProxy =
-    url.searchParams.has('email') || url.searchParams.has('proxy') || forcesProxy(key)
+    url.searchParams.has('email') ||
+    url.searchParams.has('proxy') ||
+    forcesProxy(key) ||
+    key.startsWith(`${PIPELINE_FILES_PREFIX}/`)
   const requestedRange = request.headers.get('range')
   if (requestedRange && !isSingleByteRange(requestedRange)) {
     return new Response(null, { status: 416, headers: { 'Accept-Ranges': 'bytes' } })
