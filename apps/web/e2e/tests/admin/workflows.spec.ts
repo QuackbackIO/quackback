@@ -16,12 +16,11 @@ import { setSupportSurfaces } from '../../utils/db-helpers'
 const TEMPLATE_NAME = 'Route by keywords'
 const FRONT_DOOR_TEMPLATE_NAME = 'Front-door triage bot'
 
-/** The list row is a `div[role=button]` inside the `.divide-y` group list —
- *  not a semantic <tr>/<li>, so scope by structure + text rather than role,
- *  which would also match the row's own accessible name via its nested
- *  "Actions for …" button. */
 function workflowRow(page: Page, name: string) {
-  return page.locator('.divide-y > div').filter({ hasText: name }).first()
+  return page
+    .locator('[data-workflow-row]')
+    .filter({ has: page.getByRole('button', { name, exact: true }) })
+    .first()
 }
 
 /** Opens the "Create from template" gallery through the New-workflow split
@@ -33,7 +32,7 @@ function workflowRow(page: Page, name: string) {
  *  menu item — expecting menu + item + dialog inside one short retry window,
  *  as this originally did, deadlocks against slow hydration. */
 async function openTemplateGallery(page: Page) {
-  const galleryDialog = page.getByRole('dialog', { name: 'Start from a template' })
+  const galleryDialog = page.getByRole('dialog', { name: 'Choose a template' })
   await expect(async () => {
     await page.getByRole('button', { name: 'New workflow' }).click()
     await expect(page.getByRole('menu')).toBeVisible({ timeout: 1500 })
@@ -93,7 +92,7 @@ test.describe('Admin Workflows', { tag: '@smoke' }, () => {
 
     const galleryDialog = await openTemplateGallery(page)
 
-    // Category rail + template cards.
+    // The category buttons narrow the searchable gallery.
     await expect(galleryDialog.getByRole('button', { name: /Popular/ })).toBeVisible()
     await expect(galleryDialog.getByRole('button', { name: /Routing/ })).toBeVisible()
     await expect(galleryDialog.getByRole('button', { name: /SLA & priority/ })).toBeVisible()
@@ -106,39 +105,25 @@ test.describe('Admin Workflows', { tag: '@smoke' }, () => {
     await templateCard.click()
     await expect(page).toHaveURL(/\/admin\/settings\/workflows\/[^/]+$/, { timeout: 15000 })
 
-    // Top bar: name + a Save control (disabled — nothing edited yet).
     await expect(page.getByRole('textbox', { name: 'Workflow name' })).toHaveValue(TEMPLATE_NAME, {
       timeout: 15000,
     })
-    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
-
-    // The template's two "Assign to team" steps both need setup, so the
-    // issues chip reports 2.
-    await expect(page.getByRole('button', { name: '2 issues' })).toBeVisible({ timeout: 10000 })
-
-    // Canvas: the trigger card renders the trigger label.
+    await expect(page.getByRole('button', { name: 'Finish setup · 2' })).toBeVisible()
     await expect(
-      page.locator('[data-step-id]').filter({ hasText: 'New conversation' })
+      page.locator('[data-step-id]').filter({ hasText: 'Message received' })
     ).toBeVisible()
+    await expect(page.getByText('Otherwise', { exact: true })).toBeVisible()
 
-    // Outline rail: trigger + branch + both unresolved action steps.
-    const outline = page.getByRole('navigation', { name: 'Workflow outline' })
-    await expect(outline.getByText('New conversation')).toBeVisible()
-    await expect(outline.getByText('Branch · 2 paths')).toBeVisible()
-    const outlineAssignRows = outline.getByRole('button', { name: /Assign to a team/ })
-    await expect(outlineAssignRows.first()).toBeVisible()
-    await expect(outlineAssignRows).toHaveCount(2)
-
-    // Selecting an unconfigured "Assign to team" step shows the inspector's
-    // team select with nothing chosen (placeholder text, not a real team).
-    await outlineAssignRows.first().click()
+    // The path itself opens the unconfigured team assignment.
+    const canvas = page.getByRole('region', { name: 'Workflow canvas' })
+    const paths = canvas.getByRole('button', { name: /Choose a team/ })
+    await expect(paths).toHaveCount(2)
+    await paths.first().focus()
+    await page.keyboard.press('Enter')
     const inspector = page.getByRole('complementary')
-    // The inspector header title and the action-type select's current value
-    // both render "Assign to team" text; scope to the sticky header row.
-    await expect(
-      inspector.locator('.sticky').getByText('Assign to team', { exact: true })
-    ).toBeVisible()
-    await expect(inspector.getByText('Choose team')).toBeVisible()
+    await expect(inspector.getByRole('combobox', { name: 'Assign to team' })).toContainText(
+      'Choose team'
+    )
 
     // Back to the list: the created workflow shows "Needs setup" and Draft.
     await page.getByRole('link', { name: 'Back to workflows' }).click()
@@ -153,6 +138,48 @@ test.describe('Admin Workflows', { tag: '@smoke' }, () => {
     await expect(workflowRow(page, TEMPLATE_NAME)).toBeHidden()
   })
 
+  test('a routing draft only saves chosen rules and tests Otherwise with an unmatched channel', async ({
+    page,
+  }) => {
+    const name = 'Route by channel'
+    await page.goto('/admin/settings/workflows')
+    const gallery = await openTemplateGallery(page)
+    await gallery.getByRole('button', { name: /Route by channel/ }).click()
+    try {
+      const path = page.getByRole('button', { name: /^If Email/ })
+      await path.click()
+      const panel = page.getByRole('complementary')
+      const add = panel.getByRole('button', { name: 'Add rule' })
+      await add.click()
+      const status = page.getByRole('option', { name: 'Conversation status' })
+      await expect(status).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(panel.getByRole('button', { name: 'Remove rule' })).toHaveCount(1)
+      await add.click()
+      await status.click()
+      await expect(panel.getByRole('button', { name: 'Remove rule' })).toHaveCount(2)
+      await page.getByRole('button', { name: 'Undo', exact: true }).click()
+      await expect(path).toBeVisible()
+      await page.getByRole('button', { name: /^Otherwise/ }).click()
+      await page.getByRole('button', { name: 'Test this path' }).click()
+      await expect(panel.getByText('GitHub', { exact: true })).toBeVisible()
+      const scope = page.getByText('Tests ignore frequency limits and other workflows.')
+      await expect(scope).toBeHidden()
+      const help = panel.getByRole('button', { name: 'Nothing is sent or changed' })
+      await help.click()
+      await expect(scope).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(scope).toBeHidden()
+      await expect(help).toBeFocused()
+      await expect(
+        panel.getByText('Complete the highlighted steps to test this path.')
+      ).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Set live' })).toHaveCount(0)
+    } finally {
+      await deleteWorkflowsNamed(page, name)
+    }
+  })
+
   test('front-door triage bot hero template opens with reply-button paths and needs setup', async ({
     page,
   }) => {
@@ -160,10 +187,7 @@ test.describe('Admin Workflows', { tag: '@smoke' }, () => {
 
     const galleryDialog = await openTemplateGallery(page)
 
-    // The hero template lives in the new "Customer facing" category (Phase C,
-    // slice C-5) rather than "Popular", so switch the category rail first.
-    // Anchored: the card names carry a "Customer facing" chip too, and an
-    // unanchored regex resolves to the rail plus every chipped card.
+    // Anchor the category name so it can't match a template's metadata.
     await galleryDialog.getByRole('button', { name: /^Customer facing/ }).click()
     const templateCard = galleryDialog.getByRole('button', {
       name: new RegExp(FRONT_DOOR_TEMPLATE_NAME),
@@ -182,23 +206,18 @@ test.describe('Admin Workflows', { tag: '@smoke' }, () => {
       page.locator('[data-step-id]').filter({ hasText: 'New conversation' })
     ).toBeVisible()
 
-    // Outline rail: the reply-buttons step fans out one path per button, and
-    // the path header uses the button's own label (not its internal key).
-    const outline = page.getByRole('navigation', { name: 'Workflow outline' })
-    await expect(outline.getByText('New conversation')).toBeVisible()
-    await expect(outline.getByText('Path A · Product question')).toBeVisible()
-    await expect(outline.getByText('Path B · Report a bug')).toBeVisible()
-    await expect(outline.getByText('Path C · Billing')).toBeVisible()
-    await expect(outline.getByText('Path D · Talk to sales')).toBeVisible()
-
-    // Workspace refs plus the unset issue-type branch (11 action/collect
-    // sentinels + the branch node).
-    await expect(page.getByRole('button', { name: '12 issues' })).toBeVisible({
-      timeout: 10000,
-    })
-
-    // The Visual/JSON toggle still works: JSON mode shows the raw graph...
-    await page.getByRole('button', { name: 'JSON' }).click()
+    // Each path uses the customer-facing button label in both layouts.
+    const canvas = page.getByRole('region', { name: 'Workflow canvas' })
+    for (const view of ['Rules', 'Flow']) {
+      await page.getByRole('button', { name: view, exact: true }).click()
+      for (const name of ['Product question', 'Report a bug', 'Billing', 'Talk to sales']) {
+        await expect(canvas.getByRole('button', { name, exact: true })).toBeVisible()
+      }
+    }
+    // Both unfinished branch rules count, alongside the eleven references.
+    await expect(page.getByRole('button', { name: 'Finish setup · 13' })).toBeVisible()
+    await page.getByRole('button', { name: 'Workflow options' }).click()
+    await page.getByRole('menuitem', { name: 'Workflow graph JSON' }).click()
     const jsonTextbox = page.getByRole('textbox', { name: 'Workflow graph JSON' })
     await expect(jsonTextbox).toBeVisible()
     await expect(jsonTextbox).toHaveValue(/welcome_message/)

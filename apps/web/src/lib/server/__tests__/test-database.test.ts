@@ -438,6 +438,7 @@ describe('a connection opened with no URL at all', () => {
 
   it('leaves a URL that names its host alone, with or without a port', () => {
     vi.stubEnv('PGHOST', NO_DATABASE_HOST)
+    vi.stubEnv('PGPORT', undefined)
     expect(target(TEST_URL)).toEqual({ host: ['127.0.0.1'], port: [9], database: 'quackback_test' })
     expect(target('postgresql://u:p@db.invalid/quackback_test')).toEqual({
       host: ['db.invalid'],

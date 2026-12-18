@@ -1,7 +1,3 @@
-/**
- * "Create from template" gallery. Category rail + cards that show trigger,
- * class, and the dependencies the admin will hit after create.
- */
 import { useState } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import {
@@ -11,88 +7,197 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Badge } from '@/components/ui/badge'
+import {
+  ClockIcon,
+  PencilSquareIcon,
+  ChatBubbleLeftEllipsisIcon,
+  ChatBubbleLeftRightIcon,
+  MagnifyingGlassIcon,
+  SparklesIcon,
+  TicketIcon,
+} from '@heroicons/react/24/outline'
+import { BellIcon, ChevronDownIcon, ChevronRightIcon } from '@heroicons/react/24/solid'
+import {
+  AUTHORABLE_TRIGGER_TYPES,
+  type AuthorableTriggerType,
+} from '@/lib/shared/workflow-trigger-types'
+import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
+import { triggerText } from './workflow-graph'
+import { workflowMessages as M } from './workflow-messages'
+import { TemplateShortcut } from './workflow-template-shortcut'
 import { STEP_TILE } from './workflow-builder/step-visuals'
 import { cn } from '@/lib/shared/utils'
 import {
   WORKFLOW_TEMPLATE_CATEGORIES,
   templateGalleryChips,
-  workflowTemplateCategoryCount,
+  WORKFLOW_TEMPLATES,
   workflowTemplatesByCategory,
-  TEMPLATE_CHIP_MESSAGES,
   type TemplateGalleryChip,
   type WorkflowTemplate,
   type WorkflowTemplateCategory,
 } from './workflow-templates'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
 
-interface WorkflowTemplateGalleryProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  onSelect: (template: WorkflowTemplate) => void
+const STARTERS = [
+  { type: 'conversation.created', icon: ChatBubbleLeftRightIcon, hint: M.helpNew },
+  { type: 'message.created', icon: ChatBubbleLeftEllipsisIcon, hint: M.helpMessage },
+  { type: 'assistant.handed_off', icon: SparklesIcon, hint: M.helpAI, label: M.triggerAI },
+  {
+    type: 'conversation.customer_unresponsive',
+    icon: ClockIcon,
+    hint: M.helpQuiet,
+    label: M.triggerShort,
+  },
+  { type: 'sla.approaching_breach', icon: BellIcon, hint: M.helpSla, label: M.triggerSLA },
+  { type: 'ticket.created', icon: TicketIcon, hint: M.helpTicket },
+] as const
+
+function TriggerChoices({ onCreate }: { onCreate: (type: AuthorableTriggerType) => void }) {
+  const intl = useIntl()
+  return (
+    <>
+      <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
+        {STARTERS.map((option) => (
+          <button
+            key={option.type}
+            type="button"
+            className="group rounded-xl border bg-card p-3 text-start transition-colors hover:border-primary/50 sm:p-4"
+            onClick={() => onCreate(option.type)}
+          >
+            <option.icon className="mb-2 size-[18px] text-foreground/80" />
+            <span className="block text-sm font-medium">
+              {'label' in option
+                ? intl.formatMessage(option.label)
+                : triggerText(intl, option.type)}
+            </span>
+            <span className="mt-1 block text-[13px] text-muted-foreground">
+              {intl.formatMessage(option.hint)}
+            </span>
+          </button>
+        ))}
+      </div>
+      <details className="group mt-2">
+        <summary className="flex cursor-pointer list-none items-center gap-1 py-2 text-[13px] font-medium">
+          {intl.formatMessage(M.moreTriggers)}
+          <ChevronDownIcon className="size-3.5 group-open:rotate-180" />
+        </summary>
+        <div className="grid gap-1 sm:grid-cols-2">
+          {AUTHORABLE_TRIGGER_TYPES.filter(
+            (type) => !STARTERS.some((item) => item.type === type)
+          ).map((type) => (
+            <button
+              key={type}
+              type="button"
+              className="rounded-lg px-2.5 py-2 text-start text-[13px] hover:bg-muted"
+              onClick={() => onCreate(type)}
+            >
+              {triggerText(intl, type)}
+            </button>
+          ))}
+        </div>
+      </details>
+    </>
+  )
 }
 
 export function WorkflowTemplateGallery({
-  open,
-  onOpenChange,
+  initialMode,
+  onClose,
   onSelect,
-}: WorkflowTemplateGalleryProps) {
+  onCreate,
+}: {
+  initialMode: 'templates' | 'scratch'
+  onClose: () => void
+  onSelect: (template: WorkflowTemplate) => void
+  onCreate: (trigger: AuthorableTriggerType) => void
+}) {
   const intl = useIntl()
-  const [category, setCategory] = useState<WorkflowTemplateCategory>('popular')
-  const templates = workflowTemplatesByCategory(category)
+  const t = intl.formatMessage
+  const [mode, setMode] = useState(initialMode)
+  const [category, setCategory] = useState<WorkflowTemplateCategory | 'all'>('all')
+  const [search, setSearch] = useState('')
+  const query = search.trim().toLocaleLowerCase(intl.locale)
+  const templates = (
+    category === 'all' ? WORKFLOW_TEMPLATES : workflowTemplatesByCategory(category)
+  ).filter((item) =>
+    [t(item.title), t(item.benefit), triggerText(intl, item.payload.triggerType)].some((label) =>
+      label.toLocaleLowerCase(intl.locale).includes(query)
+    )
+  )
   const settings = useWorkspaceSettings()
   const assistant = settings?.publicWidgetConfig?.messenger?.assistant
   const quinnOn = Boolean(assistant?.enabled && assistant?.respond)
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[660px] p-0 gap-0 overflow-hidden">
-        <DialogHeader className="px-5 pt-5 pb-0 space-y-1">
-          <DialogTitle>
-            {intl.formatMessage({
-              id: 'automation.templates.galleryTitle',
-              defaultMessage: 'Start from a template',
-            })}
-          </DialogTitle>
-          <DialogDescription>
-            {intl.formatMessage({
-              id: 'automation.templates.galleryDescription',
-              defaultMessage:
-                'Ready-made workflows for the things every team automates. Created as a draft; anything marked "needs setup" is flagged until you point it at your own teams and options.',
-            })}
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[836px]">
+        <DialogHeader className="shrink-0 border-b px-5 py-4 text-start sm:px-6 sm:py-5">
+          <DialogDescription className="text-xs">
+            {t({ id: 'automation.workflows.new', defaultMessage: 'New workflow' })}
           </DialogDescription>
+          <DialogTitle className="pe-5 text-lg">
+            {t(mode === 'scratch' ? M.triggerTitle : M.pickTemplate)}
+          </DialogTitle>
         </DialogHeader>
-        <div className="flex min-h-[26rem] gap-4 px-5 pb-4 pt-3.5">
-          <nav
-            className="flex w-32 shrink-0 flex-col gap-px"
-            aria-label={intl.formatMessage({
-              id: 'automation.templates.categories',
-              defaultMessage: 'Template categories',
-            })}
-          >
-            {WORKFLOW_TEMPLATE_CATEGORIES.map((c) => {
-              const count = workflowTemplateCategoryCount(c.key)
-              const selected = category === c.key
-              return (
-                <button
-                  key={c.key}
-                  type="button"
-                  onClick={() => setCategory(c.key)}
-                  className={cn(
-                    'flex items-center justify-between rounded-md px-2.5 py-1.5 text-start text-[13px] font-medium transition-colors',
-                    selected
-                      ? 'bg-muted text-foreground'
-                      : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                  )}
-                >
-                  {intl.formatMessage(c.label)}
-                  <span className="text-[11px] font-medium text-muted-foreground">{count}</span>
-                </button>
-              )
-            })}
-          </nav>
-          <div className="min-w-0 flex-1 overflow-y-auto">
-            <div className="grid grid-cols-1 content-start gap-2.5 sm:grid-cols-2">
+        {mode === 'scratch' ? (
+          <div className="overflow-y-auto p-4 sm:p-6">
+            <TriggerChoices onCreate={onCreate} />
+            <div className="mt-3 border-t pt-4">
+              <TemplateShortcut onClick={() => setMode('templates')} />
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="shrink-0 space-y-3 px-4 pt-4 sm:px-6 sm:pt-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="relative max-w-sm flex-1 basis-44">
+                  <MagnifyingGlassIcon className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    type="search"
+                    className="ps-9"
+                    placeholder={t(M.findTemplate)}
+                    aria-label={t(M.findTemplate)}
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                </div>
+                <Button size="sm" variant="outline" onClick={() => setMode('scratch')}>
+                  <PencilSquareIcon className="size-4" />
+                  {t(M.scratch)}
+                </Button>
+              </div>
+              <nav
+                className="flex items-center gap-1 overflow-x-auto pb-1"
+                aria-label={t({
+                  id: 'automation.templates.categories',
+                  defaultMessage: 'Template categories',
+                })}
+              >
+                {[{ key: 'all' as const, label: M.all }, ...WORKFLOW_TEMPLATE_CATEGORIES].map(
+                  (c) => (
+                    <button
+                      key={c.key}
+                      type="button"
+                      aria-pressed={c.key === category}
+                      className="shrink-0 rounded-md px-2.5 py-1.5 text-[13px] font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
+                      onClick={() => setCategory(c.key)}
+                    >
+                      {t(c.label)}
+                    </button>
+                  )
+                )}
+              </nav>
+            </div>
+            <div
+              key={category + query}
+              className="grid min-h-0 grid-cols-1 content-start gap-3 overflow-y-auto px-4 pb-5 pt-2 sm:grid-cols-2 sm:px-6 md:grid-cols-3"
+            >
               {templates.map((template) => (
                 <TemplateCard
                   key={template.id}
@@ -101,28 +206,20 @@ export function WorkflowTemplateGallery({
                   onSelect={onSelect}
                 />
               ))}
-              {templates.length === 0 && (
-                <p className="col-span-full text-sm text-muted-foreground">
-                  {intl.formatMessage({
-                    id: 'automation.templates.emptyCategory',
-                    defaultMessage: 'No templates in this category yet.',
-                  })}
+              {!templates.length && (
+                <p
+                  role="status"
+                  className="col-span-full py-12 text-center text-sm text-muted-foreground"
+                >
+                  {t(M.empty)}
                 </p>
               )}
             </div>
-          </div>
-        </div>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   )
-}
-
-function chipClass(chip: TemplateGalleryChip): string {
-  const highlighted =
-    (chip.kind === 'class' && chip.label === TEMPLATE_CHIP_MESSAGES.customerFacing) ||
-    chip.kind === 'prereq' ||
-    chip.kind === 'setup'
-  return `border-transparent ${highlighted ? STEP_TILE : 'bg-muted text-muted-foreground'}`
 }
 
 function TemplateCard({
@@ -143,37 +240,39 @@ function TemplateCard({
       <button
         type="button"
         onClick={() => onSelect(template)}
-        className="flex flex-1 flex-col rounded-[11px] border bg-card px-3 py-2.5 text-start transition-colors hover:border-primary/40 hover:shadow-sm"
+        className="group flex flex-1 flex-col rounded-xl border bg-card p-4 text-start transition-colors hover:border-primary/50 hover:shadow-sm"
       >
-        <div className="flex items-center gap-2">
+        <span className="mb-3 flex w-full items-center justify-between">
           <span
-            className={cn('grid size-[26px] shrink-0 place-items-center rounded-lg', STEP_TILE)}
+            className={cn(
+              'grid size-8 place-items-center rounded-lg',
+              template.categories.includes('routing') ? STEP_TILE : 'bg-muted text-foreground/70'
+            )}
           >
             {template.id === 'front-door-triage-bot' ? (
-              <img alt="" src="/illustrations/workflow.svg" className="size-6" />
+              <img alt="" src="/illustrations/workflow.svg" className="size-7" />
             ) : (
-              <Icon className="size-3.5" />
+              <Icon className="size-[18px]" />
             )}
           </span>
-          <span className="text-[13px] font-semibold leading-tight">
-            {intl.formatMessage(template.title)}
-          </span>
-        </div>
-        <p className="mt-1.5 mb-2 text-[11px] leading-snug text-muted-foreground">
+          <ChevronRightIcon className="size-4 text-muted-foreground transition-colors group-hover:text-foreground rtl:-scale-x-100" />
+        </span>
+        <span className="text-sm font-semibold">{intl.formatMessage(template.title)}</span>
+        <span className="mb-4 mt-1 text-[13px] leading-relaxed text-muted-foreground">
           {intl.formatMessage(template.benefit)}
-        </p>
-        <div className="mt-auto flex flex-wrap gap-1">
-          {chips.map((chip) => (
-            <Badge
-              key={`${chip.kind}-${chip.label.id}`}
-              size="sm"
-              variant="outline"
-              className={cn('max-w-full whitespace-normal text-start', chipClass(chip))}
-            >
-              {intl.formatMessage(chip.label, chip.values)}
-            </Badge>
-          ))}
-        </div>
+        </span>
+        <span className="mt-auto text-xs leading-relaxed text-muted-foreground">
+          {chips
+            .filter((c) => c.kind === 'trigger' || c.kind === 'class')
+            .map((c) => intl.formatMessage(c.label, c.values))
+            .join(' · ')}
+          <span className="block text-foreground/80">
+            {chips
+              .filter((c) => c.kind !== 'trigger' && c.kind !== 'class')
+              .map((c) => intl.formatMessage(c.label, c.values))
+              .join(' · ')}
+          </span>
+        </span>
       </button>
       {template.id === 'front-door-triage-bot' && (
         <details className="mt-1 px-2 text-xs">

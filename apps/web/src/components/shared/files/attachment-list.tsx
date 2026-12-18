@@ -16,7 +16,7 @@ import { useMemo } from 'react'
 import { useIntl } from 'react-intl'
 import { canDrawImageInline } from '@/lib/shared/files/file-types'
 import { cn } from '@/lib/shared/utils/cn'
-import { useFileViewer } from './file-viewer-context'
+import { useFileViewer } from './use-file-viewer'
 import { useConversationGallery, isSafeAttachment } from './conversation-gallery'
 import { toViewerFile, type ViewerFile } from './types'
 import {

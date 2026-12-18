@@ -1,11 +1,39 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { renderToString } from 'react-dom/server'
 import { NewButton } from '../new-button'
 
 afterEach(cleanup)
 
 describe('NewButton', () => {
+  it('only enables a JavaScript action once its handler is attached, keeping native links usable', () => {
+    const onClick = vi.fn()
+    const actions = (
+      <>
+        <NewButton noun="attribute" onClick={onClick} />
+        <NewButton noun="post" onClick={onClick} disabled />
+        <NewButton noun="board" asChild>
+          <a href="/admin/boards/new" />
+        </NewButton>
+      </>
+    )
+    const container = document.createElement('div')
+    const scoped = within(container)
+    container.innerHTML = renderToString(actions)
+    const button = scoped.getByRole('button', { name: 'New attribute' })
+    expect(button).toBeDisabled()
+    expect(scoped.getByRole('link', { name: 'New board' })).toHaveAttribute(
+      'href',
+      '/admin/boards/new'
+    )
+    render(actions, { container, hydrate: true })
+    expect(button).toBeEnabled()
+    expect(scoped.getByRole('button', { name: 'New post' })).toBeDisabled()
+    fireEvent.click(button)
+    expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
   it('reads "New {noun}" with a plus icon', () => {
     render(<NewButton noun="post" />)
     const btn = screen.getByRole('button', { name: 'New post' })

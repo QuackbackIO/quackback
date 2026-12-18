@@ -61,9 +61,63 @@ beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
 })
-afterEach(() => cleanup())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  cleanup()
+})
 
 describe('workspace step', () => {
+  it.each(['full', 'blocked', 'cleanup'] as const)(
+    'finishes setup when draft storage fails (%s)',
+    async (failure) => {
+      const deny = () => {
+        throw new DOMException(
+          'Storage unavailable',
+          failure === 'full' ? 'QuotaExceededError' : 'SecurityError'
+        )
+      }
+      vi.stubGlobal('localStorage', {
+        getItem: failure === 'blocked' ? deny : () => null,
+        setItem: failure === 'cleanup' ? vi.fn() : deny,
+        removeItem: failure === 'full' ? vi.fn() : deny,
+      })
+      save.mockResolvedValue({ ok: true, name: 'Fernhill', enabledModules: [] })
+
+      renderStep()
+      submit()
+
+      expect(await screen.findByRole('button', { name: /open your workspace/i })).toBeVisible()
+      expect(save).toHaveBeenCalledTimes(1)
+      expect(save).toHaveBeenCalledWith({
+        data: { workspaceName: 'Fernhill', goals: ['product_feedback'] },
+      })
+    }
+  )
+
+  it('keeps a restored draft usable when cleanup is blocked in a second tab', async () => {
+    const removeItem = vi.fn(() => {
+      throw new DOMException('Storage unavailable', 'SecurityError')
+    })
+    vi.stubGlobal('localStorage', {
+      getItem: () => JSON.stringify({ workspaceName: 'Restored Co', goals: ['product_feedback'] }),
+      setItem: vi.fn(),
+      removeItem,
+    })
+    save.mockResolvedValue({ ok: false, refusal: 'setup_complete' })
+
+    renderStep()
+    expect(screen.getByLabelText(/workspace name/i)).toHaveValue('Restored Co')
+    fireEvent.click(screen.getByRole('button', { name: /create workspace/i }))
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/admin' }))
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      data: { workspaceName: 'Restored Co', goals: ['product_feedback'] },
+    })
+    expect(removeItem).toHaveBeenCalledExactlyOnceWith(DRAFT_KEY)
+    expect(toast.info).toHaveBeenCalledWith('Setup is already finished.')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('opens the workspace once the save goes through', async () => {
     save.mockResolvedValue({
       ok: true,

@@ -9,8 +9,10 @@
  * address when they are minted (see `assignSessionScope` in `auth/session-audience.ts`).
  */
 
-import { db, principal, session, eq, and, desc, sql } from '@/lib/server/db'
-import { bucketRetryAfter, incrementBucket, incrementBuckets } from '@/lib/server/utils/rate-bucket'
+import { type Transaction, db, principal, session, eq, and, desc, sql } from '@/lib/server/db'
+import { incrementRateBucket, rateBucketWait } from '@/lib/server/kv/pg-kv'
+import { RateLimitError } from '@/lib/shared/errors'
+import { incrementBuckets } from '@/lib/server/utils/rate-bucket'
 
 const ANON_RATE_LIMIT = 50
 const ANON_VOTE_WINDOW_S = 60 * 60
@@ -67,20 +69,50 @@ export async function anonVoteRetryAfter(clientIp: string): Promise<number> {
 export const ANON_POST_RATE_LIMIT = 5
 const ANON_POST_WINDOW_S = 60 * 60
 
+// Allow one extra attempt per post for lost responses and overlapping requests.
+// This independent ceiling bounds image and attachment work even on failed writes.
+const ANON_POST_ATTEMPT_LIMIT = 2 * ANON_POST_RATE_LIMIT
+
 /**
- * Reserve one anonymous idea for the submitting address. The reservation is a
- * single atomic bucket increment keyed on that address, so concurrent
- * submissions cannot all slip under the limit, minting a new anonymous identity
- * does not reset the budget, and only the address an idea came from is charged.
- * Fails open when the bucket store errors, like the other rate limits.
- * @returns true if the request is allowed (under limit)
+ * Check the address before file preparation. Only the transaction that
+ * records a new post spends a posting slot. Two copies can both pass the
+ * early check, so the atomic increment below enforces the actual limit.
+ * Unlike best-effort counters, a failed charge must abort the post. The
+ * receipt, post and posting slot commit together in the same database.
  */
-export async function reserveAnonPostSlot(clientIp: string): Promise<boolean> {
-  const { count } = await incrementBucket({
+export async function prepareAnonPostCharge(
+  clientIp: string
+): Promise<(tx: Transaction) => Promise<void>> {
+  const posts = {
     key: `anon:post:ip:${clientIp}`,
+    limit: ANON_POST_RATE_LIMIT,
     windowSeconds: ANON_POST_WINDOW_S,
-  })
-  return count === null || count <= ANON_POST_RATE_LIMIT
+  }
+  const attempts = {
+    key: `anon:post:attempt:ip:${clientIp}`,
+    limit: ANON_POST_ATTEMPT_LIMIT,
+    windowSeconds: ANON_POST_WINDOW_S,
+  }
+  const limits = [posts, attempts]
+  const message = 'Too many posts, please try again later'
+  const wait = await rateBucketWait(limits)
+  if (wait) throw new RateLimitError(wait, message)
+
+  const attempt = await incrementRateBucket(attempts)
+  if (attempt.count > attempts.limit) {
+    throw new RateLimitError((await rateBucketWait(limits)) || attempt.retryAfterSeconds, message)
+  }
+
+  return async (tx) => {
+    const opts = { executor: tx }
+    const slot = await incrementRateBucket(posts, opts)
+    if (slot.count > posts.limit) {
+      throw new RateLimitError(
+        (await rateBucketWait(limits, opts)) || slot.retryAfterSeconds,
+        message
+      )
+    }
+  }
 }
 
 /** Articles one address may count a view of in an hour. */
@@ -103,9 +135,4 @@ export async function reserveArticleView(clientIp: string, articleId: string): P
   const underCap = perAddress === null || perAddress <= ARTICLE_VIEW_RATE_LIMIT
   const firstView = perArticle === null || perArticle === 1
   return underCap && firstView
-}
-
-/** Seconds until an address over the anonymous idea limit may post again. */
-export async function anonPostRetryAfter(clientIp: string): Promise<number> {
-  return bucketRetryAfter({ key: `anon:post:ip:${clientIp}`, windowSeconds: ANON_POST_WINDOW_S })
 }

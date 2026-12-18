@@ -43,7 +43,9 @@ import { searchTickets } from '../ticket-search.service'
 import { listTickets } from '../ticket.service'
 import { sendTicketMessage, addTicketNote } from '../ticket-message.service'
 
+const statements: string[] = []
 const fixture = await createDbTestFixture({
+  logger: { logQuery: (query) => statements.push(query) },
   probe: async (db) => {
     await db.select({ id: tickets.id }).from(tickets).limit(0)
     await db.select({ id: settings.id }).from(settings).limit(0)
@@ -178,6 +180,20 @@ describe.skipIf(!fixture.available)('searchTickets (real DB, rolled back)', () =
     const w = await seedWorld()
     const [top] = await searchTickets(w.agent, { query: 'checkout', audience: 'agent' })
     expect(top.snippet).toMatch(/<mark>/)
+  })
+
+  it('ranks and gets snippets together, falling back to the title for title-only hits', async () => {
+    const w = await seedWorld()
+    statements.length = 0
+    const results = await searchTickets(requesterActor(w.me), {
+      query: 'payment OR checkout',
+      audience: 'requester',
+    })
+    expect(results.find((r) => r.ticket.id === w.mineTitled)?.snippet).toBe('Payment declined')
+    expect(results.find((r) => r.ticket.id === w.mineMsg)?.snippet).toContain(
+      '<mark>checkout</mark>'
+    )
+    expect(statements.filter((q) => q.includes('websearch_to_tsquery'))).toHaveLength(1)
   })
 
   it('an empty query returns nothing', async () => {

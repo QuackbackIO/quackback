@@ -25,6 +25,7 @@ import {
   postVotes,
   posts,
   principal,
+  sql,
   user,
 } from '@/lib/server/db'
 
@@ -301,6 +302,36 @@ describe.skipIf(!fixture.available)('post merge aggregation (real DB)', () => {
     const [canonicalRow] = await testDb.select().from(posts).where(eq(posts.id, canonical))
     expect(canonicalRow.voteCount).toBe(1)
     expect(await hasUserVoted(canonical, voter)).toBe(true)
+  })
+
+  it('keeps tied votes and older votes in the same millisecond across pages', async () => {
+    const actor = await seedPrincipal('Admin')
+    const a = await seedPrincipal('A')
+    const b = await seedPrincipal('B')
+    const c = await seedPrincipal('C')
+    const postId = await seedPost({
+      boardId: await seedBoard(),
+      principalId: actor,
+      title: 'Votes',
+    })
+    // PostgreSQL timestamps can carry more precision than a JavaScript Date.
+    const latest = sql`TIMESTAMPTZ '2026-01-01 12:00:00.123456+00'`
+    await testDb.insert(postVotes).values([
+      { postId, principalId: a, createdAt: latest },
+      { postId, principalId: b, createdAt: latest },
+      { postId, principalId: c, createdAt: sql`TIMESTAMPTZ '2026-01-01 12:00:00.123123+00'` },
+    ])
+
+    const first = await listPostVoters(postId, { limit: 1 })
+    expect(first.nextCursor).toBeTruthy()
+    const second = await listPostVoters(postId, { limit: 1, cursor: first.nextCursor! })
+    expect([...first.items, ...second.items].map((v) => v.principalId).sort()).toEqual(
+      [a, b].sort()
+    )
+    expect(second.nextCursor).toBeTruthy()
+    const last = await listPostVoters(postId, { limit: 1, cursor: second.nextCursor! })
+    expect(last.items.map((v) => v.principalId)).toEqual([c])
+    expect(last.nextCursor).toBeNull()
   })
 
   it('pages unique overlapping voters without a short first page', async () => {
@@ -614,7 +645,8 @@ describe.skipIf(!fixture.available)('merge preview and merge suggestions (real D
 
     const preview = await previewMergedPost(canonical, duplicate, shared)
     expect(preview.post.voteCount).toBe(2)
-    expect(preview.post.commentCount).toBe(3)
+    // A stale stored count must not make the preview promise an extra reply.
+    expect(preview.post.commentCount).toBe(2)
     expect(preview.post.hasVoted).toBe(true)
     expect(preview.duplicatePostTitle).toBe('Absorb')
     expect(preview.post.comments.map((c) => c.content)).toEqual(['On the canonical'])
@@ -624,6 +656,31 @@ describe.skipIf(!fixture.available)('merge preview and merge suggestions (real D
     const [can] = await testDb.select().from(posts).where(eq(posts.id, canonical))
     expect(dup.canonicalPostId).toBeNull()
     expect(can.voteCount).toBe(1)
+  })
+
+  it('a second merge preview agrees with the committed vote and public comment totals', async () => {
+    const principalId = await seedPrincipal('One')
+    const other = await seedPrincipal('Two')
+    const boardId = await seedBoard()
+    const [canonical, first, next] = await Promise.all(
+      ['Keep', 'First', 'Next'].map((title) => seedPost({ title, principalId, boardId }))
+    )
+    await seedVote(first, other)
+    await seedVote(canonical, principalId)
+    await seedVote(next, principalId)
+    await seedComment(first, principalId, 'First public comment')
+    await seedComment(first, principalId, 'Private', { isPrivate: true })
+    await seedComment(next, other, 'Pending', { moderationState: 'pending' })
+    await seedComment(next, principalId, 'Next public comment')
+    await mergePost(first, canonical, principalId)
+    const preview = await previewMergedPost(canonical, next, principalId)
+    expect(preview.post).toMatchObject({ voteCount: 2, commentCount: 2 })
+    await mergePost(next, canonical, principalId)
+    const [row] = await testDb.select().from(posts).where(eq(posts.id, canonical))
+    expect(row).toMatchObject({
+      voteCount: preview.post.voteCount,
+      commentCount: preview.post.commentCount,
+    })
   })
 
   it('FBA-M-15 accepting a suggestion dismisses every other pending one on either post', async () => {

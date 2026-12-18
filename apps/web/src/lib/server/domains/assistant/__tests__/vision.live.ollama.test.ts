@@ -5,7 +5,8 @@
  *
  * Opt-in like assistant.live.ollama.test.ts: runs only when OPENAI_BASE_URL,
  * OPENAI_API_KEY and AI_CHAT_MODEL are set, the endpoint is reachable, AND
- * VISION_TEST_IMAGE (a data-URI or absolute URL of a real image) is provided.
+ * VISION_TEST_IMAGE is a data URI or absolute URL for a screenshot with
+ * the word "Export" in the heading and error code 502.
  * The screenshot rides the exact production path: thread message with an image
  * attachment -> buildThreadModelMessages (vision.ts, gated by
  * isVisionCapableModel — set AI_ASSISTANT_VISION=on when the model's name
@@ -58,10 +59,9 @@ const { runAssistantTurn } = await import('../assistant.runtime')
 const { isVisionCapableModel } = await import('@/lib/server/domains/ai/models')
 
 describe.runIf(liveConfigured)('quinn vision (live endpoint)', () => {
-  it('describes the contents of a screenshot a customer sent', { timeout: 900_000 }, async () => {
+  it('describes the contents of a screenshot a customer sent', { timeout: 900_000 }, async (t) => {
     if (!(await endpointReachable(AI_BASE!))) {
-      console.warn(`[vision.live] endpoint ${AI_BASE} unreachable — skipping`)
-      return
+      t.skip('The vision endpoint is unavailable')
     }
     expect(isVisionCapableModel(AI_MODEL!)).toBe(true)
 
@@ -75,11 +75,11 @@ describe.runIf(liveConfigured)('quinn vision (live endpoint)', () => {
       messages: [
         {
           sender: 'customer',
-          content: 'My export keeps failing — what does this screenshot show?',
+          content: 'Please transcribe the heading and the error code shown in this screenshot.',
           attachments: [
             {
               url: IMAGE!,
-              name: 'export-error.png',
+              name: 'screenshot.png',
               contentType: 'image/png',
               size: IMAGE!.length,
             },
@@ -91,7 +91,8 @@ describe.runIf(liveConfigured)('quinn vision (live endpoint)', () => {
     console.log('[vision.live] quinn said:', result.status === 'answered' ? result.text : result)
     expect(result.status).toBe('answered')
     if (result.status !== 'answered') return
-    // The screenshot contains the literal words "Export" and "502".
+    // Neither the question nor the filename should give away these details.
     expect(result.text.toLowerCase()).toContain('export')
+    expect(result.text).toMatch(/\b502\b/)
   })
 })

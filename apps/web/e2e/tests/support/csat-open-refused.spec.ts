@@ -6,6 +6,7 @@
  * and the same link records once the conversation is closed again.
  */
 import { test, expect } from '../../support/fixtures'
+import { waitForHydration } from '../../utils/helpers'
 import { pollFor, supportDb } from '../../support/db'
 import { getMail, linksIn, mailTo } from '../../support/mailpit'
 import { apiFor, createKey, emailConversation, expectJson, uuidOf } from '../../support/api-client'
@@ -56,7 +57,9 @@ test(
       // Closed again: the same link now records the rating.
       await setStatus('closed')
       await page.goto(rateFour)
-      await page.getByRole('button', { name: 'Send rating' }).click()
+      const sendButton = page.getByRole('button', { name: 'Send rating' })
+      await waitForHydration(sendButton)
+      await sendButton.click()
       await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()
       await expect
         .poll(async () => (await csatOf(conversationId)).csat_rating, { timeout: 10_000 })

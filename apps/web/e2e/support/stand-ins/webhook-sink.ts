@@ -11,6 +11,7 @@
  * Control API (http://127.0.0.1:<control port>, via e2e/support/webhook-sink-client.ts):
  *   GET  /__sink/deliveries?channel=...    recorded deliveries, oldest first
  *   POST /__sink/channels/<channel>        { "status": 500 } answer that channel with a status
+ *                                          { "status": "hold" } record and withhold the response
  *   GET  /__sink/health
  *
  * Run: bun e2e/support/stand-ins/webhook-sink.ts   (ports from support.env)
@@ -31,8 +32,8 @@ export interface SinkDelivery {
   body: string
   /** The body parsed as JSON, or null. */
   json: unknown
-  /** The status the sink answered with. */
-  status: number
+  /** Null when the request was recorded but the response was withheld. */
+  status: number | null
 }
 
 const MAX_RECORDED = 2_000
@@ -60,7 +61,7 @@ if (import.meta.main) {
   ensureStandInCertificates(env)
 
   const deliveries: SinkDelivery[] = []
-  const channelStatus = new Map<string, number>()
+  const channelStatus = new Map<string, number | 'hold'>()
   let seq = 0
 
   const sink = createHttpsServer(
@@ -90,9 +91,15 @@ if (import.meta.main) {
         headers: flatHeaders(req),
         body,
         json,
-        status,
+        status: status === 'hold' ? null : status,
       })
       if (deliveries.length > MAX_RECORDED) deliveries.splice(0, deliveries.length - MAX_RECORDED)
+      if (status === 'hold') {
+        // Keep the request in flight until the app disconnects. Bound the
+        // socket lifetime in case the test exits before stopping its worker.
+        res.setTimeout(15_000, () => res.destroy())
+        return
+      }
       res.writeHead(status, { 'content-type': 'text/plain' }).end(status < 300 ? 'ok' : 'nope')
     }
   )
@@ -113,8 +120,9 @@ if (import.meta.main) {
     }
     const channelMatch = /^\/__sink\/channels\/([A-Za-z0-9._-]+)$/.exec(url.pathname)
     if (channelMatch && req.method === 'POST') {
-      const { status } = JSON.parse((await readBody(req)) || '{}') as { status?: number }
-      if (typeof status === 'number') channelStatus.set(channelMatch[1], status)
+      const { status } = JSON.parse((await readBody(req)) || '{}') as { status?: number | 'hold' }
+      if (typeof status === 'number' || status === 'hold')
+        channelStatus.set(channelMatch[1], status)
       else channelStatus.delete(channelMatch[1])
       return send(200, { ok: true })
     }
