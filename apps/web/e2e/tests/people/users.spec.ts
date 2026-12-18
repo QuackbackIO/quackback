@@ -7,7 +7,7 @@
  * PPL-U-36, PPL-U-41, PPL-U-42 (smoke), PPL-U-43, PPL-U-75
  */
 import type { APIRequestContext } from '@playwright/test'
-import { fromUuid, generateId } from '@quackback/ids'
+import { fromUuid, generateId, isTypeId } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
 import { emailLogFor, waitForEmailLog } from '../../support/mailpit'
@@ -94,13 +94,15 @@ test.describe('directory search and leads', () => {
       const poster = await seedLead(marker)
       const commenter = await seedLead(marker)
       const idle = await seedLead(marker)
-      await seedLeadActivity(voter.principalUuid, { vote: post.id })
+      const voteId = await seedLeadActivity(voter.principalUuid, { vote: post.id })
       await seedLeadActivity(poster.principalUuid, {
         post: { boardId: board.id, title: `Lead idea ${marker}` },
       })
-      await seedLeadActivity(commenter.principalUuid, {
+      const commentId = await seedLeadActivity(commenter.principalUuid, {
         comment: { postId: post.id, content: `Lead ${marker}` },
       })
+      expect(isTypeId(voteId, 'post_vote')).toBe(true)
+      expect(isTypeId(commentId, 'post_comment')).toBe(true)
       // A session alone does not make a lead.
       await (await leadContext(browser, idle)).close()
 
