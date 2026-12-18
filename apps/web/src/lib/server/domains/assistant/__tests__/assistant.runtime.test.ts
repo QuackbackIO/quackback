@@ -705,7 +705,7 @@ describe('runAssistantTurn', () => {
       proposedActions: [],
       identity: DEFAULT_RUNTIME_CONFIG.config.identity,
       trace: {
-        promptVersion: 'support-agent-v7',
+        promptVersion: 'support-agent-v8',
         configRevision: 1,
         role: 'customer_support',
         tone: 'balanced',
@@ -1687,6 +1687,40 @@ describe('runAssistantTurn', () => {
     })
   })
 
+  it('returns cannot_answer with reason out_of_scope for a declined unrelated request', async () => {
+    mockChat.mockImplementation(
+      (opts: {
+        tools: Array<{ name: string; execute: (args: unknown, o: unknown) => Promise<unknown> }>
+        context: unknown
+      }) =>
+        (async function* () {
+          const report = opts.tools.find((t) => t.name === 'report_inability')!
+          await report.execute(
+            { reason: 'out_of_scope' },
+            { context: opts.context, emitCustomEvent: () => {} }
+          )
+          const object = {
+            text: 'I can help with Acme questions, but not with that.',
+            citations: [],
+          }
+          yield { type: 'CUSTOM', name: 'structured-output.complete', value: { object } }
+          yield { type: 'RUN_FINISHED', usage: undefined }
+        })()
+    )
+
+    const result = await runAssistantTurn({ ...baseInput, messages: customerAsks('write a poem') })
+
+    // Not 'answered': a decline never stamps the answer clock a resolution reads.
+    expect(result).toMatchObject({ status: 'cannot_answer', cannotAnswerReason: 'out_of_scope' })
+    // Not 'no_sources' either: a decline is not a gap in the knowledge base.
+    expect(lastLoggedMetadata).toMatchObject({
+      answerKind: 'no_answer',
+      toolCalls: ['report_inability'],
+      completionDisposition: 'inability',
+      inabilityReason: 'out_of_scope',
+    })
+  })
+
   it('logs answerKind "escalated" when the model calls handoff_to_human', async () => {
     mockConversationLookupLimit.mockResolvedValue([
       { visitorPrincipalId: 'principal_visitor', visitorDisplayName: 'Pat' },
@@ -1802,7 +1836,7 @@ describe('runAssistantTurn', () => {
       ticketId: null,
       surface: 'widget',
       role: 'customer_support',
-      promptVersion: 'support-agent-v7',
+      promptVersion: 'support-agent-v8',
       configRevision: 1,
       tone: 'balanced',
       responseLength: 'balanced',
@@ -1891,7 +1925,7 @@ describe('runAssistantTurn', () => {
       internalSourced: false,
       proposedActions: [],
       identity: DEFAULT_RUNTIME_CONFIG.config.identity,
-      trace: expect.objectContaining({ promptVersion: 'support-agent-v7', configRevision: 1 }),
+      trace: expect.objectContaining({ promptVersion: 'support-agent-v8', configRevision: 1 }),
     })
     // Salvaged on the first attempt; no retry needed.
     expect(mockChat).toHaveBeenCalledTimes(1)
@@ -2514,7 +2548,7 @@ describe('runAssistantTurn: V2 prompt and config snapshot', () => {
     expect(result).toMatchObject({
       identity,
       trace: {
-        promptVersion: 'support-agent-v7',
+        promptVersion: 'support-agent-v8',
         configRevision: 12,
         role: 'customer_support',
         tone: 'warm',
@@ -2523,7 +2557,7 @@ describe('runAssistantTurn: V2 prompt and config snapshot', () => {
       },
     })
     expect(lastLoggedMetadata).toMatchObject({
-      promptVersion: 'support-agent-v7',
+      promptVersion: 'support-agent-v8',
       configRevision: 12,
       role: 'customer_support',
       tone: 'warm',
@@ -2783,6 +2817,24 @@ describe('relinkCitations', () => {
 
   it('leaves marker-free text untouched', () => {
     expect(relinkCitations('Just prose.', [cite('a')], [final('a')])).toBe('Just prose.')
+  })
+
+  it('leaves array indices inside a code fence alone', () => {
+    const text = 'Try this:\n```python\nplace = places[0]\nrows = [1]\n```\nThat prints it.[1]'
+    expect(relinkCitations(text, [cite('a')], [])).toBe(
+      'Try this:\n```python\nplace = places[0]\nrows = [1]\n```\nThat prints it.'
+    )
+  })
+
+  it('leaves array indices inside inline code alone', () => {
+    expect(relinkCitations('Read `rows[2]` first.[2]', [cite('a'), cite('b')], [final('b')])).toBe(
+      'Read `rows[2]` first.[1]'
+    )
+  })
+
+  it('treats an unclosed code fence as code to the end of the text', () => {
+    const text = 'See the docs.[1]\n```js\nconst first = xs[0]'
+    expect(relinkCitations(text, [cite('a')], [])).toBe('See the docs.\n```js\nconst first = xs[0]')
   })
 })
 

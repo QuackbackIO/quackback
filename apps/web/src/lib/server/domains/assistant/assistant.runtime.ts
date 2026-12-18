@@ -563,6 +563,8 @@ function parseAttemptCitations(
  * merged), removing markers whose source didn't survive. The widget renders each
  * surviving `[n]` as a numbered dot bound to `citations[n-1]`. Text with no
  * markers is returned as-is — grounding still shows via the sources trace.
+ * Code is left exactly as written, matching the renderer, which never draws a
+ * dot inside code.
  */
 export function relinkCitations(
   text: string,
@@ -577,13 +579,24 @@ export function relinkCitations(
     const target = finalIndexById.get(c.id)
     if (target != null) remap.set(i + 1, target)
   })
+  // Odd segments are code (a fence, closed or running to the end, or an inline
+  // span): `rows[0]` there is an array index, not a citation, so it is kept.
   return text
-    .replace(/\[(\d+)\]/g, (_m, n) => {
-      const mapped = remap.get(Number(n))
-      return mapped != null ? `[${mapped}]` : ''
-    })
+    .split(CODE_SEGMENT_RE)
+    .map((segment, i) =>
+      i % 2 === 1
+        ? segment
+        : segment.replace(/\[(\d+)\]/g, (_m, n) => {
+            const mapped = remap.get(Number(n))
+            return mapped != null ? `[${mapped}]` : ''
+          })
+    )
+    .join('')
     .trimEnd()
 }
+
+/** A fenced code block (unclosed runs to the end of the text) or an inline code span. */
+const CODE_SEGMENT_RE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]+`)/
 
 /**
  * A substantive answer (not a bare greeting): the assumed/confirmed resolution
