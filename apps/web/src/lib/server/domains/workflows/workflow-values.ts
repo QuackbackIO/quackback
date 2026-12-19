@@ -58,6 +58,7 @@ export function pinnedRunValues(cursor: Partial<WaitCursor>) {
     ...(cursor.fromAssistantHandoff ? { fromAssistantHandoff: true } : {}),
     ...(cursor.manualThroughEvent ? { manualThroughEvent: cursor.manualThroughEvent } : {}),
     ...(cursor.owners ? { owners: cursor.owners } : {}),
+    ...(cursor.teamVersion ? { teamVersion: cursor.teamVersion } : {}),
     ...(cursor.messageFacts ? { messageFacts: cursor.messageFacts } : {}),
     ...(typeof cursor.initialTeamAssignment === 'boolean'
       ? { initialTeamAssignment: cursor.initialTeamAssignment }

@@ -104,6 +104,14 @@ for (const kind of ['background', 'customer_facing'] as const) {
     'away and back',
     'another rule',
     'empty again',
+    'expired evidence',
+    'legacy wait',
+    'legacy clear',
+    'legacy second wait',
+    'legacy without timestamp',
+    'legacy individual',
+    'Messenger legacy change',
+    'Messenger previous server',
     'closed',
     'Messenger unchanged',
     'Messenger changed back',
@@ -127,10 +135,19 @@ for (const kind of ['background', 'customer_facing'] as const) {
           enabled: false,
           strategy: 'auto_assign_active',
         })
-        const first = change === 'empty again' ? null : support.id
+        const first = ['empty again', 'legacy wait', 'legacy individual'].includes(change)
+          ? null
+          : support.id
         const messenger = change.startsWith('Messenger')
         const rule = route(marker, kind, first, accounts.id)
         if (messenger) rule.triggerSettings = {}
+        const twice = change === 'legacy second wait'
+        if (twice) {
+          const edge = rule.graph.edges.find((e) => e.from === 'pause')!
+          edge.to = 'hold'
+          rule.graph.nodes.push({ id: 'hold', type: 'wait', seconds: 3600 })
+          rule.graph.edges.push({ from: 'hold', to: 'transfer' })
+        }
         const rules = [rule]
         if (change === 'another rule') rules.push(escalate('Escalate ' + marker, managers.id))
         await withWorkflows(rules, async ([id, other]) => {
@@ -138,7 +155,7 @@ for (const kind of ['background', 'customer_facing'] as const) {
             ? await widgetStartConversation(page, marker)
             : await emailConversation(request, customerEmail, marker)
           const parked = await waitForRun(chat, id, 'waiting', 20000)
-          expect(parked.cursor.resumeNodeId).toBe('transfer')
+          expect(parked.cursor.resumeNodeId).toBe(twice ? 'hold' : 'transfer')
           await dispatched(chat, 'conversation.created')
           expect(await conversationState(chat)).toMatchObject({
             assignedTeam: first,
@@ -147,15 +164,26 @@ for (const kind of ['background', 'customer_facing'] as const) {
           })
           const choose = (teamId: string | null) =>
             fnOk(admin, 'assignConversationTeamFn', { conversationId: chat, teamId })
+          if (change === 'Messenger previous server') {
+            // A previous server writes the two team events but knows
+            // nothing about the newer worker's private revision.
+            const key = 'conversation:team-revision:' + chat
+            const [original] = await sql`SELECT value FROM kv_store WHERE key=${key}`
+            await choose(managers.id)
+            await choose(first)
+            await sql`UPDATE kv_store SET value=${sql.json(original.value)} WHERE key=${key}`
+          }
           if (change === 'same team selected') await choose(support.id)
-          if (change === 'team cleared') await choose(null)
-          if (change === 'individual claim')
+          if (change === 'team cleared' || change === 'legacy clear') await choose(null)
+          const claim = change === 'individual claim' || change === 'legacy individual'
+          if (claim)
             await fnOk(admin, 'assignConversationFn', { conversationId: chat, assignTo: 'me' })
           if (
             change === 'team changed' ||
             change === 'away and back' ||
             change === 'empty again' ||
-            change === 'Messenger changed back'
+            change === 'Messenger changed back' ||
+            change === 'Messenger legacy change'
           ) {
             await choose(managers.id)
             expect((await conversationState(chat)).assignedTeam).toBe(managers.id)
@@ -178,17 +206,49 @@ for (const kind of ['background', 'customer_facing'] as const) {
             return
           }
 
+          if (change === 'expired evidence') {
+            const expired = await sql`UPDATE kv_store SET expires_at=now()-interval '1 second'
+              WHERE key=${'conversation:team-revision:' + chat} RETURNING key`
+            expect(expired).toHaveLength(1)
+          }
+          if (twice || change === 'legacy without timestamp') {
+            await choose(null)
+            if (twice) {
+              expect(await fireWaitJobsNow(parked.id)).toBe(1)
+              await expect
+                .poll(async () => (await runsFor(chat, id))[0]?.cursor.resumeNodeId, {
+                  timeout: 20000,
+                })
+                .toBe('transfer')
+              expect(await runsFor(chat, id)).toMatchObject([
+                { state: 'waiting', cursor: { waitSeq: 2 } },
+              ])
+            } else {
+              await sql`UPDATE workflow_runs SET cursor=cursor-'waitStartedAt' WHERE id=${parked.id}`
+            }
+          }
+          if (change.includes('legacy')) {
+            // The previous worker parked this route without a revision.
+            await sql`UPDATE kv_store SET expires_at=now()-interval '1 second' WHERE key=${'conversation:team-revision:' + chat}`
+            await sql`UPDATE workflow_runs SET cursor=cursor-'teamVersion' WHERE id=${parked.id}`
+          }
+          if (change === 'no intervention' || change === 'away and back') {
+            await app.crash()
+            await app.start(request)
+          }
           const before = await conversationState(chat)
           const transfer = [
             'no intervention',
+            'legacy wait',
+            'legacy individual',
             'same team selected',
             'individual claim',
             'Messenger unchanged',
           ].includes(change)
-          expect(before.assignedAgent).toBe(change === 'individual claim' ? who.principalId : null)
+          expect(before.assignedAgent).toBe(claim ? who.principalId : null)
           expect(await fireWaitJobsNow(parked.id)).toBe(1)
           await expect
-            .poll(async () => (await waitJobsOf(parked.id))[0]?.status, { timeout: 20000 })
+            .poll(async () => (await waitJobsOf(parked.id)).at(-1)?.status, { timeout: 20000 })
             .toBe('succeeded')
           expect(await runsFor(chat, id)).toMatchObject([{ id: parked.id, state: 'done' }])
           expect((await conversationRow(chat)).priority).toBe('high')
@@ -198,7 +258,13 @@ for (const kind of ['background', 'customer_facing'] as const) {
           })
           const history = await runEventKinds(parked.id)
           expect(history.filter((item) => item.startsWith('assignment_skipped:'))).toEqual(
-            transfer ? [] : ['assignment_skipped:newer']
+            transfer
+              ? []
+              : [
+                  change === 'expired evidence'
+                    ? 'assignment_skipped:unverified'
+                    : 'assignment_skipped:newer',
+                ]
           )
         })
       } finally {

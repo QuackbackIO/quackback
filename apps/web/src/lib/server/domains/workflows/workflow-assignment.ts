@@ -2,7 +2,8 @@ import type { PrincipalId, TeamId, WorkflowId } from '@quackback/ids'
 import { db, type Workflow, type WorkflowRun } from '@/lib/server/db'
 import type { ConditionContext } from '@/lib/shared/workflows/condition.evaluator'
 import type { WalkResult, WorkflowGraph } from '@/lib/shared/workflows/graph'
-import type { WorkflowAction } from './action.executor'
+import type { WorkflowAction, ActionResult } from './action.executor'
+import { MAX_WAIT_SECONDS } from './workflow.schemas'
 import { finishAction } from './workflow-checkpoint'
 import type { DispatchProgress } from './workflow-dispatch-progress'
 import { logRunEvent } from './workflow-run-events'
@@ -26,6 +27,32 @@ export function ownersAtStart(ctx: ConditionContext): Owners {
     team: ctx.conversation.assignedTeamId as TeamId | null,
     agent: (ctx.conversation.assignedAgentPrincipalId ?? null) as PrincipalId | null,
   }
+}
+
+/** Register a team watch only for an unvisited assignment beyond a wait.
+ * Allow the whole graph's timers plus one extra maximum wait for responses
+ * or worker downtime. If the evidence expires, leave the current team alone. */
+export function teamWatchSeconds(
+  graph: WorkflowGraph,
+  plan: { resumeNodeId?: string | null; visitedNodeIds?: string[] }
+) {
+  if (!plan.resumeNodeId) return 0
+  if (
+    !graph.nodes.some(
+      (n) =>
+        n?.type === 'action' &&
+        n.action?.type === 'assign_team' &&
+        !plan.visitedNodeIds?.includes(n.id)
+    )
+  )
+    return 0
+  return graph.nodes.reduce(
+    (ttl, node) =>
+      node?.type === 'wait' && Number.isSafeInteger(node.seconds) && node.seconds > 0
+        ? ttl + node.seconds
+        : ttl,
+    MAX_WAIT_SECONDS
+  )
 }
 
 export function assignmentField(action: WorkflowAction) {
@@ -82,11 +109,11 @@ export async function finishAssignment(
   run: WorkflowRun,
   index: number,
   order: AssignmentOrder | undefined,
-  prior: Owners,
+  prior: Owners | undefined,
   result: Partial<Owners> | undefined,
-  skipReason: 'newer' | 'closed' | `priority:${WorkflowId}` = 'newer'
+  skipReason: NonNullable<ActionResult['assignmentSkipped']> | `priority:${WorkflowId}` = 'newer'
 ) {
-  const owners = result && { ...prior, ...result }
+  const owners = prior && result && { ...prior, ...result }
   const winners = { ...order?.winners }
   if (result?.team) winners.team = run.workflowId
   if (result?.agent) winners.agent = run.workflowId
