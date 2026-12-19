@@ -64,6 +64,7 @@ export async function publishCurrentUpdate(
   const { advancesIncidentStatus, postedByPerson, updateIncidentIfCurrent } =
     await import('@/lib/server/domains/status/status.service')
   return commitStatusEffect(run, index, async (tx) => {
+    let skipped: 'incident_changed' | 'conflicting_publication' = 'incident_changed'
     const updateId = await updateIncidentIfCurrent(
       tx,
       id,
@@ -83,7 +84,12 @@ export async function publishCurrentUpdate(
           // incident in sequence. Never infer that from status alone. The
           // exact update must still be the latest under the incident lock.
           if (!expected && advancesIncidentStatus(incident.status, input.status)) {
-            expected = await progress?.lastIncidentUpdate(tx)
+            const receipt = await progress?.lastIncidentUpdate(tx, id)
+            if (receipt?.conflict) {
+              skipped = 'conflicting_publication'
+              return false
+            }
+            expected = receipt?.id
           }
           if (!expected && incident.status !== original.status) return false
         }
@@ -93,7 +99,7 @@ export async function publishCurrentUpdate(
     if (updateId && trigger.event.type === 'status.incident_created') {
       await progress?.recordIncidentUpdate(tx, updateId)
     }
-    return updateId ? { updateId } : { skipped: 'incident_changed' }
+    return updateId ? { updateId } : { skipped }
   })
 }
 
@@ -101,6 +107,7 @@ type StatusEffect = {
   updateId?: string | null
   skipped?:
     | 'incident_changed'
+    | 'conflicting_publication'
     | 'already_notified'
     | 'monitor_recovered:notify_team'
     | 'monitor_recovered:post_to_chat'

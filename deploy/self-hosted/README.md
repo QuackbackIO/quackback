@@ -469,6 +469,11 @@ Older workers leave this queue pending, but can still consume jobs already on
 the original queue. An upgrade cannot recover follow-ups that an older worker
 never saved or already acknowledged.
 
+**Pending incident updates.** If a workflow published an incident update
+before the upgrade, the next rule can continue when the saved reference
+matches the latest update. If two versions saved conflicting references,
+the rule skips that update. Check the public timeline before posting again.
+
 **What happens on the first start.** Migrations run before the server listens. A migration waits at most 30 seconds for a table lock; if a long query or an open transaction holds one, the start stops with a lock timeout error and changes nothing, so stop that query and start again. Once the server listens, data changes on large tables and indexes nothing needs at boot run in the background, and some pages can be slower until they finish. The worker logs one `upgrade work done` line when they have.
 
 **Sizing.** Before upgrading a large install, make sure PostgreSQL has free disk of at least the size of your largest table: a background index is built next to the table, and a background data change writes new row versions before old ones are cleaned up.

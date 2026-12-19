@@ -4892,6 +4892,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · نتیجہ نامعلوم ہے",
   "admin.automation.runs.event.assignmentPriority": "تفویض چھوڑ دی گئی · {workflow} کو ترجیح ملی",
   "admin.automation.runs.event.assignmentClosed": "تفویض چھوڑ دی گئی · گفتگو بند ہو گئی",
+  "admin.automation.runs.event.publicationConflict": "اپ ڈیٹ چھوڑ دی گئی · آخری پوسٹ کی گئی اپ ڈیٹ کی تصدیق نہیں ہو سکی",
   "admin.automation.runs.event.monitorRecovered": "{action} · چھوڑ دیا گیا · مانیٹر بحال ہو گیا",
   "admin.automation.runs.event.assignmentKept": "موجودہ تفویض برقرار رکھی گئی",
   "admin.automation.runs.openConversation": "گفتگو کھولیں",

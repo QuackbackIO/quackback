@@ -4895,6 +4895,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Ishod nije poznat",
   "admin.automation.runs.event.assignmentPriority": "Dodjela preskočena · {workflow} ima prednost",
   "admin.automation.runs.event.assignmentClosed": "Dodjela preskočena · Razgovor je zatvoren",
+  "admin.automation.runs.event.publicationConflict": "Ažuriranje je preskočeno · Nije moguće potvrditi posljednje objavljeno ažuriranje",
   "admin.automation.runs.event.monitorRecovered": "{action} · Preskočeno · Monitor se oporavio",
   "admin.automation.runs.event.assignmentKept": "Zadržana je trenutna dodjela",
   "admin.automation.runs.openConversation": "Otvori razgovor",

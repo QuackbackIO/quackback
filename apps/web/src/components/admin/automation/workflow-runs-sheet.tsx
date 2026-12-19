@@ -57,6 +57,10 @@ const RUN_STATE_META: Record<
 }
 
 const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
+  'status_skipped:conflicting_publication': {
+    id: 'admin.automation.runs.event.publicationConflict',
+    defaultMessage: 'Update skipped · Could not confirm the last published update',
+  },
   started: { id: 'admin.automation.runs.event.started', defaultMessage: 'Started' },
   waiting: { id: 'admin.automation.runs.event.waiting', defaultMessage: 'Waiting' },
   completed: { id: 'admin.automation.runs.event.completed', defaultMessage: 'Completed' },

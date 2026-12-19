@@ -4892,6 +4892,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · 結果不明",
   "admin.automation.runs.event.assignmentPriority": "割り当てをスキップ · {workflow} が優先されました",
   "admin.automation.runs.event.assignmentClosed": "割り当てをスキップ · 会話をクローズしました",
+  "admin.automation.runs.event.publicationConflict": "更新をスキップしました · 最後に投稿された更新を確認できませんでした",
   "admin.automation.runs.event.monitorRecovered": "{action} · スキップ済み · モニターの復旧",
   "admin.automation.runs.event.assignmentKept": "現在の割り当てを維持しました",
   "admin.automation.runs.openConversation": "会話を開く",

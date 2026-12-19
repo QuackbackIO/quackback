@@ -7,7 +7,7 @@
  * transaction leaves no receipt, so retrying can still start missing work.
  */
 import { sql, type SQL } from 'drizzle-orm'
-import type { WorkflowId, WorkflowRunId } from '@quackback/ids'
+import type { StatusIncidentId, WorkflowId, WorkflowRunId } from '@quackback/ids'
 import { db, type Transaction, type Workflow } from '@/lib/server/db'
 import { enqueueJobs, type EnqueueJobInput, type ClaimedJob } from '@/lib/server/jobs/job-queue'
 import type { WarningLeads } from './workflow-sla-warning'
@@ -126,17 +126,31 @@ export class DispatchProgress {
 
   // A sibling can commit while another run waits for the incident lock.
   // Read the last committed publication, including after a lease takeover.
-  async lastIncidentUpdate(tx: Transaction) {
+  async lastIncidentUpdate(tx: Transaction, incidentId: StatusIncidentId) {
     const result = await tx.execute(sql`
-      SELECT payload #>> '{progress,incidentUpdateId}' AS id
+      SELECT payload #>> '{progress,incidentUpdateId}' AS id,
+             payload #>> '{progress,statusUpdateId}' AS legacy
       FROM job_queue WHERE id = ${this.jobId} AND queue = 'workflow-dispatch'
         AND status = 'running' AND lease_token = ${this.lease}
+        AND payload #>> '{event,type}' = 'status.incident_created'
+        AND payload #>> '{event,data,incident,id}' = ${incidentId}
     `)
-    return getExecuteRows<{ id: string | null }>(result)[0]?.id ?? undefined
+    const [row] = getExecuteRows<{ id: string | null; legacy: string | null }>(result)
+    if (!row) return
+    if (row.id != null && row.legacy != null && row.id !== row.legacy) return { conflict: true }
+    return { id: row.id ?? row.legacy ?? undefined }
   }
 
   async recordIncidentUpdate(tx: Transaction, updateId: string) {
-    await this.record(tx, sql`jsonb_build_object('incidentUpdateId', ${updateId}::text)`)
+    // An older job can have more than one sibling left. Keep its original
+    // key in sync without introducing that key on new jobs.
+    await this.record(
+      tx,
+      sql`jsonb_build_object('incidentUpdateId', ${updateId}::text) ||
+          CASE WHEN payload->'progress' ? 'statusUpdateId'
+            THEN jsonb_build_object('statusUpdateId', ${updateId}::text)
+            ELSE '{}'::jsonb END`
+    )
   }
 
   /** A late retry cannot promote a future warning to a second immediate

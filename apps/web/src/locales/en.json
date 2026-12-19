@@ -5018,6 +5018,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Outcome unknown",
   "admin.automation.runs.event.assignmentPriority": "Assignment skipped · {workflow} took priority",
   "admin.automation.runs.event.assignmentClosed": "Assignment skipped · Conversation closed",
+  "admin.automation.runs.event.publicationConflict": "Update skipped · Could not confirm the last published update",
   "admin.automation.runs.event.monitorRecovered": "{action} · Skipped · Monitor recovered",
   "admin.automation.runs.event.assignmentKept": "Kept the current assignment",
   "admin.automation.runs.openConversation": "Open conversation",

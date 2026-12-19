@@ -4892,6 +4892,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Hindi alam ang resulta",
   "admin.automation.runs.event.assignmentPriority": "Nilaktawan ang pagtatalaga · Nauna ang {workflow}",
   "admin.automation.runs.event.assignmentClosed": "Nilaktawan ang pagtatalaga · Naisara ang pag-uusap",
+  "admin.automation.runs.event.publicationConflict": "Nilaktawan ang update · Hindi makumpirma ang huling na-post na update",
   "admin.automation.runs.event.monitorRecovered": "{action} · Nilaktawan · Nakabawi ang monitor",
   "admin.automation.runs.event.assignmentKept": "Pinanatili ang kasalukuyang pagtatalaga",
   "admin.automation.runs.openConversation": "Buksan ang pag-uusap",

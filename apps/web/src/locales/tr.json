@@ -4895,6 +4895,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Sonuç bilinmiyor",
   "admin.automation.runs.event.assignmentPriority": "Atama atlandı · {workflow} öncelik aldı",
   "admin.automation.runs.event.assignmentClosed": "Atama atlandı · Konuşma kapatıldı",
+  "admin.automation.runs.event.publicationConflict": "Güncelleme atlandı · Son yayımlanan güncelleme doğrulanamadı",
   "admin.automation.runs.event.monitorRecovered": "{action} · Atlandı · İzleme düzeldi",
   "admin.automation.runs.event.assignmentKept": "Mevcut atama korundu",
   "admin.automation.runs.openConversation": "Konuşmayı aç",

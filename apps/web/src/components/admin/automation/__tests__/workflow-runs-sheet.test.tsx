@@ -97,6 +97,12 @@ describe('humanizeRunEventKind', () => {
     )
   })
 
+  it('explains why conflicting publication references stopped an update', () => {
+    expect(humanizeRunEventKind(ENGLISH, 'status_skipped:conflicting_publication')).toBe(
+      'Update skipped · Could not confirm the last published update'
+    )
+  })
+
   it('names the skipped alert and the recovery that made it stale', () => {
     expect(humanizeRunEventKind(ENGLISH, 'status_skipped:monitor_recovered:notify_team')).toBe(
       'Notify teammates · Skipped · Monitor recovered'

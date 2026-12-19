@@ -4895,6 +4895,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Hasil belum diketahui",
   "admin.automation.runs.event.assignmentPriority": "Penugasan dilewati · {workflow} diprioritaskan",
   "admin.automation.runs.event.assignmentClosed": "Penugasan dilewati · Percakapan ditutup",
+  "admin.automation.runs.event.publicationConflict": "Pembaruan dilewati · Pembaruan terakhir yang diterbitkan tidak dapat dikonfirmasi",
   "admin.automation.runs.event.monitorRecovered": "{action} · Dilewati · Monitor pulih",
   "admin.automation.runs.event.assignmentKept": "Penugasan saat ini dipertahankan",
   "admin.automation.runs.openConversation": "Buka percakapan",

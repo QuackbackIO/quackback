@@ -4895,6 +4895,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Ismeretlen eredmény",
   "admin.automation.runs.event.assignmentPriority": "Hozzárendelés kihagyva · {workflow} elsőbbséget élvezett",
   "admin.automation.runs.event.assignmentClosed": "Hozzárendelés kihagyva · A beszélgetés lezárva",
+  "admin.automation.runs.event.publicationConflict": "Frissítés kihagyva · Nem sikerült ellenőrizni a legutóbb közzétett frissítést",
   "admin.automation.runs.event.monitorRecovered": "{action} · Kihagyva · Figyelő helyreállt",
   "admin.automation.runs.event.assignmentKept": "A jelenlegi hozzárendelés megmaradt",
   "admin.automation.runs.openConversation": "Beszélgetés megnyitása",

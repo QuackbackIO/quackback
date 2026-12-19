@@ -16,6 +16,7 @@ import {
   eq,
   inAppNotifications,
   principal,
+  sql,
   statusComponentGroups,
   statusComponents,
   statusMonitorDowntimes,
@@ -282,10 +283,17 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
     expect(updates.at(-1)).toMatchObject({ status: 'identified', body: 'We found the cause.' })
   })
 
-  // A teammate's update between the two still means the incident changed.
-  it.each([false, true])(
-    'sibling rules for one incident post in turn (teammate update between: %s)',
-    async (teammateUpdate) => {
+  it.each([
+    { receipt: 'current', change: 'none', publish: true },
+    { receipt: 'current', change: 'teammate', publish: false },
+    { receipt: 'legacy', change: 'none', publish: true },
+    { receipt: 'legacy', change: 'teammate', publish: false },
+    { receipt: 'legacy', change: 'wrong incident', publish: false },
+    { receipt: 'legacy', change: 'wrong event', publish: false },
+    { receipt: 'legacy', change: 'backward step', publish: false },
+  ])(
+    'sibling rules for one incident ($receipt receipt, $change)',
+    async ({ receipt, change, publish }) => {
       await addStatusWorkflow('status.monitor_down', [{ type: 'post_status_incident' }])
       const update = (status: string, body: string) => ({
         type: 'add_status_incident_update',
@@ -295,13 +303,15 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
       })
       const rules = [
         await addStatusWorkflow('status.incident_posted', [update('identified', 'Found it.')]),
-        await addStatusWorkflow('status.incident_posted', [update('monitoring', 'Watching.')]),
+        await addStatusWorkflow('status.incident_posted', [
+          update(change === 'backward step' ? 'investigating' : 'monitoring', 'Watching.'),
+        ]),
       ]
       await goDown(monitor)
       await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
       const trigger = statusEventToWorkflowTrigger(await lastEvent('status.incident_created'))!
       const facts = (await resolveStatusFacts(trigger))!
-      const progress = await (await claimedDispatch())()
+      const progress = await (await claimedDispatch(trigger.event))()
       const [incident] = await incidents()
       const { postIncidentUpdate } = await import('@/lib/server/domains/status/status.service')
       // One job, one rule after the other, as when the second starts on a retry.
@@ -311,7 +321,22 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
         await runStatusWorkflow(workflow, trigger, facts, progress)
         const [run] = await runsOf(rule)
         kinds.push(await runEventKinds(run.id))
-        if (teammateUpdate && rule === rules[0]) {
+        if (rule !== rules[0]) continue
+        if (receipt === 'legacy') {
+          await testDb.execute(sql`UPDATE job_queue SET payload=jsonb_set(payload,'{progress}',
+            ((payload->'progress') - 'incidentUpdateId') ||
+              jsonb_build_object('statusUpdateId',payload#>'{progress,incidentUpdateId}'))
+            WHERE id=${progress.jobId}`)
+        }
+        if (change === 'wrong event') {
+          await testDb.execute(sql`UPDATE job_queue SET payload=jsonb_set(payload,'{event,type}',
+            '"status.incident_updated"') WHERE id=${progress.jobId}`)
+        }
+        if (change === 'wrong incident') {
+          await testDb.execute(sql`UPDATE job_queue SET payload=jsonb_set(payload,'{event,data,incident,id}',
+            to_jsonb(${createId('status_incident')}::text)) WHERE id=${progress.jobId}`)
+        }
+        if (change === 'teammate') {
           await postIncidentUpdate(
             incident.id,
             { status: 'identified', body: 'Still looking.', notifySubscribers: false },
@@ -319,14 +344,16 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
           )
         }
       }
-      const second = teammateUpdate
-        ? ['started', 'status_skipped:incident_changed', 'completed']
-        : ['started', 'completed']
+      const second = publish
+        ? ['started', 'completed']
+        : ['started', 'status_skipped:incident_changed', 'completed']
       expect(kinds).toEqual([['started', 'completed'], second])
       const bodies = (await updatesOf(incident.id)).map((u) => u.body)
-      expect(bodies.slice(1)).toEqual(
-        teammateUpdate ? ['Found it.', 'Still looking.'] : ['Found it.', 'Watching.']
-      )
+      expect(bodies.slice(1)).toEqual([
+        'Found it.',
+        ...(change === 'teammate' ? ['Still looking.'] : []),
+        ...(publish ? ['Watching.'] : []),
+      ])
     }
   )
 

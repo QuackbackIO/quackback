@@ -4895,6 +4895,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Esito sconosciuto",
   "admin.automation.runs.event.assignmentPriority": "Assegnazione saltata · {workflow} ha avuto la precedenza",
   "admin.automation.runs.event.assignmentClosed": "Assegnazione saltata · Conversazione chiusa",
+  "admin.automation.runs.event.publicationConflict": "Aggiornamento saltato · Impossibile confermare l’ultimo aggiornamento pubblicato",
   "admin.automation.runs.event.monitorRecovered": "{action} · Saltato · Monitor ripristinato",
   "admin.automation.runs.event.assignmentKept": "Assegnazione attuale mantenuta",
   "admin.automation.runs.openConversation": "Apri conversazione",

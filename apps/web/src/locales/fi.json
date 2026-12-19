@@ -4895,6 +4895,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Tulos tuntematon",
   "admin.automation.runs.event.assignmentPriority": "Määritys ohitettiin · {workflow} oli etusijalla",
   "admin.automation.runs.event.assignmentClosed": "Määritys ohitettiin · Keskustelu suljettu",
+  "admin.automation.runs.event.publicationConflict": "Päivitys ohitettiin · Viimeisintä julkaistua päivitystä ei voitu vahvistaa",
   "admin.automation.runs.event.monitorRecovered": "{action} · Ohitettu · Valvonta palautui",
   "admin.automation.runs.event.assignmentKept": "Nykyinen määritys säilytettiin",
   "admin.automation.runs.openConversation": "Avaa keskustelu",

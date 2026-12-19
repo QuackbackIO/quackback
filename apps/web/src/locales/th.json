@@ -4978,6 +4978,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · ไม่ทราบผลลัพธ์",
   "admin.automation.runs.event.assignmentPriority": "ข้ามการมอบหมาย · {workflow} มีลำดับความสำคัญสูงกว่า",
   "admin.automation.runs.event.assignmentClosed": "ข้ามการมอบหมาย · ปิดการสนทนาแล้ว",
+  "admin.automation.runs.event.publicationConflict": "ข้ามการอัปเดตแล้ว · ไม่สามารถยืนยันการอัปเดตล่าสุดที่เผยแพร่ได้",
   "admin.automation.runs.event.monitorRecovered": "{action} · ข้ามแล้ว · มอนิเตอร์กลับมาใช้งานได้",
   "admin.automation.runs.event.assignmentKept": "คงการมอบหมายปัจจุบันไว้",
   "admin.automation.runs.openConversation": "เปิดการสนทนา",

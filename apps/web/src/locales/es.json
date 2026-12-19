@@ -4978,6 +4978,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Resultado desconocido",
   "admin.automation.runs.event.assignmentPriority": "Asignación omitida · {workflow} tuvo prioridad",
   "admin.automation.runs.event.assignmentClosed": "Asignación omitida · Conversación cerrada",
+  "admin.automation.runs.event.publicationConflict": "Actualización omitida · No se pudo confirmar la última actualización publicada",
   "admin.automation.runs.event.monitorRecovered": "{action} · Omitido · Un monitor se recuperó",
   "admin.automation.runs.event.assignmentKept": "Se mantuvo la asignación actual",
   "admin.automation.runs.openConversation": "Abrir conversación",

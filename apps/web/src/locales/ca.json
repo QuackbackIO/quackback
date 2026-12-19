@@ -4895,6 +4895,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Resultat desconegut",
   "admin.automation.runs.event.assignmentPriority": "S’ha omès l’assignació · {workflow} ha tingut prioritat",
   "admin.automation.runs.event.assignmentClosed": "S’ha omès l’assignació · S’ha tancat la conversa",
+  "admin.automation.runs.event.publicationConflict": "S’ha omès l’actualització · No s’ha pogut confirmar l’última actualització publicada",
   "admin.automation.runs.event.monitorRecovered": "{action} · Omès · Un monitor s’ha recuperat",
   "admin.automation.runs.event.assignmentKept": "S’ha mantingut l’assignació actual",
   "admin.automation.runs.openConversation": "Obre la conversa",
