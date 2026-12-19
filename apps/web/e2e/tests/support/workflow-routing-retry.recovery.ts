@@ -124,7 +124,7 @@ async function beforeAssignment(
       }
       const worker = await blocked(second.pid, 'update%workflow_runs%cursor%')
       const [run] = await observer`SELECT id,state, cursor#>>'{checkpoint,next}' AS step,
-       cursor#>>'{checkpoint,inFlight}' AS doing,cursor->>'resumeNodeId' AS next_node,
+       cursor#>>'{checkpoint,inFlight}' AS doing,cursor->>'resumeNodeId' AS next_node, cursor ? 'resumedAt' AS resumed,
        cursor#>>'{checkpoint,jobId}' AS job
        FROM workflow_runs WHERE workflow_id=${toUuid(workflow as WorkflowId)}
        AND conversation_id=${toUuid(chat as ConversationId)}`
@@ -133,6 +133,7 @@ async function beforeAssignment(
         step: '0',
         doing: null,
         next_node: waiting ? 'route' : null,
+        resumed: Boolean(waiting),
       })
       const [job] = await observer`SELECT job_id,attempts,status FROM job_queue
        WHERE id=${run.job} AND queue=${waiting ? 'workflow-wait' : 'workflow-dispatch'}`
@@ -176,14 +177,18 @@ for (const kind of ['background', 'customer_facing'] as const) {
         const admin = await manager.api(playwright)
         const accounts = await createTeam(marker, 'Accounts ' + marker.slice(-10))
         const delayed = scenario === 'automatic'
+        const automatic = delayed || scenario === 'unclaimed'
         try {
           await fnOk(admin, 'updateConversationRoutingFn', {
-            enabled: delayed,
+            enabled: automatic,
             strategy: 'auto_assign_active',
           })
           await withWorkflows([route(marker, kind, accounts.id, delayed)], async ([id]) => {
-            const agent = delayed ? await newTeammate({ roleKey: 'support_lead' }) : undefined
-            const stream = agent ? await goOnline(agent) : undefined
+            const candidate = automatic ? await newTeammate({ roleKey: 'support_lead' }) : undefined
+            const stream = candidate ? await goOnline(candidate) : undefined
+            // The fallback may claim a waiting chat. It must leave an immediate
+            // team assignment alone even when the worker restarts.
+            const agent = delayed ? candidate : undefined
             try {
               const send = () => emailConversation(request, customerEmail, marker)
               const parked = delayed ? await send() : undefined
