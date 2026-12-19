@@ -4895,6 +4895,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Исход није познат",
   "admin.automation.runs.event.assignmentPriority": "Додела прескочена · {workflow} има предност",
   "admin.automation.runs.event.assignmentClosed": "Додела прескочена · Разговор је затворен",
+  "admin.automation.runs.event.monitorRecovered": "{action} · Прескочено · Монитор је опет у функцији",
   "admin.automation.runs.event.assignmentKept": "Задржана је тренутна додела",
   "admin.automation.runs.openConversation": "Отвори разговор",
   "admin.automation.runs.runHistory": "Историја покретања",

@@ -56,6 +56,7 @@ import {
 import type { StatusTrigger } from './status-trigger'
 import type { DispatchProgress } from './workflow-dispatch-progress'
 import { incidentChangeKey } from '@/lib/server/events/status-change'
+import { monitorRecovered } from '@/lib/server/domains/status/status.monitor-recovery'
 import { commitStatusEffect, publishCurrentUpdate } from './status-publication'
 import type { StatusFacts } from './status-dispatcher'
 
@@ -311,6 +312,8 @@ async function notifyTeam(principalIds: readonly string[], ctx: StatusActionCont
   return commitStatusEffect(ctx.run, ctx.index, async (tx) => {
     const lockKey = `workflow:team-alert:${change}`
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`)
+    if (await monitorRecovered(tx, ctx.trigger.event))
+      return { skipped: 'monitor_recovered:notify_team' }
     const previous = await tx
       .select({ id: inAppNotifications.principalId })
       .from(inAppNotifications)
@@ -351,13 +354,19 @@ async function postToChat(
   }
   const { queueHookSync } = await import('@/lib/server/integrations/sync/hooks')
   return commitStatusEffect(ctx.run, ctx.index, async (tx) => {
+    if (await monitorRecovered(tx, ctx.trigger.event))
+      return { skipped: 'monitor_recovered:post_to_chat' }
     const delivery = await queueHookSync(
       {
         hookType: integration.type,
         event: ctx.trigger.event,
         target: { channelId },
         config: { integrationId },
-        authority: { workflowId: ctx.workflow.id, nodeId: ctx.nodeId },
+        authority: {
+          workflowId: ctx.workflow.id,
+          nodeId: ctx.nodeId,
+          ...(ctx.trigger.triggerType === 'status.monitor_down' ? { runId: ctx.run.id } : {}),
+        },
       },
       tx
     )

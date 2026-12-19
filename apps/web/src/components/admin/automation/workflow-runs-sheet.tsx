@@ -133,10 +133,20 @@ export function humanizeRunEventKind(intl: IntlShape, kind: string, winnerName?:
   const known = EVENT_KIND_LABELS[kind]
   if (known) return intl.formatMessage(known)
   const uncertain = kind.startsWith('action_outcome_unknown:')
-  if (uncertain || kind.startsWith('action_failed:')) {
-    const actionType = kind.slice(kind.indexOf(':') + 1)
+  const recovered = kind.startsWith('status_skipped:monitor_recovered:')
+  if (recovered || uncertain || kind.startsWith('action_failed:')) {
+    const actionType = kind.slice((recovered ? kind.lastIndexOf(':') : kind.indexOf(':')) + 1)
     const message = (ACTION_MESSAGES as Partial<Record<string, MessageDescriptor>>)[actionType]
     const action = message ? intl.formatMessage(message) : actionType
+    if (recovered) {
+      return intl.formatMessage(
+        {
+          id: 'admin.automation.runs.event.monitorRecovered',
+          defaultMessage: '{action} · Skipped · Monitor recovered',
+        },
+        { action }
+      )
+    }
     if (uncertain) {
       return intl.formatMessage(
         {

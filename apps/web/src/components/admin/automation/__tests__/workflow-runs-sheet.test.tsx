@@ -97,6 +97,15 @@ describe('humanizeRunEventKind', () => {
     )
   })
 
+  it('names the skipped alert and the recovery that made it stale', () => {
+    expect(humanizeRunEventKind(ENGLISH, 'status_skipped:monitor_recovered:notify_team')).toBe(
+      'Notify teammates · Skipped · Monitor recovered'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'status_skipped:monitor_recovered:post_to_chat')).toBe(
+      'Post to a chat channel · Skipped · Monitor recovered'
+    )
+  })
+
   it('names the winning rule and keeps missing references readable', () => {
     const skip = 'assignment_skipped:priority:workflow_x'
     expect(humanizeRunEventKind(ENGLISH, skip, 'Route invoices')).toBe(
