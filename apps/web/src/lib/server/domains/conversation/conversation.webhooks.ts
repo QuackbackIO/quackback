@@ -210,15 +210,18 @@ export async function emitMessageNoteCreated(
   actor: Actor,
   author: ConversationAuthorInput,
   message: ConversationMessage,
-  conversation: Conversation
+  conversation: Conversation,
+  tx?: Transaction
 ): Promise<void> {
-  await safe('message.note_created', () =>
+  const write = () =>
     dispatchMessageNoteCreated(
       toEventActor(actor, author),
       messageData(message, author, conversation),
-      conversationRef(conversation)
+      conversationRef(conversation),
+      tx
     )
-  )
+  if (tx) return write()
+  await safe('message.note_created', write)
 }
 
 export async function emitMessageDeleted(

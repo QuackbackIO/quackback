@@ -223,6 +223,7 @@ export interface WorkflowContext {
    *  as it always has. */
   resolvedBlockDeps?: ResolvedBlockDeps
   onBlockInserted?: (tx: Transaction, messageId: ConversationMessageId) => Promise<void>
+  onNoteInserted?: (tx: Transaction) => Promise<void>
   /** Set only by a macro run (`applyMacroActions`), which checked the item
    *  once at its start: the conversation writers then skip their per-item
    *  check, so a later action still applies after an earlier one moved the
@@ -853,12 +854,22 @@ export async function applyAction(
       // principalId-less service actor, since addAgentNote needs a real
       // principal to attribute the note to.
       const assistant = await ensureAssistantPrincipal()
-      await conversationService.addAgentNote(
-        conversationId,
-        action.body,
-        { principalId: assistant.id, displayName: assistant.displayName },
-        actor
-      )
+      const author = { principalId: assistant.id, displayName: assistant.displayName }
+      if (ctx.onNoteInserted) {
+        // Workflow notes are plain text, without attachments or ticket metadata.
+        await conversationService.addAgentNote(
+          conversationId,
+          action.body,
+          author,
+          actor,
+          null,
+          undefined,
+          undefined,
+          ctx.onNoteInserted
+        )
+      } else {
+        await conversationService.addAgentNote(conversationId, action.body, author, actor)
+      }
       return label('note added')
     }
     case 'set_ticket_status': {

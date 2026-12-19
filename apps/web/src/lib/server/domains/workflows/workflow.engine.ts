@@ -618,6 +618,8 @@ async function runPlanAndSettle(
           continue
         }
       }
+      // Keep provisional progress off the live cursor until the note commits.
+      const note = action.type === 'add_note' && saved ? { ...run } : null
       // A block and its checkpoint can commit before a later failure.
       let committedSend: WorkflowRun | null = null
       let insertedBlockId: string | null = null
@@ -673,6 +675,13 @@ async function runPlanAndSettle(
             : {}),
           subjectPrincipalId,
           resolvedBlockDeps,
+          onNoteInserted: note
+            ? async (tx) => {
+                if (!(await finishAction(note, index, { effectsStarted: true }, tx))) {
+                  throw new Error('Workflow lost its claim before saving a note')
+                }
+              }
+            : undefined,
           onBlockInserted: sending
             ? async (tx, id) => {
                 // A visitor may answer a visible block before the job retries.
@@ -688,6 +697,10 @@ async function runPlanAndSettle(
               }
             : undefined,
         })
+        if (note) {
+          run.cursor = note.cursor
+          continue
+        }
         if (owners) {
           if (
             !(await finishAssignment(
@@ -719,6 +732,15 @@ async function runPlanAndSettle(
         }
         if (result.assistantDeclined) assistantDeclined = true
       } catch (err) {
+        // The inbox response is built after commit. If that read failed,
+        // trust only the checkpoint actually persisted by this attempt.
+        if (note && note.cursor !== run.cursor) {
+          const current = await currentRun(run.id)
+          if (current && checkpoint(current)?.token === checkpoint(note)?.token) {
+            run.cursor = current.cursor
+            continue
+          }
+        }
         log.error({ err, action: action.type, workflowId: workflow.id }, 'workflow action failed')
         const failure = await handleActionFailure(run, action.type, index, err, {
           requiresAnswer: interactive,

@@ -111,6 +111,7 @@ export async function beginAction(run: WorkflowRun, action: WorkflowAction) {
     checkpoint(run) &&
     ![
       'send_block',
+      'add_note',
       'add_tag',
       'remove_tag',
       'add_status_incident_update',
