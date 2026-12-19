@@ -26,6 +26,7 @@ import {
   type Workflow,
 } from '@/lib/server/db'
 import type { ConversationId } from '@quackback/ids'
+import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import type { Actor } from '@/lib/server/policy/types'
 import { boundedServiceActor } from '@/lib/server/policy/service-actor'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
@@ -33,6 +34,7 @@ import { realEmail } from '@/lib/shared/anonymous-email'
 import { mapWithConcurrency } from '@/lib/server/utils'
 import { logger } from '@/lib/server/logger'
 import { kvGetOrCreate } from '@/lib/server/kv/pg-kv'
+import { recoverJobRun } from './workflow-recovery'
 import { settleRunning } from './workflow-checkpoint'
 import { sweepSilences, type SilenceCounts } from './workflow-silence-sweep'
 import { pinnedRunValues } from './workflow-values'
@@ -395,7 +397,21 @@ export async function sweepExpiredInputWaits(now: Date): Promise<number> {
 }
 
 /** Expired `let_assistant_answer` parks resume down the escalated edge. */
-export async function sweepExpiredAssistantWaits(now: Date): Promise<number> {
+export async function sweepExpiredAssistantWaits(now: Date, job?: ClaimedJob): Promise<number> {
+  // A sweep can resume many waits. If it died mid-escalation the claimed
+  // run is already 'running', so the usual wait scan cannot find it.
+  if (job && job.attempts > 1) {
+    const unfinished = await db
+      .select({ id: workflowRuns.id })
+      .from(workflowRuns)
+      .where(
+        and(
+          eq(workflowRuns.state, 'running'),
+          sql`${workflowRuns.cursor} #>> '{checkpoint,jobId}' = ${job.id}`
+        )
+      )
+    for (const run of unfinished) await recoverJobRun(job, run.id)
+  }
   const isExpiredAssistantWait = and(
     eq(workflowRuns.state, 'waiting'),
     sql`coalesce(${workflowRuns.cursor}->>'waitKind', 'timer') = 'assistant'`,
@@ -416,10 +432,11 @@ export async function sweepExpiredAssistantWaits(now: Date): Promise<number> {
     const resumed = await resumeWorkflowRun(run.id, {
       assistantOutcome: 'escalated',
       expectedWaitSeq: readCursor(run).waitSeq,
+      timerJob: job,
+      onClaim: (tx) =>
+        logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_assistant_expired', tx),
     })
-    if (!resumed) continue
-    await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_assistant_expired')
-    swept++
+    if (resumed) swept++
   }
   return swept
 }
@@ -661,11 +678,14 @@ export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
  * guards inside them, which are expected races, not failures) and propagates
  * rather than being swallowed here.
  */
-export async function sweepWorkflowRuns(now: Date = new Date()): Promise<SilenceCounts> {
+export async function sweepWorkflowRuns(
+  now: Date = new Date(),
+  job?: ClaimedJob
+): Promise<SilenceCounts> {
   const staleCount = await sweepStaleRunningRuns(now)
   const rescheduledCount = await sweepOrphanedWaitingRuns(now)
   const expiredCount = await sweepExpiredInputWaits(now)
-  const assistantExpiredCount = await sweepExpiredAssistantWaits(now)
+  const assistantExpiredCount = await sweepExpiredAssistantWaits(now, job)
   const silence = await sweepSilences(now)
   const slaTimerCount = await sweepSlaTimerTriggers(now)
   if (

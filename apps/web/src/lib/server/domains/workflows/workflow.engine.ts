@@ -938,6 +938,8 @@ export async function resumeWorkflowRun(
     expectedWaitSeq?: number | null
     progress?: DispatchProgress
     timerJob?: Pick<ClaimedJob, 'id' | 'leaseToken'>
+    /** Record the cause of the resume in the same transaction as the claim. */
+    onClaim?: (tx: typeof db | Transaction) => Promise<void>
   }
 ): Promise<WorkflowRun | null> {
   const kind: WaitKind = opts?.blockAnswer
@@ -981,6 +983,7 @@ export async function resumeWorkflowRun(
       .where(and(...claimFilters, eq(workflowRuns.cursor, waiting.cursor)))
       .returning()
     if (!run) return []
+    await opts?.onClaim?.(executor)
     if (typeof prepared === 'string') return [{ run, live: false }]
 
     // A teammate may have paused the workflow during preparation, even
