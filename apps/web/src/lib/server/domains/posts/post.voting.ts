@@ -42,17 +42,19 @@ async function writeVote(postId: PostId, principalUuid: string, mutation: SQL) {
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtext(${postId}))`)
 
-    // Serialize changes by this voter through any link to the same thread.
-    // A sibling link can change too. Hold a key share on the canonical row
-    // so its FOR UPDATE recount waits for this vote, while other voters can
-    // still increment the count.
+    // Lock this vote on both the requested post and its canonical post, if
+    // any. Deleting the canonical can release the source while we wait. The
+    // source lock still orders the next toggle on that now independent post.
+    // Key share coordinates with the canonical FOR UPDATE recount when a
+    // sibling link moves, while other voters can still increment the count.
     await tx.execute(sql`
       SELECT pg_advisory_xact_lock(hashtextextended(
-        'quackback:vote:' || c.id::text || ':' || ${principalUuid}::uuid::text, 0
+        'quackback:vote:' || link.id::text || ':' || ${principalUuid}::uuid::text, 0
       ))
       FROM ${posts} p
       JOIN ${posts} c ON c.id = COALESCE(p.canonical_post_id, p.id)
-      WHERE p.id = ${toUuid(postId)}::uuid
+      CROSS JOIN LATERAL unnest(ARRAY[p.id, p.canonical_post_id]) AS link(id)
+      WHERE p.id = ${toUuid(postId)}::uuid AND link.id IS NOT NULL
       FOR KEY SHARE OF c
     `)
     return tx.execute(mutation)

@@ -51,6 +51,7 @@ vi.mock('@/lib/server/events/scheduler', async (importOriginal) => ({
 }))
 vi.mock('@/lib/server/events/dispatch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/events/dispatch')>()),
+  dispatchPostDeleted: vi.fn(),
   dispatchPostMerged: vi.fn(),
   dispatchPostUnmerged: vi.fn(),
 }))
@@ -82,9 +83,12 @@ import {
   user,
   eq,
   inArray,
+  sql,
 } from '@/lib/server/db'
 import { createComment } from '@/lib/server/domains/comments/comment.service'
 import { voteOnPost } from '../post.voting'
+import { softDeletePost } from '../post.user-actions'
+import { getExecuteRows } from '@/lib/server/utils'
 import { mergePost, unmergePost } from '../post.merge'
 import type { Actor } from '@/lib/server/policy/types'
 import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
@@ -259,7 +263,61 @@ describe.skipIf(!available)('held notices under racing status changes', () => {
   })
 })
 
+const waitForBlocked = (pid: number, n: number) =>
+  vi.waitFor(
+    async () => {
+      const [{ count }] = await pool!`
+        WITH RECURSIVE blocked(pid) AS (
+          SELECT pid FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid))
+          UNION
+          SELECT a.pid FROM pg_stat_activity a JOIN blocked b ON b.pid = ANY(pg_blocking_pids(a.pid))
+        )
+        SELECT count(*)::int AS count FROM blocked`
+      expect(count).toBeGreaterThanOrEqual(n)
+    },
+    { interval: 20, timeout: 5000 }
+  )
+
 describe.skipIf(!available)('concurrent votes on merged posts', () => {
+  it('counts both toggles when deleting a canonical post releases the original link', async () => {
+    const { postId: source } = await seed()
+    const { postId: target, by } = await seed()
+    const { principalId } = await seedPerson('user', 'voter')
+    await voteOnPost(source, principalId)
+    await mergePost(source, target, by.principalId)
+
+    // Keep the first toggle waiting at the vote row after the deletion
+    // commits. The second toggle follows the same, now independent, link.
+    const sqlc = pool!
+    const votes: ReturnType<typeof voteOnPost>[] = []
+    let result: Awaited<ReturnType<typeof voteOnPost>>[]
+    try {
+      await sqlc.begin(async (gate) => {
+        const [{ pid }] = await gate`
+          SELECT pg_backend_pid() AS pid FROM post_votes
+          WHERE post_id = ${toUuid(source)} AND principal_id = ${toUuid(principalId)}
+          FOR UPDATE`
+        await softDeletePost(target, { ...by, role: 'admin' }, async (tx) => {
+          const [deleter] = getExecuteRows<{ pid: number }>(
+            await tx.execute(sql`SELECT pg_backend_pid() AS pid`)
+          )
+          votes.push(voteOnPost(source, principalId))
+          await waitForBlocked(deleter.pid, 1)
+        })
+        await waitForBlocked(pid, 1)
+        votes.push(voteOnPost(source, principalId))
+        await waitForBlocked(pid, 2)
+      })
+    } finally {
+      result = await Promise.all(votes)
+    }
+    const rows = await sqlc`
+      SELECT vote_count, (SELECT count(*)::int FROM post_votes WHERE post_id = p.id) AS votes
+      FROM posts p WHERE id = ${toUuid(source)}`
+    expect(result.map((r) => r.voted)).toEqual([false, true])
+    expect(rows[0]).toEqual({ vote_count: 1, votes: 1 })
+  })
+
   it.each(['merge', 'unmerge', 'unmerge of a sibling'] as const)(
     'uses the current thread after waiting for %s',
     async (action) => {
@@ -289,28 +347,14 @@ describe.skipIf(!available)('concurrent votes on merged posts', () => {
         await sqlc.begin(async (tx) => {
           const [{ pid }] =
             await tx`SELECT pg_backend_pid() AS pid FROM posts WHERE id = ${toUuid(target)} FOR UPDATE`
-          const waitFor = (n: number) =>
-            vi.waitFor(
-              async () => {
-                const [{ count }] = await sqlc`
-                  WITH RECURSIVE blocked(pid) AS (
-                    SELECT pid FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid))
-                    UNION
-                    SELECT a.pid FROM pg_stat_activity a JOIN blocked b ON b.pid = ANY(pg_blocking_pids(a.pid))
-                  )
-                  SELECT count(*)::int AS count FROM blocked`
-                expect(count).toBeGreaterThanOrEqual(n)
-              },
-              { interval: 20, timeout: 5000 }
-            )
           pending.push(
             merging
               ? mergePost(source, target, by.principalId)
               : unmergePost(source, by.principalId)
           )
-          await waitFor(1)
+          await waitForBlocked(pid, 1)
           pending.push(voteOnPost(link, principalId))
-          await waitFor(2)
+          await waitForBlocked(pid, 2)
         })
       } finally {
         await Promise.all(pending)
