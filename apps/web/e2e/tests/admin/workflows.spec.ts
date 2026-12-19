@@ -14,7 +14,7 @@ import { setSupportSurfaces } from '../../utils/db-helpers'
  */
 
 const TEMPLATE_NAME = 'Route by keywords'
-const FRONT_DOOR_TEMPLATE_NAME = 'Front-door triage bot'
+const MENU_TEMPLATE_NAME = 'Offer a menu in chat'
 
 function workflowRow(page: Page, name: string) {
   return page
@@ -73,7 +73,7 @@ test.describe('Admin Workflows', { tag: '@smoke' }, () => {
     // Best-effort cleanup even when an earlier assertion throws — the test
     // body also cleans up on the happy path, but this is the fallback.
     await deleteWorkflowsNamed(page, TEMPLATE_NAME).catch(() => {})
-    await deleteWorkflowsNamed(page, FRONT_DOOR_TEMPLATE_NAME).catch(() => {})
+    await deleteWorkflowsNamed(page, MENU_TEMPLATE_NAME).catch(() => {})
   })
 
   test('list page renders with a New workflow control', async ({ page }) => {
@@ -93,16 +93,19 @@ test.describe('Admin Workflows', { tag: '@smoke' }, () => {
     const galleryDialog = await openTemplateGallery(page)
 
     // The category buttons narrow the searchable gallery.
-    await expect(galleryDialog.getByRole('button', { name: /Popular/ })).toBeVisible()
+    await expect(galleryDialog.getByRole('button', { name: /^Messages$/ })).toBeVisible()
     await expect(galleryDialog.getByRole('button', { name: /Routing/ })).toBeVisible()
-    await expect(galleryDialog.getByRole('button', { name: /SLA & priority/ })).toBeVisible()
-    await expect(galleryDialog.getByRole('button', { name: /Housekeeping/ })).toBeVisible()
+    await expect(galleryDialog.getByRole('button', { name: /^Priority$/ })).toBeVisible()
+    await expect(galleryDialog.getByRole('button', { name: /^Follow-up$/ })).toBeVisible()
     await galleryDialog.getByRole('button', { name: /Routing/ }).click()
     const templateCard = galleryDialog.getByRole('button', { name: new RegExp(TEMPLATE_NAME) })
     await expect(templateCard).toBeVisible()
 
-    // Picking the template creates the workflow and navigates to its builder.
     await templateCard.click()
+    const preview = page.getByRole('dialog', { name: TEMPLATE_NAME })
+    await expect(preview).toContainText('billing')
+    await expect(preview).toContainText('fallback team')
+    await preview.getByRole('button', { name: 'Create draft' }).click()
     await expect(page).toHaveURL(/\/admin\/settings\/workflows\/[^/]+$/, { timeout: 15000 })
 
     await expect(page.getByRole('textbox', { name: 'Workflow name' })).toHaveValue(TEMPLATE_NAME, {
@@ -145,6 +148,7 @@ test.describe('Admin Workflows', { tag: '@smoke' }, () => {
     await page.goto('/admin/settings/workflows')
     const gallery = await openTemplateGallery(page)
     await gallery.getByRole('button', { name: /Route by channel/ }).click()
+    await page.getByRole('button', { name: 'Create draft', exact: true }).click()
     try {
       const path = page.getByRole('button', { name: /^If Email/ })
       await path.click()
@@ -180,24 +184,26 @@ test.describe('Admin Workflows', { tag: '@smoke' }, () => {
     }
   })
 
-  test('front-door triage bot hero template opens with reply-button paths and needs setup', async ({
-    page,
-  }) => {
+  test('chat menu template opens with reply-button paths and needs setup', async ({ page }) => {
     await page.goto('/admin/settings/workflows')
 
     const galleryDialog = await openTemplateGallery(page)
 
     // Anchor the category name so it can't match a template's metadata.
-    await galleryDialog.getByRole('button', { name: /^Customer facing/ }).click()
+    await galleryDialog.getByRole('button', { name: /^Messages$/ }).click()
     const templateCard = galleryDialog.getByRole('button', {
-      name: new RegExp(FRONT_DOOR_TEMPLATE_NAME),
+      name: new RegExp(MENU_TEMPLATE_NAME),
     })
     await expect(templateCard).toBeVisible()
     await templateCard.click()
+    const preview = page.getByRole('dialog', { name: MENU_TEMPLATE_NAME })
+    await preview.getByRole('button', { name: 'Report a bug' }).click()
+    await expect(preview.getByRole('status').getByText('Which area is this about?')).toBeVisible()
+    await preview.getByRole('button', { name: 'Create draft' }).click()
     await expect(page).toHaveURL(/\/admin\/settings\/workflows\/[^/]+$/, { timeout: 15000 })
 
     await expect(page.getByRole('textbox', { name: 'Workflow name' })).toHaveValue(
-      FRONT_DOOR_TEMPLATE_NAME,
+      MENU_TEMPLATE_NAME,
       { timeout: 15000 }
     )
 
@@ -230,7 +236,7 @@ test.describe('Admin Workflows', { tag: '@smoke' }, () => {
     // Cleanup: delete through the row's own dropdown + confirm dialog.
     await page.getByRole('link', { name: 'Back to workflows' }).click()
     await expect(page).toHaveURL(/\/admin\/settings\/workflows$/, { timeout: 15000 })
-    await deleteWorkflowsNamed(page, FRONT_DOOR_TEMPLATE_NAME)
-    await expect(workflowRow(page, FRONT_DOOR_TEMPLATE_NAME)).toBeHidden()
+    await deleteWorkflowsNamed(page, MENU_TEMPLATE_NAME)
+    await expect(workflowRow(page, MENU_TEMPLATE_NAME)).toBeHidden()
   })
 })

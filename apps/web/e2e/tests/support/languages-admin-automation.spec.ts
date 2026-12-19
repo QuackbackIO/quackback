@@ -440,20 +440,28 @@ test.describe('the workflows list in the teammate language', () => {
             })
           ).toBeVisible({ timeout: 15_000 })
           await expectReads(page, locale, allow, 'template gallery', '[role="dialog"]')
-          // Long trigger names wrap inside their card instead of running past it.
-          const overflowing = await gallery.locator('button').evaluateAll((cards) =>
-            cards.flatMap((card) => {
-              const box = card.getBoundingClientRect()
-              return [...card.querySelectorAll('[data-slot="badge"]')]
-                .filter((chip) => {
-                  const own = chip.getBoundingClientRect()
-                  return own.right > box.right + 1 || own.left < box.left - 1
-                })
-                .map((chip) => chip.textContent ?? '')
-            })
-          )
-          expect(overflowing, `${locale} template chips past their card`).toEqual([])
+          // Long translated labels wrap inside the button, even for the last row.
+          const overflowing = await gallery
+            .locator('button[data-template]')
+            .evaluateAll((cards) =>
+              cards
+                .filter((card) => card.scrollWidth > card.clientWidth + 1)
+                .map((card) => card.textContent)
+            )
+          expect(overflowing, `${locale} text past template card`).toEqual([])
           await snap(page, `automation-${locale}-template-gallery`)
+          const route = gallery.getByRole('button', {
+            name: new RegExp(words['admin.automation.workflows.editor.byChannel']),
+          })
+          await route.click()
+          await expect(gallery).toContainText(
+            words['admin.automation.templates.routeByChannel.then']
+          )
+          await expectReads(page, locale, allow, 'template preview', '[role="dialog"]')
+          await gallery
+            .getByRole('button', { name: words['admin.automation.templates.previewBack'] })
+            .click()
+          await expect(route).toBeFocused()
           await page.keyboard.press('Escape')
           await expect(gallery).toBeHidden()
 

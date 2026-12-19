@@ -45,6 +45,40 @@ export const workflowMessages = {
     id: 'admin.automation.workflows.editor.moreTriggers',
     defaultMessage: 'More triggers',
   },
+  previewWhen: { id: 'admin.automation.templates.when', defaultMessage: 'When' },
+  previewThen: { id: 'admin.automation.templates.then', defaultMessage: 'Then' },
+  previewNext: {
+    id: 'admin.automation.templates.previewNext',
+    defaultMessage: 'What happens next',
+  },
+  previewTry: {
+    id: 'admin.automation.templates.previewTry',
+    defaultMessage: 'Choose a reply to see the next step.',
+  },
+  emptyEmail: {
+    id: 'admin.automation.templates.emptyEmail',
+    defaultMessage: 'If the email address is missing',
+  },
+  replyTime: { id: 'admin.automation.templates.replyTime', defaultMessage: 'Expected reply time' },
+  previewBack: {
+    id: 'admin.automation.templates.previewBack',
+    defaultMessage: 'Back to templates',
+  },
+  previewCreate: { id: 'admin.automation.templates.previewCreate', defaultMessage: 'Create draft' },
+  previewNote: {
+    id: 'admin.automation.templates.previewNote',
+    defaultMessage: 'Nothing runs until you set it live.',
+  },
+  previewSetup: { id: 'admin.automation.templates.previewSetup', defaultMessage: 'What to set up' },
+  previewMessage: {
+    id: 'admin.automation.templates.previewMessage',
+    defaultMessage: 'Message in the draft',
+  },
+  previewAgent: {
+    id: 'admin.automation.templates.previewAgent',
+    defaultMessage: 'Turn on the AI Agent for AI replies and handoffs.',
+  },
+  clear: { id: 'admin.automation.templates.clear', defaultMessage: 'Clear filters' },
   pickTemplate: {
     id: 'admin.automation.workflows.editor.pickTemplate',
     defaultMessage: 'Choose a template',
@@ -117,10 +151,10 @@ export const workflowMessages = {
   },
   keywordBenefit: {
     id: 'admin.automation.templates.routeByKeywords.benefit',
-    defaultMessage: 'Route customer messages by keyword when no team is assigned.',
+    defaultMessage: 'Match words in customer messages when no team is assigned.',
   },
   issueBenefit: {
     id: 'admin.automation.templates.routeByIssueType.benefit',
-    defaultMessage: 'Send each issue to a team after Quackback AI hands it off.',
+    defaultMessage: 'Route chats the AI Agent hands off by topic.',
   },
 } satisfies Record<string, MessageDescriptor>
