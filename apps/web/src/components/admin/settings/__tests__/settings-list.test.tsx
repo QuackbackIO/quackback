@@ -172,7 +172,10 @@ describe('RowActions', () => {
     const actions = <RowActions label="Key" items={[{ label: 'Revoke', onSelect }]} />
     const container = document.createElement('div')
     container.innerHTML = renderToString(actions)
-    expect(container.querySelector('button')).toBeDisabled()
+    const placeholder = container.querySelector('button')
+    expect(placeholder).toBeDisabled()
+    expect(placeholder).toHaveAttribute('aria-label', 'Actions for Key')
+    expect(placeholder).toHaveAttribute('aria-haspopup', 'menu')
 
     const onRecoverableError = vi.fn()
     document.body.append(container)
