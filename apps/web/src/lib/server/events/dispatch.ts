@@ -30,6 +30,7 @@ import type {
   EventTicketRef,
   SlaTimerPayload,
 } from './types.js'
+import type { Transaction } from '@/lib/server/db'
 import type { JsonValue } from '@/lib/shared/json'
 import type { ConversationAttributeSource } from '@/lib/shared/conversation/attribute-values'
 import { realEmail } from '@/lib/shared/anonymous-email'
@@ -448,13 +449,19 @@ export async function dispatchConversationStatusChanged(
   conversation: EventConversationRef,
   previousStatus: string,
   newStatus: string,
-  workflowRunId?: string
+  workflowRunId?: string,
+  tx?: Transaction
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.status_changed',
     data: { conversation, previousStatus, newStatus, ...(workflowRunId ? { workflowRunId } : {}) },
-  })
+  }
+  if (!tx) return dispatchEvent(event)
+  const { writeEventToOutbox } = await import('./outbox-dispatch')
+  if (!(await writeEventToOutbox(event, tx))) {
+    throw new Error('Missing event definition for conversation.status_changed')
+  }
 }
 
 export async function dispatchConversationAssigned(
