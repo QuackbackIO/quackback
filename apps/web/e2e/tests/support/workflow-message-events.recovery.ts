@@ -172,6 +172,9 @@ for (const [phase, name] of [
             await unlock()
           }
           if (!reject) {
+            // In this case the reply is still uncommitted. Leave before the
+            // retry so the visitor returns to an unread reply.
+            if (phase === 'event') await page.goto('about:blank')
             // The old implementation could finish the job before writing its event.
             await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
        WHERE job_id=${job.job_id} AND status='running'`
@@ -192,8 +195,13 @@ for (const [phase, name] of [
         const history = await runEventKinds(run.id)
         // Reconnect with the original visitor. Read the stored thread even
         // if the process was killed before publishing its realtime update.
-        await page.reload()
-        await page.getByRole('button', { name: 'Messages', exact: true }).click()
+        await page.goto('/widget')
+        if (phase === 'event') {
+          await expect(page.getByRole('button', { name: /^\d+ unread Messages$/ })).toBeVisible({
+            timeout: 15_000,
+          })
+        }
+        await page.getByRole('button', { name: 'Messages', exact: true }).click({ timeout: 10_000 })
         await page.getByText(marker).or(page.getByText(text)).first().click()
         await expect(page.getByText(marker, { exact: true })).toBeVisible()
         const reply = page.getByText(text, { exact: true })
