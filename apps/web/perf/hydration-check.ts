@@ -93,7 +93,9 @@ const PAGES: { path: string | (() => Promise<string>); as: 'anon' | 'admin' }[] 
 // development wording.
 const HYDRATION = /Minified React error #(418|423|425)|hydrat/i
 
-const server = await startBenchServer(appDir, { env: { TZ: 'UTC', LOG_LEVEL: 'warn' } })
+// UTC works even when the production bundle loses the shipped time zone
+// table. Tashkent needs a real offset, between the two visitors below.
+const server = await startBenchServer(appDir, { env: { TZ: 'Asia/Tashkent', LOG_LEVEL: 'warn' } })
 
 let failures = 0
 try {
@@ -167,6 +169,39 @@ try {
       } else {
         console.log(`✓ ${as} ${path} (${visitor.name})`)
       }
+    }
+  }
+  // The client loads each of these languages in a separate chunk. Verify
+  // that it actually used the shipped formatter and crossed the date line.
+  for (const locale of ['bs', 'mn', 'uz']) {
+    const context = await browser.newContext({ baseURL, locale, timezoneId: east.timezoneId })
+    try {
+      const page = await context.newPage()
+      const response = await page.goto('/')
+      if (!response?.ok()) throw new Error(`Could not load ${locale} portal`)
+      await page.waitForFunction(
+        (language) =>
+          new Intl.DateTimeFormat(language).constructor !==
+          new Intl.DateTimeFormat('en').constructor,
+        locale,
+        { timeout: 15000 }
+      )
+      const days = await page.evaluate(
+        ({ language, zone }) => {
+          const instant = new Date('2025-01-01T10:15:00Z')
+          return [undefined, zone].map((timeZone) => {
+            const fmt = new Intl.DateTimeFormat(language, { day: 'numeric', timeZone })
+            return Number(fmt.formatToParts(instant).find((p) => p.type === 'day')?.value)
+          })
+        },
+        { language: locale, zone: east.timezoneId }
+      )
+      if (!days.every((day) => day === 2)) {
+        throw new Error(`${locale} in ${east.timezoneId} should show day 2, got ${days.join(', ')}`)
+      }
+      console.log(`✓ ${locale} uses the local day in ${east.timezoneId}`)
+    } finally {
+      await context.close()
     }
   }
   await browser.close()
