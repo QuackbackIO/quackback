@@ -119,6 +119,21 @@ export class DispatchProgress {
     this.background.delete(workflow.id)
   }
 
+  // A sibling can commit while another run waits for the incident lock.
+  // Read the last committed publication, including after a lease takeover.
+  async lastIncidentUpdate(tx: Transaction) {
+    const result = await tx.execute(sql`
+      SELECT payload #>> '{progress,incidentUpdateId}' AS id
+      FROM job_queue WHERE id = ${this.jobId} AND queue = 'workflow-dispatch'
+        AND status = 'running' AND lease_token = ${this.lease}
+    `)
+    return getExecuteRows<{ id: string | null }>(result)[0]?.id ?? undefined
+  }
+
+  async recordIncidentUpdate(tx: Transaction, updateId: string) {
+    await this.record(tx, sql`jsonb_build_object('incidentUpdateId', ${updateId}::text)`)
+  }
+
   async recordWinners(tx: Transaction, winners: Winners) {
     await this.record(tx, sql`jsonb_build_object('winners', ${JSON.stringify(winners)}::jsonb)`)
   }

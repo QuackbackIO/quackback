@@ -54,6 +54,7 @@ import {
   type WorkflowAction,
 } from './action.executor'
 import type { StatusTrigger } from './status-trigger'
+import type { DispatchProgress } from './workflow-dispatch-progress'
 import { incidentChangeKey } from '@/lib/server/events/status-change'
 import { commitStatusEffect, publishCurrentUpdate } from './status-publication'
 import type { StatusFacts } from './status-dispatcher'
@@ -120,6 +121,7 @@ export interface StatusActionContext {
   run: WorkflowRun
   index: number
   previousUpdateId?: string
+  progress?: DispatchProgress
   nodeId: string
   /** Defaults to the run's own authority. */
   actor?: Actor
@@ -179,7 +181,8 @@ export async function applyStatusAction(action: StatusRunAction, ctx: StatusActi
               ? false
               : action.notifySubscribers,
         },
-        ctx.previousUpdateId
+        ctx.previousUpdateId,
+        ctx.progress
       )
     }
     case 'send_webhook':

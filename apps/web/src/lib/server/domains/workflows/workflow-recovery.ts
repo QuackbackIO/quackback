@@ -67,7 +67,7 @@ export async function recoverJobRun(
     const trigger = event && statusEventToWorkflowTrigger(event)
     const facts = trigger && (await resolveStatusFacts(trigger))
     if (trigger && facts) {
-      await continueStatusRun(run, workflow, trigger, facts)
+      await continueStatusRun(run, workflow, trigger, facts, progress)
       return true
     }
   }

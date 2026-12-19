@@ -5,7 +5,6 @@ import {
   db,
   eq,
   desc,
-  sql,
   statusIncidentUpdates,
   workflowRuns,
   type Transaction,
@@ -13,9 +12,9 @@ import {
 } from '@/lib/server/db'
 import type { PostIncidentUpdateInput } from '@/lib/server/domains/status/status.types'
 import { retryOnDeadlock } from '@/lib/server/utils'
-import { getExecuteRows } from '@/lib/server/utils/execute-rows'
-import { checkpoint, finishAction, runningClaim } from './workflow-checkpoint'
+import { finishAction, runningClaim } from './workflow-checkpoint'
 import { logRunEvent } from './workflow-run-events'
+import type { DispatchProgress } from './workflow-dispatch-progress'
 import { WORKFLOW_EVENT_SOURCE, type StatusTrigger } from './status-trigger'
 
 // Check update identity as well as state. An operator can publish a newer
@@ -37,7 +36,7 @@ async function currentTimeline(
     .orderBy(desc(statusIncidentUpdates.createdAt), desc(statusIncidentUpdates.id))
     .limit(2)
   if (!latest) return false
-  // A sequence of updates in the same workflow may advance its own timeline.
+  // Only a known update from this run or its original dispatch can be current.
   if (previousUpdateId) return previousUpdateId === latest.id
   const { event } = trigger
   if (event.type === 'status.incident_created') return !prior
@@ -53,36 +52,17 @@ async function currentTimeline(
   return latest.createdAt.getTime() <= triggeredAt
 }
 
-// Rules matching one event share its dispatch job, and its receipt outlives a
-// crash. Each post records itself there in its own commit, so a sibling rule
-// (or the retry of one) continues from the newest sibling update. An update
-// from anyone else still means the incident changed.
-async function siblingUpdate(tx: Transaction, jobId: string) {
-  const [row] = getExecuteRows<{ id: string | null }>(
-    await tx.execute(sql`SELECT payload #>> '{progress,statusUpdateId}' AS id
-      FROM job_queue WHERE id = ${jobId} AND queue = 'workflow-dispatch'`)
-  )
-  return row?.id ?? undefined
-}
-
-async function recordSiblingUpdate(tx: Transaction, jobId: string, updateId: string) {
-  await tx.execute(sql`UPDATE job_queue
-    SET payload = jsonb_set(payload, '{progress}',
-      coalesce(payload->'progress', '{}'::jsonb) || jsonb_build_object('statusUpdateId', ${updateId}::text))
-    WHERE id = ${jobId} AND queue = 'workflow-dispatch'`)
-}
-
 export async function publishCurrentUpdate(
   run: WorkflowRun,
   index: number,
   trigger: StatusTrigger,
   id: StatusIncidentId,
   input: PostIncidentUpdateInput,
-  previousUpdateId?: string
+  previousUpdateId?: string,
+  progress?: DispatchProgress
 ) {
-  const { postedByPerson, updateIncidentIfCurrent } =
+  const { advancesIncidentStatus, postedByPerson, updateIncidentIfCurrent } =
     await import('@/lib/server/domains/status/status.service')
-  const jobId = checkpoint(run)?.jobId
   return commitStatusEffect(run, index, async (tx) => {
     const updateId = await updateIncidentIfCurrent(
       tx,
@@ -90,24 +70,30 @@ export async function publishCurrentUpdate(
       input,
       { type: 'service', displayName: WORKFLOW_EVENT_SOURCE, service: WORKFLOW_EVENT_SOURCE },
       async (incident) => {
-        // Read under the incident lock, after any sibling's post committed.
-        const previous = (jobId && (await siblingUpdate(tx, jobId))) || previousUpdateId
         if (
           incident.detailsEditedAt &&
           incident.detailsEditedAt.getTime() > Date.parse(trigger.event.timestamp)
         )
           return false
+        let expected = previousUpdateId
         if (trigger.event.type === 'status.incident_created') {
           const original = trigger.event.data.incident
           if (incident.title !== original.title || incident.impact !== original.impact) return false
-          if (!previous && incident.status !== original.status) return false
+          // Two rules responding to the same publication may advance an
+          // incident in sequence. Never infer that from status alone. The
+          // exact update must still be the latest under the incident lock.
+          if (!expected && advancesIncidentStatus(incident.status, input.status)) {
+            expected = await progress?.lastIncidentUpdate(tx)
+          }
+          if (!expected && incident.status !== original.status) return false
         }
-        return currentTimeline(tx, id, trigger, postedByPerson(incident), previous)
+        return currentTimeline(tx, id, trigger, postedByPerson(incident), expected)
       }
     )
-    if (!updateId) return { skipped: 'incident_changed' }
-    if (jobId) await recordSiblingUpdate(tx, jobId, updateId)
-    return { updateId }
+    if (updateId && trigger.event.type === 'status.incident_created') {
+      await progress?.recordIncidentUpdate(tx, updateId)
+    }
+    return updateId ? { updateId } : { skipped: 'incident_changed' }
   })
 }
 
