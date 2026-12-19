@@ -18,6 +18,8 @@ export async function prepareCommentContent(opts: {
   contentJson?: TiptapContent | null
   authorIsTeamMember: boolean
   principalId?: string
+  /** Fresh rehosts to discard if a new comment fails to save. */
+  uploadedKeys?: string[]
   /** Who is writing, for uploaded files the body shows inline. */
   sender: AttachmentSender
   /** The body as stored before an edit; file URLs it had pass through. */
@@ -44,6 +46,7 @@ export async function prepareCommentContent(opts: {
   const contentJson = await rehostExternalImages(promoted, {
     contentType: 'comment',
     principalId: opts.principalId,
+    uploadedKeys: opts.uploadedKeys,
   })
   const content =
     hasImageNode(contentJson) || promoted !== sanitized

@@ -47,10 +47,9 @@ import {
   withVisitorPostCapCopy,
 } from '@/lib/server/domains/plan-limits/plan-limits.board-guard'
 import {
-  anonPostRetryAfter,
   anonVoteRetryAfter,
   checkAnonVoteRateLimit,
-  reserveAnonPostSlot,
+  prepareAnonPostCharge,
 } from '@/lib/server/utils/anon-rate-limit'
 import { getClientIp } from '@/lib/server/domains/api/rate-limit'
 import { getPostPermissions } from '@/lib/server/domains/posts/post.permissions'
@@ -520,19 +519,20 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
 
   const createOnce: typeof createPost = (input, writer, options) =>
     withFeedbackReceipt('post', writer.principalId, data, async (receipt) => {
-      // Reading a saved post still goes through createPost's access checks.
-      // Only a new write needs a slot, before any file or image processing.
-      if (
-        anonymousAddress !== undefined &&
-        !receipt?.savedId &&
-        !(await reserveAnonPostSlot(anonymousAddress))
-      ) {
-        throw new RateLimitError(
-          await anonPostRetryAfter(anonymousAddress),
-          'Too many posts, please try again later'
-        )
+      const request = receipt ? { ...options, receipt } : options
+      if (anonymousAddress === undefined || receipt?.savedId) {
+        return createPost(input, writer, request)
       }
-      return createPost(input, writer, receipt ? { ...options, receipt } : options)
+
+      const charge = await prepareAnonPostCharge(anonymousAddress)
+      return createPost(input, writer, {
+        ...request,
+        async afterInsert(tx, id) {
+          // The receipt race has been decided. The charge rolls back with the post.
+          await charge(tx)
+          await options?.afterInsert?.(tx, id)
+        },
+      })
     })
 
   // Create the post (events dispatched by service layer)
