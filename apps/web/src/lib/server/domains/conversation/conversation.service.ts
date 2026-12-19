@@ -2035,7 +2035,7 @@ export async function assignTeam(
   teamId: TeamId | null,
   actor: Actor,
   attribution?: SystemNoticeAttribution,
-  opts?: SystemCascadeOptions & { onlyIfUnassigned?: boolean }
+  opts?: SystemCascadeOptions & { onlyIfUnassigned?: boolean; onlyIfNoTeam?: boolean }
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
@@ -2047,6 +2047,7 @@ export async function assignTeam(
     (existing.status !== 'open' || existing.assignedTeamId || existing.assignedAgentPrincipalId)
   )
     return existing
+  if (opts?.onlyIfNoTeam && existing.assignedTeamId) return existing
   if ((existing.assignedTeamId ?? null) === teamId) return existing
 
   // Validate the target (throws NotFound if missing/deleted) and pick a member
@@ -2083,7 +2084,8 @@ export async function assignTeam(
               isNull(conversations.assignedTeamId),
               eq(conversations.status, 'open')
             )
-          : undefined
+          : undefined,
+        opts?.onlyIfNoTeam ? isNull(conversations.assignedTeamId) : undefined
       )
     )
     .returning()

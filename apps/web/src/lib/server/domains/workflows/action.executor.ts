@@ -191,6 +191,8 @@ export interface BlockTranslationTarget {
 export interface WorkflowContext {
   /** A newly arrived email must never displace a teammate's later triage. */
   initialTeamAssignment?: boolean
+  /** After a wait, the route still applies past an agent, but not past a team. */
+  keepTeam?: boolean
   conversationId: ConversationId
   actor: Actor
   /** The workflow run applying this action, when there is one (never set for
@@ -639,7 +641,11 @@ export async function applyAction(
         action.teamId,
         actor,
         attribution,
-        ctx.initialTeamAssignment ? { ...writeOpts, onlyIfUnassigned: true } : writeOpts
+        ctx.initialTeamAssignment
+          ? { ...writeOpts, onlyIfUnassigned: true }
+          : ctx.keepTeam
+            ? { ...writeOpts, onlyIfNoTeam: true }
+            : writeOpts
       )
       // A first assignment that found the conversation already owned changed
       // nothing, and must not say it did.

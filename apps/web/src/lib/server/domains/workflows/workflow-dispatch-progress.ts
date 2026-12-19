@@ -24,6 +24,7 @@ type Progress = {
 
 export class DispatchProgress {
   readonly previous: Progress
+  readonly occurredAt?: number
   readonly jobId: string
   private readonly lease: string
   private initialBackground = '{}'
@@ -33,6 +34,8 @@ export class DispatchProgress {
 
   constructor(job: Pick<ClaimedJob, 'id' | 'leaseToken' | 'payload'>) {
     this.jobId = job.id
+    const timestamp = (job.payload.event as { timestamp?: string } | undefined)?.timestamp
+    if (timestamp) this.occurredAt = Date.parse(timestamp)
     this.lease = job.leaseToken
     this.previous = (job.payload.progress ?? {}) as Progress
   }

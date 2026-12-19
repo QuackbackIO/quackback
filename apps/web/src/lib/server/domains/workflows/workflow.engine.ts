@@ -37,6 +37,7 @@ import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.se
 import { runWithAuditAttribution, workflowAttribution } from '@/lib/server/audit/attribution'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { routesIncomingEmail } from './email-routing'
+import { mayStart, supersededDuringPause } from './workflow-pause'
 import { silenceSkipReason } from './workflow-silence'
 import { captureMessageFacts, pinnedRunValues, withMessageFacts } from './workflow-values'
 import { applyAction, type ResolvedBlockDeps } from './action.executor'
@@ -240,6 +241,7 @@ export async function runWorkflow(
     // lost race here rolls back just this insert, not a surrounding transaction
     // (a caught unique violation would otherwise abort an enclosing one).
     run = await db.transaction(async (tx) => {
+      if (!(await mayStart(tx, workflow, opts.progress?.occurredAt))) return null
       if (opts.silenceSinceAt !== undefined) {
         const reason = await silenceSkipReason(
           tx,
@@ -269,6 +271,9 @@ export async function runWorkflow(
           cursor: {
             ...(autoTranslate ? { autoTranslate: true } : {}),
             ...messageFacts,
+            ...(ctx.conversation.inboundAddress
+              ? { initialTeamAssignment: routesIncomingEmail(workflow) }
+              : {}),
             ...startCheckpoint(opts.progress?.jobId, plan),
             ...(opts.fromConversationCreated ? { fromConversationCreated: true } : {}),
           },
@@ -315,8 +320,8 @@ type EffectState = {
    * True for the claim that started the run, before it first parks. Email
    * routing's fallback runs once the dispatch that started the run has
    * finished, so only a team assignment reached in this pass decides the
-   * conversation's first owner. One reached after a wait is an ordinary
-   * assignment, applied whatever the fallback did meanwhile.
+   * conversation's first owner. One reached after a wait still applies past
+   * the agent the fallback picked, but keeps a team a teammate chose meanwhile.
    */
   firstPass: boolean
 }
@@ -486,10 +491,12 @@ async function runPlanAndSettle(
           workflowId: workflow.id,
           workflowName: workflow.name,
           ...(action.type === 'assign_team' &&
-          effects.firstPass &&
-          ctx.conversation.inboundAddress &&
-          routesIncomingEmail(workflow)
-            ? { initialTeamAssignment: true }
+          (prior.initialTeamAssignment ??
+            (ctx.conversation.inboundAddress &&
+              routesIncomingEmail({ ...workflow, graph: run.graph ?? workflow.graph })))
+            ? effects.firstPass
+              ? { initialTeamAssignment: true }
+              : { keepTeam: true }
             : {}),
           subjectPrincipalId,
           resolvedBlockDeps,
@@ -827,6 +834,9 @@ async function prepareResume(
   if (!run.conversationId) return 'interrupted' as const
   const workflow = await getWorkflow(run.workflowId)
   if (workflow?.status !== 'live' || (await isFeaturePaused('workflows'))) {
+    return 'interrupted' as const
+  }
+  if ((cursor.waitKind ?? 'timer') === 'timer' && (await supersededDuringPause(run, workflow))) {
     return 'interrupted' as const
   }
 
