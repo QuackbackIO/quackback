@@ -1269,3 +1269,57 @@ test('a workflow can collect a rating after its own Close event', async ({ page,
     })
   })
 })
+
+test('a timer interrupted during a webhook cannot send or close over the next workflow', async ({
+  page,
+  marker,
+}) => {
+  const start = 'Book a visit ' + marker
+  const change = 'Change the dates ' + marker
+  const first = workflow(
+    marker,
+    markerChain(start, [
+      timer('delay'),
+      { id: 'lookup', type: 'action', action: { type: 'send_webhook', url: sink.url(marker) } },
+      reply('confirmed', 'Your booking is confirmed'),
+      { id: 'close', type: 'action', action: { type: 'close' } },
+    ])
+  )
+  const next = workflow(
+    marker,
+    markerChain(change, [reply('updated', 'Checking the new dates'), timer('later')])
+  )
+
+  await sink.respondWith(marker, 'hold')
+  try {
+    await withWorkflows([first, next], async ([oldId, newId]) => {
+      const conversation = await widgetStartConversation(page, start)
+      const old = await parkedAt(conversation, oldId)
+      await visitorDispatch(conversation)
+      expect(await fireWaitJobsNow(old.id)).toBe(1)
+
+      // A real HTTP request is outstanding on the timer worker. The independent
+      // dispatch worker handles a new customer request and gives it the slot.
+      const [request] = await sink.waitForDeliveries(marker)
+      expect(request.status).toBeNull()
+      await widgetSend(page, change)
+      const current = await parkedAt(conversation, newId)
+      expect(await runsFor(conversation, oldId)).toMatchObject([
+        { id: old.id, state: 'interrupted' },
+      ])
+
+      // Return success, not an error or timeout that would stop the old run anyway.
+      await sink.respondWith(marker, 200)
+      expect(await sink.deliveries(marker)).toMatchObject([{ seq: request.seq, status: 200 }])
+      await expect.poll(async () => (await waitJobsOf(old.id))[0]?.status).toBe('succeeded')
+      expect(await runEventKinds(old.id)).not.toContain('action_failed:send_webhook')
+      expect.soft(await transcript(conversation)).toEqual([start, change, 'Checking the new dates'])
+      expect.soft((await conversationRow(conversation)).status).toBe('open')
+      expect(await runsFor(conversation, newId)).toMatchObject([
+        { id: current.id, state: 'waiting' },
+      ])
+    })
+  } finally {
+    await sink.respondWith(marker, null)
+  }
+})

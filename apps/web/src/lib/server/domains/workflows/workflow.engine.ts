@@ -107,35 +107,44 @@ function readGraph(graph: unknown): WorkflowGraph {
  *  (someone else already moved the run on) to return its current row instead
  *  of the stale one the caller started from. Null when the row itself is gone
  *  (the conversation's cascade delete can remove it mid-settle). */
-async function currentRun(runId: WorkflowRun['id']): Promise<WorkflowRun | null> {
+export async function currentRun(runId: WorkflowRun['id']): Promise<WorkflowRun | null> {
   const [row] = await db.select().from(workflowRuns).where(eq(workflowRuns.id, runId)).limit(1)
   return row ?? null
 }
 
+// A reclaimed wait can be running again under the same id. Its cursor
+// includes the wait sequence and the timestamp of the new claim.
+function runningClaim(run: WorkflowRun) {
+  return and(
+    eq(workflowRuns.id, run.id),
+    eq(workflowRuns.state, 'running'),
+    eq(workflowRuns.cursor, run.cursor)
+  )
+}
+
+/** Check immediately before each action. Never hold a row lock over a
+ * network call. An action already in flight can still finish. */
+export async function holdsRunClaim(run: WorkflowRun): Promise<boolean> {
+  const [row] = await db
+    .select({ id: workflowRuns.id })
+    .from(workflowRuns)
+    .where(runningClaim(run))
+    .limit(1)
+  return !!row
+}
+
 /**
- * Guarded settle: apply `patch` to a run only while it is still 'running'.
+ * Guarded settle: apply `patch` only while this worker still owns the run.
  * Returns null when the update affects zero rows — a concurrent writer
  * (interruptWaitingRuns, another settle) moved the run first and must win over
  * this settle rather than get overwritten. Every transition out of 'running'
  * goes through here, including the sweeper's stale-run settle.
  */
 export async function settleRunning(
-  runId: WorkflowRun['id'],
-  patch: { state: WorkflowRunState; endedAt?: Date; cursor?: Record<string, unknown> },
-  expectedCursor?: WorkflowRun['cursor']
+  run: WorkflowRun,
+  patch: { state: WorkflowRunState; endedAt?: Date; cursor?: Record<string, unknown> }
 ): Promise<WorkflowRun | null> {
-  const [settled] = await db
-    .update(workflowRuns)
-    .set(patch)
-    .where(
-      and(
-        eq(workflowRuns.id, runId),
-        eq(workflowRuns.state, 'running'),
-        // An old sweep must not interrupt a newer claim of the same run.
-        expectedCursor && eq(workflowRuns.cursor, expectedCursor)
-      )
-    )
-    .returning()
+  const [settled] = await db.update(workflowRuns).set(patch).where(runningClaim(run)).returning()
   return settled ?? null
 }
 
@@ -373,11 +382,7 @@ function applyPlanAndSettle(
       )
       // Only end this claim. A newer wait may have committed before an
       // error writing the timeline or scheduling its timer.
-      const interrupted = await settleRunning(
-        run.id,
-        { state: 'interrupted', endedAt: new Date() },
-        run.cursor
-      )
+      const interrupted = await settleRunning(run, { state: 'interrupted', endedAt: new Date() })
       if (!interrupted) throw err
       await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'resume_failed_after_side_effects')
       return interrupted
@@ -415,6 +420,7 @@ async function runPlanAndSettle(
     const resolvedBlockDeps =
       blocks ?? (await prepareBlocks(plan, workflow, conversationId, autoTranslate))
     for (const action of plan.actions) {
+      if (!(await holdsRunClaim(run))) return currentRun(run.id)
       try {
         if (
           [
@@ -513,7 +519,7 @@ async function runPlanAndSettle(
       )
     }
     if (!rating?.closed) {
-      const done = await settleRunning(run.id, { state: 'done', endedAt: new Date() })
+      const done = await settleRunning(run, { state: 'done', endedAt: new Date() })
       if (!done) return currentRun(run.id)
       await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'completed')
       return done
@@ -575,7 +581,7 @@ async function runPlanAndSettle(
             expiresAt,
             ...runSettings,
           }
-    const waiting = await settleRunning(run.id, {
+    const waiting = await settleRunning(run, {
       state: 'waiting',
       cursor: cursor as unknown as Record<string, unknown>,
     })
@@ -610,7 +616,7 @@ async function runPlanAndSettle(
       waitStartedAt: new Date().toISOString(),
       ...runSettings,
     }
-    const waiting = await settleRunning(run.id, {
+    const waiting = await settleRunning(run, {
       state: 'waiting',
       cursor: cursor as unknown as Record<string, unknown>,
     })
@@ -620,7 +626,7 @@ async function runPlanAndSettle(
     return waiting
   }
 
-  const done = await settleRunning(run.id, { state: 'done', endedAt: new Date() })
+  const done = await settleRunning(run, { state: 'done', endedAt: new Date() })
   if (!done) return currentRun(run.id)
   await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'completed')
   return done
@@ -721,7 +727,7 @@ async function settleTerminal(
   run: WorkflowRun,
   state: 'done' | 'interrupted'
 ): Promise<WorkflowRun | null> {
-  const settled = await settleRunning(run.id, { state, endedAt: new Date() })
+  const settled = await settleRunning(run, { state, endedAt: new Date() })
   return settled ?? (await currentRun(run.id))
 }
 
@@ -859,13 +865,7 @@ export async function resumeWorkflowRun(
       executor
         .update(workflowRuns)
         .set({ state: 'waiting' })
-        .where(
-          and(
-            eq(workflowRuns.id, runId),
-            eq(workflowRuns.state, 'running'),
-            eq(workflowRuns.cursor, claimed.cursor)
-          )
-        )
+        .where(runningClaim(claimed))
         .returning({ id: workflowRuns.id })
     await (opts?.progress ? opts.progress.transition(null, release) : release(db))
     throw err

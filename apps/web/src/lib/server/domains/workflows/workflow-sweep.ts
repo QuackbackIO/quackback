@@ -129,7 +129,7 @@ export async function sweepStaleRunningRuns(now: Date): Promise<number> {
     const basis = Math.max(run.startedAt.getTime(), waitFireTimeMs(run, cursor), resumedAtMs)
     if (now.getTime() - basis <= STALE_RUNNING_MS) continue // active recently, still live
 
-    const settled = await settleRunning(run.id, { state: 'interrupted', endedAt: now }, run.cursor)
+    const settled = await settleRunning(run, { state: 'interrupted', endedAt: now })
     if (!settled) continue // already moved on between the select and this update
     await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_stale')
     swept++
