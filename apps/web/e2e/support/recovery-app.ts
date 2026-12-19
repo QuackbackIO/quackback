@@ -53,6 +53,8 @@ export class RecoveryApp {
     opts?: {
       pauseDispatch?: boolean
       pauseAssistantTurns?: boolean
+      pauseWaits?: boolean
+      pauseRatings?: boolean
       pauseEvents?: boolean
       pauseHooks?: boolean
       pauseReactions?: boolean
@@ -65,6 +67,8 @@ export class RecoveryApp {
     }
     const paused = []
     if (opts?.pauseDispatch) paused.push('workflow-dispatch')
+    if (opts?.pauseWaits) paused.push('workflow-wait')
+    if (opts?.pauseRatings) paused.push('workflow-rating')
     if (opts?.pauseAssistantTurns) paused.push('workflow-assistant-turn')
     if (opts?.pauseEvents) paused.push('event-dispatch')
     if (opts?.pauseHooks) paused.push('events')

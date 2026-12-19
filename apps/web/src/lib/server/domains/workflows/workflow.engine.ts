@@ -81,6 +81,7 @@ import {
 } from './workflow-checkpoint'
 import { AUTOMATION_PERMISSIONS } from './workflow-actor-permissions'
 import { ensureAssistantPrincipal } from '@/lib/server/domains/assistant/assistant.principal'
+import { scheduleRatingResume } from './workflow-rating-queue'
 import {
   scheduleWorkflowResume,
   readCursor,
@@ -524,7 +525,7 @@ async function captureArrivingRating(
     .where(eq(workflowRuns.id, waiting.id))
     .returning()
   await logRunEvent(waiting.id, waiting.workflowId, waiting.subjectPrincipalId, 'block_engaged', tx)
-  await scheduleWorkflowResume(waiting.id, 0, cursor.waitSeq ?? 0, tx)
+  await scheduleRatingResume(waiting.id, cursor.waitSeq ?? 0, tx)
   return engaged
 }
 
@@ -1123,8 +1124,8 @@ async function prepareResume(
  * may have committed. After that, the stale-run sweep can release the slot
  * without replaying a customer reply.
  *
- * Only the condition context receives a block answer or assistant outcome.
- * Neither is written to the cursor.
+ * Conditions receive the answer or assistant outcome. Only a survey score
+ * captured during the wait save needs to cross the queue in the cursor.
  */
 export async function resumeWorkflowRun(
   runId: WorkflowRun['id'],

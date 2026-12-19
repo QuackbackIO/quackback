@@ -317,6 +317,12 @@ path takes them (the poll or start-by-id), and they never fail because of the
 pause. Neither its rows nor its schedule's deadline keep a parked workspace
 awake or wake it. Take the name off the list and restart, and the rows run.
 
+Pausing `workflow-wait` also pauses `workflow-rating`. If a customer answers
+while a workflow is saving its wait, the new rating job carries on from the
+saved score. Workers that predate this queue leave those jobs pending. New
+workers also read pending scores on `workflow-wait`. Pausing just
+`workflow-rating` leaves timers and older jobs on `workflow-wait` running.
+
 Each worker start logs one `job paused` line per paused job, and a warning for
 a name that matches no job (which is ignored), so a forgotten pause shows up in
 the boot log.
@@ -503,6 +509,7 @@ went stale the moment a queue moved.
 | `workflow-assistant-turn`         | —              | 4           | 3        | 60s   |
 | `workflow-sla-warning`            | —              | 1           | 3        | 60s   |
 | `workflow-wait`                   | —              | 4           | 3        | 60s   |
+| `workflow-rating`                 | —              | 1           | 3        | 60s   |
 | `import`                          | —              | 2           | 1        | 60s   |
 | `export`                          | —              | 1           | 1        | 60s   |
 | `membership-sync`                 | `*/15 * * * *` | 1           | 10       | 60s   |

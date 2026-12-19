@@ -462,6 +462,13 @@ docker compose -f docker-compose.prod.yml up -d
 
 **There is no downgrade.** Migrations are not reversible, so the way back is the dump from step 1: keep it until the upgrade work below is done and you have checked the new version (an upgrade that changes existing data logs a summary line; read it first), and restore it to go back. Never start an older image on an upgraded database: it starts without an error and reads data the new version has already changed.
 
+**Workflow ratings.** Stop all old workers before starting the new version.
+New workers can finish pending ratings on the original timer queue. A rating
+saved while its workflow is entering a wait now uses `workflow-rating`.
+Older workers leave this queue pending, but can still consume jobs already on
+the original queue. An upgrade cannot recover follow-ups that an older worker
+never saved or already acknowledged.
+
 **What happens on the first start.** Migrations run before the server listens. A migration waits at most 30 seconds for a table lock; if a long query or an open transaction holds one, the start stops with a lock timeout error and changes nothing, so stop that query and start again. Once the server listens, data changes on large tables and indexes nothing needs at boot run in the background, and some pages can be slower until they finish. The worker logs one `upgrade work done` line when they have.
 
 **Sizing.** Before upgrading a large install, make sure PostgreSQL has free disk of at least the size of your largest table: a background index is built next to the table, and a background data change writes new row versions before old ones are cleaned up.

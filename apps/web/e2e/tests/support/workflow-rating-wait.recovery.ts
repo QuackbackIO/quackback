@@ -124,7 +124,15 @@ async function rateDuringSave(
   }
 }
 
-for (const timing of ['before', 'after', 'during', 'restart'] as const) {
+for (const timing of [
+  'before',
+  'after',
+  'during',
+  'restart',
+  'older worker',
+  'older queue',
+  'paused waits',
+] as const) {
   test(`one escalation for a rating on an existing survey (${timing})`, async ({
     marker,
     newTeammate,
@@ -173,19 +181,58 @@ for (const timing of ['before', 'after', 'during', 'restart'] as const) {
           const pending = start(watch).catch(() => null)
           await sink.waitForDeliveries(marker)
           const run = await waitForRun(conversationId, watch, 'running')
-          const waitSeq = await rateDuringSave(run.id, marker, answer, timing === 'restart')
+          const restart = timing !== 'during'
+          const waitSeq = await rateDuringSave(run.id, marker, answer, restart)
           const result = await pending
-          if (timing === 'restart') {
+          if (restart) {
             expect(await runEventKinds(run.id)).toEqual([
               'started',
               'block_skipped',
               'waiting',
               'block_engaged',
             ])
-            expect(await waitJobsOf(run.id)).toMatchObject([{ payload: { waitSeq } }])
+            const jobs = await waitJobsOf(run.id)
+            expect(jobs).toMatchObject([{ payload: { waitSeq } }])
+            const runId = fromUuid('workflow_run', run.id)
+            if (timing === 'older queue') {
+              // An existing saved job uses the original timer queue.
+              await sql`UPDATE job_queue SET queue='workflow-wait'
+                WHERE queue='workflow-rating' AND payload->>'runId'=${runId}`
+            }
             await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
-              WHERE queue='workflow-wait' AND status='running'
-                AND payload->>'runId'=${fromUuid('workflow_run', run.id)}`
+              WHERE queue IN ('workflow-wait','workflow-rating') AND status='running'
+                AND payload->>'runId'=${runId}`
+            if (timing === 'older worker') {
+              // Simulate the older set of queues. Prove the timer worker is
+              // polling with a stale timer for the already interrupted run.
+              const control = fromUuid('workflow_run', original.id)
+              await sql`INSERT INTO job_queue (job_id,queue,workspace_key,payload,run_at,max_attempts)
+                SELECT gen_random_uuid()::text,'workflow-wait',workspace_key,
+                  jsonb_build_object('runId',${control}::text,'waitSeq',1),now(),3
+                FROM job_queue WHERE payload->>'runId'=${runId} AND queue IN ('workflow-wait','workflow-rating')`
+              await app.start(request, { pauseRatings: true })
+              try {
+                await expect
+                  .poll(async () => (await waitJobsOf(original.id)).map((job) => job.status), {
+                    timeout: 15000,
+                  })
+                  .toEqual(['succeeded'])
+                expect(await waitJobsOf(run.id)).toMatchObject([{ queue: 'workflow-rating' }])
+                expect(await runsFor(conversationId, watch)).toMatchObject([{ state: 'waiting' }])
+              } finally {
+                await app.crash()
+              }
+            }
+            if (timing === 'paused waits') {
+              await app.start(request, { pauseWaits: true })
+              try {
+                await runSweep(request, 'workflow-sweep')
+                expect(await runsFor(conversationId, watch)).toMatchObject([{ state: 'waiting' }])
+                expect(await runEventKinds(run.id)).not.toContain('completed')
+              } finally {
+                await app.crash()
+              }
+            }
             // No repair sweep or second submission should be needed.
             await app.start(request)
           } else {
@@ -207,7 +254,7 @@ for (const timing of ['before', 'after', 'during', 'restart'] as const) {
           ...(timing === 'before' ? [] : ['waiting', 'block_engaged']),
           'completed',
         ])
-        const queued = timing === 'during' || timing === 'restart'
+        const queued = timing !== 'before' && timing !== 'after'
         await expect
           .poll(async () => (await waitJobsOf(finished.id)).map((job) => job.status))
           .toEqual(queued ? ['succeeded'] : [])

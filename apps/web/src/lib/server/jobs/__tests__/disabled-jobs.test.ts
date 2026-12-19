@@ -232,6 +232,21 @@ describe('a paused queue', () => {
     expect(runnableQueues()).toContain('workflow-assistant-turn')
   })
 
+  it('keeps rating follow-ups under the existing wait pause', () => {
+    __setJobDefinitionsForTests(JOB_DEFINITIONS)
+    expect(runnableQueues()).toContain('workflow-rating')
+    pause('workflow-wait')
+    expect(runnableQueues()).not.toContain('workflow-rating')
+
+    pause('workflow-dispatch', 'workflow-wait')
+    expect(runnableQueues()).not.toContain('workflow-assistant-turn')
+    expect(runnableQueues()).not.toContain('workflow-rating')
+
+    pause('workflow-rating')
+    expect(runnableQueues()).not.toContain('workflow-rating')
+    expect(runnableQueues()).toContain('workflow-wait')
+  })
+
   it('honours the switch for each job this area adds', () => {
     const names = ['startup-backfill', 'ticket-frt-reconcile', 'deferred-index-build']
     for (const name of names) {
