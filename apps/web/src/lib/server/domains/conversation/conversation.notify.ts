@@ -397,9 +397,12 @@ export async function notifyVisitorMessage(opts: {
           const to = contactRecipientFrom({ accountEmail: t.email, contactEmail: t.contactEmail })
           return to ? [{ ...t, to }] : []
         })
-        .map((t) =>
-          deliverInboundNotification(provider, async () =>
-            mailContact(sendConversationMessageEmail, t.to, {
+        .map((t) => {
+          // Prepare each message inside its slot. A pre-send retry keeps the
+          // same Message-ID and language without querying the recipient again.
+          let message: Omit<Parameters<typeof sendConversationMessageEmail>[0], 'to'> | undefined
+          return deliverInboundNotification(provider, async () => {
+            message ??= {
               i18n: await recipientEmailLocale({ principalId: t.principalId }),
               direction: 'visitor_message',
               purpose: 'support.new_message',
@@ -416,9 +419,10 @@ export async function notifyVisitorMessage(opts: {
               inReplyTo: teamRoot ?? undefined,
               references: teamRoot ? [teamRoot] : undefined,
               conversationId: opts.conversation.id,
-            })
-          )
-        )
+            }
+            return mailContact(sendConversationMessageEmail, t.to, message)
+          })
+        })
     )
   } catch (err) {
     log.warn({ err }, 'notify visitor message failed')
