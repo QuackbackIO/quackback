@@ -1,0 +1,185 @@
+/** A teammate starts a menu from the inbox. Only a committed input wait
+ * can route the visitor's answer after the server restarts. */
+import { toUuid, type ConversationId } from '@quackback/ids'
+import {
+  doc,
+  messagesOf,
+  runEventKinds,
+  runsFor,
+  waitForRun,
+  widgetStartConversation,
+  withWorkflows,
+  type WorkflowSpec,
+} from '../../support/automation'
+import { pollFor, supportDb } from '../../support/db'
+import { expect, test } from '../../support/fixtures'
+import { RecoveryApp } from '../../support/recovery-app'
+import { fnOk } from '../../support/sla-csat'
+import { runSweep } from '../../support/sweeps'
+
+const app = new RecoveryApp({ manualWorkflowSweep: true })
+test.beforeAll(() => app.setup())
+test.beforeEach(async ({ request }) => app.start(request))
+test.afterAll(() => app.teardown())
+
+function menu(marker: string): WorkflowSpec {
+  return {
+    name: 'Manual ' + marker,
+    class: 'customer_facing',
+    triggerType: 'assistant.handed_off',
+    live: true,
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        {
+          id: 'ask',
+          type: 'reply_buttons',
+          body: doc('Choose a department'),
+          options: [
+            { key: 'orders', label: 'Orders' },
+            { key: 'sales', label: 'Sales' },
+          ],
+          allowTyping: false,
+        },
+        { id: 'orders', type: 'message', body: doc('Order support') },
+        { id: 'sales', type: 'message', body: doc('Sales support') },
+      ],
+      edges: [
+        { from: 'start', to: 'ask' },
+        { from: 'ask', to: 'orders', branch: 'orders' },
+        { from: 'ask', to: 'sales', branch: 'sales' },
+      ],
+    },
+  }
+}
+
+async function visitorDispatch(chat: string, body: string) {
+  await pollFor(
+    'the visitor message to finish dispatch',
+    async () => {
+      const [row] = await supportDb()`SELECT 1 FROM job_queue
+      WHERE queue='workflow-dispatch' AND status='succeeded'
+      AND payload->'event'->>'type'='message.created'
+      AND payload->'event'->'data'->'message'->>'conversationId'=${chat}
+      AND payload->'event'->'data'->'message'->>'content'=${body}`
+      return row
+    },
+    { timeoutMs: 20000 }
+  )
+}
+
+for (const timing of ['during', 'after'] as const) {
+  test(`a manual menu survives a restart ${timing} the input wait write`, async ({
+    request,
+    page,
+    marker,
+    newTeammate,
+    playwright,
+  }) => {
+    const sql = supportDb()
+    const agent = await newTeammate({ roleKey: 'admin' })
+    const admin = await agent.api(playwright)
+    try {
+      await withWorkflows([menu(marker)], async ([workflowId]) => {
+        const chat = await widgetStartConversation(page, marker)
+        await visitorDispatch(chat, marker)
+        expect(await runsFor(chat, workflowId)).toEqual([])
+        const choice = page.getByRole('button', { name: 'Orders', exact: true })
+        const start = () =>
+          fnOk<{ ok: boolean; state: string }>(admin, 'runWorkflowManuallyFn', {
+            workflowId,
+            conversationId: chat,
+          })
+        if (timing === 'during') {
+          const gate = await sql.reserve()
+          try {
+            // Hold the prompt transaction briefly to find this run. Once
+            // it exists, let the prompt proceed but hold the wait update.
+            await gate`BEGIN`
+            await gate`SET LOCAL idle_in_transaction_session_timeout='60s'`
+            const [lock] = await gate`SELECT pg_backend_pid() AS pid FROM conversations
+              WHERE id=${toUuid(chat as ConversationId)} FOR NO KEY UPDATE`
+            const pending = start().catch(() => null)
+            await pollFor(
+              'manual prompt to reach its conversation',
+              async () => {
+                const [row] =
+                  await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+                AND ${lock.pid}=ANY(pg_blocking_pids(pid))
+                AND query ILIKE '%update%conversations%last_message_preview%'`
+                return row
+              },
+              { timeoutMs: 15000 }
+            )
+            const run = await waitForRun(chat, workflowId, 'running')
+            await sql.begin(async (tx) => {
+              await tx`SET LOCAL idle_in_transaction_session_timeout='60s'`
+              const [hold] = await tx`SELECT pg_backend_pid() AS pid FROM workflow_runs
+                WHERE id=${run.id} FOR NO KEY UPDATE`
+              await gate`COMMIT`
+              await pollFor(
+                'the input wait to reach the run',
+                async () => {
+                  const [row] = await gate`SELECT pid FROM pg_stat_activity
+                  WHERE datname=current_database() AND ${hold.pid}=ANY(pg_blocking_pids(pid))
+                    AND query ILIKE '%update%workflow_runs%'`
+                  return row
+                },
+                { timeoutMs: 15000 }
+              )
+              const posted = await tx`SELECT id FROM conversation_messages
+                WHERE conversation_id=${toUuid(chat as ConversationId)}
+                AND metadata->'block'->>'nodeId'='ask'`
+              expect.soft(posted, 'a prompt without its wait').toHaveLength(0)
+              if (posted.length) await expect(choice).toBeVisible()
+              await app.crash()
+            })
+            await pending
+          } finally {
+            await gate`ROLLBACK`
+            gate.release()
+          }
+        } else {
+          expect(await start()).toMatchObject({ ok: true, state: 'waiting' })
+          await expect(choice).toBeVisible()
+          await app.crash()
+        }
+
+        await app.start(request)
+        const [original] = await runsFor(chat, workflowId)
+        if (timing === 'during') {
+          // A manual start has no retry job. A sweep after the 15-minute
+          // grace period releases its slot without sending anything.
+          expect(await runEventKinds(original.id)).toEqual(['started'])
+          expect((await messagesOf(chat)).map((m) => m.content)).toEqual([marker])
+          await runSweep(request, 'workflow-sweep', { asOf: new Date(Date.now() + 16 * 60_000) })
+          expect(await runEventKinds(original.id)).toEqual(['started', 'swept_stale'])
+          expect((await messagesOf(chat)).map((m) => m.content)).toEqual([marker])
+          expect(await start()).toMatchObject({ ok: true, state: 'waiting' })
+        }
+        const run = await waitForRun(chat, workflowId, 'waiting')
+        await choice.click()
+        await visitorDispatch(chat, 'Orders')
+        expect((await runsFor(chat, workflowId)).map((r) => r.state)).toEqual(
+          timing === 'during' ? ['interrupted', 'done'] : ['done']
+        )
+        expect((await messagesOf(chat)).map((m) => m.content)).toEqual([
+          marker,
+          'Choose a department\n[Orders] [Sales]',
+          'Orders',
+          'Order support',
+        ])
+        expect(await runEventKinds(run.id)).toEqual([
+          'started',
+          'block_sent',
+          'waiting',
+          'block_engaged',
+          'block_sent',
+          'completed',
+        ])
+      })
+    } finally {
+      await admin.dispose()
+    }
+  })
+}

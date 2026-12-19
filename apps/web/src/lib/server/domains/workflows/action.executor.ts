@@ -786,8 +786,8 @@ export async function applyAction(
           blockSkipped: true,
         }
       }
-      // Queued sends record this event alongside the message. Manual
-      // sends have already committed, so reporting here stays best-effort.
+      // Queued sends and manual prompts record this inside the message
+      // transaction. A standalone message without a receipt has already committed.
       if (ctx.runId && ctx.workflowId && !ctx.onBlockInserted) {
         try {
           await logRunEvent(ctx.runId, ctx.workflowId, ctx.subjectPrincipalId ?? null, 'block_sent')
