@@ -926,7 +926,7 @@ jobs:
     needs: support-changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.support-changes.outputs.support == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -986,9 +986,11 @@ jobs:
           fi
       # The recovery suite owns and kills its own app process. Run it before
       # the normal support suite switches off synchronous commits for speed.
+      # Each crash scenario starts several production processes on one worker.
+      # Keep the per-test deadlines and allow 15 minutes for the full suite.
       - name: Exercise workflow recovery across app restarts
         working-directory: apps/web
-        run: bun run test:e2e:workflows --global-timeout=600000
+        run: bun run test:e2e:workflows --global-timeout=900000
       - name: Run support @isolated
         working-directory: apps/web
         env:

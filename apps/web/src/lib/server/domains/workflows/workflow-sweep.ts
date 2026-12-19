@@ -35,7 +35,7 @@ import { mapWithConcurrency } from '@/lib/server/utils'
 import { logger } from '@/lib/server/logger'
 import { kvGetOrCreate } from '@/lib/server/kv/pg-kv'
 import { recoverJobRun } from './workflow-recovery'
-import { settleRunning } from './workflow-checkpoint'
+import { checkpoint, settleRunning } from './workflow-checkpoint'
 import { sweepSilences, type SilenceCounts } from './workflow-silence-sweep'
 import { pinnedRunValues } from './workflow-values'
 import { logRunEvent } from './workflow-run-events'
@@ -131,10 +131,26 @@ export async function sweepStaleRunningRuns(now: Date): Promise<number> {
     const basis = Math.max(run.startedAt.getTime(), waitFireTimeMs(run, cursor), resumedAtMs)
     if (now.getTime() - basis <= STALE_RUNNING_MS) continue // active recently, still live
 
-    const settled = await settleRunning(run, { state: 'interrupted', endedAt: now })
-    if (!settled) continue // already moved on between the select and this update
-    await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_stale')
-    swept++
+    // After the last lease expires no retry remains to report an in-flight
+    // action. Keep its outcome alongside the cleanup event before the
+    // checkpoint disappears. A new claim or a completed run wins the race.
+    const settled = await db.transaction(async (tx) => {
+      const ended = await settleRunning(run, { state: 'interrupted', endedAt: now }, tx)
+      if (!ended) return false
+      await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_stale', tx)
+      const action = checkpoint(run)?.inFlight
+      if (action) {
+        await logRunEvent(
+          run.id,
+          run.workflowId,
+          run.subjectPrincipalId,
+          `action_outcome_unknown:${action}`,
+          tx
+        )
+      }
+      return true
+    })
+    if (settled) swept++
   }
   return swept
 }
