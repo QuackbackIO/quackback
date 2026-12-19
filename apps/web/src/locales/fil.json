@@ -5236,7 +5236,7 @@
   "admin.automation.builder.trigger.after": "Pagkalipas ng",
   "admin.automation.builder.trigger.leadTime": "Lead time",
   "admin.automation.builder.trigger.warn": "Magbabala",
-  "admin.automation.builder.trigger.leadTimeHint": "Kapag maraming live na workflow sa trigger na ito, ang pinakamahabang lead time ang masusunod, kaya sabay-sabay silang tatakbo sa pinakamaagang puntong iyon.",
+  "admin.automation.builder.trigger.leadTimeHint": "Gumagamit ang bawat workflow ng sarili nitong lead time.",
   "admin.automation.builder.trigger.statusFilter": "Filter ng kategorya ng status",
   "admin.automation.builder.trigger.anyStatusChange": "Anumang pagbabago ng status",
   "admin.automation.builder.trigger.statusFilterHint": "Tatakbo lang kapag pumasok ang ticket sa kategoryang ito ng status. Para lang sa ticket na may naka-link na pag-uusap.",

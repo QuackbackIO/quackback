@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Ennyi idő után",
   "admin.automation.builder.trigger.leadTime": "Előfutási idő",
   "admin.automation.builder.trigger.warn": "Figyelmeztetés",
-  "admin.automation.builder.trigger.leadTimeHint": "Ha ehhez az eseményindítóhoz több élő munkafolyamat is tartozik, a leghosszabb előfutási idő számít, így mind együtt indul el ezen a legkorábbi ponton.",
+  "admin.automation.builder.trigger.leadTimeHint": "Minden munkafolyamat a saját előfutási idejét használja.",
   "admin.automation.builder.trigger.statusFilter": "Állapotkategória-szűrő",
   "admin.automation.builder.trigger.anyStatusChange": "Bármilyen állapotváltozás",
   "admin.automation.builder.trigger.statusFilterHint": "Csak akkor indul el, amikor a jegy ebbe az állapotkategóriába kerül, és csak olyan jegynél, amelyhez beszélgetés kapcsolódik.",

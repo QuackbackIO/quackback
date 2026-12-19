@@ -5236,7 +5236,7 @@
   "admin.automation.builder.trigger.after": "پس از",
   "admin.automation.builder.trigger.leadTime": "زمان پیش‌اعلام",
   "admin.automation.builder.trigger.warn": "هشدار",
-  "admin.automation.builder.trigger.leadTimeHint": "اگر چند گردش کار فعال روی این محرک باشد، طولانی‌ترین زمان پیش‌اعلام ملاک است و همه آن‌ها با هم در همان زودترین لحظه اجرا می‌شوند.",
+  "admin.automation.builder.trigger.leadTimeHint": "هر گردش کار از زمان پیش‌اعلام خودش استفاده می‌کند.",
   "admin.automation.builder.trigger.statusFilter": "فیلتر دسته وضعیت",
   "admin.automation.builder.trigger.anyStatusChange": "هر تغییر وضعیت",
   "admin.automation.builder.trigger.statusFilterHint": "فقط وقتی اجرا می‌شود که تیکت وارد این دسته وضعیت شود. فقط برای تیکتی اجرا می‌شود که گفت‌وگوی پیوندشده دارد.",

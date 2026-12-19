@@ -8,6 +8,7 @@ import { recoverConversationRun } from './workflow.engine'
 import { interruptWithReason } from './workflow-failure'
 import { DispatchProgress } from './workflow-dispatch-progress'
 import { logRunEvent } from './workflow-run-events'
+import { slaWarningSkipReason } from '@/lib/server/domains/sla/sla-warning-clock'
 import { silenceSkipReason } from './workflow-silence'
 import { statusEventToWorkflowTrigger } from './status-trigger'
 import { continueStatusRun, resolveStatusFacts } from './status-dispatcher'
@@ -25,18 +26,25 @@ async function retireStaleStart(
   if (
     !chat ||
     checkpoint(run)?.next !== 0 ||
-    (event?.type !== 'conversation.customer_unresponsive' &&
+    (event?.type !== 'sla.approaching_breach' &&
+      event?.type !== 'conversation.customer_unresponsive' &&
       event?.type !== 'conversation.teammate_unresponsive')
   )
     return false
 
   return db.transaction(async (tx) => {
-    const reason = await silenceSkipReason(tx, workflow, chat, event.data.sinceAt ?? '')
+    const reason =
+      event.type === 'sla.approaching_breach'
+        ? await slaWarningSkipReason(tx, event)
+        : await silenceSkipReason(tx, workflow, chat, event.data.sinceAt ?? '')
     if (!reason) return false
     const ended = await settleRunning(run, { state: 'interrupted', endedAt: new Date() }, tx)
     if (ended) {
       await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'interrupted', tx)
-      await new DispatchProgress(job).skipTarget(tx, workflow.id, reason)
+      const receipt = new DispatchProgress(job)
+      if (event.type === 'sla.approaching_breach')
+        await receipt.skipWarning(tx, workflow.id, reason)
+      else await receipt.skipTarget(tx, workflow.id, reason)
     }
     return true
   })

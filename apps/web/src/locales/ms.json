@@ -5236,7 +5236,7 @@
   "admin.automation.builder.trigger.after": "Selepas",
   "admin.automation.builder.trigger.leadTime": "Masa awalan",
   "admin.automation.builder.trigger.warn": "Beri amaran",
-  "admin.automation.builder.trigger.leadTimeHint": "Jika beberapa aliran kerja aktif menggunakan pencetus ini, masa awalan yang paling panjang terpakai, jadi semuanya tercetus serentak pada titik paling awal itu.",
+  "admin.automation.builder.trigger.leadTimeHint": "Setiap aliran kerja menggunakan masa awalannya sendiri.",
   "admin.automation.builder.trigger.statusFilter": "Penapis kategori status",
   "admin.automation.builder.trigger.anyStatusChange": "Sebarang perubahan status",
   "admin.automation.builder.trigger.statusFilterHint": "Tercetus hanya apabila tiket memasuki kategori status ini. Hanya tercetus untuk tiket yang mempunyai perbualan dipautkan.",

@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Etter",
   "admin.automation.builder.trigger.leadTime": "Varseltid",
   "admin.automation.builder.trigger.warn": "Varsle",
-  "admin.automation.builder.trigger.leadTimeHint": "Med flere aktive arbeidsflyter på denne utløseren gjelder den lengste varseltiden, så alle utløses samtidig på det tidligste tidspunktet.",
+  "admin.automation.builder.trigger.leadTimeHint": "Hver arbeidsflyt bruker sin egen varseltid.",
   "admin.automation.builder.trigger.statusFilter": "Filter for statuskategori",
   "admin.automation.builder.trigger.anyStatusChange": "Enhver statusendring",
   "admin.automation.builder.trigger.statusFilterHint": "Utløses bare når saken går over i denne statuskategorien, og bare for en sak med en koblet samtale.",

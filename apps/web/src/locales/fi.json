@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Kun kulunut",
   "admin.automation.builder.trigger.leadTime": "Ennakkoaika",
   "admin.automation.builder.trigger.warn": "Varoita",
-  "admin.automation.builder.trigger.leadTimeHint": "Jos tällä käynnistimellä on useita käytössä olevia työnkulkuja, pisin ennakkoaika ratkaisee, joten ne kaikki käynnistyvät yhdessä tuona aikaisimpana hetkenä.",
+  "admin.automation.builder.trigger.leadTimeHint": "Kukin työnkulku käyttää omaa ennakkoaikaansa.",
   "admin.automation.builder.trigger.statusFilter": "Tilakategorian suodatin",
   "admin.automation.builder.trigger.anyStatusChange": "Mikä tahansa tilan muutos",
   "admin.automation.builder.trigger.statusFilterHint": "Käynnistyy vain, kun tiketti siirtyy tähän tilakategoriaan. Käynnistyy vain tiketeille, joihin on linkitetty keskustelu.",

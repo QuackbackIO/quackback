@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Setelah",
   "admin.automation.builder.trigger.leadTime": "Waktu tunggu",
   "admin.automation.builder.trigger.warn": "Peringatkan",
-  "admin.automation.builder.trigger.leadTimeHint": "Jika ada beberapa alur kerja aktif pada pemicu ini, waktu tunggu terpanjang yang berlaku, sehingga semuanya berjalan bersamaan pada titik paling awal tersebut.",
+  "admin.automation.builder.trigger.leadTimeHint": "Setiap alur kerja menggunakan waktu peringatan yang ditetapkan untuknya.",
   "admin.automation.builder.trigger.statusFilter": "Filter kategori status",
   "admin.automation.builder.trigger.anyStatusChange": "Setiap perubahan status",
   "admin.automation.builder.trigger.statusFilterHint": "Hanya berjalan saat tiket masuk ke kategori status ini. Hanya berjalan untuk tiket yang memiliki percakapan tertaut.",

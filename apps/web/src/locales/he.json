@@ -5236,7 +5236,7 @@
   "admin.automation.builder.trigger.after": "אחרי",
   "admin.automation.builder.trigger.leadTime": "זמן מקדים",
   "admin.automation.builder.trigger.warn": "התראה",
-  "admin.automation.builder.trigger.leadTimeHint": "כשיש כמה תהליכי עבודה פעילים על הטריגר הזה, הזמן המקדים הרחב ביותר קובע, כך שכולם מופעלים יחד בנקודה המוקדמת ביותר.",
+  "admin.automation.builder.trigger.leadTimeHint": "לכל תהליך עבודה זמן התראה משלו.",
   "admin.automation.builder.trigger.statusFilter": "סינון לפי קטגוריית סטטוס",
   "admin.automation.builder.trigger.anyStatusChange": "כל שינוי סטטוס",
   "admin.automation.builder.trigger.statusFilterHint": "מופעל רק כשהפנייה עוברת לקטגוריית הסטטוס הזו, ורק עבור פנייה עם שיחה מקושרת.",

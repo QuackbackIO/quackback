@@ -5322,7 +5322,7 @@
   "admin.automation.builder.trigger.after": "Na",
   "admin.automation.builder.trigger.leadTime": "Voorlooptijd",
   "admin.automation.builder.trigger.warn": "Waarschuwen",
-  "admin.automation.builder.trigger.leadTimeHint": "Met meerdere live workflows op deze trigger geldt de langste voorlooptijd, zodat ze allemaal samen op dat vroegste moment starten.",
+  "admin.automation.builder.trigger.leadTimeHint": "Elke workflow gebruikt zijn eigen voorlooptijd.",
   "admin.automation.builder.trigger.statusFilter": "Filter op statuscategorie",
   "admin.automation.builder.trigger.anyStatusChange": "Elke statuswijziging",
   "admin.automation.builder.trigger.statusFilterHint": "Start alleen wanneer het ticket deze statuscategorie ingaat. Alleen voor een ticket met een gekoppeld gesprek.",

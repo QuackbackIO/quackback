@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Po preteku",
   "admin.automation.builder.trigger.leadTime": "Čas vnaprej",
   "admin.automation.builder.trigger.warn": "Opozori",
-  "admin.automation.builder.trigger.leadTimeHint": "Če je na tem sprožilcu več aktivnih potekov dela, velja najdaljši čas vnaprej, tako da se vsi sprožijo hkrati ob tem najzgodnejšem trenutku.",
+  "admin.automation.builder.trigger.leadTimeHint": "Vsak potek dela uporablja svoj čas predhodnega opozorila.",
   "admin.automation.builder.trigger.statusFilter": "Filter kategorije stanja",
   "admin.automation.builder.trigger.anyStatusChange": "Katera koli sprememba stanja",
   "admin.automation.builder.trigger.statusFilterHint": "Sproži se samo, ko zahtevek preide v to kategorijo stanja, in samo za zahtevek s povezanim pogovorom.",

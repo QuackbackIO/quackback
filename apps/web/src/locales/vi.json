@@ -5236,7 +5236,7 @@
   "admin.automation.builder.trigger.after": "Sau",
   "admin.automation.builder.trigger.leadTime": "Thời gian báo trước",
   "admin.automation.builder.trigger.warn": "Cảnh báo",
-  "admin.automation.builder.trigger.leadTimeHint": "Khi có nhiều quy trình đang chạy dùng điều kiện kích hoạt này, thời gian báo trước dài nhất sẽ được áp dụng, nên tất cả cùng kích hoạt tại thời điểm sớm nhất đó.",
+  "admin.automation.builder.trigger.leadTimeHint": "Mỗi quy trình sử dụng thời gian báo trước riêng.",
   "admin.automation.builder.trigger.statusFilter": "Bộ lọc nhóm trạng thái",
   "admin.automation.builder.trigger.anyStatusChange": "Mọi thay đổi trạng thái",
   "admin.automation.builder.trigger.statusFilterHint": "Chỉ kích hoạt khi phiếu chuyển sang nhóm trạng thái này. Chỉ kích hoạt cho phiếu có cuộc trò chuyện được liên kết.",

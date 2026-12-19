@@ -5322,7 +5322,7 @@
   "admin.automation.builder.trigger.after": "Через",
   "admin.automation.builder.trigger.leadTime": "Упреждение",
   "admin.automation.builder.trigger.warn": "Предупредить за",
-  "admin.automation.builder.trigger.leadTimeHint": "Если на этом триггере несколько активных процессов, действует самое долгое упреждение, и все они срабатывают вместе в этот самый ранний момент.",
+  "admin.automation.builder.trigger.leadTimeHint": "Для каждого рабочего процесса действует своё время упреждения.",
   "admin.automation.builder.trigger.statusFilter": "Фильтр по категории статуса",
   "admin.automation.builder.trigger.anyStatusChange": "Любая смена статуса",
   "admin.automation.builder.trigger.statusFilterHint": "Срабатывает, только когда тикет переходит в эту категорию статусов. Только для тикета со связанным разговором.",

@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Μετά από",
   "admin.automation.builder.trigger.leadTime": "Χρόνος προειδοποίησης",
   "admin.automation.builder.trigger.warn": "Προειδοποίηση",
-  "admin.automation.builder.trigger.leadTimeHint": "Όταν πολλές ενεργές ροές εργασιών χρησιμοποιούν αυτό το έναυσμα, ισχύει ο μεγαλύτερος χρόνος προειδοποίησης, ώστε να ενεργοποιούνται όλες μαζί στο νωρίτερο σημείο.",
+  "admin.automation.builder.trigger.leadTimeHint": "Κάθε ροή εργασιών χρησιμοποιεί τον δικό της χρόνο προειδοποίησης.",
   "admin.automation.builder.trigger.statusFilter": "Φίλτρο κατηγορίας κατάστασης",
   "admin.automation.builder.trigger.anyStatusChange": "Οποιαδήποτε αλλαγή κατάστασης",
   "admin.automation.builder.trigger.statusFilterHint": "Ενεργοποιείται μόνο όταν το αίτημα περνά σε αυτή την κατηγορία κατάστασης. Ενεργοποιείται μόνο για αίτημα με συνδεδεμένη συνομιλία.",

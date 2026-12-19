@@ -304,6 +304,7 @@ describe('TriggerEditor — timer-driven trigger thresholds', () => {
     expect(screen.queryByText('Silence threshold')).not.toBeInTheDocument()
     const leadInput = screen.getByText('Lead time').parentElement!.querySelector('input')
     expect(leadInput).toHaveValue(15)
+    expect(screen.getByText('Each workflow uses its own lead time.')).toBeInTheDocument()
   })
 
   it('shows neither control for sla.breached (no configurable threshold)', () => {

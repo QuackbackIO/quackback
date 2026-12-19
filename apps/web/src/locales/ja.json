@@ -5236,7 +5236,7 @@
   "admin.automation.builder.trigger.after": "経過時間",
   "admin.automation.builder.trigger.leadTime": "事前通知時間",
   "admin.automation.builder.trigger.warn": "警告",
-  "admin.automation.builder.trigger.leadTimeHint": "このトリガーに公開中のワークフローが複数ある場合は、最も長い事前通知時間が適用され、すべてがその最も早い時点で一斉に実行されます。",
+  "admin.automation.builder.trigger.leadTimeHint": "ワークフローごとに個別の事前通知時間が適用されます。",
   "admin.automation.builder.trigger.statusFilter": "ステータスカテゴリーのフィルター",
   "admin.automation.builder.trigger.anyStatusChange": "すべてのステータス変更",
   "admin.automation.builder.trigger.statusFilterHint": "チケットがこのステータスカテゴリーに入ったときのみ実行されます。会話にリンクされたチケットでのみ実行されます。",

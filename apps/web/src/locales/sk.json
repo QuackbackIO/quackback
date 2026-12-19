@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Po",
   "admin.automation.builder.trigger.leadTime": "Predstih",
   "admin.automation.builder.trigger.warn": "Upozorniť",
-  "admin.automation.builder.trigger.leadTimeHint": "Ak je na tomto spúšťači viac aktívnych pracovných postupov, rozhoduje najdlhší predstih, takže sa všetky spustia spoločne v tom najskoršom okamihu.",
+  "admin.automation.builder.trigger.leadTimeHint": "Každý pracovný postup používa vlastný predstih.",
   "admin.automation.builder.trigger.statusFilter": "Filter kategórie stavu",
   "admin.automation.builder.trigger.anyStatusChange": "Akákoľvek zmena stavu",
   "admin.automation.builder.trigger.statusFilterHint": "Spustí sa iba vtedy, keď tiket prejde do tejto kategórie stavu, a iba pre tiket s prepojenou konverzáciou.",

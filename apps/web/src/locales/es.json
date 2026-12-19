@@ -5322,7 +5322,7 @@
   "admin.automation.builder.trigger.after": "Tras",
   "admin.automation.builder.trigger.leadTime": "Antelación",
   "admin.automation.builder.trigger.warn": "Avisar",
-  "admin.automation.builder.trigger.leadTimeHint": "Con varios flujos de trabajo activos en este disparador, manda la mayor antelación, así que todos se ejecutan juntos en ese momento más temprano.",
+  "admin.automation.builder.trigger.leadTimeHint": "Cada flujo de trabajo usa su propio tiempo de antelación.",
   "admin.automation.builder.trigger.statusFilter": "Filtro de categoría de estado",
   "admin.automation.builder.trigger.anyStatusChange": "Cualquier cambio de estado",
   "admin.automation.builder.trigger.statusFilterHint": "Solo se ejecuta cuando el ticket entra en esta categoría de estado. Solo para un ticket con una conversación vinculada.",

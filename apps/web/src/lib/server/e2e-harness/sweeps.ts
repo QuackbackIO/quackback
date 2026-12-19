@@ -55,7 +55,11 @@ const SWEEPS: Record<string, SweepEntry> = {
     run: async (at) => {
       const { runWorkflowSweepAt } =
         await import('@/lib/server/domains/workflows/workflow-sweep-queue')
-      return { silence: await runWorkflowSweepAt(at) }
+      const silence = await runWorkflowSweepAt(at)
+      // One public warning can leave private timers for shorter leads.
+      // Advance their queue clock as we do for workflow waits.
+      await promoteDueJobs('workflow-sla-warning', at)
+      return { silence }
     },
   },
   'workflow-wait': {

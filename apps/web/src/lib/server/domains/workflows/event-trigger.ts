@@ -239,20 +239,14 @@ export function eventToWorkflowTrigger(
     }
     case 'sla.approaching_breach':
     case 'sla.breached': {
-      // Synthetic, timer-driven (the SLA domain's deadline scan, see
-      // sla.service.ts) — same automated-actor opt-out rationale as the
-      // unresponsive pair above. Unlike that pair, THIS trigger type DOES
-      // dispatch through the normal multi-workflow fan-out below: the SLA
-      // domain's fire-once dedupe is a CAS-guarded marker on `sla_applied`
-      // scoped per (conversation, clock), not per workflow, so there is no
-      // single target workflow to route to (see sla.service.ts's
-      // sweepApproachingSlaBreaches doc for the trade-off this implies).
-      // subjectPrincipalId is null: SLA frequency caps aren't per-person.
+      // The first warning also schedules any later workflow windows.
+      // Both SLA event types are service-authored and keyed to a clock.
       return {
         triggerType: event.type,
         conversationId: event.data.conversationId as ConversationId,
         actorType,
         allowServiceActor: true,
+        ...(event.type === 'sla.approaching_breach' ? { slaWarning: event } : {}),
         subjectPrincipalId: null,
         message: null,
       }

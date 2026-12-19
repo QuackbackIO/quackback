@@ -33,6 +33,8 @@ import {
   ownersAtStart,
   type AssignmentTurn,
 } from './workflow-assignment'
+import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
+import { dueWarnings } from './workflow-sla-warning'
 import type { DispatchProgress } from './workflow-dispatch-progress'
 import type { ConversationId, PrincipalId, WorkflowId } from '@quackback/ids'
 import type { PrincipalType } from '@/lib/server/policy/types'
@@ -182,6 +184,7 @@ export interface WorkflowTrigger {
    * warnings outside the per-person limit.
    */
   subjectPrincipalId?: PrincipalId | null
+  slaWarning?: SlaApproachingBreachEvent
   /** The triggering message (body + sender), if the trigger carried one. */
   message?: { body: string; senderType?: 'visitor' | 'agent' } | null
   /**
@@ -257,8 +260,8 @@ export async function dispatchWorkflowTrigger(
     : await listLiveWorkflowsForTrigger(trigger.triggerType)
   const live = opts?.releasedEmail ? candidates.filter(safeOnEmailRelease) : candidates
   const progress = opts?.progress
-  const pending = progress?.pending(live) ?? live
-  if (pending.length === 0) return
+  const remaining = progress?.pending(live) ?? live
+  if (remaining.length === 0) return
   // Paused after the plan limits grace: live workflows keep their status and
   // start again on upgrade. Asked only once a live workflow would run.
   if (await isFeaturePaused('workflows')) {
@@ -269,6 +272,10 @@ export async function dispatchWorkflowTrigger(
     return
   }
 
+  const pending = trigger.slaWarning
+    ? await dueWarnings(trigger.slaWarning, remaining, progress)
+    : remaining
+  if (!pending.length) return
   const customerFacing = pending.filter((w) => w.class === 'customer_facing')
 
   // Resolve the snapshot once (every condition reads the same instant) and, only
@@ -339,6 +346,7 @@ export async function dispatchWorkflowTrigger(
       ...(trigger.triggerType === 'conversation.created' ? { fromConversationCreated: true } : {}),
       ...(trigger.triggerType === 'assistant.handed_off' ? { fromAssistantHandoff: true } : {}),
       subjectPrincipalId: subject,
+      ...(trigger.slaWarning ? { slaWarning: trigger.slaWarning } : {}),
       ...(opts?.silenceSinceAt !== undefined ? { silenceSinceAt: opts.silenceSinceAt } : {}),
       progress,
       plan: background.get(wf),

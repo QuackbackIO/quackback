@@ -5322,7 +5322,7 @@
   "admin.automation.builder.trigger.after": "在",
   "admin.automation.builder.trigger.leadTime": "提前量",
   "admin.automation.builder.trigger.warn": "提前",
-  "admin.automation.builder.trigger.leadTimeHint": "当此触发器上有多个已上线的工作流时，以最长的提前量为准，它们会在那个最早的时间点一起触发。",
+  "admin.automation.builder.trigger.leadTimeHint": "每个工作流都使用各自设置的提前量。",
   "admin.automation.builder.trigger.statusFilter": "状态类别筛选",
   "admin.automation.builder.trigger.anyStatusChange": "任意状态变化",
   "admin.automation.builder.trigger.statusFilterHint": "仅在工单进入此状态类别时触发。仅适用于关联了会话的工单。",

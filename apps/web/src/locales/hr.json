@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Nakon",
   "admin.automation.builder.trigger.leadTime": "Vrijeme upozorenja",
   "admin.automation.builder.trigger.warn": "Upozori",
-  "admin.automation.builder.trigger.leadTimeHint": "Ako je na ovom okidaču aktivno više tijekova rada, vrijedi najdulje vrijeme upozorenja, pa se svi pokreću zajedno u tom najranijem trenutku.",
+  "admin.automation.builder.trigger.leadTimeHint": "Svaki tijek rada koristi vlastito vrijeme upozorenja.",
   "admin.automation.builder.trigger.statusFilter": "Filtar kategorije statusa",
   "admin.automation.builder.trigger.anyStatusChange": "Bilo koja promjena statusa",
   "admin.automation.builder.trigger.statusFilterHint": "Pokreće se samo kad zahtjev prijeđe u ovu kategoriju statusa. Pokreće se samo za zahtjev s povezanim razgovorom.",

@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Pärast",
   "admin.automation.builder.trigger.leadTime": "Etteaeg",
   "admin.automation.builder.trigger.warn": "Hoiata",
-  "admin.automation.builder.trigger.leadTimeHint": "Kui sellel käivitajal on mitu aktiivset töövoogu, kehtib pikim etteaeg, nii et kõik käivituvad koos sellel kõige varasemal hetkel.",
+  "admin.automation.builder.trigger.leadTimeHint": "Iga töövoog kasutab oma etteaega.",
   "admin.automation.builder.trigger.statusFilter": "Olekukategooria filter",
   "admin.automation.builder.trigger.anyStatusChange": "Iga oleku muutus",
   "admin.automation.builder.trigger.statusFilterHint": "Käivitub ainult siis, kui pöördumine jõuab sellesse olekukategooriasse, ja ainult pöördumise puhul, millel on seotud vestlus.",

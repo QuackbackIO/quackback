@@ -23,7 +23,8 @@ import {
 } from '@/lib/server/jobs/__tests__/harness'
 import type { EventData } from '@/lib/server/events/types'
 
-vi.mock('@/lib/server/db', () => ({
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: new Proxy(
     {},
     {
@@ -63,6 +64,7 @@ import {
   runWorkflowDispatch,
   workflowDispatchDedupeKey,
 } from '../workflow-dispatch-queue'
+import { runWorkflowSlaWarning } from '../workflow-sla-warning-queue'
 import { claimJobs, completeJob, enqueueJob, type ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { concurrencyFor, findJobDefinition } from '@/lib/server/jobs/definitions'
 
@@ -211,6 +213,26 @@ describe('runWorkflowDispatch', () => {
       [job, 'route', event, expect.objectContaining({ previous: progress })],
     ])
     expect(dispatched).toEqual([event])
+  })
+
+  it('refuses a delayed warning with no group or mixed leads before dispatching', async () => {
+    dispatched.length = 0
+    const event = { type: 'sla.approaching_breach' }
+    for (const warningLeads of [undefined, {}, { first: 5, second: 30 }]) {
+      await expect(
+        runWorkflowSlaWarning({
+          ...bareJob(),
+          queue: 'workflow-sla-warning',
+          payload: {
+            event,
+            originalDueAt: new Date().toISOString(),
+            leadMinutes: 5,
+            progress: { warningLeads },
+          },
+        })
+      ).rejects.toThrow('Invalid workflow SLA warning')
+    }
+    expect(dispatched).toHaveLength(0)
   })
 
   it('dispatches the event the row carried', async () => {

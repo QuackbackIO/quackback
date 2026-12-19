@@ -5236,7 +5236,7 @@
   "admin.automation.builder.trigger.after": "کے بعد",
   "admin.automation.builder.trigger.leadTime": "پیشگی وقت",
   "admin.automation.builder.trigger.warn": "خبردار کریں",
-  "admin.automation.builder.trigger.leadTimeHint": "اگر اس ٹرگر پر کئی لائیو ورک فلوز ہوں تو سب سے زیادہ پیشگی وقت لاگو ہوتا ہے، اس لیے سب اسی ابتدائی لمحے پر ایک ساتھ چلتے ہیں۔",
+  "admin.automation.builder.trigger.leadTimeHint": "ہر ورک فلو پیشگی اطلاع کے لیے اپنا مقررہ وقت استعمال کرتا ہے۔",
   "admin.automation.builder.trigger.statusFilter": "اسٹیٹس زمرے کا فلٹر",
   "admin.automation.builder.trigger.anyStatusChange": "اسٹیٹس میں کوئی بھی تبدیلی",
   "admin.automation.builder.trigger.statusFilterHint": "صرف تب چلتا ہے جب ٹکٹ اس اسٹیٹس زمرے میں داخل ہو۔ صرف اس ٹکٹ کے لیے چلتا ہے جس سے کوئی گفتگو لنک ہو۔",

@@ -38,6 +38,8 @@ import { runWithAuditAttribution, workflowAttribution } from '@/lib/server/audit
 import { isUniqueViolation } from '@/lib/server/utils'
 import { routesIncomingEmail } from './email-routing'
 import { mayStart, supersededDuringPause } from './workflow-pause'
+import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
+import { slaWarningSkipReason } from '@/lib/server/domains/sla/sla-warning-clock'
 import { silenceSkipReason } from './workflow-silence'
 import { captureMessageFacts, pinnedRunValues, withMessageFacts } from './workflow-values'
 import { applyAction, type ResolvedBlockDeps } from './action.executor'
@@ -182,6 +184,7 @@ export interface RunWorkflowOptions {
   fromConversationCreated?: boolean
   fromAssistantHandoff?: boolean
   silenceSinceAt?: string
+  slaWarning?: SlaApproachingBreachEvent
   progress?: DispatchProgress
   assignment?: AssignmentTurn
   /** A background plan prepared from this workflow and the same context. */
@@ -271,6 +274,13 @@ export async function runWorkflow(
         if (reason) {
           await opts.progress?.skipTarget(tx, workflow.id, reason)
           log.info({ workflowId: workflow.id, reason }, 'Skipped silence trigger')
+          return null
+        }
+      }
+      if (opts.slaWarning) {
+        const reason = await slaWarningSkipReason(tx, opts.slaWarning)
+        if (reason) {
+          await opts.progress?.skipWarning(tx, workflow.id, reason)
           return null
         }
       }

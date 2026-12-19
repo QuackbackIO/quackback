@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Po",
   "admin.automation.builder.trigger.leadTime": "Předstih",
   "admin.automation.builder.trigger.warn": "Upozornit",
-  "admin.automation.builder.trigger.leadTimeHint": "Pokud je na tomto spouštěči více aktivních workflow, platí nejdelší předstih a všechna se spustí společně v tom nejdřívějším okamžiku.",
+  "admin.automation.builder.trigger.leadTimeHint": "Každý workflow používá vlastní předstih.",
   "admin.automation.builder.trigger.statusFilter": "Filtr kategorie stavu",
   "admin.automation.builder.trigger.anyStatusChange": "Jakákoli změna stavu",
   "admin.automation.builder.trigger.statusFilterHint": "Spustí se, jen když tiket přejde do této kategorie stavu. Spouští se jen pro tiket s propojenou konverzací.",

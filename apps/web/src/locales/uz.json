@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Oradan",
   "admin.automation.builder.trigger.leadTime": "Oldindan ogohlantirish vaqti",
   "admin.automation.builder.trigger.warn": "Ogohlantirish",
-  "admin.automation.builder.trigger.leadTimeHint": "Bu triggerda bir nechta faol ish jarayoni boʻlsa, eng uzun ogohlantirish vaqti amal qiladi va ularning hammasi oʻsha eng erta paytda birga ishga tushadi.",
+  "admin.automation.builder.trigger.leadTimeHint": "Har bir ish jarayoni o‘zining oldindan ogohlantirish vaqtidan foydalanadi.",
   "admin.automation.builder.trigger.statusFilter": "Holat turkumi filtri",
   "admin.automation.builder.trigger.anyStatusChange": "Har qanday holat oʻzgarishi",
   "admin.automation.builder.trigger.statusFilterHint": "Faqat murojaat shu holat turkumiga oʻtganda ishga tushadi. Faqat suhbatga bogʻlangan murojaat uchun ishlaydi.",

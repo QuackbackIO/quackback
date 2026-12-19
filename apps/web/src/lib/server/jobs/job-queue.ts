@@ -292,7 +292,11 @@ function workKeyForSignal(): string | null {
   return currentWorkspaceKey() ?? (isPooledTenancy() ? null : SINGLE_WORKSPACE_KEY)
 }
 
-function noteInsertedWork(executor: JobSqlExecutor | undefined, jobIds: readonly string[]): void {
+/** Signal when inserting or moving a job to an earlier wake time. */
+export function noteInsertedWork(
+  executor: JobSqlExecutor | undefined,
+  jobIds: readonly string[]
+): void {
   const key = workKeyForSignal()
   const committed = !executor
   if (jobIds.length === 0) {

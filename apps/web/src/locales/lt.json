@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Po",
   "admin.automation.builder.trigger.leadTime": "Išankstinis laikas",
   "admin.automation.builder.trigger.warn": "Įspėti",
-  "admin.automation.builder.trigger.leadTimeHint": "Jei šiam paleidikliui veikia kelios darbo eigos, galioja ilgiausias išankstinis laikas, todėl visos jos paleidžiamos kartu tuo ankstyviausiu momentu.",
+  "admin.automation.builder.trigger.leadTimeHint": "Kiekviena darbo eiga naudoja jai nustatytą išankstinio įspėjimo laiką.",
   "admin.automation.builder.trigger.statusFilter": "Būsenos kategorijos filtras",
   "admin.automation.builder.trigger.anyStatusChange": "Bet koks būsenos pakeitimas",
   "admin.automation.builder.trigger.statusFilterHint": "Suveikia tik tada, kai užklausa pereina į šią būsenos kategoriją. Suveikia tik užklausai, susietai su pokalbiu.",
