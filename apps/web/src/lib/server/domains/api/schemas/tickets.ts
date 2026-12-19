@@ -198,6 +198,47 @@ registerPath('/ticket-statuses', {
   },
 })
 
+// A workspace ticket type (GET /ticket-types discovery endpoint).
+const TicketTypeSchema = z.object({
+  id: TypeIdSchema.meta({ example: 'ticket_type_01h455vb4pex5vsknk084sn02q' }),
+  name: z.string().meta({ example: 'Bug report' }),
+  slug: z.string().meta({ example: 'bug_report' }),
+  category: z.enum(TICKET_TYPES).meta({
+    description: 'Ticket object type this registry type belongs to',
+    example: 'customer',
+  }),
+  icon: z.string().nullable().meta({ example: '🐛' }),
+  color: z.string().meta({ example: '#eab308' }),
+  position: z.number().meta({ description: 'Ordering within its category', example: 0 }),
+  isDefault: z.boolean().meta({
+    description: 'Whether this is the default type for its category',
+  }),
+})
+
+// Register GET /ticket-types (discovery for the opaque ticket-type ids)
+registerPath('/ticket-types', {
+  get: {
+    tags: ['Tickets'],
+    summary: 'List ticket types',
+    description:
+      "Returns the workspace's ticket types, archived ones excluded (ordered by category then position). Use these ids as ticketTypeId with POST /tickets and GET /tickets. Requires a team-role API key.",
+    responses: {
+      200: {
+        description: 'List of ticket types',
+        content: {
+          'application/json': {
+            schema: createItemResponseSchema(z.array(TicketTypeSchema), 'Ticket types'),
+          },
+        },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: UnauthorizedErrorSchema } },
+      },
+    },
+  },
+})
+
 // Register GET /tickets
 registerPath('/tickets', {
   get: {
@@ -216,7 +257,7 @@ registerPath('/tickets', {
         name: 'ticketTypeId',
         in: 'query',
         schema: { type: 'string' },
-        description: 'Filter by registry ticket-type ID (see the ticketType field on tickets)',
+        description: 'Filter by registry ticket-type ID (see GET /ticket-types)',
       },
       {
         name: 'statusCategory',

@@ -10,6 +10,7 @@ describe('writable tickets/conversations/moderation OpenAPI contract', () => {
     expect(paths['/tickets']).toHaveProperty('post')
     expect(paths['/tickets']).toHaveProperty('get')
     expect(paths['/ticket-statuses']).toHaveProperty('get')
+    expect(paths['/ticket-types']).toHaveProperty('get')
     for (const action of ['reply', 'note', 'status', 'assign', 'priority']) {
       expect(paths[`/tickets/{ticketId}/${action}`]).toHaveProperty('post')
     }
