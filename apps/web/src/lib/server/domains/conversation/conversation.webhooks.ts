@@ -1,7 +1,7 @@
 /**
  * Conversation → webhook event bridge. Maps conversation/message rows to sanitized
- * event payloads on the shared event bus. Visitor sends record their outbox
- * rows with the message. Other producers still dispatch after commit.
+ * event payloads on the shared event bus. Visitor sends and the status control
+ * record their outbox rows with the change. Other producers still dispatch after commit.
  *
  * Conversation authors carry no userId (ConversationAuthorInput), so the EventActor is built
  * from actor.principalType rather than reusing buildEventActor (which keys on
@@ -255,17 +255,22 @@ export async function emitConversationStatusChanged(
   actor: Actor,
   conversation: Conversation,
   previousStatus: string,
-  workflowRunId?: string
+  workflowRunId?: string,
+  tx?: Transaction
 ): Promise<void> {
-  await safe('conversation.status_changed', () =>
+  const write = () =>
     dispatchConversationStatusChanged(
       toEventActor(actor),
       conversationRef(conversation),
       previousStatus,
       conversation.status,
-      workflowRunId
+      workflowRunId,
+      tx
     )
-  )
+  // A transactional producer must roll back on failure. Other status
+  // producers still dispatch after commit and use the best-effort path.
+  if (tx) return write()
+  await safe('conversation.status_changed', write)
 }
 
 export async function emitConversationAssigned(

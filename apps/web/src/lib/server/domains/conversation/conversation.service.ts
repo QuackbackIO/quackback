@@ -1328,25 +1328,32 @@ export async function setConversationStatus(
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
-  const existing = await loadConversationForWrite(conversationId, actor, opts)
-  const previous = existing.status
-  const now = new Date()
-  const [updated] = await db
-    .update(conversations)
-    // Stamp resolvedAt on close, clear it on any reopen. Setting status through
-    // this plain control always clears the snooze timer — a timed snooze goes
-    // through snoozeConversation; 'snoozed' here means "until the customer replies".
-    .set({
-      status,
-      snoozedUntil: null,
-      resolvedAt: resolvedAtForStatus(status, now),
-      updatedAt: now,
-      // Reopening (or snoozing) a thread in Spam takes it out of Spam, the
-      // same way Restore does. Closing it again leaves the marker alone.
-      ...(status !== 'closed' && existing.endReason === 'spam' ? SPAM_MARKER_CLEARED : {}),
-    })
-    .where(eq(conversations.id, conversationId))
-    .returning()
+  const { previous, updated } = await db.transaction(async (tx) => {
+    const existing = await loadConversationForWrite(conversationId, actor, opts, tx)
+    const previous = existing.status
+    const now = new Date()
+    const [updated] = await tx
+      .update(conversations)
+      // Stamp resolvedAt on close, clear it on any reopen. Setting status through
+      // this plain control always clears the snooze timer — a timed snooze goes
+      // through snoozeConversation; 'snoozed' here means "until the customer replies".
+      .set({
+        status,
+        snoozedUntil: null,
+        resolvedAt: resolvedAtForStatus(status, now),
+        updatedAt: now,
+        // Reopening (or snoozing) a thread in Spam takes it out of Spam, the
+        // same way Restore does. Closing it again leaves the marker alone.
+        ...(status !== 'closed' && existing.endReason === 'spam' ? SPAM_MARKER_CLEARED : {}),
+      })
+      .where(eq(conversations.id, conversationId))
+      .returning()
+    if (updated.status !== previous) {
+      // A confirmed close must stop waiting workflows even after a restart.
+      await emitConversationStatusChanged(actor, updated, previous, attribution?.workflowRunId, tx)
+    }
+    return { previous, updated }
+  })
   // Mark the lifecycle change in the transcript for both sides (author-less).
   const closeCopy = channelCloseSystemCopy(updated.channel)
   if (status !== previous) {
@@ -1368,9 +1375,6 @@ export async function setConversationStatus(
   }
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
-  if (updated.status !== previous) {
-    void emitConversationStatusChanged(actor, updated, previous, attribution?.workflowRunId)
-  }
   // AI attribute classification (AI-ATTRIBUTES-PARITY-SPEC.md Phase 1,
   // detectOnClose): the teammate-close moment, only for a REAL teammate
   // (principalType 'user') — never Quackback AI's own end_conversation tool or a
