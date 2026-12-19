@@ -8,6 +8,8 @@
  *   - sendVisitorMessage: the conversation owner posts (senderType 'visitor').
  *   - sendAgentMessage:    a team member replies (senderType 'agent').
  */
+import { loadReplyProfiles } from '../principals/principal-display'
+import { writeEventsToOutbox } from '@/lib/server/events/outbox-dispatch'
 import {
   db,
   eq,
@@ -974,7 +976,9 @@ export async function sendAgentMessage(
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
   // A conversation the actor cannot see is NotFound before anything is
   // written, so the reply neither lands nor claims it.
-  if (!opts?.systemCascade) await assertConversationVisible(conversationId, actor)
+  const visible = opts?.systemCascade
+    ? null
+    : await assertConversationVisible(conversationId, actor)
 
   // Every caller with a receipt has already read it (before translating, or
   // on the ticket side), so a retry that gets here is an overlapping send: the
@@ -1001,6 +1005,14 @@ export async function sendAgentMessage(
     attachments.length > 0 || !!fallbackLabel
   )
 
+  // Read the sender, visitor and current assignee together. The transaction
+  // still decides ownership from the conversation it actually writes.
+  const profiles = await loadReplyProfiles([
+    agent.principalId,
+    visible?.visitorPrincipalId,
+    visible?.assignedAgentPrincipalId,
+  ])
+  const authored = await resolveAuthorAudiences(agent, profiles.audiences)
   const sendTx = db.transaction(async (tx) => {
     const [existing] = await tx
       .select()
@@ -1075,12 +1087,30 @@ export async function sendAgentMessage(
       .where(eq(conversations.id, conversationId))
       .returning()
 
-    return {
-      message,
-      conversation: updated,
-      previousAgentPrincipalId: existing.assignedAgentPrincipalId,
-      claimed: currentOwner === null && owner !== existing.assignedAgentPrincipalId,
-    }
+    // A retry with the same receipt returns the saved reply without running
+    // this send again. Both events must be durable when that receipt appears.
+    const claimed = currentOwner === null && owner !== existing.assignedAgentPrincipalId
+    await writeEventsToOutbox(tx, async (collect) => {
+      await emitMessageCreated(
+        actor,
+        withShownName(agent, authored.publicAuthor),
+        message,
+        updated,
+        false,
+        collect
+      )
+      if (claimed) {
+        // Claiming the reply leaves the team unchanged.
+        await emitConversationAssigned(
+          actor,
+          updated,
+          existing.assignedAgentPrincipalId,
+          updated.assignedTeamId ?? null,
+          collect
+        )
+      }
+    })
+    return { message, conversation: updated, claimed }
   })
   const txResult = await sendTx.catch(async (error: unknown) => {
     if (!receiptKey || !(error instanceof ReplyAlreadySentError)) throw error
@@ -1092,14 +1122,21 @@ export async function sendAgentMessage(
     return sent
   }
 
-  const authored = await resolveAuthorAudiences(agent)
   // Inbox sees the account name. The visitor channel keeps the public name,
   // even though both are plain message DTOs (translatedFrom stays off this
   // event — see the message_updated broadcast below).
   const messageDTO = toMessageDTO(txResult.message, authored.supportAuthor)
   // Agent-side DTO so the inbox keeps agent-only fields; publishConversationUpdate
   // strips them from the visitor's copy.
-  const conversationDTO = await conversationToDTO(txResult.conversation, 'agent')
+  // A transfer can change the participants while a reply is being prepared.
+  // Fall back to fresh lookups when the committed row names someone else.
+  const { visitorPrincipalId, assignedAgentPrincipalId } = txResult.conversation
+  const participants =
+    profiles.audiences.has(visitorPrincipalId) &&
+    (!assignedAgentPrincipalId || profiles.audiences.has(assignedAgentPrincipalId))
+      ? profiles
+      : undefined
+  const conversationDTO = await conversationToDTO(txResult.conversation, 'agent', participants)
 
   // A reply that claims an unassigned conversation takes it out of the
   // Unassigned queue, so the update names it as it was: every other scoped
@@ -1110,7 +1147,8 @@ export async function sendAgentMessage(
     conversationDTO,
     claimed
       ? conversationScopeOf({ ...txResult.conversation, assignedAgentPrincipalId: null })
-      : undefined
+      : undefined,
+    participants?.audiences
   )
   publishConversationMessage(
     txResult.conversation.id,
@@ -1159,15 +1197,6 @@ export async function sendAgentMessage(
       attachments,
     })
 
-  // isFirstMessage only matters for a VISITOR message — this is an agent
-  // reply, so false. The event carries the name the customer saw.
-  void emitMessageCreated(
-    actor,
-    withShownName(agent, authored.publicAuthor),
-    txResult.message,
-    txResult.conversation,
-    false
-  )
   // A reply on a conversation paired with a customer ticket is a reply on that
   // ticket, whichever view it was typed in: the replier watches the ticket,
   // the ticket counts as updated, and ticket.replied gives its watchers their
@@ -1184,18 +1213,6 @@ export async function sendAgentMessage(
         )
       )
   }
-  if (txResult.claimed) {
-    void emitConversationAssigned(
-      actor,
-      txResult.conversation,
-      txResult.previousAgentPrincipalId,
-      // The team is never touched by an agent claiming a reply — "previous"
-      // is just the still-current value, so the team side of the event
-      // reports no change.
-      txResult.conversation.assignedTeamId ?? null
-    )
-  }
-
   // A teammate's own reply to their test customer finishes the launch plan's
   // support try-out. Never the AI agent, an API key or a shared card.
   if (actor.principalType === 'user' && !opts?.card) {

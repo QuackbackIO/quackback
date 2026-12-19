@@ -397,7 +397,7 @@ export interface QueueClaimSpec {
  */
 export async function enqueueJobs(
   inputs: readonly EnqueueJobInput[],
-  opts?: { executor?: JobSqlExecutor }
+  opts?: { executor?: JobSqlExecutor; transactionTime?: boolean }
 ): Promise<{ inserted: number; insertedDedupeKeys: string[] }> {
   if (inputs.length === 0) return { inserted: 0, insertedDedupeKeys: [] }
 
@@ -411,7 +411,9 @@ export async function enqueueJobs(
       queue: input.queue,
       dedupe_key: input.dedupeKey ?? null,
       payload: input.payload ?? {},
-      run_at: (input.runAt ?? new Date()).toISOString(),
+      // Immediate outbox jobs use the transaction timestamp, like enqueueJob.
+      run_at:
+        input.runAt?.toISOString() ?? (opts?.transactionTime ? null : new Date().toISOString()),
       max_attempts: maxAttempts,
     }
   })
@@ -419,7 +421,7 @@ export async function enqueueJobs(
   const executor = opts?.executor ?? db
   const result = await executor.execute(sql`
     INSERT INTO job_queue (job_id, queue, dedupe_key, workspace_key, payload, run_at, max_attempts)
-    SELECT x.job_id, x.queue, x.dedupe_key, ${currentWorkspaceKey()}, x.payload, x.run_at, x.max_attempts
+    SELECT x.job_id, x.queue, x.dedupe_key, ${currentWorkspaceKey()}, x.payload, COALESCE(x.run_at, now()), x.max_attempts
     FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS x(
       job_id text, queue text, dedupe_key text, payload jsonb,
       run_at timestamptz, max_attempts int

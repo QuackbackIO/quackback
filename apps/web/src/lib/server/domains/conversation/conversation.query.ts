@@ -96,6 +96,7 @@ import type { SQL } from 'drizzle-orm'
 import {
   loadAuthors,
   loadAuthorsWithRemovedTeammates,
+  type loadReplyProfiles,
   loadAuthorAudiences,
   fallbackAuthor,
   type AuthorAudiences,
@@ -172,12 +173,15 @@ export async function resolveAuthor(input: {
  * The caller's display name is not used: a session name can be the account
  * name, and that must not ride the visitor payload.
  */
-export async function resolveAuthorAudiences(input: {
-  principalId: PrincipalId
-  displayName?: string | null
-  avatarUrl?: string | null
-}): Promise<AuthorAudiences> {
-  const views = await loadAuthorAudiences([input.principalId])
+export async function resolveAuthorAudiences(
+  input: {
+    principalId: PrincipalId
+    displayName?: string | null
+    avatarUrl?: string | null
+  },
+  profiles?: ReadonlyMap<PrincipalId, AuthorAudiences>
+): Promise<AuthorAudiences> {
+  const views = profiles ?? (await loadAuthorAudiences([input.principalId]))
   const view = views.get(input.principalId)
   if (!view) {
     return {
@@ -639,28 +643,34 @@ async function unreadCountsFor(rows: Conversation[], side: MessageSenderType) {
   return new Map(counts.map((row) => [row.conversationId, row.c]))
 }
 
+type ReplyProfiles = Awaited<ReturnType<typeof loadReplyProfiles>>
+
 /** Build a single conversation DTO, including on the message-send path. */
 export async function conversationToDTO(
   conversation: Conversation,
-  side: MessageSenderType
+  side: MessageSenderType,
+  profiles?: ReplyProfiles
 ): Promise<ConversationDTO> {
-  const [dto] = await conversationsForOneVisitor([conversation], side)
+  const [dto] = await conversationsForOneVisitor([conversation], side, profiles)
   return dto
 }
 
 /** Both callers supply one visitor's rows in display order. */
 async function conversationsForOneVisitor(
   rows: Conversation[],
-  side: MessageSenderType
+  side: MessageSenderType,
+  profiles?: ReplyProfiles
 ): Promise<ConversationDTO[]> {
   if (rows.length === 0) return []
   const visitorId = rows[0].visitorPrincipalId
   const [{ authors, removedTeammates }, unread, tagMap, automaticLanguages] = await Promise.all([
-    loadAuthorsWithRemovedTeammates(
-      [visitorId, ...rows.map((row) => row.assignedAgentPrincipalId)],
-      // Visitors keep the public name (an API key shows as the support team).
-      side === 'agent' ? { preferAccountName: true } : { forCustomer: true }
-    ),
+    side === 'agent' && profiles
+      ? profiles
+      : loadAuthorsWithRemovedTeammates(
+          [visitorId, ...rows.map((row) => row.assignedAgentPrincipalId)],
+          // Visitors keep the public name (an API key shows as the support team).
+          side === 'agent' ? { preferAccountName: true } : { forCustomer: true }
+        ),
     unreadCountsFor(rows, side),
     side === 'agent'
       ? loadConversationTagsForConversations(rows.map((row) => row.id))

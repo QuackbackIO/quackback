@@ -47,6 +47,16 @@ vi.mock('@/lib/server/config', () => ({
   getBaseUrl: () => 'http://localhost:3000',
 }))
 
+// Reply authors are preloaded before the write. These translation tests stub
+// both DTOs below and never need a real principal or user table.
+vi.mock('../../principals/principal-display', () => ({
+  loadReplyProfiles: vi.fn(async () => ({
+    audiences: new Map(),
+    authors: new Map(),
+    removedTeammates: new Set(),
+  })),
+}))
+
 vi.mock('../conversation.query', () => ({
   conversationToDTO: vi.fn(async (c: { id: string; status: string }) => ({
     id: c.id,

@@ -6,6 +6,7 @@
  * Errors are caught and logged rather than propagated to the caller.
  */
 
+import type { CollectEvent } from '@/lib/server/events/outbox-dispatch'
 import type {
   BoardId,
   ChangelogId,
@@ -475,9 +476,10 @@ export async function dispatchConversationAssigned(
   assignedAgentPrincipalId: string | null,
   previousAgentPrincipalId: string | null,
   assignedTeamId: string | null,
-  previousTeamId: string | null
+  previousTeamId: string | null,
+  collect?: CollectEvent
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.assigned',
     data: {
@@ -487,7 +489,9 @@ export async function dispatchConversationAssigned(
       assignedTeamId,
       previousTeamId,
     },
-  })
+  }
+  if (collect) return collect(event)
+  await dispatchEvent(event)
 }
 
 export async function dispatchConversationPriorityChanged(
@@ -592,13 +596,16 @@ export async function dispatchMessageCreated(
   actor: EventActor,
   message: EventMessageData,
   conversation: EventConversationRef,
-  isFirstMessage: boolean
+  isFirstMessage: boolean,
+  collect?: CollectEvent
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'message.created',
     data: { message, conversation, isFirstMessage },
-  })
+  }
+  if (collect) return collect(event)
+  await dispatchEvent(event)
 }
 
 export async function dispatchMessageNoteCreated(
