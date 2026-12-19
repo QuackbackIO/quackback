@@ -23,7 +23,7 @@ export const workflowTriggerResolver: SinkResolver = {
     const { hasAnyLiveWorkflow } = await import('@/lib/server/domains/workflows/workflow.service')
     // Even if the last workflow is paused in the meantime, the job owns the fallback.
     const pending =
-      event.type === 'conversation.created' &&
+      (event.type === 'conversation.created' || event.type === 'assistant.handed_off') &&
       (event.payload as { routeAfterWorkflows?: boolean })?.routeAfterWorkflows
     if (!pending && !(await hasAnyLiveWorkflow())) return []
     return [{ type: 'workflow', target: {}, config: {} }]

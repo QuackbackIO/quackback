@@ -741,13 +741,21 @@ export async function dispatchTicketNoteAdded(
 export async function dispatchAssistantHandedOff(
   actor: EventActor,
   conversationId: string,
-  reason: string
+  reason: string,
+  routeAfterWorkflows = false
 ): Promise<void> {
-  await dispatchEvent({
-    ...eventEnvelope(actor),
-    type: 'assistant.handed_off',
-    data: { conversationId, reason },
-  })
+  await dispatchEvent(
+    {
+      ...eventEnvelope(actor),
+      type: 'assistant.handed_off',
+      data: {
+        conversationId,
+        reason,
+        ...(routeAfterWorkflows ? { routeAfterWorkflows: true as const } : {}),
+      },
+    },
+    { rethrow: routeAfterWorkflows }
+  )
 }
 
 export async function dispatchAssistantResolved(

@@ -11,8 +11,8 @@ import { useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
 import { INLINE_LINK } from '@/components/admin/settings/inline-link'
 
 /**
- * The rule the server enforces: the agent answers first, and a live
- * assistant.handed_off workflow owns routing on handoff. Permission-aware
+ * The rule the server enforces: the agent answers first, and live
+ * handoff rules get first choice before ordinary routing. Permission-aware
  * links so a workflows-only admin is not sent to Access denied.
  */
 export function WhoRepliesFirstCard() {

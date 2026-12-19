@@ -44,7 +44,7 @@ import type { ConversationId } from '@quackback/ids'
 import { enqueueJob, type ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
 import type { EventData } from '@/lib/server/events/types'
-import { routeUnassignedEmail } from '../conversation/conversation.service'
+import { routeAfterWorkflows } from '../conversation/conversation.service'
 import { dispatchWorkflowsForEvent } from './event-trigger'
 import { DispatchProgress } from './workflow-dispatch-progress'
 import { recoverJobRun } from './workflow-recovery'
@@ -90,6 +90,8 @@ export async function runWorkflowDispatch(job: ClaimedJob): Promise<void> {
   await dispatchWorkflowsForEvent(event, progress)
   await progress.finish()
   if (event.type === 'conversation.created' && event.data.routeAfterWorkflows) {
-    await routeUnassignedEmail(event.data.conversation.id as ConversationId)
+    await routeAfterWorkflows(event.data.conversation.id as ConversationId, 'email')
+  } else if (event.type === 'assistant.handed_off' && event.data.routeAfterWorkflows) {
+    await routeAfterWorkflows(event.data.conversationId as ConversationId, 'handoff')
   }
 }

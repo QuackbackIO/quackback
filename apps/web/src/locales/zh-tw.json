@@ -1201,7 +1201,7 @@
   "automation.workflows.description": "在對話之上自動處理分派、回覆與例行整理。",
   "automation.whoRepliesFirst.step1": "只要啟用，<b>AI 代理會全天候立即回答</b>。",
   "automation.whoRepliesFirst.step2": "<b>面向客戶的自動化流程</b>會針對同一則訊息執行；第一個符合的流程優先，{order}。",
-  "automation.whoRepliesFirst.step3": "當 AI 代理<b>轉交</b>且有啟用中的分派流程時，<b>由該流程決定指派對象</b>。",
+  "automation.whoRepliesFirst.step3": "AI 代理<b>轉交對話</b>時，工作流程可以將對話指派給成員或團隊。若未指派，<b>則套用一般分派規則</b>。",
   "automation.whoRepliesFirst.manageQuinn": "管理代理",
   "automation.whoRepliesFirst.officeHoursLink": "服務時間",
   "automation.workflows.new": "新增自動化流程",

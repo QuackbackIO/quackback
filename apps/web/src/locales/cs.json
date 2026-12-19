@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Automatizujte směrování, odpovědi a údržbu nad svými konverzacemi.",
   "automation.whoRepliesFirst.step1": "<b>AI agent odpovídá okamžitě</b>, kdykoli je zapnutý, nepřetržitě.",
   "automation.whoRepliesFirst.step2": "<b>Workflow pro zákazníky</b> běží na stejnou zprávu. Rozhoduje první shoda {order}.",
-  "automation.whoRepliesFirst.step3": "Když AI agent konverzaci <b>předá</b> a je aktivní workflow pro směrování, <b>o přiřazení rozhodne workflow</b>.",
+  "automation.whoRepliesFirst.step3": "Když AI agent <b>předá konverzaci</b>, workflow ji může přiřadit kolegovi nebo týmu. Jinak se <b>použije běžné směrování</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Spravovat agenta",
   "automation.whoRepliesFirst.officeHoursLink": "Provozní doba",
   "automation.workflows.new": "Nové workflow",

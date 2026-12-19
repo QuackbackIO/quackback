@@ -1201,7 +1201,7 @@
   "automation.workflows.description": "Автоматизуйте маршрутизацію, відповіді та рутинні дії у ваших розмовах.",
   "automation.whoRepliesFirst.step1": "<b>ШІ-агент відповідає миттєво</b>, коли його ввімкнено, цілодобово.",
   "automation.whoRepliesFirst.step2": "<b>Робочі процеси для клієнтів</b> виконуються на тому самому повідомленні; перемагає перший збіг, {order}.",
-  "automation.whoRepliesFirst.step3": "Коли ШІ-агент <b>передає розмову</b>, а робочий процес маршрутизації активний, <b>призначення визначає робочий процес</b>.",
+  "automation.whoRepliesFirst.step3": "Коли ШІ-агент <b>передає розмову</b>, робочий процес може призначити колегу або команду. Інакше <b>діють звичайні правила маршрутизації</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Керувати агентом",
   "automation.whoRepliesFirst.officeHoursLink": "Робочі години",
   "automation.workflows.new": "Новий робочий процес",

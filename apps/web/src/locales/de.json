@@ -1201,7 +1201,7 @@
   "automation.workflows.description": "Automatisiere Routing, Antworten und Aufräumarbeiten in deinen Unterhaltungen.",
   "automation.whoRepliesFirst.step1": "<b>Der KI-Agent antwortet sofort</b>, solange er aktiviert ist, rund um die Uhr.",
   "automation.whoRepliesFirst.step2": "<b>Kundenseitige Workflows</b> laufen auf derselben Nachricht; der erste Treffer gewinnt, {order}.",
-  "automation.whoRepliesFirst.step3": "Wenn der KI-Agent <b>übergibt</b> und ein Routing-Workflow aktiv ist, <b>entscheidet der Workflow über die Zuweisung</b>.",
+  "automation.whoRepliesFirst.step3": "Nach der <b>Übergabe durch den KI-Agenten</b> kann ein Workflow das Gespräch einem Teammitglied oder Team zuweisen. Andernfalls <b>gilt das übliche Routing</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Agent verwalten",
   "automation.whoRepliesFirst.officeHoursLink": "Geschäftszeiten",
   "automation.workflows.new": "Neuer Workflow",

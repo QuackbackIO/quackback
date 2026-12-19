@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Automatisera dirigering, svar och städning i dina konversationer.",
   "automation.whoRepliesFirst.step1": "<b>AI-agenten svarar direkt</b> när den är aktiverad, dygnet runt.",
   "automation.whoRepliesFirst.step2": "<b>Kundnära arbetsflöden</b> körs på samma meddelande. Den första träffen vinner, {order}.",
-  "automation.whoRepliesFirst.step3": "När AI-agenten <b>lämnar över</b> och ett dirigeringsarbetsflöde är aktivt <b>avgör arbetsflödet tilldelningen</b>.",
+  "automation.whoRepliesFirst.step3": "När AI-agenten <b>lämnar över samtalet</b> kan ett arbetsflöde tilldela det till en kollega eller ett team. Annars <b>gäller den vanliga dirigeringen</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Hantera agenten",
   "automation.whoRepliesFirst.officeHoursLink": "Öppettider",
   "automation.workflows.new": "Nytt arbetsflöde",

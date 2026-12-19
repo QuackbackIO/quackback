@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Endesha kiotomatiki uelekezaji, majibu na usafi wa mfumo juu ya mazungumzo yako.",
   "automation.whoRepliesFirst.step1": "<b>Wakala wa AI hujibu papo hapo</b> wakati wowote anapowezeshwa, saa zote.",
   "automation.whoRepliesFirst.step2": "<b>Mitiririko ya kazi inayowahusu wateja</b> huendeshwa kwenye ujumbe uleule; wa kwanza unaolingana ndio hushinda, {order}.",
-  "automation.whoRepliesFirst.step3": "Wakala wa AI <b>anapohamisha</b> na mtiririko wa kazi wa uelekezaji ukiwa hai, <b>mtiririko wa kazi huamua ukabidhi</b>.",
+  "automation.whoRepliesFirst.step3": "Wakala wa AI <b>anapohamisha mazungumzo</b>, mtiririko wa kazi unaweza kuyakabidhi kwa mwenzako au timu. Vinginevyo, <b>uelekezaji wa kawaida hutumika</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Simamia wakala",
   "automation.whoRepliesFirst.officeHoursLink": "Saa za kazi",
   "automation.workflows.new": "Mtiririko mpya wa kazi",

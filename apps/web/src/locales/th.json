@@ -1704,7 +1704,7 @@
   "automation.workflows.description": "จัดการเส้นทาง คำตอบ และงานดูแลการสนทนาโดยอัตโนมัติ",
   "automation.whoRepliesFirst.step1": "<b>เอเจนต์ AI ตอบทันที</b>ตลอดเวลาที่เปิดใช้ ทั้งวันทั้งคืน",
   "automation.whoRepliesFirst.step2": "<b>เวิร์กโฟลว์ที่โต้ตอบกับลูกค้า</b>ทำงานกับข้อความเดียวกัน โดยใช้รายการแรกที่ตรง {order}",
-  "automation.whoRepliesFirst.step3": "เมื่อเอเจนต์ AI <b>ส่งต่อ</b>และมีเวิร์กโฟลว์จัดเส้นทางทำงานอยู่ <b>เวิร์กโฟลว์จะเป็นผู้กำหนดการมอบหมาย</b>",
+  "automation.whoRepliesFirst.step3": "เมื่อเอเจนต์ AI <b>ส่งต่อการสนทนา</b> เวิร์กโฟลว์สามารถมอบหมายให้เพื่อนร่วมทีมหรือทีมได้ หากไม่มีการมอบหมาย <b>ระบบจะใช้การจัดเส้นทางตามปกติ</b>",
   "automation.whoRepliesFirst.manageQuinn": "จัดการเอเจนต์",
   "automation.whoRepliesFirst.officeHoursLink": "เวลาทำการ",
   "automation.workflows.new": "เวิร์กโฟลว์ใหม่",

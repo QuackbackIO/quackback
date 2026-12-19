@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Automatiseeri vestluste suunamine, vastused ja korrashoid.",
   "automation.whoRepliesFirst.step1": "<b>AI-agent vastab kohe</b>, kui see on sisse lülitatud, ööpäev läbi.",
   "automation.whoRepliesFirst.step2": "<b>Klientidele suunatud töövood</b> käivituvad sama sõnumi peale; esimene sobiv võidab, {order}.",
-  "automation.whoRepliesFirst.step3": "Kui AI-agent <b>annab vestluse üle</b> ja suunamise töövoog on aktiivne, <b>otsustab määramise töövoog</b>.",
+  "automation.whoRepliesFirst.step3": "Kui AI-agent <b>annab vestluse üle</b>, saab töövoog määrata selle kolleegile või tiimile. Muidu <b>kehtib tavapärane suunamine</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Halda agenti",
   "automation.whoRepliesFirst.officeHoursLink": "Tööaeg",
   "automation.workflows.new": "Uus töövoog",

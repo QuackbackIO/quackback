@@ -1194,7 +1194,7 @@
   "automation.workflows.description": "مسیریابی، پاسخ‌ها و نظم‌دهی گفت‌وگوهایتان را خودکار کنید.",
   "automation.whoRepliesFirst.step1": "<b>عامل هوش مصنوعی فوراً پاسخ می‌دهد</b>، هر زمان که فعال باشد، در تمام ساعات شبانه‌روز.",
   "automation.whoRepliesFirst.step2": "<b>گردش‌های کار رو به مشتری</b> روی همان پیام اجرا می‌شوند؛ اولین مورد منطبق برنده است، {order}.",
-  "automation.whoRepliesFirst.step3": "وقتی عامل هوش مصنوعی گفت‌وگو را <b>منتقل می‌کند</b> و یک گردش کار مسیریابی فعال است، <b>گردش کار درباره واگذاری تصمیم می‌گیرد</b>.",
+  "automation.whoRepliesFirst.step3": "وقتی عامل هوش مصنوعی <b>گفت‌وگو را منتقل می‌کند</b>، گردش کار می‌تواند آن را به یک همکار یا تیم واگذار کند. در غیر این صورت، <b>مسیریابی معمول اعمال می‌شود</b>.",
   "automation.whoRepliesFirst.manageQuinn": "مدیریت عامل",
   "automation.whoRepliesFirst.officeHoursLink": "ساعات کاری",
   "automation.workflows.new": "گردش کار جدید",

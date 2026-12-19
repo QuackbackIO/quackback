@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Otomatiskan perutean, balasan, dan pemeliharaan rutin untuk percakapan Anda.",
   "automation.whoRepliesFirst.step1": "<b>Agen AI langsung menjawab</b> setiap kali diaktifkan, sepanjang waktu.",
   "automation.whoRepliesFirst.step2": "<b>Alur kerja untuk pelanggan</b> berjalan pada pesan yang sama; yang pertama cocok yang dipakai, {order}.",
-  "automation.whoRepliesFirst.step3": "Saat agen AI <b>mengalihkan</b> dan alur kerja perutean sedang aktif, <b>alur kerja yang menentukan penugasan</b>.",
+  "automation.whoRepliesFirst.step3": "Setelah agen AI <b>mengalihkan percakapan</b>, alur kerja dapat menugaskannya kepada rekan atau tim. Jika tidak, <b>perutean biasa berlaku</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Kelola agen",
   "automation.whoRepliesFirst.officeHoursLink": "Jam operasional",
   "automation.workflows.new": "Alur kerja baru",

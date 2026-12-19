@@ -1201,7 +1201,7 @@
   "automation.workflows.description": "Automate routing, replies, and housekeeping on top of your conversations.",
   "automation.whoRepliesFirst.step1": "<b>The AI agent answers instantly</b> whenever it's enabled, around the clock.",
   "automation.whoRepliesFirst.step2": "<b>Customer-facing workflows</b> run on the same message; the first match wins, {order}.",
-  "automation.whoRepliesFirst.step3": "When the AI agent <b>hands off</b> and a routing workflow is live, <b>the workflow decides the assignment</b>.",
+  "automation.whoRepliesFirst.step3": "After an <b>AI handoff</b>, workflows can assign a teammate or team. Otherwise, <b>normal routing applies</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Manage the agent",
   "automation.whoRepliesFirst.officeHoursLink": "Office hours",
   "automation.workflows.new": "New workflow",

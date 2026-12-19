@@ -1194,7 +1194,7 @@
   "automation.workflows.description": "আপনার কথোপকথনে রাউটিং, উত্তর ও গোছগাছের কাজ স্বয়ংক্রিয় করুন।",
   "automation.whoRepliesFirst.step1": "চালু থাকলে <b>AI এজেন্ট সঙ্গে সঙ্গে উত্তর দেয়</b>, দিনরাত সবসময়।",
   "automation.whoRepliesFirst.step2": "<b>গ্রাহকমুখী ওয়ার্কফ্লো</b> একই বার্তায় চলে; {order} প্রথম যেটি মেলে, সেটিই কার্যকর হয়।",
-  "automation.whoRepliesFirst.step3": "AI এজেন্ট <b>হস্তান্তর করলে</b> এবং কোনো রাউটিং ওয়ার্কফ্লো চালু থাকলে <b>ওয়ার্কফ্লো অ্যাসাইনমেন্ট ঠিক করে</b>।",
+  "automation.whoRepliesFirst.step3": "AI এজেন্ট <b>কথোপকথন হস্তান্তর করলে</b> ওয়ার্কফ্লো তা কোনো সহকর্মী বা টিমকে দিতে পারে। তা না হলে <b>স্বাভাবিক রাউটিং প্রযোজ্য হয়</b>।",
   "automation.whoRepliesFirst.manageQuinn": "এজেন্ট পরিচালনা করুন",
   "automation.whoRepliesFirst.officeHoursLink": "অফিস সময়",
   "automation.workflows.new": "নতুন ওয়ার্কফ্লো",

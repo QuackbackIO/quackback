@@ -1194,7 +1194,7 @@
   "automation.workflows.description": "Tự động hóa việc định tuyến, trả lời và dọn dẹp cho các cuộc trò chuyện.",
   "automation.whoRepliesFirst.step1": "<b>Nhân viên AI trả lời ngay lập tức</b> bất cứ khi nào được bật, suốt ngày đêm.",
   "automation.whoRepliesFirst.step2": "<b>Quy trình hướng đến khách hàng</b> chạy trên cùng tin nhắn; quy trình khớp đầu tiên được áp dụng, {order}.",
-  "automation.whoRepliesFirst.step3": "Khi nhân viên AI <b>chuyển cho nhân viên</b> và có quy trình định tuyến đang chạy, <b>quy trình đó quyết định việc phân công</b>.",
+  "automation.whoRepliesFirst.step3": "Khi nhân viên AI <b>chuyển cuộc trò chuyện</b>, quy trình có thể phân công cho một đồng nghiệp hoặc nhóm. Nếu không, <b>quy tắc định tuyến thông thường sẽ áp dụng</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Quản lý nhân viên AI",
   "automation.whoRepliesFirst.officeHoursLink": "Giờ làm việc",
   "automation.workflows.new": "Quy trình mới",

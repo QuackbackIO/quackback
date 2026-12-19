@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Automatizirajte usmjeravanje, odgovore i održavanje razgovora.",
   "automation.whoRepliesFirst.step1": "<b>AI agent odgovara odmah</b> kad god je uključen, u bilo koje doba dana.",
   "automation.whoRepliesFirst.step2": "<b>Tijekovi rada za klijente</b> pokreću se na istoj poruci; prednost ima prvo podudaranje, {order}.",
-  "automation.whoRepliesFirst.step3": "Kad AI agent <b>preda razgovor</b>, a tijek rada za usmjeravanje je aktivan, <b>tijek rada odlučuje o dodjeli</b>.",
+  "automation.whoRepliesFirst.step3": "Kad AI agent <b>preda razgovor</b>, tijek rada može ga dodijeliti kolegi ili timu. U suprotnom se <b>primjenjuje uobičajeno usmjeravanje</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Upravljaj agentom",
   "automation.whoRepliesFirst.officeHoursLink": "Radno vrijeme",
   "automation.workflows.new": "Novi tijek rada",

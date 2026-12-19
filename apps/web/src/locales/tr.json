@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Konuşmalarınızda yönlendirmeyi, yanıtları ve düzenli bakım işlerini otomatikleştirin.",
   "automation.whoRepliesFirst.step1": "<b>Yapay zeka asistanı anında yanıt verir</b>, etkin olduğu sürece günün her saatinde.",
   "automation.whoRepliesFirst.step2": "<b>Müşteriye yönelik iş akışları</b> aynı mesaj üzerinde {order} çalışır ve ilk eşleşen kazanır.",
-  "automation.whoRepliesFirst.step3": "Yapay zeka asistanı konuşmayı <b>devrettiğinde</b> ve bir yönlendirme iş akışı yayındaysa <b>atamaya iş akışı karar verir</b>.",
+  "automation.whoRepliesFirst.step3": "Yapay zeka asistanı <b>konuşmayı devrettiğinde</b> bir iş akışı konuşmayı bir ekip üyesine veya ekibe atayabilir. Aksi takdirde <b>normal yönlendirme uygulanır</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Asistanı yönet",
   "automation.whoRepliesFirst.officeHoursLink": "Çalışma saatleri",
   "automation.workflows.new": "Yeni iş akışı",

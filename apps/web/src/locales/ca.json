@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Automatitza l’encaminament, les respostes i el manteniment de les converses.",
   "automation.whoRepliesFirst.step1": "<b>L’agent d’IA respon a l’instant</b> sempre que està activat, a qualsevol hora.",
   "automation.whoRepliesFirst.step2": "<b>Els fluxos de treball de cara al client</b> s’executen amb el mateix missatge; guanya la primera coincidència, {order}.",
-  "automation.whoRepliesFirst.step3": "Quan l’agent d’IA <b>transfereix la conversa</b> i hi ha un flux d’encaminament actiu, <b>el flux de treball decideix l’assignació</b>.",
+  "automation.whoRepliesFirst.step3": "Quan l’agent d’IA <b>transfereix la conversa</b>, un flux de treball la pot assignar a un company o a un equip. Si no, <b>s’aplica l’encaminament habitual</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Gestiona l’agent",
   "automation.whoRepliesFirst.officeHoursLink": "Horari d’atenció",
   "automation.workflows.new": "Flux de treball nou",

@@ -1201,7 +1201,7 @@
   "automation.workflows.description": "Автоматизируйте маршрутизацию, ответы и рутину поверх ваших диалогов.",
   "automation.whoRepliesFirst.step1": "<b>ИИ-агент отвечает мгновенно</b>, когда включён, круглосуточно.",
   "automation.whoRepliesFirst.step2": "<b>Клиентские рабочие процессы</b> запускаются на то же сообщение; срабатывает первый подходящий, {order}.",
-  "automation.whoRepliesFirst.step3": "Когда ИИ-агент <b>передаёт диалог</b> и действует процесс маршрутизации, <b>назначение определяет рабочий процесс</b>.",
+  "automation.whoRepliesFirst.step3": "Когда ИИ-агент <b>передаёт диалог</b>, рабочий процесс может назначить сотрудника или команду. Иначе <b>действуют обычные правила маршрутизации</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Настроить агента",
   "automation.whoRepliesFirst.officeHoursLink": "Рабочие часы",
   "automation.workflows.new": "Новый рабочий процесс",

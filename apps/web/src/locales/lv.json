@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Automatizējiet maršrutēšanu, atbildes un uzturēšanu savās sarunās.",
   "automation.whoRepliesFirst.step1": "<b>MI aģents atbild uzreiz</b>, kad vien tas ir ieslēgts, visu diennakti.",
   "automation.whoRepliesFirst.step2": "<b>Klientiem redzamās darbplūsmas</b> darbojas ar to pašu ziņu; uzvar pirmā atbilstošā, {order}.",
-  "automation.whoRepliesFirst.step3": "Kad MI aģents <b>nodod sarunu</b> un ir aktīva maršrutēšanas darbplūsma, <b>piešķiršanu nosaka darbplūsma</b>.",
+  "automation.whoRepliesFirst.step3": "Kad MI aģents <b>nodod sarunu</b>, darbplūsma var to piešķirt kolēģim vai komandai. Pretējā gadījumā <b>tiek izmantota ierastā maršrutēšana</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Pārvaldīt aģentu",
   "automation.whoRepliesFirst.officeHoursLink": "Darba laiks",
   "automation.workflows.new": "Jauna darbplūsma",

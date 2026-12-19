@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Suhbatlaringizda yoʻnaltirish, javoblar va tartibga solishni avtomatlashtiring.",
   "automation.whoRepliesFirst.step1": "Yoqilgan boʻlsa, <b>AI yordamchi kecha-kunduz darhol javob beradi</b>.",
   "automation.whoRepliesFirst.step2": "<b>Mijozlar uchun ish jarayonlari</b> oʻsha xabar uchun ishlaydi: {order} birinchi mos kelgani ustun keladi.",
-  "automation.whoRepliesFirst.step3": "AI yordamchi suhbatni <b>topshirganda</b> va yoʻnaltirish ish jarayoni faol boʻlsa, <b>kimga tayinlashni ish jarayoni hal qiladi</b>.",
+  "automation.whoRepliesFirst.step3": "AI yordamchi <b>suhbatni topshirganda</b>, ish jarayoni uni hamkasb yoki jamoaga biriktirishi mumkin. Aks holda, <b>odatdagi yoʻnaltirish qoidalari amal qiladi</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Yordamchini boshqarish",
   "automation.whoRepliesFirst.officeHoursLink": "Ish vaqti",
   "automation.workflows.new": "Yangi ish jarayoni",

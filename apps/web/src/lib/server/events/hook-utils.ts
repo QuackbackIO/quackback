@@ -14,7 +14,8 @@ export function webhookEventData(event: EventData) {
     const { workflowRunId: _internal, ...data } = event.data
     return data
   }
-  if (event.type !== 'conversation.created') return event.data
+  if (event.type !== 'conversation.created' && event.type !== 'assistant.handed_off')
+    return event.data
   const { routeAfterWorkflows: _internal, ...data } = event.data
   return data
 }

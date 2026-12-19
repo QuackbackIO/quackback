@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Automatiser routing, svar og oprydning oven på dine samtaler.",
   "automation.whoRepliesFirst.step1": "<b>AI-agenten svarer med det samme</b>, når den er slået til, døgnet rundt.",
   "automation.whoRepliesFirst.step2": "<b>Kundevendte workflows</b> kører på den samme besked; det første match vinder, {order}.",
-  "automation.whoRepliesFirst.step3": "Når AI-agenten <b>overdrager</b>, og et routing-workflow er aktivt, <b>afgør workflowet tildelingen</b>.",
+  "automation.whoRepliesFirst.step3": "Når AI-agenten <b>overdrager samtalen</b>, kan et workflow tildele den til en kollega eller et team. Ellers <b>gælder den normale routing</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Administrer agenten",
   "automation.whoRepliesFirst.officeHoursLink": "Åbningstider",
   "automation.workflows.new": "Nyt workflow",

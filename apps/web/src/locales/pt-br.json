@@ -1201,7 +1201,7 @@
   "automation.workflows.description": "Automatize roteamento, respostas e tarefas de manutenção sobre as suas conversas.",
   "automation.whoRepliesFirst.step1": "<b>O agente de IA responde na hora</b> sempre que estiver ativado, 24 horas por dia.",
   "automation.whoRepliesFirst.step2": "Os <b>workflows voltados a clientes</b> rodam sobre a mesma mensagem; vale o primeiro que corresponder, {order}.",
-  "automation.whoRepliesFirst.step3": "Quando o agente de IA <b>transfere</b> e há um workflow de roteamento ativo, <b>o workflow decide a atribuição</b>.",
+  "automation.whoRepliesFirst.step3": "Quando o agente de IA <b>transfere a conversa</b>, um workflow pode atribuí-la a um colega ou a uma equipe. Caso contrário, <b>vale o roteamento normal</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Gerenciar o agente",
   "automation.whoRepliesFirst.officeHoursLink": "Horário de atendimento",
   "automation.workflows.new": "Novo workflow",

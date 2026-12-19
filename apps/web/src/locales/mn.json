@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Харилцан яриануудынхаа чиглүүлэлт, хариулт, цэгцлэлтийг автоматжуулна.",
   "automation.whoRepliesFirst.step1": "Идэвхжүүлсэн үед <b>AI агент шууд хариулна</b>, цаг наргүй.",
   "automation.whoRepliesFirst.step2": "<b>Үйлчлүүлэгчид харагдах ажлын урсгалууд</b> мөн тэр зурвас дээр ажиллана. Эхэлж тохирсон нь хэрэгжинэ, {order}.",
-  "automation.whoRepliesFirst.step3": "AI агент <b>хүнд шилжүүлж</b>, чиглүүлэх ажлын урсгал идэвхтэй байвал <b>хуваарилалтыг ажлын урсгал шийднэ</b>.",
+  "automation.whoRepliesFirst.step3": "AI агент <b>харилцан яриаг шилжүүлэхэд</b> ажлын урсгал үүнийг ажилтан эсвэл багт хуваарилж болно. Үгүй бол <b>ердийн чиглүүлэлт үйлчилнэ</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Агентыг удирдах",
   "automation.whoRepliesFirst.officeHoursLink": "Ажлын цаг",
   "automation.workflows.new": "Шинэ ажлын урсгал",

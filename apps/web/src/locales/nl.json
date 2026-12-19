@@ -1201,7 +1201,7 @@
   "automation.workflows.description": "Automatiseer routering, antwoorden en onderhoudstaken rond je gesprekken.",
   "automation.whoRepliesFirst.step1": "<b>De AI-agent antwoordt meteen</b> als hij aanstaat, dag en nacht.",
   "automation.whoRepliesFirst.step2": "<b>Klantgerichte workflows</b> draaien op hetzelfde bericht; de eerste die van toepassing is wint, {order}.",
-  "automation.whoRepliesFirst.step3": "Als de AI-agent <b>het gesprek overdraagt</b> en er een routeringsworkflow live staat, <b>bepaalt de workflow de toewijzing</b>.",
+  "automation.whoRepliesFirst.step3": "Als de AI-agent <b>het gesprek overdraagt</b>, kan een workflow het toewijzen aan een collega of team. Anders <b>geldt de gebruikelijke routering</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Agent beheren",
   "automation.whoRepliesFirst.officeHoursLink": "Openingstijden",
   "automation.workflows.new": "Nieuwe workflow",

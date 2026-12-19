@@ -1201,7 +1201,7 @@
   "automation.workflows.description": "Automatiza el enrutamiento, las respuestas y las tareas de mantenimiento sobre tus conversaciones.",
   "automation.whoRepliesFirst.step1": "<b>El agente de IA responde al instante</b> siempre que está activado, a cualquier hora.",
   "automation.whoRepliesFirst.step2": "Los <b>flujos de trabajo de cara al cliente</b> se ejecutan sobre el mismo mensaje; gana la primera coincidencia, {order}.",
-  "automation.whoRepliesFirst.step3": "Cuando el agente de IA <b>traspasa</b> la conversación y hay un flujo de enrutamiento activo, <b>el flujo decide la asignación</b>.",
+  "automation.whoRepliesFirst.step3": "Cuando el agente de IA <b>transfiere la conversación</b>, un flujo de trabajo puede asignarla a un compañero o equipo. De lo contrario, <b>se aplica el enrutamiento habitual</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Gestionar el agente",
   "automation.whoRepliesFirst.officeHoursLink": "Horario de atención",
   "automation.workflows.new": "Nuevo flujo de trabajo",

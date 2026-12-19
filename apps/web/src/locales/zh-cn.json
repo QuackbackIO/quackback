@@ -1201,7 +1201,7 @@
   "automation.workflows.description": "在你的会话之上自动化分配、回复和日常整理。",
   "automation.whoRepliesFirst.step1": "只要启用，<b>AI 智能体会全天候即时回答</b>。",
   "automation.whoRepliesFirst.step2": "<b>面向客户的工作流</b>针对同一条消息运行，首个匹配的生效，{order}。",
-  "automation.whoRepliesFirst.step3": "当 AI 智能体<b>转人工</b>且有分配类工作流处于启用状态时，<b>由工作流决定分配</b>。",
+  "automation.whoRepliesFirst.step3": "AI 智能体<b>转人工</b>时，工作流可以将会话分配给成员或团队。若未分配，<b>则按常规规则路由</b>。",
   "automation.whoRepliesFirst.manageQuinn": "管理智能体",
   "automation.whoRepliesFirst.officeHoursLink": "办公时间",
   "automation.workflows.new": "新建工作流",
