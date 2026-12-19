@@ -279,6 +279,28 @@ describe.skipIf(!fixture.available)('workflowRunTimeline (real DB, rolled back)'
     expect(timeline[0]!.at).toEqual(new Date('2026-01-05T10:00:00Z'))
   })
 
+  it('keeps a prompt before its wait when both share a transaction timestamp', async () => {
+    const wf = await seedWorkflow()
+    const [run] = await testDb
+      .insert(workflowRuns)
+      .values({ workflowId: wf.id, state: 'waiting' })
+      .returning()
+    const event = { runId: run.id, workflowId: wf.id }
+    const sent = createId('workflow_run_event')
+    const waiting = createId('workflow_run_event')
+
+    // Reproduce a restore that preserves the event IDs but changes storage order.
+    await testDb.insert(workflowRunEvents).values([
+      { ...event, id: waiting, kind: 'waiting' },
+      { ...event, id: sent, kind: 'block_sent' },
+      { ...event, kind: 'started', at: new Date(0) },
+    ])
+
+    const timeline = await workflowRunTimeline(run.id)
+    expect(timeline[1]!.at).toEqual(timeline[2]!.at)
+    expect(timeline.map((entry) => entry.kind)).toEqual(['started', 'block_sent', 'waiting'])
+  })
+
   it('resolves the winning assignment by ID only on a conflicting timeline', async () => {
     const winner = await seedWorkflow()
     const wf = await seedWorkflow()
