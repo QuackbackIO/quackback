@@ -2908,6 +2908,7 @@ export async function appendAssistantReply(
   author: ConversationAuthorInput,
   opts: AppendAssistantReplyOpts
 ): Promise<ConversationMessageDTO | null> {
+  const isWorkflowBlock = Boolean(opts.metadata?.block)
   const txResult = await db.transaction(async (tx) => {
     const select = tx.select().from(conversations).where(eq(conversations.id, conversationId))
     const [existing] = opts.onlyIf ? await select.for('update') : await select.limit(1)
@@ -2950,6 +2951,20 @@ export async function appendAssistantReply(
       })
       .where(eq(conversations.id, conversationId))
       .returning()
+    // A recovered workflow skips committed blocks. Its message event must
+    // survive the same commit as the reply and any progress or input wait.
+    if (isWorkflowBlock) {
+      await writeEventsToOutbox(tx, (collect) =>
+        emitMessageCreated(
+          assistantActor(author.principalId),
+          author,
+          message,
+          updated,
+          false,
+          collect
+        )
+      )
+    }
     await opts.onInserted?.(tx, message.id)
     return { conversation: updated, message }
   })
@@ -2991,15 +3006,15 @@ export async function appendAssistantReply(
       conversationScopeOf(txResult.conversation)
     )
   }
-  // isFirstMessage only matters for a VISITOR message — this is Quackback AI's own
-  // reply, so false.
-  void emitMessageCreated(
-    assistantActor(author.principalId),
-    author,
-    txResult.message,
-    txResult.conversation,
-    false
-  )
+  if (!isWorkflowBlock) {
+    void emitMessageCreated(
+      assistantActor(author.principalId),
+      author,
+      txResult.message,
+      txResult.conversation,
+      false
+    )
+  }
   return messageDTO
 }
 

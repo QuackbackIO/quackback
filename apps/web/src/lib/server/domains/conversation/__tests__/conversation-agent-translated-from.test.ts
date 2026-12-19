@@ -241,8 +241,20 @@ describe('appendAssistantReply: a translated workflow message reaches an open in
   it('sends translatedFrom on an inbox-only message_updated event, never the shared one', async () => {
     await appendAssistantReply(conversationId, 'Bonjour', bot, {
       waiting: false,
-      metadata: { translatedFrom },
+      metadata: {
+        block: { v: 1, kind: 'message', nodeId: 'welcome', runId: 'run_1', waiting: false },
+        translatedFrom,
+      },
     })
+    expect(emit.emitMessageCreated).toHaveBeenCalledTimes(1)
+    expect(emit.emitMessageCreated).toHaveBeenCalledWith(
+      expect.anything(),
+      bot,
+      expect.objectContaining({ content: 'Bonjour' }),
+      expect.objectContaining({ id: conversationId }),
+      false,
+      expect.any(Function)
+    )
 
     const [, shared] = publishConversationMessage.mock.calls[0] as [
       unknown,
@@ -260,8 +272,37 @@ describe('appendAssistantReply: a translated workflow message reaches an open in
     expect(inboxEvent.message.translatedFrom).toEqual(translatedFrom)
   })
 
+  it('does not advance or broadcast a workflow reply when its event fails', async () => {
+    const checkpoint = vi.fn()
+    const failure = new Error('Could not save message event')
+    emit.emitMessageCreated.mockRejectedValueOnce(failure)
+    await expect(
+      appendAssistantReply(conversationId, 'Bonjour', bot, {
+        waiting: false,
+        metadata: {
+          block: { v: 1, kind: 'message', nodeId: 'welcome', runId: 'run_1', waiting: false },
+          translatedFrom,
+        },
+        onInserted: checkpoint,
+      })
+    ).rejects.toBe(failure)
+
+    expect(checkpoint).not.toHaveBeenCalled()
+    expect(publishConversationMessage).not.toHaveBeenCalled()
+    expect(publishConversationUpdate).not.toHaveBeenCalled()
+    expect(publishAgentConversationEvent).not.toHaveBeenCalled()
+  })
+
   it('sends no extra event for a message that was not translated', async () => {
     await appendAssistantReply(conversationId, 'Hi', bot, { waiting: false })
+    expect(emit.emitMessageCreated).toHaveBeenCalledTimes(1)
+    expect(emit.emitMessageCreated).toHaveBeenCalledWith(
+      expect.anything(),
+      bot,
+      expect.objectContaining({ content: 'Hi' }),
+      expect.objectContaining({ id: conversationId }),
+      false
+    )
     expect(publishAgentConversationEvent).not.toHaveBeenCalled()
   })
 })
