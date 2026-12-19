@@ -176,18 +176,10 @@ export interface WorkflowTrigger {
    *  produce, which would reopen the loop the gate exists to stop. */
   allowServiceActor?: boolean
   /**
-   * The person the run acts on, for per-person frequency caps. Two distinct
-   * "no value" states, NOT interchangeable:
-   *  - explicit `null` — the mapping knows there is definitively no cap
-   *    subject for this firing (a teammate-authored message, an SLA timer —
-   *    SLA caps aren't per-person) and means it: never derive one.
-   *  - omitted (`undefined`) — the mapping's own event payload doesn't carry
-   *    the answer (the two unresponsive timer triggers: their payload is
-   *    conversationId/workflowId/silenceMinutes/sinceAt, never the visitor's
-   *    principal id), so dispatchWorkflowTrigger derives it itself from the
-   *    resolved ctx.conversation.visitorPrincipalId once context is
-   *    available — the conversation's visitor IS the subject for these ("this
-   *    customer has gone quiet" is inherently per-person).
+   * Subject for per-person limits. Omit to use the conversation's
+   * customer for changes, ratings, linked tickets and silence timers.
+   * Explicit null leaves events such as teammate messages and SLA
+   * warnings outside the per-person limit.
    */
   subjectPrincipalId?: PrincipalId | null
   /** The triggering message (body + sender), if the trigger carried one. */
@@ -302,11 +294,7 @@ export async function dispatchWorkflowTrigger(
   ])
   if (!ctx) return
 
-  // See WorkflowTrigger.subjectPrincipalId's doc: omitted (undefined) means
-  // "derive it from the conversation's visitor", explicit null means "no cap
-  // subject, definitely" — the two unresponsive timer triggers are the only
-  // mapping that ever omits it (their event payload has no visitor id to
-  // supply upfront), so this fallback is a no-op for every other trigger.
+  // Only a missing subject falls back to the customer. Preserve explicit null.
   const subject =
     trigger.subjectPrincipalId !== undefined
       ? trigger.subjectPrincipalId

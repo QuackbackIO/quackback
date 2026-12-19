@@ -149,11 +149,12 @@ export function eventToWorkflowTrigger(
     case 'conversation.priority_changed':
     case 'conversation.csat_submitted':
     case 'conversation.csat_changed': {
+      // As with linked tickets below, the actor can be a teammate. Omit
+      // the subject so the dispatcher uses the conversation's customer.
       return {
         triggerType: event.type,
         conversationId: event.data.conversation.id as ConversationId,
         actorType,
-        subjectPrincipalId: null,
         message: null,
       }
     }
@@ -268,7 +269,6 @@ export function eventToWorkflowTrigger(
         triggerType: event.type,
         conversationId: resolvedConversationId ?? UNRESOLVED_TICKET_CONVERSATION_ID,
         actorType,
-        subjectPrincipalId: null,
         message: null,
       }
     }
@@ -293,7 +293,6 @@ export function eventToWorkflowTrigger(
         triggerType: event.type,
         conversationId: resolvedConversationId ?? UNRESOLVED_TICKET_CONVERSATION_ID,
         actorType,
-        subjectPrincipalId: null,
         message: null,
         ticketStatusCategory:
           previousStatus === newStatus ? null : (newStatus as TicketStatusCategory),
