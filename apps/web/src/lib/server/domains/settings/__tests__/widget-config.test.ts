@@ -226,6 +226,20 @@ describe('getPublicWidgetConfig — launcher projection', () => {
   })
 })
 
+describe('getPublicWidgetConfig — help search placeholder', () => {
+  it('projects the admin placeholder to the public config', async () => {
+    settingsRow.current = fixtureRow({ enabled: true, helpSearchPlaceholder: 'Search help…' })
+    const projected = await getPublicWidgetConfig()
+    expect(projected.helpSearchPlaceholder).toBe('Search help…')
+  })
+
+  it('leaves it unset when the admin has not set one', async () => {
+    settingsRow.current = fixtureRow({ enabled: true })
+    const projected = await getPublicWidgetConfig()
+    expect(projected.helpSearchPlaceholder).toBeUndefined()
+  })
+})
+
 describe('getPublicWidgetConfig — launcher announcement of new updates', () => {
   it('is off when the key is absent, with no default written', async () => {
     expect(DEFAULT_WIDGET_CONFIG.changelog).toBeUndefined()

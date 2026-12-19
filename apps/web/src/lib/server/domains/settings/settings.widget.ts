@@ -1,3 +1,5 @@
+/* oxlint-disable max-lines -- widget config reads and writes, install evidence and the one
+   client-safe projection the iframe and config.json share */
 import { randomBytes } from 'crypto'
 import { db, and, eq, lte, or, isNull, sql, settings } from '@/lib/server/db'
 import {
@@ -294,6 +296,7 @@ export function projectPublicWidgetConfig(
     position: config.position,
     launcherGreeting: config.launcherGreeting,
     launcherLabel: config.launcherLabel,
+    helpSearchPlaceholder: config.helpSearchPlaceholder,
     tabs,
     // The card above the launcher announces changelog entries, so it never
     // shows without the changelog tab it opens.
