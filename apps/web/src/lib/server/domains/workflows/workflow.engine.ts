@@ -453,9 +453,41 @@ function parkRun(run: WorkflowRun, cursor: WaitCursor) {
     await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'waiting', tx)
     if (cursor.waitKind === 'timer') {
       await scheduleWorkflowResume(run.id, cursor.waitSeconds, cursor.waitSeq, tx)
+    } else if (readCursor(waiting).watchesRating && waiting.conversationId) {
+      return captureArrivingRating(tx, waiting, waiting.conversationId)
     }
     return waiting
   })
+}
+
+/**
+ * A survey from the same close may be answered before this wait is visible.
+ * Serialize the last check with recordCsat's row update. Either its event
+ * will see the committed wait, or this transaction owns the follow-up.
+ */
+async function captureArrivingRating(
+  tx: Transaction,
+  waiting: WorkflowRun,
+  conversationId: ConversationId
+) {
+  const [row] = await tx
+    .select({ rating: conversations.csatRating })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .for('share')
+  if (row?.rating == null) return waiting
+
+  // The wait update already holds this run's row lock. Keep only the score
+  // needed to choose a branch. The comment stays on the conversation.
+  const cursor = { ...readCursor(waiting), ratingOnFile: row.rating }
+  const [engaged] = await tx
+    .update(workflowRuns)
+    .set({ cursor })
+    .where(eq(workflowRuns.id, waiting.id))
+    .returning()
+  await logRunEvent(waiting.id, waiting.workflowId, waiting.subjectPrincipalId, 'block_engaged', tx)
+  await scheduleWorkflowResume(waiting.id, 0, cursor.waitSeq ?? 0, tx)
+  return engaged
 }
 
 /** Publish completion only if this worker still owns the run. */
@@ -757,21 +789,7 @@ async function runPlanAndSettle(
     // can wait without posting a new prompt in this transaction.
     const prepareWait = await prepareResponseWait(run, plan)
     const cursor = prepareWait(blockMessageId, watchesRating)
-    const waiting = await parkRun(run, cursor)
-    if (!waiting) return currentRun(run.id)
-    if (watchesRating) {
-      // A rating that committed while this step decided raised its event
-      // before the park existed: read it again now the park is visible.
-      const late = await readRatingOnFile(conversationId)
-      if (late?.answer) {
-        const resumed = await resumeWorkflowRun(waiting.id, {
-          blockAnswer: late.answer,
-          expectedWaitSeq: cursor.waitSeq,
-        })
-        return resumed ?? (await currentRun(run.id))
-      }
-    }
-    return waiting
+    return (await parkRun(run, cursor)) ?? currentRun(run.id)
   }
 
   if (plan.status === 'waiting') {
@@ -867,6 +885,8 @@ export async function resumeRunWaitingOnRating(
   if (!run) return null
   const cursor = readCursor(run)
   if (cursor.waitKind !== 'input' || cursor.blockKind !== 'csat') return null
+  // The wait job queued with that score owns the follow-up.
+  if (cursor.ratingOnFile != null) return null
   if (!cursor.watchesRating) {
     const askedAt = cursor.waitStartedAt ? new Date(cursor.waitStartedAt).getTime() : NaN
     if (!(rating.submittedAt.getTime() >= askedAt)) return null
