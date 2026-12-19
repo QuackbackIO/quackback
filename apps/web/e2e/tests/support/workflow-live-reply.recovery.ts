@@ -137,6 +137,9 @@ for (const mode of ['control', 'reply', 'menu'] as const) {
             AND payload#>>'{event,data,message,senderType}'='visitor' RETURNING job_id`
             return row
           })
+          // Unload the first widget before restart. Its reconnect can
+          // otherwise race the next document and count as a second stream.
+          await page.goto('about:blank')
           await app.crash()
           await app.start(request)
           const cdp = await page.context().newCDPSession(page)
@@ -165,7 +168,7 @@ for (const mode of ['control', 'reply', 'menu'] as const) {
             )
               streams++
           })
-          await page.reload()
+          await page.goto('/widget')
           await page.getByRole('button', { name: /^(?:\d+ unread )?Messages$/ }).click()
           await page.getByText(marker).first().click({ timeout: 14000 })
           await expect(page.getByText(marker, { exact: true })).toBeVisible()
@@ -245,7 +248,12 @@ for (const mode of ['control', 'reply', 'menu'] as const) {
           expect(frame.data.message).toMatchObject({ author: { principalId: saved.authors[0] } })
           expect(!!frame.data.conversationUpdated).toBe(mode === 'control')
           if (menu) {
-            await page.getByRole('button', { name: 'Current order', exact: true }).click()
+            const choice = page.getByRole('button', { name: 'Current order', exact: true })
+            await choice.click()
+            await expect(choice).toHaveCount(0)
+            expect(
+              (await messagesOf(chat)).filter((m) => m.content === 'Current order')
+            ).toHaveLength(1)
           }
           const [run] = await runsFor(chat, id)
           await waitForRun(chat, id, 'done', 12000)

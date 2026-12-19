@@ -3003,15 +3003,24 @@ export async function appendAssistantReply(
 
   const authored = await resolveAuthorAudiences(author)
   const messageDTO = toMessageDTO(txResult.message, authored.supportAuthor, author.principalId)
-  const conversationDTO = await conversationToDTO(txResult.conversation, 'agent')
-  await publishConversationUpdate(conversationDTO.id, conversationDTO)
+  let conversationUpdated = false
+  try {
+    const conversationDTO = await conversationToDTO(txResult.conversation, 'agent')
+    await publishConversationUpdate(conversationDTO.id, conversationDTO)
+    conversationUpdated = true
+  } catch (err) {
+    if (!isWorkflowBlock) throw err
+    // The reply is already committed and recovery will skip it. Deliver
+    // the message on its own so Messenger sees it and the inbox refetches.
+    log.warn({ err, conversationId }, 'conversation update failed for a saved workflow reply')
+  }
   publishConversationMessage(
     txResult.conversation.id,
     {
       visitor: toMessageDTO(txResult.message, authored.customerAuthor, author.principalId),
       agent: messageDTO,
     },
-    { conversationUpdated: true },
+    { conversationUpdated },
     conversationScopeOf(txResult.conversation)
   )
   // A translated workflow message carries the original it was translated

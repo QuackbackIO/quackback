@@ -62,13 +62,13 @@ vi.mock('../conversation.query', () => ({
     id: c.id,
     status: c.status,
   })),
-  toMessageDTO: vi.fn((m: Record<string, unknown>) => ({
+  toMessageDTO: vi.fn((m: Record<string, unknown>, author: unknown) => ({
     id: m.id,
     conversationId: m.conversationId,
     senderType: m.senderType,
     content: m.content,
     contentJson: m.contentJson ?? null,
-    author: { principalId: m.principalId, displayName: null, avatarUrl: null },
+    author,
   })),
   resolveAuthor: vi.fn(async (a: { principalId: string }) => ({
     principalId: a.principalId,
@@ -83,8 +83,8 @@ vi.mock('../conversation.query', () => ({
     }
     return {
       publicAuthor: author,
-      supportAuthor: author,
-      customerAuthor: author,
+      supportAuthor: { ...author, displayName: 'Private agent' },
+      customerAuthor: { ...author, displayName: 'Support team' },
       shownAsTeam: false,
     }
   }),
@@ -269,6 +269,8 @@ describe('appendAssistantReply: a translated workflow message reaches an open in
         { visitor: Record<string, unknown>; agent: Record<string, unknown> },
         { conversationUpdated?: boolean } | undefined,
       ]
+      expect(shared.visitor.author).toMatchObject({ displayName: 'Support team' })
+      expect(shared.agent.author).toMatchObject({ displayName: 'Private agent' })
       expect(shared.visitor.translatedFrom).toBeUndefined()
       expect(shared.agent.translatedFrom).toBeUndefined()
       expect(!!flags?.conversationUpdated).toBe(state === 'healthy')
@@ -282,6 +284,16 @@ describe('appendAssistantReply: a translated workflow message reaches an open in
       expect(inboxEvent.message.translatedFrom).toEqual(translatedFrom)
     }
   )
+
+  it('still surfaces a failed conversation lookup for an ordinary AI reply', async () => {
+    const failure = new Error('Conversation display failed')
+    vi.mocked(conversationToDTO).mockRejectedValueOnce(failure)
+    await expect(appendAssistantReply(conversationId, 'Hi', bot, { waiting: false })).rejects.toBe(
+      failure
+    )
+    expect(publishConversationMessage).not.toHaveBeenCalled()
+    expect(emit.emitMessageCreated).not.toHaveBeenCalled()
+  })
 
   it('does not advance or broadcast a workflow reply when its event fails', async () => {
     const checkpoint = vi.fn()
