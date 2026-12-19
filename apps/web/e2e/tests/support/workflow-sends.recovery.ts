@@ -119,8 +119,10 @@ for (const [phase, when] of [
         )
         const run = await waitForRun(conversation, workflowId, 'running')
         expect(run.subject_principal_id).toBeTruthy()
+        // Accepting the answer commits its history before the next reply.
+        // The worker will die while that reply is still blocked.
         expect(await runEventKinds(run.id)).toEqual(
-          answered ? ['started', 'block_sent', 'waiting'] : ['started']
+          answered ? ['started', 'block_sent', 'waiting', 'block_engaged'] : ['started']
         )
         expect(await messagesOf(conversation)).toHaveLength(answered ? 3 : 1)
 
@@ -227,6 +229,7 @@ for (const [phase, when] of [
       expect(events.filter((k) => k === 'completed')).toHaveLength(1)
       expect(events.filter((k) => k === 'block_sent')).toHaveLength(menu || answered ? 2 : 1)
       expect(events.filter((k) => k === 'waiting')).toHaveLength(menu || answered ? 1 : 0)
+      expect(events.filter((k) => k === 'block_engaged')).toHaveLength(menu || answered ? 1 : 0)
     })
   })
 }

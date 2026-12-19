@@ -378,13 +378,9 @@ type EffectState = {
  * the conversation's VISITOR (ctx.conversation.visitorPrincipalId) rather than
  * the run's own service actor (see visitorActor's doc); every other action is
  * unaffected.
- * Action errors have their own policy. After a non-idempotent action starts,
- * an unexpected infrastructure error (e.g. parking a timer) is caught here rather
- * than reaching resumeWorkflowRun's catch-all, which would revert the run to
- * its original waiting cursor and replay already-committed customer-visible
- * work. The run is interrupted with a `resume_failed_after_side_effects`
- * event instead. A failure before any such action still rethrows so the
- * existing retry contract remains available when it is safe.
+ * A queued job can retry a failed transition once its last action has
+ * a durable receipt. Without one, restoring the old wait could repeat
+ * an effect, so an unexpected error after a send still stops the run.
  */
 function applyPlanAndSettle(
   run: WorkflowRun,
@@ -413,18 +409,57 @@ function applyPlanAndSettle(
     } catch (err) {
       // A committed answer must never be rolled back to its input wait.
       // A redelivery can resume at the checkpoint before the decision.
-      if (!effects.started || (plan.status === 'refresh' && checkpoint(run))) throw err
+      if (
+        !effects.started ||
+        canRetryTransition(run) ||
+        (plan.status === 'refresh' && checkpoint(run))
+      )
+        throw err
       log.error(
         { err, workflowId: workflow.id, runId: run.id },
         'Workflow failed after an action may have committed'
       )
-      // Only end this claim. A newer wait may have committed before an
-      // error writing the timeline or scheduling its timer.
+      // Only end this claim. Another worker may have taken it over.
       const interrupted = await interruptWithReason(run, 'resume_failed_after_side_effects')
       if (!interrupted) throw err
       return interrupted
     }
   })
+}
+
+/** Retain the checkpoint on a failed commit. Restoring the previous
+ * wait would run the whole segment again, including any sent reply. */
+function canRetryTransition(run: WorkflowRun) {
+  const saved = checkpoint(run)
+  return (
+    !!saved?.jobId && !!saved.plan && !saved.inFlight && saved.next === saved.plan.actions.length
+  )
+}
+
+/** A visible wait must already have both its history and its wake-up job. */
+function parkRun(run: WorkflowRun, cursor: WaitCursor) {
+  return db.transaction(async (tx) => {
+    const waiting = await settleRunning(run, { state: 'waiting', cursor: { ...cursor } }, tx)
+    if (!waiting) return null
+    await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'waiting', tx)
+    if (cursor.waitKind === 'timer') {
+      await scheduleWorkflowResume(run.id, cursor.waitSeconds, cursor.waitSeq, tx)
+    }
+    return waiting
+  })
+}
+
+/** Publish completion only if this worker still owns the run. */
+export async function completeRunning(run: WorkflowRun, cycleStopped = false) {
+  const done = await db.transaction(async (tx) => {
+    const ended = await settleRunning(run, { state: 'done', endedAt: new Date() }, tx)
+    if (!ended) return null
+    if (cycleStopped)
+      await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'cycle_stopped', tx)
+    await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'completed', tx)
+    return ended
+  })
+  return done ?? currentRun(run.id)
 }
 
 /** Read settings before opening a message transaction. Start the expiry
@@ -612,14 +647,21 @@ async function runPlanAndSettle(
         }
         return currentRun(run.id)
       }
-      if (
-        !(await finishAction(run, index, {
-          assistantDeclined,
-          parkedBlockSkipped,
-          effectsStarted: effects.started,
-        }))
-      )
+      const outcome = { assistantDeclined, parkedBlockSkipped, effectsStarted: effects.started }
+      if (parkedBlockSkipped) {
+        // A retry can revisit the rating decision. Record the skipped
+        // prompt exactly when its action advances, before that decision.
+        const skipped = { ...run }
+        const savedSkip = await db.transaction(async (tx) => {
+          if (!(await finishAction(skipped, index, outcome, tx))) return false
+          await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'block_skipped', tx)
+          return true
+        })
+        if (!savedSkip) return currentRun(run.id)
+        run.cursor = skipped.cursor
+      } else if (!(await finishAction(run, index, outcome))) {
         return currentRun(run.id)
+      }
     }
   }
 
@@ -628,7 +670,7 @@ async function runPlanAndSettle(
     // normalized attribute, consume the answer only once and save the
     // chosen path before attempting any action on it.
     const updated = await resolveConditionContext(conversationId)
-    if (!updated) return settleTerminal(run, 'interrupted')
+    if (!updated) return interruptRunning(run)
     const next = walkPinned(run, updated, plan)
     if (!(await continuePlan(run, next))) return currentRun(run.id)
     return runPlanAndSettle(
@@ -673,7 +715,6 @@ async function runPlanAndSettle(
   // asked for, and a park would hold the customer-facing lock until it expired.
   let watchesRating = false
   if (parkedBlockSkipped) {
-    await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'block_skipped')
     const rating = plan.blockKind === 'csat' ? await readRatingOnFile(conversationId) : null
     if (rating?.closed && rating.answer) {
       return continueWithRating(
@@ -689,12 +730,7 @@ async function runPlanAndSettle(
         effects
       )
     }
-    if (!rating?.closed) {
-      const done = await settleRunning(run, { state: 'done', endedAt: new Date() })
-      if (!done) return currentRun(run.id)
-      await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'completed')
-      return done
-    }
+    if (!rating?.closed) return completeRunning(run)
     watchesRating = true
   }
 
@@ -703,9 +739,8 @@ async function runPlanAndSettle(
     // elsewhere. Queued prompts already parked with the visible message.
     const prepareWait = await prepareResponseWait(run, plan)
     const cursor = prepareWait(blockMessageId, watchesRating)
-    const waiting = await settleRunning(run, { state: 'waiting', cursor })
+    const waiting = await parkRun(run, cursor)
     if (!waiting) return currentRun(run.id)
-    await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'waiting')
     if (watchesRating) {
       // A rating that committed while this step decided raised its event
       // before the park existed: read it again now the park is visible.
@@ -735,31 +770,10 @@ async function runPlanAndSettle(
       waitStartedAt: new Date().toISOString(),
       ...pinnedRunValues(readCursor(run)),
     }
-    const waiting = await settleRunning(run, {
-      state: 'waiting',
-      cursor: cursor as unknown as Record<string, unknown>,
-    })
-    if (!waiting) return currentRun(run.id)
-    await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'waiting')
-    await scheduleWorkflowResume(run.id, waitSeconds, waitSeq)
-    return waiting
+    return (await parkRun(run, cursor)) ?? currentRun(run.id)
   }
 
-  if (plan.cycleStopped) {
-    // Keep reporting a completed run, with the reason for the early exit.
-    const done = await db.transaction(async (tx) => {
-      const ended = await settleRunning(run, { state: 'done', endedAt: new Date() }, tx)
-      if (!ended) return null
-      await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'cycle_stopped', tx)
-      await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'completed', tx)
-      return ended
-    })
-    return done ?? currentRun(run.id)
-  }
-  const done = await settleRunning(run, { state: 'done', endedAt: new Date() })
-  if (!done) return currentRun(run.id)
-  await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'completed')
-  return done
+  return completeRunning(run, plan.cycleStopped)
 }
 
 /** The conversation's status and the rating on file, as a csat answer. */
@@ -847,18 +861,13 @@ export async function resumeRunWaitingOnRating(
     },
     expectedWaitSeq: cursor.waitSeq,
     progress: rating.progress,
+    claimEvent: 'block_engaged',
   })
 }
 
-/** Settle a claimed run straight to a terminal state with no further actions
- *  (the vanished-workflow/paused-workflow/missing-cursor paths in
- *  resumeWorkflowRun). Guarded the same way as applyPlanAndSettle: a concurrent
- *  interrupt wins, and this returns the run's current row either way. */
-async function settleTerminal(
-  run: WorkflowRun,
-  state: 'done' | 'interrupted'
-): Promise<WorkflowRun | null> {
-  const settled = await settleRunning(run, { state, endedAt: new Date() })
+/** A concurrent interruption or takeover wins over this claim. */
+async function interruptRunning(run: WorkflowRun): Promise<WorkflowRun | null> {
+  const settled = await settleRunning(run, { state: 'interrupted', endedAt: new Date() })
   return settled ?? (await currentRun(run.id))
 }
 
@@ -882,9 +891,9 @@ export async function recoverConversationRun(
   progress?: DispatchProgress
 ) {
   const saved = checkpoint(run)
-  if (!saved?.plan || !run.conversationId) return settleTerminal(run, 'interrupted')
+  if (!saved?.plan || !run.conversationId) return interruptRunning(run)
   const ctx = await resolveConditionContext(run.conversationId)
-  if (!ctx) return settleTerminal(run, 'interrupted')
+  if (!ctx) return interruptRunning(run)
   return applyPlanAndSettle(
     run,
     workflow,
@@ -958,7 +967,7 @@ export async function resumeWorkflowRun(
     progress?: DispatchProgress
     timerJob?: Pick<ClaimedJob, 'id' | 'leaseToken'>
     /** Record the cause of the resume in the same transaction as the claim. */
-    onClaim?: (tx: typeof db | Transaction) => Promise<void>
+    claimEvent?: 'block_engaged' | 'swept_assistant_expired'
   }
 ): Promise<WorkflowRun | null> {
   const kind: WaitKind = opts?.blockAnswer
@@ -987,10 +996,14 @@ export async function resumeWorkflowRun(
   // Keep the transaction short. No variable lookups, network calls or
   // message delivery under a row lock.
   const claim = async (executor: typeof db | Transaction) => {
+    // A wait without another step has no plan to recover. Finish it
+    // inside the claim so a crash cannot strand it in 'running'.
     const [run] = await executor
       .update(workflowRuns)
       .set({
-        state: 'running',
+        ...(typeof prepared === 'string'
+          ? { state: prepared, endedAt: new Date() }
+          : { state: 'running' as const }),
         cursor: {
           ...waiting.cursor,
           resumedAt: new Date().toISOString(),
@@ -1002,7 +1015,12 @@ export async function resumeWorkflowRun(
       .where(and(...claimFilters, eq(workflowRuns.cursor, waiting.cursor)))
       .returning()
     if (!run) return []
-    await opts?.onClaim?.(executor)
+    if (opts?.claimEvent) {
+      await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, opts.claimEvent, executor)
+    }
+    if (prepared === 'done') {
+      await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'completed', executor)
+    }
     if (typeof prepared === 'string') return [{ run, live: false }]
 
     // A teammate may have paused the workflow during preparation, even
@@ -1027,11 +1045,11 @@ export async function resumeWorkflowRun(
     : db.transaction(claim))
   if (!result) return null
   const claimed = result.run
+  if (typeof prepared === 'string' || claimed.state !== 'running') return claimed
 
   const effects = { started: false, firstPass: false }
   try {
-    if (typeof prepared === 'string') return await settleTerminal(claimed, prepared)
-    if (!result.live) return await settleTerminal(claimed, 'interrupted')
+    if (!result.live) return await interruptRunning(claimed)
     return await applyPlanAndSettle(
       claimed,
       prepared.workflow,
@@ -1045,7 +1063,9 @@ export async function resumeWorkflowRun(
   } catch (err) {
     if (
       effects.started ||
-      (typeof prepared !== 'string' && prepared.plan.status === 'refresh' && checkpoint(claimed))
+      canRetryTransition(claimed) ||
+      // A retry must keep an accepted reply and its engagement together.
+      ((opts?.claimEvent || prepared.plan.status === 'refresh') && checkpoint(claimed))
     )
       throw err
     const release = (executor: typeof db | Transaction) =>

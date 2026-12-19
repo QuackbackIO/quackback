@@ -46,7 +46,6 @@ import {
   resumeRunWaitingOnRating,
   resumeWorkflowRun,
 } from './workflow.engine'
-import { logRunEvent } from './workflow-run-events'
 import { findWaitingCustomerFacingRun, readMessageBlockReply } from './dispatcher.guards'
 import { readCursor } from './workflow-wait-queue'
 import { keyActsAsPerson } from '@/lib/server/messages/reply-rule'
@@ -393,19 +392,10 @@ async function tryResumeInputWait(
 
   const resumed = await resumeWorkflowRun(run.id, {
     blockAnswer: toBlockAnswer(blockReply),
+    claimEvent: 'block_engaged',
     expectedWaitSeq: cursor.waitSeq,
     progress,
   })
-  // Funnel (the per-workflow sent -> engaged -> completed rollup,
-  // workflow-reporting.ts): the customer answered a parked block — a
-  // `block_engaged` event, logged only on an actual claim (a raced/no-op
-  // resume, `resumed` null, logs nothing extra). `resumed` is
-  // resumeWorkflowRun's own return value — the run's FULL post-resume row,
-  // unlike the narrow `{id, cursor}` `run` above — so its workflowId/
-  // subjectPrincipalId are already in hand with no extra read.
-  if (resumed) {
-    await logRunEvent(resumed.id, resumed.workflowId, resumed.subjectPrincipalId, 'block_engaged')
-  }
   return { runId: run.id, resumed }
 }
 
@@ -437,22 +427,12 @@ async function tryResumeAssistantWait(
 
   const resumed = await resumeWorkflowRun(run.id, {
     assistantOutcome: outcome,
+    // An automated close can also take the escalated path. Only a handoff
+    // represents engagement by the customer.
+    claimEvent: eventType === 'assistant.handed_off' ? 'block_engaged' : undefined,
     expectedWaitSeq: cursor.waitSeq,
     progress,
   })
-  // Funnel: only 'escalated' (assistant.handed_off — Quackback AI escalating mid-
-  // conversation, driven by the customer's own turn) is a CUSTOMER-driven
-  // engagement signal. 'resolved' (a close — dispatchWorkflowsForEvent's
-  // isClose branch) ends the wait via Quackback AI or an agent resolving the
-  // conversation, not the customer answering anything, so it does not count
-  // toward the funnel. A teammate message never reaches this function at
-  // all (it interrupts instead, see isInterruptingEvent) so there is no
-  // separate teammate-interrupt case to exclude here.
-  // An automated close can also take the escalated branch. Check the
-  // source event to distinguish it from a handoff.
-  if (resumed && eventType === 'assistant.handed_off') {
-    await logRunEvent(resumed.id, resumed.workflowId, resumed.subjectPrincipalId, 'block_engaged')
-  }
   return { runId: run.id, resumed }
 }
 
@@ -464,16 +444,12 @@ async function tryResumeRatingWait(
 ): Promise<WorkflowRun | null> {
   const submittedAt = new Date(data.submittedAt)
   if (Number.isNaN(submittedAt.getTime())) return null
-  const resumed = await resumeRunWaitingOnRating(conversationId, {
+  return resumeRunWaitingOnRating(conversationId, {
     rating: data.rating,
     comment: data.comment,
     submittedAt,
     progress,
   })
-  if (resumed) {
-    await logRunEvent(resumed.id, resumed.workflowId, resumed.subjectPrincipalId, 'block_engaged')
-  }
-  return resumed
 }
 
 /** True only when a resumed run is still occupying the customer-facing slot

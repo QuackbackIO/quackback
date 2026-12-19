@@ -18,6 +18,7 @@ import { expect, test } from '../../support/fixtures'
 import { patchSettings } from '../../support/isolated-settings'
 import { RecoveryApp } from '../../support/recovery-app'
 import { incidentRule, reasons, replay } from '../../support/status-workflows'
+import { loseTimelineWrite } from '../../support/timeline-write'
 import { sink } from '../../support/webhook-sink-client'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
@@ -491,3 +492,52 @@ for (const outcome of ['rejected', 'unknown'] as const) {
     }
   })
 }
+
+test('an incident completion survives a lost timeline write without repeating its webhook', async ({
+  request,
+  marker,
+  playwright,
+  newTeammate,
+}) => {
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  const service = await createService(admin, 'Uploads ' + marker)
+  const rule = incidentRule(service.id, [{ type: 'send_webhook', url: sink.url(marker) }])
+  const sql = supportDb()
+  await sink.respondWith(marker, 'hold')
+  try {
+    await withWorkflows([rule], async ([id]) => {
+      const incident = await createIncident(admin, {
+        title: 'Uploads delayed ' + marker,
+        services: [[service.id, 'partial_outage']],
+        body: 'We are checking upload delays.',
+        notifySubscribers: false,
+      })
+      await sink.waitForDeliveries(marker)
+      await loseTimelineWrite(
+        app,
+        async () => {
+          await sink.respondWith(marker, 200)
+        },
+        async () => {
+          const rows = await sql`SELECT state FROM workflow_runs WHERE workflow_id=${toUuid(id)}`
+          expect.soft(rows).toMatchObject([{ state: 'running' }])
+        }
+      )
+      const expired = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
+        WHERE queue='workflow-dispatch' AND status='running' AND attempts=1
+        AND payload->'event'->'data'->'incident'->>'id'=${incident.id} RETURNING id`
+      expect(expired).toHaveLength(1)
+      await app.start(request)
+      await postedJob(incident.id)
+      expect(await sink.deliveries(marker)).toHaveLength(1)
+      expect(await reasons(id)).toEqual(['started', 'completed'])
+    })
+  } finally {
+    await sink.respondWith(marker, 200)
+    await sink.respondWith(marker, null)
+    await app.start(request)
+    await deleteMadeIncidents(admin)
+    await must(admin, 'deleteStatusComponentFn', { id: service.id })
+    await admin.dispose()
+  }
+})
