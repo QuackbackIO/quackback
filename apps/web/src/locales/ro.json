@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Pornită",
   "admin.automation.runs.event.waiting": "În așteptare",
   "admin.automation.runs.event.completed": "Finalizată",
+  "admin.automation.runs.event.cycleStopped": "Oprire înainte de repetarea unui pas",
   "admin.automation.runs.event.interrupted": "Întreruptă",
   "admin.automation.runs.event.sweptStale": "Curățată (inactivă)",
   "admin.automation.runs.event.sweptRescheduled": "Curățată (reprogramată)",

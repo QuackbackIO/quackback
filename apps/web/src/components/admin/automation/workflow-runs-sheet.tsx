@@ -60,6 +60,10 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
   started: { id: 'admin.automation.runs.event.started', defaultMessage: 'Started' },
   waiting: { id: 'admin.automation.runs.event.waiting', defaultMessage: 'Waiting' },
   completed: { id: 'admin.automation.runs.event.completed', defaultMessage: 'Completed' },
+  cycle_stopped: {
+    id: 'admin.automation.runs.event.cycleStopped',
+    defaultMessage: 'Stopped before repeating a step',
+  },
   interrupted: { id: 'admin.automation.runs.event.interrupted', defaultMessage: 'Interrupted' },
   swept_stale: { id: 'admin.automation.runs.event.sweptStale', defaultMessage: 'Swept (stale)' },
   swept_rescheduled: {

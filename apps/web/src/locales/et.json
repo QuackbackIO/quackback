@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Alustatud",
   "admin.automation.runs.event.waiting": "Ootab",
   "admin.automation.runs.event.completed": "Lõpetatud",
+  "admin.automation.runs.event.cycleStopped": "Peatus enne sammu kordamist",
   "admin.automation.runs.event.interrupted": "Katkestatud",
   "admin.automation.runs.event.sweptStale": "Puhastatud (aegunud)",
   "admin.automation.runs.event.sweptRescheduled": "Puhastatud (uuesti ajastatud)",

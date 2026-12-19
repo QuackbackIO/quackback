@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Эхэлсэн",
   "admin.automation.runs.event.waiting": "Хүлээж байна",
   "admin.automation.runs.event.completed": "Дууссан",
+  "admin.automation.runs.event.cycleStopped": "Алхам давтахаас өмнө зогссон",
   "admin.automation.runs.event.interrupted": "Тасалдсан",
   "admin.automation.runs.event.sweptStale": "Цэвэрлэсэн (хуучирсан)",
   "admin.automation.runs.event.sweptRescheduled": "Цэвэрлэсэн (дахин товлосон)",

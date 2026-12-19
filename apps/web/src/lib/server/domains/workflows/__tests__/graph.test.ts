@@ -224,13 +224,21 @@ describe('walkWorkflow', () => {
     const first = walkWorkflow(graph, ctx())
     const second = walkWorkflow(graph, ctx(), first)
     expect(second.visitedNodeIds).toEqual(['t', 'a', 'delay', 'later'])
-    expect(walkWorkflow(graph, ctx(), second)).toEqual({ status: 'completed', actions: [] })
+    expect(walkWorkflow(graph, ctx(), second)).toEqual({
+      status: 'completed',
+      actions: [],
+      cycleStopped: true,
+    })
     expect(first.visitedNodeIds).toEqual(['t', 'a', 'delay'])
 
     graph.edges[3] = { from: 'later', to: 'later' }
     const legacy = walkWorkflow(graph, ctx(), { resumeNodeId: 'later' })
     expect(legacy.status).toBe('waiting')
-    expect(walkWorkflow(graph, ctx(), legacy)).toEqual({ status: 'completed', actions: [] })
+    expect(walkWorkflow(graph, ctx(), legacy)).toEqual({
+      status: 'completed',
+      actions: [],
+      cycleStopped: true,
+    })
   })
 
   it('consumes the answer once without repeating actions on the way back to the prompt', () => {
@@ -260,7 +268,11 @@ describe('walkWorkflow', () => {
       { type: 'set_attribute', key: 'description', value: 'The receipt', src: 'customer' },
     ])
     expect(answered.visitedNodeIds).toEqual(['t', 'first', 'ask', 'next'])
-    expect(walkWorkflow(graph, ctx(), answered)).toEqual({ actions: [], status: 'completed' })
+    expect(walkWorkflow(graph, ctx(), answered)).toEqual({
+      actions: [],
+      status: 'completed',
+      cycleStopped: true,
+    })
   })
 
   it('terminates on a missing successor and on a cycle', () => {

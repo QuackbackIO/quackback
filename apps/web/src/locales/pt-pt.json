@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Iniciada",
   "admin.automation.runs.event.waiting": "Em espera",
   "admin.automation.runs.event.completed": "Concluída",
+  "admin.automation.runs.event.cycleStopped": "Parou antes de repetir um passo",
   "admin.automation.runs.event.interrupted": "Interrompida",
   "admin.automation.runs.event.sweptStale": "Limpa (inativa)",
   "admin.automation.runs.event.sweptRescheduled": "Limpa (reagendada)",

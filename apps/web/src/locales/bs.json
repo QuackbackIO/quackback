@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Pokrenuto",
   "admin.automation.runs.event.waiting": "Čeka",
   "admin.automation.runs.event.completed": "Završeno",
+  "admin.automation.runs.event.cycleStopped": "Zaustavljeno prije ponavljanja koraka",
   "admin.automation.runs.event.interrupted": "Prekinuto",
   "admin.automation.runs.event.sweptStale": "Očišćeno (zastarjelo)",
   "admin.automation.runs.event.sweptRescheduled": "Očišćeno (ponovo zakazano)",

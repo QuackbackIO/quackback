@@ -267,7 +267,8 @@ export function runSample(
   }
   return {
     trace,
-    status: result.status,
+    // A sample has no committed answer with which to choose the next path.
+    status: result.status === 'refresh' ? 'incomplete' : result.status,
     missed: !!target && !trace.some((v) => v.nodeId === target.id && v.branchKey === target.key),
   }
 }

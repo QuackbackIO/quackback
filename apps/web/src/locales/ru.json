@@ -4965,6 +4965,7 @@
   "admin.automation.runs.event.started": "Запущено",
   "admin.automation.runs.event.waiting": "Ожидание",
   "admin.automation.runs.event.completed": "Завершено",
+  "admin.automation.runs.event.cycleStopped": "Остановлено перед повтором шага",
   "admin.automation.runs.event.interrupted": "Прервано",
   "admin.automation.runs.event.sweptStale": "Очищен (устарел)",
   "admin.automation.runs.event.sweptRescheduled": "Очищен (перенесён)",

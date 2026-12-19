@@ -73,6 +73,8 @@ export interface WaitCursor {
   autoTranslate?: boolean
   /** The opening message can reach dispatch after this run has already parked. */
   fromConversationCreated?: boolean
+  /** Original message comparisons. Old waits have no saved answers. */
+  messageFacts?: boolean[]
 }
 
 /**

@@ -4879,6 +4879,7 @@
   "admin.automation.runs.event.started": "शुरू हुआ",
   "admin.automation.runs.event.waiting": "इंतज़ार में",
   "admin.automation.runs.event.completed": "पूरा हुआ",
+  "admin.automation.runs.event.cycleStopped": "चरण दोहराने से पहले रुक गया",
   "admin.automation.runs.event.interrupted": "रुक गया",
   "admin.automation.runs.event.sweptStale": "साफ़ किया गया (पुराना)",
   "admin.automation.runs.event.sweptRescheduled": "साफ़ किया गया (फिर से शेड्यूल हुआ)",

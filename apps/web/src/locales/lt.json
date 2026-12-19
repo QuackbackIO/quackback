@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Pradėta",
   "admin.automation.runs.event.waiting": "Laukiama",
   "admin.automation.runs.event.completed": "Užbaigta",
+  "admin.automation.runs.event.cycleStopped": "Sustabdyta prieš kartojant veiksmą",
   "admin.automation.runs.event.interrupted": "Nutraukta",
   "admin.automation.runs.event.sweptStale": "Išvalyta (pasenusi)",
   "admin.automation.runs.event.sweptRescheduled": "Išvalyta (perplanuota)",

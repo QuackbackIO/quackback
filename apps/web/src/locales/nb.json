@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Startet",
   "admin.automation.runs.event.waiting": "Venter",
   "admin.automation.runs.event.completed": "Fullført",
+  "admin.automation.runs.event.cycleStopped": "Stoppet før et trinn ble gjentatt",
   "admin.automation.runs.event.interrupted": "Avbrutt",
   "admin.automation.runs.event.sweptStale": "Ryddet (foreldet)",
   "admin.automation.runs.event.sweptRescheduled": "Ryddet (planlagt på nytt)",

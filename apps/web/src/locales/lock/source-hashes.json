@@ -5005,6 +5005,7 @@
   "admin.automation.runs.event.started": "ecbc89cd",
   "admin.automation.runs.event.waiting": "6e293a8c",
   "admin.automation.runs.event.completed": "22a970d2",
+  "admin.automation.runs.event.cycleStopped": "2897fc31",
   "admin.automation.runs.event.interrupted": "132d124d",
   "admin.automation.runs.event.sweptStale": "a13b485a",
   "admin.automation.runs.event.sweptRescheduled": "78b969d0",

@@ -4965,6 +4965,7 @@
   "admin.automation.runs.event.started": "Gestart",
   "admin.automation.runs.event.waiting": "Wachtend",
   "admin.automation.runs.event.completed": "Voltooid",
+  "admin.automation.runs.event.cycleStopped": "Gestopt voordat een stap werd herhaald",
   "admin.automation.runs.event.interrupted": "Onderbroken",
   "admin.automation.runs.event.sweptStale": "Opgeschoond (verouderd)",
   "admin.automation.runs.event.sweptRescheduled": "Opgeschoond (opnieuw ingepland)",

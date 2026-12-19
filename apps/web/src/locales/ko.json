@@ -4879,6 +4879,7 @@
   "admin.automation.runs.event.started": "시작됨",
   "admin.automation.runs.event.waiting": "대기 중",
   "admin.automation.runs.event.completed": "완료됨",
+  "admin.automation.runs.event.cycleStopped": "단계를 반복하기 전에 중지됨",
   "admin.automation.runs.event.interrupted": "중단됨",
   "admin.automation.runs.event.sweptStale": "정리됨 (오래됨)",
   "admin.automation.runs.event.sweptRescheduled": "정리됨 (일정 재조정)",

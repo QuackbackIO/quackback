@@ -85,6 +85,7 @@ describe('humanizeRunEventKind', () => {
     expect(humanizeRunEventKind(ENGLISH, 'started')).toBe('Started')
     expect(humanizeRunEventKind(ENGLISH, 'waiting')).toBe('Waiting')
     expect(humanizeRunEventKind(ENGLISH, 'completed')).toBe('Completed')
+    expect(humanizeRunEventKind(ENGLISH, 'cycle_stopped')).toBe('Stopped before repeating a step')
     expect(humanizeRunEventKind(ENGLISH, 'interrupted')).toBe('Interrupted')
     expect(humanizeRunEventKind(ENGLISH, 'swept_stale')).toBe('Swept (stale)')
     expect(humanizeRunEventKind(ENGLISH, 'swept_rescheduled')).toBe('Swept (rescheduled)')

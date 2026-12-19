@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Boshlandi",
   "admin.automation.runs.event.waiting": "Kutmoqda",
   "admin.automation.runs.event.completed": "Yakunlandi",
+  "admin.automation.runs.event.cycleStopped": "Qadamni takrorlashdan oldin to‘xtadi",
   "admin.automation.runs.event.interrupted": "Toʻxtatildi",
   "admin.automation.runs.event.sweptStale": "Tozalandi (eskirgan)",
   "admin.automation.runs.event.sweptRescheduled": "Tozalandi (qayta rejalashtirildi)",

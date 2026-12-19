@@ -4882,6 +4882,7 @@
   "admin.automation.runs.event.started": "Avviata",
   "admin.automation.runs.event.waiting": "In attesa",
   "admin.automation.runs.event.completed": "Completata",
+  "admin.automation.runs.event.cycleStopped": "Interrotto prima di ripetere un passaggio",
   "admin.automation.runs.event.interrupted": "Interrotta",
   "admin.automation.runs.event.sweptStale": "Ripulita (inattiva)",
   "admin.automation.runs.event.sweptRescheduled": "Ripulita (riprogrammata)",

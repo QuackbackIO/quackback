@@ -4965,6 +4965,7 @@
   "admin.automation.runs.event.started": "Gestartet",
   "admin.automation.runs.event.waiting": "Wartet",
   "admin.automation.runs.event.completed": "Abgeschlossen",
+  "admin.automation.runs.event.cycleStopped": "Vor der Wiederholung eines Schritts gestoppt",
   "admin.automation.runs.event.interrupted": "Unterbrochen",
   "admin.automation.runs.event.sweptStale": "Bereinigt (veraltet)",
   "admin.automation.runs.event.sweptRescheduled": "Bereinigt (neu geplant)",

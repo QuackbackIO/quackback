@@ -4965,6 +4965,7 @@
   "admin.automation.runs.event.started": "بدأت",
   "admin.automation.runs.event.waiting": "بانتظار",
   "admin.automation.runs.event.completed": "مكتملة",
+  "admin.automation.runs.event.cycleStopped": "توقف قبل تكرار خطوة",
   "admin.automation.runs.event.interrupted": "توقفت",
   "admin.automation.runs.event.sweptStale": "أُزيل (قديم)",
   "admin.automation.runs.event.sweptRescheduled": "أُزيل (أُعيدت جدولته)",

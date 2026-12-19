@@ -4879,6 +4879,7 @@
   "admin.automation.runs.event.started": "شروع ہوا",
   "admin.automation.runs.event.waiting": "منتظر",
   "admin.automation.runs.event.completed": "مکمل",
+  "admin.automation.runs.event.cycleStopped": "مرحلہ دہرانے سے پہلے رک گیا",
   "admin.automation.runs.event.interrupted": "رک گیا",
   "admin.automation.runs.event.sweptStale": "صاف کیا گیا (پرانا)",
   "admin.automation.runs.event.sweptRescheduled": "صاف کیا گیا (دوبارہ شیڈول)",
