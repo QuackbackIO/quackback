@@ -706,6 +706,80 @@ test('a crash while waiting for a webhook response leaves the booking unconfirme
   }
 })
 
+test('a webhook in flight on the last attempt stays unconfirmed after cleanup', async ({
+  page,
+  marker,
+  request,
+}) => {
+  const sql = supportDb()
+  await sink.respondWith(marker, 'hold')
+  try {
+    await withWorkflows([bookingWorkflow(marker)], async ([id]) => {
+      const conversation = await widgetStartConversation(page, marker)
+      const run = await parkedAt(conversation, id)
+      await visitorDispatch(conversation)
+      const [job] = await waitJobsOf(run.id)
+      const expire = async (attempt: number) => {
+        const [row] = await sql`UPDATE job_queue SET locked_until = now() - interval '1 minute'
+          WHERE queue = 'workflow-wait' AND dedupe_key = ${job.dedupe_key} AND status = 'running'
+            AND attempts = ${attempt} RETURNING job_id`
+        expect(row).toBeTruthy()
+        return row.job_id as string
+      }
+      // Exhaust the first two leases before the worker can leave the wait.
+      // Keep the real attempt limit and let the reaper make each retry.
+      for (const attempt of [1, 2]) {
+        const gate = await sql.reserve()
+        try {
+          await gate`BEGIN`
+          await gate`SET LOCAL idle_in_transaction_session_timeout='45s'`
+          const [lock] =
+            await gate`SELECT pg_backend_pid() AS pid FROM workflow_runs WHERE id = ${run.id} FOR UPDATE`
+          if (attempt === 1) expect(await fireWaitJobsNow(run.id)).toBe(1)
+          else await app.start(request)
+          await pollFor(
+            'worker blocked taking the wait',
+            async () => {
+              const [row] =
+                await sql`SELECT pid FROM pg_stat_activity WHERE datname = current_database()
+                  AND ${lock.pid} = ANY(pg_blocking_pids(pid)) AND query ILIKE '%workflow_runs%'`
+              return row
+            },
+            { timeoutMs: 20_000 }
+          )
+          await app.crash()
+          await expire(attempt)
+        } finally {
+          await gate`ROLLBACK`
+          gate.release()
+        }
+        expect(await sink.deliveries(marker)).toHaveLength(0)
+      }
+
+      // The third worker dies after the remote side receives the request.
+      await app.start(request)
+      const [delivery] = await sink.waitForDeliveries(marker)
+      await app.crash()
+      expect(delivery.status).toBeNull()
+      await sink.respondWith(marker, 200)
+      const jobId = await expire(3)
+      await app.start(request)
+      expect((await waitForJob(jobId, 'failed')).attempts).toBe(3)
+      const asOf = new Date(Date.now() + 2 * 60 * 60_000)
+      await runSweep(request, 'workflow-sweep', { asOf })
+      await runSweep(request, 'workflow-sweep', { asOf })
+      expect(await runsFor(conversation, id)).toMatchObject([{ id: run.id, state: 'interrupted' }])
+      expect(await transcript(conversation)).toEqual([marker])
+      expect(await sink.deliveries(marker)).toHaveLength(1)
+      const events = await runEventKinds(run.id)
+      expect(events.filter((k) => k === 'swept_stale')).toHaveLength(1)
+      expect(events.filter((k) => k === 'action_outcome_unknown:send_webhook')).toHaveLength(1)
+    })
+  } finally {
+    await sink.respondWith(marker, null)
+  }
+})
+
 for (const status of [200, 503]) {
   test(`a webhook returning ${status} after a timer is not sent again on job redelivery`, async ({
     page,
