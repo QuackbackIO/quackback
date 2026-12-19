@@ -190,6 +190,9 @@ export function isTerminalJobError(err: unknown): boolean {
 /** Defaults chosen to match what the BullMQ workers used. */
 export const DEFAULT_LEASE_MS = 60_000
 export const DEFAULT_RETRY_BACKOFF_MS = 5_000
+/** The events queue lease. A webhook send claim older than this belongs to a
+ * worker that lost the job, so the next attempt may resend it. */
+export const EVENTS_LEASE_MS = DEFAULT_LEASE_MS
 /** BullMQ's own default `concurrency`. */
 export const DEFAULT_CONCURRENCY = 1
 
@@ -603,6 +606,7 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     // cancelable delayed jobs, and a permanent-failure side effect.
     name: 'events',
     concurrency: 5,
+    leaseMs: EVENTS_LEASE_MS,
     maxAttempts: HOOK_RETRY_ATTEMPTS,
     backoffMs: (attemptsMade, random) => hookRetryDelayMs(attemptsMade, random),
     retentionMs: DAY_MS,
