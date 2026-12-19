@@ -25,6 +25,12 @@ export default defineConfig({
   webServer: [
     ...standIns,
     {
+      command: 'bun e2e/support/stand-ins/monitor-target.ts',
+      url: `${supportEnv().monitorTargetControlUrl}/__target/health`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    {
       command: 'bun e2e/support/stand-ins/fake-provider.ts',
       url: `${supportEnv().providerFakeUrl}/__fake/health`,
       reuseExistingServer: false,

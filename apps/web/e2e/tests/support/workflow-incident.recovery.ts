@@ -1,5 +1,5 @@
 /** Exercise the status workflow path through the real outbox and job worker. */
-import { createId, toUuid, type WorkflowId } from '@quackback/ids'
+import { createId, toUuid } from '@quackback/ids'
 import {
   createIncident,
   createService,
@@ -11,12 +11,13 @@ import {
   publicSnapshot,
   scheduleWindow,
 } from '../../product/status'
-import { withWorkflows, type WorkflowSpec } from '../../support/automation'
+import { withWorkflows } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
 import { connectIntegration, fakeProvider } from '../../support/fake-provider-client'
 import { expect, test } from '../../support/fixtures'
 import { patchSettings } from '../../support/isolated-settings'
 import { RecoveryApp } from '../../support/recovery-app'
+import { incidentRule, reasons } from '../../support/status-workflows'
 import { sink } from '../../support/webhook-sink-client'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
@@ -32,23 +33,6 @@ test.afterAll(() => app.teardown())
 
 const announcement = 'We found the cause and are working on a fix.'
 
-function incidentRule(componentId: string, actions: Record<string, unknown>[]): WorkflowSpec {
-  return {
-    name: 'Incident response ' + componentId,
-    live: true,
-    class: 'background',
-    triggerType: 'status.incident_posted',
-    triggerSettings: { status: { monitorIds: [componentId] } },
-    graph: {
-      nodes: [
-        { id: 'trigger', type: 'trigger' },
-        ...actions.map((action, i) => ({ id: 'step' + i, type: 'action', action })),
-      ],
-      edges: actions.map((_, i) => ({ from: i ? 'step' + (i - 1) : 'trigger', to: 'step' + i })),
-    },
-  }
-}
-
 async function postedJob(id: string) {
   return pollFor(
     'worker to finish the incident publication event',
@@ -61,13 +45,6 @@ async function postedJob(id: string) {
     },
     { timeoutMs: 20000, intervalMs: 100 }
   )
-}
-
-async function reasons(id: string) {
-  return (
-    await supportDb()`SELECT kind FROM workflow_run_events
-    WHERE workflow_id=${toUuid(id as WorkflowId)} ORDER BY at,id`
-  ).map((row) => row.kind)
 }
 
 for (const changed of ['resolved', 'edited', 'same status', 'unchanged'] as const) {

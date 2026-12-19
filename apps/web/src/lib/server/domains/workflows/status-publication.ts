@@ -24,6 +24,7 @@ async function currentTimeline(
   tx: Transaction,
   id: StatusIncidentId,
   trigger: StatusTrigger,
+  humanPost: boolean,
   previousUpdateId?: string
 ) {
   const [latest, prior] = await tx
@@ -43,10 +44,13 @@ async function currentTimeline(
   if (event.type === 'status.incident_updated' && event.data.updateId) {
     return event.data.updateId === latest.id
   }
-  // Legacy resolutions lack the update ID. A monitor can publish an initial
-  // timeline row after its Down event, as an earlier step in the same rule.
-  if (trigger.triggerType === 'status.monitor_down' && !prior) return true
-  return latest.createdAt.getTime() <= Date.parse(event.timestamp)
+  const triggeredAt = Date.parse(event.timestamp)
+  // An earlier step may have published this outage. A teammate publishing
+  // it while the Down event was queued takes precedence over that event.
+  if (trigger.triggerType === 'status.monitor_down' && !prior)
+    return !humanPost || latest.createdAt.getTime() < triggeredAt
+  // Older resolutions lack the update ID.
+  return latest.createdAt.getTime() <= triggeredAt
 }
 
 // Rules matching one event share its dispatch job, and its receipt outlives a
@@ -76,7 +80,8 @@ export async function publishCurrentUpdate(
   input: PostIncidentUpdateInput,
   previousUpdateId?: string
 ) {
-  const { updateIncidentIfCurrent } = await import('@/lib/server/domains/status/status.service')
+  const { postedByPerson, updateIncidentIfCurrent } =
+    await import('@/lib/server/domains/status/status.service')
   const jobId = checkpoint(run)?.jobId
   return commitStatusEffect(run, index, async (tx) => {
     const updateId = await updateIncidentIfCurrent(
@@ -97,7 +102,7 @@ export async function publishCurrentUpdate(
           if (incident.title !== original.title || incident.impact !== original.impact) return false
           if (!previous && incident.status !== original.status) return false
         }
-        return currentTimeline(tx, id, trigger, previous)
+        return currentTimeline(tx, id, trigger, postedByPerson(incident), previous)
       }
     )
     if (!updateId) return { skipped: 'incident_changed' }
