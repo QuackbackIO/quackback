@@ -15,7 +15,7 @@ import { db, events, auditLog, type Database, type Transaction } from '@/lib/ser
 import { auditAttributionColumns } from '@/lib/server/audit/attribution'
 import { createId, type EvtId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
-import { enqueueJob } from '@/lib/server/jobs/job-queue'
+import { enqueueJob, releasePendingJobs } from '@/lib/server/jobs/job-queue'
 import { EVENT_DISPATCH_QUEUE } from './event-dispatch-queue'
 import { reactionQueuesFor } from './event-reactions'
 import type { EventDefinition } from './catalogue/define'
@@ -27,6 +27,24 @@ const log = logger.child({ component: 'emit' })
 /** A drizzle handle that can carry the emission: the caller's tx (normal) or db. */
 export type DbOrTx = Database | Transaction
 
+/**
+ * Save delivery and reaction jobs with the event while the producer still
+ * has work to do just after commit. A worker can claim them at the deadline
+ * even if the producer exits before calling release().
+ */
+export class EventDeliveryHold {
+  private readonly jobs: string[] = []
+  constructor(readonly until: Date) {}
+
+  track(job: { jobId: string; inserted: boolean }) {
+    if (job.inserted) this.jobs.push(job.jobId)
+  }
+
+  release() {
+    return releasePendingJobs(this.jobs)
+  }
+}
+
 export interface EmitInput<P> {
   payload: P
   actor: { type: EventActorType; id?: string }
@@ -36,6 +54,7 @@ export interface EmitInput<P> {
   context?: Partial<EventContext>
   /** Scheduler/retry idempotency; a duplicate insert violates events_dedupe_idx. */
   dedupeKey?: string | null
+  hold?: EventDeliveryHold
 }
 
 /**
@@ -94,23 +113,27 @@ export async function emit<P>(
 
   // Same transaction as the event (and audit) row. Rollback leaves no
   // dispatch job. The job_queue wake trigger fires only if this commits.
-  await enqueueJob({
+  const delivery = await enqueueJob({
     queue: EVENT_DISPATCH_QUEUE,
+    runAt: input.hold?.until,
     payload: { eventId },
     dedupeKey: `event-dispatch:${eventId}`,
     maxAttempts: 10,
     executor: tx,
   })
+  input.hold?.track(delivery)
   // The reactions ride their own jobs, so they never wait on outbound delivery
   // and a crash after the event is published cannot lose them.
   for (const queue of reactionQueuesFor(def.type)) {
-    await enqueueJob({
+    const reaction = await enqueueJob({
       queue,
+      runAt: input.hold?.until,
       payload: { eventId },
       dedupeKey: `${queue}:${eventId}`,
       maxAttempts: 3,
       executor: tx,
     })
+    input.hold?.track(reaction)
   }
 
   return eventId

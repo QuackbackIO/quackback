@@ -14,6 +14,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 }))
 vi.mock('@/lib/server/domains/conversation/conversation.webhooks', () => ({
   emitConversationCreated: vi.fn(async () => {}),
+  recordVisitorEvents: vi.fn(),
   emitMessageCreated: vi.fn(async () => {}),
   emitMessageNoteCreated: vi.fn(),
   emitMessageDeleted: vi.fn(),

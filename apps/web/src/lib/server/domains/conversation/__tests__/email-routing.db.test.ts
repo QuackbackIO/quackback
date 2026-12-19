@@ -11,6 +11,8 @@ import { SCOPED_PERMISSIONS } from '@/lib/server/__tests__/conversation-visibili
 import { mailSlugFor, withWorkspace } from '@/lib/server/__tests__/workspace-scope'
 import {
   conversations,
+  events,
+  and,
   eq,
   principal,
   settings,
@@ -268,7 +270,21 @@ describe.skipIf(!fixture.available)('email address routing', () => {
       expect(reply).toBe(id)
       expect(await thread(id)).toMatchObject({ assignedTeamId: docs.id, inboundAddress: DOCS })
       expect(emitConversationCreated).toHaveBeenCalledTimes(1)
-      expect(emitMessageCreated).toHaveBeenCalledTimes(2)
+      // Cold intake emits after commit. The signed reply goes through
+      // the visitor send transaction and its own durable event.
+      expect(emitMessageCreated).toHaveBeenCalledTimes(1)
+      const replies = await testDb
+        .select({ payload: events.payload })
+        .from(events)
+        .where(and(eq(events.entityId, id), eq(events.type, 'message.created')))
+      expect(replies).toMatchObject([
+        {
+          payload: {
+            isFirstMessage: false,
+            message: { senderType: 'visitor', conversationId: id },
+          },
+        },
+      ])
       expect(routeConversation).not.toHaveBeenCalled()
     })
   )

@@ -1,12 +1,14 @@
 /**
  * Run only with playwright.workflow-recovery.config.ts. The test worker owns
- * the server for this database. Each fault touches just the run or job that
- * belongs to this test. A fresh process has to recover using PostgreSQL.
+ * the server for this database. Faults target its own jobs and runs. The
+ * visitor send tests briefly gate outbox writes in this disposable database.
+ * A fresh process has to recover using PostgreSQL.
  */
-import type { APIRequestContext } from '@playwright/test'
+import type { APIRequestContext, Response } from '@playwright/test'
 import { fromUuid, toUuid } from '@quackback/ids'
 import {
   conversationRow,
+  conversationWithMessage,
   doc,
   fireWaitJobsNow,
   markerChain,
@@ -26,6 +28,14 @@ import { pollFor, supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
 import { runSweep } from '../../support/sweeps'
+import {
+  apiAs,
+  callFn,
+  createSlaPolicy,
+  fnOk,
+  seedPerson,
+  startPortalConversation,
+} from '../../support/sla-csat'
 import { sink } from '../../support/webhook-sink-client'
 
 const app = new RecoveryApp()
@@ -1310,5 +1320,184 @@ test('a timer interrupted during a webhook cannot send or close over the next wo
     })
   } finally {
     await sink.respondWith(marker, null)
+  }
+})
+
+// Only this server writes to the disposable database. Stop it with a
+// known INSERT blocked on each side of the visitor transaction's commit.
+async function crashOnVisitorInsert(
+  visitor: APIRequestContext,
+  content: string,
+  table: 'events' | 'sla_events',
+  conversationId?: string
+) {
+  const sql = supportDb()
+  const gate = await sql.reserve()
+  try {
+    await gate`BEGIN`
+    await gate`SET LOCAL lock_timeout='5s'`
+    await gate`SET LOCAL idle_in_transaction_session_timeout='30s'`
+    if (table === 'events') await gate`LOCK TABLE events IN SHARE MODE`
+    else await gate`LOCK TABLE sla_events IN SHARE MODE`
+    const [lock] = await gate`SELECT pg_backend_pid() as pid`
+    const response = callFn(visitor, 'sendConversationMessageFn', {
+      content,
+      conversationId,
+    }).catch(() => null)
+    await pollFor('visitor insert into ' + table, async () => {
+      const [waiter] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+      AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE ${'%insert%' + table + '%'}`
+      return waiter
+    })
+    await app.crash()
+    return await response
+  } finally {
+    await gate`ROLLBACK`
+    gate.release()
+  }
+}
+
+for (const turn of ['opener', 'reply'] as const) {
+  test(
+    'visitor outbox rolls back an interrupted ' + turn,
+    async ({ playwright, marker, request }) => {
+      const sql = supportDb()
+      const customer = await seedPerson(marker, 'customer')
+      const visitor = await apiAs(playwright, customer)
+      try {
+        await withWorkflows([backgroundNote(marker, 'Review request')], async ([workflowId]) => {
+          const conversation =
+            turn === 'reply'
+              ? await startPortalConversation(visitor, customer, 'Existing question')
+              : null
+          if (conversation) await visitorDispatch(conversation.id)
+          const content = 'Where is my invoice? ' + marker
+          const answer = await crashOnVisitorInsert(visitor, content, 'events', conversation?.id)
+          expect.soft(answer?.ok, 'no acknowledgement before the outbox commit').not.toBe(true)
+          await app.start(request)
+          const messages = await sql`SELECT id FROM conversation_messages WHERE content=${content}`
+          const events =
+            await sql`SELECT id FROM events WHERE type='message.created' AND payload->'message'->>'content'=${content}`
+          expect(events).toHaveLength(0)
+          expect(messages, 'a visitor message cannot survive without its trigger').toHaveLength(0)
+          if (conversation) {
+            expect(await transcript(conversation.id)).toEqual(['Existing question'])
+            expect(await runsFor(conversation.id, workflowId)).toHaveLength(0)
+          }
+        })
+      } finally {
+        await visitor.dispose()
+      }
+    }
+  )
+}
+
+test('visitor outbox recovers a confirmed opening and answer before relay', async ({
+  page,
+  marker,
+  request,
+}) => {
+  const sql = supportDb()
+  async function pauseRelay() {
+    await app.crash()
+    await app.start(request, { pauseEvents: true })
+  }
+  function responseFor(text: string) {
+    return page.waitForResponse(
+      (r) => r.request().method() === 'POST' && !!r.request().postData()?.includes(text)
+    )
+  }
+  async function confirmAndRestart(response: Response, chat: string, expected: number) {
+    expect(response.ok()).toBe(true)
+    expect(await response.text()).toContain(chat)
+    await app.crash()
+    // The database may still be finishing a COMMIT already sent by the
+    // killed client. Keep the relay down until its input is observable.
+    await expect
+      .poll(async () => {
+        const rows = await sql`SELECT e.type FROM events e
+      JOIN job_queue j ON j.queue='event-dispatch' AND j.payload->>'eventId'=e.event_id
+      WHERE e.payload->'conversation'->>'id'=${chat} AND j.status='pending'
+      AND (e.type='conversation.created' OR (e.type='message.created' AND e.payload->'message'->>'senderType'='visitor'))`
+        return rows.map((row) => row.type).sort()
+      })
+      .toEqual(expected === 2 ? ['conversation.created', 'message.created'] : ['message.created'])
+    await app.start(request)
+  }
+  await withWorkflows(
+    [frontDoor(marker), backgroundNote(marker, 'Opening received')],
+    async ([menu, note]) => {
+      await pauseRelay()
+      const opened = responseFor(marker)
+      const chat = await widgetStartConversation(page, marker)
+      await confirmAndRestart(await opened, chat, 2)
+      const run = await waitForRun(chat, menu, 'waiting')
+      await waitForRun(chat, note, 'done')
+      expect(await runsFor(chat, menu)).toHaveLength(1)
+      expect(await runsFor(chat, note)).toHaveLength(1)
+      const choice = page.getByRole('button', { name: 'Billing', exact: true })
+      await expect(choice).toBeVisible()
+      await pauseRelay()
+      const replied = responseFor('billing')
+      await choice.click()
+      await confirmAndRestart(await replied, chat, 1)
+      await expectCompletedOnce(chat, menu, run.id)
+      expect(await transcript(chat)).toEqual([
+        marker,
+        'Welcome',
+        'How can we help?\n[Billing] [Sales]',
+        'Billing',
+        'Billing support',
+      ])
+    }
+  )
+})
+
+test('visitor outbox releases one menu if setup dies after commit', async ({
+  playwright,
+  newTeammate,
+  marker,
+  request,
+}) => {
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  const original = await fnOk<{ policyId: string | null }>(
+    admin,
+    'fetchDefaultSlaPolicyFn',
+    undefined,
+    { method: 'GET' }
+  )
+  const policy = await createSlaPolicy(admin, {
+    name: 'Setup ' + marker,
+    firstResponseTargetSecs: 3600,
+  })
+  const visitor = await apiAs(playwright, await seedPerson(marker, 'customer'))
+  try {
+    await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: policy.id })
+    await withWorkflows([frontDoor(marker)], async ([menu]) => {
+      await crashOnVisitorInsert(visitor, marker, 'sla_events')
+      const chat = await conversationWithMessage(marker)
+      // Advance just the two relay jobs to the end of the setup hold.
+      // There is no process left that can release them explicitly.
+      const jobs = await supportDb()`UPDATE job_queue j SET run_at=now() FROM events e
+       WHERE j.queue='event-dispatch' AND j.payload->>'eventId'=e.event_id
+         AND e.payload->'conversation'->>'id'=${chat} AND e.type IN ('conversation.created','message.created')
+         AND j.status='pending' AND j.attempts=0 AND j.run_at>now()
+         AND j.run_at<=now()+interval '30 seconds' RETURNING e.type`
+      expect(jobs.map((j) => j.type).sort()).toEqual(['conversation.created', 'message.created'])
+      await app.start(request)
+      await visitorDispatch(chat)
+      await waitForRun(chat, menu, 'waiting')
+      expect(await runsFor(chat, menu)).toHaveLength(1)
+      expect(await transcript(chat)).toEqual([
+        marker,
+        'Welcome',
+        'How can we help?\n[Billing] [Sales]',
+      ])
+    })
+  } finally {
+    await app.start(request)
+    await fnOk(admin, 'updateDefaultSlaPolicyFn', original)
+    await fnOk(admin, 'archiveSlaPolicyFn', { id: policy.id })
+    await visitor.dispose()
   }
 })

@@ -17,7 +17,8 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
 }))
 
-vi.mock('../conversation.webhooks', () => ({
+vi.mock('../conversation.webhooks', async (original) => ({
+  ...(await original<typeof import('../conversation.webhooks')>()),
   emitConversationCreated: vi.fn(async () => {}),
   emitMessageCreated: vi.fn(async () => {}),
   emitMessageNoteCreated: vi.fn(),
@@ -55,9 +56,18 @@ const mockChat = vi.fn()
 vi.mock('@tanstack/ai', () => ({ chat: (...args: unknown[]) => mockChat(...args) }))
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { conversations, principal, settings, user, eq, sql } from '@/lib/server/db'
+import {
+  conversations,
+  principal,
+  settings,
+  user,
+  eq,
+  sql,
+  events,
+  and,
+  inArray,
+} from '@/lib/server/db'
 import { sendVisitorMessage } from '../conversation.service'
-import { emitConversationCreated, emitMessageCreated } from '../conversation.webhooks'
 import { notifyVisitorMessage } from '../conversation.notify'
 import {
   publishConversationMessage,
@@ -114,6 +124,20 @@ async function startThread(content: string): Promise<ConversationId> {
   return res.conversation.id as ConversationId
 }
 
+async function storedEvents(id: ConversationId) {
+  const rows = await testDb
+    .select({ type: events.type })
+    .from(events)
+    .where(
+      and(
+        eq(events.entityId, id),
+        inArray(events.type, ['message.created', 'conversation.created'])
+      )
+    )
+    .orderBy(events.type)
+  return rows.map((row) => row.type)
+}
+
 /** Calls of a spy whose first argument (or its `conversation`) is this thread. */
 function callsFor(spy: unknown, id: ConversationId): number {
   return (spy as { mock: { calls: unknown[][] } }).mock.calls.filter((args) =>
@@ -137,8 +161,7 @@ describe('a messenger thread filed by the burst rule', () => {
     for (let i = 0; i < 3; i++) real.push(await startThread(`Question ${i}`))
     for (const id of real) {
       expect(callsFor(notifyVisitorMessage, id)).toBe(1)
-      expect(callsFor(emitConversationCreated, id)).toBe(1)
-      expect(callsFor(emitMessageCreated, id)).toBe(1)
+      expect(await storedEvents(id)).toEqual(['conversation.created', 'message.created'])
       expect(callsFor(publishConversationUpdate, id)).toBeGreaterThan(0)
     }
 
@@ -155,8 +178,7 @@ describe('a messenger thread filed by the burst rule', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
 
     expect(callsFor(notifyVisitorMessage, burst)).toBe(0)
-    expect(callsFor(emitConversationCreated, burst)).toBe(0)
-    expect(callsFor(emitMessageCreated, burst)).toBe(0)
+    expect(await storedEvents(burst)).toEqual([])
     expect(callsFor(publishConversationUpdate, burst)).toBe(0)
     expect(callsFor(publishConversationMessage, burst)).toBe(0)
     expect(mockChat).not.toHaveBeenCalled()
