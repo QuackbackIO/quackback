@@ -195,6 +195,8 @@ export interface WorkflowContext {
   assignment?: { expected: Owners; keepAgent: boolean; unlessClosed?: boolean }
   /** A newly arrived email must never displace a teammate's later triage. */
   initialTeamAssignment?: boolean
+  /** This segment is responding to a submitted workflow rating. */
+  afterRating?: boolean
   teamWatch?: Omit<TeamWatch, 'onSkip'>
   /** An inbound route can transfer its own team but cannot take another team's chat. */
   keepTeam?: boolean
@@ -444,13 +446,17 @@ function buildBlockPayload(
  * asking on both would otherwise ask the same customer twice on one pair.
  */
 async function sendBlock(
-  conversationId: ConversationId,
-  runId: string,
+  ctx: WorkflowContext,
   nodeId: string,
-  block: BlockSendSpec,
-  resolvedDeps?: ResolvedBlockDeps,
-  onInserted?: WorkflowContext['onBlockInserted']
+  block: BlockSendSpec
 ): Promise<ConversationMessageId | null> {
+  const {
+    conversationId,
+    runId,
+    resolvedBlockDeps: resolvedDeps,
+    onBlockInserted: onInserted,
+  } = ctx
+  if (!runId) throw new Error('send_block requires a workflow run context')
   // Cheap early decline before any setup. The locked check inside the post
   // stays the guard against two asks racing.
   if (block.kind === 'csat' && (await isCsatAlreadyRequested(conversationId))) return null
@@ -526,6 +532,7 @@ async function sendBlock(
     avatarUrl: assistantConfig.config.identity.avatarUrl,
   }
   const blockOpts = {
+    ...(ctx.afterRating && block.kind === 'message' ? { ratingReply: true } : {}),
     ...(onInserted ? { onInserted } : {}),
     // Our own turn just spoke; nobody is "waiting on us" until the customer
     // replies again (which sets waitingSince through the ordinary visitor
@@ -793,19 +800,7 @@ export async function applyAction(
       return label('webhook sent')
     }
     case 'send_block': {
-      if (!ctx.runId) {
-        // Structurally unreachable (only the engine, which always has a run,
-        // produces this action) — defensive rather than a silent no-op.
-        throw new Error('send_block requires a workflow run context')
-      }
-      const messageId = await sendBlock(
-        conversationId,
-        ctx.runId,
-        action.nodeId,
-        action.block,
-        ctx.resolvedBlockDeps,
-        ctx.onBlockInserted
-      )
+      const messageId = await sendBlock(ctx, action.nodeId, action.block)
       // A csat ask on a conversation already asked or rated, or still open,
       // posts nothing: skip, and tell the engine not to park on it.
       if (!messageId) {

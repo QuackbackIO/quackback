@@ -608,6 +608,9 @@ async function runPlanAndSettle(
         }
   const first = saved?.next ?? 0
   if (first < plan.actions.length) {
+    // A retry can start after the score was committed. Use the whole
+    // segment, including completed steps. A later wait starts a new plan.
+    const ratingIndex = plan.actions.findIndex((step) => step.type === 'record_csat')
     const resolvedBlockDeps =
       blocks ?? (await prepareBlocks(plan, workflow, conversationId, autoTranslate))
     for (let index = first; index < plan.actions.length; index++) {
@@ -693,6 +696,7 @@ async function runPlanAndSettle(
             : actor
         const agentWinner = effects.order?.winners.agent
         const result = await applyAction(action, {
+          ...(ratingIndex >= 0 && index > ratingIndex ? { afterRating: true } : {}),
           ...(owners
             ? {
                 assignment: {
