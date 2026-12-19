@@ -1051,7 +1051,9 @@ export async function recoverConversationRun(
     ctx,
     {
       started: saved.effectsStarted ?? false,
-      firstPass: false,
+      // Only a wait claim stamps resumedAt. Retrying the original dispatch
+      // must still respect a claim or close made before the worker restarted.
+      firstPass: readCursor(run).resumedAt === undefined,
       order: progress && new AssignmentOrder(progress),
     }
   )
