@@ -874,6 +874,9 @@
   &[data-match='true'] strong {
     color: var(--success);
   }
+  &[data-match='true'][data-forwarded] strong {
+    color: var(--foreground);
+  }
   & ol {
     margin: 12px 0;
     padding-inline-start: 7px;

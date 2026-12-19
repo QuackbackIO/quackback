@@ -5,6 +5,16 @@
  * @/lib/shared/utils/string and re-exported here for existing consumers.
  */
 
+import type { EventData } from './types'
+
+/** Both customer webhooks and installed apps receive the public event body.
+ * Routing handoffs are for the internal workflow consumer only. */
+export function webhookEventData(event: EventData) {
+  if (event.type !== 'conversation.created') return event.data
+  const { routeAfterWorkflows: _internal, ...data } = event.data
+  return data
+}
+
 export { stripHtml, truncate, formatStatus, getStatusEmoji } from '@/lib/shared/utils/string'
 
 const RETRYABLE_CODES = new Set([

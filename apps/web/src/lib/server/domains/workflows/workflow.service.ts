@@ -176,6 +176,10 @@ export async function updateWorkflow(
       .where(editableRevision(id, patch.revision))
       .returning()
     checkRevision(row)
+    if (row.status === 'live' && (patch.graph || patch.triggerSettings || patch.triggerType)) {
+      const { assertEmailRoutingReady } = await import('./email-routing')
+      await assertEmailRoutingReady(row, tx)
+    }
 
     let versionWritten = false
     if (mayAffectVersion && before && workflowVersionFieldsChanged(before, row)) {
@@ -197,12 +201,19 @@ export async function setWorkflowStatus(
   status: WorkflowStatus,
   revision?: WorkflowRevision
 ): Promise<Workflow> {
-  const [row] = await db
-    .update(workflows)
-    .set({ status, updatedAt: nextRevision(revision) })
-    .where(editableRevision(id, revision))
-    .returning()
-  checkRevision(row)
+  const row = await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(workflows)
+      .set({ status, updatedAt: nextRevision(revision) })
+      .where(editableRevision(id, revision))
+      .returning()
+    checkRevision(updated)
+    if (status === 'live') {
+      const { assertEmailRoutingReady } = await import('./email-routing')
+      await assertEmailRoutingReady(updated, tx)
+    }
+    return updated
+  })
   invalidateHasLiveWorkflowCache()
   // Pausing a live workflow may be the fix for a workflows plan limit.
   await invalidatePlanLimits()

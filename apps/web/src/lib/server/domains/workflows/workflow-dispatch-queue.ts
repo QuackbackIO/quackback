@@ -40,9 +40,11 @@
  * bullmq 5.74.1 before this queue moved. A `dedupe_key` column has no such
  * restriction, so the intent the comment always described is what now happens.
  */
+import type { ConversationId } from '@quackback/ids'
 import { enqueueJob, type ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
 import type { EventData } from '@/lib/server/events/types'
+import { routeUnassignedEmail } from '../conversation/conversation.service'
 import { dispatchWorkflowsForEvent } from './event-trigger'
 import { DispatchProgress } from './workflow-dispatch-progress'
 
@@ -81,4 +83,7 @@ export async function runWorkflowDispatch(job: ClaimedJob): Promise<void> {
   const progress = new DispatchProgress(job)
   await dispatchWorkflowsForEvent(event, progress)
   await progress.finish()
+  if (event.type === 'conversation.created' && event.data.routeAfterWorkflows) {
+    await routeUnassignedEmail(event.data.conversation.id as ConversationId)
+  }
 }

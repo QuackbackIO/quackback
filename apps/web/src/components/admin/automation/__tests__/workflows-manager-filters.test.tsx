@@ -30,7 +30,21 @@ const base = {
 vi.mock('@/lib/server/functions/workflows', () => ({
   listWorkflowsFn: vi.fn().mockResolvedValue([
     { ...base, id: 'w1', name: 'Welcome tour', class: 'customer_facing', status: 'live' },
-    { ...base, id: 'w2', name: 'Billing triage', class: 'customer_facing', status: 'draft' },
+    {
+      ...base,
+      id: 'w2',
+      name: 'Billing triage',
+      class: 'customer_facing',
+      status: 'draft',
+      triggerSettings: {
+        audience: {
+          any: [
+            { field: 'conversation.inbound_address', op: 'eq', value: 'studio@folio.example' },
+            { field: 'conversation.inbound_address', op: 'neq', value: 'docs@folio.example' },
+          ],
+        },
+      },
+    },
     { ...base, id: 'w3', name: 'Nightly tidy', class: 'background', status: 'live' },
   ]),
   getWorkflowFn: vi.fn(),
@@ -83,6 +97,27 @@ describe('WorkflowsManager toolbar', () => {
 
     await user.click(screen.getByRole('button', { name: 'All 3' }))
     expect(await screen.findByRole('button', { name: 'Welcome tour' })).toBeInTheDocument()
+  })
+
+  it('shows why an address matched, while keeping drafts and filters in the same list', async () => {
+    const user = userEvent.setup()
+    renderManager()
+    const address = 'studio@folio.example'
+    await screen.findByRole('button', { name: 'Billing triage' })
+    const search = screen.getByRole('textbox', { name: 'Search workflows…' })
+    expect(screen.queryByText(address)).toBeNull()
+    await user.type(search, ' Studio ')
+    expect(screen.getByText(address)).toHaveAttribute('dir', 'ltr')
+    expect(screen.queryByRole('button', { name: 'Welcome tour' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Draft 1' }))
+    await user.clear(search)
+    await user.type(search, 'DOCS@FOLIO.EXAMPLE')
+    expect(screen.getByText('docs@folio.example')).toBeInTheDocument()
+    expect(screen.queryByText(address)).toBeNull()
+    await user.clear(search)
+    expect(screen.queryByText('docs@folio.example')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Billing triage' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Welcome tour' })).toBeNull()
   })
 
   it('renders at table width under the standard page header', async () => {

@@ -294,6 +294,7 @@ export {
   DEFAULT_TICKET_STATUSES,
   // Schema tables - email channel (support platform §4.8)
   channelAccounts,
+  emailInboundAddresses,
   channelThreads,
   emailSendingDomains,
   emailSesTenants,

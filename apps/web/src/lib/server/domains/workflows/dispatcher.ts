@@ -36,6 +36,7 @@ import { logger } from '@/lib/server/logger'
 import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import { listLiveWorkflowsForTrigger, getWorkflow } from './workflow.service'
 import { resolveConditionContext } from './condition.context'
+import { safeOnEmailRelease } from './email-routing'
 import { planWorkflow, runWorkflow } from './workflow.engine'
 import {
   channelAllows,
@@ -206,6 +207,8 @@ export interface WorkflowTrigger {
 }
 
 export interface DispatchWorkflowTriggerOpts {
+  /** On first release only, permit immediate, team-only routing graphs. */
+  releasedEmail?: boolean
   /**
    * The caller (dispatchWorkflowsForEvent) may already know whether a
    * customer-facing run is active on this conversation — it just resumed one
@@ -249,9 +252,10 @@ export async function dispatchWorkflowTrigger(
   // unless the trigger's mapping explicitly vouched for it (allowServiceActor).
   if (trigger.actorType === 'service' && !trigger.allowServiceActor) return
 
-  const live = opts?.targetWorkflowId
+  const candidates = opts?.targetWorkflowId
     ? await loadTargetedWorkflow(opts.targetWorkflowId, trigger.triggerType, trigger.conversationId)
     : await listLiveWorkflowsForTrigger(trigger.triggerType)
+  const live = opts?.releasedEmail ? candidates.filter(safeOnEmailRelease) : candidates
   const progress = opts?.progress
   const pending = progress?.pending(live) ?? live
   if (pending.length === 0) return

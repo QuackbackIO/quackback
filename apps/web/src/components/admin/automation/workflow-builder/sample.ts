@@ -1,3 +1,6 @@
+import { extractEmailAddress, splitRecipients } from '@/lib/shared/email-recipients'
+import { matchInboundAddress } from '@/lib/shared/workflows/inbound-address'
+import type { WorkflowRecipientDTO } from '@/lib/server/functions/channel-accounts'
 import {
   evaluateCondition,
   type ConditionContext,
@@ -49,7 +52,8 @@ export function initialSample(
   tree: WorkflowTree,
   settings: TriggerSettingsDraft,
   target?: Target,
-  triggerType = 'conversation.created'
+  triggerType = 'conversation.created',
+  recipients: WorkflowRecipientDTO[] = []
 ): Example {
   const sample: Example = { 'conversation.channel': settings.channels[0] ?? 'email' }
   function include(c: GraphCondition) {
@@ -76,6 +80,10 @@ export function initialSample(
     }
   }
   scan(tree.steps)
+  const inbox = recipients.find((row) => row.platform)
+  if (sample['conversation.inbound_address'] === '') {
+    sample['conversation.inbound_address'] = inbox?.address ?? recipients[0]?.address ?? ''
+  }
   if (settings.sendWindow) sample.office_hours ??= ''
   if (sample['conversation.status'] === '') sample['conversation.status'] = 'open'
   if (sample['conversation.priority'] === '') sample['conversation.priority'] = 'medium'
@@ -109,9 +117,11 @@ export function initialSample(
       for (const field of fields) {
         const meta = CONDITION_FIELD_META[field]
         const options =
-          meta?.kind === 'boolean'
-            ? ['true', 'false']
-            : (meta?.options?.map((o) => o.value) ?? [''])
+          field === 'conversation.inbound_address'
+            ? recipients.map((row) => row.address)
+            : meta?.kind === 'boolean'
+              ? ['true', 'false']
+              : (meta?.options?.map((o) => o.value) ?? [''])
         const choice = options.find((value) => reachesFallback({ ...sample, [field]: value }))
         if (choice !== undefined) {
           sample[field] = choice
@@ -129,6 +139,37 @@ const list = (text = '') =>
     .map((x) => x.trim())
     .filter(Boolean)
 
+export function sampleMailboxes(addresses: string) {
+  return splitRecipients(addresses)
+    .map(extractEmailAddress)
+    .filter((value): value is string => !!value)
+}
+
+export type SampleRecipient = WorkflowRecipientDTO & { header: 'to' | 'cc' | 'forwarded' }
+
+/** Only use recipients supplied in the sample. A real transport may also
+ * supply an envelope destination, but a typed To/Cc does not imply one.
+ * Undefined means there is no address to test. Null means none matched. */
+export function matchSampleRecipient(
+  to: string,
+  cc: string,
+  options: WorkflowRecipientDTO[]
+): SampleRecipient | null | undefined {
+  const toNames = sampleMailboxes(to)
+  const ccNames = sampleMailboxes(cc)
+  if (!toNames.length && !ccNames.length) return undefined
+  const selected = matchInboundAddress(
+    toNames,
+    ccNames,
+    options.filter((row) => !row.platform).map((row) => row.address)
+  )
+  const row =
+    options.find((r) => r.address === selected) ??
+    options.find((r) => r.platform && (toNames.includes(r.address) || ccNames.includes(r.address)))
+  if (!row) return null
+  return { ...row, header: toNames.includes(row.address) ? 'to' : 'cc' }
+}
+
 export function sampleContext(triggerType: string, values: Example): ConditionContext {
   const attrs = (prefix: string) =>
     Object.fromEntries(
@@ -143,6 +184,10 @@ export function sampleContext(triggerType: string, values: Example): ConditionCo
   return {
     conversation: {
       channel: values['conversation.channel'] ?? 'email',
+      inboundAddress:
+        values['conversation.channel'] !== 'email' && values['conversation.channel']
+          ? null
+          : values['conversation.inbound_address'] || null,
       status: values['conversation.status'] || 'open',
       priority: values['conversation.priority'] || 'medium',
       tagIds: list(values['conversation.tags']),

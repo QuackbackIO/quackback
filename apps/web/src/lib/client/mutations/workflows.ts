@@ -9,32 +9,43 @@ import {
   reorderWorkflowsFn,
   type WorkflowDTO,
 } from '@/lib/server/functions/workflows'
+import { emailChannelKeys } from '@/lib/client/queries/email-channel-keys'
 import { workflowKeys } from '@/lib/client/queries/workflows'
 
-export function useCreateWorkflow() {
+function useRefreshWorkflows() {
   const queryClient = useQueryClient()
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: workflowKeys.all() }),
+      // Email settings shows only saved rules that name an address.
+      queryClient.invalidateQueries({ queryKey: emailChannelKeys.config(), exact: true }),
+    ]).then(() => undefined)
+}
+
+export function useCreateWorkflow() {
+  const refresh = useRefreshWorkflows()
   return useMutation({
     mutationFn: (data: Parameters<typeof createWorkflowFn>[0]['data']) =>
       createWorkflowFn({ data }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: workflowKeys.all() }),
+    onSuccess: refresh,
   })
 }
 
 export function useUpdateWorkflow() {
-  const queryClient = useQueryClient()
+  const refresh = useRefreshWorkflows()
   return useMutation({
     mutationFn: (data: Parameters<typeof updateWorkflowFn>[0]['data']) =>
       updateWorkflowFn({ data }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: workflowKeys.all() }),
+    onSuccess: refresh,
   })
 }
 
 export function useSetWorkflowStatus() {
-  const queryClient = useQueryClient()
+  const refresh = useRefreshWorkflows()
   return useMutation({
     mutationFn: (data: Parameters<typeof setWorkflowStatusFn>[0]['data']) =>
       setWorkflowStatusFn({ data }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: workflowKeys.all() }),
+    onSuccess: refresh,
   })
 }
 
@@ -75,9 +86,9 @@ export function useReorderWorkflows() {
 }
 
 export function useDeleteWorkflow() {
-  const queryClient = useQueryClient()
+  const refresh = useRefreshWorkflows()
   return useMutation({
     mutationFn: (id: string) => deleteWorkflowFn({ data: { id } }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: workflowKeys.all() }),
+    onSuccess: refresh,
   })
 }

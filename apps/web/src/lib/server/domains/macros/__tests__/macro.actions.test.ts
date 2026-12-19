@@ -17,7 +17,7 @@ const {
 } = vi.hoisted(() => ({
   assertConversationVisible: vi.fn(),
   assignConversation: vi.fn(),
-  assignTeam: vi.fn(),
+  assignTeam: vi.fn(async (_id: unknown, teamId: unknown) => ({ assignedTeamId: teamId })),
   setConversationPriority: vi.fn(),
   snoozeConversation: vi.fn(),
   setConversationStatus: vi.fn(),

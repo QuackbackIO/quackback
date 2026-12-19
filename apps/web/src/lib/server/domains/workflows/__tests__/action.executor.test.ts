@@ -44,7 +44,7 @@ const {
   previewAssistantTurnForConversation,
 } = vi.hoisted(() => ({
   assignConversation: vi.fn(),
-  assignTeam: vi.fn(),
+  assignTeam: vi.fn(async (_id: unknown, teamId: unknown) => ({ assignedTeamId: teamId })),
   setConversationPriority: vi.fn(),
   snoozeConversation: vi.fn(),
   setConversationStatus: vi.fn(),
@@ -417,6 +417,21 @@ describe('applyAction', () => {
       { workflowName: 'Auto-close after CSAT' },
       WORKFLOW_WRITE
     )
+  })
+
+  it('does not report a first team assignment that found the conversation already owned', async () => {
+    const first = { ...ctx, initialTeamAssignment: true }
+    assignTeam.mockResolvedValueOnce({ assignedTeamId: null })
+    expect(await applyAction({ type: 'assign_team', teamId: 'team_1' as TeamId }, first)).toEqual({
+      label: null,
+    })
+    expect(assignTeam).toHaveBeenLastCalledWith(conversationId, 'team_1', actor, undefined, {
+      ...WORKFLOW_WRITE,
+      onlyIfUnassigned: true,
+    })
+    expect(await applyAction({ type: 'assign_team', teamId: 'team_1' as TeamId }, first)).toEqual({
+      label: 'assigned to team',
+    })
   })
 
   describe('reopen (SF4)', () => {

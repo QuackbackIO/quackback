@@ -11,7 +11,7 @@ import type { EventData } from '../types'
 import type { WebhookTarget, WebhookConfig } from '../integrations/webhook/constants'
 import type { WebhookId } from '@quackback/ids'
 import { safeFetch, SsrfError, TimeoutError } from '@/lib/server/content/ssrf-guard'
-import { isRetryableError } from '../hook-utils'
+import { isRetryableError, webhookEventData } from '../hook-utils'
 import {
   claimHookDelivery,
   completeHookDelivery,
@@ -99,7 +99,7 @@ export const webhookHook: HookHandler = {
       id: event.id,
       type: event.type,
       createdAt: event.timestamp,
-      data: event.data,
+      data: webhookEventData(event),
     })
 
     const headers = {

@@ -107,8 +107,9 @@ function messageData(
 export async function emitConversationCreated(
   actor: Actor,
   author: ConversationAuthorInput,
-  conversation: Conversation
-): Promise<void> {
+  conversation: Conversation,
+  routeAfterWorkflows = false
+): Promise<boolean> {
   // Apply before dispatch so a workflow's later apply_sla still wins the stamp.
   await safe('conversation.created.default-sla', async () => {
     const { getDefaultSlaPolicySettings } =
@@ -118,9 +119,16 @@ export async function emitConversationCreated(
     if (!policyId || (await isTestCustomer(conversation.visitorPrincipalId))) return
     await applySlaToConversation(conversation.id as ConversationId, policyId as SlaPolicyId)
   })
-  await safe('conversation.created', () =>
-    dispatchConversationCreated(toEventActor(actor, author), conversationData(conversation))
-  )
+  let deferred = false
+  await safe('conversation.created', async () => {
+    await dispatchConversationCreated(
+      toEventActor(actor, author),
+      conversationData(conversation),
+      routeAfterWorkflows
+    )
+    deferred = routeAfterWorkflows
+  })
+  return deferred
 }
 
 export async function emitMessageCreated(

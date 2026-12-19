@@ -48,6 +48,7 @@ import {
   createSendingAddress,
   createSendingDomain,
 } from '../channel-account.service'
+import { setInboundForwardingTarget, clearInboundForwarding } from '../channel-account.service'
 import { setEmailSender, getEmailSenders } from '../email-senders'
 import { removeSendingAddress } from '../sending-address'
 import { resolveConversationSender, resolveSender, resolveTicketSender } from '../sender-resolver'
@@ -129,12 +130,14 @@ async function seedAddress(address: string, senderName: string | null = null) {
 async function seedConversation(input: {
   assignedTeamId?: TeamId | null
   channelAccountId?: ChannelAccountId
+  inboundAddress?: string
 }): Promise<ConversationId> {
   const [conv] = await testDb
     .insert(conversations)
     .values({
       channel: input.channelAccountId ? ('email' as const) : ('messenger' as const),
       channelAccountId: input.channelAccountId ?? null,
+      inboundAddress: input.inboundAddress,
       assignedTeamId: input.assignedTeamId ?? null,
       visitorPrincipalId: await seedVisitor(),
     })
@@ -393,6 +396,120 @@ describe.skipIf(!fixture.available)('resolveSender (real DB, rolled back)', () =
         source: 'inbox',
         senderName: null,
       })
+    })
+
+    it('pins the verified recipient across team moves and falls back to the forwarding address when it is removed', async () => {
+      const home = await defaultTeam()
+      await seedVerifiedDomain(home, 'acme.example')
+      await seedAddress('hello@acme.example')
+      const route = await seedForwardedInbox('support@acme.example')
+      await setInboundForwardingTarget({
+        owningTeamId: home,
+        previous: null,
+        forwardingTarget: 'docs@acme.example',
+      })
+      const conv = await seedConversation({
+        channelAccountId: route,
+        inboundAddress: 'docs@acme.example',
+      })
+      expect((await resolveSender({ conversationId: conv, preview: true }))?.from).toBe(
+        'docs@acme.example'
+      )
+      expect(await storedSender(conv)).toBeNull()
+      expect((await resolveConversationSender(conv))?.from).toBe('docs@acme.example')
+      await testDb
+        .update(conversations)
+        .set({ assignedTeamId: home })
+        .where(eq(conversations.id, conv))
+      expect(await resolveConversationSender(conv)).toMatchObject({
+        from: 'docs@acme.example',
+        source: 'thread',
+      })
+      // A removed recipient is no longer the inbox's, so the thread moves to
+      // the inbox's forwarding address, as mail to an alias would.
+      await clearInboundForwarding(home, 'docs@acme.example')
+      expect((await resolveConversationSender(conv))?.from).toBe('support@acme.example')
+    })
+
+    it('never sends from an unknown or unverified recipient', async () => {
+      const home = await defaultTeam()
+      await seedVerifiedDomain(home, 'acme.example')
+      await seedAddress('hello@acme.example')
+      const route = await seedForwardedInbox('support@acme.example')
+      await setInboundForwardingTarget({
+        owningTeamId: home,
+        previous: null,
+        forwardingTarget: 'forms@unproved.example',
+      })
+      // A connected recipient on an unproved domain waits on the default.
+      const unproved = await seedConversation({
+        channelAccountId: route,
+        inboundAddress: 'forms@unproved.example',
+      })
+      expect((await resolveConversationSender(unproved))?.from).toBe('hello@acme.example')
+      // An address the inbox does not know, even on a verified domain, is never
+      // the sender: the reply comes from the inbox's forwarding address.
+      const unknown = await seedConversation({
+        channelAccountId: route,
+        inboundAddress: 'unknown@acme.example',
+      })
+      expect(await resolveConversationSender(unknown)).toMatchObject({
+        from: 'support@acme.example',
+        source: 'inbox',
+      })
+    })
+
+    it('answers mail that reached the platform inbox from the forwarding address', async () => {
+      await seedVerifiedDomain(await defaultTeam(), 'acme.example')
+      await seedAddress('hello@acme.example')
+      const route = await seedForwardedInbox('support@acme.example')
+      // An alias, Bcc or mailing list names no connected recipient, so the
+      // conversation records the platform inbox.
+      const conv = await seedConversation({
+        channelAccountId: route,
+        inboundAddress: 'acme-3f9a@mail.platform.test',
+      })
+      expect(await resolveConversationSender(conv)).toMatchObject({
+        from: 'support@acme.example',
+        source: 'inbox',
+      })
+      expect(await storedSender(conv)).toBe('support@acme.example')
+    })
+
+    it('answers platform inbox mail from the default while the forwarding address is unverified', async () => {
+      await seedVerifiedDomain(await defaultTeam(), 'acme.example')
+      await seedAddress('hello@acme.example')
+      const route = await seedForwardedInbox('support@unproved.example')
+      const conv = await seedConversation({
+        channelAccountId: route,
+        inboundAddress: 'acme-3f9a@mail.platform.test',
+      })
+      expect(await resolveConversationSender(conv)).toMatchObject({
+        from: 'hello@acme.example',
+        source: 'default',
+      })
+      // As for a thread with no recorded recipient: the default is the
+      // thread's sender, not a stand-in.
+      expect(await storedSender(conv)).toBe('hello@acme.example')
+    })
+
+    it('does not pin a stand-in while a connected product address awaits verification', async () => {
+      const home = await defaultTeam()
+      await seedVerifiedDomain(home, 'acme.example')
+      await seedAddress('hello@acme.example')
+      const route = await seedForwardedInbox('support@acme.example')
+      const inboundAddress = 'help@studio.example'
+      await setInboundForwardingTarget({
+        owningTeamId: home,
+        previous: null,
+        forwardingTarget: inboundAddress,
+      })
+      const conv = await seedConversation({ channelAccountId: route, inboundAddress })
+      expect(await conversationFrom(conv)).toBe('hello@acme.example')
+      expect(await storedSender(conv)).toBeNull()
+      await seedVerifiedDomain(home, 'studio.example')
+      expect(await conversationFrom(conv)).toBe(inboundAddress)
+      expect(await storedSender(conv)).toBe(inboundAddress)
     })
 
     it('names an inbox reply after the sending address of the same name', async () => {

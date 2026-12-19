@@ -10,11 +10,14 @@ import { createServerFn } from '@tanstack/react-start'
 import type { ChannelAccountId, SendingDomainId, TeamId } from '@quackback/ids'
 import {
   EMAIL_SENDER_SURFACES,
+  db,
   type ChannelAccount,
   type EmailSendingDomain,
 } from '@/lib/server/db'
 import { assertAnyPermission, requireAuth, type AuthContext } from './auth-helpers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { inboundAddressRules } from '@/lib/shared/workflows/inbound-address'
+import { canOpenSettingsPage } from '@/lib/shared/settings-page-access'
 import {
   PRODUCT_SENDER_SURFACES,
   SUPPORT_SENDER_PERMISSIONS,
@@ -22,7 +25,11 @@ import {
 } from '@/lib/shared/email-sending-permissions'
 import { bareAddress } from '@quackback/email/ses'
 import { namedAddress } from '@quackback/email/named-address'
-import { resolveSender } from '@/lib/server/domains/channel-accounts/sender-resolver'
+import { forwardingAddresses } from '@/lib/server/domains/channel-accounts/inbound-addresses'
+import {
+  previewInboundSenders,
+  resolveSender,
+} from '@/lib/server/domains/channel-accounts/sender-resolver'
 import {
   defaultTeamId,
   getInboundRoute,
@@ -207,7 +214,20 @@ export type EmailSenderChoiceDTO =
 /** Each surface's choice, or null where nothing is chosen. */
 export type EmailSendersDTO = Record<EmailSenderSurface, EmailSenderChoiceDTO | null>
 
+export interface WorkflowRecipientDTO {
+  address: string
+  platform?: boolean
+  permitted: boolean
+  byAddress: boolean
+  replyFrom: string | null
+}
+export interface ForwardingAddressDTO extends WorkflowRecipientDTO {
+  workflows: { id: string; name: string; status: 'live' | 'paused' | 'draft' }[]
+}
+
 export interface EmailChannelConfigDTO {
+  /** The configured forwarding addresses, in setup order. */
+  forwardingAddresses?: ForwardingAddressDTO[]
   /** The name mail is sent under when an address has none of its own. */
   workspaceName: string
   /** Which address each kind of email sends from. */
@@ -308,7 +328,8 @@ async function requireDefaultTeam(): Promise<TeamId> {
 export const getEmailChannelConfigFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<EmailChannelConfigDTO> => {
     // Read by the workspace Email page and the support inbox page alike.
-    assertAnyPermission(await requireAuth(), SUPPORT_SENDER_PERMISSIONS)
+    const auth = await requireAuth()
+    assertAnyPermission(auth, SUPPORT_SENDER_PERMISSIONS)
     const platformAddress = platformInboxAddress(currentMailSlug())
     // One read of the guard's context answers every "may this be sent as"
     // question on the page. The pure rule, not the send-time check: a page
@@ -345,6 +366,7 @@ export const getEmailChannelConfigFn = createServerFn({ method: 'GET' }).handler
         workspaceName,
         senders,
         forwardingTargetPermitted: null,
+        forwardingAddresses: [],
         inboundRoute: null,
         sendingAddresses: [],
         domains: [],
@@ -360,7 +382,33 @@ export const getEmailChannelConfigFn = createServerFn({ method: 'GET' }).handler
       listSendingDomains(teamId),
     ])
     const forwardingTarget = inbound?.config?.forwardingTarget ?? null
+    const addresses = await forwardingAddresses(inbound)
+    const recipients = previewInboundSenders({
+      addresses,
+      platformAddress,
+      forwardingAddress: inbound?.address ?? forwardingTarget,
+      defaultFrom,
+      choices,
+      guard,
+      paused: !!sendingPaused,
+    })
+    const references = new Map<string, ForwardingAddressDTO['workflows']>()
+    if (addresses.length && canOpenSettingsPage(auth.permissions, '/admin/settings/workflows')) {
+      const { listWorkflows } = await import('@/lib/server/domains/workflows/workflow.service')
+      for (const workflow of await listWorkflows()) {
+        const { id, name, status } = workflow
+        for (const address of inboundAddressRules(workflow).addresses) {
+          const links = references.get(address) ?? []
+          links.push({ id, name, status })
+          references.set(address, links)
+        }
+      }
+    }
     return {
+      forwardingAddresses: recipients.map((recipient) => ({
+        ...recipient,
+        workflows: references.get(recipient.address) ?? [],
+      })),
       workspaceName,
       senders,
       forwardingTargetPermitted: forwardingTarget
@@ -382,8 +430,37 @@ export const getEmailChannelConfigFn = createServerFn({ method: 'GET' }).handler
   }
 )
 
+/** Route editors need only the recipients and the effective sender, even
+ * when the same person cannot access Email settings. */
+export const workflowRecipientsFn = createServerFn({ method: 'GET' }).handler(
+  async (): Promise<WorkflowRecipientDTO[]> => {
+    await requireAuth({ permission: PERMISSIONS.ROUTING_MANAGE })
+    const { routingAddresses } = await import('@/lib/server/domains/workflows/email-routing')
+    const { platformAddress, addresses, forwardingAddress } = await routingAddresses(db)
+    if (!addresses.length) return []
+    const [guard, choices, paused, defaultFrom] = await Promise.all([
+      sendingIdentityContext(),
+      getEmailSenders(),
+      sesTenantPausedNotice(),
+      platformFromFor(null),
+    ])
+    return previewInboundSenders({
+      addresses,
+      platformAddress,
+      forwardingAddress,
+      defaultFrom,
+      choices,
+      guard,
+      paused: !!paused,
+    })
+  }
+)
+
+const inboundAddress = z.string().trim().max(254).email().toLowerCase()
 export const createInboundRouteFn = createServerFn({ method: 'POST' })
-  .validator(z.object({ forwardingTarget: z.string().email() }))
+  .validator(
+    z.object({ forwardingTarget: inboundAddress, previous: inboundAddress.nullable().optional() })
+  )
   .handler(async ({ data }) => {
     const auth = await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
     const teamId = await requireDefaultTeam()
@@ -393,11 +470,13 @@ export const createInboundRouteFn = createServerFn({ method: 'POST' })
     const route = await setInboundForwardingTarget({
       owningTeamId: teamId,
       forwardingTarget: data.forwardingTarget,
+      previous: data.previous,
     })
     const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
     await recordAdminChange(auth, {
       event: 'email.inbound_forwarding.set',
       target: { type: 'channel_account', id: route.id },
+      ...(data.previous ? { before: { forwardingTarget: data.previous } } : {}),
       after: { forwardingTarget: data.forwardingTarget },
     })
     return toAccount(route)
@@ -584,19 +663,23 @@ export const updateInboundTrustFn = createServerFn({ method: 'POST' })
     return toAccount(route)
   })
 
-export const clearInboundForwardingFn = createServerFn({ method: 'POST' }).handler(async () => {
-  const auth = await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
-  const teamId = await requireDefaultTeam()
-  const row = await clearInboundForwarding(teamId)
-  if (row) {
-    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
-    await recordAdminChange(auth, {
-      event: 'email.inbound_forwarding.cleared',
-      target: { type: 'channel_account', id: row.id },
-    })
-  }
-  return row ? toAccount(row) : null
-})
+export const clearInboundForwardingFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ address: inboundAddress }).optional())
+  .handler(async (input) => {
+    const data = input?.data
+    const auth = await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
+    const teamId = await requireDefaultTeam()
+    const row = await clearInboundForwarding(teamId, data?.address)
+    if (row) {
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'email.inbound_forwarding.cleared',
+        ...(data?.address ? { before: { forwardingTarget: data.address } } : {}),
+        target: { type: 'channel_account', id: row.id },
+      })
+    }
+    return row ? toAccount(row) : null
+  })
 
 export const deleteChannelAccountFn = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string() }))

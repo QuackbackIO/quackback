@@ -76,7 +76,7 @@ export const ConfirmDialog = memo(function ConfirmDialog({
       }}
     >
       <AlertDialogContent finalFocus={finalFocus}>
-        <AlertDialogHeader>
+        <AlertDialogHeader className="min-w-0 [overflow-wrap:anywhere]">
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {description && (
             <AlertDialogDescription asChild={typeof description !== 'string'}>

@@ -31,6 +31,7 @@ import {
   ShareIcon,
   ClockIcon,
   ChatBubbleLeftRightIcon,
+  EnvelopeIcon,
   ExclamationTriangleIcon,
   MagnifyingGlassIcon,
   PencilSquareIcon,
@@ -39,6 +40,7 @@ import {
 } from '@heroicons/react/24/outline'
 import { BoltIcon, ChevronDownIcon } from '@heroicons/react/24/solid'
 import type { WorkflowDTO } from '@/lib/server/functions/workflows'
+import { inboundAddressRules } from '@/lib/shared/workflows/inbound-address'
 import { workflowsQuery } from '@/lib/client/queries/workflows'
 import { workflowEffectivenessQuery } from '@/lib/client/queries/workflow-reporting'
 import {
@@ -339,13 +341,22 @@ export function WorkflowsManager({
     return map
   }, [effectiveness])
 
-  const matching = useMemo(() => {
+  const { matching, matchedAddresses } = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return (workflows ?? []).filter((wf) => {
-      if (q && !wf.name.toLowerCase().includes(q)) return false
+    const matchedAddresses = new Map<string, string>()
+    const matching = (workflows ?? []).filter((wf) => {
       if (typeFilter !== null && wf.class !== typeFilter) return false
-      return true
+      if (!q || wf.name.toLowerCase().includes(q)) return true
+      // Search the same rules linked from Email, never message text or other graph values.
+      for (const address of inboundAddressRules(wf).addresses) {
+        if (address.includes(q)) {
+          matchedAddresses.set(wf.id, address)
+          return true
+        }
+      }
+      return false
     })
+    return { matching, matchedAddresses }
   }, [workflows, search, typeFilter])
   const filtered = useMemo(
     () => (statusFilter === null ? matching : matching.filter((wf) => wf.status === statusFilter)),
@@ -635,6 +646,7 @@ export function WorkflowsManager({
                           <WorkflowRow
                             key={wf.id}
                             workflow={wf}
+                            matchedAddress={matchedAddresses.get(wf.id)}
                             metrics={metricsByWorkflow.get(wf.id)}
                             rank={isCustomerFacing ? ranks.get(wf.id) : undefined}
                             reorder={reorderMode}
@@ -772,6 +784,7 @@ function rowSetup(workflow: WorkflowDTO): { branchOptions: number; other: number
 
 function WorkflowRow({
   workflow,
+  matchedAddress,
   metrics,
   rank,
   reorder,
@@ -781,6 +794,7 @@ function WorkflowRow({
   onViewRuns,
 }: {
   workflow: WorkflowDTO
+  matchedAddress?: string
   metrics: EffectivenessMetrics | undefined
   rank: number | undefined
   /** 'none' for a group of one or background rows; 'filtered' while the
@@ -887,16 +901,26 @@ function WorkflowRow({
           <button
             type="button"
             title={workflow.name}
+            aria-describedby={matchedAddress ? `address-${workflow.id}` : undefined}
             onClick={() => onNavigate(workflow.id)}
             className="line-clamp-2 max-w-full text-start text-sm font-semibold [overflow-wrap:anywhere] @xl:line-clamp-1 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring/50"
             dir="auto"
           >
             {workflow.name}
           </button>
-          <div className="mt-0.5 truncate text-xs text-muted-foreground" title={stepSummary}>
-            {trigger}
-            {stepSummary && <> · {stepSummary}</>}
-          </div>
+          {matchedAddress ? (
+            <div className="mt-0.5 flex items-start gap-1 text-xs text-muted-foreground">
+              <EnvelopeIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
+              <bdi id={`address-${workflow.id}`} dir="ltr" className="[overflow-wrap:anywhere]">
+                {matchedAddress}
+              </bdi>
+            </div>
+          ) : (
+            <div className="mt-0.5 truncate text-xs text-muted-foreground" title={stepSummary}>
+              {trigger}
+              {stepSummary && <> · {stepSummary}</>}
+            </div>
+          )}
           {needsSetup && (
             <span className="mt-1 flex items-center gap-1 text-xs text-warning">
               <ExclamationTriangleIcon className="size-3.5 shrink-0" />

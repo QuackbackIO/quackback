@@ -29,6 +29,7 @@ import {
   parseBreachLeadMinutes,
 } from '@/lib/server/domains/workflows/workflow.schemas'
 import type { IntlShape, MessageDescriptor } from 'react-intl'
+import { routingMessages as R } from './workflow-builder/routing-messages'
 import { listChannelDescriptors } from '@/lib/shared/channels'
 import type {
   FrequencyCap,
@@ -372,6 +373,7 @@ export const CONDITION_FIELD_MESSAGES: Record<StaticConditionField, MessageDescr
     id: 'admin.automation.graph.field.conversationStatus',
     defaultMessage: 'Conversation status',
   },
+  'conversation.inbound_address': R.received,
   'conversation.channel': {
     id: 'admin.automation.graph.field.conversationChannel',
     defaultMessage: 'Channel',
@@ -483,6 +485,10 @@ export const CONDITION_FIELD_META: Record<ConditionField, ConditionFieldMeta> = 
       { value: 'closed', label: 'Closed' },
     ],
   },
+  'conversation.inbound_address': {
+    label: CONDITION_FIELD_LABELS['conversation.inbound_address'],
+    kind: 'choice',
+  },
   'conversation.channel': {
     label: CONDITION_FIELD_LABELS['conversation.channel'],
     kind: 'choice',
@@ -574,6 +580,7 @@ export const CONDITION_FIELD_LIST = Object.keys(CONDITION_FIELD_META) as StaticC
 export const STATIC_CONDITION_FIELD_GROUP: Record<StaticConditionField, string> = {
   'conversation.status': 'Conversation',
   'conversation.channel': 'Conversation',
+  'conversation.inbound_address': 'Conversation',
   'conversation.priority': 'Conversation',
   'conversation.waiting_minutes': 'Conversation',
   'conversation.tags': 'Conversation',
@@ -3515,6 +3522,7 @@ export function removeStepById(tree: WorkflowTree, id: string): WorkflowTree {
  *  schema-valid so they create cleanly, while reading as unset here so the list
  *  badge and the builder's issues chip demand setup before going live. */
 export const NEEDS_SETUP_PREFIX = 'needs-setup-'
+export const NEEDS_SETUP_TEAM = `${NEEDS_SETUP_PREFIX}team`
 
 /** True when the ref is a template placeholder rather than a real id. */
 export function isNeedsSetupRef(v: string | undefined): boolean {
@@ -3790,16 +3798,75 @@ export function pathNeedsSetup(path: BranchPath, index: number, paths: BranchPat
     : conditionNeedsSetup(path.condition)
 }
 
+export function referencesRecipient(c: GraphCondition | undefined): boolean {
+  if (!c) return false
+  if ('field' in c) return c.field === 'conversation.inbound_address'
+  return (c.all ?? []).some(referencesRecipient) || (c.any ?? []).some(referencesRecipient)
+}
+
+export function needsRecipients(steps: TreeStep[]): boolean {
+  return steps.some(
+    (step) =>
+      (step.kind === 'condition' && referencesRecipient(step.condition)) ||
+      (step.kind === 'branch' && step.paths.some((p) => referencesRecipient(p.condition))) ||
+      !!stepPaths(step)?.some((path) => needsRecipients(path.steps))
+  )
+}
+
+function disconnected(c: GraphCondition | undefined, addresses?: ReadonlySet<string>): boolean {
+  if (!c || !addresses) return false
+  if ('field' in c)
+    return (
+      c.field === 'conversation.inbound_address' &&
+      !VALUELESS_OPERATORS.has(c.op) &&
+      typeof c.value === 'string' &&
+      !!c.value &&
+      !addresses.has(c.value)
+    )
+  return [...(c.all ?? []), ...(c.any ?? [])].some((rule) => disconnected(rule, addresses))
+}
+
+/** Two literal equalities for the same recipient cannot both be reached.
+ * Conditions containing other fields are allowed to narrow a first match. */
+export function recipientIssue(
+  path: BranchPath,
+  index: number,
+  paths: BranchPath[],
+  addresses?: ReadonlySet<string>
+): MessageDescriptor | undefined {
+  const c = path.condition
+  if (disconnected(c, addresses)) return R.removed
+  if (
+    'field' in c &&
+    c.field === 'conversation.inbound_address' &&
+    c.op === 'eq' &&
+    c.value &&
+    paths
+      .slice(0, index)
+      .some(
+        (p) =>
+          'field' in p.condition &&
+          p.condition.field === c.field &&
+          p.condition.op === 'eq' &&
+          p.condition.value === c.value
+      )
+  )
+    return R.duplicate
+}
+
 /** One warning per node, plus a separate count of unresolved path conditions. */
 function inspectSetup(
   tree: WorkflowTree,
   workflowClass: WorkflowClassValue = 'customer_facing',
-  triggerSettings?: { audience?: GraphCondition }
+  triggerSettings?: { audience?: GraphCondition; addresses?: ReadonlySet<string> }
 ) {
   let branchOptions = 0
   let incompleteBranches = 0
   const issues = new Map<string, MessageDescriptor>()
-  if (triggerSettings?.audience && conditionNeedsSetup(triggerSettings.audience)) {
+  const addresses = triggerSettings?.addresses
+  if (disconnected(triggerSettings?.audience, addresses)) {
+    issues.set('trigger-audience', R.removed)
+  } else if (triggerSettings?.audience && conditionNeedsSetup(triggerSettings.audience)) {
     issues.set('trigger-audience', STEP_ISSUE_MESSAGES.audience)
   }
   const walk = (steps: TreeStep[]) => {
@@ -3811,15 +3878,23 @@ function inspectSetup(
         const message = actionIssue(step.action)
         if (message) issues.set(step.id, message)
       } else if (step.kind === 'condition') {
-        if (conditionNeedsSetup(step.condition)) {
+        if (disconnected(step.condition, addresses)) {
+          issues.set(step.id, R.removed)
+        } else if (conditionNeedsSetup(step.condition)) {
           issues.set(step.id, STEP_ISSUE_MESSAGES.conditionValue)
         }
       } else if (step.kind === 'branch') {
-        const missing = step.paths.length ? step.paths.filter(pathNeedsSetup).length : 1
+        const pathIssues = step.paths.map((path, i, paths) =>
+          recipientIssue(path, i, paths, addresses)
+        )
+        const missing = step.paths.length
+          ? step.paths.filter((path, i, paths) => pathNeedsSetup(path, i, paths) || pathIssues[i])
+              .length
+          : 1
         if (missing) {
           branchOptions += missing
           incompleteBranches++
-          issues.set(step.id, STEP_ISSUE_MESSAGES.branchValue)
+          issues.set(step.id, pathIssues.find(Boolean) ?? STEP_ISSUE_MESSAGES.branchValue)
         }
       } else if (step.kind === 'disable_composer') {
         const adjacent = (s: TreeStep | undefined) => !!s && INTERRUPT_RELEVANT_KINDS.has(s.kind)
@@ -3877,7 +3952,7 @@ export interface DraftIssues {
 export function draftIssues(
   draft: GraphDraft,
   workflowClass: WorkflowClassValue = 'customer_facing',
-  triggerSettings?: { audience?: GraphCondition }
+  triggerSettings?: { audience?: GraphCondition; addresses?: ReadonlySet<string> }
 ): DraftIssues {
   if (draft.mode === 'json') {
     const parsed = parseWorkflowGraphText(draft.text)

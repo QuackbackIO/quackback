@@ -1266,7 +1266,7 @@ export const getConversationFn = createServerFn({ method: 'GET' })
         )
       )
     const requestedPanels = data.before ? undefined : data.panels
-    const [dto, page, panels] = await Promise.all([
+    const [dto, page, panels, replyFrom] = await Promise.all([
       conversationToDTO(conversation, 'agent'),
       // Agents see internal notes inline. CONVERGENCE PHASE 0: a linked
       // customer ticket's legacy ticket-parented rows render inline too —
@@ -1285,6 +1285,17 @@ export const getConversationFn = createServerFn({ method: 'GET' })
               actor,
             })
           )
+        : undefined,
+      !data.before && conversation.channel === 'email' && conversation.inboundAddress
+        ? import('@/lib/server/domains/channel-accounts/sender-resolver')
+            .then((m) => m.previewConversationReply(conversation.id))
+            .catch((err) => {
+              log.warn(
+                { err, conversationId: conversation.id },
+                'Could not preview the email reply sender'
+              )
+              return null
+            })
         : undefined,
     ])
     // Upgrade to AgentConversationMessageDTO[] by attaching the agent-only reaction +
@@ -1306,7 +1317,19 @@ export const getConversationFn = createServerFn({ method: 'GET' })
       !dto.isTest &&
       messages.some((m) => m.senderType === 'visitor' && !!m.content) &&
       translationModelFor('inboxTranslation') !== null
-    return { conversation: dto, messages, hasMore: page.hasMore, panels, awaitsLanguage }
+    // Keep mail routing metadata out of the visitor DTO, lists and broadcasts.
+    const email =
+      !dto.isTest && conversation.inboundAddress && replyFrom !== undefined
+        ? { receivedAt: conversation.inboundAddress, replyFrom }
+        : undefined
+    return {
+      conversation: dto,
+      messages,
+      hasMore: page.hasMore,
+      panels,
+      awaitsLanguage,
+      ...(email ? { email } : {}),
+    }
   })
 
 /** Agent reply. */

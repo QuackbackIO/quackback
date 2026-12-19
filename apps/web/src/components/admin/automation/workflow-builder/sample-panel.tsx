@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, CircleAlert, Clock, FlaskConical, Info, RotateCw } from 'lucide-react'
+import {
+  CheckCircle2,
+  CircleAlert,
+  Clock,
+  FlaskConical,
+  Forward,
+  Info,
+  RotateCw,
+} from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -20,11 +28,21 @@ import {
   type ConditionField,
   type WorkflowTree,
 } from '../workflow-graph'
+import { routingMessages as R } from './routing-messages'
 import { editorMessages as M } from './editor-messages'
 import { useEntityLabels } from './entities'
 import { CARD_MESSAGES } from './step-content'
 import { describeSplit } from './paths'
-import { initialSample, runSample, sampleContext, type SampleResult, type Target } from './sample'
+import {
+  initialSample,
+  matchSampleRecipient,
+  sampleMailboxes,
+  runSample,
+  sampleContext,
+  type SampleResult,
+  type SampleRecipient,
+  type Target,
+} from './sample'
 import type { WorkflowBuilderState } from './use-workflow-builder'
 
 function SampleField({
@@ -107,12 +125,14 @@ function SampleField({
 
 function Receipt({
   channel,
+  recipient,
   result,
   b,
   tree,
   onSelect,
 }: {
   channel: string
+  recipient?: SampleRecipient
   result: SampleResult
   b: WorkflowBuilderState
   tree: WorkflowTree
@@ -140,9 +160,16 @@ function Receipt({
             labels.companyAttributes,
             labels.ticketTypes
           )
+  const forwarding = recipient?.header === 'forwarded'
   const matched = result.status === 'completed' || result.status === 'waiting'
   const Icon =
-    !matched || result.missed ? CircleAlert : result.status === 'waiting' ? Clock : CheckCircle2
+    !matched || result.missed
+      ? CircleAlert
+      : result.status === 'waiting'
+        ? Clock
+        : forwarding
+          ? Forward
+          : CheckCircle2
   const title = result.missed
     ? M.triggerMismatch
     : result.status === 'filtered'
@@ -153,13 +180,25 @@ function Receipt({
           ? M.noPath
           : result.status === 'waiting'
             ? M.pausedAt
-            : M.matched
+            : forwarding
+              ? R.forwardPreview
+              : M.matched
   return (
-    <section className="wf-receipt" data-match={matched && !result.missed} aria-live="polite">
+    <section
+      className="wf-receipt"
+      data-match={matched && !result.missed}
+      aria-live="polite"
+      data-forwarded={forwarding || undefined}
+    >
       <strong>
         <Icon size={16} />
         {t(title)}
       </strong>
+      {forwarding && (
+        <p className="mt-1">
+          {t(R.forwardedTo, { address: <bdi dir="ltr">{recipient.address}</bdi> })}
+        </p>
+      )}
       <ol>
         {reason && (
           <li>
@@ -187,6 +226,29 @@ function Receipt({
           )
         })}
       </ol>
+      {recipient && (
+        <div className="space-y-1 border-t border-border/60 pt-2 [overflow-wrap:anywhere]">
+          {!forwarding && (
+            <p>
+              {t(R.received)} · <bdi dir="ltr">{recipient.address}</bdi>{' '}
+              <span className="text-muted-foreground">
+                ({t(recipient.header === 'cc' ? R.testCc : R.testTo)})
+              </span>
+            </p>
+          )}
+          <p>
+            {recipient.replyFrom
+              ? t(recipient.byAddress && !recipient.permitted ? R.verify : R.send, {
+                  address: (
+                    <bdi dir="ltr" className="select-all">
+                      {recipient.replyFrom}
+                    </bdi>
+                  ),
+                })
+              : t(R.notSent)}
+          </p>
+        </div>
+      )}
     </section>
   )
 }
@@ -207,13 +269,41 @@ export function SamplePanel({
   const intl = useIntl()
   const t = intl.formatMessage
   const [sample, setSample] = useState(() =>
-    initialSample(tree, b.triggerSettings, target, b.triggerType)
+    initialSample(tree, b.triggerSettings, target, b.triggerType, b.recipients)
   )
-  const evaluate = () =>
-    runSample(tree, b.triggerSettings, sampleContext(b.triggerType, sample), b.stepIssues, target)
-  const [result, setResult] = useState<SampleResult | null>(() => (target ? evaluate() : null))
+  const [cc, setCc] = useState('')
+  const mail =
+    'conversation.inbound_address' in sample && sample['conversation.channel'] === 'email'
+  const recipient = mail
+    ? matchSampleRecipient(sample['conversation.inbound_address'] ?? '', cc, b.recipients ?? [])
+    : undefined
+  const destination = b.recipients?.find((row) => row.platform)
+  const canTest = !mail || (!b.recipientError && !!b.recipients?.length && recipient !== undefined)
+
+  function evaluate(address: SampleRecipient | null | undefined) {
+    if (address === null) return { result: null }
+    const result = runSample(
+      tree,
+      b.triggerSettings,
+      sampleContext(b.triggerType, {
+        ...sample,
+        'conversation.inbound_address': address?.address ?? '',
+      }),
+      b.stepIssues,
+      target
+    )
+    return { result, recipient: address }
+  }
+
+  const [preview, setPreview] = useState(() => (target && canTest ? evaluate(recipient) : null))
   const body = useRef<HTMLDivElement>(null)
+  const result = preview?.result ?? null
   useEffect(() => onResult(result), [onResult, result])
+
+  const run = (address: SampleRecipient | null | undefined) => {
+    setPreview(evaluate(address))
+    body.current?.scrollTo(0, 0)
+  }
   const fields = Object.keys(sample)
     .filter(isConditionField)
     .filter(
@@ -225,28 +315,111 @@ export function SamplePanel({
     <>
       <h2 className="wf-inspector-heading">{t(M.testWorkflow)}</h2>
       <div className="wf-test" ref={body}>
-        {result ? (
+        {preview && !preview.result ? (
+          <section className="wf-receipt" aria-live="polite">
+            <strong>
+              <CircleAlert size={16} />
+              {t(R.unrecognized)}
+            </strong>
+            <p className="mt-2">{t(R.testUnknown)}</p>
+            {destination && (
+              <button
+                type="button"
+                className="mt-3 font-medium text-foreground underline underline-offset-4"
+                onClick={() => run({ ...destination, header: 'forwarded' })}
+              >
+                {t(R.testForward, { address: <bdi dir="ltr">{destination.address}</bdi> })}
+              </button>
+            )}
+          </section>
+        ) : preview?.result ? (
           <Receipt
             channel={sample['conversation.channel'] ?? ''}
+            recipient={preview.recipient}
             b={b}
             tree={tree}
-            result={result}
+            result={preview.result}
             onSelect={onSelect}
           />
         ) : (
           <p>{t(M.testIntro)}</p>
         )}
-        {fields.map((field) => (
-          <SampleField
-            key={field}
-            field={field}
-            value={sample[field] ?? ''}
-            onChange={(value) => {
-              setSample({ ...sample, [field]: value })
-              setResult(null)
-            }}
-          />
-        ))}
+        {fields.map((field) =>
+          field === 'conversation.inbound_address' ? (
+            mail && (
+              <div key={field} className="space-y-3">
+                <label className="grid gap-1.5">
+                  <span className="font-medium">{t(R.testTo)}</span>
+                  <Input
+                    type="text"
+                    autoComplete="off"
+                    dir="ltr"
+                    list="wf-recipients"
+                    value={sample[field] ?? ''}
+                    onChange={(e) => {
+                      setSample({ ...sample, [field]: e.target.value })
+                      setPreview(null)
+                    }}
+                  />
+                </label>
+                <label className="grid gap-1.5">
+                  <span className="font-medium">{t(R.testCc)}</span>
+                  <Input
+                    type="text"
+                    autoComplete="off"
+                    dir="ltr"
+                    list="wf-recipients"
+                    value={cc}
+                    onChange={(e) => {
+                      setCc(e.target.value)
+                      setPreview(null)
+                    }}
+                  />
+                </label>
+                {([sample[field] ?? '', cc] as const).map((value, i) => {
+                  const parsed = sampleMailboxes(value)
+                  return parsed.length > 1 || (parsed.length && value.includes('<')) ? (
+                    <p key={i} className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                      {t(i ? R.testCc : R.testTo)} · <bdi dir="ltr">{parsed.join(', ')}</bdi>
+                    </p>
+                  ) : null
+                })}
+                <datalist id="wf-recipients">
+                  {b.recipients?.map((o) => (
+                    <option
+                      key={o.address}
+                      value={o.address}
+                      label={o.platform ? t(R.testPlatform) : undefined}
+                    />
+                  ))}
+                </datalist>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {b.recipientError ? (
+                    t(R.addressesError)
+                  ) : b.recipients?.length === 0 ? (
+                    t(R.noAddress)
+                  ) : !canTest ? (
+                    t(R.noReceipt)
+                  ) : (
+                    <>
+                      {t(R.testAddress)} {t(R.hint)}
+                    </>
+                  )}
+                </p>
+              </div>
+            )
+          ) : (
+            <SampleField
+              key={field}
+              field={field}
+              value={sample[field] ?? ''}
+              onChange={(value) => {
+                setSample({ ...sample, [field]: value })
+                setPreview(null)
+              }}
+            />
+          )
+        )}
       </div>
       <div className="wf-inspector-foot">
         <Popover>
@@ -260,10 +433,14 @@ export function SamplePanel({
         </Popover>
         <Button
           size="sm"
-          onClick={() => {
-            setResult(evaluate())
-            body.current?.scrollTo(0, 0)
-          }}
+          disabled={!canTest || preview?.result === null}
+          onClick={() =>
+            run(
+              preview?.recipient?.header === 'forwarded' && destination
+                ? { ...destination, header: 'forwarded' }
+                : recipient
+            )
+          }
         >
           {result ? <RotateCw /> : <FlaskConical />}
           {t(result ? M.retry : M.runTest)}

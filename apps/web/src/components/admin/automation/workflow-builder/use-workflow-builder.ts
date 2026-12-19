@@ -3,6 +3,8 @@ import {
   isStatusTriggerType,
   type AuthorableTriggerType,
 } from '@/lib/shared/workflow-trigger-types'
+import { useQuery } from '@tanstack/react-query'
+import { workflowRecipientsQuery } from '@/lib/client/queries/channel-accounts'
 import { useIntl, type MessageDescriptor } from 'react-intl'
 import { toast } from 'sonner'
 import { toastError } from '@/lib/client/error-notice'
@@ -14,6 +16,9 @@ import type { BuilderSelection } from './types'
 import { BUILDER_TOAST_MESSAGES as TOAST } from './builder-messages'
 import {
   collectStepIssues,
+  needsRecipients,
+  referencesRecipient,
+  recipientIssue,
   createStep,
   draftIssues,
   draftToGraphJson,
@@ -263,23 +268,34 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
 
   const triggerLabelText = triggerText(intl, triggerType, triggerSettings)
   const audience = triggerSettings.audience as GraphCondition | undefined
+  const needsMail = useMemo(
+    () => referencesRecipient(audience) || (!!tree && needsRecipients(tree.steps)),
+    [tree, audience]
+  )
+  const recipients = useQuery({ ...workflowRecipientsQuery(), enabled: needsMail })
+  const addresses = useMemo(
+    () => recipients.data && new Set(recipients.data.map((row) => row.address)),
+    [recipients.data]
+  )
   const stepIssues = useMemo(
     () =>
       tree
-        ? collectStepIssues(tree, workflowClass, { audience })
+        ? collectStepIssues(tree, workflowClass, { audience, addresses })
         : new Map<string, MessageDescriptor>(),
-    [tree, workflowClass, audience]
+    [tree, workflowClass, audience, addresses]
   )
   const issues = useMemo(
-    () => draftIssues(graphDraft, workflowClass, { audience }),
-    [graphDraft, workflowClass, audience]
+    () => draftIssues(graphDraft, workflowClass, { audience, addresses }),
+    [graphDraft, workflowClass, audience, addresses]
   )
   const outline = useMemo(
     () => (tree ? deriveOutline(intl, tree, triggerLabelText, stepIssues, labels) : []),
     [intl, tree, triggerLabelText, stepIssues, labels]
   )
   const empty = tree ? !hasWorkflowActions(tree.steps) : false
-  const canGoLive = !issues.blocking && issues.count === 0 && !empty
+  const complete = !issues.blocking && issues.count === 0 && !empty
+  const checkingRecipients = complete && needsMail && recipients.isPending
+  const canGoLive = complete && (!needsMail || !!recipients.data)
   function jumpToIssue() {
     if (!tree) {
       setEditorMode('visual')
@@ -303,7 +319,11 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
     const branch = found?.step
     selectNode(
       issues.firstId,
-      branch?.kind === 'branch' ? branch.paths.find(pathNeedsSetup)?.key : undefined
+      branch?.kind === 'branch'
+        ? branch.paths.find(
+            (p, i, paths) => pathNeedsSetup(p, i, paths) || recipientIssue(p, i, paths, addresses)
+          )?.key
+        : undefined
     )
   }
 
@@ -439,6 +459,9 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
     setLive: () => save(true),
     pause: () => changeStatus('paused'),
     stepIssues,
+    recipients: recipients.data,
+    checkingRecipients,
+    recipientError: needsMail && recipients.isError,
     issues,
     outline,
     empty,

@@ -41,6 +41,13 @@ vi.mock('@/lib/server/workspaces/workspace-context', () => ({
 }))
 
 const dispatched: EventData[] = []
+const routed: string[] = []
+vi.mock('../../conversation/conversation.service', () => ({
+  routeUnassignedEmail: async (id: string) => {
+    expect(dispatched).toHaveLength(1)
+    routed.push(id)
+  },
+}))
 vi.mock('../event-trigger', () => ({
   dispatchWorkflowsForEvent: async (event: EventData) => {
     dispatched.push(event)
@@ -172,6 +179,20 @@ describe('the ordering constraint', () => {
 })
 
 describe('runWorkflowDispatch', () => {
+  it('runs the routing fallback only after dispatching a deferred email', async () => {
+    for (const deferred of [false, true]) {
+      dispatched.length = 0
+      routed.length = 0
+      const event = makeEvent(`${RUN}-route-${deferred}`)
+      if (event.type !== 'conversation.created') throw new Error('unexpected event')
+      event.data.conversation.channel = 'email'
+      if (deferred) event.data.routeAfterWorkflows = true
+      await runWorkflowDispatch({ ...bareJob(), payload: { event } })
+      expect(dispatched).toEqual([event])
+      expect(routed).toEqual(deferred ? [event.data.conversation.id] : [])
+    }
+  })
+
   it('dispatches the event the row carried', async () => {
     dispatched.length = 0
     const event = makeEvent(`${RUN}-run`)

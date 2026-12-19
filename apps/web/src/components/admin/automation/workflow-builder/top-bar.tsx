@@ -111,6 +111,7 @@ export function WorkflowBuilderTopBar({
   const json = b.graphDraft.mode === 'json'
   const live = b.status === 'live'
   const pause = live && !b.dirty
+  const checking = !pause && b.checkingRecipients
   const publishLabel = t(live ? M.publish : M.setLive)
   const toggle = () => b.setEditorMode(json ? 'visual' : 'json')
   const back = t({
@@ -212,7 +213,8 @@ export function WorkflowBuilderTopBar({
         <Button
           size="sm"
           variant={pause ? 'outline' : 'default'}
-          disabled={b.busy}
+          disabled={b.busy || checking}
+          aria-busy={checking || undefined}
           onClick={() => {
             if (pause) setConfirm('pause')
             else if (!b.canGoLive) onFix()
@@ -221,7 +223,7 @@ export function WorkflowBuilderTopBar({
         >
           {pause
             ? t(M.pause)
-            : b.canGoLive
+            : b.canGoLive || checking
               ? publishLabel
               : t(M.finish, { count: b.issues.count || 1 })}
         </Button>

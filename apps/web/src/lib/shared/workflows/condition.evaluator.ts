@@ -31,6 +31,8 @@ export interface ConditionContext {
   conversation: {
     status: string
     channel: string
+    /** Original configured recipient of a new inbound email. */
+    inboundAddress?: string | null
     priority: string
     /** Minutes the customer has been waiting on a reply; null = nobody waiting. */
     waitingMinutes: number | null
@@ -178,6 +180,7 @@ export function someConditionField(
 export const CONDITION_FIELDS = [
   'conversation.status',
   'conversation.channel',
+  'conversation.inbound_address',
   'conversation.priority',
   'conversation.waiting_minutes',
   'conversation.tags',
@@ -233,6 +236,8 @@ function resolveField(field: string, ctx: ConditionContext): unknown {
   switch (field) {
     case 'conversation.status':
       return ctx.conversation.status
+    case 'conversation.inbound_address':
+      return ctx.conversation.inboundAddress ?? null
     case 'conversation.channel':
       return ctx.conversation.channel
     case 'conversation.priority':

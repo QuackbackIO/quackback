@@ -36,6 +36,7 @@ import { logger } from '@/lib/server/logger'
 import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import { runWithAuditAttribution, workflowAttribution } from '@/lib/server/audit/attribution'
 import { isUniqueViolation } from '@/lib/server/utils'
+import { routesIncomingEmail } from './email-routing'
 import { applyAction, type ResolvedBlockDeps } from './action.executor'
 import { walkWorkflow, type WorkflowGraph, type WalkResult } from '@/lib/shared/workflows/graph'
 import type {
@@ -291,14 +292,24 @@ export async function runWorkflow(
     opts.conversationId,
     subjectPrincipalId,
     ctx,
-    { started: false },
+    { started: false, firstPass: true },
     blocks
   )
 }
 
 // Shared by all continuations of a single claim, including an immediately
 // declined assistant handoff and an already answered rating.
-type EffectState = { started: boolean }
+type EffectState = {
+  started: boolean
+  /**
+   * True for the claim that started the run, before it first parks. Email
+   * routing's fallback runs once the dispatch that started the run has
+   * finished, so only a team assignment reached in this pass decides the
+   * conversation's first owner. One reached after a wait is an ordinary
+   * assignment, applied whatever the fallback did meanwhile.
+   */
+  firstPass: boolean
+}
 
 /**
  * Run the actions of a walk plan then settle the run. On a wait,
@@ -417,6 +428,12 @@ async function runPlanAndSettle(
           runId: run.id,
           workflowId: workflow.id,
           workflowName: workflow.name,
+          ...(action.type === 'assign_team' &&
+          effects.firstPass &&
+          ctx.conversation.inboundAddress &&
+          routesIncomingEmail(workflow)
+            ? { initialTeamAssignment: true }
+            : {}),
           subjectPrincipalId,
           resolvedBlockDeps,
         })
@@ -812,7 +829,7 @@ export async function resumeWorkflowRun(
   if (!result) return null
   const claimed = result.run
 
-  const effects = { started: false }
+  const effects = { started: false, firstPass: false }
   try {
     if (typeof prepared === 'string') return await settleTerminal(claimed, prepared)
     if (!result.live) return await settleTerminal(claimed, 'interrupted')
