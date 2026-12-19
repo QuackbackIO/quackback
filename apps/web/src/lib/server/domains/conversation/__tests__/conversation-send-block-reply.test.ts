@@ -20,6 +20,7 @@ import type { Actor } from '@/lib/server/policy/types'
 
 const emit = vi.hoisted(() => ({
   emitConversationCreated: vi.fn(),
+  recordVisitorEvents: vi.fn(),
   emitMessageCreated: vi.fn(),
   emitMessageNoteCreated: vi.fn(),
   emitMessageDeleted: vi.fn(),

@@ -127,6 +127,7 @@ import {
   enrichMessageForAgent,
 } from './conversation.query'
 import {
+  recordVisitorEvents,
   emitConversationCreated,
   emitMessageCreated,
   emitMessageNoteCreated,
@@ -583,7 +584,12 @@ export async function sendVisitorMessage(
         .where(and(eq(principal.id, author.principalId), isNull(principal.contactEmail)))
     }
 
-    return { conversation: updated, message }
+    // A spam hold suppresses both the workflow and the other event consumers.
+    const releaseEvents =
+      filedInInsert || heldInSpam
+        ? undefined
+        : await recordVisitorEvents(tx, actor, author, message, updated, created)
+    return { conversation: updated, message, releaseEvents }
   })
 
   const authored = await resolveAuthorAudiences(author)
@@ -659,13 +665,7 @@ export async function sendVisitorMessage(
     attachments,
   })
 
-  if (created) {
-    void emitConversationCreated(actor, author, txResult.conversation)
-  }
-  // `created` is exactly notifyVisitorMessage's own isFirstMessage above —
-  // the team bell's anti-spam gate (WO-3 slice 5) now reads it off this
-  // event instead of a direct call.
-  void emitMessageCreated(actor, author, txResult.message, txResult.conversation, created)
+  await txResult.releaseEvents?.()
 
   // A customer message on a conversation paired with a customer ticket is a
   // reply on that ticket: signal ticket.replied, so the ticket's watchers get

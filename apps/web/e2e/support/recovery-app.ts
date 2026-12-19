@@ -48,13 +48,17 @@ export class RecoveryApp {
 
   private cleanup = () => this.child?.kill('SIGKILL')
 
-  async start(request: APIRequestContext, opts?: { pauseDispatch?: boolean }) {
+  async start(
+    request: APIRequestContext,
+    opts?: { pauseDispatch?: boolean; pauseEvents?: boolean }
+  ) {
     if (this.child) {
       this.checkRunning()
       return
     }
     const paused = []
     if (opts?.pauseDispatch) paused.push('workflow-dispatch')
+    if (opts?.pauseEvents) paused.push('event-dispatch')
     // Explicit sweep tests own the clock. A scheduled pass in the same
     // minute would consume the crossing before the test advances time.
     if (this.manualWorkflowSweep) paused.push('workflow-sweep')

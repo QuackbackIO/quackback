@@ -1,8 +1,7 @@
 /**
  * Conversation → webhook event bridge. Maps conversation/message rows to sanitized
- * event payloads and dispatches them on the shared event bus. Fire-and-forget
- * from conversation.service after a write commits: a dispatch failure must never break
- * sending a message (matches the conversation.notify pattern).
+ * event payloads on the shared event bus. Visitor sends record their outbox
+ * rows with the message. Other producers still dispatch after commit.
  *
  * Conversation authors carry no userId (ConversationAuthorInput), so the EventActor is built
  * from actor.principalType rather than reusing buildEventActor (which keys on
@@ -10,7 +9,7 @@
  * an email surfaces.
  */
 import type { ConversationId, SlaPolicyId } from '@quackback/ids'
-import type { Conversation, ConversationMessage } from '@/lib/server/db'
+import type { Conversation, ConversationMessage, Transaction } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
 import type { ConversationAuthorInput } from './conversation.types'
 import type {
@@ -104,12 +103,7 @@ function messageData(
   }
 }
 
-export async function emitConversationCreated(
-  actor: Actor,
-  author: ConversationAuthorInput,
-  conversation: Conversation,
-  routeAfterWorkflows = false
-): Promise<boolean> {
+async function applyDefaultSla(conversation: Conversation) {
   // Apply before dispatch so a workflow's later apply_sla still wins the stamp.
   await safe('conversation.created.default-sla', async () => {
     const { getDefaultSlaPolicySettings } =
@@ -119,6 +113,66 @@ export async function emitConversationCreated(
     if (!policyId || (await isTestCustomer(conversation.visitorPrincipalId))) return
     await applySlaToConversation(conversation.id as ConversationId, policyId as SlaPolicyId)
   })
+}
+
+/** Persist both triggers before acknowledging a visitor send. An opening
+ * conversation needs its routing and default SLA before a rule runs. A
+ * rating must be recorded before a rule can act on it. Give the sender
+ * time to finish those steps outside the message transaction. A crash
+ * during setup can delay delivery by at most the hold interval. */
+export async function recordVisitorEvents(
+  tx: Transaction,
+  actor: Actor,
+  author: ConversationAuthorInput,
+  message: ConversationMessage,
+  conversation: Conversation,
+  isFirstMessage: boolean
+) {
+  const { emit, EventDeliveryHold } = await import('@/lib/server/events/emit')
+  const { conversationCreated } = await import('@/lib/server/events/catalogue/conversation')
+  const { messageCreated } = await import('@/lib/server/events/catalogue/message')
+  const hold =
+    isFirstMessage || message.metadata?.blockReply?.kind === 'csat'
+      ? new EventDeliveryHold(new Date(Date.now() + 30_000))
+      : undefined
+  const input = {
+    entityId: conversation.id,
+    actor: {
+      type: actor.principalType === 'service' ? ('service' as const) : ('user' as const),
+      id: actor.principalId ?? undefined,
+    },
+    hold,
+  }
+  if (isFirstMessage) {
+    await emit(tx, conversationCreated, {
+      ...input,
+      dedupeKey: `conversation.created:${conversation.id}`,
+      payload: { conversation: conversationData(conversation) },
+    })
+  }
+  await emit(tx, messageCreated, {
+    ...input,
+    dedupeKey: `message.created:${message.id}`,
+    payload: {
+      message: messageData(message, author, conversation),
+      conversation: conversationRef(conversation),
+      isFirstMessage,
+    },
+  })
+  if (!hold) return
+  return async () => {
+    if (isFirstMessage) await applyDefaultSla(conversation)
+    await safe('visitor.events.release', () => hold.release())
+  }
+}
+
+export async function emitConversationCreated(
+  actor: Actor,
+  author: ConversationAuthorInput,
+  conversation: Conversation,
+  routeAfterWorkflows = false
+): Promise<boolean> {
+  await applyDefaultSla(conversation)
   let deferred = false
   await safe('conversation.created', async () => {
     await dispatchConversationCreated(
