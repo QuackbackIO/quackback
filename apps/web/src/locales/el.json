@@ -4894,6 +4894,7 @@
   "admin.automation.runs.event.actionFailed": "Η ενέργεια απέτυχε: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Άγνωστο αποτέλεσμα",
   "admin.automation.runs.event.assignmentPriority": "Η ανάθεση παραλείφθηκε · Προτεραιότητα είχε το {workflow}",
+  "admin.automation.runs.event.assignmentClosed": "Η ανάθεση παραλείφθηκε · Η συνομιλία έκλεισε",
   "admin.automation.runs.event.assignmentKept": "Διατηρήθηκε η τρέχουσα ανάθεση",
   "admin.automation.runs.openConversation": "Άνοιγμα συνομιλίας",
   "admin.automation.runs.runHistory": "Ιστορικό εκτελέσεων",

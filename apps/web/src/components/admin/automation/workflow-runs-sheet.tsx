@@ -118,6 +118,12 @@ export function humanizeRunEventKind(intl: IntlShape, kind: string, winnerName?:
       { workflow: winnerName }
     )
   }
+  if (kind === 'assignment_skipped:closed') {
+    return intl.formatMessage({
+      id: 'admin.automation.runs.event.assignmentClosed',
+      defaultMessage: 'Assignment skipped · Conversation closed',
+    })
+  }
   if (kind.startsWith('assignment_skipped:')) {
     return intl.formatMessage({
       id: 'admin.automation.runs.event.assignmentKept',

@@ -4894,6 +4894,7 @@
   "admin.automation.runs.event.actionFailed": "Acțiune eșuată: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Rezultat necunoscut",
   "admin.automation.runs.event.assignmentPriority": "Atribuire omisă · {workflow} a avut prioritate",
+  "admin.automation.runs.event.assignmentClosed": "Atribuire omisă · Conversația a fost închisă",
   "admin.automation.runs.event.assignmentKept": "S-a păstrat atribuirea actuală",
   "admin.automation.runs.openConversation": "Deschideți conversația",
   "admin.automation.runs.runHistory": "Istoricul rulărilor",

@@ -5017,6 +5017,7 @@
   "admin.automation.runs.event.actionFailed": "Action failed: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Outcome unknown",
   "admin.automation.runs.event.assignmentPriority": "Assignment skipped · {workflow} took priority",
+  "admin.automation.runs.event.assignmentClosed": "Assignment skipped · Conversation closed",
   "admin.automation.runs.event.assignmentKept": "Kept the current assignment",
   "admin.automation.runs.openConversation": "Open conversation",
   "admin.automation.runs.runHistory": "Run history",

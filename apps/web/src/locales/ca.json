@@ -4894,6 +4894,7 @@
   "admin.automation.runs.event.actionFailed": "Ha fallat l’acció: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Resultat desconegut",
   "admin.automation.runs.event.assignmentPriority": "S’ha omès l’assignació · {workflow} ha tingut prioritat",
+  "admin.automation.runs.event.assignmentClosed": "S’ha omès l’assignació · S’ha tancat la conversa",
   "admin.automation.runs.event.assignmentKept": "S’ha mantingut l’assignació actual",
   "admin.automation.runs.openConversation": "Obre la conversa",
   "admin.automation.runs.runHistory": "Historial d’execucions",

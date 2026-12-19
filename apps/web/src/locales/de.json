@@ -4977,6 +4977,7 @@
   "admin.automation.runs.event.actionFailed": "Aktion fehlgeschlagen: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Ergebnis unbekannt",
   "admin.automation.runs.event.assignmentPriority": "Zuweisung übersprungen · {workflow} hatte Vorrang",
+  "admin.automation.runs.event.assignmentClosed": "Zuweisung übersprungen · Unterhaltung geschlossen",
   "admin.automation.runs.event.assignmentKept": "Aktuelle Zuweisung beibehalten",
   "admin.automation.runs.openConversation": "Unterhaltung öffnen",
   "admin.automation.runs.runHistory": "Durchlaufverlauf",

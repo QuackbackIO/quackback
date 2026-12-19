@@ -4891,6 +4891,7 @@
   "admin.automation.runs.event.actionFailed": "اقدام ناموفق بود: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · نتیجه نامشخص است",
   "admin.automation.runs.event.assignmentPriority": "تخصیص انجام نشد · {workflow} اولویت داشت",
+  "admin.automation.runs.event.assignmentClosed": "تخصیص انجام نشد · گفت‌وگو بسته شد",
   "admin.automation.runs.event.assignmentKept": "تخصیص فعلی حفظ شد",
   "admin.automation.runs.openConversation": "باز کردن گفت‌وگو",
   "admin.automation.runs.runHistory": "تاریخچه اجراها",

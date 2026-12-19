@@ -4977,6 +4977,7 @@
   "admin.automation.runs.event.actionFailed": "Falló la acción: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Resultado desconocido",
   "admin.automation.runs.event.assignmentPriority": "Asignación omitida · {workflow} tuvo prioridad",
+  "admin.automation.runs.event.assignmentClosed": "Asignación omitida · Conversación cerrada",
   "admin.automation.runs.event.assignmentKept": "Se mantuvo la asignación actual",
   "admin.automation.runs.openConversation": "Abrir conversación",
   "admin.automation.runs.runHistory": "Historial de ejecuciones",

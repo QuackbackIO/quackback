@@ -4891,6 +4891,7 @@
   "admin.automation.runs.event.actionFailed": "Hành động thất bại: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Chưa rõ kết quả",
   "admin.automation.runs.event.assignmentPriority": "Đã bỏ qua chỉ định · {workflow} được ưu tiên",
+  "admin.automation.runs.event.assignmentClosed": "Đã bỏ qua chỉ định · Đã đóng cuộc trò chuyện",
   "admin.automation.runs.event.assignmentKept": "Đã giữ nguyên chỉ định hiện tại",
   "admin.automation.runs.openConversation": "Mở cuộc trò chuyện",
   "admin.automation.runs.runHistory": "Lịch sử chạy",

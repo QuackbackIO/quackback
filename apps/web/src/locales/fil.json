@@ -4891,6 +4891,7 @@
   "admin.automation.runs.event.actionFailed": "Nabigo ang aksyon: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Hindi alam ang resulta",
   "admin.automation.runs.event.assignmentPriority": "Nilaktawan ang pagtatalaga · Nauna ang {workflow}",
+  "admin.automation.runs.event.assignmentClosed": "Nilaktawan ang pagtatalaga · Naisara ang pag-uusap",
   "admin.automation.runs.event.assignmentKept": "Pinanatili ang kasalukuyang pagtatalaga",
   "admin.automation.runs.openConversation": "Buksan ang pag-uusap",
   "admin.automation.runs.runHistory": "Kasaysayan ng takbo",

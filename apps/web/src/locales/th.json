@@ -4977,6 +4977,7 @@
   "admin.automation.runs.event.actionFailed": "การกระทำล้มเหลว: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · ไม่ทราบผลลัพธ์",
   "admin.automation.runs.event.assignmentPriority": "ข้ามการมอบหมาย · {workflow} มีลำดับความสำคัญสูงกว่า",
+  "admin.automation.runs.event.assignmentClosed": "ข้ามการมอบหมาย · ปิดการสนทนาแล้ว",
   "admin.automation.runs.event.assignmentKept": "คงการมอบหมายปัจจุบันไว้",
   "admin.automation.runs.openConversation": "เปิดการสนทนา",
   "admin.automation.runs.runHistory": "ประวัติการทำงาน",
