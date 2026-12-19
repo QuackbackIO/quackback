@@ -43,6 +43,7 @@
 import type { ConversationId } from '@quackback/ids'
 import { enqueueJob, type ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
+import { workflowDispatchDedupeKey } from '@/lib/server/events/event-job-keys'
 import type { EventData } from '@/lib/server/events/types'
 import { routeAfterWorkflows } from '../conversation/conversation.service'
 import { dispatchWorkflowsForEvent } from './event-trigger'
@@ -54,10 +55,7 @@ const log = logger.child({ component: 'workflow-dispatch-queue' })
 /** The logical queue name. Matches the definition in `jobs/definitions.ts`. */
 export const WORKFLOW_DISPATCH_QUEUE = 'workflow-dispatch'
 
-/** The idempotency handle for one event's dispatch. */
-export function workflowDispatchDedupeKey(eventId: string): string {
-  return `workflow-dispatch:${eventId}`
-}
+export { workflowDispatchDedupeKey }
 
 /**
  * Enqueue an event for durable workflow-trigger dispatch.

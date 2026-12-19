@@ -500,6 +500,7 @@ went stale the moment a queue moved.
 | `assistant-website-sync-sweep`    | `5 * * * *`    | 1           | 1        | 60s   |
 | `email-imap`                      | `* * * * *`    | 1           | 1        | 60s   |
 | `workflow-dispatch`               | —              | 1           | 3        | 60s   |
+| `workflow-assistant-turn`         | —              | 4           | 3        | 60s   |
 | `workflow-sla-warning`            | —              | 1           | 3        | 60s   |
 | `workflow-wait`                   | —              | 4           | 3        | 60s   |
 | `import`                          | —              | 2           | 1        | 60s   |

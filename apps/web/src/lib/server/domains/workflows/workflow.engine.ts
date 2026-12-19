@@ -473,9 +473,14 @@ function canRetryTransition(run: WorkflowRun) {
 }
 
 /** A visible wait must already have both its history and its wake-up job. */
-function parkRun(run: WorkflowRun, cursor: WaitCursor) {
+function parkRun(run: WorkflowRun, cursor: WaitCursor, deferAssistant = false) {
   return db.transaction(async (tx) => {
+    if (deferAssistant) {
+      const { reserveWorkflowStep } = await import('./workflow-assistant-turn')
+      await reserveWorkflowStep(tx, run, cursor.waitSeq)
+    }
     const waiting = await settleRunning(run, { state: 'waiting', cursor: { ...cursor } }, tx)
+    if (!waiting && deferAssistant) throw new Error('Lost workflow claim before recording AI wait')
     if (!waiting) return null
     await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'waiting', tx)
     if (cursor.waitKind === 'timer') {
@@ -618,7 +623,18 @@ async function runPlanAndSettle(
       ) {
         return interruptWithReason(run, 'silence_ended')
       }
-      if (!(await beginAction(run, action))) return currentRun(run.id)
+      // An AI turn reserved by this visitor's dispatch has no side
+      // effect until the wait commits. It is safe to retry up to then.
+      const deferAssistant =
+        action.type === 'let_assistant_answer' &&
+        plan.waitKind === 'assistant' &&
+        !!saved &&
+        (await import('./workflow-assistant-turn').then((m) =>
+          m.hasTurnForJob(conversationId, saved.jobId)
+        ))
+      const prepareAssistant = deferAssistant ? await prepareResponseWait(run, plan) : null
+      if (!(await (deferAssistant ? holdsClaim(run) : beginAction(run, action))))
+        return currentRun(run.id)
       if (field && owners) {
         const winner = effects.order?.winners[field]
         if (winner && winner !== workflow.id) {
@@ -653,6 +669,7 @@ async function runPlanAndSettle(
         const sending = action.type === 'send_block' && (saved || prepareWait) ? { ...run } : null
         if (sending && !prepareWait) committedSend = sending
         if (
+          !deferAssistant &&
           [
             'send_block',
             'add_note',
@@ -701,6 +718,7 @@ async function runPlanAndSettle(
                 }
               }
             : undefined,
+          deferAssistant,
           beforeClose: requireSilence,
           onBlockInserted: sending
             ? async (tx, id) => {
@@ -718,6 +736,9 @@ async function runPlanAndSettle(
               }
             : requireSilence,
         })
+        if (prepareAssistant && !result.assistantDeclined) {
+          return parkRun(run, prepareAssistant(null), true)
+        }
         if (note) {
           run.cursor = note.cursor
           continue
