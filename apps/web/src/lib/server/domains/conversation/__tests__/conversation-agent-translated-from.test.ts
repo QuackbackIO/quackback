@@ -155,6 +155,7 @@ vi.mock('@/lib/server/db', () => {
   }
 })
 
+import { conversationToDTO } from '../conversation.query'
 import { appendAssistantReply, sendAgentMessage } from '../conversation.service'
 
 const conversationId = 'conversation_1' as ConversationId
@@ -238,39 +239,49 @@ describe('sendAgentMessage: the inbox list signal', () => {
 describe('appendAssistantReply: a translated workflow message reaches an open inbox thread', () => {
   const bot = { principalId: 'principal_bot' as PrincipalId, displayName: 'Bot', avatarUrl: null }
 
-  it('sends translatedFrom on an inbox-only message_updated event, never the shared one', async () => {
-    await appendAssistantReply(conversationId, 'Bonjour', bot, {
-      waiting: false,
-      metadata: {
-        block: { v: 1, kind: 'message', nodeId: 'welcome', runId: 'run_1', waiting: false },
-        translatedFrom,
-      },
-    })
-    expect(emit.emitMessageCreated).toHaveBeenCalledTimes(1)
-    expect(emit.emitMessageCreated).toHaveBeenCalledWith(
-      expect.anything(),
-      bot,
-      expect.objectContaining({ content: 'Bonjour' }),
-      expect.objectContaining({ id: conversationId }),
-      false,
-      expect.any(Function)
-    )
+  it.each(['healthy', 'details unavailable', 'update unavailable'])(
+    'keeps translatedFrom on the inbox-only event (%s)',
+    async (state) => {
+      const failure = new Error('Conversation display failed')
+      if (state === 'details unavailable')
+        vi.mocked(conversationToDTO).mockRejectedValueOnce(failure)
+      if (state === 'update unavailable') publishConversationUpdate.mockRejectedValueOnce(failure)
+      await appendAssistantReply(conversationId, 'Bonjour', bot, {
+        waiting: false,
+        metadata: {
+          block: { v: 1, kind: 'message', nodeId: 'welcome', runId: 'run_1', waiting: false },
+          translatedFrom,
+        },
+      })
+      expect(emit.emitMessageCreated).toHaveBeenCalledTimes(1)
+      expect(emit.emitMessageCreated).toHaveBeenCalledWith(
+        expect.anything(),
+        bot,
+        expect.objectContaining({ content: 'Bonjour' }),
+        expect.objectContaining({ id: conversationId }),
+        false,
+        expect.any(Function)
+      )
 
-    const [, shared] = publishConversationMessage.mock.calls[0] as [
-      unknown,
-      { visitor: Record<string, unknown>; agent: Record<string, unknown> },
-    ]
-    expect(shared.visitor.translatedFrom).toBeUndefined()
-    expect(shared.agent.translatedFrom).toBeUndefined()
+      expect(publishConversationMessage).toHaveBeenCalledTimes(1)
+      const [, shared, flags] = publishConversationMessage.mock.calls[0] as [
+        unknown,
+        { visitor: Record<string, unknown>; agent: Record<string, unknown> },
+        { conversationUpdated?: boolean } | undefined,
+      ]
+      expect(shared.visitor.translatedFrom).toBeUndefined()
+      expect(shared.agent.translatedFrom).toBeUndefined()
+      expect(!!flags?.conversationUpdated).toBe(state === 'healthy')
 
-    expect(publishAgentConversationEvent).toHaveBeenCalledTimes(1)
-    const [inboxEvent] = publishAgentConversationEvent.mock.calls[0] as [
-      { kind: string; message: Record<string, unknown> },
-    ]
-    expect(inboxEvent.kind).toBe('message_updated')
-    expect(inboxEvent.message.id).toBe('conversation_msg_new')
-    expect(inboxEvent.message.translatedFrom).toEqual(translatedFrom)
-  })
+      expect(publishAgentConversationEvent).toHaveBeenCalledTimes(1)
+      const [inboxEvent] = publishAgentConversationEvent.mock.calls[0] as [
+        { kind: string; message: Record<string, unknown> },
+      ]
+      expect(inboxEvent.kind).toBe('message_updated')
+      expect(inboxEvent.message.id).toBe('conversation_msg_new')
+      expect(inboxEvent.message.translatedFrom).toEqual(translatedFrom)
+    }
+  )
 
   it('does not advance or broadcast a workflow reply when its event fails', async () => {
     const checkpoint = vi.fn()
