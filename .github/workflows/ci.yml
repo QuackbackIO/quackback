@@ -922,7 +922,10 @@ jobs:
   # database and flip workspace settings, so two at once would see each
   # other's flips. Gated like support-core; PRs and main run @smoke and @core,
   # nightly and manual runs run all but @quarantine.
-  support-isolated:
+  #
+  # Both suites need a fresh database. Recovery kills its own app and uses
+  # durable commits. The other support specs turn synchronous commits off.
+  support-isolated-specs: &support-isolated-suite
     needs: support-changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.support-changes.outputs.support == 'true') }}
     runs-on: ubuntu-latest
@@ -984,19 +987,23 @@ jobs:
           if ! timeout 90 ./node_modules/.bin/playwright install-deps chromium; then
             echo '::warning::playwright install-deps timed out or failed; continuing with browser-only install'
           fi
-      # The recovery suite owns and kills its own app process. Run it before
-      # the normal support suite switches off synchronous commits for speed.
-      # Each crash scenario starts several production processes on one worker.
-      # Keep the per-test deadlines and allow 20 minutes for the full suite.
-      - name: Exercise workflow recovery across app restarts
-        working-directory: apps/web
-        run: bun run test:e2e:workflows --global-timeout=1200000
-      - name: Run support @isolated
+      - name: Run the suite on its own database
         working-directory: apps/web
         env:
-          E2E_SUPPORT_ISOLATED: '1'
           FULL_RUN: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
         run: |
+          case "$GITHUB_JOB" in
+            workflow-recovery)
+              exec bun run test:e2e:workflows --global-timeout=1800000
+              ;;
+            support-isolated-specs)
+              export E2E_SUPPORT_ISOLATED=1
+              ;;
+            *)
+              echo "Unknown support suite $GITHUB_JOB" >&2
+              exit 1
+              ;;
+          esac
           tier=(--grep '@isolated.*@(smoke|core)|@(smoke|core).*@isolated')
           # The full run also sweeps every translated admin page in all
           # thirteen languages (about 9 minutes on one worker).
@@ -1010,11 +1017,26 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
-          name: support-isolated-report
+          name: ${{ github.job }}-report
           path: |
             apps/web/blob-report
             apps/web/e2e/.auth/support/app.log
           retention-days: 7
+
+  workflow-recovery: *support-isolated-suite
+
+  # Keep the existing required check. Neither suite can pass on behalf of
+  # the other. A PR outside support deliberately skips both.
+  support-isolated:
+    needs: [support-changes, support-isolated-specs, workflow-recovery]
+    if: ${{ always() && (github.event_name != 'pull_request' || needs.support-changes.outputs.support != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Both suites passed
+        run: |
+          test "${{ needs.support-isolated-specs.result }}" = "success"
+          test "${{ needs.workflow-recovery.result }}" = "success"
 
   # ---------------------------------------------------------------------------
   # Product e2e suite (apps/web/playwright.product.config.ts): feedback,
@@ -1427,7 +1449,8 @@ jobs:
       - support-smoke
       - support-core
       - support-core-report
-      - support-isolated
+      - support-isolated-specs
+      - workflow-recovery
       - product-smoke
       - product-core
       - product-core-report

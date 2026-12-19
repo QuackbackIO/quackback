@@ -85,10 +85,11 @@ is killed. After restart, the tests count received requests and check what
 the visitor actually saw. A failed or uncertain booking gets no confirmation.
 These cases exercise app crashes with Postgres still running.
 
-GitHub Actions runs `*.recovery.ts` in `support-isolated` before the other
-isolated specs. The normal support and serial projects pick up `*.spec.ts`
-and never share an app process with recovery. Check `e2e/.auth/support/app.log`
-and the failure trace when a run fails.
+GitHub Actions runs `*.recovery.ts` in `workflow-recovery`. It starts a
+production app on a fresh database with durable commits. The separate
+`support-isolated-specs` job runs the `@isolated` support specs on its own
+database. The required `support-isolated` check waits for both jobs. Check
+the failing job’s report and `e2e/.auth/support/app.log` when a test fails.
 
 ## Writing a test
 
@@ -106,7 +107,7 @@ test('a teammate answers', { tag: '@core' }, async ({ asPerson, marker }) => {
   `@quarantine` follows `e2e/QUARANTINE.md`. `@isolated` marks a test that
   turns on a workspace-wide switch other tests would notice (the AI agent
   answering every widget message, for example): it skips itself unless
-  `E2E_SUPPORT_ISOLATED=1`, and the `support-isolated` CI job runs it on a
+  `E2E_SUPPORT_ISOLATED=1`, and the `support-isolated-specs` CI job runs it on a
   database of its own (`--grep @isolated`, one worker). Isolated tests share
   that database, so each one flips a setting with `withSettings`
   (`support/isolated-settings.ts`), which snapshots the columns it touches and
