@@ -9,6 +9,7 @@ import type { PostId, PrincipalId } from '@quackback/ids'
 
 // --- Mock tracking ---
 const mockDbExecute = vi.fn()
+const mockLinkLock = vi.fn()
 const mockVoteLock = vi.fn()
 const mockSelectRows: { current: unknown[] } = { current: [] }
 const mockDispatchPostVoted = vi.fn()
@@ -24,6 +25,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
         run({
           execute: vi
             .fn((statement: SQL) => mockDbExecute(statement))
+            .mockImplementationOnce((statement) => mockLinkLock(statement))
             .mockImplementationOnce((statement) => mockVoteLock(statement)),
         }),
       select: () => {
@@ -78,6 +80,7 @@ const ADMIN_ID = 'principal_01admin' as PrincipalId
 describe('voting on the same thread', () => {
   beforeEach(() => {
     mockDbExecute.mockReset()
+    mockLinkLock.mockReset()
     mockVoteLock.mockReset()
   })
 
@@ -99,11 +102,16 @@ describe('voting on the same thread', () => {
         },
       ])
       await change(POST_ID, PRINCIPAL_ID)
+      const link = new PgDialect().sqlToQuery(mockLinkLock.mock.calls[0][0])
+      expect(link.sql).toContain('pg_advisory_xact_lock_shared(hashtext(')
+      expect(link.params).toEqual([POST_ID])
+      expect(mockLinkLock).toHaveBeenCalledBefore(mockVoteLock)
       expect(mockVoteLock).toHaveBeenCalledTimes(1)
       expect(mockVoteLock).toHaveBeenCalledBefore(mockDbExecute)
       const lock = new PgDialect().sqlToQuery(mockVoteLock.mock.calls[0][0])
       expect(lock.sql).toContain('pg_advisory_xact_lock')
       expect(lock.sql).toContain('COALESCE(p.canonical_post_id, p.id)')
+      expect(lock.sql).toContain('FOR KEY SHARE OF c')
       expect(lock.params).toEqual([PRINCIPAL_ID, POST_ID])
     }
   )

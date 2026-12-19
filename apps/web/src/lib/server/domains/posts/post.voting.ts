@@ -35,18 +35,25 @@ const log = logger.child({ component: 'post-voting' })
 
 // A toggle decides whether to insert or delete from the vote it sees. Concurrent
 // toggles can both make the same decision, even with a unique index on votes.
-// Serialize changes for one voter on one merged thread. Other voters can still
-// work in parallel. The write must be a separate statement so READ COMMITTED
-// takes a fresh snapshot after any wait for the previous transaction.
-async function writeVote(postUuid: string, principalUuid: string, mutation: SQL) {
+// Keep the requested link stable while we resolve it. Merge and unmerge
+// take the exclusive form of this lock on both posts. A shared lock permits
+// other voters to proceed. Each statement takes a fresh snapshot after a wait.
+async function writeVote(postId: PostId, principalUuid: string, mutation: SQL) {
   return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtext(${postId}))`)
+
+    // Serialize changes by this voter through any link to the same thread.
+    // A sibling link can change too. Hold a key share on the canonical row
+    // so its FOR UPDATE recount waits for this vote, while other voters can
+    // still increment the count.
     await tx.execute(sql`
       SELECT pg_advisory_xact_lock(hashtextextended(
-        'quackback:vote:' || COALESCE(p.canonical_post_id, p.id)::text ||
-        ':' || ${principalUuid}::uuid::text, 0
+        'quackback:vote:' || c.id::text || ':' || ${principalUuid}::uuid::text, 0
       ))
       FROM ${posts} p
-      WHERE p.id = ${postUuid}::uuid
+      JOIN ${posts} c ON c.id = COALESCE(p.canonical_post_id, p.id)
+      WHERE p.id = ${toUuid(postId)}::uuid
+      FOR KEY SHARE OF c
     `)
     return tx.execute(mutation)
   })
@@ -233,7 +240,7 @@ export async function voteOnPost(
       (SELECT id FROM post_check) as resolved_post_id,
       (COALESCE((SELECT closed FROM board_closed), false) AND ${desiredVoted !== false} AND NOT EXISTS (SELECT 1 FROM existing)) as blocked
   `
-  const result = await writeVote(postUuid, principalUuid, mutation)
+  const result = await writeVote(postId, principalUuid, mutation)
 
   type VoteResultRow = {
     post_exists: boolean
@@ -366,7 +373,7 @@ export async function addVoteOnBehalf(
       COALESCE((SELECT vote_count FROM updated_post), (SELECT vote_count FROM post_check), 0) as vote_count,
       COALESCE((SELECT closed FROM board_closed), false) as blocked
   `
-  const result = await writeVote(postUuid, principalUuid, mutation)
+  const result = await writeVote(postId, principalUuid, mutation)
 
   type VoteResultRow = {
     post_exists: boolean
@@ -449,7 +456,7 @@ export async function removeVote(
       EXISTS(SELECT 1 FROM deleted) as deleted,
       COALESCE((SELECT vote_count FROM updated_post), (SELECT vote_count FROM post_check), 0) as vote_count
   `
-  const result = await writeVote(postUuid, principalUuid, mutation)
+  const result = await writeVote(postId, principalUuid, mutation)
 
   type RemoveVoteRow = {
     post_exists: boolean
