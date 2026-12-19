@@ -174,11 +174,12 @@ try {
   // The client loads each of these languages in a separate chunk. Verify
   // that it actually used the shipped formatter and crossed the date line.
   for (const locale of ['bs', 'mn', 'uz']) {
-    const context = await browser.newContext({ baseURL, locale, timezoneId: east.timezoneId })
+    let context: BrowserContext | undefined
     try {
+      context = await browser.newContext({ baseURL, locale, timezoneId: east.timezoneId })
       const page = await context.newPage()
       const response = await page.goto('/')
-      if (!response?.ok()) throw new Error(`Could not load ${locale} portal`)
+      if (!response?.ok()) throw new Error(`Could not load the portal`)
       await page.waitForFunction(
         (language) =>
           new Intl.DateTimeFormat(language).constructor !==
@@ -197,11 +198,15 @@ try {
         { language: locale, zone: east.timezoneId }
       )
       if (!days.every((day) => day === 2)) {
-        throw new Error(`${locale} in ${east.timezoneId} should show day 2, got ${days.join(', ')}`)
+        throw new Error(`Expected day 2, got ${days.join(', ')}`)
       }
       console.log(`✓ ${locale} uses the local day in ${east.timezoneId}`)
+    } catch (error) {
+      failures++
+      console.log(`✗ ${locale} in ${east.timezoneId}`)
+      console.log(`    ${error instanceof Error ? error.message : String(error)}`)
     } finally {
-      await context.close()
+      await context?.close()
     }
   }
   await browser.close()
