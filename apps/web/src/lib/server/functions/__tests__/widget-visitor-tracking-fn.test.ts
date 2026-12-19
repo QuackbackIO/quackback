@@ -81,6 +81,11 @@ vi.mock('@/lib/server/audit/log', () => ({
   actorFromAuth: vi.fn(),
 }))
 
+vi.mock('@tanstack/react-start/server', () => ({
+  getRequestHeaders: () => new Headers(),
+  getRequest: vi.fn(),
+}))
+
 import * as settingsFns from '../settings'
 
 const updateWidgetConfigFn = (settingsFns as unknown as { updateWidgetConfigFn: ServerFnChain })
@@ -109,9 +114,12 @@ describe('updateWidgetConfigFn visitor tracking switches', () => {
     await updateWidgetConfigFn.run!({
       data: { visitorAnalytics: true, visitorDeviceTracking: false },
     })
-    expect(mockUpdateWidgetConfig).toHaveBeenCalledWith({
-      visitorAnalytics: true,
-      visitorDeviceTracking: false,
-    })
+    expect(mockUpdateWidgetConfig).toHaveBeenCalledWith(
+      {
+        visitorAnalytics: true,
+        visitorDeviceTracking: false,
+      },
+      expect.anything()
+    )
   })
 })

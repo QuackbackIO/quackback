@@ -771,7 +771,10 @@ export const updateWidgetConfigFn = createServerFn({ method: 'POST' })
     const { parseWidgetConfig, requireSettings } =
       await import('@/lib/server/domains/settings/settings.helpers')
     const previous = data.enabled === true ? await requireSettings() : null
-    const updated = await updateWidgetConfig(data)
+    const { getRequestHeaders } = await import('@tanstack/react-start/server')
+    const updated = await updateWidgetConfig(data, {
+      auditActor: { ...actorFromAuth(auth), headers: getRequestHeaders() },
+    })
     if (data.enabled === true && previous && !parseWidgetConfig(previous.widgetConfig).enabled) {
       const { getSetupState } = await import('@/lib/shared/db-types')
       const { emitPlgEvent } = await import('@/lib/server/plg-events')
