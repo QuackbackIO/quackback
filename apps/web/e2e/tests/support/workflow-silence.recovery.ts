@@ -2,6 +2,10 @@ import type { APIRequestContext, Page } from '@playwright/test'
 import { fromUuid, toUuid, type ConversationId } from '@quackback/ids'
 import {
   attrChain,
+  fireWaitJobsNow,
+  waitForRun,
+  runEventKinds,
+  waitJobsOf,
   messagesOf,
   doc,
   conversationRow,
@@ -15,6 +19,7 @@ import {
 } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
+import { adminWrite } from '../../support/widget-portal'
 import { RecoveryApp } from '../../support/recovery-app'
 import { minutesFromNow, runSweep } from '../../support/sweeps'
 
@@ -374,3 +379,139 @@ test('a restarted silence job rechecks a reply before its first reminder commits
     }
   })
 })
+
+// Freeze a teammate at the outbox insert, after they own the chat row.
+// Both notice and close must see the reply when the lock is released.
+async function raceReply(admin: APIRequestContext, chat: string, runId: string, notice: boolean) {
+  const sql = supportDb()
+  // First wait for the restarted worker's startup pass to finish its own
+  // write to events. The workflow dispatch queue stays paused.
+  await adminWrite(admin, 'note', chat, 'Checking the payment.')
+  await pollFor('the note to reach the event worker', async () => {
+    const [row] = await sql`SELECT id FROM events WHERE type='message.note_created'
+      AND entity_id=${chat} AND published_at IS NOT NULL`
+    return row
+  })
+  let reply: Promise<unknown> | undefined
+  try {
+    await sql.begin(async (tx) => {
+      await tx`SET LOCAL idle_in_transaction_session_timeout='35s'`
+      await tx`LOCK TABLE events IN SHARE MODE`
+      const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+      reply = adminWrite(admin, 'reply', chat, 'I am checking on the payment.').catch(
+        (err: unknown) => err
+      )
+      const writer = await pollFor('the reply to reach the outbox', async () => {
+        const [row] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+          AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%insert%events%'`
+        return row
+      })
+      expect(await fireWaitJobsNow(runId)).toBe(1)
+      await pollFor('the workflow write behind the teammate', async () => {
+        const [row] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+          AND pid <> ${writer.pid} AND query ILIKE ${notice ? '%update%conversations%set%' : '%select%conversations%'}
+          AND ${writer.pid}=ANY(pg_blocking_pids(pid))`
+        return row
+      })
+      if (!notice) {
+        const [claim] = await tx`SELECT cursor->'checkpoint'->>'inFlight' AS action
+          FROM workflow_runs WHERE id=${runId}`
+        expect(claim.action).toBe('close')
+      }
+    })
+  } finally {
+    if (reply) expect(await reply).toMatchObject({ id: expect.any(String) })
+  }
+}
+
+// Hold the visitor's event processing, leaving the actual timer worker
+// free to act on a chat whose newer messages are already committed.
+for (const reply of [
+  'customer',
+  'teammate',
+  'during notice',
+  'earlier timestamp',
+  'note',
+  'none',
+] as const) {
+  test(`after a silence reminder the timer rechecks the transcript (${reply})`, async ({
+    page,
+    request,
+    newTeammate,
+    playwright,
+    marker,
+  }) => {
+    const minutes = 19000
+    const workflow = rule(marker, 'customer', minutes)
+    const reminder = 'Do you still need help? Just reply here.'
+    const notice = 'Closing this conversation due to inactivity.'
+    workflow.triggerSettings = { inactivityMinutes: minutes, onActionFailure: 'continue' }
+    workflow.graph = attrChain(key, marker, [
+      { id: 'remind', type: 'message', body: doc(reminder) },
+      { id: 'later', type: 'wait', seconds: 172800 },
+      // The template goes straight to Close. Also exercise an author
+      // adding a notice before the close and a later, unrelated action.
+      ...(reply === 'teammate' ? [] : [{ id: 'notice', type: 'message', body: doc(notice) }]),
+      { id: 'close', type: 'action', action: { type: 'close', lifecycle: 'auto_closed' } },
+      { id: 'extra', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+    ])
+    const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+    try {
+      await withWorkflows([workflow], async ([id]) => {
+        const chat = await widgetStartConversation(page, marker)
+        await setScopeAttribute(chat, key, marker)
+        await adminWrite(admin, 'reply', chat, 'Did the payment go through?')
+        const sql = supportDb()
+        const uuid = toUuid(chat as ConversationId)
+        const aged =
+          await sql`UPDATE conversations SET last_message_at=${minutesFromNow(-minutes - 4)}
+          WHERE id=${uuid} AND waiting_since IS NULL RETURNING id`
+        expect(aged).toHaveLength(1)
+        await runSweep(request, 'workflow-sweep')
+        await release(request, await queued(id, chat))
+        const run = await waitForRun(chat, id, 'waiting')
+        expect((await messagesOf(chat)).filter((m) => m.content === reminder)).toHaveLength(1)
+        await app.crash()
+        await app.start(request, { pauseDispatch: true })
+        if (reply === 'customer' || reply === 'earlier timestamp') {
+          await widgetSend(page, 'I still need help. ' + marker)
+          if (reply === 'earlier timestamp') {
+            // PostgreSQL now() reflects transaction start. A later commit
+            // can have a timestamp before the previous public message.
+            const changed = await sql`UPDATE conversation_messages
+              SET created_at=now()-interval '1 hour'
+              WHERE conversation_id=${uuid} AND content=${'I still need help. ' + marker}
+              RETURNING id`
+            expect(changed).toHaveLength(1)
+          }
+        }
+        if (reply === 'note') await adminWrite(admin, 'note', chat, 'Keep for our records.')
+        expect((await runsFor(chat, id))[0].state).toBe('waiting')
+        if (reply === 'teammate' || reply === 'during notice') {
+          await raceReply(admin, chat, run.id, reply === 'during notice')
+        } else expect(await fireWaitJobsNow(run.id)).toBe(1)
+        await expect
+          .poll(async () => (await waitJobsOf(run.id))[0]?.status, { timeout: 15000 })
+          .toBe('succeeded')
+        const quiet = reply === 'none' || reply === 'note'
+        const conversation = await conversationRow(chat)
+        expect.soft(conversation.status).toBe(quiet ? 'closed' : 'open')
+        expect
+          .soft((await messagesOf(chat)).filter((m) => m.content === notice))
+          .toHaveLength(quiet ? 1 : 0)
+        const [events] = await sql`SELECT count(*)::int AS n FROM events WHERE entity_id=${chat}
+          AND type='conversation.status_changed' AND payload->>'newStatus'='closed'`
+        expect.soft(events.n).toBe(quiet ? 1 : 0)
+        if (!quiet) {
+          expect.soft(conversation.priority).not.toBe('high')
+          expect.soft(await runEventKinds(run.id)).toContain('silence_ended')
+        }
+        expect(await runsFor(chat, id)).toMatchObject([
+          { id: run.id, state: quiet ? 'done' : 'interrupted' },
+        ])
+      })
+    } finally {
+      await admin.dispose()
+    }
+  })
+}
