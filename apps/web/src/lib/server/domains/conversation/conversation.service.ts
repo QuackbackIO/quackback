@@ -1358,12 +1358,13 @@ export async function setConversationStatus(
   actor: Actor,
   attribution?: SystemNoticeAttribution,
   lifecycle?: 'closed' | 'auto_closed',
-  opts?: SystemCascadeOptions
+  opts?: SystemCascadeOptions & { beforeClose?: (tx: Transaction) => Promise<void> }
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
   const { previous, updated } = await db.transaction(async (tx) => {
     const existing = await loadConversationForWrite(conversationId, actor, opts, tx)
+    if (status === 'closed') await opts?.beforeClose?.(tx)
     const previous = existing.status
     const now = new Date()
     const [updated] = await tx

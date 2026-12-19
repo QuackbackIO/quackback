@@ -83,6 +83,9 @@ export interface WaitCursor {
   onActionFailure?: 'continue'
   /** Original message comparisons. Old waits have no saved answers. */
   messageFacts?: boolean[]
+  /** Only inactivity starts and subsequent timers carry this. A deliberate
+   * input or assistant hand-off starts a new turn. */
+  silenceReplies?: number
   initialTeamAssignment?: boolean
 }
 
