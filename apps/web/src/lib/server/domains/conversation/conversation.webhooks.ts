@@ -1,13 +1,14 @@
 /**
  * Conversation → webhook event bridge. Maps conversation/message rows to sanitized
- * event payloads on the shared event bus. Visitor sends and the status control
- * record their outbox rows with the change. Other producers still dispatch after commit.
+ * event payloads on the shared event bus. Transactional callers record their events
+ * with the change. Other producers still dispatch after commit.
  *
  * Conversation authors carry no userId (ConversationAuthorInput), so the EventActor is built
  * from actor.principalType rather than reusing buildEventActor (which keys on
  * userId). Synthetic anonymous emails are stripped via realEmail() everywhere
  * an email surfaces.
  */
+import type { CollectEvent } from '@/lib/server/events/outbox-dispatch'
 import type { ConversationId, SlaPolicyId } from '@quackback/ids'
 import type { Conversation, ConversationMessage, Transaction } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
@@ -194,16 +195,19 @@ export async function emitMessageCreated(
   // visitor-sent message (drives the team bell's anti-spam gate, WO-3 slice
   // 5); the caller knows it at send time, so it's threaded through rather
   // than re-derived here.
-  isFirstMessage: boolean
+  isFirstMessage: boolean,
+  collect?: CollectEvent
 ): Promise<void> {
-  await safe('message.created', () =>
+  const write = () =>
     dispatchMessageCreated(
       toEventActor(actor, author),
       messageData(message, author, conversation),
       conversationRef(conversation),
-      isFirstMessage
+      isFirstMessage,
+      collect
     )
-  )
+  if (collect) return write()
+  await safe('message.created', write)
 }
 
 export async function emitMessageNoteCreated(
@@ -280,18 +284,21 @@ export async function emitConversationAssigned(
   actor: Actor,
   conversation: Conversation,
   previousAgentPrincipalId: string | null,
-  previousTeamId: string | null
+  previousTeamId: string | null,
+  collect?: CollectEvent
 ): Promise<void> {
-  await safe('conversation.assigned', () =>
+  const write = () =>
     dispatchConversationAssigned(
       toEventActor(actor),
       conversationRef(conversation),
       conversation.assignedAgentPrincipalId ?? null,
       previousAgentPrincipalId,
       conversation.assignedTeamId ?? null,
-      previousTeamId
+      previousTeamId,
+      collect
     )
-  )
+  if (collect) return write()
+  await safe('conversation.assigned', write)
 }
 
 export async function emitConversationPriorityChanged(
