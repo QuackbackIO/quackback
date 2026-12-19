@@ -1795,6 +1795,8 @@ test('an expired input wait keeps its reason when a sweep restarts', async ({
 
 test('a reply button keeps its engagement when the worker dies during the next write', async ({
   page,
+  playwright,
+  newTeammate,
   marker,
   request,
 }) => {
@@ -1825,6 +1827,27 @@ test('a reply button keeps its engagement when the worker dies during the next w
     const events = await runEventKinds(run.id)
     expect(events.filter((k) => k === 'block_engaged')).toHaveLength(1)
     expect(events.indexOf('block_engaged')).toBeLessThan(events.indexOf('completed'))
+
+    const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+    try {
+      const timeline = await fnOk<{ kind: string }[]>(
+        admin,
+        'workflowRunTimelineFn',
+        { runId: fromUuid('workflow_run', run.id) },
+        { method: 'GET' }
+      )
+      expect(timeline.map((entry) => entry.kind)).toEqual([
+        'started',
+        'block_sent',
+        'block_sent',
+        'waiting',
+        'block_engaged',
+        'block_sent',
+        'completed',
+      ])
+    } finally {
+      await admin.dispose()
+    }
   })
 })
 

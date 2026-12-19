@@ -178,7 +178,9 @@ export async function workflowRunTimeline(
     .select({ kind: workflowRunEvents.kind, at: workflowRunEvents.at })
     .from(workflowRunEvents)
     .where(eq(workflowRunEvents.runId, runId))
-    .orderBy(asc(workflowRunEvents.at))
+    // Events in one transaction share now(). Their UUIDv7s preserve the
+    // writer's order, e.g. a prompt must appear before its wait.
+    .orderBy(asc(workflowRunEvents.at), asc(workflowRunEvents.id))
   // Persist only the winner's ID. Resolve names once, when someone opens
   // a timeline with a conflict, including soft-deleted destinations.
   const prefix = 'assignment_skipped:priority:'
