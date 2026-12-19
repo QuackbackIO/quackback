@@ -97,6 +97,17 @@ describe('humanizeRunEventKind', () => {
     )
   })
 
+  it('names the winning rule and keeps missing references readable', () => {
+    const skip = 'assignment_skipped:priority:workflow_x'
+    expect(humanizeRunEventKind(ENGLISH, skip, 'Route invoices')).toBe(
+      'Assignment skipped · Route invoices took priority'
+    )
+    expect(humanizeRunEventKind(ENGLISH, skip)).toBe('Kept the current assignment')
+    expect(humanizeRunEventKind(ENGLISH, 'assignment_skipped:newer')).toBe(
+      'Kept the current assignment'
+    )
+  })
+
   it("humanizes an action_failed:<type> kind using the action's display label", () => {
     expect(humanizeRunEventKind(ENGLISH, 'action_failed:add_note')).toBe(
       'Action failed: Add internal note'

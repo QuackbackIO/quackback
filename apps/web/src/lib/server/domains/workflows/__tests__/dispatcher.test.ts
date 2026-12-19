@@ -24,7 +24,7 @@ const {
 }))
 vi.mock('../workflow.service', () => ({ listLiveWorkflowsForTrigger, getWorkflow }))
 vi.mock('../condition.context', () => ({ resolveConditionContext }))
-vi.mock('../workflow.engine', () => ({ runWorkflow, planWorkflow: () => ({}) }))
+vi.mock('../workflow.engine', () => ({ runWorkflow, planWorkflow: () => ({ actions: [] }) }))
 // channelAllows is left real (pure, no IO) so these tests exercise the actual
 // channel-scoping logic; only the DB-backed guards are mocked.
 vi.mock('../dispatcher.guards', async (importOriginal) => ({

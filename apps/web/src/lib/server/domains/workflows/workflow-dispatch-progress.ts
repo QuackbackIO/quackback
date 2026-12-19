@@ -11,6 +11,7 @@ import type { WorkflowId, WorkflowRunId } from '@quackback/ids'
 import { db, type Transaction, type Workflow } from '@/lib/server/db'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
+import type { Owners, Winners } from './workflow-assignment'
 
 // An answer can resume one run before it interrupts other waits. If a worker
 // dies in that gap, the retry must still exclude the run that took the answer.
@@ -20,10 +21,14 @@ type Progress = {
   runs?: WorkflowRunId[]
   wait?: WaitProgress
   remaining?: Record<WorkflowId, Match>
+  originalOwners?: Owners
+  winners?: Winners
 }
 
 export class DispatchProgress {
   readonly previous: Progress
+  originalOwners?: Owners
+  readonly winners: Winners
   readonly occurredAt?: number
   readonly jobId: string
   private readonly lease: string
@@ -38,6 +43,8 @@ export class DispatchProgress {
     if (timestamp) this.occurredAt = Date.parse(timestamp)
     this.lease = job.leaseToken
     this.previous = (job.payload.progress ?? {}) as Progress
+    this.originalOwners = this.previous.originalOwners
+    this.winners = { ...this.previous.winners }
   }
 
   /**
@@ -105,10 +112,15 @@ export class DispatchProgress {
       coalesce(payload->'progress'->'remaining', ${this.initialBackground}::jsonb)
       - ${workflow.id}::text,
       'runs', coalesce(payload->'progress'->'runs', '[]'::jsonb)
-        || ${JSON.stringify(runId ? [runId] : [])}::jsonb)`
+        || ${JSON.stringify(runId ? [runId] : [])}::jsonb)
+      || ${JSON.stringify({ originalOwners: this.originalOwners })}::jsonb`
     )
     this.needsReceipt = false
     this.background.delete(workflow.id)
+  }
+
+  async recordWinners(tx: Transaction, winners: Winners) {
+    await this.record(tx, sql`jsonb_build_object('winners', ${JSON.stringify(winners)}::jsonb)`)
   }
 
   /** A targeted timer has exactly one candidate. Make the decision durable

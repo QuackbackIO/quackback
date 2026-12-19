@@ -16,6 +16,7 @@ import {
 } from '@/lib/server/db'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import type { WalkResult } from '@/lib/shared/workflows/graph'
+import type { Owners } from './workflow-assignment'
 import type { WorkflowAction } from './action.executor'
 
 interface Checkpoint {
@@ -75,22 +76,30 @@ export async function settleRunning(
   return settled ?? null
 }
 
-type Update = Partial<Omit<Checkpoint, 'jobId' | 'token'>>
+type Update = Partial<Omit<Checkpoint, 'jobId' | 'token'>> & { owners?: Owners }
 
 async function advance(run: WorkflowRun, update: Update, executor: typeof db | Transaction = db) {
   const previous = checkpoint(run)
-  if (!previous) return true
-  const patch = { ...update, token: randomUUID() }
+  const { owners, ...next } = update
+  if (!previous && !owners) return true
+  const patch = { ...next, token: randomUUID() }
+  const cursor = previous
+    ? sql`jsonb_set(${workflowRuns.cursor}, '{checkpoint}',
+        (${workflowRuns.cursor}->'checkpoint') || ${JSON.stringify(patch)}::jsonb)`
+    : workflowRuns.cursor
   const [saved] = await executor
     .update(workflowRuns)
     .set({
-      cursor: sql`jsonb_set(${workflowRuns.cursor}, '{checkpoint}',
-        (${workflowRuns.cursor}->'checkpoint') || ${JSON.stringify(patch)}::jsonb)`,
+      cursor: owners ? sql`${cursor} || ${JSON.stringify({ owners })}::jsonb` : cursor,
     })
     .where(runningClaim(run))
     .returning({ id: workflowRuns.id })
   if (!saved) return false
-  run.cursor = { ...run.cursor, checkpoint: { ...previous, ...patch } }
+  run.cursor = {
+    ...run.cursor,
+    ...(owners ? { owners } : {}),
+    ...(previous ? { checkpoint: { ...previous, ...patch } } : {}),
+  }
   return true
 }
 

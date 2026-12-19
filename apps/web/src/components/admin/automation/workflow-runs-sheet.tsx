@@ -108,7 +108,22 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
  * workflow-graph.ts). Anything else round-trips verbatim so a future event
  * kind never renders blank. Exported for the component test.
  */
-export function humanizeRunEventKind(intl: IntlShape, kind: string): string {
+export function humanizeRunEventKind(intl: IntlShape, kind: string, winnerName?: string): string {
+  if (kind.startsWith('assignment_skipped:priority:') && winnerName) {
+    return intl.formatMessage(
+      {
+        id: 'admin.automation.runs.event.assignmentPriority',
+        defaultMessage: 'Assignment skipped · {workflow} took priority',
+      },
+      { workflow: winnerName }
+    )
+  }
+  if (kind.startsWith('assignment_skipped:')) {
+    return intl.formatMessage({
+      id: 'admin.automation.runs.event.assignmentKept',
+      defaultMessage: 'Kept the current assignment',
+    })
+  }
   const known = EVENT_KIND_LABELS[kind]
   if (known) return intl.formatMessage(known)
   const uncertain = kind.startsWith('action_outcome_unknown:')
@@ -196,8 +211,10 @@ function TimelineRow({ event }: { event: WorkflowRunEventRow }) {
   const failed = event.kind.startsWith('action_failed:')
   return (
     <div className="flex items-center justify-between gap-3 py-2 text-[13px]">
-      <span className={cn('font-medium', failed && 'text-destructive')}>
-        {humanizeRunEventKind(intl, event.kind)}
+      <span
+        className={cn('min-w-0 font-medium [overflow-wrap:anywhere]', failed && 'text-destructive')}
+      >
+        {humanizeRunEventKind(intl, event.kind, event.winnerName)}
       </span>
       <TimeAgo date={event.at} className="shrink-0 text-xs text-muted-foreground" />
     </div>

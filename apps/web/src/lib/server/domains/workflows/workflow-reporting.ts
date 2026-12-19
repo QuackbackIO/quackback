@@ -29,10 +29,11 @@ import {
   inArray,
   sql,
   workflowRuns,
+  workflows,
   workflowRunEvents,
   type WorkflowRunState,
 } from '@/lib/server/db'
-import type { WorkflowId, WorkflowRunId, ConversationId } from '@quackback/ids'
+import { isTypeId, type WorkflowId, type WorkflowRunId, type ConversationId } from '@quackback/ids'
 
 export interface WorkflowEffectiveness {
   workflowId: WorkflowId
@@ -162,6 +163,7 @@ export async function listWorkflowRuns(
 
 export interface WorkflowRunTimelineEntry {
   kind: string
+  winnerName?: string
   at: Date
 }
 
@@ -172,9 +174,26 @@ export interface WorkflowRunTimelineEntry {
 export async function workflowRunTimeline(
   runId: WorkflowRunId
 ): Promise<WorkflowRunTimelineEntry[]> {
-  return db
+  const timeline = await db
     .select({ kind: workflowRunEvents.kind, at: workflowRunEvents.at })
     .from(workflowRunEvents)
     .where(eq(workflowRunEvents.runId, runId))
     .orderBy(asc(workflowRunEvents.at))
+  // Persist only the winner's ID. Resolve names once, when someone opens
+  // a timeline with a conflict, including soft-deleted destinations.
+  const prefix = 'assignment_skipped:priority:'
+  const ids = new Set<WorkflowId>()
+  for (const row of timeline) {
+    const id = row.kind.slice(prefix.length)
+    if (row.kind.startsWith(prefix) && isTypeId(id, 'workflow')) ids.add(id)
+  }
+  if (!ids.size) return timeline
+  const winners = await db
+    .select({ id: workflows.id, name: workflows.name })
+    .from(workflows)
+    .where(inArray(workflows.id, [...ids]))
+  const names = new Map<string, string>(winners.map(({ id, name }) => [prefix + id, name]))
+  return timeline.map((entry) =>
+    names.has(entry.kind) ? { ...entry, winnerName: names.get(entry.kind) } : entry
+  )
 }

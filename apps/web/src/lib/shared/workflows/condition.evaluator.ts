@@ -39,6 +39,8 @@ export interface ConditionContext {
     tagIds: string[]
     /** The team the conversation is assigned to, or null when unassigned. */
     assignedTeamId: string | null
+    /** The assignee when the event was evaluated, for guarded writes. */
+    assignedAgentPrincipalId?: string | null
     /** Raw custom_attributes ({ v, src, at } envelopes or bare legacy values);
      *  `conversation.attr.<key>` predicates read through readAttributeValue. */
     attributes?: Record<string, unknown>

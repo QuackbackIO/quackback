@@ -222,6 +222,7 @@ export async function resolveConditionContext(
       visitorPrincipalId: conversations.visitorPrincipalId,
       customAttributes: conversations.customAttributes,
       assignedTeamId: conversations.assignedTeamId,
+      assignedAgentPrincipalId: conversations.assignedAgentPrincipalId,
       spamReason: conversations.spamReason,
     })
     .from(conversations)
@@ -258,6 +259,7 @@ export async function resolveConditionContext(
       waitingMinutes,
       tagIds: tags.map((t) => t.id),
       assignedTeamId: conv.assignedTeamId,
+      assignedAgentPrincipalId: conv.assignedAgentPrincipalId,
       // Raw envelopes; conversation.attr.<key> predicates unwrap on read.
       attributes: conv.customAttributes ?? {},
       visitorPrincipalId: conv.visitorPrincipalId,

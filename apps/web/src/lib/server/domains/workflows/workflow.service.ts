@@ -95,7 +95,7 @@ export async function listWorkflows(): Promise<Workflow[]> {
     .select()
     .from(workflows)
     .where(isNull(workflows.deletedAt))
-    .orderBy(asc(workflows.sortOrder), asc(workflows.createdAt))
+    .orderBy(asc(workflows.sortOrder), asc(workflows.createdAt), asc(workflows.id))
 }
 
 export async function getWorkflow(id: WorkflowId): Promise<Workflow | null> {
@@ -294,7 +294,7 @@ export async function listLiveWorkflowsForTrigger(triggerType: string): Promise<
         isNull(workflows.deletedAt)
       )
     )
-    .orderBy(asc(workflows.sortOrder), asc(workflows.createdAt))
+    .orderBy(asc(workflows.sortOrder), asc(workflows.createdAt), asc(workflows.id))
 }
 
 // --- Any-live-workflow gate (support platform §4.6 hardening) ---
