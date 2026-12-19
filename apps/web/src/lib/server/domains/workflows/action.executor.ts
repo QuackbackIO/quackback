@@ -223,6 +223,7 @@ export interface WorkflowContext {
    *  as it always has. */
   resolvedBlockDeps?: ResolvedBlockDeps
   onBlockInserted?: (tx: Transaction, messageId: ConversationMessageId) => Promise<void>
+  beforeClose?: (tx: Transaction) => Promise<void>
   onNoteInserted?: (tx: Transaction) => Promise<void>
   /** Set only by a macro run (`applyMacroActions`), which checked the item
    *  once at its start: the conversation writers then skip their per-item
@@ -715,7 +716,7 @@ export async function applyAction(
         actor,
         ctx.runId ? { ...attribution, workflowRunId: ctx.runId } : attribution,
         action.lifecycle === 'auto_closed' ? 'auto_closed' : 'closed',
-        writeOpts
+        ctx.beforeClose ? { ...writeOpts, beforeClose: ctx.beforeClose } : writeOpts
       )
       return label('closed')
     case 'reopen':
