@@ -50,7 +50,7 @@ export const editorMessages = {
   advanced: { id: 'automation.agent.advanced.title', defaultMessage: 'Advanced' },
   advancedHint: {
     id: 'admin.automation.builder.editor.advancedHint',
-    defaultMessage: 'Frequency and workflow type',
+    defaultMessage: 'Type, frequency and failures',
   },
   everyone: { id: 'admin.automation.builder.editor.everyone', defaultMessage: 'Everyone' },
   type: { id: 'admin.automation.builder.editor.type', defaultMessage: 'Workflow type' },

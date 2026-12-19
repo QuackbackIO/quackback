@@ -1617,6 +1617,29 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       } as WorkflowGraph
     }
 
+    it('does not wait for an answer to a failed question with Continue selected', async () => {
+      const conversationId = await seedConversation()
+      const wf = await createWorkflow({
+        name: 'Collect the topic',
+        class: 'customer_facing',
+        triggerType: 'conversation.created',
+        triggerSettings: { onActionFailure: 'continue' },
+        graph: buttonsGraph(),
+      })
+      applyAction.mockRejectedValueOnce(new Error('Question could not be posted'))
+      const run = await runWorkflow(wf, ctx(), { conversationId })
+      expect(run?.state).toBe('interrupted')
+      expect(applyAction).toHaveBeenCalledTimes(1)
+      const events = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, run!.id))
+      expect(events.map((event) => event.kind).sort()).toEqual([
+        'action_failed:send_block',
+        'started',
+      ])
+    })
+
     it('can start on retry when preparing the first customer message fails', async () => {
       const conversationId = await seedConversation()
       const wf = await createWorkflow({
@@ -2046,6 +2069,38 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
         ],
       } as WorkflowGraph
     }
+
+    it.each(['manual', 'queued'])(
+      'takes the escalation path if the %s assistant step fails under Continue',
+      async (mode) => {
+        const conversationId = await seedConversation()
+        const wf = await createWorkflow({
+          name: 'Escalate when unavailable',
+          class: 'customer_facing',
+          triggerType: 'conversation.created',
+          triggerSettings: { onActionFailure: 'continue' },
+          graph: assistantGraph(),
+        })
+        const progress = mode === 'queued' ? await (await claimedDispatch())() : undefined
+        progress?.pending([wf])
+        applyAction.mockRejectedValueOnce(new Error('Assistant unavailable'))
+        const run = await runWorkflow(wf, ctx(), { conversationId, progress })
+        expect(run?.state).toBe('done')
+        expect(applyAction.mock.calls.map(([action]) => action.type)).toEqual([
+          'let_assistant_answer',
+          'set_priority',
+        ])
+        const events = await testDb
+          .select()
+          .from(workflowRunEvents)
+          .where(eq(workflowRunEvents.runId, run!.id))
+        expect(events.map((event) => event.kind).sort()).toEqual([
+          'action_failed:let_assistant_answer',
+          'completed',
+          'started',
+        ])
+      }
+    )
 
     it.each([false, true])(
       'does not repeat a step after an assistant handoff (immediate: %s)',

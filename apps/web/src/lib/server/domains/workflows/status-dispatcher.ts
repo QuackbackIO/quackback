@@ -41,7 +41,7 @@ import { listLiveWorkflowsForTrigger } from './workflow.service'
 import { logRunEvent } from './workflow-run-events'
 import { currentRun } from './workflow.engine'
 import { mayStart } from './workflow-pause'
-import { stopFailedAction } from './workflow-failure'
+import { failurePolicy, handleActionFailure } from './workflow-failure'
 import {
   beginAction,
   checkpoint,
@@ -185,7 +185,10 @@ export async function runStatusWorkflow(
         subjectPrincipalId: null,
         state: 'running',
         customerFacing: false,
-        cursor: startCheckpoint(progress?.jobId),
+        cursor: {
+          ...startCheckpoint(progress?.jobId),
+          ...failurePolicy(workflow.triggerSettings),
+        },
         graph: workflow.graph,
       })
       .returning()
@@ -235,8 +238,9 @@ export async function continueStatusRun(
           { err, action: step.action.type, workflowId: workflow.id, runId: run.id },
           'status workflow action failed'
         )
-        await stopFailedAction(run, step.action.type, err)
-        return
+        const result = await handleActionFailure(run, step.action.type, index, err)
+        if (result !== 'continue') return
+        continue
       }
       if (!(await finishAction(run, index))) return
     }

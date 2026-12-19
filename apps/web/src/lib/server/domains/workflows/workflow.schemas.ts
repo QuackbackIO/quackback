@@ -571,11 +571,8 @@ export const MAX_BREACH_LEAD_MINUTES = 24 * 60
 export const DEFAULT_BREACH_LEAD_MINUTES = 15
 
 /** Trigger settings stay an open bag (channels, and whatever else the
- *  authoring surface adds later) — only `frequencyCap`/`audience`/
- *  `sendWindow`/`inactivityMinutes`/`breachLeadMinutes` get a validated shape
- *  when present, via `.catchall(z.unknown())` rather than `.strict()` or a
- *  plain `z.record`, so an unrecognized key still round-trips instead of
- *  being rejected or silently dropped. */
+ *  authoring surface adds later). Validate known fields when present and
+ *  preserve extension keys through a version restore. */
 /** `triggerSettings.ticketStatusCategory` (ticket triggers extension):
  *  `ticket.status_changed` only — restricts the trigger to firing when the
  *  ticket ENTERS this category (a genuine crossing, not same-category churn;
@@ -599,6 +596,7 @@ export type StatusTriggerFilter = z.infer<typeof statusTriggerFilterSchema>
 
 export const triggerSettingsSchema = z
   .object({
+    onActionFailure: z.enum(['stop', 'continue']).optional(),
     frequencyCap: frequencyCapSchema.optional(),
     audience: audienceConditionSchema.optional(),
     sendWindow: sendWindowSchema.optional(),

@@ -441,3 +441,53 @@ for (const [scenario, first, second] of [
     }
   })
 }
+
+for (const outcome of ['rejected', 'unknown'] as const) {
+  test(`the Continue failure policy after an incident webhook returns ${outcome}`, async ({
+    marker,
+    playwright,
+    newTeammate,
+  }) => {
+    const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+    const service = await createService(admin, 'Uploads ' + marker)
+    const rule = incidentRule(service.id, [
+      { type: 'send_webhook', url: sink.url(marker) },
+      {
+        type: 'add_status_incident_update',
+        status: 'identified',
+        body: announcement,
+        notifySubscribers: false,
+      },
+    ])
+    rule.triggerSettings = { ...rule.triggerSettings, onActionFailure: 'continue' }
+    const known = outcome === 'rejected'
+    await sink.respondWith(marker, known ? 503 : 'hold')
+    try {
+      await withWorkflows([rule], async ([id]) => {
+        const initial = 'We are checking upload delays.'
+        const incident = await createIncident(admin, {
+          title: 'Upload delays ' + marker,
+          services: [[service.id, 'partial_outage']],
+          body: initial,
+          notifySubscribers: false,
+        })
+        await postedJob(incident.id)
+        expect(await sink.deliveries(marker)).toMatchObject([{ status: known ? 503 : null }])
+        expect
+          .soft((await incidentUpdates(incident.id)).map((u) => u.body))
+          .toEqual(known ? [initial, announcement] : [initial])
+        expect(await reasons(id)).toEqual(
+          known
+            ? ['started', 'action_failed:send_webhook', 'completed']
+            : ['started', 'action_outcome_unknown:send_webhook']
+        )
+      })
+    } finally {
+      await sink.respondWith(marker, 200)
+      await sink.respondWith(marker, null)
+      await deleteMadeIncidents(admin)
+      await must(admin, 'deleteStatusComponentFn', { id: service.id })
+      await admin.dispose()
+    }
+  })
+}

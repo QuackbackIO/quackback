@@ -61,7 +61,7 @@ import {
 } from './workflow-assignment'
 import type { DispatchProgress } from './workflow-dispatch-progress'
 import { logRunEvent } from './workflow-run-events'
-import { interruptWithReason, stopFailedAction } from './workflow-failure'
+import { failurePolicy, handleActionFailure, interruptWithReason } from './workflow-failure'
 import {
   beginAction,
   checkpoint,
@@ -290,6 +290,7 @@ export async function runWorkflow(
           cursor: {
             ...(autoTranslate ? { autoTranslate: true } : {}),
             ...messageFacts,
+            ...failurePolicy(workflow.triggerSettings),
             ...(owners ? { owners } : {}),
             ...(ctx.conversation.inboundAddress
               ? { initialTeamAssignment: routesIncomingEmail(workflow) }
@@ -581,8 +582,16 @@ async function runPlanAndSettle(
         if (result.assistantDeclined) assistantDeclined = true
       } catch (err) {
         log.error({ err, action: action.type, workflowId: workflow.id }, 'workflow action failed')
-        const stopped = await stopFailedAction(run, action.type, err)
-        if (stopped) return stopped
+        const failure = await handleActionFailure(run, action.type, index, err, {
+          requiresAnswer: interactive,
+          effectsStarted: effects.started,
+        })
+        if (failure === 'continue') {
+          if (action.type === 'let_assistant_answer') assistantDeclined = true
+          if (effects.assignment?.last === index) effects.assignment.release()
+          continue
+        }
+        if (failure) return failure
         // The message and its checkpoint committed before the failure, so the
         // old claim no longer matches. The block was sent: carry on from the
         // committed checkpoint rather than leave the run stuck in 'running'.
