@@ -26,7 +26,7 @@
  */
 import { isTypeId } from '@quackback/ids'
 import type { DispatchProgress } from './workflow-dispatch-progress'
-import type { EventData, MessageCreatedEvent } from '@/lib/server/events/types'
+import type { EventData, EventTicketRef, MessageCreatedEvent } from '@/lib/server/events/types'
 import type {
   ConversationId,
   PrincipalId,
@@ -87,22 +87,12 @@ function delay(ms: number): Promise<void> {
  * it for exactly the tickets a ticket.created workflow trigger exists to
  * catch — a silent no-op with nothing in the timeline to explain it.
  *
- * Bounded inline polling (not a BullMQ throw-and-retry) was a deliberate
- * choice: workflow-dispatch-queue.ts runs this queue at CONCURRENCY 1, so a
- * short stall here only delays the NEXT dispatch job by the same ~4.5s a
- * retry's backoff would cost anyway, at ticket-creation frequency that's
- * cheap — while a thrown/retried job would mark genuinely-unlinked tickets
- * (a back-office ticket with no customer conversation, e.g.) as FAILED jobs
- * once retries exhaust, which is simply wrong for those. Reordering the
- * event emit to fire after the link is not an option either: the portal's
- * create-ticket dialog creates the ticket and links the conversation via two
- * SEPARATE server functions, so there is no single call site to move the
- * emit past. (CONVERGENCE PHASE 1b narrows the race's blast radius: the
- * customer-intake paths — portal/widget requester intake, API v1, MCP — now
- * write the link IN createTicketCore's own transaction via
- * `withBackingConversation`, so their ticket.created always dispatches
- * link-visible. The poll remains for the dialog + convert_to_ticket flows,
- * which still link post-create.)
+ * Keep the retry on the serial consumer for a customer pair. A later event
+ * for the same conversation must not overtake the ticket's creation while
+ * the dialog is linking it. Back-office and tracker links can never become
+ * customer pairs, so waiting for them would delay every unrelated chat by
+ * 4.5 seconds. Keep the initial lookup for compatibility and the full retry
+ * for older events without a category.
  *
  * `ticket.status_changed` is unaffected — it fires well after a ticket
  * already exists and is normally linked long before any status changes, so
@@ -110,15 +100,17 @@ function delay(ms: number): Promise<void> {
  */
 async function resolveTicketConversationIdForDispatch(
   eventType: 'ticket.created' | 'ticket.status_changed',
-  ticketId: string
+  ticket: EventTicketRef
 ): Promise<ConversationId | null> {
-  const first = await resolvePairConversationId(ticketId as TicketId)
+  const ticketId = ticket.id as TicketId
+  const first = await resolvePairConversationId(ticketId)
   if (first || eventType !== 'ticket.created') return first
+  if (ticket.type === 'back_office' || ticket.type === 'tracker') return null
 
   let conversationId: ConversationId | null = null
   for (let attempt = 0; attempt < TICKET_CREATED_LINK_POLL_ATTEMPTS && !conversationId; attempt++) {
     await delay(TICKET_CREATED_LINK_POLL_MS)
-    conversationId = await resolvePairConversationId(ticketId as TicketId)
+    conversationId = await resolvePairConversationId(ticketId)
   }
   return conversationId
 }
@@ -606,7 +598,7 @@ export async function dispatchWorkflowsForEvent(
   if (event.type === 'ticket.created' || event.type === 'ticket.status_changed') {
     const conversationId = await resolveTicketConversationIdForDispatch(
       event.type,
-      event.data.ticket.id
+      event.data.ticket
     )
     if (!conversationId) return
     const trigger = eventToWorkflowTrigger(event, conversationId)

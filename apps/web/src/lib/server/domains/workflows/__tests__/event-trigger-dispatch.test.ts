@@ -817,6 +817,19 @@ describe('dispatchWorkflowsForEvent', () => {
       )
     })
 
+    it.each(['back_office', 'tracker'])(
+      'ticket.created: skips all retries for %s',
+      async (type) => {
+        mockTicketConversationRow.current = null
+        await dispatchWorkflowsForEvent(
+          ticketEvent('ticket.created', { ticket: { id: 'ticket_1', type } })
+        )
+        expect(mockDbSelect).toHaveBeenCalledTimes(1)
+        expect(dispatchWorkflowTrigger).not.toHaveBeenCalled()
+        expect(interruptWaitingRuns).not.toHaveBeenCalled()
+      }
+    )
+
     it('ticket.created: never finds the link even after the bounded re-poll -> returns without dispatching', async () => {
       vi.useFakeTimers()
       try {
