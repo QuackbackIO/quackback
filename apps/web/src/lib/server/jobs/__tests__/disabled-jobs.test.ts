@@ -221,6 +221,7 @@ describe('a paused queue', () => {
     __setJobDefinitionsForTests(JOB_DEFINITIONS)
     pause('workflow-dispatch')
     expect(runnableQueues()).not.toContain('workflow-dispatch')
+    expect(runnableQueues()).not.toContain('workflow-assistant-turn')
     expect(runnableQueues()).not.toContain('workflow-sla-warning')
 
     pause('workflow-sla-warning')
@@ -228,6 +229,7 @@ describe('a paused queue', () => {
     expect(runnableQueues()).not.toContain('workflow-sla-warning')
     delete process.env[ENV]
     expect(runnableQueues()).toContain('workflow-sla-warning')
+    expect(runnableQueues()).toContain('workflow-assistant-turn')
   })
 
   it('honours the switch for each job this area adds', () => {

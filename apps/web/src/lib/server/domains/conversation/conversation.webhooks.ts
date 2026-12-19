@@ -127,7 +127,8 @@ export async function recordVisitorEvents(
   author: ConversationAuthorInput,
   message: ConversationMessage,
   conversation: Conversation,
-  isFirstMessage: boolean
+  isFirstMessage: boolean,
+  considerAssistant: boolean
 ) {
   const { emit, EventDeliveryHold } = await import('@/lib/server/events/emit')
   const { conversationCreated } = await import('@/lib/server/events/catalogue/conversation')
@@ -144,14 +145,14 @@ export async function recordVisitorEvents(
     },
     hold,
   }
-  if (isFirstMessage) {
-    await emit(tx, conversationCreated, {
-      ...input,
-      dedupeKey: `conversation.created:${conversation.id}`,
-      payload: { conversation: conversationData(conversation) },
-    })
-  }
-  await emit(tx, messageCreated, {
+  const openingId = isFirstMessage
+    ? await emit(tx, conversationCreated, {
+        ...input,
+        dedupeKey: `conversation.created:${conversation.id}`,
+        payload: { conversation: conversationData(conversation) },
+      })
+    : undefined
+  const messageEventId = await emit(tx, messageCreated, {
     ...input,
     dedupeKey: `message.created:${message.id}`,
     payload: {
@@ -160,11 +161,18 @@ export async function recordVisitorEvents(
       isFirstMessage,
     },
   })
-  if (!hold) return
-  return async () => {
-    if (isFirstMessage) await applyDefaultSla(conversation)
-    await safe('visitor.events.release', () => hold.release())
-  }
+  const deferred =
+    considerAssistant &&
+    (await import('../workflows/workflow-assistant-turn').then((m) =>
+      m.deferAutomaticTurn(tx, conversation.id, message.id, messageEventId, openingId)
+    ))
+  const release = hold
+    ? async () => {
+        if (isFirstMessage) await applyDefaultSla(conversation)
+        await safe('visitor.events.release', () => hold.release())
+      }
+    : undefined
+  return { release, deferred }
 }
 
 export async function emitConversationCreated(

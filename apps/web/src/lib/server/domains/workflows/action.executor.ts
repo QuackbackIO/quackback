@@ -223,6 +223,8 @@ export interface WorkflowContext {
    *  as it always has. */
   resolvedBlockDeps?: ResolvedBlockDeps
   onBlockInserted?: (tx: Transaction, messageId: ConversationMessageId) => Promise<void>
+  /** The engine parks the wait and queues this turn together. */
+  deferAssistant?: boolean
   beforeClose?: (tx: Transaction) => Promise<void>
   onNoteInserted?: (tx: Transaction) => Promise<void>
   /** Set only by a macro run (`applyMacroActions`), which checked the item
@@ -820,6 +822,7 @@ export async function applyAction(
       if (eligibility === 'declined') {
         return { label: 'assistant declined', assistantDeclined: true }
       }
+      if (ctx.deferAssistant) return label('handed to assistant')
       void orchestrator
         .runAssistantTurnForConversation(conversationId, {
           surface: 'workflow_step',

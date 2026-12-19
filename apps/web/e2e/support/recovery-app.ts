@@ -52,6 +52,7 @@ export class RecoveryApp {
     request: APIRequestContext,
     opts?: {
       pauseDispatch?: boolean
+      pauseAssistantTurns?: boolean
       pauseEvents?: boolean
       pauseHooks?: boolean
       pauseReactions?: boolean
@@ -64,6 +65,7 @@ export class RecoveryApp {
     }
     const paused = []
     if (opts?.pauseDispatch) paused.push('workflow-dispatch')
+    if (opts?.pauseAssistantTurns) paused.push('workflow-assistant-turn')
     if (opts?.pauseEvents) paused.push('event-dispatch')
     if (opts?.pauseHooks) paused.push('events')
     if (opts?.pauseReactions) paused.push('event-reactions')
