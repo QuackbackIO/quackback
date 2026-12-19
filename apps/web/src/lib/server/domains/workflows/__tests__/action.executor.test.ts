@@ -1119,7 +1119,7 @@ describe('applyAction', () => {
       expect(actorArg).toBe(actor)
     })
 
-    it('throws when the conversation has no linked ticket (the engine logs action_failed and continues)', async () => {
+    it('throws when the conversation has no linked ticket', async () => {
       getLinkedCustomerTicket.mockResolvedValue(null)
       await expect(
         applyAction({ type: 'set_ticket_status', statusId: 'ticket_status_1' as never }, ctx)

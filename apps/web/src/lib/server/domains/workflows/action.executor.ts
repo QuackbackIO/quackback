@@ -10,11 +10,7 @@
  * services and returns an ActionResult (a short label of what happened, null
  * label = a deferred no-op; blockMessageId set only for a block-sending action).
  * It THROWS on failure so the caller owns the policy: macros apply best-effort
- * (catch + skip), the engine can fail-fast or continue per its run semantics —
- * this is how the write-once attribute refusal (set-attribute.service.ts) and a
- * failed block send both surface: they throw, the engine's per-action try/catch
- * logs and moves on to the next planned action/edge (the routing decision was
- * already made by the pure walker before any action runs).
+ * (catch + skip). Workflows record the error and decide whether to proceed.
  *
  * `set_attribute` writes through the shared domain writer, with provenance
  * derived from the actor by default: a macro runs as the invoking agent (src
@@ -122,6 +118,7 @@ import {
 } from '@/lib/server/domains/conversation/csat-request.service'
 import { resolveWorkflowVariables, type WorkflowVariables } from './workflow-variables'
 import { logRunEvent } from './workflow-run-events'
+import { WorkflowRequestOutcomeUnknown } from './workflow-failure'
 import { translateBlockForSend } from './workflow-translation'
 import { interpolateTiptapContent } from '@/lib/shared/workflows/interpolate'
 import { tiptapJsonToText } from '@/lib/server/markdown-tiptap'
@@ -581,7 +578,7 @@ export async function deliverWorkflowWebhook(
   deliveryId: string,
   data: Record<string, unknown>
 ): Promise<void> {
-  const [{ safeFetch }, { webhookSignatureHeaders, workflowWebhookSecret }] = await Promise.all([
+  const [transport, { webhookSignatureHeaders, workflowWebhookSecret }] = await Promise.all([
     import('@/lib/server/content/ssrf-guard'),
     import('@/lib/server/domains/webhooks/signing'),
   ])
@@ -591,21 +588,28 @@ export async function deliverWorkflowWebhook(
     createdAt: new Date().toISOString(),
     data,
   })
-  const res = await safeFetch(url, {
-    // Only takes effect for the e2e suite's own sink, behind the harness
-    // gate (same allowance as events/handlers/webhook.ts).
-    allowE2eWebhookSink: true,
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...webhookSignatureHeaders(workflowWebhookSecret(url), body),
-      'X-Quackback-Event': 'workflow.send_webhook',
-      'X-Quackback-Delivery-Id': deliveryId,
-      'Idempotency-Key': deliveryId,
-    },
-    body,
-    timeoutMs: 5000,
-  })
+  const res = await transport
+    .safeFetch(url, {
+      // Only takes effect for the e2e suite's own sink, behind the harness
+      // gate (same allowance as events/handlers/webhook.ts).
+      allowE2eWebhookSink: true,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...webhookSignatureHeaders(workflowWebhookSecret(url), body),
+        'X-Quackback-Event': 'workflow.send_webhook',
+        'X-Quackback-Delivery-Id': deliveryId,
+        'Idempotency-Key': deliveryId,
+      },
+      body,
+      timeoutMs: 5000,
+    })
+    .catch((cause: unknown) => {
+      // A rejected URL never leaves the server. A disconnected or timed-out
+      // request may have reached the recipient before the response was lost.
+      if (cause instanceof transport.SsrfError) throw cause
+      throw new WorkflowRequestOutcomeUnknown('Webhook response unavailable', { cause })
+    })
   if (!res.ok) throw new Error(`send_webhook HTTP ${res.status}`)
 }
 
@@ -720,8 +724,7 @@ export async function applyAction(
     case 'send_webhook': {
       // EVENTING-V2 WO-10: outbound webhook action. Delivered through safeFetch
       // (SSRF chokepoint, no redirects, IP-pinned); dynamic import keeps the
-      // executor's static graph unchanged. A non-2xx / network error throws so
-      // the engine's retry handles it, same as any other failing action.
+      // executor's static graph unchanged. The engine records the outcome.
       if (!ctx.runId || !ctx.workflowId || !action.nodeId) {
         throw new Error('send_webhook requires workflow run and action identity')
       }

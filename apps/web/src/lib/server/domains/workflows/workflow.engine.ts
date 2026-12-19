@@ -10,8 +10,8 @@
  * Actions run under a service actor with admin authority — a workflow is
  * admin-configured automation acting on the workspace's behalf, mirroring the
  * full-API-key service principal. A failed action is logged on the timeline.
- * Once a non-idempotent action may have run, interrupt on failure to avoid
- * replaying a message or webhook.
+ * Action failures stop by default. Infrastructure retries have a separate
+ * guard so a failed park cannot repeat a message or webhook.
  */
 import {
   db,
@@ -27,7 +27,6 @@ import {
   type Transaction,
   type Workflow,
   type WorkflowRun,
-  type WorkflowRunState,
 } from '@/lib/server/db'
 import type { ConversationId, PrincipalId } from '@quackback/ids'
 import type { Actor } from '@/lib/server/policy/types'
@@ -51,12 +50,15 @@ import { resolveWorkflowVariables } from './workflow-variables'
 import { resolveCustomerLanguage, workflowMessagesTranslate } from './workflow-translation-language'
 import type { DispatchProgress } from './workflow-dispatch-progress'
 import { logRunEvent } from './workflow-run-events'
+import { interruptWithReason, stopFailedAction } from './workflow-failure'
 import {
   beginAction,
   checkpoint,
   continuePlan,
   finishAction,
+  holdsClaim,
   runningClaim,
+  settleRunning,
   ownsJob,
   startCheckpoint,
 } from './workflow-checkpoint'
@@ -120,29 +122,6 @@ function readGraph(graph: unknown): WorkflowGraph {
 export async function currentRun(runId: WorkflowRun['id']): Promise<WorkflowRun | null> {
   const [row] = await db.select().from(workflowRuns).where(eq(workflowRuns.id, runId)).limit(1)
   return row ?? null
-}
-
-/**
- * Guarded settle: apply `patch` only while this worker still owns the run.
- * Returns null when the update affects zero rows — a concurrent writer
- * (interruptWaitingRuns, another settle) moved the run first and must win over
- * this settle rather than get overwritten. Every transition out of 'running'
- * goes through here, including the sweeper's stale-run settle.
- */
-export async function settleRunning(
-  run: WorkflowRun,
-  patch: { state: WorkflowRunState; endedAt?: Date; cursor?: Record<string, unknown> },
-  executor: typeof db | Transaction = db
-): Promise<WorkflowRun | null> {
-  const [settled] = await executor
-    .update(workflowRuns)
-    .set({
-      ...patch,
-      cursor: patch.cursor ?? sql`${workflowRuns.cursor} - 'checkpoint'`,
-    })
-    .where(runningClaim(run))
-    .returning()
-  return settled ?? null
 }
 
 /** Resolve the first segment against the event snapshot, before any sibling acts. */
@@ -341,7 +320,8 @@ type EffectState = {
  * the conversation's VISITOR (ctx.conversation.visitorPrincipalId) rather than
  * the run's own service actor (see visitorActor's doc); every other action is
  * unaffected.
- * Once a non-idempotent action starts, a later failure is caught here rather
+ * Action errors have their own policy. After a non-idempotent action starts,
+ * an unexpected infrastructure error (e.g. parking a timer) is caught here rather
  * than reaching resumeWorkflowRun's catch-all, which would revert the run to
  * its original waiting cursor and replay already-committed customer-visible
  * work. The run is interrupted with a `resume_failed_after_side_effects`
@@ -380,9 +360,8 @@ function applyPlanAndSettle(
       )
       // Only end this claim. A newer wait may have committed before an
       // error writing the timeline or scheduling its timer.
-      const interrupted = await settleRunning(run, { state: 'interrupted', endedAt: new Date() })
+      const interrupted = await interruptWithReason(run, 'resume_failed_after_side_effects')
       if (!interrupted) throw err
-      await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'resume_failed_after_side_effects')
       return interrupted
     }
   })
@@ -465,6 +444,7 @@ async function runPlanAndSettle(
       // Adopt the receipt only after the message transaction has committed.
       // A rollback must leave the worker on its original claim.
       const sending = saved && action.type === 'send_block' ? { ...run } : null
+      let insertedBlockId: string | null = null
       try {
         if (
           [
@@ -504,6 +484,7 @@ async function runPlanAndSettle(
                   ? await settleRunning(sending, { state: 'waiting', cursor: prepareWait(id) }, tx)
                   : await finishAction(sending, index, { effectsStarted: true }, tx)
                 if (!committed) throw new Error('Workflow lost its claim before posting')
+                insertedBlockId = id
                 await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'block_sent', tx)
                 if (prepareWait)
                   await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'waiting', tx)
@@ -526,8 +507,17 @@ async function runPlanAndSettle(
         if (result.assistantDeclined) assistantDeclined = true
       } catch (err) {
         log.error({ err, action: action.type, workflowId: workflow.id }, 'workflow action failed')
-        await logRunEvent(run.id, workflow.id, subjectPrincipalId, `action_failed:${action.type}`)
-        if (effects.started) throw err
+        const stopped = await stopFailedAction(run, action.type, err)
+        if (stopped) return stopped
+        // The message and its checkpoint committed before the failure, so the
+        // old claim no longer matches. The block was sent: carry on from the
+        // committed checkpoint rather than leave the run stuck in 'running'.
+        if (sending && !prepareWait && insertedBlockId && (await holdsClaim(sending))) {
+          blockMessageId = insertedBlockId
+          run.cursor = sending.cursor
+          continue
+        }
+        return currentRun(run.id)
       }
       if (
         !(await finishAction(run, index, {

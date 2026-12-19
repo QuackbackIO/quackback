@@ -4,7 +4,16 @@
  * path only while running. Never re-evaluate it against the run's own writes.
  */
 import { randomUUID } from 'node:crypto'
-import { and, db, eq, sql, workflowRuns, type Transaction, type WorkflowRun } from '@/lib/server/db'
+import {
+  and,
+  db,
+  eq,
+  sql,
+  workflowRuns,
+  type Transaction,
+  type WorkflowRun,
+  type WorkflowRunState,
+} from '@/lib/server/db'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import type { WalkResult } from '@/lib/shared/workflows/graph'
 import type { WorkflowAction } from './action.executor'
@@ -43,6 +52,29 @@ export function runningClaim(run: WorkflowRun) {
   )
 }
 
+/**
+ * Guarded settle: apply `patch` only while this worker still owns the run.
+ * Returns null when the update affects zero rows — a concurrent writer
+ * (interruptWaitingRuns, another settle) moved the run first and must win over
+ * this settle rather than get overwritten. Every transition out of 'running'
+ * goes through here, including the sweeper's stale-run settle.
+ */
+export async function settleRunning(
+  run: WorkflowRun,
+  patch: { state: WorkflowRunState; endedAt?: Date; cursor?: Record<string, unknown> },
+  executor: typeof db | Transaction = db
+): Promise<WorkflowRun | null> {
+  const [settled] = await executor
+    .update(workflowRuns)
+    .set({
+      ...patch,
+      cursor: patch.cursor ?? sql`${workflowRuns.cursor} - 'checkpoint'`,
+    })
+    .where(runningClaim(run))
+    .returning()
+  return settled ?? null
+}
+
 type Update = Partial<Omit<Checkpoint, 'jobId' | 'token'>>
 
 async function advance(run: WorkflowRun, update: Update, executor: typeof db | Transaction = db) {
@@ -68,6 +100,11 @@ export async function beginAction(run: WorkflowRun, action: WorkflowAction) {
   if (checkpoint(run) && !['send_block', 'add_tag', 'remove_tag'].includes(action.type)) {
     return advance(run, { inFlight: action.type })
   }
+  return holdsClaim(run)
+}
+
+/** Whether this worker's copy of the run still owns it. */
+export async function holdsClaim(run: WorkflowRun) {
   const [row] = await db
     .select({ id: workflowRuns.id })
     .from(workflowRuns)
