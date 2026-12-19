@@ -53,6 +53,7 @@ export class RecoveryApp {
     opts?: {
       pauseDispatch?: boolean
       pauseEvents?: boolean
+      pauseHooks?: boolean
       pauseReactions?: boolean
       pauseSync?: boolean
     }
@@ -64,6 +65,7 @@ export class RecoveryApp {
     const paused = []
     if (opts?.pauseDispatch) paused.push('workflow-dispatch')
     if (opts?.pauseEvents) paused.push('event-dispatch')
+    if (opts?.pauseHooks) paused.push('events')
     if (opts?.pauseReactions) paused.push('event-reactions')
     if (opts?.pauseSync) paused.push('integration-sync')
     // Explicit sweep tests own the clock. A scheduled pass in the same
