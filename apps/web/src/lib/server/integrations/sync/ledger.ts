@@ -27,7 +27,7 @@ export function readSyncPayload(operation: SyncOperation): SyncPayload {
 export async function queueSyncOperation(
   intent: SyncIntent,
   executor?: JobSqlExecutor
-): Promise<{ id: string; state: string; version: number } | null> {
+): Promise<{ id: string; state: string; version: number; duplicate?: true } | null> {
   if (!executor) {
     return db.transaction((tx) => queueSyncOperation(intent, tx))
   }
@@ -97,12 +97,15 @@ export async function queueSyncOperation(
     return null
   const state = !available ? 'cancelled' : (intent.state ?? 'queued')
   const encrypted = available ? encrypt(JSON.stringify(intent.payload), PURPOSE) : null
+  // The unique operation key arbitrates concurrent producers. Comparing
+  // IDs identifies the winner without an earlier, racy existence check.
+  const candidateId = randomUUID()
   const rows = getExecuteRows<{ id: string; state: string; version: number }>(
     await executor.execute(sql`
     INSERT INTO integration_sync_operations
-      (operation_key, integration_id, installation, provider, direction, kind, source_type, source_id,
+      (id, operation_key, integration_id, installation, provider, direction, kind, source_type, source_id,
        source_revision, destination, destination_key, remote_id, payload, requested_by, state, error_code, result, finished_at, source_record_id)
-    VALUES (${intent.operationKey}, ${intent.integrationId}, ${intent.installation}, ${intent.provider},
+    VALUES (${candidateId}::uuid, ${intent.operationKey}, ${intent.integrationId}, ${intent.installation}, ${intent.provider},
       ${intent.direction}, ${intent.kind}, ${intent.sourceType}, ${intent.sourceId}, ${intent.sourceRevision ?? null},
       ${JSON.stringify(intent.destination)}::jsonb, ${syncHash(intent.destination)}, ${intent.remoteId ?? null},
       ${encrypted}, ${intent.requestedBy ?? null}, ${state}, ${available ? (intent.errorCode ?? null) : 'source_unavailable'},
@@ -136,6 +139,7 @@ export async function queueSyncOperation(
   }
   if (row.state === 'queued')
     await enqueueSyncJob({ ...row, provider: intent.provider, kind: intent.kind }, executor)
+  if (intent.kind === 'notify' && row.id !== candidateId) return { ...row, duplicate: true }
   return row
 }
 

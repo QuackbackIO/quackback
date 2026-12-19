@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 import support, { standIns } from './playwright.support.config'
+import { supportEnv } from './e2e/support/env'
 
 // Use the support suite's reversible settings baseline in this single-worker
 // project. RecoveryApp checks the database and port before applying it.
@@ -21,5 +22,13 @@ export default defineConfig({
       use: devices['Desktop Chrome'],
     },
   ],
-  webServer: standIns,
+  webServer: [
+    ...standIns,
+    {
+      command: 'bun e2e/support/stand-ins/fake-provider.ts',
+      url: `${supportEnv().providerFakeUrl}/__fake/health`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+  ],
 })

@@ -109,7 +109,14 @@ async function advance(run: WorkflowRun, update: Update, executor: typeof db | T
 export async function beginAction(run: WorkflowRun, action: WorkflowAction) {
   if (
     checkpoint(run) &&
-    !['send_block', 'add_tag', 'remove_tag', 'add_status_incident_update'].includes(action.type)
+    ![
+      'send_block',
+      'add_tag',
+      'remove_tag',
+      'add_status_incident_update',
+      'notify_team',
+      'post_to_chat',
+    ].includes(action.type)
   ) {
     return advance(run, { inFlight: action.type })
   }

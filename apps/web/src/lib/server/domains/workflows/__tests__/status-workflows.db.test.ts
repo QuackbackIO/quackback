@@ -78,7 +78,7 @@ let teammate: PrincipalId
 /** An event row as the workflow dispatch job receives it (the relay's toLegacyEvent). */
 function delivered(row: Awaited<ReturnType<typeof eventsOfType>>[number]): EventData {
   return toLegacyEvent({
-    eventId: row.id,
+    eventId: row.eventId,
     type: row.type,
     occurredAt: row.occurredAt,
     actorType: row.actorType,

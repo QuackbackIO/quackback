@@ -77,6 +77,47 @@ export async function publishCurrentUpdate(
   previousUpdateId?: string
 ) {
   const { updateIncidentIfCurrent } = await import('@/lib/server/domains/status/status.service')
+  const jobId = checkpoint(run)?.jobId
+  return commitStatusEffect(run, index, async (tx) => {
+    const updateId = await updateIncidentIfCurrent(
+      tx,
+      id,
+      input,
+      { type: 'service', displayName: WORKFLOW_EVENT_SOURCE, service: WORKFLOW_EVENT_SOURCE },
+      async (incident) => {
+        // Read under the incident lock, after any sibling's post committed.
+        const previous = (jobId && (await siblingUpdate(tx, jobId))) || previousUpdateId
+        if (
+          incident.detailsEditedAt &&
+          incident.detailsEditedAt.getTime() > Date.parse(trigger.event.timestamp)
+        )
+          return false
+        if (trigger.event.type === 'status.incident_created') {
+          const original = trigger.event.data.incident
+          if (incident.title !== original.title || incident.impact !== original.impact) return false
+          if (!previous && incident.status !== original.status) return false
+        }
+        return currentTimeline(tx, id, trigger, previous)
+      }
+    )
+    if (!updateId) return { skipped: 'incident_changed' }
+    if (jobId) await recordSiblingUpdate(tx, jobId, updateId)
+    return { updateId }
+  })
+}
+
+type StatusEffect = {
+  updateId?: string | null
+  skipped?: 'incident_changed' | 'already_notified'
+}
+
+/** The transaction includes the effect (or its skip reason) and the
+ * cursor. A retry must see either both or neither. */
+export function commitStatusEffect(
+  run: WorkflowRun,
+  index: number,
+  perform: (tx: Transaction) => Promise<StatusEffect>
+) {
   return retryOnDeadlock(() =>
     db.transaction(async (tx) => {
       const [claim] = await tx
@@ -85,32 +126,8 @@ export async function publishCurrentUpdate(
         .where(runningClaim(run))
         .for('update')
       if (!claim) return null
-      const jobId = checkpoint(run)?.jobId
-      const updateId = await updateIncidentIfCurrent(
-        tx,
-        id,
-        input,
-        { type: 'service', displayName: WORKFLOW_EVENT_SOURCE, service: WORKFLOW_EVENT_SOURCE },
-        async (incident) => {
-          // Read under the incident lock, after any sibling's post committed.
-          const previous = (jobId && (await siblingUpdate(tx, jobId))) || previousUpdateId
-          if (
-            incident.detailsEditedAt &&
-            incident.detailsEditedAt.getTime() > Date.parse(trigger.event.timestamp)
-          )
-            return false
-          if (trigger.event.type === 'status.incident_created') {
-            const original = trigger.event.data.incident
-            if (incident.title !== original.title || incident.impact !== original.impact)
-              return false
-            if (!previous && incident.status !== original.status) return false
-          }
-          return currentTimeline(tx, id, trigger, previous)
-        }
-      )
-      if (!updateId)
-        await logRunEvent(run.id, run.workflowId, null, 'status_skipped:incident_changed', tx)
-      else if (jobId) await recordSiblingUpdate(tx, jobId, updateId)
+      const { updateId, skipped } = await perform(tx)
+      if (skipped) await logRunEvent(run.id, run.workflowId, null, `status_skipped:${skipped}`, tx)
       // A serialization retry must start with the old token.
       const committed = { ...run }
       const receipt = updateId ? { statusUpdateId: updateId } : {}
