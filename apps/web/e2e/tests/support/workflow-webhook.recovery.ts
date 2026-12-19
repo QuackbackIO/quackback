@@ -3,6 +3,8 @@
 import { toUuid, type WebhookId } from '@quackback/ids'
 import {
   messagesOf,
+  runsFor,
+  waitForRun,
   widgetStartConversation,
   withWorkflows,
   type WorkflowSpec,
@@ -20,31 +22,33 @@ import {
   subscribe,
   unsubscribe,
 } from '../../support/webhooks'
-import { createSupportApiKey } from '../../utils/db-helpers'
+import { cleanupSupportLogs, createSupportApiKey } from '../../utils/db-helpers'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
 const kind = 'conversation.status_changed'
 test.beforeEach(() => app.setup())
 test.afterEach(() => app.teardown())
 
-async function delivery(chat: string) {
+async function delivery(chat: string, endpoint: string) {
   const [row] = await supportDb()`SELECT j.job_id, j.status, j.attempts, j.last_error,
       j.payload#>>'{event,id}' AS event_id, coalesce(j.dedupe_key,j.job_id) AS receipt, d.outcome
       FROM job_queue j LEFT JOIN hook_deliveries d ON d.job_id=coalesce(j.dedupe_key,j.job_id)
       WHERE j.queue='events' AND j.payload->>'hookType'='webhook'
+      AND j.payload#>>'{config,webhookId}'=${endpoint}
       AND j.payload#>>'{event,data,conversation,id}'=${chat} AND j.payload#>>'{event,type}'=${kind}`
   return row
 }
 
 async function waitForDelivery(
   chat: string,
+  endpoint: string,
   state: 'pending' | 'completed' | 'settled',
   timeoutMs = 25000
 ) {
   return pollFor(
     'the webhook to reach ' + state,
     async () => {
-      const job = await delivery(chat)
+      const job = await delivery(chat, endpoint)
       if (!job) return null
       if (state === 'settled')
         return job.attempts >= 2 && ['succeeded', 'failed'].includes(job.status) ? job : null
@@ -66,11 +70,16 @@ for (const [phase, name] of [
     'a webhook interrupted while sending is sent again once its claim goes stale',
   ],
   ['confirmed', 'a confirmed webhook survives a crash before queue acknowledgement'],
+  ['sending across cleanup', 'a webhook interrupted while sending is sent again after cleanup'],
+  ['confirmed across cleanup', 'cleanup keeps a confirmed webhook while its job is pending'],
 ] as const) {
   test(name, async ({ baseURL, request, page, marker, playwright, newTeammate }) => {
+    const acrossCleanup = phase.endsWith('across cleanup')
     const preparing = phase === 'preparing'
     const uncertain = phase.startsWith('sending')
-    await app.start(request, { pauseHooks: preparing })
+    // Crash only the webhook delivery. Keep the independent workflow
+    // queued until restart so the crash cannot bisect its note write.
+    await app.start(request, { pauseDispatch: true, pauseHooks: preparing })
     const teammate = await newTeammate({ roleKey: 'admin' })
     const actor = await teammate.api(playwright)
     const api = await playwright.request.newContext({
@@ -81,6 +90,7 @@ for (const [phase, name] of [
         connection: 'close',
       },
     })
+    const note = 'Close recorded ' + marker
     const rule: WorkflowSpec = {
       name: 'After close ' + marker,
       triggerType: kind,
@@ -89,7 +99,7 @@ for (const [phase, name] of [
       graph: {
         nodes: [
           { id: 'start', type: 'trigger' },
-          { id: 'notify', type: 'action', action: { type: 'add_note', body: 'Close recorded' } },
+          { id: 'notify', type: 'action', action: { type: 'add_note', body: note } },
         ],
         edges: [{ from: 'start', to: 'notify' }],
       },
@@ -98,7 +108,7 @@ for (const [phase, name] of [
     const hook = await subscribe(api, marker, [kind])
     const webhookId = toUuid(hook.id as WebhookId)
     try {
-      await withWorkflows([rule], async () => {
+      await withWorkflows([rule], async ([workflowId]) => {
         const chat = await widgetStartConversation(page, marker)
         const close = () =>
           fnOk(actor, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
@@ -106,10 +116,10 @@ for (const [phase, name] of [
           // Let the relay resolve the target. Stop the hook at its first
           // read of the endpoint, before it could submit an HTTP request.
           await close()
-          const pending = await waitForDelivery(chat, 'pending')
+          const pending = await waitForDelivery(chat, hook.id, 'pending')
           await sql`UPDATE job_queue SET run_at=now()+interval '1 hour' WHERE job_id=${pending.job_id}`
           await app.crash()
-          await app.start(request)
+          await app.start(request, { pauseDispatch: true })
           await sql.begin(async (tx) => {
             await tx`SET LOCAL lock_timeout='10s'`
             await tx`LOCK TABLE webhooks IN ACCESS EXCLUSIVE MODE`
@@ -141,32 +151,38 @@ for (const [phase, name] of [
           await sql.begin(async (tx) => {
             await tx`SELECT id FROM webhooks WHERE id=${webhookId} FOR NO KEY UPDATE`
             await close()
-            await waitForDelivery(chat, 'completed')
+            await waitForDelivery(chat, hook.id, 'completed')
             await app.crash()
           })
         }
-        const job = await delivery(chat)
+        const job = await delivery(chat, hook.id)
         expect(job).toMatchObject({ status: 'running', attempts: 1 })
         if (phase === 'sending') {
           // The queue only reruns a crashed job after its lease expires, so
           // the send claim is at least that old by then.
           await sql`UPDATE hook_deliveries SET processed_at=now()-interval '2 minutes' WHERE job_id=${job.receipt}`
         }
-        // Both workers can have outstanding claims for this close.
         await sql`UPDATE job_queue SET locked_until=now()-interval '1 second'
-        WHERE status='running' AND queue IN ('events','workflow-dispatch')
-          AND payload#>>'{event,data,conversation,id}'=${chat} AND payload#>>'{event,type}'=${kind}`
+          WHERE job_id=${job.job_id} AND status='running'`
+        if (acrossCleanup) {
+          // Exercise cleanup before and after the queue reclaims the lease.
+          if (!uncertain) {
+            await sql`UPDATE job_queue SET status='pending',lease_token=NULL,
+              locked_until=NULL,locked_by=NULL,run_at=now() WHERE job_id=${job.job_id}`
+          }
+          await sql`UPDATE hook_deliveries SET processed_at=now()-interval '8 days'
+              WHERE job_id=${job.receipt}`
+          cleanupSupportLogs()
+          // A confirmed receipt stays. A stale send claim may go: the next
+          // attempt claims afresh and sends again, as it would on takeover.
+          expect((await delivery(chat, hook.id)).outcome).toBe(uncertain ? null : 'completed')
+        }
         await app.start(request)
         // A claim younger than the events lease (60s) is retried once it goes stale.
-        const settled = await waitForDelivery(chat, 'settled', uncertain ? 100000 : 25000)
-        await pollFor(
-          'the independent close action',
-          async () => (await messagesOf(chat)).find((m) => m.content === 'Close recorded'),
-          { timeoutMs: 25000 }
-        )
-        expect((await messagesOf(chat)).filter((m) => m.content === 'Close recorded')).toHaveLength(
-          1
-        )
+        const settled = await waitForDelivery(chat, hook.id, 'settled', uncertain ? 100000 : 25000)
+        await waitForRun(chat, workflowId, 'done', 25000)
+        expect(await runsFor(chat, workflowId)).toHaveLength(1)
+        expect((await messagesOf(chat)).filter((m) => m.content === note)).toHaveLength(1)
         const deliveries = await sink.deliveries(marker)
         expect.soft(deliveries.length).toBe(uncertain ? 2 : 1)
         for (const d of deliveries) expectSigned(d, hook.secret)
@@ -178,6 +194,13 @@ for (const [phase, name] of [
         const [endpoint] =
           await sql`SELECT status,last_error,failure_count FROM webhooks WHERE id=${webhookId}`
         expect(endpoint).toMatchObject({ status: 'active', failure_count: 0, last_error: null })
+        if (acrossCleanup) {
+          // Once the job is terminal, an aged receipt is eligible for cleanup.
+          await sql`UPDATE hook_deliveries SET processed_at=now()-interval '8 days'
+              WHERE job_id=${settled.receipt}`
+          cleanupSupportLogs()
+          expect((await delivery(chat, hook.id)).outcome).toBeNull()
+        }
       })
     } finally {
       await sink.respondWith(marker, null)

@@ -174,8 +174,20 @@ export async function cleanupExpiredLogs(): Promise<{
   const operationalResult = await db.execute(sql`
     WITH deleted_hooks AS (
       -- Post delivery receipts outlive queue retention so manual retry cannot resend successes.
-      DELETE FROM hook_deliveries WHERE processed_at < now() - interval '7 days'
-        AND job_id NOT LIKE 'integration-post-created:%' RETURNING 1
+      DELETE FROM hook_deliveries h
+      WHERE h.processed_at < now() - interval '7 days'
+        AND h.job_id NOT LIKE 'integration-post-created:%'
+        -- Keep a recorded webhook outcome while its job can still run, so a
+        -- retry does not send a delivered event again. A stale 'processing'
+        -- claim is taken over and resent anyway, so it may go.
+        -- Match runHookJob's key, keeping both indexed lookups available.
+        AND NOT (h.hook_type = 'webhook' AND h.outcome <> 'processing' AND EXISTS (
+          SELECT 1 FROM job_queue j
+          WHERE j.queue = 'events' AND j.status IN ('pending', 'running')
+            AND j.payload->>'hookType' = 'webhook'
+            AND (j.dedupe_key = h.job_id OR (j.dedupe_key IS NULL AND j.job_id = h.job_id))
+        ))
+      RETURNING 1
     ), deleted_tokens AS (
       DELETE FROM unsubscribe_tokens
       WHERE expires_at < now() - interval '30 days' OR used_at < now() - interval '30 days'
