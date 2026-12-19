@@ -22,12 +22,7 @@
  * it; who may put such a step in a workflow is checked at save
  * (workflow-subject.ts).
  */
-import type {
-  PrincipalId,
-  StatusMonitorDowntimeId,
-  WorkflowRunId,
-  IntegrationId,
-} from '@quackback/ids'
+import type { PrincipalId, StatusMonitorDowntimeId, IntegrationId } from '@quackback/ids'
 import {
   and,
   db,
@@ -37,6 +32,7 @@ import {
   principal,
   statusMonitorDowntimes,
   type Workflow,
+  type WorkflowRun,
 } from '@/lib/server/db'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import type { Actor } from '@/lib/server/policy/types'
@@ -55,7 +51,8 @@ import {
   type StatusWorkflowAction,
   type WorkflowAction,
 } from './action.executor'
-import { WORKFLOW_EVENT_SOURCE, type StatusTrigger } from './status-trigger'
+import type { StatusTrigger } from './status-trigger'
+import { publishCurrentUpdate } from './status-publication'
 import type { StatusFacts } from './status-dispatcher'
 
 /** The chat integrations a workflow's chat step can post to. */
@@ -117,7 +114,9 @@ export interface StatusActionContext {
   trigger: StatusTrigger
   facts: StatusFacts
   workflow: Pick<Workflow, 'id' | 'name'>
-  runId: WorkflowRunId
+  run: WorkflowRun
+  index: number
+  previousUpdateId?: string
   nodeId: string
   /** Defaults to the run's own authority. */
   actor?: Actor
@@ -134,11 +133,8 @@ function requirePublish(actor: Actor): void {
   }
 }
 
-/** Apply one step. Returns a short label of what happened; throws when the step failed. */
-export async function applyStatusAction(
-  action: StatusRunAction,
-  ctx: StatusActionContext
-): Promise<string> {
+/** A public update includes its checkpoint. Other actions return a short label. */
+export async function applyStatusAction(action: StatusRunAction, ctx: StatusActionContext) {
   const actor = ctx.actor ?? statusRunActor()
   switch (action.type) {
     case 'notify_team':
@@ -166,31 +162,32 @@ export async function applyStatusAction(
       requirePublish(actor)
       const incidentId = ctx.facts.incident?.id ?? (await postedIncidentOf(ctx))
       if (!incidentId) throw new Error('The incident is not posted')
-      const { postIncidentUpdate } = await import('@/lib/server/domains/status/status.service')
-      await postIncidentUpdate(
+      return publishCurrentUpdate(
+        ctx.run,
+        ctx.index,
+        ctx.trigger,
         incidentId,
         {
           status: action.status,
           body: action.body,
-          // No person wrote it: its email draws on the daily automatic cap.
+          // A workflow post draws on the existing unattended email cap.
           notifySubscribers:
             action.notifySubscribers === false || !(await underUnattendedEmailCap())
               ? false
               : action.notifySubscribers,
         },
-        { principalId: null, via: WORKFLOW_EVENT_SOURCE }
+        ctx.previousUpdateId
       )
-      return 'update posted'
     }
     case 'send_webhook':
-      await deliverWorkflowWebhook(action.url, `workflow:${ctx.runId}:${ctx.nodeId}`, {
+      await deliverWorkflowWebhook(action.url, `workflow:${ctx.run.id}:${ctx.nodeId}`, {
         trigger: ctx.trigger.triggerType,
         monitors: ctx.facts.monitors,
         downtimeId: ctx.trigger.downtimeId,
         incidentId: ctx.facts.incident?.id ?? ctx.trigger.incidentId,
         impact: ctx.facts.impact,
         workflowId: ctx.workflow.id,
-        runId: ctx.runId,
+        runId: ctx.run.id,
         actionId: ctx.nodeId,
       })
       return 'webhook sent'

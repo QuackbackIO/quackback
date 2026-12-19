@@ -811,9 +811,19 @@ export async function applyIncidentUpdate(
   author: { principalId: PrincipalId | null },
   actor: EventActor
 ) {
-  const { body } = input
   const existing = await lockIncident(id, tx)
+  return updateLockedIncident(tx, existing, input, author, actor)
+}
 
+async function updateLockedIncident(
+  tx: Transaction,
+  existing: StatusIncidentRow,
+  input: PostIncidentUpdateInput,
+  author: { principalId: PrincipalId | null },
+  actor: EventActor
+) {
+  const { id } = existing
+  const { body } = input
   const wasTerminal = existing.status === TERMINAL_STATUS[existing.kind]
   const becomesTerminal = input.status === TERMINAL_STATUS[existing.kind]
   // Moving a resolved incident or completed window back to an earlier
@@ -996,10 +1006,39 @@ export async function applyIncidentUpdate(
   }
   return {
     existing,
+    updateId: posted.id,
     startsMaintenance,
     rearmsMaintenance: existing.kind === 'maintenance' && (reopens || unschedulesMaintenance),
     updateData,
   }
+}
+
+function checkedUpdate(current: StatusIncidentRow, input: PostIncidentUpdateInput) {
+  const body = validateBody(input.body)
+  assertStatusMatchesKind(current.kind, input.status)
+  if (current.backfilled) assertBackfillStaysResolved(current.kind, input.status, true)
+  return { ...input, body }
+}
+
+/** A workflow acts on an earlier transition. Check its precondition under
+ * the same lock as human edits and commit the run receipt with the post. */
+export async function updateIncidentIfCurrent(
+  tx: Transaction,
+  id: StatusIncidentId,
+  input: PostIncidentUpdateInput,
+  actor: EventActor,
+  current: (row: StatusIncidentRow) => Promise<boolean>
+) {
+  const existing = await lockIncident(id, tx)
+  if (existing.kind !== 'incident' || !(await current(existing))) return null
+  const result = await updateLockedIncident(
+    tx,
+    existing,
+    checkedUpdate(existing, input),
+    { principalId: null },
+    actor
+  )
+  return result.updateId
 }
 
 export async function postIncidentUpdate(
@@ -1011,10 +1050,7 @@ export async function postIncidentUpdate(
   // A row's kind and whether it was backfilled never change, so the input is
   // checked against them before the transaction opens. Everything else is
   // decided from the row as locked inside it.
-  const current = await requireIncident(id)
-  const body = validateBody(input.body)
-  assertStatusMatchesKind(current.kind, input.status)
-  if (current.backfilled) assertBackfillStaysResolved(current.kind, input.status, true)
+  const checked = checkedUpdate(await requireIncident(id), input)
 
   const actor: EventActor = author.principalId
     ? buildEventActor({ principalId: author.principalId })
@@ -1027,7 +1063,7 @@ export async function postIncidentUpdate(
   // leave an incident marked resolved while some of its services were never
   // restored, or a status that moved with no event to say so.
   const { existing, startsMaintenance, rearmsMaintenance, updateData } = await retryOnDeadlock(() =>
-    db.transaction((tx) => applyIncidentUpdate(tx, id, { ...input, body }, author, actor))
+    db.transaction((tx) => applyIncidentUpdate(tx, id, checked, author, actor))
   )
 
   if (startsMaintenance) {
