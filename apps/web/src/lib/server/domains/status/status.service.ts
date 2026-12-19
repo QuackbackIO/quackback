@@ -96,6 +96,16 @@ const LIFECYCLE_STATUSES: Record<'incident' | 'maintenance', readonly string[]> 
   maintenance: ['scheduled', 'in_progress', 'verifying', 'completed'],
 }
 
+/** Whether a follow-up moves an incident further towards resolution. */
+export function advancesIncidentStatus(
+  from: StatusIncidentRow['status'],
+  to: PostIncidentUpdateInput['status']
+) {
+  const order = LIFECYCLE_STATUSES.incident
+  const start = order.indexOf(from)
+  return start >= 0 && order.indexOf(to) > start
+}
+
 const TERMINAL_STATUS: Record<'incident' | 'maintenance', string> = {
   incident: 'resolved',
   maintenance: 'completed',

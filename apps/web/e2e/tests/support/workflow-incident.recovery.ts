@@ -360,3 +360,84 @@ test('incident alert in chat respects each destination across a replay', async (
     await admin.dispose()
   }
 })
+
+for (const [scenario, first, second] of [
+  ['advance', 'identified', 'monitoring'],
+  ['teammate update', 'identified', 'monitoring'],
+  ['already resolved', 'resolved', 'monitoring'],
+  ['further ahead', 'monitoring', 'identified'],
+] as const) {
+  test(`a second incident workflow checks the last publication (${scenario})`, async ({
+    playwright,
+    marker,
+    newTeammate,
+  }) => {
+    const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+    const service = await createService(admin, 'Payments ' + marker)
+    const label = {
+      investigating: 'Card payments are delayed.',
+      identified: 'We traced the delay to our payment provider.',
+      monitoring: 'Processing has resumed. We are monitoring payment times.',
+      resolved: 'Card payments are back to normal.',
+    }
+    const operator = 'The provider needs more time. We are still investigating.'
+    const update = (status: keyof typeof label) => ({
+      type: 'add_status_incident_update',
+      status,
+      body: label[status],
+      notifySubscribers: false,
+    })
+    const diagnosis = incidentRule(service.id, [update(first)])
+    const followUp = {
+      ...incidentRule(service.id, [
+        { type: 'send_webhook', url: sink.url(marker) },
+        update(second),
+      ]),
+      name: 'Follow up ' + marker,
+    }
+    await sink.respondWith(marker, 'hold')
+    try {
+      await withWorkflows([diagnosis, followUp], async ([a, b]) => {
+        const incident = await createIncident(admin, {
+          title: 'Delayed card payments ' + marker,
+          services: [[service.id, 'partial_outage']],
+          body: label.investigating,
+          notifySubscribers: false,
+        })
+        await sink.waitForDeliveries(marker)
+        await expect.poll(() => reasons(a)).toEqual(['started', 'completed'])
+        const expected = [label.investigating, label[first]]
+        expect((await incidentUpdates(incident.id)).map((u) => u.body)).toEqual(expected)
+        if (scenario === 'teammate update') {
+          // Preserve even a message that leaves the status unchanged.
+          await postUpdate(admin, incident.id, first, operator, { notifySubscribers: false })
+          expected.push(operator)
+        }
+        await sink.respondWith(marker, 200)
+        const job = await postedJob(incident.id)
+        const advance = scenario === 'advance'
+        if (advance) expected.push(label[second])
+        const updates = await incidentUpdates(incident.id)
+        expect.soft(updates.map((u) => u.body)).toEqual(expected)
+        expect.soft(updates.every((u) => u.notified_at === null)).toBe(true)
+        expect.soft((await incidentRow(incident.id)).status).toBe(advance ? second : first)
+        expect(await reasons(b)).toEqual(
+          advance
+            ? ['started', 'completed']
+            : ['started', 'status_skipped:incident_changed', 'completed']
+        )
+        if (advance) {
+          // A new dispatch of the same event cannot borrow the first job's publications.
+          await replay(job)
+          expect((await incidentUpdates(incident.id)).map((u) => u.body)).toEqual(expected)
+        }
+      })
+    } finally {
+      await sink.respondWith(marker, 200)
+      await sink.respondWith(marker, null)
+      await deleteMadeIncidents(admin)
+      await must(admin, 'deleteStatusComponentFn', { id: service.id })
+      await admin.dispose()
+    }
+  })
+}

@@ -194,7 +194,7 @@ export async function runStatusWorkflow(
     return inserted
   })
 
-  return run ? continueStatusRun(run, workflow, trigger, facts, steps) : null
+  return run ? continueStatusRun(run, workflow, trigger, facts, progress, steps) : null
 }
 
 export async function continueStatusRun(
@@ -202,6 +202,7 @@ export async function continueStatusRun(
   workflow: Workflow,
   trigger: StatusTrigger,
   facts: StatusFacts,
+  progress?: DispatchProgress,
   steps = statusSteps(run.graph)
 ) {
   const finished = await runWithAuditAttribution(workflowAttribution(workflow), async () => {
@@ -220,6 +221,7 @@ export async function continueStatusRun(
           run,
           index,
           previousUpdateId,
+          progress,
           nodeId: step.nodeId,
         })
         if (result === null) return
