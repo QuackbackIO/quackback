@@ -457,10 +457,15 @@ export async function dispatchConversationStatusChanged(
     type: 'conversation.status_changed',
     data: { conversation, previousStatus, newStatus, ...(workflowRunId ? { workflowRunId } : {}) },
   }
+  await dispatchConversationEvent(event, tx)
+}
+
+/** A producer that owns a transaction must persist its event before commit. */
+async function dispatchConversationEvent(event: EventData, tx?: Transaction) {
   if (!tx) return dispatchEvent(event)
   const { writeEventToOutbox } = await import('./outbox-dispatch')
   if (!(await writeEventToOutbox(event, tx))) {
-    throw new Error('Missing event definition for conversation.status_changed')
+    throw new Error(`Missing event definition for ${event.type}`)
   }
 }
 
@@ -599,13 +604,15 @@ export async function dispatchMessageCreated(
 export async function dispatchMessageNoteCreated(
   actor: EventActor,
   message: EventMessageData,
-  conversation: EventConversationRef
+  conversation: EventConversationRef,
+  tx?: Transaction
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'message.note_created',
     data: { message, conversation },
-  })
+  }
+  await dispatchConversationEvent(event, tx)
 }
 
 export async function dispatchMessageDeleted(

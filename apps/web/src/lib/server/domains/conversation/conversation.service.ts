@@ -1227,7 +1227,8 @@ export async function addAgentNote(
   actor: Actor,
   contentJson?: TiptapContent | null,
   attachments?: ConversationAttachment[],
-  metadata?: ConversationMessageMetadata
+  metadata?: ConversationMessageMetadata,
+  onInserted?: (tx: Transaction) => Promise<void>
 ): Promise<SendAgentMessageResult> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
@@ -1247,8 +1248,9 @@ export async function addAgentNote(
   const safeContentJson = contentJson ? sanitizeTiptapContent(contentJson) : null
 
   await loadConversationForWrite(conversationId, actor)
-  // Insert + touch in one transaction so a note can't persist without its
-  // updatedAt bump.
+  // A queued workflow must commit the note, event and next step together.
+  // Resolve the displayed author before opening that transaction.
+  const queued = onInserted && { onInserted, author: await resolveAuthor(agent) }
   const message = await db.transaction(async (tx) => {
     const [inserted] = await tx
       .insert(conversationMessages)
@@ -1268,10 +1270,23 @@ export async function addAgentNote(
     await linkFilesToMessage(tx, attachmentsValidated, inserted!.id)
     // Touch updatedAt only — internal notes don't change the visitor-facing
     // last-message preview/time.
-    await tx
+    const touch = tx
       .update(conversations)
       .set({ updatedAt: inserted.createdAt })
       .where(eq(conversations.id, conversationId))
+    if (queued) {
+      const [current] = await touch.returning()
+      await emitMessageNoteCreated(
+        actor,
+        withShownName(agent, queued.author),
+        inserted,
+        current,
+        tx
+      )
+      await queued.onInserted(tx)
+    } else {
+      await touch
+    }
     return inserted
   })
 
@@ -1279,7 +1294,7 @@ export async function addAgentNote(
   // broadcast below), so its DTO is shaped as an AgentConversationMessageDTO
   // like sendAgentMessage's — a fresh note has no reactions/flags/suggestion/
   // translation yet, so those are known-empty rather than re-read from the DB.
-  const noteAuthor = await resolveAuthor(agent)
+  const noteAuthor = queued?.author ?? (await resolveAuthor(agent))
   const messageDTO: AgentConversationMessageDTO = {
     ...toMessageDTO(message, noteAuthor),
     reactions: [],
@@ -1313,7 +1328,9 @@ export async function addAgentNote(
   // conversation with this payload).
   const noteConversation = await loadConversationOr404(conversationId)
   const conversationDTO = await conversationToDTO(noteConversation, 'agent')
-  void emitMessageNoteCreated(actor, withShownName(agent, noteAuthor), message, noteConversation)
+  if (!queued) {
+    void emitMessageNoteCreated(actor, withShownName(agent, noteAuthor), message, noteConversation)
+  }
   return { conversation: conversationDTO, message: messageDTO }
 }
 
