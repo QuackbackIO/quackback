@@ -344,7 +344,9 @@ export async function runWorkflow(
     {
       started: false,
       firstPass: true,
-      manual: opts.manual,
+      // Page visits dispatch directly from the analytics beacon, just as
+      // inbox starts dispatch from the request. Neither has a retry job.
+      directStart: opts.manual || workflow.triggerType === 'page.visited',
       assignment: opts.assignment,
       order: opts.assignment?.order,
     },
@@ -364,7 +366,7 @@ type EffectState = {
    * the agent the fallback picked, but keeps a team a teammate chose meanwhile.
    */
   firstPass: boolean
-  manual?: boolean
+  directStart?: boolean
   assignment?: AssignmentTurn
   order?: AssignmentOrder
 }
@@ -589,11 +591,11 @@ async function runPlanAndSettle(
       let committedSend: WorkflowRun | null = null
       let insertedBlockId: string | null = null
       try {
-        // Manual starts have no retry job. A settings failure must end this
-        // action before it sends a question or leaves the run holding the chat.
+        // For a direct start, handle a settings failure as an action failure
+        // before showing a question or leaving the run holding the chat.
         const prepareWait =
           queuedWait ??
-          (interactive && effects.manual ? await prepareResponseWait(run, plan) : null)
+          (interactive && effects.directStart ? await prepareResponseWait(run, plan) : null)
         // A prompt and its wait commit together even without a checkpoint.
         // Adopt any new cursor only after the message transaction commits.
         const sending = action.type === 'send_block' && (saved || prepareWait) ? { ...run } : null
