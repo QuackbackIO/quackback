@@ -53,6 +53,7 @@ export function withMessageFacts(
 export function pinnedRunValues(cursor: Partial<WaitCursor>) {
   return {
     ...(cursor.autoTranslate ? { autoTranslate: true } : {}),
+    ...(cursor.onActionFailure === 'continue' ? { onActionFailure: 'continue' as const } : {}),
     ...(cursor.fromConversationCreated ? { fromConversationCreated: true } : {}),
     ...(cursor.owners ? { owners: cursor.owners } : {}),
     ...(cursor.messageFacts ? { messageFacts: cursor.messageFacts } : {}),

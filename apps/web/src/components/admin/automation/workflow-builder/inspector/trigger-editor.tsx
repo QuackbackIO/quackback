@@ -4,6 +4,7 @@
  * background/parallel — support platform §4.6's dispatcher split).
  */
 import { CheckIcon, ChevronDownIcon, AdjustmentsHorizontalIcon } from '@heroicons/react/24/outline'
+import { useId } from 'react'
 import { useIntl, type MessageDescriptor } from 'react-intl'
 import { isStatusTriggerType } from '@/lib/shared/workflow-trigger-types'
 import { StatusTriggerFields, statusTriggerLabel } from './status-steps'
@@ -181,6 +182,42 @@ export function TriggerEditor({
     )
 
   const triggerHint = TRIGGER_DESCRIPTION_MESSAGES[triggerType as (typeof TRIGGER_TYPES)[number]]
+  const continueOnFailure = triggerSettings.onActionFailure === 'continue'
+  const failureHint = useId()
+  const failureSetting = (
+    <Field label={t(T.onActionFailure)}>
+      <Select
+        value={continueOnFailure ? 'continue' : 'stop'}
+        onValueChange={(value) =>
+          setDroppableSetting(
+            triggerSettings,
+            onChangeTriggerSettings,
+            'onActionFailure',
+            value,
+            value === 'stop'
+          )
+        }
+      >
+        <SelectTrigger
+          size="sm"
+          className="w-full"
+          aria-label={t(T.onActionFailure)}
+          aria-describedby={continueOnFailure ? failureHint : undefined}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="stop">{t(T.stopOnFailure)}</SelectItem>
+          <SelectItem value="continue">{t(T.continueOnFailure)}</SelectItem>
+        </SelectContent>
+      </Select>
+      {continueOnFailure && (
+        <p id={failureHint} className="mt-1 text-[11px] text-muted-foreground">
+          {t(T.uncertainOutcome)}
+        </p>
+      )}
+    </Field>
+  )
 
   return (
     <div className="space-y-4">
@@ -236,7 +273,7 @@ export function TriggerEditor({
         />
       )}
 
-      {!isStatusTrigger && renderConversationFields()}
+      {isStatusTrigger ? failureSetting : renderConversationFields()}
     </div>
   )
 
@@ -400,6 +437,7 @@ export function TriggerEditor({
         <details
           className="wf-disclosure wf-advanced"
           open={
+            continueOnFailure ||
             frequencyCap.type !== 'unlimited' ||
             sendWindow !== 'any' ||
             workflowClass === 'customer_facing'
@@ -456,6 +494,7 @@ export function TriggerEditor({
               )}
               <p className="mt-1 text-[11px] text-muted-foreground">{t(T.frequencyCapHint)}</p>
             </Field>
+            {failureSetting}
             <Field label={t(M.type)}>
               <button
                 type="button"

@@ -111,6 +111,34 @@ function triggerTypeSelect(): HTMLSelectElement {
   return label.parentElement!.querySelector('select') as HTMLSelectElement
 }
 
+describe('TriggerEditor — Failure policy', () => {
+  function policy() {
+    return screen
+      .getByText('If an action fails')
+      .parentElement!.querySelector('select') as HTMLSelectElement
+  }
+
+  it('defaults to Stop and keeps the choice when the trigger changes', () => {
+    renderEditor()
+    expect(policy().value).toBe('stop')
+    fireEvent.change(policy(), { target: { value: 'continue' } })
+    expect(policy().value).toBe('continue')
+    fireEvent.change(triggerTypeSelect(), { target: { value: 'status.incident_posted' } })
+    expect(policy().value).toBe('continue')
+    fireEvent.change(policy(), { target: { value: 'stop' } })
+    fireEvent.change(triggerTypeSelect(), { target: { value: 'message.created' } })
+    expect(policy().value).toBe('stop')
+  })
+
+  it('shows a saved opt-in and explains the exception for uncertain actions', () => {
+    renderEditor({ channels: [], onActionFailure: 'continue' })
+    expect(policy().value).toBe('continue')
+    expect(
+      screen.getByText('The workflow always stops if the outcome is unknown.')
+    ).toBeInTheDocument()
+  })
+})
+
 describe('TriggerEditor — Send window', () => {
   it('defaults to "Any time" when unset', () => {
     renderEditor()

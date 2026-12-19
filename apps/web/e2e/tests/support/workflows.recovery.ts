@@ -676,6 +676,48 @@ function bookingWorkflow(marker: string) {
   )
 }
 
+test('the Continue failure policy checkpoints a rejected webhook before the next message', async ({
+  page,
+  marker,
+  request,
+}) => {
+  const graph = markerChain(marker, [
+    timer('delay'),
+    { id: 'audit', type: 'action', action: { type: 'send_webhook', url: sink.url(marker) } },
+    reply('notice', 'A teammate will follow up.'),
+  ])
+  const rule = { ...workflow(marker, graph), triggerSettings: { onActionFailure: 'continue' } }
+  await sink.respondWith(marker, 503)
+  try {
+    await withWorkflows([rule], async ([id]) => {
+      const conversation = await widgetStartConversation(page, marker)
+      const run = await parkedAt(conversation, id)
+      await visitorDispatch(conversation)
+      const [job] = await waitJobsOf(run.id)
+      await supportDb().begin(async (tx) => {
+        // Hold the message transaction until the failed action is durable.
+        await tx`SELECT id FROM conversations WHERE id =
+          ${toUuid(conversation as `conversation_${string}`)} FOR NO KEY UPDATE`
+        expect(await fireWaitJobsNow(run.id)).toBe(1)
+        await expect
+          .poll(() => runEventKinds(run.id), { timeout: 15_000 })
+          .toContain('action_failed:send_webhook')
+        expect(await transcript(conversation)).toEqual([marker])
+        await app.crash()
+      })
+      await recoverStalledTimer(request, job.dedupe_key)
+      await expectCompletedOnce(conversation, id, run.id)
+      expect(await transcript(conversation)).toEqual([marker, 'A teammate will follow up.'])
+      expect(await sink.deliveries(marker)).toMatchObject([{ status: 503 }])
+      expect((await runEventKinds(run.id)).filter((k) => k.startsWith('action_failed:'))).toEqual([
+        'action_failed:send_webhook',
+      ])
+    })
+  } finally {
+    await sink.respondWith(marker, null)
+  }
+})
+
 test('a crash while waiting for a webhook response leaves the booking unconfirmed', async ({
   page,
   marker,

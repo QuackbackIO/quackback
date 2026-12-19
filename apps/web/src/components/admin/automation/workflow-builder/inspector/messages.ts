@@ -80,6 +80,22 @@ export const TRIGGER_EDITOR_MESSAGES = {
     id: 'admin.automation.builder.trigger.channelsHint',
     defaultMessage: 'No channels selected runs the workflow for every channel.',
   },
+  onActionFailure: {
+    id: 'admin.automation.builder.trigger.onActionFailure',
+    defaultMessage: 'If an action fails',
+  },
+  stopOnFailure: {
+    id: 'admin.automation.builder.trigger.stopOnFailure',
+    defaultMessage: 'Stop',
+  },
+  continueOnFailure: {
+    id: 'admin.automation.builder.trigger.continueOnFailure',
+    defaultMessage: 'Continue',
+  },
+  uncertainOutcome: {
+    id: 'admin.automation.builder.trigger.uncertainOutcome',
+    defaultMessage: 'The workflow always stops if the outcome is unknown.',
+  },
   frequencyCap: {
     id: 'admin.automation.builder.trigger.frequencyCap',
     defaultMessage: 'Frequency cap',
