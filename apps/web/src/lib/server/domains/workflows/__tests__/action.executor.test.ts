@@ -434,6 +434,16 @@ describe('applyAction', () => {
     })
   })
 
+  it('keeps a team chosen while a resumed route waited', async () => {
+    assignTeam.mockResolvedValueOnce({ assignedTeamId: 'team_2' })
+    const route = { type: 'assign_team', teamId: 'team_1' as TeamId } as const
+    expect(await applyAction(route, { ...ctx, keepTeam: true })).toEqual({ label: null })
+    expect(assignTeam).toHaveBeenLastCalledWith(conversationId, 'team_1', actor, undefined, {
+      ...WORKFLOW_WRITE,
+      onlyIfNoTeam: true,
+    })
+  })
+
   describe('reopen (SF4)', () => {
     it('sets a closed conversation back to open via the same setConversationStatus seam close uses', async () => {
       setConversationStatus.mockResolvedValueOnce({ id: conversationId, status: 'open' })

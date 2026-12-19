@@ -75,6 +75,7 @@ export interface WaitCursor {
   fromConversationCreated?: boolean
   /** Original message comparisons. Old waits have no saved answers. */
   messageFacts?: boolean[]
+  initialTeamAssignment?: boolean
 }
 
 /**

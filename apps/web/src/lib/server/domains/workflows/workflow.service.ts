@@ -9,9 +9,21 @@
  * SPEC.md Phase 2): the assistant domain's cost gate for the mid-conversation
  * attribute re-check — see that function's doc.
  */
+import { markReactivation } from './workflow-pause'
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
 import { PreconditionFailedError } from '@/lib/shared/errors'
-import { db, eq, and, isNull, inArray, asc, workflows, sql, type Workflow } from '@/lib/server/db'
+import {
+  db,
+  eq,
+  and,
+  isNull,
+  inArray,
+  asc,
+  workflows,
+  workflowRuns,
+  sql,
+  type Workflow,
+} from '@/lib/server/db'
 import type { WorkflowClass, WorkflowStatus } from '@/lib/server/db'
 import type { WorkflowId, PrincipalId } from '@quackback/ids'
 import { positionCaseSql } from '@/lib/server/utils'
@@ -202,6 +214,14 @@ export async function setWorkflowStatus(
   revision?: WorkflowRevision
 ): Promise<Workflow> {
   const row = await db.transaction(async (tx) => {
+    const [previous] =
+      status === 'live'
+        ? await tx
+            .select({ status: workflows.status })
+            .from(workflows)
+            .where(eq(workflows.id, id))
+            .for('update')
+        : []
     const [updated] = await tx
       .update(workflows)
       .set({ status, updatedAt: nextRevision(revision) })
@@ -211,6 +231,7 @@ export async function setWorkflowStatus(
     if (status === 'live') {
       const { assertEmailRoutingReady } = await import('./email-routing')
       await assertEmailRoutingReady(updated, tx)
+      if (previous?.status === 'paused') await markReactivation(tx, updated)
     }
     return updated
   })
@@ -317,7 +338,7 @@ export async function hasLiveWorkflowForTrigger(triggerType: string): Promise<bo
 }
 
 /**
- * Whether ANY workflow is currently live, workspace-global (not scoped by
+ * Whether any live rule or paused run needs events, workspace-global (not scoped by
  * trigger type). It must stay workspace-global: interruptWaitingRuns (§4.6)
  * has to run for every message/status event regardless of which specific
  * trigger type a live workflow subscribes to, since a run parked mid-wait on
@@ -336,7 +357,20 @@ export async function hasAnyLiveWorkflow(): Promise<boolean> {
   const [row] = await db
     .select({ id: workflows.id })
     .from(workflows)
-    .where(and(eq(workflows.status, 'live'), isNull(workflows.deletedAt)))
+    .where(
+      and(
+        isNull(workflows.deletedAt),
+        sql`(
+          ${workflows.status} = 'live' OR (
+            ${workflows.status} = 'paused' AND EXISTS (
+              SELECT 1 FROM ${workflowRuns}
+              WHERE ${workflowRuns.workflowId} = ${workflows.id}
+                AND ${workflowRuns.state} IN ('running','waiting')
+            )
+          )
+        )`
+      )
+    )
     .limit(1)
   if (!row) return false
   hasLiveWorkflowCache.set(HAS_LIVE_KEY, now + HAS_LIVE_WORKFLOW_CACHE_TTL_MS)

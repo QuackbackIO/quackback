@@ -307,50 +307,65 @@ describe.skipIf(!fixture.available)('email address routing', () => {
     })
   )
 
+  async function parkBeforeRoute() {
+    const fixture = await setup()
+    const routes = fixture.graph.nodes.filter((node) => node.type !== 'trigger')
+    const waiting = await createWorkflow({
+      name: 'Ask, then route',
+      triggerType: 'conversation.created',
+      triggerSettings: { channels: ['email'] },
+      class: 'background',
+      graph: {
+        nodes: [
+          { type: 'trigger', id: 'trigger' },
+          { type: 'wait', id: 'wait', seconds: 60 },
+          ...routes,
+        ],
+        edges: [
+          { from: 'trigger', to: 'wait' },
+          { from: 'wait', to: 'address' },
+          ...fixture.graph.edges.filter((edge) => edge.from !== 'trigger'),
+        ],
+      },
+    })
+    await setWorkflowStatus(waiting.id, 'live')
+    const id = await deliver(DOCS)
+    // The run parks, so the fallback routes the conversation to an agent.
+    vi.mocked(routeConversation).mockResolvedValueOnce({
+      assignedPrincipalId: fixture.actor.principalId,
+    } as Awaited<ReturnType<typeof routeConversation>>)
+    await dispatch(id)
+    const [run] = await testDb
+      .select()
+      .from(workflowRuns)
+      .where(eq(workflowRuns.conversationId, id))
+    expect(run.state).toBe('waiting')
+    expect(await thread(id)).toMatchObject({
+      assignedTeamId: null,
+      assignedAgentPrincipalId: fixture.actor.principalId,
+    })
+    return { ...fixture, id, run }
+  }
+
   it(
     'applies a team assignment reached after a wait, even once the fallback has assigned someone',
     asWorkspace(async () => {
-      const { docs, actor, graph } = await setup()
-      const routes = graph.nodes.filter((node) => node.type !== 'trigger')
-      const waiting = await createWorkflow({
-        name: 'Ask, then route',
-        triggerType: 'conversation.created',
-        triggerSettings: { channels: ['email'] },
-        class: 'background',
-        graph: {
-          nodes: [
-            { type: 'trigger', id: 'trigger' },
-            { type: 'wait', id: 'wait', seconds: 60 },
-            ...routes,
-          ],
-          edges: [
-            { from: 'trigger', to: 'wait' },
-            { from: 'wait', to: 'address' },
-            ...graph.edges.filter((edge) => edge.from !== 'trigger'),
-          ],
-        },
-      })
-      await setWorkflowStatus(waiting.id, 'live')
-      const id = await deliver(DOCS)
-      // The run parks, so the fallback routes the conversation to an agent.
-      vi.mocked(routeConversation).mockResolvedValueOnce({
-        assignedPrincipalId: actor.principalId,
-      } as Awaited<ReturnType<typeof routeConversation>>)
-      await dispatch(id)
-      const [run] = await testDb
-        .select()
-        .from(workflowRuns)
-        .where(eq(workflowRuns.conversationId, id))
-      expect(run.state).toBe('waiting')
-      expect(await thread(id)).toMatchObject({
-        assignedTeamId: null,
-        assignedAgentPrincipalId: actor.principalId,
-      })
+      const { docs, actor, id, run } = await parkBeforeRoute()
       await resumeWorkflowRun(run.id, { expectedWaitSeq: 1 })
       expect(await thread(id)).toMatchObject({
         assignedTeamId: docs.id,
         assignedAgentPrincipalId: actor.principalId,
       })
+    })
+  )
+
+  it(
+    'keeps a team a teammate chose while the routing rule waited',
+    asWorkspace(async () => {
+      const { studio, actor, id, run } = await parkBeforeRoute()
+      await assignTeam(id, studio.id, actor)
+      await resumeWorkflowRun(run.id, { expectedWaitSeq: 1 })
+      expect(await thread(id)).toMatchObject({ assignedTeamId: studio.id })
     })
   )
 

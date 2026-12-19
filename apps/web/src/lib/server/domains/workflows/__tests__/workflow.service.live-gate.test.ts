@@ -48,6 +48,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
         from: vi.fn(() => ({
           where: vi.fn(() => ({
             limit: vi.fn(limitResult),
+            for: vi.fn(limitResult),
             orderBy: vi.fn(() => ({ limit: vi.fn(limitResult) })),
           })),
         })),

@@ -45,6 +45,7 @@ import { deriveImpact } from '@/lib/server/domains/status/status.calc'
 import { listLiveWorkflowsForTrigger } from './workflow.service'
 import { logRunEvent } from './workflow-run-events'
 import { currentRun } from './workflow.engine'
+import { mayStart } from './workflow-pause'
 import { stopFailedAction } from './workflow-failure'
 import {
   beginAction,
@@ -180,6 +181,7 @@ export async function runStatusWorkflow(
   if (steps.length === 0) return null
 
   const run = await db.transaction(async (tx) => {
+    if (!(await mayStart(tx, workflow, progress?.occurredAt))) return null
     const [inserted] = await tx
       .insert(workflowRuns)
       .values({
@@ -197,7 +199,7 @@ export async function runStatusWorkflow(
     return inserted
   })
 
-  return continueStatusRun(run, workflow, trigger, facts, steps)
+  return run ? continueStatusRun(run, workflow, trigger, facts, steps) : null
 }
 
 export async function continueStatusRun(
