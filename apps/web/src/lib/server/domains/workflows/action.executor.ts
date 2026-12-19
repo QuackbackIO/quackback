@@ -786,7 +786,7 @@ export async function applyAction(
           blockSkipped: true,
         }
       }
-      // Queued sends and manual prompts record this inside the message
+      // Queued sends and direct prompts record this inside the message
       // transaction. A standalone message without a receipt has already committed.
       if (ctx.runId && ctx.workflowId && !ctx.onBlockInserted) {
         try {

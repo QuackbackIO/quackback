@@ -1,5 +1,6 @@
-/** A teammate starts a menu from the inbox. Only a committed input wait
- * can route the visitor's answer after the server restarts. */
+/** Manual starts and page visits bypass the retry queue. A visible
+ * prompt must already have a committed wait when the server restarts. */
+import type { APIRequestContext, Page } from '@playwright/test'
 import { toUuid, type ConversationId } from '@quackback/ids'
 import {
   doc,
@@ -22,11 +23,14 @@ test.beforeAll(() => app.setup())
 test.beforeEach(async ({ request }) => app.start(request))
 test.afterAll(() => app.teardown())
 
-function menu(marker: string): WorkflowSpec {
+type Source = 'manual' | 'page visit'
+
+function menu(marker: string, source: Source): WorkflowSpec {
   return {
-    name: 'Manual ' + marker,
+    name: source + ' ' + marker,
     class: 'customer_facing',
-    triggerType: 'assistant.handed_off',
+    triggerType: source === 'manual' ? 'assistant.handed_off' : 'page.visited',
+    triggerSettings: source === 'page visit' ? { pagePath: '/' + marker } : {},
     live: true,
     graph: {
       nodes: [
@@ -68,8 +72,38 @@ async function visitorDispatch(chat: string, body: string) {
   )
 }
 
-for (const timing of ['during', 'after'] as const) {
-  test(`a manual menu survives a restart ${timing} the input wait write`, async ({
+async function pageVisitStarter(page: Page, request: APIRequestContext, marker: string) {
+  // Link the same anonymous widget session that opened the conversation.
+  const deviceId = 'visitor-' + marker
+  const linked = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/widget/device') && response.request().method() === 'POST'
+  )
+  await page.evaluate((id) => {
+    window.postMessage({ type: 'quackback:device', data: id }, location.origin)
+  }, deviceId)
+  expect((await linked).ok()).toBe(true)
+  return async () => {
+    const response = await request.post('/api/track', {
+      headers: {
+        'content-type': 'text/plain',
+        // The beacon endpoint ignores bot and headless browser traffic.
+        'user-agent':
+          'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36',
+      },
+      data: JSON.stringify({ url: 'https://shop.example/' + marker, surface: 'widget', deviceId }),
+    })
+    expect(response.status()).toBe(204)
+  }
+}
+
+for (const [source, timing] of [
+  ['manual', 'during'],
+  ['manual', 'after'],
+  ['page visit', 'during'],
+  ['page visit', 'after'],
+] as const) {
+  test(`a ${source} menu survives a restart ${timing} the input wait write`, async ({
     request,
     page,
     marker,
@@ -77,19 +111,27 @@ for (const timing of ['during', 'after'] as const) {
     playwright,
   }) => {
     const sql = supportDb()
-    const agent = await newTeammate({ roleKey: 'admin' })
-    const admin = await agent.api(playwright)
+    const admin =
+      source === 'manual' ? await (await newTeammate({ roleKey: 'admin' })).api(playwright) : null
     try {
-      await withWorkflows([menu(marker)], async ([workflowId]) => {
+      await withWorkflows([menu(marker, source)], async ([workflowId]) => {
         const chat = await widgetStartConversation(page, marker)
         await visitorDispatch(chat, marker)
         expect(await runsFor(chat, workflowId)).toEqual([])
         const choice = page.getByRole('button', { name: 'Orders', exact: true })
-        const start = () =>
-          fnOk<{ ok: boolean; state: string }>(admin, 'runWorkflowManuallyFn', {
-            workflowId,
-            conversationId: chat,
-          })
+        const start = admin
+          ? async () => {
+              const result = await fnOk<{ ok: boolean; state: string }>(
+                admin,
+                'runWorkflowManuallyFn',
+                {
+                  workflowId,
+                  conversationId: chat,
+                }
+              )
+              expect(result).toMatchObject({ ok: true, state: 'waiting' })
+            }
+          : await pageVisitStarter(page, request, marker)
         if (timing === 'during') {
           const gate = await sql.reserve()
           try {
@@ -101,7 +143,7 @@ for (const timing of ['during', 'after'] as const) {
               WHERE id=${toUuid(chat as ConversationId)} FOR NO KEY UPDATE`
             const pending = start().catch(() => null)
             await pollFor(
-              'manual prompt to reach its conversation',
+              'prompt to reach its conversation',
               async () => {
                 const [row] =
                   await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
@@ -140,7 +182,8 @@ for (const timing of ['during', 'after'] as const) {
             gate.release()
           }
         } else {
-          expect(await start()).toMatchObject({ ok: true, state: 'waiting' })
+          await start()
+          await waitForRun(chat, workflowId, 'waiting')
           await expect(choice).toBeVisible()
           await app.crash()
         }
@@ -148,14 +191,14 @@ for (const timing of ['during', 'after'] as const) {
         await app.start(request)
         const [original] = await runsFor(chat, workflowId)
         if (timing === 'during') {
-          // A manual start has no retry job. A sweep after the 15-minute
+          // A direct start has no retry job. A sweep after the 15-minute
           // grace period releases its slot without sending anything.
           expect(await runEventKinds(original.id)).toEqual(['started'])
           expect((await messagesOf(chat)).map((m) => m.content)).toEqual([marker])
           await runSweep(request, 'workflow-sweep', { asOf: new Date(Date.now() + 16 * 60_000) })
           expect(await runEventKinds(original.id)).toEqual(['started', 'swept_stale'])
           expect((await messagesOf(chat)).map((m) => m.content)).toEqual([marker])
-          expect(await start()).toMatchObject({ ok: true, state: 'waiting' })
+          await start()
         }
         const run = await waitForRun(chat, workflowId, 'waiting')
         await choice.click()
@@ -179,7 +222,7 @@ for (const timing of ['during', 'after'] as const) {
         ])
       })
     } finally {
-      await admin.dispose()
+      await admin?.dispose()
     }
   })
 }
