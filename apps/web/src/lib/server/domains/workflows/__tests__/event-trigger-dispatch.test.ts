@@ -104,6 +104,7 @@ describe('dispatchWorkflowsForEvent', () => {
     expect(findWaitingCustomerFacingRun).not.toHaveBeenCalled()
     expect(resumeWorkflowRun).not.toHaveBeenCalled()
     expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+      visitorEventId: base.id,
       excludeRunId: 'workflow_run_answered',
       progress,
     })
@@ -119,6 +120,7 @@ describe('dispatchWorkflowsForEvent', () => {
     // A visitor message never interrupts a parked assistant-wait (Phase C,
     // slice C-6) — see the dedicated describe block below.
     expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+      visitorEventId: base.id,
       excludeWaitKind: 'assistant',
     })
     expect(order).toEqual(['interrupt', 'dispatch']) // interrupt strictly first
@@ -338,6 +340,7 @@ describe('dispatchWorkflowsForEvent', () => {
       // The resumed run itself is excluded; every OTHER waiting run (the
       // sibling timer) still interrupts.
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        visitorEventId: base.id,
         excludeRunId: 'workflow_run_1',
       })
       expect(order).toEqual(['interrupt', 'dispatch'])
@@ -401,6 +404,7 @@ describe('dispatchWorkflowsForEvent', () => {
       } as unknown as EventData)
 
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        visitorEventId: base.id,
         excludeRunId: 'workflow_run_1',
       })
       expect(dispatchWorkflowTrigger).toHaveBeenCalledWith(
@@ -475,6 +479,7 @@ describe('dispatchWorkflowsForEvent', () => {
       expect(readMessageBlockReply).not.toHaveBeenCalled() // narrow PK read never reached
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        visitorEventId: base.id,
         excludeWaitKind: 'assistant',
       })
     })
@@ -499,6 +504,7 @@ describe('dispatchWorkflowsForEvent', () => {
       expect(readMessageBlockReply).not.toHaveBeenCalled()
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        visitorEventId: base.id,
         excludeWaitKind: 'assistant',
       })
     })
@@ -520,6 +526,7 @@ describe('dispatchWorkflowsForEvent', () => {
       } as unknown as EventData)
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        visitorEventId: base.id,
         excludeWaitKind: 'assistant',
       })
     })
@@ -545,6 +552,7 @@ describe('dispatchWorkflowsForEvent', () => {
       } as unknown as EventData)
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        visitorEventId: base.id,
         excludeWaitKind: 'assistant',
       })
     })
@@ -722,6 +730,7 @@ describe('dispatchWorkflowsForEvent', () => {
       } as unknown as EventData)
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        visitorEventId: base.id,
         excludeWaitKind: 'assistant',
       })
     })

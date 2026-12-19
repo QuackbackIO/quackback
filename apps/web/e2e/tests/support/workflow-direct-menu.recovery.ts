@@ -135,20 +135,21 @@ for (const [source, timing] of [
         if (timing === 'during') {
           const gate = await sql.reserve()
           try {
-            // Hold the prompt transaction briefly to find this run. Once
-            // it exists, let the prompt proceed but hold the wait update.
+            // Block the prompt insert, leaving the conversation free for
+            // the manual start to record which messages already exist.
+            // Once the run exists, release the prompt and hold the wait.
             await gate`BEGIN`
             await gate`SET LOCAL idle_in_transaction_session_timeout='60s'`
-            const [lock] = await gate`SELECT pg_backend_pid() AS pid FROM conversations
-              WHERE id=${toUuid(chat as ConversationId)} FOR NO KEY UPDATE`
+            await gate`LOCK TABLE conversation_messages IN SHARE MODE`
+            const [lock] = await gate`SELECT pg_backend_pid() AS pid`
             const pending = start().catch(() => null)
             await pollFor(
-              'prompt to reach its conversation',
+              'prompt to reach the message insert',
               async () => {
                 const [row] =
                   await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
                 AND ${lock.pid}=ANY(pg_blocking_pids(pid))
-                AND query ILIKE '%update%conversations%last_message_preview%'`
+                AND query ILIKE '%insert%conversation_messages%'`
                 return row
               },
               { timeoutMs: 15000 }
