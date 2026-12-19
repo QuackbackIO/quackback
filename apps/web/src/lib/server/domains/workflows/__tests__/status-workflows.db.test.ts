@@ -69,6 +69,8 @@ import {
 } from '../../status/__tests__/status-monitor-post-harness'
 import { claimedDispatch } from './dispatch-fixture'
 import { dispatchWorkflowsForEvent } from '../event-trigger'
+import { resolveStatusFacts, runStatusWorkflow } from '../status-dispatcher'
+import { statusEventToWorkflowTrigger } from '../status-trigger'
 import { toLegacyEvent } from '@/lib/server/events/to-legacy-event'
 
 let teammate: PrincipalId
@@ -259,6 +261,54 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
     const updates = await updatesOf(incident.id)
     expect(updates.at(-1)).toMatchObject({ status: 'identified', body: 'We found the cause.' })
   })
+
+  // A teammate's update between the two still means the incident changed.
+  it.each([false, true])(
+    'sibling rules for one incident post in turn (teammate update between: %s)',
+    async (teammateUpdate) => {
+      await addStatusWorkflow('status.monitor_down', [{ type: 'post_status_incident' }])
+      const update = (status: string, body: string) => ({
+        type: 'add_status_incident_update',
+        status,
+        body,
+        notifySubscribers: false,
+      })
+      const rules = [
+        await addStatusWorkflow('status.incident_posted', [update('identified', 'Found it.')]),
+        await addStatusWorkflow('status.incident_posted', [update('monitoring', 'Watching.')]),
+      ]
+      await goDown(monitor)
+      await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+      const trigger = statusEventToWorkflowTrigger(await lastEvent('status.incident_created'))!
+      const facts = (await resolveStatusFacts(trigger))!
+      const progress = await (await claimedDispatch())()
+      const [incident] = await incidents()
+      const { postIncidentUpdate } = await import('@/lib/server/domains/status/status.service')
+      // One job, one rule after the other, as when the second starts on a retry.
+      const kinds = []
+      for (const rule of rules) {
+        const [workflow] = await testDb.select().from(workflows).where(eq(workflows.id, rule))
+        await runStatusWorkflow(workflow, trigger, facts, progress)
+        const [run] = await runsOf(rule)
+        kinds.push(await runEventKinds(run.id))
+        if (teammateUpdate && rule === rules[0]) {
+          await postIncidentUpdate(
+            incident.id,
+            { status: 'identified', body: 'Still looking.', notifySubscribers: false },
+            { principalId: teammate }
+          )
+        }
+      }
+      const second = teammateUpdate
+        ? ['started', 'status_skipped:incident_changed', 'completed']
+        : ['started', 'completed']
+      expect(kinds).toEqual([['started', 'completed'], second])
+      const bodies = (await updatesOf(incident.id)).map((u) => u.body)
+      expect(bodies.slice(1)).toEqual(
+        teammateUpdate ? ['Found it.', 'Still looking.'] : ['Found it.', 'Watching.']
+      )
+    }
+  )
 
   describe("an update step's email counts against the daily automatic email cap", () => {
     async function postAndUpdate() {

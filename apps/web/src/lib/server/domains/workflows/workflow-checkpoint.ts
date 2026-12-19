@@ -22,6 +22,7 @@ import type { WorkflowAction } from './action.executor'
 interface Checkpoint {
   jobId: string
   token: string
+  statusUpdateId?: string
   // Status workflow actions are a straight line in the pinned graph.
   plan?: WalkResult
   next: number
@@ -106,7 +107,10 @@ async function advance(run: WorkflowRun, update: Update, executor: typeof db | T
 /** Only retry actions whose effects are atomic with this checkpoint or
  * idempotent. A request in flight cannot safely be assumed to have failed. */
 export async function beginAction(run: WorkflowRun, action: WorkflowAction) {
-  if (checkpoint(run) && !['send_block', 'add_tag', 'remove_tag'].includes(action.type)) {
+  if (
+    checkpoint(run) &&
+    !['send_block', 'add_tag', 'remove_tag', 'add_status_incident_update'].includes(action.type)
+  ) {
     return advance(run, { inFlight: action.type })
   }
   return holdsClaim(run)

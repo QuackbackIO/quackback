@@ -17,12 +17,7 @@
  *   included).
  */
 import type { DispatchProgress } from './workflow-dispatch-progress'
-import type {
-  StatusComponentGroupId,
-  StatusComponentId,
-  StatusIncidentId,
-  WorkflowRunId,
-} from '@quackback/ids'
+import type { StatusComponentGroupId, StatusComponentId, StatusIncidentId } from '@quackback/ids'
 import {
   and,
   db,
@@ -210,6 +205,7 @@ export async function continueStatusRun(
   steps = statusSteps(run.graph)
 ) {
   const finished = await runWithAuditAttribution(workflowAttribution(workflow), async () => {
+    let previousUpdateId = checkpoint(run)?.statusUpdateId
     for (let index = checkpoint(run)?.next ?? 0; index < steps.length; index++) {
       const step = steps[index]!
       if (!(await beginAction(run, step.action))) return
@@ -217,13 +213,21 @@ export async function continueStatusRun(
         if (!isStatusRunAction(step.action)) {
           throw new Error(`${step.action.type} needs a conversation`)
         }
-        await applyStatusAction(step.action, {
+        const result = await applyStatusAction(step.action, {
           trigger,
           facts,
           workflow,
-          runId: run.id as WorkflowRunId,
+          run,
+          index,
+          previousUpdateId,
           nodeId: step.nodeId,
         })
+        if (result === null) return
+        if (typeof result !== 'string') {
+          run.cursor = result.cursor
+          previousUpdateId = result.updateId ?? previousUpdateId
+          continue
+        }
       } catch (err) {
         log.warn(
           { err, action: step.action.type, workflowId: workflow.id, runId: run.id },
