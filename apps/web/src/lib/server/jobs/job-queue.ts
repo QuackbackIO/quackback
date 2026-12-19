@@ -381,6 +381,8 @@ export interface QueueClaimSpec {
   limit: number
   /** How long the claim holds a row from this queue before the reaper may take it. */
   leaseMs: number
+  /** The events queue is out of general slots for this poll. */
+  workflowOnly?: true
 }
 
 /**
@@ -651,6 +653,12 @@ export async function claimJobs(input: ClaimJobsInput): Promise<ClaimedJob[]> {
     leaseClaimGroupedSql({
       table: TABLE,
       groupColumn: 'queue',
+      // Narrow just the reserved poll. Check the cheap eventHookJobId
+      // before reading a potentially large payload, and verify its type.
+      where: runnable.some((s) => s.queue === 'events' && s.workflowOnly)
+        ? sql`queue <> 'events' OR
+            (dedupe_key LIKE '%:workflow:%' AND payload->>'hookType' = 'workflow')`
+        : undefined,
       groups: Object.fromEntries(
         runnable.map((s) => [s.queue, { limit: s.limit, leaseMs: s.leaseMs }])
       ),

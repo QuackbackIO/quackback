@@ -605,7 +605,8 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     // a custom retry curve, bulk enqueue with deterministic dedupe keys,
     // cancelable delayed jobs, and a permanent-failure side effect.
     name: 'events',
-    concurrency: 5,
+    // Five general slots plus one reserved for forwarding work to workflow-dispatch.
+    concurrency: 6,
     leaseMs: EVENTS_LEASE_MS,
     maxAttempts: HOOK_RETRY_ATTEMPTS,
     backoffMs: (attemptsMade, random) => hookRetryDelayMs(attemptsMade, random),
