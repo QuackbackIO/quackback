@@ -1,5 +1,5 @@
 /** Exercise the status workflow path through the real outbox and job worker. */
-import { createId, toUuid } from '@quackback/ids'
+import { toUuid } from '@quackback/ids'
 import {
   createIncident,
   createService,
@@ -17,7 +17,7 @@ import { connectIntegration, fakeProvider } from '../../support/fake-provider-cl
 import { expect, test } from '../../support/fixtures'
 import { patchSettings } from '../../support/isolated-settings'
 import { RecoveryApp } from '../../support/recovery-app'
-import { incidentRule, reasons } from '../../support/status-workflows'
+import { incidentRule, reasons, replay } from '../../support/status-workflows'
 import { sink } from '../../support/webhook-sink-client'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
@@ -226,28 +226,6 @@ async function teamBells(principal: string, incident: string) {
         AND metadata->>'incidentId'=${incident} AND metadata->>'audience'='admin'
       ORDER BY created_at, id`
   return rows.map((row) => row.title)
-}
-
-async function replay(original: string) {
-  // Redeliver the same business change under a fresh event ID. Its first
-  // job's progress is unavailable when dispatch is reconstructed this way.
-  const job = createId('job')
-  const event = createId('event')
-  const sql = supportDb()
-  const queued =
-    await sql`INSERT INTO job_queue(job_id,queue,workspace_key,dedupe_key,payload,max_attempts)
-    SELECT ${job},queue,workspace_key,${'workflow-dispatch:' + event},
-      jsonb_set(payload-'progress','{event,id}',to_jsonb(${event}::text)),max_attempts
-      FROM job_queue WHERE job_id=${original} AND status='succeeded' RETURNING id`
-  expect(queued).toHaveLength(1)
-  await pollFor(
-    'worker to process the replay',
-    async () => {
-      const [row] = await sql`SELECT id FROM job_queue WHERE job_id=${job} AND status='succeeded'`
-      return row
-    },
-    { timeoutMs: 20000 }
-  )
 }
 
 for (const source of ['overlapping rules', 'replayed event'] as const) {

@@ -11,11 +11,12 @@ import {
 import { incidentUpdates, must, publicSnapshot } from '../../product/status'
 import { withWorkflows } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
+import { connectIntegration, fakeProvider } from '../../support/fake-provider-client'
 import { expect, test } from '../../support/fixtures'
 import { patchSettings } from '../../support/isolated-settings'
 import { monitorTarget } from '../../support/monitor-target-client'
 import { RecoveryApp } from '../../support/recovery-app'
-import { incidentRule, reasons } from '../../support/status-workflows'
+import { incidentRule, reasons, replay } from '../../support/status-workflows'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
 test.beforeAll(async () => {
@@ -125,6 +126,111 @@ test('monitor publication respects a teammate’s post, latest draft, recovery a
       expect(await reasons(ids[1])).toEqual(['started', 'completed'])
       expect.soft((await incidentUpdates(manualId)).map((u) => u.body)).toEqual([manual])
       expect.soft(await reasons(ids[0])).toContain('status_skipped:incident_changed')
+    })
+  } finally {
+    await deleteMadeMonitors(admin)
+    await admin.dispose()
+  }
+})
+
+async function monitorJob(component: string, when: Date, direction: 'down' | 'up') {
+  const stamp = direction === 'down' ? 'confirmedAt' : 'endedAt'
+  return pollFor(
+    'worker to process monitor ' + direction,
+    async () => {
+      const [job] = await supportDb()`SELECT job_id FROM job_queue WHERE queue='workflow-dispatch'
+      AND payload->'event'->>'type'=${'status.monitor_' + direction}
+      AND payload->'event'->'data'->>'componentId'=${component}
+      AND payload->'event'->'data'->>${stamp}=${when.toISOString()}
+      AND status='succeeded' ORDER BY id LIMIT 1`
+      return job?.job_id as string | undefined
+    },
+    { timeoutMs: 20000 }
+  )
+}
+
+test('monitor alerts distinguish a replay from another failure of the same service', async ({
+  request,
+  playwright,
+  marker,
+  newTeammate,
+}) => {
+  test.setTimeout(150_000)
+  const lead = await newTeammate({ roleKey: 'admin' })
+  const admin = await lead.api(playwright)
+  const sql = supportDb()
+  try {
+    const { integrationId } = await connectIntegration(request, { type: 'slack' })
+    const channelId =
+      'C' +
+      marker
+        .replace(/[^a-z0-9]/gi, '')
+        .toUpperCase()
+        .slice(-18)
+    const m = await createMonitor(admin, marker, { downAlertRecipients: [], upAlertRecipients: [] })
+    const alerts = async () =>
+      await sql`SELECT title FROM in_app_notifications
+      WHERE principal_id=${toUuid(lead.principalId)} AND type='status_monitor_alert'
+       AND metadata->'monitorAlert'->>'componentId'=${m.id} ORDER BY created_at, id`
+    const deliveries = async () =>
+      (await fakeProvider.requests({ contains: channelId, host: 'slack.com' })).filter(
+        (req) => req.path === '/api/chat.postMessage'
+      )
+    const steps = [
+      { type: 'notify_team', principalIds: [lead.principalId] },
+      { type: 'post_to_chat', integrationId, channelId },
+    ]
+    const onDown = incidentRule(m.id, steps, 'status.monitor_down')
+    const onRecovery = {
+      ...incidentRule(m.id, steps, 'status.monitor_up'),
+      name: 'Recovery ' + marker,
+    }
+    await waitForState(admin, m.id, 'up', 65_000)
+    await withWorkflows([onDown, onRecovery], async (ids) => {
+      await monitorTarget.script(m.key, { status: 503 })
+      const first = await waitForOpenDowntime(m.id)
+      const initial = await monitorJob(m.id, first.confirmedAt!, 'down')
+      await expect.poll(deliveries, { timeout: 20000 }).toHaveLength(1)
+      expect(await alerts()).toHaveLength(1)
+      await replay(initial)
+      expect.soft(await alerts()).toHaveLength(1)
+
+      await monitorTarget.script(m.key, {})
+      await waitForState(admin, m.id, 'up')
+      const [closed] = await downtimesOf(m.id)
+      const recovered = await monitorJob(m.id, closed.ended_at!, 'up')
+      await replay(recovered)
+      expect.soft(await alerts()).toHaveLength(2)
+
+      // A short recovery resumes this downtime. Its new confirmation
+      // matters even though the monitor, downtime and wording are unchanged.
+      await monitorTarget.script(m.key, { status: 503 })
+      const second = await waitForOpenDowntime(m.id)
+      expect(second.id).toBe(first.id)
+      expect(second.confirmedAt!.getTime()).toBeGreaterThan(first.confirmedAt!.getTime())
+      await monitorJob(m.id, second.confirmedAt!, 'down')
+      const sent = await pollFor(
+        'monitor chat deliveries to settle',
+        async () => {
+          const rows = await sql`SELECT state FROM integration_sync_operations
+          WHERE source_id=${first.id} AND provider='slack' AND kind='notify'`
+          return rows.length >= 3 && rows.every((r) => r.state === 'succeeded') ? rows : null
+        },
+        { timeoutMs: 20000 }
+      )
+      expect.soft(sent).toHaveLength(3)
+      expect.soft(await deliveries()).toHaveLength(3)
+      expect
+        .soft((await alerts()).map((a) => a.title))
+        .toEqual([
+          'Down: ' + m.friendlyName,
+          'Up again: ' + m.friendlyName,
+          'Down: ' + m.friendlyName,
+        ])
+      for (const id of ids)
+        expect
+          .soft((await reasons(id)).filter((r) => r === 'status_skipped:already_notified'))
+          .toHaveLength(2)
     })
   } finally {
     await deleteMadeMonitors(admin)

@@ -16,7 +16,16 @@ export function incidentChangeKey(event: EventData): string | undefined {
     event.data.updateId
   )
     return `update:${event.data.incidentId}:${event.data.updateId}`
-  // Older updates do not identify a timeline row. Never suppress a
-  // separate resolution just because it has the same wording.
+  // A short recovery can reuse the downtime row. Distinguish the next
+  // confirmation and the next recovery from replays of the first pair.
+  // The legacy EventData union omits these monitor events.
+  const type = event.type as string
+  if (type === 'status.monitor_down' || type === 'status.monitor_up') {
+    const data = event.data as { downtimeId?: string; confirmedAt?: string; endedAt?: string }
+    const at = type === 'status.monitor_down' ? data?.confirmedAt : data?.endedAt
+    const time = typeof at === 'string' ? Date.parse(at) : NaN
+    if (data?.downtimeId && Number.isFinite(time)) return `${type}:${data.downtimeId}:${time}`
+  }
+  // The caller retains the event ID when a change cannot be identified.
   return undefined
 }
