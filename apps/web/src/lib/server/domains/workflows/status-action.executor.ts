@@ -28,6 +28,8 @@ import {
   db,
   eq,
   inArray,
+  inAppNotifications,
+  sql,
   integrations,
   principal,
   statusMonitorDowntimes,
@@ -52,7 +54,8 @@ import {
   type WorkflowAction,
 } from './action.executor'
 import type { StatusTrigger } from './status-trigger'
-import { publishCurrentUpdate } from './status-publication'
+import { incidentChangeKey } from '@/lib/server/events/status-change'
+import { commitStatusEffect, publishCurrentUpdate } from './status-publication'
 import type { StatusFacts } from './status-dispatcher'
 
 /** The chat integrations a workflow's chat step can post to. */
@@ -133,7 +136,7 @@ function requirePublish(actor: Actor): void {
   }
 }
 
-/** A public update includes its checkpoint. Other actions return a short label. */
+/** Atomic effects include their checkpoint. Other actions return a short label. */
 export async function applyStatusAction(action: StatusRunAction, ctx: StatusActionContext) {
   const actor = ctx.actor ?? statusRunActor()
   switch (action.type) {
@@ -298,8 +301,34 @@ async function notifyTeam(principalIds: readonly string[], ctx: StatusActionCont
   const prefs = await batchGetNotificationPreferences(recipients)
   const allowed = filterByInAppPreference(notifications, prefs)
   if (allowed.length === 0) return 'no one to notify'
-  await createNotificationsBatch(allowed)
-  return `notified ${allowed.length}`
+  // The team inbox is separate from public subscriber notifications.
+  // Serialize overlapping rules for this change, then exclude only
+  // recipients who have already received it, including archived alerts.
+  const change = incidentChangeKey(ctx.trigger.event) ?? ctx.trigger.event.id
+  return commitStatusEffect(ctx.run, ctx.index, async (tx) => {
+    const lockKey = `workflow:team-alert:${change}`
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`)
+    const previous = await tx
+      .select({ id: inAppNotifications.principalId })
+      .from(inAppNotifications)
+      .where(
+        and(
+          inArray(inAppNotifications.principalId, recipients),
+          eq(inAppNotifications.type, allowed[0]!.type),
+          sql`${inAppNotifications.metadata}->>'workflowChange' = ${change}`
+        )
+      )
+    const delivered = new Set(previous.map((row) => row.id))
+    const fresh = allowed.filter((note) => !delivered.has(note.principalId))
+    await createNotificationsBatch(
+      fresh.map((note) => ({
+        ...note,
+        metadata: { ...note.metadata, workflowChange: change },
+      })),
+      tx
+    )
+    return fresh.length < allowed.length ? { skipped: 'already_notified' } : {}
+  })
 }
 
 async function postToChat(
@@ -318,12 +347,17 @@ async function postToChat(
     throw new Error('Only a chat integration can post to a channel')
   }
   const { queueHookSync } = await import('@/lib/server/integrations/sync/hooks')
-  await queueHookSync({
-    hookType: integration.type,
-    event: ctx.trigger.event,
-    target: { channelId },
-    config: { integrationId },
-    authority: { workflowId: ctx.workflow.id, nodeId: ctx.nodeId },
+  return commitStatusEffect(ctx.run, ctx.index, async (tx) => {
+    const delivery = await queueHookSync(
+      {
+        hookType: integration.type,
+        event: ctx.trigger.event,
+        target: { channelId },
+        config: { integrationId },
+        authority: { workflowId: ctx.workflow.id, nodeId: ctx.nodeId },
+      },
+      tx
+    )
+    return delivery?.duplicate ? { skipped: 'already_notified' } : {}
   })
-  return 'queued to chat'
 }

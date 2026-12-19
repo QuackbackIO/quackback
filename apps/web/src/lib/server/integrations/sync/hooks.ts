@@ -21,6 +21,7 @@ import type {
   ChangelogId,
   WorkflowId,
 } from '@quackback/ids'
+import { incidentChangeKey } from '@/lib/server/events/status-change'
 import type { HookJobData } from '@/lib/server/events/hook-job'
 import { getIntegration } from '../index'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
@@ -95,7 +96,7 @@ export async function queueHookSync(
   data: HookJobData & { authority?: WorkflowChatAuthority },
   executor?: JobSqlExecutor,
   requestedBy?: string
-): Promise<{ id: string; state: string } | null> {
+): Promise<{ id: string; state: string; duplicate?: true } | null> {
   if (!executor) {
     return db.transaction((tx) => queueHookSync(data, tx, requestedBy))
   }
@@ -133,12 +134,22 @@ export async function queueHookSync(
     ).length
   )
     return null
+  const change = incidentChangeKey(data.event)
+  const identity = { installation, kind, ...source, destination }
+  if (change) {
+    // Older workers used the envelope ID. Reuse an existing intent for
+    // this event across an upgrade, including an uncertain delivery.
+    const earlierKey = syncOperationKey({ ...identity, revision: data.event.id })
+    const [prior] = getExecuteRows<{ id: string; state: string }>(
+      await executor.execute(sql`
+      SELECT id, state FROM integration_sync_operations WHERE operation_key=${earlierKey}
+    `)
+    )
+    if (prior) return { ...prior, duplicate: true }
+  }
   const operationKey = syncOperationKey({
-    installation,
-    kind,
-    ...source,
-    destination,
-    ...(kind === 'create' ? {} : { revision: data.event.id }),
+    ...identity,
+    ...(kind === 'create' ? {} : { revision: change ?? data.event.id }),
   })
   return queueSyncOperation(
     {

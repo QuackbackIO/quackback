@@ -1,5 +1,5 @@
 /** Exercise the status workflow path through the real outbox and job worker. */
-import { toUuid, type WorkflowId } from '@quackback/ids'
+import { createId, toUuid, type WorkflowId } from '@quackback/ids'
 import {
   createIncident,
   createService,
@@ -13,6 +13,7 @@ import {
 } from '../../product/status'
 import { withWorkflows, type WorkflowSpec } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
+import { connectIntegration, fakeProvider } from '../../support/fake-provider-client'
 import { expect, test } from '../../support/fixtures'
 import { patchSettings } from '../../support/isolated-settings'
 import { RecoveryApp } from '../../support/recovery-app'
@@ -236,6 +237,169 @@ test('incident announcement survives a worker loss at the incident lock', async 
     await sink.respondWith(marker, 200)
     await sink.respondWith(marker, null)
     await app.start(request)
+    await deleteMadeIncidents(admin)
+    await must(admin, 'deleteStatusComponentFn', { id: service.id })
+    await admin.dispose()
+  }
+})
+
+async function teamBells(principal: string, incident: string) {
+  const rows = await supportDb()`SELECT title FROM in_app_notifications
+      WHERE principal_id=${toUuid(principal)} AND type='status_incident'
+        AND metadata->>'incidentId'=${incident} AND metadata->>'audience'='admin'
+      ORDER BY created_at, id`
+  return rows.map((row) => row.title)
+}
+
+async function replay(original: string) {
+  // Redeliver the same business change under a fresh event ID. Its first
+  // job's progress is unavailable when dispatch is reconstructed this way.
+  const job = createId('job')
+  const event = createId('event')
+  const sql = supportDb()
+  const queued =
+    await sql`INSERT INTO job_queue(job_id,queue,workspace_key,dedupe_key,payload,max_attempts)
+    SELECT ${job},queue,workspace_key,${'workflow-dispatch:' + event},
+      jsonb_set(payload-'progress','{event,id}',to_jsonb(${event}::text)),max_attempts
+      FROM job_queue WHERE job_id=${original} AND status='succeeded' RETURNING id`
+  expect(queued).toHaveLength(1)
+  await pollFor(
+    'worker to process the replay',
+    async () => {
+      const [row] = await sql`SELECT id FROM job_queue WHERE job_id=${job} AND status='succeeded'`
+      return row
+    },
+    { timeoutMs: 20000 }
+  )
+}
+
+for (const source of ['overlapping rules', 'replayed event'] as const) {
+  test(`incident alert reaches each teammate once per change (${source})`, async ({
+    playwright,
+    marker,
+    newTeammate,
+  }) => {
+    const one = await newTeammate({ roleKey: 'admin' })
+    const two = await newTeammate({ roleKey: 'admin' })
+    const admin = await one.api(playwright)
+    const service = await createService(admin, 'Photos ' + marker)
+    const notify = (principalIds: string[]) =>
+      incidentRule(service.id, [{ type: 'notify_team', principalIds }])
+    const both = [one.principalId, two.principalId]
+    const posting = notify(both)
+    const resolution = {
+      ...notify(both),
+      name: 'All clear ' + marker,
+      triggerType: 'status.incident_resolved' as const,
+    }
+    const rules =
+      source === 'overlapping rules'
+        ? [{ ...notify([one.principalId]), name: 'Lead ' + marker }, posting, resolution]
+        : [posting, resolution]
+    const title = 'Uploads delayed ' + marker
+    const opened = 'New incident: ' + title
+    const resolved = 'Resolved: ' + title
+    const sql = supportDb()
+    try {
+      await withWorkflows(rules, async (ids) => {
+        const incident = await createIncident(admin, {
+          title,
+          services: [[service.id, 'partial_outage']],
+          body: 'Checking the upload queue.',
+        })
+        const original = await postedJob(incident.id)
+        if (source === 'replayed event') await replay(original)
+        for (const user of both) expect.soft(await teamBells(user, incident.id)).toEqual([opened])
+        const starts = (await Promise.all(ids.map(reasons))).flat()
+        expect.soft(starts.filter((event) => event === 'started')).toHaveLength(2)
+        expect.soft(starts).toContain('status_skipped:already_notified')
+        // A second real resolution has its own timeline entry even when
+        // the incident, status and wording are the same.
+        for (const count of [1, 2]) {
+          if (count === 2)
+            await postUpdate(admin, incident.id, 'investigating', 'Checking again.', {
+              notifySubscribers: false,
+            })
+          await postUpdate(admin, incident.id, 'resolved', 'Uploads work again.', {
+            notifySubscribers: false,
+          })
+          const job = await pollFor(
+            'worker to process resolution ' + count,
+            async () => {
+              const jobs =
+                await sql`SELECT job_id FROM job_queue WHERE queue='workflow-dispatch' AND status='succeeded'
+              AND payload->'event'->>'type'='status.incident_updated'
+              AND payload->'event'->'data'->>'status'='resolved'
+              AND payload->'event'->'data'->>'incidentId'=${incident.id}
+              AND payload->'progress' IS NOT NULL ORDER BY id`
+              return jobs.length === count ? (jobs[count - 1].job_id as string) : null
+            },
+            { timeoutMs: 20000 }
+          )
+          if (count === 2 && source === 'replayed event') await replay(job)
+          for (const user of both)
+            expect
+              .soft(await teamBells(user, incident.id))
+              .toEqual([opened, ...Array(count).fill(resolved)])
+        }
+      })
+    } finally {
+      await deleteMadeIncidents(admin)
+      await must(admin, 'deleteStatusComponentFn', { id: service.id })
+      await admin.dispose()
+    }
+  })
+}
+
+test('incident alert in chat respects each destination across a replay', async ({
+  request,
+  playwright,
+  marker,
+  newTeammate,
+}) => {
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  const { integrationId } = await connectIntegration(request, { type: 'slack' })
+  const service = await createService(admin, 'Search ' + marker)
+  const channel =
+    'C' +
+    marker
+      .replace(/[^a-z0-9]/gi, '')
+      .toUpperCase()
+      .slice(-16)
+  const post = (id: string) => ({ type: 'post_to_chat', integrationId, channelId: channel + id })
+  const rule = incidentRule(service.id, [post('A'), post('B')])
+  const second = { ...incidentRule(service.id, [post('A')]), name: 'Search team ' + marker }
+  try {
+    await withWorkflows([rule, second], async (ids) => {
+      const incident = await createIncident(admin, {
+        title: 'Search indexing ' + marker,
+        services: [[service.id, 'partial_outage']],
+        body: 'New items may not appear in search.',
+      })
+      const job = await postedJob(incident.id)
+      const messages = async () =>
+        (await fakeProvider.requests({ contains: channel, host: 'slack.com' }))
+          .filter((req) => req.path === '/api/chat.postMessage')
+          .map((req) => (req.json as { channel: string }).channel)
+          .sort()
+      const expected = [channel + 'A', channel + 'B']
+      await expect.poll(messages, { timeout: 20000 }).toEqual(expected)
+      await replay(job)
+      const operations = await pollFor(
+        'all chat deliveries to settle',
+        async () => {
+          const rows = await supportDb()`SELECT state FROM integration_sync_operations
+          WHERE source_id=${incident.id} AND provider='slack' AND kind='notify'`
+          return rows.length && rows.every((row) => row.state === 'succeeded') ? rows : null
+        },
+        { timeoutMs: 20000 }
+      )
+      expect.soft(operations).toHaveLength(2)
+      expect.soft(await messages()).toEqual(expected)
+      const events = (await Promise.all(ids.map(reasons))).flat()
+      expect(events).toContain('status_skipped:already_notified')
+    })
+  } finally {
     await deleteMadeIncidents(admin)
     await must(admin, 'deleteStatusComponentFn', { id: service.id })
     await admin.dispose()
