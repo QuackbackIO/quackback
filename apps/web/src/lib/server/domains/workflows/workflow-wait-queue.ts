@@ -18,7 +18,7 @@ import {
   type JobSqlExecutor,
 } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
-import type { WorkflowRun, WorkflowBlockKind } from '@/lib/server/db'
+import { db, eq, workflowRuns, type WorkflowRun, type WorkflowBlockKind } from '@/lib/server/db'
 import type { Owners } from './workflow-assignment'
 // Statically imported, not deferred: a call-time import inside a job loop would
 // execute this module's graph under whichever workspace reached it first. The
@@ -115,6 +115,9 @@ export type InputWaitCursor = Omit<WaitCursor, 'waitKind' | 'resumeNodeId'> & {
    *  however it arrives, with no block of its own (`blockMessageId` is ''),
    *  then branches as if it had asked. See resumeRunWaitingOnRating. */
   watchesRating?: boolean
+  /** A rating that arrived while this wait was being saved. The same save
+   *  queued a wait job, which resumes the run with this score. */
+  ratingOnFile?: number
 }
 
 /** The superset every readCursor caller reads through: every WaitCursor field
@@ -205,9 +208,16 @@ export async function runWorkflowWait(job: ClaimedJob): Promise<void> {
   if (job.attempts > 1) {
     if (await recoverJobRun(job, id)) return
   }
+  // A rating wait whose score arrived during its save carries the score.
+  const [parked] = await db
+    .select({ cursor: workflowRuns.cursor })
+    .from(workflowRuns)
+    .where(eq(workflowRuns.id, id))
+  const rating = parked ? readCursor(parked).ratingOnFile : undefined
   await resumeWorkflowRun(id, {
     timerJob: job,
     // A pre-sequence job can only belong to a pre-sequence cursor.
     expectedWaitSeq: waitSeq ?? null,
+    ...(rating != null ? { blockAnswer: { kind: 'csat' as const, rating } } : {}),
   })
 }
