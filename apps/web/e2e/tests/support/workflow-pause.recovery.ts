@@ -2,6 +2,7 @@
 import { toUuid, type WorkflowId } from '@quackback/ids'
 import {
   conversationRow,
+  doc,
   emailConversation,
   fireWaitJobsNow,
   markerChain,
@@ -190,3 +191,140 @@ test('a reply sent while paused stops the old timer even when its dispatch lags'
     expect(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'interrupted' }])
   })
 })
+
+// Read the first commit after Pause. Hold this timer's job as well, so a
+// restart has to redeliver it even if the stop was saved in that commit.
+async function crashAtClaim(
+  runId: string,
+  workflowId: string,
+  key: string,
+  pause: 'during' | 'after'
+) {
+  const sql = supportDb()
+  const gate = await sql.reserve()
+  let released = false
+  async function unlock() {
+    if (released) return
+    released = true
+    try {
+      await gate`ROLLBACK`
+    } finally {
+      gate.release()
+    }
+  }
+  try {
+    await gate`BEGIN`
+    await gate`SET LOCAL idle_in_transaction_session_timeout='60s'`
+    const [lock] = await gate`SELECT pg_backend_pid() AS pid FROM workflow_runs
+      WHERE id=${runId} FOR NO KEY UPDATE`
+    expect(await fireWaitJobsNow(runId)).toBe(1)
+    const claim = await pollFor('the timer to attempt its claim', async () => {
+      const [row] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+        AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%update%workflow_runs%'`
+      return row
+    })
+    // The plan is ready. Only the first case sees Pause inside the claim.
+    if (pause === 'during') setWorkflowStatus(workflowId, 'paused')
+    return await sql.begin(async (tx) => {
+      await tx`SET LOCAL lock_timeout='15s'`
+      const [reader] = await tx`SELECT pg_backend_pid() AS pid, job_id FROM job_queue
+        WHERE queue='workflow-wait' AND dedupe_key=${key} AND status='running'
+          AND attempts=1 FOR NO KEY UPDATE`
+      expect(reader).toBeDefined()
+      const saved =
+        tx`SELECT state, cursor ? 'checkpoint' AS recoverable FROM workflow_runs WHERE id=${runId} FOR NO KEY UPDATE`.execute()
+      try {
+        // The gate and reader have both connections until unlock().
+        await pollFor('the reader to queue behind the timer', async () => {
+          const [row] = await gate`SELECT 1 WHERE ${claim.pid}=ANY(pg_blocking_pids(${reader.pid}))`
+          return row
+        })
+      } finally {
+        await unlock()
+        await saved
+      }
+      // The next write is the stop, the job acknowledgement or the first action.
+      // PostgreSQL may finish it after a client crash, so cancel just that
+      // write as well to simulate losing it on a database restart.
+      const writer = await pollFor('the write after the claim', async () => {
+        const [row] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+          AND ${reader.pid}=ANY(pg_blocking_pids(pid)) AND
+            (query ILIKE '%update%workflow_runs%' OR query ILIKE '%update%job_queue%succeeded%')`
+        return row
+      })
+      if (pause === 'after') setWorkflowStatus(workflowId, 'paused')
+      await app.crash()
+      await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE datname=current_database()
+        AND pid=${writer.pid} AND ${reader.pid}=ANY(pg_blocking_pids(pid))`
+      await pollFor('the interrupted write to leave the queue', async () => {
+        const [pending] = await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+          AND pid=${writer.pid} AND ${reader.pid}=ANY(pg_blocking_pids(pid))`
+        return pending ? null : true
+      })
+      // Keep the original job and token. Control only when the lease expires.
+      await tx`UPDATE job_queue SET locked_until=now()+interval '1 hour'
+        WHERE job_id=${reader.job_id}`
+      const [firstCommit] = await saved
+      return { jobId: reader.job_id as string, firstCommit }
+    })
+  } finally {
+    await unlock()
+  }
+}
+
+for (const [title, pause, reply] of [
+  ['a timer refused during its claim stays stopped after restart and a reply', 'during', true],
+  ['a timer refused during its claim stays stopped on a quiet chat', 'during', false],
+  ['a timer authorised before Pause can finish once after reactivation', 'after', false],
+] as const) {
+  test(title, async ({ marker, page, request }) => {
+    const text = 'Closing this chat due to inactivity.'
+    const notice = { id: 'notice', type: 'message', body: doc(text) }
+    await withWorkflows([delayed(marker, notice, close)], async ([id]) => {
+      const chat = await widgetStartConversation(page, marker)
+      const run = await parked(chat, id)
+      const [job] = await waitJobsOf(run.id)
+      const { jobId, firstCommit } = await crashAtClaim(run.id, id, job.dedupe_key, pause)
+      expect(await transcript(chat)).toEqual([marker])
+      const refused = pause === 'during'
+      expect.soft(firstCommit).toMatchObject({
+        state: refused ? 'interrupted' : 'running',
+        recoverable: !refused,
+      })
+      await app.start(request, { pauseDispatch: reply })
+      const question = 'Please keep this open ' + marker
+      if (reply) {
+        await page.goto('/widget')
+        await page.getByRole('button', { name: 'Messages', exact: true }).click({ timeout: 15_000 })
+        await page.getByText(marker).first().click()
+        await widgetSend(page, question)
+        await expect.poll(() => transcript(chat)).toEqual([marker, question])
+      }
+      setWorkflowStatus(id, 'live')
+      const sql = supportDb()
+      const expired = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
+      WHERE queue='workflow-wait' AND job_id=${jobId} AND status='running' AND attempts=1 RETURNING id`
+      expect(expired).toHaveLength(1)
+      await delivered(run.id)
+      const [receipt] = await sql`SELECT attempts FROM job_queue WHERE job_id=${jobId}`
+      expect(receipt.attempts).toBe(2)
+      if (refused) {
+        expect.soft((await conversationRow(chat)).status).toBe('open')
+        expect.soft(await transcript(chat)).toEqual(reply ? [marker, question] : [marker])
+      }
+      if (reply) {
+        await app.crash()
+        await app.start(request)
+        await processed(chat, 1)
+        expect.soft((await conversationRow(chat)).status).toBe('open')
+      }
+      if (!refused) {
+        expect((await conversationRow(chat)).status).toBe('closed')
+        expect(await transcript(chat)).toEqual([marker, text, 'Conversation ended'])
+      }
+      expect(await runsFor(chat, id)).toMatchObject([
+        { id: run.id, state: refused ? 'interrupted' : 'done' },
+      ])
+    })
+  })
+}
