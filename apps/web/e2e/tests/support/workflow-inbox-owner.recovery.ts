@@ -1,6 +1,6 @@
 /** An inbox ownership change and its automation must survive the same
  * failure. Use the real inbox mutations, outbox and workflow worker. */
-import { toUuid, type TeamId } from '@quackback/ids'
+import { toUuid, type ConversationId, type TeamId } from '@quackback/ids'
 import {
   messagesOf,
   runsFor,
@@ -103,8 +103,48 @@ async function interruptWrite(chat: string, submit: () => Promise<unknown>, cras
   })
 }
 
+/** Hold this conversation until two independent requests have reached
+ * the row. The second can be queued behind the first in PostgreSQL. */
+async function repeatTogether(
+  chat: string,
+  first: () => Promise<unknown>,
+  second: () => Promise<unknown>
+) {
+  const sql = supportDb()
+  const changes: Promise<boolean>[] = []
+  await sql.begin(async (tx) => {
+    await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
+    const [gate] = await tx`SELECT pg_backend_pid() AS pid FROM conversations
+      WHERE id=${toUuid(chat as ConversationId)} FOR NO KEY UPDATE`
+    for (const send of [first, second]) {
+      changes.push(
+        send().then(
+          () => true,
+          () => false
+        )
+      )
+      await pollFor(
+        'the assignment requests to queue on the same conversation',
+        async () => {
+          const [row] = await sql`WITH RECURSIVE blocked(pid,query) AS (
+          SELECT pid,query FROM pg_stat_activity
+          WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+          UNION
+          SELECT a.pid,a.query FROM pg_stat_activity a JOIN blocked b
+            ON b.pid=ANY(pg_blocking_pids(a.pid)) WHERE a.datname=current_database()
+          )
+          SELECT count(*)::int AS n FROM blocked WHERE query ILIKE '%conversations%'`
+          return row.n === changes.length ? true : null
+        },
+        { timeoutMs: 15000 }
+      )
+    }
+  })
+  expect(await Promise.all(changes)).toEqual([true, true])
+}
+
 for (const action of ['team', 'clear', 'claim'] as const) {
-  for (const phase of ['normal', 'crash', 'write error'] as const) {
+  for (const phase of ['normal', 'crash', 'write error', 'overlap'] as const) {
     test(`inbox assignment for ${action} on ${phase}`, async ({
       request,
       page,
@@ -124,12 +164,12 @@ for (const action of ['team', 'clear', 'claim'] as const) {
         await withWorkflows([record(resultText)], async ([id]) => {
           const chat = await widgetStartConversation(page, 'Can I return this? ' + marker)
           await dispatched(chat, 'message.created', 1)
-          const setTeam = (teamId: string | null) =>
-            fnOk(admin, 'assignConversationTeamFn', { conversationId: chat, teamId })
-          const submit = () =>
+          const setTeam = (teamId: string | null, client = admin) =>
+            fnOk(client, 'assignConversationTeamFn', { conversationId: chat, teamId })
+          const submit = (client = admin) =>
             action === 'claim'
-              ? fnOk(admin, 'assignConversationFn', { conversationId: chat, assignTo: 'me' })
-              : setTeam(action === 'team' ? team.id : null)
+              ? fnOk(client, 'assignConversationFn', { conversationId: chat, assignTo: 'me' })
+              : setTeam(action === 'team' ? team.id : null, client)
           const initial = action === 'clear' ? 1 : 0
           if (initial) {
             await setTeam(team.id)
@@ -150,6 +190,13 @@ for (const action of ['team', 'clear', 'claim'] as const) {
             await submit()
             await dispatched(chat, 'conversation.assigned', initial + 1)
             await app.crash()
+          } else if (phase === 'overlap') {
+            const second = await person.api(playwright)
+            try {
+              await repeatTogether(chat, submit, () => submit(second))
+            } finally {
+              await second.dispose()
+            }
           } else {
             // Only the inbox read should block. Leave delivery for restart.
             if (phase === 'crash') {
@@ -158,7 +205,7 @@ for (const action of ['team', 'clear', 'claim'] as const) {
             }
             await interruptWrite(chat, submit, phase === 'crash')
           }
-          if (phase !== 'write error') await app.start(request)
+          if (phase === 'normal' || phase === 'crash') await app.start(request)
           expect
             .soft(await conversationState(chat))
             .toEqual(phase === 'write error' ? before : wanted)
@@ -168,7 +215,7 @@ for (const action of ['team', 'clear', 'claim'] as const) {
           expect(await conversationState(chat)).toEqual(wanted)
           const count = await assignments(chat)
           expect.soft(count).toBe(initial + 1)
-          if (count > initial) await dispatched(chat, 'conversation.assigned', initial + 1)
+          if (count > initial) await dispatched(chat, 'conversation.assigned', count)
           expect((await runsFor(chat, id)).map((r) => r.state)).toEqual(
             Array(initial + 1).fill('done')
           )
