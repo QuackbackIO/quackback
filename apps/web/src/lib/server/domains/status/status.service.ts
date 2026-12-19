@@ -1197,10 +1197,19 @@ async function requireIncident(id: StatusIncidentId) {
 export async function getStatusIncidentById(
   id: StatusIncidentId
 ): Promise<StatusIncidentWithDetails> {
-  const incident = await requireIncident(id)
+  const [detail] = await incidentDetails([await requireIncident(id)])
+  return detail
+}
 
+/** Read the team's service links and updates once for the entire page. */
+async function incidentDetails(
+  incidents: StatusIncidentRow[]
+): Promise<StatusIncidentWithDetails[]> {
+  if (!incidents.length) return []
+  const ids = incidents.map((incident) => incident.id)
   const links = await db
     .select({
+      incidentId: statusIncidentComponents.incidentId,
       componentId: statusIncidentComponents.componentId,
       componentStatus: statusIncidentComponents.componentStatus,
       name: statusComponents.name,
@@ -1210,16 +1219,16 @@ export async function getStatusIncidentById(
     .innerJoin(statusComponents, eq(statusIncidentComponents.componentId, statusComponents.id))
     // A deleted service is off the page and out of the picker; leaving it out
     // here keeps the editor from resubmitting it on every autosave.
-    .where(and(eq(statusIncidentComponents.incidentId, id), componentReadFilter('team')))
+    .where(and(inArray(statusIncidentComponents.incidentId, ids), componentReadFilter('team')))
     // Page order, so the editor and every reader list the services alike.
     .orderBy(asc(statusComponents.position), asc(statusComponents.id))
 
   const updates = await db.query.statusIncidentUpdates.findMany({
-    where: eq(statusIncidentUpdates.incidentId, id),
+    where: inArray(statusIncidentUpdates.incidentId, ids),
     orderBy: [asc(statusIncidentUpdates.createdAt), asc(statusIncidentUpdates.id)],
   })
 
-  return {
+  const details = incidents.map((incident): StatusIncidentWithDetails => ({
     id: incident.id,
     kind: incident.kind,
     title: incident.title,
@@ -1239,9 +1248,13 @@ export async function getStatusIncidentById(
     createdBy: incident.createdBy,
     createdAt: incident.createdAt,
     updatedAt: incident.updatedAt,
-    affectedComponents: links,
-    updates,
-  }
+    affectedComponents: [],
+    updates: [],
+  }))
+  const byId = new Map(details.map((detail) => [detail.id, detail]))
+  for (const { incidentId, ...link } of links) byId.get(incidentId)!.affectedComponents.push(link)
+  for (const update of updates) byId.get(update.incidentId)!.updates.push(update)
+  return details
 }
 
 /** Like getStatusIncidentById, but null for a deleted or unknown incident
@@ -1319,11 +1332,21 @@ export async function listStatusIncidents(
 
   const hasMore = rows.length > limit
   const items = hasMore ? rows.slice(0, limit) : rows
-  // A row deleted between the list read and its detail read is left out, not
-  // thrown on: the list is a moment's view either way.
-  const details = (await Promise.all(items.map((r) => findStatusIncidentById(r.id)))).filter(
-    (d): d is StatusIncidentWithDetails => d !== null
-  )
+  // Recheck deletion at detail time and keep the cursor and order from
+  // the original page, even if a row disappeared between the two reads.
+  const live = items.length
+    ? await db.query.statusIncidents.findMany({
+        where: and(
+          inArray(
+            statusIncidents.id,
+            items.map((row) => row.id)
+          ),
+          isNull(statusIncidents.deletedAt)
+        ),
+      })
+    : []
+  const byId = new Map(live.map((row) => [row.id, row]))
+  const details = await incidentDetails(items.flatMap(({ id }) => byId.get(id) ?? []))
 
   return {
     items: details,
