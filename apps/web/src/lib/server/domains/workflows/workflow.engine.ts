@@ -38,6 +38,7 @@ import { logger } from '@/lib/server/logger'
 import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import { runWithAuditAttribution, workflowAttribution } from '@/lib/server/audit/attribution'
 import { isUniqueViolation } from '@/lib/server/utils'
+import { watchTeam } from '../conversation/routing/team-watch'
 import { routesIncomingEmail } from './email-routing'
 import { mayStart, supersededDuringPause } from './workflow-pause'
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
@@ -58,6 +59,7 @@ import { resolveCustomerLanguage, workflowMessagesTranslate } from './workflow-t
 import {
   AssignmentOrder,
   assignmentField,
+  teamWatchSeconds,
   guardsAssignments,
   finishAssignment,
   ownersAtStart,
@@ -269,6 +271,7 @@ export async function runWorkflow(
   const blocks = await prepareBlocks(plan, workflow, opts.conversationId, autoTranslate)
   const subjectPrincipalId = opts.subjectPrincipalId ?? null
   const gateOnFrequencyCap = subjectPrincipalId !== null && hasFrequencyCap(workflow)
+  const watchFor = teamWatchSeconds(readGraph(workflow.graph), plan)
   // A human can take the handoff before this job even starts. The first
   // agent assignment must claim an empty slot. Reuse the same guarded
   // writes after a wait or retry, including for customer-facing rules.
@@ -328,6 +331,9 @@ export async function runWorkflow(
             ...(opts.manual ? await manualStartCursor(tx, opts.conversationId) : {}),
             ...failurePolicy(workflow.triggerSettings),
             ...(owners ? { owners } : {}),
+            ...(watchFor
+              ? { teamVersion: await watchTeam(tx, opts.conversationId, watchFor) }
+              : {}),
             ...(ctx.conversation.inboundAddress
               ? { initialTeamAssignment: routesIncomingEmail(workflow) }
               : {}),
@@ -613,7 +619,7 @@ async function runPlanAndSettle(
       // A queue job can retry a failed lookup before touching its checkpoint.
       const queuedWait = interactive && saved ? await prepareResponseWait(run, plan) : null
       const field = assignmentField(action)
-      const owners = field && readCursor(run).owners
+      const owners = field ? readCursor(run).owners : undefined
       if (owners && effects.assignment) await effects.assignment.write
       // A reply can still win after this read, so check again under
       // the conversation lock before committing a notice or close.
@@ -701,6 +707,15 @@ async function runPlanAndSettle(
           runId: run.id,
           workflowId: workflow.id,
           workflowName: workflow.name,
+          ...(action.type === 'assign_team' && prior.teamVersion
+            ? {
+                teamWatch: {
+                  version: prior.teamVersion,
+                  runId: run.id,
+                  afterWait: !effects.firstPass,
+                },
+              }
+            : {}),
           ...(action.type === 'assign_team' &&
           (prior.initialTeamAssignment ??
             (ctx.conversation.inboundAddress &&
@@ -743,7 +758,7 @@ async function runPlanAndSettle(
           run.cursor = note.cursor
           continue
         }
-        if (owners) {
+        if (owners || result.assignmentSkipped) {
           if (
             !(await finishAssignment(
               run,
@@ -1142,6 +1157,11 @@ export async function resumeWorkflowRun(
     .where(and(...claimFilters))
   if (!waiting) return null
   const prepared = await prepareResume(waiting, opts)
+  const previous = readCursor(waiting)
+  const watchFor =
+    typeof prepared === 'string' || previous.teamVersion
+      ? 0
+      : teamWatchSeconds(readGraph(waiting.graph ?? prepared.workflow.graph), previous)
 
   // Keep the transaction short. No variable lookups, network calls or
   // message delivery under a row lock.
@@ -1156,6 +1176,16 @@ export async function resumeWorkflowRun(
           : { state: 'running' as const }),
         cursor: {
           ...waiting.cursor,
+          ...(watchFor && typeof prepared !== 'string'
+            ? {
+                teamVersion: await watchTeam(
+                  executor,
+                  prepared.conversationId,
+                  watchFor,
+                  waiting.startedAt
+                ),
+              }
+            : {}),
           resumedAt: new Date().toISOString(),
           ...(typeof prepared === 'string'
             ? {}
