@@ -1102,3 +1102,170 @@ test('a dispatch with no matching workflows stays finished when a rule goes live
     expect(await transcript(conversation)).toEqual([marker, 'Follow up ' + marker, 'Welcome'])
   })
 })
+
+// The front-door template starts on conversation.created, before it has a
+// message body to match. The recovery suite owns this single-visitor database.
+function frontDoor(marker: string): WorkflowSpec {
+  return {
+    name: marker,
+    class: 'customer_facing',
+    triggerType: 'conversation.created',
+    triggerSettings: { channels: ['messenger'] },
+    live: true,
+    graph: {
+      nodes: [
+        { id: 'trigger', type: 'trigger' },
+        reply('welcome', 'Welcome'),
+        {
+          id: 'menu',
+          type: 'reply_buttons',
+          body: doc('How can we help?'),
+          options: [
+            { key: 'billing', label: 'Billing' },
+            { key: 'sales', label: 'Sales' },
+          ],
+          allowTyping: false,
+        },
+        reply('billing', 'Billing support'),
+        reply('sales', 'Sales support'),
+      ],
+      edges: [
+        { from: 'trigger', to: 'welcome' },
+        { from: 'welcome', to: 'menu' },
+        { from: 'menu', to: 'billing', branch: 'billing' },
+        { from: 'menu', to: 'sales', branch: 'sales' },
+      ],
+    },
+  }
+}
+
+// Hold only workflow dispatch. The outbox and relay still build the two real
+// jobs from the widget request. Release them in either order after a restart.
+for (const first of ['conversation.created', 'message.created'] as const) {
+  test(`a new conversation keeps its menu when ${first} runs first`, async ({
+    page,
+    marker,
+    request,
+  }) => {
+    await app.crash()
+    await app.start(request, { pauseDispatch: true })
+    const sql = supportDb()
+    await withWorkflows(
+      [frontDoor(marker), backgroundNote(marker, 'Opening message received')],
+      async ([id, note]) => {
+        const conversation = await widgetStartConversation(page, marker)
+        const jobs = await pollFor('both opening events to reach dispatch', async () => {
+          const rows = await sql<
+            { job_id: string; type: string }[]
+          >`SELECT job_id, payload->'event'->>'type' AS type
+          FROM job_queue WHERE queue = 'workflow-dispatch' AND status = 'pending'
+            AND payload->'event'->'data'->'conversation'->>'id' = ${conversation}
+            AND (payload->'event'->>'type' = 'conversation.created'
+              OR (payload->'event'->>'type' = 'message.created'
+                AND payload->'event'->'data'->>'isFirstMessage' = 'true'))`
+          return rows.length === 2 ? rows : null
+        })
+        const early = jobs.find((job) => job.type === first)!
+        const late = jobs.find((job) => job.type !== first)!
+        await sql`UPDATE job_queue SET run_at = now() + interval '1 hour' WHERE job_id = ${late.job_id}`
+        await app.crash()
+        await app.start(request)
+        await waitForJob(early.job_id)
+        if (first === 'conversation.created') {
+          expect(await runsFor(conversation, id)).toMatchObject([{ state: 'waiting' }])
+        } else {
+          expect(await runsFor(conversation, id)).toEqual([])
+        }
+        await sql`UPDATE job_queue SET run_at = now() WHERE job_id = ${late.job_id}`
+        await waitForJob(late.job_id)
+
+        // The opener still triggers message rules. It cannot answer or cancel
+        // the menu that was sent in response to the very same request.
+        expect(await runsFor(conversation, note)).toMatchObject([{ state: 'done' }])
+        const [run] = await runsFor(conversation, id)
+        expect(run).toMatchObject({ state: 'waiting', cursor: { waitKind: 'input' } })
+        await page.getByRole('button', { name: 'Billing', exact: true }).click()
+        await expectCompletedOnce(conversation, id, run.id)
+        expect(await transcript(conversation)).toEqual([
+          marker,
+          'Welcome',
+          'How can we help?\n[Billing] [Sales]',
+          'Billing',
+          'Billing support',
+        ])
+      }
+    )
+  })
+}
+
+test('a later reply still cancels a new conversation timer', async ({ page, marker }) => {
+  const welcome = frontDoor(marker)
+  welcome.graph = {
+    nodes: [{ id: 'trigger', type: 'trigger' }, timer('idle'), reply('ping', 'Still there?')],
+    edges: [
+      { from: 'trigger', to: 'idle' },
+      { from: 'idle', to: 'ping' },
+    ],
+  }
+  await withWorkflows([welcome], async ([id]) => {
+    const conversation = await widgetStartConversation(page, marker)
+    await visitorDispatch(conversation)
+    const run = await waitForRun(conversation, id, ['waiting', 'interrupted'])
+    expect(run.state).toBe('waiting')
+    await widgetSend(page, 'I have a question')
+    await visitorDispatch(conversation, 2)
+    expect(await runsFor(conversation, id)).toMatchObject([{ id: run.id, state: 'interrupted' }])
+  })
+})
+
+test('a workflow can collect a rating after its own Close event', async ({ page, marker }) => {
+  const graph = markerChain(
+    marker,
+    [
+      { id: 'close', type: 'action', action: { type: 'close' } },
+      {
+        id: 'rate',
+        type: 'request_csat',
+        body: doc('How did we do?'),
+        allowTypingInterrupt: false,
+      },
+      { id: 'good', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+    ],
+    [
+      { from: 'close', to: 'rate' },
+      { from: 'rate', to: 'good', branch: '4' },
+    ]
+  )
+  const reminder = workflow(
+    marker,
+    markerChain(marker, [timer('idle'), reply('ping', 'Still there?')])
+  )
+  reminder.class = 'background'
+  await withWorkflows([workflow(marker, graph), reminder], async ([id, other]) => {
+    const conversation = await widgetStartConversation(page, marker)
+    await visitorDispatch(conversation)
+    await pollFor('the workflow close to finish dispatching', async () => {
+      const [job] = await supportDb()`SELECT job_id FROM job_queue
+        WHERE queue = 'workflow-dispatch' AND status = 'succeeded'
+          AND payload->'event'->>'type' = 'conversation.status_changed'
+          AND payload->'event'->'data'->>'newStatus' = 'closed'
+          AND payload->'event'->'data'->'conversation'->>'id' = ${conversation}`
+      return job
+    })
+    expect((await conversationRow(conversation)).status).toBe('closed')
+    expect(await runsFor(conversation, other)).toMatchObject([{ state: 'interrupted' }])
+    const [run] = await runsFor(conversation, id)
+    expect(run).toMatchObject({
+      state: 'waiting',
+      cursor: { waitKind: 'input', resumeNodeId: 'rate' },
+    })
+    await page.getByRole('button', { name: 'Good', exact: true }).click()
+    await page.getByRole('button', { name: 'Send feedback' }).click()
+    await expectCompletedOnce(conversation, id, run.id)
+    expect(await conversationRow(conversation)).toMatchObject({
+      status: 'closed',
+      csat_rating: 4,
+      priority: 'low',
+    })
+  })
+})

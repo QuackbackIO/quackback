@@ -81,6 +81,21 @@ describe('workflow trigger resolver + hook (WO-8e)', () => {
     expect(h.enqueueWorkflowDispatch).toHaveBeenCalledWith(event)
   })
 
+  it('keeps the closing run private when delivering a status change to webhooks', () => {
+    const data = {
+      conversation: { id: 'conversation_1' },
+      previousStatus: 'open',
+      newStatus: 'closed',
+    }
+    const event = {
+      ...legacy,
+      type: 'conversation.status_changed',
+      data: { ...data, workflowRunId: createId('workflow_run') },
+    } as unknown as EventData
+    expect(webhookEventData(event)).toEqual(data)
+    expect(event.data).toHaveProperty('workflowRunId')
+  })
+
   it('hook no-ops (no enqueue) when the event maps to no trigger', async () => {
     h.eventToWorkflowTrigger.mockReturnValue(null)
     const res = await workflowHook.run(legacy, {}, {})

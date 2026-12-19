@@ -666,7 +666,7 @@ export async function applyAction(
         conversationId,
         'closed',
         actor,
-        attribution,
+        ctx.runId ? { ...attribution, workflowRunId: ctx.runId } : attribution,
         action.lifecycle === 'auto_closed' ? 'auto_closed' : 'closed',
         writeOpts
       )

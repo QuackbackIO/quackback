@@ -200,14 +200,16 @@ export async function emitMessageUpdated(
 export async function emitConversationStatusChanged(
   actor: Actor,
   conversation: Conversation,
-  previousStatus: string
+  previousStatus: string,
+  workflowRunId?: string
 ): Promise<void> {
   await safe('conversation.status_changed', () =>
     dispatchConversationStatusChanged(
       toEventActor(actor),
       conversationRef(conversation),
       previousStatus,
-      conversation.status
+      conversation.status,
+      workflowRunId
     )
   )
 }

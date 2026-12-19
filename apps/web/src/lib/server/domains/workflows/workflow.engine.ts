@@ -182,6 +182,8 @@ async function prepareBlocks(
 }
 
 export interface RunWorkflowOptions {
+  /** Set by automatic dispatch only. A manual run has no opening event. */
+  fromConversationCreated?: boolean
   progress?: DispatchProgress
   /** A background plan prepared from this workflow and the same context. */
   plan?: WalkResult
@@ -260,8 +262,11 @@ export async function runWorkflow(
           subjectPrincipalId,
           state: 'running',
           customerFacing: workflow.class === 'customer_facing',
-          // Fixed for this run (see WaitCursor.autoTranslate).
-          cursor: autoTranslate ? { autoTranslate: true } : {},
+          // Pin the actual origin across edits and waits.
+          cursor: {
+            ...(autoTranslate ? { autoTranslate: true } : {}),
+            ...(opts.fromConversationCreated ? { fromConversationCreated: true } : {}),
+          },
           // Pin the run to the graph as it exists right now. A resume later
           // walks this snapshot, not whatever the workflow has become by then
           // (see resumeWorkflowRun); it is identical to the live graph at this
@@ -400,7 +405,12 @@ async function runPlanAndSettle(
   // csat ask): nothing will ever answer it.
   let parkedBlockSkipped = false
 
-  const autoTranslate = readCursor(run).autoTranslate === true
+  const prior = readCursor(run)
+  const autoTranslate = prior.autoTranslate === true
+  const runSettings = {
+    ...(autoTranslate ? { autoTranslate: true } : {}),
+    ...(prior.fromConversationCreated ? { fromConversationCreated: true } : {}),
+  }
   if (plan.actions.length) {
     const resolvedBlockDeps =
       blocks ?? (await prepareBlocks(plan, workflow, conversationId, autoTranslate))
@@ -553,7 +563,7 @@ async function runPlanAndSettle(
             waitSeq,
             waitStartedAt: new Date().toISOString(),
             ...(watchesRating ? { watchesRating: true } : {}),
-            ...(autoTranslate ? { autoTranslate: true } : {}),
+            ...runSettings,
           }
         : {
             waitKind: 'assistant',
@@ -563,7 +573,7 @@ async function runPlanAndSettle(
             waitSeq,
             waitStartedAt: new Date().toISOString(),
             expiresAt,
-            ...(autoTranslate ? { autoTranslate: true } : {}),
+            ...runSettings,
           }
     const waiting = await settleRunning(run.id, {
       state: 'waiting',
@@ -598,7 +608,7 @@ async function runPlanAndSettle(
       waitSeconds,
       waitSeq,
       waitStartedAt: new Date().toISOString(),
-      ...(autoTranslate ? { autoTranslate: true } : {}),
+      ...runSettings,
     }
     const waiting = await settleRunning(run.id, {
       state: 'waiting',
@@ -868,10 +878,9 @@ export async function resumeWorkflowRun(
  * paths as a follow-up; the wait worker also re-checks state, so a late timer on
  * an interrupted run is already a no-op.
  *
- * Cursor-aware (Phase C, slice C-6) via two independent, narrowly-scoped
- * carve-outs — this stays a blunt "everything on the conversation" UPDATE by
- * default, since a reply or close interrupting every OTHER pending wait is
- * still exactly the right behavior:
+ * The opening message spares the runs started by conversation.created. A
+ * workflow close spares the run that issued it. These can be independent of
+ * the run resumed by a reply or an assistant outcome.
  *
  *  - `excludeWaitKind` — event-trigger.ts passes `'assistant'` ONLY on a
  *    VISITOR message.created: a multi-turn conversation with Quackback AI is normal,
@@ -895,6 +904,8 @@ export async function interruptWaitingRuns(
   opts?: {
     excludeRunId?: WorkflowRun['id']
     excludeWaitKind?: WaitKind
+    closingRunId?: WorkflowRun['id']
+    openingMessage?: boolean
     progress?: DispatchProgress
   }
 ): Promise<number> {
@@ -903,6 +914,10 @@ export async function interruptWaitingRuns(
     inArray(workflowRuns.state, ['running', 'waiting']),
   ]
   if (opts?.excludeRunId) filters.push(ne(workflowRuns.id, opts.excludeRunId))
+  if (opts?.closingRunId) filters.push(ne(workflowRuns.id, opts.closingRunId))
+  if (opts?.openingMessage) {
+    filters.push(sql`${workflowRuns.cursor}->>'fromConversationCreated' IS DISTINCT FROM 'true'`)
+  }
   if (opts?.excludeWaitKind) {
     filters.push(
       sql`coalesce(${workflowRuns.cursor}->>'waitKind', 'timer') <> ${opts.excludeWaitKind}`

@@ -480,6 +480,8 @@ export interface ConversationCreatedPayload {
   conversation: EventConversationData
 }
 export interface ConversationStatusChangedPayload {
+  /** Internal origin of a workflow close. Omitted from webhook deliveries. */
+  workflowRunId?: string
   conversation: EventConversationRef
   previousStatus: string
   newStatus: string

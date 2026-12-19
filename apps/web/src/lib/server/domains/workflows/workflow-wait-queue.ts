@@ -70,6 +70,8 @@ export interface WaitCursor {
   /** Whether workflow messages were translated when the run started, copied
    *  then and carried through every park, so one run never changes it halfway. */
   autoTranslate?: boolean
+  /** The opening message can reach dispatch after this run has already parked. */
+  fromConversationCreated?: boolean
 }
 
 /**

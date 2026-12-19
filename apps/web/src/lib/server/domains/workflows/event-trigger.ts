@@ -24,6 +24,7 @@
  * run it started. If the worker dies before acknowledgement, a retry must
  * skip those steps but still deliver to any remaining background workflows.
  */
+import { isTypeId } from '@quackback/ids'
 import type { DispatchProgress } from './workflow-dispatch-progress'
 import type { EventData, MessageCreatedEvent } from '@/lib/server/events/types'
 import type {
@@ -440,10 +441,11 @@ async function tryResumeAssistantWait(
   conversationId: ConversationId,
   outcome: AssistantOutcome,
   eventType: EventData['type'],
-  progress?: DispatchProgress
+  progress?: DispatchProgress,
+  closingRunId?: WorkflowRunId
 ): Promise<ResumeAttempt | null> {
   const run = await findWaitingCustomerFacingRun(conversationId)
-  if (!run) return null
+  if (!run || run.id === closingRunId) return null
 
   const cursor = readCursor(run)
   if (cursor.waitKind !== 'assistant') return null
@@ -616,21 +618,36 @@ export async function dispatchWorkflowsForEvent(
   const trigger = eventToWorkflowTrigger(event)
   if (!trigger) return
 
+  // These events and the runs they belong to can be delivered out of order.
+  // Use the producer's identity, never elapsed time or a count of messages.
+  const isVisitorMessage =
+    event.type === 'message.created' && event.data.message.senderType === 'visitor'
+  const openingMessage = isVisitorMessage && event.data.isFirstMessage === true
+  const isClose = event.type === 'conversation.status_changed' && event.data.newStatus === 'closed'
+  const origin = isClose && event.actor.type === 'service' && event.data.workflowRunId
+  const closingRunId = origin && isTypeId(origin, 'workflow_run') ? origin : undefined
+  const preserve = {
+    ...(openingMessage ? { openingMessage: true } : {}),
+    ...(closingRunId ? { closingRunId } : {}),
+  }
+
   // A claimed answer can be committed while its sibling interrupts are
   // still pending. Finish those, keeping the answering run out of the set.
   const prior = progress?.previous.wait
   if (prior) {
     if (prior !== 'handled' && isInterruptingEvent(event)) {
-      await interruptWaitingRuns(trigger.conversationId, { excludeRunId: prior, progress })
+      await interruptWaitingRuns(trigger.conversationId, {
+        ...preserve,
+        excludeRunId: prior,
+        progress,
+      })
     }
     return dispatchWorkflowTrigger(trigger, { progress })
   }
 
-  const isVisitorMessage =
-    event.type === 'message.created' && event.data.message.senderType === 'visitor'
-  const inputResume = isVisitorMessage ? await tryResumeInputWait(event, progress) : null
+  const inputResume =
+    isVisitorMessage && !openingMessage ? await tryResumeInputWait(event, progress) : null
 
-  const isClose = event.type === 'conversation.status_changed' && event.data.newStatus === 'closed'
   const assistantOutcome =
     event.type === 'assistant.handed_off'
       ? 'escalated'
@@ -643,7 +660,13 @@ export async function dispatchWorkflowsForEvent(
           : null
   const assistantResume =
     !inputResume && assistantOutcome
-      ? await tryResumeAssistantWait(trigger.conversationId, assistantOutcome, event.type, progress)
+      ? await tryResumeAssistantWait(
+          trigger.conversationId,
+          assistantOutcome,
+          event.type,
+          progress,
+          closingRunId
+        )
       : null
   // A rating, however it arrived, answers a csat step waiting for it: one
   // that left this close's ask to the closing message, or one whose own
@@ -667,12 +690,15 @@ export async function dispatchWorkflowsForEvent(
   let activeCustomerFacingRunHint: boolean | undefined
   if (!inputResume && !assistantResume && isInterruptingEvent(event)) {
     await interruptWaitingRuns(trigger.conversationId, {
+      ...preserve,
       excludeWaitKind: isVisitorMessage ? 'assistant' : undefined,
       progress,
     })
-    activeCustomerFacingRunHint = false
+    // A preserved run may still own the exclusive slot. Let dispatch check.
+    if (!openingMessage && !closingRunId) activeCustomerFacingRunHint = false
   } else if (assistantResume && isClose) {
     await interruptWaitingRuns(trigger.conversationId, {
+      ...preserve,
       excludeRunId: assistantResume.runId,
       progress,
     })

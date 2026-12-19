@@ -8,8 +8,12 @@
 import type { EventData } from './types'
 
 /** Both customer webhooks and installed apps receive the public event body.
- * Routing handoffs are for the internal workflow consumer only. */
+ * Routing handoffs and run identifiers are for the workflow consumer only. */
 export function webhookEventData(event: EventData) {
+  if (event.type === 'conversation.status_changed') {
+    const { workflowRunId: _internal, ...data } = event.data
+    return data
+  }
   if (event.type !== 'conversation.created') return event.data
   const { routeAfterWorkflows: _internal, ...data } = event.data
   return data

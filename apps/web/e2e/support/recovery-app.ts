@@ -43,7 +43,7 @@ export class RecoveryApp {
 
   private cleanup = () => this.child?.kill('SIGKILL')
 
-  async start(request: APIRequestContext) {
+  async start(request: APIRequestContext, opts?: { pauseDispatch?: boolean }) {
     if (this.child) {
       this.checkRunning()
       return
@@ -56,6 +56,7 @@ export class RecoveryApp {
           PATH: process.env.PATH,
           HOME: process.env.HOME,
           ...env.app,
+          ...(opts?.pauseDispatch ? { QUACKBACK_DISABLED_JOBS: 'workflow-dispatch' } : {}),
           JOB_REAP_INTERVAL_MS: '500',
           JOB_POLL_INTERVAL_MS: '100',
         },

@@ -5,6 +5,7 @@
  * only the ordering + gating.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { createId } from '@quackback/ids'
 import type { EventData } from '@/lib/server/events/types'
 
 const {
@@ -157,6 +158,28 @@ describe('dispatchWorkflowsForEvent', () => {
     expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_2', {
       excludeWaitKind: undefined,
     })
+    expect(order).toEqual(['interrupt', 'dispatch'])
+  })
+
+  it('a delayed Close from this run cannot answer its own assistant wait', async () => {
+    const id = createId('workflow_run')
+    findWaitingCustomerFacingRun.mockResolvedValue({
+      id,
+      cursor: { waitKind: 'assistant', waitSeq: 2 },
+    })
+    await dispatchWorkflowsForEvent({
+      ...base,
+      actor: { type: 'service' },
+      type: 'conversation.status_changed',
+      data: {
+        conversation: { id: 'conversation_1' },
+        previousStatus: 'open',
+        newStatus: 'closed',
+        workflowRunId: id,
+      },
+    } as unknown as EventData)
+
+    expect(resumeWorkflowRun).not.toHaveBeenCalled()
     expect(order).toEqual(['interrupt', 'dispatch'])
   })
 
