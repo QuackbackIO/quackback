@@ -72,7 +72,7 @@ async function visitorHandoff(chat: string) {
   const [row] = await supportDb()`SELECT j.job_id, j.status, j.attempts, d.status AS dispatch
     FROM job_queue j LEFT JOIN job_queue d ON d.queue = 'workflow-dispatch'
     AND d.payload#>>'{event,id}' = j.payload#>>'{event,id}'
-    WHERE j.payload->>'hookType' = 'workflow'
+    WHERE j.queue='events' AND j.payload->>'hookType' = 'workflow'
     AND j.payload#>>'{event,data,message,conversationId}' = ${chat}
     AND j.payload#>>'{event,data,message,senderType}' = 'visitor'`
   return row
