@@ -28,6 +28,7 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
+  Bars2Icon,
   ShareIcon,
   ClockIcon,
   ChatBubbleLeftRightIcon,
@@ -149,6 +150,27 @@ export function firstMatchRanks(items: readonly WorkflowDTO[]): Map<string, numb
   const ranks = new Map<string, number>()
   items.filter((wf) => wf.class === 'customer_facing').forEach((wf, i) => ranks.set(wf.id, i + 1))
   return ranks
+}
+
+/** Show a handle only where the order can affect an assignment. A team
+ * may also distribute to an individual, so both actions can compete. */
+function competingAssignments(items: readonly WorkflowDTO[]) {
+  const groups = new Map<string, string[]>()
+  for (const wf of items) {
+    if (wf.class !== 'background') continue
+    const graph = validateGraph(wf.graph)
+    if (!graph.ok) continue
+    const routes = graph.value.nodes.some(
+      (node) =>
+        node?.type === 'action' &&
+        (node.action?.type === 'assign_team' || node.action?.type === 'assign_agent')
+    )
+    if (!routes) continue
+    const group = groups.get(wf.triggerType) ?? []
+    group.push(wf.id)
+    groups.set(wf.triggerType, group)
+  }
+  return new Set([...groups.values()].filter((ids) => ids.length > 1).flat())
 }
 
 export function needsSetupBadgeText(
@@ -373,6 +395,7 @@ export function WorkflowsManager({
   )
 
   const ranks = useMemo(() => firstMatchRanks(workflows ?? []), [workflows])
+  const contenders = useMemo(() => competingAssignments(workflows ?? []), [workflows])
 
   const goToBuilder = (workflowId: string) => {
     void navigate({
@@ -603,13 +626,11 @@ export function WorkflowsManager({
           <SettingsCard flush>
             {groups.map((group, groupIndex) => {
               const isCustomerFacing = group.cls.value === 'customer_facing'
-              const reorderMode: 'enabled' | 'filtered' | 'none' = !isCustomerFacing
-                ? 'none'
+              const reorderMode = isFiltered
+                ? 'filtered'
                 : group.items.length < 2
                   ? 'none'
-                  : isFiltered
-                    ? 'filtered'
-                    : 'enabled'
+                  : 'enabled'
               return (
                 <div
                   key={group.cls.value}
@@ -649,7 +670,9 @@ export function WorkflowsManager({
                             matchedAddress={matchedAddresses.get(wf.id)}
                             metrics={metricsByWorkflow.get(wf.id)}
                             rank={isCustomerFacing ? ranks.get(wf.id) : undefined}
-                            reorder={reorderMode}
+                            reorder={
+                              isCustomerFacing || contenders.has(wf.id) ? reorderMode : 'none'
+                            }
                             onNavigate={goToBuilder}
                             onSetStatus={(status) => {
                               if (status === 'live' || status === 'paused') {
@@ -797,7 +820,7 @@ function WorkflowRow({
   matchedAddress?: string
   metrics: EffectivenessMetrics | undefined
   rank: number | undefined
-  /** 'none' for a group of one or background rows; 'filtered' while the
+  /** 'none' for a group of one or independent background rows. 'filtered' while the
    *  list is narrowed, where a drop would silently reprioritize hidden rows. */
   reorder: 'enabled' | 'filtered' | 'none'
   onNavigate: (id: string) => void
@@ -852,7 +875,7 @@ function WorkflowRow({
       )}
     >
       <div className="flex min-w-0 items-center gap-3">
-        {rank === undefined ? (
+        {rank === undefined && reorder === 'none' ? (
           <span
             className={cn(
               'hidden size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground @sm:grid',
@@ -879,21 +902,27 @@ function WorkflowRow({
               { id: 'admin.automation.workflows.reorder', defaultMessage: 'Reorder {name}' },
               { name: workflow.name }
             )}
-            data-testid="first-match-rank"
+            data-testid={rank === undefined ? 'assignment-order' : 'first-match-rank'}
             title={
               reorder === 'filtered'
                 ? intl.formatMessage({
                     id: 'admin.automation.workflows.clearFiltersToReorder',
                     defaultMessage: 'Clear the filters to reorder',
                   })
-                : intl.formatMessage({
-                    id: 'admin.automation.workflows.dragToSetPriority',
-                    defaultMessage: 'Drag to reorder. Only the first matching live workflow runs.',
-                  })
+                : rank === undefined
+                  ? intl.formatMessage({
+                      id: 'admin.automation.workflows.dragToAssign',
+                      defaultMessage: 'Drag to reorder. The first eligible assignment wins.',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.automation.workflows.dragToSetPriority',
+                      defaultMessage:
+                        'Drag to reorder. Only the first matching live workflow runs.',
+                    })
             }
             className="relative z-10 flex size-8 shrink-0 touch-none items-center justify-center rounded-lg bg-muted text-xs font-bold text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-30 enabled:cursor-grab enabled:hover:bg-muted-foreground/15 enabled:active:cursor-grabbing"
           >
-            {rank}
+            {rank ?? <Bars2Icon className="size-4" aria-hidden="true" />}
           </button>
         )}
 

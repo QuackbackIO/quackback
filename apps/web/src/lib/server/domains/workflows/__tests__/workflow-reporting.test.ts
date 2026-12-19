@@ -279,6 +279,18 @@ describe.skipIf(!fixture.available)('workflowRunTimeline (real DB, rolled back)'
     expect(timeline[0]!.at).toEqual(new Date('2026-01-05T10:00:00Z'))
   })
 
+  it('resolves the winning assignment by ID only on a conflicting timeline', async () => {
+    const winner = await seedWorkflow()
+    const wf = await seedWorkflow()
+    const [run] = await testDb
+      .insert(workflowRuns)
+      .values({ workflowId: wf.id, state: 'done' })
+      .returning()
+    const kind = `assignment_skipped:priority:${winner.id}`
+    await testDb.insert(workflowRunEvents).values({ runId: run.id, workflowId: wf.id, kind })
+    expect(await workflowRunTimeline(run.id)).toMatchObject([{ kind, winnerName: winner.name }])
+  })
+
   it('returns an empty array for a run with no logged events', async () => {
     const wf = await seedWorkflow()
     const [run] = await testDb

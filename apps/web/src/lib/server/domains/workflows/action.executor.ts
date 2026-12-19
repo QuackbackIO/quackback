@@ -103,6 +103,7 @@ import type { TiptapContent } from '@/lib/shared/db-types'
 import type { Actor } from '@/lib/server/policy/types'
 import type { ConversationAttributeSource } from '@/lib/shared/conversation/attribute-values'
 import { boundedServiceActor } from '@/lib/server/policy/service-actor'
+import type { Owners } from './workflow-assignment'
 import { TICKET_ACTION_PERMISSIONS } from './workflow-actor-permissions'
 
 import * as conversationService from '@/lib/server/domains/conversation/conversation.service'
@@ -189,6 +190,8 @@ export interface BlockTranslationTarget {
  *  only need these two, plus the run id a block-sending action stamps onto
  *  its posted message. */
 export interface WorkflowContext {
+  /** A background rule may only write fields that still match its snapshot. */
+  assignment?: { expected: Owners; keepAgent: boolean }
   /** A newly arrived email must never displace a teammate's later triage. */
   initialTeamAssignment?: boolean
   /** After a wait, the route still applies past an agent, but not past a team. */
@@ -333,6 +336,7 @@ export type StatusWorkflowAction =
     }
 
 export interface ActionResult {
+  assigned?: Partial<Owners>
   /** A short label of what happened, or null for a deferred no-op. */
   label: string | null
   /** Set only by `send_block`: the id of the message it posted, so the engine
@@ -626,30 +630,48 @@ export async function applyAction(
   // Forwarded as given: only a macro run sets it (see WorkflowContext).
   const writeOpts = { systemCascade: ctx.systemCascade }
   switch (action.type) {
-    case 'assign_agent':
-      await conversationService.assignConversation(
+    case 'assign_agent': {
+      const updated = await conversationService.assignConversation(
         conversationId,
         action.principalId,
         actor,
         attribution,
-        writeOpts
+        ctx.assignment
+          ? { ...writeOpts, expectedAgentId: ctx.assignment.expected.agent }
+          : writeOpts
       )
-      return label('assigned')
+      if (!ctx.assignment) return label('assigned')
+      return updated.assignedAgentPrincipalId === action.principalId
+        ? { label: 'assigned', assigned: { agent: action.principalId } }
+        : label(null)
+    }
     case 'assign_team': {
-      const result = await conversationService.assignTeam(
+      const assigned: Partial<Owners> = { team: action.teamId }
+      const updated = await conversationService.assignTeam(
         conversationId,
         action.teamId,
         actor,
         attribution,
-        ctx.initialTeamAssignment
-          ? { ...writeOpts, onlyIfUnassigned: true }
-          : ctx.keepTeam
-            ? { ...writeOpts, onlyIfNoTeam: true }
-            : writeOpts
+        {
+          ...writeOpts,
+          ...(ctx.initialTeamAssignment ? { onlyIfUnassigned: true } : {}),
+          ...(ctx.keepTeam ? { onlyIfNoTeam: true } : {}),
+          ...(ctx.assignment
+            ? {
+                expectedTeamId: ctx.assignment.expected.team,
+                expectedAgentId: ctx.assignment.expected.agent,
+                keepAgent: ctx.assignment.keepAgent,
+                onDistributed: (id: PrincipalId) => {
+                  assigned.agent = id
+                },
+              }
+            : {}),
+        }
       )
       // A first assignment that found the conversation already owned changed
       // nothing, and must not say it did.
-      return label(result.assignedTeamId === action.teamId ? 'assigned to team' : null)
+      if (updated.assignedTeamId !== action.teamId) return label(null)
+      return ctx.assignment ? { label: 'assigned to team', assigned } : label('assigned to team')
     }
     case 'add_tag':
       await tagService.attachTag(conversationId, action.tagId)

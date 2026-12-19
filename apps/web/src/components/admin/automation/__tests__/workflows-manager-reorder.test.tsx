@@ -173,6 +173,36 @@ describe('WorkflowsManager class list', () => {
     }
   })
 
+  it('lets authors order competing assignments without ranking unrelated background work', async () => {
+    const routing = (id: string, triggerType = 'conversation.created') =>
+      workflow(id, id, {
+        class: 'background',
+        triggerType,
+        graph: {
+          nodes: [
+            { id: 'trigger', type: 'trigger' },
+            { id: 'assign', type: 'action', action: { type: 'assign_team', teamId: 'team_1' } },
+          ],
+          edges: [{ from: 'trigger', to: 'assign' }],
+        },
+      })
+    hoisted.listWorkflowsFn.mockResolvedValue([
+      routing('Billing'),
+      workflow('tag', 'Add tag', { class: 'background' }),
+      routing('Priority'),
+      routing('Other', 'message.created'),
+    ])
+    hoisted.workflowEffectivenessFn.mockResolvedValue([])
+    renderManager()
+    const handles = await screen.findAllByTestId('assignment-order')
+    expect(handles.map((handle) => handle.getAttribute('aria-label'))).toEqual([
+      'Reorder Billing',
+      'Reorder Priority',
+    ])
+    expect(handles[0]?.title).toBe('Drag to reorder. The first eligible assignment wins.')
+    expect(screen.queryByTestId('first-match-rank')).toBeNull()
+  })
+
   it('cannot reorder a filtered list, where the visible order is a subset', async () => {
     hoisted.listWorkflowsFn.mockResolvedValue(GROUP)
     hoisted.workflowEffectivenessFn.mockResolvedValue([])

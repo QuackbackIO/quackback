@@ -57,7 +57,10 @@ vi.mock('../dispatcher.guards', () => ({
 }))
 
 const { runWorkflow } = vi.hoisted(() => ({ runWorkflow: vi.fn() }))
-vi.mock('../workflow.engine', () => ({ runWorkflow, planWorkflow: () => ({ status: 'done' }) }))
+vi.mock('../workflow.engine', () => ({
+  runWorkflow,
+  planWorkflow: () => ({ status: 'done', actions: [] }),
+}))
 
 import { dispatchWorkflowTrigger, type WorkflowTrigger } from '../dispatcher'
 
@@ -123,7 +126,7 @@ describe('dispatchWorkflowTrigger (targetWorkflowId mode)', () => {
     expect(getWorkflow).toHaveBeenCalledWith(workflowId)
     expect(listLiveWorkflowsForTrigger).not.toHaveBeenCalled()
     expect(runWorkflow).toHaveBeenCalledWith(liveWorkflow, baseCtx, {
-      plan: { status: 'done' },
+      plan: { status: 'done', actions: [] },
       conversationId,
       subjectPrincipalId: 'principal_visitor',
     })
@@ -206,7 +209,7 @@ describe('dispatchWorkflowTrigger (targetWorkflowId mode)', () => {
       targetWorkflowId: workflowId,
     })
     expect(runWorkflow).toHaveBeenCalledWith(liveWorkflow, baseCtx, {
-      plan: { status: 'done' },
+      plan: { status: 'done', actions: [] },
       conversationId,
       subjectPrincipalId: null,
     })

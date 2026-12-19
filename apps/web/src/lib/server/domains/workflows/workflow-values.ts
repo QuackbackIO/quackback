@@ -54,6 +54,7 @@ export function pinnedRunValues(cursor: Partial<WaitCursor>) {
   return {
     ...(cursor.autoTranslate ? { autoTranslate: true } : {}),
     ...(cursor.fromConversationCreated ? { fromConversationCreated: true } : {}),
+    ...(cursor.owners ? { owners: cursor.owners } : {}),
     ...(cursor.messageFacts ? { messageFacts: cursor.messageFacts } : {}),
     ...(typeof cursor.initialTeamAssignment === 'boolean'
       ? { initialTeamAssignment: cursor.initialTeamAssignment }

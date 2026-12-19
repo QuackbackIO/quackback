@@ -51,7 +51,7 @@ export function useSetWorkflowStatus() {
 
 /** Apply a drag order to the cached list the way the server applies it: the
  *  reordered ids take dense positions, everything else keeps the position it
- *  has, and the list re-sorts on the same (sortOrder, createdAt) key the
+ *  has, and the list re-sorts on the same (sortOrder, createdAt, id) key the
  *  server reads it back by. */
 function withOrder(list: readonly WorkflowDTO[], ids: readonly string[]): WorkflowDTO[] {
   const position = new Map(ids.map((id, i) => [id, i]))
@@ -60,7 +60,12 @@ function withOrder(list: readonly WorkflowDTO[], ids: readonly string[]): Workfl
       const next = position.get(wf.id)
       return next === undefined ? wf : { ...wf, sortOrder: next }
     })
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt))
+    .sort(
+      (a, b) =>
+        a.sortOrder - b.sortOrder ||
+        a.createdAt.localeCompare(b.createdAt) ||
+        a.id.localeCompare(b.id)
+    )
 }
 
 /** Persist a trigger group's drag order, which is what decides the winner of

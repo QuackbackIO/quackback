@@ -207,8 +207,8 @@ describe('runWorkflowDispatch', () => {
     await runWorkflowDispatch(job)
     expect(recoverJobRun.mock.calls).toEqual([
       [job, 'reply', event],
-      [job, 'welcome', event],
-      [job, 'route', event],
+      [job, 'welcome', event, expect.objectContaining({ previous: progress })],
+      [job, 'route', event, expect.objectContaining({ previous: progress })],
     ])
     expect(dispatched).toEqual([event])
   })

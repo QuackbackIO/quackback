@@ -27,6 +27,12 @@
  * generic fan-out, since `live` is just a differently-populated array of the
  * same shape either way.
  */
+import {
+  AssignmentOrder,
+  guardsAssignments,
+  ownersAtStart,
+  type AssignmentTurn,
+} from './workflow-assignment'
 import type { DispatchProgress } from './workflow-dispatch-progress'
 import type { ConversationId, PrincipalId, WorkflowId } from '@quackback/ids'
 import type { PrincipalType } from '@/lib/server/policy/types'
@@ -336,7 +342,10 @@ export async function dispatchWorkflowTrigger(
   }
   progress?.selectBackground([...background.keys()], [...failures.keys()])
 
-  const start = (wf: Workflow) =>
+  const order = new AssignmentOrder(progress)
+  if (progress && [...background.keys()].some(guardsAssignments))
+    progress.originalOwners ??= ownersAtStart(ctx)
+  const start = (wf: Workflow, assignment?: AssignmentTurn) =>
     runWorkflow(wf, ctx, {
       conversationId: trigger.conversationId,
       ...(trigger.triggerType === 'conversation.created' ? { fromConversationCreated: true } : {}),
@@ -344,6 +353,7 @@ export async function dispatchWorkflowTrigger(
       ...(opts?.silenceSinceAt !== undefined ? { silenceSinceAt: opts.silenceSinceAt } : {}),
       progress,
       plan: background.get(wf),
+      ...(assignment ? { assignment } : {}),
     })
 
   // Customer-facing: exclusive. Skip entirely if one is already locked on this
@@ -369,11 +379,17 @@ export async function dispatchWorkflowTrigger(
   // Finish siblings before reporting a failure to the queue. Only a job
   // with durable progress can safely retry this batch.
   await Promise.all(
-    Array.from(background.keys(), async (wf) => {
+    Array.from(background, async ([wf, plan]) => {
+      // Reserve in list order, before any asynchronous cap or target check.
+      const turn = order.reserve(plan)
       try {
-        if (await frequencyCapAllows(wf, subject)) await start(wf)
+        if (!(await frequencyCapAllows(wf, subject))) return
+        if (turn) await turn.start
+        await start(wf, turn)
       } catch (err) {
         failed(wf, err)
+      } finally {
+        turn?.release()
       }
     })
   )

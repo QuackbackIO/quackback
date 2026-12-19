@@ -51,6 +51,14 @@ import { getWorkflow } from './workflow.service'
 import { resolveConditionContext } from './condition.context'
 import { resolveWorkflowVariables } from './workflow-variables'
 import { resolveCustomerLanguage, workflowMessagesTranslate } from './workflow-translation-language'
+import {
+  AssignmentOrder,
+  assignmentField,
+  guardsAssignments,
+  finishAssignment,
+  ownersAtStart,
+  type AssignmentTurn,
+} from './workflow-assignment'
 import type { DispatchProgress } from './workflow-dispatch-progress'
 import { logRunEvent } from './workflow-run-events'
 import { interruptWithReason, stopFailedAction } from './workflow-failure'
@@ -174,6 +182,7 @@ export interface RunWorkflowOptions {
   fromConversationCreated?: boolean
   silenceSinceAt?: string
   progress?: DispatchProgress
+  assignment?: AssignmentTurn
   /** A background plan prepared from this workflow and the same context. */
   plan?: WalkResult
   conversationId: ConversationId
@@ -234,6 +243,7 @@ export async function runWorkflow(
   const blocks = await prepareBlocks(plan, workflow, opts.conversationId, autoTranslate)
   const subjectPrincipalId = opts.subjectPrincipalId ?? null
   const gateOnFrequencyCap = subjectPrincipalId !== null && hasFrequencyCap(workflow)
+  const pinOwners = guardsAssignments(workflow)
 
   let run: WorkflowRun | null
   try {
@@ -271,6 +281,7 @@ export async function runWorkflow(
           cursor: {
             ...(autoTranslate ? { autoTranslate: true } : {}),
             ...messageFacts,
+            ...(pinOwners ? { owners: opts.progress?.originalOwners ?? ownersAtStart(ctx) } : {}),
             ...(ctx.conversation.inboundAddress
               ? { initialTeamAssignment: routesIncomingEmail(workflow) }
               : {}),
@@ -298,6 +309,7 @@ export async function runWorkflow(
     )
     return null
   }
+  opts.assignment?.started()
   if (!run) return null // frequency cap denied on the authoritative re-check
 
   return applyPlanAndSettle(
@@ -307,7 +319,7 @@ export async function runWorkflow(
     opts.conversationId,
     subjectPrincipalId,
     ctx,
-    { started: false, firstPass: true },
+    { started: false, firstPass: true, assignment: opts.assignment, order: opts.assignment?.order },
     blocks
   )
 }
@@ -324,6 +336,8 @@ type EffectState = {
    * the agent the fallback picked, but keeps a team a teammate chose meanwhile.
    */
   firstPass: boolean
+  assignment?: AssignmentTurn
+  order?: AssignmentOrder
 }
 
 /**
@@ -450,7 +464,6 @@ async function runPlanAndSettle(
 
   const prior = readCursor(run)
   const autoTranslate = prior.autoTranslate === true
-  const runSettings = pinnedRunValues(prior)
   const first = saved?.next ?? 0
   if (first < plan.actions.length) {
     const resolvedBlockDeps =
@@ -462,7 +475,19 @@ async function runPlanAndSettle(
         plan.waitKind === 'input' &&
         action.nodeId === plan.resumeNodeId
       const prepareWait = interactive && saved ? await prepareResponseWait(run, plan) : null
+      const field = assignmentField(action)
+      const owners = field && readCursor(run).owners
+      if (owners && effects.assignment) await effects.assignment.write
       if (!(await beginAction(run, action))) return currentRun(run.id)
+      if (field && owners) {
+        const winner = effects.order?.winners[field]
+        if (winner && winner !== workflow.id) {
+          if (!(await finishAssignment(run, index, effects.order, owners, undefined, winner)))
+            return currentRun(run.id)
+          if (effects.assignment?.last === index) effects.assignment.release()
+          continue
+        }
+      }
       // Adopt the receipt only after the message transaction has committed.
       // A rollback must leave the worker on its original claim.
       const sending = saved && action.type === 'send_block' ? { ...run } : null
@@ -484,7 +509,16 @@ async function runPlanAndSettle(
           action.type === 'record_csat'
             ? visitorActor((ctx.conversation.visitorPrincipalId ?? null) as PrincipalId | null)
             : actor
+        const agentWinner = effects.order?.winners.agent
         const result = await applyAction(action, {
+          ...(owners
+            ? {
+                assignment: {
+                  expected: owners,
+                  keepAgent: !!agentWinner && agentWinner !== workflow.id,
+                },
+              }
+            : {}),
           conversationId,
           actor: actionActor,
           runId: run.id,
@@ -515,6 +549,12 @@ async function runPlanAndSettle(
               }
             : undefined,
         })
+        if (owners) {
+          if (!(await finishAssignment(run, index, effects.order, owners, result.assigned)))
+            return currentRun(run.id)
+          if (effects.assignment?.last === index) effects.assignment.release()
+          continue
+        }
         if (action.type === 'set_attribute' && action.src === 'customer') effects.started = true
         if (result.blockMessageId) {
           blockMessageId = result.blockMessageId
@@ -665,7 +705,7 @@ async function runPlanAndSettle(
       waitSeconds,
       waitSeq,
       waitStartedAt: new Date().toISOString(),
-      ...runSettings,
+      ...pinnedRunValues(readCursor(run)),
     }
     const waiting = await settleRunning(run, {
       state: 'waiting',
@@ -808,7 +848,11 @@ function walkPinned(
 
 /** The job already claimed this run. Finish the original plan without
  * entering the dispatcher again, spending the cap or selecting a new branch. */
-export async function recoverConversationRun(run: WorkflowRun, workflow: Workflow) {
+export async function recoverConversationRun(
+  run: WorkflowRun,
+  workflow: Workflow,
+  progress?: DispatchProgress
+) {
   const saved = checkpoint(run)
   if (!saved?.plan || !run.conversationId) return settleTerminal(run, 'interrupted')
   const ctx = await resolveConditionContext(run.conversationId)
@@ -820,7 +864,11 @@ export async function recoverConversationRun(run: WorkflowRun, workflow: Workflo
     run.conversationId,
     run.subjectPrincipalId,
     ctx,
-    { started: saved.effectsStarted ?? false, firstPass: false }
+    {
+      started: saved.effectsStarted ?? false,
+      firstPass: false,
+      order: progress && new AssignmentOrder(progress),
+    }
   )
 }
 

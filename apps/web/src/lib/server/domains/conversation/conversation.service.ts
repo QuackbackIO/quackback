@@ -1963,17 +1963,32 @@ async function assignRoutedConversation(
   return assignedPrincipalId
 }
 
+// A delayed rule can race an inbox action even after reading the conversation.
+// An absent guard is an ordinary write. Null means the field must still be empty.
+function agentStillMatches(expected?: PrincipalId | null) {
+  if (expected === undefined) return undefined
+  return expected === null
+    ? isNull(conversations.assignedAgentPrincipalId)
+    : eq(conversations.assignedAgentPrincipalId, expected)
+}
+
 /** Agent action: (re)assign a conversation, or pass null to unassign. */
 export async function assignConversation(
   conversationId: ConversationId,
   agentPrincipalId: PrincipalId | null,
   actor: Actor,
   attribution?: SystemNoticeAttribution,
-  opts?: SystemCascadeOptions
+  opts?: SystemCascadeOptions & { expectedAgentId?: PrincipalId | null }
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
   const existing = await loadConversationForWrite(conversationId, actor, opts)
+
+  if (
+    opts?.expectedAgentId !== undefined &&
+    opts.expectedAgentId !== existing.assignedAgentPrincipalId
+  )
+    return existing
   // Re-selecting the current assignee (or unassigning an unassigned thread) is
   // a no-op: no system message, no events, no triage-wake.
   if ((existing.assignedAgentPrincipalId ?? null) === agentPrincipalId) return existing
@@ -2001,8 +2016,9 @@ export async function assignConversation(
       ...(wake ? { status: 'open' as const, snoozedUntil: null } : {}),
       updatedAt: new Date(),
     })
-    .where(eq(conversations.id, conversationId))
+    .where(and(eq(conversations.id, conversationId), agentStillMatches(opts?.expectedAgentId)))
     .returning()
+  if (!updated) return loadConversationForWrite(conversationId, actor, opts)
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto, conversationScopeOf(existing))
   if (agentPrincipalId) {
@@ -2035,7 +2051,14 @@ export async function assignTeam(
   teamId: TeamId | null,
   actor: Actor,
   attribution?: SystemNoticeAttribution,
-  opts?: SystemCascadeOptions & { onlyIfUnassigned?: boolean; onlyIfNoTeam?: boolean }
+  opts?: SystemCascadeOptions & {
+    onlyIfUnassigned?: boolean
+    onlyIfNoTeam?: boolean
+    expectedTeamId?: TeamId | null
+    expectedAgentId?: PrincipalId | null
+    keepAgent?: boolean
+    onDistributed?: (id: PrincipalId) => void
+  }
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
@@ -2048,6 +2071,8 @@ export async function assignTeam(
   )
     return existing
   if (opts?.onlyIfNoTeam && existing.assignedTeamId) return existing
+  const expected = opts?.expectedTeamId
+  if (expected !== undefined && expected !== existing.assignedTeamId) return existing
   if ((existing.assignedTeamId ?? null) === teamId) return existing
 
   // Validate the target (throws NotFound if missing/deleted) and pick a member
@@ -2056,8 +2081,14 @@ export async function assignTeam(
   let distributedAgentId: PrincipalId | null = null
   if (teamId) {
     team = await getTeam(teamId)
-    const { distributeToTeamMember } = await import('./routing')
-    distributedAgentId = await distributeToTeamMember(team)
+    if (
+      !opts?.keepAgent &&
+      (opts?.expectedAgentId === undefined ||
+        existing.assignedAgentPrincipalId === opts.expectedAgentId)
+    ) {
+      const { distributeToTeamMember } = await import('./routing')
+      distributedAgentId = await distributeToTeamMember(team)
+    }
   }
 
   const wake = shouldWakeSnoozedOnTriage(
@@ -2078,6 +2109,12 @@ export async function assignTeam(
     .where(
       and(
         eq(conversations.id, conversationId),
+        expected === undefined
+          ? undefined
+          : expected === null
+            ? isNull(conversations.assignedTeamId)
+            : eq(conversations.assignedTeamId, expected),
+        distributedAgentId ? agentStillMatches(opts?.expectedAgentId) : undefined,
         opts?.onlyIfUnassigned
           ? and(
               isNull(conversations.assignedAgentPrincipalId),
@@ -2097,6 +2134,7 @@ export async function assignTeam(
   if (team) {
     await emitTeamAssignmentSystemMessage(conversationId, team.name)
   }
+  if (distributedAgentId) opts?.onDistributed?.(distributedAgentId)
   if (distributedAgentId && distributedAgentId !== existing.assignedAgentPrincipalId) {
     await emitAssignmentSystemMessage(conversationId, distributedAgentId, attribution)
   }

@@ -85,7 +85,7 @@ export async function runWorkflowDispatch(job: ClaimedJob): Promise<void> {
   const { runs = [], wait } = progress.previous
   if (runs.length || (wait && wait !== 'handled')) {
     if (wait && wait !== 'handled') await recoverJobRun(job, wait, event)
-    for (const runId of runs) await recoverJobRun(job, runId, event)
+    for (const runId of runs) await recoverJobRun(job, runId, event, progress)
   }
   await dispatchWorkflowsForEvent(event, progress)
   await progress.finish()

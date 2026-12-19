@@ -44,7 +44,12 @@ async function retireStaleStart(
 
 /** Acknowledgement loss is common. Only take over an unfinished segment
  * bound to this particular job. For old jobs with no receipt, do nothing. */
-export async function recoverJobRun(job: ClaimedJob, runId: WorkflowRun['id'], event?: EventData) {
+export async function recoverJobRun(
+  job: ClaimedJob,
+  runId: WorkflowRun['id'],
+  event?: EventData,
+  progress?: DispatchProgress
+) {
   const run = await reclaimCheckpoint(job, runId)
   if (!run) return false
   const uncertain = checkpoint(run)?.inFlight
@@ -56,7 +61,7 @@ export async function recoverJobRun(job: ClaimedJob, runId: WorkflowRun['id'], e
   if (workflow?.status === 'live' && !(await isFeaturePaused('workflows'))) {
     if (run.conversationId) {
       if (await retireStaleStart(job, run, workflow, event)) return true
-      await recoverConversationRun(run, workflow)
+      await recoverConversationRun(run, workflow, progress)
       return true
     }
     const trigger = event && statusEventToWorkflowTrigger(event)
