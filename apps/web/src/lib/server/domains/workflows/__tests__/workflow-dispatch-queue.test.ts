@@ -46,7 +46,7 @@ vi.mock('../workflow-recovery', () => ({ recoverJobRun }))
 const dispatched: EventData[] = []
 const routed: string[] = []
 vi.mock('../../conversation/conversation.service', () => ({
-  routeUnassignedEmail: async (id: string) => {
+  routeAfterWorkflows: async (id: string) => {
     expect(dispatched).toHaveLength(1)
     routed.push(id)
   },

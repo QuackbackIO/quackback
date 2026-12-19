@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Automatize o encaminhamento, as respostas e a manutenção das suas conversas.",
   "automation.whoRepliesFirst.step1": "<b>O agente de IA responde de imediato</b> sempre que está ativo, a qualquer hora.",
   "automation.whoRepliesFirst.step2": "<b>Os fluxos de trabalho para clientes</b> são executados sobre a mesma mensagem; prevalece a primeira correspondência, {order}.",
-  "automation.whoRepliesFirst.step3": "Quando o agente de IA <b>transfere a conversa</b> e há um fluxo de encaminhamento ativo, <b>é o fluxo de trabalho que decide a atribuição</b>.",
+  "automation.whoRepliesFirst.step3": "Quando o agente de IA <b>transfere a conversa</b>, um fluxo de trabalho pode atribuí-la a um colega ou a uma equipa. Caso contrário, <b>aplica-se o encaminhamento habitual</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Gerir o agente",
   "automation.whoRepliesFirst.officeHoursLink": "Horário de atendimento",
   "automation.workflows.new": "Novo fluxo de trabalho",

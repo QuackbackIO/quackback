@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Аутоматизујте усмеравање, одговоре и одржавање реда у разговорима.",
   "automation.whoRepliesFirst.step1": "<b>AI агент одговара одмах</b> кад год је укључен, даноноћно.",
   "automation.whoRepliesFirst.step2": "<b>Радни токови за клијенте</b> покрећу се на истој поруци; важи први који се поклопи, {order}.",
-  "automation.whoRepliesFirst.step3": "Када AI агент <b>преда разговор колеги</b>, а радни ток за усмеравање је активан, <b>радни ток одлучује о додели</b>.",
+  "automation.whoRepliesFirst.step3": "Када AI агент <b>преда разговор</b>, радни ток може да га додели колеги или тиму. У супротном <b>важи уобичајено усмеравање</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Управљај агентом",
   "automation.whoRepliesFirst.officeHoursLink": "Радно време",
   "automation.workflows.new": "Нови радни ток",

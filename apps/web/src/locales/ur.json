@@ -1194,7 +1194,7 @@
   "automation.workflows.description": "اپنی گفتگوؤں پر روٹنگ، جوابات اور صفائی ستھرائی خودکار بنائیں۔",
   "automation.whoRepliesFirst.step1": "<b>AI ایجنٹ فوراً جواب دیتا ہے</b> جب بھی یہ فعال ہو، چوبیس گھنٹے۔",
   "automation.whoRepliesFirst.step2": "<b>کسٹمر کے سامنے والے ورک فلوز</b> اسی پیغام پر چلتے ہیں؛ {order} پہلا مماثل ورک فلو لاگو ہوتا ہے۔",
-  "automation.whoRepliesFirst.step3": "جب AI ایجنٹ <b>منتقل کرتا ہے</b> اور کوئی روٹنگ ورک فلو فعال ہو تو <b>ورک فلو تفویض طے کرتا ہے</b>۔",
+  "automation.whoRepliesFirst.step3": "جب AI ایجنٹ <b>گفتگو منتقل کرتا ہے</b>، تو ورک فلو اسے کسی ساتھی یا ٹیم کو تفویض کر سکتا ہے۔ بصورتِ دیگر <b>معمول کی روٹنگ لاگو ہوتی ہے</b>۔",
   "automation.whoRepliesFirst.manageQuinn": "ایجنٹ کا انتظام کریں",
   "automation.whoRepliesFirst.officeHoursLink": "دفتری اوقات",
   "automation.workflows.new": "نیا ورک فلو",

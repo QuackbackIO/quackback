@@ -1194,7 +1194,7 @@
   "automation.workflows.description": "会話の振り分け、返信、整理を自動化します。",
   "automation.whoRepliesFirst.step1": "<b>AIエージェントが即座に回答します。</b>有効になっていれば24時間対応します。",
   "automation.whoRepliesFirst.step2": "同じメッセージに対して<b>顧客対応のワークフロー</b>が実行されます。{order}最初に一致したものが優先されます。",
-  "automation.whoRepliesFirst.step3": "AIエージェントが<b>引き継ぎ</b>を行い、振り分けワークフローが有効な場合は、<b>ワークフローが割り当てを決定します</b>。",
+  "automation.whoRepliesFirst.step3": "AIエージェントが<b>会話を引き継ぐ際</b>は、ワークフローで担当者やチームを割り当てられます。割り当てがなければ、<b>通常の振り分けが適用されます</b>。",
   "automation.whoRepliesFirst.manageQuinn": "エージェントを管理",
   "automation.whoRepliesFirst.officeHoursLink": "営業時間",
   "automation.workflows.new": "新しいワークフロー",

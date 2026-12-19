@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Automatiser ruting, svar og rydding i samtalene dine.",
   "automation.whoRepliesFirst.step1": "<b>KI-agenten svarer med en gang</b> når den er slått på, døgnet rundt.",
   "automation.whoRepliesFirst.step2": "<b>Kundevendte arbeidsflyter</b> kjører på den samme meldingen; første treff vinner, {order}.",
-  "automation.whoRepliesFirst.step3": "Når KI-agenten <b>overfører</b> og en rutingsarbeidsflyt er aktiv, <b>avgjør arbeidsflyten tildelingen</b>.",
+  "automation.whoRepliesFirst.step3": "Når KI-agenten <b>overfører samtalen</b>, kan en arbeidsflyt tildele den til en kollega eller et team. Ellers <b>gjelder vanlig ruting</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Administrer agenten",
   "automation.whoRepliesFirst.officeHoursLink": "Åpningstider",
   "automation.workflows.new": "Ny arbeidsflyt",

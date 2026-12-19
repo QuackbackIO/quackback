@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Automatisoi keskustelujen ohjaus, vastaukset ja ylläpito.",
   "automation.whoRepliesFirst.step1": "<b>Tekoälyagentti vastaa heti</b> aina, kun se on käytössä, vuorokauden ympäri.",
   "automation.whoRepliesFirst.step2": "<b>Asiakkaille näkyvät työnkulut</b> ajetaan samalle viestille; ensimmäinen osuma voittaa, {order}.",
-  "automation.whoRepliesFirst.step3": "Kun tekoälyagentti <b>siirtää keskustelun</b> ja ohjaustyönkulku on käytössä, <b>työnkulku päättää käsittelijän</b>.",
+  "automation.whoRepliesFirst.step3": "Kun tekoälyagentti <b>siirtää keskustelun</b>, työnkulku voi osoittaa sen kollegalle tai tiimille. Muussa tapauksessa <b>käytetään tavallista ohjausta</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Hallitse agenttia",
   "automation.whoRepliesFirst.officeHoursLink": "Palveluajat",
   "automation.workflows.new": "Uusi työnkulku",

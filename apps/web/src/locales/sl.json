@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Avtomatizirajte usmerjanje, odgovore in vzdrževanje pogovorov.",
   "automation.whoRepliesFirst.step1": "<b>Agent AI odgovori takoj</b>, kadar je vklopljen, ves dan in vso noč.",
   "automation.whoRepliesFirst.step2": "<b>Poteki dela za stranke</b> se izvedejo na istem sporočilu; zmaga prvo ujemanje, {order}.",
-  "automation.whoRepliesFirst.step3": "Ko agent AI <b>preda pogovor</b> in je potek dela za usmerjanje aktiven, <b>o dodelitvi odloči potek dela</b>.",
+  "automation.whoRepliesFirst.step3": "Ko agent AI <b>preda pogovor</b>, ga lahko potek dela dodeli sodelavcu ali ekipi. Sicer <b>velja običajno usmerjanje</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Upravljaj agenta",
   "automation.whoRepliesFirst.officeHoursLink": "Delovni čas",
   "automation.workflows.new": "Nov potek dela",

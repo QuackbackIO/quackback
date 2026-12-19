@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Automatizați rutarea, răspunsurile și întreținerea conversațiilor.",
   "automation.whoRepliesFirst.step1": "<b>Agentul AI răspunde instantaneu</b> ori de câte ori este activat, non-stop.",
   "automation.whoRepliesFirst.step2": "<b>Fluxurile de lucru pentru clienți</b> rulează pe același mesaj; câștigă prima potrivire, {order}.",
-  "automation.whoRepliesFirst.step3": "Când agentul AI <b>transferă conversația</b> și un flux de rutare este activ, <b>fluxul de lucru decide atribuirea</b>.",
+  "automation.whoRepliesFirst.step3": "Când agentul AI <b>transferă conversația</b>, un flux de lucru o poate atribui unui coleg sau unei echipe. În caz contrar, <b>se aplică rutarea obișnuită</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Gestionați agentul",
   "automation.whoRepliesFirst.officeHoursLink": "Program de lucru",
   "automation.workflows.new": "Flux de lucru nou",

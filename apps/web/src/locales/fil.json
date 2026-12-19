@@ -1194,7 +1194,7 @@
   "automation.workflows.description": "I-automate ang routing, mga sagot, at pag-aayos para sa iyong mga pag-uusap.",
   "automation.whoRepliesFirst.step1": "<b>Agad na sumasagot ang AI agent</b> tuwing naka-enable ito, araw at gabi.",
   "automation.whoRepliesFirst.step2": "Tumatakbo ang <b>mga workflow para sa customer</b> sa parehong mensahe; ang unang tumugma ang masusunod, {order}.",
-  "automation.whoRepliesFirst.step3": "Kapag <b>nagpasa</b> ang AI agent at may live na routing workflow, <b>ang workflow ang nagpapasya ng assignment</b>.",
+  "automation.whoRepliesFirst.step3": "Kapag <b>ipinasa ng AI agent ang usapan</b>, puwede itong italaga ng workflow sa isang kasamahan o team. Kung hindi, <b>gagamitin ang karaniwang routing</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Pamahalaan ang agent",
   "automation.whoRepliesFirst.officeHoursLink": "Oras ng opisina",
   "automation.workflows.new": "Bagong workflow",

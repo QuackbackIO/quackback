@@ -1201,7 +1201,7 @@
   "automation.workflows.description": "Automatisez l'acheminement, les réponses et les tâches de fond de vos conversations.",
   "automation.whoRepliesFirst.step1": "<b>L'agent IA répond instantanément</b> dès qu'il est activé, 24 h/24.",
   "automation.whoRepliesFirst.step2": "<b>Les workflows destinés aux clients</b> s'exécutent sur le même message ; le premier qui correspond l'emporte, {order}.",
-  "automation.whoRepliesFirst.step3": "Quand l'agent IA <b>transfère</b> et qu'un workflow d'acheminement est actif, <b>c'est le workflow qui décide de l'attribution</b>.",
+  "automation.whoRepliesFirst.step3": "Après le <b>transfert par l’agent IA</b>, un workflow peut attribuer la conversation à un collègue ou à une équipe. Sinon, <b>le routage habituel s’applique</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Gérer l'agent",
   "automation.whoRepliesFirst.officeHoursLink": "Heures d'ouverture",
   "automation.workflows.new": "Nouveau workflow",

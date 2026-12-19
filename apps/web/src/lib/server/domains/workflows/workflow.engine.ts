@@ -180,6 +180,7 @@ async function prepareBlocks(
 export interface RunWorkflowOptions {
   /** Set by automatic dispatch only. A manual run has no opening event. */
   fromConversationCreated?: boolean
+  fromAssistantHandoff?: boolean
   silenceSinceAt?: string
   progress?: DispatchProgress
   assignment?: AssignmentTurn
@@ -243,7 +244,15 @@ export async function runWorkflow(
   const blocks = await prepareBlocks(plan, workflow, opts.conversationId, autoTranslate)
   const subjectPrincipalId = opts.subjectPrincipalId ?? null
   const gateOnFrequencyCap = subjectPrincipalId !== null && hasFrequencyCap(workflow)
-  const pinOwners = guardsAssignments(workflow)
+  // A human can take the handoff before this job even starts. The first
+  // agent assignment must claim an empty slot. Reuse the same guarded
+  // writes after a wait or retry, including for customer-facing rules.
+  const original = opts.progress?.originalOwners ?? ownersAtStart(ctx)
+  const owners = opts.fromAssistantHandoff
+    ? { ...original, agent: null }
+    : guardsAssignments(workflow)
+      ? original
+      : undefined
 
   let run: WorkflowRun | null
   try {
@@ -281,7 +290,7 @@ export async function runWorkflow(
           cursor: {
             ...(autoTranslate ? { autoTranslate: true } : {}),
             ...messageFacts,
-            ...(pinOwners ? { owners: opts.progress?.originalOwners ?? ownersAtStart(ctx) } : {}),
+            ...(owners ? { owners } : {}),
             ...(ctx.conversation.inboundAddress
               ? { initialTeamAssignment: routesIncomingEmail(workflow) }
               : {}),

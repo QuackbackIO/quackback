@@ -1201,7 +1201,7 @@
   "automation.workflows.description": "أتمتة التوجيه والردود والمهام الروتينية فوق محادثاتك.",
   "automation.whoRepliesFirst.step1": "<b>يرد وكيل الذكاء الاصطناعي فورًا</b> متى كان مفعّلًا، على مدار الساعة.",
   "automation.whoRepliesFirst.step2": "تعمل <b>سير العمل الموجهة للعملاء</b> على الرسالة نفسها؛ يفوز أول تطابق، {order}.",
-  "automation.whoRepliesFirst.step3": "عندما <b>يسلّم</b> وكيل الذكاء الاصطناعي المحادثة ويكون هناك سير عمل توجيه مباشر، <b>يحدد سير العمل التعيين</b>.",
+  "automation.whoRepliesFirst.step3": "بعد أن <b>يسلّم وكيل الذكاء الاصطناعي المحادثة</b>، يمكن لسير العمل تعيينها لزميل أو فريق. وإلا <b>يُطبّق التوجيه المعتاد</b>.",
   "automation.whoRepliesFirst.manageQuinn": "إدارة الوكيل",
   "automation.whoRepliesFirst.officeHoursLink": "ساعات العمل",
   "automation.workflows.new": "سير عمل جديد",

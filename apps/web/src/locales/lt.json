@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Automatizuokite pokalbių nukreipimą, atsakymus ir tvarkymą.",
   "automation.whoRepliesFirst.step1": "<b>DI agentas atsako iš karto</b>, kai tik jis įjungtas, visą parą.",
   "automation.whoRepliesFirst.step2": "<b>Klientams skirtos darbo eigos</b> vykdomos su ta pačia žinute; laimi pirmoji atitiktis, {order}.",
-  "automation.whoRepliesFirst.step3": "Kai DI agentas <b>perduoda pokalbį</b> ir veikia nukreipimo darbo eiga, <b>priskyrimą nusprendžia darbo eiga</b>.",
+  "automation.whoRepliesFirst.step3": "Kai DI agentas <b>perduoda pokalbį</b>, darbo eiga gali jį priskirti kolegai arba komandai. Kitu atveju <b>taikomas įprastas nukreipimas</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Tvarkyti agentą",
   "automation.whoRepliesFirst.officeHoursLink": "Darbo laikas",
   "automation.workflows.new": "Nauja darbo eiga",

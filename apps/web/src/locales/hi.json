@@ -1194,7 +1194,7 @@
   "automation.workflows.description": "अपनी बातचीत पर रूटिंग, जवाब और रखरखाव ऑटोमेट करें।",
   "automation.whoRepliesFirst.step1": "चालू होने पर <b>AI एजेंट तुरंत जवाब देता है</b>, चौबीसों घंटे।",
   "automation.whoRepliesFirst.step2": "<b>ग्राहकों के लिए वर्कफ़्लो</b> उसी मैसेज पर चलते हैं; {order} पहला मेल खाने वाला लागू होता है।",
-  "automation.whoRepliesFirst.step3": "जब AI एजेंट बातचीत <b>सौंपता है</b> और कोई रूटिंग वर्कफ़्लो लाइव होता है, तो <b>वर्कफ़्लो तय करता है कि किसे असाइन हो</b>।",
+  "automation.whoRepliesFirst.step3": "जब AI एजेंट <b>बातचीत सौंपता है</b>, तो वर्कफ़्लो उसे किसी सहकर्मी या टीम को असाइन कर सकता है। वरना <b>सामान्य रूटिंग लागू होती है</b>।",
   "automation.whoRepliesFirst.manageQuinn": "एजेंट मैनेज करें",
   "automation.whoRepliesFirst.officeHoursLink": "कार्यालय समय",
   "automation.workflows.new": "नया वर्कफ़्लो",

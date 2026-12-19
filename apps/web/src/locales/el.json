@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Αυτοματοποιήστε τη δρομολόγηση, τις απαντήσεις και την οργάνωση των συνομιλιών σας.",
   "automation.whoRepliesFirst.step1": "<b>Ο πράκτορας AI απαντά αμέσως</b> όποτε είναι ενεργός, όλο το 24ωρο.",
   "automation.whoRepliesFirst.step2": "<b>Οι ροές εργασιών για πελάτες</b> εκτελούνται στο ίδιο μήνυμα. Υπερισχύει η πρώτη που ταιριάζει, {order}.",
-  "automation.whoRepliesFirst.step3": "Όταν ο πράκτορας AI <b>μεταβιβάζει τη συνομιλία</b> και μια ροή δρομολόγησης είναι ενεργή, <b>η ροή αποφασίζει την ανάθεση</b>.",
+  "automation.whoRepliesFirst.step3": "Όταν ο πράκτορας AI <b>μεταβιβάζει τη συνομιλία</b>, μια ροή εργασίας μπορεί να την αναθέσει σε συνάδελφο ή ομάδα. Διαφορετικά, <b>ισχύει η συνήθης δρομολόγηση</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Διαχείριση του πράκτορα",
   "automation.whoRepliesFirst.officeHoursLink": "Ωράριο λειτουργίας",
   "automation.workflows.new": "Νέα ροή εργασιών",

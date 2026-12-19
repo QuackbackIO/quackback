@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Автоматизирайте маршрутизирането, отговорите и поддържането на реда в разговорите си.",
   "automation.whoRepliesFirst.step1": "<b>AI агентът отговаря веднага</b>, когато е включен, денонощно.",
   "automation.whoRepliesFirst.step2": "<b>Работните потоци за клиенти</b> се изпълняват за същото съобщение; печели първото съвпадение, {order}.",
-  "automation.whoRepliesFirst.step3": "Когато AI агентът <b>предаде разговора</b> и има активен работен поток за маршрутизиране, <b>работният поток решава на кого да се възложи</b>.",
+  "automation.whoRepliesFirst.step3": "След като AI агентът <b>предаде разговора</b>, работен поток може да го възложи на колега или екип. В противен случай <b>важи обичайното маршрутизиране</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Управление на агента",
   "automation.whoRepliesFirst.officeHoursLink": "Работно време",
   "automation.workflows.new": "Нов работен поток",

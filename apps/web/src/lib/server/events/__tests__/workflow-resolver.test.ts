@@ -81,6 +81,21 @@ describe('workflow trigger resolver + hook (WO-8e)', () => {
     expect(h.enqueueWorkflowDispatch).toHaveBeenCalledWith(event)
   })
 
+  it('keeps a deferred handoff routable if the last rule is paused before delivery', async () => {
+    const original = { conversationId: createId('conversation'), reason: 'explicit_request' }
+    const type = 'assistant.handed_off'
+    const data = { ...original, routeAfterWorkflows: true }
+    h.eventToWorkflowTrigger.mockReturnValue({ triggerType: type })
+    h.hasAnyLiveWorkflow.mockResolvedValue(false)
+    expect(await workflowTriggerResolver.resolve({ ...evt(type), payload: data })).toEqual([
+      { type: 'workflow', target: {}, config: {} },
+    ])
+    const event = { ...legacy, type, data } as EventData
+    expect(webhookEventData(event)).toEqual(original)
+    await workflowHook.run(event, {}, {})
+    expect(h.enqueueWorkflowDispatch).toHaveBeenCalledWith(event)
+  })
+
   it('keeps the closing run private when delivering a status change to webhooks', () => {
     const data = {
       conversation: { id: 'conversation_1' },

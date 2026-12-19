@@ -738,6 +738,8 @@ export interface EventTicketMessageData {
 export interface AssistantHandedOffPayload {
   conversationId: string
   reason: string
+  /** Internal. The worker must check ownership after running the handoff rules. */
+  routeAfterWorkflows?: true
 }
 
 export interface AssistantResolvedPayload {

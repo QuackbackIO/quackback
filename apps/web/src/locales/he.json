@@ -1194,7 +1194,7 @@
   "automation.workflows.description": "אוטומציה של ניתוב, תשובות ותחזוקה שוטפת של השיחות שלכם.",
   "automation.whoRepliesFirst.step1": "<b>סוכן ה-AI עונה מיד</b> בכל פעם שהוא מופעל, מסביב לשעון.",
   "automation.whoRepliesFirst.step2": "<b>תהליכי עבודה מול לקוחות</b> פועלים על אותה הודעה, וההתאמה הראשונה קובעת, {order}.",
-  "automation.whoRepliesFirst.step3": "כשסוכן ה-AI <b>מעביר לנציג</b> ויש תהליך ניתוב פעיל, <b>תהליך העבודה קובע את ההקצאה</b>.",
+  "automation.whoRepliesFirst.step3": "כשסוכן ה-AI <b>מעביר את השיחה</b>, תהליך עבודה יכול להקצות אותה לחבר צוות או לצוות. אחרת, <b>חל הניתוב הרגיל</b>.",
   "automation.whoRepliesFirst.manageQuinn": "ניהול הסוכן",
   "automation.whoRepliesFirst.officeHoursLink": "שעות פעילות",
   "automation.workflows.new": "תהליך עבודה חדש",

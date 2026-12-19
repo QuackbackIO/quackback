@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Automatizza instradamento, risposte e manutenzione delle tue conversazioni.",
   "automation.whoRepliesFirst.step1": "<b>L’agente IA risponde subito</b> quando è attivo, a qualsiasi ora.",
   "automation.whoRepliesFirst.step2": "<b>I workflow rivolti ai clienti</b> vengono eseguiti sullo stesso messaggio; vince la prima corrispondenza, {order}.",
-  "automation.whoRepliesFirst.step3": "Quando l’agente IA <b>trasferisce la conversazione</b> e un workflow di instradamento è attivo, <b>è il workflow a decidere l’assegnazione</b>.",
+  "automation.whoRepliesFirst.step3": "Quando l’agente IA <b>trasferisce la conversazione</b>, un workflow può assegnarla a un collega o a un team. Altrimenti, <b>si applica l’instradamento abituale</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Gestisci l’agente",
   "automation.whoRepliesFirst.officeHoursLink": "Orari di apertura",
   "automation.workflows.new": "Nuovo workflow",

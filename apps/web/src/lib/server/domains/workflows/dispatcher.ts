@@ -349,6 +349,7 @@ export async function dispatchWorkflowTrigger(
     runWorkflow(wf, ctx, {
       conversationId: trigger.conversationId,
       ...(trigger.triggerType === 'conversation.created' ? { fromConversationCreated: true } : {}),
+      ...(trigger.triggerType === 'assistant.handed_off' ? { fromAssistantHandoff: true } : {}),
       subjectPrincipalId: subject,
       ...(opts?.silenceSinceAt !== undefined ? { silenceSinceAt: opts.silenceSinceAt } : {}),
       progress,

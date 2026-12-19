@@ -1195,7 +1195,7 @@
   "automation.workflows.description": "Automatizáld a beszélgetéseid irányítását, a válaszokat és a karbantartási teendőket.",
   "automation.whoRepliesFirst.step1": "<b>Az MI-ügynök azonnal válaszol</b>, ha be van kapcsolva, éjjel-nappal.",
   "automation.whoRepliesFirst.step2": "<b>Az ügyfeleknek szóló munkafolyamatok</b> ugyanarra az üzenetre futnak; az első egyező nyer, {order}.",
-  "automation.whoRepliesFirst.step3": "Amikor az MI-ügynök <b>átadja a beszélgetést</b>, és él egy irányítási munkafolyamat, <b>a munkafolyamat dönt a hozzárendelésről</b>.",
+  "automation.whoRepliesFirst.step3": "Amikor az MI-ügynök <b>átadja a beszélgetést</b>, egy munkafolyamat egy munkatárshoz vagy csapathoz rendelheti azt. Egyébként <b>a szokásos irányítás érvényes</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Ügynök kezelése",
   "automation.whoRepliesFirst.officeHoursLink": "Munkaidő",
   "automation.workflows.new": "Új munkafolyamat",

@@ -1201,7 +1201,7 @@
   "automation.workflows.description": "Automatyzuj przydzielanie, odpowiedzi i porządkowanie rozmów.",
   "automation.whoRepliesFirst.step1": "<b>Agent AI odpowiada natychmiast</b>, gdy jest włączony, przez całą dobę.",
   "automation.whoRepliesFirst.step2": "<b>Procesy dla klientów</b> działają na tej samej wiadomości; wygrywa pierwsze dopasowanie {order}.",
-  "automation.whoRepliesFirst.step3": "Gdy agent AI <b>przekazuje rozmowę</b>, a aktywny jest proces przydzielający rozmowy, <b>o przypisaniu decyduje ten proces</b>.",
+  "automation.whoRepliesFirst.step3": "Gdy agent AI <b>przekazuje rozmowę</b>, proces może przypisać ją do członka zespołu lub całego zespołu. W przeciwnym razie <b>obowiązują zwykłe zasady kierowania rozmów</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Zarządzaj agentem",
   "automation.whoRepliesFirst.officeHoursLink": "Godziny pracy",
   "automation.workflows.new": "Nowy proces",

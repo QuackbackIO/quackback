@@ -1194,7 +1194,7 @@
   "automation.workflows.description": "대화의 라우팅, 답장, 정리 작업을 자동화해요.",
   "automation.whoRepliesFirst.step1": "켜져 있으면 <b>AI 에이전트가 24시간 언제든 즉시 답해요</b>.",
   "automation.whoRepliesFirst.step2": "<b>고객 응대 워크플로</b>는 같은 메시지에서 실행되고, {order} 처음 일치하는 워크플로가 적용돼요.",
-  "automation.whoRepliesFirst.step3": "AI 에이전트가 <b>인계</b>하고 라우팅 워크플로가 실행 중이면 <b>워크플로가 배정을 결정해요</b>.",
+  "automation.whoRepliesFirst.step3": "AI 에이전트가 <b>대화를 넘기면</b> 워크플로가 팀원이나 팀에 대화를 배정할 수 있어요. 배정하지 않으면 <b>기본 라우팅이 적용돼요</b>.",
   "automation.whoRepliesFirst.manageQuinn": "에이전트 관리",
   "automation.whoRepliesFirst.officeHoursLink": "운영 시간",
   "automation.workflows.new": "새 워크플로",

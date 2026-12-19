@@ -1194,7 +1194,7 @@
   "automation.workflows.description": "Automasikan penghalaan, balasan dan pengemasan bagi perbualan anda.",
   "automation.whoRepliesFirst.step1": "<b>Ejen AI menjawab serta-merta</b> setiap kali ia didayakan, sepanjang masa.",
   "automation.whoRepliesFirst.step2": "<b>Aliran kerja untuk pelanggan</b> berjalan pada mesej yang sama; padanan pertama menang, {order}.",
-  "automation.whoRepliesFirst.step3": "Apabila ejen AI <b>menyerahkan perbualan</b> dan aliran kerja penghalaan sedang aktif, <b>aliran kerja itu menentukan tugasan</b>.",
+  "automation.whoRepliesFirst.step3": "Apabila ejen AI <b>menyerahkan perbualan</b>, aliran kerja boleh menugaskannya kepada rakan sekerja atau pasukan. Jika tidak, <b>penghalaan biasa digunakan</b>.",
   "automation.whoRepliesFirst.manageQuinn": "Urus ejen",
   "automation.whoRepliesFirst.officeHoursLink": "Waktu pejabat",
   "automation.workflows.new": "Aliran kerja baharu",

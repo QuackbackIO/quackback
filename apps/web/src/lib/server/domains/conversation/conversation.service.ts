@@ -1602,7 +1602,7 @@ export async function restoreConversationFromSpam(
         },
         { releasedEmail: true }
       )
-      await routeUnassignedEmail(conversationId)
+      await routeAfterWorkflows(conversationId, 'email')
     } catch (err) {
       log.warn({ err, conversationId }, 'Could not assign released email')
       return dto
@@ -1894,7 +1894,10 @@ export async function publishConversationStarted(
 /** A team with manual distribution intentionally has no individual owner.
  * Reload after the workflow run, including on retry, before using the
  * workspace fallback. The update below repeats the check against races. */
-export async function routeUnassignedEmail(id: ConversationId): Promise<void> {
+export async function routeAfterWorkflows(
+  id: ConversationId,
+  source: 'email' | 'handoff'
+): Promise<void> {
   const [conversation] = await db
     .select()
     .from(conversations)
@@ -1902,13 +1905,13 @@ export async function routeUnassignedEmail(id: ConversationId): Promise<void> {
     .limit(1)
   if (
     !conversation ||
-    conversation.channel !== 'email' ||
+    (source === 'email' && conversation.channel !== 'email') ||
     conversation.status !== 'open' ||
     conversation.assignedTeamId ||
     conversation.assignedAgentPrincipalId
   )
     return
-  await routeUnassignedConversation(conversation)
+  await assignRoutedConversation(conversation, { fallback: true })
 }
 
 /** Best-effort auto-assign for any channel's new-conversation path. */
@@ -1930,7 +1933,10 @@ export async function routeUnassignedConversation(
  */
 async function assignRoutedConversation(
   conversation: Conversation,
-  prev: ScopedRow = conversationScopeOf(conversation)
+  {
+    prev = conversationScopeOf(conversation),
+    fallback,
+  }: { prev?: ScopedRow; fallback?: boolean } = {}
 ): Promise<PrincipalId | null> {
   // Test threads belong to the teammate trying them out; they never take a
   // colleague's routing slot.
@@ -1947,7 +1953,7 @@ async function assignRoutedConversation(
     .where(
       and(
         eq(conversations.id, conversation.id),
-        conversation.channel === 'email' && !conversation.assignedTeamId
+        fallback || (conversation.channel === 'email' && !conversation.assignedTeamId)
           ? and(isNull(conversations.assignedTeamId), eq(conversations.status, 'open'))
           : undefined,
         hasNoCurrentOwnerSql(conversations.assignedAgentPrincipalId)
@@ -2237,7 +2243,7 @@ export async function requeueUnansweredOnAgentOffline(
         assignedAgentPrincipalId: agentPrincipalId,
       })
       // assignRoutedConversation broadcasts the assigned DTO itself on success.
-      if (await assignRoutedConversation(conversation, prev)) continue
+      if (await assignRoutedConversation(conversation, { prev })) continue
       // Not re-routed: broadcast the CURRENT row (re-read), so a reassignment
       // that landed during the await isn't clobbered by a stale "unassigned" DTO.
       const [current] = await db
@@ -3064,12 +3070,12 @@ export async function executeAssistantHandoff(
   await emitSystemMessage(conversationId, 'Connecting you to the team', {
     kind: 'assistant_handoff',
   })
-  // A live assistant.handed_off workflow owns assignment. The deterministic
-  // router stands down so the thread does not get two assignment notices.
+  // Give handoff rules first choice. Their worker runs normal routing
+  // afterwards if the conversation still needs a destination.
   const { hasLiveWorkflowForTrigger } =
     await import('@/lib/server/domains/workflows/workflow.service')
-  const routingWorkflowOwnsHandoff = await hasLiveWorkflowForTrigger('assistant.handed_off')
-  const assigned = routingWorkflowOwnsHandoff ? null : await assignRoutedConversation(updated)
+  const deferRouting = await hasLiveWorkflowForTrigger('assistant.handed_off')
+  const assigned = deferRouting ? null : await assignRoutedConversation(updated)
   // assignRoutedConversation broadcasts the assigned DTO itself on success; when
   // routing declines (or a workflow owns the handoff), still surface the update.
   if (!assigned) {
@@ -3089,12 +3095,19 @@ export async function executeAssistantHandoff(
   // Let workflows/webhooks react to the hand-off — Quackback AI (the assistant service
   // principal) performed it, so the actor mirrors other service-authored events.
   // The caller already holds Quackback AI's identity; no principal lookup needed here.
-  void dispatchAssistantHandedOff(
-    buildEventActor({
-      principalId: author.principalId,
-      displayName: author.displayName ?? undefined,
-    }),
-    conversationId,
-    reason
-  )
+  try {
+    await dispatchAssistantHandedOff(
+      buildEventActor({
+        principalId: author.principalId,
+        displayName: author.displayName ?? undefined,
+      }),
+      conversationId,
+      reason,
+      deferRouting
+    )
+  } catch (err) {
+    // If we couldn't persist the handoff, there may never be a worker to route it.
+    log.warn({ err, conversationId }, 'Could not queue handoff. Checking for a destination')
+    if (deferRouting) await routeAfterWorkflows(conversationId, 'handoff')
+  }
 }

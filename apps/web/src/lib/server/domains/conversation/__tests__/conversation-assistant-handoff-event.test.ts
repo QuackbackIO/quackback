@@ -155,10 +155,16 @@ describe('executeAssistantHandoff bus event', () => {
     expect(order).toEqual(['classify', 'dispatch'])
   })
 
-  it('stands the deterministic router down when a live handoff workflow exists', async () => {
+  it('defers the fallback to the worker when a live handoff workflow exists', async () => {
     hasLiveWorkflowForTrigger.mockResolvedValueOnce(true)
     await executeAssistantHandoff(convId, 'explicit_request', quinnAuthor)
     expect(routeConversation).not.toHaveBeenCalled()
+    expect(dispatchAssistantHandedOff).toHaveBeenCalledWith(
+      expect.anything(),
+      convId,
+      'explicit_request',
+      true
+    )
   })
 
   it('never lets a classification failure block the handoff', async () => {
