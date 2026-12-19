@@ -13,7 +13,6 @@ const {
   interruptWaitingRuns,
   resumeWorkflowRun,
   resumeRunWaitingOnRating,
-  logRunEvent,
   findWaitingCustomerFacingRun,
   readMessageBlockReply,
 } = vi.hoisted(() => ({
@@ -21,7 +20,6 @@ const {
   interruptWaitingRuns: vi.fn(),
   resumeWorkflowRun: vi.fn(),
   resumeRunWaitingOnRating: vi.fn(),
-  logRunEvent: vi.fn(),
   findWaitingCustomerFacingRun: vi.fn(),
   readMessageBlockReply: vi.fn(),
 }))
@@ -31,7 +29,6 @@ vi.mock('../workflow.engine', () => ({
   resumeWorkflowRun,
   resumeRunWaitingOnRating,
 }))
-vi.mock('../workflow-run-events', () => ({ logRunEvent }))
 // No waiting run by default: every pre-existing test in this file exercises a
 // message with no parked customer-facing run to match against, so the
 // resume-vs-interrupt check falls through to the interrupt path exactly as
@@ -334,6 +331,7 @@ describe('dispatchWorkflowsForEvent', () => {
       expect(findWaitingCustomerFacingRun).toHaveBeenCalledWith('conversation_1')
       expect(readMessageBlockReply).toHaveBeenCalledWith('conversation_message_reply1')
       expect(resumeWorkflowRun).toHaveBeenCalledWith('workflow_run_1', {
+                claimEvent: 'block_engaged',
         blockAnswer: { kind: 'buttons', buttonKey: 'yes' },
         expectedWaitSeq: 3,
       })
@@ -349,14 +347,6 @@ describe('dispatchWorkflowsForEvent', () => {
       // trusting a stale "active" signal.
       expect(dispatchWorkflowTrigger).toHaveBeenCalledWith(
         expect.objectContaining({ conversationId: 'conversation_1' })
-      )
-      // Funnel: a successful claim logs `block_engaged`, off the resumed
-      // run's OWN post-resume row (not the narrow {id, cursor} lookup).
-      expect(logRunEvent).toHaveBeenCalledWith(
-        'workflow_run_1',
-        'workflow_abc',
-        'principal_visitor',
-        'block_engaged'
       )
     })
 
@@ -416,9 +406,7 @@ describe('dispatchWorkflowsForEvent', () => {
       expect(dispatchWorkflowTrigger).toHaveBeenCalledWith(
         expect.objectContaining({ conversationId: 'conversation_1' })
       )
-      // No claim, no funnel event: a raced/no-op resume must not count as
-      // "the customer engaged".
-      expect(logRunEvent).not.toHaveBeenCalled()
+      expect(resumeWorkflowRun).toHaveBeenCalledTimes(1)
     })
 
     it('maps each blockReply kind to its BlockAnswer shape', async () => {
@@ -463,6 +451,7 @@ describe('dispatchWorkflowsForEvent', () => {
           },
         } as unknown as EventData)
         expect(resumeWorkflowRun).toHaveBeenCalledWith('workflow_run_1', {
+                    claimEvent: 'block_engaged',
           blockAnswer: expectedAnswer,
           expectedWaitSeq: 3,
         })
@@ -579,9 +568,7 @@ describe('dispatchWorkflowsForEvent', () => {
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
         excludeWaitKind: undefined,
       })
-      // A teammate takeover never resumes anything, so it never logs the
-      // funnel's block_engaged event either.
-      expect(logRunEvent).not.toHaveBeenCalled()
+      expect(resumeWorkflowRun).not.toHaveBeenCalled()
     })
   })
 
@@ -615,18 +602,11 @@ describe('dispatchWorkflowsForEvent', () => {
       expect(findWaitingCustomerFacingRun).toHaveBeenCalledWith('conversation_1')
       expect(resumeWorkflowRun).toHaveBeenCalledWith('workflow_run_assistant', {
         assistantOutcome: 'escalated',
+        claimEvent: 'block_engaged',
         expectedWaitSeq: 4,
       })
       expect(interruptWaitingRuns).not.toHaveBeenCalled()
       expect(order).toEqual(['dispatch']) // the assistant.handed_off trigger itself still dispatches
-      // 'escalated' is a customer-driven engagement signal (Quackback AI escalating
-      // mid-conversation) — logged.
-      expect(logRunEvent).toHaveBeenCalledWith(
-        'workflow_run_assistant',
-        'workflow_abc',
-        'principal_visitor',
-        'block_engaged'
-      )
     })
 
     it('an automated spam close takes the escalated branch without recording customer engagement', async () => {
@@ -656,13 +636,13 @@ describe('dispatchWorkflowsForEvent', () => {
 
       expect(resumeWorkflowRun).toHaveBeenCalledExactlyOnceWith(assistantWaitingRun.id, {
         assistantOutcome: 'escalated',
+        claimEvent: undefined,
         expectedWaitSeq: 4,
       })
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
         excludeRunId: assistantWaitingRun.id,
       })
       expect(order).toEqual(['interrupt', 'dispatch'])
-      expect(logRunEvent).not.toHaveBeenCalled()
     })
 
     it('a close resumes the parked assistant-wait down the default edge INSTEAD of interrupting it, but still interrupts every other waiting run, and does NOT log the funnel event', async () => {
@@ -683,6 +663,7 @@ describe('dispatchWorkflowsForEvent', () => {
 
       expect(resumeWorkflowRun).toHaveBeenCalledWith('workflow_run_assistant', {
         assistantOutcome: 'resolved',
+        claimEvent: undefined,
         expectedWaitSeq: 4,
       })
       // The resumed run itself is excluded; every OTHER waiting run on the
@@ -691,9 +672,6 @@ describe('dispatchWorkflowsForEvent', () => {
         excludeRunId: 'workflow_run_assistant',
       })
       expect(order).toEqual(['interrupt', 'dispatch'])
-      // 'resolved' is Quackback AI/an agent ending the conversation, not the
-      // customer answering anything — no funnel event.
-      expect(logRunEvent).not.toHaveBeenCalled()
     })
 
     it('a close with NO parked assistant-wait falls through to the ordinary blunt interrupt', async () => {

@@ -39,16 +39,10 @@ import { componentReadFilter } from '@/lib/server/policy/status'
 import { deriveImpact } from '@/lib/server/domains/status/status.calc'
 import { listLiveWorkflowsForTrigger } from './workflow.service'
 import { logRunEvent } from './workflow-run-events'
-import { currentRun } from './workflow.engine'
+import { completeRunning, currentRun } from './workflow.engine'
 import { mayStart } from './workflow-pause'
 import { failurePolicy, handleActionFailure } from './workflow-failure'
-import {
-  beginAction,
-  checkpoint,
-  finishAction,
-  settleRunning,
-  startCheckpoint,
-} from './workflow-checkpoint'
+import { beginAction, checkpoint, finishAction, startCheckpoint } from './workflow-checkpoint'
 import { applyStatusAction, isStatusRunAction } from './status-action.executor'
 import { statusTriggerFilterSchema, type StatusTriggerFilter } from './workflow.schemas'
 import type { WorkflowAction } from './action.executor'
@@ -248,10 +242,7 @@ export async function continueStatusRun(
   })
 
   if (!finished) return currentRun(run.id)
-  const done = await settleRunning(run, { state: 'done', endedAt: new Date() })
-  if (!done) return currentRun(run.id)
-  await logRunEvent(run.id, workflow.id, null, 'completed')
-  return done
+  return completeRunning(run)
 }
 
 /**

@@ -391,19 +391,23 @@ export async function sweepExpiredInputWaits(now: Date): Promise<number> {
 
   let swept = 0
   for (const run of candidates) {
-    const [settled] = await db
-      .update(workflowRuns)
-      .set({ state: 'interrupted', endedAt: now })
-      .where(
-        and(
-          eq(workflowRuns.id, run.id),
-          eq(workflowRuns.state, 'waiting'),
-          eq(workflowRuns.cursor, run.cursor)
+    const settled = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(workflowRuns)
+        .set({ state: 'interrupted', endedAt: now })
+        .where(
+          and(
+            eq(workflowRuns.id, run.id),
+            eq(workflowRuns.state, 'waiting'),
+            eq(workflowRuns.cursor, run.cursor)
+          )
         )
-      )
-      .returning()
-    if (!settled) continue // raced by a resume/interrupt between the select and here
-    await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_expired')
+        .returning()
+      if (row)
+        await logRunEvent(row.id, row.workflowId, row.subjectPrincipalId, 'swept_expired', tx)
+      return row
+    })
+    if (!settled) continue
     swept++
 
     if (run.conversationId) {
@@ -450,8 +454,7 @@ export async function sweepExpiredAssistantWaits(now: Date, job?: ClaimedJob): P
       assistantOutcome: 'escalated',
       expectedWaitSeq: readCursor(run).waitSeq,
       timerJob: job,
-      onClaim: (tx) =>
-        logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_assistant_expired', tx),
+      claimEvent: 'swept_assistant_expired',
     })
     if (resumed) swept++
   }

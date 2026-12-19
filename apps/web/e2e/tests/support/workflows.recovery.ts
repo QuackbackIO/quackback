@@ -36,6 +36,7 @@ import {
   seedPerson,
   startPortalConversation,
 } from '../../support/sla-csat'
+import { crashAfterSkippedRating, loseTimelineWrite } from '../../support/timeline-write'
 import { sink } from '../../support/webhook-sink-client'
 
 const app = new RecoveryApp()
@@ -1616,4 +1617,254 @@ test('visitor outbox releases one menu if setup dies after commit', async ({
     await fnOk(admin, 'archiveSlaPolicyFn', { id: policy.id })
     await visitor.dispose()
   }
+})
+
+// A committed priority change can be followed by completion or another
+// timer. Neither new state can be visible without its history.
+for (const next of ['completed', 'waiting'] as const) {
+  test(`the ${next} state and timeline survive a lost connection during the write`, async ({
+    page,
+    marker,
+    request,
+  }) => {
+    const graph = markerChain(marker, [
+      timer('first'),
+      { id: 'raise', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+      ...(next === 'waiting' ? [timer('again'), reply('finish', 'Follow-up')] : []),
+    ])
+    await withWorkflows([workflow(marker, graph)], async ([id]) => {
+      const chat = await widgetStartConversation(page, marker)
+      const run = await parkedAt(chat, id)
+      await visitorDispatch(chat)
+      const sql = supportDb()
+      const [job] = await sql`SELECT job_id FROM job_queue WHERE queue='workflow-wait'
+        AND payload->>'runId'=${fromUuid('workflow_run', run.id)}`
+      await loseTimelineWrite(
+        app,
+        async () => {
+          expect(await fireWaitJobsNow(run.id)).toBe(1)
+          await waitForJob(job.job_id, 'running')
+        },
+        async () => {
+          expect((await conversationRow(chat)).priority).toBe('high')
+          expect.soft(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'running' }])
+        }
+      )
+      const expired = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
+        WHERE job_id=${job.job_id} AND status='running' AND attempts=1 RETURNING id`
+      expect(expired).toHaveLength(1)
+      await app.start(request)
+      expect((await waitForJob(job.job_id)).attempts).toBe(2)
+      const events = await runEventKinds(run.id)
+      expect
+        .soft(events.filter((kind) => kind === 'waiting'))
+        .toHaveLength(next === 'waiting' ? 2 : 1)
+      expect
+        .soft(events.filter((kind) => kind === 'completed'))
+        .toHaveLength(next === 'completed' ? 1 : 0)
+      const jobs = await waitJobsOf(run.id)
+      expect(jobs.map((j) => j.status)).toEqual(
+        next === 'waiting' ? ['succeeded', 'pending'] : ['succeeded']
+      )
+      if (next === 'waiting') {
+        expect(await fireWaitJobsNow(run.id)).toBe(1)
+        await expectCompletedOnce(chat, id, run.id)
+        expect(await transcript(chat)).toEqual([marker, 'Follow-up'])
+      }
+    })
+  })
+}
+
+test('a trailing timer records completion even with no following step', async ({
+  page,
+  marker,
+}) => {
+  const graph = markerChain(marker, [reply('one', 'Thanks'), timer('last')])
+  await withWorkflows([workflow(marker, graph)], async ([id]) => {
+    const chat = await widgetStartConversation(page, marker)
+    const run = await parkedAt(chat, id)
+    await visitorDispatch(chat)
+    expect(await fireWaitJobsNow(run.id)).toBe(1)
+    await expect
+      .poll(() => waitJobsOf(run.id), { timeout: 15000 })
+      .toMatchObject([{ status: 'succeeded' }])
+    expect(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'done' }])
+    expect(await transcript(chat)).toEqual([marker, 'Thanks'])
+    expect((await runEventKinds(run.id)).filter((k) => k === 'completed')).toHaveLength(1)
+  })
+})
+
+test('a rejected second timer insert retries the park without repeating the reply', async ({
+  page,
+  marker,
+}) => {
+  const graph = markerChain(marker, [
+    timer('first'),
+    reply('message', 'Received'),
+    timer('again'),
+    reply('last', 'Follow-up'),
+  ])
+  await withWorkflows([workflow(marker, graph)], async ([id]) => {
+    const chat = await widgetStartConversation(page, marker)
+    const run = await parkedAt(chat, id)
+    await visitorDispatch(chat)
+    const sql = supportDb()
+    const runId = fromUuid('workflow_run', run.id)
+    const [job] = await sql`SELECT job_id FROM job_queue WHERE queue='workflow-wait'
+      AND payload->>'runId'=${runId}`
+    // Reserve just the next timer's unique key. A different connection can
+    // still read the run and observe the reply while the worker tries to park.
+    const gate = await sql.reserve()
+    try {
+      await gate`BEGIN`
+      await gate`SET LOCAL idle_in_transaction_session_timeout='60s'`
+      const [lock] =
+        await gate`INSERT INTO job_queue (job_id,queue,dedupe_key,payload,run_at,max_attempts)
+        VALUES (${`e2e-timer-${runId}`},'workflow-wait',${`workflow-wait:${runId}:2`},'{}',now(),1)
+        RETURNING pg_backend_pid() AS pid`
+      expect(await fireWaitJobsNow(run.id)).toBe(1)
+      const writer = await pollFor('the second timer insert to block', async () => {
+        const [row] = await sql`SELECT pid FROM pg_stat_activity
+          WHERE datname=current_database() AND ${lock.pid}=ANY(pg_blocking_pids(pid))
+            AND query ILIKE '%insert into job_queue%'`
+        return row
+      })
+      expect(await transcript(chat)).toEqual([marker, 'Received'])
+      expect.soft(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'running' }])
+      expect.soft((await runEventKinds(run.id)).filter((k) => k === 'waiting')).toHaveLength(1)
+      const [cancelled] = await sql`SELECT pg_cancel_backend(pid) AS ok FROM pg_stat_activity
+        WHERE datname=current_database() AND pid=${writer.pid}
+          AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%insert into job_queue%'`
+      expect(cancelled?.ok).toBe(true)
+      await pollFor('the rejected timer to unblock', async () => {
+        const [row] = await sql`SELECT pid FROM pg_stat_activity
+          WHERE datname=current_database() AND pid=${writer.pid} AND ${lock.pid}=ANY(pg_blocking_pids(pid))`
+        return row ? null : true
+      })
+    } finally {
+      await gate`ROLLBACK`
+      gate.release()
+    }
+    expect((await waitForJob(job.job_id)).attempts).toBe(2)
+    expect((await parkedAt(chat, id, 2)).id).toBe(run.id)
+    expect((await runEventKinds(run.id)).filter((k) => k === 'waiting')).toHaveLength(2)
+    expect(await fireWaitJobsNow(run.id)).toBe(1)
+    await expectCompletedOnce(chat, id, run.id)
+    expect(await transcript(chat)).toEqual([marker, 'Received', 'Follow-up'])
+  })
+})
+
+test('an expired input wait keeps its reason when a sweep restarts', async ({
+  page,
+  marker,
+  request,
+}) => {
+  await withWorkflows([frontDoor(marker)], async ([id]) => {
+    const chat = await widgetStartConversation(page, marker)
+    const run = await waitForRun(chat, id, 'waiting')
+    await visitorDispatch(chat)
+    const sql = supportDb()
+    const job = `e2e-expire-${run.id}`
+    await loseTimelineWrite(
+      app,
+      async () => {
+        await sql.begin(async (tx) => {
+          const expired = await tx`UPDATE workflow_runs
+          SET cursor=jsonb_set(cursor,'{expiresAt}',to_jsonb(now()-interval '1 minute'))
+          WHERE id=${run.id} AND state='waiting' AND cursor->>'waitKind'='input' RETURNING id`
+          expect(expired).toHaveLength(1)
+          await tx`INSERT INTO job_queue(job_id,queue,dedupe_key,payload,max_attempts)
+          VALUES (${job},'workflow-sweep',${job},jsonb_build_object('scheduledFor',now()),3)`
+        })
+        await waitForJob(job, 'running')
+      },
+      async () => {
+        expect.soft(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'waiting' }])
+      }
+    )
+    const expired = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
+      WHERE job_id=${job} AND status='running' AND attempts=1 RETURNING id`
+    expect(expired).toHaveLength(1)
+    await app.start(request)
+    expect((await waitForJob(job)).attempts).toBe(2)
+    expect(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'interrupted' }])
+    expect((await conversationRow(chat)).status).toBe('open')
+    expect((await runEventKinds(run.id)).filter((k) => k === 'swept_expired')).toHaveLength(1)
+  })
+})
+
+test('a reply button keeps its engagement when the worker dies during the next write', async ({
+  page,
+  marker,
+  request,
+}) => {
+  await withWorkflows([frontDoor(marker)], async ([id]) => {
+    const chat = await widgetStartConversation(page, marker)
+    const run = await waitForRun(chat, id, 'waiting')
+    await visitorDispatch(chat)
+    const sql = supportDb()
+    await loseTimelineWrite(
+      app,
+      async () => {
+        await page.getByRole('button', { name: 'Billing', exact: true }).click()
+      },
+      async () => {
+        expect.soft(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'waiting' }])
+      }
+    )
+    const expired = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
+      WHERE queue='workflow-dispatch' AND status='running' AND attempts=1
+        AND payload->'event'->'data'->'message'->>'conversationId'=${chat}
+        AND payload->'event'->'data'->'message'->>'senderType'='visitor'
+      RETURNING job_id`
+    expect(expired).toHaveLength(1)
+    await app.start(request)
+    expect((await waitForJob(expired[0].job_id)).attempts).toBe(2)
+    await expectCompletedOnce(chat, id, run.id)
+    expect((await transcript(chat)).filter((t) => t === 'Billing support')).toHaveLength(1)
+    const events = await runEventKinds(run.id)
+    expect(events.filter((k) => k === 'block_engaged')).toHaveLength(1)
+    expect(events.indexOf('block_engaged')).toBeLessThan(events.indexOf('completed'))
+  })
+})
+
+test('a skipped rating request appears once after restart before completion', async ({
+  page,
+  request,
+  marker,
+}) => {
+  const graph = markerChain(
+    marker,
+    [
+      timer('start'),
+      {
+        id: 'rate',
+        type: 'request_csat',
+        body: doc('How did we do?'),
+        allowTypingInterrupt: false,
+      },
+      { id: 'low', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+    ],
+    [
+      { from: 'start', to: 'rate' },
+      { from: 'rate', to: 'low', branch: '4' },
+    ]
+  )
+  await withWorkflows([workflow(marker, graph)], async ([id]) => {
+    const chat = await widgetStartConversation(page, marker)
+    const run = await parkedAt(chat, id)
+    await visitorDispatch(chat)
+    const sql = supportDb()
+    const [job] = await sql`SELECT job_id FROM job_queue WHERE queue='workflow-wait'
+      AND payload->>'runId'=${fromUuid('workflow_run', run.id)}`
+    await crashAfterSkippedRating(app, run.id, job.job_id)
+    const leases = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
+      WHERE job_id=${job.job_id} AND status='running' AND attempts=1 RETURNING id`
+    expect(leases).toHaveLength(1)
+    await app.start(request)
+    expect((await waitForJob(job.job_id)).attempts).toBe(2)
+    await expectCompletedOnce(chat, id, run.id)
+    expect(await transcript(chat)).toEqual([marker])
+    expect((await runEventKinds(run.id)).filter((k) => k === 'block_skipped')).toHaveLength(1)
+  })
 })

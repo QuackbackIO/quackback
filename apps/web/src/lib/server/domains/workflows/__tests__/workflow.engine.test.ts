@@ -455,7 +455,12 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
     expect(applyAction).toHaveBeenCalledTimes(1)
     expect(applyAction.mock.calls[0][0]).toEqual({ type: 'set_priority', priority: 'urgent' })
     // The durable timer was scheduled for this run, keyed to its first wait.
-    expect(scheduleWorkflowResume).toHaveBeenCalledWith(run!.id, 3600, 1)
+    expect(scheduleWorkflowResume).toHaveBeenCalledWith(
+      run!.id,
+      3600,
+      1,
+      expect.objectContaining({ execute: expect.any(Function) })
+    )
 
     const events = await testDb
       .select()
@@ -1491,6 +1496,11 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
         submittedAt: new Date(),
       })
       expect(resumed?.state).toBe('done')
+      const events = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, resumed!.id))
+      expect(events.filter((e) => e.kind === 'block_engaged')).toHaveLength(1)
       expect(applyAction.mock.calls.map((c) => c[0])).toEqual([
         { type: 'record_csat', rating: 2 },
         { type: 'set_priority', priority: 'urgent' },
@@ -1868,11 +1878,22 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       // claim (waiting -> running) succeeds; the second sees the run already
       // claimed and no-ops, exactly like a timer-wait retry already does.
       const [first, second] = await Promise.all([
-        resumeWorkflowRun(waiting!.id, { blockAnswer: { kind: 'buttons', buttonKey: 'yes' } }),
-        resumeWorkflowRun(waiting!.id, { blockAnswer: { kind: 'buttons', buttonKey: 'yes' } }),
+        resumeWorkflowRun(waiting!.id, {
+          blockAnswer: { kind: 'buttons', buttonKey: 'yes' },
+          claimEvent: 'block_engaged',
+        }),
+        resumeWorkflowRun(waiting!.id, {
+          blockAnswer: { kind: 'buttons', buttonKey: 'yes' },
+          claimEvent: 'block_engaged',
+        }),
       ])
       const results = [first, second]
       expect(results.filter((r) => r !== null)).toHaveLength(1)
+      const events = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, waiting!.id))
+      expect(events.filter((e) => e.kind === 'block_engaged')).toHaveLength(1)
       expect(applyAction).toHaveBeenCalledTimes(1) // the 'yes' branch action ran exactly once
 
       const [after] = await testDb
@@ -2266,11 +2287,22 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       // claim (waiting -> running) succeeds; the second sees the run already
       // claimed and no-ops, exactly like a blockAnswer/timer-wait retry.
       const [first, second] = await Promise.all([
-        resumeWorkflowRun(waiting!.id, { assistantOutcome: 'escalated' }),
-        resumeWorkflowRun(waiting!.id, { assistantOutcome: 'escalated' }),
+        resumeWorkflowRun(waiting!.id, {
+          assistantOutcome: 'escalated',
+          claimEvent: 'block_engaged',
+        }),
+        resumeWorkflowRun(waiting!.id, {
+          assistantOutcome: 'escalated',
+          claimEvent: 'block_engaged',
+        }),
       ])
       const results = [first, second]
       expect(results.filter((r) => r !== null)).toHaveLength(1)
+      const events = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, waiting!.id))
+      expect(events.filter((e) => e.kind === 'block_engaged')).toHaveLength(1)
       expect(applyAction).toHaveBeenCalledTimes(1)
 
       const [after] = await testDb
