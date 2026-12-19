@@ -70,6 +70,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
     }
     c.where = () => c
     c.limit = async () => selectQueue.shift() ?? []
+    c.for = c.limit
     c.returning = async () => [{ ...existingRow, ...(setPayloads.at(-1) ?? {}) }]
     return c
   }
