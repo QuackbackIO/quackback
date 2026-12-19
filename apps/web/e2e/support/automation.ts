@@ -14,6 +14,7 @@ import { supportEnv } from './env'
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
 import { sendInboundEmail, supportInboxAddress } from './inbound-email'
 import { pollFor, supportDb } from './db'
+import { widgetTab } from './widget-portal'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -277,7 +278,7 @@ export async function widgetExpectText(page: Page, text: string, opening: string
     await expect(page.getByText(text).first()).toBeVisible({ timeout: 20_000 })
   } catch {
     await page.reload()
-    await page.getByRole('button', { name: 'Messages', exact: true }).click()
+    await widgetTab(page, 'Messages').click({ timeout: 15_000 })
     // The list row shows the conversation's subject (its first message) or its latest message.
     await page
       .getByText(new RegExp(`${escapeRegExp(opening)}|${escapeRegExp(text)}`))
