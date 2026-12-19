@@ -11,7 +11,7 @@ import type { EventData } from './types'
  * Routing handoffs and run identifiers are for the workflow consumer only. */
 export function webhookEventData(event: EventData) {
   if (event.type === 'conversation.status_changed') {
-    const { workflowRunId: _internal, ...data } = event.data
+    const { workflowRunId: _internal, assistantResolution: _resolution, ...data } = event.data
     return data
   }
   if (event.type !== 'conversation.created' && event.type !== 'assistant.handed_off')

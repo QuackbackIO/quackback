@@ -17,6 +17,7 @@ import type {
   EventActor,
   EventConversationData,
   EventConversationRef,
+  ConversationStatusOrigin,
   EventMessageData,
 } from '@/lib/server/events/types'
 import { realEmail } from '@/lib/shared/anonymous-email'
@@ -270,7 +271,7 @@ export async function emitConversationStatusChanged(
   actor: Actor,
   conversation: Conversation,
   previousStatus: string,
-  workflowRunId?: string,
+  origin?: ConversationStatusOrigin,
   tx?: Transaction
 ): Promise<void> {
   const write = () =>
@@ -279,7 +280,7 @@ export async function emitConversationStatusChanged(
       conversationRef(conversation),
       previousStatus,
       conversation.status,
-      workflowRunId,
+      origin,
       tx
     )
   // A transactional producer must roll back on failure. Other status

@@ -22,6 +22,7 @@ import type {
   EventAttachment,
   EventConversationData,
   EventConversationRef,
+  ConversationStatusOrigin,
   EventData,
   EventMessageData,
   EventPostRef,
@@ -450,13 +451,23 @@ export async function dispatchConversationStatusChanged(
   conversation: EventConversationRef,
   previousStatus: string,
   newStatus: string,
-  workflowRunId?: string,
+  origin?: ConversationStatusOrigin,
   tx?: Transaction
 ): Promise<void> {
   const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.status_changed',
-    data: { conversation, previousStatus, newStatus, ...(workflowRunId ? { workflowRunId } : {}) },
+    data: {
+      conversation,
+      previousStatus,
+      newStatus,
+      // Pick only the internal fields. The producer can also carry a notice name.
+      ...(origin?.workflowRunId
+        ? { workflowRunId: origin.workflowRunId }
+        : actor.type === 'service' && newStatus === 'closed' && origin?.assistantResolution
+          ? { assistantResolution: true as const }
+          : {}),
+    },
   }
   await dispatchConversationEvent(event, tx)
 }

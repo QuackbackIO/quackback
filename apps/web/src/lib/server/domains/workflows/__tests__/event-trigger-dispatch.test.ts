@@ -333,7 +333,7 @@ describe('dispatchWorkflowsForEvent', () => {
       expect(findWaitingCustomerFacingRun).toHaveBeenCalledWith('conversation_1')
       expect(readMessageBlockReply).toHaveBeenCalledWith('conversation_message_reply1')
       expect(resumeWorkflowRun).toHaveBeenCalledWith('workflow_run_1', {
-                claimEvent: 'block_engaged',
+        claimEvent: 'block_engaged',
         blockAnswer: { kind: 'buttons', buttonKey: 'yes' },
         expectedWaitSeq: 3,
       })
@@ -455,7 +455,7 @@ describe('dispatchWorkflowsForEvent', () => {
           },
         } as unknown as EventData)
         expect(resumeWorkflowRun).toHaveBeenCalledWith('workflow_run_1', {
-                    claimEvent: 'block_engaged',
+          claimEvent: 'block_engaged',
           blockAnswer: expectedAnswer,
           expectedWaitSeq: 3,
         })
@@ -617,41 +617,48 @@ describe('dispatchWorkflowsForEvent', () => {
       expect(order).toEqual(['dispatch']) // the assistant.handed_off trigger itself still dispatches
     })
 
-    it('an automated spam close takes the escalated branch without recording customer engagement', async () => {
-      findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)
-      resumeWorkflowRun.mockResolvedValue({
-        id: assistantWaitingRun.id,
-        workflowId: 'workflow_abc',
-        subjectPrincipalId: 'principal_visitor',
-        state: 'running',
-      })
-      // close-if-spam uses a bounded service actor with no principal.
-      await dispatchWorkflowsForEvent({
-        ...base,
-        actor: { type: 'service' },
-        type: 'conversation.status_changed',
-        data: {
-          conversation: {
-            id: 'conversation_1',
-            status: 'closed',
-            channel: 'messenger',
-            priority: 'none',
+    it.each([
+      ['spam', {}, 'escalated'],
+      ['the AI closing tool', { assistantResolution: true }, 'resolved'],
+    ] as const)(
+      'a close by %s selects the assistant outcome without counting engagement',
+      async (_source, attribution, expected) => {
+        findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)
+        resumeWorkflowRun.mockResolvedValue({
+          id: assistantWaitingRun.id,
+          workflowId: 'workflow_abc',
+          subjectPrincipalId: 'principal_visitor',
+          state: 'running',
+        })
+        // The actor alone cannot distinguish a spam close from a solved chat.
+        await dispatchWorkflowsForEvent({
+          ...base,
+          actor: { type: 'service' },
+          type: 'conversation.status_changed',
+          data: {
+            ...attribution,
+            conversation: {
+              id: 'conversation_1',
+              status: 'closed',
+              channel: 'messenger',
+              priority: 'none',
+            },
+            previousStatus: 'open',
+            newStatus: 'closed',
           },
-          previousStatus: 'open',
-          newStatus: 'closed',
-        },
-      })
+        })
 
-      expect(resumeWorkflowRun).toHaveBeenCalledExactlyOnceWith(assistantWaitingRun.id, {
-        assistantOutcome: 'escalated',
-        claimEvent: undefined,
-        expectedWaitSeq: 4,
-      })
-      expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
-        excludeRunId: assistantWaitingRun.id,
-      })
-      expect(order).toEqual(['interrupt', 'dispatch'])
-    })
+        expect(resumeWorkflowRun).toHaveBeenCalledExactlyOnceWith(assistantWaitingRun.id, {
+          assistantOutcome: expected,
+          claimEvent: undefined,
+          expectedWaitSeq: 4,
+        })
+        expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+          excludeRunId: assistantWaitingRun.id,
+        })
+        expect(order).toEqual(['interrupt', 'dispatch'])
+      }
+    )
 
     it('a close resumes the parked assistant-wait down the default edge INSTEAD of interrupting it, but still interrupts every other waiting run, and does NOT log the funnel event', async () => {
       findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)

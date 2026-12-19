@@ -505,11 +505,10 @@ async function asTeammateWhenPersonalKey(event: EventData): Promise<EventData> {
  *    customer silence), via the same excludeRunId carve-out the close path
  *    uses, so it doesn't undo the resume it just did.
  *  - (slice C-6) `assistant.handed_off` resumes a parked let_assistant_answer
- *    wait down its escalated edge; a close resumes one down its default edge
- *    INSTEAD of interrupting it (Quackback AI resolved the conversation — the
- *    classic resolved-then-follow-up pattern) — but a close still interrupts
- *    every OTHER waiting run on the conversation exactly as before, via the
- *    excludeRunId carve-out (see interruptWaitingRuns's doc).
+ *    wait down its escalated edge. A teammate close or the assistant's
+ *    end_conversation tool takes the resolved edge. Other automated closes
+ *    (including spam) escalate. A close still interrupts other waiting runs
+ *    via the excludeRunId carve-out (see interruptWaitingRuns's doc).
  *
  * Everything else (a non-matching reply, free-typed text, a teammate
  * message, a close with nothing parked at an assistant-wait) falls through to
@@ -611,16 +610,14 @@ export async function dispatchWorkflowsForEvent(
   const inputResume =
     isVisitorMessage && !openingMessage ? await tryResumeInputWait(event, progress) : null
 
-  const assistantOutcome =
-    event.type === 'assistant.handed_off'
-      ? 'escalated'
-      : event.type === 'assistant.resolved'
-        ? 'resolved'
-        : isClose
-          ? event.actor?.type === 'service'
-            ? 'escalated'
-            : 'resolved'
-          : null
+  let assistantOutcome: AssistantOutcome | null = null
+  if (event.type === 'assistant.handed_off') assistantOutcome = 'escalated'
+  else if (event.type === 'assistant.resolved') assistantOutcome = 'resolved'
+  else if (isClose) {
+    const solved =
+      event.actor.type !== 'service' || (!origin && event.data.assistantResolution === true)
+    assistantOutcome = solved ? 'resolved' : 'escalated'
+  }
   const assistantResume =
     !inputResume && assistantOutcome
       ? await tryResumeAssistantWait(
