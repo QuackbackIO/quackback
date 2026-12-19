@@ -977,7 +977,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 173 surfaces
+### Public REST API (`withApiKeyAuth`) — 174 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1057,6 +1057,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/help-center/categories/$categoryId.ts`::DELETE | help_center.manage |
 | `routes/api/v1/help-center/categories/index.ts`::GET | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/categories/index.ts`::POST | help_center.manage |
+| `routes/api/v1/help-center/reembed.ts`::POST | help_center.manage |
 | `routes/api/v1/moderation/comments.$commentId.approve.ts`::POST | post.approve |
 | `routes/api/v1/moderation/comments.$commentId.reject.ts`::POST | post.approve |
 | `routes/api/v1/moderation/pending.ts`::GET | post.approve |
