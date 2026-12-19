@@ -76,6 +76,9 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
   return {
     ...(await importOriginal<typeof import('@/lib/server/db')>()),
     db: {
+      transaction<T>(write: (tx: unknown) => Promise<T>) {
+        return write(this)
+      },
       select: () => chain(),
       update: () => chain(),
       insert: () => chain(),
