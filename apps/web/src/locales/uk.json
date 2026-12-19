@@ -5322,7 +5322,7 @@
   "admin.automation.builder.trigger.after": "Через",
   "admin.automation.builder.trigger.leadTime": "Попередження",
   "admin.automation.builder.trigger.warn": "Попередити за",
-  "admin.automation.builder.trigger.leadTimeHint": "Якщо на цьому тригері кілька активних процесів, діє найдовший час попередження, і всі вони спрацьовують разом у цей найраніший момент.",
+  "admin.automation.builder.trigger.leadTimeHint": "Кожен робочий процес використовує власний час завчасного попередження.",
   "admin.automation.builder.trigger.statusFilter": "Фільтр за категорією статусу",
   "admin.automation.builder.trigger.anyStatusChange": "Будь-яка зміна статусу",
   "admin.automation.builder.trigger.statusFilterHint": "Спрацьовує, лише коли звернення переходить у цю категорію статусу. Лише для звернення з пов'язаною розмовою.",

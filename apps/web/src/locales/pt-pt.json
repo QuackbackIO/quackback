@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Após",
   "admin.automation.builder.trigger.leadTime": "Antecedência",
   "admin.automation.builder.trigger.warn": "Avisar",
-  "admin.automation.builder.trigger.leadTimeHint": "Com vários fluxos de trabalho ativos neste acionador, prevalece a maior antecedência, por isso todos são acionados em conjunto nesse momento mais cedo.",
+  "admin.automation.builder.trigger.leadTimeHint": "Cada fluxo de trabalho usa a sua própria antecedência.",
   "admin.automation.builder.trigger.statusFilter": "Filtro de categoria de estado",
   "admin.automation.builder.trigger.anyStatusChange": "Qualquer mudança de estado",
   "admin.automation.builder.trigger.statusFilterHint": "É acionado apenas quando o ticket entra nesta categoria de estado. Só é acionado para um ticket com uma conversa associada.",

@@ -770,12 +770,8 @@ export interface ConversationUnresponsivePayload {
 
 /**
  * Payload shared by sla.approaching_breach / sla.breached (support platform
- * §4.6, timer-driven triggers). Dispatched via the standard multi-workflow
- * fan-out (unlike the unresponsive pair above) since the SLA domain's
- * fire-once dedupe is a CAS-guarded marker scoped per (conversation, clock),
- * not per workflow — see sla.service.ts's sweepApproachingSlaBreaches /
- * sweepSlaBreachTriggers doc for the trade-off this implies when more than
- * one live workflow subscribes with different `breachLeadMinutes`.
+ * §4.6, timer-driven triggers). One public event per clock. Any shorter
+ * workflow leads use internal timers with the same deadline.
  * `conversation` carries the same ref every sibling conversation event
  * embeds — `conversationId` is kept alongside it for back-compat.
  *

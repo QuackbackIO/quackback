@@ -5322,7 +5322,7 @@
   "admin.automation.builder.trigger.after": "Após",
   "admin.automation.builder.trigger.leadTime": "Antecedência",
   "admin.automation.builder.trigger.warn": "Avisar",
-  "admin.automation.builder.trigger.leadTimeHint": "Com vários workflows ativos neste gatilho, vale a maior antecedência, então todos disparam juntos nesse momento mais cedo.",
+  "admin.automation.builder.trigger.leadTimeHint": "Cada workflow usa seu próprio tempo de antecedência.",
   "admin.automation.builder.trigger.statusFilter": "Filtro de categoria de status",
   "admin.automation.builder.trigger.anyStatusChange": "Qualquer mudança de status",
   "admin.automation.builder.trigger.statusFilterHint": "Só dispara quando o ticket entra nesta categoria de status. Só para um ticket com conversa vinculada.",

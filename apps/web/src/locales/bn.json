@@ -5236,7 +5236,7 @@
   "admin.automation.builder.trigger.after": "টানা",
   "admin.automation.builder.trigger.leadTime": "আগাম সময়",
   "admin.automation.builder.trigger.warn": "সময়সীমার",
-  "admin.automation.builder.trigger.leadTimeHint": "এই ট্রিগারে একাধিক চালু ওয়ার্কফ্লো থাকলে সবচেয়ে বেশি আগাম সময়টি প্রযোজ্য হয়, তাই সবগুলো সেই প্রথম মুহূর্তে একসাথে চালু হয়।",
+  "admin.automation.builder.trigger.leadTimeHint": "প্রতিটি ওয়ার্কফ্লো তার নিজস্ব আগাম সময় ব্যবহার করে।",
   "admin.automation.builder.trigger.statusFilter": "স্ট্যাটাস বিভাগ ফিল্টার",
   "admin.automation.builder.trigger.anyStatusChange": "যেকোনো স্ট্যাটাস পরিবর্তন",
   "admin.automation.builder.trigger.statusFilterHint": "টিকিট এই স্ট্যাটাস বিভাগে ঢুকলেই কেবল চালু হয়। শুধু লিংক করা কথোপকথন আছে এমন টিকিটের জন্য চালু হয়।",

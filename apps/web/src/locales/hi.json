@@ -5236,7 +5236,7 @@
   "admin.automation.builder.trigger.after": "इसके बाद",
   "admin.automation.builder.trigger.leadTime": "पहले से समय",
   "admin.automation.builder.trigger.warn": "चेतावनी दें",
-  "admin.automation.builder.trigger.leadTimeHint": "इस ट्रिगर पर कई लाइव वर्कफ़्लो हों, तो सबसे ज़्यादा पहले का समय लागू होता है, इसलिए वे सभी उसी सबसे पहले वाले समय पर एक साथ चलते हैं।",
+  "admin.automation.builder.trigger.leadTimeHint": "हर वर्कफ़्लो अपने तय समय पर पहले से चेतावनी देता है।",
   "admin.automation.builder.trigger.statusFilter": "स्थिति श्रेणी फ़िल्टर",
   "admin.automation.builder.trigger.anyStatusChange": "स्थिति में कोई भी बदलाव",
   "admin.automation.builder.trigger.statusFilterHint": "सिर्फ़ तब चलता है जब टिकट इस स्थिति श्रेणी में आता है। सिर्फ़ उसी टिकट के लिए चलता है जिससे कोई बातचीत लिंक हो।",

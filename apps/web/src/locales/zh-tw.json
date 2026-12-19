@@ -5322,7 +5322,7 @@
   "admin.automation.builder.trigger.after": "在",
   "admin.automation.builder.trigger.leadTime": "提前時間",
   "admin.automation.builder.trigger.warn": "提前",
-  "admin.automation.builder.trigger.leadTimeHint": "當此觸發條件上有多個已上線的自動化流程時，以最長的提前時間為準，它們會在那個最早的時間點一起觸發。",
+  "admin.automation.builder.trigger.leadTimeHint": "每個自動化流程都使用各自設定的提前時間。",
   "admin.automation.builder.trigger.statusFilter": "狀態類別篩選",
   "admin.automation.builder.trigger.anyStatusChange": "任何狀態變更",
   "admin.automation.builder.trigger.statusFilterHint": "僅在工單進入此狀態類別時觸發。僅適用於有關聯對話的工單。",

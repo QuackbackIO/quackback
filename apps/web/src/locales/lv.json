@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Pēc",
   "admin.automation.builder.trigger.leadTime": "Iepriekšējais laiks",
   "admin.automation.builder.trigger.warn": "Brīdināt",
-  "admin.automation.builder.trigger.leadTimeHint": "Ja šim aktivizētājam ir vairākas aktīvas darbplūsmas, noteicošais ir garākais iepriekšējais laiks, tāpēc tās visas aktivizējas kopā šajā agrākajā brīdī.",
+  "admin.automation.builder.trigger.leadTimeHint": "Katra darbplūsma izmanto tai iestatīto brīdinājuma laiku.",
   "admin.automation.builder.trigger.statusFilter": "Statusa kategorijas filtrs",
   "admin.automation.builder.trigger.anyStatusChange": "Jebkura statusa maiņa",
   "admin.automation.builder.trigger.statusFilterHint": "Aktivizējas tikai tad, kad pieteikums nonāk šajā statusa kategorijā, un tikai pieteikumam ar piesaistītu sarunu.",

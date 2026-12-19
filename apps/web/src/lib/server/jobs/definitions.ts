@@ -1022,6 +1022,20 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Only workers that understand separate warning windows should claim
+    // these timers. Older dispatch workers would start every subscriber.
+    name: 'workflow-sla-warning',
+    concurrency: 1,
+    maxAttempts: 3,
+    retryBackoffMs: 1_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-sla-warning-queue').then(
+        (m) => m.runWorkflowSlaWarning
+      ),
+  },
+  {
     // Was `{workflow-wait}`. Delayed by construction: the row's `run_at` is the
     // wait's fire time, so a parked run costs one row rather than a live timer.
     name: 'workflow-wait',
@@ -1154,10 +1168,14 @@ export function parseDisabledJobs(
 }
 
 function disabledJobs(): { paused: ReadonlySet<string>; unknown: string[] } {
-  return parseDisabledJobs(
-    process.env[DISABLED_JOBS_ENV],
-    jobDefinitions().map((d) => d.name)
-  )
+  const known = jobDefinitions().map((d) => d.name)
+  const result = parseDisabledJobs(process.env[DISABLED_JOBS_ENV], known)
+  // Delayed warnings are a continuation of workflow dispatch. An operator
+  // who has stopped dispatch must not have a second path starting rules.
+  if (result.paused.has('workflow-dispatch') && known.includes('workflow-sla-warning')) {
+    return { ...result, paused: new Set([...result.paused, 'workflow-sla-warning']) }
+  }
+  return result
 }
 
 /** The definitions the job worker may claim and schedule: every one not paused. */

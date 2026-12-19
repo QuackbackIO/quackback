@@ -9,7 +9,8 @@
 import { sql, type SQL } from 'drizzle-orm'
 import type { WorkflowId, WorkflowRunId } from '@quackback/ids'
 import { db, type Transaction, type Workflow } from '@/lib/server/db'
-import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
+import { enqueueJobs, type EnqueueJobInput, type ClaimedJob } from '@/lib/server/jobs/job-queue'
+import type { WarningLeads } from './workflow-sla-warning'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import type { Owners, Winners } from './workflow-assignment'
 
@@ -18,6 +19,8 @@ import type { Owners, Winners } from './workflow-assignment'
 type WaitProgress = WorkflowRunId | 'handled' | null
 type Match = { revision: number; choices?: boolean[] }
 type Progress = {
+  warningLeads?: WarningLeads
+  skippedWarnings?: Record<WorkflowId, string>
   runs?: WorkflowRunId[]
   wait?: WaitProgress
   remaining?: Record<WorkflowId, Match>
@@ -57,6 +60,8 @@ export class DispatchProgress {
     // Even an empty match is a decision. A rule published before the
     // next delivery cannot retroactively claim this event.
     this.needsReceipt = true
+    const skipped = this.previous.skippedWarnings
+    if (skipped) candidates = candidates.filter((wf) => !skipped[wf.id])
     if (!remaining) return candidates
     return candidates.filter(
       (wf) => wf.class === 'background' && remaining[wf.id]?.revision === wf.updatedAt.getTime()
@@ -134,6 +139,35 @@ export class DispatchProgress {
     await this.record(tx, sql`jsonb_build_object('incidentUpdateId', ${updateId}::text)`)
   }
 
+  /** A late retry cannot promote a future warning to a second immediate
+   * start. The parent remembers its own group in the same transaction as
+   * the private timers for the remaining groups. */
+  async scheduleWarnings(ready: WarningLeads, timers: EnqueueJobInput[]) {
+    await db.transaction(async (tx) => {
+      await this.record(
+        tx,
+        sql`jsonb_build_object('warningLeads', ${JSON.stringify(ready)}::jsonb)`
+      )
+      if (timers.length) await enqueueJobs(timers, { executor: tx })
+    })
+  }
+
+  /** Transfer this group once, even if the worker loses the acknowledgement. */
+  async deferWarning(tx: Transaction, timer: EnqueueJobInput) {
+    await this.record(tx, sql`jsonb_build_object('wait', 'handled', 'remaining', '{}'::jsonb)`)
+    await enqueueJobs([timer], { executor: tx })
+  }
+
+  async skipWarning(tx: Transaction, workflowId: WorkflowId, reason: string) {
+    // Warnings can have siblings. Preserve their pending decisions.
+    await this.record(
+      tx,
+      sql`jsonb_build_object('skippedWarnings',
+      coalesce(payload->'progress'->'skippedWarnings', '{}'::jsonb)
+      || ${JSON.stringify({ [workflowId]: reason })}::jsonb)`
+    )
+  }
+
   async recordWinners(tx: Transaction, winners: Winners) {
     await this.record(tx, sql`jsonb_build_object('winners', ${JSON.stringify(winners)}::jsonb)`)
   }
@@ -164,7 +198,7 @@ export class DispatchProgress {
       UPDATE job_queue
       SET payload = jsonb_set(payload, '{progress}',
         coalesce(payload->'progress', '{}'::jsonb) || ${patch})
-      WHERE id = ${this.jobId} AND queue = 'workflow-dispatch'
+      WHERE id = ${this.jobId} AND queue IN ('workflow-dispatch', 'workflow-sla-warning')
         AND status = 'running' AND lease_token = ${this.lease}
       RETURNING id
     `)

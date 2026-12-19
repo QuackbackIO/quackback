@@ -5322,7 +5322,7 @@
   "admin.automation.builder.trigger.after": "Nach",
   "admin.automation.builder.trigger.leadTime": "Vorlaufzeit",
   "admin.automation.builder.trigger.warn": "Warnen",
-  "admin.automation.builder.trigger.leadTimeHint": "Bei mehreren live geschalteten Workflows mit diesem Auslöser gilt die längste Vorlaufzeit, sodass alle zusammen zu diesem frühesten Zeitpunkt laufen.",
+  "admin.automation.builder.trigger.leadTimeHint": "Jeder Workflow verwendet seine eigene Vorlaufzeit.",
   "admin.automation.builder.trigger.statusFilter": "Filter für Statuskategorie",
   "admin.automation.builder.trigger.anyStatusChange": "Jede Statusänderung",
   "admin.automation.builder.trigger.statusFilterHint": "Läuft nur, wenn das Ticket diese Statuskategorie erreicht. Läuft nur für ein Ticket mit verknüpfter Unterhaltung.",

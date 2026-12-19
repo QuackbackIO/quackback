@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "După",
   "admin.automation.builder.trigger.leadTime": "Cu cât timp înainte",
   "admin.automation.builder.trigger.warn": "Avertizați",
-  "admin.automation.builder.trigger.leadTimeHint": "Când mai multe fluxuri de lucru active folosesc acest declanșator, contează intervalul cel mai larg, așa că toate pornesc împreună în acel moment cel mai timpuriu.",
+  "admin.automation.builder.trigger.leadTimeHint": "Fiecare flux de lucru folosește propriul interval de avertizare.",
   "admin.automation.builder.trigger.statusFilter": "Filtru după categoria de stare",
   "admin.automation.builder.trigger.anyStatusChange": "Orice schimbare de stare",
   "admin.automation.builder.trigger.statusFilterHint": "Pornește doar când tichetul intră în această categorie de stare și doar pentru un tichet cu o conversație legată.",

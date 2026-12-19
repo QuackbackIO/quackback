@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Baada ya",
   "admin.automation.builder.trigger.leadTime": "Muda wa tahadhari",
   "admin.automation.builder.trigger.warn": "Onya",
-  "admin.automation.builder.trigger.leadTimeHint": "Ikiwa kuna mitiririko kadhaa hai kwenye kichochezi hiki, muda mrefu zaidi wa tahadhari ndio hutumika, kwa hivyo yote huanza pamoja katika wakati huo wa mapema zaidi.",
+  "admin.automation.builder.trigger.leadTimeHint": "Kila mtiririko wa kazi hutumia muda wake wa tahadhari.",
   "admin.automation.builder.trigger.statusFilter": "Kichujio cha kategoria ya hali",
   "admin.automation.builder.trigger.anyStatusChange": "Mabadiliko yoyote ya hali",
   "admin.automation.builder.trigger.statusFilterHint": "Huanza tu tiketi inapoingia kategoria hii ya hali. Huanza tu kwa tiketi yenye mazungumzo yaliyounganishwa.",

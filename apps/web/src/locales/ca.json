@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Després de",
   "admin.automation.builder.trigger.leadTime": "Antelació",
   "admin.automation.builder.trigger.warn": "Avisa",
-  "admin.automation.builder.trigger.leadTimeHint": "Si hi ha diversos fluxos de treball actius amb aquest activador, preval l’antelació més gran, de manera que tots s’activen alhora en aquell moment més primerenc.",
+  "admin.automation.builder.trigger.leadTimeHint": "Cada flux de treball té la seva pròpia antelació.",
   "admin.automation.builder.trigger.statusFilter": "Filtre de categoria d’estat",
   "admin.automation.builder.trigger.anyStatusChange": "Qualsevol canvi d’estat",
   "admin.automation.builder.trigger.statusFilterHint": "S’activa només quan el tiquet entra en aquesta categoria d’estat. Només s’activa per a un tiquet amb una conversa vinculada.",

@@ -28,6 +28,7 @@
  * shifting again.
  */
 import { db, slaEvents } from '@/lib/server/db'
+import { shiftWarningTimers } from './sla-warning-timers'
 import type { ConversationId, SlaPolicyId, TicketId } from '@quackback/ids'
 import { commitStamp, loadSlaApplied, shiftIso, type SlaApplied } from './sla.service'
 import {
@@ -195,6 +196,7 @@ export async function reconcileSnoozePauses(
         tx
       )
       if (landed && plan.events.length > 0) {
+        await shiftWarningTimers(tx, { conversationId }, stamp, plan.patch)
         await tx.insert(slaEvents).values(logged(plan.events, { conversationId }, stamp.policyId))
       }
       return landed
@@ -228,6 +230,7 @@ export async function reconcilePendingPauses(ticketId: TicketId, at: Date): Prom
         tx
       )
       if (landed && plan.events.length > 0) {
+        await shiftWarningTimers(tx, { ticketId }, stamp, plan.patch)
         await tx
           .insert(slaEvents)
           .values(logged(plan.events, { conversationId: null, ticketId }, stamp.policyId))

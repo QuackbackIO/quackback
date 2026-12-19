@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Dopo",
   "admin.automation.builder.trigger.leadTime": "Anticipo",
   "admin.automation.builder.trigger.warn": "Avvisa",
-  "admin.automation.builder.trigger.leadTimeHint": "Con più workflow attivi su questo trigger, vale l’anticipo maggiore, quindi partono tutti insieme in quel momento più precoce.",
+  "admin.automation.builder.trigger.leadTimeHint": "Ogni workflow usa il proprio tempo di anticipo.",
   "admin.automation.builder.trigger.statusFilter": "Filtro per categoria di stato",
   "admin.automation.builder.trigger.anyStatusChange": "Qualsiasi cambio di stato",
   "admin.automation.builder.trigger.statusFilterHint": "Scatta solo quando il ticket entra in questa categoria di stato. Scatta solo per un ticket con una conversazione collegata.",

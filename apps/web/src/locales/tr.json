@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Sonra",
   "admin.automation.builder.trigger.leadTime": "Ön süre",
   "admin.automation.builder.trigger.warn": "Uyar",
-  "admin.automation.builder.trigger.leadTimeHint": "Bu tetikleyicide birden fazla yayında iş akışı varsa en geniş ön süre geçerli olur, böylece hepsi bu en erken noktada birlikte tetiklenir.",
+  "admin.automation.builder.trigger.leadTimeHint": "Her iş akışı kendi ön uyarı süresini kullanır.",
   "admin.automation.builder.trigger.statusFilter": "Durum kategorisi filtresi",
   "admin.automation.builder.trigger.anyStatusChange": "Herhangi bir durum değişikliği",
   "admin.automation.builder.trigger.statusFilterHint": "Yalnızca talep bu durum kategorisine girdiğinde tetiklenir. Yalnızca bağlı bir konuşması olan talepler için tetiklenir.",

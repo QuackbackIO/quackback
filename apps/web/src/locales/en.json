@@ -5362,7 +5362,7 @@
   "admin.automation.builder.trigger.after": "After",
   "admin.automation.builder.trigger.leadTime": "Lead time",
   "admin.automation.builder.trigger.warn": "Warn",
-  "admin.automation.builder.trigger.leadTimeHint": "With several live workflows on this trigger, the widest lead time governs, so all of them fire together at that earliest point.",
+  "admin.automation.builder.trigger.leadTimeHint": "Each workflow uses its own lead time.",
   "admin.automation.builder.trigger.statusFilter": "Status category filter",
   "admin.automation.builder.trigger.anyStatusChange": "Any status change",
   "admin.automation.builder.trigger.statusFilterHint": "Fires only when the ticket enters this status category. Only fires for a ticket with a linked conversation.",

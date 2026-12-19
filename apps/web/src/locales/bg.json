@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "След",
   "admin.automation.builder.trigger.leadTime": "Време за предупреждение",
   "admin.automation.builder.trigger.warn": "Предупреждение",
-  "admin.automation.builder.trigger.leadTimeHint": "Когато няколко активни работни потока използват този тригер, важи най-ранното време, така че всички се задействат заедно в този най-ранен момент.",
+  "admin.automation.builder.trigger.leadTimeHint": "Всеки работен поток използва собствено време за предупреждение.",
   "admin.automation.builder.trigger.statusFilter": "Филтър по категория статус",
   "admin.automation.builder.trigger.anyStatusChange": "Всяка промяна на статуса",
   "admin.automation.builder.trigger.statusFilterHint": "Задейства се само когато тикетът влезе в тази категория статус и само за тикет със свързан разговор.",

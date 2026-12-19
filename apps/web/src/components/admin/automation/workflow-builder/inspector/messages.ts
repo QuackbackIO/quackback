@@ -59,8 +59,7 @@ export const TRIGGER_EDITOR_MESSAGES = {
   warn: { id: 'admin.automation.builder.trigger.warn', defaultMessage: 'Warn' },
   leadTimeHint: {
     id: 'admin.automation.builder.trigger.leadTimeHint',
-    defaultMessage:
-      'With several live workflows on this trigger, the widest lead time governs, so all of them fire together at that earliest point.',
+    defaultMessage: 'Each workflow uses its own lead time.',
   },
   statusFilter: {
     id: 'admin.automation.builder.trigger.statusFilter',

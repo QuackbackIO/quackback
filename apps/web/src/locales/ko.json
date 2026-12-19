@@ -5236,7 +5236,7 @@
   "admin.automation.builder.trigger.after": "경과 시간",
   "admin.automation.builder.trigger.leadTime": "사전 알림 시간",
   "admin.automation.builder.trigger.warn": "알림",
-  "admin.automation.builder.trigger.leadTimeHint": "이 트리거에 활성 워크플로가 여러 개 있으면 가장 긴 사전 알림 시간이 적용되어, 모두 가장 이른 시점에 함께 실행돼요.",
+  "admin.automation.builder.trigger.leadTimeHint": "각 워크플로에는 개별적으로 설정된 사전 알림 시간이 적용됩니다.",
   "admin.automation.builder.trigger.statusFilter": "상태 카테고리 필터",
   "admin.automation.builder.trigger.anyStatusChange": "모든 상태 변경",
   "admin.automation.builder.trigger.statusFilterHint": "티켓이 이 상태 카테고리에 들어갈 때만 실행돼요. 대화가 연결된 티켓에서만 실행돼요.",

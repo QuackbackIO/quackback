@@ -5322,7 +5322,7 @@
   "admin.automation.builder.trigger.after": "بعد",
   "admin.automation.builder.trigger.leadTime": "مهلة التنبيه",
   "admin.automation.builder.trigger.warn": "التنبيه",
-  "admin.automation.builder.trigger.leadTimeHint": "مع وجود عدة مسارات عمل مفعّلة على هذا المشغّل، تُعتمد أطول مهلة تنبيه، فتعمل كلها معًا عند تلك اللحظة الأبكر.",
+  "admin.automation.builder.trigger.leadTimeHint": "يستخدم كل مسار عمل مهلة التنبيه الخاصة به.",
   "admin.automation.builder.trigger.statusFilter": "مرشّح فئة الحالة",
   "admin.automation.builder.trigger.anyStatusChange": "أي تغيير في الحالة",
   "admin.automation.builder.trigger.statusFilterHint": "يعمل فقط عندما تدخل التذكرة فئة الحالة هذه. فقط لتذكرة مرتبطة بمحادثة.",

@@ -50,7 +50,8 @@ import {
   readCursor,
   type WaitCursor,
 } from './workflow-wait-queue'
-import { DEFAULT_BREACH_LEAD_MINUTES, parseBreachLeadMinutes } from './workflow.schemas'
+import { DEFAULT_BREACH_LEAD_MINUTES } from './workflow.schemas'
+import { warningLeadMinutes } from './workflow-sla-warning'
 import { dispatchSlaApproachingBreach, dispatchSlaBreached } from '@/lib/server/events/dispatch'
 import {
   claimSlaTimerTriggerMarker,
@@ -466,26 +467,9 @@ export async function sweepUnresponsiveConversations(now: Date): Promise<number>
 }
 
 // ---------------------------------------------------------------------------
-// Timer-driven SLA triggers (support platform §4.6): sla.approaching_breach /
-// sla.breached. The actual scan + fire-once marker claim lives in the SLA
-// domain (sla.sweep.ts's sweepApproachingSlaBreaches / sweepSlaBreachTriggers
-// + claimSlaTimerTriggerMarker, and their ticket twins in
-// ticket-sla.sweep.ts) — this section only orchestrates: resolves the
-// warning lead (the default, widened by any live workflow that asks for
-// more), enqueues a synthetic event per
-// scanned candidate, and claims each candidate's marker after its enqueue
-// (claim-after-enqueue — see sweepSlaTimerTriggers' doc). See sla.sweep.ts's
-// module doc for why this pair dispatches through the STANDARD
-// multi-workflow fan-out (dispatchWorkflowTrigger) instead of the unresponsive
-// pair's single-workflow dispatchWorkflowTrigger `targetWorkflowId` dispatch.
+// SLA clocks share one public event. Claim each marker only after
+// enqueue. The dispatch worker schedules later workflow warnings.
 // ---------------------------------------------------------------------------
-
-function readBreachLeadMinutes(workflow: Pick<Workflow, 'triggerSettings'>): number {
-  return (
-    parseBreachLeadMinutes(workflow.triggerSettings.breachLeadMinutes) ??
-    DEFAULT_BREACH_LEAD_MINUTES
-  )
-}
 
 /** The live workflows subscribed to `triggerType`, or `[]` when none. */
 async function liveWorkflowsForTrigger(triggerType: string): Promise<Workflow[]> {
@@ -501,14 +485,10 @@ async function liveWorkflowsForTrigger(triggerType: string): Promise<Workflow[]>
     )
 }
 
-/** The warning lead the approaching-breach scan uses: DEFAULT_BREACH_LEAD_MINUTES,
- *  widened by the widest lead any live sla.approaching_breach workflow asks for.
- *  Never narrowed: the warning email and webhook fire whether or not a
- *  workflow listens, so a workflow asking for a shorter lead hears at the
- *  default instead (the one fire-once marker per clock can't fire twice). */
+/** Keep the public event at the widest lead, with the usual 15-minute floor. */
 async function resolveBreachLeadMinutes(): Promise<number> {
   const approachingWorkflows = await liveWorkflowsForTrigger('sla.approaching_breach')
-  return Math.max(DEFAULT_BREACH_LEAD_MINUTES, ...approachingWorkflows.map(readBreachLeadMinutes))
+  return Math.max(DEFAULT_BREACH_LEAD_MINUTES, ...approachingWorkflows.map(warningLeadMinutes))
 }
 
 /** The kv key holding when this workspace's breach trigger started firing
@@ -549,10 +529,8 @@ export async function slaBreachEventsSince(now: Date): Promise<Date> {
  * the `sla.approaching_breach` / `sla.breached` webhooks. Each clock fires
  * each event once (the fire-once marker below), and one event fans out to
  * every consumer, so a workflow using the trigger never causes a second one.
- * `sla.approaching_breach` scans at resolveBreachLeadMinutes' lead: the
- * default, or the WIDEST `breachLeadMinutes` across the live workflows of
- * that type when wider (see sla.sweep.ts's module doc for why one scalar
- * marker can't fire each live workflow independently at ITS OWN lead);
+ * `sla.approaching_breach` scans at the widest lead or the default,
+ * whichever is longer. This preserves the public notification time.
  * `sla.breached` has no configurable lead, and looks back only
  * SLA_BREACH_TRIGGER_LOOKBACK_MS (sla.sweep.ts), and never before
  * slaBreachEventsSince. Both scans ride the

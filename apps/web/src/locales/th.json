@@ -5322,7 +5322,7 @@
   "admin.automation.builder.trigger.after": "หลังจาก",
   "admin.automation.builder.trigger.leadTime": "เวลาเตือนล่วงหน้า",
   "admin.automation.builder.trigger.warn": "เตือน",
-  "admin.automation.builder.trigger.leadTimeHint": "หากมีเวิร์กโฟลว์ที่ใช้งานอยู่หลายรายการบนทริกเกอร์นี้ จะใช้เวลาเตือนล่วงหน้าที่นานที่สุด ทุกรายการจึงทำงานพร้อมกันในจุดที่เร็วที่สุดนั้น",
+  "admin.automation.builder.trigger.leadTimeHint": "แต่ละเวิร์กโฟลว์ใช้เวลาเตือนล่วงหน้าที่กำหนดไว้สำหรับเวิร์กโฟลว์นั้น",
   "admin.automation.builder.trigger.statusFilter": "ตัวกรองหมวดสถานะ",
   "admin.automation.builder.trigger.anyStatusChange": "การเปลี่ยนสถานะใดก็ได้",
   "admin.automation.builder.trigger.statusFilterHint": "ทำงานเฉพาะเมื่อคำร้องเข้าสู่หมวดสถานะนี้ เฉพาะคำร้องที่มีการสนทนาเชื่อมโยงอยู่",

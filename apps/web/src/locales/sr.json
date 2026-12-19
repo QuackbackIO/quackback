@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "После",
   "admin.automation.builder.trigger.leadTime": "Време упозорења",
   "admin.automation.builder.trigger.warn": "Упозори",
-  "admin.automation.builder.trigger.leadTimeHint": "Када је на овом окидачу активно више радних токова, важи најдуже време упозорења, па се сви покрећу заједно у том најранијем тренутку.",
+  "admin.automation.builder.trigger.leadTimeHint": "Сваки радни ток користи своје време упозорења.",
   "admin.automation.builder.trigger.statusFilter": "Филтер категорије статуса",
   "admin.automation.builder.trigger.anyStatusChange": "Свака промена статуса",
   "admin.automation.builder.trigger.statusFilterHint": "Активира се само када тикет пређе у ову категорију статуса, и то само за тикет са повезаним разговором.",

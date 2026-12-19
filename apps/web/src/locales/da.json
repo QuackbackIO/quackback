@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Efter",
   "admin.automation.builder.trigger.leadTime": "Varsel",
   "admin.automation.builder.trigger.warn": "Advar",
-  "admin.automation.builder.trigger.leadTimeHint": "Med flere live workflows på denne udløser gælder det længste varsel, så de alle udløses samtidig på det tidligste tidspunkt.",
+  "admin.automation.builder.trigger.leadTimeHint": "Hvert workflow bruger sit eget varsel.",
   "admin.automation.builder.trigger.statusFilter": "Filter for statuskategori",
   "admin.automation.builder.trigger.anyStatusChange": "Enhver statusændring",
   "admin.automation.builder.trigger.statusFilterHint": "Udløses kun, når sagen går ind i denne statuskategori, og kun for en sag med en tilknyttet samtale.",

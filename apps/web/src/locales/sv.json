@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Efter",
   "admin.automation.builder.trigger.leadTime": "Förvarning",
   "admin.automation.builder.trigger.warn": "Varna",
-  "admin.automation.builder.trigger.leadTimeHint": "Med flera aktiva arbetsflöden på den här utlösaren gäller den längsta förvarningen, så att alla utlöses samtidigt vid den tidigaste tidpunkten.",
+  "admin.automation.builder.trigger.leadTimeHint": "Varje arbetsflöde använder sin egen förvarningstid.",
   "admin.automation.builder.trigger.statusFilter": "Filter för statuskategori",
   "admin.automation.builder.trigger.anyStatusChange": "Alla statusändringar",
   "admin.automation.builder.trigger.statusFilterHint": "Utlöses bara när ärendet går in i den här statuskategorin. Utlöses bara för ett ärende som har en länkad konversation.",

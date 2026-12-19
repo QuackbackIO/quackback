@@ -5239,7 +5239,7 @@
   "admin.automation.builder.trigger.after": "Хэрэв",
   "admin.automation.builder.trigger.leadTime": "Урьдчилах хугацаа",
   "admin.automation.builder.trigger.warn": "Хугацаа дуусахаас",
-  "admin.automation.builder.trigger.leadTimeHint": "Энэ өдөөгч дээр хэд хэдэн идэвхтэй ажлын урсгал байвал хамгийн урт урьдчилах хугацаа хүчинтэй бөгөөд бүгд тэр хамгийн эрт мөчид хамт ажиллана.",
+  "admin.automation.builder.trigger.leadTimeHint": "Ажлын урсгал бүр өөрийн урьдчилан анхааруулах хугацааг ашиглана.",
   "admin.automation.builder.trigger.statusFilter": "Төлөвийн ангиллын шүүлтүүр",
   "admin.automation.builder.trigger.anyStatusChange": "Төлөвийн аливаа өөрчлөлт",
   "admin.automation.builder.trigger.statusFilterHint": "Тикет энэ төлөвийн ангилалд орох үед л ажиллана. Зөвхөн харилцан ярианд холбоотой тикетэд ажиллана.",

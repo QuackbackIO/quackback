@@ -5322,7 +5322,7 @@
   "admin.automation.builder.trigger.after": "Après",
   "admin.automation.builder.trigger.leadTime": "Délai d'alerte",
   "admin.automation.builder.trigger.warn": "Alerter",
-  "admin.automation.builder.trigger.leadTimeHint": "Avec plusieurs workflows actifs sur ce déclencheur, le délai d'alerte le plus long l'emporte : ils se déclenchent tous ensemble à ce moment le plus précoce.",
+  "admin.automation.builder.trigger.leadTimeHint": "Chaque workflow utilise son propre délai d'alerte.",
   "admin.automation.builder.trigger.statusFilter": "Filtre de catégorie de statut",
   "admin.automation.builder.trigger.anyStatusChange": "Tout changement de statut",
   "admin.automation.builder.trigger.statusFilterHint": "Se déclenche seulement quand le ticket entre dans cette catégorie de statut. Seulement pour un ticket lié à une conversation.",
