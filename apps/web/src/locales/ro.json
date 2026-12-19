@@ -4891,6 +4891,7 @@
   "admin.automation.runs.event.blockSkipped": "Evaluarea nu a fost cerută",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "Oprită (eroare după efecte secundare)",
   "admin.automation.runs.event.actionFailed": "Acțiune eșuată: {action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · Rezultat necunoscut",
   "admin.automation.runs.openConversation": "Deschideți conversația",
   "admin.automation.runs.runHistory": "Istoricul rulărilor",
   "admin.automation.runs.loading": "Se încarcă…",

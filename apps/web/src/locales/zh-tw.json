@@ -4974,6 +4974,7 @@
   "admin.automation.runs.event.blockSkipped": "未請求評分",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "已停止（副作用後出錯）",
   "admin.automation.runs.event.actionFailed": "動作失敗：{action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · 結果未知",
   "admin.automation.runs.openConversation": "開啟對話",
   "admin.automation.runs.runHistory": "執行紀錄",
   "admin.automation.runs.loading": "載入中…",

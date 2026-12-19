@@ -988,7 +988,7 @@ jobs:
       # the normal support suite switches off synchronous commits for speed.
       - name: Exercise workflow recovery across app restarts
         working-directory: apps/web
-        run: bun run test:e2e:workflows --global-timeout=300000
+        run: bun run test:e2e:workflows --global-timeout=600000
       - name: Run support @isolated
         working-directory: apps/web
         env:

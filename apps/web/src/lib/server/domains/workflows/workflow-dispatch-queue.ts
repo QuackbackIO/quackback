@@ -47,6 +47,7 @@ import type { EventData } from '@/lib/server/events/types'
 import { routeUnassignedEmail } from '../conversation/conversation.service'
 import { dispatchWorkflowsForEvent } from './event-trigger'
 import { DispatchProgress } from './workflow-dispatch-progress'
+import { recoverJobRun } from './workflow-recovery'
 
 const log = logger.child({ component: 'workflow-dispatch-queue' })
 
@@ -81,6 +82,11 @@ export async function runWorkflowDispatch(job: ClaimedJob): Promise<void> {
     return
   }
   const progress = new DispatchProgress(job)
+  const { runs = [], wait } = progress.previous
+  if (runs.length || (wait && wait !== 'handled')) {
+    if (wait && wait !== 'handled') await recoverJobRun(job, wait, event)
+    for (const runId of runs) await recoverJobRun(job, runId, event)
+  }
   await dispatchWorkflowsForEvent(event, progress)
   await progress.finish()
   if (event.type === 'conversation.created' && event.data.routeAfterWorkflows) {

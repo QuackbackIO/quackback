@@ -4891,6 +4891,7 @@
   "admin.automation.runs.event.blockSkipped": "Penilaian tidak diminta",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "Dihentikan (kesalahan setelah efek samping)",
   "admin.automation.runs.event.actionFailed": "Tindakan gagal: {action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · Hasil belum diketahui",
   "admin.automation.runs.openConversation": "Buka percakapan",
   "admin.automation.runs.runHistory": "Riwayat eksekusi",
   "admin.automation.runs.loading": "Memuat…",

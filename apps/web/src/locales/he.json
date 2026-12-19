@@ -4888,6 +4888,7 @@
   "admin.automation.runs.event.blockSkipped": "לא התבקש דירוג",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "נעצרה (שגיאה אחרי השפעות לוואי)",
   "admin.automation.runs.event.actionFailed": "הפעולה נכשלה: {action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · התוצאה אינה ידועה",
   "admin.automation.runs.openConversation": "פתיחת השיחה",
   "admin.automation.runs.runHistory": "היסטוריית הרצות",
   "admin.automation.runs.loading": "טוען…",

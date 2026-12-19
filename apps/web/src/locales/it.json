@@ -4891,6 +4891,7 @@
   "admin.automation.runs.event.blockSkipped": "Valutazione non richiesta",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "Interrotta (errore dopo effetti collaterali)",
   "admin.automation.runs.event.actionFailed": "Azione non riuscita: {action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · Esito sconosciuto",
   "admin.automation.runs.openConversation": "Apri conversazione",
   "admin.automation.runs.runHistory": "Cronologia esecuzioni",
   "admin.automation.runs.loading": "Caricamento…",

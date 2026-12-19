@@ -45,7 +45,8 @@ import { componentReadFilter } from '@/lib/server/policy/status'
 import { deriveImpact } from '@/lib/server/domains/status/status.calc'
 import { listLiveWorkflowsForTrigger } from './workflow.service'
 import { logRunEvent } from './workflow-run-events'
-import { currentRun, holdsRunClaim, settleRunning } from './workflow.engine'
+import { currentRun, settleRunning } from './workflow.engine'
+import { beginAction, checkpoint, finishAction, startCheckpoint } from './workflow-checkpoint'
 import { applyStatusAction, isStatusRunAction } from './status-action.executor'
 import { statusTriggerFilterSchema, type StatusTriggerFilter } from './workflow.schemas'
 import type { WorkflowAction } from './action.executor'
@@ -181,17 +182,29 @@ export async function runStatusWorkflow(
         subjectPrincipalId: null,
         state: 'running',
         customerFacing: false,
+        cursor: startCheckpoint(progress?.jobId),
         graph: workflow.graph,
       })
       .returning()
-    await progress?.recordStart(tx, workflow)
+    await progress?.recordStart(tx, workflow, inserted.id)
     await logRunEvent(inserted.id, workflow.id, null, 'started', tx)
     return inserted
   })
 
+  return continueStatusRun(run, workflow, trigger, facts, steps)
+}
+
+export async function continueStatusRun(
+  run: WorkflowRun,
+  workflow: Workflow,
+  trigger: StatusTrigger,
+  facts: StatusFacts,
+  steps = statusSteps(run.graph)
+) {
   await runWithAuditAttribution(workflowAttribution(workflow), async () => {
-    for (const step of steps) {
-      if (!(await holdsRunClaim(run))) return
+    for (let index = checkpoint(run)?.next ?? 0; index < steps.length; index++) {
+      const step = steps[index]!
+      if (!(await beginAction(run, step.action))) return
       try {
         if (!isStatusRunAction(step.action)) {
           throw new Error(`${step.action.type} needs a conversation`)
@@ -210,6 +223,7 @@ export async function runStatusWorkflow(
         )
         await logRunEvent(run.id, workflow.id, null, `action_failed:${step.action.type}`)
       }
+      if (!(await finishAction(run, index))) return
     }
   })
 

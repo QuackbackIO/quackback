@@ -24,6 +24,7 @@ import type { WorkflowRun, WorkflowBlockKind } from '@/lib/server/db'
 // engine imports back into this module, so the two form a cycle — safe because
 // neither touches the other at module top level, only inside a function.
 import { resumeWorkflowRun } from './workflow.engine'
+import { recoverJobRun } from './workflow-recovery'
 
 const log = logger.child({ component: 'workflow-wait-queue' })
 
@@ -193,7 +194,12 @@ export async function runWorkflowWait(job: ClaimedJob): Promise<void> {
     log.error({ jobId: job.jobId }, 'workflow-wait job carried no run id')
     return
   }
-  await resumeWorkflowRun(runId as Parameters<typeof resumeWorkflowRun>[0], {
+  const id = runId as WorkflowRun['id']
+  if (job.attempts > 1) {
+    if (await recoverJobRun(job, id)) return
+  }
+  await resumeWorkflowRun(id, {
+    timerJob: job,
     // A pre-sequence job can only belong to a pre-sequence cursor.
     expectedWaitSeq: waitSeq ?? null,
   })

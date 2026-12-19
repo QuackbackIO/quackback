@@ -118,7 +118,19 @@ export async function sweepStaleRunningRuns(now: Date): Promise<number> {
   const candidates = await db
     .select()
     .from(workflowRuns)
-    .where(and(eq(workflowRuns.state, 'running'), lt(workflowRuns.startedAt, threshold)))
+    .where(
+      and(
+        eq(workflowRuns.state, 'running'),
+        lt(workflowRuns.startedAt, threshold),
+        // After an outage the sweep may run before the lease reaper. Only
+        // terminal or missing jobs have abandoned their recoverable action.
+        sql`NOT EXISTS (
+        SELECT 1 FROM job_queue j
+        WHERE j.id = (${workflowRuns.cursor} #>> '{checkpoint,jobId}')::bigint
+          AND j.status IN ('pending', 'running')
+      )`
+      )
+    )
     .orderBy(asc(workflowRuns.startedAt))
     .limit(SWEEP_BATCH_SIZE)
 

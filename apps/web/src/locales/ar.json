@@ -4974,6 +4974,7 @@
   "admin.automation.runs.event.blockSkipped": "لم يُطلب التقييم",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "توقف (خطأ بعد آثار جانبية)",
   "admin.automation.runs.event.actionFailed": "فشل الإجراء: {action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · النتيجة غير معروفة",
   "admin.automation.runs.openConversation": "فتح المحادثة",
   "admin.automation.runs.runHistory": "سجل التشغيلات",
   "admin.automation.runs.loading": "جارٍ التحميل…",

@@ -4888,6 +4888,7 @@
   "admin.automation.runs.event.blockSkipped": "रेटिंग नहीं मांगी गई",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "रुक गया (साइड इफ़ेक्ट के बाद त्रुटि)",
   "admin.automation.runs.event.actionFailed": "कार्रवाई विफल: {action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · परिणाम अज्ञात है",
   "admin.automation.runs.openConversation": "बातचीत खोलें",
   "admin.automation.runs.runHistory": "रन का इतिहास",
   "admin.automation.runs.loading": "लोड हो रहा है…",

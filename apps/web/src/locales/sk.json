@@ -4891,6 +4891,7 @@
   "admin.automation.runs.event.blockSkipped": "Hodnotenie sa nevyžiadalo",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "Zastavené (chyba po vedľajších účinkoch)",
   "admin.automation.runs.event.actionFailed": "Akcia zlyhala: {action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · Výsledok nie je známy",
   "admin.automation.runs.openConversation": "Otvoriť konverzáciu",
   "admin.automation.runs.runHistory": "História spustení",
   "admin.automation.runs.loading": "Načítava sa…",

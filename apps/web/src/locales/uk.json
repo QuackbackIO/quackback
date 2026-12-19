@@ -4974,6 +4974,7 @@
   "admin.automation.runs.event.blockSkipped": "Оцінку не запитано",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "Зупинено (помилка після побічних ефектів)",
   "admin.automation.runs.event.actionFailed": "Дія не вдалася: {action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · Результат невідомий",
   "admin.automation.runs.openConversation": "Відкрити розмову",
   "admin.automation.runs.runHistory": "Історія запусків",
   "admin.automation.runs.loading": "Завантаження…",

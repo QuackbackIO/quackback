@@ -4974,6 +4974,7 @@
   "admin.automation.runs.event.blockSkipped": "Оценку не запросили",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "Остановлен (ошибка после побочных эффектов)",
   "admin.automation.runs.event.actionFailed": "Действие не выполнено: {action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · Результат неизвестен",
   "admin.automation.runs.openConversation": "Открыть диалог",
   "admin.automation.runs.runHistory": "История запусков",
   "admin.automation.runs.loading": "Загрузка…",

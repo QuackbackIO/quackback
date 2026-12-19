@@ -4888,6 +4888,7 @@
   "admin.automation.runs.event.blockSkipped": "평가 요청 안 함",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "중지됨 (부수 효과 발생 후 오류)",
   "admin.automation.runs.event.actionFailed": "작업 실패: {action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · 결과 알 수 없음",
   "admin.automation.runs.openConversation": "대화 열기",
   "admin.automation.runs.runHistory": "실행 기록",
   "admin.automation.runs.loading": "불러오는 중…",

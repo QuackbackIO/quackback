@@ -40,6 +40,9 @@ vi.mock('@/lib/server/workspaces/workspace-context', () => ({
   getCurrentWorkspace: () => null,
 }))
 
+const { recoverJobRun } = vi.hoisted(() => ({ recoverJobRun: vi.fn() }))
+vi.mock('../workflow-recovery', () => ({ recoverJobRun }))
+
 const dispatched: EventData[] = []
 const routed: string[] = []
 vi.mock('../../conversation/conversation.service', () => ({
@@ -191,6 +194,23 @@ describe('runWorkflowDispatch', () => {
       expect(dispatched).toEqual([event])
       expect(routed).toEqual(deferred ? [event.data.conversation.id] : [])
     }
+  })
+
+  it('recovers a prior wait and each unfinished run before dispatching the original event', async () => {
+    dispatched.length = 0
+    const event = makeEvent(`${RUN}-recover`)
+    const progress = { wait: 'reply', runs: ['welcome', 'route'] }
+    const job = { ...bareJob(), attempts: 2, payload: { event, progress } }
+    recoverJobRun.mockImplementation(async () => {
+      expect(dispatched).toEqual([])
+    })
+    await runWorkflowDispatch(job)
+    expect(recoverJobRun.mock.calls).toEqual([
+      [job, 'reply', event],
+      [job, 'welcome', event],
+      [job, 'route', event],
+    ])
+    expect(dispatched).toEqual([event])
   })
 
   it('dispatches the event the row carried', async () => {

@@ -4891,6 +4891,7 @@
   "admin.automation.runs.event.blockSkipped": "Ocena ni bila zahtevana",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "Ustavljeno (napaka po stranskih učinkih)",
   "admin.automation.runs.event.actionFailed": "Dejanje ni uspelo: {action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · Izid ni znan",
   "admin.automation.runs.openConversation": "Odpri pogovor",
   "admin.automation.runs.runHistory": "Zgodovina zagonov",
   "admin.automation.runs.loading": "Nalaganje …",

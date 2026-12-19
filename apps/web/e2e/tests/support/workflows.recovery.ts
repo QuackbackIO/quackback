@@ -585,15 +585,9 @@ for (const loss of ['missing', 'failed', 'succeeded'] as const) {
   })
 }
 
-/** Recover a worker killed after claiming a timer and starting an effect.
- * Advance only this job's lease and this run's stale deadline. */
-async function recoverStalledTimer(
-  request: APIRequestContext,
-  conversation: string,
-  workflowId: string,
-  runId: string,
-  dedupeKey: string
-) {
+// Redeliver the same timer after the worker died between actions. An
+// already committed message must survive both the retry and a later sweep.
+async function recoverStalledTimer(request: APIRequestContext, dedupeKey: string) {
   const sql = supportDb()
   const expired = await sql`UPDATE job_queue SET locked_until = now() - interval '1 minute'
     WHERE queue = 'workflow-wait' AND dedupe_key = ${dedupeKey} AND status = 'running' RETURNING job_id`
@@ -601,20 +595,9 @@ async function recoverStalledTimer(
   await app.start(request)
   expect((await waitForJob(expired[0].job_id)).attempts).toBe(2)
   await runSweep(request, 'workflow-sweep')
-  expect(await runsFor(conversation, workflowId)).toMatchObject([{ id: runId, state: 'running' }])
-
-  await sql`UPDATE workflow_runs SET started_at = now() - interval '3 hours',
-    cursor = cursor || jsonb_build_object('resumedAt', now() - interval '20 minutes',
-                                        'waitStartedAt',now() - interval '3 hours')
-    WHERE id = ${runId}`
-  await runSweep(request, 'workflow-sweep')
-  expect(await runsFor(conversation, workflowId)).toMatchObject([
-    { id: runId, state: 'interrupted' },
-  ])
-  expect(await runEventKinds(runId)).toContain('swept_stale')
 }
 
-test('a crash between actions releases the stale run without replaying the visible reply', async ({
+test('a crash between actions finishes the remaining steps without replaying the visible reply', async ({
   page,
   marker,
   request,
@@ -648,8 +631,12 @@ test('a crash between actions releases the stale run without replaying the visib
           .toEqual([marker, 'Received'])
         await app.crash()
       })
-      await recoverStalledTimer(request, conversation, id, run.id, job.dedupe_key)
-      expect(await transcript(conversation)).toEqual([marker, 'Received'])
+      await recoverStalledTimer(request, job.dedupe_key)
+      await expectCompletedOnce(conversation, id, run.id)
+      expect(await transcript(conversation)).toEqual([marker, 'Received', 'Tagged'])
+      const applied = await sql`SELECT conversation_id FROM conversation_tag_assignments
+        WHERE conversation_id = ${toUuid(conversation as `conversation_${string}`)} AND conversation_tag_id = ${tag.id}`
+      expect(applied).toHaveLength(1)
     })
   } finally {
     await sql`DELETE FROM conversation_tags WHERE id = ${tag.id}`
@@ -697,7 +684,9 @@ test('a crash while waiting for a webhook response leaves the booking unconfirme
       await app.crash()
       expect(delivery.status).toBeNull()
       await sink.respondWith(marker, null)
-      await recoverStalledTimer(request, conversation, id, run.id, job.dedupe_key)
+      await recoverStalledTimer(request, job.dedupe_key)
+      expect(await runsFor(conversation, id)).toMatchObject([{ id: run.id, state: 'interrupted' }])
+      expect(await runEventKinds(run.id)).toContain('action_outcome_unknown:send_webhook')
       expect(await sink.deliveries(marker)).toHaveLength(1)
       expect(await transcript(conversation)).toEqual([marker])
     })
