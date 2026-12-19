@@ -8,10 +8,11 @@
  * `primeJobHandlers()` loads it outside any workspace scope — see
  * sla-breach-sweep-queue.ts for why that matters.
  */
+import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { sweepWorkflowRuns } from './workflow-sweep'
 
-export async function runWorkflowSweep(): Promise<void> {
-  await sweepWorkflowRuns()
+export async function runWorkflowSweep(job: ClaimedJob): Promise<void> {
+  await sweepWorkflowRuns(new Date(), job)
 }
 
 /** One pass with an explicit clock (see runSlaBreachSweepAt). */
