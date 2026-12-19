@@ -217,7 +217,8 @@ export async function runWorkflowWait(job: ClaimedJob): Promise<void> {
   if (job.attempts > 1) {
     if (await recoverJobRun(job, id)) return
   }
-  // A rating wait whose score arrived during its save carries the score.
+  // A rating saved before the queues were split can still be pending
+  // on workflow-wait. Read the saved score for either queue.
   const [parked] = await db
     .select({ cursor: workflowRuns.cursor })
     .from(workflowRuns)
