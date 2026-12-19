@@ -4894,6 +4894,7 @@
   "admin.automation.runs.event.actionFailed": "Akce selhala: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Výsledek není znám",
   "admin.automation.runs.event.assignmentPriority": "Přiřazení přeskočeno · {workflow} má přednost",
+  "admin.automation.runs.event.assignmentClosed": "Přiřazení přeskočeno · Konverzace byla uzavřena",
   "admin.automation.runs.event.assignmentKept": "Aktuální přiřazení zachováno",
   "admin.automation.runs.openConversation": "Otevřít konverzaci",
   "admin.automation.runs.runHistory": "Historie běhů",

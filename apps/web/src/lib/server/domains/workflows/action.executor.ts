@@ -191,7 +191,7 @@ export interface BlockTranslationTarget {
  *  its posted message. */
 export interface WorkflowContext {
   /** A background rule may only write fields that still match its snapshot. */
-  assignment?: { expected: Owners; keepAgent: boolean }
+  assignment?: { expected: Owners; keepAgent: boolean; unlessClosed?: boolean }
   /** A newly arrived email must never displace a teammate's later triage. */
   initialTeamAssignment?: boolean
   /** After a wait, the route still applies past an agent, but not past a team. */
@@ -337,6 +337,7 @@ export type StatusWorkflowAction =
 
 export interface ActionResult {
   assigned?: Partial<Owners>
+  assignmentSkipped?: 'closed'
   /** A short label of what happened, or null for a deferred no-op. */
   label: string | null
   /** Set only by `send_block`: the id of the message it posted, so the engine
@@ -637,10 +638,16 @@ export async function applyAction(
         actor,
         attribution,
         ctx.assignment
-          ? { ...writeOpts, expectedAgentId: ctx.assignment.expected.agent }
+          ? {
+              ...writeOpts,
+              expectedAgentId: ctx.assignment.expected.agent,
+              unlessClosed: ctx.assignment.unlessClosed,
+            }
           : writeOpts
       )
       if (!ctx.assignment) return label('assigned')
+      if (ctx.assignment.unlessClosed && updated.status === 'closed')
+        return { label: null, assignmentSkipped: 'closed' }
       return updated.assignedAgentPrincipalId === action.principalId
         ? { label: 'assigned', assigned: { agent: action.principalId } }
         : label(null)
@@ -661,6 +668,7 @@ export async function applyAction(
                 expectedTeamId: ctx.assignment.expected.team,
                 expectedAgentId: ctx.assignment.expected.agent,
                 keepAgent: ctx.assignment.keepAgent,
+                unlessClosed: ctx.assignment.unlessClosed,
                 onDistributed: (id: PrincipalId) => {
                   assigned.agent = id
                 },
@@ -668,6 +676,8 @@ export async function applyAction(
             : {}),
         }
       )
+      if (ctx.assignment?.unlessClosed && updated.status === 'closed')
+        return { label: null, assignmentSkipped: 'closed' }
       // A first assignment that found the conversation already owned changed
       // nothing, and must not say it did.
       if (updated.assignedTeamId !== action.teamId) return label(null)

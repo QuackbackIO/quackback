@@ -4894,6 +4894,7 @@
   "admin.automation.runs.event.actionFailed": "Eylem başarısız oldu: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Sonuç bilinmiyor",
   "admin.automation.runs.event.assignmentPriority": "Atama atlandı · {workflow} öncelik aldı",
+  "admin.automation.runs.event.assignmentClosed": "Atama atlandı · Konuşma kapatıldı",
   "admin.automation.runs.event.assignmentKept": "Mevcut atama korundu",
   "admin.automation.runs.openConversation": "Konuşmayı aç",
   "admin.automation.runs.runHistory": "Çalıştırma geçmişi",

@@ -76,6 +76,8 @@ export interface WaitCursor {
   autoTranslate?: boolean
   /** The opening message can reach dispatch after this run has already parked. */
   fromConversationCreated?: boolean
+  /** An automated AI handoff must not assign a chat after it closes. */
+  fromAssistantHandoff?: boolean
   onActionFailure?: 'continue'
   /** Original message comparisons. Old waits have no saved answers. */
   messageFacts?: boolean[]

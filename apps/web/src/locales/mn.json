@@ -4894,6 +4894,7 @@
   "admin.automation.runs.event.actionFailed": "Үйлдэл амжилтгүй: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Үр дүн тодорхойгүй",
   "admin.automation.runs.event.assignmentPriority": "Хуваарилалтыг алгаслаа · {workflow} давуу эрхтэй байсан",
+  "admin.automation.runs.event.assignmentClosed": "Хуваарилалтыг алгаслаа · Харилцан яриаг хаасан",
   "admin.automation.runs.event.assignmentKept": "Одоогийн хуваарилалтыг хэвээр үлдээлээ",
   "admin.automation.runs.openConversation": "Харилцан яриаг нээх",
   "admin.automation.runs.runHistory": "Ажиллалтын түүх",

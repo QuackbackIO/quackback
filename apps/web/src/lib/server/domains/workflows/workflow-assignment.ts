@@ -84,7 +84,7 @@ export async function finishAssignment(
   order: AssignmentOrder | undefined,
   prior: Owners,
   result: Partial<Owners> | undefined,
-  winner?: WorkflowId
+  skipReason: 'newer' | 'closed' | `priority:${WorkflowId}` = 'newer'
 ) {
   const owners = result && { ...prior, ...result }
   const winners = { ...order?.winners }
@@ -95,12 +95,11 @@ export async function finishAssignment(
     if (result) {
       await order?.progress?.recordWinners(tx, winners)
     } else {
-      const why = winner ? `priority:${winner}` : 'newer'
       await logRunEvent(
         run.id,
         run.workflowId,
         run.subjectPrincipalId,
-        `assignment_skipped:${why}`,
+        `assignment_skipped:${skipReason}`,
         tx
       )
     }

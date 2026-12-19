@@ -4894,6 +4894,7 @@
   "admin.automation.runs.event.actionFailed": "Amal bajarilmadi: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Natija noma’lum",
   "admin.automation.runs.event.assignmentPriority": "Biriktirish oʻtkazib yuborildi · {workflow} ustuvor boʻldi",
+  "admin.automation.runs.event.assignmentClosed": "Biriktirish oʻtkazib yuborildi · Suhbat yopildi",
   "admin.automation.runs.event.assignmentKept": "Joriy biriktirish saqlandi",
   "admin.automation.runs.openConversation": "Suhbatni ochish",
   "admin.automation.runs.runHistory": "Ishga tushirishlar tarixi",

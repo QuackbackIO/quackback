@@ -4894,6 +4894,7 @@
   "admin.automation.runs.event.actionFailed": "Handlingen mislyktes: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Ukjent resultat",
   "admin.automation.runs.event.assignmentPriority": "Tildeling hoppet over · {workflow} ble prioritert",
+  "admin.automation.runs.event.assignmentClosed": "Tildeling hoppet over · Samtalen er lukket",
   "admin.automation.runs.event.assignmentKept": "Gjeldende tildeling beholdt",
   "admin.automation.runs.openConversation": "Åpne samtalen",
   "admin.automation.runs.runHistory": "Kjøringslogg",

@@ -309,6 +309,7 @@ export async function runWorkflow(
               : {}),
             ...startCheckpoint(opts.progress?.jobId, plan),
             ...(opts.fromConversationCreated ? { fromConversationCreated: true } : {}),
+            ...(opts.fromAssistantHandoff ? { fromAssistantHandoff: true } : {}),
           },
           // Pin the run to the graph as it exists right now. A resume later
           // walks this snapshot, not whatever the workflow has become by then
@@ -581,7 +582,16 @@ async function runPlanAndSettle(
       if (field && owners) {
         const winner = effects.order?.winners[field]
         if (winner && winner !== workflow.id) {
-          if (!(await finishAssignment(run, index, effects.order, owners, undefined, winner)))
+          if (
+            !(await finishAssignment(
+              run,
+              index,
+              effects.order,
+              owners,
+              undefined,
+              `priority:${winner}`
+            ))
+          )
             return currentRun(run.id)
           if (effects.assignment?.last === index) effects.assignment.release()
           continue
@@ -622,6 +632,7 @@ async function runPlanAndSettle(
             ? {
                 assignment: {
                   expected: owners,
+                  ...(prior.fromAssistantHandoff ? { unlessClosed: true } : {}),
                   keepAgent: !!agentWinner && agentWinner !== workflow.id,
                 },
               }
@@ -657,7 +668,16 @@ async function runPlanAndSettle(
             : undefined,
         })
         if (owners) {
-          if (!(await finishAssignment(run, index, effects.order, owners, result.assigned)))
+          if (
+            !(await finishAssignment(
+              run,
+              index,
+              effects.order,
+              owners,
+              result.assigned,
+              result.assignmentSkipped
+            ))
+          )
             return currentRun(run.id)
           if (effects.assignment?.last === index) effects.assignment.release()
           continue

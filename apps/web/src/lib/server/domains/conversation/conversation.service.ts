@@ -11,6 +11,7 @@
 import {
   db,
   eq,
+  ne,
   and,
   isNull,
   isNotNull,
@@ -1984,12 +1985,13 @@ export async function assignConversation(
   agentPrincipalId: PrincipalId | null,
   actor: Actor,
   attribution?: SystemNoticeAttribution,
-  opts?: SystemCascadeOptions & { expectedAgentId?: PrincipalId | null }
+  opts?: SystemCascadeOptions & { expectedAgentId?: PrincipalId | null; unlessClosed?: boolean }
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
   const existing = await loadConversationForWrite(conversationId, actor, opts)
 
+  if (opts?.unlessClosed && existing.status === 'closed') return existing
   if (
     opts?.expectedAgentId !== undefined &&
     opts.expectedAgentId !== existing.assignedAgentPrincipalId
@@ -2022,7 +2024,13 @@ export async function assignConversation(
       ...(wake ? { status: 'open' as const, snoozedUntil: null } : {}),
       updatedAt: new Date(),
     })
-    .where(and(eq(conversations.id, conversationId), agentStillMatches(opts?.expectedAgentId)))
+    .where(
+      and(
+        eq(conversations.id, conversationId),
+        agentStillMatches(opts?.expectedAgentId),
+        opts?.unlessClosed ? ne(conversations.status, 'closed') : undefined
+      )
+    )
     .returning()
   if (!updated) return loadConversationForWrite(conversationId, actor, opts)
   const dto = await conversationToDTO(updated, 'agent')
@@ -2060,6 +2068,7 @@ export async function assignTeam(
   opts?: SystemCascadeOptions & {
     onlyIfUnassigned?: boolean
     onlyIfNoTeam?: boolean
+    unlessClosed?: boolean
     expectedTeamId?: TeamId | null
     expectedAgentId?: PrincipalId | null
     keepAgent?: boolean
@@ -2069,6 +2078,7 @@ export async function assignTeam(
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
   const existing = await loadConversationForWrite(conversationId, actor, opts)
+  if (opts?.unlessClosed && existing.status === 'closed') return existing
   // Re-selecting the current team (or clearing an already-clear one) is a
   // no-op — it does not re-distribute to a member or repeat the system message.
   if (
@@ -2121,6 +2131,7 @@ export async function assignTeam(
             ? isNull(conversations.assignedTeamId)
             : eq(conversations.assignedTeamId, expected),
         distributedAgentId ? agentStillMatches(opts?.expectedAgentId) : undefined,
+        opts?.unlessClosed ? ne(conversations.status, 'closed') : undefined,
         opts?.onlyIfUnassigned
           ? and(
               isNull(conversations.assignedAgentPrincipalId),

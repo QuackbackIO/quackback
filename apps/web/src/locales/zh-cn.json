@@ -4977,6 +4977,7 @@
   "admin.automation.runs.event.actionFailed": "操作失败：{action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · 结果未知",
   "admin.automation.runs.event.assignmentPriority": "已跳过分配 · 优先执行了 {workflow}",
+  "admin.automation.runs.event.assignmentClosed": "已跳过分配 · 对话已关闭",
   "admin.automation.runs.event.assignmentKept": "已保留当前分配",
   "admin.automation.runs.openConversation": "打开对话",
   "admin.automation.runs.runHistory": "运行历史",

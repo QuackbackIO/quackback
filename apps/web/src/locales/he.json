@@ -4891,6 +4891,7 @@
   "admin.automation.runs.event.actionFailed": "הפעולה נכשלה: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · התוצאה אינה ידועה",
   "admin.automation.runs.event.assignmentPriority": "ההקצאה דולגה · ניתנה עדיפות ל־{workflow}",
+  "admin.automation.runs.event.assignmentClosed": "ההקצאה דולגה · השיחה נסגרה",
   "admin.automation.runs.event.assignmentKept": "ההקצאה הנוכחית נשמרה",
   "admin.automation.runs.openConversation": "פתיחת השיחה",
   "admin.automation.runs.runHistory": "היסטוריית הרצות",

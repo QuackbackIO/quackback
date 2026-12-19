@@ -4891,6 +4891,7 @@
   "admin.automation.runs.event.actionFailed": "کارروائی ناکام: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · نتیجہ نامعلوم ہے",
   "admin.automation.runs.event.assignmentPriority": "تفویض چھوڑ دی گئی · {workflow} کو ترجیح ملی",
+  "admin.automation.runs.event.assignmentClosed": "تفویض چھوڑ دی گئی · گفتگو بند ہو گئی",
   "admin.automation.runs.event.assignmentKept": "موجودہ تفویض برقرار رکھی گئی",
   "admin.automation.runs.openConversation": "گفتگو کھولیں",
   "admin.automation.runs.runHistory": "رنز کا تاریخچہ",

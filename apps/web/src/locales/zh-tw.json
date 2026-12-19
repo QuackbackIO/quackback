@@ -4977,6 +4977,7 @@
   "admin.automation.runs.event.actionFailed": "動作失敗：{action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · 結果未知",
   "admin.automation.runs.event.assignmentPriority": "已略過指派 · 優先執行了 {workflow}",
+  "admin.automation.runs.event.assignmentClosed": "已略過指派 · 對話已關閉",
   "admin.automation.runs.event.assignmentKept": "已保留目前的指派",
   "admin.automation.runs.openConversation": "開啟對話",
   "admin.automation.runs.runHistory": "執行紀錄",

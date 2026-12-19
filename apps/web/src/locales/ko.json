@@ -4891,6 +4891,7 @@
   "admin.automation.runs.event.actionFailed": "작업 실패: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · 결과 알 수 없음",
   "admin.automation.runs.event.assignmentPriority": "배정 건너뜀 · {workflow} 우선 적용",
+  "admin.automation.runs.event.assignmentClosed": "배정 건너뜀 · 대화를 종료했어요",
   "admin.automation.runs.event.assignmentKept": "기존 배정 유지",
   "admin.automation.runs.openConversation": "대화 열기",
   "admin.automation.runs.runHistory": "실행 기록",
