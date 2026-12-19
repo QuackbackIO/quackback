@@ -26,6 +26,7 @@ import {
   subscribe,
   unsubscribe,
 } from '../../support/webhooks'
+import { widgetTab } from '../../support/widget-portal'
 import { createSupportApiKey } from '../../utils/db-helpers'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
@@ -172,6 +173,8 @@ for (const [phase, name] of [
             await unlock()
           }
           if (!reject) {
+            // Leave before the retry sends the reply so it stays unread.
+            if (phase === 'event') await page.goto('about:blank')
             // The old implementation could finish the job before writing its event.
             await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
        WHERE job_id=${job.job_id} AND status='running'`
@@ -192,8 +195,15 @@ for (const [phase, name] of [
         const history = await runEventKinds(run.id)
         // Reconnect with the original visitor. Read the stored thread even
         // if the process was killed before publishing its realtime update.
-        await page.reload()
-        await page.getByRole('button', { name: 'Messages', exact: true }).click()
+        if (phase === 'event') {
+          await page.goto('/widget')
+          await expect(page.getByRole('button', { name: /^\d+ unread Messages$/ })).toBeVisible({
+            timeout: 15_000,
+          })
+        } else {
+          await page.reload()
+        }
+        await widgetTab(page, 'Messages').click({ timeout: 15_000 })
         await page.getByText(marker).or(page.getByText(text)).first().click()
         await expect(page.getByText(marker, { exact: true })).toBeVisible()
         const reply = page.getByText(text, { exact: true })
