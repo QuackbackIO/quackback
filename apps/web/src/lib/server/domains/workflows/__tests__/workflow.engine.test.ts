@@ -1684,6 +1684,25 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       expect((await read()).pending([wf])).toEqual([])
     })
 
+    it('releases a manual run without posting a question if wait settings are unavailable', async () => {
+      const conversationId = await seedConversation()
+      const wf = await createWorkflow({
+        name: 'Inbox question',
+        class: 'customer_facing',
+        triggerType: 'conversation.created',
+        graph: buttonsGraph(),
+      })
+      getWorkflowAbandonedAutoCloseSettings.mockRejectedValueOnce(new Error('read failed'))
+      const run = await runWorkflow(wf, ctx(), { conversationId, manual: true })
+      expect(applyAction).not.toHaveBeenCalled()
+      expect(run?.state).toBe('interrupted')
+      const events = await testDb
+        .select({ kind: workflowRunEvents.kind })
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, run!.id))
+      expect(events.map((e) => e.kind).sort()).toEqual(['action_failed:send_block', 'started'])
+    })
+
     it('does not replay a sent question if reading settings fails before the input wait is saved', async () => {
       const conversationId = await seedConversation()
       const graph = buttonsGraph()

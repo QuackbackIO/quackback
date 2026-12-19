@@ -583,7 +583,11 @@ export const runWorkflowManuallyFn = createServerFn({ method: 'POST' })
       return { ok: false, reason: 'nothing_to_do' }
     }
 
-    const run = await runWorkflow(workflow, ctx, { conversationId, subjectPrincipalId: null })
+    const run = await runWorkflow(workflow, ctx, {
+      conversationId,
+      subjectPrincipalId: null,
+      manual: true,
+    })
     if (!run) {
       // Either the walk produced no actions and wasn't waiting (a genuine
       // no-op), or the exclusive lock was lost on the authoritative re-check

@@ -180,6 +180,8 @@ async function prepareBlocks(
 }
 
 export interface RunWorkflowOptions {
+  /** An explicit inbox action has no queue job to retry a failed send. */
+  manual?: boolean
   /** Set by automatic dispatch only. A manual run has no opening event. */
   fromConversationCreated?: boolean
   fromAssistantHandoff?: boolean
@@ -339,7 +341,13 @@ export async function runWorkflow(
     opts.conversationId,
     subjectPrincipalId,
     ctx,
-    { started: false, firstPass: true, assignment: opts.assignment, order: opts.assignment?.order },
+    {
+      started: false,
+      firstPass: true,
+      manual: opts.manual,
+      assignment: opts.assignment,
+      order: opts.assignment?.order,
+    },
     blocks
   )
 }
@@ -356,6 +364,7 @@ type EffectState = {
    * the agent the fallback picked, but keeps a team a teammate chose meanwhile.
    */
   firstPass: boolean
+  manual?: boolean
   assignment?: AssignmentTurn
   order?: AssignmentOrder
 }
@@ -529,7 +538,8 @@ async function runPlanAndSettle(
         action.type === 'send_block' &&
         plan.waitKind === 'input' &&
         action.nodeId === plan.resumeNodeId
-      const prepareWait = interactive && saved ? await prepareResponseWait(run, plan) : null
+      // A queue job can retry a failed lookup before touching its checkpoint.
+      const queuedWait = interactive && saved ? await prepareResponseWait(run, plan) : null
       const field = assignmentField(action)
       const owners = field && readCursor(run).owners
       if (owners && effects.assignment) await effects.assignment.write
@@ -543,11 +553,19 @@ async function runPlanAndSettle(
           continue
         }
       }
-      // Adopt the receipt only after the message transaction has committed.
-      // A rollback must leave the worker on its original claim.
-      const sending = saved && action.type === 'send_block' ? { ...run } : null
+      // A block and its checkpoint can commit before a later failure.
+      let committedSend: WorkflowRun | null = null
       let insertedBlockId: string | null = null
       try {
+        // Manual starts have no retry job. A settings failure must end this
+        // action before it sends a question or leaves the run holding the chat.
+        const prepareWait =
+          queuedWait ??
+          (interactive && effects.manual ? await prepareResponseWait(run, plan) : null)
+        // A prompt and its wait commit together even without a checkpoint.
+        // Adopt any new cursor only after the message transaction commits.
+        const sending = action.type === 'send_block' && (saved || prepareWait) ? { ...run } : null
+        if (sending && !prepareWait) committedSend = sending
         if (
           [
             'send_block',
@@ -640,9 +658,9 @@ async function runPlanAndSettle(
         // The message and its checkpoint committed before the failure, so the
         // old claim no longer matches. The block was sent: carry on from the
         // committed checkpoint rather than leave the run stuck in 'running'.
-        if (sending && !prepareWait && insertedBlockId && (await holdsClaim(sending))) {
+        if (committedSend && insertedBlockId && (await holdsClaim(committedSend))) {
           blockMessageId = insertedBlockId
-          run.cursor = sending.cursor
+          run.cursor = committedSend.cursor
           continue
         }
         return currentRun(run.id)
@@ -735,8 +753,8 @@ async function runPlanAndSettle(
   }
 
   if (plan.status === 'waiting' && (plan.waitKind === 'input' || plan.waitKind === 'assistant')) {
-    // Used for manual runs, an assistant turn or a rating requested
-    // elsewhere. Queued prompts already parked with the visible message.
+    // Assistant turns, ratings requested elsewhere and legacy resumes
+    // can wait without posting a new prompt in this transaction.
     const prepareWait = await prepareResponseWait(run, plan)
     const cursor = prepareWait(blockMessageId, watchesRating)
     const waiting = await parkRun(run, cursor)

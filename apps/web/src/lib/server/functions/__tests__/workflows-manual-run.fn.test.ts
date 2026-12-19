@@ -284,6 +284,7 @@ describe('runWorkflowManuallyFn', () => {
     expect(hoisted.runWorkflow).toHaveBeenCalledWith(expect.any(Object), ctx, {
       conversationId: 'conversation_1',
       subjectPrincipalId: null,
+      manual: true,
     })
   })
 
