@@ -590,6 +590,7 @@ export async function dispatchWorkflowsForEvent(
   const closingRunId = origin && isTypeId(origin, 'workflow_run') ? origin : undefined
   const preserve = {
     ...(openingMessage ? { openingMessage: true } : {}),
+    ...(isVisitorMessage ? { visitorEventId: event.id } : {}),
     ...(closingRunId ? { closingRunId } : {}),
   }
 
@@ -657,7 +658,7 @@ export async function dispatchWorkflowsForEvent(
       progress,
     })
     // A preserved run may still own the exclusive slot. Let dispatch check.
-    if (!openingMessage && !closingRunId) activeCustomerFacingRunHint = false
+    if (!isVisitorMessage && !closingRunId) activeCustomerFacingRunHint = false
   } else if (assistantResume && isClose) {
     await interruptWaitingRuns(trigger.conversationId, {
       ...preserve,
@@ -667,6 +668,7 @@ export async function dispatchWorkflowsForEvent(
     if (isRunStillActive(assistantResume.resumed)) activeCustomerFacingRunHint = true
   } else if (inputResume) {
     await interruptWaitingRuns(trigger.conversationId, {
+      ...preserve,
       excludeRunId: inputResume.runId,
       progress,
     })

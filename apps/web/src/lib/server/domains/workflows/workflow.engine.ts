@@ -18,6 +18,8 @@ import {
   and,
   eq,
   ne,
+  desc,
+  events,
   inArray,
   sql,
   workflowRuns,
@@ -179,6 +181,24 @@ async function prepareBlocks(
   }
 }
 
+// Visitor writes update this conversation before inserting their outbox
+// events. Serialize with that write until the manual run exists. Queue
+// order, client timestamps and the order of message UUIDs can all differ.
+async function manualStartCursor(tx: Transaction, conversationId: ConversationId) {
+  await tx
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .for('no key update')
+  const [last] = await tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.entityType, 'conversation_message'), eq(events.entityId, conversationId)))
+    .orderBy(desc(events.id))
+    .limit(1)
+  return last ? { manualThroughEvent: last.id.toString() } : {}
+}
+
 export interface RunWorkflowOptions {
   /** An explicit inbox action has no queue job to retry a failed send. */
   manual?: boolean
@@ -302,6 +322,7 @@ export async function runWorkflow(
           cursor: {
             ...(autoTranslate ? { autoTranslate: true } : {}),
             ...messageFacts,
+            ...(opts.manual ? await manualStartCursor(tx, opts.conversationId) : {}),
             ...failurePolicy(workflow.triggerSettings),
             ...(owners ? { owners } : {}),
             ...(ctx.conversation.inboundAddress
@@ -1173,6 +1194,7 @@ export async function interruptWaitingRuns(
     excludeWaitKind?: WaitKind
     closingRunId?: WorkflowRun['id']
     openingMessage?: boolean
+    visitorEventId?: string
     progress?: DispatchProgress
   }
 ): Promise<number> {
@@ -1184,6 +1206,17 @@ export async function interruptWaitingRuns(
   if (opts?.closingRunId) filters.push(ne(workflowRuns.id, opts.closingRunId))
   if (opts?.openingMessage) {
     filters.push(sql`${workflowRuns.cursor}->>'fromConversationCreated' IS DISTINCT FROM 'true'`)
+  }
+  if (opts?.visitorEventId) {
+    // Protect only the manual runs that already saw this message. A
+    // missing event or an older cursor keeps the usual interruption rule.
+    filters.push(sql`NOT EXISTS (
+      SELECT 1 FROM ${events}
+      WHERE ${events.eventId} = ${opts.visitorEventId}
+        AND ${events.entityId} = ${conversationId}
+        AND ${events.type} = 'message.created'
+        AND ${events.id} <= (${workflowRuns.cursor}->>'manualThroughEvent')::bigint
+    )`)
   }
   if (opts?.excludeWaitKind) {
     filters.push(
