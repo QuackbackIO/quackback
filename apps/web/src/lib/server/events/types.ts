@@ -479,9 +479,13 @@ export interface ConversationCreatedPayload {
   routeAfterWorkflows?: true
   conversation: EventConversationData
 }
-export interface ConversationStatusChangedPayload {
-  /** Internal origin of a workflow close. Omitted from webhook deliveries. */
+/** Internal close attribution. Omitted from webhook and app deliveries. */
+export interface ConversationStatusOrigin {
   workflowRunId?: string
+  /** Only an executed end_conversation tool can set this. Not a billing outcome. */
+  assistantResolution?: true
+}
+export interface ConversationStatusChangedPayload extends ConversationStatusOrigin {
   conversation: EventConversationRef
   previousStatus: string
   newStatus: string

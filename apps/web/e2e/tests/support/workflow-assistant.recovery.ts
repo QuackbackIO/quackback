@@ -71,7 +71,17 @@ async function expire(runId: string) {
     await tx`INSERT INTO job_queue (job_id,queue,dedupe_key,payload,max_attempts)
       VALUES (${job},'workflow-sweep',${'workflow-sweep:' + job},jsonb_build_object('scheduledFor',now()),3)`
   })
-  return job
+}
+
+// An automatic sweep can claim the wait just before the explicit one.
+// While escalation is blocked, track the job that actually owns the run.
+async function owningSweep(runId: string) {
+  const jobs = await supportDb()`SELECT j.job_id FROM workflow_runs r
+    JOIN job_queue j ON j.id=(r.cursor#>>'{checkpoint,jobId}')::bigint
+    WHERE r.id=${runId} AND r.state='running'
+      AND j.queue='workflow-sweep' AND j.status='running' AND j.attempts=1`
+  expect(jobs).toHaveLength(1)
+  return jobs[0].job_id as string
 }
 
 async function blockMessage(chat: string, runId: string, crash: boolean) {
@@ -82,7 +92,7 @@ async function blockMessage(chat: string, runId: string, crash: boolean) {
     await gate`SET LOCAL idle_in_transaction_session_timeout='60s'`
     const [lock] = await gate`SELECT pg_backend_pid() AS pid FROM conversations
      WHERE id=${toUuid(chat as `conversation_${string}`)} FOR NO KEY UPDATE`
-    const job = await expire(runId)
+    await expire(runId)
     await pollFor(
       'escalation before message commit',
       async () => {
@@ -93,6 +103,7 @@ async function blockMessage(chat: string, runId: string, crash: boolean) {
       },
       { timeoutMs: 20_000 }
     )
+    const job = await owningSweep(runId)
     if (crash) await app.crash()
     return job
   } finally {
@@ -104,9 +115,10 @@ async function blockMessage(chat: string, runId: string, crash: boolean) {
 async function blockWebhook(marker: string, runId: string) {
   await sink.respondWith(marker, 'hold')
   try {
-    const job = await expire(runId)
+    await expire(runId)
     const [delivery] = await sink.waitForDeliveries(marker)
     expect(delivery.status).toBeNull()
+    const job = await owningSweep(runId)
     await app.crash()
     return job
   } finally {

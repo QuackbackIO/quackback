@@ -1070,7 +1070,7 @@ async function executeEndConversation(
   if (row?.status === 'closed') {
     return { closed: true, note: 'Conversation was already closed.' }
   }
-  await setConversationStatus(conversationId, 'closed', ctx.actor)
+  await setConversationStatus(conversationId, 'closed', ctx.actor, { assistantResolution: true })
   // AI attribute classification (AI-ATTRIBUTES-PARITY-SPEC.md Phase 1): one
   // of the "job done" moments. Flag-gated and non-blocking inside the
   // service itself; the extra catch here is defense in depth so a
