@@ -7,6 +7,7 @@
  * scheduleWorkflowResume; workflowWaitJobId stays real so tests can rebuild the
  * job id a scheduled call would have used. Runs inside the fixture rollback.
  */
+import { silenceSkipReason } from '../workflow-silence'
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import { createId, type PrincipalId, type UserId, type ConversationId } from '@quackback/ids'
 
@@ -1311,6 +1312,43 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       )
     })
 
+    it('checks eligibility and the precise original silence before charging a run', async () => {
+      const wf = await seedLiveTimerWorkflow('conversation.customer_unresponsive', {
+        inactivityMinutes: 60,
+      })
+      const id = await seedConversation()
+      const silence = new Date(Date.now() - 61 * 60_000)
+      const check = (sinceAt = silence.toISOString()) =>
+        testDb.transaction((tx) => silenceSkipReason(tx, wf, id, sinceAt))
+      const quiet = { waitingSince: null, lastMessageAt: silence }
+      for (const status of ['closed', 'snoozed'] as const) {
+        await setConversationSilence(id, { ...quiet, status })
+        expect(await check()).toBe('conversation_inactive')
+      }
+      await setConversationSilence(id, quiet)
+      expect(await check('not a date')).toBe('silence_ended')
+      expect(await check(new Date(silence.getTime() - 1).toISOString())).toBe('silence_ended')
+      expect(await check()).toBeNull()
+
+      // An author extended the threshold while an earlier job was queued.
+      const early = new Date(Date.now() - 30 * 60_000)
+      await setConversationSilence(id, { ...quiet, lastMessageAt: early })
+      expect(await check(early.toISOString())).toBe('silence_not_due')
+
+      // A dispatch backlog well past the sweep's look-back must not drop a
+      // close or reminder whose silence is still unbroken.
+      const late = new Date(Date.now() - 6 * 60 * 60_000)
+      await setConversationSilence(id, { ...quiet, lastMessageAt: late })
+      expect(await check(late.toISOString())).toBeNull()
+      const waiting = await seedLiveTimerWorkflow('conversation.teammate_unresponsive', {
+        inactivityMinutes: 60,
+      })
+      await setConversationSilence(id, { waitingSince: late, lastMessageAt: late })
+      expect(
+        await testDb.transaction((tx) => silenceSkipReason(tx, waiting, id, late.toISOString()))
+      ).toBeNull()
+    })
+
     it('does not fire before the threshold is reached', async () => {
       await seedLiveTimerWorkflow('conversation.teammate_unresponsive', { inactivityMinutes: 60 })
       const conversationId = await seedConversation()
@@ -1621,7 +1659,7 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
   describe('sweepWorkflowRuns', () => {
     it('runs every pass without throwing when there is nothing to sweep', async () => {
       getWorkflowWaitJob.mockResolvedValue(undefined)
-      await expect(sweepWorkflowRuns()).resolves.toBeUndefined()
+      await expect(sweepWorkflowRuns()).resolves.toEqual({ queued: 0, deferred: 0, expired: 0 })
     })
   })
 })

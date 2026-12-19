@@ -804,11 +804,14 @@ export async function dispatchConversationCustomerUnresponsive(
   id: string,
   payload: ConversationUnresponsivePayload
 ): Promise<void> {
-  await dispatchEvent({
-    ...timerEventEnvelope(id),
-    type: 'conversation.customer_unresponsive',
-    data: payload,
-  })
+  await dispatchEvent(
+    {
+      ...timerEventEnvelope(id),
+      type: 'conversation.customer_unresponsive',
+      data: payload,
+    },
+    { rethrow: true }
+  )
 }
 
 /** Fire conversation.teammate_unresponsive — mirrors
@@ -817,11 +820,14 @@ export async function dispatchConversationTeammateUnresponsive(
   id: string,
   payload: ConversationUnresponsivePayload
 ): Promise<void> {
-  await dispatchEvent({
-    ...timerEventEnvelope(id),
-    type: 'conversation.teammate_unresponsive',
-    data: payload,
-  })
+  await dispatchEvent(
+    {
+      ...timerEventEnvelope(id),
+      type: 'conversation.teammate_unresponsive',
+      data: payload,
+    },
+    { rethrow: true }
+  )
 }
 
 /**

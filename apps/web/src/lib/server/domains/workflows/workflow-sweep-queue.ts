@@ -15,6 +15,6 @@ export async function runWorkflowSweep(): Promise<void> {
 }
 
 /** One pass with an explicit clock (see runSlaBreachSweepAt). */
-export async function runWorkflowSweepAt(now: Date): Promise<void> {
-  await sweepWorkflowRuns(now)
+export async function runWorkflowSweepAt(now: Date) {
+  return sweepWorkflowRuns(now)
 }

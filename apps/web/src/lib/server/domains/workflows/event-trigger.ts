@@ -586,6 +586,7 @@ export async function dispatchWorkflowsForEvent(
     if (!trigger) return // unreachable: the switch above always maps these two types
     await dispatchWorkflowTrigger(trigger, {
       targetWorkflowId: event.data.workflowId as WorkflowId,
+      silenceSinceAt: event.data.sinceAt ?? '',
       progress,
     })
     return

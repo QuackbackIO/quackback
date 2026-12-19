@@ -108,6 +108,18 @@ export class DispatchProgress {
     this.background.delete(workflow.id)
   }
 
+  /** A targeted timer has exactly one candidate. Make the decision durable
+   * without creating a run or charging a frequency allowance. */
+  async skipTarget(tx: Transaction, workflowId: WorkflowId, reason: string) {
+    await this.record(
+      tx,
+      sql`jsonb_build_object('wait', 'handled', 'remaining', '{}'::jsonb,
+      'skipped', ${JSON.stringify({ workflowId, reason })}::jsonb)`
+    )
+    this.needsReceipt = false
+    this.background.delete(workflowId)
+  }
+
   // A successful batch may have skipped every rule, or a remaining rule
   // may have hit its cap. Preserve those decisions on lost acknowledgement.
   async finish(): Promise<void> {
