@@ -4978,6 +4978,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Uitkomst onbekend",
   "admin.automation.runs.event.assignmentPriority": "Toewijzing overgeslagen · {workflow} had voorrang",
   "admin.automation.runs.event.assignmentClosed": "Toewijzing overgeslagen · Gesprek gesloten",
+  "admin.automation.runs.event.monitorRecovered": "{action} · Overgeslagen · Monitor is hersteld",
   "admin.automation.runs.event.assignmentKept": "Huidige toewijzing behouden",
   "admin.automation.runs.openConversation": "Gesprek openen",
   "admin.automation.runs.runHistory": "Rungeschiedenis",

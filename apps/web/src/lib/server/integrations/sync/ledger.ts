@@ -235,8 +235,11 @@ export async function heartbeatSync(claim: SyncClaim): Promise<boolean> {
 }
 
 /** Persist the ambiguity boundary BEFORE the HTTP request. */
-export async function markSyncDispatched(claim: SyncClaim): Promise<boolean> {
-  const rows = await db
+export async function markSyncDispatched(
+  claim: SyncClaim,
+  executor: SyncTransaction | typeof db = db
+): Promise<boolean> {
+  const rows = await executor
     .update(operations)
     .set({ dispatchedAt: new Date() })
     .where(
@@ -298,6 +301,7 @@ export async function finishSyncOperation(
       outcome = { state: 'uncertain', errorCode: 'outcome_unknown' }
     if (outcome.state === 'cancelled' && current.error_code === 'cancelled_by_user')
       outcome = { state: 'cancelled', errorCode: 'cancelled_by_user' }
+    if (outcome.state === 'superseded') await outcome.onSuperseded?.(tx)
     if (persist && outcome.state === 'succeeded') {
       const persisted = await persist(tx)
       if (persisted) outcome = persisted

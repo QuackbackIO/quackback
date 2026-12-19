@@ -99,7 +99,11 @@ export async function publishCurrentUpdate(
 
 type StatusEffect = {
   updateId?: string | null
-  skipped?: 'incident_changed' | 'already_notified'
+  skipped?:
+    | 'incident_changed'
+    | 'already_notified'
+    | 'monitor_recovered:notify_team'
+    | 'monitor_recovered:post_to_chat'
 }
 
 /** The transaction includes the effect (or its skip reason) and the

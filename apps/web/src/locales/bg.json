@@ -4895,6 +4895,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Неизвестен резултат",
   "admin.automation.runs.event.assignmentPriority": "Пропуснато възлагане · {workflow} е с приоритет",
   "admin.automation.runs.event.assignmentClosed": "Пропуснато възлагане · Разговорът е затворен",
+  "admin.automation.runs.event.monitorRecovered": "{action} · Пропуснато · Мониторът се възстанови",
   "admin.automation.runs.event.assignmentKept": "Текущото възлагане е запазено",
   "admin.automation.runs.openConversation": "Отваряне на разговора",
   "admin.automation.runs.runHistory": "История на изпълненията",

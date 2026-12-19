@@ -4895,6 +4895,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Výsledok nie je známy",
   "admin.automation.runs.event.assignmentPriority": "Priradenie preskočené · {workflow} má prednosť",
   "admin.automation.runs.event.assignmentClosed": "Priradenie preskočené · Konverzácia bola zatvorená",
+  "admin.automation.runs.event.monitorRecovered": "{action} · Preskočené · Monitor sa zotavil",
   "admin.automation.runs.event.assignmentKept": "Aktuálne priradenie sa zachovalo",
   "admin.automation.runs.openConversation": "Otvoriť konverzáciu",
   "admin.automation.runs.runHistory": "História spustení",

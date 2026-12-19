@@ -172,6 +172,26 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
     expect(await bellsFor(teammate)).toHaveLength(1)
   })
 
+  it('checks the confirmation when a new failure reuses the recovered downtime', async () => {
+    const wf = await addStatusWorkflow('status.monitor_down', [
+      { type: 'notify_team', principalIds: [teammate] },
+    ])
+    const first = await goDown(monitor)
+    const oldEvent = await lastEvent('status.monitor_down')
+    await goUp(monitor)
+    const second = await goDown(monitor)
+    expect(second.id).toBe(first.id)
+    expect(second.confirmedAt!.getTime()).toBeGreaterThan(first.confirmedAt!.getTime())
+
+    await dispatchWorkflowsForEvent(oldEvent)
+    const [stale] = await runsOf(wf)
+    expect(await runEventKinds(stale.id)).toContain('status_skipped:monitor_recovered:notify_team')
+    expect(await bellsFor(teammate)).toHaveLength(0)
+
+    await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+    expect(await bellsFor(teammate)).toHaveLength(1)
+  })
+
   it('"Monitor went down" runs with no conversation: it rings the bell and snoozes the incident', async () => {
     const wf = await addStatusWorkflow(
       'status.monitor_down',

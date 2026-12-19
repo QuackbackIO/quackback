@@ -4892,6 +4892,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · परिणाम अज्ञात है",
   "admin.automation.runs.event.assignmentPriority": "असाइनमेंट छोड़ा गया · {workflow} को प्राथमिकता मिली",
   "admin.automation.runs.event.assignmentClosed": "असाइनमेंट छोड़ा गया · बातचीत बंद हो गई",
+  "admin.automation.runs.event.monitorRecovered": "{action} · छोड़ा गया · मॉनिटर ठीक हुआ",
   "admin.automation.runs.event.assignmentKept": "मौजूदा असाइनमेंट बनाए रखा गया",
   "admin.automation.runs.openConversation": "बातचीत खोलें",
   "admin.automation.runs.runHistory": "रन का इतिहास",

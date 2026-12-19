@@ -4978,6 +4978,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Résultat inconnu",
   "admin.automation.runs.event.assignmentPriority": "Attribution ignorée · {workflow} était prioritaire",
   "admin.automation.runs.event.assignmentClosed": "Attribution ignorée · Conversation fermée",
+  "admin.automation.runs.event.monitorRecovered": "{action} · Ignoré · Un moniteur est rétabli",
   "admin.automation.runs.event.assignmentKept": "Attribution actuelle conservée",
   "admin.automation.runs.openConversation": "Ouvrir la conversation",
   "admin.automation.runs.runHistory": "Historique des exécutions",

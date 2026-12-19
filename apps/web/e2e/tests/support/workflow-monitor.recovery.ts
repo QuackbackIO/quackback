@@ -237,3 +237,150 @@ test('monitor alerts distinguish a replay from another failure of the same servi
     await admin.dispose()
   }
 })
+
+test('a delayed monitor alert checks for recovery before announcing a failure', async ({
+  request,
+  playwright,
+  marker,
+  newTeammate,
+}) => {
+  test.setTimeout(150_000)
+  const lead = await newTeammate({ roleKey: 'admin' })
+  const admin = await lead.api(playwright)
+  const sql = supportDb()
+  try {
+    const { integrationId } = await connectIntegration(request, { type: 'slack' })
+    const channelId =
+      'C' +
+      marker
+        .replace(/[^a-z0-9]/gi, '')
+        .toUpperCase()
+        .slice(-18)
+    const m = await createMonitor(admin, marker, { downAlertRecipients: [], upAlertRecipients: [] })
+    const alerts = async () =>
+      await sql`SELECT title FROM in_app_notifications
+      WHERE principal_id=${toUuid(lead.principalId)} AND type='status_monitor_alert'
+       AND metadata->'monitorAlert'->>'componentId'=${m.id}`
+    const deliveries = async () =>
+      (await fakeProvider.requests({ contains: channelId, host: 'slack.com' })).filter(
+        (req) => req.path === '/api/chat.postMessage'
+      )
+    const rule = incidentRule(
+      m.id,
+      [
+        { type: 'notify_team', principalIds: [lead.principalId] },
+        { type: 'post_to_chat', integrationId, channelId },
+      ],
+      'status.monitor_down'
+    )
+    await waitForState(admin, m.id, 'up', 65_000)
+    await withWorkflows([rule], async ([id]) => {
+      const gate = await sql.reserve()
+      let down: Awaited<ReturnType<typeof waitForOpenDowntime>>
+      try {
+        await gate`BEGIN`
+        await gate`SET LOCAL idle_in_transaction_session_timeout='60s'`
+        const [lock] =
+          await gate`SELECT pg_backend_pid() as pid FROM workflows WHERE id=${toUuid(id)} FOR UPDATE`
+        await monitorTarget.script(m.key, { status: 503 })
+        down = await waitForOpenDowntime(m.id)
+        await pollFor(
+          'worker waiting to announce the failure',
+          async () => {
+            const [picked] =
+              await sql`select pid from pg_stat_activity where datname=current_database() and ${lock.pid}=any(pg_blocking_pids(pid))`
+            return picked
+          },
+          { timeoutMs: 16000 }
+        )
+        await monitorTarget.script(m.key, {})
+        await waitForState(admin, m.id, 'up')
+      } finally {
+        await gate`ROLLBACK`
+        gate.release()
+      }
+      await monitorJob(m.id, down.confirmedAt!, 'down')
+      expect((await downtimesOf(m.id))[0].ended_at).toBeTruthy()
+      const rows =
+        await sql`SELECT state FROM integration_sync_operations WHERE source_id=${down.id} AND provider='slack' AND kind='notify'`
+      if (rows.length)
+        await fakeProvider.waitForRequests({ contains: channelId, host: 'slack.com' })
+      expect.soft(await alerts()).toHaveLength(0)
+      expect.soft(rows).toHaveLength(0)
+      expect.soft((await deliveries()).map((r) => (r.json as { text: string }).text)).toEqual([])
+      expect
+        .soft(await reasons(id))
+        .toEqual([
+          'started',
+          'status_skipped:monitor_recovered:notify_team',
+          'status_skipped:monitor_recovered:post_to_chat',
+          'completed',
+        ])
+    })
+  } finally {
+    await deleteMadeMonitors(admin)
+    await admin.dispose()
+  }
+})
+
+// The workflow can finish before the integration worker gets a turn.
+test('a queued chat delivery skips a Down notice when the monitor has recovered', async ({
+  request,
+  playwright,
+  marker,
+  newTeammate,
+}) => {
+  test.setTimeout(150_000)
+  await app.crash()
+  await app.start(request, { pauseSync: true })
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  const sql = supportDb()
+  try {
+    const { integrationId } = await connectIntegration(request, { type: 'slack' })
+    const channelId =
+      'C' +
+      marker
+        .replace(/[^a-z0-9]/gi, '')
+        .toUpperCase()
+        .slice(-18)
+    const m = await createMonitor(admin, marker, { downAlertRecipients: [], upAlertRecipients: [] })
+    const steps = [{ type: 'post_to_chat', integrationId, channelId }]
+    const rule = incidentRule(m.id, steps, 'status.monitor_down')
+    await waitForState(admin, m.id, 'up', 65_000)
+    await withWorkflows([rule], async ([id]) => {
+      await monitorTarget.script(m.key, { status: 503 })
+      const down = await waitForOpenDowntime(m.id)
+      await monitorJob(m.id, down.confirmedAt!, 'down')
+      const delivery = async () => {
+        const [row] = await sql`SELECT state FROM integration_sync_operations
+          WHERE source_id=${down.id} AND provider='slack' AND kind='notify'`
+        return row?.state
+      }
+      expect(await delivery()).toBe('queued')
+      await monitorTarget.script(m.key, {})
+      await waitForState(admin, m.id, 'up')
+      expect((await downtimesOf(m.id))[0].ended_at).toBeTruthy()
+      await app.crash()
+      await app.start(request)
+      const state = await pollFor(
+        'delayed chat delivery to settle',
+        async () => {
+          const current = await delivery()
+          return current && !['queued', 'running'].includes(current) ? current : null
+        },
+        { timeoutMs: 20000 }
+      )
+      const posts = (
+        await fakeProvider.requests({ contains: channelId, host: 'slack.com' })
+      ).filter((r) => r.path === '/api/chat.postMessage')
+      expect.soft(posts.map((r) => (r.json as { text: string }).text)).toEqual([])
+      expect.soft(state).toBe('superseded')
+      expect
+        .soft(await reasons(id))
+        .toEqual(['started', 'completed', 'status_skipped:monitor_recovered:post_to_chat'])
+    })
+  } finally {
+    await deleteMadeMonitors(admin)
+    await admin.dispose()
+  }
+})

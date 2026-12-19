@@ -4892,6 +4892,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · ফলাফল অজানা",
   "admin.automation.runs.event.assignmentPriority": "দায়িত্ব দেওয়া হয়নি · {workflow} অগ্রাধিকার পেয়েছে",
   "admin.automation.runs.event.assignmentClosed": "দায়িত্ব দেওয়া হয়নি · কথোপকথন বন্ধ করা হয়েছে",
+  "admin.automation.runs.event.monitorRecovered": "{action} · এড়িয়ে যাওয়া হয়েছে · মনিটর আবার চালু হয়েছে",
   "admin.automation.runs.event.assignmentKept": "বর্তমান দায়িত্ব অপরিবর্তিত রাখা হয়েছে",
   "admin.automation.runs.openConversation": "কথোপকথন খুলুন",
   "admin.automation.runs.runHistory": "রানের ইতিহাস",

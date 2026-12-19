@@ -4895,6 +4895,7 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Rezultatas nežinomas",
   "admin.automation.runs.event.assignmentPriority": "Priskyrimas praleistas · Pirmenybė suteikta {workflow}",
   "admin.automation.runs.event.assignmentClosed": "Priskyrimas praleistas · Pokalbis uždarytas",
+  "admin.automation.runs.event.monitorRecovered": "{action} · Praleista · Monitorius vėl veikia",
   "admin.automation.runs.event.assignmentKept": "Paliktas dabartinis priskyrimas",
   "admin.automation.runs.openConversation": "Atidaryti pokalbį",
   "admin.automation.runs.runHistory": "Vykdymų istorija",
