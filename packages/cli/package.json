@@ -1,0 +1,44 @@
+{
+  "name": "@quackback/cli",
+  "version": "0.1.0-preview.23",
+  "description": "Inspect Quackback migrations offline from a terminal, script or agent.",
+  "type": "module",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "bin": {
+    "quackback": "dist/quackback.js"
+  },
+  "files": [
+    "dist/quackback.js",
+    "dist/LICENSE",
+    "dist/THIRD_PARTY_NOTICES.txt",
+    "examples/docs/docs.json",
+    "examples/docs/welcome.md",
+    "examples/docs/filters.md",
+    "examples/feedback/posts.csv",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepack": "node scripts/build.mjs",
+    "start": "node dist/quackback.js",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/build.mjs && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@types/mdast": "4.0.4",
+    "@types/node": "^26.6.6",
+    "@types/papaparse": "5.5.2",
+    "commander": "14.0.3",
+    "esbuild": "0.25.12",
+    "fast-string-truncated-width": "3.0.3",
+    "ignore": "7.0.18",
+    "mdast-util-from-markdown": "2.1.0",
+    "papaparse": "5.7.1",
+    "parse5": "8.1.1",
+    "yaml": "2.9.1"
+  }
+}
