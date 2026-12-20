@@ -70,6 +70,35 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.cannotUnsetDefault',
     defaultMessage: 'Cannot unset the default. Set another one as default instead.',
   },
+  WORKFLOW_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.workflowNotFound',
+    defaultMessage: 'This workflow doesn’t exist anymore.',
+  },
+  WORKFLOW_CLASS_MISMATCH: {
+    id: 'admin.shell.errorNotice.code.workflowGroupChanged',
+    defaultMessage: 'Refresh the list and reorder one group at a time.',
+  },
+  DUPLICATE_WORKFLOW: {
+    id: 'admin.shell.errorNotice.code.duplicateWorkflow',
+    defaultMessage: 'Include each workflow only once.',
+  },
+  WORKFLOW_CONVERSATION_REQUIRED: {
+    id: 'admin.shell.errorNotice.code.workflowSubject',
+    defaultMessage: 'Choose a workflow for conversations.',
+  },
+  WORKFLOW_VERSION_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.workflowVersionNotFound',
+    defaultMessage: 'Version not found',
+  },
+  REVISION_MISMATCH: {
+    id: 'admin.shell.errorNotice.code.revisionMismatch',
+    defaultMessage: 'This item has changed. Reload before editing.',
+  },
+  CLASS_RESTRICTED_NODE: {
+    id: 'admin.shell.errorNotice.code.workflowClassRestricted',
+    defaultMessage:
+      'Only allowed in a customer-facing workflow. A background run parked here could never resume',
+  },
   MACRO_NOT_FOUND: {
     id: 'admin.shell.errorNotice.code.macroNotFound',
     defaultMessage: 'Macro not found',

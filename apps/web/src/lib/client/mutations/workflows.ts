@@ -68,7 +68,7 @@ function withOrder(list: readonly WorkflowDTO[], ids: readonly string[]): Workfl
     )
 }
 
-/** Persist a trigger group's drag order, which is what decides the winner of
+/** Persist the drag order for one workflow class, which is what decides the winner of
  *  the customer-facing first-match slot. Applied to the cached list up front so
  *  the dropped row stays where it was dropped instead of snapping back for the
  *  width of the round trip; a failed write restores the order it replaced. */
