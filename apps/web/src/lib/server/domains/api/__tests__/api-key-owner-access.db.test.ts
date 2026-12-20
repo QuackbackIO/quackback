@@ -153,7 +153,10 @@ describe.skipIf(!fixture.available)('API key authority follows its creator (real
   it('drops admin-only access once the creator is demoted to member', async () => {
     const { creator, manager, token } = await seedAdminKey()
 
-    await updateMemberRole(creator, 'member', manager, null, undefined, { granterRole: 'admin' })
+    await updateMemberRole(creator, 'member', manager, null, undefined, {
+      granterRole: 'admin',
+      granterPermissions: ALL_PERMISSIONS,
+    })
 
     await expect(
       withApiKeyAuth(bearer(token), { permission: PERMISSIONS.MEMBER_MANAGE })
@@ -371,7 +374,10 @@ describe.skipIf(!fixture.available)('API key authority follows its creator (real
     const manager = await seedTeammate('admin')
     const { plainTextKey } = await createApiKey({ name: 'Member key' }, creator)
 
-    await updateMemberRole(creator, 'admin', manager, null, undefined, { granterRole: 'admin' })
+    await updateMemberRole(creator, 'admin', manager, null, undefined, {
+      granterRole: 'admin',
+      granterPermissions: ALL_PERMISSIONS,
+    })
 
     const auth = await withApiKeyAuth(bearer(plainTextKey))
     expect(auth.role).toBe('member')
