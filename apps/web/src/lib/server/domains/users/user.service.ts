@@ -32,15 +32,16 @@ import {
   visitorDevices,
 } from '@/lib/server/db'
 import { buildCountCondition, leadEngagementWhere } from './directory-activity'
+import { fetchSegmentsForPrincipals } from './directory-segments'
 import { directoryCounts } from './directory-counts'
-import type { PermissionKey } from '@/lib/shared/permissions'
+import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import type { SQL } from 'drizzle-orm'
 import type { PrincipalId, SegmentId, UserTagId } from '@quackback/ids'
 import {
   DELETED_USER_PRINCIPAL_ID,
   reattributeAuthoredContent,
 } from '@/lib/server/domains/principals/principal-reattribute'
-import { NotFoundError, InternalError } from '@/lib/shared/errors'
+import { ForbiddenError, NotFoundError, InternalError } from '@/lib/shared/errors'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { logger } from '@/lib/server/logger'
 import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
@@ -49,52 +50,8 @@ import { withdrawThreadVotes } from '@/lib/server/domains/posts/post.merge-ids'
 import { EXTERNAL_ID_KEY } from '@/lib/server/domains/users/user.attributes'
 
 const log = logger.child({ component: 'users' })
-import type {
-  PortalUserListParams,
-  PortalUserListResult,
-  PortalUserListItem,
-  UserSegmentSummary,
-} from './user.types'
+import type { PortalUserListParams, PortalUserListResult, PortalUserListItem } from './user.types'
 import { personLanguageColumns, personLanguageOf } from './person-language'
-
-/**
- * Fetch segment summaries for a set of principal IDs in a single batch query.
- */
-async function fetchSegmentsForPrincipals(
-  principalIds: string[]
-): Promise<Map<string, UserSegmentSummary[]>> {
-  if (principalIds.length === 0) return new Map()
-
-  const rows = await db
-    .select({
-      principalId: userSegments.principalId,
-      segmentId: segments.id,
-      segmentName: segments.name,
-      segmentColor: segments.color,
-      segmentType: segments.type,
-    })
-    .from(userSegments)
-    .innerJoin(segments, eq(userSegments.segmentId, segments.id))
-    .where(
-      and(
-        inArray(userSegments.principalId, principalIds as PrincipalId[]),
-        isNull(segments.deletedAt)
-      )
-    )
-    .orderBy(asc(segments.name))
-
-  const map = new Map<string, UserSegmentSummary[]>()
-  for (const row of rows) {
-    if (!map.has(row.principalId)) map.set(row.principalId, [])
-    map.get(row.principalId)!.push({
-      id: row.segmentId as SegmentId,
-      name: row.segmentName,
-      color: row.segmentColor,
-      type: row.segmentType as 'manual' | 'dynamic',
-    })
-  }
-  return map
-}
 
 /**
  * List portal users for an organization with activity counts
@@ -110,6 +67,13 @@ export async function listPortalUsers(
   permissions: Iterable<PermissionKey>,
   options: { countOnly?: boolean } = {}
 ): Promise<PortalUserListResult> {
+  const held = new Set(permissions)
+  const showSegments = held.has(PERMISSIONS.SEGMENT_VIEW)
+  // Reject a restricted filter even for counts. Dropping it would silently
+  // widen a filtered download to everyone in the directory.
+  if (!showSegments && params.segmentIds?.length) {
+    throw new ForbiddenError('SEGMENT_VIEW_REQUIRED', 'Viewing segments requires segment.view')
+  }
   try {
     const {
       search,
@@ -130,7 +94,7 @@ export async function listPortalUsers(
       lifecycle = 'users',
     } = params
 
-    const activity = directoryCounts(permissions)
+    const activity = directoryCounts(held)
     const { postCountExpr, commentCountExpr, voteCountExpr } = activity
     const lastSeenExpr = sql<Date | null>`greatest(
       (SELECT max(activity_sessions.updated_at) FROM ${session} activity_sessions
@@ -144,7 +108,7 @@ export async function listPortalUsers(
       eq(principal.role, 'user'),
       notTestPrincipal(principal.id),
       eq(principal.type, lifecycle === 'leads' ? 'anonymous' : 'user'),
-      lifecycle === 'leads' ? leadEngagementWhere(permissions) : undefined
+      lifecycle === 'leads' ? leadEngagementWhere(held) : undefined
     )
     const conditions: SQL[] = []
     if (search) {
@@ -238,7 +202,13 @@ export async function listPortalUsers(
           db
             .select({ principalId: userSegments.principalId })
             .from(userSegments)
-            .where(inArray(userSegments.segmentId, segmentIds as SegmentId[]))
+            .innerJoin(segments, eq(userSegments.segmentId, segments.id))
+            .where(
+              and(
+                inArray(userSegments.segmentId, segmentIds as SegmentId[]),
+                isNull(segments.deletedAt)
+              )
+            )
         )
       )
     }
@@ -368,7 +338,7 @@ export async function listPortalUsers(
 
     const ids = usersResult.map((row) => row.principalId)
     const [segmentMap, pageCounts] = await Promise.all([
-      fetchSegmentsForPrincipals(ids),
+      showSegments ? fetchSegmentsForPrincipals(ids) : undefined,
       batchCounts && ids.length ? activity.forPage(ids) : undefined,
     ])
 
@@ -391,7 +361,7 @@ export async function listPortalUsers(
       postCount: Number(pageCounts?.get(row.principalId)?.postCount ?? row.postCount),
       commentCount: Number(pageCounts?.get(row.principalId)?.commentCount ?? row.commentCount),
       voteCount: Number(pageCounts?.get(row.principalId)?.voteCount ?? row.voteCount),
-      segments: segmentMap.get(row.principalId) ?? [],
+      segments: segmentMap?.get(row.principalId) ?? [],
     }))
 
     return {

@@ -289,7 +289,7 @@ describe('listPortalUsers', () => {
       {
         segmentIds: ['seg_123' as unknown as import('@quackback/ids').SegmentId],
       },
-      []
+      ['segment.view']
     )
 
     expect(mockInArray).toHaveBeenCalled()

@@ -255,7 +255,7 @@ describe('users exporter paging (users -> leads)', () => {
         offset: 0,
         limit: 4,
       },
-      ['post.view_private', 'comment.view_private', 'comment.moderate']
+      ['segment.view', 'post.view_private', 'comment.view_private', 'comment.moderate']
     )
     expect(hoisted.listPortalUsers).toHaveBeenNthCalledWith(
       2,
@@ -264,7 +264,7 @@ describe('users exporter paging (users -> leads)', () => {
         offset: 0,
         limit: 1,
       },
-      ['post.view_private', 'comment.view_private', 'comment.moderate']
+      ['segment.view', 'post.view_private', 'comment.view_private', 'comment.moderate']
     )
 
     const page2 = await exporter.fetchPage(4, 4)
@@ -275,7 +275,7 @@ describe('users exporter paging (users -> leads)', () => {
         offset: 1,
         limit: 4,
       },
-      ['post.view_private', 'comment.view_private', 'comment.moderate']
+      ['segment.view', 'post.view_private', 'comment.view_private', 'comment.moderate']
     )
     expect(page2.map((u) => u.email)).toEqual(['l2'])
     // Short page = entity exhausted; orchestrator stops here.
