@@ -24,6 +24,7 @@ import {
   getTicketNotifiableWatchers,
   getTicketAgentWatchersForEvent,
   listTicketWatchers,
+  addManualTicketWatcher,
 } from '../ticket-subscription.service'
 
 const fixture = await createDbTestFixture({
@@ -184,6 +185,37 @@ describe.skipIf(!fixture.available)('ticket-subscription.service (real DB, rolle
     await muteTicket(mutedAgent, ticketId, new Date(Date.now() + 60 * 60 * 1000))
 
     expect(await getTicketAgentWatchersForEvent(ticketId)).toEqual([agent])
+  })
+
+  it('adds active teammates as manual watchers only on tickets they can see', async () => {
+    const id = await seedTicket()
+    const agent = await seedPrincipal('admin')
+    const blocked = await seedPrincipal('member')
+    const visitor = await seedPrincipal('user')
+    await testDb.update(principal).set({ blockedAt: new Date() }).where(eq(principal.id, blocked))
+    for (const target of [blocked, visitor]) {
+      await expect(addManualTicketWatcher(target, id)).rejects.toMatchObject({
+        code: 'INVALID_WATCHER',
+      })
+    }
+    await addManualTicketWatcher(agent, id)
+    expect((await readRows(id)).map((row) => row.principalId)).toEqual([agent])
+    await testDb.update(tickets).set({ deletedAt: new Date() }).where(eq(tickets.id, id))
+    await expect(addManualTicketWatcher(await seedPrincipal('admin'), id)).rejects.toMatchObject({
+      code: 'INVALID_WATCHER',
+    })
+  })
+
+  it('stops notifying a blocked watcher without treating them as the requester', async () => {
+    const id = await seedTicket()
+    const agent = await seedPrincipal('member')
+    const requester = await seedPrincipal('user')
+    await subscribeToTicket(agent, id, 'replier')
+    await subscribeToTicket(requester, id, 'requester')
+    await testDb.update(principal).set({ blockedAt: new Date() }).where(eq(principal.id, agent))
+    expect(await getTicketAgentWatchersForEvent(id)).toEqual([])
+    expect(await getTicketNotifiableWatchers(id, requester, 'reply-email')).toEqual([requester])
+    expect(await readRows(id)).toHaveLength(2)
   })
 
   it('listTicketWatchers joins principal identity and role', async () => {
