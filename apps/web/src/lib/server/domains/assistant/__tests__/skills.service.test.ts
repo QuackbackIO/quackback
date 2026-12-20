@@ -88,7 +88,24 @@ describe.skipIf(!fixture.available)('skills.service (real DB, rolled back)', () 
       },
       testDb
     )
-    await deleteSkill(row.id, testDb)
+    await expect(
+      deleteSkill(
+        row.id,
+        () => {
+          throw new Error('blocked')
+        },
+        testDb
+      )
+    ).rejects.toThrow('blocked')
+    expect(await listSkills(testDb)).toHaveLength(1)
+    await deleteSkill(
+      row.id,
+      (current, next) => {
+        expect(current).toEqual({ agent: true, copilot: false })
+        expect(next).toBeNull()
+      },
+      testDb
+    )
     expect(await listSkills(testDb)).toEqual([])
   })
 })

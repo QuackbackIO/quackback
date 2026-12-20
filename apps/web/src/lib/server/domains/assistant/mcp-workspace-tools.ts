@@ -15,7 +15,11 @@ import { RETRIEVED_CONTENT_NOTE } from './injection-guard'
 import { resolveActorPermissions } from '@/lib/server/policy/permissions'
 import { expandWriteGrants } from '@/lib/shared/api-key-scopes'
 import { isTeamMember } from '@/lib/shared/roles'
-import { orderScopes, scopeForPermission, type SharedKeyScope } from '@/lib/shared/api-key-scopes'
+import {
+  effectiveScopes,
+  scopeForPermission,
+  type SharedKeyScope,
+} from '@/lib/shared/api-key-scopes'
 import { toolGroupFromAnnotations } from '@/lib/shared/assistant/connectors'
 import type { McpAuthContext } from '@/lib/server/mcp/types'
 import { workspaceNavigationInputSchema } from '@/lib/server/mcp/tools/navigation'
@@ -47,7 +51,7 @@ function scopesFromActor(actor: Actor): SharedKeyScope[] {
   ]
   if (navigationPermissions.some((permission) => permissions.has(permission)))
     scopes.push('read:settings')
-  return orderScopes(expandWriteGrants(scopes))
+  return effectiveScopes(expandWriteGrants(scopes))
 }
 
 async function teammateProfile(principalId: Actor['principalId']) {
