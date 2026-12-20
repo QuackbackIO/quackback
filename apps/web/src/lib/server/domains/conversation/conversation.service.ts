@@ -40,7 +40,7 @@ import type {
   Team,
   Transaction,
 } from '@/lib/server/db'
-import { getTeam } from '@/lib/server/domains/teams'
+import { getTeam, setRoundRobinCursor } from '@/lib/server/domains/teams'
 import { isBlocked } from '@/lib/server/domains/principals/blocking'
 import type {
   ConversationId,
@@ -2028,6 +2028,25 @@ function agentStillMatches(expected?: PrincipalId | null) {
     : eq(conversations.assignedAgentPrincipalId, expected)
 }
 
+/** A retry that sees the same owner is a no-op. The assignment event
+ * must therefore be durable before the new owner can be observed. */
+async function recordAssignment(
+  tx: Transaction,
+  actor: Actor,
+  existing: Conversation,
+  updated: Conversation
+) {
+  await writeEventsToOutbox(tx, (collect) =>
+    emitConversationAssigned(
+      actor,
+      updated,
+      existing.assignedAgentPrincipalId,
+      existing.assignedTeamId ?? null,
+      collect
+    )
+  )
+}
+
 /** Agent action: (re)assign a conversation, or pass null to unassign. */
 export async function assignConversation(
   conversationId: ConversationId,
@@ -2066,40 +2085,36 @@ export async function assignConversation(
     actor.principalId,
     existing.assignedAgentPrincipalId
   )
-  const [updated] = await db
-    .update(conversations)
-    .set({
-      assignedAgentPrincipalId: agentPrincipalId,
-      ...(wake ? { status: 'open' as const, snoozedUntil: null } : {}),
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(conversations.id, conversationId),
-        agentStillMatches(opts?.expectedAgentId),
-        opts?.unlessClosed ? ne(conversations.status, 'closed') : undefined
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(conversations)
+      .set({
+        assignedAgentPrincipalId: agentPrincipalId,
+        ...(wake ? { status: 'open' as const, snoozedUntil: null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(conversations.id, conversationId),
+          agentStillMatches(opts?.expectedAgentId),
+          opts?.unlessClosed ? ne(conversations.status, 'closed') : undefined
+        )
       )
-    )
-    .returning()
+      .returning()
+    if (row) await recordAssignment(tx, actor, existing, row)
+    return row
+  })
   if (!updated) return loadConversationForWrite(conversationId, actor, opts)
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto, conversationScopeOf(existing))
   if (agentPrincipalId) {
     await emitAssignmentSystemMessage(conversationId, agentPrincipalId, attribution)
   }
-  if (updated.assignedAgentPrincipalId !== existing.assignedAgentPrincipalId) {
-    // This action never touches the team column — "previous" is the
-    // still-current value, so the team side of the event reports no change.
-    void emitConversationAssigned(
-      actor,
-      updated,
-      existing.assignedAgentPrincipalId,
-      existing.assignedTeamId ?? null
-    )
-  }
   if (wake) void emitConversationStatusChanged(actor, updated, existing.status)
   return updated
 }
+
+class RotationWriteError extends Error {}
 
 /**
  * Agent action: assign a conversation to a team, or pass null to clear the team
@@ -2161,37 +2176,58 @@ export async function assignTeam(
     actor.principalId,
     existing.assignedAgentPrincipalId
   )
-  const [updated] = await db
-    .update(conversations)
-    .set({
-      assignedTeamId: teamId,
-      // Distribution sets an assignee; a null pick leaves the agent untouched
-      // (assigning a team never clears the existing agent).
-      ...(distributedAgentId ? { assignedAgentPrincipalId: distributedAgentId } : {}),
-      ...(wake ? { status: 'open' as const, snoozedUntil: null } : {}),
-      updatedAt: new Date(),
+  const commit = (pick: PrincipalId | null) =>
+    db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(conversations)
+        .set({
+          assignedTeamId: teamId,
+          // Distribution sets an assignee; a null pick leaves the agent untouched
+          // (assigning a team never clears the existing agent).
+          ...(pick ? { assignedAgentPrincipalId: pick } : {}),
+          ...(wake ? { status: 'open' as const, snoozedUntil: null } : {}),
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(conversations.id, conversationId),
+            expected === undefined
+              ? undefined
+              : expected === null
+                ? isNull(conversations.assignedTeamId)
+                : eq(conversations.assignedTeamId, expected),
+            pick ? agentStillMatches(opts?.expectedAgentId) : undefined,
+            opts?.unlessClosed ? ne(conversations.status, 'closed') : undefined,
+            opts?.onlyIfUnassigned
+              ? and(
+                  isNull(conversations.assignedAgentPrincipalId),
+                  isNull(conversations.assignedTeamId),
+                  eq(conversations.status, 'open')
+                )
+              : undefined,
+            opts?.onlyIfNoTeam ? isNull(conversations.assignedTeamId) : undefined
+          )
+        )
+        .returning()
+      if (!row) return
+      if (pick && team?.assignmentMethod === 'round_robin') {
+        try {
+          await setRoundRobinCursor(team.id, pick, tx)
+        } catch (cause) {
+          throw new RotationWriteError('Round-robin cursor write failed', { cause })
+        }
+      }
+      await recordAssignment(tx, actor, existing, row)
+      return row
     })
-    .where(
-      and(
-        eq(conversations.id, conversationId),
-        expected === undefined
-          ? undefined
-          : expected === null
-            ? isNull(conversations.assignedTeamId)
-            : eq(conversations.assignedTeamId, expected),
-        distributedAgentId ? agentStillMatches(opts?.expectedAgentId) : undefined,
-        opts?.unlessClosed ? ne(conversations.status, 'closed') : undefined,
-        opts?.onlyIfUnassigned
-          ? and(
-              isNull(conversations.assignedAgentPrincipalId),
-              isNull(conversations.assignedTeamId),
-              eq(conversations.status, 'open')
-            )
-          : undefined,
-        opts?.onlyIfNoTeam ? isNull(conversations.assignedTeamId) : undefined
-      )
-    )
-    .returning()
+  // Preserve the team-only fallback. Only a cursor failure can take
+  // this path, after the attempted assignment has rolled back.
+  const updated = await commit(distributedAgentId).catch((err: unknown) => {
+    if (!(err instanceof RotationWriteError)) throw err
+    log.warn({ err: err.cause, team_id: teamId }, 'team distribution failed')
+    distributedAgentId = null
+    return commit(null)
+  })
   if (!updated) return loadConversationForWrite(conversationId, actor, opts)
 
   const dto = await conversationToDTO(updated, 'agent')
@@ -2205,20 +2241,6 @@ export async function assignTeam(
     await emitAssignmentSystemMessage(conversationId, distributedAgentId, attribution)
   }
 
-  if (
-    updated.assignedTeamId !== existing.assignedTeamId ||
-    updated.assignedAgentPrincipalId !== existing.assignedAgentPrincipalId
-  ) {
-    // The team's members (in-app bell, excluding the actor) now ride this
-    // same event — see getConversationAssignedTargets in events/targets.ts,
-    // which replaced the direct notifyTeamAssigned call.
-    void emitConversationAssigned(
-      actor,
-      updated,
-      existing.assignedAgentPrincipalId,
-      existing.assignedTeamId ?? null
-    )
-  }
   if (wake) void emitConversationStatusChanged(actor, updated, existing.status)
   return updated
 }
