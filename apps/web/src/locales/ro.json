@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Vizualizarea a fost actualizată",
   "admin.inbox.conversationViewDialog.viewCreated": "Vizualizarea a fost creată",
   "admin.inbox.conversationViewDialog.saveFailed": "Nu s-a putut salva vizualizarea",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Nu s-a putut șterge vizualizarea",
   "admin.inbox.conversationViewDialog.editView": "Editați vizualizarea",
   "admin.inbox.conversationViewDialog.createView": "Creați vizualizarea",
   "admin.inbox.convertToPostDialog.created": "Postarea a fost creată din conversație",

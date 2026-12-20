@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "ビューを更新しました",
   "admin.inbox.conversationViewDialog.viewCreated": "ビューを作成しました",
   "admin.inbox.conversationViewDialog.saveFailed": "ビューを保存できませんでした",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "ビューを削除できませんでした",
   "admin.inbox.conversationViewDialog.editView": "ビューを編集",
   "admin.inbox.conversationViewDialog.createView": "ビューを作成",
   "admin.inbox.convertToPostDialog.created": "会話から投稿を作成しました",

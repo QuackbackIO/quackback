@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Tampilan diperbarui",
   "admin.inbox.conversationViewDialog.viewCreated": "Tampilan dibuat",
   "admin.inbox.conversationViewDialog.saveFailed": "Gagal menyimpan tampilan",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Gagal menghapus tampilan",
   "admin.inbox.conversationViewDialog.editView": "Edit tampilan",
   "admin.inbox.conversationViewDialog.createView": "Buat tampilan",
   "admin.inbox.convertToPostDialog.created": "Postingan dibuat dari percakapan",

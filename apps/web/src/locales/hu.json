@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Nézet frissítve",
   "admin.inbox.conversationViewDialog.viewCreated": "Nézet létrehozva",
   "admin.inbox.conversationViewDialog.saveFailed": "Nem sikerült menteni a nézetet",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Nem sikerült törölni a nézetet",
   "admin.inbox.conversationViewDialog.editView": "Nézet szerkesztése",
   "admin.inbox.conversationViewDialog.createView": "Nézet létrehozása",
   "admin.inbox.convertToPostDialog.created": "Bejegyzés létrehozva a beszélgetésből",

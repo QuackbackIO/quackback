@@ -3920,6 +3920,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "تم تحديث العرض",
   "admin.inbox.conversationViewDialog.viewCreated": "تم إنشاء العرض",
   "admin.inbox.conversationViewDialog.saveFailed": "تعذّر حفظ العرض",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "تعذّر حذف العرض",
   "admin.inbox.conversationViewDialog.editView": "تعديل العرض",
   "admin.inbox.conversationViewDialog.createView": "إنشاء العرض",
   "admin.inbox.convertToPostDialog.created": "تم إنشاء منشور من المحادثة",

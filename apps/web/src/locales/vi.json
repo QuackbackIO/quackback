@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Đã cập nhật chế độ xem",
   "admin.inbox.conversationViewDialog.viewCreated": "Đã tạo chế độ xem",
   "admin.inbox.conversationViewDialog.saveFailed": "Không thể lưu chế độ xem",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Không thể xóa chế độ xem",
   "admin.inbox.conversationViewDialog.editView": "Chỉnh sửa chế độ xem",
   "admin.inbox.conversationViewDialog.createView": "Tạo chế độ xem",
   "admin.inbox.convertToPostDialog.created": "Đã tạo bài đăng từ cuộc trò chuyện",

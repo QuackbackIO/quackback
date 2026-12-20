@@ -3920,6 +3920,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Подання оновлено",
   "admin.inbox.conversationViewDialog.viewCreated": "Подання створено",
   "admin.inbox.conversationViewDialog.saveFailed": "Не вдалося зберегти подання",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Не вдалося видалити подання",
   "admin.inbox.conversationViewDialog.editView": "Редагувати подання",
   "admin.inbox.conversationViewDialog.createView": "Створити подання",
   "admin.inbox.convertToPostDialog.created": "Допис створено з розмови",

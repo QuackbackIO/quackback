@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Na-update ang view",
   "admin.inbox.conversationViewDialog.viewCreated": "Nagawa ang view",
   "admin.inbox.conversationViewDialog.saveFailed": "Hindi ma-save ang view",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Hindi ma-delete ang view",
   "admin.inbox.conversationViewDialog.editView": "I-edit ang view",
   "admin.inbox.conversationViewDialog.createView": "Gumawa ng view",
   "admin.inbox.convertToPostDialog.created": "Nagawa ang post mula sa pag-uusap",

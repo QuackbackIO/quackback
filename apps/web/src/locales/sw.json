@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Mwonekano umesasishwa",
   "admin.inbox.conversationViewDialog.viewCreated": "Mwonekano umeundwa",
   "admin.inbox.conversationViewDialog.saveFailed": "Imeshindwa kuhifadhi mwonekano",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Imeshindwa kufuta mwonekano",
   "admin.inbox.conversationViewDialog.editView": "Hariri mwonekano",
   "admin.inbox.conversationViewDialog.createView": "Unda mwonekano",
   "admin.inbox.convertToPostDialog.created": "Chapisho limeundwa kutoka kwenye mazungumzo",

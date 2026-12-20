@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Vaade uuendatud",
   "admin.inbox.conversationViewDialog.viewCreated": "Vaade loodud",
   "admin.inbox.conversationViewDialog.saveFailed": "Vaadet ei õnnestunud salvestada",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Vaadet ei õnnestunud kustutada",
   "admin.inbox.conversationViewDialog.editView": "Muuda vaadet",
   "admin.inbox.conversationViewDialog.createView": "Loo vaade",
   "admin.inbox.convertToPostDialog.created": "Vestlusest loodi postitus",

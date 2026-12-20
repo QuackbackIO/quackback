@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Koʻrinish yangilandi",
   "admin.inbox.conversationViewDialog.viewCreated": "Koʻrinish yaratildi",
   "admin.inbox.conversationViewDialog.saveFailed": "Koʻrinishni saqlab boʻlmadi",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Koʻrinishni oʻchirib boʻlmadi",
   "admin.inbox.conversationViewDialog.editView": "Koʻrinishni tahrirlash",
   "admin.inbox.conversationViewDialog.createView": "Koʻrinish yaratish",
   "admin.inbox.convertToPostDialog.created": "Suhbatdan taklif yaratildi",

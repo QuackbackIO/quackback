@@ -3920,6 +3920,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Widok zaktualizowany",
   "admin.inbox.conversationViewDialog.viewCreated": "Widok utworzony",
   "admin.inbox.conversationViewDialog.saveFailed": "Nie udało się zapisać widoku",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Nie udało się usunąć widoku",
   "admin.inbox.conversationViewDialog.editView": "Edytuj widok",
   "admin.inbox.conversationViewDialog.createView": "Utwórz widok",
   "admin.inbox.convertToPostDialog.created": "Utworzono wpis z rozmowy",

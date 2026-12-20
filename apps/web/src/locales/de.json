@@ -3920,6 +3920,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Ansicht aktualisiert",
   "admin.inbox.conversationViewDialog.viewCreated": "Ansicht erstellt",
   "admin.inbox.conversationViewDialog.saveFailed": "Ansicht konnte nicht gespeichert werden",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Ansicht konnte nicht gelöscht werden",
   "admin.inbox.conversationViewDialog.editView": "Ansicht bearbeiten",
   "admin.inbox.conversationViewDialog.createView": "Ansicht erstellen",
   "admin.inbox.convertToPostDialog.created": "Beitrag aus der Unterhaltung erstellt",

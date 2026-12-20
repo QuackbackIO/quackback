@@ -3920,6 +3920,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "อัปเดตมุมมองแล้ว",
   "admin.inbox.conversationViewDialog.viewCreated": "สร้างมุมมองแล้ว",
   "admin.inbox.conversationViewDialog.saveFailed": "บันทึกมุมมองไม่สำเร็จ",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "ลบมุมมองไม่สำเร็จ",
   "admin.inbox.conversationViewDialog.editView": "แก้ไขมุมมอง",
   "admin.inbox.conversationViewDialog.createView": "สร้างมุมมอง",
   "admin.inbox.convertToPostDialog.created": "สร้างโพสต์จากการสนทนาแล้ว",

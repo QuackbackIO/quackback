@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Visning opdateret",
   "admin.inbox.conversationViewDialog.viewCreated": "Visning oprettet",
   "admin.inbox.conversationViewDialog.saveFailed": "Visningen kunne ikke gemmes",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Visningen kunne ikke slettes",
   "admin.inbox.conversationViewDialog.editView": "Rediger visning",
   "admin.inbox.conversationViewDialog.createView": "Opret visning",
   "admin.inbox.convertToPostDialog.created": "Opslag oprettet ud fra samtalen",

@@ -432,30 +432,34 @@ function useViewMutations() {
     void queryClient.invalidateQueries({ queryKey: conversationKeys.agentConversations() })
   }
   const intl = useOptionalIntl()
-  const onError = (error: unknown) => {
-    toastError(
-      error,
-      intl.formatMessage({
-        id: 'admin.inbox.conversationViewDialog.saveFailed',
-        defaultMessage: 'Failed to save view',
-      })
-    )
+  const reportFailure = (error: unknown, action: 'save' | 'delete') => {
+    const fallback =
+      action === 'delete'
+        ? intl.formatMessage({
+            id: 'admin.inbox.inboxNavSidebar.deleteFailed',
+            defaultMessage: 'Failed to delete view',
+          })
+        : intl.formatMessage({
+            id: 'admin.inbox.conversationViewDialog.saveFailed',
+            defaultMessage: 'Failed to save view',
+          })
+    toastError(error, fallback)
     invalidate()
   }
   const pin = useMutation({
     mutationFn: (viewId: ConversationViewId) => pinConversationViewFn({ data: { viewId } }),
     onSuccess: invalidate,
-    onError,
+    onError: (error) => reportFailure(error, 'save'),
   })
   const unpin = useMutation({
     mutationFn: (viewId: ConversationViewId) => unpinConversationViewFn({ data: { viewId } }),
     onSuccess: invalidate,
-    onError,
+    onError: (error) => reportFailure(error, 'save'),
   })
   const remove = useMutation({
     mutationFn: (viewId: ConversationViewId) => deleteConversationViewFn({ data: { viewId } }),
     onSuccess: invalidate,
-    onError,
+    onError: (error) => reportFailure(error, 'delete'),
   })
   return { pin, unpin, remove }
 }

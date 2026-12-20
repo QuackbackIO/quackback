@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Изгледът е обновен",
   "admin.inbox.conversationViewDialog.viewCreated": "Изгледът е създаден",
   "admin.inbox.conversationViewDialog.saveFailed": "Изгледът не можа да бъде запазен",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Изгледът не можа да бъде изтрит",
   "admin.inbox.conversationViewDialog.editView": "Редактиране на изгледа",
   "admin.inbox.conversationViewDialog.createView": "Създаване на изглед",
   "admin.inbox.convertToPostDialog.created": "Публикацията е създадена от разговора",

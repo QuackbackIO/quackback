@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Η προβολή ενημερώθηκε",
   "admin.inbox.conversationViewDialog.viewCreated": "Η προβολή δημιουργήθηκε",
   "admin.inbox.conversationViewDialog.saveFailed": "Δεν ήταν δυνατή η αποθήκευση της προβολής",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Δεν ήταν δυνατή η διαγραφή της προβολής",
   "admin.inbox.conversationViewDialog.editView": "Επεξεργασία προβολής",
   "admin.inbox.conversationViewDialog.createView": "Δημιουργία προβολής",
   "admin.inbox.convertToPostDialog.created": "Δημιουργήθηκε ανάρτηση από τη συνομιλία",

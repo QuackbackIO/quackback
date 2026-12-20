@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Skats atjaunināts",
   "admin.inbox.conversationViewDialog.viewCreated": "Skats izveidots",
   "admin.inbox.conversationViewDialog.saveFailed": "Neizdevās saglabāt skatu",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Neizdevās izdzēst skatu",
   "admin.inbox.conversationViewDialog.editView": "Rediģēt skatu",
   "admin.inbox.conversationViewDialog.createView": "Izveidot skatu",
   "admin.inbox.convertToPostDialog.created": "Ieraksts izveidots no sarunas",

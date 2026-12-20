@@ -3920,6 +3920,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "视图已更新",
   "admin.inbox.conversationViewDialog.viewCreated": "视图已创建",
   "admin.inbox.conversationViewDialog.saveFailed": "无法保存视图",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "无法删除视图",
   "admin.inbox.conversationViewDialog.editView": "编辑视图",
   "admin.inbox.conversationViewDialog.createView": "创建视图",
   "admin.inbox.convertToPostDialog.created": "已从对话创建帖子",

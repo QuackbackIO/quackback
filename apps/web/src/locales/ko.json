@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "보기를 업데이트했어요",
   "admin.inbox.conversationViewDialog.viewCreated": "보기를 만들었어요",
   "admin.inbox.conversationViewDialog.saveFailed": "보기를 저장하지 못했어요",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "보기를 삭제하지 못했어요",
   "admin.inbox.conversationViewDialog.editView": "보기 편집",
   "admin.inbox.conversationViewDialog.createView": "보기 만들기",
   "admin.inbox.convertToPostDialog.created": "대화에서 게시물을 만들었어요",

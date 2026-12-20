@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "ভিউ আপডেট করা হয়েছে",
   "admin.inbox.conversationViewDialog.viewCreated": "ভিউ তৈরি করা হয়েছে",
   "admin.inbox.conversationViewDialog.saveFailed": "ভিউ সংরক্ষণ করা যায়নি",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "ভিউ মোছা যায়নি",
   "admin.inbox.conversationViewDialog.editView": "ভিউ সম্পাদনা করুন",
   "admin.inbox.conversationViewDialog.createView": "ভিউ তৈরি করুন",
   "admin.inbox.convertToPostDialog.created": "কথোপকথন থেকে পোস্ট তৈরি করা হয়েছে",

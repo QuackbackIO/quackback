@@ -1,0 +1,156 @@
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import postgres from 'postgres'
+import { createId } from '@quackback/ids'
+import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
+import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
+import { conversationAttributeDefinitions, conversations, eq, sql, tickets } from '@/lib/server/db'
+import type { Actor } from '@/lib/server/policy/types'
+import { getExecuteRows } from '@/lib/server/utils/execute-rows'
+
+const schema = 'attribute_scope_' + randomUUID().replaceAll('-', '')
+const pool = postgres(requireTestDatabaseUrl(), {
+  max: 3,
+  prepare: false,
+  onnotice: () => {},
+  connection: { search_path: schema },
+})
+const db = createDbFromSql(pool)
+const dispatch = vi.fn()
+let setAttribute: typeof import('../set-attribute.service').setConversationAttribute
+
+beforeAll(async () => {
+  // The assignment must commit on a second connection. Use isolated tables
+  // instead of the single-transaction fixture and never switch a shared row.
+  await pool`create schema ${pool(schema)}`
+  for (const table of [
+    'conversations',
+    'tickets',
+    'conversation_attribute_definitions',
+    'team_members',
+    'principal',
+  ]) {
+    await pool`create table ${pool(table)} (like public.${pool(table)} including all)`
+  }
+  await db
+    .insert(conversationAttributeDefinitions)
+    .values({ key: 'plan', label: 'Plan', fieldType: 'text' })
+  vi.doMock('@/lib/server/db', async () => ({
+    ...(await vi.importActual<typeof import('@/lib/server/db')>('@/lib/server/db')),
+    db,
+  }))
+  vi.doMock('@/lib/server/events/dispatch', () => ({
+    dispatchConversationAttributeChanged: dispatch,
+  }))
+  setAttribute = (await import('../set-attribute.service')).setConversationAttribute
+})
+afterAll(async () => {
+  vi.doUnmock('@/lib/server/db')
+  vi.doUnmock('@/lib/server/events/dispatch')
+  try {
+    await pool`drop schema if exists ${pool(schema)} cascade`
+  } finally {
+    await pool.end()
+  }
+})
+
+it.each(['conversation', 'ticket'] as const)(
+  'rechecks the assignment when an attribute write waits for a %s handoff',
+  async (kind) => {
+    const viewer: Actor = {
+      role: 'member',
+      principalId: createId('principal'),
+      principalType: 'user',
+      segmentIds: new Set(),
+      permissions: new Set([
+        'conversation.view',
+        'conversation.set_attributes',
+        'ticket.view',
+        'ticket.set_status',
+      ]),
+    }
+    const next = createId('principal')
+    const original = { keep: true }
+    const target =
+      kind === 'conversation'
+        ? {
+            conversationId: (
+              await db
+                .insert(conversations)
+                .values({
+                  visitorPrincipalId: createId('principal'),
+                  channel: 'messenger',
+                  assignedAgentPrincipalId: viewer.principalId,
+                  customAttributes: original,
+                })
+                .returning({ id: conversations.id })
+            )[0]!.id,
+          }
+        : {
+            ticketId: (
+              await db
+                .insert(tickets)
+                .values({
+                  title: 'Test',
+                  statusId: createId('ticket_status'),
+                  assigneePrincipalId: viewer.principalId,
+                  customAttributes: original,
+                })
+                .returning({ id: tickets.id })
+            )[0]!.id,
+          }
+
+    // The service can read the committed assignment but its UPDATE will wait.
+    // Only release the row once Postgres confirms the waiter, without guessing
+    // how long the service takes to reach it.
+    let pending: Promise<unknown> | undefined
+    await db.transaction(async (tx) => {
+      const [{ pid }] = getExecuteRows<{ pid: number }>(
+        await tx.execute(sql`select pg_backend_pid() as pid`)
+      )
+      if (target.conversationId) {
+        await tx
+          .update(conversations)
+          .set({ assignedAgentPrincipalId: next })
+          .where(eq(conversations.id, target.conversationId))
+      } else {
+        await tx
+          .update(tickets)
+          .set({ assigneePrincipalId: next })
+          .where(eq(tickets.id, target.ticketId))
+      }
+      pending = setAttribute(target, 'plan', 'old team', 'teammate', viewer).catch(
+        (error: unknown) => error
+      )
+      await expect
+        .poll(
+          async () => {
+            const [row] = await pool`select exists (
+          select 1 from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))
+        ) as waiting`
+            return row!.waiting
+          },
+          { timeout: 5000, interval: 20 }
+        )
+        .toBe(true)
+    })
+    await expect(pending).resolves.toMatchObject({
+      code: kind === 'conversation' ? 'CONVERSATION_NOT_FOUND' : 'TICKET_NOT_FOUND',
+    })
+    const rows = target.conversationId
+      ? await db
+          .select({
+            attrs: conversations.customAttributes,
+            owner: conversations.assignedAgentPrincipalId,
+          })
+          .from(conversations)
+          .where(eq(conversations.id, target.conversationId))
+      : await db
+          .select({ attrs: tickets.customAttributes, owner: tickets.assigneePrincipalId })
+          .from(tickets)
+          .where(eq(tickets.id, target.ticketId))
+    expect(rows).toEqual([{ attrs: original, owner: next }])
+    expect(dispatch).not.toHaveBeenCalled()
+  },
+  12000
+)
