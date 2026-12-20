@@ -11424,6 +11424,7 @@
   "admin.status.links.refused.replied": "جواب پہلے ہی جا چکا ہے، اس لیے لنک برقرار رہے گا۔",
   "admin.status.links.refused.invalidReply": "پہلے جواب لکھیں۔",
   "admin.status.links.refused.notFound": "وہ واقعہ اب موجود نہیں۔",
+  "admin.status.links.allAccess": "اس جواب میں ترمیم کرنے یا اسے دوبارہ بھیجنے کے لیے آپ کو تمام گفتگو دیکھنے کی اجازت درکار ہے۔",
   "admin.status.links.replyToAll": "{count, plural, one {حل ہونے پر # گفتگو کا جواب دیں} other {حل ہونے پر تمام # کو جواب دیں}}",
   "admin.status.links.saveFailed": "جواب محفوظ نہیں ہو سکا",
   "admin.status.links.sentAs": "{name} کے نام سے بھیجا گیا",

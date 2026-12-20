@@ -11482,6 +11482,7 @@
   "admin.status.links.refused.replied": "Het antwoord is al verstuurd, dus de koppeling blijft.",
   "admin.status.links.refused.invalidReply": "Schrijf eerst een antwoord.",
   "admin.status.links.refused.notFound": "Dat incident bestaat niet meer.",
+  "admin.status.links.allAccess": "Om dit antwoord te bewerken of opnieuw te versturen, heb je toestemming nodig om alle gesprekken te bekijken.",
   "admin.status.links.replyToAll": "{count, plural, one {Na oplossing # gesprek beantwoorden} other {Na oplossing alle # beantwoorden}}",
   "admin.status.links.saveFailed": "Het antwoord kon niet worden opgeslagen",
   "admin.status.links.sentAs": "Verstuurd als {name}",

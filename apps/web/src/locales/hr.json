@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Odgovor je već poslan pa razgovor ostaje povezan.",
   "admin.status.links.refused.invalidReply": "Najprije napišite odgovor.",
   "admin.status.links.refused.notFound": "Taj incident više ne postoji.",
+  "admin.status.links.allAccess": "Za uređivanje ili ponovno slanje ovog odgovora potrebna vam je dozvola za pregled svih razgovora.",
   "admin.status.links.replyToAll": "{count, plural, one {Odgovori na # razgovor nakon rješavanja} few {Odgovori na sva # razgovora nakon rješavanja} other {Odgovori na svih # nakon rješavanja}}",
   "admin.status.links.saveFailed": "Odgovor se nije mogao spremiti",
   "admin.status.links.sentAs": "Poslano u ime: {name}",

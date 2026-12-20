@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Vastus on juba välja saadetud, seega seos jääb alles.",
   "admin.status.links.refused.invalidReply": "Kirjuta esmalt vastus.",
   "admin.status.links.refused.notFound": "Seda intsidenti pole enam.",
+  "admin.status.links.allAccess": "Selle vastuse muutmiseks või uuesti saatmiseks on vaja õigust vaadata kõiki vestlusi.",
   "admin.status.links.replyToAll": "{count, plural, one {Vasta lahendamisel # vestlusele} other {Vasta lahendamisel kõigile # vestlusele}}",
   "admin.status.links.saveFailed": "Vastust ei õnnestunud salvestada",
   "admin.status.links.sentAs": "Saadetud kasutaja {name} nimel",

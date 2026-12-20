@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Atbilde jau ir nosūtīta, tāpēc saite paliek.",
   "admin.status.links.refused.invalidReply": "Vispirms uzrakstiet atbildi.",
   "admin.status.links.refused.notFound": "Šis incidents vairs nepastāv.",
+  "admin.status.links.allAccess": "Lai rediģētu vai atkārtoti nosūtītu šo atbildi, jums ir vajadzīga atļauja skatīt visas sarunas.",
   "admin.status.links.replyToAll": "{count, plural, zero {Atbildēt visām # sarunām pēc atrisināšanas} one {Atbildēt # sarunai pēc atrisināšanas} other {Atbildēt visām # sarunām pēc atrisināšanas}}",
   "admin.status.links.saveFailed": "Atbildi neizdevās saglabāt",
   "admin.status.links.sentAs": "Nosūtīts kā {name}",

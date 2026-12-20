@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Yanıt zaten gönderildi, bu yüzden bağlantı kalıyor.",
   "admin.status.links.refused.invalidReply": "Önce bir yanıt yazın.",
   "admin.status.links.refused.notFound": "Bu olay artık mevcut değil.",
+  "admin.status.links.allAccess": "Bu yanıtı düzenlemek veya yeniden göndermek için tüm konuşmaları görüntüleme izniniz olmalıdır.",
   "admin.status.links.replyToAll": "{count, plural, one {Çözüldüğünde # konuşmayı yanıtla} other {Çözüldüğünde # konuşmanın hepsini yanıtla}}",
   "admin.status.links.saveFailed": "Yanıt kaydedilemedi",
   "admin.status.links.sentAs": "Gönderen: {name}",

@@ -11482,6 +11482,7 @@
   "admin.status.links.refused.replied": "回复已发出，因此保留关联。",
   "admin.status.links.refused.invalidReply": "请先写一条回复。",
   "admin.status.links.refused.notFound": "该事件已不存在。",
+  "admin.status.links.allAccess": "你需要拥有查看所有会话的权限，才能编辑或重新发送此回复。",
   "admin.status.links.replyToAll": "{count, plural, other {解决后回复全部 # 个对话}}",
   "admin.status.links.saveFailed": "无法保存回复",
   "admin.status.links.sentAs": "以 {name} 的身份发送",

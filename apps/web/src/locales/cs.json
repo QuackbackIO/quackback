@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Odpověď už byla odeslána, takže propojení zůstává.",
   "admin.status.links.refused.invalidReply": "Nejprve napište odpověď.",
   "admin.status.links.refused.notFound": "Tento incident už neexistuje.",
+  "admin.status.links.allAccess": "K úpravě nebo opětovnému odeslání této odpovědi potřebujete oprávnění zobrazit všechny konverzace.",
   "admin.status.links.replyToAll": "{count, plural, one {Po vyřešení odpovědět v # konverzaci} few {Po vyřešení odpovědět ve všech # konverzacích} many {Po vyřešení odpovědět ve všech # konverzace} other {Po vyřešení odpovědět ve všech # konverzacích}}",
   "admin.status.links.saveFailed": "Odpověď se nepodařilo uložit",
   "admin.status.links.sentAs": "Odesláno jako {name}",

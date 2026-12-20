@@ -11482,6 +11482,7 @@
   "admin.status.links.refused.replied": "A resposta já foi enviada, então o vínculo permanece.",
   "admin.status.links.refused.invalidReply": "Escreva uma resposta primeiro.",
   "admin.status.links.refused.notFound": "Esse incidente não existe mais.",
+  "admin.status.links.allAccess": "Para editar ou reenviar esta resposta, você precisa de permissão para ver todas as conversas.",
   "admin.status.links.replyToAll": "{count, plural, one {Responder a # conversa quando resolvido} other {Responder a todas as # quando resolvido}}",
   "admin.status.links.saveFailed": "Não foi possível salvar a resposta",
   "admin.status.links.sentAs": "Enviada como {name}",

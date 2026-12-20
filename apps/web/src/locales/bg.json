@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Отговорът вече е изпратен, така че връзката остава.",
   "admin.status.links.refused.invalidReply": "Първо напишете отговор.",
   "admin.status.links.refused.notFound": "Този инцидент вече не съществува.",
+  "admin.status.links.allAccess": "За да редактирате или изпратите отново този отговор, ви е нужно разрешение да виждате всички разговори.",
   "admin.status.links.replyToAll": "{count, plural, one {Отговор в # разговор при решаване} other {Отговор във всички # при решаване}}",
   "admin.status.links.saveFailed": "Отговорът не можа да бъде запазен",
   "admin.status.links.sentAs": "Изпратено от името на {name}",

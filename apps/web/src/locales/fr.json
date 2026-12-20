@@ -11482,6 +11482,7 @@
   "admin.status.links.refused.replied": "La réponse est déjà partie, le lien est donc conservé.",
   "admin.status.links.refused.invalidReply": "Rédigez d'abord une réponse.",
   "admin.status.links.refused.notFound": "Cet incident n'existe plus.",
+  "admin.status.links.allAccess": "Pour modifier ou renvoyer cette réponse, vous devez avoir l’autorisation de consulter toutes les conversations.",
   "admin.status.links.replyToAll": "{count, plural, one {Répondre à # conversation à la résolution} other {Répondre aux # à la résolution}}",
   "admin.status.links.saveFailed": "Impossible d'enregistrer la réponse",
   "admin.status.links.sentAs": "Envoyée au nom de {name}",

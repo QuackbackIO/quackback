@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Balasan sudah terkirim, jadi tautannya tetap ada.",
   "admin.status.links.refused.invalidReply": "Tulis balasan terlebih dahulu.",
   "admin.status.links.refused.notFound": "Insiden tersebut sudah tidak ada.",
+  "admin.status.links.allAccess": "Untuk mengedit atau mengirim ulang balasan ini, Anda memerlukan izin untuk melihat semua percakapan.",
   "admin.status.links.replyToAll": "{count, plural, =1 {Balas # percakapan saat terselesaikan} other {Balas semua # percakapan saat terselesaikan}}",
   "admin.status.links.saveFailed": "Balasan tidak dapat disimpan",
   "admin.status.links.sentAs": "Dikirim sebagai {name}",

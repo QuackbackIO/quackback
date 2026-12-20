@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Atsakymas jau išsiųstas, todėl nuoroda lieka.",
   "admin.status.links.refused.invalidReply": "Pirmiausia parašykite atsakymą.",
   "admin.status.links.refused.notFound": "To incidento nebėra.",
+  "admin.status.links.allAccess": "Norint redaguoti arba iš naujo siųsti šį atsakymą, reikia leidimo peržiūrėti visus pokalbius.",
   "admin.status.links.replyToAll": "{count, plural, one {Atsakyti į # pokalbį, kai bus išspręsta} few {Atsakyti į visus # pokalbius, kai bus išspręsta} many {Atsakyti į visus # pokalbio, kai bus išspręsta} other {Atsakyti į visus # pokalbių, kai bus išspręsta}}",
   "admin.status.links.saveFailed": "Nepavyko išsaugoti atsakymo",
   "admin.status.links.sentAs": "Išsiųsta {name} vardu",

@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "A válasz már elment, ezért a csatolás megmarad.",
   "admin.status.links.refused.invalidReply": "Előbb írj egy választ.",
   "admin.status.links.refused.notFound": "Az üzemzavar már nem létezik.",
+  "admin.status.links.allAccess": "A válasz szerkesztéséhez vagy újraküldéséhez jogosultság szükséges az összes beszélgetés megtekintéséhez.",
   "admin.status.links.replyToAll": "{count, plural, one {Válasz # beszélgetésre a megoldáskor} other {Válasz mind a # beszélgetésre a megoldáskor}}",
   "admin.status.links.saveFailed": "Nem sikerült menteni a választ",
   "admin.status.links.sentAs": "Küldő: {name}",

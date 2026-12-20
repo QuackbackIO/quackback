@@ -11482,6 +11482,7 @@
   "admin.status.links.refused.replied": "回覆已送出，因此保留連結。",
   "admin.status.links.refused.invalidReply": "請先撰寫回覆。",
   "admin.status.links.refused.notFound": "此事件已不存在。",
+  "admin.status.links.allAccess": "你需要有查看所有對話的權限，才能編輯或重新傳送此回覆。",
   "admin.status.links.replyToAll": "{count, plural, other {解決後回覆全部 # 個對話}}",
   "admin.status.links.saveFailed": "無法儲存回覆",
   "admin.status.links.sentAs": "以 {name} 的身分傳送",

@@ -11424,6 +11424,7 @@
   "admin.status.links.refused.replied": "התשובה כבר נשלחה, ולכן הקישור נשאר.",
   "admin.status.links.refused.invalidReply": "כתבו קודם תשובה.",
   "admin.status.links.refused.notFound": "התקלה הזו כבר לא קיימת.",
+  "admin.status.links.allAccess": "כדי לערוך את התשובה הזו או לשלוח אותה שוב, נדרשת הרשאה לצפות בכל השיחות.",
   "admin.status.links.replyToAll": "{count, plural, one {תשובה לשיחה אחת כשהתקלה תיפתר} two {תשובה לשתי השיחות כשהתקלה תיפתר} other {תשובה לכל # השיחות כשהתקלה תיפתר}}",
   "admin.status.links.saveFailed": "לא ניתן היה לשמור את התשובה",
   "admin.status.links.sentAs": "נשלחה בשם {name}",

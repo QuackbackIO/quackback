@@ -11424,6 +11424,7 @@
   "admin.status.links.refused.replied": "Naipadala na ang sagot, kaya mananatili ang link.",
   "admin.status.links.refused.invalidReply": "Sumulat muna ng sagot.",
   "admin.status.links.refused.notFound": "Wala na ang insidenteng iyon.",
+  "admin.status.links.allAccess": "Para i-edit o ipadala ulit ang tugon na ito, kailangan mo ng pahintulot na makita ang lahat ng pag-uusap.",
   "admin.status.links.replyToAll": "{count, plural, one {Sagutin ang # pag-uusap kapag naresolba} other {Sagutin ang lahat ng # kapag naresolba}}",
   "admin.status.links.saveFailed": "Hindi ma-save ang sagot",
   "admin.status.links.sentAs": "Ipinadala bilang {name}",

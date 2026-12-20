@@ -11482,6 +11482,7 @@
   "admin.status.links.refused.replied": "Ответ уже отправлен, поэтому связь остаётся.",
   "admin.status.links.refused.invalidReply": "Сначала напишите ответ.",
   "admin.status.links.refused.notFound": "Этого инцидента больше нет.",
+  "admin.status.links.allAccess": "Чтобы изменить или повторно отправить этот ответ, нужно разрешение на просмотр всех диалогов.",
   "admin.status.links.replyToAll": "{count, plural, one {Ответить # разговору после устранения} few {Ответить всем # после устранения} many {Ответить всем # после устранения} other {Ответить всем # после устранения}}",
   "admin.status.links.saveFailed": "Не удалось сохранить ответ",
   "admin.status.links.sentAs": "Отправится от имени {name}",

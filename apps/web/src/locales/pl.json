@@ -11482,6 +11482,7 @@
   "admin.status.links.refused.replied": "Odpowiedź została już wysłana, więc powiązanie zostaje.",
   "admin.status.links.refused.invalidReply": "Najpierw napisz odpowiedź.",
   "admin.status.links.refused.notFound": "Tego incydentu już nie ma.",
+  "admin.status.links.allAccess": "Aby edytować tę odpowiedź lub wysłać ją ponownie, potrzebujesz uprawnień do wyświetlania wszystkich rozmów.",
   "admin.status.links.replyToAll": "{count, plural, one {Odpowiedz # rozmowie po rozwiązaniu} few {Odpowiedz wszystkim # po rozwiązaniu} many {Odpowiedz wszystkim # po rozwiązaniu} other {Odpowiedz wszystkim # po rozwiązaniu}}",
   "admin.status.links.saveFailed": "Nie udało się zapisać odpowiedzi",
   "admin.status.links.sentAs": "Wysyłane jako {name}",

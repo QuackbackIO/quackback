@@ -13,7 +13,6 @@ import {
   asc,
   ilike,
   inArray,
-  lt,
   lte,
   or,
   sql,
@@ -34,6 +33,7 @@ import {
   type PrincipalId,
 } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { earlierRows } from '@/lib/server/pagination'
 import { logger } from '@/lib/server/logger'
 import { buildEventActor, type EventActor } from '@/lib/server/events/dispatch'
 import type { EventData } from '@/lib/server/events/types'
@@ -195,6 +195,16 @@ const DELETED_SERVICE_MESSAGE = 'An affected service has been deleted. Choose th
 
 /** Refuses ids that never named a service: a caller's mistake, not a
  *  service deleted since the editor loaded. */
+async function requireTemplate(tx: Transaction, id?: StatusIncidentTemplateId | null) {
+  if (!id) return
+  const [row] = await tx
+    .select({ id: statusIncidentTemplates.id })
+    .from(statusIncidentTemplates)
+    .where(eq(statusIncidentTemplates.id, id))
+    .for('key share')
+  if (!row) throw new NotFoundError('STATUS_TEMPLATE_NOT_FOUND', 'Incident template not found')
+}
+
 async function assertKnownComponents(ids: StatusComponentId[], executor: Executor): Promise<void> {
   if (ids.length === 0) return
   const rows = await executor
@@ -335,6 +345,7 @@ export async function createIncident(
   // can't leave a published incident with no timeline or no services.
   const incident = await retryOnDeadlock(() =>
     db.transaction(async (tx) => {
+      await requireTemplate(tx, input.templateId)
       const requested = input.affectedComponents.map((c) => c.componentId)
       const live = await liveComponentIds(requested, tx)
       const notLive = requested.filter((id) => !live.has(id))
@@ -939,6 +950,7 @@ async function updateLockedIncident(
     postedByPerson: postedByPerson(existing),
   })
 
+  await requireTemplate(tx, input.templateId)
   const [posted] = await tx
     .insert(statusIncidentUpdates)
     .values({
@@ -1304,24 +1316,12 @@ export async function listStatusIncidents(
   if (cursor) {
     // The cursor walks the newest-first order only.
     if (order !== 'newest') throw new Error('listStatusIncidents pages only newest first')
-    const cursorRow = await db.query.statusIncidents.findFirst({
-      where: eq(statusIncidents.id, cursor as StatusIncidentId),
-      columns: { id: true },
-      // A JS Date drops microseconds and can skip the rest of a batch.
-      extras: { cursorTime: sql<string>`${statusIncidents.createdAt}::text`.as('cursor_time') },
-    })
-    if (cursorRow) {
-      const boundary = sql`${cursorRow.cursorTime}::timestamptz`
-      conditions.push(
-        or(
-          lt(statusIncidents.createdAt, boundary),
-          and(eq(statusIncidents.createdAt, boundary), lt(statusIncidents.id, cursorRow.id))
-        )!
-      )
-    }
+    const after = await earlierRows(statusIncidents, cursor, { strictCursor: false })
+    if (after) conditions.push(after)
   }
 
   const rows = await db.query.statusIncidents.findMany({
+    columns: { id: true },
     where: and(...conditions),
     orderBy:
       order === 'soonest'

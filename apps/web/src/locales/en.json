@@ -11522,6 +11522,7 @@
   "admin.status.links.refused.replied": "The reply already went out, so the link stays.",
   "admin.status.links.refused.invalidReply": "Write a reply first.",
   "admin.status.links.refused.notFound": "That incident is no longer there.",
+  "admin.status.links.allAccess": "To edit or resend this reply, you need permission to view all conversations.",
   "admin.status.links.replyToAll": "{count, plural, one {Reply to # conversation when resolved} other {Reply to all # when resolved}}",
   "admin.status.links.saveFailed": "The reply could not be saved",
   "admin.status.links.sentAs": "Sent as {name}",

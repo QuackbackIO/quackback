@@ -11424,6 +11424,7 @@
   "admin.status.links.refused.replied": "返信はすでに送信されたため、リンクはそのまま残ります。",
   "admin.status.links.refused.invalidReply": "先に返信を入力してください。",
   "admin.status.links.refused.notFound": "そのインシデントはもうありません。",
+  "admin.status.links.allAccess": "この返信を編集または再送信するには、すべての会話を表示する権限が必要です。",
   "admin.status.links.replyToAll": "{count, plural, other {解決時に#件の会話すべてに返信}}",
   "admin.status.links.saveFailed": "返信を保存できませんでした",
   "admin.status.links.sentAs": "{name}として送信",

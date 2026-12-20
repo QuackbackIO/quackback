@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Svaret er allerede sendt, så koblingen blir værende.",
   "admin.status.links.refused.invalidReply": "Skriv et svar først.",
   "admin.status.links.refused.notFound": "Den driftsforstyrrelsen finnes ikke lenger.",
+  "admin.status.links.allAccess": "Du må ha tillatelse til å se alle samtaler for å redigere eller sende dette svaret på nytt.",
   "admin.status.links.replyToAll": "{count, plural, one {Svar på # samtale når den er løst} other {Svar alle # når den er løst}}",
   "admin.status.links.saveFailed": "Kunne ikke lagre svaret",
   "admin.status.links.sentAs": "Sendt som {name}",
