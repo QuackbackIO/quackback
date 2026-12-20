@@ -3779,7 +3779,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "لم يُعثر على التذكرة",
   "admin.shell.errorNotice.code.messageNotFound": "لم يُعثر على الرسالة",
   "admin.shell.errorNotice.code.macroNotFound": "لم يُعثر على الرد الجاهز",
-  "admin.shell.errorNotice.code.invalidAssignee": "يمكن الإسناد إلى أعضاء الفريق فقط",
+  "admin.shell.errorNotice.code.invalidAssignee": "اختر عضوًا نشطًا في الفريق يمكنه عرض المحادثات أو التذاكر المسندة إليه",
   "admin.shell.errorNotice.code.invalidWatcher": "يمكن إضافة أعضاء الفريق فقط كمتابعين",
   "admin.shell.errorNotice.code.linkFailed": "تعذّر ربط المهمة. حاول مرة أخرى.",
   "admin.shell.errorNotice.code.replyAllAttachments": "لا يمكن أن يتضمن «الرد على الجميع» مرفقات",

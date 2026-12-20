@@ -3779,7 +3779,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Звернення не знайдено",
   "admin.shell.errorNotice.code.messageNotFound": "Повідомлення не знайдено",
   "admin.shell.errorNotice.code.macroNotFound": "Макрос не знайдено",
-  "admin.shell.errorNotice.code.invalidAssignee": "Призначати можна лише учасникам команди",
+  "admin.shell.errorNotice.code.invalidAssignee": "Виберіть активного учасника команди, який може переглядати призначені йому розмови або заявки",
   "admin.shell.errorNotice.code.invalidWatcher": "Спостерігачами можуть бути лише учасники команди",
   "admin.shell.errorNotice.code.linkFailed": "Не вдалося пов'язати задачу. Спробуйте ще раз.",
   "admin.shell.errorNotice.code.replyAllAttachments": "«Відповісти всім» не може містити вкладення",

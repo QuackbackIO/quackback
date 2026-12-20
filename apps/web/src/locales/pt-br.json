@@ -3779,7 +3779,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Ticket não encontrado",
   "admin.shell.errorNotice.code.messageNotFound": "Mensagem não encontrada",
   "admin.shell.errorNotice.code.macroNotFound": "Macro não encontrada",
-  "admin.shell.errorNotice.code.invalidAssignee": "Só é possível atribuir a membros da equipe",
+  "admin.shell.errorNotice.code.invalidAssignee": "Escolha um membro ativo da equipe que possa ver as conversas ou os tickets atribuídos a ele",
   "admin.shell.errorNotice.code.invalidWatcher": "Só membros da equipe podem ser observadores",
   "admin.shell.errorNotice.code.linkFailed": "Não foi possível vincular a issue. Tente de novo.",
   "admin.shell.errorNotice.code.replyAllAttachments": "\"Responder a todos\" não pode incluir anexos",

@@ -3779,7 +3779,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Ticket introuvable",
   "admin.shell.errorNotice.code.messageNotFound": "Message introuvable",
   "admin.shell.errorNotice.code.macroNotFound": "Macro introuvable",
-  "admin.shell.errorNotice.code.invalidAssignee": "L'attribution n'est possible qu'à un membre de l'équipe",
+  "admin.shell.errorNotice.code.invalidAssignee": "Choisissez un membre actif de l’équipe qui peut voir les conversations ou les tickets qui lui sont attribués",
   "admin.shell.errorNotice.code.invalidWatcher": "Seuls les membres de l'équipe peuvent être abonnés",
   "admin.shell.errorNotice.code.linkFailed": "Impossible de lier le ticket. Veuillez réessayer.",
   "admin.shell.errorNotice.code.replyAllAttachments": "« Répondre à tous » ne peut pas inclure de pièces jointes",

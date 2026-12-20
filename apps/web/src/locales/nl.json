@@ -3779,7 +3779,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Ticket niet gevonden",
   "admin.shell.errorNotice.code.messageNotFound": "Bericht niet gevonden",
   "admin.shell.errorNotice.code.macroNotFound": "Macro niet gevonden",
-  "admin.shell.errorNotice.code.invalidAssignee": "Je kunt alleen aan teamleden toewijzen",
+  "admin.shell.errorNotice.code.invalidAssignee": "Kies een actief teamlid dat toegewezen gesprekken of tickets kan bekijken",
   "admin.shell.errorNotice.code.invalidWatcher": "Alleen teamleden kunnen volgers zijn",
   "admin.shell.errorNotice.code.linkFailed": "De issue kon niet worden gekoppeld. Probeer het opnieuw.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Allen beantwoorden kan geen bijlagen bevatten",

@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Zahtevka ni mogoče najti",
   "admin.shell.errorNotice.code.messageNotFound": "Sporočila ni mogoče najti",
   "admin.shell.errorNotice.code.macroNotFound": "Makra ni mogoče najti",
-  "admin.shell.errorNotice.code.invalidAssignee": "Dodelite lahko samo članu ekipe",
+  "admin.shell.errorNotice.code.invalidAssignee": "Izberite aktivnega člana ekipe, ki lahko vidi dodeljene pogovore ali zahtevke",
   "admin.shell.errorNotice.code.invalidWatcher": "Kot opazovalce lahko dodate samo člane ekipe",
   "admin.shell.errorNotice.code.linkFailed": "Zadeve ni bilo mogoče povezati. Poskusite znova.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Odgovor vsem ne more vsebovati prilog",

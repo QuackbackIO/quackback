@@ -3779,7 +3779,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Ticket nicht gefunden",
   "admin.shell.errorNotice.code.messageNotFound": "Nachricht nicht gefunden",
   "admin.shell.errorNotice.code.macroNotFound": "Makro nicht gefunden",
-  "admin.shell.errorNotice.code.invalidAssignee": "Zuweisen geht nur an Teammitglieder",
+  "admin.shell.errorNotice.code.invalidAssignee": "Wähle ein aktives Teammitglied, das zugewiesene Unterhaltungen oder Tickets sehen kann",
   "admin.shell.errorNotice.code.invalidWatcher": "Beobachtende können nur Teammitglieder sein",
   "admin.shell.errorNotice.code.linkFailed": "Das Issue konnte nicht verknüpft werden. Bitte versuch es erneut.",
   "admin.shell.errorNotice.code.replyAllAttachments": "„Allen antworten“ kann keine Anhänge enthalten",

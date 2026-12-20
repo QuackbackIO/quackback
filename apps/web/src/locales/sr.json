@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Тикет није пронађен",
   "admin.shell.errorNotice.code.messageNotFound": "Порука није пронађена",
   "admin.shell.errorNotice.code.macroNotFound": "Макро није пронађен",
-  "admin.shell.errorNotice.code.invalidAssignee": "Додела је могућа само члану тима",
+  "admin.shell.errorNotice.code.invalidAssignee": "Изаберите активног члана тима који може да види додељене разговоре или тикете",
   "admin.shell.errorNotice.code.invalidWatcher": "Као пратиоце можете да додате само чланове тима",
   "admin.shell.errorNotice.code.linkFailed": "Повезивање задатка није успело. Покушајте поново.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Одговор свима не може да садржи прилоге",

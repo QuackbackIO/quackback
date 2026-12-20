@@ -3779,7 +3779,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Nie znaleziono sprawy",
   "admin.shell.errorNotice.code.messageNotFound": "Nie znaleziono wiadomości",
   "admin.shell.errorNotice.code.macroNotFound": "Nie znaleziono makra",
-  "admin.shell.errorNotice.code.invalidAssignee": "Przypisać można tylko członkowi zespołu",
+  "admin.shell.errorNotice.code.invalidAssignee": "Wybierz aktywnego członka zespołu, który może przeglądać przypisane mu rozmowy lub zgłoszenia",
   "admin.shell.errorNotice.code.invalidWatcher": "Obserwującymi mogą być tylko członkowie zespołu",
   "admin.shell.errorNotice.code.linkFailed": "Nie udało się połączyć zadania. Spróbuj ponownie.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Odpowiedź do wszystkich nie może zawierać załączników",

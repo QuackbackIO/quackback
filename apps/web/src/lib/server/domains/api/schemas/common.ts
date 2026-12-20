@@ -128,18 +128,18 @@ export const ValidationErrorSchema = z
     description: 'Request validation failed',
   })
 
-/** 400 for the assign operations, which also refuse an assignee who is not a teammate. */
+/** 400 for the assign operations, including an unavailable or ineligible teammate. */
 export const AssignValidationErrorSchema = z
   .object({
     error: z.object({
       code: z.enum(['VALIDATION_ERROR', 'BAD_REQUEST', 'INVALID_ASSIGNEE']).meta({
         description:
-          'INVALID_ASSIGNEE means the assignee is not a teammate. The other codes mean the request was rejected as invalid; read message and details for the reason.',
+          'INVALID_ASSIGNEE means the selected person is not an active teammate with permission to view the assigned item. The other codes mean the request was rejected as invalid; read message and details for the reason.',
       }),
       message: z.string(),
       details: z.record(z.string(), z.unknown()).optional(),
     }),
   })
   .meta({
-    description: 'Request validation failed, or the assignee is not a teammate',
+    description: 'Request validation failed, or the assignee cannot receive this assignment',
   })

@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Không tìm thấy phiếu hỗ trợ",
   "admin.shell.errorNotice.code.messageNotFound": "Không tìm thấy tin nhắn",
   "admin.shell.errorNotice.code.macroNotFound": "Không tìm thấy câu trả lời mẫu",
-  "admin.shell.errorNotice.code.invalidAssignee": "Chỉ có thể giao cho thành viên nhóm",
+  "admin.shell.errorNotice.code.invalidAssignee": "Chọn một thành viên đang hoạt động có thể xem các cuộc trò chuyện hoặc phiếu hỗ trợ được giao",
   "admin.shell.errorNotice.code.invalidWatcher": "Chỉ có thể thêm thành viên nhóm làm người theo dõi",
   "admin.shell.errorNotice.code.linkFailed": "Không thể liên kết vấn đề. Vui lòng thử lại.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Trả lời tất cả không thể kèm tệp đính kèm",

@@ -76,7 +76,7 @@ export const ERROR_CODE_MESSAGES = {
   },
   INVALID_ASSIGNEE: {
     id: 'admin.shell.errorNotice.code.invalidAssignee',
-    defaultMessage: 'Can only assign to a team member',
+    defaultMessage: 'Choose an active teammate who can view assigned conversations or tickets',
   },
   INVALID_WATCHER: {
     id: 'admin.shell.errorNotice.code.invalidWatcher',

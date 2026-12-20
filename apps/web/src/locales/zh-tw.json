@@ -3779,7 +3779,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "找不到工單",
   "admin.shell.errorNotice.code.messageNotFound": "找不到訊息",
   "admin.shell.errorNotice.code.macroNotFound": "找不到快捷回覆",
-  "admin.shell.errorNotice.code.invalidAssignee": "只能指派給團隊成員",
+  "admin.shell.errorNotice.code.invalidAssignee": "請選擇能查看獲指派對話或工單的活躍團隊成員",
   "admin.shell.errorNotice.code.invalidWatcher": "只能新增團隊成員為關注者",
   "admin.shell.errorNotice.code.linkFailed": "無法連結事項。請再試一次。",
   "admin.shell.errorNotice.code.replyAllAttachments": "「全部回覆」不能包含附件",

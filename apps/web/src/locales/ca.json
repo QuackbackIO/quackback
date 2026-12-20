@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "No s’ha trobat el tiquet",
   "admin.shell.errorNotice.code.messageNotFound": "No s’ha trobat el missatge",
   "admin.shell.errorNotice.code.macroNotFound": "No s’ha trobat la macro",
-  "admin.shell.errorNotice.code.invalidAssignee": "Només es pot assignar a un membre de l’equip",
+  "admin.shell.errorNotice.code.invalidAssignee": "Tria un membre actiu de l’equip que pugui veure les converses o els tiquets que té assignats",
   "admin.shell.errorNotice.code.invalidWatcher": "Només es poden afegir membres de l’equip com a seguidors",
   "admin.shell.errorNotice.code.linkFailed": "No s’ha pogut vincular la incidència. Torna-ho a provar.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Respon a tots no pot incloure fitxers adjunts",

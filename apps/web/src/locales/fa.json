@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "تیکت پیدا نشد",
   "admin.shell.errorNotice.code.messageNotFound": "پیام پیدا نشد",
   "admin.shell.errorNotice.code.macroNotFound": "پاسخ آماده پیدا نشد",
-  "admin.shell.errorNotice.code.invalidAssignee": "فقط می‌توان به اعضای تیم واگذار کرد",
+  "admin.shell.errorNotice.code.invalidAssignee": "عضو فعالی از تیم را انتخاب کنید که بتواند گفتگوها یا تیکت‌های واگذارشده به خود را ببیند",
   "admin.shell.errorNotice.code.invalidWatcher": "فقط اعضای تیم را می‌توان به‌عنوان ناظر اضافه کرد",
   "admin.shell.errorNotice.code.linkFailed": "پیوند دادن ایشو ممکن نشد. دوباره امتحان کنید.",
   "admin.shell.errorNotice.code.replyAllAttachments": "«پاسخ به همه» نمی‌تواند پیوست داشته باشد",

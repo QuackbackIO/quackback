@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "הפנייה לא נמצאה",
   "admin.shell.errorNotice.code.messageNotFound": "ההודעה לא נמצאה",
   "admin.shell.errorNotice.code.macroNotFound": "התשובה המוכנה לא נמצאה",
-  "admin.shell.errorNotice.code.invalidAssignee": "אפשר להקצות רק לחבר צוות",
+  "admin.shell.errorNotice.code.invalidAssignee": "יש לבחור חבר צוות פעיל שיכול לראות שיחות או פניות שהוקצו לו",
   "admin.shell.errorNotice.code.invalidWatcher": "אפשר להוסיף רק חברי צוות כעוקבים",
   "admin.shell.errorNotice.code.linkFailed": "לא הצלחנו לקשר את הבעיה. נסו שוב.",
   "admin.shell.errorNotice.code.replyAllAttachments": "תשובה לכולם לא יכולה לכלול קבצים מצורפים",

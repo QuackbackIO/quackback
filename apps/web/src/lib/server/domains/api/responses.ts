@@ -309,7 +309,7 @@ export function handleDomainError(error: unknown): Response {
         return validationErrorResponse(domainError.message, details)
       }
 
-      // Clients branch on this one: the assignee is not a teammate.
+      // Keep the specific code for an unavailable assignee.
       case 'INVALID_ASSIGNEE':
       // And on this one: an uploaded file is gone, so upload it again.
       case 'FILE_EXPIRED':

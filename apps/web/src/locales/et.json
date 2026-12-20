@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Pöördumist ei leitud",
   "admin.shell.errorNotice.code.messageNotFound": "Sõnumit ei leitud",
   "admin.shell.errorNotice.code.macroNotFound": "Makrot ei leitud",
-  "admin.shell.errorNotice.code.invalidAssignee": "Määrata saab ainult meeskonnaliikmele",
+  "admin.shell.errorNotice.code.invalidAssignee": "Vali aktiivne meeskonnaliige, kes näeb talle määratud vestlusi või pöördumisi",
   "admin.shell.errorNotice.code.invalidWatcher": "Jälgijateks saab lisada ainult meeskonnaliikmeid",
   "admin.shell.errorNotice.code.linkFailed": "Probleemi ei õnnestunud siduda. Proovi uuesti.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Kõigile vastamisel ei saa manuseid lisada",

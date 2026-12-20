@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Fant ikke saken",
   "admin.shell.errorNotice.code.messageNotFound": "Fant ikke meldingen",
   "admin.shell.errorNotice.code.macroNotFound": "Fant ikke makroen",
-  "admin.shell.errorNotice.code.invalidAssignee": "Kan bare tildeles et teammedlem",
+  "admin.shell.errorNotice.code.invalidAssignee": "Velg et aktivt teammedlem som kan se tildelte samtaler eller saker",
   "admin.shell.errorNotice.code.invalidWatcher": "Bare teammedlemmer kan legges til som følgere",
   "admin.shell.errorNotice.code.linkFailed": "Kunne ikke koble problemet. Prøv igjen.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Svar alle kan ikke inneholde vedlegg",

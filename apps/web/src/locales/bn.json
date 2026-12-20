@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "টিকিট পাওয়া যায়নি",
   "admin.shell.errorNotice.code.messageNotFound": "বার্তা পাওয়া যায়নি",
   "admin.shell.errorNotice.code.macroNotFound": "ম্যাক্রো পাওয়া যায়নি",
-  "admin.shell.errorNotice.code.invalidAssignee": "শুধু টিমের সদস্যকে অ্যাসাইন করা যায়",
+  "admin.shell.errorNotice.code.invalidAssignee": "দলের এমন একজন সক্রিয় সদস্য বেছে নিন যিনি তাঁকে দেওয়া কথোপকথন বা টিকিট দেখতে পারেন",
   "admin.shell.errorNotice.code.invalidWatcher": "শুধু টিমের সদস্যদের ওয়াচার হিসেবে যোগ করা যায়",
   "admin.shell.errorNotice.code.linkFailed": "ইস্যুটি লিংক করা যায়নি। আবার চেষ্টা করুন।",
   "admin.shell.errorNotice.code.replyAllAttachments": "সবাইকে উত্তর দিলে সংযুক্তি যোগ করা যায় না",

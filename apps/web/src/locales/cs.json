@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Tiket nebyl nalezen",
   "admin.shell.errorNotice.code.messageNotFound": "Zpráva nebyla nalezena",
   "admin.shell.errorNotice.code.macroNotFound": "Makro nebylo nalezeno",
-  "admin.shell.errorNotice.code.invalidAssignee": "Přiřadit lze jen členovi týmu",
+  "admin.shell.errorNotice.code.invalidAssignee": "Vyberte aktivního člena týmu, který může zobrazit přidělené konverzace nebo tikety",
   "admin.shell.errorNotice.code.invalidWatcher": "Jako sledující lze přidat jen členy týmu",
   "admin.shell.errorNotice.code.linkFailed": "Úkol se nepodařilo propojit. Zkuste to prosím znovu.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Odpověď všem nemůže obsahovat přílohy",

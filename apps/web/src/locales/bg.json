@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Тикетът не е намерен",
   "admin.shell.errorNotice.code.messageNotFound": "Съобщението не е намерено",
   "admin.shell.errorNotice.code.macroNotFound": "Макросът не е намерен",
-  "admin.shell.errorNotice.code.invalidAssignee": "Може да се възлага само на член на екипа",
+  "admin.shell.errorNotice.code.invalidAssignee": "Изберете активен член на екипа, който може да вижда възложените му разговори или заявки",
   "admin.shell.errorNotice.code.invalidWatcher": "Само членове на екипа могат да бъдат добавяни като последователи",
   "admin.shell.errorNotice.code.linkFailed": "Задачата не можа да бъде свързана. Опитайте отново.",
   "admin.shell.errorNotice.code.replyAllAttachments": "„Отговор до всички“ не може да включва прикачени файлове",

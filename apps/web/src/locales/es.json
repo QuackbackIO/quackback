@@ -3779,7 +3779,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "No se encontró el ticket",
   "admin.shell.errorNotice.code.messageNotFound": "No se encontró el mensaje",
   "admin.shell.errorNotice.code.macroNotFound": "No se encontró la macro",
-  "admin.shell.errorNotice.code.invalidAssignee": "Solo se puede asignar a miembros del equipo",
+  "admin.shell.errorNotice.code.invalidAssignee": "Elige a un miembro activo del equipo que pueda ver las conversaciones o los tickets que se le asignen",
   "admin.shell.errorNotice.code.invalidWatcher": "Solo se pueden añadir miembros del equipo como seguidores",
   "admin.shell.errorNotice.code.linkFailed": "No se pudo vincular la incidencia. Inténtalo de nuevo.",
   "admin.shell.errorNotice.code.replyAllAttachments": "«Responder a todos» no puede incluir adjuntos",
