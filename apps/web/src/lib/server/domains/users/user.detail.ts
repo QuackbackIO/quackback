@@ -21,74 +21,26 @@ import {
   postVotes,
   postStatuses,
   boards,
-  userSegments,
-  segments,
   visitorDevices,
-  asc,
   or,
   principalRoleAssignments,
   roles,
 } from '@/lib/server/db'
-import type { PrincipalId, SegmentId } from '@quackback/ids'
+import type { PrincipalId } from '@quackback/ids'
 import { InternalError } from '@/lib/shared/errors'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { truncate } from '@/lib/shared/utils/string'
 import { logger } from '@/lib/server/logger'
 import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
 import { hasSignedInSql } from '@/lib/server/domains/principals/team-promotion'
+import { fetchSegmentsForPrincipals } from './directory-segments'
 import { directoryActivity } from './directory-activity'
-import { presetForLegacyRole, type PermissionKey } from '@/lib/shared/permissions'
+import { PERMISSIONS, presetForLegacyRole, type PermissionKey } from '@/lib/shared/permissions'
 import { notTestPrincipal } from '@/lib/server/test-data'
 
 const log = logger.child({ component: 'user-detail' })
-import type {
-  PortalUserDetail,
-  PersonTeamRole,
-  EngagedPost,
-  EngagementType,
-  UserSegmentSummary,
-} from './user.types'
+import type { PortalUserDetail, PersonTeamRole, EngagedPost, EngagementType } from './user.types'
 import { personLanguageColumns, personLanguageOf } from './person-language'
-
-// ---------------------------------------------------------------------------
-// Internal helper: batch-fetch segments for a set of principal IDs
-// ---------------------------------------------------------------------------
-
-async function fetchSegmentsForUser(
-  principalIds: string[]
-): Promise<Map<string, UserSegmentSummary[]>> {
-  if (principalIds.length === 0) return new Map()
-
-  const rows = await db
-    .select({
-      principalId: userSegments.principalId,
-      segmentId: segments.id,
-      segmentName: segments.name,
-      segmentColor: segments.color,
-      segmentType: segments.type,
-    })
-    .from(userSegments)
-    .innerJoin(segments, eq(userSegments.segmentId, segments.id))
-    .where(
-      and(
-        inArray(userSegments.principalId, principalIds as PrincipalId[]),
-        isNull(segments.deletedAt)
-      )
-    )
-    .orderBy(asc(segments.name))
-
-  const map = new Map<string, UserSegmentSummary[]>()
-  for (const row of rows) {
-    if (!map.has(row.principalId)) map.set(row.principalId, [])
-    map.get(row.principalId)!.push({
-      id: row.segmentId as SegmentId,
-      name: row.segmentName,
-      color: row.segmentColor,
-      type: row.segmentType as 'manual' | 'dynamic',
-    })
-  }
-  return map
-}
 
 /**
  * A teammate's tier plus the workspace-wide grant when it is not the tier's
@@ -169,7 +121,8 @@ export async function getPortalUserDetail(
     }
 
     const principalData = principalResult[0]
-    const visibility = directoryActivity(opts.permissions)
+    const permissions = new Set(opts.permissions)
+    const visibility = directoryActivity(permissions)
     const realPost = and(visibility.post, notTestPrincipal(posts.principalId))
 
     // Run independent queries in parallel for better performance
@@ -362,8 +315,10 @@ export async function getPortalUserDetail(
     const voteCount = Number(votedPostIds[0]?.total ?? 0)
 
     const teamRole = await resolveTeamRole(principalData.principalId, principalData.role)
-    const segmentMap = await fetchSegmentsForUser([principalData.principalId])
-    const userSegmentList = segmentMap.get(principalData.principalId) ?? []
+    const segmentMap = permissions.has(PERMISSIONS.SEGMENT_VIEW)
+      ? await fetchSegmentsForPrincipals([principalData.principalId])
+      : undefined
+    const userSegmentList = segmentMap?.get(principalData.principalId) ?? []
 
     // Freshest activity signal: session touch or device beacon (layer 2).
     const [[sessionSeen], [deviceSeen]] = await Promise.all([

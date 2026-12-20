@@ -78,6 +78,26 @@ describe.skipIf(!fixture.available)('listPortalUsers offset paging (real DB, rol
     ])
   })
 
+  it('applies directory segment visibility to a single person and the inbox detail as well', async () => {
+    const { getPortalUserDetail } = await import('../user.detail')
+    const principalId = await seedUser(1)
+    const segmentId = createId('segment')
+    await testDb
+      .insert(segments)
+      .values({ id: segmentId, name: marker, slug: marker, type: 'manual' })
+    await testDb.insert(userSegments).values({ principalId, segmentId, addedBy: 'manual' })
+    for (const includeTeammates of [false, true]) {
+      const hidden = await getPortalUserDetail(principalId, {
+        includeTeammates,
+        permissions: ['people.view'],
+      })
+      expect(hidden?.segments).toEqual([])
+      const permissions = new Set(['people.view', 'segment.view'] as const).values()
+      const allowed = await getPortalUserDetail(principalId, { includeTeammates, permissions })
+      expect(allowed?.segments).toMatchObject([{ id: segmentId, name: marker }])
+    }
+  })
+
   it('starts at the given row offset whatever the limit', async () => {
     const seeded: PrincipalId[] = []
     for (const n of [1, 2, 3, 4, 5, 6]) seeded.push(await seedUser(n))
