@@ -128,6 +128,7 @@ export const planLimitsServiceDouble = {
   isBoardOpen: vi.fn(async (_boardId?: string) => true),
   seatHolders: vi.fn(async (): Promise<string[] | null> => null),
   isSeatPaused: vi.fn(async (_principalId?: string) => false),
+  readSeatPause: vi.fn(async (_principalId?: string) => false),
   visibleStatusComponentIds: vi.fn(async (): Promise<string[] | null> => null),
   isStatusComponentVisible: vi.fn(async (_componentId?: string) => true),
   activeSendingDomainIds: vi.fn(async (): Promise<string[] | null> => null),
