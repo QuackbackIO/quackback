@@ -197,7 +197,7 @@ function parseWithMentions(
   const placed = new Set<number>()
   // Restore literal directives before a linked code span loses its code mark.
   const parsed = parseMarkdown(source, RUNTIME_CLOCK)
-  const doc = prepareForEditor(restoreMentions(parsed, directives, markers, placed, false))
+  const { doc } = prepareForEditor(restoreMentions(parsed, directives, markers, placed, false))
   const stranded = new Set<number>()
   directives.forEach((_directive, index) => {
     if (!asText.has(index) && !placed.has(index)) stranded.add(index)
@@ -371,7 +371,12 @@ export function deadlineMs(length: number): number {
 
 /** Use the supplied clock to check the parse deadline in tests and measurements. */
 export function markdownToTiptapJsonBy(markdown: string, clock: DeadlineClock): TiptapContent {
-  return prepareForEditor(parseMarkdown(markdown, clock))
+  return prepareForEditor(parseMarkdown(markdown, clock)).doc
+}
+
+/** Include the number of inline code spans whose formatting needed review. */
+export function markdownToTiptapJsonWithReview(markdown: string) {
+  return prepareForEditor(parseMarkdown(markdown, RUNTIME_CLOCK))
 }
 
 function parseMarkdown(markdown: string, clock: DeadlineClock): TiptapContent {
@@ -416,8 +421,9 @@ function parseMarkdown(markdown: string, clock: DeadlineClock): TiptapContent {
  * links clickable, otherwise preserve code over emphasis. Walk the fresh
  * parse in place without assuming a maximum nesting depth.
  */
-function prepareForEditor(doc: TiptapContent): TiptapContent {
+function prepareForEditor(doc: TiptapContent) {
   const pending = [doc]
+  let simplifiedInlineCode = 0
   for (let node = pending.pop(); node; node = pending.pop()) {
     if (node.type === 'codeBlock') {
       // Fence info strings may be unescaped by the parser. Only the email
@@ -430,6 +436,7 @@ function prepareForEditor(doc: TiptapContent): TiptapContent {
       const marks = new Map(node.marks.map((mark) => [mark.type, mark]))
       const code = marks.get('code')
       if (code && marks.size > 1) {
+        simplifiedInlineCode++
         if (marks.has('link')) marks.delete('code')
         else {
           node.marks = [code]
@@ -441,7 +448,7 @@ function prepareForEditor(doc: TiptapContent): TiptapContent {
       for (const child of node.content) pending.push(child)
     }
   }
-  return doc
+  return { doc, simplifiedInlineCode }
 }
 
 /** Too much recursion: a RangeError in most engines, an InternalError in Firefox. */
