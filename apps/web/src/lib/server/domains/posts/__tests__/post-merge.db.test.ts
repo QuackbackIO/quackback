@@ -304,6 +304,32 @@ describe.skipIf(!fixture.available)('post merge aggregation (real DB)', () => {
     expect(await hasUserVoted(canonical, voter)).toBe(true)
   })
 
+  it('keeps earlier voters in the same millisecond as the cursor', async () => {
+    const actor = await seedPrincipal('Admin')
+    const postId = await seedPost({
+      boardId: await seedBoard(),
+      principalId: actor,
+      title: 'Voting burst',
+      voteCount: 2,
+      commentCount: 0,
+    })
+    const first = await seedPrincipal('First voter')
+    const last = await seedPrincipal('Last voter')
+    await testDb.insert(postVotes).values([
+      { postId, principalId: first, createdAt: sql`timestamptz '2026-01-02 08:01:00.000001+00'` },
+      { postId, principalId: last, createdAt: sql`timestamptz '2026-01-02 08:01:00.000002+00'` },
+    ])
+
+    const page = await listPostVoters(postId, { limit: 1 })
+    expect(page.items.map((item) => item.principalId)).toEqual([last])
+    expect(page.nextCursor).toBeTruthy()
+    const rest = await listPostVoters(postId, { limit: 1, cursor: page.nextCursor! })
+    expect(rest.items.map((item) => item.principalId)).toEqual([first])
+    const restart = await listPostVoters(postId, { limit: 1, cursor: createId('post_vote') })
+    expect(restart).toEqual(page)
+    expect(rest.hasMore).toBe(false)
+  })
+
   it('keeps tied votes and older votes in the same millisecond across pages', async () => {
     const actor = await seedPrincipal('Admin')
     const a = await seedPrincipal('A')

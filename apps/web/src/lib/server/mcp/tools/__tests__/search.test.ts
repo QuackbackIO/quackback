@@ -193,7 +193,24 @@ describe('get_details MCP tool', () => {
     ] as never)
     vi.mocked(merge.getMergedPosts).mockResolvedValue([])
 
-    const result = await collect(teamAuth).get('get_details')!({ id: POST })
+    const permissions = new Set([
+      'post.view_private',
+      'comment.view_private',
+      'comment.moderate',
+    ] as const)
+    const result = await collect({ ...teamAuth, permissions }).get('get_details')!({ id: POST })
+    expect(query.getCommentsWithReplies).toHaveBeenCalledWith(
+      POST,
+      teamAuth.principalId,
+      permissions
+    )
+    const limited = new Set(['post.view_private'] as const)
+    await collect({ ...teamAuth, permissions: limited }).get('get_details')!({ id: POST })
+    expect(query.getCommentsWithReplies).toHaveBeenLastCalledWith(
+      POST,
+      teamAuth.principalId,
+      limited
+    )
     expect(result.isError, JSON.stringify(result.content)).not.toBe(true)
     const out = JSON.parse((result.content[0] as { text: string }).text)
     const file = (url: string, fileId: string) => ({

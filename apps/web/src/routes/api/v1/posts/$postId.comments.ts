@@ -38,13 +38,13 @@ export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
        */
       GET: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { permission: PERMISSIONS.POST_VIEW_PRIVATE })
+          const auth = await withApiKeyAuth(request, { permission: PERMISSIONS.POST_VIEW_PRIVATE })
 
           const postId = parseTypeId<PostId>(params.postId, 'post', 'post ID')
 
           const { getCommentsWithReplies } = await import('@/lib/server/domains/posts/post.query')
 
-          const comments = await getCommentsWithReplies(postId)
+          const comments = await getCommentsWithReplies(postId, auth.principalId, auth.permissions)
 
           const serializeComment = (c: (typeof comments)[0]): unknown => ({
             id: c.id,

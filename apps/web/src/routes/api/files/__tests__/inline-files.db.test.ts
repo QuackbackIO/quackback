@@ -1134,10 +1134,12 @@ describe.skipIf(!fixture.available)('uploaded files named inside content', () =>
       const { createPost } = await import('@/lib/server/domains/posts/post.service')
       const { createComment } = await import('@/lib/server/domains/comments/comment.service')
       const { ANONYMOUS_ACTOR } = await import('@/lib/server/policy')
+      const { PERMISSIONS } = await import('@/lib/shared/permissions')
       const author = await uploaderOf(shot.fileId)
       const actor = {
         ...ANONYMOUS_ACTOR,
         principalId: author,
+        permissions: new Set([PERMISSIONS.COMMENT_VIEW_PRIVATE]),
         role: 'admin',
         principalType: 'user',
       } as never

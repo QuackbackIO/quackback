@@ -10,6 +10,12 @@ const mockPostsFindFirst = vi.fn()
 const mockBoardsFindFirst = vi.fn()
 const mockPostStatusesFindFirst = vi.fn()
 const mockPrincipalFindFirst = vi.fn()
+const mockSeatPaused = vi.hoisted(() => vi.fn(async () => false))
+
+vi.mock('@/lib/server/domains/plan-limits/plan-limits.seats', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/plan-limits/plan-limits.seats')>()),
+  isPausedTeamSeat: mockSeatPaused,
+}))
 
 const selectWhere = vi.fn()
 const selectFrom = vi.fn(() => ({ where: selectWhere }))
@@ -149,8 +155,12 @@ describe('post.service updatePost', () => {
       },
     ])
     mockPrincipalFindFirst
-      // The new owner's role, read to check an owner is a teammate.
-      .mockResolvedValueOnce({ role: 'member' })
+      .mockResolvedValueOnce({
+        id: 'principal_next',
+        type: 'user',
+        role: 'member',
+        blockedAt: null,
+      })
       .mockResolvedValueOnce({ displayName: 'Next Owner' })
       .mockResolvedValueOnce({ displayName: 'Previous Owner' })
   })
@@ -180,6 +190,43 @@ describe('post.service updatePost', () => {
       { principalId: 'principal_actor' as PrincipalId }
     )
     expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ pinnedAt: null }))
+  })
+
+  it.each([
+    { type: 'service', role: 'admin', blockedAt: null },
+    { type: 'user', role: 'user', blockedAt: null },
+    { type: 'user', role: 'member', blockedAt: new Date() },
+  ])('refuses an ineligible post owner before writing (%o)', async (owner) => {
+    const { updatePost } = await import('../post.service')
+    mockPrincipalFindFirst.mockReset().mockResolvedValueOnce({ ...owner, id: 'principal_next' })
+    await expect(
+      updatePost(
+        'post_123' as PostId,
+        { ownerPrincipalId: 'principal_next' as PrincipalId },
+        {
+          principalId: 'principal_actor' as PrincipalId,
+        }
+      )
+    ).rejects.toMatchObject({ code: 'INVALID_OWNER' })
+    expect(dbUpdate).not.toHaveBeenCalled()
+    expect(createActivity).not.toHaveBeenCalled()
+    expect(dispatchPostOwnerAssigned).not.toHaveBeenCalled()
+  })
+
+  it('refuses to assign a post to a paused seat', async () => {
+    const { updatePost } = await import('../post.service')
+    mockSeatPaused.mockResolvedValueOnce(true)
+    await expect(
+      updatePost(
+        'post_123' as PostId,
+        { ownerPrincipalId: 'principal_next' as PrincipalId },
+        {
+          principalId: 'principal_actor' as PrincipalId,
+        }
+      )
+    ).rejects.toMatchObject({ code: 'INVALID_OWNER' })
+    expect(dbUpdate).not.toHaveBeenCalled()
+    expect(dispatchPostOwnerAssigned).not.toHaveBeenCalled()
   })
 
   it('records status, owner, and tag activity for API-style updates', async () => {
