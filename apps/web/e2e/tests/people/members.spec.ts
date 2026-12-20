@@ -347,8 +347,22 @@ test.describe('REST role changes and removal', () => {
     async ({ playwright, marker, newTeammate }) => {
       const mate = await newTeammate({ roleKey: 'manager' })
       const role = await customRole(marker, ['member.view'])
-      const rest = await restWorkspace(playwright, 'owner')
+      const owner = await newTeammate({ roleKey: 'owner', principalRole: 'admin' })
+      const endpoint = `/api/v1/principals/${mate.principalId}`
+      // Assigning the Owner preset delegates billing permissions too.
+      const workspace = await restWorkspace(playwright, 'owner')
+      const noScope = await expectJson(
+        await workspace.patch(endpoint, { data: { role: 'admin' } }),
+        403
+      )
+      expect(noScope.error.message).toContain('write:access')
+      await workspace.dispose()
+      expect((await roleOf(mate.principalId)).role).toBe('member')
 
+      const { api: rest } = await restPersonal(playwright, owner.email, [
+        'write:access',
+        'write:billing',
+      ])
       const toAdmin = await expectJson(
         await rest.patch(`/api/v1/principals/${mate.principalId}`, { data: { role: 'admin' } }),
         200
@@ -390,7 +404,8 @@ test.describe('REST role changes and removal', () => {
     { tag: '@core' },
     async ({ playwright, newTeammate }) => {
       const mate = await newTeammate({ roleKey: 'manager' })
-      const rest = await restWorkspace(playwright, 'owner')
+      const owner = await newTeammate({ roleKey: 'owner', principalRole: 'admin' })
+      const { api: rest } = await restPersonal(playwright, owner.email, ['write:access'])
       const res = await rest.patch(`/api/v1/principals/${mate.principalId}`, {
         headers: { 'content-type': 'application/json' },
         data: '{not json',
@@ -406,7 +421,16 @@ test.describe('REST role changes and removal', () => {
     { tag: '@core' },
     async ({ playwright, newTeammate }) => {
       const mate = await newTeammate({ roleKey: 'manager' })
-      const rest = await restWorkspace(playwright)
+      const workspace = await restWorkspace(playwright, 'owner')
+      const denied = await expectJson(
+        await workspace.delete(`/api/v1/principals/${mate.principalId}`),
+        403
+      )
+      expect(denied.error.message).toContain('write:access')
+      expect((await roleOf(mate.principalId)).role).toBe('member')
+      await workspace.dispose()
+      const owner = await newTeammate({ roleKey: 'owner', principalRole: 'admin' })
+      const { api: rest } = await restPersonal(playwright, owner.email, ['write:access'])
       const res = await rest.delete(`/api/v1/principals/${mate.principalId}`)
       expect(res.status(), await res.text()).toBe(204)
       expect((await roleOf(mate.principalId)).role).toBe('user')
@@ -420,8 +444,11 @@ test.describe('REST role changes and removal', () => {
     'PPL-T-48 a personal key cannot change or remove its own creator',
     { tag: '@core' },
     async ({ playwright, newTeammate }) => {
-      const owner = await newTeammate({ roleKey: 'admin' })
-      const personal = await restPersonal(playwright, owner.email)
+      const owner = await newTeammate({ roleKey: 'owner', principalRole: 'admin' })
+      const personal = await restPersonal(playwright, owner.email, [
+        'write:access',
+        'write:billing',
+      ])
       const change = await personal.api.patch(`/api/v1/principals/${owner.principalId}`, {
         data: { role: 'member' },
       })

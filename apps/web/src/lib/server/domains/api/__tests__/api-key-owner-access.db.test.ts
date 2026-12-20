@@ -140,10 +140,27 @@ describe.skipIf(!fixture.available)('API key authority follows its creator (real
     statements.length = 0
   })
 
-  it('carries full admin authority while the creator is an admin', async () => {
-    const { token } = await seedAdminKey()
-
-    const auth = await withApiKeyAuth(bearer(token), { permission: PERMISSIONS.MEMBER_MANAGE })
+  it('requires an explicit access grant even while the creator is an admin', async () => {
+    const { creator, token } = await seedAdminKey()
+    const feedback = await createApiKey(
+      { name: 'Contributor', scopes: ['write:feedback'] },
+      creator
+    )
+    const readonly = await createApiKey({ name: 'Access reader', scopes: ['read:access'] }, creator)
+    for (const denied of [token, feedback.plainTextKey, readonly.plainTextKey]) {
+      await expect(
+        withApiKeyAuth(bearer(denied), { permission: PERMISSIONS.MEMBER_MANAGE })
+      ).rejects.toThrow('write:access')
+    }
+    const approved = await createApiKey(
+      { name: 'Access manager', scopes: ['write:access'] },
+      creator
+    )
+    const auth = await withApiKeyAuth(bearer(approved.plainTextKey), {
+      permission: PERMISSIONS.MEMBER_MANAGE,
+    })
+    expect(() => assertApiPermissions(auth, [PERMISSIONS.BILLING_MANAGE])).toThrow('write:billing')
+    expect(() => assertApiPermissions(auth, [PERMISSIONS.POST_CREATE])).toThrow('write:feedback')
 
     expect(auth.role).toBe('admin')
     expect(auth.permissions.has(PERMISSIONS.BILLING_MANAGE)).toBe(true)
@@ -152,11 +169,17 @@ describe.skipIf(!fixture.available)('API key authority follows its creator (real
 
   it('drops admin-only access once the creator is demoted to member', async () => {
     const { creator, manager, token } = await seedAdminKey()
-
+    const { plainTextKey: admin } = await createApiKey(
+      { name: 'Manager', scopes: ['write:access'] },
+      creator
+    )
     await updateMemberRole(creator, 'member', manager, null, undefined, {
-      granterRole: 'admin',
       granterPermissions: ALL_PERMISSIONS,
+      granterRole: 'admin',
     })
+    await expect(
+      withApiKeyAuth(bearer(admin), { permission: PERMISSIONS.MEMBER_MANAGE })
+    ).rejects.toThrow(ForbiddenError)
 
     await expect(
       withApiKeyAuth(bearer(token), { permission: PERMISSIONS.MEMBER_MANAGE })
@@ -220,33 +243,33 @@ describe.skipIf(!fixture.available)('API key authority follows its creator (real
     )
   })
 
-  it('retains a custom role’s original grants and applies subsequent removals', async () => {
+  it('preserves the exact grant ceiling of a custom role across promotion and demotion', async () => {
     const creator = await seedTeammate('member')
     const manager = await seedTeammate('admin')
-    const granted = [PERMISSIONS.WORKFLOW_MANAGE, PERMISSIONS.SLA_MANAGE]
+    const issued = [PERMISSIONS.WORKFLOW_MANAGE, PERMISSIONS.SLA_MANAGE, PERMISSIONS.BILLING_MANAGE]
+    const narrow = await seedCustomRole(issued)
     const granter = { granterPermissions: ALL_PERMISSIONS, granterRole: 'admin' as const }
-    const setRole = async (permissions: PermissionKey[]) =>
-      updateMemberRole(creator, 'member', manager, null, undefined, {
-        ...granter,
-        assignRoleId: await seedCustomRole(permissions),
-      })
-    await setRole(granted)
+    await updateMemberRole(creator, 'member', manager, null, undefined, {
+      ...granter,
+      assignRoleId: narrow,
+    })
     const { plainTextKey } = await createApiKey(
-      { name: 'Support lead', scopes: ['write:chat'] },
+      { name: 'Support lead', scopes: ['write:chat', 'write:billing'] },
       creator
     )
-    const send = (permission: PermissionKey) => withApiKeyAuth(bearer(plainTextKey), { permission })
-    for (const p of granted) expect((await send(p)).permissions).toEqual(new Set(granted))
+    const send = (permission: (typeof issued)[number] | typeof PERMISSIONS.CONVERSATION_REPLY) =>
+      withApiKeyAuth(bearer(plainTextKey), { permission })
+    for (const p of issued) expect((await send(p)).permissions).toEqual(new Set(issued))
     await expect(send(PERMISSIONS.CONVERSATION_REPLY)).rejects.toThrow(ForbiddenError)
-
     await updateMemberRole(creator, 'admin', manager, null, undefined, granter)
-    const promoted = await send(PERMISSIONS.SLA_MANAGE)
-    expect(promoted.role).toBe('member')
-    expect(promoted.permissions).toEqual(new Set(granted))
+    expect((await send(PERMISSIONS.SLA_MANAGE)).permissions).toEqual(new Set(issued))
     await expect(send(PERMISSIONS.CONVERSATION_REPLY)).rejects.toThrow(ForbiddenError)
-
-    await setRole([PERMISSIONS.SLA_MANAGE])
+    await updateMemberRole(creator, 'member', manager, null, undefined, {
+      ...granter,
+      assignRoleId: await seedCustomRole([PERMISSIONS.SLA_MANAGE]),
+    })
     await expect(send(PERMISSIONS.WORKFLOW_MANAGE)).rejects.toThrow(ForbiddenError)
+    await expect(send(PERMISSIONS.BILLING_MANAGE)).rejects.toThrow(ForbiddenError)
     expect((await send(PERMISSIONS.SLA_MANAGE)).permissions).toEqual(
       new Set([PERMISSIONS.SLA_MANAGE])
     )
@@ -375,8 +398,8 @@ describe.skipIf(!fixture.available)('API key authority follows its creator (real
     const { plainTextKey } = await createApiKey({ name: 'Member key' }, creator)
 
     await updateMemberRole(creator, 'admin', manager, null, undefined, {
-      granterRole: 'admin',
       granterPermissions: ALL_PERMISSIONS,
+      granterRole: 'admin',
     })
 
     const auth = await withApiKeyAuth(bearer(plainTextKey))
