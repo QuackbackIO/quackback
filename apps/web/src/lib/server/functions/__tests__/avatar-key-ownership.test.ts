@@ -38,6 +38,9 @@ vi.mock('@/lib/server/functions/auth-helpers', () => ({ requireAuth: hoisted.moc
 vi.mock('@/lib/server/functions/workspace', () => ({ getCurrentUserRole: vi.fn() }))
 vi.mock('@/lib/server/db', () => ({
   db: {
+    transaction(run: (tx: unknown) => Promise<unknown>) {
+      return run(this)
+    },
     update: () => ({
       set: (values: Record<string, unknown>) => {
         hoisted.mockSet(values)
