@@ -73,6 +73,7 @@ export type AuditEventType =
   | 'idp.credentials.changed'
   | 'idp.domain.enforced'
   | 'idp.domain.unenforced'
+  | 'idp.domain.removed'
   | 'sso.recovery_codes.generated'
   | 'sso.recovery_codes.used'
   | 'sso.recovery_codes.invalidated'

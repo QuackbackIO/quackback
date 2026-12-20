@@ -16,6 +16,7 @@ import {
   settingsLocalTtlMs,
 } from '@/lib/server/local-cache'
 import { memoizePerRequest } from '@/lib/server/request-memo'
+import type { AuditActor } from '@/lib/server/audit/log'
 import { DomainException, ValidationError, NotFoundError } from '@/lib/shared/errors'
 import { normalizeLocale } from '@/lib/shared/i18n'
 import { httpsUrl } from '@/lib/shared/schemas/auth'
@@ -654,27 +655,42 @@ export async function insertVerifiedDomain(
   return rowToVerifiedDomain(inserted.row)
 }
 
-/** Remove a verified-domain row by id. No-op if the row doesn't exist. */
-export async function removeVerifiedDomain(id: `domain_${string}`): Promise<void> {
+/**
+ * Removing a sign-in domain also ends enforcement. Record the state that
+ * DELETE actually removed, atomically with the auth configuration change.
+ */
+export async function removeVerifiedDomain(
+  id: `domain_${string}`,
+  audit: { actor: AuditActor; headers: Headers }
+): Promise<void> {
   log.info({ id }, 'remove verified domain')
   try {
     const { bumpAuthConfigVersionInTx } = await import('@/lib/server/auth/config-version')
     const { resetAuth } = await import('@/lib/server/auth')
-
-    const removed = await db.transaction(async (tx) => {
-      const deleted = await tx
+    const { recordAuditEventInTransaction } = await import('@/lib/server/audit/log')
+    await db.transaction(async (tx) => {
+      const [row] = await tx
         .delete(ssoVerifiedDomain)
         .where(eq(ssoVerifiedDomain.id, id))
-        .returning({ id: ssoVerifiedDomain.id })
-      if (deleted.length === 0) return false
+        .returning({
+          enforced: ssoVerifiedDomain.enforced,
+          providerId: ssoVerifiedDomain.providerId,
+        })
+      if (!row) throw new NotFoundError('VERIFIED_DOMAIN_NOT_FOUND', 'Sign-in domain not found.')
       await bumpAuthConfigVersionInTx(tx)
-      return true
+      await recordAuditEventInTransaction(tx, {
+        event: 'idp.domain.removed',
+        actor: audit.actor,
+        headers: audit.headers,
+        target: { type: 'sso_verified_domain', id },
+        before: { enforced: row.enforced },
+        metadata: { providerId: row.providerId },
+      })
     })
-    if (removed) {
-      resetAuth()
-      await invalidateSettingsCache()
-    }
+    resetAuth()
+    await invalidateSettingsCache()
   } catch (error) {
+    if (error instanceof NotFoundError) throw error
     log.error({ err: error }, 'remove verified domain failed')
     wrapDbError('remove verified domain', error)
   }
