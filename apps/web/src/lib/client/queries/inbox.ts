@@ -29,6 +29,7 @@ import {
   fetchTicketExternalLinksFn,
   getTicketWatchStatusFn,
   listTicketWatchersFn,
+  listEligibleTicketWatcherIdsFn,
 } from '@/lib/server/functions/tickets'
 import { listTicketTypesFn } from '@/lib/server/functions/ticket-types'
 import type { TicketListFilter } from '@/lib/server/domains/tickets'
@@ -91,6 +92,7 @@ export const ticketKeys = {
     [...ticketKeys.all(), 'provenance-conversations', id] as const,
   /** The caller's own watch status on a ticket (watching/reason/mutedUntil). */
   watch: (id: TicketId) => [...ticketKeys.all(), 'watch', id] as const,
+  watcherCandidates: (id: TicketId) => [...ticketKeys.all(), 'watcher-candidates', id] as const,
   /** A ticket's full watcher list (admin watch control). */
   watchers: (id: TicketId) => [...ticketKeys.all(), 'watchers', id] as const,
 }
@@ -163,6 +165,14 @@ export const ticketQueries = {
       queryKey: ticketKeys.watch(id),
       queryFn: () => getTicketWatchStatusFn({ data: { ticketId: id } }),
       staleTime: 30_000,
+    }),
+
+  watcherCandidates: (id: TicketId) =>
+    queryOptions({
+      queryKey: ticketKeys.watcherCandidates(id),
+      queryFn: () => listEligibleTicketWatcherIdsFn({ data: { ticketId: id } }),
+      staleTime: 0,
+      retry: false,
     }),
 
   /** A ticket's full watcher list (avatar stack + manage popover). */

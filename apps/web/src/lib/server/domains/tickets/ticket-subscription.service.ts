@@ -25,6 +25,7 @@ import {
   type TicketSubscriptionReason,
 } from '@/lib/server/db'
 import type { TicketId, PrincipalId } from '@quackback/ids'
+import { seatHolders } from '../plan-limits/plan-limits.service'
 import { isPausedTeamSeat } from '../plan-limits/plan-limits.seats'
 import { isTeamMember } from '@/lib/shared/roles'
 import { ValidationError } from '@/lib/shared/errors'
@@ -241,6 +242,30 @@ export async function getTicketAgentWatchersForEvent(ticketId: TicketId): Promis
       )
     )
   return withoutTeammatesWhoCannotSee(ticketId, rows)
+}
+
+/**
+ * Picker only. Read the active seat set once, then check the ticket's current
+ * assignment against the candidates in one batch. Return only IDs to match
+ * against the caller's existing member directory. Recheck on every write.
+ */
+export async function listEligibleTicketWatcherIds(ticketId: TicketId): Promise<PrincipalId[]> {
+  const holders = await seatHolders()
+  const active = holders === null ? null : new Set(holders)
+  const rows = await db
+    .select({ id: principal.id, type: principal.type, role: principal.role })
+    .from(principal)
+    .where(
+      and(
+        eq(principal.type, 'user'),
+        inArray(principal.role, ['admin', 'member']),
+        isNull(principal.blockedAt)
+      )
+    )
+  return withoutTeammatesWhoCannotSee(
+    ticketId,
+    active ? rows.filter((p) => active.has(p.id)) : rows
+  )
 }
 
 /**
