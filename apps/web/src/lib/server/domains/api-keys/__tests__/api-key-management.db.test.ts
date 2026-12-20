@@ -394,6 +394,59 @@ describe.skipIf(!fixture.available)('the workspace key role options', () => {
     const { apiKey } = await createApiKey({ name: 'History', scopes: ['read:access'] }, id)
     expect(apiKey.scopes).toEqual(['read:access'])
   })
+  it('requires separate billing consent for Owner and custom grants through the key API', async () => {
+    const { personalContext } = await import('../../api/__tests__/personal-context')
+    const { issue, changeRole, rotate, rename, keyRoles, managedKeys } =
+      await import('../../api/keys')
+    const owner = await seedTeammate('admin')
+    const ownerId = await systemRoleId(SYSTEM_ROLES.OWNER)
+    const customId = await seedCustomRole('Billing manager', [PERMISSIONS.BILLING_MANAGE])
+    const ordinary = await systemRoleId(SYSTEM_ROLES.MANAGER)
+    const access = {
+      ...personalContext(['write:access', 'read:article'], ...ALL_PERMISSIONS),
+      scopePrincipalId: owner,
+    }
+    const approved = {
+      ...personalContext(['write:access', 'write:billing', 'read:article'], ...ALL_PERMISSIONS),
+      scopePrincipalId: owner,
+    }
+    const headers = new Headers()
+    const target = { name: 'Help reader', scopes: ['read:article'] as ['read:article'] }
+    const limited = await keyRoles(access)
+    const available = await keyRoles(approved)
+    const reader = await createApiKey(
+      { ...target, kind: 'workspace', roleId: ordinary },
+      owner,
+      ADMIN_GRANTER
+    )
+    for (const roleId of [ownerId, customId]) {
+      await expect(
+        issue(access, { ...target, roleId }, headers).then(() => undefined)
+      ).rejects.toMatchObject({ code: 'GRANT_CEILING' })
+      await expect(changeRole(access, reader.apiKey.id, { roleId }, headers)).rejects.toMatchObject(
+        { code: 'GRANT_CEILING' }
+      )
+      expect(limited.find((r) => r.id === roleId)?.grantable).toBe(false)
+      expect(available.find((r) => r.id === roleId)?.grantable).toBe(true)
+    }
+    const key = await issue(approved, { ...target, name: 'Owner reader', roleId: ownerId }, headers)
+    expect((await managedKeys(access)).find((k) => k.id === key.id)?.manageable).toBe(false)
+    expect((await managedKeys(approved)).find((k) => k.id === key.id)?.manageable).toBe(true)
+    await expect(rotate(access, key.id, headers).then(() => undefined)).rejects.toMatchObject({
+      code: 'GRANT_CEILING',
+    })
+    await expect(rename(access, key.id, { name: 'Changed' }, headers)).rejects.toMatchObject({
+      code: 'GRANT_CEILING',
+    })
+    expect((await managedKeys(access)).find((k) => k.id === reader.apiKey.id)?.manageable).toBe(
+      true
+    )
+    await changeRole(approved, reader.apiKey.id, { roleId: ownerId }, headers)
+    expect((await managedKeys(access)).find((k) => k.id === reader.apiKey.id)?.manageable).toBe(
+      false
+    )
+  })
+
   it('marks Owner grantable only by an admin and flags admin-level roles', async () => {
     const memberGranter = { permissions: ALL_PERMISSIONS, role: 'member' as const }
     const byKey = (options: Awaited<ReturnType<typeof listWorkspaceKeyRoleOptions>>) =>

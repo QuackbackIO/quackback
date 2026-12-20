@@ -1111,7 +1111,10 @@ test.describe('REST teammates', () => {
         }),
         403
       )
-      expect(promotion.error.message).toBe('Only an admin can grant the Admin role')
+      expect(promotion.error).toMatchObject({
+        code: 'GRANT_CEILING',
+        message: 'Only an admin can grant the Admin role',
+      })
       const above = await expectJson(
         await managerKey.api.patch(`/api/v1/principals/${target.principalId}`, {
           data: { role: 'member', roleId: await roleIdOf('contributor') },
@@ -1238,7 +1241,10 @@ test.describe('REST teammates', () => {
         await remover.api.delete(`/api/v1/principals/${otherAdmin.principalId}`),
         403
       )
-      expect(removal.error.message).toBe('Only an admin can change or remove an admin')
+      expect(removal.error).toMatchObject({
+        code: 'GRANT_CEILING',
+        message: 'Only an admin can change or remove an admin',
+      })
       expect(await principalRole(otherAdmin.principalId)).toBe('admin')
       const member = await newTeammate({ roleKey: 'manager' })
       expect((await remover.api.delete(`/api/v1/principals/${member.principalId}`)).status()).toBe(

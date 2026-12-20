@@ -11,6 +11,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
+import { errorResponses } from './errors'
 
 // Team Member schema
 const TeamMemberSchema = z.object({
@@ -95,10 +96,7 @@ registerMemberPath('', {
           },
         },
       },
-      401: {
-        description: 'Unauthorized',
-        content: { 'application/json': { schema: UnauthorizedErrorSchema } },
-      },
+      ...errorResponses(403),
     },
   },
 })
@@ -147,7 +145,7 @@ registerMemberPath('/{principalId}', {
     description:
       "Update a team member's role, or add a portal user to the team by giving them a role. " +
       'A portal user must have signed in (a provider account or a portal session); they join ' +
-      'at once and take a seat. Only an admin key grants the admin role or changes an admin. Cannot modify your own role.',
+      'at once and take a seat. Requires an explicit write:access personal key. Only an admin key grants the admin role or changes an admin. Cannot modify your own role.',
     parameters: [
       {
         name: 'principalId',
@@ -205,7 +203,7 @@ registerMemberPath('/{principalId}', {
     tags: ['Members'],
     summary: 'Remove a team member',
     description:
-      'Remove a team member from the workspace (converts them to a portal user). Cannot remove yourself or the last admin; only an admin key removes an admin.',
+      'Remove a team member from the workspace (converts them to a portal user). Requires an explicit write:access personal key. Cannot remove yourself or the last admin; only an admin key removes an admin.',
     parameters: [
       {
         name: 'principalId',
