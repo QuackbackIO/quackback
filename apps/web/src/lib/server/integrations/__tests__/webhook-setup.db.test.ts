@@ -215,11 +215,13 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
       { ticketStatusMappings: { Open: ticket } },
       { ticketPushStatusMappings: { [ticket]: 'Open' } },
     ]) {
-      await expect(changeMappings(row.id, map)).rejects.toMatchObject({ code: 'SYNC_CHANGED' })
+      await expect(changeMappings(row.id, map)).rejects.toMatchObject({
+        code: 'SYNC_INVALID_MAPPING',
+      })
     }
     await expect(
       changeMappings(row.id, { ticketStatusMappings: { Open: 'invalid' } })
-    ).rejects.toMatchObject({ code: 'SYNC_CHANGED' })
+    ).rejects.toMatchObject({ code: 'SYNC_INVALID_MAPPING' })
     expect((await savedRow(row.id))?.config).toEqual(row.config)
   })
 
@@ -230,7 +232,9 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
       externalWebhookId: 'keep',
     })
     vi.mocked(fetch).mockRejectedValue(new Error('unexpected remote call'))
-    await expect(switchSync(row.id, true, 'linear')).rejects.toMatchObject({ code: 'SYNC_CHANGED' })
+    await expect(switchSync(row.id, true, 'linear')).rejects.toMatchObject({
+      code: 'SYNC_ALREADY_ENABLED',
+    })
     await testDb
       .update(integrations)
       .set({ status: 'paused', config: {} })
@@ -275,7 +279,7 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
       { statusMappings: {}, ticketStatusMappings: {} },
     ]) {
       await expect(changeMappings(integration.id, maps)).rejects.toMatchObject({
-        code: 'SYNC_CHANGED',
+        code: 'SYNC_USE_BOARD_RULES',
       })
     }
     expect((await savedRow(integration.id))?.config).toMatchObject({
