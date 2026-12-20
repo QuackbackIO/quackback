@@ -74,6 +74,8 @@ export interface PrincipalClass {
   isTeamMember: boolean
   /** Holds a valid principal, so bare (END_USER) requireAuth gates admit it. */
   isAuthenticatedPrincipal: boolean
+  /** REST scopes can include personal grants that cannot reach MCP. */
+  restScopes?: ReadonlySet<string>
   /** Effective MCP scopes, or null when the class never reaches MCP. */
   mcpScopes: ReadonlySet<string> | null
   note?: string
@@ -172,6 +174,7 @@ export const PRINCIPAL_CLASSES: PrincipalClass[] = [
     permissions: permissionsWithinScopes(perms('admin'), READ_ONLY_KEY_SCOPES),
     isTeamMember: true,
     isAuthenticatedPrincipal: false,
+    restScopes: READ_ONLY_KEY_SCOPES,
     mcpScopes: READ_ONLY_KEY_SCOPES,
     note: 'Stored scopes are enforced on REST (permission-to-scope mapping) and MCP (per-tool scope guards): a read-only key cannot write.',
   },
@@ -182,11 +185,12 @@ export const PRINCIPAL_CLASSES: PrincipalClass[] = [
     principalType: 'service',
     authMethod: 'api-key',
     channels: KEY_CHANNELS,
-    permissions: perms('admin'),
+    permissions: permissionsWithinScopes(perms('admin'), new Set(ALL_MCP_SCOPES)),
+    restScopes: new Set(ALL_MCP_SCOPES),
     isTeamMember: true,
     isAuthenticatedPrincipal: false,
     mcpScopes: new Set(ALL_MCP_SCOPES),
-    note: 'A legacy key with NULL stored scopes (or one granted every scope): full owner authority.',
+    note: 'A legacy key with NULL stored scopes retains the original shared scopes.',
   },
   {
     id: 'oauth_client',

@@ -15,7 +15,7 @@ import { RETRIEVED_CONTENT_NOTE } from './injection-guard'
 import { resolveActorPermissions } from '@/lib/server/policy/permissions'
 import { expandWriteGrants } from '@/lib/shared/api-key-scopes'
 import { isTeamMember } from '@/lib/shared/roles'
-import { orderScopes, scopeForPermission, type ApiKeyScope } from '@/lib/shared/api-key-scopes'
+import { orderScopes, scopeForPermission, type SharedKeyScope } from '@/lib/shared/api-key-scopes'
 import { toolGroupFromAnnotations } from '@/lib/shared/assistant/connectors'
 import type { McpAuthContext } from '@/lib/server/mcp/types'
 import { workspaceNavigationInputSchema } from '@/lib/server/mcp/tools/navigation'
@@ -32,7 +32,7 @@ import {
   type DiscoveredMcpTool,
 } from './connectors/mcp-client'
 
-function scopesFromActor(actor: Actor): ApiKeyScope[] {
+function scopesFromActor(actor: Actor): SharedKeyScope[] {
   const permissions = actor.permissions ?? resolveActorPermissions(actor.role)
   const scopes = [...permissions].map(scopeForPermission)
   if (permissions.has(PERMISSIONS.CHANGELOG_MANAGE)) scopes.push('write:settings')

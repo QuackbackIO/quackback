@@ -233,6 +233,8 @@ registerPath('/me', {
                 keyKind: z.enum(['personal', 'workspace']),
                 scopes: z.array(z.string()).nullable(),
                 capabilities: z.object({
+                  billingRead: z.boolean(),
+                  billingManage: z.boolean(),
                   feedbackRead: z.boolean(),
                   ticketRead: z.boolean(),
                   changelogRead: z.boolean(),

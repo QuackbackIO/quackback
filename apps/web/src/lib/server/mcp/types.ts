@@ -1,14 +1,14 @@
 import type { PrincipalId, UserId } from '@quackback/ids'
 import type { Role } from '@/lib/shared/roles'
 import type { PermissionKey } from '@/lib/shared/permissions'
-import type { ApiKeyScope } from '@/lib/server/domains/api-keys/api-key-scopes'
+import type { SharedKeyScope } from '@/lib/server/domains/api-keys/api-key-scopes'
 import type { AuditAttribution } from '@/lib/server/audit/attribution'
 
 /**
  * Known MCP scopes that gate tool access — the same capability vocabulary API
  * keys store and the REST API enforces (see domains/api-keys/api-key-scopes.ts).
  */
-export type McpScope = ApiKeyScope
+export type McpScope = SharedKeyScope
 
 /**
  * Auth context resolved once in the route handler.

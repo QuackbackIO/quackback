@@ -2,6 +2,10 @@ import { describe, it, expect } from 'vitest'
 import { ALL_PERMISSIONS, PERMISSIONS } from '@/lib/shared/permissions'
 import {
   API_KEY_SCOPES,
+  PERSONAL_KEY_SCOPES,
+  MCP_AS_SCOPES,
+  effectiveScopes,
+  orderScopes,
   domainAccessLevels,
   expandWriteGrants,
   hasApiScope,
@@ -43,6 +47,22 @@ describe('parseApiKeyScopes', () => {
 })
 
 describe('scopeForPermission', () => {
+  it('keeps billing out of legacy grants, workspace grants, and MCP', () => {
+    expect(scopeForPermission(PERMISSIONS.BILLING_MANAGE)).toBe('write:billing')
+    const scopes = expandWriteGrants(['write:billing'])
+    expect(scopes).toEqual(['read:billing', 'write:billing'])
+    expect(parseApiKeyScopes(JSON.stringify(scopes))).toEqual(scopes)
+    expect(hasApiScope(['write:billing'], 'read:billing')).toBe(true)
+    expect(hasApiScope(['read:billing'], 'write:billing')).toBe(false)
+    for (const scope of scopes) {
+      expect(hasApiScope(null, scope)).toBe(false)
+      expect(hasApiScope(API_KEY_SCOPES, scope)).toBe(false)
+      expect(MCP_AS_SCOPES).not.toContain(scope)
+    }
+    expect(effectiveScopes(scopes)).toEqual([])
+    expect(orderScopes([...scopes, 'read:settings'])).toEqual(['read:settings'])
+    expect(summarizeDomainAccess(scopes)).toBe('Plan & billing (read and write)')
+  })
   it('gates supported settings permissions without widening adjacent configuration areas', () => {
     expect(scopeForPermission(PERMISSIONS.SETTINGS_MANAGE)).toBe('write:settings')
     expect(scopeForPermission(PERMISSIONS.SETTINGS_BRANDING)).toBe('write:settings')
@@ -53,7 +73,7 @@ describe('scopeForPermission', () => {
   })
   it('maps every catalogue permission to a vocabulary scope', () => {
     for (const permission of ALL_PERMISSIONS) {
-      expect(API_KEY_SCOPES, permission).toContain(scopeForPermission(permission))
+      expect(PERSONAL_KEY_SCOPES, permission).toContain(scopeForPermission(permission))
     }
   })
 
@@ -170,8 +190,8 @@ describe('toggleDomainLevel', () => {
 
 describe('summarizeDomainAccess', () => {
   it('labels legacy, full, and mixed keys', () => {
-    expect(summarizeDomainAccess(null)).toBe('Full access (legacy)')
-    expect(summarizeDomainAccess([...API_KEY_SCOPES])).toBe('All scopes')
+    expect(summarizeDomainAccess(null)).toBe('Legacy key (standard scopes only)')
+    expect(summarizeDomainAccess([...API_KEY_SCOPES])).toBe('All standard scopes')
     expect(summarizeDomainAccess(['read:feedback', 'write:feedback', 'read:article'])).toBe(
       'Feedback (read and write), Help Center (read)'
     )

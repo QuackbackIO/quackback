@@ -42,7 +42,7 @@ export function evaluate(cls: PrincipalClass, surface: ResolvedSurface): Outcome
       // The key must hold the read scope; the creator's permission is checked
       // against the role's own set, not the scope-narrowed one, because the
       // listed permissions are write-verbed and a read-only key still reads.
-      const scopes = cls.mcpScopes ? [...cls.mcpScopes] : null
+      const scopes = cls.restScopes ? [...cls.restScopes] : []
       if (!hasApiScope(scopes, surface.authz.scope)) return 'deny'
       const { permissions } = surface.authz
       if (permissions.length === 0) return 'allow'
