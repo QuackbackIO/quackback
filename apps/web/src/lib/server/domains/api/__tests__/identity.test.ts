@@ -87,6 +87,27 @@ describe('GET /me', () => {
     expect(workspace).toHaveBeenCalledWith({ columns: { id: true } })
   })
 
+  it('documents every capability flag it returns', async () => {
+    const { generateOpenAPISpec } = await import('@/lib/server/domains/api/openapi')
+    await import('@/lib/server/domains/api/schemas')
+    const spec = generateOpenAPISpec() as unknown as {
+      paths: Record<string, { get: { responses: Record<string, unknown> } }>
+    }
+    const documented = (
+      spec.paths['/me'].get.responses['200'] as {
+        content: {
+          'application/json': {
+            schema: {
+              properties: { data: { properties: { capabilities: { properties: object } } } }
+            }
+          }
+        }
+      }
+    ).content['application/json'].schema.properties.data.properties.capabilities.properties
+    const returned = (await (await get()).json()).data.capabilities
+    expect(Object.keys(documented).sort()).toEqual(Object.keys(returned).sort())
+  })
+
   it('reports a workspace key separately from its creator, and preserves null scopes', async () => {
     verify.mockResolvedValue({ ...key, kind: 'workspace', scopes: null })
     resolve.mockResolvedValue({ ...authority, scopePrincipalId: undefined })
@@ -160,6 +181,38 @@ describe('GET /me', () => {
       )
       expect(data).toContainEqual(
         expect.objectContaining({ permission: 'webhook.view', scopeHeld: true, allowed: false })
+      )
+    }
+  })
+
+  it('reports billing only for a personal key with an explicit billing grant', async () => {
+    const billing = { ...authority, permissions: new Set([PERMISSIONS.BILLING_MANAGE]) }
+    resolve.mockResolvedValue(billing)
+    const cases = [
+      [{ ...key, scopes: ['write:billing'] }, billing, true, true],
+      [{ ...key, scopes: ['read:billing'] }, billing, true, false],
+      [{ ...key, scopes: null }, billing, false, false],
+      [{ ...key, kind: 'workspace', scopes: ['write:billing'] }, billing, false, false],
+      [
+        { ...key, scopes: ['write:billing'] },
+        { ...billing, scopePrincipalId: undefined },
+        false,
+        false,
+      ],
+      [{ ...key, scopes: ['write:billing'] }, { ...billing, permissions: new Set() }, false, false],
+    ] as const
+    for (const [grant, resolved, billingRead, billingManage] of cases) {
+      verify.mockResolvedValue(grant)
+      resolve.mockResolvedValue(resolved)
+      const { data } = await (await get()).json()
+      expect(data.capabilities).toMatchObject({ billingRead, billingManage })
+      const rows = (await (await get(true)).json()).data
+      expect(rows).toContainEqual(
+        expect.objectContaining({
+          permission: 'billing.manage',
+          scope: 'write:billing',
+          allowed: billingManage,
+        })
       )
     }
   })

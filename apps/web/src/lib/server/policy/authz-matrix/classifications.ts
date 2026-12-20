@@ -421,6 +421,26 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   // scope by hand). A change takes the AI permission of every assistant the
   // item is on now and every one it is put on, within the key's scopes
   // (domains/api/ai-knowledge.ts), checked again under the row lock.
+  'routes/api/v1/billing/index.ts::GET': SCOPED_READ(
+    'read:billing',
+    [PERMISSIONS.BILLING_MANAGE],
+    'Personal billing access and the live billing permission are both required.'
+  ),
+  'routes/api/v1/billing/invoices.ts::GET': SCOPED_READ(
+    'read:billing',
+    [PERMISSIONS.BILLING_MANAGE],
+    'Personal billing access and the live billing permission are both required.'
+  ),
+  'routes/api/v1/billing/plans.ts::GET': SCOPED_READ(
+    'read:billing',
+    [PERMISSIONS.BILLING_MANAGE],
+    'Personal billing access and the live billing permission are both required.'
+  ),
+  'routes/api/v1/billing/usage.ts::GET': SCOPED_READ(
+    'read:billing',
+    [PERMISSIONS.BILLING_MANAGE],
+    'Personal billing access and the live billing permission are both required.'
+  ),
   'routes/api/v1/ai/documents/index.ts::GET': SCOPED_READ(
     'read:feedback',
     AI_ANY_PERMISSIONS,

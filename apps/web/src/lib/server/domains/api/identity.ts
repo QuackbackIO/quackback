@@ -2,7 +2,8 @@ import { db } from '@/lib/server/db'
 import { hasApiScope, scopeForPermission } from '@/lib/shared/api-key-scopes'
 import { PERMISSIONS, PERMISSION_CATALOGUE } from '@/lib/shared/permissions'
 import { ForbiddenError, NotFoundError } from '@/lib/shared/errors'
-import { apiKeyHolds, type ApiAuthContext } from './auth'
+import { apiKeyHolds, apiScopeHeld, type ApiAuthContext } from './auth'
+import { hasBillingAccess } from './billing-access'
 
 // Use the data workspace TypeID across both Cloud and single-workspace hosts.
 // Neither a host name nor a deployment's routing key identifies the database.
@@ -25,6 +26,8 @@ export async function apiIdentity(auth: ApiAuthContext) {
     // These describe authority only. Individual resources can still be hidden,
     // locked, disabled, outside the actor's row scope or over quota.
     capabilities: {
+      billingRead: hasBillingAccess(auth, false),
+      billingManage: hasBillingAccess(auth, true),
       feedbackRead: apiKeyHolds(auth, PERMISSIONS.POST_VIEW_PRIVATE),
       ticketRead: apiKeyHolds(auth, PERMISSIONS.TICKET_VIEW),
       changelogRead: apiKeyHolds(auth, PERMISSIONS.CHANGELOG_VIEW_DRAFT),
@@ -50,7 +53,7 @@ export function effectivePermissions(auth: ApiAuthContext) {
       category,
       scope,
       permissionHeld: auth.permissions.has(key),
-      scopeHeld: hasApiScope(auth.apiKey.scopes, scope),
+      scopeHeld: apiScopeHeld(auth, scope),
       allowed: apiKeyHolds(auth, key),
     }
   })

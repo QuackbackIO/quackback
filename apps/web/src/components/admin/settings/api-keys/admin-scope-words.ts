@@ -42,11 +42,15 @@ const scope = defineMessages({
   readWrite: { id: 'apiKeys.scopes.readWrite', defaultMessage: 'Read and write' },
   write: { id: 'admin.settings.developers.scope.write', defaultMessage: 'Write' },
   highImpact: { id: 'apiKeys.highImpact', defaultMessage: 'High impact' },
+  billing: { id: 'admin.settings.developers.scope.billing', defaultMessage: 'Plan & billing' },
   summaryLegacy: {
     id: 'admin.settings.developers.scope.summaryLegacy',
-    defaultMessage: 'Full access (legacy)',
+    defaultMessage: 'Legacy key (standard scopes only)',
   },
-  summaryAll: { id: 'admin.settings.developers.scope.summaryAll', defaultMessage: 'All scopes' },
+  summaryAll: {
+    id: 'admin.settings.developers.scope.summaryAll',
+    defaultMessage: 'All standard scopes',
+  },
   summaryNone: {
     id: 'admin.settings.developers.scope.summaryNone',
     defaultMessage: 'No API scopes',
@@ -122,14 +126,25 @@ export function summarizeKeyAccess(
   const allOn = ACCESS_DOMAINS.every(
     (d) => levels[d.domain] === (d.kind === 'write_only' ? 'write' : 'read_write')
   )
-  if (allOn) return intl.formatMessage(scope.summaryAll)
-  return ACCESS_DOMAINS.flatMap((d) => {
-    const level = levels[d.domain]
-    if (level === 'off') return []
-    if (d.domain === 'settings' && level !== 'write') {
-      return [intl.formatMessage(settingsSummary[level])]
-    }
-    const domain = intl.formatMessage(scope[LABELS[d.domain]])
-    return [intl.formatMessage(summaryLevel[level], { domain })]
-  }).join(', ')
+  const billing = scopes.includes('write:billing')
+    ? 'read_write'
+    : scopes.includes('read:billing')
+      ? 'read'
+      : null
+  const parts = allOn
+    ? [intl.formatMessage(scope.summaryAll)]
+    : ACCESS_DOMAINS.flatMap((d) => {
+        const level = levels[d.domain]
+        if (level === 'off') return []
+        if (d.domain === 'settings' && level !== 'write') {
+          return [intl.formatMessage(settingsSummary[level])]
+        }
+        const domain = intl.formatMessage(scope[LABELS[d.domain]])
+        return [intl.formatMessage(summaryLevel[level], { domain })]
+      })
+  if (billing)
+    parts.push(
+      intl.formatMessage(summaryLevel[billing], { domain: intl.formatMessage(scope.billing) })
+    )
+  return parts.join(', ')
 }

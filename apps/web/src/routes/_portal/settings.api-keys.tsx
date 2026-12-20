@@ -11,11 +11,11 @@ export const Route = createFileRoute('/_portal/settings/api-keys')({
     if (!isTeamMember(context.userRole)) throw redirect({ to: '/settings/profile' })
     // Imported here so the functions stay out of the chunk every page loads.
     const { fetchMyApiKeysFn } = await import('@/lib/server/functions/personal-api-keys')
-    const [{ keys, canCreate }, messages] = await Promise.all([
+    const [{ keys, canCreate, canGrantBilling }, messages] = await Promise.all([
       fetchMyApiKeysFn(),
       seedAreaMessages(context.visitorLocale ?? DEFAULT_LOCALE, 'personalApiKeys'),
     ])
-    return { keys, canCreate, messages }
+    return { keys, canCreate, canGrantBilling, messages }
   },
   component: ApiKeysPage,
 })
@@ -29,11 +29,11 @@ const PersonalApiKeys = lazy(() =>
 )
 
 function ApiKeysPage() {
-  const { keys, canCreate, messages } = Route.useLoaderData()
+  const { keys, canCreate, canGrantBilling, messages } = Route.useLoaderData()
   return (
     <AreaMessages area="personalApiKeys" messages={messages}>
       <Suspense fallback={null}>
-        <PersonalApiKeys apiKeys={keys} canCreate={canCreate} />
+        <PersonalApiKeys apiKeys={keys} canCreate={canCreate} canGrantBilling={canGrantBilling} />
       </Suspense>
     </AreaMessages>
   )
