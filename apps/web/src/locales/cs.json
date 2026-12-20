@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Smazat roli",
   "admin.settings.workspace.roleEditor.copyName": "{name} (kopie)",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Kterékoli z oprávnění ke správě umožňuje zobrazit všechny znalosti AI, i položky, které používá jen jeden asistent. Změna položky vyžaduje oprávnění ke správě pro každého asistenta, který ji používá.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Zvolte roli",
   "admin.settings.workspace.roleSelect.presets": "Předvolené",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Člen: může zobrazovat a vytvářet zpětnou vazbu",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Admin: může spravovat nastavení a členy",

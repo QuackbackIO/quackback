@@ -7618,6 +7618,7 @@
   "admin.settings.workspace.roleEditor.deleting": "Dine-delete…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "I-delete ang tungkulin",
   "admin.settings.workspace.roleEditor.copyName": "Kopya ng {name}",
+  "admin.settings.workspace.roleSelect.chooseARole": "Pumili ng tungkulin",
   "admin.settings.workspace.roleSelect.presets": "Mga preset",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Miyembro: Kayang tumingin at gumawa ng feedback",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Admin: Kayang mamahala ng mga setting at miyembro",

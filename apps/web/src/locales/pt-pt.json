@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Eliminar função",
   "admin.settings.workspace.roleEditor.copyName": "{name} (cópia)",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Qualquer uma das permissões de gestão permite ver todo o conhecimento de IA, mesmo itens que só um assistente usa. Alterar um item requer a permissão de gestão de cada assistente que o usa.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Escolha uma função",
   "admin.settings.workspace.roleSelect.presets": "Predefinições",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Membro: pode ver e criar feedback",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Administrador: pode gerir definições e membros",

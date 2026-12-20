@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Suprimeix el rol",
   "admin.settings.workspace.roleEditor.copyName": "Còpia de {name}",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Qualsevol dels dos permisos de gestió permet veure tot el coneixement de la IA, fins i tot els elements que només fa servir un assistent. Per canviar un element cal el permís de gestió de cada assistent que el fa servir.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Tria un rol",
   "admin.settings.workspace.roleSelect.presets": "Predefinits",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Membre: pot veure i crear opinions",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Administrador: pot gestionar la configuració i els membres",

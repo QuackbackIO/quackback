@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Dzēst lomu",
   "admin.settings.workspace.roleEditor.copyName": "{name} kopija",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Ar jebkuru no pārvaldības atļaujām var skatīt visas MI zināšanas, arī vienumus, ko izmanto tikai viens asistents. Lai mainītu vienumu, nepieciešama pārvaldības atļauja katram asistentam, kas to izmanto.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Izvēlieties lomu",
   "admin.settings.workspace.roleSelect.presets": "Sagataves",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Dalībnieks: var skatīt un izveidot atsauksmes",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Administrators: var pārvaldīt iestatījumus un dalībniekus",

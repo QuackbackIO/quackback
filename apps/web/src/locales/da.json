@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Slet rolle",
   "admin.settings.workspace.roleEditor.copyName": "Kopi af {name}",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Begge administrationstilladelser kan se al AI-viden, også elementer som kun én assistent bruger. For at ændre et element kræves administrationstilladelsen for hver assistent, der bruger det.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Vælg en rolle",
   "admin.settings.workspace.roleSelect.presets": "Forudindstillinger",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Medlem: kan se og oprette feedback",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Administrator: kan administrere indstillinger og medlemmer",

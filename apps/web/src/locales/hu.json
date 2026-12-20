@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Szerepkör törlése",
   "admin.settings.workspace.roleEditor.copyName": "{name} (másolat)",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Bármelyik kezelési jogosultsággal megtekinthető az összes MI-tudás, azok az elemek is, amelyeket csak egy asszisztens használ. Egy elem módosításához minden olyan asszisztens kezelési jogosultsága szükséges, amely használja.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Válassz szerepkört",
   "admin.settings.workspace.roleSelect.presets": "Előre beállított",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Tag: megtekintheti és létrehozhatja a visszajelzéseket",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Admin: kezelheti a beállításokat és a tagokat",

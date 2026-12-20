@@ -7672,6 +7672,7 @@
   "admin.settings.workspace.roleEditor.deleting": "正在刪除…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "刪除角色",
   "admin.settings.workspace.roleEditor.copyName": "{name} 副本",
+  "admin.settings.workspace.roleSelect.chooseARole": "選擇角色",
   "admin.settings.workspace.roleSelect.presets": "預設",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "成員：可以查看和建立意見回饋",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "管理員：可以管理設定和成員",

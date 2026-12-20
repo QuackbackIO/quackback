@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Rolü sil",
   "admin.settings.workspace.roleEditor.copyName": "{name} kopyası",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Yönetme izinlerinden herhangi birine sahip olanlar, yalnızca tek bir asistanın kullandığı öğeler dahil tüm yapay zeka bilgilerini görüntüleyebilir. Bir öğeyi değiştirmek için o öğeyi kullanan her asistanın yönetme izni gerekir.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Bir rol seçin",
   "admin.settings.workspace.roleSelect.presets": "Hazır roller",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Üye: Geri bildirimleri görüntüleyebilir ve oluşturabilir",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Yönetici: Ayarları ve üyeleri yönetebilir",

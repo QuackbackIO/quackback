@@ -7618,6 +7618,7 @@
   "admin.settings.workspace.roleEditor.deleting": "মুছে ফেলা হচ্ছে…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "ভূমিকা মুছুন",
   "admin.settings.workspace.roleEditor.copyName": "{name}-এর কপি",
+  "admin.settings.workspace.roleSelect.chooseARole": "একটি ভূমিকা বেছে নিন",
   "admin.settings.workspace.roleSelect.presets": "প্রিসেট",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "সদস্য: ফিডব্যাক দেখতে ও তৈরি করতে পারেন",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "অ্যাডমিন: সেটিংস ও সদস্য পরিচালনা করতে পারেন",

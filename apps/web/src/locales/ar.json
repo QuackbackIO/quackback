@@ -7672,6 +7672,7 @@
   "admin.settings.workspace.roleEditor.deleting": "جارٍ الحذف…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "حذف الدور",
   "admin.settings.workspace.roleEditor.copyName": "نسخة من {name}",
+  "admin.settings.workspace.roleSelect.chooseARole": "اختر دورًا",
   "admin.settings.workspace.roleSelect.presets": "إعدادات جاهزة",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "عضو: يمكنه عرض الملاحظات وإنشاؤها",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "مسؤول: يمكنه إدارة الإعدادات والأعضاء",

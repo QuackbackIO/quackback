@@ -7672,6 +7672,7 @@
   "admin.settings.workspace.roleEditor.deleting": "Wird gelöscht …",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Rolle löschen",
   "admin.settings.workspace.roleEditor.copyName": "{name} Kopie",
+  "admin.settings.workspace.roleSelect.chooseARole": "Rolle wählen",
   "admin.settings.workspace.roleSelect.presets": "Vorlagen",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Mitglied: kann Feedback sehen und erstellen",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Admin: kann Einstellungen und Mitglieder verwalten",

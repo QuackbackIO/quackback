@@ -7618,6 +7618,7 @@
   "admin.settings.workspace.roleEditor.deleting": "삭제 중…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "역할 삭제",
   "admin.settings.workspace.roleEditor.copyName": "{name} 사본",
+  "admin.settings.workspace.roleSelect.chooseARole": "역할 선택",
   "admin.settings.workspace.roleSelect.presets": "프리셋",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "멤버: 피드백을 보고 만들 수 있어요",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "관리자: 설정과 멤버를 관리할 수 있어요",

@@ -7712,6 +7712,7 @@
   "admin.settings.workspace.roleEditor.deleting": "43b5894c",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "ac18d11a",
   "admin.settings.workspace.roleEditor.copyName": "938a6418",
+  "admin.settings.workspace.roleSelect.chooseARole": "a49c49b0",
   "admin.settings.workspace.roleSelect.presets": "954f93fe",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "108666be",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "6974436b",

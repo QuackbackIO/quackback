@@ -7672,6 +7672,7 @@
   "admin.settings.workspace.roleEditor.deleting": "Удаление…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Удалить роль",
   "admin.settings.workspace.roleEditor.copyName": "{name} (копия)",
+  "admin.settings.workspace.roleSelect.chooseARole": "Выберите роль",
   "admin.settings.workspace.roleSelect.presets": "Шаблоны",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Участник: может просматривать и создавать отзывы",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Администратор: может управлять настройками и участниками",

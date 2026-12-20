@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Poista rooli",
   "admin.settings.workspace.roleEditor.copyName": "{name} (kopio)",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Kumpi tahansa hallinnan käyttöoikeus antaa nähdä kaiken tekoälyn tietämyksen, myös kohteet, joita vain yksi avustaja käyttää. Kohteen muuttaminen vaatii hallinnan käyttöoikeuden jokaiseen avustajaan, joka käyttää sitä.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Valitse rooli",
   "admin.settings.workspace.roleSelect.presets": "Valmiit roolit",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Jäsen: voi katsoa ja luoda palautetta",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Ylläpitäjä: voi hallita asetuksia ja jäseniä",

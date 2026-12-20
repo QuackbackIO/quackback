@@ -7672,6 +7672,7 @@
   "admin.settings.workspace.roleEditor.deleting": "Verwijderen…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Rol verwijderen",
   "admin.settings.workspace.roleEditor.copyName": "Kopie van {name}",
+  "admin.settings.workspace.roleSelect.chooseARole": "Kies een rol",
   "admin.settings.workspace.roleSelect.presets": "Voorinstellingen",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Lid: kan feedback bekijken en aanmaken",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Beheerder: kan instellingen en leden beheren",

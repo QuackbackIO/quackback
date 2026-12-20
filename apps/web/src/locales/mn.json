@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Үүрэг устгах",
   "admin.settings.workspace.roleEditor.copyName": "{name} хуулбар",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Удирдах хоёр эрхийн аль нэг нь AI мэдлэгийг бүхэлд нь, тэр дундаа зөвхөн нэг туслахын ашигладаг зүйлсийг харах боломж олгоно. Аливаа зүйлийг өөрчлөхийн тулд түүнийг ашигладаг туслах бүрийг удирдах эрх шаардлагатай.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Үүрэг сонгох",
   "admin.settings.workspace.roleSelect.presets": "Бэлэн үүргүүд",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Гишүүн: санал хүсэлт харах, үүсгэх",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Админ: тохиргоо болон гишүүдийг удирдана",

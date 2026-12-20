@@ -7672,6 +7672,7 @@
   "admin.settings.workspace.roleEditor.deleting": "Usuwanie…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Usuń rolę",
   "admin.settings.workspace.roleEditor.copyName": "{name} (kopia)",
+  "admin.settings.workspace.roleSelect.chooseARole": "Wybierz rolę",
   "admin.settings.workspace.roleSelect.presets": "Ustawienia wstępne",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Członek: może przeglądać i tworzyć zgłoszenia",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Administrator: może zarządzać ustawieniami i członkami",

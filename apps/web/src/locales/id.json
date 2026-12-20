@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Hapus peran",
   "admin.settings.workspace.roleEditor.copyName": "Salinan {name}",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Salah satu izin kelola dapat melihat semua pengetahuan AI, termasuk item yang hanya digunakan oleh satu asisten. Mengubah item memerlukan izin kelola untuk setiap asisten yang menggunakannya.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Pilih peran",
   "admin.settings.workspace.roleSelect.presets": "Preset",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Anggota: dapat melihat dan membuat masukan",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Admin: dapat mengelola pengaturan dan anggota",

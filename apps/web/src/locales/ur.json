@@ -7618,6 +7618,7 @@
   "admin.settings.workspace.roleEditor.deleting": "حذف ہو رہا ہے…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "کردار حذف کریں",
   "admin.settings.workspace.roleEditor.copyName": "{name} کی کاپی",
+  "admin.settings.workspace.roleSelect.chooseARole": "کردار منتخب کریں",
   "admin.settings.workspace.roleSelect.presets": "پہلے سے طے شدہ",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "رکن: فیڈبیک دیکھ اور بنا سکتا ہے",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "منتظم: ترتیبات اور اراکین کا انتظام کر سکتا ہے",
