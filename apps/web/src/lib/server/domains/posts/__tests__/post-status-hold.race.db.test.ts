@@ -14,6 +14,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 import {
   createId,
+  toUuid,
   type BoardId,
   type PostId,
   type PostStatusId,
@@ -44,6 +45,17 @@ vi.mock('@/lib/server/events/process', async (importOriginal) => ({
   processEvent: async () => undefined,
 }))
 
+vi.mock('@/lib/server/events/scheduler', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/events/scheduler')>()),
+  scheduleDispatch: async () => undefined,
+}))
+vi.mock('@/lib/server/events/dispatch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/events/dispatch')>()),
+  dispatchPostDeleted: vi.fn(),
+  dispatchPostMerged: vi.fn(),
+  dispatchPostUnmerged: vi.fn(),
+}))
+
 // The comment path reads the portal config (the default here) and the hook
 // context for the followers' notice.
 vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => {
@@ -62,9 +74,22 @@ vi.mock('@/lib/server/events/hook-context', async (importOriginal) => ({
 }))
 
 import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
-import { boards, postStatuses, posts, principal, user, eq } from '@/lib/server/db'
+import {
+  boards,
+  postStatuses,
+  posts,
+  postVotes,
+  principal,
+  user,
+  eq,
+  inArray,
+  sql,
+} from '@/lib/server/db'
 import { createComment } from '@/lib/server/domains/comments/comment.service'
 import { voteOnPost } from '../post.voting'
+import { softDeletePost } from '../post.user-actions'
+import { getExecuteRows } from '@/lib/server/utils'
+import { mergePost, unmergePost } from '../post.merge'
 import type { Actor } from '@/lib/server/policy/types'
 import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import { changeStatus } from '../post.status'
@@ -88,7 +113,6 @@ const people = { principals: [] as string[], users: [] as string[] }
 afterAll(async () => {
   if (!pool) return
   const sqlc = pool
-  const { toUuid } = await import('@quackback/ids')
   for (const id of made.posts) {
     const uuid = toUuid(id as PostId)
     await sqlc`DELETE FROM job_queue WHERE payload::text LIKE ${`%${id}%`}`
@@ -167,7 +191,7 @@ async function seed() {
     principalId,
   })
   made.posts.push(postId)
-  return { postId, ids, by: { principalId, userId } }
+  return { postId, boardId, ids, by: { principalId, userId } }
 }
 
 describe.skipIf(!available)('held notices under racing status changes', () => {
@@ -236,5 +260,161 @@ describe.skipIf(!available)('held notices under racing status changes', () => {
         WHERE starts_with(dedupe_key, ${`${teamComment.value.comment.id}:notification:`})`
       expect(bells).toHaveLength(1)
     }
+  })
+})
+
+const waitForBlocked = (pid: number, n: number) =>
+  vi.waitFor(
+    async () => {
+      const [{ count }] = await pool!`
+        WITH RECURSIVE blocked(pid) AS (
+          SELECT pid FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid))
+          UNION
+          SELECT a.pid FROM pg_stat_activity a JOIN blocked b ON b.pid = ANY(pg_blocking_pids(a.pid))
+        )
+        SELECT count(*)::int AS count FROM blocked`
+      expect(count).toBeGreaterThanOrEqual(n)
+    },
+    { interval: 20, timeout: 5000 }
+  )
+
+describe.skipIf(!available)('concurrent votes on merged posts', () => {
+  it('counts both toggles when deleting a canonical post releases the original link', async () => {
+    const { postId: source } = await seed()
+    const { postId: target, by } = await seed()
+    const { principalId } = await seedPerson('user', 'voter')
+    await voteOnPost(source, principalId)
+    await mergePost(source, target, by.principalId)
+
+    // Keep the first toggle waiting at the vote row after the deletion
+    // commits. The second toggle follows the same, now independent, link.
+    const sqlc = pool!
+    const votes: ReturnType<typeof voteOnPost>[] = []
+    let result: Awaited<ReturnType<typeof voteOnPost>>[]
+    try {
+      await sqlc.begin(async (gate) => {
+        const [{ pid }] = await gate`
+          SELECT pg_backend_pid() AS pid FROM post_votes
+          WHERE post_id = ${toUuid(source)} AND principal_id = ${toUuid(principalId)}
+          FOR UPDATE`
+        await softDeletePost(target, { ...by, role: 'admin' }, async (tx) => {
+          const [deleter] = getExecuteRows<{ pid: number }>(
+            await tx.execute(sql`SELECT pg_backend_pid() AS pid`)
+          )
+          votes.push(voteOnPost(source, principalId))
+          await waitForBlocked(deleter.pid, 1)
+        })
+        await waitForBlocked(pid, 1)
+        votes.push(voteOnPost(source, principalId))
+        await waitForBlocked(pid, 2)
+      })
+    } finally {
+      result = await Promise.all(votes)
+    }
+    const rows = await sqlc`
+      SELECT vote_count, (SELECT count(*)::int FROM post_votes WHERE post_id = p.id) AS votes
+      FROM posts p WHERE id = ${toUuid(source)}`
+    expect(result.map((r) => r.voted)).toEqual([false, true])
+    expect(rows[0]).toEqual({ vote_count: 1, votes: 1 })
+  })
+
+  it.each(['merge', 'unmerge', 'unmerge of a sibling'] as const)(
+    'uses the current thread after waiting for %s',
+    async (action) => {
+      const db = race.db as typeof import('@/lib/server/db').db
+      const { postId: source, by } = await seed()
+      const { postId: target } = await seed()
+      const { principalId } = await seedPerson('user', 'voter')
+      const merging = action === 'merge'
+      if (!merging) {
+        await voteOnPost(source, principalId)
+        await mergePost(source, target, by.principalId)
+      }
+
+      // The vote may follow another link to the thread. Holding just that
+      // link still allows a sibling to leave with a vote on its original row.
+      let link = merging ? source : target
+      if (action === 'unmerge of a sibling') {
+        link = (await seed()).postId
+        await mergePost(link, target, by.principalId)
+      }
+
+      // Hold the target until the link change is waiting to recount, then queue
+      // a vote behind it. Observe both waits instead of guessing at timings.
+      const sqlc = pool!
+      const pending: Promise<unknown>[] = []
+      try {
+        await sqlc.begin(async (tx) => {
+          const [{ pid }] =
+            await tx`SELECT pg_backend_pid() AS pid FROM posts WHERE id = ${toUuid(target)} FOR UPDATE`
+          pending.push(
+            merging
+              ? mergePost(source, target, by.principalId)
+              : unmergePost(source, by.principalId)
+          )
+          await waitForBlocked(pid, 1)
+          pending.push(voteOnPost(link, principalId))
+          await waitForBlocked(pid, 2)
+        })
+      } finally {
+        await Promise.all(pending)
+      }
+
+      const votes = await db
+        .select({ id: postVotes.postId })
+        .from(postVotes)
+        .where(inArray(postVotes.postId, [source, target]))
+      const counts = await db
+        .select({ id: posts.id, count: posts.voteCount })
+        .from(posts)
+        .where(inArray(posts.id, [source, target]))
+      expect(votes.map((v) => v.id).sort()).toEqual(merging ? [target] : [source, target].sort())
+      expect(counts.find((p) => p.id === target)?.count).toBe(1)
+      if (!merging) expect(counts.find((p) => p.id === source)?.count).toBe(1)
+    }
+  )
+
+  it('counts every toggle by the same person through either link to a merged post', async () => {
+    const db = race.db as typeof import('@/lib/server/db').db
+    const { postId, boardId, ids, by } = await seed()
+    const other = createId('post')
+    await db.insert(posts).values({
+      id: other,
+      boardId,
+      title: 'Merged',
+      content: 'x',
+      statusId: ids[0],
+      principalId: by.principalId,
+      canonicalPostId: postId,
+    })
+    made.posts.unshift(other)
+    const { principalId } = await seedPerson('user', 'voter')
+    const links = [postId, other, postId, other, postId, other]
+    const vote = (desired?: boolean) =>
+      Promise.all(links.map((id) => voteOnPost(id, principalId, desired)))
+    async function checkVotes(count: number) {
+      const rows = await db
+        .select({ id: postVotes.postId })
+        .from(postVotes)
+        .where(inArray(postVotes.postId, [postId, other]))
+      expect(rows).toEqual(count ? [{ id: postId }] : [])
+      const [post] = await db
+        .select({ count: posts.voteCount })
+        .from(posts)
+        .where(eq(posts.id, postId))
+      expect(post.count).toBe(count)
+    }
+
+    // Each pair of toggles adds and removes the same vote. Six explicit
+    // requests for the same choice should leave that choice in place.
+    for (let round = 0; round < 3; round++) {
+      const results = await vote()
+      expect(results.filter((result) => result.voted)).toHaveLength(3)
+      await checkVotes(0)
+    }
+    await vote(true)
+    await checkVotes(1)
+    await vote(false)
+    await checkVotes(0)
   })
 })
