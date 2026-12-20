@@ -1,9 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router'
-import type { AuditLogId, UserId } from '@quackback/ids'
+import type { UserId } from '@quackback/ids'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { ValidationError } from '@/lib/shared/errors'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import { validatedQuery } from '@/lib/server/domains/api/query'
+import { parseKeysetCursor } from '@/lib/server/domains/api/request'
 import { auditFilters } from '@/lib/server/domains/api/audit-contract'
 import { handleDomainError, successResponse } from '@/lib/server/domains/api/responses'
 
@@ -29,7 +30,7 @@ export const Route = createFileRoute('/api/v1/audit')({
             actorEmail,
             from: from ? new Date(from) : undefined,
             to: to ? new Date(to) : undefined,
-            beforeId: cursor as AuditLogId | undefined,
+            beforeId: parseKeysetCursor(cursor, 'audit'),
             limit: limit + 1,
           })
           const hasMore = results.length > limit

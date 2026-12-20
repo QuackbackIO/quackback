@@ -34,6 +34,17 @@ export function parseCursor(url: URL, name = 'cursor'): string | undefined {
   return cursor
 }
 
+/**
+ * These keyset pages have no implicit restart. A caller appending pages
+ * needs the same reset signal for a malformed ID and an unavailable anchor.
+ */
+export function parseKeysetCursor<P extends IdPrefix>(value: string | null | undefined, prefix: P) {
+  if (value == null) return undefined
+  if (!isValidTypeId(value, prefix))
+    throw new ValidationError('INVALID_CURSOR', 'Invalid cursor. Restart the list.')
+  return ensureTypeId(value, prefix)
+}
+
 /** Existing REST consumers recover by restarting. Appending clients can
  * explicitly opt into a 400 if the original page can no longer be resumed. */
 export function parseListCursor<T extends string = string>(

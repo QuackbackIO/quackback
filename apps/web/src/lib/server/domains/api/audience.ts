@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import type { UserTagId, PrincipalId } from '@quackback/ids'
+import type { UserTagId } from '@quackback/ids'
 import {
   db,
   segments,
@@ -31,7 +31,7 @@ import { mergeLeadIntoUser } from '../users/user.merge'
 import { block, unblock, getBlockStatus } from '../principals/blocking'
 import { apiKeyAuditActor, type ApiAuthContext } from './auth'
 import { parseTypeId } from './validation'
-import { parseCursor, parseLimit } from './request'
+import { parseKeysetCursor, parseLimit } from './request'
 import { person } from './person'
 import {
   valueQuery,
@@ -105,10 +105,9 @@ export async function evaluate(slug: string) {
   return evaluateDynamicSegment((await segment(slug)).id)
 }
 export async function members(slug: string, url: URL) {
-  const { id } = await segment(slug)
   const limit = parseLimit(url)
-  const token = parseCursor(url)
-  const cursor = token ? parseTypeId<PrincipalId>(token, 'principal', 'member cursor') : undefined
+  const cursor = parseKeysetCursor(url.searchParams.get('cursor') || undefined, 'principal')
+  const { id } = await segment(slug)
   const rows = await db
     .select({
       id: userSegments.principalId,
