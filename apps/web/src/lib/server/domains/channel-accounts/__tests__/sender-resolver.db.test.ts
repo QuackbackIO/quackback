@@ -10,6 +10,7 @@
  * Pooled tenancy is stubbed on so the guard is live: on a single-workspace
  * install it stands down and every row would be permitted.
  */
+import { reserveEmailFixture } from './email-fixture'
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import {
   createId,
@@ -184,6 +185,7 @@ const SURFACES = ['support', 'feedback', 'changelog', 'status'] as const
 describe.skipIf(!fixture.available)('resolveSender (real DB, rolled back)', () => {
   beforeEach(async () => {
     await fixture.begin()
+    await reserveEmailFixture()
     vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
     vi.stubEnv('EMAIL_FROM', 'Quackback <notifications@mail.platform.test>')
     vi.stubEnv('EMAIL_INBOUND_DOMAIN', 'mail.platform.test')

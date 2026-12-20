@@ -23,7 +23,11 @@ const AREA_FILE =
 
 type Expectation =
   /** The handler writes these events itself. */
-  | { events: readonly string[]; loginAction?: 'saveLoginCredentials' | 'removeLoginCredentials' }
+  | {
+      events: readonly string[]
+      loginAction?: 'saveLoginCredentials' | 'removeLoginCredentials'
+      emailAction?: string
+    }
   /** The handler connects through saveIntegration, which writes integration.connected. */
   | { connects: true }
   /** The handler changes no configuration in these areas; the reason says why. */
@@ -87,28 +91,39 @@ const EXPECTED: Record<string, Expectation> = {
   },
 
   'lib/server/functions/channel-accounts.ts#createInboundRouteFn': {
+    emailAction: 'createInboundRoute',
     events: ['email.inbound_forwarding.set'],
   },
   'lib/server/functions/channel-accounts.ts#clearInboundForwardingFn': {
+    emailAction: 'clearForwarding',
     events: ['email.inbound_forwarding.cleared'],
   },
   'lib/server/functions/channel-accounts.ts#updateInboundTrustFn': {
+    emailAction: 'setTrust',
     events: ['email.inbound_trust.changed'],
   },
   'lib/server/functions/channel-accounts.ts#createSendingAddressFn': {
+    emailAction: 'createSendingAddress',
     events: ['email.sending_address.added'],
   },
   'lib/server/functions/channel-accounts.ts#updateSendingAddressNameFn': {
+    emailAction: 'updateSendingAddressName',
     events: ['email.sending_address.renamed'],
   },
   'lib/server/functions/channel-accounts.ts#deleteChannelAccountFn': {
+    emailAction: 'removeAddress',
     events: ['email.sending_address.removed'],
   },
-  'lib/server/functions/channel-accounts.ts#setEmailSenderFn': { events: ['email.sender.changed'] },
+  'lib/server/functions/channel-accounts.ts#setEmailSenderFn': {
+    emailAction: 'setSenderChoice',
+    events: ['email.sender.changed'],
+  },
   'lib/server/functions/channel-accounts.ts#restartSendingDomainChecksFn': {
+    emailAction: 'restartDomainChecks',
     events: ['email.sending_domain.check_restarted'],
   },
   'lib/server/functions/channel-accounts.ts#deleteSendingDomainFn': {
+    emailAction: 'removeDomain',
     events: ['email.sending_domain.removed'],
   },
   'lib/server/functions/channel-accounts.ts#sendTestEmailFn': {
@@ -287,9 +302,11 @@ describe('audit coverage of admin configuration changes', () => {
     // Credential changes are shared by the dashboard and REST. Check
     // both the delegation with the actor and that specific action's audit.
     let audited = fn.body
-    const action = expectation.loginAction
+    const action = expectation.loginAction ?? expectation.emailAction
     if (action) {
-      const modulePath = 'lib/server/domains/settings/login-credentials'
+      const modulePath = expectation.loginAction
+        ? 'lib/server/domains/settings/login-credentials'
+        : 'lib/server/domains/channel-accounts/management'
       expect(fn.body).toContain(action + '(')
       expect(fn.body).toContain('@/' + modulePath)
       const shared = readFileSync(join(SRC, modulePath + '.ts'), 'utf8')
