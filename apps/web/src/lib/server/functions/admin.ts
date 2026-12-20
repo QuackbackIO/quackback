@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { ValidationError } from '@/lib/shared/errors'
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
@@ -9,7 +9,7 @@ import type { TiptapContent } from '@/lib/shared/schemas/posts'
 import { requireAuth } from './auth-helpers'
 import { getSession } from '@/lib/server/auth/session'
 import { getSettings } from './workspace'
-import { db, invitation, principal, eq, and, gt } from '@/lib/server/db'
+import { db, principal, eq } from '@/lib/server/db'
 import {
   findHumanAdmin,
   findSetupClaimant,
@@ -47,14 +47,6 @@ import {
   removeSegmentEvaluationSchedule,
 } from '@/lib/server/events/segment-scheduler'
 import type { CreateSegmentInput, UpdateSegmentInput } from '@/lib/server/domains/segments'
-import { sendInvitationEmail } from '@quackback/email'
-import { getBaseUrl } from '@/lib/server/config'
-import {
-  INVITATION_EXPIRY_MS,
-  generateInvitationMagicLink,
-  appendInviteMagicLinkToken,
-  removeInviteMagicLinkToken,
-} from './invitation-magic-link'
 import { logger } from '@/lib/server/logger'
 
 /**
@@ -1006,58 +998,9 @@ export const cancelInvitationFn = createServerFn({ method: 'POST' })
     log.info({ invitation_id: data.invitationId }, 'cancel invitation')
     await requireAuth({ permission: PERMISSIONS.MEMBER_MANAGE })
 
-    const invitationId = data.invitationId as InviteId
-
-    const invitationRecord = await db.query.invitation.findFirst({
-      where: and(
-        eq(invitation.id, invitationId),
-        eq(invitation.status, 'pending'),
-        eq(invitation.kind, 'team')
-      ),
-    })
-
-    if (!invitationRecord) {
-      throw new NotFoundError('INVITATION_NOT_FOUND', 'Invitation not found')
-    }
-
-    // TOCTOU pin: status='pending' in the WHERE so a concurrent
-    // accept (Better Auth's magic-link verify) isn't silently
-    // overwritten to 'canceled'. Mirrors the portal-side cancel in
-    // functions/portal-invites.ts:256 which had this pin from day
-    // one. `.returning()` lets us treat zero rows as "lost the race"
-    // so the response doesn't lie about success.
-    const cancelled = await db
-      .update(invitation)
-      .set({ status: 'canceled' })
-      .where(
-        and(
-          eq(invitation.id, invitationId),
-          eq(invitation.kind, 'team'),
-          eq(invitation.status, 'pending')
-        )
-      )
-      .returning({ id: invitation.id, magicLinkTokens: invitation.magicLinkTokens })
-
-    if (cancelled.length === 0) {
-      throw new ConflictError(
-        'INVITATION_NOT_PENDING',
-        'Invitation is no longer pending — refresh and try again'
-      )
-    }
-    // A pending team invite holds a seat.
-    const { invalidatePlanLimits } =
-      await import('@/lib/server/domains/plan-limits/plan-limits.cache')
-    await invalidatePlanLimits()
-
-    // Invalidate every link this invite ever minted, so a cancelled invite
-    // can't sign anyone in. Revoking the full set (returned atomically by the
-    // status flip) closes the resend/copy/worker-restart windows where a
-    // single rotating pointer could leave a token live but untracked.
-    const { revokeMagicLinkTokens } = await import('@/lib/server/auth/magic-link-mint')
-    await revokeMagicLinkTokens(cancelled[0].magicLinkTokens)
-
-    log.info({ invitation_id: invitationId }, 'invitation canceled')
-    return { invitationId }
+    const { cancelTeamInvitation } =
+      await import('@/lib/server/domains/principals/team-invitation-lifecycle')
+    return cancelTeamInvitation(data.invitationId as InviteId)
   })
 
 /**
@@ -1069,93 +1012,14 @@ export const resendInvitationFn = createServerFn({ method: 'POST' })
     log.info({ invitation_id: data.invitationId }, 'resend invitation')
     const auth = await requireAuth({ permission: PERMISSIONS.MEMBER_MANAGE })
 
-    const invitationId = data.invitationId as InviteId
-
-    const invitationRecord = await db.query.invitation.findFirst({
-      where: and(
-        eq(invitation.id, invitationId),
-        eq(invitation.status, 'pending'),
-        eq(invitation.kind, 'team')
-      ),
-    })
-
-    if (!invitationRecord) {
-      throw new NotFoundError('INVITATION_NOT_FOUND', 'Invitation not found')
-    }
-
-    // Claim-then-send ordering — see resendPortalInviteFn for the
-    // full rationale. Mint the magic link AFTER the UPDATE succeeds
-    // so a concurrent accept/cancel during the SMTP window can't
-    // leak a live link for a row the server now considers terminal.
-    // The UPDATE WHERE pins both status='pending' AND expiresAt > now()
-    // so neither a terminal-state flip nor an expiry that landed
-    // between SELECT and UPDATE can be silently extended.
-    const resendNow = new Date()
-    const freshExpiresAt = new Date(resendNow.getTime() + INVITATION_EXPIRY_MS)
-    const updated = await db
-      .update(invitation)
-      .set({ lastSentAt: resendNow, expiresAt: freshExpiresAt })
-      .where(
-        and(
-          eq(invitation.id, invitationId),
-          eq(invitation.kind, 'team'),
-          eq(invitation.status, 'pending'),
-          gt(invitation.expiresAt, resendNow)
-        )
-      )
-      .returning({ id: invitation.id })
-
-    if (updated.length === 0) {
-      throw new ConflictError(
-        'INVITATION_NOT_PENDING',
-        'Invitation is no longer pending — refresh and try again'
-      )
-    }
-
-    // Generate a new magic link and add it to the invite's token set. Prior
-    // tokens are left intact (resend is additive, not destructive) — both the
-    // old and new links work until the invite is accepted, cancelled, or
-    // expires. The token is recorded the moment it's minted, so even if the
-    // send below fails or the worker restarts, cancellation still revokes it.
-    const portalUrl = getBaseUrl()
-    const callbackURL = `/complete-signup/${invitationId}`
-    const minted = await generateInvitationMagicLink(invitationRecord.email, callbackURL, portalUrl)
-    const { url: inviteLink, token: magicLinkToken } = minted
-
-    const { revokeMagicLinkToken } = await import('@/lib/server/auth/magic-link-mint')
-    if (!(await appendInviteMagicLinkToken(invitationId, magicLinkToken))) {
-      await revokeMagicLinkToken(magicLinkToken) // invite no longer pending; drop it
-      throw new ConflictError(
-        'INVITATION_NOT_PENDING',
-        'Invitation is no longer pending — refresh and try again'
-      )
-    }
-
-    let result: Awaited<ReturnType<typeof sendInvitationEmail>>
-    try {
-      const { sealedRecipient } = await import('@/lib/server/email/recipient')
-      result = await sendInvitationEmail({
-        to: sealedRecipient(minted),
-        invitedByName: auth.user.name,
-        inviteeName: invitationRecord.name || undefined,
-        workspaceName: auth.settings.name,
-        inviteLink,
-        copy: await (
-          await import('@/lib/server/domains/onboarding/onboarding-email-copy')
-        ).invitationCopyInMainLanguage(auth.user.name, invitationRecord.name, auth.settings.name),
-      })
-    } catch (sendError) {
-      // The new link never went out — drop it from the set and revoke it.
-      await removeInviteMagicLinkToken(invitationId, magicLinkToken)
-      throw sendError
-    }
-
-    log.info({ invitation_id: invitationId, sent: result.sent }, 'invitation resent')
-    return {
-      invitationId,
-      emailSent: result.sent,
-      inviteLink: !result.sent ? inviteLink : undefined,
-    }
+    const { resendTeamInvitation } =
+      await import('@/lib/server/domains/principals/team-invitation-lifecycle')
+    const { teamGranterFromAuth } = await import('@/lib/server/domains/principals/team-invitation')
+    return resendTeamInvitation(
+      data.invitationId as InviteId,
+      teamGranterFromAuth(auth),
+      auth.settings.name
+    )
   })
 
 // ============================================
