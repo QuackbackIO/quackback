@@ -12,7 +12,7 @@ import { decryptSecrets, encryptSecrets } from './encryption'
 import { db, integrations, eq } from '@/lib/server/db'
 import { cacheDel, CACHE_KEYS } from '@/lib/server/cache'
 import { logger } from '@/lib/server/logger'
-import { installationIdentity } from './sync/identity'
+import { installationIdentity, installationRevision } from './sync/identity'
 
 const log = logger.child({ component: 'token-refresh' })
 
@@ -27,6 +27,8 @@ const REFRESH_BUFFER_MS = 5 * 60 * 1000
  */
 export interface IntegrationAuth {
   installation: string | null
+  /** Only the revision change caused by this call's own locked refresh. */
+  refreshed?: { before: string; after: string }
   accessToken: string
   config: Record<string, unknown>
   secrets: Record<string, unknown>
@@ -99,18 +101,23 @@ export async function getIntegrationAuth(
         accessToken: refreshed.accessToken,
         refreshToken: refreshed.refreshToken ?? refreshToken,
       }
+      const updatedAt = new Date(Math.max(Date.now(), integration.updatedAt.getTime() + 1))
       await tx
         .update(integrations)
         .set({
           secrets: encryptSecrets(nextSecrets),
           config: nextConfig,
-          updatedAt: new Date(),
+          updatedAt,
         })
         .where(eq(integrations.id, integrationId))
 
       refreshedToken = true
       return {
         installation: auth.installation,
+        refreshed: {
+          before: installationRevision(integration),
+          after: installationRevision({ ...integration, updatedAt }),
+        },
         accessToken: refreshed.accessToken,
         config: nextConfig,
         secrets: nextSecrets,
