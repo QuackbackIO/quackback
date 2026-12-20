@@ -102,6 +102,48 @@ describe('PATCH /api/v1/principals/:principalId', () => {
     expect(body.data).toMatchObject({ id: TARGET, role: 'member' })
   })
 
+  it.each([
+    ['personal', null, false],
+    ['personal', ['write:access'], false],
+    ['personal', ['write:access', 'read:billing'], false],
+    ['personal', ['write:access', 'write:billing'], true],
+    ['workspace', ['write:access', 'write:billing'], false],
+  ] as const)('limits the billing grant for %s with %j', async (kind, scopes, allowed) => {
+    // Exercise the role change boundary independently of the key middleware.
+    mockWithApiKeyAuth.mockResolvedValue({
+      ...AUTH_CONTEXT,
+      role: 'admin',
+      apiKey: { ...AUTH_CONTEXT.apiKey, kind, scopes },
+      permissions: new Set(['member.manage', 'billing.manage']),
+    })
+    const res = await PATCH({
+      request: request('PATCH', { role: 'member' }),
+      params: { principalId: TARGET },
+    })
+    expect(res.status).toBe(200)
+    const { granterPermissions } = mockUpdateMemberRole.mock.calls[0][5]
+    expect(granterPermissions).toEqual(
+      allowed ? ['member.manage', 'billing.manage'] : ['member.manage']
+    )
+  })
+
+  it('does not add billing authority from scopes alone', async () => {
+    mockWithApiKeyAuth.mockResolvedValue({
+      ...AUTH_CONTEXT,
+      apiKey: {
+        ...AUTH_CONTEXT.apiKey,
+        kind: 'personal',
+        scopes: ['write:access', 'write:billing'],
+      },
+    })
+    const res = await PATCH({
+      request: request('PATCH', { role: 'member' }),
+      params: { principalId: TARGET },
+    })
+    expect(res.status).toBe(200)
+    expect(mockUpdateMemberRole.mock.calls[0][5].granterPermissions).not.toContain('billing.manage')
+  })
+
   it('maps a seat shortfall to 402 with the needed and free counts', async () => {
     const { SeatLimitError } = await import('@/lib/server/domains/principals/seat-limit')
     mockUpdateMemberRole.mockRejectedValue(
@@ -166,7 +208,7 @@ describe('a personal key and the person it acts for', () => {
     expect(mockRemoveTeamMember).not.toHaveBeenCalled()
   })
 
-  it('a workspace key belongs to nobody, so the admin who made it can be changed with it', async () => {
+  it('the self-change guard distinguishes the creator of a workspace key from a personal owner', async () => {
     mockWithApiKeyAuth.mockResolvedValue(keyMadeBy(TARGET, 'workspace'))
 
     const res = await PATCH({
