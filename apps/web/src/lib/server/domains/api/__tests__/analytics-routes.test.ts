@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { personalContext } from './personal-context'
 
@@ -72,8 +73,12 @@ function get(
   return options.server.handlers.GET({ request })
 }
 
-function grants(scopes: Parameters<typeof personalContext>[0], allowed = true) {
-  const context = personalContext(scopes, ...(allowed ? [PERMISSIONS.ANALYTICS_VIEW] : []))
+function grants(scopes: Parameters<typeof personalContext>[0], allowed = true, canView = true) {
+  const context = personalContext(
+    scopes,
+    ...(allowed ? [PERMISSIONS.ANALYTICS_VIEW] : []),
+    ...(canView ? [PERMISSIONS.CONVERSATION_VIEW] : [])
+  )
   services.verifyApiKey.mockResolvedValue(context.apiKey)
   services.resolveApiKeyAuthority.mockResolvedValue({
     principal: { type: 'service', role: 'member' },
@@ -119,7 +124,10 @@ describe.each(ranged)('GET /analytics/$name date range', (report) => {
     expect(report.read).toHaveBeenCalledExactlyOnceWith(
       ...(report.name === 'attributes' ? ['tier'] : []),
       new Date('2024-01-01T04:00:00Z'),
-      new Date(to)
+      new Date(to),
+      ...(report.name === 'attributes'
+        ? [expect.objectContaining({ principalType: 'service' })]
+        : [])
     )
   })
   it.each([
@@ -132,6 +140,33 @@ describe.each(ranged)('GET /analytics/$name date range', (report) => {
     expect(await response.json()).toMatchObject({ error: { code: 'VALIDATION_ERROR' } })
     expect(report.read).not.toHaveBeenCalled()
   })
+})
+
+it('requires conversation access for individual attribute values', async () => {
+  grants(['read:feedback', 'read:chat'], true, false)
+  expect((await get({ name: 'attributes', route: attributes })).status).toBe(403)
+  expect(services.attributeValueBreakdown).not.toHaveBeenCalled()
+})
+
+it('returns a worded attribute refusal or a limit without partial data', async () => {
+  const report = { name: 'attributes', route: attributes }
+  services.attributeValueBreakdown.mockRejectedValueOnce(
+    new NotFoundError('ATTRIBUTE_NOT_FOUND', 'Conversation attribute not found')
+  )
+  const missing = await get(report)
+  expect(missing.status).toBe(404)
+  expect(await missing.json()).toMatchObject({
+    error: { code: 'NOT_FOUND', message: 'Conversation attribute not found' },
+  })
+  const details = { reason: 'ATTRIBUTE_VALUE_LIMIT', limit: 200 }
+  services.attributeValueBreakdown.mockRejectedValueOnce(
+    new ValidationError('VALIDATION_ERROR', 'Choose a shorter date range.', details)
+  )
+  const overflow = await get(report)
+  expect(overflow.status).toBe(400)
+  const body = await overflow.json()
+  expect(body).toMatchObject({ error: { code: 'VALIDATION_ERROR', details } })
+  expect(body).not.toHaveProperty('data')
 })
 
 it('forwards both visitor filters', async () => {

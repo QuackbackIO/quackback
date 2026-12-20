@@ -15,6 +15,7 @@ import {
   attributeReportQuery,
 } from './analytics-contract'
 import { apiScopeHeld, type ApiAuthContext } from './auth'
+import { serviceActorFromApiAuth } from './service-actor'
 import { validatedQuery } from './query'
 import { isStorableDate } from './date-input'
 
@@ -98,7 +99,11 @@ export async function copilot(auth: ApiAuthContext, url: URL) {
     redacted: sources ? [] : ['topCitedSources'],
   }
 }
-export function attributes(url: URL) {
+export function attributes(auth: ApiAuthContext, url: URL) {
   const filters = validatedQuery(url, attributeReportQuery)
-  return attributeValueBreakdown(filters.key, ...reportWindow(filters))
+  return attributeValueBreakdown(
+    filters.key,
+    ...reportWindow(filters),
+    serviceActorFromApiAuth(auth)
+  )
 }

@@ -1000,7 +1000,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/ai/snippets/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/snippets/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/analytics/agent.ts`::GET | analytics.view + read:chat |
-| `routes/api/v1/analytics/attributes.ts`::GET | analytics.view + read:chat |
+| `routes/api/v1/analytics/attributes.ts`::GET | analytics.view + conversation.view + read:chat |
 | `routes/api/v1/analytics/copilot.ts`::GET | analytics.view + read:chat |
 | `routes/api/v1/analytics/dashboard.ts`::GET | analytics.view + read:chat |
 | `routes/api/v1/analytics/feedback.ts`::GET | analytics.view |
