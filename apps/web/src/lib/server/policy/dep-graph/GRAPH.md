@@ -148,6 +148,7 @@ Edges (225):
 - conversation -> subscriptions
 - conversation -> teams
 - conversation -> tickets
+- conversation -> users
 - conversation -> workflows
 - conversation-attributes -> ai
 - conversation-attributes -> assistant
@@ -267,6 +268,7 @@ Edges (225):
 - tickets -> subscriptions
 - tickets -> teams
 - user-attributes -> attribute-definitions
+- users -> conversation-attributes
 - users -> posts
 - users -> principals
 - users -> segments
