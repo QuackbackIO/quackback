@@ -384,8 +384,11 @@ jobs:
             cat /tmp/quackback-live-api.log
             exit 1
           fi
-          if ! (cd apps/web && bunx vitest run --config vitest.config.ts \
-            src/lib/server/domains/api/__tests__/api-integration.test.ts); then
+          # These suites write to the same workspace. Run one file at a time.
+          if ! (cd apps/web && bunx vitest run --config vitest.config.ts --no-file-parallelism \
+            src/lib/server/domains/api/__tests__/api-integration.test.ts \
+            src/lib/server/domains/api/__tests__/api-integration-advanced.test.ts \
+            src/lib/server/domains/api/__tests__/webhooks-integration.test.ts); then
             echo '===== server log (vitest failed) ====='
             cat /tmp/quackback-live-api.log
             ss -lntp || true
