@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Slēgt sarunu",
   "admin.inbox.macroAction.setAttribute": "Iestatīt atribūtu",
   "portal.settings.apiKeys.scope.account": "Profils / Paziņojumi",
+  "portal.settings.apiKeys.scope.authoredMessages": "Ar šo atslēgu var rediģēt vai dzēst atslēgas īpašnieka nosūtītos ziņojumus.",
   "portal.settings.apiKeys.scope.access": "Dalībnieki · Lomas · API atslēgas · Pierakstīšanās",
   "portal.settings.apiKeys.scope.exports": "Eksportēt darbvietas datus",
+  "admin.settings.developers.scope.authoredMessages": "Ar šo atslēgu var rediģēt vai dzēst atslēgas īpašnieka nosūtītos ziņojumus.",
   "admin.settings.developers.scope.account": "Profils / Paziņojumi",
   "admin.settings.developers.scope.access": "Dalībnieki · Lomas · API atslēgas · Pierakstīšanās",
   "admin.settings.developers.scope.exports": "Eksportēt darbvietas datus"

@@ -153,6 +153,23 @@ describe('PersonalApiKeys expired keys', () => {
 })
 
 describe('CreatePersonalKeyDialog', () => {
+  it.each([false, true])(
+    'explains authored message access only with both writes (CLI %s)',
+    (cli) => {
+      wrap(<CreatePersonalKeyDialog open cli={cli} onOpenChange={vi.fn()} onKeyCreated={vi.fn()} />)
+      const notice = 'This key can edit or delete messages sent by its owner.'
+      const choose = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+      choose('Profile and notifications: Read and write')
+      expect(screen.queryByText(notice)).not.toBeInTheDocument()
+      choose('Conversations: Read')
+      expect(screen.queryByText(notice)).not.toBeInTheDocument()
+      choose('Conversations: Read and write')
+      expect(screen.getByText(notice)).toBeInTheDocument()
+      choose('Profile and notifications: Read')
+      expect(screen.queryByText(notice)).not.toBeInTheDocument()
+    }
+  )
+
   it('creates a key that expires in 90 days by default', async () => {
     createMine.mockResolvedValue({
       ok: true,

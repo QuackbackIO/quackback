@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Κλείσιμο συνομιλίας",
   "admin.inbox.macroAction.setAttribute": "Ορισμός χαρακτηριστικού",
   "portal.settings.apiKeys.scope.account": "Προφίλ / Ειδοποιήσεις",
+  "portal.settings.apiKeys.scope.authoredMessages": "Με αυτό το κλειδί είναι δυνατή η επεξεργασία ή η διαγραφή μηνυμάτων που έχει στείλει ο κάτοχός του.",
   "portal.settings.apiKeys.scope.access": "Μέλη · Ρόλοι · Κλειδιά API · Σύνδεση",
   "portal.settings.apiKeys.scope.exports": "Εξαγωγή δεδομένων χώρου εργασίας",
+  "admin.settings.developers.scope.authoredMessages": "Με αυτό το κλειδί είναι δυνατή η επεξεργασία ή η διαγραφή μηνυμάτων που έχει στείλει ο κάτοχός του.",
   "admin.settings.developers.scope.account": "Προφίλ / Ειδοποιήσεις",
   "admin.settings.developers.scope.access": "Μέλη · Ρόλοι · Κλειδιά API · Σύνδεση",
   "admin.settings.developers.scope.exports": "Εξαγωγή δεδομένων χώρου εργασίας"

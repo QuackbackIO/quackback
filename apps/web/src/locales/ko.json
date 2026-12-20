@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "대화 종료",
   "admin.inbox.macroAction.setAttribute": "속성 설정",
   "portal.settings.apiKeys.scope.account": "프로필 / 알림",
+  "portal.settings.apiKeys.scope.authoredMessages": "이 키로 키 소유자가 보낸 메시지를 수정하거나 삭제할 수 있습니다.",
   "portal.settings.apiKeys.scope.access": "멤버 · 역할 · API 키 · 로그인",
   "portal.settings.apiKeys.scope.exports": "워크스페이스 데이터 내보내기",
+  "admin.settings.developers.scope.authoredMessages": "이 키로 키 소유자가 보낸 메시지를 수정하거나 삭제할 수 있습니다.",
   "admin.settings.developers.scope.account": "프로필 / 알림",
   "admin.settings.developers.scope.access": "멤버 · 역할 · API 키 · 로그인",
   "admin.settings.developers.scope.exports": "워크스페이스 데이터 내보내기"

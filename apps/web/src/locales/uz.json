@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Suhbatni yopish",
   "admin.inbox.macroAction.setAttribute": "Atributni belgilash",
   "portal.settings.apiKeys.scope.account": "Profil / Bildirishnomalar",
+  "portal.settings.apiKeys.scope.authoredMessages": "Bu kalit yordamida uning egasi yuborgan xabarlarni tahrirlash yoki oʻchirish mumkin.",
   "portal.settings.apiKeys.scope.access": "Aʼzolar · Rollar · API kalitlari · Kirish",
   "portal.settings.apiKeys.scope.exports": "Ish maydoni maʼlumotlarini eksport qilish",
+  "admin.settings.developers.scope.authoredMessages": "Bu kalit yordamida uning egasi yuborgan xabarlarni tahrirlash yoki oʻchirish mumkin.",
   "admin.settings.developers.scope.account": "Profil / Bildirishnomalar",
   "admin.settings.developers.scope.access": "Aʼzolar · Rollar · API kalitlari · Kirish",
   "admin.settings.developers.scope.exports": "Ish maydoni maʼlumotlarini eksport qilish"

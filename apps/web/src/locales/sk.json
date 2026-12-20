@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Zatvoriť konverzáciu",
   "admin.inbox.macroAction.setAttribute": "Nastaviť atribút",
   "portal.settings.apiKeys.scope.account": "Profil / Upozornenia",
+  "portal.settings.apiKeys.scope.authoredMessages": "Pomocou tohto kľúča možno upravovať alebo odstraňovať správy odoslané jeho vlastníkom.",
   "portal.settings.apiKeys.scope.access": "Členovia · Roly · Kľúče API · Prihlásenie",
   "portal.settings.apiKeys.scope.exports": "Exportovať údaje pracovného priestoru",
+  "admin.settings.developers.scope.authoredMessages": "Pomocou tohto kľúča možno upravovať alebo odstraňovať správy odoslané jeho vlastníkom.",
   "admin.settings.developers.scope.account": "Profil / Upozornenia",
   "admin.settings.developers.scope.access": "Členovia · Roly · Kľúče API · Prihlásenie",
   "admin.settings.developers.scope.exports": "Exportovať údaje pracovného priestoru"

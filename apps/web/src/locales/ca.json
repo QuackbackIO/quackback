@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Tanca la conversa",
   "admin.inbox.macroAction.setAttribute": "Defineix un atribut",
   "portal.settings.apiKeys.scope.account": "Perfil / Notificacions",
+  "portal.settings.apiKeys.scope.authoredMessages": "Aquesta clau permet editar o suprimir els missatges enviats pel seu propietari.",
   "portal.settings.apiKeys.scope.access": "Membres · Rols · Claus d’API · Inici de sessió",
   "portal.settings.apiKeys.scope.exports": "Exporta les dades de l’espai de treball",
+  "admin.settings.developers.scope.authoredMessages": "Aquesta clau permet editar o suprimir els missatges enviats pel seu propietari.",
   "admin.settings.developers.scope.account": "Perfil / Notificacions",
   "admin.settings.developers.scope.access": "Membres · Rols · Claus d’API · Inici de sessió",
   "admin.settings.developers.scope.exports": "Exporta les dades de l’espai de treball"

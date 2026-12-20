@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "گفتگو بند کریں",
   "admin.inbox.macroAction.setAttribute": "وصف مقرر کریں",
   "portal.settings.apiKeys.scope.account": "پروفائل / اطلاعات",
+  "portal.settings.apiKeys.scope.authoredMessages": "اس کلید کے ذریعے اس کے مالک کے بھیجے ہوئے پیغامات میں ترمیم کی جا سکتی ہے یا انہیں حذف کیا جا سکتا ہے۔",
   "portal.settings.apiKeys.scope.access": "اراکین · کردار · API کلیدیں · سائن ان",
   "portal.settings.apiKeys.scope.exports": "ورک اسپیس کا ڈیٹا ایکسپورٹ کریں",
+  "admin.settings.developers.scope.authoredMessages": "اس کلید کے ذریعے اس کے مالک کے بھیجے ہوئے پیغامات میں ترمیم کی جا سکتی ہے یا انہیں حذف کیا جا سکتا ہے۔",
   "admin.settings.developers.scope.account": "پروفائل / اطلاعات",
   "admin.settings.developers.scope.access": "اراکین · کردار · API کلیدیں · سائن ان",
   "admin.settings.developers.scope.exports": "ورک اسپیس کا ڈیٹا ایکسپورٹ کریں"

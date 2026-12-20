@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "কথোপকথন বন্ধ করুন",
   "admin.inbox.macroAction.setAttribute": "অ্যাট্রিবিউট সেট করুন",
   "portal.settings.apiKeys.scope.account": "প্রোফাইল / বিজ্ঞপ্তি",
+  "portal.settings.apiKeys.scope.authoredMessages": "এই কী দিয়ে এর মালিকের পাঠানো বার্তা সম্পাদনা বা মুছে ফেলা যায়।",
   "portal.settings.apiKeys.scope.access": "সদস্য · ভূমিকা · API কী · সাইন ইন",
   "portal.settings.apiKeys.scope.exports": "ওয়ার্কস্পেসের ডেটা এক্সপোর্ট করুন",
+  "admin.settings.developers.scope.authoredMessages": "এই কী দিয়ে এর মালিকের পাঠানো বার্তা সম্পাদনা বা মুছে ফেলা যায়।",
   "admin.settings.developers.scope.account": "প্রোফাইল / বিজ্ঞপ্তি",
   "admin.settings.developers.scope.access": "সদস্য · ভূমিকা · API কী · সাইন ইন",
   "admin.settings.developers.scope.exports": "ওয়ার্কস্পেসের ডেটা এক্সপোর্ট করুন"

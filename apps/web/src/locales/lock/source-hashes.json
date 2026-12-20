@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "b73fa560",
   "admin.inbox.macroAction.setAttribute": "a0dad2d7",
   "portal.settings.apiKeys.scope.account": "ca0ea2ed",
+  "portal.settings.apiKeys.scope.authoredMessages": "f3b3958c",
   "portal.settings.apiKeys.scope.access": "2e8d9c33",
   "portal.settings.apiKeys.scope.exports": "edc12d55",
+  "admin.settings.developers.scope.authoredMessages": "f3b3958c",
   "admin.settings.developers.scope.account": "ca0ea2ed",
   "admin.settings.developers.scope.access": "2e8d9c33",
   "admin.settings.developers.scope.exports": "edc12d55"

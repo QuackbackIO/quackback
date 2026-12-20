@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Konuşmayı kapat",
   "admin.inbox.macroAction.setAttribute": "Nitelik ayarla",
   "portal.settings.apiKeys.scope.account": "Profil / Bildirimler",
+  "portal.settings.apiKeys.scope.authoredMessages": "Bu anahtarla, anahtar sahibinin gönderdiği mesajlar düzenlenebilir veya silinebilir.",
   "portal.settings.apiKeys.scope.access": "Üyeler · Roller · API anahtarları · Giriş",
   "portal.settings.apiKeys.scope.exports": "Çalışma alanı verilerini dışa aktar",
+  "admin.settings.developers.scope.authoredMessages": "Bu anahtarla, anahtar sahibinin gönderdiği mesajlar düzenlenebilir veya silinebilir.",
   "admin.settings.developers.scope.account": "Profil / Bildirimler",
   "admin.settings.developers.scope.access": "Üyeler · Roller · API anahtarları · Giriş",
   "admin.settings.developers.scope.exports": "Çalışma alanı verilerini dışa aktar"

@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Zatvori razgovor",
   "admin.inbox.macroAction.setAttribute": "Postavi atribut",
   "portal.settings.apiKeys.scope.account": "Profil / Obavještenja",
+  "portal.settings.apiKeys.scope.authoredMessages": "Ovim ključem moguće je urediti ili izbrisati poruke koje je poslao njegov vlasnik.",
   "portal.settings.apiKeys.scope.access": "Članovi · Uloge · API ključevi · Prijava",
   "portal.settings.apiKeys.scope.exports": "Izvoz podataka radnog prostora",
+  "admin.settings.developers.scope.authoredMessages": "Ovim ključem moguće je urediti ili izbrisati poruke koje je poslao njegov vlasnik.",
   "admin.settings.developers.scope.account": "Profil / Obavještenja",
   "admin.settings.developers.scope.access": "Članovi · Uloge · API ključevi · Prijava",
   "admin.settings.developers.scope.exports": "Izvoz podataka radnog prostora"

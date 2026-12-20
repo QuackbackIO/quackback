@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "بستن گفت‌وگو",
   "admin.inbox.macroAction.setAttribute": "تنظیم ویژگی",
   "portal.settings.apiKeys.scope.account": "پروفایل / اعلان‌ها",
+  "portal.settings.apiKeys.scope.authoredMessages": "با این کلید می‌توان پیام‌هایی را که صاحب کلید فرستاده است ویرایش یا حذف کرد.",
   "portal.settings.apiKeys.scope.access": "اعضا · نقش‌ها · کلیدهای API · ورود",
   "portal.settings.apiKeys.scope.exports": "برون‌بری داده‌های فضای کاری",
+  "admin.settings.developers.scope.authoredMessages": "با این کلید می‌توان پیام‌هایی را که صاحب کلید فرستاده است ویرایش یا حذف کرد.",
   "admin.settings.developers.scope.account": "پروفایل / اعلان‌ها",
   "admin.settings.developers.scope.access": "اعضا · نقش‌ها · کلیدهای API · ورود",
   "admin.settings.developers.scope.exports": "برون‌بری داده‌های فضای کاری"

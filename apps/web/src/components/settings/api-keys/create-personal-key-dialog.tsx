@@ -20,6 +20,7 @@ import {
 import { createMyApiKeyFn } from '@/lib/server/functions/personal-api-keys'
 import {
   domainAccessLevels,
+  includesAuthoredMessageAccess,
   scopesFromDomainLevels,
   type ApiKeyScope,
   type DomainAccessLevels,
@@ -34,6 +35,7 @@ import type { ApiKey } from '@/lib/shared/types'
 import { refusalText } from '@/components/admin/settings/api-keys/key-messages'
 import {
   accountLabel,
+  authoredMessageNotice,
   accessLabel,
   billingLabel,
   exportsLabel,
@@ -390,6 +392,11 @@ export function CreatePersonalKeyDialog({
                     </div>
                   ))}
               </div>
+              {includesAuthoredMessageAccess(scopes) && (
+                <p role="status" className="text-sm font-medium">
+                  {intl.formatMessage(authoredMessageNotice)}
+                </p>
+              )}
               <p className="text-xs text-muted-foreground">{intl.formatMessage(m.accessHint)}</p>
             </div>
             <div className="space-y-2">

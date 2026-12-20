@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Закрыть переписку",
   "admin.inbox.macroAction.setAttribute": "Задать атрибут",
   "portal.settings.apiKeys.scope.account": "Профиль / Уведомления по почте",
+  "portal.settings.apiKeys.scope.authoredMessages": "С помощью этого ключа можно изменять или удалять сообщения, отправленные его владельцем.",
   "portal.settings.apiKeys.scope.access": "Участники · Роли · API-ключи · Вход",
   "portal.settings.apiKeys.scope.exports": "Экспорт данных пространства",
+  "admin.settings.developers.scope.authoredMessages": "С помощью этого ключа можно изменять или удалять сообщения, отправленные его владельцем.",
   "admin.settings.developers.scope.account": "Профиль / Уведомления по почте",
   "admin.settings.developers.scope.access": "Участники · Роли · API-ключи · Вход",
   "admin.settings.developers.scope.exports": "Экспорт данных пространства"
