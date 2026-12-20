@@ -472,7 +472,7 @@ went stale the moment a queue moved.
 | `startup-backfill`                | `15 * * * *`   | 1           | 20       | 60s   |
 | `ticket-frt-reconcile`            | —              | 1           | 20       | 60s   |
 | `deferred-index-build`            | `35 * * * *`   | 1           | 5        | 60s   |
-| `events`                          | —              | 5           | 6        | 60s   |
+| `events`                          | —              | 6           | 6        | 60s   |
 | `integration-sync`                | —              | 5           | 6        | 90s   |
 | `integration-sync-sweep`          | `* * * * *`    | 1           | 1        | 60s   |
 | `integration-sync-retention`      | `45 2 * * *`   | 1           | 3        | 60s   |
@@ -569,6 +569,15 @@ to the **sum of every definition's `concurrency`**, which is exactly what the
 reference allowed (one `Worker` per queue at its own concurrency), so the
 default binds nothing. It exists because a pooled process runs one loop per
 workspace, and an operator sizing connections cares about the product.
+
+**The events queue has five general slots and one for workflow hooks.**
+The five general slots keep their existing order. When all five are occupied,
+the next poll can use the extra slot to forward a workflow hook to
+`workflow-dispatch`. Other deliveries and immediate starts by job ID use
+only general slots. This leaves webhook throughput capped at five even
+when the workflow slot is idle. The extra slot counts towards the workspace
+and fleet limits. An explicit `JOB_MAX_CONCURRENCY` can leave no room for it.
+Pausing `events` also pauses workflow hooks.
 
 **`fleetConcurrency` is the cap across workspaces.** Every other cap here binds
 one workspace's loop, so a pooled process can run a queue's `concurrency` times
