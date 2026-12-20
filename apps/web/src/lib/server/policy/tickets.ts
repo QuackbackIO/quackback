@@ -11,7 +11,7 @@ import { tickets, teamMembers } from '@/lib/server/db'
 import type { TeamId } from '@quackback/ids'
 import { can } from './authorize'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { rowInScope } from './row-scope'
+import { apiAllowsResource, rowInScope } from './row-scope'
 import {
   allowDecision,
   denyDecision,
@@ -54,6 +54,7 @@ export function teamsForActor(principalId: string): SQL {
  * Every branch excludes `deleted_at IS NOT NULL`.
  */
 export function ticketFilter(actor: Actor): SQL {
+  if (!apiAllowsResource(actor, 'ticket')) return sql`false`
   const notDeleted = isNull(tickets.deletedAt)
 
   // (1) Unscoped service principals first — workspace-wide, membership-independent.
