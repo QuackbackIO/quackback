@@ -9,7 +9,7 @@ export const approveCliLoginFn = createServerFn({ method: 'POST' })
   .validator(z.object({ userCode: z.string().max(16), options: personalKeyRequest }))
   .handler(async ({ data }) => {
     const auth = await requireAuth()
-    if (!isTeamMember(auth.principal.role)) return { ok: false }
+    if (!isTeamMember(auth.principal.role)) return { ok: false, code: 'INVALID_CODE' } as const
     const { approveCliLogin } = await import('@/lib/server/domains/api-keys/cli-login')
-    return { ok: await approveCliLogin(getRequest(), auth, data.userCode, data.options) }
+    return approveCliLogin(getRequest(), auth, data.userCode, data.options)
   })

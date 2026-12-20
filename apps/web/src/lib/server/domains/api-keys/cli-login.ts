@@ -6,6 +6,7 @@ import {
   getRequestSession,
 } from '@/lib/server/auth/request-session'
 import { requestWorkspaceHost } from '@/lib/server/workspaces/saas-edge-host'
+import { logger } from '@/lib/server/logger'
 import { getClientIp } from '@/lib/server/domains/api/rate-limit'
 import { incrementBucket } from '@/lib/server/utils/rate-bucket'
 import { requireSettingsCached } from '@/lib/server/domains/settings/settings.helpers'
@@ -18,6 +19,7 @@ import { checkPersonalGrant, issuePersonalKey, personalKeysAllowed } from './per
 import { ForbiddenError } from '@/lib/shared/errors'
 import { z } from 'zod'
 
+const log = logger.child({ component: 'cli-login' })
 const TTL_SECONDS = 300
 const PREFIX = 'cli:login:'
 const WAIT = PREFIX + 'waiting:'
@@ -106,11 +108,20 @@ export async function approveCliLogin(
     auth.scope !== 'dashboard' ||
     current?.session.scope !== 'dashboard' ||
     current.user.id !== auth.user.id ||
-    !/^[A-HJ-NP-Z2-9]{10}$/.test(code) ||
-    (await throttle(request, 'approve', 12))
+    !/^[A-HJ-NP-Z2-9]{10}$/.test(code)
   )
-    return false
-  if (await checkPersonalGrant(auth, options)) return false
+    return { ok: false, code: 'INVALID_CODE' } as const
+  if (await throttle(request, 'approve', 12)) return { ok: false, code: 'RATE_LIMITED' } as const
+
+  // Only the signed-in browser gets advice about its own key policy or grants.
+  // Check them before looking up the code so the advice doesn't depend on a match.
+  try {
+    const refusal = await checkPersonalGrant(auth, options)
+    if (refusal) return { ok: false, code: refusal.code } as const
+  } catch (error) {
+    if (error instanceof ForbiddenError) return { ok: false, code: 'INVALID' } as const
+    throw error
+  }
   const host = hostname(request)
   const binding = { host, workspaceId: auth.settings.id }
   const id = PREFIX + digest(code)
@@ -125,7 +136,7 @@ export async function approveCliLogin(
     .from(verification)
     .where(pending)
     .limit(1)
-  if (!row) return false
+  if (!row) return { ok: false, code: 'INVALID_CODE' } as const
   const approved = await db
     .update(verification)
     .set({
@@ -146,6 +157,8 @@ export async function approveCliLogin(
     )
     .returning({ id: verification.id })
   return approved.length === 1
+    ? ({ ok: true } as const)
+    : ({ ok: false, code: 'INVALID_CODE' } as const)
 }
 
 // Load the current dashboard session and assigned permissions again. Never
@@ -238,6 +251,7 @@ export async function cliEndpoint(request: Request) {
     )
       return reply({ error: 'bad_request' }, 400)
     if (await throttle(request, 'device', 180)) return reply({ error: 'rate_limited' }, 429)
+    // The CLI sends a fixed-length JSON request. Require the bound before buffering.
     const size = Number(request.headers.get('content-length'))
     if (!Number.isSafeInteger(size) || size < 2 || size > 512)
       return reply({ error: 'bad_request' }, 400)
@@ -250,7 +264,11 @@ export async function cliEndpoint(request: Request) {
     return await exchange(request, result.data.deviceCode)
   } catch (error) {
     if (error instanceof ForbiddenError) return unavailable()
-    // Avoid reflecting request data or storage errors to an anonymous caller.
+    // Keep submitted codes, stored values and exception messages out of the response and logs.
+    log.warn(
+      { error_class: error instanceof Error ? error.constructor.name : 'Unknown' },
+      'CLI login unavailable'
+    )
     return reply({ error: 'login_unavailable' }, 503)
   }
 }

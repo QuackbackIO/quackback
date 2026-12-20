@@ -60,6 +60,10 @@ const cliMessages = defineMessages({
     id: 'oauthDevice.done.approvedBody',
     defaultMessage: 'You can close this page. {client} finishes signing in on its own.',
   }),
+  rateLimited: {
+    id: 'oauthDevice.problem.rateLimited',
+    defaultMessage: 'Too many attempts. Try again in a minute.',
+  },
   invalid: {
     id: 'oauthDevice.problem.invalid',
     defaultMessage: 'That code is not valid. Check it and try again.',
@@ -234,7 +238,10 @@ export function CreatePersonalKeyDialog({
           data: { userCode: code.trim(), options: { name: name.trim(), scopes, expiry } },
         })
         if (!approval.ok) {
-          setError(intl.formatMessage(cliMessages.invalid))
+          if (approval.code === 'INVALID_CODE') setError(intl.formatMessage(cliMessages.invalid))
+          else if (approval.code === 'RATE_LIMITED')
+            setError(intl.formatMessage(cliMessages.rateLimited))
+          else setError(refusalText(intl, PORTAL_KEY_MESSAGES, approval.code))
           return
         }
         setCode('')
