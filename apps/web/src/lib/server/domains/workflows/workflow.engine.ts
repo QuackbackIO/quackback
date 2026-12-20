@@ -1124,7 +1124,7 @@ export async function resumeWorkflowRun(
     if (prepared === 'done') {
       await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'completed', executor)
     }
-    if (typeof prepared === 'string') return [{ run, live: false }]
+    if (typeof prepared === 'string') return [run]
 
     // A teammate may have paused the workflow during preparation, even
     // while this transaction was waiting for the row.
@@ -1138,21 +1138,29 @@ export async function resumeWorkflowRun(
           isNull(workflows.deletedAt)
         )
       )
-    return [{ run, live: !!live }]
+    if (live) return [run]
+
+    // A restart must never recover a plan this claim already refused.
+    // We still hold the run lock. Roll back the claim if we cannot stop it.
+    const stopped = await settleRunning(
+      run,
+      { state: 'interrupted', endedAt: new Date() },
+      executor
+    )
+    if (!stopped) throw new Error('Workflow lost its claim while stopping a paused run')
+    return [stopped]
   }
   // A blocked autocommit UPDATE can still take a wait after the worker
   // disconnects. Require the worker to receive the claim and commit it.
   // Dispatch jobs already do this alongside their progress receipt.
-  const [result] = await (opts?.progress
+  const [claimed] = await (opts?.progress
     ? opts.progress.transition(runId, claim)
     : db.transaction(claim))
-  if (!result) return null
-  const claimed = result.run
+  if (!claimed) return null
   if (typeof prepared === 'string' || claimed.state !== 'running') return claimed
 
   const effects = { started: false, firstPass: false }
   try {
-    if (!result.live) return await interruptRunning(claimed)
     return await applyPlanAndSettle(
       claimed,
       prepared.workflow,
