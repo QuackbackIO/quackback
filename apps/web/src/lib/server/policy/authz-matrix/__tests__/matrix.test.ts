@@ -222,6 +222,20 @@ describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
     }
   })
 
+  it('requires an explicit export grant and every data permission on all ZIP routes', () => {
+    const exports = surfaces.filter((s) => s.file.startsWith('routes/api/v1/exports/'))
+    expect(exports).toHaveLength(4)
+    for (const surface of exports) {
+      const full = byId('full_api_key')
+      const reader = { ...full, restScopes: new Set(['read:exports']) }
+      expect(surface.authz.type).toBe('scoped_all')
+      expect(evaluate(full, surface)).toBe('deny')
+      expect(evaluate({ ...full, restScopes: new Set(['write:exports']) }, surface)).toBe('allow')
+      expect(evaluate(reader, surface)).toBe(surface.surface === 'GET' ? 'allow' : 'deny')
+      expect(evaluate({ ...reader, role: 'member' }, surface)).toBe('deny')
+    }
+  })
+
   it('reserves billing for explicit personal grants on every route', () => {
     const billing = surfaces.filter((s) => s.file.startsWith('routes/api/v1/billing/'))
     expect(billing).toHaveLength(12)

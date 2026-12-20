@@ -977,7 +977,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 229 surfaces
+### Public REST API (`withApiKeyAuth`) — 233 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1052,6 +1052,10 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/conversations/index.ts`::GET | conversation.view |
 | `routes/api/v1/developers/index.ts`::GET | SCOPED READ (read:settings; settings.manage) |
 | `routes/api/v1/developers/index.ts`::PATCH | settings.manage + write:access |
+| `routes/api/v1/exports/$exportId.download.ts`::GET | read:exports + settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage |
+| `routes/api/v1/exports/$exportId.ts`::GET | read:exports + settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage |
+| `routes/api/v1/exports/index.ts`::GET | read:exports + settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage |
+| `routes/api/v1/exports/index.ts`::POST | write:exports + settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage |
 | `routes/api/v1/files/index.ts`::POST | DYNAMIC (conversation.reply | ticket.create | post.create | post.edit | comment.moderate | comment.edit) |
 | `routes/api/v1/help-center/articles/$articleId.feedback.ts`::POST | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.ai-draft.ts`::POST | help_center.manage |
@@ -1318,7 +1322,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-284 of 1344 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+284 of 1348 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 

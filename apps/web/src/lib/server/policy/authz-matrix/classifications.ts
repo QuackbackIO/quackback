@@ -19,6 +19,7 @@
  * matching site fails too. That is the "every surface has an explicit auth
  * expectation" gate from the feature request.
  */
+import { WORKSPACE_EXPORT_PERMISSIONS } from '@/lib/shared/workspace-export-access'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import type { ApiKeyScope } from '@/lib/shared/api-key-scopes'
 import {
@@ -167,6 +168,30 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     [PERMISSIONS.API_KEY_MANAGE],
     'Requires read:access and a live permission for keys get'
   ),
+  'routes/api/v1/exports/index.ts::GET': {
+    intent: 'SCOPED_ALL',
+    scope: 'read:exports',
+    requiredPermissions: WORKSPACE_EXPORT_PERMISSIONS,
+    why: 'The export is unfiltered and requires explicit personal access to every included record type.',
+  },
+  'routes/api/v1/exports/index.ts::POST': {
+    intent: 'SCOPED_ALL',
+    scope: 'write:exports',
+    requiredPermissions: WORKSPACE_EXPORT_PERMISSIONS,
+    why: 'The export is unfiltered and requires explicit personal access to every included record type.',
+  },
+  'routes/api/v1/exports/$exportId.ts::GET': {
+    intent: 'SCOPED_ALL',
+    scope: 'read:exports',
+    requiredPermissions: WORKSPACE_EXPORT_PERMISSIONS,
+    why: 'The export is unfiltered and requires explicit personal access to every included record type.',
+  },
+  'routes/api/v1/exports/$exportId.download.ts::GET': {
+    intent: 'SCOPED_ALL',
+    scope: 'read:exports',
+    requiredPermissions: WORKSPACE_EXPORT_PERMISSIONS,
+    why: 'The export is unfiltered and requires explicit personal access to every included record type.',
+  },
   'routes/api/v1/developers/index.ts::GET': SCOPED_READ(
     'read:settings',
     [PERMISSIONS.SETTINGS_MANAGE],
