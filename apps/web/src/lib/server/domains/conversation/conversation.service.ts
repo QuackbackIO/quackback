@@ -9,6 +9,7 @@
  *   - sendAgentMessage:    a team member replies (senderType 'agent').
  */
 import { loadReplyProfiles } from '../principals/principal-display'
+import type { ConversationStatusOrigin } from '@/lib/server/events/types'
 import { writeEventsToOutbox } from '@/lib/server/events/outbox-dispatch'
 import {
   db,
@@ -1366,7 +1367,7 @@ export async function setConversationStatus(
   conversationId: ConversationId,
   status: ConversationStatus,
   actor: Actor,
-  attribution?: SystemNoticeAttribution,
+  attribution?: SystemNoticeAttribution & ConversationStatusOrigin,
   lifecycle?: 'closed' | 'auto_closed',
   opts?: SystemCascadeOptions & { beforeClose?: (tx: Transaction) => Promise<void> }
 ): Promise<Conversation> {
@@ -1395,7 +1396,7 @@ export async function setConversationStatus(
       .returning()
     if (updated.status !== previous) {
       // A confirmed close must stop waiting workflows even after a restart.
-      await emitConversationStatusChanged(actor, updated, previous, attribution?.workflowRunId, tx)
+      await emitConversationStatusChanged(actor, updated, previous, attribution, tx)
     }
     return { previous, updated }
   })
@@ -1739,8 +1740,6 @@ export async function deleteConversationPermanently(
  */
 export interface SystemNoticeAttribution {
   workflowName?: string
-  /** For the internal close event only. Never rendered on the system notice. */
-  workflowRunId?: string
 }
 
 /**
