@@ -11,6 +11,12 @@ import {
   ticketConversations,
 } from '@/lib/server/db'
 import { attributeValueCounts } from '../domains/conversation-attributes/attribute-value-counts.service'
+const reportViewer = {
+  principalId: null,
+  role: 'admin',
+  principalType: 'user',
+  segmentIds: new Set<never>(),
+} as const
 import { attributeValueBreakdown } from '../domains/conversation-attributes/attribute-reporting'
 import {
   getActivityCounts,
@@ -113,11 +119,26 @@ async function seedConversations() {
     .returning({ id: conversations.id })
 }
 
+it('never counts private conversation values without a viewer grant', async () => {
+  await seedConversations()
+  const counts = await attributeValueCounts(
+    { key },
+    {
+      ...reportViewer,
+      principalId: owner,
+      role: 'member',
+      permissions: new Set<never>(),
+    }
+  )
+  expect(counts.find((row) => row.optionId === 'real_option')!.count).toBe(0)
+  expect(counts.find((row) => row.optionId === null)!.count).toBe(0)
+})
+
 it('keeps test identities out of attribute detection counts, including unset, and counts legacy markers', async () => {
-  const baseline = await attributeValueCounts({ key })
+  const baseline = await attributeValueCounts({ key }, reportViewer)
   const beforeUnset = baseline.find((row) => row.optionId === null)!.count
   await seedConversations()
-  const counts = await attributeValueCounts({ key })
+  const counts = await attributeValueCounts({ key }, reportViewer)
   expect(counts.find((row) => row.optionId === 'real_option')!.count).toBe(4)
   expect(counts.find((row) => row.optionId === 'test_option')!.count).toBe(0)
   expect(counts.find((row) => row.optionId === null)!.count).toBe(beforeUnset + 1)

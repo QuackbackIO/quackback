@@ -7,13 +7,7 @@ import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 import { requireAuth } from './auth-helpers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import {
-  slaAttainment,
-  slaAttainmentByPolicy,
-  slaBreachHeatmap,
-  slaTimeAfterMiss,
-} from '@/lib/server/domains/sla/sla-reporting'
-import { workflowEffectiveness } from '@/lib/server/domains/workflows/workflow-reporting'
+import { supportReport } from '@/lib/server/domains/analytics/support-report'
 import { attributeValueBreakdown } from '@/lib/server/domains/conversation-attributes/attribute-reporting'
 import { dateRangeSchema } from '@/lib/shared/schemas'
 
@@ -28,27 +22,7 @@ export const supportReportingFn = createServerFn({ method: 'GET' })
     await requireAuth({ permission: PERMISSIONS.ANALYTICS_VIEW })
     const from = new Date(data.from)
     const to = new Date(data.to)
-    const [sla, slaByPolicy, slaHeatmap, slaTimeAfterMissResult, workflows] = await Promise.all([
-      slaAttainment(from, to),
-      slaAttainmentByPolicy(from, to),
-      slaBreachHeatmap(from, to),
-      slaTimeAfterMiss(from, to),
-      workflowEffectiveness(from, to),
-    ])
-    return {
-      sla,
-      slaByPolicy,
-      slaHeatmap,
-      slaTimeAfterMiss: slaTimeAfterMissResult,
-      // workflowId is a plain string over the wire (JSON-safe).
-      workflows: workflows.map((w) => ({
-        workflowId: w.workflowId as string,
-        started: w.started,
-        completed: w.completed,
-        interrupted: w.interrupted,
-        waiting: w.waiting,
-      })),
-    }
+    return supportReport(from, to)
   })
 
 const attributeBreakdownSchema = dateRangeSchema.extend({
