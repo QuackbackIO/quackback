@@ -43,7 +43,7 @@ import {
   type Actor,
   type SystemCascadeOptions,
 } from '@/lib/server/policy/types'
-import { ticketFilter } from '@/lib/server/policy/tickets'
+import { ticketCursorFilter, ticketFilter } from '@/lib/server/policy/tickets'
 import {
   afterMentionCursorSql,
   mentionTimeMicrosSql,
@@ -344,7 +344,7 @@ export async function listTickets(
         updatedAt: sql<string>`${tickets.updatedAt}::text`,
       })
       .from(tickets)
-      .where(and(eq(tickets.id, filter.cursor), ticketFilter(actor)))
+      .where(ticketCursorFilter(actor, filter.cursor, filter.strictCursor))
       .limit(1)
     checkCursorAnchor(row, filter)
     if (row) cursor = row
@@ -1149,7 +1149,9 @@ export async function softDeleteTicket(id: TicketId, actor: Actor): Promise<void
   await assertTicketVisible(id, actor)
   const [updated] = await db
     .update(tickets)
-    .set({ deletedAt: new Date(), updatedAt: new Date() })
+    // deletedAt records the removal. Keep the last activity timestamp so
+    // a recent/oldest cursor still points between the same two tickets.
+    .set({ deletedAt: new Date(), updatedAt: sql`${tickets.updatedAt}` })
     .where(and(eq(tickets.id, id), isNull(tickets.deletedAt)))
     .returning()
   if (updated) {
