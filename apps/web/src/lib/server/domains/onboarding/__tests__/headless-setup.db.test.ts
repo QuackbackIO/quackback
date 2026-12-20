@@ -376,6 +376,19 @@ describe.skipIf(!fixture.available)('POST /api/v1/setup (real DB, rolled back)',
     expect(data.reusedExistingAccount).toBe(false)
   })
 
+  it('also stays closed on dedicated Cloud while the billing projection is pending', async () => {
+    await testDb.insert(settings).values({
+      id: createId('workspace'),
+      name: 'Managed',
+      slug: 'managed',
+      createdAt: new Date(),
+      cloud: { enabled: true },
+    })
+    expect((await handleSetupRequest(setupRequest())).status).toBe(404)
+    expect(await auditEvents('workspace.setup.rejected')).toHaveLength(0)
+    expect(await testDb.select().from(principal)).toHaveLength(0)
+  })
+
   it('is not there for a workspace a control plane provisioned', async () => {
     await testDb.insert(settings).values({
       id: createId('workspace'),
