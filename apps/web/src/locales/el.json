@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Η απάντηση έχει ήδη σταλεί, οπότε η σύνδεση παραμένει.",
   "admin.status.links.refused.invalidReply": "Γράψτε πρώτα μια απάντηση.",
   "admin.status.links.refused.notFound": "Αυτό το συμβάν δεν υπάρχει πλέον.",
+  "admin.status.links.allAccess": "Για να επεξεργαστείτε ή να στείλετε ξανά αυτή την απάντηση, χρειάζεστε άδεια προβολής όλων των συνομιλιών.",
   "admin.status.links.replyToAll": "{count, plural, one {Απάντηση σε # συνομιλία μετά την επίλυση} other {Απάντηση και στις # μετά την επίλυση}}",
   "admin.status.links.saveFailed": "Δεν ήταν δυνατή η αποθήκευση της απάντησης",
   "admin.status.links.sentAs": "Στάλθηκε ως {name}",

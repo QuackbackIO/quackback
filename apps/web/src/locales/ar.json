@@ -11482,6 +11482,7 @@
   "admin.status.links.refused.replied": "أُرسل الرد بالفعل، لذا يبقى الربط.",
   "admin.status.links.refused.invalidReply": "اكتب ردًا أولًا.",
   "admin.status.links.refused.notFound": "لم يعد هذا الحادث موجودًا.",
+  "admin.status.links.allAccess": "لتعديل هذا الرد أو إعادة إرساله، تحتاج إلى إذن لعرض جميع المحادثات.",
   "admin.status.links.replyToAll": "{count, plural, zero {الرد عند الحل} one {الرد على محادثة واحدة عند الحل} two {الرد على المحادثتين عند الحل} few {الرد على جميع المحادثات الـ# عند الحل} many {الرد على جميع المحادثات الـ# عند الحل} other {الرد على جميع المحادثات الـ# عند الحل}}",
   "admin.status.links.saveFailed": "تعذّر حفظ الرد",
   "admin.status.links.sentAs": "يُرسل باسم {name}",

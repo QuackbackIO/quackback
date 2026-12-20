@@ -11424,6 +11424,7 @@
   "admin.status.links.refused.replied": "जवाब पहले ही भेजा जा चुका है, इसलिए लिंक बना रहेगा।",
   "admin.status.links.refused.invalidReply": "पहले जवाब लिखें।",
   "admin.status.links.refused.notFound": "वह इंसिडेंट अब मौजूद नहीं है।",
+  "admin.status.links.allAccess": "इस जवाब को बदलने या फिर से भेजने के लिए आपको सभी बातचीत देखने की अनुमति चाहिए।",
   "admin.status.links.replyToAll": "{count, plural, one {हल होने पर # बातचीत का जवाब दें} other {हल होने पर सभी # का जवाब दें}}",
   "admin.status.links.saveFailed": "जवाब सेव नहीं हो सका",
   "admin.status.links.sentAs": "{name} के नाम से भेजा गया",

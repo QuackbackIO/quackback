@@ -11424,6 +11424,7 @@
   "admin.status.links.refused.replied": "Câu trả lời đã được gửi đi nên liên kết được giữ lại.",
   "admin.status.links.refused.invalidReply": "Hãy viết câu trả lời trước.",
   "admin.status.links.refused.notFound": "Sự cố đó không còn nữa.",
+  "admin.status.links.allAccess": "Để chỉnh sửa hoặc gửi lại phản hồi này, bạn cần có quyền xem tất cả cuộc trò chuyện.",
   "admin.status.links.replyToAll": "{count, plural, =1 {Trả lời # cuộc trò chuyện khi được giải quyết} other {Trả lời cả # cuộc trò chuyện khi được giải quyết}}",
   "admin.status.links.saveFailed": "Không thể lưu câu trả lời",
   "admin.status.links.sentAs": "Gửi dưới tên {name}",

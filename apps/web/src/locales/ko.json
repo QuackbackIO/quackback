@@ -11424,6 +11424,7 @@
   "admin.status.links.refused.replied": "이미 답장을 보냈기 때문에 연결은 유지돼요.",
   "admin.status.links.refused.invalidReply": "먼저 답장을 작성해 주세요.",
   "admin.status.links.refused.notFound": "해당 인시던트가 더 이상 없어요.",
+  "admin.status.links.allAccess": "이 답변을 수정하거나 다시 보내려면 모든 대화를 볼 수 있는 권한이 필요합니다.",
   "admin.status.links.replyToAll": "{count, plural, other {해결되면 대화 #건 모두에 답장}}",
   "admin.status.links.saveFailed": "답장을 저장하지 못했어요",
   "admin.status.links.sentAs": "{name}님으로 보냄",

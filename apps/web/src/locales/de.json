@@ -11482,6 +11482,7 @@
   "admin.status.links.refused.replied": "Die Antwort ist bereits verschickt, daher bleibt die Verknüpfung bestehen.",
   "admin.status.links.refused.invalidReply": "Schreibe zuerst eine Antwort.",
   "admin.status.links.refused.notFound": "Diese Störung gibt es nicht mehr.",
+  "admin.status.links.allAccess": "Um diese Antwort zu bearbeiten oder erneut zu senden, brauchst du die Berechtigung, alle Unterhaltungen zu sehen.",
   "admin.status.links.replyToAll": "{count, plural, one {Nach der Behebung # Unterhaltung antworten} other {Nach der Behebung allen # antworten}}",
   "admin.status.links.saveFailed": "Die Antwort konnte nicht gespeichert werden",
   "admin.status.links.sentAs": "Gesendet als {name}",

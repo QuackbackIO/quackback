@@ -11424,6 +11424,7 @@
   "admin.status.links.refused.replied": "Balasan sudah dihantar, jadi pautan kekal.",
   "admin.status.links.refused.invalidReply": "Tulis balasan dahulu.",
   "admin.status.links.refused.notFound": "Insiden itu tidak lagi wujud.",
+  "admin.status.links.allAccess": "Untuk mengedit atau menghantar semula balasan ini, anda memerlukan kebenaran untuk melihat semua perbualan.",
   "admin.status.links.replyToAll": "{count, plural, =1 {Balas # perbualan apabila diselesaikan} other {Balas kesemua # apabila diselesaikan}}",
   "admin.status.links.saveFailed": "Balasan tidak dapat disimpan",
   "admin.status.links.sentAs": "Dihantar sebagai {name}",

@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Jibu tayari limetumwa, kwa hiyo kiungo kinabaki.",
   "admin.status.links.refused.invalidReply": "Andika jibu kwanza.",
   "admin.status.links.refused.notFound": "Tukio hilo halipo tena.",
+  "admin.status.links.allAccess": "Ili kuhariri au kutuma tena jibu hili, unahitaji ruhusa ya kuona mazungumzo yote.",
   "admin.status.links.replyToAll": "{count, plural, one {Jibu mazungumzo # tukio likitatuliwa} other {Jibu yote # tukio likitatuliwa}}",
   "admin.status.links.saveFailed": "Jibu halikuweza kuhifadhiwa",
   "admin.status.links.sentAs": "Limetumwa kama {name}",

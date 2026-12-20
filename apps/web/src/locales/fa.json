@@ -11424,6 +11424,7 @@
   "admin.status.links.refused.replied": "پاسخ قبلاً ارسال شده است، پس پیوند باقی می‌ماند.",
   "admin.status.links.refused.invalidReply": "ابتدا پاسخی بنویسید.",
   "admin.status.links.refused.notFound": "آن رخداد دیگر وجود ندارد.",
+  "admin.status.links.allAccess": "برای ویرایش یا ارسال دوبارهٔ این پاسخ، باید اجازهٔ مشاهدهٔ همهٔ گفتگوها را داشته باشید.",
   "admin.status.links.replyToAll": "{count, plural, one {پاسخ به # گفت‌وگو پس از حل شدن} other {پاسخ به هر # گفت‌وگو پس از حل شدن}}",
   "admin.status.links.saveFailed": "ذخیره پاسخ ممکن نشد",
   "admin.status.links.sentAs": "ارسال‌شده به نام {name}",

@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Vastaus on jo lähetetty, joten linkki säilyy.",
   "admin.status.links.refused.invalidReply": "Kirjoita ensin vastaus.",
   "admin.status.links.refused.notFound": "Häiriötä ei ole enää olemassa.",
+  "admin.status.links.allAccess": "Tarvitset oikeuden nähdä kaikki keskustelut, jotta voit muokata tätä vastausta tai lähettää sen uudelleen.",
   "admin.status.links.replyToAll": "{count, plural, one {Vastaa # keskusteluun, kun ratkaistu} other {Vastaa kaikkiin #, kun ratkaistu}}",
   "admin.status.links.saveFailed": "Vastausta ei voitu tallentaa",
   "admin.status.links.sentAs": "Lähettäjä: {name}",

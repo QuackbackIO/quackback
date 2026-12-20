@@ -11482,6 +11482,7 @@
   "admin.status.links.refused.replied": "ส่งคำตอบไปแล้ว จึงคงการเชื่อมโยงไว้",
   "admin.status.links.refused.invalidReply": "เขียนคำตอบก่อน",
   "admin.status.links.refused.notFound": "ไม่มีเหตุการณ์นี้แล้ว",
+  "admin.status.links.allAccess": "หากต้องการแก้ไขหรือส่งข้อความตอบกลับนี้อีกครั้ง คุณต้องมีสิทธิ์ดูการสนทนาทั้งหมด",
   "admin.status.links.replyToAll": "{count, plural, other {ตอบทั้ง # การสนทนาเมื่อแก้ไขแล้ว}}",
   "admin.status.links.saveFailed": "บันทึกคำตอบไม่ได้",
   "admin.status.links.sentAs": "ส่งในนาม {name}",

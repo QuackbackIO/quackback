@@ -11482,6 +11482,7 @@
   "admin.status.links.refused.replied": "Відповідь уже надіслано, тому зв'язок залишається.",
   "admin.status.links.refused.invalidReply": "Спершу напишіть відповідь.",
   "admin.status.links.refused.notFound": "Цього інциденту більше немає.",
+  "admin.status.links.allAccess": "Щоб змінити або повторно надіслати цю відповідь, потрібен дозвіл на перегляд усіх розмов.",
   "admin.status.links.replyToAll": "{count, plural, one {Відповісти # розмові після усунення} few {Відповісти всім # після усунення} many {Відповісти всім # після усунення} other {Відповісти всім # після усунення}}",
   "admin.status.links.saveFailed": "Не вдалося зберегти відповідь",
   "admin.status.links.sentAs": "Надсилається від імені {name}",

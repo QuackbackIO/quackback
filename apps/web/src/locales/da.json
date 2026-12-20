@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Svaret er allerede sendt, så linket bevares.",
   "admin.status.links.refused.invalidReply": "Skriv et svar først.",
   "admin.status.links.refused.notFound": "Den driftsforstyrrelse findes ikke længere.",
+  "admin.status.links.allAccess": "For at redigere eller sende dette svar igen skal du have tilladelse til at se alle samtaler.",
   "admin.status.links.replyToAll": "{count, plural, one {Svar på # samtale, når den er løst} other {Svar alle #, når den er løst}}",
   "admin.status.links.saveFailed": "Svaret kunne ikke gemmes",
   "admin.status.links.sentAs": "Sendt som {name}",

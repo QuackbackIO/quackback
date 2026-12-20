@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Răspunsul a fost deja trimis, așa că legătura rămâne.",
   "admin.status.links.refused.invalidReply": "Scrieți mai întâi un răspuns.",
   "admin.status.links.refused.notFound": "Incidentul respectiv nu mai există.",
+  "admin.status.links.allAccess": "Pentru a edita sau retrimite acest răspuns, ai nevoie de permisiunea de a vedea toate conversațiile.",
   "admin.status.links.replyToAll": "{count, plural, one {Răspundeți la # conversație după rezolvare} few {Răspundeți tuturor celor # după rezolvare} other {Răspundeți tuturor celor # după rezolvare}}",
   "admin.status.links.saveFailed": "Răspunsul nu a putut fi salvat",
   "admin.status.links.sentAs": "Trimis ca {name}",

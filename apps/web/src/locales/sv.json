@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Svaret har redan skickats, så länken finns kvar.",
   "admin.status.links.refused.invalidReply": "Skriv ett svar först.",
   "admin.status.links.refused.notFound": "Störningen finns inte längre.",
+  "admin.status.links.allAccess": "För att redigera eller skicka det här svaret igen behöver du behörighet att se alla konversationer.",
   "admin.status.links.replyToAll": "{count, plural, one {Svara på # konversation när den är åtgärdad} other {Svara på alla # när den är åtgärdad}}",
   "admin.status.links.saveFailed": "Det gick inte att spara svaret",
   "admin.status.links.sentAs": "Skickat som {name}",

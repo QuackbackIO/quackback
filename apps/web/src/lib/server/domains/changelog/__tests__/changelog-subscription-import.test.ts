@@ -11,7 +11,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 }))
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { changelogSubscriptions, principal, user } from '@/lib/server/db'
+import { changelogSubscriptions, principal, statusSubscriptions, user } from '@/lib/server/db'
 import {
   getChangelogSubscriptionStatus,
   importChangelogSubscribersFromEmails,
@@ -29,16 +29,18 @@ const fixture = await createDbTestFixture({
 
 const suffix = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 
-async function seedPerson(): Promise<{ principalId: PrincipalId; email: string }> {
+async function seedPerson(
+  email = 'csv-' + suffix() + '@example.com',
+  type: 'user' | 'service' = 'user'
+): Promise<{ principalId: PrincipalId; email: string }> {
   const userId = createId('user') as UserId
   const principalId = createId('principal') as PrincipalId
-  const email = `csv-${suffix()}@example.com`
   await testDb.insert(user).values({ id: userId, name: 'Reader', email })
   await testDb.insert(principal).values({
     id: principalId,
     userId,
     role: 'user',
-    type: 'user',
+    type,
     displayName: 'Reader',
     createdAt: new Date(),
   })
@@ -63,6 +65,76 @@ describe.skipIf(!fixture.available)('changelog CSV subscriber import (real DB)',
     expect(await getChangelogSubscriptionStatus(person.principalId)).toMatchObject({
       subscribed: true,
       source: 'csv_import',
+    })
+  })
+  it('keeps a contact opt-out when the same address later gets an account', async () => {
+    const email = 'prior-' + suffix() + '@example.com'
+    const contact = createId('principal')
+    await testDb.insert(principal).values({
+      id: contact,
+      contactEmail: email.toUpperCase(),
+      role: 'user',
+      type: 'anonymous',
+      createdAt: new Date(),
+    })
+    await unsubscribeChangelog(contact)
+    const account = await seedPerson(email)
+    const other = await seedPerson()
+    expect(await importChangelogSubscribersFromEmails([email, other.email])).toEqual({
+      imported: 1,
+      skipped: 0,
+      optedOut: 1,
+      total: 2,
+    })
+    expect(await getChangelogSubscriptionStatus(account.principalId)).toMatchObject({
+      subscribed: false,
+      source: null,
+    })
+    expect(await getChangelogSubscriptionStatus(other.principalId)).toMatchObject({
+      subscribed: true,
+      source: 'csv_import',
+    })
+  })
+  it('does not treat a status-page opt-out as a changelog opt-out', async () => {
+    const account = await seedPerson()
+    const contact = createId('principal')
+    await testDb.insert(principal).values({
+      id: contact,
+      contactEmail: account.email,
+      role: 'user',
+      type: 'anonymous',
+      createdAt: new Date(),
+    })
+    await testDb.insert(statusSubscriptions).values({
+      principalId: contact,
+      scope: 'page',
+      componentIds: [],
+      source: 'self_serve',
+      unsubscribedAt: new Date(),
+    })
+
+    expect(await importChangelogSubscribersFromEmails([account.email])).toEqual({
+      imported: 1,
+      skipped: 0,
+      optedOut: 0,
+      total: 1,
+    })
+    expect(await getChangelogSubscriptionStatus(account.principalId)).toMatchObject({
+      subscribed: true,
+      source: 'csv_import',
+    })
+  })
+  it('skips a service principal even if an account supplies a matching email', async () => {
+    const service = await seedPerson(undefined, 'service')
+    expect(await importChangelogSubscribersFromEmails([service.email])).toEqual({
+      imported: 0,
+      skipped: 1,
+      optedOut: 0,
+      total: 1,
+    })
+    expect(await getChangelogSubscriptionStatus(service.principalId)).toMatchObject({
+      subscribed: false,
+      source: null,
     })
   })
   it('CHG-S-26 importing someone who unsubscribed leaves them unsubscribed', async () => {

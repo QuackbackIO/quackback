@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "La resposta ja s’ha enviat, així que l’enllaç es manté.",
   "admin.status.links.refused.invalidReply": "Primer escriu una resposta.",
   "admin.status.links.refused.notFound": "Aquesta incidència ja no hi és.",
+  "admin.status.links.allAccess": "Per editar o tornar a enviar aquesta resposta, necessites permís per veure totes les converses.",
   "admin.status.links.replyToAll": "{count, plural, one {Respon # conversa quan es resolgui} other {Respon totes les # quan es resolgui}}",
   "admin.status.links.saveFailed": "No s’ha pogut desar la resposta",
   "admin.status.links.sentAs": "Enviada com a {name}",

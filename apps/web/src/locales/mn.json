@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Хариу аль хэдийн илгээгдсэн тул холбоос хэвээр үлдэнэ.",
   "admin.status.links.refused.invalidReply": "Эхлээд хариу бичнэ үү.",
   "admin.status.links.refused.notFound": "Тэр доголдол байхгүй болсон.",
+  "admin.status.links.allAccess": "Энэ хариуг засах эсвэл дахин илгээхийн тулд бүх харилцан яриаг харах эрхтэй байх шаардлагатай.",
   "admin.status.links.replyToAll": "{count, plural, one {Шийдвэрлэх үед # харилцан ярианд хариулах} other {Шийдвэрлэх үед бүх # харилцан ярианд хариулах}}",
   "admin.status.links.saveFailed": "Хариуг хадгалж чадсангүй",
   "admin.status.links.sentAs": "Илгээгч: {name}",

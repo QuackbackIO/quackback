@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Odgovor je že bil poslan, zato povezava ostane.",
   "admin.status.links.refused.invalidReply": "Najprej napišite odgovor.",
   "admin.status.links.refused.notFound": "Tega incidenta ni več.",
+  "admin.status.links.allAccess": "Za urejanje ali vnovično pošiljanje tega odgovora potrebujete dovoljenje za ogled vseh pogovorov.",
   "admin.status.links.replyToAll": "{count, plural, one {Ob rešitvi odgovori na # pogovor} two {Ob rešitvi odgovori na oba pogovora (#)} few {Ob rešitvi odgovori na vse # pogovore} other {Ob rešitvi odgovori na vseh # pogovorov}}",
   "admin.status.links.saveFailed": "Odgovora ni bilo mogoče shraniti",
   "admin.status.links.sentAs": "Poslano v imenu: {name}",

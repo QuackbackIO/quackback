@@ -11424,6 +11424,7 @@
   "admin.status.links.refused.replied": "উত্তর আগেই পাঠানো হয়েছে, তাই লিংকটি থাকবে।",
   "admin.status.links.refused.invalidReply": "আগে একটি উত্তর লিখুন।",
   "admin.status.links.refused.notFound": "ওই বিভ্রাটটি আর নেই।",
+  "admin.status.links.allAccess": "এই উত্তরটি সম্পাদনা করতে বা আবার পাঠাতে আপনার সব কথোপকথন দেখার অনুমতি থাকতে হবে।",
   "admin.status.links.replyToAll": "{count, plural, one {সমাধান হলে #টি কথোপকথনে উত্তর দিন} other {সমাধান হলে সব #টিতে উত্তর দিন}}",
   "admin.status.links.saveFailed": "উত্তরটি সংরক্ষণ করা যায়নি",
   "admin.status.links.sentAs": "{name} হিসেবে পাঠানো হয়েছে",

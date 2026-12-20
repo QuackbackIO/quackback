@@ -11462,6 +11462,7 @@
   "admin.status.links.refused.replied": "Javob allaqachon yuborilgan, shuning uchun bogʻlanish saqlanib qoladi.",
   "admin.status.links.refused.invalidReply": "Avval javob yozing.",
   "admin.status.links.refused.notFound": "Bu hodisa endi mavjud emas.",
+  "admin.status.links.allAccess": "Bu javobni tahrirlash yoki qayta yuborish uchun barcha suhbatlarni koʻrish ruxsati kerak.",
   "admin.status.links.replyToAll": "{count, plural, one {Hal qilinganda # ta suhbatga javob berish} other {Hal qilinganda barcha # ta suhbatga javob berish}}",
   "admin.status.links.saveFailed": "Javobni saqlab boʻlmadi",
   "admin.status.links.sentAs": "Joʻnatuvchi: {name}",
