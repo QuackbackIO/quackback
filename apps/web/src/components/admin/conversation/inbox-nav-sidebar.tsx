@@ -1,5 +1,6 @@
 import type { MessageDescriptor } from 'react-intl'
 import { SCOPE_LABELS } from './inbox-labels'
+import { toastError } from '@/lib/client/error-notice'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { memo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -430,17 +431,31 @@ function useViewMutations() {
     void queryClient.invalidateQueries({ queryKey: conversationKeys.agentViews() })
     void queryClient.invalidateQueries({ queryKey: conversationKeys.agentConversations() })
   }
+  const intl = useOptionalIntl()
+  const onError = (error: unknown) => {
+    toastError(
+      error,
+      intl.formatMessage({
+        id: 'admin.inbox.conversationViewDialog.saveFailed',
+        defaultMessage: 'Failed to save view',
+      })
+    )
+    invalidate()
+  }
   const pin = useMutation({
     mutationFn: (viewId: ConversationViewId) => pinConversationViewFn({ data: { viewId } }),
     onSuccess: invalidate,
+    onError,
   })
   const unpin = useMutation({
     mutationFn: (viewId: ConversationViewId) => unpinConversationViewFn({ data: { viewId } }),
     onSuccess: invalidate,
+    onError,
   })
   const remove = useMutation({
     mutationFn: (viewId: ConversationViewId) => deleteConversationViewFn({ data: { viewId } }),
     onSuccess: invalidate,
+    onError,
   })
   return { pin, unpin, remove }
 }

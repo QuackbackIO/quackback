@@ -5,6 +5,7 @@
  * values, only its own), and the conversation/ticket dual target.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
+import type { Actor } from '@/lib/server/policy/types'
 import type { ConversationId, TicketId } from '@quackback/ids'
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
@@ -107,6 +108,65 @@ describe.skipIf(!fixture.available)('setConversationAttribute (real DB, rolled b
   })
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('limits both targets to the acting teammate when writing an attribute', async () => {
+    await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })
+    const conversationId = await seedConversation({ original: true })
+    const ticketId = await seedTicket()
+    const [assignee, other] = await testDb
+      .insert(principal)
+      .values([
+        { role: 'member', type: 'user', createdAt: new Date() },
+        { role: 'member', type: 'user', createdAt: new Date() },
+      ])
+      .returning()
+    await testDb
+      .update(conversations)
+      .set({ assignedAgentPrincipalId: assignee.id })
+      .where(eq(conversations.id, conversationId))
+    await testDb
+      .update(tickets)
+      .set({ assigneePrincipalId: assignee.id })
+      .where(eq(tickets.id, ticketId))
+
+    const viewer: Actor = {
+      role: 'member',
+      principalId: other.id,
+      principalType: 'user',
+      segmentIds: new Set(),
+      permissions: new Set([
+        'conversation.view',
+        'conversation.set_attributes',
+        'ticket.view',
+        'ticket.set_status',
+      ]),
+    }
+    await expect(
+      setConversationAttribute({ conversationId }, 'plan', 'hidden', 'teammate', viewer)
+    ).rejects.toMatchObject({ code: 'CONVERSATION_NOT_FOUND' })
+    await expect(
+      setConversationAttribute({ ticketId }, 'plan', 'hidden', 'teammate', viewer)
+    ).rejects.toMatchObject({ code: 'TICKET_NOT_FOUND' })
+    expect(await conversationAttributes(conversationId)).toEqual({ original: true })
+    const [ticket] = await testDb
+      .select({ attrs: tickets.customAttributes })
+      .from(tickets)
+      .where(eq(tickets.id, ticketId))
+    expect(ticket.attrs).not.toHaveProperty('plan')
+    expect(dispatchConversationAttributeChanged).not.toHaveBeenCalled()
+
+    const allowed = { ...viewer, principalId: assignee.id }
+    for (const target of [{ conversationId }, { ticketId }]) {
+      const attributes = await setConversationAttribute(
+        target,
+        'plan',
+        'visible',
+        'teammate',
+        allowed
+      )
+      expect(attributes.plan).toMatchObject({ v: 'visible', src: 'teammate' })
+    }
+  })
 
   it('writes a { v, src, at } envelope and preserves sibling keys', async () => {
     await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })

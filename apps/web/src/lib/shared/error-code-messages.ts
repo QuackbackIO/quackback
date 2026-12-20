@@ -33,6 +33,10 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.emailTaken',
     defaultMessage: 'A user with this email already exists',
   },
+  VIEW_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.viewNotFound',
+    defaultMessage: 'View not found',
+  },
   USER_NOT_FOUND: {
     id: 'admin.shell.errorNotice.code.userNotFound',
     defaultMessage: 'User not found',
