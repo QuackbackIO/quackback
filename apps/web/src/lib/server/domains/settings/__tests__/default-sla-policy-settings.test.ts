@@ -56,15 +56,15 @@ describe('updateDefaultSlaPolicySettings', () => {
       policyId: null,
     })
     expect(getSlaPolicy).not.toHaveBeenCalled()
-    expect(writeMetadataKey).toHaveBeenCalledWith('defaultSlaPolicy', { policyId: null })
+    expect(writeMetadataKey).toHaveBeenCalledWith('defaultSlaPolicy', { policyId: null }, {})
   })
 
   it('writes a live policy id', async () => {
     const policyId = generateId('sla_policy')
     getSlaPolicy.mockResolvedValueOnce({ id: policyId, name: 'Standard' })
     await expect(updateDefaultSlaPolicySettings({ policyId })).resolves.toEqual({ policyId })
-    expect(getSlaPolicy).toHaveBeenCalledWith(policyId)
-    expect(writeMetadataKey).toHaveBeenCalledWith('defaultSlaPolicy', { policyId })
+    expect(getSlaPolicy).toHaveBeenCalledWith(policyId, undefined)
+    expect(writeMetadataKey).toHaveBeenCalledWith('defaultSlaPolicy', { policyId }, {})
   })
 
   it('rejects a missing or archived policy id', async () => {

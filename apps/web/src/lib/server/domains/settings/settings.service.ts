@@ -810,9 +810,11 @@ export async function updatePortalConfig(
   }
 }
 
-export async function getDeveloperConfig(): Promise<DeveloperConfig> {
+export async function getDeveloperConfig(
+  freshness: SettingsFreshness = 'cached'
+): Promise<DeveloperConfig> {
   try {
-    const org = await requireSettingsCached()
+    const org = await readSettingsRow(freshness)
     return parseJsonConfig(org.developerConfig, DEFAULT_DEVELOPER_CONFIG)
   } catch (error) {
     log.error({ err: error }, 'get developer config failed')

@@ -193,8 +193,16 @@ export function switchesForFirstLanguage(
   row: SettingsRecord,
   patch: LanguagesPatch
 ): LanguagesPatch {
-  const isFirst = supportedLanguagesOf(row).extra.length === 0 && !!patch.extraLanguages?.length
-  if (!isFirst || Object.values(automaticTranslationsOf(row)).includes(true)) return {}
+  return patch.extraLanguages?.length ? firstLanguageSwitches(row) : {}
+}
+
+/** Include these automatic changes when computing the languages revision. */
+export function firstLanguageSwitches(row: SettingsRecord): LanguagesPatch {
+  if (
+    supportedLanguagesOf(row).extra.length ||
+    Object.values(automaticTranslationsOf(row)).includes(true)
+  )
+    return {}
   const available = AUTOMATIC_TRANSLATION_KINDS.filter(
     (kind) => translationBlockedBy(kind, row.cloud ?? null) === null
   )
