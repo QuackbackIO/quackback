@@ -13,6 +13,11 @@ import {
   type ApiKeyScope,
 } from '@/lib/shared/api-key-scopes'
 
+// Keep the product name identical to the terminal and the code format in
+// ASCII in every locale. The surrounding instructions use deviceSignIn.
+export const CLI_CLIENT_NAME = 'Quackback CLI'
+export const CLI_CODE_MASK = 'XXXXX-XXXXX'
+
 export const PORTAL_KEY_MESSAGES: KeyDialogMessages = defineMessages({
   rotateTitle: { id: 'portal.settings.apiKeys.rotate.title', defaultMessage: 'Rotate API key' },
   rotateDescription: {
@@ -96,6 +101,18 @@ export const PORTAL_KEY_MESSAGES: KeyDialogMessages = defineMessages({
   },
 })
 
+export const accountLabel = defineMessage({
+  id: 'portal.settings.apiKeys.scope.account',
+  defaultMessage: 'Profile and notifications',
+})
+export const exportsLabel = defineMessage({
+  id: 'portal.settings.apiKeys.scope.exports',
+  defaultMessage: 'Export workspace data',
+})
+export const accessLabel = defineMessage({
+  id: 'portal.settings.apiKeys.scope.access',
+  defaultMessage: 'Members · Roles · API keys · Sign-in',
+})
 export const billingLabel = defineMessage({
   id: 'portal.settings.apiKeys.scope.billing',
   defaultMessage: 'Plan & billing',
@@ -200,6 +217,21 @@ export function summarizeScopes(
     : scopes.includes('read:billing')
       ? 'read'
       : null
+  const access = scopes.includes('write:access')
+    ? 'read_write'
+    : scopes.includes('read:access')
+      ? 'read'
+      : null
+  const account = scopes.includes('write:account')
+    ? 'read_write'
+    : scopes.includes('read:account')
+      ? 'read'
+      : null
+  const exportsLevel = scopes.includes('write:exports')
+    ? 'read_write'
+    : scopes.includes('read:exports')
+      ? 'read'
+      : null
   const levelMessage = {
     read: scope.summaryRead,
     read_write: scope.summaryReadWrite,
@@ -216,6 +248,18 @@ export function summarizeScopes(
   if (billing)
     parts.push(
       intl.formatMessage(levelMessage[billing], { domain: intl.formatMessage(billingLabel) })
+    )
+  if (account)
+    parts.push(
+      intl.formatMessage(levelMessage[account], { domain: intl.formatMessage(accountLabel) })
+    )
+  if (exportsLevel)
+    parts.push(
+      intl.formatMessage(levelMessage[exportsLevel], { domain: intl.formatMessage(exportsLabel) })
+    )
+  if (access)
+    parts.push(
+      intl.formatMessage(levelMessage[access], { domain: intl.formatMessage(accessLabel) })
     )
   return parts.join(', ')
 }

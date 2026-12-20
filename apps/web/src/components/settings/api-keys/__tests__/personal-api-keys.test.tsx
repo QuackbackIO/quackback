@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
+import { loadAreaMessages, loadPortalMessages } from '@/lib/shared/i18n'
 import type { ApiKey } from '@/lib/shared/types'
 
 const { createMine } = vi.hoisted(() => ({ createMine: vi.fn() }))
@@ -65,6 +66,36 @@ function key(over: Partial<ApiKey> = {}): ApiKey {
 }
 
 describe('PersonalApiKeys', () => {
+  it('loads the device approval strings when connecting the CLI from settings', async () => {
+    // The settings page seeds only the portal and personal key messages. The CLI
+    // dialog has to supply the additional sign-in messages in the active language.
+    const messages = {
+      ...(await loadPortalMessages('fr')),
+      ...(await loadAreaMessages('fr', 'personalApiKeys')),
+    }
+    const device = await loadAreaMessages('fr', 'deviceSignIn')
+    expect(messages['oauthDevice.ready.codeLabel']).toBeUndefined()
+    await act(async () => {
+      render(
+        <IntlProvider locale="fr" messages={messages}>
+          <QueryClientProvider client={new QueryClient()}>
+            <PersonalApiKeys apiKeys={[]} canCreate connectCli />
+          </QueryClientProvider>
+        </IntlProvider>
+      )
+    })
+
+    const label = device['oauthDevice.ready.codeLabel']!
+    expect(label).not.toBe('Code shown on your device')
+    const input = await screen.findByLabelText(label, {}, { timeout: 5_000 })
+    expect(input).toHaveValue('')
+    expect(input).toHaveAttribute('placeholder', 'XXXXX-XXXXX')
+    expect(screen.getByDisplayValue('Quackback CLI')).toBeInTheDocument()
+    expect(screen.getByText(device['oauthDevice.ready.warning']!)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: device['oauthDevice.ready.approve'] })).toBeDisabled()
+    expect(createMine).not.toHaveBeenCalled()
+  })
+
   it('says what a personal key is and lists my keys', () => {
     wrap(<PersonalApiKeys apiKeys={[key()]} canCreate />)
     expect(screen.getAllByText('Keys act as you. They can see and do what you can.').length).toBe(1)
@@ -144,7 +175,8 @@ describe('CreatePersonalKeyDialog', () => {
 
   it.each([
     ['Plan & billing: Read and write', 'write:billing'],
-    ['Plan & billing: Read', 'read:billing'],
+    ['Members · Roles · API keys · Sign-in: Read', 'read:access'],
+    ['Export workspace data: Read', 'read:exports'],
   ])('can select only %s without implicit grants', async (label, scope) => {
     createMine.mockResolvedValue({ ok: true, apiKey: key(), plainTextKey: 'qb_secret' })
     const onKeyCreated = vi.fn()
@@ -152,13 +184,12 @@ describe('CreatePersonalKeyDialog', () => {
       <CreatePersonalKeyDialog
         open
         canGrantBilling
+        canGrantExports
+        accessGrant="readWrite"
         onOpenChange={vi.fn()}
         onKeyCreated={onKeyCreated}
       />
     )
-    expect(
-      screen.getByText('Write access can change your subscription and incur charges.')
-    ).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Single scope' } })
     const grant = screen.getByRole('button', { name: label })
     const create = screen.getByRole('button', { name: 'Create key' })

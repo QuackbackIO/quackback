@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "הגדרת עדיפות",
   "admin.inbox.macroAction.snooze": "דחייה",
   "admin.inbox.macroAction.close": "סגירת השיחה",
-  "admin.inbox.macroAction.setAttribute": "הגדרת מאפיין"
+  "admin.inbox.macroAction.setAttribute": "הגדרת מאפיין",
+  "portal.settings.apiKeys.scope.account": "פרופיל / התראות",
+  "portal.settings.apiKeys.scope.access": "חברים · תפקידים · מפתחות API · התחברות",
+  "portal.settings.apiKeys.scope.exports": "ייצוא נתוני סביבת העבודה",
+  "admin.settings.developers.scope.account": "פרופיל / התראות",
+  "admin.settings.developers.scope.access": "חברים · תפקידים · מפתחות API · התחברות",
+  "admin.settings.developers.scope.exports": "ייצוא נתוני סביבת העבודה"
 }

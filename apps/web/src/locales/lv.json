@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Iestatīt prioritāti",
   "admin.inbox.macroAction.snooze": "Atlikt",
   "admin.inbox.macroAction.close": "Slēgt sarunu",
-  "admin.inbox.macroAction.setAttribute": "Iestatīt atribūtu"
+  "admin.inbox.macroAction.setAttribute": "Iestatīt atribūtu",
+  "portal.settings.apiKeys.scope.account": "Profils / Paziņojumi",
+  "portal.settings.apiKeys.scope.access": "Dalībnieki · Lomas · API atslēgas · Pierakstīšanās",
+  "portal.settings.apiKeys.scope.exports": "Eksportēt darbvietas datus",
+  "admin.settings.developers.scope.account": "Profils / Paziņojumi",
+  "admin.settings.developers.scope.access": "Dalībnieki · Lomas · API atslēgas · Pierakstīšanās",
+  "admin.settings.developers.scope.exports": "Eksportēt darbvietas datus"
 }

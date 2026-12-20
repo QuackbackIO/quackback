@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "تعیین اولویت",
   "admin.inbox.macroAction.snooze": "تعویق",
   "admin.inbox.macroAction.close": "بستن گفت‌وگو",
-  "admin.inbox.macroAction.setAttribute": "تنظیم ویژگی"
+  "admin.inbox.macroAction.setAttribute": "تنظیم ویژگی",
+  "portal.settings.apiKeys.scope.account": "پروفایل / اعلان‌ها",
+  "portal.settings.apiKeys.scope.access": "اعضا · نقش‌ها · کلیدهای API · ورود",
+  "portal.settings.apiKeys.scope.exports": "برون‌بری داده‌های فضای کاری",
+  "admin.settings.developers.scope.account": "پروفایل / اعلان‌ها",
+  "admin.settings.developers.scope.access": "اعضا · نقش‌ها · کلیدهای API · ورود",
+  "admin.settings.developers.scope.exports": "برون‌بری داده‌های فضای کاری"
 }

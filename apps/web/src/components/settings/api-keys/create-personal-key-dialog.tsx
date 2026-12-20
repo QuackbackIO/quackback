@@ -19,9 +19,9 @@ import {
 } from '@/components/ui/dialog'
 import { createMyApiKeyFn } from '@/lib/server/functions/personal-api-keys'
 import {
-  type ApiKeyScope,
   domainAccessLevels,
   scopesFromDomainLevels,
+  type ApiKeyScope,
   type DomainAccessLevels,
 } from '@/lib/shared/api-key-scopes'
 import {
@@ -32,7 +32,37 @@ import {
 } from '@/lib/shared/api-key-refusal'
 import type { ApiKey } from '@/lib/shared/types'
 import { refusalText } from '@/components/admin/settings/api-keys/key-messages'
-import { billingLabel, PORTAL_KEY_MESSAGES, portalScopeWords } from './portal-key-messages'
+import {
+  accountLabel,
+  accessLabel,
+  billingLabel,
+  exportsLabel,
+  CLI_CLIENT_NAME,
+  CLI_CODE_MASK,
+  PORTAL_KEY_MESSAGES,
+  portalScopeWords,
+} from './portal-key-messages'
+
+const cliMessages = defineMessages({
+  enter: { id: 'oauthDevice.enter.title', defaultMessage: 'Enter the code from your device' },
+  code: { id: 'oauthDevice.ready.codeLabel', defaultMessage: 'Code shown on your device' },
+  warning: {
+    id: 'oauthDevice.ready.warning',
+    defaultMessage:
+      'Approve only if you started this yourself and the code matches. Whoever holds the code can act as you.',
+  },
+  approve: { id: 'oauthDevice.ready.approve', defaultMessage: 'Approve' },
+  approving: { id: 'oauthDevice.ready.approving', defaultMessage: 'Approving...' },
+  approved: { id: 'oauthDevice.done.approvedTitle', defaultMessage: 'Approved' },
+  finish: defineMessage<{ client: string }>({
+    id: 'oauthDevice.done.approvedBody',
+    defaultMessage: 'You can close this page. {client} finishes signing in on its own.',
+  }),
+  invalid: {
+    id: 'oauthDevice.problem.invalid',
+    defaultMessage: 'That code is not valid. Check it and try again.',
+  },
+})
 
 const m = defineMessages({
   title: { id: 'portal.settings.apiKeys.createTitle', defaultMessage: 'Create API key' },
@@ -97,12 +127,18 @@ function defaultLevels(): DomainAccessLevels {
 
 /** Make a personal key that acts as the signed-in teammate. */
 export function CreatePersonalKeyDialog({
+  cli = false,
   open,
   onOpenChange,
   onKeyCreated,
   canGrantBilling = false,
+  canGrantExports = false,
+  accessGrant = null,
 }: {
+  cli?: boolean
   canGrantBilling?: boolean
+  canGrantExports?: boolean
+  accessGrant?: 'read' | 'readWrite' | null
   open: boolean
   onOpenChange: (open: boolean) => void
   onKeyCreated: (key: ApiKey, plainTextKey: string) => void
@@ -111,34 +147,98 @@ export function CreatePersonalKeyDialog({
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [saving, setSaving] = useState(false)
-  const [name, setName] = useState('')
+  const [name, setName] = useState(cli ? CLI_CLIENT_NAME : '')
+  const [code, setCode] = useState('')
+  const [approved, setApproved] = useState(false)
+  const codeValid = !cli || /^[A-HJ-NP-Z2-9]{5}-?[A-HJ-NP-Z2-9]{5}$/i.test(code.trim())
   const [levels, setLevels] = useState<DomainAccessLevels>(defaultLevels)
   const [expiry, setExpiry] = useState<PersonalKeyExpiry>(DEFAULT_PERSONAL_KEY_EXPIRY)
   const [error, setError] = useState<string | null>(null)
 
+  const [accountLevel, setAccountLevel] = useState<'read' | 'readWrite' | null>(null)
+  const [exportLevel, setExportLevel] = useState<'read' | 'readWrite' | null>(null)
+  const [access, setAccess] = useState<'read' | 'readWrite' | null>(null)
   const [billing, setBilling] = useState<'read' | 'readWrite' | null>(null)
   const words = portalScopeWords(intl)
-  const billingName = intl.formatMessage(billingLabel)
   const scopes: ApiKeyScope[] = scopesFromDomainLevels(levels)
   if (canGrantBilling && billing)
     scopes.push(billing === 'readWrite' ? 'write:billing' : 'read:billing')
+  if (accessGrant && access)
+    scopes.push(
+      access === 'readWrite' && accessGrant === 'readWrite' ? 'write:access' : 'read:access'
+    )
+  if (canGrantExports && exportLevel)
+    scopes.push(exportLevel === 'readWrite' ? 'write:exports' : 'read:exports')
+  if (accountLevel) scopes.push(accountLevel === 'readWrite' ? 'write:account' : 'read:account')
+  const optionalGrants = [
+    {
+      id: 'account',
+      label: accountLabel,
+      level: accountLevel,
+      set: setAccountLevel,
+      readOnly: false,
+      visible: true,
+    },
+    {
+      id: 'exports',
+      label: exportsLabel,
+      level: exportLevel,
+      set: setExportLevel,
+      readOnly: false,
+      visible: canGrantExports,
+    },
+    {
+      id: 'billing',
+      label: billingLabel,
+      level: billing,
+      set: setBilling,
+      readOnly: false,
+      visible: canGrantBilling,
+    },
+    {
+      id: 'access',
+      label: accessLabel,
+      level: access,
+      set: setAccess,
+      readOnly: accessGrant === 'read',
+      visible: accessGrant !== null,
+    },
+  ]
   const busy = saving || isPending
   const expiresAt = personalKeyExpiresAt(expiry)
 
   const reset = () => {
-    setName('')
+    setName(cli ? CLI_CLIENT_NAME : '')
+    setCode('')
+    setApproved(false)
     setLevels(defaultLevels())
+    setAccountLevel(null)
+    setExportLevel(null)
     setBilling(null)
+    setAccess(null)
     setExpiry(DEFAULT_PERSONAL_KEY_EXPIRY)
     setError(null)
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!name.trim() || scopes.length === 0) return
+    if (busy || !codeValid || !name.trim() || scopes.length === 0) return
     setError(null)
     setSaving(true)
     try {
+      if (cli) {
+        const { approveCliLoginFn } = await import('@/lib/server/functions/cli-login')
+        const approval = await approveCliLoginFn({
+          data: { userCode: code.trim(), options: { name: name.trim(), scopes, expiry } },
+        })
+        if (!approval.ok) {
+          setError(intl.formatMessage(cliMessages.invalid))
+          return
+        }
+        setCode('')
+        setApproved(true)
+        return
+      }
       const result = await createMyApiKeyFn({ data: { name: name.trim(), scopes, expiry } })
       if (!result.ok) {
         setError(refusalText(intl, PORTAL_KEY_MESSAGES, result.code))
@@ -157,19 +257,77 @@ export function CreatePersonalKeyDialog({
   }
 
   const handleOpenChange = (next: boolean) => {
-    if (!next) reset()
+    if (busy && cli) return
+    if (!next) {
+      if (approved)
+        startTransition(() => {
+          router.invalidate()
+        })
+      reset()
+    }
     onOpenChange(next)
   }
 
+  if (cli && approved)
+    return (
+      <Dialog open={open} onOpenChange={handleOpenChange}>
+        <DialogContent className="grid-cols-1 [overflow-wrap:anywhere] sm:max-w-md">
+          <DialogHeader className="text-start">
+            <DialogTitle className="pe-6 leading-snug">
+              {intl.formatMessage(cliMessages.approved)}
+            </DialogTitle>
+            <DialogDescription>
+              {intl.formatMessage(cliMessages.finish, { client: CLI_CLIENT_NAME })}
+            </DialogDescription>
+          </DialogHeader>
+        </DialogContent>
+      </Dialog>
+    )
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{intl.formatMessage(m.title)}</DialogTitle>
-          <DialogDescription>{intl.formatMessage(m.actsAsYou)}</DialogDescription>
+      <DialogContent className="max-h-[90dvh] grid-cols-1 overflow-y-auto p-4 [overflow-wrap:anywhere] sm:max-w-lg sm:p-6">
+        <DialogHeader className="text-start">
+          <DialogTitle className="pe-6 leading-snug text-balance">
+            {cli ? (
+              <>
+                <span
+                  dir="ltr"
+                  className="mb-1 block w-fit text-sm font-medium text-muted-foreground"
+                >
+                  {CLI_CLIENT_NAME}
+                </span>
+                {intl.formatMessage(cliMessages.enter)}
+              </>
+            ) : (
+              intl.formatMessage(m.title)
+            )}
+          </DialogTitle>
+          <DialogDescription>
+            {intl.formatMessage(cli ? cliMessages.warning : m.actsAsYou)}
+          </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit}>
+        <form className="min-w-0" onSubmit={handleSubmit}>
           <div className="space-y-4 py-4">
+            {cli && (
+              <div className="space-y-2">
+                <Label htmlFor="cli-user-code">{intl.formatMessage(cliMessages.code)}</Label>
+                <Input
+                  id="cli-user-code"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder={CLI_CODE_MASK}
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  dir="ltr"
+                  maxLength={13}
+                  disabled={busy}
+                  required
+                  autoFocus
+                  className="font-mono uppercase tracking-wider"
+                />
+              </div>
+            )}
             <div className="space-y-2">
               <Label htmlFor="personal-key-name">{intl.formatMessage(m.name)}</Label>
               <Input
@@ -178,7 +336,7 @@ export function CreatePersonalKeyDialog({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 disabled={busy}
-                autoFocus
+                autoFocus={!cli}
                 dir="auto"
                 className="typed-field"
               />
@@ -190,7 +348,7 @@ export function CreatePersonalKeyDialog({
                   {scopes.length === 0 ? intl.formatMessage(m.chooseScope) : null}
                 </span>
               </div>
-              <div className="overflow-hidden rounded-lg border border-border/50">
+              <div className="overflow-hidden rounded-lg border border-border/50 [&_button]:min-h-7 [&_button]:max-w-full">
                 <DomainAccessPicker
                   levels={levels}
                   onChange={setLevels}
@@ -198,28 +356,39 @@ export function CreatePersonalKeyDialog({
                   flagHighImpact
                   words={words}
                 />
-                {canGrantBilling && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/30 px-4 py-3">
-                    <div className="min-w-0 flex-1 basis-44">
-                      <div className="text-sm font-medium">{billingName}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {intl.formatMessage(m.billingHint)}
+                {optionalGrants
+                  .filter((g) => g.visible)
+                  .map((grant) => (
+                    <div
+                      key={grant.id}
+                      className="flex flex-wrap items-center justify-between gap-2 border-t border-border/30 p-3 sm:px-4"
+                    >
+                      <div className="min-w-0 flex-1 basis-44">
+                        <div className="text-sm font-medium">{intl.formatMessage(grant.label)}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {grant.id === 'billing'
+                            ? intl.formatMessage(m.billingHint)
+                            : words.highImpact}
+                        </div>
+                      </div>
+                      <div className="flex max-w-full flex-wrap gap-1.5">
+                        {(['read', 'readWrite'] as const)
+                          .filter((level) => level === 'read' || !grant.readOnly)
+                          .map((level) => (
+                            <AccessChip
+                              key={level}
+                              name={words.chipName(intl.formatMessage(grant.label), words[level])}
+                              display={words[level]}
+                              pressed={grant.level === level}
+                              onPressedChange={() =>
+                                grant.set(level === grant.level ? null : level)
+                              }
+                              disabled={busy}
+                            />
+                          ))}
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(['read', 'readWrite'] as const).map((level) => (
-                        <AccessChip
-                          key={level}
-                          name={words.chipName(billingName, words[level])}
-                          display={words[level]}
-                          pressed={billing === level}
-                          onPressedChange={() => setBilling(billing === level ? null : level)}
-                          disabled={busy}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
+                  ))}
               </div>
               <p className="text-xs text-muted-foreground">{intl.formatMessage(m.accessHint)}</p>
             </div>
@@ -267,8 +436,19 @@ export function CreatePersonalKeyDialog({
             >
               {intl.formatMessage(m.cancel)}
             </Button>
-            <Button type="submit" disabled={busy || !name.trim() || scopes.length === 0}>
-              {intl.formatMessage(busy ? m.creating : m.create)}
+            <Button
+              type="submit"
+              disabled={busy || !codeValid || !name.trim() || scopes.length === 0}
+            >
+              {intl.formatMessage(
+                cli
+                  ? busy
+                    ? cliMessages.approving
+                    : cliMessages.approve
+                  : busy
+                    ? m.creating
+                    : m.create
+              )}
             </Button>
           </DialogFooter>
         </form>

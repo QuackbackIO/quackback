@@ -314,6 +314,9 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   'lib/server/functions/personal-api-keys.ts::fetchMyApiKeysFn': END_USER(
     'self-service: lists personal API keys of the caller; team members only (inline isTeamMember), and the key is filtered to kind personal and createdById = caller'
   ),
+  'lib/server/functions/cli-login.ts::approveCliLoginFn': END_USER(
+    'A signed-in teammate approves personal access for their own terminal. The workspace rechecks the session, team membership, policy and requested scopes at collection.'
+  ),
   'lib/server/functions/personal-api-keys.ts::createMyApiKeyFn': END_USER(
     'self-service: creates a personal API key for the caller, refused while the workspace policy is off; team members only (inline isTeamMember), and the key is filtered to kind personal and createdById = caller'
   ),
@@ -1174,6 +1177,11 @@ export const INLINE_CLASSIFICATIONS: Record<string, Classification> = {
     intent: 'SECONDARY_GATE',
     roleBar: 'team',
     why: 'personal API keys are for team members only; a portal user is refused',
+  },
+  'lib/server/functions/cli-login.ts::approveCliLoginFn::isTeamMember': {
+    intent: 'SECONDARY_GATE',
+    roleBar: 'team',
+    why: 'Only teammates can approve a personal key for the CLI.',
   },
   'lib/server/functions/personal-api-keys.ts::createMyApiKeyFn::isTeamMember': {
     intent: 'SECONDARY_GATE',

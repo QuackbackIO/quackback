@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Nastavi prioriteto",
   "admin.inbox.macroAction.snooze": "Odloži",
   "admin.inbox.macroAction.close": "Zapri pogovor",
-  "admin.inbox.macroAction.setAttribute": "Nastavi atribut"
+  "admin.inbox.macroAction.setAttribute": "Nastavi atribut",
+  "portal.settings.apiKeys.scope.account": "Profil / Obvestila",
+  "portal.settings.apiKeys.scope.access": "Člani · Vloge · Ključi API · Prijava",
+  "portal.settings.apiKeys.scope.exports": "Izvozi podatke delovnega prostora",
+  "admin.settings.developers.scope.account": "Profil / Obvestila",
+  "admin.settings.developers.scope.access": "Člani · Vloge · Ključi API · Prijava",
+  "admin.settings.developers.scope.exports": "Izvozi podatke delovnega prostora"
 }

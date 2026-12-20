@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Ange prioritet",
   "admin.inbox.macroAction.snooze": "Skjut upp",
   "admin.inbox.macroAction.close": "Stäng konversationen",
-  "admin.inbox.macroAction.setAttribute": "Ange attribut"
+  "admin.inbox.macroAction.setAttribute": "Ange attribut",
+  "portal.settings.apiKeys.scope.account": "Profil / Aviseringar",
+  "portal.settings.apiKeys.scope.access": "Medlemmar · Roller · API-nycklar · Inloggning",
+  "portal.settings.apiKeys.scope.exports": "Exportera arbetsytans data",
+  "admin.settings.developers.scope.account": "Profil / Aviseringar",
+  "admin.settings.developers.scope.access": "Medlemmar · Roller · API-nycklar · Inloggning",
+  "admin.settings.developers.scope.exports": "Exportera arbetsytans data"
 }

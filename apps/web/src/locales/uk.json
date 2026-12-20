@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Задати пріоритет",
   "admin.inbox.macroAction.snooze": "Відкласти",
   "admin.inbox.macroAction.close": "Закрити розмову",
-  "admin.inbox.macroAction.setAttribute": "Задати атрибут"
+  "admin.inbox.macroAction.setAttribute": "Задати атрибут",
+  "portal.settings.apiKeys.scope.account": "Профіль / Сповіщення",
+  "portal.settings.apiKeys.scope.access": "Учасники · Ролі · API-ключі · Вхід",
+  "portal.settings.apiKeys.scope.exports": "Експорт даних робочого простору",
+  "admin.settings.developers.scope.account": "Профіль / Сповіщення",
+  "admin.settings.developers.scope.access": "Учасники · Ролі · API-ключі · Вхід",
+  "admin.settings.developers.scope.exports": "Експорт даних робочого простору"
 }

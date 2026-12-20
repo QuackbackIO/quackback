@@ -42,7 +42,19 @@ const scope = defineMessages({
   readWrite: { id: 'apiKeys.scopes.readWrite', defaultMessage: 'Read and write' },
   write: { id: 'admin.settings.developers.scope.write', defaultMessage: 'Write' },
   highImpact: { id: 'apiKeys.highImpact', defaultMessage: 'High impact' },
+  account: {
+    id: 'admin.settings.developers.scope.account',
+    defaultMessage: 'Profile and notifications',
+  },
+  exports: {
+    id: 'admin.settings.developers.scope.exports',
+    defaultMessage: 'Export workspace data',
+  },
   billing: { id: 'admin.settings.developers.scope.billing', defaultMessage: 'Plan & billing' },
+  access: {
+    id: 'admin.settings.developers.scope.access',
+    defaultMessage: 'Members · Roles · API keys · Sign-in',
+  },
   summaryLegacy: {
     id: 'admin.settings.developers.scope.summaryLegacy',
     defaultMessage: 'Legacy key (standard scopes only)',
@@ -126,11 +138,6 @@ export function summarizeKeyAccess(
   const allOn = ACCESS_DOMAINS.every(
     (d) => levels[d.domain] === (d.kind === 'write_only' ? 'write' : 'read_write')
   )
-  const billing = scopes.includes('write:billing')
-    ? 'read_write'
-    : scopes.includes('read:billing')
-      ? 'read'
-      : null
   const parts = allOn
     ? [intl.formatMessage(scope.summaryAll)]
     : ACCESS_DOMAINS.flatMap((d) => {
@@ -142,9 +149,16 @@ export function summarizeKeyAccess(
         const domain = intl.formatMessage(scope[LABELS[d.domain]])
         return [intl.formatMessage(summaryLevel[level], { domain })]
       })
-  if (billing)
-    parts.push(
-      intl.formatMessage(summaryLevel[billing], { domain: intl.formatMessage(scope.billing) })
-    )
+  for (const key of ['access', 'billing', 'exports', 'account'] as const) {
+    const level = scopes.includes(`write:${key}`)
+      ? 'read_write'
+      : scopes.includes(`read:${key}`)
+        ? 'read'
+        : null
+    if (level)
+      parts.push(
+        intl.formatMessage(summaryLevel[level], { domain: intl.formatMessage(scope[key]) })
+      )
+  }
   return parts.join(', ')
 }

@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Priorität festlegen",
   "admin.inbox.macroAction.snooze": "Zurückstellen",
   "admin.inbox.macroAction.close": "Unterhaltung schließen",
-  "admin.inbox.macroAction.setAttribute": "Attribut festlegen"
+  "admin.inbox.macroAction.setAttribute": "Attribut festlegen",
+  "portal.settings.apiKeys.scope.account": "Profil / Benachrichtigungen",
+  "portal.settings.apiKeys.scope.access": "Mitglieder · Rollen · API-Schlüssel · Anmeldung",
+  "portal.settings.apiKeys.scope.exports": "Workspace-Daten exportieren",
+  "admin.settings.developers.scope.account": "Profil / Benachrichtigungen",
+  "admin.settings.developers.scope.access": "Mitglieder · Rollen · API-Schlüssel · Anmeldung",
+  "admin.settings.developers.scope.exports": "Workspace-Daten exportieren"
 }

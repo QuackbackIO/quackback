@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "设置优先级",
   "admin.inbox.macroAction.snooze": "稍后处理",
   "admin.inbox.macroAction.close": "关闭对话",
-  "admin.inbox.macroAction.setAttribute": "设置属性"
+  "admin.inbox.macroAction.setAttribute": "设置属性",
+  "portal.settings.apiKeys.scope.account": "个人资料 / 邮件通知",
+  "portal.settings.apiKeys.scope.access": "成员 · 角色 · API 密钥 · 登录",
+  "portal.settings.apiKeys.scope.exports": "导出工作区数据",
+  "admin.settings.developers.scope.account": "个人资料 / 邮件通知",
+  "admin.settings.developers.scope.access": "成员 · 角色 · API 密钥 · 登录",
+  "admin.settings.developers.scope.exports": "导出工作区数据"
 }

@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Ορισμός προτεραιότητας",
   "admin.inbox.macroAction.snooze": "Αναβολή",
   "admin.inbox.macroAction.close": "Κλείσιμο συνομιλίας",
-  "admin.inbox.macroAction.setAttribute": "Ορισμός χαρακτηριστικού"
+  "admin.inbox.macroAction.setAttribute": "Ορισμός χαρακτηριστικού",
+  "portal.settings.apiKeys.scope.account": "Προφίλ / Ειδοποιήσεις",
+  "portal.settings.apiKeys.scope.access": "Μέλη · Ρόλοι · Κλειδιά API · Σύνδεση",
+  "portal.settings.apiKeys.scope.exports": "Εξαγωγή δεδομένων χώρου εργασίας",
+  "admin.settings.developers.scope.account": "Προφίλ / Ειδοποιήσεις",
+  "admin.settings.developers.scope.access": "Μέλη · Ρόλοι · Κλειδιά API · Σύνδεση",
+  "admin.settings.developers.scope.exports": "Εξαγωγή δεδομένων χώρου εργασίας"
 }
