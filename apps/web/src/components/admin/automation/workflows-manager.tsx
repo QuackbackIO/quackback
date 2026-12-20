@@ -9,7 +9,7 @@ import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
-import { toast } from 'sonner'
+import { toastError } from '@/lib/client/error-notice'
 import {
   DndContext,
   KeyboardSensor,
@@ -420,7 +420,8 @@ export function WorkflowsManager({
           onError: (error) => {
             if (isPlanRefusal(error)) setUpgradeOpen(true)
             else
-              toast.error(
+              toastError(
+                error,
                 intl.formatMessage({
                   id: 'admin.automation.workflows.couldNotCreate',
                   defaultMessage: 'Could not create the workflow',
@@ -442,7 +443,8 @@ export function WorkflowsManager({
           onError: (error) => {
             if (isPlanRefusal(error)) setUpgradeOpen(true)
             else
-              toast.error(
+              toastError(
+                error,
                 intl.formatMessage({
                   id: 'admin.automation.workflows.couldNotCreateFromTemplate',
                   defaultMessage: 'Could not create the workflow from this template',
@@ -462,8 +464,9 @@ export function WorkflowsManager({
         revision: { status: workflow.status, updatedAt: workflow.updatedAt },
       },
       {
-        onError: () =>
-          toast.error(
+        onError: (error) =>
+          toastError(
+            error,
             intl.formatMessage({
               id: 'admin.automation.workflows.couldNotUpdateStatus',
               defaultMessage: 'Could not update status',
@@ -476,8 +479,9 @@ export function WorkflowsManager({
     if (!deleting) return
     del.mutate(deleting.id, {
       onSuccess: () => setDeleting(null),
-      onError: () =>
-        toast.error(
+      onError: (error) =>
+        toastError(
+          error,
           intl.formatMessage({
             id: 'admin.automation.workflows.couldNotDeleteWorkflow',
             defaultMessage: 'Could not delete workflow',
@@ -503,8 +507,9 @@ export function WorkflowsManager({
     reorder.mutate(
       { ids },
       {
-        onError: () =>
-          toast.error(
+        onError: (error) =>
+          toastError(
+            error,
             intl.formatMessage({
               id: 'admin.automation.workflows.couldNotSavePriority',
               defaultMessage: 'Could not save the new priority',

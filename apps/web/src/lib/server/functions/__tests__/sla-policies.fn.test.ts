@@ -92,8 +92,8 @@ import {
   removeConversationSlaFn,
   restoreSlaPolicyFn,
   updateSlaPolicyFn,
-  workflowsReferencingPolicy,
 } from '../sla'
+import { workflowsReferencingPolicy } from '@/lib/server/domains/sla/sla-management'
 
 function makePolicy(extra: Partial<SlaPolicy> = {}): SlaPolicy {
   return {

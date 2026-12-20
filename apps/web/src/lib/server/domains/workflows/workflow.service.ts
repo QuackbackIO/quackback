@@ -11,7 +11,7 @@
  */
 import { markReactivation } from './workflow-pause'
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
-import { PreconditionFailedError } from '@/lib/shared/errors'
+import { NotFoundError, ValidationError, PreconditionFailedError } from '@/lib/shared/errors'
 import {
   db,
   eq,
@@ -125,7 +125,13 @@ function nextRevision(revision?: WorkflowRevision) {
   return revision ? new Date(Math.max(Date.now(), Date.parse(revision.updatedAt) + 1)) : new Date()
 }
 
-function checkRevision(row: Workflow | undefined): asserts row is Workflow {
+function checkRevision(
+  row: Workflow | undefined,
+  revision?: WorkflowRevision
+): asserts row is Workflow {
+  // Without a revision the filter checks only for an existing, active row.
+  // A failed conditional update must not rely on a separate read.
+  if (!row && !revision) throw new NotFoundError('WORKFLOW_NOT_FOUND', 'Workflow not found')
   if (!row)
     throw new PreconditionFailedError(
       'REVISION_MISMATCH',
@@ -187,7 +193,7 @@ export async function updateWorkflow(
       })
       .where(editableRevision(id, patch.revision))
       .returning()
-    checkRevision(row)
+    checkRevision(row, patch.revision)
     if (row.status === 'live' && (patch.graph || patch.triggerSettings || patch.triggerType)) {
       const { assertEmailRoutingReady } = await import('./email-routing')
       await assertEmailRoutingReady(row, tx)
@@ -227,7 +233,7 @@ export async function setWorkflowStatus(
       .set({ status, updatedAt: nextRevision(revision) })
       .where(editableRevision(id, revision))
       .returning()
-    checkRevision(updated)
+    checkRevision(updated, revision)
     if (status === 'live') {
       const { assertEmailRoutingReady } = await import('./email-routing')
       await assertEmailRoutingReady(updated, tx)
@@ -247,11 +253,9 @@ export async function setWorkflowStatus(
  * decides which customer_facing workflow wins the exclusive first-match slot
  * for a trigger (see listLiveWorkflowsForTrigger and the dispatcher).
  *
- * `ids` is one trigger group as the manager displays it, so positions are
- * dense within that group only: sortOrder is compared per trigger by every
- * reader that cares, never across triggers, so two groups holding the same
- * positions is meaningless rather than ambiguous. Workflows outside `ids`
- * keep the sortOrder they have.
+ * The manager groups rows by class. One drag can span several triggers,
+ * while the dispatcher compares only the rows for its own trigger. Preserve
+ * the relative order for each trigger and leave other rows untouched.
  *
  * No version snapshot: order is not a graph state anyone rolls back to (see
  * updateWorkflow's doc, which skips versioning a sortOrder-only patch for the
@@ -261,19 +265,30 @@ export async function setWorkflowStatus(
  */
 export async function reorderWorkflows(ids: WorkflowId[]): Promise<void> {
   if (ids.length === 0) return
-  await db
-    .update(workflows)
-    .set({ sortOrder: positionCaseSql(workflows.id, ids) })
-    .where(and(inArray(workflows.id, ids), isNull(workflows.deletedAt)))
+  if (new Set(ids).size !== ids.length)
+    throw new ValidationError('DUPLICATE_WORKFLOW', 'Provide each workflow once')
+  await db.transaction(async (tx) => {
+    const rows = await tx
+      .update(workflows)
+      .set({ sortOrder: positionCaseSql(workflows.id, ids) })
+      .where(and(inArray(workflows.id, ids), isNull(workflows.deletedAt)))
+      .returning({ class: workflows.class })
+    if (rows.length !== ids.length)
+      throw new NotFoundError('WORKFLOW_NOT_FOUND', 'Workflow not found')
+    if (new Set(rows.map((r) => r.class)).size !== 1)
+      throw new ValidationError('WORKFLOW_CLASS_MISMATCH', 'Reorder one workflow class at a time')
+  })
 }
 
 /** Soft-delete: runs cascade on a hard delete, so soft-delete preserves history. */
 export async function softDeleteWorkflow(id: WorkflowId): Promise<void> {
   const now = new Date()
-  await db
+  const [row] = await db
     .update(workflows)
     .set({ deletedAt: now, updatedAt: now })
     .where(and(eq(workflows.id, id), isNull(workflows.deletedAt)))
+    .returning({ id: workflows.id })
+  if (!row) throw new NotFoundError('WORKFLOW_NOT_FOUND', 'Workflow not found')
   invalidateHasLiveWorkflowCache()
   await invalidatePlanLimits()
 }
