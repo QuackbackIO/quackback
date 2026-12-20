@@ -10,7 +10,8 @@
  *
  * Runtime paths ask the narrow helpers below (`isFeatureLive`,
  * `isBoardOpen`, `isSeatPaused`, ...). Each fails open: a read error never
- * blocks a post, a delivery or a sign-in.
+ * blocks a post, a delivery or a sign-in. Account changes that require a
+ * definite result use readSeatPause, which propagates evaluation errors.
  *
  * The rules apply wherever plan billing is on. On an install without it
  * nothing is read beyond the cached settings row and the phase is always ok.
@@ -204,6 +205,8 @@ const CANDIDATE_PART: Partial<Record<PlanLimitIssueKey, SnapshotPart>> = {
 }
 
 export interface Evaluation {
+  /** The stored choices used to compute the view, before any concurrent edits. */
+  state: PlanLimitsState | null
   view: PlanLimits
   snapshot: PlanLimitsSnapshot
 }
@@ -237,7 +240,7 @@ async function evaluateNow(options: EvaluateOptions): Promise<Evaluation> {
     if (result.changed && options.persist) {
       await persist(context.sources?.planLimitsState ?? null, result.nextState)
     }
-    return { view: result.view, snapshot: {} }
+    return { view: result.view, snapshot: {}, state: result.nextState }
   }
 
   const featuresOff = Object.values(context.inputs.features).some((on) => !on)
@@ -297,7 +300,7 @@ async function evaluateNow(options: EvaluateOptions): Promise<Evaluation> {
   }
   // The emails' progress rides along so the hourly slot can skip a finished email.
   const view: PlanLimits = { ...result.view, emailsSent: result.nextState?.emailsSent }
-  return { view, snapshot }
+  return { view, snapshot, state: result.nextState }
 }
 
 async function persist(expected: unknown, next: PlanLimitsState | null): Promise<boolean> {
@@ -505,14 +508,21 @@ export async function seatHolders(): Promise<string[] | null> {
 /**
  * True only after grace, for a team member (a seat) without a seat holder's
  * place. Anyone who is not a seat (a service principal behind an API key, a
- * portal user) is never paused by this.
+ * portal user) is never paused by this. Uses the usual cached inputs but
+ * lets evaluation errors reach the caller.
  */
+export async function readSeatPause(principalId: string): Promise<boolean> {
+  const { view, snapshot } = await evaluate({ now: new Date(), persist: true })
+  if (!enforcedOver(view, 'maxTeamSeats') || !view.seatHolderIds) return false
+  const isSeat = snapshot.members?.some((m) => m.id === principalId) ?? false
+  return isSeat && !view.seatHolderIds.includes(principalId)
+}
+
+/** Ordinary plan gates stay open on a read error. Account actions use
+ * readSeatPause directly so that unavailable seat data stops the operation. */
 export async function isSeatPaused(principalId: string): Promise<boolean> {
   try {
-    const { view, snapshot } = await evaluate({ now: new Date(), persist: true })
-    if (!enforcedOver(view, 'maxTeamSeats') || !view.seatHolderIds) return false
-    const isSeat = snapshot.members?.some((m) => m.id === principalId) ?? false
-    return isSeat && !view.seatHolderIds.includes(principalId)
+    return await readSeatPause(principalId)
   } catch (err) {
     log.error({ err }, 'plan limits read failed; failing open')
     return false
