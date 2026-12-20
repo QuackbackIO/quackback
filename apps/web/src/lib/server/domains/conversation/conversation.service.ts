@@ -32,6 +32,7 @@ import {
   type ConversationMessageMetadata,
 } from '@/lib/server/db'
 import { resolveBlockReply, type BlockReplyInput, type ResolvedBlockReply } from './block-reply'
+import { prepareConversationAssignee } from '../principals/inbox-assignment'
 import { isTeamMember } from '@/lib/shared/roles'
 import type {
   ConversationAttachment,
@@ -2047,6 +2048,9 @@ export async function assignConversation(
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
+  const checkAssignee = agentPrincipalId
+    ? await prepareConversationAssignee(agentPrincipalId, actor)
+    : null
   const { existing, updated, wake } = await db.transaction(async (tx) => {
     const existing = await loadConversationForWrite(conversationId, actor, opts, tx)
 
@@ -2059,17 +2063,7 @@ export async function assignConversation(
     // Re-selecting the current assignee (or unassigning an unassigned thread) is
     // a no-op: no system message, no events, no triage-wake.
     if ((existing.assignedAgentPrincipalId ?? null) === agentPrincipalId) return { existing }
-    // Only a team member can be the assignee (any agent, not just the caller).
-    if (agentPrincipalId) {
-      const [target] = await tx
-        .select({ role: principal.role })
-        .from(principal)
-        .where(eq(principal.id, agentPrincipalId))
-        .limit(1)
-      if (!target || !isTeamMember(target.role)) {
-        throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
-      }
-    }
+    if (checkAssignee) await checkAssignee(tx)
     // A non-assignee (re)assigning a snoozed thread wakes it into the open queue.
     const wake = shouldWakeSnoozedOnTriage(
       existing.status,
