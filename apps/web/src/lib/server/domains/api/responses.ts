@@ -311,7 +311,6 @@ export function handleDomainError(error: unknown): Response {
         return validationErrorResponse(domainError.message, details)
       }
 
-      // A paginated reader needs to discard the old pages and start again.
       case 'INVALID_CURSOR':
       case 'NOT_WATCHING':
       case 'LIMIT_UNKNOWN':

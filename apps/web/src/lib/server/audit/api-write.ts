@@ -274,7 +274,6 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'invoices',
   'json',
   'link',
-  'invoices',
   'linked',
   'maintenance-windows',
   'mark-current',

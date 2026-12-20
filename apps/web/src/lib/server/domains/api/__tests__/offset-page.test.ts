@@ -31,6 +31,22 @@ describe('offset lists', () => {
     expect(c.pagination).toEqual({ cursor: null, hasMore: false, total: 5 })
   })
 
+  it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    'discards the anchor and starts at zero for invalid offset %s',
+    async (offset) => {
+      const result = await readOffsetPage(
+        { limit: 2, cursor: encodeCursor(offset, 'a') },
+        async (query) => {
+          expect(query).toEqual({ offset: 0, limit: 2 })
+          return { items: rows.slice(0, 2), hasMore: true }
+        },
+        (id) => id
+      )
+      expect(result.items).toEqual(['a', 'b'])
+      expect(result.pagination.cursor).toBe(encodeCursor(2, 'b'))
+    }
+  )
+
   it('upgrades old row offsets without changing the requested position', async () => {
     const old = Buffer.from(JSON.stringify({ offset: 1 })).toString('base64url')
     expect(old).toBe(encodeCursor(1))

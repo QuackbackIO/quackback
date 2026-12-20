@@ -2,9 +2,10 @@ import { checkCursorAnchor } from '@/lib/server/pagination'
 import { decodeOffsetCursor, encodeCursor } from './responses'
 
 /**
- * The first request uses the requested offset and limit. On continuation,
+ * Start at zero or resume an old unanchored offset. On continuation,
  * include the last row from the previous page in the same query. If it moved
  * or disappeared, continuing by offset could miss or repeat an entry.
+ * An anchored cursor is always strict. Clients must restart the list on INVALID_CURSOR.
  * This checks page boundaries only. The underlying collection remains live.
  */
 export async function readOffsetPage<T>(
