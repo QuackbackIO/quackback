@@ -54,10 +54,21 @@ import {
 } from '@/lib/server/db'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { resolveActorPermissions } from '@/lib/server/policy/permissions'
-import { listInboxItems, countInboxScopes } from '../inbox.query'
+import {
+  listInboxItems,
+  countInboxScopes,
+  canViewInboxAtAll,
+  loadLinkedCustomerTicketSummaries,
+} from '../inbox.query'
 import type { Actor } from '@/lib/server/policy/types'
 
+let queryCount = 0
 const fixture = await createDbTestFixture({
+  logger: {
+    logQuery() {
+      queryCount++
+    },
+  },
   probe: async (db) => {
     await db.select({ id: conversations.id }).from(conversations).limit(0)
     await db.select({ id: tickets.id }).from(tickets).limit(0)
@@ -190,6 +201,64 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('checks view grants and chat scope before admitting a workspace key to either branch', () => {
+    const actor = { ...serviceActor(), apiKeyScopes: ['read:chat'] }
+    expect(canViewInboxAtAll(actor)).toBe(false)
+    for (const view of [PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.TICKET_VIEW]) {
+      const reader = { ...actor, permissions: new Set([view]) }
+      expect(canViewInboxAtAll(reader)).toBe(true)
+      expect(canViewInboxAtAll({ ...reader, apiKeyScopes: ['read:feedback'] })).toBe(false)
+    }
+  })
+
+  it('avoids a summary lookup without ticket access and hides deleted pairs from workspace keys', async () => {
+    await seedSettings()
+    await seedStatuses()
+    const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
+    const id = await seedConversation(await seedVisitor())
+    const linked = await createTicket({ type: 'customer', title: 'Linked' }, writeActor())
+    await linkTicketToConversation(linked.id, id)
+    const key = {
+      ...serviceActor(),
+      apiKeyScopes: ['read:chat'],
+      permissions: new Set([PERMISSIONS.CONVERSATION_VIEW]),
+    }
+    const before = queryCount
+    expect(await loadLinkedCustomerTicketSummaries([id], key)).toEqual(new Map())
+    expect(queryCount).toBe(before)
+    const reader = { ...key, permissions: new Set([...key.permissions, PERMISSIONS.TICKET_VIEW]) }
+    expect((await loadLinkedCustomerTicketSummaries([id], reader)).get(id)?.id).toBe(linked.id)
+    expect(queryCount).toBe(before + 1)
+    await testDb.update(tickets).set({ deletedAt: new Date() }).where(eq(tickets.id, linked.id))
+    expect(await loadLinkedCustomerTicketSummaries([id], reader)).toEqual(new Map())
+    // A background workflow must still recognize an already-linked ticket.
+    expect((await loadLinkedCustomerTicketSummaries([id], serviceActor())).get(id)?.id).toBe(
+      linked.id
+    )
+  })
+
+  it.each(['conversation', 'ticket'] as const)(
+    'rejects a missing %s page anchor for keys but lets a dashboard restart',
+    async (kind) => {
+      await seedSettings()
+      await seedStatuses()
+      const state =
+        kind === 'conversation'
+          ? { c: createId('conversation'), t: null }
+          : { c: null, t: createId('ticket') }
+      const filter = {
+        facet: 'all' as const,
+        kinds: [kind],
+        cursor: Buffer.from(JSON.stringify(state)).toString('base64url'),
+      }
+      const actor = writeActor()
+      await expect(
+        listInboxItems({ ...actor, apiKeyScopes: ['read:chat'] }, filter)
+      ).rejects.toMatchObject({ code: 'INVALID_CURSOR' })
+      expect((await listInboxItems(actor, filter)).items).toEqual([])
+    }
+  )
 
   it('skips the ticket branch entirely for a conversation-only actor', async () => {
     await seedSettings()
