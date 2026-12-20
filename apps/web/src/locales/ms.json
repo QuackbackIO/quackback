@@ -8362,6 +8362,7 @@
   "admin.settings.widget.homeCardsList.title": "Tajuk",
   "admin.settings.widget.homeCardsList.default": "Lalai",
   "admin.settings.widget.homeCardsList.subtitle": "Subtajuk",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Masukkan URL http:// atau https:// yang lengkap.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Khalayak",
   "admin.settings.widget.homeCardsList.cancel": "Batal",

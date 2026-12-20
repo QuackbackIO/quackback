@@ -8380,6 +8380,7 @@
   "admin.settings.widget.homeCardsList.title": "Pavadinimas",
   "admin.settings.widget.homeCardsList.default": "Numatytoji",
   "admin.settings.widget.homeCardsList.subtitle": "Paantraštė",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Įveskite visą http:// arba https:// URL adresą.",
   "admin.settings.widget.homeCardsList.url": "URL adresas",
   "admin.settings.widget.homeCardsList.audience": "Auditorija",
   "admin.settings.widget.homeCardsList.cancel": "Atšaukti",

@@ -8446,6 +8446,7 @@
   "admin.settings.widget.homeCardsList.title": "7e8cd205",
   "admin.settings.widget.homeCardsList.default": "21b111cb",
   "admin.settings.widget.homeCardsList.subtitle": "383cd6c0",
+  "admin.settings.widget.homeCardsList.urlInvalid": "eacd34ec",
   "admin.settings.widget.homeCardsList.url": "e7a241de",
   "admin.settings.widget.homeCardsList.audience": "545c0235",
   "admin.settings.widget.homeCardsList.cancel": "19766ed6",

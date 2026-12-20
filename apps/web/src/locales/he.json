@@ -8362,6 +8362,7 @@
   "admin.settings.widget.homeCardsList.title": "כותרת",
   "admin.settings.widget.homeCardsList.default": "ברירת מחדל",
   "admin.settings.widget.homeCardsList.subtitle": "כותרת משנה",
+  "admin.settings.widget.homeCardsList.urlInvalid": "הזינו URL מלא עם http:// או https://.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "קהל",
   "admin.settings.widget.homeCardsList.cancel": "ביטול",

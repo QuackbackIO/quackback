@@ -8380,6 +8380,7 @@
   "admin.settings.widget.homeCardsList.title": "Naslov",
   "admin.settings.widget.homeCardsList.default": "Privzeto",
   "admin.settings.widget.homeCardsList.subtitle": "Podnaslov",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Vnesite celoten URL s http:// ali https://.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Občinstvo",
   "admin.settings.widget.homeCardsList.cancel": "Prekliči",

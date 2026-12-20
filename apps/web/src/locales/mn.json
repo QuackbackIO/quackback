@@ -8380,6 +8380,7 @@
   "admin.settings.widget.homeCardsList.title": "Гарчиг",
   "admin.settings.widget.homeCardsList.default": "Анхдагч",
   "admin.settings.widget.homeCardsList.subtitle": "Дэд гарчиг",
+  "admin.settings.widget.homeCardsList.urlInvalid": "http:// эсвэл https://-ээр эхэлсэн бүтэн URL оруулна уу.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Хамрах хүрээ",
   "admin.settings.widget.homeCardsList.cancel": "Цуцлах",

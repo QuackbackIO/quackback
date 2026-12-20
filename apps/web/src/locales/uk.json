@@ -8406,6 +8406,7 @@
   "admin.settings.widget.homeCardsList.title": "Заголовок",
   "admin.settings.widget.homeCardsList.default": "Типово",
   "admin.settings.widget.homeCardsList.subtitle": "Підзаголовок",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Введіть повний URL, що починається з http:// або https://.",
   "admin.settings.widget.homeCardsList.url": "URL-адреса",
   "admin.settings.widget.homeCardsList.audience": "Аудиторія",
   "admin.settings.widget.homeCardsList.cancel": "Скасувати",

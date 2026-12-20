@@ -8380,6 +8380,7 @@
   "admin.settings.widget.homeCardsList.title": "Judul",
   "admin.settings.widget.homeCardsList.default": "Bawaan",
   "admin.settings.widget.homeCardsList.subtitle": "Subjudul",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Masukkan URL lengkap dengan http:// atau https://.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Audiens",
   "admin.settings.widget.homeCardsList.cancel": "Batal",

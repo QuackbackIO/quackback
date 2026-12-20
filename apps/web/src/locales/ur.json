@@ -8362,6 +8362,7 @@
   "admin.settings.widget.homeCardsList.title": "عنوان",
   "admin.settings.widget.homeCardsList.default": "ڈیفالٹ",
   "admin.settings.widget.homeCardsList.subtitle": "ذیلی عنوان",
+  "admin.settings.widget.homeCardsList.urlInvalid": "مکمل http:// یا https:// URL درج کریں۔",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "ناظرین",
   "admin.settings.widget.homeCardsList.cancel": "منسوخ کریں",

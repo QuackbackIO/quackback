@@ -8380,6 +8380,7 @@
   "admin.settings.widget.homeCardsList.title": "Titolo",
   "admin.settings.widget.homeCardsList.default": "Predefinita",
   "admin.settings.widget.homeCardsList.subtitle": "Sottotitolo",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Inserisci un URL completo http:// o https://.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Pubblico",
   "admin.settings.widget.homeCardsList.cancel": "Annulla",

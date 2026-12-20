@@ -8380,6 +8380,7 @@
   "admin.settings.widget.homeCardsList.title": "Otsikko",
   "admin.settings.widget.homeCardsList.default": "Oletus",
   "admin.settings.widget.homeCardsList.subtitle": "Alaotsikko",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Anna täydellinen http://- tai https://-URL.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Kohderyhmä",
   "admin.settings.widget.homeCardsList.cancel": "Peruuta",

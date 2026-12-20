@@ -8406,6 +8406,7 @@
   "admin.settings.widget.homeCardsList.title": "العنوان",
   "admin.settings.widget.homeCardsList.default": "الافتراضي",
   "admin.settings.widget.homeCardsList.subtitle": "العنوان الفرعي",
+  "admin.settings.widget.homeCardsList.urlInvalid": "أدخل عنوان URL كاملًا يبدأ بـ http:// أو https://.",
   "admin.settings.widget.homeCardsList.url": "عنوان URL",
   "admin.settings.widget.homeCardsList.audience": "الجمهور",
   "admin.settings.widget.homeCardsList.cancel": "إلغاء",

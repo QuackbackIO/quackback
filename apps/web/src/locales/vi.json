@@ -8362,6 +8362,7 @@
   "admin.settings.widget.homeCardsList.title": "Tiêu đề",
   "admin.settings.widget.homeCardsList.default": "Mặc định",
   "admin.settings.widget.homeCardsList.subtitle": "Phụ đề",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Nhập URL đầy đủ bắt đầu bằng http:// hoặc https://.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Đối tượng",
   "admin.settings.widget.homeCardsList.cancel": "Hủy",

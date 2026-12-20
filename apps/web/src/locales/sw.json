@@ -8380,6 +8380,7 @@
   "admin.settings.widget.homeCardsList.title": "Kichwa",
   "admin.settings.widget.homeCardsList.default": "Chaguomsingi",
   "admin.settings.widget.homeCardsList.subtitle": "Kichwa kidogo",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Weka URL kamili ya http:// au https://.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Hadhira",
   "admin.settings.widget.homeCardsList.cancel": "Ghairi",

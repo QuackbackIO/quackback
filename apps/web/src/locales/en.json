@@ -8446,6 +8446,7 @@
   "admin.settings.widget.homeCardsList.title": "Title",
   "admin.settings.widget.homeCardsList.default": "Default",
   "admin.settings.widget.homeCardsList.subtitle": "Subtitle",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Enter a full http:// or https:// URL.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Audience",
   "admin.settings.widget.homeCardsList.cancel": "Cancel",
