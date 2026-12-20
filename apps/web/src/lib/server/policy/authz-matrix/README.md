@@ -49,6 +49,10 @@ requires the mapped scope. The `scoped_api_key` class models a read-only key
 through that mapping; `full_api_key` models a legacy key with NULL stored
 scopes, which keeps full owner authority (deliberate back-compat).
 
+The `KEY_IDENTITY` classification covers `GET /me` and `GET /me/permissions`.
+Both require a verified key with a general API grant and report only that
+key’s own authority. They remain separate from workspace data reads.
+
 ## The CI gates
 
 - **Completeness** (`__tests__/reconciliation.test.ts`) fails when a scanned
