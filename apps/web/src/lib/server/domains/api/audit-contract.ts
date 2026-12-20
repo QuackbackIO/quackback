@@ -10,9 +10,8 @@ export const auditFilters = z.strictObject({
   actorEmail: z.string().trim().min(1).max(254).optional(),
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),
-  cursor: z
-    .string()
-    .refine((id) => isValidTypeId(id, 'audit'))
-    .optional(),
+  // The route checks the ID separately so clients can distinguish an
+  // unusable position from a bad actor, date or filter.
+  cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(100),
 })
