@@ -30,7 +30,10 @@ function makeRequest(query: string = ''): Request {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  hoisted.mockRequireAuth.mockResolvedValue({ settings: { slug: 'acme' } })
+  hoisted.mockRequireAuth.mockResolvedValue({
+    settings: { slug: 'acme' },
+    permissions: ['people.view'],
+  })
   hoisted.mockGetTierLimits.mockResolvedValue({ features: { analyticsExports: true } })
   hoisted.mockListPortalUsers.mockResolvedValue({
     items: [
@@ -97,7 +100,8 @@ describe('GET /api/export/users', () => {
         verified: true,
         lifecycle: 'leads',
         segmentIds: ['segment_1', 'segment_2'],
-      })
+      }),
+      ['people.view']
     )
   })
 

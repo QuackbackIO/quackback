@@ -26,16 +26,14 @@ import {
   user,
   session,
   conversations,
-  posts,
-  postComments,
-  postCommentReactions,
-  postVotes,
-  conversationMessages,
   userSegments,
   segments,
   userTagAssignments,
   visitorDevices,
 } from '@/lib/server/db'
+import { buildCountCondition, leadEngagementWhere } from './directory-activity'
+import { directoryCounts } from './directory-counts'
+import type { PermissionKey } from '@/lib/shared/permissions'
 import type { SQL } from 'drizzle-orm'
 import type { PrincipalId, SegmentId, UserTagId } from '@quackback/ids'
 import {
@@ -99,72 +97,18 @@ async function fetchSegmentsForPrincipals(
 }
 
 /**
- * The canonical lead definition. A lead is an ENGAGED anonymous principal:
- * they authored something (message, post, vote, comment, reaction) or
- * volunteered a contact email. A minted-but-idle anonymous session is a
- * visitor, not a lead, and never appears in the directory (the analytics
- * Visitors section covers that tier). Receiving an agent-started conversation
- * does not qualify either: the visitor becomes a lead when they reply. All
- * the EXISTS probes run on indexed principal_id columns.
- */
-export function leadEngagementWhere() {
-  // The principal itself is never a test customer (callers filter it), so its
-  // own posts and messages are real; engagement with a test customer's idea
-  // is not.
-  return sql`(
-    ${principal.contactEmail} IS NOT NULL
-    OR EXISTS (SELECT 1 FROM ${conversationMessages}
-      WHERE ${conversationMessages.principalId} = ${principal.id}
-        AND ${conversationMessages.workspaceThreadKey} IS NULL)
-    OR EXISTS (SELECT 1 FROM ${posts} WHERE ${posts.principalId} = ${principal.id})
-    OR EXISTS (SELECT 1 FROM ${postVotes}
-      INNER JOIN ${posts} ON ${posts.id} = ${postVotes.postId}
-      WHERE ${postVotes.principalId} = ${principal.id}
-        AND ${notTestPrincipal(posts.principalId)})
-    OR EXISTS (SELECT 1 FROM ${postComments}
-      INNER JOIN ${posts} ON ${posts.id} = ${postComments.postId}
-      WHERE ${postComments.principalId} = ${principal.id}
-        AND ${notTestPrincipal(posts.principalId)})
-    OR EXISTS (SELECT 1 FROM ${postCommentReactions}
-      INNER JOIN ${postComments} ON ${postComments.id} = ${postCommentReactions.commentId}
-      INNER JOIN ${posts} ON ${posts.id} = ${postComments.postId}
-      WHERE ${postCommentReactions.principalId} = ${principal.id}
-        AND ${notTestPrincipal(posts.principalId)}
-        AND ${notTestPrincipal(postComments.principalId)})
-  )`
-}
-
-/**
- * Build a SQL comparison for activity count filters.
- */
-function buildCountCondition(countExpr: ReturnType<typeof sql>, op: string, value: number) {
-  switch (op) {
-    case 'gt':
-      return sql`${countExpr} > ${value}`
-    case 'gte':
-      return sql`${countExpr} >= ${value}`
-    case 'lt':
-      return sql`${countExpr} < ${value}`
-    case 'lte':
-      return sql`${countExpr} <= ${value}`
-    case 'eq':
-      return sql`${countExpr} = ${value}`
-    default:
-      return sql`${countExpr} >= ${value}`
-  }
-}
-
-/**
  * List portal users for an organization with activity counts
  *
  * Queries principal table for role='user'.
- * Fetch page counts with indexed probes. For an unfiltered activity sort,
+ * Fetch activity counts after paging. For an unfiltered activity sort,
  * score the directory with one grouped pass over the relevant activity.
  *
  * Supports optional filtering by segment IDs (OR logic — users in ANY selected segment).
  */
 export async function listPortalUsers(
-  params: PortalUserListParams = {}
+  params: PortalUserListParams,
+  permissions: Iterable<PermissionKey>,
+  options: { countOnly?: boolean } = {}
 ): Promise<PortalUserListResult> {
   try {
     const {
@@ -186,26 +130,8 @@ export async function listPortalUsers(
       lifecycle = 'users',
     } = params
 
-    // The same eligibility rules feed both the counts on a page and
-    // the grouped sort. Activity on a test customer's post never counts.
-    const postActivity = sql`
-      SELECT activity_posts.principal_id FROM ${posts} activity_posts
-      WHERE activity_posts.deleted_at IS NULL`
-    const commentActivity = sql`
-      SELECT activity_comments.principal_id FROM ${postComments} activity_comments
-      INNER JOIN ${posts} activity_posts ON activity_posts.id = activity_comments.post_id
-      WHERE activity_comments.deleted_at IS NULL
-        AND ${notTestPrincipal(sql`activity_posts.principal_id`)}`
-    const voteActivity = sql`
-      SELECT activity_votes.principal_id FROM ${postVotes} activity_votes
-      INNER JOIN ${posts} activity_posts ON activity_posts.id = activity_votes.post_id
-      WHERE ${notTestPrincipal(sql`activity_posts.principal_id`)}`
-    const countForPerson = (activity: SQL) => sql<number>`(
-      SELECT count(*)::int FROM (${activity}) a WHERE a.principal_id = ${principal.id}
-    )`
-    const postCountExpr = countForPerson(postActivity)
-    const commentCountExpr = countForPerson(commentActivity)
-    const voteCountExpr = countForPerson(voteActivity)
+    const activity = directoryCounts(permissions)
+    const { postCountExpr, commentCountExpr, voteCountExpr } = activity
     const lastSeenExpr = sql<Date | null>`greatest(
       (SELECT max(activity_sessions.updated_at) FROM ${session} activity_sessions
        WHERE activity_sessions.user_id = ${user.id}),
@@ -218,7 +144,7 @@ export async function listPortalUsers(
       eq(principal.role, 'user'),
       notTestPrincipal(principal.id),
       eq(principal.type, lifecycle === 'leads' ? 'anonymous' : 'user'),
-      lifecycle === 'leads' ? leadEngagementWhere() : undefined
+      lifecycle === 'leads' ? leadEngagementWhere(permissions) : undefined
     )
     const conditions: SQL[] = []
     if (search) {
@@ -263,6 +189,9 @@ export async function listPortalUsers(
     if (customAttrs && customAttrs.length > 0) {
       for (const attr of customAttrs) {
         const jsonVal = sql`(${user.metadata}::jsonb->>${attr.key})`
+        // Old records can still contain text for a numeric attribute. Treat
+        // those rows as non-matches instead of aborting the whole directory.
+        const numeric = sql`(CASE WHEN ${jsonVal} ~ '^[+-]?[0-9]{1,64}([.][0-9]{1,64})?$' THEN (${jsonVal})::numeric END)`
         switch (attr.op) {
           case 'eq':
             conditions.push(sql`${jsonVal} = ${attr.value}`)
@@ -280,16 +209,16 @@ export async function listPortalUsers(
             conditions.push(sql`${jsonVal} ILIKE ${'%' + attr.value}`)
             break
           case 'gt':
-            conditions.push(sql`(${jsonVal})::numeric > ${Number(attr.value)}`)
+            conditions.push(sql`${numeric} > ${Number(attr.value)}`)
             break
           case 'gte':
-            conditions.push(sql`(${jsonVal})::numeric >= ${Number(attr.value)}`)
+            conditions.push(sql`${numeric} >= ${Number(attr.value)}`)
             break
           case 'lt':
-            conditions.push(sql`(${jsonVal})::numeric < ${Number(attr.value)}`)
+            conditions.push(sql`${numeric} < ${Number(attr.value)}`)
             break
           case 'lte':
-            conditions.push(sql`(${jsonVal})::numeric <= ${Number(attr.value)}`)
+            conditions.push(sql`${numeric} <= ${Number(attr.value)}`)
             break
           case 'is_set':
             conditions.push(sql`${jsonVal} IS NOT NULL`)
@@ -328,10 +257,22 @@ export async function listPortalUsers(
     }
 
     const whereClause = and(directory, ...conditions)
+    const countRows = () =>
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(principal)
+        .innerJoin(user, eq(principal.userId, user.id))
+        .where(whereClause)
+    // The directory badges need one total each. Do not hydrate a throwaway
+    // page, fetch its segments, or aggregate its activity.
+    if (options.countOnly) {
+      const [result] = await countRows()
+      return { items: [], total: Number(result?.count ?? 0), hasMore: false }
+    }
 
     // An unfiltered activity sort has to score everyone before LIMIT.
     // Aggregate each relevant source once instead of probing per person.
-    // Keep indexed probes for selective filters, leads and ordinary pages.
+    // Keep indexed probes for selective filters and leads in activity sorts.
     let rankingSources: SQL[] | undefined
     let orderBy: SQL
     switch (sort) {
@@ -339,19 +280,19 @@ export async function listPortalUsers(
         orderBy = asc(principal.createdAt)
         break
       case 'most_active':
-        rankingSources = [postActivity, commentActivity, voteActivity]
+        rankingSources = [activity.postActivity, activity.commentActivity, activity.voteActivity]
         orderBy = desc(sql`${postCountExpr} + ${commentCountExpr} + ${voteCountExpr}`)
         break
       case 'most_posts':
-        rankingSources = [postActivity]
+        rankingSources = [activity.postActivity]
         orderBy = desc(postCountExpr)
         break
       case 'most_comments':
-        rankingSources = [commentActivity]
+        rankingSources = [activity.commentActivity]
         orderBy = desc(commentCountExpr)
         break
       case 'most_votes':
-        rankingSources = [voteActivity]
+        rankingSources = [activity.voteActivity]
         orderBy = desc(voteCountExpr)
         break
       case 'last_active':
@@ -365,7 +306,15 @@ export async function listPortalUsers(
         orderBy = desc(principal.createdAt)
     }
 
-    // Main query plus a matching filtered count.
+    // A cursor can skip hundreds of people even with a small limit. Compute
+    // display counts only for the returned page. If counts determine which
+    // people qualify or their order, keep them in the selecting statement.
+    const batchCounts =
+      (sort === 'newest' || sort === 'oldest' || sort === 'name' || sort === 'last_active') &&
+      !postCountFilter &&
+      !voteCountFilter &&
+      !commentCountFilter
+    const zero = sql<number>`0`
     const pageQuery = db
       .select({
         principalId: principal.id,
@@ -381,9 +330,9 @@ export async function listPortalUsers(
         country: user.country,
         language: personLanguageColumns(),
         joinedAt: principal.createdAt,
-        postCount: postCountExpr,
-        commentCount: commentCountExpr,
-        voteCount: voteCountExpr,
+        postCount: batchCounts ? zero : postCountExpr,
+        commentCount: batchCounts ? zero : commentCountExpr,
+        voteCount: batchCounts ? zero : voteCountExpr,
         lastSeenAt: lastSeenExpr,
       })
       .from(principal)
@@ -412,17 +361,16 @@ export async function listPortalUsers(
       // A batch import can give many people the same sort value. Keep the
       // same total order when the next page asks for a different limit.
       pageQuery.where(whereClause).orderBy(orderBy, desc(principal.id)).limit(limit).offset(offset),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(principal)
-        .innerJoin(user, eq(principal.userId, user.id))
-        .where(whereClause),
+      countRows(),
     ])
 
     const total = Number(countResult[0]?.count ?? 0)
 
-    // Batch-fetch segments for the returned users
-    const segmentMap = await fetchSegmentsForPrincipals(usersResult.map((r) => r.principalId))
+    const ids = usersResult.map((row) => row.principalId)
+    const [segmentMap, pageCounts] = await Promise.all([
+      fetchSegmentsForPrincipals(ids),
+      batchCounts && ids.length ? activity.forPage(ids) : undefined,
+    ])
 
     const items: PortalUserListItem[] = usersResult.map((row) => ({
       principalId: row.principalId,
@@ -440,9 +388,9 @@ export async function listPortalUsers(
       language: personLanguageOf(row.language),
       joinedAt: row.joinedAt,
       lastSeenAt: row.lastSeenAt ? new Date(row.lastSeenAt) : null,
-      postCount: Number(row.postCount),
-      commentCount: Number(row.commentCount),
-      voteCount: Number(row.voteCount),
+      postCount: Number(pageCounts?.get(row.principalId)?.postCount ?? row.postCount),
+      commentCount: Number(pageCounts?.get(row.principalId)?.commentCount ?? row.commentCount),
+      voteCount: Number(pageCounts?.get(row.principalId)?.voteCount ?? row.voteCount),
       segments: segmentMap.get(row.principalId) ?? [],
     }))
 

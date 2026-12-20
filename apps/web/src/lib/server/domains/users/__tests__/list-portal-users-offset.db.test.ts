@@ -51,13 +51,13 @@ describe.skipIf(!fixture.available)('listPortalUsers offset paging (real DB, rol
     const seeded: PrincipalId[] = []
     for (const n of [1, 2, 3, 4, 5, 6]) seeded.push(await seedUser(n))
 
-    const page = await listPortalUsers({ search: marker, sort: 'name', offset: 2, limit: 3 })
+    const page = await listPortalUsers({ search: marker, sort: 'name', offset: 2, limit: 3 }, [])
 
     expect(page.items.map((u) => u.principalId)).toEqual(seeded.slice(2, 5))
     expect(page.total).toBe(6)
     expect(page.hasMore).toBe(true)
 
-    const last = await listPortalUsers({ search: marker, sort: 'name', offset: 5, limit: 3 })
+    const last = await listPortalUsers({ search: marker, sort: 'name', offset: 5, limit: 3 }, [])
     expect(last.items.map((u) => u.principalId)).toEqual(seeded.slice(5))
     expect(last.hasMore).toBe(false)
   })
