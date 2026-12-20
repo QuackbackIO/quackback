@@ -122,6 +122,66 @@ const SETTINGS_REGISTRY_PERMISSIONS = [
 ]
 
 export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
+  'routes/api/v1/roles/index.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.MEMBER_VIEW],
+    'Requires read:access and a live permission for roles list'
+  ),
+  'routes/api/v1/roles/$roleId.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.MEMBER_VIEW],
+    'Requires read:access and a live permission for roles get'
+  ),
+  'routes/api/v1/teams/index.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.TEAM_MANAGE],
+    'Requires read:access and a live permission for teams list'
+  ),
+  'routes/api/v1/teams/$teamId.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.TEAM_MANAGE],
+    'Requires read:access and a live permission for teams get'
+  ),
+  'routes/api/v1/teams/$teamId.members.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.TEAM_MANAGE],
+    'Requires read:access and a live permission for teams members'
+  ),
+  'routes/api/v1/invitations/index.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.MEMBER_MANAGE],
+    'Requires read:access and a live permission for invitations list'
+  ),
+  'routes/api/v1/keys/index.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.API_KEY_MANAGE],
+    'Requires read:access and a live permission for keys list'
+  ),
+  'routes/api/v1/keys/roles.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.API_KEY_MANAGE],
+    'Requires read:access and a live permission for keys roles'
+  ),
+  'routes/api/v1/keys/$keyId.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.API_KEY_MANAGE],
+    'Requires read:access and a live permission for keys get'
+  ),
+  'routes/api/v1/developers/index.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for developers get'
+  ),
+  'routes/api/v1/keys/policy.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.API_KEY_MANAGE],
+    'Requires read:access and a live permission for keys policy'
+  ),
+  'routes/api/v1/identity/oauth.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.AUTH_MANAGE],
+    'Requires read:access + read:settings and a live permission for identity oauth'
+  ),
   'routes/api/v1/members/seats.ts::GET': SCOPED_READ(
     'read:access',
     [PERMISSIONS.MEMBER_VIEW],

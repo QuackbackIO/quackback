@@ -357,6 +357,9 @@ test.describe('REST role changes and removal', () => {
       )
       expect(noScope.error.message).toContain('write:access')
       await workspace.dispose()
+      const limited = await restPersonal(playwright, owner.email, ['write:access'])
+      await expectJson(await limited.api.patch(endpoint, { data: { role: 'admin' } }), 403)
+      await limited.api.dispose()
       expect((await roleOf(mate.principalId)).role).toBe('member')
 
       const { api: rest } = await restPersonal(playwright, owner.email, [

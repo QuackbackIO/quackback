@@ -977,7 +977,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 193 surfaces
+### Public REST API (`withApiKeyAuth`) — 229 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1005,6 +1005,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/apps/search.ts`::GET | post.view_private |
 | `routes/api/v1/apps/suggest.ts`::GET | post.view_private |
 | `routes/api/v1/apps/unlink.ts`::POST | post.vote_on_behalf |
+| `routes/api/v1/audit.ts`::GET | audit.view |
 | `routes/api/v1/billing/changes.ts`::POST | billing.manage |
 | `routes/api/v1/billing/index.ts`::GET | SCOPED READ (read:billing; billing.manage) |
 | `routes/api/v1/billing/invoices.ts`::GET | SCOPED READ (read:billing; billing.manage) |
@@ -1049,6 +1050,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/conversations/$conversationId.tags.ts`::DELETE | conversation.set_tags |
 | `routes/api/v1/conversations/$conversationId.ts`::GET | conversation.view |
 | `routes/api/v1/conversations/index.ts`::GET | conversation.view |
+| `routes/api/v1/developers/index.ts`::GET | SCOPED READ (read:settings; settings.manage) |
+| `routes/api/v1/developers/index.ts`::PATCH | settings.manage + write:access |
 | `routes/api/v1/files/index.ts`::POST | DYNAMIC (conversation.reply | ticket.create | post.create | post.edit | comment.moderate | comment.edit) |
 | `routes/api/v1/help-center/articles/$articleId.feedback.ts`::POST | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.ai-draft.ts`::POST | help_center.manage |
@@ -1069,6 +1072,23 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/help-center/categories/$categoryId.ts`::DELETE | help_center.manage |
 | `routes/api/v1/help-center/categories/index.ts`::GET | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/categories/index.ts`::POST | help_center.manage |
+| `routes/api/v1/identity/oauth.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
+| `routes/api/v1/identity/oauth.ts`::PUT | auth.manage + write:settings |
+| `routes/api/v1/identity/oauth.ts`::DELETE | auth.manage + write:settings |
+| `routes/api/v1/invitations/$invitationId.resend.ts`::POST | member.manage |
+| `routes/api/v1/invitations/$invitationId.ts`::DELETE | member.manage |
+| `routes/api/v1/invitations/index.ts`::GET | SCOPED READ (read:access; member.manage) |
+| `routes/api/v1/invitations/index.ts`::POST | member.manage |
+| `routes/api/v1/keys/$keyId.role.ts`::PUT | api_key.manage |
+| `routes/api/v1/keys/$keyId.rotate.ts`::POST | api_key.manage |
+| `routes/api/v1/keys/$keyId.ts`::GET | SCOPED READ (read:access; api_key.manage) |
+| `routes/api/v1/keys/$keyId.ts`::PATCH | api_key.manage |
+| `routes/api/v1/keys/$keyId.ts`::DELETE | api_key.manage |
+| `routes/api/v1/keys/index.ts`::GET | SCOPED READ (read:access; api_key.manage) |
+| `routes/api/v1/keys/index.ts`::POST | api_key.manage |
+| `routes/api/v1/keys/policy.ts`::GET | SCOPED READ (read:access; api_key.manage) |
+| `routes/api/v1/keys/policy.ts`::PUT | api_key.manage |
+| `routes/api/v1/keys/roles.ts`::GET | SCOPED READ (read:access; api_key.manage) |
 | `routes/api/v1/me.permissions.ts`::GET | KEY IDENTITY (own grant only) |
 | `routes/api/v1/me.ts`::GET | KEY IDENTITY (own grant only) |
 | `routes/api/v1/members/seats.ts`::GET | SCOPED READ (read:access; member.view) |
@@ -1105,6 +1125,11 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/roadmaps/$roadmapId.ts`::DELETE | roadmap.manage |
 | `routes/api/v1/roadmaps/index.ts`::GET | post.view_private |
 | `routes/api/v1/roadmaps/index.ts`::POST | roadmap.manage |
+| `routes/api/v1/roles/$roleId.ts`::GET | SCOPED READ (read:access; member.view) |
+| `routes/api/v1/roles/$roleId.ts`::PATCH | role.manage |
+| `routes/api/v1/roles/$roleId.ts`::DELETE | role.manage |
+| `routes/api/v1/roles/index.ts`::GET | SCOPED READ (read:access; member.view) |
+| `routes/api/v1/roles/index.ts`::POST | role.manage |
 | `routes/api/v1/segments/$slug.members.ts`::POST | segment.manage |
 | `routes/api/v1/segments/$slug.members.ts`::DELETE | segment.manage |
 | `routes/api/v1/settings/$area.ts`::GET | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
@@ -1148,6 +1173,14 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/tags/$tagId.ts`::DELETE | tag.manage |
 | `routes/api/v1/tags/index.ts`::GET | tag.view |
 | `routes/api/v1/tags/index.ts`::POST | tag.manage |
+| `routes/api/v1/teams/$teamId.default.ts`::POST | team.manage |
+| `routes/api/v1/teams/$teamId.members.ts`::GET | SCOPED READ (read:access; team.manage) |
+| `routes/api/v1/teams/$teamId.members.ts`::PUT | team.manage |
+| `routes/api/v1/teams/$teamId.ts`::GET | SCOPED READ (read:access; team.manage) |
+| `routes/api/v1/teams/$teamId.ts`::PATCH | team.manage |
+| `routes/api/v1/teams/$teamId.ts`::DELETE | team.manage |
+| `routes/api/v1/teams/index.ts`::GET | SCOPED READ (read:access; team.manage) |
+| `routes/api/v1/teams/index.ts`::POST | team.manage |
 | `routes/api/v1/ticket-statuses/index.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/$ticketId.assign.ts`::POST | ticket.assign |
 | `routes/api/v1/tickets/$ticketId.messages.ts`::GET | ticket.view |
@@ -1169,6 +1202,9 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/webhooks/$webhookId.ts`::DELETE | webhook.manage |
 | `routes/api/v1/webhooks/index.ts`::GET | webhook.view |
 | `routes/api/v1/webhooks/index.ts`::POST | webhook.manage |
+| `routes/api/v1/widget/pair.ts`::POST | settings.manage + write:access |
+| `routes/api/v1/widget/secret.rotate.ts`::POST | settings.manage + write:access |
+| `routes/api/v1/widget/secret.ts`::POST | settings.manage + write:access |
 | `routes/api/v1/workspace/limits.board.ts`::PUT | settings.manage + write:access |
 | `routes/api/v1/workspace/limits.components.ts`::PUT | status_page.manage + write:access |
 | `routes/api/v1/workspace/limits.domains.ts`::PUT | channel_account.manage + write:access |
@@ -1282,7 +1318,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-284 of 1308 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+284 of 1344 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
