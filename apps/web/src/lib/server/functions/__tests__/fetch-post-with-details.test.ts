@@ -32,7 +32,7 @@ vi.mock('@tanstack/react-start', () => ({
 
 const auth = {
   principal: { id: 'principal_admin' },
-  permissions: [PERMISSIONS.POST_VIEW_PRIVATE],
+  permissions: [PERMISSIONS.POST_VIEW_PRIVATE, PERMISSIONS.COMMENT_VIEW_PRIVATE],
 }
 const policyActorFromAuth = vi.fn(async () => ({ principalId: 'principal_admin' }))
 vi.mock('@/lib/server/functions/auth-helpers', async (importOriginal) => ({
@@ -69,12 +69,14 @@ vi.mock('@/lib/server/domains/posts/post.query', () => ({
       board: { id: 'board_1', name: 'Ideas', slug: 'ideas' },
       ...post,
     })(),
-  getPaginatedCommentsWithReplies: held('comments', {
-    comments: [],
-    hasMore: false,
-    nextCursor: null,
-    totalRootCount: 0,
-  }),
+  getPaginatedCommentsWithReplies: vi.fn(
+    held('comments', {
+      comments: [],
+      hasMore: false,
+      nextCursor: null,
+      totalRootCount: 0,
+    })
+  ),
 }))
 vi.mock('@/lib/server/domains/posts/post.public.utils', () => ({
   hasUserVoted: held('voted', false),
@@ -82,6 +84,11 @@ vi.mock('@/lib/server/domains/posts/post.public.utils', () => ({
 const getPostMergeInfo = vi.fn(async () => null)
 vi.mock('@/lib/server/domains/posts/post.merge', () => ({
   getMergedPosts: held('merged', []),
+  previewMergedPost: vi.fn(async () => ({
+    post: { createdAt: new Date(), updatedAt: new Date(), comments: [] },
+    duplicateComments: [],
+    duplicatePostTitle: 'Second post',
+  })),
   getPostMergeInfo: (...args: unknown[]) => getPostMergeInfo(...(args as [])),
 }))
 
@@ -113,6 +120,25 @@ describe('fetchPostWithDetails', () => {
 
     expect(started.sort()).toEqual(['comments', 'merged', 'post', 'voted'])
     await settle(call)
+  })
+
+  it('passes the dashboard principal and grants through to detail and merge preview', async () => {
+    const { getPaginatedCommentsWithReplies } =
+      await import('@/lib/server/domains/posts/post.query')
+    const { previewMergedPost } = await import('@/lib/server/domains/posts/post.merge')
+    const { fetchMergePreviewFn } = await import('../post-merge')
+    await settle(fetchPostWithDetails({ data: { id: 'post_1' } }))
+    expect(getPaginatedCommentsWithReplies).toHaveBeenLastCalledWith(
+      'post_1',
+      expect.objectContaining({ principalId: auth.principal.id, permissions: auth.permissions })
+    )
+    await fetchMergePreviewFn({ data: { canonicalPostId: 'post_1', duplicatePostId: 'post_2' } })
+    expect(previewMergedPost).toHaveBeenCalledWith(
+      'post_1',
+      'post_2',
+      auth.principal.id,
+      auth.permissions
+    )
   })
 
   it('skips the policy actor for a post not merged into another', async () => {

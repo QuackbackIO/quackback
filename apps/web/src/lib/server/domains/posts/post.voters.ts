@@ -15,6 +15,7 @@ import {
 import { toUuid, type PostId, type PostVoteId, type PrincipalId } from '@quackback/ids'
 import { relatedPostIdsSql } from './post.merge-ids'
 import { realEmail } from '@/lib/shared/anonymous-email'
+import { earlierRows } from '@/lib/server/pagination'
 import { notTestPrincipal } from '@/lib/server/test-data'
 import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
 import {
@@ -63,19 +64,8 @@ export async function listPostVoters(
       ORDER BY v.principal_id, v.created_at DESC, v.id DESC
     )`,
   ]
-  if (cursor) {
-    const cursorVote = await db.query.postVotes.findFirst({
-      where: eq(postVotes.id, cursor),
-      columns: { id: true },
-      // A Date loses microseconds, skipping votes from the same millisecond.
-      extras: { cursorTime: sql<string>`${postVotes.createdAt}::text`.as('cursor_time') },
-    })
-    if (cursorVote) {
-      conditions.push(
-        sql`(${postVotes.createdAt}, ${postVotes.id}) < (${cursorVote.cursorTime}::timestamptz, ${toUuid(cursorVote.id)}::uuid)`
-      )
-    }
-  }
+  const after = await earlierRows(postVotes, cursor, { strictCursor: false })
+  if (after) conditions.push(after)
 
   const query = db
     .select({

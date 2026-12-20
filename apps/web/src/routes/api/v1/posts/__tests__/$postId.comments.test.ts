@@ -3,6 +3,8 @@ import type { PrincipalId, PostId } from '@quackback/ids'
 
 const mockWithApiKeyAuth = vi.fn()
 const mockCreateComment = vi.fn()
+const readThread = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/server/domains/posts/post.query', () => ({ getCommentsWithReplies: readThread }))
 const mockPrincipalFindFirst = vi.fn()
 
 vi.mock('@tanstack/react-router', () => ({
@@ -31,7 +33,14 @@ vi.mock('@/lib/server/domains/segments/segment-membership.service', () => ({
 
 import { Route } from '../$postId.comments'
 
-type RouteOpts = { server: { handlers: { POST: (...args: unknown[]) => Promise<Response> } } }
+type RouteOpts = {
+  server: {
+    handlers: {
+      GET: (...args: unknown[]) => Promise<Response>
+      POST: (...args: unknown[]) => Promise<Response>
+    }
+  }
+}
 const POST = (Route as unknown as { options: RouteOpts }).options.server.handlers.POST
 
 const ADMIN_KEY_PRINCIPAL = 'principal_01kqhxq697fvgat0fn8rr1r7ew' as unknown as PrincipalId
@@ -82,6 +91,19 @@ function makeRequest(body: Record<string, unknown>): Request {
     body: JSON.stringify(body),
   })
 }
+
+it('uses the effective grants of the key reading the thread', async () => {
+  const permissions = new Set(['post.view_private'])
+  mockWithApiKeyAuth.mockResolvedValueOnce({ ...adminAuth, permissions })
+  readThread.mockResolvedValueOnce([])
+  const { GET } = (Route as unknown as { options: RouteOpts }).options.server.handlers
+  const response = await GET({
+    request: new Request('http://localhost/api/v1/posts/' + POST_ID + '/comments'),
+    params: { postId: POST_ID },
+  })
+  expect(response.status).toBe(200)
+  expect(readThread).toHaveBeenCalledWith(POST_ID, ADMIN_KEY_PRINCIPAL, permissions)
+})
 
 describe('POST /api/v1/posts/:postId/comments authorPrincipalId override', () => {
   beforeEach(() => {

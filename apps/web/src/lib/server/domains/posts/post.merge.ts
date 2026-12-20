@@ -428,7 +428,14 @@ export async function getMergedPosts(canonicalPostId: PostId): Promise<MergedPos
       )`.as('author_name'),
     })
     .from(posts)
-    .where(and(eq(posts.canonicalPostId, canonicalPostId), isNull(posts.deletedAt)))
+    .innerJoin(boards, eq(boards.id, posts.boardId))
+    .where(
+      and(
+        eq(posts.canonicalPostId, canonicalPostId),
+        isNull(posts.deletedAt),
+        isNull(boards.deletedAt)
+      )
+    )
     .orderBy(posts.mergedAt)
 
   return mergedPosts.map((p) => ({
@@ -542,7 +549,8 @@ export interface MergePreviewResult {
 export async function previewMergedPost(
   canonicalPostId: PostId,
   duplicatePostId: PostId,
-  viewerPrincipalId: PrincipalId
+  viewerPrincipalId: PrincipalId,
+  permissions?: Iterable<string>
 ): Promise<MergePreviewResult> {
   // Load both posts' full details and comments in parallel
   const [
@@ -555,8 +563,8 @@ export async function previewMergedPost(
   ] = await Promise.all([
     getPostWithDetails(canonicalPostId),
     getPostWithDetails(duplicatePostId),
-    getCommentsWithReplies(canonicalPostId, viewerPrincipalId),
-    getCommentsWithReplies(duplicatePostId, viewerPrincipalId),
+    getCommentsWithReplies(canonicalPostId, viewerPrincipalId, permissions),
+    getCommentsWithReplies(duplicatePostId, viewerPrincipalId, permissions),
     hasUserVoted(canonicalPostId, viewerPrincipalId),
     hasUserVoted(duplicatePostId, viewerPrincipalId),
   ])
