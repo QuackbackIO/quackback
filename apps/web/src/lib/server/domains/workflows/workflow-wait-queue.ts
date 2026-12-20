@@ -87,6 +87,8 @@ export interface WaitCursor {
    * input or assistant hand-off starts a new turn. */
   silenceReplies?: number
   initialTeamAssignment?: boolean
+  /** Assignment revision before a possible handoff. Absent on older runs. */
+  teamVersion?: string
 }
 
 /**

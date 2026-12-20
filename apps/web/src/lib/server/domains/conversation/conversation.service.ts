@@ -39,6 +39,7 @@ import type {
   Team,
   Transaction,
 } from '@/lib/server/db'
+import { recordTeamChange, teamSkipReason, type TeamWatch } from './routing/team-watch'
 import { getTeam, setRoundRobinCursor } from '@/lib/server/domains/teams'
 import { isBlocked } from '@/lib/server/domains/principals/blocking'
 import type {
@@ -2116,6 +2117,7 @@ export async function assignTeam(
   opts?: SystemCascadeOptions & {
     onlyIfUnassigned?: boolean
     onlyIfNoTeam?: boolean
+    teamWatch?: TeamWatch
     unlessClosed?: boolean
     expectedTeamId?: TeamId | null
     expectedAgentId?: PrincipalId | null
@@ -2125,7 +2127,14 @@ export async function assignTeam(
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
-  function skip(current: Conversation) {
+  async function skip(tx: Transaction, current: Conversation) {
+    if (opts?.teamWatch?.afterWait) {
+      const reason = await teamSkipReason(tx, current, opts.teamWatch, !!opts.onlyIfNoTeam)
+      if (reason) {
+        opts.teamWatch.onSkip(reason)
+        return true
+      }
+    } else if (opts?.onlyIfNoTeam && current.assignedTeamId) return true
     if ((current.assignedTeamId ?? null) === teamId) return true
     if (opts?.unlessClosed && current.status === 'closed') return true
     if (
@@ -2133,7 +2142,6 @@ export async function assignTeam(
       (current.status !== 'open' || current.assignedTeamId || current.assignedAgentPrincipalId)
     )
       return true
-    if (opts?.onlyIfNoTeam && current.assignedTeamId) return true
     return opts?.expectedTeamId !== undefined && opts.expectedTeamId !== current.assignedTeamId
   }
 
@@ -2142,10 +2150,11 @@ export async function assignTeam(
   let team: Team | null = null
   let distributedAgentId: PrincipalId | null = null
   if (teamId) {
-    const existing = await db.transaction((tx) =>
-      loadConversationForWrite(conversationId, actor, opts, tx)
-    )
-    if (skip(existing)) return existing
+    const { existing, skipped } = await db.transaction(async (tx) => {
+      const current = await loadConversationForWrite(conversationId, actor, opts, tx)
+      return { existing: current, skipped: await skip(tx, current) }
+    })
+    if (skipped) return existing
     team = await getTeam(teamId)
     if (
       !opts?.keepAgent &&
@@ -2161,7 +2170,7 @@ export async function assignTeam(
     db.transaction(async (tx) => {
       const existing = await loadConversationForWrite(conversationId, actor, opts, tx)
       if (
-        skip(existing) ||
+        (await skip(tx, existing)) ||
         (pick &&
           opts?.expectedAgentId !== undefined &&
           opts.expectedAgentId !== existing.assignedAgentPrincipalId)
@@ -2193,6 +2202,7 @@ export async function assignTeam(
         }
       }
       await recordAssignment(tx, actor, existing, row)
+      await recordTeamChange(tx, row, opts?.teamWatch?.runId)
       return { existing, updated: row, wake }
     })
   // Preserve the team-only fallback. Only a cursor failure can take

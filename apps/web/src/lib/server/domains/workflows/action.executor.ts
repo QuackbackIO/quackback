@@ -104,6 +104,7 @@ import type { Actor } from '@/lib/server/policy/types'
 import type { ConversationAttributeSource } from '@/lib/shared/conversation/attribute-values'
 import { boundedServiceActor } from '@/lib/server/policy/service-actor'
 import type { Owners } from './workflow-assignment'
+import type { TeamSkip, TeamWatch } from '../conversation/routing/team-watch'
 import { TICKET_ACTION_PERMISSIONS } from './workflow-actor-permissions'
 
 import * as conversationService from '@/lib/server/domains/conversation/conversation.service'
@@ -194,7 +195,8 @@ export interface WorkflowContext {
   assignment?: { expected: Owners; keepAgent: boolean; unlessClosed?: boolean }
   /** A newly arrived email must never displace a teammate's later triage. */
   initialTeamAssignment?: boolean
-  /** After a wait, the route still applies past an agent, but not past a team. */
+  teamWatch?: Omit<TeamWatch, 'onSkip'>
+  /** An inbound route can transfer its own team but cannot take another team's chat. */
   keepTeam?: boolean
   conversationId: ConversationId
   actor: Actor
@@ -341,7 +343,7 @@ export type StatusWorkflowAction =
 
 export interface ActionResult {
   assigned?: Partial<Owners>
-  assignmentSkipped?: 'closed'
+  assignmentSkipped?: 'closed' | TeamSkip
   /** A short label of what happened, or null for a deferred no-op. */
   label: string | null
   /** Set only by `send_block`: the id of the message it posted, so the engine
@@ -658,6 +660,7 @@ export async function applyAction(
     }
     case 'assign_team': {
       const assigned: Partial<Owners> = { team: action.teamId }
+      let skipped: TeamSkip | undefined
       const updated = await conversationService.assignTeam(
         conversationId,
         action.teamId,
@@ -667,6 +670,16 @@ export async function applyAction(
           ...writeOpts,
           ...(ctx.initialTeamAssignment ? { onlyIfUnassigned: true } : {}),
           ...(ctx.keepTeam ? { onlyIfNoTeam: true } : {}),
+          ...(ctx.teamWatch
+            ? {
+                teamWatch: {
+                  ...ctx.teamWatch,
+                  onSkip: (reason: TeamSkip) => {
+                    skipped = reason
+                  },
+                },
+              }
+            : {}),
           ...(ctx.assignment
             ? {
                 expectedTeamId: ctx.assignment.expected.team,
@@ -682,6 +695,7 @@ export async function applyAction(
       )
       if (ctx.assignment?.unlessClosed && updated.status === 'closed')
         return { label: null, assignmentSkipped: 'closed' }
+      if (skipped) return { label: null, assignmentSkipped: skipped }
       // A first assignment that found the conversation already owned changed
       // nothing, and must not say it did.
       if (updated.assignedTeamId !== action.teamId) return label(null)
