@@ -17,6 +17,7 @@ import {
   eq,
   permissions,
   principal,
+  principalRoleAssignments,
   rolePermissions,
   roles,
   user,
@@ -268,6 +269,48 @@ describe.skipIf(!fixture.available)('the key managers’ list', () => {
 })
 
 describe.skipIf(!fixture.available)('the workspace key role options', () => {
+  it('lists and issues the Owner role only when the admin can grant the entire preset', async () => {
+    const id = await seedTeammate('admin')
+    const roleId = await systemRoleId(SYSTEM_ROLES.OWNER)
+    const limited = {
+      role: 'admin' as const,
+      permissions: ALL_PERMISSIONS.filter((p) => p !== PERMISSIONS.SEGMENT_VIEW),
+    }
+    const options = await listWorkspaceKeyRoleOptions(limited)
+    expect(options.find((o) => o.key === SYSTEM_ROLES.OWNER)).toMatchObject({ grantable: false })
+    await expect(
+      createApiKey(
+        { name: 'Limited', kind: 'workspace', roleId, scopes: API_KEY_SCOPES },
+        id,
+        limited
+      )
+    ).rejects.toBeInstanceOf(ForbiddenError)
+  })
+  it('checks the live custom role at personal key issuance, including the full export bundle', async () => {
+    const id = await seedTeammate('admin')
+    const roleId = await seedCustomRole(
+      'No segment visibility',
+      ALL_PERMISSIONS.filter((p) => p !== PERMISSIONS.SEGMENT_VIEW)
+    )
+    await testDb.insert(principalRoleAssignments).values({ principalId: id, roleId })
+    for (const scope of ['read:exports', 'write:exports'] as const) {
+      await expect(createApiKey({ name: 'Reports', scopes: [scope] }, id)).rejects.toBeInstanceOf(
+        ForbiddenError
+      )
+    }
+    const { apiKey } = await createApiKey({ name: 'Own profile', scopes: ['read:account'] }, id)
+    expect(apiKey.scopes).toEqual(['read:account'])
+  })
+  it('lets an audit viewer request read access but refuses access management', async () => {
+    const id = await seedTeammate('member')
+    const roleId = await seedCustomRole('Reviewer', [PERMISSIONS.AUDIT_VIEW])
+    await testDb.insert(principalRoleAssignments).values({ principalId: id, roleId })
+    await expect(
+      createApiKey({ name: 'Changes', scopes: ['write:access'] }, id)
+    ).rejects.toBeInstanceOf(ForbiddenError)
+    const { apiKey } = await createApiKey({ name: 'History', scopes: ['read:access'] }, id)
+    expect(apiKey.scopes).toEqual(['read:access'])
+  })
   it('marks Owner grantable only by an admin and flags admin-level roles', async () => {
     const memberGranter = { permissions: ALL_PERMISSIONS, role: 'member' as const }
     const byKey = (options: Awaited<ReturnType<typeof listWorkspaceKeyRoleOptions>>) =>

@@ -101,7 +101,7 @@ function grantsAtIssue(row: ApiKeyPrincipal, keyId: string) {
 }
 
 /** A creator vouches for their keys only while they are an unblocked human teammate. */
-function isActiveTeammate(row: Principal | undefined): row is ApiKeyPrincipal {
+export function isActiveTeammate(row: Principal | undefined): row is ApiKeyPrincipal {
   return !!row && row.type === 'user' && isTeamMember(row.role) && row.blockedAt === null
 }
 

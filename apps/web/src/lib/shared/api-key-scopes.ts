@@ -31,7 +31,48 @@ export const API_KEY_SCOPES = [
 
 // No personal-only scope is implied by the default selection, legacy keys, a
 // workspace role or OAuth/MCP. Each must be explicitly delegated by a person.
-export const PERSONAL_KEY_SCOPES = [...API_KEY_SCOPES, 'read:billing', 'write:billing'] as const
+export const PERSONAL_KEY_SCOPES = [
+  ...API_KEY_SCOPES,
+  'read:billing',
+  'write:billing',
+  'read:access',
+  'write:access',
+  'read:exports',
+  'write:exports',
+  'read:account',
+  'write:account',
+] as const
+export const ACCESS_WRITE_PERMISSIONS = [
+  PERMISSIONS.MEMBER_MANAGE,
+  PERMISSIONS.ROLE_MANAGE,
+  PERMISSIONS.API_KEY_MANAGE,
+  PERMISSIONS.TEAM_MANAGE,
+  PERMISSIONS.AUTH_MANAGE,
+] as const
+export const ACCESS_READ_PERMISSIONS = [
+  PERMISSIONS.MEMBER_VIEW,
+  PERMISSIONS.AUDIT_VIEW,
+  ...ACCESS_WRITE_PERMISSIONS,
+] as const
+export function accessGrantLevel(permissions: Iterable<string>) {
+  const held = new Set(permissions)
+  // These permissions also have privileged actions (e.g. connecting a provider
+  // or changing board access) requiring explicit, personal write:access.
+  return [
+    PERMISSIONS.SETTINGS_MANAGE,
+    PERMISSIONS.BOARD_MANAGE,
+    PERMISSIONS.SETTINGS_CUSTOM_DOMAIN,
+    PERMISSIONS.AI_CUSTOMER_MANAGE,
+    PERMISSIONS.AI_TEAMMATE_MANAGE,
+    PERMISSIONS.INTEGRATION_MANAGE,
+    PERMISSIONS.CHANNEL_ACCOUNT_MANAGE,
+    ...ACCESS_WRITE_PERMISSIONS,
+  ].some((p) => held.has(p))
+    ? 'readWrite'
+    : ACCESS_READ_PERMISSIONS.some((p) => held.has(p))
+      ? 'read'
+      : null
+}
 export function isPersonalScope(scope: string) {
   return (
     PERSONAL_KEY_SCOPES.some((candidate) => candidate === scope) &&
@@ -216,12 +257,7 @@ export function summarizeDomainAccess(
       ? levels[domain.domain] === 'write'
       : levels[domain.domain] === 'read_write'
   )
-  if (allOn) {
-    if (scopes.includes('write:billing')) return 'All scopes'
-    return scopes.includes('read:billing')
-      ? 'All standard scopes, Plan & billing (read)'
-      : 'All standard scopes'
-  }
+  if (allOn && !scopes.some(isPersonalScope)) return 'All standard scopes'
   const parts: string[] = []
   for (const domain of ACCESS_DOMAINS) {
     const level = levels[domain.domain]
@@ -233,8 +269,14 @@ export function summarizeDomainAccess(
     else if (level === 'read_write') parts.push(`${domain.label} (read and write)`)
     else if (level === 'write') parts.push(`${domain.label} (write)`)
   }
+  if (scopes.includes('write:account')) parts.push('My profile and notifications (read and write)')
+  else if (scopes.includes('read:account')) parts.push('My profile and notifications (read)')
   if (scopes.includes('write:billing')) parts.push('Plan & billing (read and write)')
   else if (scopes.includes('read:billing')) parts.push('Plan & billing (read)')
+  if (scopes.includes('write:access')) parts.push('Members, roles and API keys (read and write)')
+  else if (scopes.includes('read:access')) parts.push('Members, roles and API keys (read)')
+  if (scopes.includes('write:exports')) parts.push('Export workspace data (read and write)')
+  else if (scopes.includes('read:exports')) parts.push('Export workspace data (read)')
   return parts.join(', ')
 }
 
@@ -323,9 +365,12 @@ export function viewPermissionsForCategory(category: PermissionCategory): readon
 
 export function scopeForPermission(permission: PermissionKey): ApiKeyScope {
   if (permission === PERMISSIONS.BILLING_MANAGE) return 'write:billing'
+  if (ACCESS_WRITE_PERMISSIONS.some((p) => p === permission)) return 'write:access'
+  if (permission === PERMISSIONS.AUDIT_VIEW) return 'read:access'
   if (
     permission === PERMISSIONS.SETTINGS_MANAGE ||
     permission === PERMISSIONS.SETTINGS_BRANDING ||
+    permission === PERMISSIONS.SETTINGS_CUSTOM_DOMAIN ||
     permission === PERMISSIONS.OFFICE_HOURS_MANAGE ||
     // A webhook subscription can carry any domain's events (chat and tickets
     // included), so managing one is workspace configuration, not feedback

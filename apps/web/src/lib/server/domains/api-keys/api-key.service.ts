@@ -11,8 +11,8 @@ import { apiKeyCreated, apiKeyDeleted, apiKeyUpdated } from '@/lib/server/events
 import type { PrincipalId } from '@quackback/ids'
 import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { isAdmin, isTeamMember, type Role } from '@/lib/shared/roles'
+import { canExportWorkspace } from '@/lib/shared/workspace-export-access'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { permissionsForPrincipal } from '@/lib/server/policy/permissions'
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import { createServicePrincipal } from '@/lib/server/domains/principals/principal.service'
 import {
@@ -23,6 +23,7 @@ import {
 import {
   API_KEY_SCOPES,
   PERSONAL_KEY_SCOPES,
+  accessGrantLevel,
   EMPTY_SCOPES_MESSAGE,
   expandWriteGrants,
   parseApiKeyScopes,
@@ -104,7 +105,7 @@ function toApiKey(row: ApiKeyRow): ApiKey {
 /**
  * Validate + normalize the scopes for a new key. A workspace key always names
  * its scopes. A personal key created without any is stored NULL, the
- * legacy form that covers only the original shared scopes. A provided
+ * legacy form with the original shared grants. A provided
  * list must be non-empty and drawn from the vocabulary; write implies the
  * sibling read, then the set is stored in vocabulary order.
  */
@@ -208,6 +209,7 @@ export async function createApiKey(
   })
   let permissionsAtIssue: string[] | undefined
   if (kind === 'personal') {
+    const { permissionsForPrincipal } = await import('@/lib/server/policy/permissions')
     if (
       !creator ||
       creator.type !== 'user' ||
@@ -215,17 +217,25 @@ export async function createApiKey(
       !isTeamMember(creator.role)
     )
       throw new ForbiddenError('FORBIDDEN', 'An active teammate is required')
-    // Custom roles can have grants outside the member preset. Capture the
-    // exact set, including an empty set, without expanding the key's scopes.
-    permissionsAtIssue = [
-      ...(await permissionsForPrincipal(createdById, creator.role as Role)),
-    ].sort()
-    if (
-      input.scopes?.some((scope) => scope.endsWith(':billing')) &&
-      !permissionsAtIssue.includes(PERMISSIONS.BILLING_MANAGE)
-    ) {
+    const held = await permissionsForPrincipal(createdById, creator.role as Role)
+    // A later promotion cannot delegate new powers to an existing token.
+    permissionsAtIssue = [...held].sort()
+    if (input.scopes?.some((s) => s.endsWith(':billing')) && !held.has(PERMISSIONS.BILLING_MANAGE))
       throw new ForbiddenError('FORBIDDEN', 'Billing access requires billing.manage')
-    }
+    if (input.scopes?.some((s) => s.endsWith(':exports')) && !canExportWorkspace(held))
+      throw new ForbiddenError(
+        'FORBIDDEN',
+        'Workspace exports require access to every included data type'
+      )
+    const level = accessGrantLevel(held)
+    if (
+      (input.scopes?.includes('write:access') && level !== 'readWrite') ||
+      (input.scopes?.includes('read:access') && !level)
+    )
+      throw new ForbiddenError(
+        'FORBIDDEN',
+        'Access management requires the corresponding teammate permission'
+      )
   }
   const role =
     workspaceRole?.legacyRole ??

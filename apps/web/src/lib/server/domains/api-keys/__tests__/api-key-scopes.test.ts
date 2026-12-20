@@ -17,6 +17,26 @@ import {
   toggleDomainLevel,
 } from '../api-key-scopes'
 
+describe('personal billing grants', () => {
+  it('requires opt-in, including for keys with all shared privileges', () => {
+    expect(scopeForPermission(PERMISSIONS.BILLING_MANAGE)).toBe('write:billing')
+    for (const scopes of [null, undefined, API_KEY_SCOPES, ['write:settings']]) {
+      expect(hasApiScope(scopes, 'read:billing')).toBe(false)
+      expect(hasApiScope(scopes, 'write:billing')).toBe(false)
+    }
+    expect(hasApiScope(['read:billing'], 'write:billing')).toBe(false)
+    expect(hasApiScope(['write:billing'], 'read:billing')).toBe(true)
+    expect(parseApiKeyScopes('["write:billing"]')).toEqual(['write:billing'])
+    expect(effectiveScopes(['write:billing', 'read:billing', 'read:article'])).toEqual([
+      'read:article',
+    ])
+    expect(effectiveScopes(null)).toEqual(API_KEY_SCOPES)
+    expect(effectiveScopes(['read:exports', 'write:exports', 'write:access'])).toEqual([])
+    expect(hasApiScope(['write:exports'], 'read:exports')).toBe(true)
+    expect(hasApiScope(null, 'read:exports')).toBe(false)
+  })
+})
+
 describe('parseApiKeyScopes', () => {
   it('returns null for a NULL column (legacy full-authority key)', () => {
     expect(parseApiKeyScopes(null)).toBeNull()
@@ -67,8 +87,8 @@ describe('scopeForPermission', () => {
     expect(scopeForPermission(PERMISSIONS.SETTINGS_MANAGE)).toBe('write:settings')
     expect(scopeForPermission(PERMISSIONS.SETTINGS_BRANDING)).toBe('write:settings')
     expect(scopeForPermission(PERMISSIONS.OFFICE_HOURS_MANAGE)).toBe('write:settings')
-    expect(scopeForPermission(PERMISSIONS.AUTH_MANAGE)).toBe('write:feedback')
-    expect(scopeForPermission(PERMISSIONS.SETTINGS_CUSTOM_DOMAIN)).toBe('write:feedback')
+    expect(scopeForPermission(PERMISSIONS.AUTH_MANAGE)).toBe('write:access')
+    expect(scopeForPermission(PERMISSIONS.SETTINGS_CUSTOM_DOMAIN)).toBe('write:settings')
     expect(expandWriteGrants(['write:settings'])).toEqual(['read:settings', 'write:settings'])
   })
   it('maps every catalogue permission to a vocabulary scope', () => {

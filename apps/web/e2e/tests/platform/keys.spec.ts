@@ -419,17 +419,20 @@ test.describe('Workspace keys', () => {
   test(
     "API-K-13 changing a workspace key's role applies on the next request and is recorded",
     { tag: '@core' },
-    async ({ playwright, baseURL, people, marker }) => {
+    async ({ playwright, baseURL, people, marker, newTeammate }) => {
       const key = await ownerKey(playwright, baseURL, people.people.admin.email)
       await expectJson(
         await key.api.post('/api/v1/boards', { data: { name: `Board one ${marker}` } }),
         201
       )
-      const admin = await personApi(playwright, 'admin')
-      const changed = await callServerFn<Wire>(admin, 'setWorkspaceKeyRoleFn', {
-        id: key.id,
-        roleId: await roleIdOf('contributor'),
-      })
+      const limited = await personApi(playwright, 'admin')
+      const update = { id: key.id, roleId: await roleIdOf('contributor') }
+      const denied = await callServerFn(limited, 'setWorkspaceKeyRoleFn', update)
+      expect(expectRefusal(denied, 'GRANT_CEILING').message).toContain('billing.manage')
+      await limited.dispose()
+      const owner = await newTeammate({ roleKey: 'owner', principalRole: 'admin' })
+      const admin = await owner.api(playwright)
+      const changed = await callServerFn<Wire>(admin, 'setWorkspaceKeyRoleFn', update)
       expect(changed.data.ok, changed.raw).toBe(true)
       await expectForbidden(
         await key.api.post('/api/v1/boards', { data: { name: `Board two ${marker}` } }),
@@ -509,8 +512,13 @@ test.describe('Key authority on feedback routes', () => {
   test(
     'API-K-19 demoting the creator narrows their personal key at once',
     { tag: '@nightly' },
-    async ({ playwright, baseURL, people, marker, newTeammate }) => {
-      const owner = await ownerKey(playwright, baseURL, people.people.admin.email)
+    async ({ playwright, baseURL, marker, newTeammate }) => {
+      const teamOwner = await newTeammate({ roleKey: 'owner', principalRole: 'admin' })
+      const owner = await keyApi(playwright, baseURL, {
+        creatorEmail: teamOwner.email,
+        kind: 'personal',
+        scopes: ['write:access', 'write:settings'],
+      })
       const mate = await newTeammate({ roleKey: 'admin' })
       const key = await keyApi(playwright, baseURL, {
         creatorEmail: mate.email,
@@ -548,8 +556,13 @@ test.describe('Key authority on feedback routes', () => {
   test(
     'API-K-21 a workspace key outlives its creator within its role; their personal keys are revoked',
     { tag: '@core' },
-    async ({ playwright, baseURL, people, marker, newTeammate }) => {
-      const owner = await ownerKey(playwright, baseURL, people.people.admin.email)
+    async ({ playwright, baseURL, marker, newTeammate }) => {
+      const teamOwner = await newTeammate({ roleKey: 'owner', principalRole: 'admin' })
+      const owner = await keyApi(playwright, baseURL, {
+        creatorEmail: teamOwner.email,
+        kind: 'personal',
+        scopes: ['write:access', 'write:feedback'],
+      })
       const board = await makeBoard(owner.api, marker)
       const mate = await newTeammate({ roleKey: 'admin' })
       const workspace = await keyApi(playwright, baseURL, {
