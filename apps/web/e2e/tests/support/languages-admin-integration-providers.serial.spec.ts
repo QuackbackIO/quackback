@@ -28,7 +28,7 @@ import { PROVIDER_NAMES, PROVIDER_TERMS } from '../../support/languages-admin-in
 const LOCALES = sampleLocales('de', 'ar')
 
 /**
- * A connected provider's panel is sent to the browser after the rest of the
+ * A provider's panel can be sent to the browser after the rest of the
  * page, as a hidden copy that is then moved into place. On a slow load the
  * browser has already drawn the panel itself by then, so for a moment the
  * text is in the page twice, once hidden. Wait for the one that shows, then
@@ -91,9 +91,9 @@ test.describe("a provider's page in the teammate language", () => {
 
           // A connect that needs typed input sits in the setup card.
           await openAdminIn(page, '/admin/settings/integrations/zapier', locale)
-          await expect(
+          await expectShownOnce(
             page.getByText(w('admin.integrationProviders.zapier.urlLabel'), { exact: true })
-          ).toBeVisible({ timeout: 20_000 })
+          )
           await expectReads(page, locale, allow, 'provider connect form')
           await snap(page, `providers-${locale}-connect-form`)
 
@@ -160,7 +160,9 @@ test.describe("a provider's page in the teammate language", () => {
               name: w('admin.integrationProviders.common.notificationsEnabled'),
             })
             .click()
-          const unreachable = w('admin.shell.errorNotice.unreachable')
+          const unreachable = (await page.evaluate(() => navigator.onLine))
+            ? w('admin.shell.errorNotice.unreachable')
+            : w('admin.shell.errorNotice.offline')
           await expect(
             page.getByText(
               `${/[.!?]$/.test(unreachable) ? unreachable : `${unreachable}.`} ${w(
