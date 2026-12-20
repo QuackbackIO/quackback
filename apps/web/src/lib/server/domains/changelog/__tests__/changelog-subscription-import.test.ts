@@ -16,6 +16,7 @@ import {
   getChangelogSubscriptionStatus,
   importChangelogSubscribersFromEmails,
   unsubscribeChangelog,
+  subscribeSelfServe,
 } from '../changelog-subscription.service'
 
 const fixture = await createDbTestFixture({
@@ -67,6 +68,33 @@ describe.skipIf(!fixture.available)('changelog CSV subscriber import (real DB)',
       source: 'csv_import',
     })
   })
+  it('does not count an active contact as an opt-out or change its subscription', async () => {
+    const account = await seedPerson()
+    const contact = createId('principal')
+    await testDb.insert(principal).values({
+      id: contact,
+      type: 'anonymous',
+      role: 'user',
+      contactEmail: account.email.toUpperCase(),
+      createdAt: new Date(),
+    })
+    await subscribeSelfServe(contact)
+    expect(await importChangelogSubscribersFromEmails([account.email])).toEqual({
+      total: 1,
+      imported: 1,
+      skipped: 0,
+      optedOut: 0,
+    })
+    expect(await getChangelogSubscriptionStatus(account.principalId)).toMatchObject({
+      subscribed: true,
+      source: 'csv_import',
+    })
+    expect(await getChangelogSubscriptionStatus(contact)).toMatchObject({
+      subscribed: true,
+      source: 'self_serve',
+    })
+  })
+
   it('keeps a contact opt-out when the same address later gets an account', async () => {
     const email = 'prior-' + suffix() + '@example.com'
     const contact = createId('principal')

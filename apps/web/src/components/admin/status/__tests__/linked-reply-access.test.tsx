@@ -7,7 +7,7 @@ import { PERMISSIONS as P } from '@/lib/shared/permissions'
 import { StatusIncidentLinkSection } from '@/components/admin/inbox/status-incident-link'
 import { LinkedConversations } from '../incidents/linked-conversations'
 
-const state = vi.hoisted(() => ({ held: new Set<string>(), resolved: false }))
+const state = vi.hoisted(() => ({ held: new Set<string>(), resolved: false, cached: false }))
 vi.mock('@/lib/client/hooks/use-permission', () => ({
   usePermission: (permission: string) => state.held.has(permission),
 }))
@@ -44,7 +44,7 @@ vi.mock('../incidents/linked-labels', () => ({
 }))
 vi.mock('@tanstack/react-query', () => ({
   useQuery: ({ kind, enabled }: { kind?: string; enabled?: boolean }) => {
-    if (!kind || enabled === false) return { data: undefined }
+    if (!kind || (enabled === false && !state.cached)) return { data: undefined }
     const target = {
       id: 'incident',
       end: state.resolved ? 'resolved' : null,
@@ -76,12 +76,30 @@ const show = (view: 'inbox' | 'incident') =>
     </IntlProvider>
   )
 beforeEach(() => {
+  state.cached = false
   state.resolved = false
   state.held = new Set([P.STATUS_PAGE_PUBLISH, P.CONVERSATION_REPLY, P.CONVERSATION_VIEW])
 })
 afterEach(cleanup)
 
 describe('a planned reply applies to every linked conversation', () => {
+  it.each(['incident', 'inbox'] as const)(
+    'hides a cached %s reply after status publishing access is removed',
+    (view) => {
+      state.cached = true
+      state.held.add(P.CONVERSATION_VIEW_ALL)
+      state.held.delete(P.STATUS_PAGE_PUBLISH)
+      const { container } = show(view)
+      expect(container.childElementCount).toBe(0)
+    }
+  )
+  it('requires the base conversation view permission to read a cached link in the inbox', () => {
+    state.cached = true
+    state.held.add(P.CONVERSATION_VIEW_ALL)
+    state.held.delete(P.CONVERSATION_VIEW)
+    const { container } = show('inbox')
+    expect(container.childElementCount).toBe(0)
+  })
   it.each(['incident', 'inbox'] as const)(
     'keeps a limited responder’s own link available but the shared reply read-only in %s',
     (view) => {

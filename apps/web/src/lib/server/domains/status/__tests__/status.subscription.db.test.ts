@@ -108,6 +108,48 @@ describe('admin subscribe paths (Postgres)', () => {
     })
   })
 
+  it('keeps an active contact subscription separate from the matching account', async () => {
+    const contact = createId('principal')
+    const email = 'active-contact@example.test'
+    await testDb.insert(principal).values({
+      id: contact,
+      type: 'anonymous',
+      role: 'user',
+      contactEmail: email,
+      createdAt: new Date(),
+    })
+    await subscribe(contact, 'page', [], 'self_serve')
+    const account = await person(email)
+    expect(await importStatusSubscribersFromEmails([email])).toEqual({
+      total: 1,
+      imported: 1,
+      skipped: 0,
+      optedOut: 0,
+    })
+    expect(await subscription(account)).toMatchObject({ unsubscribedAt: null })
+    expect(await subscription(contact)).toMatchObject({
+      source: 'self_serve',
+      unsubscribedAt: null,
+    })
+  })
+
+  it('keeps a different account’s decision on that account when a secondary contact address matches', async () => {
+    const owner = await person('original@example.test')
+    const email = 'primary@example.test'
+    await testDb.update(principal).set({ contactEmail: email }).where(eq(principal.id, owner))
+    await subscribe(owner, 'page', [], 'self_serve')
+    await unsubscribe(owner)
+    const account = await person(email)
+    expect(await importStatusSubscribersFromEmails([email])).toEqual({
+      total: 1,
+      imported: 1,
+      skipped: 0,
+      optedOut: 0,
+    })
+    expect(await subscription(account)).toMatchObject({ unsubscribedAt: null })
+    expect((await subscription(owner))?.unsubscribedAt).not.toBeNull()
+  })
+
   it('honors a prior contact unsubscribe after an account is created', async () => {
     const contact = createId('principal')
     const email = 'prior-contact@example.test'
