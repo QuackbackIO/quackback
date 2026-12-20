@@ -192,6 +192,26 @@
         "vite": "^8.3.8",
       },
     },
+    "packages/cli": {
+      "name": "@quackback/cli",
+      "version": "0.1.0-preview.23",
+      "bin": {
+        "quackback": "dist/quackback.js",
+      },
+      "devDependencies": {
+        "@types/mdast": "4.0.4",
+        "@types/node": "^26.6.6",
+        "@types/papaparse": "5.5.2",
+        "commander": "14.0.3",
+        "esbuild": "0.25.12",
+        "fast-string-truncated-width": "3.0.3",
+        "ignore": "7.0.18",
+        "mdast-util-from-markdown": "2.1.0",
+        "papaparse": "5.7.1",
+        "parse5": "8.1.1",
+        "yaml": "2.9.1",
+      },
+    },
     "packages/db": {
       "name": "@quackback/db",
       "version": "0.1.0",
@@ -791,6 +811,8 @@
     "@posthog/core": ["@posthog/core@1.69.2", "", { "dependencies": { "@posthog/types": "^1.427.0" } }, "sha512-toMfPKklwLW+a4ZY3/EzM3GNMVXmk2ylGb8NPJXRH4igXMoI8wgNL2jqXOiglWAXqFBLZGYFN1oQx6LVmUTxTg=="],
 
     "@posthog/types": ["@posthog/types@1.427.1", "", {}, "sha512-Kx9hWf6Au64CrBLafscANAeswkRFUMs4zlU9/gwB2Hf/9ggU9YNjbw/MQA5tt7cbzTCkh+4fNIPjQeJz7/j63w=="],
+
+    "@quackback/cli": ["@quackback/cli@workspace:packages/cli"],
 
     "@quackback/db": ["@quackback/db@workspace:packages/db"],
 
@@ -1719,6 +1741,8 @@
     "husky": ["husky@9.1.7", "", { "bin": { "husky": "bin.js" } }, "sha512-5gs5ytaNjBrh5Ow3zrvdUUY+0VxIuWVL4i9irt6friV+BqdCfmV11CQTWMiBYWHbXhco+J1kHfTOUkePhCDvMA=="],
 
     "iconv-lite": ["iconv-lite@0.7.3", "", { "dependencies": { "safer-buffer": ">= 2.1.2 < 3.0.0" } }, "sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ=="],
+
+    "ignore": ["ignore@7.0.18", "", {}, "sha512-bI/oTzsM5+A0ZoAToYlhqkGAsbmxf8P2umUxhZXW12h2OzBYmy5BqRITFzd7FIzbS7fK15X4t6JmyzXgzdel+g=="],
 
     "immediate": ["immediate@3.0.6", "", {}, "sha512-XXOFtyqDjNDAQxVfYxuF7g9Il/IbWmmlQg2MYKOH8ExIT1qg6xc4zyS3HaEEATgs1btfzxq15ciUiY7gjSXRGQ=="],
 

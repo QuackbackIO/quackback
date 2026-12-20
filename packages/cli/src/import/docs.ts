@@ -1,0 +1,567 @@
+import { posix as path } from 'node:path'
+import { fromMarkdown } from 'mdast-util-from-markdown'
+import type { Nodes } from 'mdast'
+import { parse as parseHtml, type DefaultTreeAdapterTypes } from 'parse5'
+import { parseDocument } from 'yaml'
+import { digest } from '../files'
+import { object, type RecordData } from '../result'
+import type { Scan } from './report'
+import { textFile } from './tables'
+import { navigation } from './navigation'
+import { readmeFile } from './readme'
+import { docProject, gitbookSite } from './doc-project'
+
+export const docsPattern = /\.(?:mdx?|markdown|html?)$/i
+const configPattern =
+  /(^|\/)(?:docs\.json|mint\.json|docusaurus\.config\.[cm]?[jt]s|mkdocs\.ya?ml|\.gitbook\.ya?ml|gitbook-docs\.ya?ml|SUMMARY\.md|docs\.yml|_order\.ya?ml)$/i
+const projectConfig = /(^|\/)(?:(?:docs|mint)\.json|docusaurus\.config\.[cm]?[jt]s|docs\.yml)$/i
+const configuration = (name: string) =>
+  configPattern.test(name) && !/(^|\/)\.github\/workflows\//i.test(name)
+const mediaPattern = /\.(?:png|jpe?g|gif|bmp|webp|svg|avif|ico|mp4|wav|webm|mov|mp3|pdf)$/i
+const notionFolder = /^Export-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\//i
+const notionId = / ([\da-f]{32})$/i
+
+export function detectDocs(names: string[]) {
+  if (
+    names.some(
+      (name) =>
+        notionFolder.test(name) &&
+        docsPattern.test(name) &&
+        notionId.test(name.replace(docsPattern, ''))
+    )
+  )
+    return 'notion'
+  const config = names.filter(configuration).map((x) => path.basename(x).toLowerCase())
+  if (config.some((n) => gitbookSite.test(n))) return 'gitbook'
+  if (
+    config.some((x) => x.startsWith('docusaurus.')) ||
+    names.some((n) => n.includes('versioned_docs/'))
+  )
+    return 'docusaurus'
+  if (config.some((x) => ['docs.json', 'mint.json'].includes(x))) return 'mintlify'
+  if (config.some((x) => x.startsWith('mkdocs.'))) return 'mkdocs'
+  if (config.includes('summary.md') || config.some((x) => x.startsWith('.gitbook.')))
+    return 'gitbook'
+  if (config.some((name) => readmeFile.test(name))) return 'readme'
+  if (config.includes('docs.yml')) return 'fern'
+  return names.some((x) => /\.(mdx?|markdown)$/i.test(x)) ? 'markdown' : 'html'
+}
+
+function yaml(text: string): RecordData {
+  if (text.length > 65536) throw Error()
+  const doc = parseDocument(text, { schema: 'core', strict: true, uniqueKeys: true })
+  if (doc.errors.length || doc.warnings.length) throw Error()
+  const v: unknown = doc.toJS({ maxAliasCount: 0 })
+  if (v != null && !object(v)) throw Error()
+  return v ?? {}
+}
+
+interface Reference {
+  url: string
+  image: boolean
+  line: number
+}
+interface Page {
+  name: string
+  text: string
+  title: string
+  slug: string
+  id: string
+  locale?: string
+  article?: Scan['articles'][number]
+  refs: Reference[]
+  anchors: Set<string>
+}
+
+function slugify(text: string) {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+    .replace(/\s/g, '-')
+}
+
+function visibleText(node: Nodes): string {
+  if ('value' in node) return node.value
+  if ('children' in node) return node.children.map(visibleText).join('')
+  return ''
+}
+
+function markdown(scan: Scan, page: Page, framework: string) {
+  const file = page.name
+  let offset = 0
+  if (/^---[ \t]*\r?\n/.test(page.text)) {
+    const match = /^---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m.exec(page.text)
+    if (!match) throw Error()
+    const meta = yaml(match[1]!)
+    offset = match[0].split('\n').length - 1
+    page.text = page.text.slice(match[0].length)
+    for (const field of ['title', 'id', 'slug', 'locale'] as const) {
+      const value = meta[field]
+      if (typeof value === 'string' && value.trim()) page[field] = value.trim()
+    }
+    if (
+      meta.draft ||
+      meta.hidden ||
+      meta.unlisted ||
+      meta.private ||
+      (meta.privacy !== undefined && (!object(meta.privacy) || meta.privacy.view !== 'public')) ||
+      meta.published === false ||
+      meta.access ||
+      meta.visibility ||
+      meta.groups
+    ) {
+      scan.count('restrictedPages')
+      scan.issue(
+        'warning',
+        'restricted_page',
+        'Preserve source visibility and keep this page in draft.',
+        { file },
+        file
+      )
+    }
+  }
+  const root = fromMarkdown(page.text)
+  const stack: Nodes[] = [root]
+  const definitions = new Map<string, string>()
+  for (const n of root.children) if (n.type === 'definition') definitions.set(n.identifier, n.url)
+  const codeLines = new Set<number>()
+  const normalized: string[] = []
+  let cursor = 0
+  let firstHeading = ''
+  const visited = new Set<string>()
+  const nextSuffix = new Map<string, number>()
+  while (stack.length) {
+    const node = stack.pop()!
+    const line = (node.position?.start.line ?? 1) + offset
+    if (node.type === 'link' || node.type === 'image') {
+      page.refs.push({ url: node.url, image: node.type === 'image', line })
+    } else if (node.type === 'linkReference' || node.type === 'imageReference') {
+      const url = definitions.get(node.identifier)
+      if (url) page.refs.push({ url, image: node.type === 'imageReference', line })
+    } else if (node.type === 'heading') {
+      // The help center supports H1–H3. Change only a real Markdown
+      // heading marker. Slicing by the parser's positions keeps code, escapes,
+      // indentation, front matter line numbers and CRLF input intact.
+      if (node.depth > 3) {
+        const start = node.position?.start.offset
+        if (
+          start === undefined ||
+          page.text.slice(start, start + node.depth) !== '#'.repeat(node.depth)
+        )
+          throw Error()
+        if (!normalized.length)
+          scan.issue(
+            'warning',
+            'heading_depth',
+            'Headings deeper than level three will become level three. Review the article outline.',
+            { file, line },
+            file
+          )
+        scan.count('loweredHeadings')
+        normalized.push(page.text.slice(cursor, start), '###')
+        cursor = start + node.depth
+      }
+      const name = visibleText(node)
+      if (!firstHeading && node.depth === 1) firstHeading = name
+      const explicit = /\{#([^}]+)\}\s*$/.exec(name)
+      const base = explicit?.[1] ?? slugify(name)
+      let value = base,
+        index = nextSuffix.get(base) ?? 1
+      while (page.anchors.has(value)) value = base + '-' + index++
+      nextSuffix.set(base, index)
+      page.anchors.add(value)
+    } else if (node.type === 'code') {
+      scan.count('codeBlocks')
+      for (let n = line; n <= (node.position?.end.line ?? line) + offset; n++) codeLines.add(n)
+    } else if (node.type === 'html') {
+      scan.count('htmlBlocks')
+      for (const attr of node.value.matchAll(/\b(?:id|name)=["']([^"']+)["']/gi))
+        page.anchors.add(attr[1]!)
+      for (const attr of node.value.matchAll(/\b(href|src)=["']([^"']+)["']/gi))
+        page.refs.push({ url: attr[2]!, image: attr[1]!.toLowerCase() === 'src', line })
+    }
+    if (page.refs.length > 2000) throw Error()
+    if ('children' in node)
+      for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]!)
+  }
+  if (normalized.length) page.text = normalized.join('') + page.text.slice(cursor)
+  page.title ||= firstHeading
+  let i = offset
+  for (const content of page.text.split('\n')) {
+    i++
+    if (codeLines.has(i)) continue
+    // Keep single-line syntax checks linear, even for very long code fences.
+    const value = content
+      .split(/`+/)
+      .filter((_, index) => index % 2 === 0)
+      .join('')
+    if (/^\s*:::\w/.test(value)) scan.count('admonitions')
+    if (value.includes('|') && value.includes('---') && /^[ \t:|-]+$/.test(value))
+      scan.count('tables')
+    const component = /<([A-Z][\w.]*)\b/.exec(value)?.[1]
+    if (component && !visited.has(component)) {
+      visited.add(component)
+      scan.count('components')
+      const interactive = /^(?:Playground|Sandbox|Interactive|Live|Demo|Embed)/.test(component)
+      scan.issue(
+        interactive ? 'error' : 'warning',
+        'unsupported_component',
+        interactive
+          ? 'Replace the interactive component with a static alternative.'
+          : 'Review this MDX component before converting the page.',
+        { file, line: i },
+        file
+      )
+    }
+    if (
+      /^\s*(?:import|export)\s+(?:['"{}*]|[\w$])|<\s*(?:script|iframe|object|embed)\b/i.test(
+        value
+      ) ||
+      (framework === 'gitbook' && value.includes('{%')) ||
+      (/\{[^{}]*\}/.test(value) && /\.mdx$/i.test(file))
+    ) {
+      if (!visited.has('#dynamic')) {
+        visited.add('#dynamic')
+        scan.issue(
+          'warning',
+          'dynamic_content',
+          'Code, templates and MDX expressions are never evaluated. Supply a static rendering.',
+          { file, line: i },
+          file
+        )
+      }
+    }
+  }
+}
+function html(scan: Scan, page: Page) {
+  type Node = DefaultTreeAdapterTypes.Node
+  const doc = parseHtml(page.text, { sourceCodeLocationInfo: true })
+  const nodes: { node: Node; heading: boolean }[] = [{ node: doc, heading: false }]
+  let hasHeading = false
+  const values: string[] = []
+  while (nodes.length) {
+    const { node, heading } = nodes.pop()!
+    if ('value' in node) {
+      if (heading) values.push(node.value)
+      continue
+    }
+    let inTitle = heading
+    if ('tagName' in node) {
+      if (['style', 'script', 'template'].includes(node.tagName)) continue
+      if (node.tagName === 'h1' && !hasHeading) {
+        inTitle = true
+        hasHeading = true
+      }
+      for (const { name, value } of node.attrs) {
+        if (name === 'id') page.anchors.add(value)
+        if ((name === 'href' && node.tagName === 'a') || (name === 'src' && node.tagName === 'img'))
+          page.refs.push({
+            url: value,
+            image: name === 'src',
+            line: node.sourceCodeLocation?.startLine ?? 1,
+          })
+      }
+    }
+    if ('childNodes' in node)
+      for (let i = node.childNodes.length - 1; i >= 0; i--)
+        nodes.push({ node: node.childNodes[i]!, heading: inTitle })
+  }
+  page.title = values.join('').trim()
+  scan.issue(
+    'warning',
+    'html_conversion',
+    'Inspect the article body and navigation before converting HTML to Markdown.',
+    { file: page.name },
+    page.name
+  )
+}
+
+function rootFor(name: string, root: string) {
+  const clean = name.replace(/^\/+|\/+$/g, '')
+  return path.normalize(path.join(root, clean)).replace(/\/$/, '')
+}
+
+function checkRef(
+  scan: Scan,
+  page: Page,
+  ref: Reference,
+  pages: Map<string, Page>,
+  routes: Map<string, Page | null>,
+  root: string
+) {
+  const loc = { file: page.name, line: ref.line }
+  const link = ref.url.trim()
+  if (!link || link.length > 2048) {
+    scan.issue(
+      'error',
+      'invalid_url',
+      'Use a nonempty link of up to 2,048 characters.',
+      loc,
+      page.name
+    )
+    return
+  }
+  if (/^(?:https?:)?\/\//i.test(link) || /^(?:mailto|tel):/i.test(link)) {
+    scan.count(ref.image ? 'remoteAssets' : 'externalLinks')
+    if (ref.image)
+      scan.issue(
+        'warning',
+        'remote_asset',
+        'Remote assets were not fetched. Check access and copy the original.',
+        loc,
+        page.name
+      )
+    return
+  }
+  if (/^[a-z][a-z\d+.-]*:/i.test(link)) {
+    scan.issue(
+      'error',
+      'unsupported_url',
+      'Remove an unsafe or unsupported link protocol.',
+      loc,
+      page.name
+    )
+    return
+  }
+  scan.count(ref.image ? 'imageReferences' : 'internalLinks')
+  let target = '',
+    fragment = ''
+  try {
+    const [before, after] = link.split('#')
+    target = decodeURIComponent(before?.split('?')[0] ?? '')
+    fragment = decodeURIComponent(after ?? '')
+  } catch {
+    scan.issue('error', 'invalid_url', 'Invalid encoded link.', loc, page.name)
+    return
+  }
+  const file = target
+    ? rootFor(target, target.startsWith('/') ? root : path.dirname(page.name))
+    : page.name
+  if (file === '..' || file.startsWith('../') || target.includes('\\')) {
+    scan.issue('error', 'outside_source', 'The link leaves the selected directory.', loc, page.name)
+    return
+  }
+  const dest = pages.get(file) ?? routes.get(file)
+  if (dest === null) {
+    scan.issue('warning', 'ambiguous_link', 'Several pages share this route.', loc, page.name)
+    return
+  }
+  if (!ref.image && dest?.article && target && !target.includes('?') && !link.includes('?')) {
+    page.article?.links.push({ url: link, target: dest.article.source_id })
+  } else if (!ref.image && target) scan.count('unmappedLinks')
+  if (
+    !dest &&
+    !scan.input.files.has(file) &&
+    !scan.input.files.has(rootFor(target, path.join(root, 'static'))) &&
+    !scan.input.files.has(rootFor(target, path.join(root, 'public')))
+  ) {
+    scan.issue(
+      'error',
+      ref.image ? 'missing_image' : 'broken_link',
+      ref.image
+        ? 'The referenced image is absent.'
+        : 'A linked page or file could not be resolved locally.',
+      loc,
+      page.name
+    )
+  } else if (fragment && dest && !dest.anchors.has(fragment))
+    scan.issue(
+      'warning',
+      'missing_anchor',
+      'The target heading was not found. Review generated anchors.',
+      loc,
+      page.name
+    )
+}
+
+export function documents(scan: Scan) {
+  scan.unit = 'articles'
+  const names = [...scan.input.files.keys()]
+  const detected = detectDocs(names)
+  if (scan.type === 'markdown' && detected !== 'markdown') scan.coverage.framework = detected
+  const framework = detected === 'markdown' ? scan.type : detected
+  const configs = names.filter(configuration)
+  const markers = configs.filter((name) => projectConfig.test(name))
+  if (
+    markers.length > 1 ||
+    (markers.length && !['docusaurus', 'mintlify', 'fern'].includes(framework))
+  ) {
+    scan.issue(
+      'incomplete',
+      'ambiguous_documentation_project',
+      'Several documentation configurations were found. Select one project directory at a time.'
+    )
+    return
+  }
+  const configFile =
+    markers[0] ?? configs.sort((a, b) => a.split('/').length - b.split('/').length)[0]
+  const project = docProject(scan, framework, configs)
+  if (project === null) return
+  let root = project?.projectRoot ?? path.dirname(configFile ?? '.')
+  if (framework === 'readme') {
+    // A partial export may have order files only in sibling categories.
+    // Use their common parent for source IDs instead of whichever came first.
+    for (const name of names) {
+      if (!readmeFile.test(name)) continue
+      while (root !== '.' && !name.startsWith(root + '/')) root = path.dirname(root)
+    }
+  }
+  const prefix = root === '.' ? '' : root + '/'
+  const contentRoot = project?.contentRoot ?? root
+  const contentPrefix = contentRoot === '.' ? '' : contentRoot + '/'
+
+  if (project && contentPrefix && !names.some((name) => name.startsWith(contentPrefix))) {
+    scan.issue(
+      'incomplete',
+      'missing_documentation_root',
+      'The configured content directory is empty or absent. Check its path relative to the project file.'
+    )
+    return
+  }
+  const pages = new Map<string, Page>(),
+    routes = new Map<string, Page | null>()
+  const folders = new Set<string>(),
+    locales = new Set<string>(),
+    versions = new Set<string>()
+  const route = (key: string, p: Page) => {
+    if (!key) return
+    if (routes.has(key) && routes.get(key) !== p) routes.set(key, null)
+    else routes.set(key, p)
+  }
+  const hasDocsRoot = names.some((n) => n.startsWith(prefix + 'docs/'))
+  for (const name of names) {
+    if (name === project?.summary) continue
+    if (!name.startsWith(contentPrefix) || project?.excluded?.(name)) {
+      if (docsPattern.test(name)) scan.count('excludedPages')
+      continue
+    }
+    if (mediaPattern.test(name)) {
+      scan.count(/\.(?:mp4|wav|webm|mov|mp3|pdf)$/i.test(name) ? 'otherMedia' : 'images')
+      continue
+    }
+    if (!docsPattern.test(name)) continue
+    if (
+      framework === 'notion' &&
+      notionFolder.test(name) &&
+      name.replace(notionFolder, '') === 'index.html'
+    ) {
+      // The Notion root index is the generated navigation for the export.
+      scan.count('indexPages')
+      continue
+    }
+    if (
+      (framework === 'gitbook' && /(^|\/)\.gitbook\/includes\//i.test(name)) ||
+      (framework === 'fern' && name.startsWith(prefix + 'snippets/')) ||
+      (framework === 'mintlify' && /(^|\/)snippets\//i.test(name))
+    ) {
+      scan.count('snippets')
+      continue
+    }
+    if (
+      framework === 'docusaurus' &&
+      hasDocsRoot &&
+      !/^(?:docs|versioned_docs|i18n)\//.test(name.slice(prefix.length))
+    ) {
+      scan.count('excludedPages')
+      continue
+    }
+    scan.item(name)
+    const page: Page = {
+      name,
+      text: textFile(scan.input, name),
+      title: '',
+      id: '',
+      slug: '',
+      refs: [],
+      anchors: new Set(),
+    }
+    if (page.text.length > 265536) {
+      scan.issue(
+        'error',
+        'article_limit',
+        'Article source exceeds the page and front matter limits.',
+        { file: name },
+        name
+      )
+      continue
+    }
+    try {
+      if (/\.html?$/i.test(name)) html(scan, page)
+      else markdown(scan, page, framework)
+    } catch {
+      scan.issue(
+        'error',
+        'invalid_document',
+        'The page or its front matter could not be parsed safely.',
+        { file: name },
+        name
+      )
+      continue
+    }
+    const stem = name.replace(docsPattern, '')
+    page.title ||= path.basename(stem).replace(/[-_]+/g, ' ')
+    const folder = path.dirname(stem)
+    if (folder !== '.') folders.add(folder)
+    const version = /(?:^|\/)version-([^/]+)\//.exec(name)?.[1]
+    const locale = page.locale ?? /(?:^|\/)i18n\/([^/]+)\//.exec(name)?.[1]
+    if (version) versions.add(version)
+    if (locale) locales.add(locale)
+    if (!page.text.trim())
+      scan.issue('error', 'empty_article', 'Supply article content.', { file: name }, name)
+    if (page.text.length > 200000 || page.title.length > 200)
+      scan.issue(
+        'error',
+        'article_limit',
+        'Maximum title length is 200 and article length is 200,000 characters.',
+        { file: name },
+        name
+      )
+    if (folder.split('/').length > 3)
+      scan.issue(
+        'warning',
+        'deep_category',
+        'Map this folder to at most three category levels.',
+        { file: name },
+        name
+      )
+    pages.set(name, page)
+    route(stem, page)
+    if (framework === 'docusaurus' && page.id) route(path.join(root, 'docs', page.id), page)
+    if (
+      path.basename(stem) === 'index' ||
+      (framework === 'gitbook' && path.basename(stem).toLowerCase() === 'readme')
+    )
+      route(folder, page)
+    if (page.slug) route(rootFor(page.slug, contentRoot), page)
+    if (name === project?.landing) route(contentRoot, page)
+    // Export roots and page names can change on every download. The
+    // 32-character page ID stays the same, including when a page moves.
+    const stable = framework === 'notion' ? notionId.exec(stem)?.[1]?.toLowerCase() : undefined
+    const key = stable
+      ? JSON.stringify(['notion', stable])
+      : page.id
+        ? JSON.stringify([version, locale, page.id])
+        : stem.slice(stem.startsWith(prefix) ? prefix.length : 0)
+    page.article = {
+      source_id: digest(key),
+      title: page.title,
+      content: page.text,
+      path: name,
+      links: [],
+      locale,
+    }
+    scan.articles.push(page.article)
+  }
+  scan.count('articles', scan.readiness.ready + scan.readiness.review + scan.readiness.blocked)
+  scan.count('categories', folders.size)
+  scan.count('explicitLocales', locales.size)
+  scan.count('versionFolders', versions.size)
+  if (!pages.size) scan.issue('error', 'no_articles', 'No readable articles were supplied.')
+  if (new Set(scan.articles.map((a) => a.source_id)).size !== scan.articles.length)
+    scan.issue('error', 'duplicate_article_id', 'Several articles share the same source identity.')
+  for (const page of pages.values())
+    for (const ref of page.refs) checkRef(scan, page, ref, pages, routes, contentRoot)
+  scan.coverage.links = 'local references only'
+  navigation(scan, framework, (key) => (pages.get(key) ?? routes.get(key))?.name, project, prefix)
+}
