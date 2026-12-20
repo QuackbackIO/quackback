@@ -527,6 +527,22 @@ describe('bulkUpdateConversationsFn — macro reply', () => {
     expect(res.succeeded).toEqual(['conversation_c1'])
   })
 
+  it('reports a sent reply with unconfirmed macro actions separately and continues the batch', async () => {
+    hoisted.applyMacroActions.mockResolvedValueOnce([])
+    const result = await call({
+      conversationIds: ['conversation_c1', 'conversation_c2'],
+      action: { type: 'macro', macroId: 'macro_1' },
+    })
+    expect(result).toEqual({
+      succeeded: ['conversation_c2'],
+      failed: [
+        { id: 'conversation_c1', reason: 'Reply sent, some macro actions were not confirmed' },
+      ],
+    })
+    expect(hoisted.sendAgentMessage).toHaveBeenCalledTimes(2)
+    expect(hoisted.applyMacroActions).toHaveBeenCalledTimes(2)
+  })
+
   it('isolates a send failure to its own item and replies to the rest', async () => {
     hoisted.sendAgentMessage.mockImplementation(async (id: string) => {
       if (id === 'conversation_c2') throw new Error('conversation is closed')
