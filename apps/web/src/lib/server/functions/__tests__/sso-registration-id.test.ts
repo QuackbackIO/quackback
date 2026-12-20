@@ -5,7 +5,7 @@
  * `isAuthMethodAllowed` and bypass a disabled built-in method (Codex P2).
  */
 import { describe, it, expect } from 'vitest'
-import { isAllowedRegistrationId } from '../sso'
+import { isAllowedRegistrationId } from '@/lib/shared/schemas/identity-provider'
 
 describe('isAllowedRegistrationId', () => {
   it('allows the generated oidc_ namespace', () => {
