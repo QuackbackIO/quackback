@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Pieteikums nav atrasts",
   "admin.shell.errorNotice.code.messageNotFound": "Ziņa nav atrasta",
   "admin.shell.errorNotice.code.macroNotFound": "Makross nav atrasts",
-  "admin.shell.errorNotice.code.invalidAssignee": "Var piešķirt tikai komandas dalībniekam",
+  "admin.shell.errorNotice.code.invalidAssignee": "Izvēlieties aktīvu komandas dalībnieku, kurš var skatīt viņam piešķirtās sarunas vai pieteikumus",
   "admin.shell.errorNotice.code.invalidWatcher": "Kā vērotājus var pievienot tikai komandas dalībniekus",
   "admin.shell.errorNotice.code.linkFailed": "Neizdevās sasaistīt problēmu. Lūdzu, mēģiniet vēlreiz.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Atbildē visiem nevar iekļaut pielikumus",

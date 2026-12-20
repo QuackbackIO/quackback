@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Το αίτημα δεν βρέθηκε",
   "admin.shell.errorNotice.code.messageNotFound": "Το μήνυμα δεν βρέθηκε",
   "admin.shell.errorNotice.code.macroNotFound": "Η μακροεντολή δεν βρέθηκε",
-  "admin.shell.errorNotice.code.invalidAssignee": "Η ανάθεση επιτρέπεται μόνο σε μέλος της ομάδας",
+  "admin.shell.errorNotice.code.invalidAssignee": "Επιλέξτε ένα ενεργό μέλος της ομάδας που μπορεί να δει τις συνομιλίες ή τα αιτήματα που του έχουν ανατεθεί",
   "admin.shell.errorNotice.code.invalidWatcher": "Μόνο μέλη της ομάδας μπορούν να προστεθούν ως παρατηρητές",
   "admin.shell.errorNotice.code.linkFailed": "Δεν ήταν δυνατή η σύνδεση του ζητήματος. Δοκιμάστε ξανά.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Η απάντηση σε όλους δεν μπορεί να περιέχει συνημμένα",

@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Ärendet hittades inte",
   "admin.shell.errorNotice.code.messageNotFound": "Meddelandet hittades inte",
   "admin.shell.errorNotice.code.macroNotFound": "Makrot hittades inte",
-  "admin.shell.errorNotice.code.invalidAssignee": "Det går bara att tilldela till en teammedlem",
+  "admin.shell.errorNotice.code.invalidAssignee": "Välj en aktiv teammedlem som kan se tilldelade konversationer eller ärenden",
   "admin.shell.errorNotice.code.invalidWatcher": "Det går bara att lägga till teammedlemmar som bevakare",
   "admin.shell.errorNotice.code.linkFailed": "Det gick inte att koppla issuen. Försök igen.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Svara alla kan inte innehålla bilagor",

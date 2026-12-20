@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Sagen blev ikke fundet",
   "admin.shell.errorNotice.code.messageNotFound": "Beskeden blev ikke fundet",
   "admin.shell.errorNotice.code.macroNotFound": "Makroen blev ikke fundet",
-  "admin.shell.errorNotice.code.invalidAssignee": "Kan kun tildeles et teammedlem",
+  "admin.shell.errorNotice.code.invalidAssignee": "Vælg et aktivt teammedlem, der kan se tildelte samtaler eller sager",
   "admin.shell.errorNotice.code.invalidWatcher": "Kun teammedlemmer kan tilføjes som følgere",
   "admin.shell.errorNotice.code.linkFailed": "Issuet kunne ikke tilknyttes. Prøv igen.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Svar til alle kan ikke indeholde vedhæftede filer",

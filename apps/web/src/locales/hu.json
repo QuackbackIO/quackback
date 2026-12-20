@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "A jegy nem található",
   "admin.shell.errorNotice.code.messageNotFound": "Az üzenet nem található",
   "admin.shell.errorNotice.code.macroNotFound": "A makró nem található",
-  "admin.shell.errorNotice.code.invalidAssignee": "Csak csapattaghoz lehet hozzárendelni",
+  "admin.shell.errorNotice.code.invalidAssignee": "Válassz olyan aktív csapattagot, aki láthatja a hozzá rendelt beszélgetéseket vagy jegyeket",
   "admin.shell.errorNotice.code.invalidWatcher": "Követőként csak csapattagok adhatók hozzá",
   "admin.shell.errorNotice.code.linkFailed": "Nem sikerült összekapcsolni a feladatot. Próbáld újra.",
   "admin.shell.errorNotice.code.replyAllAttachments": "A válasz mindenkinek nem tartalmazhat mellékletet",

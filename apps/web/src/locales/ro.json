@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Tichetul nu a fost găsit",
   "admin.shell.errorNotice.code.messageNotFound": "Mesajul nu a fost găsit",
   "admin.shell.errorNotice.code.macroNotFound": "Macrocomanda nu a fost găsită",
-  "admin.shell.errorNotice.code.invalidAssignee": "Atribuirea se poate face doar unui membru al echipei",
+  "admin.shell.errorNotice.code.invalidAssignee": "Alege un membru activ al echipei care poate vedea conversațiile sau tichetele care îi sunt atribuite",
   "admin.shell.errorNotice.code.invalidWatcher": "Doar membrii echipei pot fi adăugați ca urmăritori",
   "admin.shell.errorNotice.code.linkFailed": "Nu s-a putut asocia problema. Încercați din nou.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Răspunsul către toți nu poate include atașamente",

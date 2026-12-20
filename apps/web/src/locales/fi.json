@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Tikettiä ei löytynyt",
   "admin.shell.errorNotice.code.messageNotFound": "Viestiä ei löytynyt",
   "admin.shell.errorNotice.code.macroNotFound": "Makroa ei löytynyt",
-  "admin.shell.errorNotice.code.invalidAssignee": "Käsittelijäksi voi määrittää vain tiimin jäsenen",
+  "admin.shell.errorNotice.code.invalidAssignee": "Valitse aktiivinen tiimin jäsen, joka näkee hänelle osoitetut keskustelut tai tukipyynnöt",
   "admin.shell.errorNotice.code.invalidWatcher": "Seuraajiksi voi lisätä vain tiimin jäseniä",
   "admin.shell.errorNotice.code.linkFailed": "Tehtävää ei voitu linkittää. Yritä uudelleen.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Vastaa kaikille -viestissä ei voi olla liitteitä",

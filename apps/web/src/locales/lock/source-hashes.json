@@ -3819,7 +3819,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "795b9ff3",
   "admin.shell.errorNotice.code.messageNotFound": "ab21a312",
   "admin.shell.errorNotice.code.macroNotFound": "a4293976",
-  "admin.shell.errorNotice.code.invalidAssignee": "8ae8bfc1",
+  "admin.shell.errorNotice.code.invalidAssignee": "310befe9",
   "admin.shell.errorNotice.code.invalidWatcher": "e10b7528",
   "admin.shell.errorNotice.code.linkFailed": "e90f14e5",
   "admin.shell.errorNotice.code.replyAllAttachments": "015d3eee",

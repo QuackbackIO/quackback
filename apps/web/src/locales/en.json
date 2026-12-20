@@ -3819,7 +3819,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Ticket not found",
   "admin.shell.errorNotice.code.messageNotFound": "Message not found",
   "admin.shell.errorNotice.code.macroNotFound": "Macro not found",
-  "admin.shell.errorNotice.code.invalidAssignee": "Can only assign to a team member",
+  "admin.shell.errorNotice.code.invalidAssignee": "Choose an active teammate who can view assigned conversations or tickets",
   "admin.shell.errorNotice.code.invalidWatcher": "Can only add team members as watchers",
   "admin.shell.errorNotice.code.linkFailed": "Could not link the issue. Please try again.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Reply all cannot include attachments",

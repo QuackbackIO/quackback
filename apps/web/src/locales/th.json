@@ -3779,7 +3779,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "ไม่พบคำร้อง",
   "admin.shell.errorNotice.code.messageNotFound": "ไม่พบข้อความ",
   "admin.shell.errorNotice.code.macroNotFound": "ไม่พบมาโคร",
-  "admin.shell.errorNotice.code.invalidAssignee": "มอบหมายได้เฉพาะสมาชิกในทีม",
+  "admin.shell.errorNotice.code.invalidAssignee": "เลือกสมาชิกทีมที่ใช้งานอยู่และดูการสนทนาหรือทิกเก็ตที่ได้รับมอบหมายได้",
   "admin.shell.errorNotice.code.invalidWatcher": "เพิ่มผู้ติดตามได้เฉพาะสมาชิกในทีม",
   "admin.shell.errorNotice.code.linkFailed": "ลิงก์งานไม่ได้ โปรดลองอีกครั้ง",
   "admin.shell.errorNotice.code.replyAllAttachments": "การตอบกลับทุกคนแนบไฟล์ไม่ได้",

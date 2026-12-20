@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "टिकट नहीं मिला",
   "admin.shell.errorNotice.code.messageNotFound": "मैसेज नहीं मिला",
   "admin.shell.errorNotice.code.macroNotFound": "मैक्रो नहीं मिला",
-  "admin.shell.errorNotice.code.invalidAssignee": "सिर्फ़ टीम सदस्य को ही असाइन किया जा सकता है",
+  "admin.shell.errorNotice.code.invalidAssignee": "टीम का ऐसा सक्रिय सदस्य चुनें जो उसे असाइन की गई बातचीत या टिकट देख सके",
   "admin.shell.errorNotice.code.invalidWatcher": "सिर्फ़ टीम सदस्यों को ही वॉचर के रूप में जोड़ा जा सकता है",
   "admin.shell.errorNotice.code.linkFailed": "इश्यू लिंक नहीं हो सका। कृपया फिर से कोशिश करें।",
   "admin.shell.errorNotice.code.replyAllAttachments": "सभी को जवाब में अटैचमेंट शामिल नहीं किए जा सकते",

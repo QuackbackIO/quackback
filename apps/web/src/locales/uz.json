@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Murojaat topilmadi",
   "admin.shell.errorNotice.code.messageNotFound": "Xabar topilmadi",
   "admin.shell.errorNotice.code.macroNotFound": "Makros topilmadi",
-  "admin.shell.errorNotice.code.invalidAssignee": "Faqat jamoa aʼzosiga tayinlash mumkin",
+  "admin.shell.errorNotice.code.invalidAssignee": "O‘ziga biriktirilgan suhbatlar yoki murojaatlarni ko‘ra oladigan faol jamoa a’zosini tanlang",
   "admin.shell.errorNotice.code.invalidWatcher": "Kuzatuvchi sifatida faqat jamoa aʼzolarini qoʻshish mumkin",
   "admin.shell.errorNotice.code.linkFailed": "Vazifani bogʻlab boʻlmadi. Iltimos, qayta urinib koʻring.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Hammaga javob berishda fayl biriktirib boʻlmaydi",

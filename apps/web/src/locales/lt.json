@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Užklausa nerasta",
   "admin.shell.errorNotice.code.messageNotFound": "Žinutė nerasta",
   "admin.shell.errorNotice.code.macroNotFound": "Makrokomanda nerasta",
-  "admin.shell.errorNotice.code.invalidAssignee": "Priskirti galima tik komandos nariui",
+  "admin.shell.errorNotice.code.invalidAssignee": "Pasirinkite aktyvų komandos narį, kuris gali matyti jam priskirtus pokalbius arba užklausas",
   "admin.shell.errorNotice.code.invalidWatcher": "Stebėtojais galima pridėti tik komandos narius",
   "admin.shell.errorNotice.code.linkFailed": "Nepavyko susieti užduoties. Bandykite dar kartą.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Atsakant visiems negalima pridėti priedų",

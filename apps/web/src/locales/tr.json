@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Talep bulunamadı",
   "admin.shell.errorNotice.code.messageNotFound": "Mesaj bulunamadı",
   "admin.shell.errorNotice.code.macroNotFound": "Makro bulunamadı",
-  "admin.shell.errorNotice.code.invalidAssignee": "Yalnızca bir ekip üyesine atanabilir",
+  "admin.shell.errorNotice.code.invalidAssignee": "Kendisine atanan konuşmaları veya destek taleplerini görebilen etkin bir ekip üyesi seçin",
   "admin.shell.errorNotice.code.invalidWatcher": "İzleyen olarak yalnızca ekip üyeleri eklenebilir",
   "admin.shell.errorNotice.code.linkFailed": "Kayıt bağlanamadı. Lütfen tekrar deneyin.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Tümünü yanıtla ek içeremez",

@@ -140,7 +140,7 @@ registerPath('/tickets', {
         },
       },
       400: {
-        description: 'Validation error, or the assignee is not a teammate',
+        description: 'Validation error, or the assignee cannot receive this assignment',
         content: { 'application/json': { schema: AssignValidationErrorSchema } },
       },
       401: {
@@ -232,7 +232,7 @@ registerPath('/tickets/{ticketId}/assign', {
     tags: ['Tickets'],
     summary: 'Assign a ticket',
     description:
-      'Assign a ticket to a teammate and/or a team. Pass null to clear a side. An assignee who is not a teammate is refused with 400 INVALID_ASSIGNEE.',
+      'Assign a ticket to a teammate and/or a team. Pass null to clear a side. Choose an active teammate who can view assigned tickets. Other assignees are refused with 400 INVALID_ASSIGNEE.',
     parameters: [ticketIdParam],
     requestBody: {
       required: true,
@@ -247,7 +247,7 @@ registerPath('/tickets/{ticketId}/assign', {
       },
       ...writeErrorResponses,
       400: {
-        description: 'Validation error, or the assignee is not a teammate',
+        description: 'Validation error, or the assignee cannot receive this assignment',
         content: { 'application/json': { schema: AssignValidationErrorSchema } },
       },
     },

@@ -3779,7 +3779,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Тикет не найден",
   "admin.shell.errorNotice.code.messageNotFound": "Сообщение не найдено",
   "admin.shell.errorNotice.code.macroNotFound": "Макрос не найден",
-  "admin.shell.errorNotice.code.invalidAssignee": "Назначать можно только участникам команды",
+  "admin.shell.errorNotice.code.invalidAssignee": "Выберите активного участника команды, который может просматривать назначенные ему диалоги или заявки",
   "admin.shell.errorNotice.code.invalidWatcher": "Наблюдателями могут быть только участники команды",
   "admin.shell.errorNotice.code.linkFailed": "Не удалось связать задачу. Попробуйте ещё раз.",
   "admin.shell.errorNotice.code.replyAllAttachments": "«Ответить всем» не может содержать вложения",

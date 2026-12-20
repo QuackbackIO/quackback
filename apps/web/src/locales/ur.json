@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "ٹکٹ نہیں ملا",
   "admin.shell.errorNotice.code.messageNotFound": "پیغام نہیں ملا",
   "admin.shell.errorNotice.code.macroNotFound": "میکرو نہیں ملا",
-  "admin.shell.errorNotice.code.invalidAssignee": "صرف ٹیم کے رکن کو تفویض کیا جا سکتا ہے",
+  "admin.shell.errorNotice.code.invalidAssignee": "ٹیم کا ایسا فعال رکن منتخب کریں جو اسے تفویض کی گئی گفتگو یا ٹکٹ دیکھ سکے",
   "admin.shell.errorNotice.code.invalidWatcher": "صرف ٹیم کے اراکین کو نگران کے طور پر شامل کیا جا سکتا ہے",
   "admin.shell.errorNotice.code.linkFailed": "ایشو لنک نہیں ہو سکا۔ براہِ کرم دوبارہ کوشش کریں۔",
   "admin.shell.errorNotice.code.replyAllAttachments": "سب کو جواب میں منسلکات شامل نہیں ہو سکتے",

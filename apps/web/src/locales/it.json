@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Ticket non trovato",
   "admin.shell.errorNotice.code.messageNotFound": "Messaggio non trovato",
   "admin.shell.errorNotice.code.macroNotFound": "Macro non trovata",
-  "admin.shell.errorNotice.code.invalidAssignee": "Puoi assegnare solo a un membro del team",
+  "admin.shell.errorNotice.code.invalidAssignee": "Scegli un membro attivo del team che possa vedere le conversazioni o i ticket che gli vengono assegnati",
   "admin.shell.errorNotice.code.invalidWatcher": "Puoi aggiungere come osservatori solo membri del team",
   "admin.shell.errorNotice.code.linkFailed": "Impossibile collegare la issue. Riprova.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Rispondi a tutti non può includere allegati",

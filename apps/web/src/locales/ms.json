@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "Tiket tidak ditemui",
   "admin.shell.errorNotice.code.messageNotFound": "Mesej tidak ditemui",
   "admin.shell.errorNotice.code.macroNotFound": "Makro tidak ditemui",
-  "admin.shell.errorNotice.code.invalidAssignee": "Hanya boleh ditugaskan kepada ahli pasukan",
+  "admin.shell.errorNotice.code.invalidAssignee": "Pilih ahli pasukan aktif yang boleh melihat perbualan atau tiket yang diberikan kepadanya",
   "admin.shell.errorNotice.code.invalidWatcher": "Hanya ahli pasukan boleh ditambah sebagai pemerhati",
   "admin.shell.errorNotice.code.linkFailed": "Tidak dapat memautkan isu. Sila cuba lagi.",
   "admin.shell.errorNotice.code.replyAllAttachments": "Balas semua tidak boleh menyertakan lampiran",

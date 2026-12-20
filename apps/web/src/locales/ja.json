@@ -3722,7 +3722,7 @@
   "admin.shell.errorNotice.code.ticketNotFound": "チケットが見つかりません",
   "admin.shell.errorNotice.code.messageNotFound": "メッセージが見つかりません",
   "admin.shell.errorNotice.code.macroNotFound": "マクロが見つかりません",
-  "admin.shell.errorNotice.code.invalidAssignee": "チームメンバーにのみ割り当てられます",
+  "admin.shell.errorNotice.code.invalidAssignee": "担当する会話やチケットを閲覧できるアクティブなチームメンバーを選択してください",
   "admin.shell.errorNotice.code.invalidWatcher": "ウォッチャーに追加できるのはチームメンバーのみです",
   "admin.shell.errorNotice.code.linkFailed": "課題をリンクできませんでした。もう一度お試しください。",
   "admin.shell.errorNotice.code.replyAllAttachments": "全員に返信では添付ファイルを含められません",
