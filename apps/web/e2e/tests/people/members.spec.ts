@@ -109,11 +109,24 @@ test.describe('the roster', () => {
 
 test.describe('changing roles', () => {
   test(
-    'PPL-T-33 the owner makes a teammate Admin from the members menu',
+    'PPL-T-33 an admin without the full Owner preset cannot offer that promotion',
     { tag: '@core' },
     async ({ asPerson, marker, newTeammate }) => {
-      const mate = await newTeammate({ roleKey: 'manager', name: `Promo ${marker}` })
+      const mate = await newTeammate({ roleKey: 'manager', name: `Limited ${marker}` })
       const page = await asPerson('admin')
+      await page.goto(`/admin/settings/members?q=${encodeURIComponent(marker)}`)
+      await openMemberMenu(page, mate.name)
+      await expect(page.getByRole('menuitem', { name: 'Admin', exact: true })).toHaveCount(0)
+    }
+  )
+
+  test(
+    'PPL-T-33 the owner makes a teammate Admin from the members menu',
+    { tag: '@core' },
+    async ({ browser, marker, newTeammate }) => {
+      const mate = await newTeammate({ roleKey: 'manager', name: `Promo ${marker}` })
+      const owner = await newTeammate({ roleKey: 'owner', principalRole: 'admin' })
+      const page = await owner.newPage(browser)
       await page.goto(`/admin/settings/members?q=${encodeURIComponent(marker)}`)
       await openMemberMenu(page, mate.name)
       await page.getByRole('menuitem', { name: 'Admin', exact: true }).click()

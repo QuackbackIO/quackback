@@ -134,7 +134,10 @@ describe.skipIf(!fixture.available)(
 
     it('drops to the member role and its permissions once the creator is demoted', async () => {
       const { creator, manager, token } = await seedAdminKey()
-      await updateMemberRole(creator, 'member', manager, null, undefined, { granterRole: 'admin' })
+      await updateMemberRole(creator, 'member', manager, null, undefined, {
+        granterRole: 'admin',
+        granterPermissions: ALL_PERMISSIONS,
+      })
 
       const auth = await authFor(token)
       expect(auth.role).toBe('member')
