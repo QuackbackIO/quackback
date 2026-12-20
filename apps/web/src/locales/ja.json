@@ -7618,6 +7618,7 @@
   "admin.settings.workspace.roleEditor.deleting": "削除中…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "ロールを削除",
   "admin.settings.workspace.roleEditor.copyName": "{name}のコピー",
+  "admin.settings.workspace.roleSelect.chooseARole": "ロールを選択",
   "admin.settings.workspace.roleSelect.presets": "プリセット",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "メンバー：フィードバックの閲覧と作成ができます",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "管理者：設定とメンバーを管理できます",

@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Διαγραφή ρόλου",
   "admin.settings.workspace.roleEditor.copyName": "{name} αντίγραφο",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Οποιοδήποτε από τα δύο δικαιώματα διαχείρισης επιτρέπει την προβολή όλης της γνώσης AI, ακόμη και στοιχείων που χρησιμοποιεί μόνο ένας βοηθός. Η αλλαγή ενός στοιχείου απαιτεί το δικαίωμα διαχείρισης για κάθε βοηθό που το χρησιμοποιεί.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Επιλέξτε ρόλο",
   "admin.settings.workspace.roleSelect.presets": "Προεπιλογές",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Μέλος: προβολή και δημιουργία feedback",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Διαχειριστής: διαχείριση ρυθμίσεων και μελών",

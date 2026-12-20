@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Изтриване на ролята",
   "admin.settings.workspace.roleEditor.copyName": "{name} (копие)",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Всяко от двете разрешения за управление дава достъп до всички AI знания, дори до елементите, които използва само един асистент. За промяна на елемент е нужно разрешение за управление на всеки асистент, който го използва.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Изберете роля",
   "admin.settings.workspace.roleSelect.presets": "Готови роли",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Член: може да преглежда и създава обратна връзка",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Администратор: може да управлява настройките и членовете",

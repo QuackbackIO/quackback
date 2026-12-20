@@ -7672,6 +7672,7 @@
   "admin.settings.workspace.roleEditor.deleting": "Excluindo…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Excluir função",
   "admin.settings.workspace.roleEditor.copyName": "Cópia de {name}",
+  "admin.settings.workspace.roleSelect.chooseARole": "Escolha uma função",
   "admin.settings.workspace.roleSelect.presets": "Predefinições",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Membro: pode ver e criar feedback",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Admin: pode gerenciar configurações e membros",

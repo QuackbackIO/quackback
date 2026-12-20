@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Ta bort roll",
   "admin.settings.workspace.roleEditor.copyName": "{name} kopia",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Vilken som helst av hanteringsbehörigheterna ger rätt att visa all AI-kunskap, även objekt som bara en assistent använder. För att ändra ett objekt krävs hanteringsbehörighet för varje assistent som använder det.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Välj en roll",
   "admin.settings.workspace.roleSelect.presets": "Förval",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Medlem: kan visa och skapa feedback",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Administratör: kan hantera inställningar och medlemmar",

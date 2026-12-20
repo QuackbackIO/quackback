@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Izbriši ulogu",
   "admin.settings.workspace.roleEditor.copyName": "{name} (kopija)",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Bilo koje od dopuštenja za upravljanje omogućuje prikaz cijelog AI znanja, čak i stavki koje koristi samo jedan asistent. Za promjenu stavke potrebno je dopuštenje za upravljanje za svakog asistenta koji je koristi.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Odaberite ulogu",
   "admin.settings.workspace.roleSelect.presets": "Unaprijed zadane",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Član: može pregledavati i stvarati povratne informacije",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Admin: može upravljati postavkama i članovima",

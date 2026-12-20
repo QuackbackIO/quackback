@@ -7618,6 +7618,7 @@
   "admin.settings.workspace.roleEditor.deleting": "Đang xóa…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Xóa vai trò",
   "admin.settings.workspace.roleEditor.copyName": "{name} bản sao",
+  "admin.settings.workspace.roleSelect.chooseARole": "Chọn vai trò",
   "admin.settings.workspace.roleSelect.presets": "Mẫu có sẵn",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Thành viên: có thể xem và tạo góp ý",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Quản trị viên: có thể quản lý cài đặt và thành viên",

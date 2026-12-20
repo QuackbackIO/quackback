@@ -7618,6 +7618,7 @@
   "admin.settings.workspace.roleEditor.deleting": "מוחק…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "מחיקת תפקיד",
   "admin.settings.workspace.roleEditor.copyName": "עותק של {name}",
+  "admin.settings.workspace.roleSelect.chooseARole": "בחירת תפקיד",
   "admin.settings.workspace.roleSelect.presets": "מוגדרים מראש",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "חבר: יכול לצפות במשוב וליצור משוב",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "מנהל: יכול לנהל הגדרות וחברים",

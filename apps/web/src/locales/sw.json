@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Futa jukumu",
   "admin.settings.workspace.roleEditor.copyName": "Nakala ya {name}",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Mwenye ruhusa yoyote kati ya hizo mbili za kusimamia anaweza kutazama maarifa yote ya AI, hata vipengee vinavyotumiwa na msaidizi mmoja tu. Kubadilisha kipengee kunahitaji ruhusa ya kusimamia kwa kila msaidizi anayekitumia.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Chagua jukumu",
   "admin.settings.workspace.roleSelect.presets": "Yaliyowekwa tayari",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Mwanachama: anaweza kutazama na kuunda mrejesho",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Msimamizi: anaweza kusimamia mipangilio na wanachama",

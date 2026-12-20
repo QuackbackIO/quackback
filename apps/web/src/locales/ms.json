@@ -7618,6 +7618,7 @@
   "admin.settings.workspace.roleEditor.deleting": "Memadam…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Padam peranan",
   "admin.settings.workspace.roleEditor.copyName": "Salinan {name}",
+  "admin.settings.workspace.roleSelect.chooseARole": "Pilih peranan",
   "admin.settings.workspace.roleSelect.presets": "Pratetap",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Ahli - Boleh melihat dan mencipta maklum balas",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Pentadbir - Boleh mengurus tetapan dan ahli",

@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Elimina ruolo",
   "admin.settings.workspace.roleEditor.copyName": "Copia di {name}",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Con uno qualsiasi dei due permessi di gestione puoi vedere tutta la conoscenza dell’IA, anche gli elementi usati da un solo assistente. Per modificare un elemento serve il permesso di gestione di ogni assistente che lo usa.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Scegli un ruolo",
   "admin.settings.workspace.roleSelect.presets": "Predefiniti",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Membro: può vedere e creare feedback",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Admin: può gestire impostazioni e membri",

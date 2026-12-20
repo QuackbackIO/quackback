@@ -7672,6 +7672,7 @@
   "admin.settings.workspace.roleEditor.deleting": "กำลังลบ…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "ลบบทบาท",
   "admin.settings.workspace.roleEditor.copyName": "สำเนาของ {name}",
+  "admin.settings.workspace.roleSelect.chooseARole": "เลือกบทบาท",
   "admin.settings.workspace.roleSelect.presets": "ค่าที่ตั้งไว้",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "สมาชิก: ดูและสร้างความคิดเห็นได้",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "ผู้ดูแล: จัดการการตั้งค่าและสมาชิกได้",

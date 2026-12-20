@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Ștergeți rolul",
   "admin.settings.workspace.roleEditor.copyName": "{name} (copie)",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Oricare dintre permisiunile de gestionare permite vizualizarea tuturor cunoștințelor AI, chiar și a elementelor folosite de un singur asistent. Modificarea unui element necesită permisiunea de gestionare pentru fiecare asistent care îl folosește.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Alegeți un rol",
   "admin.settings.workspace.roleSelect.presets": "Presetări",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Membru: poate vedea și crea feedback",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Administrator: poate gestiona setările și membrii",

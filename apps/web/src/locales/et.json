@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Kustuta roll",
   "admin.settings.workspace.roleEditor.copyName": "{name} koopia",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Kumbki haldusõigus võimaldab vaadata kõiki AI-teadmisi, ka neid, mida kasutab ainult üks assistent. Üksuse muutmiseks on vaja haldusõigust iga assistendi jaoks, mis seda kasutab.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Vali roll",
   "admin.settings.workspace.roleSelect.presets": "Eelseaded",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Liige: saab vaadata ja luua tagasisidet",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Administraator: saab hallata seadeid ja liikmeid",

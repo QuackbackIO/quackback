@@ -7618,6 +7618,7 @@
   "admin.settings.workspace.roleEditor.deleting": "मिटाई जा रही है…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "भूमिका मिटाएं",
   "admin.settings.workspace.roleEditor.copyName": "{name} की कॉपी",
+  "admin.settings.workspace.roleSelect.chooseARole": "भूमिका चुनें",
   "admin.settings.workspace.roleSelect.presets": "प्रीसेट",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "सदस्य: फ़ीडबैक देख और बना सकते हैं",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "एडमिन: सेटिंग और सदस्यों को मैनेज कर सकते हैं",

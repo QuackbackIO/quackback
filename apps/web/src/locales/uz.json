@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Rolni oʻchirish",
   "admin.settings.workspace.roleEditor.copyName": "{name} nusxasi",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Boshqarish ruxsatlaridan istalgan biri barcha AI bilimlarini, hatto faqat bitta yordamchi foydalanadigan elementlarni ham koʻrish imkonini beradi. Elementni oʻzgartirish uchun undan foydalanadigan har bir yordamchini boshqarish ruxsati kerak.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Rolni tanlang",
   "admin.settings.workspace.roleSelect.presets": "Tayyor rollar",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Aʼzo: fikr-mulohazalarni koʻra va yarata oladi",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Administrator: sozlamalar va aʼzolarni boshqara oladi",

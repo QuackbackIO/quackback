@@ -7618,6 +7618,7 @@
   "admin.settings.workspace.roleEditor.deleting": "در حال حذف…",
   "admin.settings.workspace.roleEditor.deleteRoleButton": "حذف نقش",
   "admin.settings.workspace.roleEditor.copyName": "کپی {name}",
+  "admin.settings.workspace.roleSelect.chooseARole": "انتخاب نقش",
   "admin.settings.workspace.roleSelect.presets": "پیش‌تنظیم‌ها",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "عضو: می‌تواند بازخورد را مشاهده و ایجاد کند",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "مدیر: می‌تواند تنظیمات و اعضا را مدیریت کند",

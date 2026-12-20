@@ -7635,6 +7635,7 @@
   "admin.settings.workspace.roleEditor.deleteRoleButton": "Ištrinti vaidmenį",
   "admin.settings.workspace.roleEditor.copyName": "{name} kopija",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Su bet kuriuo valdymo leidimu galima peržiūrėti visas DI žinias, net elementus, kuriuos naudoja tik vienas asistentas. Norint keisti elementą, reikia valdymo leidimo kiekvienam jį naudojančiam asistentui.",
+  "admin.settings.workspace.roleSelect.chooseARole": "Pasirinkite vaidmenį",
   "admin.settings.workspace.roleSelect.presets": "Šablonai",
   "admin.settings.workspace.roleSelect.memberCanViewAnd": "Narys: gali peržiūrėti ir kurti atsiliepimus",
   "admin.settings.workspace.roleSelect.adminCanManageSettings": "Administratorius: gali tvarkyti nustatymus ir narius",
