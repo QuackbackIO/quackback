@@ -15,7 +15,13 @@ import {
   type DefaultSlaPolicySettings,
   type UpdateDefaultSlaPolicyInput,
 } from '@/lib/shared/sla/default-policy'
-import { wrapDbError, writeMetadataKey, requireSettingsCached } from './settings.helpers'
+import type { Database, Transaction } from '@/lib/server/db'
+import {
+  type SettingsWriteOptions,
+  wrapDbError,
+  writeMetadataKey,
+  requireSettingsCached,
+} from './settings.helpers'
 
 export type { DefaultSlaPolicySettings, UpdateDefaultSlaPolicyInput }
 
@@ -45,24 +51,26 @@ export async function getDefaultSlaPolicySettings(): Promise<DefaultSlaPolicySet
   }
 }
 
+export async function validateDefaultPolicy(
+  policyId: string | null,
+  executor?: Database | Transaction
+) {
+  if (policyId === null) return
+  const { getSlaPolicy } = await import('@/lib/server/domains/sla/sla-policy.service')
+  if (!isTypeId(policyId, 'sla_policy') || !(await getSlaPolicy(policyId, executor))) {
+    throw new ValidationError('SLA_POLICY_NOT_FOUND', 'Choose a live SLA policy')
+  }
+}
+
 export async function updateDefaultSlaPolicySettings(
-  input: UpdateDefaultSlaPolicyInput
+  input: UpdateDefaultSlaPolicyInput,
+  options: SettingsWriteOptions = {}
 ): Promise<DefaultSlaPolicySettings> {
   log.info(input, 'update default SLA policy settings')
   try {
     const validated = defaultSlaPolicySchema.parse(input)
-    if (validated.policyId !== null) {
-      if (!isTypeId(validated.policyId, 'sla_policy')) {
-        throw new ValidationError('SLA_POLICY_NOT_FOUND', 'Choose a live SLA policy')
-      }
-      const { getSlaPolicy } = await import('@/lib/server/domains/sla/sla-policy.service')
-      // Live-only: archived and missing both come back null.
-      const policy = await getSlaPolicy(validated.policyId)
-      if (!policy) {
-        throw new ValidationError('SLA_POLICY_NOT_FOUND', 'Choose a live SLA policy')
-      }
-    }
-    await writeMetadataKey(METADATA_KEY, validated)
+    await validateDefaultPolicy(validated.policyId, options.executor)
+    await writeMetadataKey(METADATA_KEY, validated, options)
     return validated
   } catch (error) {
     log.error({ err: error }, 'update default SLA policy settings failed')
