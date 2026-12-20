@@ -42,7 +42,7 @@ import { routesIncomingEmail } from './email-routing'
 import { mayStart, supersededDuringPause } from './workflow-pause'
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
 import { slaWarningSkipReason } from '@/lib/server/domains/sla/sla-warning-clock'
-import { silenceSkipReason } from './workflow-silence'
+import { publicReplyCount, SilenceEnded, silenceSkipReason } from './workflow-silence'
 import { captureMessageFacts, pinnedRunValues, withMessageFacts } from './workflow-values'
 import { applyAction, type ResolvedBlockDeps } from './action.executor'
 import { walkWorkflow, type WorkflowGraph, type WalkResult } from '@/lib/shared/workflows/graph'
@@ -322,6 +322,9 @@ export async function runWorkflow(
           cursor: {
             ...(autoTranslate ? { autoTranslate: true } : {}),
             ...messageFacts,
+            ...(opts.silenceSinceAt !== undefined
+              ? { silenceReplies: await publicReplyCount(tx, opts.conversationId) }
+              : {}),
             ...(opts.manual ? await manualStartCursor(tx, opts.conversationId) : {}),
             ...failurePolicy(workflow.triggerSettings),
             ...(owners ? { owners } : {}),
@@ -584,6 +587,14 @@ async function runPlanAndSettle(
 
   const prior = readCursor(run)
   const autoTranslate = prior.autoTranslate === true
+  const { silenceReplies } = prior
+  const requireSilence =
+    silenceReplies === undefined
+      ? undefined
+      : async (tx: Transaction) => {
+          if ((await publicReplyCount(tx, conversationId)) !== silenceReplies)
+            throw new SilenceEnded()
+        }
   const first = saved?.next ?? 0
   if (first < plan.actions.length) {
     const resolvedBlockDeps =
@@ -599,6 +610,14 @@ async function runPlanAndSettle(
       const field = assignmentField(action)
       const owners = field && readCursor(run).owners
       if (owners && effects.assignment) await effects.assignment.write
+      // A reply can still win after this read, so check again under
+      // the conversation lock before committing a notice or close.
+      if (
+        silenceReplies !== undefined &&
+        (await publicReplyCount(db, conversationId)) !== silenceReplies
+      ) {
+        return interruptWithReason(run, 'silence_ended')
+      }
       if (!(await beginAction(run, action))) return currentRun(run.id)
       if (field && owners) {
         const winner = effects.order?.winners[field]
@@ -682,8 +701,10 @@ async function runPlanAndSettle(
                 }
               }
             : undefined,
+          beforeClose: requireSilence,
           onBlockInserted: sending
             ? async (tx, id) => {
+                await requireSilence?.(tx)
                 // A visitor may answer a visible block before the job retries.
                 // Make the prompt and its input wait visible in the same commit.
                 const committed = prepareWait
@@ -695,7 +716,7 @@ async function runPlanAndSettle(
                 if (prepareWait)
                   await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'waiting', tx)
               }
-            : undefined,
+            : requireSilence,
         })
         if (note) {
           run.cursor = note.cursor
@@ -732,6 +753,8 @@ async function runPlanAndSettle(
         }
         if (result.assistantDeclined) assistantDeclined = true
       } catch (err) {
+        // A reply supersedes this sequence even when action errors can continue.
+        if (err instanceof SilenceEnded) return interruptWithReason(run, 'silence_ended')
         // The inbox response is built after commit. If that read failed,
         // trust only the checkpoint actually persisted by this attempt.
         if (note && note.cursor !== run.cursor) {
@@ -869,6 +892,7 @@ async function runPlanAndSettle(
       waitSeconds,
       waitSeq,
       waitStartedAt: new Date().toISOString(),
+      ...(silenceReplies !== undefined ? { silenceReplies } : {}),
       ...pinnedRunValues(readCursor(run)),
     }
     return (await parkRun(run, cursor)) ?? currentRun(run.id)
