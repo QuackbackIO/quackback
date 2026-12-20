@@ -922,38 +922,8 @@ export const exportConversationTranscriptFn = createServerFn({ method: 'GET' })
     }
     const conversationId = data.conversationId as ConversationId
     const actor = await policyActorFromAuth(ctx)
-    const conversation = await assertConversationVisible(conversationId, actor)
-    const { listMessages } = await import('@/lib/server/domains/conversation/conversation.query')
-
-    // Assemble the full history oldest-first. Each page (before-cursor) is a
-    // block older than the last, so prepend it. Bounded loop — even a very
-    // long thread is only a handful of 100-message pages.
-    const all: Awaited<ReturnType<typeof listMessages>>['messages'] = []
-    let before: string | undefined
-    for (let i = 0; i < 500; i++) {
-      const page = await listMessages(conversationId, {
-        includeInternal: true,
-        limit: 100,
-        before,
-      })
-      all.unshift(...page.messages)
-      if (!page.hasMore || !page.nextCursor) break
-      before = page.nextCursor
-    }
-
-    const { renderConversationTranscript } =
-      await import('@/lib/server/domains/conversation/conversation.transcript')
-    const content = renderConversationTranscript(
-      {
-        id: conversationId,
-        subject: conversation.subject,
-        status: conversation.status,
-        channel: conversation.channel,
-        createdAt: conversation.createdAt,
-      },
-      all
-    )
-    return { filename: `conversation-${conversationId}.md`, content, mimeType: 'text/markdown' }
+    const { conversationTranscript } = await import('@/lib/server/messages/transcript')
+    return conversationTranscript(conversationId, actor, true)
   })
 
 /** Mark a conversation read up to now for the caller's side. */

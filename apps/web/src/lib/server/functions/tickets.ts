@@ -765,37 +765,8 @@ export const exportTicketTranscriptFn = createServerFn({ method: 'GET' })
       throw new ForbiddenError('FORBIDDEN', 'Only team members can export a transcript')
     }
     const actor = await policyActorFromAuth(ctx)
-    const ticketId = data.ticketId as TicketId
-    const { getTicketForActor } = await import('@/lib/server/domains/tickets/ticket.service')
-    const ticket = await getTicketForActor(ticketId, actor)
-    const { listTicketMessages } =
-      await import('@/lib/server/domains/tickets/ticket-message.service')
-
-    // Assemble the full thread oldest-first. listTicketMessages carries no
-    // nextCursor, so the oldest message of each (oldest-first) page is the
-    // before-cursor for the next, older page. Bounded loop.
-    const all: Awaited<ReturnType<typeof listTicketMessages>>['messages'] = []
-    let before: string | undefined
-    for (let i = 0; i < 500; i++) {
-      const page = await listTicketMessages(ticketId, { includeInternal: true, before })
-      all.unshift(...page.messages)
-      if (!page.hasMore || page.messages.length === 0) break
-      before = page.messages[0].id
-    }
-
-    const { renderConversationTranscript } =
-      await import('@/lib/server/domains/conversation/conversation.transcript')
-    const content = renderConversationTranscript(
-      {
-        id: ticketId,
-        heading: `Ticket ${ticket.reference}`,
-        subject: ticket.title,
-        status: ticket.status.name,
-        createdAt: ticket.createdAt,
-      },
-      all
-    )
-    return { filename: `ticket-${ticket.number}.md`, content, mimeType: 'text/markdown' }
+    const { ticketTranscript } = await import('@/lib/server/messages/transcript')
+    return ticketTranscript(data.ticketId as TicketId, actor, true)
   })
 
 // ---------------------------------------------------------------------------

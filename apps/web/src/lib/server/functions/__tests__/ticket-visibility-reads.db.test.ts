@@ -120,6 +120,7 @@ import {
   listTicketMessagesFn,
   listEligibleTicketWatcherIdsFn,
 } from '../tickets'
+import { exportConversationTranscriptFn } from '../conversation'
 import { getConversationTicketLinkFn } from '../inbox'
 import { setConversationAttributeValueFn } from '../conversation-attributes'
 import { loadAgentConversationPanels } from '../conversation-panels'
@@ -409,6 +410,30 @@ describe('ticket reads check visibility (real DB, rolled back)', () => {
       expect(contents).not.toContain(note)
       expect(contents).not.toContain('Acme cannot sign in')
     })
+
+    it.each(['another team', 'my team', 'conversation only'])(
+      'exports the ticket body and internal note only when the viewer can read the pair (%s)',
+      async (scope) => {
+        const w = await seedWorld()
+        const pair = await w.pair(scope === 'another team' ? w.teamY : w.teamX)
+        const note = await noteOn(pair.ticketId, w.teammate)
+        session.actor =
+          scope === 'conversation only'
+            ? { ...w.actor, permissions: new Set([PERMISSIONS.CONVERSATION_VIEW]) }
+            : w.actor
+        const { content } = (await exportConversationTranscriptFn({
+          data: { conversationId: pair.conversationId },
+        })) as { content: string }
+        expect(content).toContain(pair.conversationId)
+        if (scope === 'my team') {
+          expect(content).toContain(note)
+          expect(content).toContain('Acme cannot sign in')
+        } else {
+          expect(content).not.toContain(note)
+          expect(content).not.toContain('Acme cannot sign in')
+        }
+      }
+    )
 
     it('still merges the paired ticket I can see', async () => {
       const w = await seedWorld()
