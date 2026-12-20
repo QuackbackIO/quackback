@@ -192,6 +192,51 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     requiredPermissions: WORKSPACE_EXPORT_PERMISSIONS,
     why: 'The export is unfiltered and requires explicit personal access to every included record type.',
   },
+  'routes/api/v1/domains/index.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_CUSTOM_DOMAIN, PERMISSIONS.SETTINGS_MANAGE, PERMISSIONS.AUTH_MANAGE],
+    'Requires read:settings and a live permission for domains list'
+  ),
+  'routes/api/v1/domains/detail.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_CUSTOM_DOMAIN, PERMISSIONS.SETTINGS_MANAGE, PERMISSIONS.AUTH_MANAGE],
+    'Requires read:settings and a live permission for domains get'
+  ),
+  'routes/api/v1/domains/sending.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for domains sending'
+  ),
+  'routes/api/v1/domains/sign-in.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.AUTH_MANAGE],
+    'Requires read:access + read:settings and a live permission for domains sign-in'
+  ),
+  'routes/api/v1/domains/sections.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_CUSTOM_DOMAIN],
+    'Requires read:settings and a live permission for domains sections'
+  ),
+  'routes/api/v1/identity/methods.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.AUTH_MANAGE],
+    'Requires read:access + read:settings and a live permission for identity methods'
+  ),
+  'routes/api/v1/identity/providers/index.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.AUTH_MANAGE],
+    'Requires read:access + read:settings and a live permission for identity providers'
+  ),
+  'routes/api/v1/identity/providers/$identityProviderId.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.AUTH_MANAGE],
+    'Requires read:access + read:settings and a live permission for identity get-provider'
+  ),
+  'routes/api/v1/identity/domains/index.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.AUTH_MANAGE],
+    'Requires read:access + read:settings and a live permission for identity domains'
+  ),
   'routes/api/v1/developers/index.ts::GET': SCOPED_READ(
     'read:settings',
     [PERMISSIONS.SETTINGS_MANAGE],

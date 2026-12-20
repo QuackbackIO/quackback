@@ -977,7 +977,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 268 surfaces
+### Public REST API (`withApiKeyAuth`) — 292 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1061,6 +1061,16 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/conversations/index.ts`::GET | conversation.view |
 | `routes/api/v1/developers/index.ts`::GET | SCOPED READ (read:settings; settings.manage) |
 | `routes/api/v1/developers/index.ts`::PATCH | settings.manage + write:access |
+| `routes/api/v1/domains/detail.ts`::GET | SCOPED READ (read:settings; settings.custom_domain | settings.manage | auth.manage) |
+| `routes/api/v1/domains/index.ts`::GET | SCOPED READ (read:settings; settings.custom_domain | settings.manage | auth.manage) |
+| `routes/api/v1/domains/index.ts`::POST | settings.manage |
+| `routes/api/v1/domains/index.ts`::DELETE | settings.manage |
+| `routes/api/v1/domains/sections.ts`::GET | SCOPED READ (read:settings; settings.custom_domain) |
+| `routes/api/v1/domains/sections.ts`::PUT | settings.custom_domain + write:access |
+| `routes/api/v1/domains/sections/verify.ts`::POST | settings.custom_domain + write:access |
+| `routes/api/v1/domains/sending.ts`::GET | SCOPED READ (read:settings; settings.manage) |
+| `routes/api/v1/domains/sign-in.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
+| `routes/api/v1/domains/verify.ts`::POST | settings.manage |
 | `routes/api/v1/exports/$exportId.download.ts`::GET | read:exports + settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage |
 | `routes/api/v1/exports/$exportId.ts`::GET | read:exports + settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage |
 | `routes/api/v1/exports/index.ts`::GET | read:exports + settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage |
@@ -1085,9 +1095,23 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/help-center/categories/$categoryId.ts`::DELETE | help_center.manage |
 | `routes/api/v1/help-center/categories/index.ts`::GET | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/categories/index.ts`::POST | help_center.manage |
+| `routes/api/v1/identity/domains/$domainId.ts`::PATCH | auth.manage + write:settings |
+| `routes/api/v1/identity/domains/$domainId.ts`::DELETE | auth.manage + write:settings |
+| `routes/api/v1/identity/domains/index.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
+| `routes/api/v1/identity/methods.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
+| `routes/api/v1/identity/methods.ts`::PATCH | auth.manage + write:settings |
 | `routes/api/v1/identity/oauth.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
 | `routes/api/v1/identity/oauth.ts`::PUT | auth.manage + write:settings |
 | `routes/api/v1/identity/oauth.ts`::DELETE | auth.manage + write:settings |
+| `routes/api/v1/identity/providers/$identityProviderId.credentials.ts`::PUT | auth.manage + write:settings |
+| `routes/api/v1/identity/providers/$identityProviderId.domains.$domainId.verify.ts`::POST | auth.manage + write:settings |
+| `routes/api/v1/identity/providers/$identityProviderId.domains.ts`::POST | auth.manage + write:settings |
+| `routes/api/v1/identity/providers/$identityProviderId.mapping.ts`::PATCH | auth.manage + write:settings |
+| `routes/api/v1/identity/providers/$identityProviderId.redirect-style.ts`::PUT | auth.manage + write:settings |
+| `routes/api/v1/identity/providers/$identityProviderId.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
+| `routes/api/v1/identity/providers/$identityProviderId.ts`::DELETE | auth.manage + write:settings |
+| `routes/api/v1/identity/providers/index.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
+| `routes/api/v1/identity/providers/index.ts`::PUT | auth.manage + write:settings |
 | `routes/api/v1/invitations/$invitationId.resend.ts`::POST | member.manage |
 | `routes/api/v1/invitations/$invitationId.ts`::DELETE | member.manage |
 | `routes/api/v1/invitations/index.ts`::GET | SCOPED READ (read:access; member.manage) |
@@ -1357,7 +1381,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-284 of 1383 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+284 of 1407 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 

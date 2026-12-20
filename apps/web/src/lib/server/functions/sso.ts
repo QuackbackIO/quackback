@@ -123,13 +123,16 @@ export const clearSsoClientSecretFn = createServerFn({ method: 'POST' }).handler
 // SSO domain verification
 // =============================================================================
 
-/** Remove a verified-domain row by id. No-op if it doesn't exist. */
+/** Remove a sign-in domain, including any enforcement, and record the actor. */
 export const removeVerifiedDomainFn = createServerFn({ method: 'POST' })
   .validator(removeVerifiedDomainInput)
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.AUTH_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.AUTH_MANAGE })
     const { removeVerifiedDomain } = await import('@/lib/server/domains/settings/settings.service')
-    await removeVerifiedDomain(data.id)
+    await removeVerifiedDomain(data.id, {
+      actor: actorFromAuth(auth),
+      headers: getRequestHeaders(),
+    })
     return { success: true }
   })
 
