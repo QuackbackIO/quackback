@@ -76,3 +76,20 @@ export function errorResponses(...statuses: ErrorStatus[]) {
     })
   )
 }
+
+/** The list endpoints accepting strictCursor distinguish a lost continuation. */
+export const cursorListErrors = {
+  ...errorResponses(403),
+  400: {
+    description: 'Invalid filter or pagination parameter. Restart the list on INVALID_CURSOR.',
+    content: {
+      'application/json': {
+        schema: z.object({
+          error: ValidationErrorSchema.shape.error.extend({
+            code: z.enum(['VALIDATION_ERROR', 'BAD_REQUEST', 'INVALID_CURSOR']),
+          }),
+        }),
+      },
+    },
+  },
+}

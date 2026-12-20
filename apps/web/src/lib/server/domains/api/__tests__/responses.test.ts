@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { runWithLogContext } from '@/lib/server/log-context'
 import { InvalidTypeIdError } from '@quackback/ids'
-import { ForbiddenError, ValidationError, ConflictError, NotFoundError } from '@/lib/shared/errors'
+import {
+  ForbiddenError,
+  ValidationError,
+  ConflictError,
+  NotFoundError,
+  ServiceUnavailableError,
+} from '@/lib/shared/errors'
 
 // Type for error response body
 type ErrorBody = { error: { code: string; message: string; details?: unknown } }
@@ -250,6 +256,41 @@ describe('API Responses', () => {
   })
 
   describe('handleDomainError', () => {
+    it.each([
+      [new ConflictError('EXPORT_ACTIVE', 'Resume the existing export.'), 409],
+      [new NotFoundError('EXPORT_EXPIRED', 'Start a new export.'), 404],
+      [new ConflictError('INVALID_MERGE_TARGET', 'The target changed.'), 409],
+      [new ValidationError('INVALID_MERGE_TARGET', 'Pick another target.'), 400],
+      [new ValidationError('SSO_TEST_REQUIRED', 'Test the connection.'), 400],
+      [new ForbiddenError('SSO_TEST_REQUIRED', 'Test the connection.'), 403],
+      [new ForbiddenError('GRANT_CEILING', 'Choose a different role.'), 403],
+      [new ConflictError('STALE_REVIEW', 'Review again.'), 409],
+    ] as const)('keeps the typed code for $0.code and HTTP %i', async (error, status) => {
+      const response = handleDomainError(error)
+      expect(response.status).toBe(status)
+      expect((await response.json()).error).toMatchObject({
+        code: error.code,
+        message: error.message,
+      })
+    })
+
+    it('offers a stable storage action without returning provider details', async () => {
+      const response = handleDomainError(
+        new ServiceUnavailableError('STORAGE_NOT_CONFIGURED', 'provider diagnostic')
+      )
+      expect(response.status).toBe(503)
+      expect((await response.json()).error).toMatchObject({
+        code: 'STORAGE_NOT_CONFIGURED',
+        message: 'Configure file storage before uploading assets.',
+      })
+    })
+
+    it('preserves the code that tells clients to restart pagination', async () => {
+      const response = handleDomainError(new ValidationError('INVALID_CURSOR', 'Restart the list.'))
+      expect(response.status).toBe(400)
+      expect((await response.json()).error.code).toBe('INVALID_CURSOR')
+    })
+
     describe('while the database is restarting', () => {
       const failedQuery = (cause: unknown) =>
         Object.assign(new Error('Failed query: select 1'), { name: 'DrizzleQueryError', cause })
