@@ -1,3 +1,8 @@
+import {
+  bulkUpdateTicketsSchema,
+  permissionForBulkTicketAction,
+} from '@/lib/shared/schemas/inbox-bulk'
+export type { BulkTicketActionInput } from '@/lib/shared/schemas/inbox-bulk'
 /**
  * Server functions for tickets (support platform §4.2): the agent-facing ticket
  * CRUD + lifecycle, plus the status / stage-label / intake-form management the
@@ -34,11 +39,15 @@ import type {
   AssignTicketInput,
   TicketListFilter,
   TicketAssigneeFilter,
-  BulkTicketAction,
 } from '@/lib/server/domains/tickets'
 import { requireAuth, policyActorFromAuth, assertPermission } from './auth-helpers'
 import { assertConversationVisible } from '@/lib/server/domains/conversation/conversation-visibility'
-import { HexColorFormatSchema, PageLimitMinOneSchema } from '@/lib/shared/schemas/taxonomy'
+import {
+  createTicketStatusSchema,
+  ticketStatusPatch,
+  ticketStageLabels,
+} from '@/lib/shared/schemas/ticket-settings'
+import { PageLimitMinOneSchema } from '@/lib/shared/schemas/taxonomy'
 import type { ConversationAttachment } from '@/lib/shared/db-types'
 import { ConflictError, ForbiddenError, ValidationError } from '@/lib/shared/errors'
 import { conversationIdSchema } from '@/lib/server/domains/assistant/conversation-id.schema'
@@ -52,7 +61,6 @@ const ticketTypeSchema = z.enum(TICKET_TYPES)
 const statusCategorySchema = z.enum(TICKET_STATUS_CATEGORIES)
 const stageSchema = z.enum(TICKET_STAGES)
 const prioritySchema = z.enum(CONVERSATION_PRIORITIES)
-const hexColor = HexColorFormatSchema
 
 // ---------------------------------------------------------------------------
 // Ticket CRUD + lifecycle
@@ -306,34 +314,6 @@ export const setTicketPriorityFn = createServerFn({ method: 'POST' })
 // bulkUpdateConversationsFn's contract in functions/conversation.ts)
 // ---------------------------------------------------------------------------
 
-const bulkTicketActionSchema = z.discriminatedUnion('type', [
-  // assignTo: 'me' = the acting agent, a principal id, or null to unassign.
-  z.object({ type: z.literal('assign'), assignTo: z.string().nullable() }),
-  z.object({ type: z.literal('assign_team'), teamId: z.string().nullable() }),
-  z.object({ type: z.literal('priority'), priority: prioritySchema }),
-  z.object({ type: z.literal('set_status'), statusId: z.string() }),
-])
-
-/** Client-facing action shape (plain strings; the handler narrows to branded
- *  TypeIDs after validation) — what inbox callers build against. */
-export type BulkTicketActionInput = z.infer<typeof bulkTicketActionSchema>
-
-const bulkUpdateTicketsSchema = z.object({
-  // Cap the batch so a single call can't fan out unbounded writes/publishes.
-  ticketIds: z.array(z.string()).min(1).max(200),
-  action: bulkTicketActionSchema,
-})
-
-/** Gate a bulk action on the SAME permission its single-ticket fn uses:
- *  (re)assignment mirrors assignTicketFn (ticket.assign); priority/status
- *  mirror the set-status fns — same split as the conversation bulk fn's
- *  `permissionForBulkAction`. */
-function permissionForBulkTicketAction(type: BulkTicketActionInput['type']) {
-  return type === 'assign' || type === 'assign_team'
-    ? PERMISSIONS.TICKET_ASSIGN
-    : PERMISSIONS.TICKET_SET_STATUS
-}
-
 /**
  * Apply one inbox action to many tickets in a single call (support platform
  * §4.6, ticket axis: assign, assign_team, priority, set_status). The required
@@ -354,25 +334,8 @@ export const bulkUpdateTicketsFn = createServerFn({ method: 'POST' })
     const actor = await policyActorFromAuth(ctx)
     const { bulkUpdateTickets } = await import('@/lib/server/domains/tickets/ticket.service')
 
-    const action = data.action
-    const resolvedAction: BulkTicketAction = (() => {
-      switch (action.type) {
-        case 'assign': {
-          const assignTo: PrincipalId | null =
-            action.assignTo === 'me'
-              ? ctx.principal.id
-              : ((action.assignTo as PrincipalId | null) ?? null)
-          return { type: 'assign', assignTo }
-        }
-        case 'assign_team':
-          return { type: 'assign_team', teamId: (action.teamId as TeamId | null) ?? null }
-        case 'priority':
-          return { type: 'priority', priority: action.priority }
-        case 'set_status':
-          return { type: 'set_status', statusId: action.statusId as TicketStatusId }
-      }
-    })()
-
+    const { ticketBulkAction } = await import('@/lib/server/domains/tickets/bulk')
+    const resolvedAction = ticketBulkAction(data.action, ctx.principal.id)
     return bulkUpdateTickets(data.ticketIds as TicketId[], resolvedAction, actor)
   })
 
@@ -589,14 +552,7 @@ export const listTicketStatusesFn = createServerFn({ method: 'GET' }).handler(as
 })
 
 export const createTicketStatusFn = createServerFn({ method: 'POST' })
-  .validator(
-    z.object({
-      name: z.string().min(1).max(50),
-      color: hexColor,
-      category: statusCategorySchema,
-      publicStage: stageSchema.nullable().optional(),
-    })
-  )
+  .validator(createTicketStatusSchema)
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.TICKET_MANAGE_TYPES })
     const { createTicketStatus } =
@@ -605,16 +561,7 @@ export const createTicketStatusFn = createServerFn({ method: 'POST' })
   })
 
 export const updateTicketStatusFn = createServerFn({ method: 'POST' })
-  .validator(
-    z.object({
-      id: z.string(),
-      name: z.string().min(1).max(50).optional(),
-      color: hexColor.optional(),
-      category: statusCategorySchema.optional(),
-      publicStage: stageSchema.nullable().optional(),
-      position: z.number().int().optional(),
-    })
-  )
+  .validator(ticketStatusPatch.extend({ id: z.string() }))
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.TICKET_MANAGE_TYPES })
     const { updateTicketStatusEntity } =
@@ -654,16 +601,7 @@ export const getTicketStageLabelsFn = createServerFn({ method: 'GET' }).handler(
 })
 
 export const setTicketStageLabelsFn = createServerFn({ method: 'POST' })
-  .validator(
-    z
-      .object({
-        received: z.string().trim().min(1).max(60),
-        in_progress: z.string().trim().min(1).max(60),
-        awaiting_requester: z.string().trim().min(1).max(60),
-        resolved: z.string().trim().min(1).max(60),
-      })
-      .partial()
-  )
+  .validator(ticketStageLabels.partial())
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.TICKET_MANAGE_TYPES })
     const { setStageLabels } = await import('@/lib/server/domains/settings/settings.tickets')
