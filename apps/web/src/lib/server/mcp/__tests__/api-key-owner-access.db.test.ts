@@ -1,7 +1,7 @@
 /**
  * Real-Postgres coverage for the MCP endpoint applying the same API-key rule
  * as the REST API: a key acts for its creator, so its authority is the key's
- * role preset intersected with the creator's current permissions, and a key
+ * grants at issue intersected with the creator's current permissions, and a key
  * whose creator has left the team is refused like an unknown key. Covers the
  * request-level auth context and the settings actor resolved per tool call.
  */
@@ -184,6 +184,29 @@ describe.skipIf(!fixture.available)(
       await expect(resolveMcpActor(auth, 'read:settings')).rejects.toThrow(
         'A current workspace owner must review this request.'
       )
+    })
+
+    it('keeps issued custom grants through promotion on the request and MCP actors', async () => {
+      const creator = await seedTeammate('member')
+      const manager = await seedTeammate('admin')
+      const granter = { granterPermissions: ALL_PERMISSIONS, granterRole: 'admin' as const }
+      const granted = [PERMISSIONS.SETTINGS_MANAGE]
+      await updateMemberRole(creator, 'member', manager, null, undefined, {
+        ...granter,
+        assignRoleId: await seedCustomRole(granted),
+      })
+      const { plainTextKey } = await createApiKey(
+        { name: 'Settings client', scopes: ['write:settings'] },
+        creator
+      )
+      const check = async () => {
+        const auth = await authFor(plainTextKey)
+        expect(auth.permissions).toEqual(new Set(granted))
+        expect((await resolveMcpActor(auth, 'read:settings')).permissions).toEqual(new Set(granted))
+      }
+      await check()
+      await updateMemberRole(creator, 'admin', manager, null, undefined, granter)
+      await check()
     })
 
     it('refuses a permission missing from the creator custom role on every MCP path', async () => {

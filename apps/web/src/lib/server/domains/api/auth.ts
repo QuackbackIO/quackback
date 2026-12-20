@@ -45,9 +45,9 @@ export interface ApiAuthContext {
   /** The key's role, capped at its creator's current role */
   role: MemberRole
   /**
-   * The key's permission set: its role preset intersected with its creator's
-   * current permissions (custom roles included). Gates read this, never a
-   * preset expanded from `role`, which could be wider.
+   * The key's permission set: the grants it was issued with intersected with
+   * its creator's current permissions (custom roles included). Gates read
+   * this, never a preset expanded from `role`, which could be wider.
    */
   permissions: ReadonlySet<PermissionKey>
   /**
@@ -124,8 +124,8 @@ export async function requireApiKey(request: Request): Promise<ApiAuthContext | 
  * Require API key authentication, optionally gated on a permission.
  * Includes rate limiting to prevent brute-force attacks.
  *
- * A key's authority is its role preset intersected with its creator's current
- * permissions (see `resolveApiKeyAuthority`). Bare `withApiKeyAuth(request)`
+ * A key's authority is the grants it was issued with intersected with its
+ * creator's current permissions (see `resolveApiKeyAuthority`). Bare `withApiKeyAuth(request)`
  * requires only a valid key whose creator is still on the team.
  *
  * @example
@@ -179,7 +179,7 @@ export async function withApiKeyAuth(
     importMode,
   })
 
-  // A key's authority is its resolved permission set (role preset intersected
+  // A key's authority is its resolved permission set (grants at issue intersected
   // with the creator's current permissions) INTERSECTED with the key's stored
   // scopes: the personal-access-token model. Keys with a NULL scopes column
   // predate scope selection and keep full owner authority. No options means a
