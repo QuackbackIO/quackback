@@ -328,6 +328,8 @@ export {
   // Schema tables - import runs (imports & exports hub)
   importRuns,
   importRunsRelations,
+  importRunReviews,
+  importRecordLinks,
   // Schema tables - export runs (workspace data export)
   exportRuns,
   exportRunsRelations,
