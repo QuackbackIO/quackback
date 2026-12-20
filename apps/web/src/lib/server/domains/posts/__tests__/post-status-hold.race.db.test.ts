@@ -339,22 +339,26 @@ describe.skipIf(!available)('concurrent votes on merged posts', () => {
         await mergePost(link, target, by.principalId)
       }
 
-      // Hold the target until the link change is waiting to recount, then queue
-      // a vote behind it. Observe both waits instead of guessing at timings.
-      const sqlc = pool!
+      // Run the real link change in a savepoint. The outer transaction
+      // keeps its locks until the voter is waiting on the change itself.
+      // Queuing both operations behind a third session leaves their order
+      // up to Postgres, especially for a vote through a sibling link.
       const pending: Promise<unknown>[] = []
       try {
-        await sqlc.begin(async (tx) => {
-          const [{ pid }] =
-            await tx`SELECT pg_backend_pid() AS pid FROM posts WHERE id = ${toUuid(target)} FOR UPDATE`
-          pending.push(
-            merging
-              ? mergePost(source, target, by.principalId)
-              : unmergePost(source, by.principalId)
+        await db.transaction(async (tx) => {
+          race.db = tx
+          try {
+            if (merging) await mergePost(source, target, by.principalId)
+            else await unmergePost(source, by.principalId)
+          } finally {
+            // The vote must use a different connection and its own snapshot.
+            race.db = db
+          }
+          const [writer] = getExecuteRows<{ pid: number }>(
+            await tx.execute(sql`SELECT pg_backend_pid() AS pid`)
           )
-          await waitForBlocked(pid, 1)
           pending.push(voteOnPost(link, principalId))
-          await waitForBlocked(pid, 2)
+          await waitForBlocked(writer.pid, 1)
         })
       } finally {
         await Promise.all(pending)
