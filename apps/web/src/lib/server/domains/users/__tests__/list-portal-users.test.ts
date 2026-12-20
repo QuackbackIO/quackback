@@ -22,8 +22,11 @@ const { mockIlike, mockEq, mockInArray, mockSql, mockOr, mockAnd, selectCallCoun
     mockEq: vi.fn(() => 'eq_result'),
     mockInArray: vi.fn(() => 'inArray_result'),
     mockSql: Object.assign(
-      vi.fn(() => ({ as: vi.fn().mockReturnValue('mock_sql_result') })),
-      { join: vi.fn(() => ({ kind: 'joined' })) }
+      vi.fn(() => ({
+        as: vi.fn().mockReturnValue('mock_sql_result'),
+        mapWith: vi.fn().mockReturnValue('activity_id'),
+      })),
+      { join: vi.fn(() => ({ kind: 'joined' })), param: vi.fn((value: unknown) => value) }
     ),
     mockOr: vi.fn((...args: unknown[]) => args),
     mockAnd: vi.fn((...args: unknown[]) => args),
@@ -85,18 +88,24 @@ function createChain(resolveValue: unknown = []) {
   return chain
 }
 
+// The separate activity query returns different counts so the assertion
+// below catches a result that accidentally falls back to the first SELECT.
+function selectQuery(fields?: unknown) {
+  selectCallCount.count++
+  if (fields && typeof fields === 'object' && 'id' in fields && 'voteCount' in fields) {
+    return createChain([{ id: 'principal_1', postCount: 4, commentCount: 6, voteCount: 11 }])
+  }
+  if (selectCallCount.count === 1) return createChain(mockUserRows)
+  if (selectCallCount.count === 2) return createChain(mockCountResult)
+  return createChain([])
+}
+
 // Spread the real module first so every table the users domain transitively
 // pulls in stays defined, then override the handful this suite asserts on.
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
-    select: vi.fn(() => {
-      selectCallCount.count++
-      const c = selectCallCount.count
-      if (c === 1) return createChain(mockUserRows) // main query
-      if (c === 2) return createChain(mockCountResult) // count query
-      return createChain([]) // segment/other queries
-    }),
+    select: vi.fn(selectQuery),
     query: {
       user: { findFirst: vi.fn() },
       principal: { findFirst: vi.fn() },
@@ -199,18 +208,24 @@ describe('listPortalUsers', () => {
 
     // Re-wire db.select after clearAllMocks
     const { db } = await import('@/lib/server/db')
-    vi.mocked(db.select).mockImplementation(() => {
-      selectCallCount.count++
-      const c = selectCallCount.count
-      if (c === 1) return createChain(mockUserRows) as never
-      if (c === 2) return createChain(mockCountResult) as never
-      return createChain([]) as never
-    })
+    vi.mocked(db.select).mockImplementation((fields) => selectQuery(fields) as never)
   })
+
+  it.each(['users', 'leads'] as const)(
+    'uses a single count for the %s badge',
+    async (lifecycle) => {
+      const { listPortalUsers } = await import('../user.service')
+      const { db } = await import('@/lib/server/db')
+      vi.mocked(db.select).mockImplementation(() => createChain(mockCountResult) as never)
+      const result = await listPortalUsers({ lifecycle }, [], { countOnly: true })
+      expect(result).toEqual({ items: [], total: 1, hasMore: false })
+      expect(db.select).toHaveBeenCalledTimes(1)
+    }
+  )
 
   it('should return paginated results with default params', async () => {
     const { listPortalUsers } = await import('../user.service')
-    const result = await listPortalUsers()
+    const result = await listPortalUsers({}, [])
 
     expect(result).toHaveProperty('items')
     expect(result).toHaveProperty('total')
@@ -220,25 +235,23 @@ describe('listPortalUsers', () => {
 
   it('should include activity counts in results', async () => {
     const { listPortalUsers } = await import('../user.service')
-    const result = await listPortalUsers()
+    const result = await listPortalUsers({}, [])
 
     const item = result.items[0]
     expect(item).toBeDefined()
-    expect(typeof item.postCount).toBe('number')
-    expect(typeof item.commentCount).toBe('number')
-    expect(typeof item.voteCount).toBe('number')
+    expect(item).toMatchObject({ postCount: 4, commentCount: 6, voteCount: 11 })
   })
 
   it('should include country in results', async () => {
     const { listPortalUsers } = await import('../user.service')
-    const result = await listPortalUsers()
+    const result = await listPortalUsers({}, [])
 
     expect(result.items[0]?.country).toBe('US')
   })
 
   it('should include segments array in results', async () => {
     const { listPortalUsers } = await import('../user.service')
-    const result = await listPortalUsers()
+    const result = await listPortalUsers({}, [])
 
     expect(result.items[0]).toBeDefined()
     expect(Array.isArray(result.items[0].segments)).toBe(true)
@@ -246,14 +259,14 @@ describe('listPortalUsers', () => {
 
   it('should filter by email domain using ilike', async () => {
     const { listPortalUsers } = await import('../user.service')
-    await listPortalUsers({ emailDomain: 'example.com' })
+    await listPortalUsers({ emailDomain: 'example.com' }, [])
 
     expect(mockIlike).toHaveBeenCalledWith('user.email', '%@example.com')
   })
 
   it('should use sql for activity count filters', async () => {
     const { listPortalUsers } = await import('../user.service')
-    await listPortalUsers({ postCount: { op: 'gte', value: 5 } })
+    await listPortalUsers({ postCount: { op: 'gte', value: 5 } }, [])
 
     // sql is called for COALESCE and comparison expressions
     expect(mockSql).toHaveBeenCalled()
@@ -264,7 +277,7 @@ describe('listPortalUsers', () => {
 
     for (const op of ['gt', 'gte', 'lt', 'lte', 'eq'] as const) {
       selectCallCount.count = 0
-      await expect(listPortalUsers({ postCount: { op, value: 3 } })).resolves.toBeDefined()
+      await expect(listPortalUsers({ postCount: { op, value: 3 } }, [])).resolves.toBeDefined()
     }
   })
 
@@ -272,18 +285,24 @@ describe('listPortalUsers', () => {
     const { listPortalUsers } = await import('../user.service')
     // The segment filter's subquery is built with a select of its own first.
     selectCallCount.count = -1
-    await listPortalUsers({
-      segmentIds: ['seg_123' as unknown as import('@quackback/ids').SegmentId],
-    })
+    await listPortalUsers(
+      {
+        segmentIds: ['seg_123' as unknown as import('@quackback/ids').SegmentId],
+      },
+      []
+    )
 
     expect(mockInArray).toHaveBeenCalled()
   })
 
   it('should use sql for custom attribute eq filter', async () => {
     const { listPortalUsers } = await import('../user.service')
-    await listPortalUsers({
-      customAttrs: [{ key: 'plan', op: 'eq', value: 'enterprise' }],
-    })
+    await listPortalUsers(
+      {
+        customAttrs: [{ key: 'plan', op: 'eq', value: 'enterprise' }],
+      },
+      []
+    )
 
     expect(mockSql).toHaveBeenCalled()
   })
@@ -306,34 +325,37 @@ describe('listPortalUsers', () => {
     ]) {
       selectCallCount.count = 0
       await expect(
-        listPortalUsers({ customAttrs: [{ key: 'test', op, value: 'val' }] })
+        listPortalUsers({ customAttrs: [{ key: 'test', op, value: 'val' }] }, [])
       ).resolves.toBeDefined()
     }
   })
 
   it('should handle multiple custom attribute filters', async () => {
     const { listPortalUsers } = await import('../user.service')
-    const result = await listPortalUsers({
-      customAttrs: [
-        { key: 'plan', op: 'eq', value: 'enterprise' },
-        { key: 'mrr', op: 'gt', value: '500' },
-        { key: 'active', op: 'is_set', value: '' },
-      ],
-    })
+    const result = await listPortalUsers(
+      {
+        customAttrs: [
+          { key: 'plan', op: 'eq', value: 'enterprise' },
+          { key: 'mrr', op: 'gt', value: '500' },
+          { key: 'active', op: 'is_set', value: '' },
+        ],
+      },
+      []
+    )
 
     expect(result.items).toBeDefined()
   })
 
   it('should filter by verified status', async () => {
     const { listPortalUsers } = await import('../user.service')
-    await listPortalUsers({ verified: true })
+    await listPortalUsers({ verified: true }, [])
 
     expect(mockEq).toHaveBeenCalledWith('user.email_verified', true)
   })
 
   it('should filter by search term on name and email', async () => {
     const { listPortalUsers } = await import('../user.service')
-    await listPortalUsers({ search: 'alice' })
+    await listPortalUsers({ search: 'alice' }, [])
 
     expect(mockIlike).toHaveBeenCalledWith('user.name', '%alice%')
     expect(mockIlike).toHaveBeenCalledWith('user.email', '%alice%')
@@ -353,23 +375,26 @@ describe('listPortalUsers', () => {
       'name',
     ] as const) {
       selectCallCount.count = 0
-      await expect(listPortalUsers({ sort })).resolves.toBeDefined()
+      await expect(listPortalUsers({ sort }, [])).resolves.toBeDefined()
     }
   })
 
   it('should use sql for date range filters', async () => {
     const { listPortalUsers } = await import('../user.service')
-    await listPortalUsers({
-      dateFrom: new Date('2024-01-01'),
-      dateTo: new Date('2024-12-31'),
-    })
+    await listPortalUsers(
+      {
+        dateFrom: new Date('2024-01-01'),
+        dateTo: new Date('2024-12-31'),
+      },
+      []
+    )
 
     expect(mockSql).toHaveBeenCalled()
   })
 
   it('should compute hasMore correctly', async () => {
     const { listPortalUsers } = await import('../user.service')
-    const result = await listPortalUsers({ page: 1, limit: 20 })
+    const result = await listPortalUsers({ page: 1, limit: 20 }, [])
 
     // total=1, page=1, limit=20 → 1*20=20 > 1 → hasMore=false
     expect(result.hasMore).toBe(false)
@@ -377,12 +402,15 @@ describe('listPortalUsers', () => {
 
   it('should combine multiple filter types', async () => {
     const { listPortalUsers } = await import('../user.service')
-    await listPortalUsers({
-      search: 'test',
-      emailDomain: 'example.com',
-      verified: true,
-      postCount: { op: 'gte', value: 3 },
-    })
+    await listPortalUsers(
+      {
+        search: 'test',
+        emailDomain: 'example.com',
+        verified: true,
+        postCount: { op: 'gte', value: 3 },
+      },
+      []
+    )
 
     expect(mockIlike).toHaveBeenCalled()
     expect(mockEq).toHaveBeenCalled()
@@ -391,7 +419,7 @@ describe('listPortalUsers', () => {
 
   it('should default to page 1 with limit 20', async () => {
     const { listPortalUsers } = await import('../user.service')
-    const result = await listPortalUsers({})
+    const result = await listPortalUsers({}, [])
 
     expect(result.total).toBe(1)
     expect(result.items).toHaveLength(1)
@@ -406,14 +434,14 @@ describe('listPortalUsers lifecycle filter', () => {
 
   it('defaults to identified users (type=user)', async () => {
     const { listPortalUsers } = await import('../user.service')
-    await listPortalUsers({})
+    await listPortalUsers({}, [])
     expect(mockEq).toHaveBeenCalledWith('principal.type', 'user')
     expect(mockEq).not.toHaveBeenCalledWith('principal.type', 'anonymous')
   })
 
   it('selects engaged anonymous principals for leads', async () => {
     const { listPortalUsers } = await import('../user.service')
-    await listPortalUsers({ lifecycle: 'leads' })
+    await listPortalUsers({ lifecycle: 'leads' }, [])
     expect(mockEq).toHaveBeenCalledWith('principal.type', 'anonymous')
     expect(mockEq).not.toHaveBeenCalledWith('principal.type', 'user')
   })
@@ -432,7 +460,7 @@ describe('listPortalUsers lifecycle filter', () => {
   it('gates the leads view on engagement, not mere anonymity', async () => {
     mockSql.mockClear()
     const { listPortalUsers } = await import('../user.service')
-    await listPortalUsers({ lifecycle: 'leads' })
+    await listPortalUsers({ lifecycle: 'leads' }, [])
     const skeletons = sqlSkeletons()
     expect(skeletons).toHaveLength(1)
     expect(skeletons[0]).toContain('IS NOT NULL')
@@ -443,7 +471,7 @@ describe('listPortalUsers lifecycle filter', () => {
   it('does not apply the engagement predicate to the users view', async () => {
     mockSql.mockClear()
     const { listPortalUsers } = await import('../user.service')
-    await listPortalUsers({})
+    await listPortalUsers({}, [])
     expect(sqlSkeletons()).toHaveLength(0)
   })
 })

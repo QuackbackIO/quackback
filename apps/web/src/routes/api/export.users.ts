@@ -52,9 +52,11 @@ export async function handleExportUsers(request: Request): Promise<Response> {
   log.info('users csv export started')
   try {
     let settingsSlug: string
+    let permissions: Awaited<ReturnType<typeof requireAuth>>['permissions']
     try {
       const auth = await requireAuth({ permission: PERMISSIONS.PEOPLE_VIEW })
       settingsSlug = auth.settings.slug
+      permissions = auth.permissions
     } catch {
       return Response.json({ error: 'Access denied' }, { status: 403 })
     }
@@ -64,11 +66,14 @@ export async function handleExportUsers(request: Request): Promise<Response> {
     await assertTierFeature('analyticsExports', 'Data export')
 
     const filter = parseFilter(new URL(request.url))
-    const { items } = await listPortalUsers({
-      ...filter,
-      limit: MAX_EXPORT_USERS,
-      page: 1,
-    })
+    const { items } = await listPortalUsers(
+      {
+        ...filter,
+        limit: MAX_EXPORT_USERS,
+        page: 1,
+      },
+      permissions
+    )
 
     const headers = [
       'name',

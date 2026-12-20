@@ -184,6 +184,6 @@ it('keeps retired Home transcript engagement out of Leads with a real message po
     content: 'Acme real question',
   })
   const { listPortalUsers } = await import('@/lib/server/domains/users/user.service')
-  const leads = await listPortalUsers({ lifecycle: 'leads', search: 'Acme' })
+  const leads = await listPortalUsers({ lifecycle: 'leads', search: 'Acme' }, [])
   expect(leads.items.map((person) => person.principalId)).toEqual([foreign.principalId])
 })

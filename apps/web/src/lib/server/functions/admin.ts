@@ -96,6 +96,7 @@ const customAttrFilterSchema = z.object({
 })
 
 const listPortalUsersSchema = z.object({
+  countOnly: z.boolean().optional(),
   search: z.string().optional(),
   verified: z.boolean().optional(),
   dateFrom: z.string().optional(),
@@ -710,25 +711,29 @@ export const listPortalUsersFn = createServerFn({ method: 'GET' })
   .validator(listPortalUsersSchema)
   .handler(async ({ data }) => {
     log.debug('list portal users')
-    await requireAuth({ permission: PERMISSIONS.PEOPLE_VIEW })
+    const viewer = await requireAuth({ permission: PERMISSIONS.PEOPLE_VIEW })
 
-    const result = await listPortalUsers({
-      search: data.search,
-      verified: data.verified,
-      dateFrom: data.dateFrom ? new Date(data.dateFrom) : undefined,
-      dateTo: data.dateTo ? new Date(data.dateTo) : undefined,
-      emailDomain: data.emailDomain,
-      postCount: data.postCount,
-      voteCount: data.voteCount,
-      commentCount: data.commentCount,
-      customAttrs: data.customAttrs,
-      sort: data.sort,
-      page: data.page,
-      limit: data.limit,
-      segmentIds: data.segmentIds as SegmentId[] | undefined,
-      tagIds: data.tagIds as UserTagId[] | undefined,
-      lifecycle: data.lifecycle,
-    })
+    const result = await listPortalUsers(
+      {
+        search: data.search,
+        verified: data.verified,
+        dateFrom: data.dateFrom ? new Date(data.dateFrom) : undefined,
+        dateTo: data.dateTo ? new Date(data.dateTo) : undefined,
+        emailDomain: data.emailDomain,
+        postCount: data.postCount,
+        voteCount: data.voteCount,
+        commentCount: data.commentCount,
+        customAttrs: data.customAttrs,
+        sort: data.sort,
+        page: data.page,
+        limit: data.limit,
+        segmentIds: data.segmentIds as SegmentId[] | undefined,
+        tagIds: data.tagIds as UserTagId[] | undefined,
+        lifecycle: data.lifecycle,
+      },
+      viewer.permissions,
+      { countOnly: data.countOnly }
+    )
 
     log.debug({ count: result.items.length }, 'list portal users')
     // Serialize Date fields for client
@@ -765,11 +770,12 @@ export const getPortalUserFn = createServerFn({ method: 'GET' })
   .validator(portalUserByIdSchema)
   .handler(async ({ data }) => {
     log.debug({ principal_id: data.principalId }, 'get portal user')
-    await requireAuth({ permission: PERMISSIONS.PEOPLE_VIEW })
+    const viewer = await requireAuth({ permission: PERMISSIONS.PEOPLE_VIEW })
 
     // Teammates stay visible after they join the team from this page.
     const result = await getPortalUserDetail(data.principalId as PrincipalId, {
       includeTeammates: true,
+      permissions: viewer.permissions,
     })
 
     if (!result) {

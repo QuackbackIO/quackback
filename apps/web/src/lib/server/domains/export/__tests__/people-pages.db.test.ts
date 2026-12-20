@@ -40,7 +40,7 @@ describe('workspace people archive', () => {
   it('continues after the lead that filled the last slot on the users page', async () => {
     const users = await seed(3, 'user')
     const leads = await seed(9, 'anonymous')
-    const size = (await listPortalUsers({ lifecycle: 'users', limit: 1 })).total + 1
+    const size = (await listPortalUsers({ lifecycle: 'users', limit: 1 }, [])).total + 1
     const exporter = createUsersExporter()
     const first = await exporter.fetchPage(0, size)
     expect(first.at(-1)?.principalId).toBe(leads[0])
@@ -60,7 +60,7 @@ describe('workspace people archive', () => {
       const expected = await seed(9, lifecycle === 'users' ? 'user' : 'anonymous', true)
       const ids = []
       for (const offset of [0, 3, 6]) {
-        const page = await listPortalUsers({ lifecycle, search: marker, limit: 3, offset })
+        const page = await listPortalUsers({ lifecycle, search: marker, limit: 3, offset }, [])
         ids.push(...page.items.map((row) => row.principalId))
       }
       expect(ids).toEqual(expected)

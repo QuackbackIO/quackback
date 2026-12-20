@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { directoryPermissionsForKey } from '@/lib/server/domains/api/people-access'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import {
   successResponse,
@@ -21,7 +22,7 @@ export const Route = createFileRoute('/api/v1/users/')({
        */
       GET: async ({ request }) => {
         try {
-          await withApiKeyAuth(request, { permission: PERMISSIONS.PEOPLE_VIEW })
+          const auth = await withApiKeyAuth(request, { permission: PERMISSIONS.PEOPLE_VIEW })
 
           // Parse query params
           const url = new URL(request.url)
@@ -56,16 +57,19 @@ export const Route = createFileRoute('/api/v1/users/')({
           const { listPortalUsers } = await import('@/lib/server/domains/users/user.service')
           const { parseUserAttributes } = await import('@/lib/server/domains/users/user.attributes')
 
-          const result = await listPortalUsers({
-            search,
-            verified: verifiedBool,
-            dateFrom,
-            dateTo,
-            sort: sort || 'newest',
-            segmentIds,
-            offset,
-            limit,
-          })
+          const result = await listPortalUsers(
+            {
+              search,
+              verified: verifiedBool,
+              dateFrom,
+              dateTo,
+              sort: sort || 'newest',
+              segmentIds,
+              offset,
+              limit,
+            },
+            directoryPermissionsForKey(auth)
+          )
 
           // Calculate next cursor
           const nextOffset = offset + result.items.length
