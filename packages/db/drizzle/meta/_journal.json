@@ -2430,6 +2430,13 @@
       "when": 1791014400000,
       "tag": "0369_inbound_email_addresses",
       "breakpoints": true
+    },
+    {
+      "idx": 347,
+      "version": "7",
+      "when": 1791014500000,
+      "tag": "0370_changelog_notify_on_publish",
+      "breakpoints": true
     }
   ]
 }

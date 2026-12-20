@@ -407,9 +407,12 @@ export interface ChangelogPublishedInput {
 export async function dispatchChangelogPublished(
   actor: EventActor,
   changelog: ChangelogPublishedInput,
-  opts?: { rethrow?: boolean }
+  tx: Transaction
 ): Promise<void> {
-  await dispatchEvent(
+  // The first-publication claim and the outbox write must commit together.
+  // Let a failed write abort the caller's transaction.
+  const { processEvent } = await import('./process')
+  await processEvent(
     {
       ...eventEnvelope(actor),
       type: 'changelog.published',
@@ -424,7 +427,7 @@ export async function dispatchChangelogPublished(
         },
       },
     },
-    opts
+    tx
   )
 }
 
