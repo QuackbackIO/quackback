@@ -343,6 +343,10 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.slackRoutingNotRegistered',
     defaultMessage: 'Register Slack routing before enabling the assistant.',
   },
+  CHANGELOG_NOTIFICATION_CHANGED: {
+    id: 'admin.shell.errorNotice.code.changelogNotificationChanged',
+    defaultMessage: 'Notification settings changed in another session. Review them before saving.',
+  },
   ASSISTANT_CONFIG_REVISION_CONFLICT: {
     id: 'admin.shell.errorNotice.code.assistantConfigRevisionConflict',
     defaultMessage:
