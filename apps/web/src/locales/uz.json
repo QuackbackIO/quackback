@@ -8380,6 +8380,7 @@
   "admin.settings.widget.homeCardsList.title": "Sarlavha",
   "admin.settings.widget.homeCardsList.default": "Standart",
   "admin.settings.widget.homeCardsList.subtitle": "Kichik sarlavha",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Toʻliq http:// yoki https:// URL manzilini kiriting.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Auditoriya",
   "admin.settings.widget.homeCardsList.cancel": "Bekor qilish",

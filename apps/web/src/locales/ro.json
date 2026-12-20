@@ -8380,6 +8380,7 @@
   "admin.settings.widget.homeCardsList.title": "Titlu",
   "admin.settings.widget.homeCardsList.default": "Implicit",
   "admin.settings.widget.homeCardsList.subtitle": "Subtitlu",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Introduceți un URL complet cu http:// sau https://.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Public",
   "admin.settings.widget.homeCardsList.cancel": "Anulați",

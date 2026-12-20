@@ -8380,6 +8380,7 @@
   "admin.settings.widget.homeCardsList.title": "Titel",
   "admin.settings.widget.homeCardsList.default": "Standard",
   "admin.settings.widget.homeCardsList.subtitle": "Undertitel",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Angiv en fuld URL med http:// eller https://.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Målgruppe",
   "admin.settings.widget.homeCardsList.cancel": "Annuller",

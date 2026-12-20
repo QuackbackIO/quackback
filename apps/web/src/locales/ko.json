@@ -8362,6 +8362,7 @@
   "admin.settings.widget.homeCardsList.title": "제목",
   "admin.settings.widget.homeCardsList.default": "기본",
   "admin.settings.widget.homeCardsList.subtitle": "부제목",
+  "admin.settings.widget.homeCardsList.urlInvalid": "http:// 또는 https://로 시작하는 전체 URL을 입력해 주세요.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "대상",
   "admin.settings.widget.homeCardsList.cancel": "취소",

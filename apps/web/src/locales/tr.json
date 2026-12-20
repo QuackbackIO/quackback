@@ -8380,6 +8380,7 @@
   "admin.settings.widget.homeCardsList.title": "Başlık",
   "admin.settings.widget.homeCardsList.default": "Varsayılan",
   "admin.settings.widget.homeCardsList.subtitle": "Alt başlık",
+  "admin.settings.widget.homeCardsList.urlInvalid": "http:// veya https:// ile başlayan tam bir URL girin.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Hedef kitle",
   "admin.settings.widget.homeCardsList.cancel": "İptal",

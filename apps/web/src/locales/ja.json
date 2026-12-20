@@ -8362,6 +8362,7 @@
   "admin.settings.widget.homeCardsList.title": "タイトル",
   "admin.settings.widget.homeCardsList.default": "デフォルト",
   "admin.settings.widget.homeCardsList.subtitle": "サブタイトル",
+  "admin.settings.widget.homeCardsList.urlInvalid": "http://またはhttps://で始まる完全なURLを入力してください。",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "対象",
   "admin.settings.widget.homeCardsList.cancel": "キャンセル",

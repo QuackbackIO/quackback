@@ -8380,6 +8380,7 @@
   "admin.settings.widget.homeCardsList.title": "Virsraksts",
   "admin.settings.widget.homeCardsList.default": "Noklusējums",
   "admin.settings.widget.homeCardsList.subtitle": "Apakšvirsraksts",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Ievadiet pilnu URL ar http:// vai https://.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Auditorija",
   "admin.settings.widget.homeCardsList.cancel": "Atcelt",

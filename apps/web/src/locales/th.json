@@ -8406,6 +8406,7 @@
   "admin.settings.widget.homeCardsList.title": "หัวข้อ",
   "admin.settings.widget.homeCardsList.default": "ค่าเริ่มต้น",
   "admin.settings.widget.homeCardsList.subtitle": "คำบรรยายย่อย",
+  "admin.settings.widget.homeCardsList.urlInvalid": "กรอก URL แบบเต็มที่ขึ้นต้นด้วย http:// หรือ https://",
   "admin.settings.widget.homeCardsList.url": "ที่อยู่ URL",
   "admin.settings.widget.homeCardsList.audience": "กลุ่มเป้าหมาย",
   "admin.settings.widget.homeCardsList.cancel": "ยกเลิก",

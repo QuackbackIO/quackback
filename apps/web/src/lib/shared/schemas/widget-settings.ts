@@ -1,17 +1,12 @@
 import { z } from 'zod'
 import { REPLY_TIMES } from '@/lib/shared/widget/reply-time'
+import { isWidgetCardLink } from '@/lib/shared/widget/card-link'
 
-// These links are opened by visitors. Refuse non-web schemes, credentials
-// and URL spellings browsers silently normalize to a different destination.
 const publicCardLink = z
   .string()
   .url()
   .max(2000)
-  .refine((value) => {
-    if (!/^https?:\/\/[^/\\\s]/i.test(value) || /[\u0000-\u0020\\]/.test(value)) return false
-    const url = URL.parse(value)
-    return url !== null && !url.username && !url.password
-  }, 'Enter an HTTP or HTTPS link without credentials.')
+  .refine(isWidgetCardLink, 'Enter an HTTP or HTTPS link without credentials.')
 
 // AI deployment, routing and office hours have separate permissions. Never
 // accept those fields in the general widget settings form.

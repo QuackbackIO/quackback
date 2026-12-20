@@ -8380,6 +8380,7 @@
   "admin.settings.widget.homeCardsList.title": "Заглавие",
   "admin.settings.widget.homeCardsList.default": "По подразбиране",
   "admin.settings.widget.homeCardsList.subtitle": "Подзаглавие",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Въведете пълен URL адрес с http:// или https://.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Аудитория",
   "admin.settings.widget.homeCardsList.cancel": "Отказ",

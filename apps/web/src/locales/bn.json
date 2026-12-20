@@ -8362,6 +8362,7 @@
   "admin.settings.widget.homeCardsList.title": "শিরোনাম",
   "admin.settings.widget.homeCardsList.default": "ডিফল্ট",
   "admin.settings.widget.homeCardsList.subtitle": "উপশিরোনাম",
+  "admin.settings.widget.homeCardsList.urlInvalid": "পুরো http:// বা https:// URL লিখুন।",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "দর্শক",
   "admin.settings.widget.homeCardsList.cancel": "বাতিল করুন",

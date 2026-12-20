@@ -8406,6 +8406,7 @@
   "admin.settings.widget.homeCardsList.title": "标题",
   "admin.settings.widget.homeCardsList.default": "默认",
   "admin.settings.widget.homeCardsList.subtitle": "副标题",
+  "admin.settings.widget.homeCardsList.urlInvalid": "请输入以 http:// 或 https:// 开头的完整 URL。",
   "admin.settings.widget.homeCardsList.url": "网址",
   "admin.settings.widget.homeCardsList.audience": "受众",
   "admin.settings.widget.homeCardsList.cancel": "取消",

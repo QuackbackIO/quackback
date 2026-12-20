@@ -8380,6 +8380,7 @@
   "admin.settings.widget.homeCardsList.title": "Τίτλος",
   "admin.settings.widget.homeCardsList.default": "Προεπιλογή",
   "admin.settings.widget.homeCardsList.subtitle": "Υπότιτλος",
+  "admin.settings.widget.homeCardsList.urlInvalid": "Εισαγάγετε ένα πλήρες URL με http:// ή https://.",
   "admin.settings.widget.homeCardsList.url": "URL",
   "admin.settings.widget.homeCardsList.audience": "Κοινό",
   "admin.settings.widget.homeCardsList.cancel": "Ακύρωση",

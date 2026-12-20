@@ -37,6 +37,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { isWidgetCardLink } from '@/lib/shared/widget/card-link'
 import { cn } from '@/lib/shared/utils'
 import type {
   WidgetCardAudience,
@@ -45,6 +46,18 @@ import type {
 } from '@/lib/shared/types/settings'
 
 export const MAX_HOME_CARDS = 8
+
+const invalidLink = {
+  id: 'admin.settings.widget.homeCardsList.urlInvalid',
+  defaultMessage: 'Enter a full http:// or https:// URL.',
+}
+const addLink = {
+  id: 'admin.settings.widget.homeCardsList.addLinkCard',
+  defaultMessage: 'Add link card',
+}
+function needsRepair(card: WidgetHomeCard) {
+  return (card.type === 'link' || card.url !== undefined) && !isWidgetCardLink(card.url ?? '')
+}
 
 const CARD_TYPE_LABEL: Record<WidgetHomeCardType, MessageDescriptor> = {
   feedback: { id: 'admin.settings.widget.homeCardsList.typeFeedback', defaultMessage: 'Feedback' },
@@ -111,12 +124,22 @@ interface HomeCardsListProps {
 export function HomeCardsList({ cards, onChange, disabled = false }: HomeCardsListProps) {
   const intl = useIntl()
   const dndId = useId()
+  const [draft, setDraft] = useState<WidgetHomeCard | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   )
-  const editing = cards.find((c) => c.id === editingId) ?? null
+  const editing = draft ?? cards.find((c) => c.id === editingId)
+
+  if (cards.some(needsRepair)) {
+    return <RepairLinks cards={cards} disabled={disabled} onChange={onChange} />
+  }
+
+  function closeEditor() {
+    setEditingId(null)
+    setDraft(null)
+  }
 
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event
@@ -144,15 +167,10 @@ export function HomeCardsList({ cards, onChange, disabled = false }: HomeCardsLi
           variant="outline"
           size="sm"
           disabled={disabled || cards.length >= MAX_HOME_CARDS}
-          onClick={() =>
-            onChange([...cards, { id: crypto.randomUUID(), type: 'link', title: '', url: '' }])
-          }
+          onClick={() => setDraft({ id: crypto.randomUUID(), type: 'link' })}
         >
           <PlusIcon className="size-3.5 me-1.5" />
-          <FormattedMessage
-            id="admin.settings.widget.homeCardsList.addLinkCard"
-            defaultMessage="Add link card"
-          />
+          <FormattedMessage {...addLink} />
         </Button>
       </div>
 
@@ -235,11 +253,13 @@ export function HomeCardsList({ cards, onChange, disabled = false }: HomeCardsLi
         <EditCardDialog
           key={editing.id}
           card={editing}
-          disabled={disabled}
-          onClose={() => setEditingId(null)}
+          adding={!!draft}
+          disabled={disabled || (!!draft && cards.length >= MAX_HOME_CARDS)}
+          onClose={closeEditor}
           onSave={(patch) => {
-            updateCard(editing.id, patch)
-            setEditingId(null)
+            if (draft) onChange([...cards, { ...draft, ...patch }])
+            else updateCard(editing.id, patch)
+            closeEditor()
           }}
         />
       )}
@@ -247,13 +267,95 @@ export function HomeCardsList({ cards, onChange, disabled = false }: HomeCardsLi
   )
 }
 
+// The server validates the whole ordered list on every change. Let an
+// operator fix multiple old addresses in one save, keeping every other card.
+function RepairLinks({ cards, onChange, disabled }: HomeCardsListProps) {
+  const intl = useIntl()
+  const [replacements, setReplacements] = useState<Map<WidgetHomeCard, string>>(new Map())
+  const [removed, setRemoved] = useState<Set<WidgetHomeCard>>(new Set())
+  const invalid = cards.filter(needsRepair)
+  const urlFor = (card: WidgetHomeCard) => replacements.get(card) ?? ''
+  const ready = invalid.every((card) => removed.has(card) || isWidgetCardLink(urlFor(card).trim()))
+
+  function save() {
+    if (!ready || disabled) return
+    const next = cards.flatMap((card) => {
+      if (!needsRepair(card)) return [card]
+      if (removed.has(card)) return card.type === 'link' ? [] : [{ ...card, url: undefined }]
+      return [{ ...card, url: urlFor(card).trim() }]
+    })
+    onChange(next)
+  }
+
+  return (
+    <fieldset disabled={disabled} className="space-y-3">
+      <legend className="text-sm font-medium">
+        <FormattedMessage
+          id="admin.settings.widget.homeCardsList.homeCards"
+          defaultMessage="Home cards"
+        />
+      </legend>
+      <p role="alert" className="text-sm text-destructive">
+        <FormattedMessage {...invalidLink} />
+      </p>
+      {invalid.map((card, index) => (
+        <div key={index + card.id} className="flex items-end gap-2">
+          <label className="min-w-0 flex-1 space-y-1 text-sm">
+            <span className="block truncate">
+              {index + 1}. {rowTitle(intl, card)}
+            </span>
+            <Input
+              value={urlFor(card)}
+              disabled={removed.has(card)}
+              onChange={(event) =>
+                setReplacements(new Map(replacements).set(card, event.target.value))
+              }
+              placeholder="https://example.com"
+              maxLength={2000}
+              aria-invalid={!removed.has(card) && !isWidgetCardLink(urlFor(card).trim())}
+            />
+          </label>
+          <label className="flex h-9 items-center gap-1 text-sm">
+            <input
+              type="checkbox"
+              checked={removed.has(card)}
+              onChange={(event) => {
+                const next = new Set(removed)
+                if (event.target.checked) next.add(card)
+                else next.delete(card)
+                setRemoved(next)
+              }}
+            />
+            <FormattedMessage
+              id="admin.settings.widget.homeCardsList.remove"
+              defaultMessage="Remove"
+            />
+            <span className="sr-only">
+              {' '}
+              {index + 1}. {rowTitle(intl, card)}
+            </span>
+          </label>
+        </div>
+      ))}
+      <Button type="button" disabled={disabled || !ready} onClick={save}>
+        <FormattedMessage
+          id="admin.settings.widget.homeCardsList.saveChanges"
+          defaultMessage="Save changes"
+        />
+      </Button>
+    </fieldset>
+  )
+}
+
 function EditCardDialog({
   card,
+  adding,
   disabled,
   onClose,
   onSave,
 }: {
   card: WidgetHomeCard
+  adding: boolean
   disabled: boolean
   onClose: () => void
   onSave: (patch: Partial<WidgetHomeCard>) => void
@@ -264,9 +366,13 @@ function EditCardDialog({
   const [url, setUrl] = useState(card.url ?? '')
   const [audience, setAudience] = useState<WidgetCardAudience>(card.audience ?? 'everyone')
   const isLink = card.type === 'link'
+  const errorId = useId()
+  const invalid = isLink && !isWidgetCardLink(url.trim())
+  const showError = invalid && url.length > 0
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
+    if (disabled || invalid) return
     const patch: Partial<WidgetHomeCard> = {
       title: title.trim() || undefined,
       subtitle: subtitle.trim() || undefined,
@@ -281,11 +387,15 @@ function EditCardDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            <FormattedMessage
-              id="admin.settings.widget.homeCardsList.editTitle"
-              defaultMessage="{type, select, feedback {Edit feedback card} new_conversation {Edit new conversation card} article_search {Edit article search card} latest_updates {Edit latest updates card} other {Edit link card}}"
-              values={{ type: card.type }}
-            />
+            {adding ? (
+              <FormattedMessage {...addLink} />
+            ) : (
+              <FormattedMessage
+                id="admin.settings.widget.homeCardsList.editTitle"
+                defaultMessage="{type, select, feedback {Edit feedback card} new_conversation {Edit new conversation card} article_search {Edit article search card} latest_updates {Edit latest updates card} other {Edit link card}}"
+                values={{ type: card.type }}
+              />
+            )}
           </DialogTitle>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
@@ -337,12 +447,20 @@ function EditCardDialog({
               </Label>
               <Input
                 id="home-card-url"
+                aria-invalid={showError}
+                aria-describedby={showError ? errorId : undefined}
+                required
                 value={url}
                 maxLength={2000}
                 placeholder="https://example.com"
                 onChange={(e) => setUrl(e.target.value)}
                 disabled={disabled}
               />
+              {showError && (
+                <p id={errorId} className="text-sm text-destructive" role="alert">
+                  <FormattedMessage {...invalidLink} />
+                </p>
+              )}
             </div>
           )}
           <div className="space-y-2">
@@ -376,7 +494,7 @@ function EditCardDialog({
                 defaultMessage="Cancel"
               />
             </Button>
-            <Button type="submit" disabled={disabled}>
+            <Button type="submit" disabled={disabled || invalid}>
               <FormattedMessage
                 id="admin.settings.widget.homeCardsList.saveChanges"
                 defaultMessage="Save changes"
