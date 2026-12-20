@@ -9,6 +9,28 @@ import 'zod-openapi' // TypeScript type augmentation for .meta()
 import { z } from 'zod'
 import { MAX_MARKDOWN_LENGTH } from '@/lib/shared/markdown-length'
 
+export const cursorListParameters = [
+  {
+    name: 'strictCursor',
+    in: 'query',
+    schema: { type: 'boolean', default: false },
+    description:
+      'Return 400 INVALID_CURSOR when a continuation cannot be resolved. By default an unknown ID restarts the list.',
+  },
+  {
+    name: 'cursor',
+    in: 'query',
+    schema: { type: 'string' },
+    description: 'Use meta.pagination.cursor from the last page with the same filters and sort.',
+  },
+  {
+    name: 'limit',
+    in: 'query',
+    schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+    description: 'Items per page',
+  },
+] as const
+
 /**
  * How an internal note @mentions a teammate, for the note endpoints' docs.
  * Kept in step with the MCP note tool's description.

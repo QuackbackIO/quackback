@@ -211,7 +211,7 @@ export async function withApiKeyAuth(
  * The audit actor for a key: its service principal, or for a legacy key backed
  * by a person, that person.
  */
-function apiKeyAuditActor(auth: ApiAuthContext): AuditActor {
+export function apiKeyAuditActor(auth: ApiAuthContext): AuditActor {
   const human = auth.principal?.type === 'service' ? null : (auth.principal?.user ?? null)
   return {
     userId: human?.id ?? null,
@@ -297,6 +297,11 @@ export function assertApiReadAccess(
  * holds `post.create` with only a read scope uploads nothing.
  */
 export function assertApiWriteAccess(auth: ApiAuthContext, anyOf: readonly PermissionKey[]): void {
+  // When every option uses the same scope, name that missing grant
+  // consistently with the single-permission gate.
+  const scope = anyOf.length ? scopeForPermission(anyOf[0]) : undefined
+  if (scope && anyOf.every((permission) => scopeForPermission(permission) === scope))
+    assertApiScope(auth, scope)
   if (!anyOf.some((permission) => apiKeyHolds(auth, permission))) {
     throw new ForbiddenError(
       'FORBIDDEN',
