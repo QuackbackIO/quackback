@@ -1026,6 +1026,20 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Provider latency must not block the serial workflow dispatcher. Do
+    // not repeat an unconfirmed model request after losing a worker.
+    name: 'workflow-assistant-turn',
+    concurrency: 4,
+    maxAttempts: 3,
+    retryBackoffMs: 1_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-assistant-worker').then(
+        (m) => m.runAssistantTurn
+      ),
+  },
+  {
     // Only workers that understand separate warning windows should claim
     // these timers. Older dispatch workers would start every subscriber.
     name: 'workflow-sla-warning',
@@ -1174,10 +1188,12 @@ export function parseDisabledJobs(
 function disabledJobs(): { paused: ReadonlySet<string>; unknown: string[] } {
   const known = jobDefinitions().map((d) => d.name)
   const result = parseDisabledJobs(process.env[DISABLED_JOBS_ENV], known)
-  // Delayed warnings are a continuation of workflow dispatch. An operator
-  // who has stopped dispatch must not have a second path starting rules.
-  if (result.paused.has('workflow-dispatch') && known.includes('workflow-sla-warning')) {
-    return { ...result, paused: new Set([...result.paused, 'workflow-sla-warning']) }
+  // Hold continuations when the operator has stopped dispatch.
+  if (result.paused.has('workflow-dispatch')) {
+    const extra = ['workflow-sla-warning', 'workflow-assistant-turn'].filter((name) =>
+      known.includes(name)
+    )
+    return { ...result, paused: new Set([...result.paused, ...extra]) }
   }
   return result
 }

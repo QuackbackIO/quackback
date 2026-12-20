@@ -588,11 +588,19 @@ export async function sendVisitorMessage(
     }
 
     // A spam hold suppresses both the workflow and the other event consumers.
-    const releaseEvents =
+    const considerAssistant =
+      shouldConsiderAssistant(updated, priorStatus) &&
+      message.metadata?.blockReply?.kind !== 'buttons'
+    const outbox =
       filedInInsert || heldInSpam
         ? undefined
-        : await recordVisitorEvents(tx, actor, author, message, updated, created)
-    return { conversation: updated, message, releaseEvents }
+        : await recordVisitorEvents(tx, actor, author, message, updated, created, considerAssistant)
+    return {
+      conversation: updated,
+      message,
+      releaseEvents: outbox?.release,
+      answerDirectly: considerAssistant && !outbox?.deferred,
+    }
   })
 
   const authored = await resolveAuthorAudiences(author)
@@ -720,7 +728,9 @@ export async function sendVisitorMessage(
   // `let_assistant_answer` action is NOT gated — a graph that deliberately
   // hands a thread to Quackback AI is the workspace's own choice, and the intake
   // table's "workflows FIRE" row keeps those graphs working.
-  if (shouldConsiderAssistant(txResult.conversation, priorStatus)) {
+  // A button belongs to its menu. When workflow dispatch owns the
+  // decision, it will apply this same pairing gate after both events.
+  if (txResult.answerDirectly) {
     void isPairedWithCustomerTicket(txResult.conversation.id)
       .then((paired) => {
         if (paired) return undefined

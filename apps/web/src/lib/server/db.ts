@@ -405,8 +405,9 @@ export {
   webhooksRelations,
   // Schema tables - hook delivery idempotency
   hookDeliveries,
-  // Schema tables - durable event outbox (EVENTING-V2 spine)
+  // Schema tables - durable event outbox and worker queue
   events,
+  jobQueue,
   // Schema tables - third-party app platform
   apps,
   // Schema tables - audit log
