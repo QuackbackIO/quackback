@@ -13,7 +13,6 @@ import { writeEventsToOutbox } from '@/lib/server/events/outbox-dispatch'
 import {
   db,
   eq,
-  ne,
   and,
   isNull,
   isNotNull,
@@ -2019,15 +2018,6 @@ async function assignRoutedConversation(
   return assignedPrincipalId
 }
 
-// A delayed rule can race an inbox action even after reading the conversation.
-// An absent guard is an ordinary write. Null means the field must still be empty.
-function agentStillMatches(expected?: PrincipalId | null) {
-  if (expected === undefined) return undefined
-  return expected === null
-    ? isNull(conversations.assignedAgentPrincipalId)
-    : eq(conversations.assignedAgentPrincipalId, expected)
-}
-
 /** A retry that sees the same owner is a no-op. The assignment event
  * must therefore be durable before the new owner can be observed. */
 async function recordAssignment(
@@ -2057,35 +2047,35 @@ export async function assignConversation(
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
-  const existing = await loadConversationForWrite(conversationId, actor, opts)
+  const { existing, updated, wake } = await db.transaction(async (tx) => {
+    const existing = await loadConversationForWrite(conversationId, actor, opts, tx)
 
-  if (opts?.unlessClosed && existing.status === 'closed') return existing
-  if (
-    opts?.expectedAgentId !== undefined &&
-    opts.expectedAgentId !== existing.assignedAgentPrincipalId
-  )
-    return existing
-  // Re-selecting the current assignee (or unassigning an unassigned thread) is
-  // a no-op: no system message, no events, no triage-wake.
-  if ((existing.assignedAgentPrincipalId ?? null) === agentPrincipalId) return existing
-  // Only a team member can be the assignee (any agent, not just the caller).
-  if (agentPrincipalId) {
-    const [target] = await db
-      .select({ role: principal.role })
-      .from(principal)
-      .where(eq(principal.id, agentPrincipalId))
-      .limit(1)
-    if (!target || !isTeamMember(target.role)) {
-      throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
+    if (opts?.unlessClosed && existing.status === 'closed') return { existing }
+    if (
+      opts?.expectedAgentId !== undefined &&
+      opts.expectedAgentId !== existing.assignedAgentPrincipalId
+    )
+      return { existing }
+    // Re-selecting the current assignee (or unassigning an unassigned thread) is
+    // a no-op: no system message, no events, no triage-wake.
+    if ((existing.assignedAgentPrincipalId ?? null) === agentPrincipalId) return { existing }
+    // Only a team member can be the assignee (any agent, not just the caller).
+    if (agentPrincipalId) {
+      const [target] = await tx
+        .select({ role: principal.role })
+        .from(principal)
+        .where(eq(principal.id, agentPrincipalId))
+        .limit(1)
+      if (!target || !isTeamMember(target.role)) {
+        throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
+      }
     }
-  }
-  // A non-assignee (re)assigning a snoozed thread wakes it into the open queue.
-  const wake = shouldWakeSnoozedOnTriage(
-    existing.status,
-    actor.principalId,
-    existing.assignedAgentPrincipalId
-  )
-  const updated = await db.transaction(async (tx) => {
+    // A non-assignee (re)assigning a snoozed thread wakes it into the open queue.
+    const wake = shouldWakeSnoozedOnTriage(
+      existing.status,
+      actor.principalId,
+      existing.assignedAgentPrincipalId
+    )
     const [row] = await tx
       .update(conversations)
       .set({
@@ -2093,18 +2083,12 @@ export async function assignConversation(
         ...(wake ? { status: 'open' as const, snoozedUntil: null } : {}),
         updatedAt: new Date(),
       })
-      .where(
-        and(
-          eq(conversations.id, conversationId),
-          agentStillMatches(opts?.expectedAgentId),
-          opts?.unlessClosed ? ne(conversations.status, 'closed') : undefined
-        )
-      )
+      .where(eq(conversations.id, conversationId))
       .returning()
-    if (row) await recordAssignment(tx, actor, existing, row)
-    return row
+    await recordAssignment(tx, actor, existing, row)
+    return { existing, updated: row, wake }
   })
-  if (!updated) return loadConversationForWrite(conversationId, actor, opts)
+  if (!updated) return existing
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto, conversationScopeOf(existing))
   if (agentPrincipalId) {
@@ -2141,25 +2125,27 @@ export async function assignTeam(
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
-  const existing = await loadConversationForWrite(conversationId, actor, opts)
-  if (opts?.unlessClosed && existing.status === 'closed') return existing
-  // Re-selecting the current team (or clearing an already-clear one) is a
-  // no-op — it does not re-distribute to a member or repeat the system message.
-  if (
-    opts?.onlyIfUnassigned &&
-    (existing.status !== 'open' || existing.assignedTeamId || existing.assignedAgentPrincipalId)
-  )
-    return existing
-  if (opts?.onlyIfNoTeam && existing.assignedTeamId) return existing
-  const expected = opts?.expectedTeamId
-  if (expected !== undefined && expected !== existing.assignedTeamId) return existing
-  if ((existing.assignedTeamId ?? null) === teamId) return existing
+  function skip(current: Conversation) {
+    if ((current.assignedTeamId ?? null) === teamId) return true
+    if (opts?.unlessClosed && current.status === 'closed') return true
+    if (
+      opts?.onlyIfUnassigned &&
+      (current.status !== 'open' || current.assignedTeamId || current.assignedAgentPrincipalId)
+    )
+      return true
+    if (opts?.onlyIfNoTeam && current.assignedTeamId) return true
+    return opts?.expectedTeamId !== undefined && opts.expectedTeamId !== current.assignedTeamId
+  }
 
-  // Validate the target (throws NotFound if missing/deleted) and pick a member
-  // when the team routes automatically.
+  // Picking a member can involve presence and other connections. Check
+  // access first, then release the lock while preparing a tentative pick.
   let team: Team | null = null
   let distributedAgentId: PrincipalId | null = null
   if (teamId) {
+    const existing = await db.transaction((tx) =>
+      loadConversationForWrite(conversationId, actor, opts, tx)
+    )
+    if (skip(existing)) return existing
     team = await getTeam(teamId)
     if (
       !opts?.keepAgent &&
@@ -2171,13 +2157,22 @@ export async function assignTeam(
     }
   }
 
-  const wake = shouldWakeSnoozedOnTriage(
-    existing.status,
-    actor.principalId,
-    existing.assignedAgentPrincipalId
-  )
   const commit = (pick: PrincipalId | null) =>
     db.transaction(async (tx) => {
+      const existing = await loadConversationForWrite(conversationId, actor, opts, tx)
+      if (
+        skip(existing) ||
+        (pick &&
+          opts?.expectedAgentId !== undefined &&
+          opts.expectedAgentId !== existing.assignedAgentPrincipalId)
+      )
+        return { existing }
+
+      const wake = shouldWakeSnoozedOnTriage(
+        existing.status,
+        actor.principalId,
+        existing.assignedAgentPrincipalId
+      )
       const [row] = await tx
         .update(conversations)
         .set({
@@ -2188,28 +2183,8 @@ export async function assignTeam(
           ...(wake ? { status: 'open' as const, snoozedUntil: null } : {}),
           updatedAt: new Date(),
         })
-        .where(
-          and(
-            eq(conversations.id, conversationId),
-            expected === undefined
-              ? undefined
-              : expected === null
-                ? isNull(conversations.assignedTeamId)
-                : eq(conversations.assignedTeamId, expected),
-            pick ? agentStillMatches(opts?.expectedAgentId) : undefined,
-            opts?.unlessClosed ? ne(conversations.status, 'closed') : undefined,
-            opts?.onlyIfUnassigned
-              ? and(
-                  isNull(conversations.assignedAgentPrincipalId),
-                  isNull(conversations.assignedTeamId),
-                  eq(conversations.status, 'open')
-                )
-              : undefined,
-            opts?.onlyIfNoTeam ? isNull(conversations.assignedTeamId) : undefined
-          )
-        )
+        .where(eq(conversations.id, conversationId))
         .returning()
-      if (!row) return
       if (pick && team?.assignmentMethod === 'round_robin') {
         try {
           await setRoundRobinCursor(team.id, pick, tx)
@@ -2218,17 +2193,17 @@ export async function assignTeam(
         }
       }
       await recordAssignment(tx, actor, existing, row)
-      return row
+      return { existing, updated: row, wake }
     })
   // Preserve the team-only fallback. Only a cursor failure can take
   // this path, after the attempted assignment has rolled back.
-  const updated = await commit(distributedAgentId).catch((err: unknown) => {
+  const { existing, updated, wake } = await commit(distributedAgentId).catch((err: unknown) => {
     if (!(err instanceof RotationWriteError)) throw err
     log.warn({ err: err.cause, team_id: teamId }, 'team distribution failed')
     distributedAgentId = null
     return commit(null)
   })
-  if (!updated) return loadConversationForWrite(conversationId, actor, opts)
+  if (!updated) return existing
 
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto, conversationScopeOf(existing))

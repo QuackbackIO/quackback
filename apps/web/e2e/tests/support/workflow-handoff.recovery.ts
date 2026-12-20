@@ -240,11 +240,12 @@ test('a close committed while the handoff is assigning the chat wins the write',
             WHERE id=${toUuid(conversationId as ConversationId)} RETURNING pg_backend_pid() AS pid`
             await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${job}`
             await pollFor(
-              'handoff to attempt an assignment',
+              'handoff to lock the conversation before assigning it',
               async () => {
                 const [blocked] =
                   await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-              AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%update%conversations%assigned_%'`
+              AND ${lock.pid}=ANY(pg_blocking_pids(pid))
+              AND query ILIKE '%select%from%conversations%for no key update%'`
                 return blocked
               },
               { timeoutMs: 18000 }
