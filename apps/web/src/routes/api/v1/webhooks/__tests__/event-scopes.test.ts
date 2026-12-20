@@ -254,6 +254,18 @@ describe("creating a webhook needs the creator's view permission for every event
     expect((await errorOf(res)).message).toContain('ticket.view')
   })
 
+  it.each([
+    ['message.note_created', PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.CONVERSATION_VIEW_ALL],
+    ['ticket.note_added', PERMISSIONS.TICKET_VIEW, PERMISSIONS.TICKET_VIEW_ALL],
+  ] as const)('requires workspace-wide access to deliver %s', async (event, base, all) => {
+    useKey(['write:settings', 'read:chat'], [PERMISSIONS.WEBHOOK_MANAGE, base])
+    const restricted = await create([event])
+    expect(restricted.status).toBe(403)
+    expect((await errorOf(restricted)).message).toContain(all)
+    expect(service.createWebhook).not.toHaveBeenCalled()
+    useKey(['write:settings', 'read:chat'], [PERMISSIONS.WEBHOOK_MANAGE, base, all])
+    expect((await create([event])).status).toBe(201)
+  })
   it('subscribes the creator to events they can view', async () => {
     useKey(null, [PERMISSIONS.WEBHOOK_MANAGE, PERMISSIONS.POST_VIEW_PRIVATE])
 

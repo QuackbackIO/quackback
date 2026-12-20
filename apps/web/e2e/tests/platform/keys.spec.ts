@@ -1089,13 +1089,39 @@ test.describe('Error envelope, pagination and repeats', () => {
         201
       )
       await key.api.delete(`/api/v1/webhooks/${hook.data.id}`)
-      // The role cannot view conversations, so it cannot subscribe to them.
-      await expectForbidden(
-        await key.api.post('/api/v1/webhooks', {
-          data: { url: sink.url(marker), events: ['message.note_created'] },
-        }),
-        "Subscribing to 'message.note_created' requires the 'conversation.view' or 'conversation.view_all' permission"
-      )
+      // A subscription covers all messages. Viewing assigned conversations
+      // alone does not grant the right to subscribe to the whole feed.
+      const notes = { url: sink.url(marker), events: ['message.note_created'] }
+      const reason =
+        "Subscribing to 'message.note_created' requires the 'conversation.view' and 'conversation.view_all' permission"
+      await expectForbidden(await key.api.post('/api/v1/webhooks', { data: notes }), reason)
+      for (const all of [false, true]) {
+        const name = `Reads ${all ? 'all' : 'own'} ${marker}`
+        customTeammate(name, [
+          'webhook.view',
+          'webhook.manage',
+          'conversation.view',
+          ...(all ? ['conversation.view_all'] : []),
+        ])
+        const reader = await keyApi(playwright, baseURL, {
+          creatorEmail: people.people.admin.email,
+          kind: 'workspace',
+          roleKey: customRoleKey(name),
+        })
+        try {
+          const response = await reader.api.post('/api/v1/webhooks', { data: notes })
+          if (all) {
+            const subscribed = await expectJson(response, 201)
+            expect((await reader.api.delete(`/api/v1/webhooks/${subscribed.data.id}`)).ok()).toBe(
+              true
+            )
+          } else {
+            await expectForbidden(response, reason)
+          }
+        } finally {
+          await reader.api.dispose()
+        }
+      }
       // Without board.manage the same kind of key is refused.
       await expectForbidden(
         await key.api.post('/api/v1/boards', { data: { name: marker } }),

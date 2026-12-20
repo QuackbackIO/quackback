@@ -326,12 +326,15 @@ export function handleDomainError(error: unknown): Response {
       case 'MAPPING_IDENTIFIER_ACK_REQUIRED':
       case 'MAPPING_ADMIN_ACK_REQUIRED':
       case 'MAPPING_UNSUPPORTED_STRIPPED':
+      case 'INTEGRATION_TARGET_REQUIRED':
       case 'INVALID_IDP_CONFIG':
       case 'ASSET_FILE_TYPE':
       case 'SVG_NOT_SAFE':
       case 'FILE_EXPIRED':
         return errorResponse(domainError.code, domainError.message, 400)
 
+      case 'SYNC_INVALID_MAPPING':
+      case 'INTEGRATION_RECONNECT_REQUIRED':
       case 'INVALID_MERGE_TARGET':
         return errorResponse(
           domainError.code,
@@ -343,6 +346,10 @@ export function handleDomainError(error: unknown): Response {
       case 'STALE_LIMITS':
       case 'LIMIT_INACTIVE':
       case 'STALE_REVIEW':
+      case 'SYNC_ALREADY_ENABLED':
+      case 'SYNC_USE_BOARD_RULES':
+      case 'STATUS_SYNC_WEBHOOK_EXISTS':
+      case 'INTEGRATION_NOT_ACTIVE':
       case 'SYNC_CHANGED':
       case 'INTEGRATION_RECONNECTED':
       case 'WEBHOOK_CHANGED':
