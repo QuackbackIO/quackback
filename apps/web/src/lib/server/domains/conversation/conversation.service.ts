@@ -2879,6 +2879,8 @@ interface AppendAssistantReplyOpts {
   /** The assistant closed this conversation earlier in the same turn
    *  (end_conversation): its closing words leave it closed. */
   closedThisTurn?: boolean
+  /** Immediate text on a rating branch leaves status to an explicit Reopen. */
+  ratingReply?: boolean
   /** The AI agent's own answer in a turn, not a workflow's message: one to a
    *  test customer finishes the launch plan's AI step. */
   answer?: boolean
@@ -2946,8 +2948,7 @@ export async function appendAssistantReply(
       .returning()
     // A rating ask (a csat block) follows the close it rates, and the AI
     // agent's last words follow the close it made itself: both leave a closed
-    // conversation closed, keeping when it was resolved. Every other reply
-    // reopens as the channel says.
+    // conversation closed, keeping when it was resolved.
     const keepsStatus = opts.metadata?.block?.kind === 'csat' || opts.closedThisTurn === true
     const nextStatus = keepsStatus
       ? existing.status
@@ -2960,11 +2961,16 @@ export async function appendAssistantReply(
       .set({
         lastMessageAt: message.createdAt,
         lastMessagePreview: preview(content, []),
-        status: nextStatus,
         waitingSince: opts.waiting ? message.createdAt : null,
-        resolvedAt: keepsStatus
-          ? existing.resolvedAt
-          : resolvedAtForStatus(nextStatus, message.createdAt),
+        // Never write an earlier snapshot back over a concurrent change.
+        ...(opts.ratingReply
+          ? {}
+          : {
+              status: nextStatus,
+              resolvedAt: keepsStatus
+                ? existing.resolvedAt
+                : resolvedAtForStatus(nextStatus, message.createdAt),
+            }),
         updatedAt: message.createdAt,
       })
       .where(eq(conversations.id, conversationId))
