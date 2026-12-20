@@ -19,6 +19,11 @@ let selectQueue: Record<string, unknown>[][]
 const setPayloads: Record<string, unknown>[] = []
 const insertPayloads: Record<string, unknown>[] = []
 
+const checkAssignee = vi.fn()
+vi.mock('@/lib/server/domains/principals/inbox-assignment', () => ({
+  prepareConversationAssignee: vi.fn(async () => checkAssignee),
+}))
+
 vi.mock('@/lib/server/realtime/conversation-channels', () => ({
   publishConversationUpdate: (...a: unknown[]) => publishConversationUpdate(...a),
   publishConversationEvent: (...a: unknown[]) => publishConversationEvent(...a),
@@ -90,6 +95,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
   }
 })
 
+import { prepareConversationAssignee } from '../../principals/inbox-assignment'
 import { assignConversation, assignTeam } from '../conversation.service'
 
 const agent: Actor = {
@@ -122,6 +128,7 @@ describe('assignConversation no-op guard', () => {
   it('does nothing when the target is already the assignee', async () => {
     const result = await assignConversation(convId, alice, agent)
     expect(result).toBe(existingRow)
+    expect(checkAssignee).not.toHaveBeenCalled()
     expect(setPayloads).toHaveLength(0)
     expect(insertPayloads).toHaveLength(0)
     expect(publishConversationUpdate).not.toHaveBeenCalled()
@@ -136,9 +143,22 @@ describe('assignConversation no-op guard', () => {
     expect(publishConversationUpdate).not.toHaveBeenCalled()
   })
 
+  it('rejects an ineligible change before any update or announcement', async () => {
+    checkAssignee.mockRejectedValueOnce(new Error('Paused seat'))
+    await expect(assignConversation(convId, bob, agent)).rejects.toThrow('Paused seat')
+    expect(prepareConversationAssignee).toHaveBeenCalledWith(bob, agent)
+    expect(checkAssignee).toHaveBeenCalledWith(
+      expect.objectContaining({ select: expect.any(Function) })
+    )
+    expect(setPayloads).toHaveLength(0)
+    expect(insertPayloads).toHaveLength(0)
+    expect(publishConversationUpdate).not.toHaveBeenCalled()
+    expect(emitConversationAssigned).not.toHaveBeenCalled()
+  })
+
   it('still updates and announces on a genuine change', async () => {
-    // Queued selects: load conversation, target-role check, assignee name.
-    selectQueue = [[existingRow], [{ role: 'member' }], [{ displayName: 'Bob' }]]
+    // Queued selects: load conversation, assignee name.
+    selectQueue = [[existingRow], [{ displayName: 'Bob' }]]
     await assignConversation(convId, bob, agent)
     expect(setPayloads[0]).toMatchObject({ assignedAgentPrincipalId: bob })
     expect(insertPayloads[0]).toMatchObject({ senderType: 'system' })

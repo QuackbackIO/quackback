@@ -128,6 +128,7 @@ describe.skipIf(!fixture.available)(
 
       const actor = await resolveMcpActor(auth, 'read:settings')
       expect(actor.principalId).toBe(creator)
+      expect(actor.apiKeyScopes).toBeNull()
       expect(actor.permissions?.has(PERMISSIONS.SETTINGS_MANAGE)).toBe(true)
     })
 

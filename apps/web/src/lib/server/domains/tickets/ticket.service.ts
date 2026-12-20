@@ -53,9 +53,10 @@ import {
 } from '@/lib/server/messages/note-mentions'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PermissionKey } from '@/lib/shared/permissions'
+import { assertInboxAssignee } from '../principals/inbox-assignment'
 import { isTeamMember } from '@/lib/shared/roles'
 import { getTeam } from '@/lib/server/domains/teams'
-import { NotFoundError, ValidationError, ForbiddenError } from '@/lib/shared/errors'
+import { NotFoundError, ForbiddenError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
 import { priorityRankSql } from '@/lib/server/utils/priority-rank'
 import {
@@ -491,14 +492,7 @@ export async function createTicket(input: CreateTicketInput, actor: Actor): Prom
   // validated hard, mirroring assignTicket.
   let assigneePrincipalId = input.assigneePrincipalId ?? null
   if (assigneePrincipalId) {
-    const [assignee] = await db
-      .select({ role: principal.role })
-      .from(principal)
-      .where(eq(principal.id, assigneePrincipalId))
-      .limit(1)
-    if (!assignee || !isTeamMember(assignee.role)) {
-      throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
-    }
+    await assertInboxAssignee(assigneePrincipalId, 'ticket', actor)
   } else {
     assigneePrincipalId = await currentOwnerOf(sourceAssignee)
   }
@@ -960,16 +954,12 @@ export async function assignTicket(
 
   const patch: Partial<Ticket> = { updatedAt: new Date() }
 
-  if (input.assigneePrincipalId !== undefined) {
+  if (
+    input.assigneePrincipalId !== undefined &&
+    input.assigneePrincipalId !== existing.assigneePrincipalId
+  ) {
     if (input.assigneePrincipalId) {
-      const [assignee] = await db
-        .select({ role: principal.role })
-        .from(principal)
-        .where(eq(principal.id, input.assigneePrincipalId))
-        .limit(1)
-      if (!assignee || !isTeamMember(assignee.role)) {
-        throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
-      }
+      await assertInboxAssignee(input.assigneePrincipalId, 'ticket', actor)
     }
     patch.assigneePrincipalId = input.assigneePrincipalId
   }
