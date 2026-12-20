@@ -137,7 +137,10 @@ export async function createSnippet(
 
 /** All snippets, enabled or not — the admin list shows every snippet. */
 export async function listSnippets(): Promise<AssistantSnippetWithAvailability[]> {
-  const rows = await db.select().from(assistantSnippets).orderBy(desc(assistantSnippets.createdAt))
+  const rows = await db
+    .select()
+    .from(assistantSnippets)
+    .orderBy(desc(assistantSnippets.createdAt), desc(assistantSnippets.id))
   return rows.map(withAvailability)
 }
 
