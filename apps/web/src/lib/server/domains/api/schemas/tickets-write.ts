@@ -54,7 +54,8 @@ const CreateTicketBodySchema = createRequestBodySchema({
     .optional()
     .meta({ description: 'Ticket object type', example: 'customer' }),
   ticketTypeId: z.string().optional().meta({
-    description: 'Registry ticket-type ID — its category becomes the ticket type',
+    description:
+      'Registry ticket-type ID (see GET /ticket-types) — its category becomes the ticket type',
     example: 'ticket_type_01h455vb4pex5vsknk084sn02q',
   }),
   title: z.string().min(1).max(300).meta({ example: 'Cannot log in' }),
