@@ -57,6 +57,7 @@ import {
   updateApiKeyName,
 } from '../api-key.service'
 import { listManagedApiKeys, listWorkspaceKeyRoleOptions } from '../api-key-management'
+import { keyInitiator, continuedPermissions } from '../continued-authority'
 import { removeTeamMember } from '@/lib/server/domains/principals/principal.service'
 
 const fixture = await createDbTestFixture({
@@ -104,6 +105,88 @@ if (fixture.available) {
   afterEach(() => fixture.rollback())
   afterAll(() => fixture.close())
 }
+
+describe.skipIf(!fixture.available)('authority when a personal approval returns', () => {
+  it('refuses read access when the custom role only allows replies', async () => {
+    const id = await seedTeammate('member')
+    const roleId = await seedCustomRole('Replies only', [PERMISSIONS.CONVERSATION_REPLY])
+    await testDb.insert(principalRoleAssignments).values({ principalId: id, roleId })
+    await expect(
+      createApiKey({ name: 'Audit', scopes: ['read:access'] }, id)
+    ).rejects.toBeInstanceOf(ForbiddenError)
+  })
+
+  it.each(['rotated', 'revoked', 'expired', 'reduced', 'legacy', 'removed', 'blocked'] as const)(
+    'refuses an approval when the key or its owner is %s',
+    async (change) => {
+      const id = await seedTeammate('admin')
+      const { apiKey } = await createApiKey({ name: 'Review', scopes: ['write:access'] }, id)
+      const owner = keyInitiator(apiKey)
+      const check = () => continuedPermissions(owner, ['write:access'])
+      expect((await check())?.has(PERMISSIONS.ROLE_MANAGE)).toBe(true)
+      switch (change) {
+        case 'rotated':
+          await rotateApiKey(apiKey.id)
+          break
+        case 'revoked':
+          await revokeApiKey(apiKey.id)
+          break
+        case 'expired':
+          await testDb
+            .update(apiKeys)
+            .set({ expiresAt: new Date(Date.now() - 5000) })
+            .where(eq(apiKeys.id, apiKey.id))
+          break
+        case 'legacy':
+        case 'reduced':
+          await testDb
+            .update(apiKeys)
+            .set({ scopes: change === 'legacy' ? null : JSON.stringify(['read:access']) })
+            .where(eq(apiKeys.id, apiKey.id))
+          break
+        case 'removed':
+          await testDb.update(principal).set({ role: 'user' }).where(eq(principal.id, id))
+          break
+        case 'blocked':
+          await testDb.update(principal).set({ blockedAt: new Date() }).where(eq(principal.id, id))
+          break
+      }
+      expect(await check()).toBeNull()
+    }
+  )
+
+  it('applies a lower role before the approval finishes and keeps the key scope ceiling', async () => {
+    const id = await seedTeammate('admin')
+    const { apiKey } = await createApiKey({ name: 'Changes', scopes: ['write:access'] }, id)
+    const owner = keyInitiator(apiKey)
+    const check = () => continuedPermissions(owner, ['write:access'])
+    const first = await check()
+    expect(first?.has(PERMISSIONS.ROLE_MANAGE)).toBe(true)
+    expect(first?.has(PERMISSIONS.CONVERSATION_REPLY)).toBe(false)
+    const roleId = await seedCustomRole('History only', [PERMISSIONS.AUDIT_VIEW])
+    await testDb.insert(principalRoleAssignments).values({ principalId: id, roleId })
+    const next = await check()
+    expect(next?.has(PERMISSIONS.ROLE_MANAGE)).toBe(false)
+    expect(next?.has(PERMISSIONS.AUDIT_VIEW)).toBe(true)
+  })
+
+  it('stops both browser and personal approvals while the seat is paused', async () => {
+    const principalId = await seedTeammate('admin')
+    const { apiKey } = await createApiKey(
+      { name: 'Connect', scopes: ['write:access'] },
+      principalId
+    )
+    const key = keyInitiator(apiKey)
+    const seats = await import('../../plan-limits/plan-limits.seats')
+    const paused = vi.spyOn(seats, 'isPausedTeamSeat').mockResolvedValue(true)
+    try {
+      expect(await continuedPermissions(key, ['write:access'])).toBeNull()
+      expect(await continuedPermissions({ principalId }, [])).toBeNull()
+    } finally {
+      paused.mockRestore()
+    }
+  })
+})
 
 describe.skipIf(!fixture.available)('changing a key within its kind and owner', () => {
   it('lists only my own personal keys', async () => {
