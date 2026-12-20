@@ -1,3 +1,4 @@
+import { canExportWorkspace } from '@/lib/shared/workspace-export-access'
 import { createFileRoute } from '@tanstack/react-router'
 import type { Role } from '@/lib/shared/roles'
 import { logger } from '@/lib/server/logger'
@@ -12,7 +13,6 @@ const log = logger.child({ component: 'export-runs' })
 export async function handleListExportRuns(): Promise<Response> {
   const { validateApiWorkspaceAccess } = await import('@/lib/server/functions/workspace')
   const { permissionsForPrincipal } = await import('@/lib/server/policy/permissions')
-  const { PERMISSIONS } = await import('@/lib/shared/permissions')
   const { listExportRuns } = await import('@/lib/server/domains/export/export-run.service')
 
   try {
@@ -25,8 +25,11 @@ export async function handleListExportRuns(): Promise<Response> {
       validation.principal.id,
       validation.principal.role as Role
     )
-    if (!held.has(PERMISSIONS.SETTINGS_MANAGE)) {
-      return Response.json({ error: 'Only admins can view export history' }, { status: 403 })
+    if (!canExportWorkspace(held)) {
+      return Response.json(
+        { error: 'You need permission to export the full workspace.' },
+        { status: 403 }
+      )
     }
 
     const runs = await listExportRuns()
