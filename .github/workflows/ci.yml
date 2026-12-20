@@ -41,6 +41,10 @@ jobs:
       - name: Audit production dependencies
         run: bun scripts/audit-check.ts
       - run: bun run lint
+      - name: Check feedback table imports
+        run: |
+          bun run tsc --noEmit -p scripts/import/tsconfig.json
+          bun --no-env-file test ./scripts/import/core/api-importer.test.mjs
       # A pull request that adds or rewords English in en.json must leave every
       # language translated from the new English, as recorded in
       # apps/web/src/locales/lock/source-hashes.json. The base is the merge

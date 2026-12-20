@@ -193,6 +193,12 @@ export async function withApiKeyAuth(
     assertKeyScopeFor(auth, options.permission)
   }
 
+  // An importer needs to know that this write will not run as an ordinary
+  // request if the key loses admin access between rows. Existing clients
+  // that only send the optional mode hint keep the original behaviour.
+  if (request.headers.get('x-require-import-mode') === 'true' && !importMode) {
+    throw new ForbiddenError('FORBIDDEN', 'This request requires an admin key in import mode')
+  }
   if (importMode) {
     auth.importMode = true
   }
