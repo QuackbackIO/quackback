@@ -50,8 +50,10 @@ const USER_KEYS = [
   'email',
   'emailVerified',
   'image',
+  'isLead',
   'joinedAt',
   'language',
+  'lastSeenAt',
   'name',
   'postCount',
   'principalId',
@@ -142,6 +144,7 @@ test.describe('REST portal users', () => {
       expect(Object.keys(alpha).sort()).toEqual(USER_KEYS)
       expect(alpha).toMatchObject({
         userId: a.userId,
+        isLead: false,
         name: `Alpha ${marker}`,
         email: `${marker}-a@customers.example`,
         emailVerified: true,

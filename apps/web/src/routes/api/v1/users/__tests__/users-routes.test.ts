@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { generateId } from '@quackback/ids'
-import { encodeCursor } from '@/lib/server/domains/api/responses'
+import { decodeCursor, encodeCursor } from '@/lib/server/domains/api/responses'
 
 const mockListPortalUsers = vi.fn()
 const mockGetPortalUserDetail = vi.fn()
@@ -85,7 +85,10 @@ describe('GET /api/v1/users', () => {
       expect.objectContaining({ offset: 2, limit: 3 }),
       new Set(['people.view'])
     )
-    expect((await res.json()).meta.pagination.cursor).toBe(encodeCursor(5))
+    const body = await res.json()
+    const next = body.meta.pagination.cursor
+    expect(decodeCursor(next)).toBe(5)
+    expect(next).toBe(encodeCursor(5, body.data[2].principalId))
   })
 })
 
