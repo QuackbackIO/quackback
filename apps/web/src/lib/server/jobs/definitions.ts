@@ -1067,6 +1067,18 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       import('@/lib/server/domains/workflows/workflow-wait-queue').then((m) => m.runWorkflowWait),
   },
   {
+    // Only workers that understand a score saved with a wait claim this queue.
+    name: 'workflow-rating',
+    maxAttempts: 3,
+    retryBackoffMs: 5_000,
+    retentionMs: 7 * DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-rating-queue').then(
+        (m) => m.runWorkflowRating
+      ),
+  },
+  {
     // Was `{import}`. One attempt, deliberately: a retry re-runs the whole
     // batch and double-imports rows that already landed. This is the case the
     // reaper's terminal branch exists for.
@@ -1189,14 +1201,15 @@ export function parseDisabledJobs(
 function disabledJobs(): { paused: ReadonlySet<string>; unknown: string[] } {
   const known = jobDefinitions().map((d) => d.name)
   const result = parseDisabledJobs(process.env[DISABLED_JOBS_ENV], known)
-  // Hold continuations when the operator has stopped dispatch.
-  if (result.paused.has('workflow-dispatch')) {
-    const extra = ['workflow-sla-warning', 'workflow-assistant-turn'].filter((name) =>
-      known.includes(name)
-    )
-    return { ...result, paused: new Set([...result.paused, ...extra]) }
-  }
-  return result
+  // Respect existing operator pauses when work moves to a dedicated queue.
+  const extra = []
+  if (result.paused.has('workflow-dispatch'))
+    extra.push('workflow-sla-warning', 'workflow-assistant-turn')
+  if (result.paused.has('workflow-wait')) extra.push('workflow-rating')
+  if (!extra.length) return result
+  const paused = new Set(result.paused)
+  for (const name of extra) if (known.includes(name)) paused.add(name)
+  return { ...result, paused }
 }
 
 /** The definitions the job worker may claim and schedule: every one not paused. */

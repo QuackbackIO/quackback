@@ -518,9 +518,10 @@ export async function enableWidgetTickets(): Promise<void> {
   await supportDb()`DELETE FROM kv_store WHERE key LIKE '%settings%'`
 }
 
-/** The workflow-wait job rows of a run (uuid as stored on workflow_runs). */
+/** Timer and rating jobs of a run (uuid as stored on workflow_runs). */
 export async function waitJobsOf(runUuid: string): Promise<
   Array<{
+    queue: string
     dedupe_key: string
     status: string
     run_at: Date
@@ -528,8 +529,8 @@ export async function waitJobsOf(runUuid: string): Promise<
   }>
 > {
   const runId = fromUuid('workflow_run', runUuid)
-  const rows = await supportDb()`SELECT dedupe_key, status, run_at, payload FROM job_queue
-    WHERE queue = 'workflow-wait' AND payload ->> 'runId' = ${runId} ORDER BY created_at`
+  const rows = await supportDb()`SELECT queue, dedupe_key, status, run_at, payload FROM job_queue
+    WHERE queue IN ('workflow-wait', 'workflow-rating') AND payload ->> 'runId' = ${runId} ORDER BY created_at`
   return rows as never
 }
 
