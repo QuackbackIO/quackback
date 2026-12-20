@@ -1076,7 +1076,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/posts/$postId.comments.ts`::POST | comment.moderate |
 | `routes/api/v1/posts/$postId.merge.ts`::POST | post.merge |
 | `routes/api/v1/posts/$postId.ts`::GET | post.view_private |
-| `routes/api/v1/posts/$postId.ts`::PATCH | DYNAMIC (post.edit | post.set_status | post.set_tags | post.set_owner) |
+| `routes/api/v1/posts/$postId.ts`::PATCH | post.view_private + DYNAMIC (post.edit | post.set_status | post.set_tags | post.set_owner) |
 | `routes/api/v1/posts/$postId.ts`::DELETE | post.delete |
 | `routes/api/v1/posts/$postId.vote.proxy.ts`::POST | post.vote_on_behalf |
 | `routes/api/v1/posts/$postId.vote.proxy.ts`::DELETE | post.vote_on_behalf |
@@ -1134,7 +1134,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/statuses/$statusId.ts`::DELETE | status.manage |
 | `routes/api/v1/statuses/index.ts`::GET | status.view |
 | `routes/api/v1/statuses/index.ts`::POST | status.manage |
-| `routes/api/v1/suggestions/$suggestionId.accept.ts`::POST | suggestion.manage |
+| `routes/api/v1/suggestions/$suggestionId.accept.ts`::POST | suggestion.manage + post.merge |
 | `routes/api/v1/suggestions/$suggestionId.dismiss.ts`::POST | suggestion.manage |
 | `routes/api/v1/suggestions/$suggestionId.restore.ts`::POST | suggestion.manage |
 | `routes/api/v1/tags/$tagId.ts`::GET | tag.view |

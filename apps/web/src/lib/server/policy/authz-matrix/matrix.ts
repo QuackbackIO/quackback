@@ -22,6 +22,20 @@ export type Outcome = 'allow' | 'deny' | 'n/a'
 /** Whether a principal class may reach and pass a resolved surface's gate. */
 export function evaluate(cls: PrincipalClass, surface: ResolvedSurface): Outcome {
   if (!cls.channels.has(surface.channel)) return 'n/a'
+  const gates = surface.authz
+  if (
+    gates.type === 'permission' ||
+    gates.type === 'scoped_read' ||
+    gates.type === 'dynamic_permission'
+  ) {
+    if (gates.also?.some((p) => !cls.permissions.has(p))) return 'deny'
+    if (
+      gates.alsoScopes?.some(
+        (scope) => !hasApiScope(cls.restScopes ? [...cls.restScopes] : null, scope)
+      )
+    )
+      return 'deny'
+  }
   switch (surface.authz.type) {
     case 'permission':
       return cls.permissions.has(surface.authz.permission) ? 'allow' : 'deny'
@@ -38,11 +52,23 @@ export function evaluate(cls: PrincipalClass, surface: ResolvedSurface): Outcome
       // Passes if the class holds at least one candidate permission (can touch at
       // least one field); assertApiPermissions enforces the rest per changed field.
       return surface.authz.permissions.some((p) => cls.permissions.has(p)) ? 'allow' : 'deny'
+    case 'scoped_all': {
+      const { scope, permissions } = surface.authz
+      const held = resolveActorPermissions(cls.role)
+      return hasApiScope(cls.restScopes ? [...cls.restScopes] : null, scope) &&
+        permissions.every((p) => held.has(p))
+        ? 'allow'
+        : 'deny'
+    }
+    case 'scoped_write':
+      return hasApiScope(cls.restScopes ? [...cls.restScopes] : null, surface.authz.scope)
+        ? 'allow'
+        : 'deny'
     case 'scoped_read': {
       // The key must hold the read scope; the creator's permission is checked
       // against the role's own set, not the scope-narrowed one, because the
       // listed permissions are write-verbed and a read-only key still reads.
-      const scopes = cls.restScopes ? [...cls.restScopes] : []
+      const scopes = cls.restScopes ? [...cls.restScopes] : null
       if (!hasApiScope(scopes, surface.authz.scope)) return 'deny'
       const { permissions } = surface.authz
       if (permissions.length === 0) return 'allow'
@@ -74,7 +100,9 @@ const MANAGER = resolveActorPermissions('member')
 function authzLabel(s: ResolvedSurface): string {
   switch (s.authz.type) {
     case 'permission':
-      return s.authz.permission
+      return [s.authz.permission, ...(s.authz.also ?? []), ...(s.authz.alsoScopes ?? [])].join(
+        ' + '
+      )
     case 'end_user':
       return 'END_USER (any authenticated)'
     case 'public_data':
@@ -84,11 +112,23 @@ function authzLabel(s: ResolvedSurface): string {
     case 'mcp_entry':
       return 'MCP entry (tool scopes authorize)'
     case 'dynamic_permission':
-      return `DYNAMIC (${s.authz.permissions.join(' | ')})`
+      return [
+        ...(s.authz.also ?? []),
+        ...(s.authz.alsoScopes ?? []),
+        `DYNAMIC (${s.authz.permissions.join(' | ')})`,
+      ].join(' + ')
+    case 'scoped_all':
+      return [s.authz.scope, ...s.authz.permissions].join(' + ')
+    case 'scoped_write':
+      return `SCOPED WRITE (${s.authz.scope})`
     case 'scoped_read':
-      return s.authz.permissions.length === 0
-        ? `SCOPED READ (${s.authz.scope})`
-        : `SCOPED READ (${s.authz.scope}; ${s.authz.permissions.join(' | ')})`
+      return [
+        s.authz.permissions.length === 0
+          ? `SCOPED READ (${s.authz.scope})`
+          : `SCOPED READ (${s.authz.scope}; ${s.authz.permissions.join(' | ')})`,
+        ...(s.authz.also ?? []),
+        ...(s.authz.alsoScopes ?? []),
+      ].join(' + ')
     case 'role_gate': {
       const bar = s.authz.bar === 'admin' ? 'ADMIN-ONLY' : 'TEAM-ONLY'
       return `${bar}${s.authz.permission ? ` (~${s.authz.permission})` : ''}`
