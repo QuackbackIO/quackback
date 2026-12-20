@@ -178,9 +178,9 @@ resource('/analytics/copilot', 'Analytics', {
 })
 resource('/analytics/attributes', 'Analytics', {
   get: {
-    summary: 'Count conversations by stored attribute value',
+    summary: 'Count visible conversations by stored attribute value',
     description:
-      'Choose a period or a half-open [from,to) window up to 366 days. Defaults to the last 30 days. ',
+      'Requires analytics and conversation access. Choose an active attribute and a period or half-open [from,to) window of up to 366 days. Defaults to the last 30 days. Unknown or archived attributes return 404. More than 200 distinct values returns 400 VALIDATION_ERROR with error.details.reason ATTRIBUTE_VALUE_LIMIT and error.details.limit. Narrow the range and try again.',
     query: attributeReportQuery,
     data: attributes,
   },

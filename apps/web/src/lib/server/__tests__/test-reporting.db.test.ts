@@ -145,9 +145,9 @@ it('keeps test identities out of attribute detection counts, including unset, an
 })
 
 it('keeps test identities out of the date-window attribute breakdown and counts legacy markers', async () => {
-  const baseline = await attributeValueBreakdown(key, from, to)
+  const baseline = await attributeValueBreakdown(key, from, to, reportViewer)
   await seedConversations()
-  expect(await attributeValueBreakdown(key, from, to)).toEqual({
+  expect(await attributeValueBreakdown(key, from, to, reportViewer)).toEqual({
     values: [{ value: 'real_option', count: 4 }],
     unset: baseline.unset + 1,
   })
