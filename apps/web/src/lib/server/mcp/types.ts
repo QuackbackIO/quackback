@@ -20,7 +20,7 @@ export interface McpAuthContext {
   workspaceThreadKey?: string
   /**
    * Ceiling on the caller's permissions, carried into every MCP policy actor.
-   * API keys set their resolved authority here (the key's role preset
+   * API keys set their resolved authority here (the key's grants at issue
    * intersected with its creator's current permissions).
    */
   permissions?: ReadonlySet<PermissionKey>
