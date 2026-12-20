@@ -7,12 +7,22 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { createId, type PrincipalId, type TicketId, type UserId } from '@quackback/ids'
 
+import { seedPerson } from '@/lib/server/__tests__/scope-seed'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { tickets, ticketStatuses, ticketSubscriptions, principal, user, eq } from '@/lib/server/db'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+}))
+
+const seats = vi.hoisted(() => ({ ids: null as string[] | null }))
+vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/lib/server/domains/plan-limits/plan-limits.service')
+  >()),
+  seatHolders: async () => seats.ids,
+  isSeatPaused: async (id: string) => seats.ids !== null && !seats.ids.includes(id),
 }))
 
 import {
@@ -24,6 +34,7 @@ import {
   getTicketNotifiableWatchers,
   getTicketAgentWatchersForEvent,
   listTicketWatchers,
+  listEligibleTicketWatcherIds,
   addManualTicketWatcher,
 } from '../ticket-subscription.service'
 
@@ -65,6 +76,9 @@ async function readRows(ticketId: TicketId) {
 describe.skipIf(!fixture.available)('ticket-subscription.service (real DB, rolled back)', () => {
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
+  afterEach(() => {
+    seats.ids = null
+  })
   afterAll(fixture.close)
 
   it('subscribe is idempotent and the first reason wins', async () => {
@@ -204,6 +218,53 @@ describe.skipIf(!fixture.available)('ticket-subscription.service (real DB, rolle
     await expect(addManualTicketWatcher(await seedPrincipal('admin'), id)).rejects.toMatchObject({
       code: 'INVALID_WATCHER',
     })
+  })
+
+  it('drops a scoped teammate when the ticket is reassigned and checks again on save', async () => {
+    const id = await seedTicket()
+    const agent = await seedPerson('limited', 'member', { keys: ['ticket.view'] })
+    await seedPerson('no-access', 'member', { keys: ['conversation.view'] })
+    await testDb.update(tickets).set({ assigneePrincipalId: agent.id }).where(eq(tickets.id, id))
+    expect(await listEligibleTicketWatcherIds(id)).toEqual([agent.id])
+    await testDb.update(tickets).set({ assigneePrincipalId: null }).where(eq(tickets.id, id))
+    expect(await listEligibleTicketWatcherIds(id)).toEqual([])
+    await expect(addManualTicketWatcher(agent.id, id)).rejects.toMatchObject({
+      code: 'INVALID_WATCHER',
+    })
+    expect(await readRows(id)).toEqual([])
+  })
+
+  it('checks the same live eligibility in the picker and when the selection is saved', async () => {
+    const id = await seedTicket()
+    const active = await seedPrincipal('admin')
+    const paused = await seedPrincipal('member')
+    const blocked = await seedPrincipal('admin')
+    const former = await seedPrincipal('user')
+    const service = createId('principal')
+    await testDb.insert(principal).values({
+      id: service,
+      type: 'service',
+      role: 'admin',
+      displayName: 'API',
+      createdAt: new Date(),
+    })
+    await testDb.update(principal).set({ blockedAt: new Date() }).where(eq(principal.id, blocked))
+    expect(new Set(await listEligibleTicketWatcherIds(id))).toEqual(new Set([active, paused]))
+    await expect(addManualTicketWatcher(service, id)).rejects.toMatchObject({
+      code: 'INVALID_WATCHER',
+    })
+    seats.ids = [active, blocked, former, service]
+    expect(await listEligibleTicketWatcherIds(id)).toEqual([active])
+    for (const target of [paused, blocked, former, service]) {
+      await expect(addManualTicketWatcher(target, id)).rejects.toMatchObject({
+        code: 'INVALID_WATCHER',
+      })
+    }
+    expect(await readRows(id)).toEqual([])
+    await addManualTicketWatcher(active, id)
+    expect((await readRows(id)).map((r) => r.principalId)).toEqual([active])
+    await testDb.update(tickets).set({ deletedAt: new Date() }).where(eq(tickets.id, id))
+    expect(await listEligibleTicketWatcherIds(id)).toEqual([])
   })
 
   it('stops notifying a blocked watcher without treating them as the requester', async () => {

@@ -950,6 +950,19 @@ export const listTicketWatchersFn = createServerFn({ method: 'GET' })
     return listTicketWatchers(data.ticketId as TicketId)
   })
 
+export const listEligibleTicketWatcherIdsFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ ticketId: z.string() }))
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_ASSIGN })
+    assertPermission(ctx, PERMISSIONS.MEMBER_VIEW)
+    const actor = await policyActorFromAuth(ctx)
+    const { assertTicketVisible } = await import('@/lib/server/domains/tickets/ticket.service')
+    await assertTicketVisible(data.ticketId as TicketId, actor)
+    const { listEligibleTicketWatcherIds } =
+      await import('@/lib/server/domains/tickets/ticket-subscription.service')
+    return listEligibleTicketWatcherIds(data.ticketId as TicketId)
+  })
+
 export const adminAddTicketWatcherFn = createServerFn({ method: 'POST' })
   .validator(z.object({ ticketId: z.string(), principalId: z.string() }))
   .handler(async ({ data }) => {

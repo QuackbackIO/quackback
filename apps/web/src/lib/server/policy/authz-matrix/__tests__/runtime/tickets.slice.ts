@@ -48,6 +48,11 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
   fn('exportTicketTranscriptFn', { input: ticket }),
   fn('getTicketWatchStatusFn', { input: ticket }),
   fn('listTicketWatchersFn', { input: ticket }),
+  fn('listEligibleTicketWatcherIdsFn', {
+    input: ticket,
+    // Returns existing teammate IDs, never the newly planted ticket ID.
+    whenRowsAreUnknown: (answer) => Array.isArray(answer) && answer.length === 0,
+  }),
 
   // Agent writes
   fn('createTicketFn', {

@@ -118,6 +118,7 @@ import {
   getTicketLinksFn,
   getTicketProvenanceConversationsFn,
   listTicketMessagesFn,
+  listEligibleTicketWatcherIdsFn,
 } from '../tickets'
 import { getConversationTicketLinkFn } from '../inbox'
 import { setConversationAttributeValueFn } from '../conversation-attributes'
@@ -252,6 +253,21 @@ describe('ticket reads check visibility (real DB, rolled back)', () => {
       await expect(read(visible)).resolves.toBeTruthy()
     }
   )
+
+  it('only lists potential watchers for assigners with directory and ticket access', async () => {
+    const w = await seedWorld()
+    const visible = await w.ticket(w.teamX)
+    const hidden = await w.ticket(w.teamY)
+    const read = (ticketId: TicketId) => listEligibleTicketWatcherIdsFn({ data: { ticketId } })
+    const both = [PERMISSIONS.TICKET_ASSIGN, PERMISSIONS.MEMBER_VIEW]
+    for (const single of both) {
+      session.actor = { ...session.actor, permissions: new Set([...SCOPED_PERMISSIONS, single]) }
+      await expect(read(visible)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    }
+    session.actor = { ...session.actor, permissions: new Set([...SCOPED_PERMISSIONS, ...both]) }
+    await expect(read(hidden)).rejects.toMatchObject(TICKET_NOT_FOUND)
+    await expect(read(visible)).resolves.toEqual([w.teammate])
+  })
 
   it('listTicketMessagesFn returns the thread of a visible ticket', async () => {
     const w = await seedWorld()

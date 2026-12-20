@@ -113,7 +113,7 @@ export const ERROR_CODE_MESSAGES = {
   },
   INVALID_WATCHER: {
     id: 'admin.shell.errorNotice.code.invalidWatcher',
-    defaultMessage: 'Can only add team members as watchers',
+    defaultMessage: 'Choose an active teammate who can view this ticket.',
   },
   LINK_FAILED: {
     id: 'admin.shell.errorNotice.code.linkFailed',
