@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { ForbiddenError } from '@/lib/shared/errors'
 import { escapeCSV } from '@/lib/server/utils/csv'
 import { logger } from '@/lib/server/logger'
 import { internalRouteErrorResponse } from '@/lib/server/domains/api/responses'
@@ -116,6 +117,8 @@ export async function handleExportUsers(request: Request): Promise<Response> {
       },
     })
   } catch (error) {
+    if (error instanceof ForbiddenError)
+      return Response.json({ error: 'Access denied' }, { status: 403 })
     const { TierLimitError } = await import('@/lib/server/errors/tier-limit-error')
     if (error instanceof TierLimitError) {
       return Response.json(error.toResponseBody(), { status: error.statusCode })

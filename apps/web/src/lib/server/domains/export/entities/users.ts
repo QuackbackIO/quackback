@@ -17,7 +17,8 @@ import type { EntityExporter } from '../types'
 // This is the full workspace archive. Its people counts must include the
 // same pending feedback and internal notes as posts.csv and comments.csv.
 // The filtered CSV route passes the viewer's actual permissions instead.
-const archiveActivity = [
+const archivePermissions = [
+  PERMISSIONS.SEGMENT_VIEW,
   PERMISSIONS.POST_VIEW_PRIVATE,
   PERMISSIONS.COMMENT_VIEW_PRIVATE,
   PERMISSIONS.COMMENT_MODERATE,
@@ -38,7 +39,7 @@ export function createUsersExporter(): EntityExporter<PortalUserListItem> {
           offset: phaseOffset,
           limit: limit - out.length,
         },
-        archiveActivity
+        archivePermissions
       )
       out.push(...res.items)
       if (res.hasMore) {
