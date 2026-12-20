@@ -88,6 +88,7 @@ describe('scopeForPermission', () => {
     expect(scopeForPermission(PERMISSIONS.SETTINGS_BRANDING)).toBe('write:settings')
     expect(scopeForPermission(PERMISSIONS.OFFICE_HOURS_MANAGE)).toBe('write:settings')
     expect(scopeForPermission(PERMISSIONS.AUTH_MANAGE)).toBe('write:access')
+    expect(scopeForPermission(PERMISSIONS.AUDIT_VIEW)).toBe('read:access')
     expect(scopeForPermission(PERMISSIONS.SETTINGS_CUSTOM_DOMAIN)).toBe('write:settings')
     expect(expandWriteGrants(['write:settings'])).toEqual(['read:settings', 'write:settings'])
   })
