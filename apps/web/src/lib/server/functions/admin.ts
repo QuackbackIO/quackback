@@ -446,10 +446,8 @@ export const fetchIntegrationByType = createServerFn({ method: 'GET' })
   .validator(z.object({ type: z.string() }))
   .handler(async ({ data }) => {
     log.debug({ type: data.type }, 'fetch integration by type')
-    // integration.manage (admin-only), not integration.view: this returns the
-    // raw integration.config, which holds live OAuth/bot tokens. A Manager-tier
-    // read permission must never see those.
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const { dashboardConfig } = await import('@/lib/server/integrations/dashboard-config')
 
     const { integrations } = await import('@/lib/server/db')
     const { getIntegration } = await import('@/lib/server/integrations')
@@ -543,13 +541,19 @@ export const fetchIntegrationByType = createServerFn({ method: 'GET' })
         id: integration.id,
         status: integration.status,
         workspaceName: integrationConfig.workspaceName as string | undefined,
-        config: integration.config as Record<string, string | number | boolean | null>,
+        config: dashboardConfig(
+          integrationConfig,
+          auth.permissions,
+          definition?.webhookRegistration === 'manual'
+        ),
         eventMappings: integration.eventMappings.map((m) => ({
           id: m.id,
           eventType: m.eventType,
           enabled: m.enabled,
         })),
-        notificationChannels,
+        notificationChannels: notificationChannels.filter(
+          (item) => typeof item.channelId === 'string' && !item.channelId.includes('://')
+        ),
         // Sync outcomes belong to the current installation; connection errors
         // remain independent of successful or failed deliveries.
         health: {

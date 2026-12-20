@@ -275,6 +275,11 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.helpCenterLanguageLimit',
     defaultMessage: "You've reached your plan's language limit ({max}). Upgrade to add more.",
   },
+  WEBHOOK_CHANGED: {
+    id: 'automation.agent.save.conflict',
+    defaultMessage:
+      'These settings changed in another session. Reload the latest settings to keep editing.',
+  },
   WEBHOOK_LIMIT_REACHED: {
     id: 'admin.shell.errorNotice.code.webhookLimitReached',
     defaultMessage: 'Maximum of {max} webhooks allowed per workspace',

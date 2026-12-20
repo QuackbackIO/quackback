@@ -210,6 +210,23 @@ describe('creating a webhook needs the read scope of every event', () => {
 })
 
 describe("creating a webhook needs the creator's view permission for every event", () => {
+  it.each([
+    ['message.note_created', PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.CONVERSATION_VIEW_ALL],
+    ['conversation.created', PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.CONVERSATION_VIEW_ALL],
+    ['ticket.created', PERMISSIONS.TICKET_VIEW, PERMISSIONS.TICKET_VIEW_ALL],
+  ] as const)(
+    'requires ordinary and workspace-wide visibility for %s',
+    async (event, view, all) => {
+      for (const permission of [view, all]) {
+        useKey(['write:settings', 'read:chat'], [PERMISSIONS.WEBHOOK_MANAGE, permission])
+        expect((await create([event])).status).toBe(403)
+        expect(service.createWebhook).not.toHaveBeenCalled()
+      }
+      useKey(['write:settings', 'read:chat'], [PERMISSIONS.WEBHOOK_MANAGE, view, all])
+      expect((await create([event])).status).toBe(201)
+    }
+  )
+
   it('refuses chat events when the creator cannot view conversations', async () => {
     useKey(null, [
       PERMISSIONS.WEBHOOK_VIEW,
@@ -299,5 +316,10 @@ describe('updating a webhook', () => {
     const res = await patch({ url: 'https://sink2.example.com/hook' })
 
     expect(res.status).toBe(200)
+    expect(service.updateWebhook).toHaveBeenCalledWith(
+      WEBHOOK_ID,
+      expect.objectContaining({ url: 'https://sink2.example.com/hook' }),
+      { url: SINK, events: ['message.note_created'] }
+    )
   })
 })

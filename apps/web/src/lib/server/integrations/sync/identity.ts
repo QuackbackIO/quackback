@@ -22,6 +22,14 @@ export function installationIdentity(integration: {
 }): string {
   return `${integration.id}:${integration.connectedAt ? new Date(integration.connectedAt).toISOString() : 'initial'}`
 }
+/** A connection or routing change invalidates an administrator's review. */
+export function installationRevision(row: {
+  id: string
+  connectedAt: Date | null
+  updatedAt: Date
+}) {
+  return syncHash([installationIdentity(row), row.updatedAt.toISOString()])
+}
 /** Connection scope alongside the target: repo numbers and project keys are not global IDs. */
 export function syncDestination(
   target: unknown,
