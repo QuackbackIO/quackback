@@ -23,7 +23,7 @@ const AREA_FILE =
 
 type Expectation =
   /** The handler writes these events itself. */
-  | { events: readonly string[] }
+  | { events: readonly string[]; loginAction?: 'saveLoginCredentials' | 'removeLoginCredentials' }
   /** The handler connects through saveIntegration, which writes integration.connected. */
   | { connects: true }
   /** The handler changes no configuration in these areas; the reason says why. */
@@ -66,9 +66,11 @@ const EXPECTED: Record<string, Expectation> = {
   },
   'lib/server/functions/auth-provider-credentials.ts#saveAuthProviderCredentialsFn': {
     events: ['auth_provider.credentials.saved'],
+    loginAction: 'saveLoginCredentials',
   },
   'lib/server/functions/auth-provider-credentials.ts#deleteAuthProviderCredentialsFn': {
     events: ['auth_provider.credentials.deleted'],
+    loginAction: 'removeLoginCredentials',
   },
 
   'lib/server/functions/api-keys.ts#createApiKeyFn': { events: ['api_key.created'] },
@@ -282,8 +284,23 @@ describe('audit coverage of admin configuration changes', () => {
       return
     }
     expect(fn.body).toMatch(/record(AdminChange|AuditEvent)\(/)
+    // Credential changes are shared by the dashboard and REST. Check
+    // both the delegation with the actor and that specific action's audit.
+    let audited = fn.body
+    const action = expectation.loginAction
+    if (action) {
+      const modulePath = 'lib/server/domains/settings/login-credentials'
+      expect(fn.body).toContain(action + '(')
+      expect(fn.body).toContain('@/' + modulePath)
+      const shared = readFileSync(join(SRC, modulePath + '.ts'), 'utf8')
+      const start = shared.indexOf('export async function ' + action + '(')
+      expect(start).toBeGreaterThanOrEqual(0)
+      const end = shared.indexOf('export async function ', start + 1)
+      audited = shared.slice(start, end === -1 ? undefined : end)
+      expect(audited).toContain('await audit(')
+    }
     for (const event of expectation.events) {
-      expect(fn.body).toContain(`event: '${event}'`)
+      expect(audited).toContain(`event: '${event}'`)
     }
   })
 

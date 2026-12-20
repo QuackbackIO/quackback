@@ -27,8 +27,8 @@ import {
   getCustomCss,
 } from '@/lib/server/domains/settings/settings.media'
 import { getPublicUrlOrNull } from '@/lib/server/storage/s3'
-import { actorFromAuth, recordAuditEvent, type AuditEventType } from '@/lib/server/audit/log'
-import type { SignInMethodGuard } from '@/lib/server/auth/sign-in-method-availability'
+import { actorFromAuth } from '@/lib/server/audit/log'
+import { updateAuthConfigSchema } from '@/lib/shared/schemas/sign-in'
 import { assertAnyPermission, requireAuth } from './auth-helpers'
 import { teamMemberWhere } from '@/lib/server/domains/principals/principal.service'
 import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
@@ -371,75 +371,8 @@ export const updatePortalConfigFn = createServerFn({ method: 'POST' })
     return await updatePortalConfig(data as UpdatePortalConfigInput)
   })
 
-export const updateAuthConfigSchema = z.object({
-  oauth: z.record(z.string(), z.boolean().optional()).optional(),
-  openSignup: z.boolean().optional(),
-  ssoOidc: z
-    .object({
-      enabled: z.boolean().optional(),
-      discoveryUrl: z.string().url().optional(),
-      clientId: z.string().min(1).optional(),
-      autoCreateUsers: z.boolean().optional(),
-      autoProvisionRole: z.enum(['admin', 'member', 'user']).optional(),
-      // Server-owned timestamps. `updateAuthConfig` stamps
-      // `detailsChangedAt` itself when discoveryUrl/clientId change and
-      // the SSO test callback stamps `lastSuccessfulTestAt`. They stay
-      // in the schema (rather than `.strict()` rejecting them) so reads
-      // that round-trip the whole config back through updateAuthConfig
-      // — the config-file reconciler, the admin UI's draft save — don't
-      // strip the values. UI callers never set them directly.
-      detailsChangedAt: z.string().optional(),
-      lastSuccessfulTestAt: z.string().optional(),
-      attributeMapping: z
-        .object({
-          claimPath: z.string().min(1),
-          rules: z.array(
-            z.object({
-              whenContains: z.string().min(1),
-              role: z.enum(['admin', 'member', 'user']),
-            })
-          ),
-          defaultRole: z.enum(['admin', 'member', 'user']),
-          syncOnEverySignIn: z.boolean().optional(),
-        })
-        .optional(),
-      // Per-domain SSO enforcement is server-owned via
-      // setVerifiedDomainEnforcedFn (writes sso_verified_domain.enforced).
-      // The legacy workspace-wide `ssoOidc.enforced` and `ssoOidc.domain`
-      // keys are no longer part of the auth-config shape.
-    })
-    .strict()
-    .optional(),
-  twoFactor: z
-    .object({
-      required: z.boolean().optional(),
-    })
-    .strict()
-    .optional(),
-})
-
-export type UpdateAuthConfigActionInput = z.infer<typeof updateAuthConfigSchema>
-
-/**
- * OAuth toggles that get their own audit event when flipped. Other
- * provider toggles (google, github, etc.) are routine OAuth IdP
- * changes — useful but not security-critical enough to warrant a
- * named event-type slot. Password and magic-link are different
- * because flipping either one changes the workspace's break-glass
- * surface.
- */
-const AUDIT_TRACKED_OAUTH_KEYS: Array<{
-  key: 'password' | 'magicLink'
-  enabled: AuditEventType
-  disabled: AuditEventType
-}> = [
-  { key: 'password', enabled: 'auth.password.enabled', disabled: 'auth.password.disabled' },
-  {
-    key: 'magicLink',
-    enabled: 'auth.magic_link.enabled',
-    disabled: 'auth.magic_link.disabled',
-  },
-]
+export { updateAuthConfigSchema }
+export type { UpdateAuthConfigActionInput } from '@/lib/shared/schemas/sign-in'
 
 export const updateAuthConfigFn = createServerFn({ method: 'POST' })
   .validator(updateAuthConfigSchema)
@@ -450,110 +383,8 @@ export const updateAuthConfigFn = createServerFn({ method: 'POST' })
     const actor = actorFromAuth(auth)
     const headers = getRequestHeaders()
 
-    const { updateAuthConfig, getAuthConfig } =
-      await import('@/lib/server/domains/settings/settings.service')
-
-    // Snapshot when the payload touches an audit-tracked key OR the
-    // ssoOidc subtree. Both audits compare prior/new state to decide
-    // whether to emit. Routine non-tracked saves skip the read.
-    const tracksAnyToggle = Boolean(
-      data.oauth && AUDIT_TRACKED_OAUTH_KEYS.some(({ key }) => key in (data.oauth ?? {}))
-    )
-    const tracksSso = Boolean(data.ssoOidc)
-    const before = tracksAnyToggle || tracksSso ? await getAuthConfig('fresh') : null
-
-    try {
-      // Backstop the unified "keep ≥1 working sign-in method" invariant — a
-      // direct API call must not be able to disable the workspace's last way
-      // in (the client `isLastMethod` guard covers only the UI). A blocked
-      // attempt falls through to the failure audit + re-throw below. The save
-      // runs the guard on its early read and again under its row lock, where
-      // the guard reads the identity providers and credentials afresh, so this
-      // save and another write that takes a different method away cannot leave
-      // none between them.
-      let guardOauth: SignInMethodGuard | undefined
-      if (data.oauth) {
-        const { signInMethodGuard } = await import('@/lib/server/auth/sign-in-method-availability')
-        guardOauth = await signInMethodGuard()
-      }
-
-      const result = await updateAuthConfig(data as Parameters<typeof updateAuthConfig>[0], {
-        assertMerged:
-          guardOauth &&
-          ((merged, lockedTx) =>
-            guardOauth((merged.oauth ?? {}) as Record<string, boolean | undefined>, lockedTx)),
-      })
-
-      if (tracksAnyToggle && before && data.oauth) {
-        for (const { key, enabled, disabled } of AUDIT_TRACKED_OAUTH_KEYS) {
-          if (!(key in data.oauth)) continue
-          const next = data.oauth[key]
-          const prior = (before.oauth as Record<string, boolean | undefined>)?.[key]
-          if (typeof next !== 'boolean' || next === prior) continue
-          await recordAuditEvent({
-            event: next ? enabled : disabled,
-            outcome: 'success',
-            actor,
-            headers,
-            before: { [key]: prior ?? null },
-            after: { [key]: next },
-          })
-        }
-      }
-
-      if (tracksSso && before && data.ssoOidc) {
-        const priorSso = (before.ssoOidc ?? {}) as Record<string, unknown>
-        const changedFields: string[] = []
-        for (const key of Object.keys(data.ssoOidc)) {
-          if (priorSso[key] !== (data.ssoOidc as Record<string, unknown>)[key]) {
-            changedFields.push(key)
-          }
-        }
-        if (changedFields.length > 0) {
-          await recordAuditEvent({
-            event: 'sso.config.changed',
-            outcome: 'success',
-            actor,
-            headers,
-            metadata: { fields: changedFields },
-          })
-        }
-      }
-
-      return result
-    } catch (error) {
-      // Symmetric failure audit so blocked attempts (tier gate,
-      // managed-fields, secret-presence) show up in the log.
-      if (tracksAnyToggle && data.oauth) {
-        for (const { key, enabled, disabled } of AUDIT_TRACKED_OAUTH_KEYS) {
-          if (!(key in data.oauth)) continue
-          const next = data.oauth[key]
-          if (typeof next !== 'boolean') continue
-          await recordAuditEvent({
-            event: next ? enabled : disabled,
-            outcome: 'failure',
-            actor,
-            headers,
-            metadata: {
-              reason: error instanceof Error ? error.message.slice(0, 200) : 'UNEXPECTED',
-            },
-          })
-        }
-      }
-      if (tracksSso) {
-        await recordAuditEvent({
-          event: 'sso.config.changed',
-          outcome: 'failure',
-          actor,
-          headers,
-          metadata: {
-            fields: Object.keys(data.ssoOidc ?? {}),
-            reason: error instanceof Error ? error.message.slice(0, 200) : 'UNEXPECTED',
-          },
-        })
-      }
-      throw error
-    }
+    const { changeSignInMethods } = await import('@/lib/server/domains/settings/sign-in-management')
+    return changeSignInMethods({ actor, headers }, data)
   })
 
 export const saveLogoKeyFn = createServerFn({ method: 'POST' })
@@ -1022,12 +853,7 @@ export const updateSpamFilterConfigFn = createServerFn({ method: 'POST' })
 // Moderation Default Operations
 // ============================================
 
-const moderationDefaultSchema = z.object({
-  requireApproval: z.enum(['none', 'anonymous', 'authenticated', 'all']),
-  holdImages: z.boolean().optional(),
-  holdLinks: z.boolean().optional(),
-  emailDecisions: z.boolean().optional(),
-})
+import { moderationDefaultSchema } from '@/lib/shared/schemas/portal-moderation'
 
 /**
  * Read-only status of the conversation email channel (admin-only). Reports
@@ -1071,20 +897,6 @@ export const updateModerationDefaultFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     log.info({ require_approval: data.requireApproval }, 'update moderation default')
     const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_MODERATION })
-    const before = await getPortalConfig('fresh')
-    const { withEmailSwitchAudit } =
-      await import('@/lib/server/domains/settings/settings.email-switches')
-    const updated = await withEmailSwitchAudit(
-      { auditActor: actorFromAuth(auth) },
-      ['feedback.moderation_decision'],
-      () => updatePortalConfig({ moderationDefault: data })
-    )
-    await recordAuditEvent({
-      event: 'moderation.default.changed',
-      actor: actorFromAuth(auth),
-      target: { type: 'settings', id: 'portal-config' },
-      before: { moderationDefault: before.moderationDefault },
-      after: { moderationDefault: updated.moderationDefault },
-    })
-    return { moderationDefault: updated.moderationDefault }
+    const { changeModeration } = await import('@/lib/server/domains/settings/portal-moderation')
+    return changeModeration(data, actorFromAuth(auth))
   })
