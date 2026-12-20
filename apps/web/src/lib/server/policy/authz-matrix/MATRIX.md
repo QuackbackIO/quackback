@@ -977,7 +977,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 182 surfaces
+### Public REST API (`withApiKeyAuth`) — 193 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1008,6 +1008,11 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/billing/changes.ts`::POST | billing.manage |
 | `routes/api/v1/billing/index.ts`::GET | SCOPED READ (read:billing; billing.manage) |
 | `routes/api/v1/billing/invoices.ts`::GET | SCOPED READ (read:billing; billing.manage) |
+| `routes/api/v1/billing/limits.board.ts`::PUT | billing.manage |
+| `routes/api/v1/billing/limits.components.ts`::PUT | billing.manage |
+| `routes/api/v1/billing/limits.domains.ts`::PUT | billing.manage |
+| `routes/api/v1/billing/limits.seats.ts`::PUT | billing.manage |
+| `routes/api/v1/billing/limits.ts`::GET | SCOPED READ (read:billing; billing.manage) |
 | `routes/api/v1/billing/plans.ts`::GET | SCOPED READ (read:billing; billing.manage) |
 | `routes/api/v1/billing/reviews/$reviewId.ts`::GET | billing.manage |
 | `routes/api/v1/billing/reviews/index.ts`::POST | billing.manage |
@@ -1066,6 +1071,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/help-center/categories/index.ts`::POST | help_center.manage |
 | `routes/api/v1/me.permissions.ts`::GET | KEY IDENTITY (own grant only) |
 | `routes/api/v1/me.ts`::GET | KEY IDENTITY (own grant only) |
+| `routes/api/v1/members/seats.ts`::GET | SCOPED READ (read:access; member.view) |
 | `routes/api/v1/moderation/comments.$commentId.approve.ts`::POST | post.approve |
 | `routes/api/v1/moderation/comments.$commentId.reject.ts`::POST | post.approve |
 | `routes/api/v1/moderation/pending.ts`::GET | post.approve |
@@ -1163,6 +1169,11 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/webhooks/$webhookId.ts`::DELETE | webhook.manage |
 | `routes/api/v1/webhooks/index.ts`::GET | webhook.view |
 | `routes/api/v1/webhooks/index.ts`::POST | webhook.manage |
+| `routes/api/v1/workspace/limits.board.ts`::PUT | settings.manage + write:access |
+| `routes/api/v1/workspace/limits.components.ts`::PUT | status_page.manage + write:access |
+| `routes/api/v1/workspace/limits.domains.ts`::PUT | channel_account.manage + write:access |
+| `routes/api/v1/workspace/limits.seats.ts`::PUT | member.manage |
+| `routes/api/v1/workspace/limits.ts`::GET | SCOPED READ (read:access; member.view) |
 
 ### Session-authenticated routes (`requireAuth`) — 1 surface
 
@@ -1271,7 +1282,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-284 of 1297 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+284 of 1308 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 

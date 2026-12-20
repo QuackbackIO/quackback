@@ -122,6 +122,21 @@ const SETTINGS_REGISTRY_PERMISSIONS = [
 ]
 
 export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
+  'routes/api/v1/members/seats.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.MEMBER_VIEW],
+    'Requires read:access and a live permission for members seats'
+  ),
+  'routes/api/v1/billing/limits.ts::GET': SCOPED_READ(
+    'read:billing',
+    [PERMISSIONS.BILLING_MANAGE],
+    'Requires read:billing and a live permission for billing limits'
+  ),
+  'routes/api/v1/workspace/limits.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.MEMBER_VIEW],
+    'Requires read:access and a live permission for workspace limits'
+  ),
   'routes/api/v1/me.ts::GET': {
     intent: 'KEY_IDENTITY',
     why: 'Only the calling key’s workspace and actor IDs, scopes and capabilities. Internal-only grants are refused.',

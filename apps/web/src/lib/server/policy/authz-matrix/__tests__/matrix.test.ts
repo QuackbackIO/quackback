@@ -224,7 +224,7 @@ describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
 
   it('reserves billing for explicit personal grants on every route', () => {
     const billing = surfaces.filter((s) => s.file.startsWith('routes/api/v1/billing/'))
-    expect(billing).toHaveLength(7)
+    expect(billing).toHaveLength(12)
     for (const s of billing) {
       for (const key of ['scoped_api_key', 'full_api_key'])
         expect(evaluate(byId(key), s), s.file).toBe('deny')
@@ -233,7 +233,7 @@ describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
 
   it('billing requires an explicit personal grant even for an owner', () => {
     const billing = surfaces.filter((s) => s.file.startsWith('routes/api/v1/billing/'))
-    expect(billing).toHaveLength(7)
+    expect(billing).toHaveLength(12)
     const owner = byId('full_api_key')
     function billingKey(scope: ApiKeyScope) {
       const restScopes = new Set([scope])
