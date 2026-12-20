@@ -46,8 +46,11 @@ set intersected with its stored scopes: MCP resolves a key's scopes from
 storage and every tool asserts its scope, and REST maps each permission gate
 onto the same scope vocabulary (`domains/api-keys/api-key-scopes.ts`) and
 requires the mapped scope. The `scoped_api_key` class models a read-only key
-through that mapping; `full_api_key` models a legacy key with NULL stored
-scopes, which keeps full owner authority (deliberate back-compat).
+through that mapping. `full_api_key` models a legacy key with NULL stored
+scopes. The legacy key has no personal-only grants. Access management, exports,
+own-account operations and billing require the corresponding explicit personal
+scopes. The billing routes also check key kind and the creator's current
+`billing.manage` permission.
 
 The `KEY_IDENTITY` classification covers `GET /me` and `GET /me/permissions`.
 Both require a verified key with a general API grant and report only that

@@ -34,12 +34,16 @@ export type SurfaceIntent =
   | 'END_USER'
   /** Bare `withApiKeyAuth(req)`: any valid API key, no permission; public-tier data. */
   | 'PUBLIC_DATA'
-  /** A key may inspect only its own identity and capabilities. */
+  /** A general API key may inspect its own identity and authority. */
   | 'KEY_IDENTITY'
   /** The MCP handler's bare `withApiKeyAuth(req)`: a valid key enters; per-tool scopes authorize. */
   | 'MCP_ENTRY'
   /** Bare `withApiKeyAuth(req)` followed by `assertApiScope` / `assertApiReadAccess`: the key must hold a read scope and, when listed, its creator one of `resolvesToAny`. Used where the matching permission's verb is not a read, so a permission gate would demand the write scope. */
   | 'SCOPED_READ'
+  /** A write scope followed by the service's resource visibility check. */
+  | 'SCOPED_WRITE'
+  /** One explicit scope and all listed permissions on the same principal. */
+  | 'SCOPED_ALL'
   /** Bare gate whose required permission is computed from the request (a field-scoped PATCH): a valid key authenticates, then `assertApiPermissions` enforces the permission for each field touched. No single static permission covers it. */
   | 'DYNAMIC_PERMISSION'
   /** An inline role check that IS the access decision for a surface without a requireAuth/key gate. */
@@ -55,7 +59,8 @@ export interface Classification {
   resolvesTo?: PermissionKey
   /** For DYNAMIC_PERMISSION: the closed set of permissions the runtime check may require (one per patchable field). For SCOPED_READ: the permissions of which the key's creator must hold one (empty = any teammate). */
   resolvesToAny?: readonly PermissionKey[]
-  /** For SCOPED_READ: the read scope the key must hold. */
+  requiredPermissions?: readonly PermissionKey[]
+  /** For scoped reads and writes: the scope the key must hold. */
   scope?: ApiKeyScope
   why: string
 }
@@ -92,8 +97,9 @@ export const ALIAS_RESOLUTIONS: Record<string, PermissionKey> = {
 const END_USER = (why: string): Classification => ({ intent: 'END_USER', why })
 const DYNAMIC_PERMISSION = (
   resolvesToAny: readonly PermissionKey[],
-  why: string
-): Classification => ({ intent: 'DYNAMIC_PERMISSION', resolvesToAny, why })
+  why: string,
+  requiredPermissions?: readonly PermissionKey[]
+): Classification => ({ intent: 'DYNAMIC_PERMISSION', resolvesToAny, requiredPermissions, why })
 const SCOPED_READ = (
   scope: ApiKeyScope,
   resolvesToAny: readonly PermissionKey[],
