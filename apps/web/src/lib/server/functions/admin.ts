@@ -27,6 +27,12 @@ import {
   updateMemberRole,
   removeTeamMember,
 } from '@/lib/server/domains/principals/principal.service'
+import {
+  createSegmentSchema,
+  updateSegmentSchema,
+  fetchSegmentAttributeValuesSchema,
+} from '@/lib/shared/schemas/segment-input'
+export { segmentConditionSchema, createSegmentSchema } from '@/lib/shared/schemas/segment-input'
 import { listPortalUsers, removePortalUser } from '@/lib/server/domains/users/user.service'
 import { getPortalUserDetail } from '@/lib/server/domains/users/user.detail'
 import type { PortalUserDetail } from '@/lib/server/domains/users/user.types'
@@ -42,10 +48,7 @@ import {
   evaluateDynamicSegment,
   evaluateAllDynamicSegments,
 } from '@/lib/server/domains/segments/segment.evaluation'
-import {
-  upsertSegmentEvaluationSchedule,
-  removeSegmentEvaluationSchedule,
-} from '@/lib/server/events/segment-scheduler'
+import { syncSegmentSchedule } from '@/lib/server/domains/segments/segment-schedule'
 import type { CreateSegmentInput, UpdateSegmentInput } from '@/lib/server/domains/segments'
 import { logger } from '@/lib/server/logger'
 
@@ -1030,98 +1033,6 @@ const segmentByIdSchema = z.object({
   segmentId: z.string(),
 })
 
-// Shared condition schema used by both create and update
-export const segmentConditionSchema = z.object({
-  attribute: z.enum([
-    'email',
-    'email_verified',
-    'created_at_days_ago',
-    'post_count',
-    'vote_count',
-    'comment_count',
-    'metadata_key',
-    'name',
-    'locale',
-    'country',
-    'last_active_days_ago',
-    'signup_source',
-    'principal_type',
-    // Company predicates (§K3), resolved through principal.company_id.
-    'company_plan',
-    'company_mrr',
-    'company_size',
-    'company_industry',
-    'company_attr',
-  ]),
-  operator: z.enum([
-    'eq',
-    'neq',
-    'lt',
-    'lte',
-    'gt',
-    'gte',
-    'contains',
-    'starts_with',
-    'ends_with',
-    'in',
-    'is_set',
-    'is_not_set',
-  ]),
-  // value is optional for presence operators (is_set / is_not_set)
-  value: z
-    .union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number()]))])
-    .optional(),
-  metadataKey: z.string().optional(),
-})
-
-const segmentRulesSchema = z.object({
-  match: z.enum(['all', 'any']),
-  conditions: z.array(segmentConditionSchema),
-})
-
-// The pattern is checked against the scheduler's own cron parser in the
-// segment service, which keeps that parser out of the client bundle.
-const evaluationScheduleSchema = z.object({
-  enabled: z.boolean(),
-  pattern: z.string().min(1),
-})
-
-const userAttributeDefinitionSchema = z.object({
-  key: z.string().min(1),
-  label: z.string().min(1),
-  type: z.enum(['string', 'number', 'boolean', 'date', 'currency']),
-  currencyCode: z
-    .enum(['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'CHF', 'CNY', 'INR', 'BRL'])
-    .optional(),
-})
-
-const weightConfigSchema = z.object({
-  attribute: userAttributeDefinitionSchema,
-  aggregation: z.enum(['sum', 'average', 'count', 'median']),
-})
-
-export const createSegmentSchema = z.object({
-  name: z.string().min(1),
-  slug: z.string().optional(),
-  description: z.string().optional(),
-  type: z.enum(['manual', 'dynamic']),
-  color: z.string().optional(),
-  rules: segmentRulesSchema.optional(),
-  evaluationSchedule: evaluationScheduleSchema.optional(),
-  weightConfig: weightConfigSchema.optional(),
-})
-
-const updateSegmentSchema = z.object({
-  segmentId: z.string(),
-  name: z.string().min(1).optional(),
-  slug: z.string().optional(),
-  description: z.string().nullable().optional(),
-  color: z.string().optional(),
-  rules: segmentRulesSchema.nullable().optional(),
-  evaluationSchedule: evaluationScheduleSchema.nullable().optional(),
-  weightConfig: weightConfigSchema.nullable().optional(),
-})
-
 const assignUsersSchema = z.object({
   segmentId: z.string(),
   principalIds: z.array(z.string()).min(1),
@@ -1134,12 +1045,6 @@ const assignUsersSchema = z.object({
  * SearchableInput in the segment edit dialog so admins see what
  * values are actually present in their workspace as they type.
  */
-const fetchSegmentAttributeValuesSchema = z.object({
-  attribute: z.enum(['country', 'locale', 'name', 'email', 'signup_source']),
-  query: z.string().max(200).default(''),
-  limit: z.number().int().min(1).max(50).default(20),
-})
-
 export const fetchSegmentAttributeValuesFn = createServerFn({ method: 'GET' })
   .validator(fetchSegmentAttributeValuesSchema)
   .handler(async ({ data }) => {
@@ -1179,13 +1084,7 @@ export const createSegmentFn = createServerFn({ method: 'POST' })
       getRequestHeaders()
     )
 
-    // Set up auto-evaluation schedule if configured
-    if (segment.type === 'dynamic' && segment.evaluationSchedule?.enabled) {
-      await upsertSegmentEvaluationSchedule(
-        segment.id as SegmentId,
-        segment.evaluationSchedule
-      ).catch((err) => log.error({ err }, 'failed to set up evaluation schedule'))
-    }
+    if (segment.evaluationSchedule?.enabled) await syncSegmentSchedule(segment)
 
     log.info({ segment_id: segment.id }, 'segment created')
     return {
@@ -1212,19 +1111,7 @@ export const updateSegmentFn = createServerFn({ method: 'POST' })
       getRequestHeaders()
     )
 
-    // Update evaluation schedule
-    if (updates.evaluationSchedule !== undefined) {
-      if (segment.evaluationSchedule?.enabled) {
-        await upsertSegmentEvaluationSchedule(
-          segmentId as SegmentId,
-          segment.evaluationSchedule
-        ).catch((err) => log.error({ err }, 'failed to update evaluation schedule'))
-      } else {
-        await removeSegmentEvaluationSchedule(segmentId as SegmentId).catch((err) =>
-          log.error({ err }, 'failed to remove evaluation schedule')
-        )
-      }
-    }
+    if (updates.evaluationSchedule !== undefined) await syncSegmentSchedule(segment)
 
     log.info({ segment_id: segment.id }, 'segment updated')
     return {

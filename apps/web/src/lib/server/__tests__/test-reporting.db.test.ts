@@ -163,7 +163,14 @@ it('counts real company conversations and tickets while excluding test identitie
     conversationId: rows[2].id,
     ticketType: 'customer',
   })
-  expect(await getActivityCounts(companyId)).toEqual({ conversations: 5, tickets: 2 })
+  expect(
+    await getActivityCounts(companyId, {
+      principalId: null,
+      role: 'admin',
+      principalType: 'user',
+      segmentIds: new Set(),
+    })
+  ).toEqual({ conversations: 5, tickets: 2 })
 })
 
 it('keeps the test customer out of company directory counts and the company roster', async () => {
