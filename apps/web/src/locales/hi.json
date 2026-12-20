@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "व्यू अपडेट हो गया",
   "admin.inbox.conversationViewDialog.viewCreated": "व्यू बन गया",
   "admin.inbox.conversationViewDialog.saveFailed": "व्यू सेव नहीं हो सका",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "व्यू मिटाया नहीं जा सका",
   "admin.inbox.conversationViewDialog.editView": "व्यू बदलें",
   "admin.inbox.conversationViewDialog.createView": "व्यू बनाएं",
   "admin.inbox.convertToPostDialog.created": "बातचीत से पोस्ट बन गई",

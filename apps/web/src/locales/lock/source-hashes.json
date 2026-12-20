@@ -3960,6 +3960,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "a48f13f6",
   "admin.inbox.conversationViewDialog.viewCreated": "7f1e6a50",
   "admin.inbox.conversationViewDialog.saveFailed": "e4736afc",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "9c959154",
   "admin.inbox.conversationViewDialog.editView": "a0e68be6",
   "admin.inbox.conversationViewDialog.createView": "df6f585b",
   "admin.inbox.convertToPostDialog.created": "2c55ea29",

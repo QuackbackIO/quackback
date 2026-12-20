@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Görünüm güncellendi",
   "admin.inbox.conversationViewDialog.viewCreated": "Görünüm oluşturuldu",
   "admin.inbox.conversationViewDialog.saveFailed": "Görünüm kaydedilemedi",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Görünüm silinemedi",
   "admin.inbox.conversationViewDialog.editView": "Görünümü düzenle",
   "admin.inbox.conversationViewDialog.createView": "Görünüm oluştur",
   "admin.inbox.convertToPostDialog.created": "Konuşmadan gönderi oluşturuldu",

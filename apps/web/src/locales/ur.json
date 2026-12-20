@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "ویو اپ ڈیٹ ہو گیا",
   "admin.inbox.conversationViewDialog.viewCreated": "ویو بن گیا",
   "admin.inbox.conversationViewDialog.saveFailed": "ویو محفوظ نہیں ہو سکا",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "ویو حذف نہیں ہو سکا",
   "admin.inbox.conversationViewDialog.editView": "ویو میں ترمیم کریں",
   "admin.inbox.conversationViewDialog.createView": "ویو بنائیں",
   "admin.inbox.convertToPostDialog.created": "گفتگو سے پوسٹ بن گئی",

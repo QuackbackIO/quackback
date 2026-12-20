@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Rodinys atnaujintas",
   "admin.inbox.conversationViewDialog.viewCreated": "Rodinys sukurtas",
   "admin.inbox.conversationViewDialog.saveFailed": "Nepavyko išsaugoti rodinio",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Nepavyko ištrinti rodinio",
   "admin.inbox.conversationViewDialog.editView": "Redaguoti rodinį",
   "admin.inbox.conversationViewDialog.createView": "Sukurti rodinį",
   "admin.inbox.convertToPostDialog.created": "Įrašas sukurtas iš pokalbio",

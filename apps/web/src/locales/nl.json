@@ -3920,6 +3920,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Weergave bijgewerkt",
   "admin.inbox.conversationViewDialog.viewCreated": "Weergave aangemaakt",
   "admin.inbox.conversationViewDialog.saveFailed": "Weergave opslaan mislukt",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Weergave wissen mislukt",
   "admin.inbox.conversationViewDialog.editView": "Weergave bewerken",
   "admin.inbox.conversationViewDialog.createView": "Weergave maken",
   "admin.inbox.convertToPostDialog.created": "Post aangemaakt vanuit het gesprek",

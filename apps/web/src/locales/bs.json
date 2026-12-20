@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Prikaz je ažuriran",
   "admin.inbox.conversationViewDialog.viewCreated": "Prikaz je kreiran",
   "admin.inbox.conversationViewDialog.saveFailed": "Prikaz nije sačuvan",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Brisanje prikaza nije uspjelo",
   "admin.inbox.conversationViewDialog.editView": "Uredi prikaz",
   "admin.inbox.conversationViewDialog.createView": "Kreiraj prikaz",
   "admin.inbox.convertToPostDialog.created": "Objava je kreirana iz razgovora",

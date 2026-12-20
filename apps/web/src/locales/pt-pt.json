@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Vista atualizada",
   "admin.inbox.conversationViewDialog.viewCreated": "Vista criada",
   "admin.inbox.conversationViewDialog.saveFailed": "Não foi possível guardar a vista",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Não foi possível eliminar a vista",
   "admin.inbox.conversationViewDialog.editView": "Editar vista",
   "admin.inbox.conversationViewDialog.createView": "Criar vista",
   "admin.inbox.convertToPostDialog.created": "Publicação criada a partir da conversa",

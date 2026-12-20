@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Vyn har uppdaterats",
   "admin.inbox.conversationViewDialog.viewCreated": "Vyn har skapats",
   "admin.inbox.conversationViewDialog.saveFailed": "Det gick inte att spara vyn",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Det gick inte att ta bort vyn",
   "admin.inbox.conversationViewDialog.editView": "Redigera vy",
   "admin.inbox.conversationViewDialog.createView": "Skapa vy",
   "admin.inbox.convertToPostDialog.created": "Inlägget har skapats från konversationen",

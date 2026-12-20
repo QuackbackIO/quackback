@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "התצוגה עודכנה",
   "admin.inbox.conversationViewDialog.viewCreated": "התצוגה נוצרה",
   "admin.inbox.conversationViewDialog.saveFailed": "שמירת התצוגה נכשלה",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "מחיקת התצוגה נכשלה",
   "admin.inbox.conversationViewDialog.editView": "עריכת תצוגה",
   "admin.inbox.conversationViewDialog.createView": "יצירת תצוגה",
   "admin.inbox.convertToPostDialog.created": "הפוסט נוצר מהשיחה",

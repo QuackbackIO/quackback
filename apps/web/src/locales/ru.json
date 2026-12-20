@@ -3920,6 +3920,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Представление обновлено",
   "admin.inbox.conversationViewDialog.viewCreated": "Представление создано",
   "admin.inbox.conversationViewDialog.saveFailed": "Не удалось сохранить представление",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Не удалось удалить представление",
   "admin.inbox.conversationViewDialog.editView": "Изменить представление",
   "admin.inbox.conversationViewDialog.createView": "Создать представление",
   "admin.inbox.convertToPostDialog.created": "Предложение создано из разговора",

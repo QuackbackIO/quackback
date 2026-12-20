@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Pogled je posodobljen",
   "admin.inbox.conversationViewDialog.viewCreated": "Pogled je ustvarjen",
   "admin.inbox.conversationViewDialog.saveFailed": "Pogleda ni bilo mogoče shraniti",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Pogleda ni bilo mogoče izbrisati",
   "admin.inbox.conversationViewDialog.editView": "Uredi pogled",
   "admin.inbox.conversationViewDialog.createView": "Ustvari pogled",
   "admin.inbox.convertToPostDialog.created": "Prispevek je ustvarjen iz pogovora",

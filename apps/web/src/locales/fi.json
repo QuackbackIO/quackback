@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Näkymä päivitetty",
   "admin.inbox.conversationViewDialog.viewCreated": "Näkymä luotu",
   "admin.inbox.conversationViewDialog.saveFailed": "Näkymän tallennus epäonnistui",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Näkymän poisto epäonnistui",
   "admin.inbox.conversationViewDialog.editView": "Muokkaa näkymää",
   "admin.inbox.conversationViewDialog.createView": "Luo näkymä",
   "admin.inbox.convertToPostDialog.created": "Julkaisu luotu keskustelusta",

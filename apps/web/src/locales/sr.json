@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Приказ је ажуриран",
   "admin.inbox.conversationViewDialog.viewCreated": "Приказ је направљен",
   "admin.inbox.conversationViewDialog.saveFailed": "Чување приказа није успело",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Брисање приказа није успело",
   "admin.inbox.conversationViewDialog.editView": "Измени приказ",
   "admin.inbox.conversationViewDialog.createView": "Направи приказ",
   "admin.inbox.convertToPostDialog.created": "Предлог је направљен од разговора",

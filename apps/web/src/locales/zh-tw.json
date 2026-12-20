@@ -3920,6 +3920,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "檢視已更新",
   "admin.inbox.conversationViewDialog.viewCreated": "檢視已建立",
   "admin.inbox.conversationViewDialog.saveFailed": "無法儲存檢視",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "無法刪除檢視",
   "admin.inbox.conversationViewDialog.editView": "編輯檢視",
   "admin.inbox.conversationViewDialog.createView": "建立檢視",
   "admin.inbox.convertToPostDialog.created": "已從對話建立貼文",

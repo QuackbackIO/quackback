@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Paparan dikemas kini",
   "admin.inbox.conversationViewDialog.viewCreated": "Paparan dicipta",
   "admin.inbox.conversationViewDialog.saveFailed": "Gagal menyimpan paparan",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Gagal memadam paparan",
   "admin.inbox.conversationViewDialog.editView": "Edit paparan",
   "admin.inbox.conversationViewDialog.createView": "Cipta paparan",
   "admin.inbox.convertToPostDialog.created": "Siaran dicipta daripada perbualan",

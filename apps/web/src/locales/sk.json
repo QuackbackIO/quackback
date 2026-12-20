@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Zobrazenie bolo aktualizované",
   "admin.inbox.conversationViewDialog.viewCreated": "Zobrazenie bolo vytvorené",
   "admin.inbox.conversationViewDialog.saveFailed": "Zobrazenie sa nepodarilo uložiť",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Zobrazenie sa nepodarilo odstrániť",
   "admin.inbox.conversationViewDialog.editView": "Upraviť zobrazenie",
   "admin.inbox.conversationViewDialog.createView": "Vytvoriť zobrazenie",
   "admin.inbox.convertToPostDialog.created": "Príspevok bol vytvorený z konverzácie",

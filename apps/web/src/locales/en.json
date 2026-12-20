@@ -3960,6 +3960,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "View updated",
   "admin.inbox.conversationViewDialog.viewCreated": "View created",
   "admin.inbox.conversationViewDialog.saveFailed": "Failed to save view",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Failed to delete view",
   "admin.inbox.conversationViewDialog.editView": "Edit view",
   "admin.inbox.conversationViewDialog.createView": "Create view",
   "admin.inbox.convertToPostDialog.created": "Post created from conversation",

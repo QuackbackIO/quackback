@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "S’ha actualitzat la vista",
   "admin.inbox.conversationViewDialog.viewCreated": "S’ha creat la vista",
   "admin.inbox.conversationViewDialog.saveFailed": "No s’ha pogut desar la vista",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "No s’ha pogut suprimir la vista",
   "admin.inbox.conversationViewDialog.editView": "Edita la vista",
   "admin.inbox.conversationViewDialog.createView": "Crea la vista",
   "admin.inbox.convertToPostDialog.created": "S’ha creat la publicació a partir de la conversa",

@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "Харагдацыг шинэчиллээ",
   "admin.inbox.conversationViewDialog.viewCreated": "Харагдац үүсгэлээ",
   "admin.inbox.conversationViewDialog.saveFailed": "Харагдацыг хадгалж чадсангүй",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "Харагдацыг устгаж чадсангүй",
   "admin.inbox.conversationViewDialog.editView": "Харагдац засах",
   "admin.inbox.conversationViewDialog.createView": "Харагдац үүсгэх",
   "admin.inbox.convertToPostDialog.created": "Харилцан ярианаас санал үүсгэлээ",

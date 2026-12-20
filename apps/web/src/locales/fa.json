@@ -3863,6 +3863,7 @@
   "admin.inbox.conversationViewDialog.viewUpdated": "نما به‌روزرسانی شد",
   "admin.inbox.conversationViewDialog.viewCreated": "نما ایجاد شد",
   "admin.inbox.conversationViewDialog.saveFailed": "ذخیره نما ممکن نشد",
+  "admin.inbox.inboxNavSidebar.deleteFailed": "حذف نما ممکن نشد",
   "admin.inbox.conversationViewDialog.editView": "ویرایش نما",
   "admin.inbox.conversationViewDialog.createView": "ایجاد نما",
   "admin.inbox.convertToPostDialog.created": "پست از گفت‌وگو ایجاد شد",
