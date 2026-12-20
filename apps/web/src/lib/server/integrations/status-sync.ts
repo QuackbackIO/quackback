@@ -60,7 +60,10 @@ export function usableMaps(config: Row['config']) {
 export async function changeMappings(id: IntegrationId, input: Maps, revision?: string) {
   const parsed = statusMaps.safeParse(input)
   if (!parsed.success)
-    throw new ValidationError('SYNC_CHANGED', 'Check the status names and IDs, then try again.')
+    throw new ValidationError(
+      'SYNC_INVALID_MAPPING',
+      'Check the status names and IDs, then try again.'
+    )
   const maps = parsed.data
   const { definition } = await syncInstallation(id, undefined, revision)
   const present = (map: object | undefined) => map && Object.keys(map).length
@@ -99,7 +102,7 @@ export async function changeMappings(id: IntegrationId, input: Maps, revision?: 
       (maps.statusMappings !== undefined || maps.pushStatusMappings !== undefined)
     )
       throw new ConflictError(
-        'SYNC_CHANGED',
+        'SYNC_USE_BOARD_RULES',
         'Edit board-specific status rules in the dashboard. Ticket mappings can be updated separately.'
       )
     if (posts.length) {
@@ -109,7 +112,10 @@ export async function changeMappings(id: IntegrationId, input: Maps, revision?: 
         .where(and(inArray(postStatuses.id, posts), isNull(postStatuses.deletedAt)))
         .for('share')
       if (rows.length !== posts.length)
-        throw new ValidationError('SYNC_CHANGED', 'Use active post statuses from this workspace.')
+        throw new ConflictError(
+          'SYNC_INVALID_MAPPING',
+          'Use active post statuses from this workspace.'
+        )
     }
     if (tickets.length) {
       const rows = await tx
@@ -118,7 +124,10 @@ export async function changeMappings(id: IntegrationId, input: Maps, revision?: 
         .where(and(inArray(ticketStatuses.id, tickets), isNull(ticketStatuses.deletedAt)))
         .for('share')
       if (rows.length !== tickets.length)
-        throw new ValidationError('SYNC_CHANGED', 'Use active ticket statuses from this workspace.')
+        throw new ConflictError(
+          'SYNC_INVALID_MAPPING',
+          'Use active ticket statuses from this workspace.'
+        )
     }
     return { ...row.config, ...maps }
   })
@@ -205,7 +214,7 @@ export async function switchSync(
       if (current.status !== 'active')
         throw new ConflictError('INTEGRATION_NOT_ACTIVE', 'Integration must be active')
       if (config.statusSyncEnabled === true)
-        throw new ConflictError('SYNC_CHANGED', 'Status sync is already enabled.')
+        throw new ConflictError('SYNC_ALREADY_ENABLED', 'Status sync is already enabled.')
       // Linear and Jira deliver both features through one registration.
       if (labels && config.webhookSecret && config.externalWebhookId)
         return { ...config, statusSyncEnabled: true }

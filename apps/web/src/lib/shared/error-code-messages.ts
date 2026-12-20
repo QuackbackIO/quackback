@@ -345,7 +345,8 @@ export const ERROR_CODE_MESSAGES = {
   },
   INTEGRATION_RECONNECTED: {
     id: 'admin.shell.errorNotice.code.integrationReconnected',
-    defaultMessage: 'Integration was reconnected. Reload before disconnecting.',
+    defaultMessage:
+      'The connection changed. Reload the page and check the settings before continuing.',
   },
   INTEGRATION_RECONNECT_REQUIRED: {
     id: 'admin.shell.errorNotice.code.integrationReconnectRequired',
@@ -364,10 +365,22 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.invalidDestination',
     defaultMessage: 'Choose a destination in the connected account',
   },
+  SYNC_ALREADY_ENABLED: {
+    id: 'admin.shell.errorNotice.code.syncAlreadyEnabled',
+    defaultMessage: 'Status sync is already on.',
+  },
+  SYNC_USE_BOARD_RULES: {
+    id: 'admin.shell.errorNotice.code.syncUseBoardRules',
+    defaultMessage: 'Edit post status mappings in the board rules.',
+  },
+  SYNC_INVALID_MAPPING: {
+    id: 'admin.shell.errorNotice.code.syncInvalidMapping',
+    defaultMessage: 'Use active workspace statuses and valid external status names.',
+  },
   STATUS_SYNC_WEBHOOK_EXISTS: {
     id: 'admin.shell.errorNotice.code.statusSyncWebhookExists',
     defaultMessage:
-      'A status-sync webhook is already registered with this provider for this workspace. Turn status sync off, then on again to replace it, or remove the existing webhook in the provider first.',
+      'A status sync webhook already exists. Check it with the provider before trying again.',
   },
   CREDENTIAL_URL_NOT_PUBLIC: {
     id: 'admin.shell.errorNotice.code.credentialUrlNotPublic',
