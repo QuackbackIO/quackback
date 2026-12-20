@@ -2,6 +2,8 @@ process.env.SECRET_KEY ||= 'test-secret-key-for-skills-abcdefghijklmnop'
 
 import { describe, it, expect, beforeEach, afterEach, afterAll } from 'vitest'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
+import { canChangeAiItem } from '@/lib/shared/ai-permissions'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import { agentSkills } from '@/lib/server/db'
 
 import {
@@ -10,6 +12,7 @@ import {
   deleteSkill,
   getSkillBody,
   listSkills,
+  updateSkill,
 } from '../skills.service'
 
 const fixture = await createDbTestFixture({
@@ -75,6 +78,55 @@ describe.skipIf(!fixture.available)('skills.service (real DB, rolled back)', () 
     expect(await getSkillBody('Refund policy', 'copilot', testDb)).toBe('Confirm then refund.')
     expect(await getSkillBody('Refund policy', 'agent', testDb)).toBeNull()
     expect(await getSkillBody('missing', 'copilot', testDb)).toBeNull()
+  })
+
+  it('requires permission for both assignments to move a skill and preserves the earlier version on refusal', async () => {
+    const agent = { agent: true, copilot: false }
+    const copilot = { agent: false, copilot: true }
+    const row = await createSkill(
+      {
+        name: 'Order status',
+        whenToUse: 'The customer asks when to expect delivery',
+        instructions: 'Check the shipping date.',
+        assignments: agent,
+        enabled: true,
+      },
+      testDb
+    )
+    const change = { assignments: copilot, instructions: 'Check the dispatch record.' }
+    for (const held of [PERMISSIONS.AI_TEAMMATE_MANAGE, PERMISSIONS.AI_CUSTOMER_MANAGE]) {
+      await expect(
+        updateSkill(
+          row.id,
+          change,
+          (current, next) => {
+            if (!canChangeAiItem(new Set([held]), current, next))
+              throw new Error('Missing assignment permission')
+          },
+          testDb
+        )
+      ).rejects.toThrow('Missing assignment permission')
+      expect(await getSkillBody(row.name, 'agent', testDb)).toBe(row.instructions)
+      expect(await getSkillBody(row.name, 'copilot', testDb)).toBeNull()
+    }
+    await updateSkill(
+      row.id,
+      change,
+      (current, next) => {
+        expect(current).toEqual(agent)
+        expect(next).toEqual(copilot)
+        expect(
+          canChangeAiItem(
+            new Set([PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE]),
+            current,
+            next
+          )
+        ).toBe(true)
+      },
+      testDb
+    )
+    expect(await getSkillBody(row.name, 'agent', testDb)).toBeNull()
+    expect(await getSkillBody(row.name, 'copilot', testDb)).toBe(change.instructions)
   })
 
   it('deletes a skill', async () => {
