@@ -13,7 +13,8 @@ import { takeResponseBodyEndHook } from '@/lib/server/response-hooks'
 import { withSecurityHeaders } from '@/lib/server/security-headers'
 
 export async function finishResponse(request: Request, framework: Response): Promise<Response> {
-  // Every route's own headers are on the response by now.
+  // First: every route's own headers are on the response by now, and the
+  // steps below may wrap the body the document's nonce is recorded against.
   const response = withSecurityHeaders(request, framework)
   const hook = takeResponseBodyEndHook(response)
   const observed = hook ? withBodyEnd(response, hook) : response
