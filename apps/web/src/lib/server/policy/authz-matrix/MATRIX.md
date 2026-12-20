@@ -978,7 +978,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 292 surfaces
+### Public REST API (`withApiKeyAuth`) — 300 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -999,6 +999,14 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/ai/snippets/$snippetId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/snippets/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/snippets/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/analytics/agent.ts`::GET | analytics.view + read:chat |
+| `routes/api/v1/analytics/attributes.ts`::GET | analytics.view + read:chat |
+| `routes/api/v1/analytics/copilot.ts`::GET | analytics.view + read:chat |
+| `routes/api/v1/analytics/dashboard.ts`::GET | analytics.view + read:chat |
+| `routes/api/v1/analytics/feedback.ts`::GET | analytics.view |
+| `routes/api/v1/analytics/support.ts`::GET | analytics.view + read:chat |
+| `routes/api/v1/analytics/tools.ts`::GET | analytics.view + read:chat |
+| `routes/api/v1/analytics/visitors.ts`::GET | analytics.view |
 | `routes/api/v1/apps/boards.ts`::GET | post.view_private |
 | `routes/api/v1/apps/link.ts`::POST | post.vote_on_behalf |
 | `routes/api/v1/apps/linked.ts`::GET | integration.view |
@@ -1382,7 +1390,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-284 of 1408 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+284 of 1416 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
