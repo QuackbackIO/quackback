@@ -930,6 +930,58 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       return run
     }
 
+    it('captures a saved answer once even if the submitted event was never written', async () => {
+      const chat = await seedConversation()
+      const submitted = new Date(Date.now() - 120_000)
+      const run = await seedExpiredRun(chat, {
+        blockKind: 'csat',
+        expiresAt: submitted.toISOString(),
+        waitSeq: 3,
+      })
+      await testDb
+        .update(conversations)
+        .set({
+          status: 'closed',
+          csatRating: 2,
+          csatSubmittedAt: submitted,
+        })
+        .where(eq(conversations.id, chat))
+
+      for (let pass = 0; pass < 2; pass++) expect(await sweepExpiredInputWaits(new Date())).toBe(0)
+      const [saved] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+      expect(saved).toMatchObject({ state: 'waiting', cursor: { waitSeq: 3, ratingOnFile: 2 } })
+      const history = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, run.id))
+      expect(history.map((e) => e.kind)).toEqual(['block_engaged'])
+      expect(setConversationStatus).not.toHaveBeenCalled()
+    })
+
+    it('does not use a score from before this question even if the earlier event was lost', async () => {
+      const chat = await seedConversation()
+      const start = new Date(Date.now() - 240_000)
+      const run = await seedExpiredRun(chat, {
+        blockKind: 'csat',
+        waitStartedAt: start.toISOString(),
+        waitSeq: 3,
+      })
+      await testDb
+        .update(conversations)
+        .set({
+          status: 'closed',
+          csatRating: 2,
+          csatSubmittedAt: new Date(start.getTime() - 1),
+        })
+        .where(eq(conversations.id, chat))
+      expect(await sweepExpiredInputWaits(new Date())).toBe(1)
+      const history = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, run.id))
+      expect(history.map((e) => e.kind)).toEqual(['swept_expired'])
+    })
+
     it('keeps only the exact job for an accepted rating, even with auto-close off', async () => {
       const chat = await seedConversation()
       const run = await seedExpiredRun(chat, {

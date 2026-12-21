@@ -69,6 +69,10 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
     id: 'admin.automation.runs.event.ratingSuperseded',
     defaultMessage: 'Follow-up stopped · Rating or conversation changed',
   },
+  rating_after_deadline: {
+    id: 'admin.automation.runs.event.ratingAfterDeadline',
+    defaultMessage: 'Rating saved after the deadline · Follow-up skipped',
+  },
   rating_job_unavailable: {
     id: 'admin.automation.runs.event.ratingJobUnavailable',
     defaultMessage: 'Rating saved · Follow-up job unavailable',

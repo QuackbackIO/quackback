@@ -196,9 +196,13 @@ test('a retry resumes after recording the rating and preserves the close for bot
         await pollFor(
           'first message to reach the locked chat',
           async () => {
+            // The first follow-up now locks the chat to check relevance
+            // before inserting. Stop on that lock with the rating committed.
             const [row] =
               await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-            AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%update%conversations%last_message_preview%'`
+            AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%conversations%'
+            AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=${parked.id} AND state='running'
+              AND cursor#>>'{checkpoint,jobId}'=${job} AND cursor#>>'{checkpoint,next}'='1')`
             return row
           },
           { timeoutMs: 20000 }

@@ -127,8 +127,8 @@ export type InputWaitCursor = Omit<WaitCursor, 'waitKind' | 'resumeNodeId'> & {
    *  however it arrives, with no block of its own (`blockMessageId` is ''),
    *  then branches as if it had asked. See resumeRunWaitingOnRating. */
   watchesRating?: boolean
-  /** A rating that arrived while this wait was being saved. The same save
-   *  queued a wait job, which resumes the run with this score. */
+  /** The original accepted score for this question. While waiting a queued
+   *  job owns the follow-up. Once claimed it guards each immediate action. */
   ratingOnFile?: number
 }
 
