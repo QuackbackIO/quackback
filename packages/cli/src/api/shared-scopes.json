@@ -1,0 +1,11 @@
+[
+  "read:feedback",
+  "write:feedback",
+  "write:changelog",
+  "read:article",
+  "write:article",
+  "read:chat",
+  "write:chat",
+  "read:settings",
+  "write:settings"
+]

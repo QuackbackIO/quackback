@@ -54,6 +54,7 @@
     "import": "bun scripts/import/cli.ts",
     "cli": "bun --no-env-file packages/cli/src/index.ts",
     "cli:build": "bun run --cwd packages/cli build",
+    "cli:contract": "bun --no-env-file scripts/pin-cli-api.mjs --workspace --check",
     "cli:test": "bun run --cwd packages/cli test",
     "ai:backfill": "bun apps/web/scripts/backfill-ai.ts",
     "merge:backfill": "bun apps/web/scripts/backfill-merge-suggestions.ts",
