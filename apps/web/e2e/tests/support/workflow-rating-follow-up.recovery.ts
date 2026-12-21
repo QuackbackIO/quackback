@@ -16,6 +16,15 @@ import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
 import { apiAs, fnOk, seedPerson, startPortalConversation } from '../../support/sla-csat'
 import { runSweep } from '../../support/sweeps'
+import {
+  CLIENT_IP_HEADER,
+  clientIpFor,
+  deliveriesOf,
+  expectSigned,
+  subscribe,
+  unsubscribe,
+} from '../../support/webhooks'
+import { createSupportApiKey } from '../../utils/db-helpers'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
 test.beforeAll(() => app.setup())
@@ -55,16 +64,30 @@ function survey(name: string): WorkflowSpec {
   }
 }
 
-for (const first of ['message', 'rating', 'sweep', 'fresh reply'] as const) {
+for (const first of ['message', 'rating', 'sweep', 'fresh reply', 'together'] as const) {
   test(`a rating leaves the next question active (${first})`, async ({
     marker,
     playwright,
     request,
     newTeammate,
+    baseURL,
   }) => {
     const customer = await seedPerson(marker, 'customer')
     const visitor = await apiAs(playwright, customer)
-    const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+    const teammate = await newTeammate({ roleKey: 'admin' })
+    const admin = await teammate.api(playwright)
+    const api =
+      first === 'rating'
+        ? await playwright.request.newContext({
+            baseURL,
+            extraHTTPHeaders: {
+              authorization: 'Bearer ' + createSupportApiKey(teammate.email),
+              [CLIENT_IP_HEADER]: clientIpFor(marker),
+              connection: 'close',
+            },
+          })
+        : undefined
+    let hook: Awaited<ReturnType<typeof subscribe>> | undefined
     const sql = supportDb()
     const note = 'Check the refund timeline'
     const comment = 'My refund is still missing.'
@@ -78,6 +101,7 @@ for (const first of ['message', 'rating', 'sweep', 'fresh reply'] as const) {
       ]),
     }
     try {
+      if (api) hook = await subscribe(api, marker, ['conversation.csat_submitted'])
       await withWorkflows([survey(marker), messageRule], async ([id]) => {
         const { id: chat, uuid } = await startPortalConversation(visitor, customer, marker)
         await pollFor('opening message to dispatch', async () => {
@@ -115,6 +139,15 @@ for (const first of ['message', 'rating', 'sweep', 'fresh reply'] as const) {
           },
           { timeoutMs: 20000 }
         )
+        if (hook) {
+          const [source] =
+            await sql`SELECT payload#>>'{event,id}' AS id FROM job_queue WHERE job_id=${jobs[1]}`
+          const [delivery] = await deliveriesOf(marker, 'conversation.csat_submitted', chat)
+          expectSigned(delivery, hook.secret)
+          expect(JSON.parse(delivery.body).data.rating).toBe(2)
+          expect(delivery.body).not.toContain(source.id)
+          expect(delivery.body).not.toContain('causationId')
+        }
         const held =
           await sql`UPDATE job_queue SET run_at=now()+interval '2 hours' WHERE job_id IN (${jobs[0]},${jobs[1]}) AND status='pending'`
         expect(held.count).toBe(2)
@@ -135,10 +168,12 @@ for (const first of ['message', 'rating', 'sweep', 'fresh reply'] as const) {
         }
         await app.crash()
         await app.start(request)
-        for (const job of jobs) {
+        const release = async (job: string) => {
           const updated =
             await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${job} AND status='pending'`
           expect(updated.count).toBe(1)
+        }
+        const finish = async (job: string) => {
           await pollFor(
             'dispatch to finish',
             async () => {
@@ -148,8 +183,36 @@ for (const first of ['message', 'rating', 'sweep', 'fresh reply'] as const) {
             },
             { timeoutMs: 20000 }
           )
-          expect.soft(await runsFor(chat, id)).toMatchObject(second)
         }
+        if (first === 'together') {
+          await app.withReplica(request, async () => {
+            // Hold the wait until both processes try to consume the same answer.
+            await sql.begin(async (tx) => {
+              await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
+              await tx`SELECT id FROM workflow_runs WHERE id=${parked.id} FOR NO KEY UPDATE`
+              for (const [index, job] of jobs.entries()) {
+                await release(job)
+                await pollFor(
+                  'each rating claim to reach the row',
+                  async () => {
+                    const blocked = await sql`SELECT pid FROM pg_stat_activity
+                    WHERE datname=current_database() AND wait_event_type='Lock'
+                    AND query ILIKE '%update%workflow_runs%'`
+                    return blocked.length === index + 1
+                  },
+                  { timeoutMs: 15000 }
+                )
+              }
+            })
+            await Promise.all(jobs.map(finish))
+          })
+          expect(await runsFor(chat, id)).toMatchObject(second)
+        } else
+          for (const job of jobs) {
+            await release(job)
+            await finish(job)
+            expect.soft(await runsFor(chat, id)).toMatchObject(second)
+          }
         expect
           .soft((await messagesOf(chat)).filter((m) => m.is_internal && m.content === note))
           .toHaveLength(1)
@@ -183,6 +246,10 @@ for (const first of ['message', 'rating', 'sweep', 'fresh reply'] as const) {
         expect(await engagements()).toHaveLength(2)
       })
     } finally {
+      if (api) {
+        await unsubscribe(api, hook)
+        await api.dispose()
+      }
       await visitor.dispose()
       await admin.dispose()
     }
