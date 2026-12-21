@@ -453,6 +453,8 @@ For scripts, check `error.code` first. An `invalid_usage` error can include two 
 - `error.suggestion` is a command name or flag that the CLI recognizes.
 - `error.helpArgs` lists the arguments for an offline help request. For example, `["commands", "import", "inspect", "--json"]` reads the command schema. Pass the array to the same Quackback executable without a shell. Check the schema before you change the original command. Never run the hint text as code.
 
+If `--from` names a format that the CLI cannot read directly, `error.helpArgs` opens the matching import guide. For an unknown format, it lists the local formats. You can also run `quackback import sources --search inspect`.
+
 If `import inspect` reports `validation_failed` or `incomplete_scan`, check `error.issueCode` and `data.issues[0]`. The first issue explains why the command stopped, even if earlier warnings filled the report. Check `data.issueCounts` for the totals. Fix the source and run `import inspect` again. This check stays local.
 
 ### Handle workspace errors

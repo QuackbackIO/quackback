@@ -48,6 +48,29 @@ export function sourceName(key: string) {
   return Object.hasOwn(aliases, name) ? aliases[name]! : name
 }
 
+export function localSource(key: string): string {
+  const name = sourceName(key)
+  if (localSources.includes(name)) return name
+  const entry = catalog.find((item) => item.id === name)
+  if (!entry)
+    throw new Problem('invalid_usage', 'Unknown format for --from.', 2, {
+      hint: 'Run quackback import sources --search inspect to list the formats for local files.',
+      helpArgs: ['import', 'sources', '--search', 'inspect', '--json'],
+    })
+
+  // Only use identifiers from the catalogue in commands. The input may be private.
+  const message =
+    entry.id === 'zip'
+      ? 'Pass the ZIP file as the source. Leave out --from zip.'
+      : entry.id === 'website'
+        ? 'Local inspection requires a file or folder. A website URL needs a separate import plan.'
+        : `The CLI cannot inspect ${entry.name} exports directly.`
+  throw new Problem('invalid_usage', message, 2, {
+    hint: `Run quackback guide import ${entry.id} to see how to prepare the source.`,
+    helpArgs: ['guide', 'import', entry.id, '--json'],
+  })
+}
+
 export function sourceGuide(selector: string | undefined, search?: string): Result {
   const terms = (search ?? '').toLowerCase().split(/\s+/).filter(Boolean)
   const key = selector ? sourceName(selector) : null

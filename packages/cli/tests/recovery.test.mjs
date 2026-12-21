@@ -124,3 +124,44 @@ test('help for an invalid write stays offline and contains no user arguments', a
   assert.deepEqual(schema.data.path, ['import', 'plan'])
   assert.equal(schema.data.effect, 'stage')
 })
+
+test('an unsupported local format leads to the right offline guide or format list', async (t) => {
+  const { cli } = await sandbox(t)
+  for (const id of ['zendesk-support', 'zip', 'website']) {
+    const args = ['import', 'inspect', 'private-folder', '--from', id]
+    const { error } = await cli(args, { code: 2 })
+    assert.equal(error.code, 'invalid_usage')
+    assert.deepEqual(error.helpArgs, ['guide', 'import', id, '--json'])
+    assert.equal((await cli(error.helpArgs)).data.id, id)
+    const { stderr } = await cli([...args, '--human'], { code: 2 })
+    assert.ok(stderr.includes('quackback guide import ' + id))
+    assert.doesNotMatch(stderr, /private-folder/)
+  }
+  const { error } = await cli(['import', 'inspect', 'private-folder', '--from', 'private-value'], {
+    code: 2,
+  })
+  assert.deepEqual(error.helpArgs, ['import', 'sources', '--search', 'inspect', '--json'])
+  assert.doesNotMatch(JSON.stringify(error), /private-|guide-only|Supported values/)
+  const choices = await cli(error.helpArgs)
+  const all = await cli(['import', 'sources'])
+  assert.deepEqual(
+    choices.data,
+    all.data.filter((item) => item.support === 'inspect')
+  )
+})
+
+test('broken links and missing images explain how to fix the source', async (t) => {
+  const { cli, file } = await sandbox(t)
+  for (const [id, link, fix] of [
+    ['broken_link', '[Next](./absent.md)', /link path/],
+    ['missing_image', '![Diagram](./absent.png)', /add the image/i],
+  ]) {
+    const path = id + '/start.md'
+    await file(path, '# Start\n\n' + link + '\n')
+    const result = await cli(['import', 'inspect', id], { code: 1 })
+    assert.equal(result.error.issueCode, id)
+    assert.match(result.error.hint, fix)
+    assert.doesNotMatch(result.error.hint, /absent/)
+    assert.equal(result.meta.uploaded, false)
+  }
+})

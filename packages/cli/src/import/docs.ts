@@ -360,8 +360,8 @@ function checkRef(
       'error',
       ref.image ? 'missing_image' : 'broken_link',
       ref.image
-        ? 'The referenced image is absent.'
-        : 'A linked page or file could not be resolved locally.',
+        ? 'Add the image to the source folder or correct the image path.'
+        : 'Correct the link path or add the missing page or file.',
       loc,
       page.name
     )

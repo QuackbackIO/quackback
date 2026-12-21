@@ -3,7 +3,7 @@ import { failure, labelled, Problem, usage, type Options, type Result } from '..
 import { writeJson } from '../files'
 import { helpExports, helpExport } from './help-exports'
 import { people, peopleTables } from './people'
-import { sourceName, localSources, docSources, inventoryOnly } from './catalog'
+import { localSource, docSources, inventoryOnly } from './catalog'
 import { inventory } from './input'
 import { detectDocs, documents, docsPattern } from './docs'
 import { detectFeedback } from './feedback-columns'
@@ -15,9 +15,7 @@ import { workspace } from './workspace'
 import { selectionBlocker, selection } from './prepare'
 
 export async function inspect(source: string, opts: Options, map?: Mapping): Promise<Scan> {
-  const override = opts.from && sourceName(opts.from)
-  if (opts.from !== undefined && (!override || !localSources.includes(override)))
-    usage('Unknown or guide-only reader. Supported values: ' + localSources.join(', ') + '.')
+  const override = opts.from === undefined ? undefined : localSource(opts.from)
   const input = await inventory(source)
   const names = [...input.files.keys()]
   const manifests = names.filter(
