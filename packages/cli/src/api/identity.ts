@@ -138,7 +138,9 @@ async function check(client: Client, diagnose = false): Promise<Result> {
   const features = diagnose ? diagnostics(me) : undefined
   const human = [
     'Workspace   ' +
-      destinationLabel(data.origin, me?.workspaceName, undefined, me?.deployment?.hosting),
+      (data.status === 'rejected'
+        ? data.origin
+        : destinationLabel(data.origin, me?.workspaceName, undefined, me?.deployment?.hosting)),
     'Credential  ' + (data.profile ?? 'environment') + ' · ' + data.status,
     ...(diagnose ? ['Public API  ' + (data.api ? 'available' : data.apiError)] : []),
     ...(me

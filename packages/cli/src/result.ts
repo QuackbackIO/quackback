@@ -13,6 +13,7 @@ export interface ErrorDetail {
   helpArgs?: string[]
   suggestion?: string
   issueCode?: string
+  requiredScope?: string
   retryable?: boolean
   retryAfterSeconds?: number
   limit?: string
@@ -258,6 +259,8 @@ export function display(result: Result, json: boolean): number {
         `Error (${sanitize(result.error.code)}): ${sanitize(result.error.message)}\n`
       )
       if (result.error.hint) process.stderr.write(sanitize(result.error.hint) + '\n')
+      if (result.error.code === 'server_error' && result.error.requestId)
+        process.stderr.write('Request ID  ' + sanitize(result.error.requestId) + '\n')
     }
   }
   return result.exit ?? (result.error ? 1 : 0)

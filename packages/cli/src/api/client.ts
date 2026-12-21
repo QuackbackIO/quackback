@@ -399,7 +399,7 @@ function serverError(
       else hint = `Supply a key for the same workspace with ${missingScope}.`
       if (path !== '/me') hint += ' Check the active key with quackback auth status.'
     } else if (code === 'missing_scope') {
-      message = 'The API key is missing a required scope.'
+      message = 'The API key is missing a required scope. The server did not name it.'
       hint = checkAccess
     } else {
       const permission = permissionNames.find(
@@ -422,9 +422,11 @@ function serverError(
     const list = listForDetail(policy)
     hint = list
       ? `Run quackback ${list} in the same workspace to check the ID and your access.`
-      : path === '/openapi/json'
-        ? 'Check the workspace URL. Ask the operator to check access to /api/v1/openapi/json.'
-        : 'Check the workspace URL and your access. Run quackback doctor to check API compatibility.'
+      : path === '/posts' && policy?.effect === 'write'
+        ? 'Run quackback boards list in the same workspace. Check the board ID, any other IDs you supplied and your access.'
+        : path === '/openapi/json'
+          ? 'Check the workspace URL. Ask the operator to check access to /api/v1/openapi/json.'
+          : 'Check the workspace URL and your access. Run quackback doctor to check API compatibility.'
   } else if (status === 406) {
     // A server without this route may offer only its HTML fallback. A proxy
     // can also reject the requested format, so avoid inferring an access denial.
@@ -466,7 +468,7 @@ function serverError(
     code = 'server_error'
     message = 'The workspace could not complete the request.'
     hint = requestId
-      ? 'Try again later. If the error continues, share the request ID from the JSON error with your workspace administrator.'
+      ? 'Try again later. If the error continues, share the request ID with your workspace administrator.'
       : 'Try again later. If the error continues, ask your workspace administrator to check the server.'
   }
   if (path === '/me/permissions' && (status === 404 || status === 406)) {
@@ -487,6 +489,7 @@ function serverError(
     {
       serverCode,
       requestId,
+      requiredScope: code === 'missing_scope' ? missingScope : undefined,
       hint,
       record,
       retryAfterSeconds,

@@ -581,6 +581,11 @@ test('transport preserves safe codes, hides secrets, and distinguishes protocol 
   assert.doesNotMatch(JSON.stringify(bad), /qb_TEST|Bearer/)
   const denied = await cli([...list, '--search', '403'], { env, code: 1 })
   assert.equal(denied.error.code, 'missing_scope')
+  assert.equal(denied.error.requiredScope, undefined)
+  assert.match(denied.error.message, /server did not name it/)
+  assert.match(denied.error.hint, /quackback posts list requires read:feedback/)
+  assert.deepEqual(denied.error.helpArgs, ['commands', 'posts', 'list', '--json'])
+  assert.equal((await cli(denied.error.helpArgs)).data.scope, 'read:feedback')
   assert.match(denied.error.hint, /auth status.*workspace administrator/)
   assert.match(denied.error.hint, /key scopes.*workspace role/)
   assert.doesNotMatch(JSON.stringify(denied), /qb_TEST|Bearer/)
@@ -596,8 +601,9 @@ test('transport preserves safe codes, hides secrets, and distinguishes protocol 
 test('lookup, conflict and server errors give a next step for the actual request', async (t) => {
   const { cli } = await sandbox(t)
   let status = 404
+  let requestId = 'req-1'
   const { env } = await mock(t, (_, send) =>
-    send({ error: { message: 'private server message', requestId: 'req-1' } }, status, {
+    send({ error: { message: 'private server message', requestId } }, status, {
       'Retry-After': '0',
     })
   )
@@ -619,6 +625,13 @@ test('lookup, conflict and server errors give a next step for the actual request
   assert.equal(failure.error.code, 'server_error')
   assert.equal(failure.error.requestId, 'req-1')
   assert.match(failure.error.hint, /Try again later.*request ID/)
+  const human = await cli([...list, '--human'], { env, code: 1 })
+  assert.match(human.stderr, /Request ID +req-1/)
+  assert.doesNotMatch(human.stderr, /private server message|JSON error/)
+  requestId = 'qb_TEST_PRIVATE'
+  const hidden = await cli([...list, '--human'], { env, code: 1 })
+  assert.match(hidden.stderr, /Try again later.*administrator to check the server/)
+  assert.doesNotMatch(hidden.stderr, /qb_TEST|request ID/i)
 })
 
 test('provider conflicts give safe, specific next steps without retrying', async (t) => {
@@ -674,12 +687,15 @@ test('only known grant names are included in scope guidance', async (t) => {
     )
   )
   const valid = await cli([...list, '--search', 'feedback'], { env, code: 1 })
+  assert.equal(valid.error.requiredScope, 'read:feedback')
+  assert.equal(valid.error.helpArgs, undefined)
   assert.match(
     valid.error.hint,
     /environment credentials.*Set QUACKBACK_API_KEY.*same workspace.*read:feedback/
   )
   assert.doesNotMatch(valid.error.hint, /--profile|qb_TEST/)
   const unknown = await cli([...list, '--search', 'private_field'], { env, code: 1 })
+  assert.equal(unknown.error.requiredScope, undefined)
   assert.doesNotMatch(JSON.stringify(unknown), /private_field/)
 })
 

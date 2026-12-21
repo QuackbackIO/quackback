@@ -144,9 +144,10 @@ async function main(argv: string[]): Promise<number> {
   // group names for help and suggestions. Fall back to the full tree whenever
   // the position of the subcommand is ambiguous.
   const group = argv.find((arg) => !['--json', '--human', '--no-input'].includes(arg))
+  const specs = commands(root)
   install(
     root,
-    commands(root),
+    specs,
     (value) => {
       result = value
     },
@@ -203,6 +204,16 @@ async function main(argv: string[]): Promise<number> {
           )
         : failure(e)
     const detail = error.toJSON()
+    if (detail.code === 'missing_scope' && !detail.requiredScope && active) {
+      // A command can make several requests. The local scope is a useful
+      // reference, but only the server can name the missing grant.
+      const path = commandPath(active)
+      const scope = specs.find((spec) => spec.path === path)?.scope
+      if (scope) {
+        detail.hint = `This version of quackback ${path} requires ${scope}. ` + (detail.hint ?? '')
+        detail.helpArgs = usageHelp(path).helpArgs
+      }
+    }
     if (detail.code === 'invalid_usage' && !detail.helpArgs) {
       const help = usageHelp(active ? commandPath(active) : '')
       detail.helpArgs = help.helpArgs

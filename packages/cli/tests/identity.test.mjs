@@ -74,6 +74,10 @@ test('auth status and doctor distinguish a public spec from a verified key', asy
   assert.equal(rejected.error.code, 'invalid_credentials')
   assert.match(rejected.error.hint, /QUACKBACK_API_KEY.*QUACKBACK_URL/)
   assert.doesNotMatch(rejected.error.hint, /auth status|auth list|auth login|qb_TEST/)
+  const output = await cli(['auth', 'status', '--human'], { env, code: 4 })
+  assert.ok(output.stdout.includes(origin))
+  assert.match(output.stdout, /environment · rejected/)
+  assert.doesNotMatch(output.stdout, /Hosting unknown/)
   const profiles = await cli(['auth', 'list', '--human'], { env })
   assert.match(
     profiles.stdout,
@@ -214,6 +218,48 @@ test('noninteractive login never prompts or falls back to storing plaintext', as
   assert.deepEqual((await cli(['auth', 'list'])).data, [])
   await assert.rejects(access(join(cwd, 'config', 'quackback', 'profiles.json')))
   await cli([...args, '--token', 'qb_secret'], { code: 2 })
+})
+
+test('request guidance matches the failed operation without repeating a write', async (t) => {
+  const { file } = await sandbox(t)
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL('../src/api/client.ts', import.meta.url))],
+    platform: 'node',
+    format: 'esm',
+    bundle: true,
+    write: false,
+  })
+  const entry = await file('client.mjs', bundle.outputFiles[0].contents)
+  const { Client } = await import(pathToFileURL(entry))
+  const { origin, calls } = await mock(t, ({ url }, send) => {
+    if (url.pathname.endsWith('/me'))
+      return send({ error: { message: "This API key is missing the 'read:feedback' scope" } }, 403)
+    send({}, url.pathname.endsWith('/posts') || url.pathname.endsWith('/openapi/json') ? 404 : 409)
+  })
+  const client = new Client({ origin, key: 'qb_TEST_SUPPLIED' })
+  function hasHint(expected) {
+    return (e) => {
+      assert.match(e.details.hint, expected)
+      assert.doesNotMatch(e.details.hint, /QUACKBACK_API_KEY|--profile|qb_TEST/)
+      return true
+    }
+  }
+  await assert.rejects(
+    client.request('/me'),
+    hasHint(/Supply a key.*same workspace.*read:feedback/)
+  )
+  await assert.rejects(client.publicSpec(), hasHint(/workspace URL.*operator.*openapi/))
+  assert.equal(calls.at(-1).headers.authorization, undefined)
+  await assert.rejects(client.request('/imports/runs'), hasHint(/import status.*new plan/))
+  await assert.rejects(
+    client.request('/billing/reviews', { method: 'POST' }),
+    hasHint(/billing status.*current subscription/)
+  )
+  await assert.rejects(
+    client.request('/posts', { method: 'POST' }),
+    hasHint(/boards list.*same workspace.*board ID/)
+  )
+  assert.equal(calls.length, 5)
 })
 
 test('named profiles switch and log out locally without storing API keys or retargeting', async (t) => {
