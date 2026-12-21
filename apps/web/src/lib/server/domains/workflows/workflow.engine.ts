@@ -27,6 +27,7 @@ import {
   isNull,
   conversations,
   type Transaction,
+  type Conversation,
   type Workflow,
   type WorkflowRun,
 } from '@/lib/server/db'
@@ -583,6 +584,25 @@ async function prepareResponseWait(run: WorkflowRun, plan: WalkResult) {
   }
 }
 
+class RatingSuperseded extends Error {}
+
+/** A correction keeps the first submission time. Check the score, the
+ * close and the deadline, both before work and under the chat write lock. */
+function ratingMatches(
+  chat: Pick<Conversation, 'status' | 'resolvedAt' | 'csatRating' | 'csatSubmittedAt'>,
+  rating: number,
+  expiresAt?: string | null
+) {
+  const submitted = chat.csatSubmittedAt
+  return (
+    !!submitted &&
+    chat.status === 'closed' &&
+    chat.csatRating === rating &&
+    (!chat.resolvedAt || chat.resolvedAt <= submitted) &&
+    (!expiresAt || submitted.getTime() <= Date.parse(expiresAt))
+  )
+}
+
 async function runPlanAndSettle(
   run: WorkflowRun,
   workflow: Workflow,
@@ -629,6 +649,27 @@ async function runPlanAndSettle(
         action.nodeId === plan.resumeNodeId
       // A queue job can retry a failed lookup before touching its checkpoint.
       const queuedWait = interactive && saved ? await prepareResponseWait(run, plan) : null
+      // The rating was already recorded with the wait. Check again at the
+      // first follow-up, including on restart after the record_csat no-op.
+      // Later actions can deliberately change the state of this chat.
+      const rating = prior.ratingOnFile
+      let beforeWrite: ((current: Conversation) => void) | undefined
+      if (rating != null && index <= ratingIndex + 1) {
+        const [current] = await db
+          .select({
+            status: conversations.status,
+            resolvedAt: conversations.resolvedAt,
+            csatRating: conversations.csatRating,
+            csatSubmittedAt: conversations.csatSubmittedAt,
+          })
+          .from(conversations)
+          .where(eq(conversations.id, conversationId))
+        if (!current || !ratingMatches(current, rating, prior.expiresAt))
+          return interruptWithReason(run, 'rating_superseded')
+        beforeWrite = (chat) => {
+          if (!ratingMatches(chat, rating, prior.expiresAt)) throw new RatingSuperseded()
+        }
+      }
       const field = assignmentField(action)
       const owners = field ? readCursor(run).owners : undefined
       if (owners && effects.assignment) await effects.assignment.write
@@ -738,8 +779,10 @@ async function runPlanAndSettle(
             : {}),
           subjectPrincipalId,
           resolvedBlockDeps,
+          beforeWrite,
           onNoteInserted: note
-            ? async (tx) => {
+            ? async (tx, current) => {
+                beforeWrite?.(current)
                 if (!(await finishAction(note, index, { effectsStarted: true }, tx))) {
                   throw new Error('Workflow lost its claim before saving a note')
                 }
@@ -802,6 +845,7 @@ async function runPlanAndSettle(
         if (result.assistantDeclined) assistantDeclined = true
       } catch (err) {
         // A reply supersedes this sequence even when action errors can continue.
+        if (err instanceof RatingSuperseded) return interruptWithReason(run, 'rating_superseded')
         if (err instanceof SilenceEnded) return interruptWithReason(run, 'silence_ended')
         // The inbox response is built after commit. If that read failed,
         // trust only the checkpoint actually persisted by this attempt.

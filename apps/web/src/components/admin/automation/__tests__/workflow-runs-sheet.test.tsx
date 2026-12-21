@@ -90,6 +90,12 @@ describe('humanizeRunEventKind', () => {
     expect(humanizeRunEventKind(ENGLISH, 'swept_stale')).toBe('Swept (stale)')
     expect(humanizeRunEventKind(ENGLISH, 'swept_rescheduled')).toBe('Swept (rescheduled)')
     expect(humanizeRunEventKind(ENGLISH, 'swept_expired')).toBe('Expired (customer never answered)')
+    expect(humanizeRunEventKind(ENGLISH, 'rating_superseded')).toBe(
+      'Follow-up skipped · Rating or conversation changed'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'rating_job_unavailable')).toBe(
+      'Rating saved · Follow-up job unavailable'
+    )
     expect(humanizeRunEventKind(ENGLISH, 'block_sent')).toBe('Block sent')
     expect(humanizeRunEventKind(ENGLISH, 'block_engaged')).toBe('Customer engaged')
     expect(humanizeRunEventKind(ENGLISH, 'resume_failed_after_side_effects')).toBe(

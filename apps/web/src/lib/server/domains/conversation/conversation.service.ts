@@ -1257,7 +1257,7 @@ export async function addAgentNote(
   contentJson?: TiptapContent | null,
   attachments?: ConversationAttachment[],
   metadata?: ConversationMessageMetadata,
-  onInserted?: (tx: Transaction) => Promise<void>
+  onInserted?: (tx: Transaction, current: Conversation) => Promise<void>
 ): Promise<SendAgentMessageResult> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
@@ -1312,7 +1312,7 @@ export async function addAgentNote(
         current,
         tx
       )
-      await queued.onInserted(tx)
+      await queued.onInserted(tx, current)
     } else {
       await touch
     }
@@ -1363,6 +1363,27 @@ export async function addAgentNote(
   return { conversation: conversationDTO, message: messageDTO }
 }
 
+type ConversationWriteOptions = SystemCascadeOptions & {
+  /** Check the locked row before applying a delayed workflow action. */
+  beforeWrite?: (current: Conversation) => void
+}
+
+// Only guarded writes need to lock the read and the update together.
+// Keep realtime updates and other notifications outside the transaction.
+async function guardedWrite<T>(
+  id: ConversationId,
+  actor: Actor,
+  opts: ConversationWriteOptions | undefined,
+  persist: (existing: Conversation, executor: Transaction | typeof db) => Promise<T>
+) {
+  const write = async (tx?: Transaction) => {
+    const existing = await loadConversationForWrite(id, actor, opts, tx)
+    opts?.beforeWrite?.(existing)
+    return persist(existing, tx ?? db)
+  }
+  return opts?.beforeWrite ? db.transaction(write) : write()
+}
+
 /** Agent action: set a conversation's status (open / snoozed / closed). */
 export async function setConversationStatus(
   conversationId: ConversationId,
@@ -1370,12 +1391,13 @@ export async function setConversationStatus(
   actor: Actor,
   attribution?: SystemNoticeAttribution & ConversationStatusOrigin,
   lifecycle?: 'closed' | 'auto_closed',
-  opts?: SystemCascadeOptions & { beforeClose?: (tx: Transaction) => Promise<void> }
+  opts?: ConversationWriteOptions & { beforeClose?: (tx: Transaction) => Promise<void> }
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
   const { previous, updated } = await db.transaction(async (tx) => {
     const existing = await loadConversationForWrite(conversationId, actor, opts, tx)
+    opts?.beforeWrite?.(existing)
     if (status === 'closed') await opts?.beforeClose?.(tx)
     const previous = existing.status
     const now = new Date()
@@ -1474,20 +1496,27 @@ export async function snoozeConversation(
   conversationId: ConversationId,
   until: Date | null,
   actor: Actor,
-  opts?: SystemCascadeOptions
+  opts?: ConversationWriteOptions
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
-  const existing = await loadConversationForWrite(conversationId, actor, opts)
-  const previous = existing.status
-  const now = new Date()
-  const [updated] = await db
-    .update(conversations)
-    // Snoozing is never a resolution — clear resolvedAt if it was set (a closed
-    // thread snoozed back into the queue).
-    .set({ status: 'snoozed', snoozedUntil: until, resolvedAt: null, updatedAt: now })
-    .where(eq(conversations.id, conversationId))
-    .returning()
+  const { previous, updated } = await guardedWrite(
+    conversationId,
+    actor,
+    opts,
+    async (existing, executor) => {
+      const previous = existing.status
+      const now = new Date()
+      const [updated] = await executor
+        .update(conversations)
+        // Snoozing is never a resolution — clear resolvedAt if it was set (a closed
+        // thread snoozed back into the queue).
+        .set({ status: 'snoozed', snoozedUntil: until, resolvedAt: null, updatedAt: now })
+        .where(eq(conversations.id, conversationId))
+        .returning()
+      return { previous, updated }
+    }
+  )
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
   await emitSnoozeSystemMessage(conversationId, actor.principalId, until)
@@ -2044,7 +2073,7 @@ export async function assignConversation(
   agentPrincipalId: PrincipalId | null,
   actor: Actor,
   attribution?: SystemNoticeAttribution,
-  opts?: SystemCascadeOptions & { expectedAgentId?: PrincipalId | null; unlessClosed?: boolean }
+  opts?: ConversationWriteOptions & { expectedAgentId?: PrincipalId | null; unlessClosed?: boolean }
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
@@ -2053,6 +2082,7 @@ export async function assignConversation(
     : null
   const { existing, updated, wake } = await db.transaction(async (tx) => {
     const existing = await loadConversationForWrite(conversationId, actor, opts, tx)
+    opts?.beforeWrite?.(existing)
 
     if (opts?.unlessClosed && existing.status === 'closed') return { existing }
     if (
@@ -2107,7 +2137,7 @@ export async function assignTeam(
   teamId: TeamId | null,
   actor: Actor,
   attribution?: SystemNoticeAttribution,
-  opts?: SystemCascadeOptions & {
+  opts?: ConversationWriteOptions & {
     onlyIfUnassigned?: boolean
     onlyIfNoTeam?: boolean
     teamWatch?: TeamWatch
@@ -2162,6 +2192,7 @@ export async function assignTeam(
   const commit = (pick: PrincipalId | null) =>
     db.transaction(async (tx) => {
       const existing = await loadConversationForWrite(conversationId, actor, opts, tx)
+      opts?.beforeWrite?.(existing)
       if (
         (await skip(tx, existing)) ||
         (pick &&
@@ -2324,26 +2355,33 @@ export async function setConversationPriority(
   conversationId: ConversationId,
   priority: ConversationPriority,
   actor: Actor,
-  opts?: SystemCascadeOptions
+  opts?: ConversationWriteOptions
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
-  const existing = await loadConversationForWrite(conversationId, actor, opts)
-  // A non-assignee triaging a snoozed thread wakes it back into the open queue.
-  const wake = shouldWakeSnoozedOnTriage(
-    existing.status,
-    actor.principalId,
-    existing.assignedAgentPrincipalId
+  const { existing, updated, wake } = await guardedWrite(
+    conversationId,
+    actor,
+    opts,
+    async (existing, executor) => {
+      // A non-assignee triaging a snoozed thread wakes it back into the open queue.
+      const wake = shouldWakeSnoozedOnTriage(
+        existing.status,
+        actor.principalId,
+        existing.assignedAgentPrincipalId
+      )
+      const [updated] = await executor
+        .update(conversations)
+        .set({
+          priority,
+          ...(wake ? { status: 'open' as const, snoozedUntil: null } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(conversations.id, conversationId))
+        .returning()
+      return { existing, updated, wake }
+    }
   )
-  const [updated] = await db
-    .update(conversations)
-    .set({
-      priority,
-      ...(wake ? { status: 'open' as const, snoozedUntil: null } : {}),
-      updatedAt: new Date(),
-    })
-    .where(eq(conversations.id, conversationId))
-    .returning()
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
   if (updated.priority !== existing.priority) {
@@ -2862,6 +2900,7 @@ export async function isPairedWithCustomerTicket(conversationId: ConversationId)
 }
 
 interface AppendAssistantReplyOpts {
+  beforeWrite?: (current: Conversation) => void
   waiting: boolean
   /** A queued workflow advances past the reply in this same transaction. */
   onInserted?: (tx: Transaction, messageId: ConversationMessageId) => Promise<void>
@@ -2924,8 +2963,10 @@ export async function appendAssistantReply(
   const isWorkflowBlock = Boolean(opts.metadata?.block)
   const txResult = await db.transaction(async (tx) => {
     const select = tx.select().from(conversations).where(eq(conversations.id, conversationId))
-    const [existing] = opts.onlyIf ? await select.for('update') : await select.limit(1)
+    const [existing] =
+      opts.onlyIf || opts.beforeWrite ? await select.for('update') : await select.limit(1)
     if (!existing) throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
+    opts.beforeWrite?.(existing)
     if (opts.onlyIf && !(await opts.onlyIf(tx))) return null
     const [message] = await tx
       .insert(conversationMessages)

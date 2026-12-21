@@ -80,6 +80,7 @@ import type {
 } from '@quackback/ids'
 import type {
   StatusIncidentStatus,
+  Conversation,
   ConversationPriority,
   WorkflowBlockPayload,
   WorkflowBlockButtonOption,
@@ -230,7 +231,8 @@ export interface WorkflowContext {
   /** The engine parks the wait and queues this turn together. */
   deferAssistant?: boolean
   beforeClose?: (tx: Transaction) => Promise<void>
-  onNoteInserted?: (tx: Transaction) => Promise<void>
+  beforeWrite?: (current: Conversation) => void
+  onNoteInserted?: (tx: Transaction, current: Conversation) => Promise<void>
   /** Set only by a macro run (`applyMacroActions`), which checked the item
    *  once at its start: the conversation writers then skip their per-item
    *  check, so a later action still applies after an earlier one moved the
@@ -532,6 +534,7 @@ async function sendBlock(
     avatarUrl: assistantConfig.config.identity.avatarUrl,
   }
   const blockOpts = {
+    ...(ctx.beforeWrite ? { beforeWrite: ctx.beforeWrite } : {}),
     ...(ctx.afterRating && block.kind === 'message' ? { ratingReply: true } : {}),
     ...(onInserted ? { onInserted } : {}),
     // Our own turn just spoke; nobody is "waiting on us" until the customer
@@ -642,7 +645,10 @@ export async function applyAction(
   // notice, so the thread names the firing workflow on that notice.
   const attribution = ctx.workflowName ? { workflowName: ctx.workflowName } : undefined
   // Forwarded as given: only a macro run sets it (see WorkflowContext).
-  const writeOpts = { systemCascade: ctx.systemCascade }
+  const writeOpts = {
+    systemCascade: ctx.systemCascade,
+    ...(ctx.beforeWrite ? { beforeWrite: ctx.beforeWrite } : {}),
+  }
   switch (action.type) {
     case 'assign_agent': {
       const updated = await conversationService.assignConversation(

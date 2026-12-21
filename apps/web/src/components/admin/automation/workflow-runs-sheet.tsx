@@ -65,6 +65,14 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
     defaultMessage: 'Stopped before repeating a step',
   },
   interrupted: { id: 'admin.automation.runs.event.interrupted', defaultMessage: 'Interrupted' },
+  rating_superseded: {
+    id: 'admin.automation.runs.event.ratingSuperseded',
+    defaultMessage: 'Follow-up skipped · Rating or conversation changed',
+  },
+  rating_job_unavailable: {
+    id: 'admin.automation.runs.event.ratingJobUnavailable',
+    defaultMessage: 'Rating saved · Follow-up job unavailable',
+  },
   swept_stale: { id: 'admin.automation.runs.event.sweptStale', defaultMessage: 'Swept (stale)' },
   swept_rescheduled: {
     id: 'admin.automation.runs.event.sweptRescheduled',
