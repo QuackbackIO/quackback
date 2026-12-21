@@ -47,6 +47,7 @@ import { isBlocked } from '@/lib/server/domains/principals/blocking'
 import type {
   ConversationId,
   ConversationMessageId,
+  EvtId,
   PrincipalId,
   SegmentId,
   TeamId,
@@ -601,6 +602,7 @@ export async function sendVisitorMessage(
       conversation: updated,
       message,
       releaseEvents: outbox?.release,
+      messageEventId: outbox?.messageEventId,
       answerDirectly: considerAssistant && !outbox?.deferred,
     }
   })
@@ -640,7 +642,9 @@ export async function sendVisitorMessage(
   if (matchedReply?.kind === 'csat') {
     // Best-effort: a refused or failed rating never fails the message it came with.
     try {
-      await recordCsat(txResult.conversation.id, matchedReply.rating, matchedReply.comment, actor)
+      await recordCsat(txResult.conversation.id, matchedReply.rating, matchedReply.comment, actor, {
+        messageEventId: txResult.messageEventId,
+      })
     } catch (err) {
       log.warn({ err, conversationId: txResult.conversation.id }, 'csat block rating not recorded')
     }
@@ -2577,7 +2581,7 @@ export async function recordCsat(
   rating: number | undefined,
   comment: string | undefined,
   actor: Actor,
-  opts: { allowChange?: boolean } = {}
+  opts: { allowChange?: boolean; messageEventId?: EvtId } = {}
 ): Promise<void> {
   if (rating !== undefined && (!Number.isInteger(rating) || rating < 1 || rating > 5)) {
     throw new ValidationError('VALIDATION_ERROR', 'Rating must be between 1 and 5')
@@ -2641,7 +2645,8 @@ export async function recordCsat(
       // A retry sees the committed score or comment and cannot infer
       // which event is missing. Queue it under the same lock as the write.
       const previousRating = prev?.csatRating ?? null
-      if (previousRating === null) await emitConversationCsatSubmitted(actor, row, tx)
+      if (previousRating === null)
+        await emitConversationCsatSubmitted(actor, row, tx, opts.messageEventId)
       else if (previousRating !== next)
         await emitConversationCsatChanged(actor, row, previousRating, tx)
       if (trimmedComment !== undefined && prev?.csatComment == null)

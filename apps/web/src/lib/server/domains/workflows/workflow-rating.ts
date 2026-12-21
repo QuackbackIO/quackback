@@ -28,17 +28,25 @@ export function ratingWindow(cursor: AnyWaitCursor, submittedAt: Date) {
  * the same relevance check runs whichever worker won. */
 export async function savedRating(
   executor: typeof db | Transaction,
-  conversationId: ConversationId
+  conversationId: ConversationId,
+  submitted?: { rating: number; submittedAt: Date }
 ) {
-  const [row] = await executor
-    .select({ rating: conversations.csatRating, submittedAt: conversations.csatSubmittedAt })
-    .from(conversations)
-    .where(eq(conversations.id, conversationId))
-    .for('share')
+  const row =
+    submitted ??
+    (
+      await executor
+        .select({ rating: conversations.csatRating, submittedAt: conversations.csatSubmittedAt })
+        .from(conversations)
+        .where(eq(conversations.id, conversationId))
+        .for('share')
+    )[0]
   if (row?.rating == null || !row.submittedAt) return null
 
   const [original] = await executor
-    .select({ rating: sql<unknown>`${events.payload}->'rating'` })
+    .select({
+      rating: sql<unknown>`${events.payload}->'rating'`,
+      messageEventId: sql<unknown>`${events.context}->>'causationId'`,
+    })
     .from(events)
     .where(
       and(
@@ -51,6 +59,8 @@ export async function savedRating(
   return {
     rating: typeof original?.rating === 'number' ? original.rating : row.rating,
     submittedAt: row.submittedAt,
+    messageEventId:
+      typeof original?.messageEventId === 'string' ? original.messageEventId : undefined,
   }
 }
 
@@ -72,7 +82,11 @@ export async function captureArrivingRating(
     if (decision !== 'accepted') return decision
     if (prior.waitSeq == null) return 'unrelated'
   }
-  const cursor = { ...prior, ratingOnFile: saved.rating }
+  const cursor = {
+    ...prior,
+    ratingOnFile: saved.rating,
+    ...(saved.messageEventId ? { ratingMessageEventId: saved.messageEventId } : {}),
+  }
   const [engaged] = await tx
     .update(workflowRuns)
     .set({ cursor })

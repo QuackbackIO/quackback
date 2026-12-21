@@ -11,6 +11,7 @@ import type {
   BoardId,
   ChangelogId,
   PostCommentId,
+  EvtId,
   PostId,
   PrincipalId,
   UserId,
@@ -476,10 +477,10 @@ export async function dispatchConversationStatusChanged(
 }
 
 /** A producer that owns a transaction must persist its event before commit. */
-async function dispatchConversationEvent(event: EventData, tx?: Transaction) {
+async function dispatchConversationEvent(event: EventData, tx?: Transaction, causationId?: EvtId) {
   if (!tx) return dispatchEvent(event)
   const { writeEventToOutbox } = await import('./outbox-dispatch')
-  if (!(await writeEventToOutbox(event, tx))) {
+  if (!(await writeEventToOutbox(event, tx, causationId))) {
     throw new Error(`Missing event definition for ${event.type}`)
   }
 }
@@ -541,14 +542,15 @@ export async function dispatchConversationCsatSubmitted(
   rating: number,
   comment: string | null,
   submittedAt: string,
-  tx?: Transaction
+  tx?: Transaction,
+  messageEventId?: EvtId
 ): Promise<void> {
   const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.csat_submitted',
     data: { conversation, rating, comment, submittedAt },
   }
-  await dispatchConversationEvent(event, tx)
+  await dispatchConversationEvent(event, tx, messageEventId)
 }
 
 export async function dispatchConversationCsatCommentAdded(

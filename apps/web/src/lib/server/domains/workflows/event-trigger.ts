@@ -385,6 +385,7 @@ async function tryResumeInputWait(
   if (!run) return null
 
   const cursor = readCursor(run)
+  if (cursor.ratingMessageEventId === event.id) return null
   if (cursor.waitKind !== 'input' || (!cursor.blockMessageId && !cursor.watchesRating)) return null
 
   const blockReply = await readMessageBlockReply(event.data.message.id as ConversationMessageId)

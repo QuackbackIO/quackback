@@ -9,6 +9,7 @@
  * still strictly better than fire-and-forget, since the row and its
  * `event-dispatch` job commit together.
  */
+import type { EvtId } from '@quackback/ids'
 import { db, type Transaction } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import { isUniqueViolation } from '@/lib/server/utils'
@@ -112,7 +113,11 @@ export async function writeEventsToOutbox(
  * it describes; any failure then propagates so the caller's transaction rolls
  * back as a whole.
  */
-export async function writeEventToOutbox(event: EventData, executor?: DbOrTx): Promise<boolean> {
+export async function writeEventToOutbox(
+  event: EventData,
+  executor?: DbOrTx,
+  causationId?: EvtId
+): Promise<boolean> {
   const def = getEventDefinition(event.type)
   if (!def) {
     log.warn({ type: event.type }, 'no catalogue definition for event; not written to outbox')
@@ -120,7 +125,19 @@ export async function writeEventToOutbox(event: EventData, executor?: DbOrTx): P
   }
   const input = outboxInput(event)
   const { dedupeKey } = input
-  const write = (tx: DbOrTx) => emit(tx, def, input)
+  // A submission from a chat block originates in a message event. Keep
+  // that link in the outbox context, outside the public payload.
+  const write = (tx: DbOrTx) =>
+    emit(
+      tx,
+      def,
+      causationId
+        ? {
+            ...input,
+            context: { ...input.context, causationId, depth: 1 },
+          }
+        : input
+    )
   if (executor) {
     await write(executor)
     return true
