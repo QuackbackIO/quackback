@@ -1424,8 +1424,8 @@ export async function interruptWaitingRuns(
       sql`coalesce(${workflowRuns.cursor}->>'waitKind', 'timer') <> ${opts.excludeWaitKind}`
     )
   }
-  const interrupt = (executor: typeof db | Transaction) =>
-    executor
+  const interrupt = async (executor: typeof db | Transaction) => {
+    const rows = await executor
       .update(workflowRuns)
       .set({
         state: 'interrupted',
@@ -1433,9 +1433,22 @@ export async function interruptWaitingRuns(
         cursor: sql`${workflowRuns.cursor} - 'checkpoint'`,
       })
       .where(and(...filters))
-      .returning({ id: workflowRuns.id })
+      .returning({
+        id: workflowRuns.id,
+        workflowId: workflowRuns.workflowId,
+        subject: workflowRuns.subjectPrincipalId,
+        rated: sql<boolean>`${workflowRuns.cursor}->>'ratingOnFile' IS NOT NULL`,
+      })
+    // Only the winner can explain a stopped follow-up. A later retry
+    // finds an interrupted run and cannot write the missing history.
+    for (const row of rows) {
+      if (row.rated)
+        await logRunEvent(row.id, row.workflowId, row.subject, 'rating_superseded', executor)
+    }
+    return rows
+  }
   const interrupted = await (opts?.progress
     ? opts.progress.transition('handled', interrupt)
-    : interrupt(db))
+    : db.transaction(interrupt))
   return interrupted.length
 }

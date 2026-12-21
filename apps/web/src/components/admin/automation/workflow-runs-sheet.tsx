@@ -67,7 +67,7 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
   interrupted: { id: 'admin.automation.runs.event.interrupted', defaultMessage: 'Interrupted' },
   rating_superseded: {
     id: 'admin.automation.runs.event.ratingSuperseded',
-    defaultMessage: 'Follow-up skipped · Rating or conversation changed',
+    defaultMessage: 'Follow-up stopped · Rating or conversation changed',
   },
   rating_job_unavailable: {
     id: 'admin.automation.runs.event.ratingJobUnavailable',
