@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Uklizeno (zastaralé)",
   "admin.automation.runs.event.sweptRescheduled": "Uklizeno (přeplánováno)",
   "admin.automation.runs.event.sweptExpired": "Vypršelo (zákazník neodpověděl)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Hodnocení uloženo po termínu · Následná akce přeskočena",
   "admin.automation.runs.event.blockSent": "Blok odeslán",
   "admin.automation.runs.event.blockEngaged": "Zákazník reagoval",
   "admin.automation.runs.event.blockSkipped": "O hodnocení se nežádalo",

@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Puhastatud (aegunud)",
   "admin.automation.runs.event.sweptRescheduled": "Puhastatud (uuesti ajastatud)",
   "admin.automation.runs.event.sweptExpired": "Aegunud (klient ei vastanud)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Hinnang salvestati pärast tähtaega · Järeltegevus jäeti vahele",
   "admin.automation.runs.event.blockSent": "Plokk saadetud",
   "admin.automation.runs.event.blockEngaged": "Klient reageeris",
   "admin.automation.runs.event.blockSkipped": "Hinnangut ei küsitud",

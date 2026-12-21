@@ -4992,6 +4992,7 @@
   "admin.automation.runs.event.sweptStale": "Limpiada (obsoleta)",
   "admin.automation.runs.event.sweptRescheduled": "Limpiada (reprogramada)",
   "admin.automation.runs.event.sweptExpired": "Caducada (el cliente nunca respondió)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Valoración guardada fuera de plazo · Seguimiento omitido",
   "admin.automation.runs.event.blockSent": "Bloque enviado",
   "admin.automation.runs.event.blockEngaged": "El cliente interactuó",
   "admin.automation.runs.event.blockSkipped": "No se pidió valoración",

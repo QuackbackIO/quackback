@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Siivottu (vanhentunut)",
   "admin.automation.runs.event.sweptRescheduled": "Siivottu (ajastettu uudelleen)",
   "admin.automation.runs.event.sweptExpired": "Vanhentunut (asiakas ei vastannut)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Arvio tallennettiin määräajan jälkeen · Jatkotoimi ohitettiin",
   "admin.automation.runs.event.blockSent": "Lohko lähetetty",
   "admin.automation.runs.event.blockEngaged": "Asiakas reagoi",
   "admin.automation.runs.event.blockSkipped": "Arviota ei pyydetty",

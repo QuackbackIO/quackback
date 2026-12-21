@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Rensad (inaktuell)",
   "admin.automation.runs.event.sweptRescheduled": "Rensad (omplanerad)",
   "admin.automation.runs.event.sweptExpired": "Utgången (kunden svarade aldrig)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Betyget sparades efter tidsfristen · Uppföljningen hoppades över",
   "admin.automation.runs.event.blockSent": "Block skickat",
   "admin.automation.runs.event.blockEngaged": "Kunden interagerade",
   "admin.automation.runs.event.blockSkipped": "Ingen fråga om betyg",

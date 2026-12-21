@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Ryddet op (forældet)",
   "admin.automation.runs.event.sweptRescheduled": "Ryddet op (planlagt igen)",
   "admin.automation.runs.event.sweptExpired": "Udløbet (kunden svarede aldrig)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Bedømmelse gemt efter fristen · Opfølgning sprunget over",
   "admin.automation.runs.event.blockSent": "Blok sendt",
   "admin.automation.runs.event.blockEngaged": "Kunden reagerede",
   "admin.automation.runs.event.blockSkipped": "Der blev ikke bedt om bedømmelse",

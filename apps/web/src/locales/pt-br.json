@@ -4992,6 +4992,7 @@
   "admin.automation.runs.event.sweptStale": "Limpa (obsoleta)",
   "admin.automation.runs.event.sweptRescheduled": "Limpa (reagendada)",
   "admin.automation.runs.event.sweptExpired": "Expirada (o cliente nunca respondeu)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Avaliação salva após o prazo · Acompanhamento ignorado",
   "admin.automation.runs.event.blockSent": "Bloco enviado",
   "admin.automation.runs.event.blockEngaged": "O cliente interagiu",
   "admin.automation.runs.event.blockSkipped": "Avaliação não pedida",

@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Vyčistené (neaktuálne)",
   "admin.automation.runs.event.sweptRescheduled": "Vyčistené (preplánované)",
   "admin.automation.runs.event.sweptExpired": "Vypršalo (zákazník neodpovedal)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Hodnotenie uložené po termíne · Následná akcia preskočená",
   "admin.automation.runs.event.blockSent": "Blok odoslaný",
   "admin.automation.runs.event.blockEngaged": "Zákazník reagoval",
   "admin.automation.runs.event.blockSkipped": "Hodnotenie sa nevyžiadalo",

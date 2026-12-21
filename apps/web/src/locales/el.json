@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Εκκαθαρίστηκε (ανενεργή)",
   "admin.automation.runs.event.sweptRescheduled": "Εκκαθαρίστηκε (επαναπρογραμματίστηκε)",
   "admin.automation.runs.event.sweptExpired": "Έληξε (ο πελάτης δεν απάντησε ποτέ)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Η βαθμολογία αποθηκεύτηκε μετά την προθεσμία · Η επακόλουθη ενέργεια παραλείφθηκε",
   "admin.automation.runs.event.blockSent": "Το μπλοκ στάλθηκε",
   "admin.automation.runs.event.blockEngaged": "Ο πελάτης αλληλεπίδρασε",
   "admin.automation.runs.event.blockSkipped": "Δεν ζητήθηκε βαθμολογία",

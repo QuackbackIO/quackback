@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Dibersihkan (usang)",
   "admin.automation.runs.event.sweptRescheduled": "Dibersihkan (dijadwalkan ulang)",
   "admin.automation.runs.event.sweptExpired": "Kedaluwarsa (pelanggan tidak pernah menjawab)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Penilaian disimpan setelah batas waktu · Tindak lanjut dilewati",
   "admin.automation.runs.event.blockSent": "Blok dikirim",
   "admin.automation.runs.event.blockEngaged": "Pelanggan berinteraksi",
   "admin.automation.runs.event.blockSkipped": "Penilaian tidak diminta",

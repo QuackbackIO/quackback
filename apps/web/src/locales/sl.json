@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Počiščeno (zastarelo)",
   "admin.automation.runs.event.sweptRescheduled": "Počiščeno (ponovno načrtovano)",
   "admin.automation.runs.event.sweptExpired": "Poteklo (stranka ni odgovorila)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Ocena shranjena po roku · Nadaljnje dejanje preskočeno",
   "admin.automation.runs.event.blockSent": "Blok poslan",
   "admin.automation.runs.event.blockEngaged": "Stranka se je odzvala",
   "admin.automation.runs.event.blockSkipped": "Ocena ni bila zahtevana",

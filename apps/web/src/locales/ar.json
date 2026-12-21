@@ -4992,6 +4992,7 @@
   "admin.automation.runs.event.sweptStale": "أُزيل (قديم)",
   "admin.automation.runs.event.sweptRescheduled": "أُزيل (أُعيدت جدولته)",
   "admin.automation.runs.event.sweptExpired": "انتهت المهلة (لم يرد العميل)",
+  "admin.automation.runs.event.ratingAfterDeadline": "تم حفظ التقييم بعد الموعد النهائي · تم تخطي المتابعة",
   "admin.automation.runs.event.blockSent": "تم إرسال الكتلة",
   "admin.automation.runs.event.blockEngaged": "تفاعل العميل",
   "admin.automation.runs.event.blockSkipped": "لم يُطلب التقييم",

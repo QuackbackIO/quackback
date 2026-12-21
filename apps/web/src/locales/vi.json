@@ -4906,6 +4906,7 @@
   "admin.automation.runs.event.sweptStale": "Đã dọn (quá cũ)",
   "admin.automation.runs.event.sweptRescheduled": "Đã dọn (lên lịch lại)",
   "admin.automation.runs.event.sweptExpired": "Hết hạn (khách hàng không trả lời)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Đã lưu đánh giá sau thời hạn · Đã bỏ qua bước tiếp theo",
   "admin.automation.runs.event.blockSent": "Đã gửi khối",
   "admin.automation.runs.event.blockEngaged": "Khách hàng đã tương tác",
   "admin.automation.runs.event.blockSkipped": "Không xin đánh giá",

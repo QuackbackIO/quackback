@@ -4906,6 +4906,7 @@
   "admin.automation.runs.event.sweptStale": "Nilinis (luma na)",
   "admin.automation.runs.event.sweptRescheduled": "Nilinis (na-reschedule)",
   "admin.automation.runs.event.sweptExpired": "Nag-expire (hindi sumagot ang customer)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Na-save ang rating pagkalipas ng deadline · Nilaktawan ang follow-up",
   "admin.automation.runs.event.blockSent": "Naipadala ang block",
   "admin.automation.runs.event.blockEngaged": "Tumugon ang customer",
   "admin.automation.runs.event.blockSkipped": "Hindi humingi ng rating",

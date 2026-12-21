@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Temizlendi (eskimiş)",
   "admin.automation.runs.event.sweptRescheduled": "Temizlendi (yeniden zamanlandı)",
   "admin.automation.runs.event.sweptExpired": "Süresi doldu (müşteri hiç yanıt vermedi)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Puan son tarihten sonra kaydedildi · Takip işlemi atlandı",
   "admin.automation.runs.event.blockSent": "Blok gönderildi",
   "admin.automation.runs.event.blockEngaged": "Müşteri etkileşime geçti",
   "admin.automation.runs.event.blockSkipped": "Puan istenmedi",

@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Curățată (inactivă)",
   "admin.automation.runs.event.sweptRescheduled": "Curățată (reprogramată)",
   "admin.automation.runs.event.sweptExpired": "Expirată (clientul nu a răspuns)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Evaluare salvată după termenul limită · Acțiunea ulterioară a fost omisă",
   "admin.automation.runs.event.blockSent": "Bloc trimis",
   "admin.automation.runs.event.blockEngaged": "Clientul a interacționat",
   "admin.automation.runs.event.blockSkipped": "Evaluarea nu a fost cerută",

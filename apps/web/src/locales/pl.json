@@ -4992,6 +4992,7 @@
   "admin.automation.runs.event.sweptStale": "Wyczyszczone (nieaktualne)",
   "admin.automation.runs.event.sweptRescheduled": "Wyczyszczone (przełożone)",
   "admin.automation.runs.event.sweptExpired": "Wygasło (klient nie odpowiedział)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Ocena zapisana po terminie · Dalsze działania pominięte",
   "admin.automation.runs.event.blockSent": "Wysłano blok",
   "admin.automation.runs.event.blockEngaged": "Klient zareagował",
   "admin.automation.runs.event.blockSkipped": "Nie poproszono o ocenę",

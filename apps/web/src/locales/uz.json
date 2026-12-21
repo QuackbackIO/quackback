@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Tozalandi (eskirgan)",
   "admin.automation.runs.event.sweptRescheduled": "Tozalandi (qayta rejalashtirildi)",
   "admin.automation.runs.event.sweptExpired": "Muddati tugadi (mijoz javob bermadi)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Baho muddat tugagandan keyin saqlandi · Keyingi amal oʻtkazib yuborildi",
   "admin.automation.runs.event.blockSent": "Blok yuborildi",
   "admin.automation.runs.event.blockEngaged": "Mijoz javob qaytardi",
   "admin.automation.runs.event.blockSkipped": "Baho soʻralmadi",

@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Netejada (obsoleta)",
   "admin.automation.runs.event.sweptRescheduled": "Netejada (reprogramada)",
   "admin.automation.runs.event.sweptExpired": "Caducada (el client no ha respost mai)",
+  "admin.automation.runs.event.ratingAfterDeadline": "S’ha desat la valoració després del termini · S’ha omès el seguiment",
   "admin.automation.runs.event.blockSent": "S’ha enviat el bloc",
   "admin.automation.runs.event.blockEngaged": "El client ha interactuat",
   "admin.automation.runs.event.blockSkipped": "No s’ha demanat la valoració",

@@ -4906,6 +4906,7 @@
   "admin.automation.runs.event.sweptStale": "Dibersihkan (lapuk)",
   "admin.automation.runs.event.sweptRescheduled": "Dibersihkan (dijadualkan semula)",
   "admin.automation.runs.event.sweptExpired": "Tamat tempoh (pelanggan tidak menjawab)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Penilaian disimpan selepas tarikh akhir · Tindakan susulan dilangkau",
   "admin.automation.runs.event.blockSent": "Blok dihantar",
   "admin.automation.runs.event.blockEngaged": "Pelanggan memberi respons",
   "admin.automation.runs.event.blockSkipped": "Penilaian tidak diminta",
