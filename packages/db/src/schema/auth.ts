@@ -1039,6 +1039,12 @@ export const invitation = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
     /**
+     * The personal message of a held portal invitation (status 'held': over
+     * the workspace's daily invitation limit, not emailed yet). Kept until the
+     * invitation is sent, then cleared. Null for every other invitation.
+     */
+    heldMessage: text('held_message'),
+    /**
      * The set of `verification.identifier` magic-link tokens minted for this
      * invite (one per send/resend/copy). Cancel revokes every token in the set,
      * so no link can outlive the invite — even one minted during a resend's
