@@ -168,6 +168,7 @@ const outageCases = [
   'correction during reply',
   'correction during reopen',
   'next question',
+  'reopen then assistant declines',
   'exhausted',
 ] as const
 type Outage = (typeof outageCases)[number]
@@ -243,7 +244,9 @@ async function afterOutage(
         async () => {
           const [blocked] = await sql`SELECT 1 FROM pg_stat_activity
           WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid))
-          AND query ILIKE '%conversations%'`
+          AND query ILIKE '%conversations%'
+          AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=${run} AND state='running'
+            AND cursor#>>'{checkpoint,next}'='1')`
           return blocked
         },
         { timeoutMs: 20000 }
@@ -282,7 +285,9 @@ async function afterOutage(
     timing === 'exhausted' ? 'rating_job_unavailable' : stale ? 'rating_superseded' : 'completed'
   const current = await conversationRow(chat)
   expect.soft(current.csat_rating).toBe(corrected && timing !== 'corrected down' ? 5 : 2)
-  expect.soft(current.status).toBe(timing === 'reopened' ? 'open' : 'closed')
+  expect
+    .soft(current.status)
+    .toBe(timing === 'reopened' || timing === 'reopen then assistant declines' ? 'open' : 'closed')
   expect.soft(current.priority).toBe(skip ? first.priority : 'urgent')
   if (timing === 'closed again') {
     await app.crash()
@@ -337,6 +342,21 @@ for (const timing of [
             : timing === 'correction during reply'
               ? { id: 'urgent', type: 'message', body: doc(followUpText) }
               : { id: 'urgent', type: 'action', action: { type: 'reopen' } }
+      }
+      if (timing === 'reopen then assistant declines') {
+        // A disabled assistant immediately takes the escalated edge.
+        // The workflow itself reopened the conversation on the same turn.
+        await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: false, respond: false })
+        watchRule.graph.nodes.push(
+          { id: 'open', type: 'action', action: { type: 'reopen' } },
+          { id: 'assistant', type: 'let_assistant_answer' }
+        )
+        watchRule.graph.edges = [
+          ...watchRule.graph.edges.filter((edge) => edge.from !== 'rate'),
+          { from: 'rate', to: 'open', branch: '2' },
+          { from: 'open', to: 'assistant' },
+          { from: 'assistant', to: 'urgent', branch: 'escalated' },
+        ]
       }
       await withWorkflows([survey(marker, false), watchRule], async ([ask, watch]) => {
         const { id: conversationId, uuid } = await startPortalConversation(
