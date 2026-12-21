@@ -253,6 +253,11 @@ export const isRtlForced = (() => {
   }
 })()
 
+async function importMessages(locale: SupportedLocale) {
+  const messages = await import(`../../locales/${locale}.json`)
+  return messages.default as Record<string, string>
+}
+
 const messageCache = new Map<SupportedLocale, Promise<Record<string, string>>>()
 
 /**
@@ -266,8 +271,7 @@ export function loadMessages(locale: SupportedLocale): Promise<Record<string, st
 
   const promise = (async () => {
     try {
-      const messages = await import(`../../locales/${locale}.json`)
-      return messages.default as Record<string, string>
+      return await importMessages(locale)
     } catch {
       // Locale catalog missing/unparseable — degrade to English rather than crash.
       const fallback = await import('../../locales/en.json')
@@ -575,9 +579,12 @@ export async function seedAdminAreas(
   return { areaMessages: await loadAreaMessages(locale, ...areas) }
 }
 
-/** The file viewer's strings in a locale. */
+/**
+ * Import the viewer's locale directly. The page cache can hold an English
+ * fallback after an outage. Let the next preview try the real catalog again.
+ */
 export async function loadViewerMessages(locale: SupportedLocale): Promise<Record<string, string>> {
-  const all = await loadMessages(locale)
+  const all = await importMessages(locale)
   const subset: Record<string, string> = {}
   for (const [key, value] of Object.entries(all)) {
     if (isViewerMessage(key)) subset[key] = value
@@ -815,7 +822,9 @@ export async function loadOnboardingMessages(
  * - `ui.` — shared UI primitives (e.g. combobox) embedded in portal forms;
  * - `common.` — cross-surface strings (e.g. common.cancel) used on auth pages;
  * - `files.` — the shared file viewer/card/composer-tray components (gallery
- *   viewer, attachment cards) reused on the portal support & ticket pages.
+ *   viewer, attachment cards) reused on the portal support & ticket pages;
+ * - `oauthDevice.` — CLI approval from personal API key settings. The dialog
+ *   loads this area when it opens. The portal layout leaves it out.
  *
  * Everything else in the catalog is admin/inbox copy the portal never renders.
  * A unit test (portal-message-coverage.test.ts) statically re-derives the ids
@@ -829,6 +838,7 @@ const PORTAL_MESSAGE_PREFIXES = [
   'ui.',
   'common.',
   'files.',
+  ...AREA_MESSAGE_PREFIXES.deviceSignIn,
 ] as const
 
 /** The prefix allowlist as a plain string[], for tests and iteration. */

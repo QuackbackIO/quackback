@@ -13,6 +13,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
   function chain(): Record<string, unknown> {
     const c: Record<string, unknown> = {}
     c.where = () => c
+    c.returning = () => (findFirstRow ? [findFirstRow] : [])
     c.set = (p: Record<string, unknown>) => {
       setPayloads.push(p)
       return c
@@ -111,7 +112,12 @@ describe('block / unblock', () => {
     expect(setPayloads).toHaveLength(0)
   })
 
+  it('reports an unknown unblock target', async () => {
+    findFirstRow = undefined
+    await expect(unblock(TARGET)).rejects.toBeInstanceOf(NotFoundError)
+  })
   it('unblock clears both columns', async () => {
+    findFirstRow = { id: TARGET, role: 'user', type: 'user', blockedAt: new Date() }
     await unblock(TARGET)
     expect(setPayloads).toHaveLength(1)
     expect(setPayloads[0]).toEqual({ blockedAt: null, blockedByPrincipalId: null })

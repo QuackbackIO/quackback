@@ -10,7 +10,7 @@ import type { EntitlementKey } from './cloud.types'
 export const ENTITLEMENT_CHOKEPOINTS: Record<EntitlementKey, string> = {
   customDomain:
     'lib/server/functions/cloud-identity.ts (mutateCloudCustomDomainFn); a section domain write refuses without it, as a value (setSectionDomain)',
-  sso: 'lib/server/functions/sso.ts (upsertIdentityProviderFn)',
+  sso: 'lib/server/domains/settings/sso-management.ts (manageUpsertIdentityProvider)',
   aiAssistant:
     'lib/server/domains/assistant/assistant-liveness.ts (assistantLiveness), which the assistant turn and the widget and portal conversation reads all call',
   aiInsights:

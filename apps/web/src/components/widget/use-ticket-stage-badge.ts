@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { widgetGetMyTicketsFn } from '@/lib/server/functions/widget/tickets'
 import { getWidgetAuthHeaders } from '@/lib/client/widget-auth'
 import { useWidgetAuth } from './widget-auth-provider'
-import { widgetMyTicketsKey } from './widget-tickets'
+import { widgetMyTicketsKey } from './widget-tickets-query'
 import {
   countTicketStageChanges,
   getTicketStagesSeen,

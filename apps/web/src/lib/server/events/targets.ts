@@ -2254,7 +2254,7 @@ export async function getTicketRepliedEmailTargets(
   const requester = emailableRequester as PrincipalId | null
   const { getTicketNotifiableWatchers } =
     await import('@/lib/server/domains/tickets/ticket-subscription.service')
-  const watchers = (await getTicketNotifiableWatchers(ticketId, requester)).filter(
+  const watchers = (await getTicketNotifiableWatchers(ticketId, requester, 'reply-email')).filter(
     (id) => id !== event.actor.principalId
   )
   if (watchers.length === 0) return []
@@ -3195,7 +3195,7 @@ export async function getStatusSubscriberTargets(
       .select({ body: statusIncidentUpdates.body })
       .from(statusIncidentUpdates)
       .where(eqOp(statusIncidentUpdates.incidentId, incident.id as never))
-      .orderBy(ascOp(statusIncidentUpdates.createdAt))
+      .orderBy(ascOp(statusIncidentUpdates.createdAt), ascOp(statusIncidentUpdates.id))
       .limit(1)
     body = firstUpdate?.body ?? ''
   }

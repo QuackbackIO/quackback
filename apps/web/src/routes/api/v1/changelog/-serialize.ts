@@ -19,6 +19,9 @@ export function formatChangelogResponse(
     updatedAt: Date
     announceOnLauncher: boolean
     locale: string
+    featuredImageUrl?: string | null
+    segmentIds?: string[]
+    categories?: { id: string }[]
     linkedPosts?: ChangelogLinkedPost[]
   },
   languages: {
@@ -42,6 +45,9 @@ export function formatChangelogResponse(
     createdAt: entry.createdAt.toISOString(),
     updatedAt: entry.updatedAt.toISOString(),
     announceOnLauncher: entry.announceOnLauncher,
+    featuredImageUrl: entry.featuredImageUrl ?? null,
+    categoryIds: entry.categories?.map((c) => c.id) ?? [],
+    segmentIds: entry.segmentIds ?? [],
     linkedPosts: (entry.linkedPosts ?? []).map((post) => ({
       id: post.id,
       title: post.title,

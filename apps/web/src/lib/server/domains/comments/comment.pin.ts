@@ -8,6 +8,8 @@
 import { db, eq, and, sql, postComments, posts, principal } from '@/lib/server/db'
 import { type PostCommentId, type PostId, type PrincipalId } from '@quackback/ids'
 import { NotFoundError, ValidationError, ForbiddenError } from '@/lib/shared/errors'
+import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
+import { resolveActorPermissions } from '@/lib/server/policy/permissions'
 import { isTeamMember, Role } from '@/lib/shared/roles'
 import { createActivity } from '@/lib/server/domains/activity/activity.service'
 import { logger } from '@/lib/server/logger'
@@ -25,7 +27,7 @@ const log = logger.child({ component: 'comment-pin' })
  */
 export async function restoreComment(
   commentId: PostCommentId,
-  actor: { principalId: PrincipalId; role: Role }
+  actor: { principalId: PrincipalId; role: Role; permissions?: readonly PermissionKey[] }
 ): Promise<void> {
   log.info({ comment_id: commentId }, 'restore comment')
 
@@ -38,7 +40,13 @@ export async function restoreComment(
     with: { post: true },
   })
 
-  if (!comment) {
+  if (
+    !comment ||
+    (comment.isPrivate &&
+      !(actor.permissions
+        ? actor.permissions.includes(PERMISSIONS.COMMENT_VIEW_PRIVATE)
+        : resolveActorPermissions(actor.role).has(PERMISSIONS.COMMENT_VIEW_PRIVATE)))
+  ) {
     throw new NotFoundError('COMMENT_NOT_FOUND', `Comment with ID ${commentId} not found`)
   }
 

@@ -1,3 +1,5 @@
+import { PositionSchema } from '@/lib/shared/schemas/taxonomy'
+import { activeSegments } from '@/lib/server/domains/api/content-targets'
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
@@ -18,10 +20,9 @@ import {
   listPublicArticles,
   createArticle,
 } from '@/lib/server/domains/help-center/help-center.service'
-import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
-import type { TiptapContent } from '@/lib/server/db'
+import { formatArticle } from './-format'
 import type { KbCategoryId, PrincipalId } from '@quackback/ids'
-import { parseCursor, readJsonBody } from '@/lib/server/domains/api/request'
+import { parseListCursor, readJsonBody } from '@/lib/server/domains/api/request'
 import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 const createArticleBody = z.object({
@@ -30,44 +31,10 @@ const createArticleBody = z.object({
   content: z.string().min(1, 'Content is required').max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG),
   slug: z.string().max(200).optional(),
   description: z.string().max(300).optional(),
+  position: PositionSchema.optional(),
+  segmentIds: z.array(z.string()).max(50).optional(),
   authorId: z.string().optional(),
 })
-
-function formatArticle(article: {
-  id: string
-  slug: string
-  title: string
-  description: string | null
-  content: string
-  contentJson: TiptapContent | null
-  publishedAt: Date | null
-  viewCount: number
-  helpfulCount: number
-  notHelpfulCount: number
-  createdAt: Date
-  updatedAt: Date
-  category: { id: string; slug: string; name: string }
-  author: { id: string; name: string; avatarUrl: string | null } | null
-}) {
-  return {
-    id: article.id,
-    slug: article.slug,
-    title: article.title,
-    description: article.description,
-    // Render markdown from the canonical contentJson so images survive; falls
-    // back to the stored column for legacy rows (and the list query, which
-    // omits contentJson for performance).
-    content: contentJsonToMarkdown(article.contentJson, article.content),
-    publishedAt: article.publishedAt?.toISOString() || null,
-    viewCount: article.viewCount,
-    helpfulCount: article.helpfulCount,
-    notHelpfulCount: article.notHelpfulCount,
-    createdAt: article.createdAt.toISOString(),
-    updatedAt: article.updatedAt.toISOString(),
-    category: article.category,
-    author: article.author,
-  }
-}
 
 export const Route = createFileRoute('/api/v1/help-center/articles/')({
   server: {
@@ -80,7 +47,7 @@ export const Route = createFileRoute('/api/v1/help-center/articles/')({
 
           const url = new URL(request.url)
           const { limit } = parsePaginationParams(url)
-          const cursor = parseCursor(url)
+          const { cursor, strictCursor } = parseListCursor(url, 'article')
           const categoryId = parseOptionalTypeId<KbCategoryId>(
             url.searchParams.get('categoryId'),
             'kb_category',
@@ -91,16 +58,24 @@ export const Route = createFileRoute('/api/v1/help-center/articles/')({
 
           // Drafts, private categories and gated articles are team material:
           // a key without help_center.manage reads the published public slice.
+          // REST promises newest-first pagination over all matches. The
+          // interactive ranked search intentionally caps its candidate pool.
+          const page = { categoryId, search, cursor, limit, strictCursor }
+          const searchMode = 'keyword'
           const result = manages
-            ? await listArticles({ categoryId, status, search, cursor, limit })
-            : await listPublicArticles({ categoryId, search, cursor, limit })
+            ? await listArticles({ ...page, status }, { searchMode })
+            : await listPublicArticles({ ...page, searchMode })
 
-          return successResponse(result.items.map(formatArticle), {
-            pagination: {
-              cursor: result.nextCursor,
-              hasMore: result.hasMore,
-            },
-          })
+          return successResponse(
+            result.items.map((item) => formatArticle(item, manages)),
+            {
+              pagination: {
+                cursor: result.nextCursor,
+                hasMore: result.hasMore,
+                ...(search?.trim() && { searchMode }),
+              },
+            }
+          )
         } catch (error) {
           return handleDomainError(error)
         }
@@ -137,11 +112,17 @@ export const Route = createFileRoute('/api/v1/help-center/articles/')({
           )
 
           const article = await createArticle(
-            { ...articleData, categoryId },
+            {
+              ...articleData,
+              categoryId,
+              ...(articleData.segmentIds
+                ? { segmentIds: await activeSegments(articleData.segmentIds) }
+                : {}),
+            },
             principalId as PrincipalId,
             authorPrincipalId
           )
-          return createdResponse(formatArticle(article))
+          return createdResponse(formatArticle(article, true))
         } catch (error) {
           return handleDomainError(error)
         }

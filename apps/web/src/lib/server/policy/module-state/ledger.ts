@@ -129,6 +129,20 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'Indexes the bundled emoji dataset by emoticon, built once on first lookup. The dataset ships with the app and is the same for every workspace, so a cross-workspace hit returns the emoji any workspace would look up.',
   },
   {
+    file: 'apps/web/src/lib/server/domains/conversation/conversation.inbound-notifications.ts',
+    name: 'active',
+    category: 'process-lifetime',
+    reason:
+      'Counts occupied SMTP slots for inbound notifications in this process. Workspaces share connection capacity, so another workspace can make a sender wait. The count carries no recipient or message data.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/conversation/conversation.inbound-notifications.ts',
+    name: 'waiting',
+    category: 'process-lifetime',
+    reason:
+      'Queues only the functions that resolve pending slot requests. Releasing a slot wakes the next waiter with no value. Its continuation runs in its original async context and calls its own sender, even when a different workspace releases the slot.',
+  },
+  {
     file: 'apps/web/src/lib/server/domains/plan-limits/plan-limits.service.ts',
     name: 'evaluating',
     category: 'process-lifetime',

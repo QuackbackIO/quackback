@@ -6,16 +6,38 @@
  * and casting the stored string ids to branded ids — then applies best-effort so
  * one bad action never blocks the reply.
  *
- * `set_attribute` is accepted and stored but no-ops until a general conversation
- * custom-attribute setter exists (see applyAction).
+ * The entire bundle is authorized before dispatching the first action.
  */
 import type { ConversationId, PrincipalId, ConversationTagId, TeamId } from '@quackback/ids'
 import type { MacroAction, MacroSnoozePreset } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
+import { can } from '@/lib/server/policy/authorize'
+import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
+import { ForbiddenError } from '@/lib/shared/errors'
 import { tomorrowAt } from '@/lib/shared/utils/date'
 import { logger } from '@/lib/server/logger'
 import { applyAction, type WorkflowAction } from '@/lib/server/domains/workflows/action.executor'
 import { assertConversationVisible } from '@/lib/server/domains/conversation/conversation-visibility'
+
+const actionPermissions: Record<MacroAction['type'], PermissionKey> = {
+  assign_agent: PERMISSIONS.CONVERSATION_ASSIGN,
+  assign_team: PERMISSIONS.CONVERSATION_ASSIGN,
+  add_tag: PERMISSIONS.CONVERSATION_SET_TAGS,
+  close: PERMISSIONS.CONVERSATION_SET_STATUS,
+  snooze: PERMISSIONS.CONVERSATION_SET_STATUS,
+  set_priority: PERMISSIONS.CONVERSATION_SET_STATUS,
+  set_attribute: PERMISSIONS.CONVERSATION_SET_ATTRIBUTES,
+}
+export function assertMacroActionsAllowed(actions: readonly MacroAction[], actor: Actor) {
+  for (const action of actions) {
+    const permission = actionPermissions[action.type]
+    if (!can(actor, permission))
+      throw new ForbiddenError(
+        'FORBIDDEN',
+        'Access denied. You cannot apply every action in this macro.'
+      )
+  }
+}
 
 const log = logger.child({ component: 'macro-actions' })
 
@@ -73,6 +95,7 @@ export async function applyMacroActions(
   actor: Actor
 ): Promise<string[]> {
   await assertConversationVisible(conversationId, actor)
+  assertMacroActionsAllowed(actions, actor)
   if (actions.length === 0) return []
   const applied: string[] = []
   for (const action of actions) {

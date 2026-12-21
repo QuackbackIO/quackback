@@ -190,6 +190,9 @@ export function isTerminalJobError(err: unknown): boolean {
 /** Defaults chosen to match what the BullMQ workers used. */
 export const DEFAULT_LEASE_MS = 60_000
 export const DEFAULT_RETRY_BACKOFF_MS = 5_000
+/** The events queue lease. A webhook send claim older than this belongs to a
+ * worker that lost the job, so the next attempt may resend it. */
+export const EVENTS_LEASE_MS = DEFAULT_LEASE_MS
 /** BullMQ's own default `concurrency`. */
 export const DEFAULT_CONCURRENCY = 1
 
@@ -602,7 +605,9 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     // a custom retry curve, bulk enqueue with deterministic dedupe keys,
     // cancelable delayed jobs, and a permanent-failure side effect.
     name: 'events',
-    concurrency: 5,
+    // Five general slots plus one reserved for forwarding work to workflow-dispatch.
+    concurrency: 6,
+    leaseMs: EVENTS_LEASE_MS,
     maxAttempts: HOOK_RETRY_ATTEMPTS,
     backoffMs: (attemptsMade, random) => hookRetryDelayMs(attemptsMade, random),
     retentionMs: DAY_MS,
@@ -1039,6 +1044,34 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Provider latency must not block the serial workflow dispatcher. Do
+    // not repeat an unconfirmed model request after losing a worker.
+    name: 'workflow-assistant-turn',
+    concurrency: 4,
+    maxAttempts: 3,
+    retryBackoffMs: 1_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-assistant-worker').then(
+        (m) => m.runAssistantTurn
+      ),
+  },
+  {
+    // Only workers that understand separate warning windows should claim
+    // these timers. Older dispatch workers would start every subscriber.
+    name: 'workflow-sla-warning',
+    concurrency: 1,
+    maxAttempts: 3,
+    retryBackoffMs: 1_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-sla-warning-queue').then(
+        (m) => m.runWorkflowSlaWarning
+      ),
+  },
+  {
     // Was `{workflow-wait}`. Delayed by construction: the row's `run_at` is the
     // wait's fire time, so a parked run costs one row rather than a live timer.
     name: 'workflow-wait',
@@ -1049,6 +1082,18 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     failedRetentionMs: 7 * DAY_MS,
     handler: () =>
       import('@/lib/server/domains/workflows/workflow-wait-queue').then((m) => m.runWorkflowWait),
+  },
+  {
+    // Only workers that understand a score saved with a wait claim this queue.
+    name: 'workflow-rating',
+    maxAttempts: 3,
+    retryBackoffMs: 5_000,
+    retentionMs: 7 * DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-rating-queue').then(
+        (m) => m.runWorkflowRating
+      ),
   },
   {
     // Was `{import}`. One attempt, deliberately: a retry re-runs the whole
@@ -1171,10 +1216,17 @@ export function parseDisabledJobs(
 }
 
 function disabledJobs(): { paused: ReadonlySet<string>; unknown: string[] } {
-  return parseDisabledJobs(
-    process.env[DISABLED_JOBS_ENV],
-    jobDefinitions().map((d) => d.name)
-  )
+  const known = jobDefinitions().map((d) => d.name)
+  const result = parseDisabledJobs(process.env[DISABLED_JOBS_ENV], known)
+  // Respect existing operator pauses when work moves to a dedicated queue.
+  const extra = []
+  if (result.paused.has('workflow-dispatch'))
+    extra.push('workflow-sla-warning', 'workflow-assistant-turn')
+  if (result.paused.has('workflow-wait')) extra.push('workflow-rating')
+  if (!extra.length) return result
+  const paused = new Set(result.paused)
+  for (const name of extra) if (known.includes(name)) paused.add(name)
+  return { ...result, paused }
 }
 
 /** The definitions the job worker may claim and schedule: every one not paused. */

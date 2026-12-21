@@ -7,10 +7,11 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Profiler } from 'react'
 import { IntlProvider } from 'react-intl'
 import type { UploadedFile } from '@/lib/shared/conversation/types'
 
-vi.mock('@/components/shared/files/file-viewer-context', () => ({
+vi.mock('@/components/shared/files/use-file-viewer', () => ({
   useFileViewer: () => ({ open: vi.fn() }),
 }))
 
@@ -30,8 +31,13 @@ vi.mock('@/lib/client/hooks/use-file-upload', () => {
   }
 })
 
-const { useAttachFiles, AttachFilesButton, AttachFilesField, LazyPortalOwnerAttachmentsField } =
-  await import('../attach-files-control')
+const {
+  lazyTray,
+  useAttachFiles,
+  AttachFilesButton,
+  AttachFilesField,
+  LazyPortalOwnerAttachmentsField,
+} = await import('../attach-files-control')
 type Control = ReturnType<typeof useAttachFiles>
 
 const uploaded = (file: File, fileId: string): UploadedFile => ({
@@ -44,17 +50,19 @@ const uploaded = (file: File, fileId: string): UploadedFile => ({
 })
 
 let latest: Control
-function Composer({ initial }: { initial?: Parameters<typeof useAttachFiles>[0] }) {
+function Composer({
+  initial,
+  Field = LazyPortalOwnerAttachmentsField,
+}: {
+  initial?: Parameters<typeof useAttachFiles>[0]
+  Field?: typeof LazyPortalOwnerAttachmentsField
+}) {
   const control = useAttachFiles(initial)
   latest = control
   return (
     <IntlProvider locale="en">
       <AttachFilesButton control={control} />
-      <AttachFilesField
-        control={control}
-        Field={LazyPortalOwnerAttachmentsField}
-        initial={initial}
-      />
+      <AttachFilesField control={control} Field={Field} initial={initial} />
       <button type="submit" disabled={control.holdSubmit}>
         Send
       </button>
@@ -99,6 +107,40 @@ describe('attaching files in a post or comment composer', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
   })
 
+  it('retries on the first pick after an edit could not load its existing files', async () => {
+    const load = vi
+      .fn(() => import('../owner-attachments-field'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('still offline'))
+    const Field = lazyTray(load, 'PortalOwnerAttachmentsField')
+    const initial = [
+      { fileId: 'file_a', url: '/a', name: 'a.txt', contentType: 'text/plain', size: 1 },
+    ]
+    const view = render(<Composer initial={initial} Field={Field} />)
+
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2), { timeout: 5_000 })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(latest.holdSubmit).toBe(false)
+    expect(latest.attachments).toBeUndefined()
+
+    pick('b.txt')
+    expect(latest.holdSubmit).toBe(true)
+    await waitFor(() => expect(uploads.pending).toHaveLength(1))
+    const upload = uploads.pending[0]!
+    await act(async () => upload.resolve(uploaded(upload.file, 'file_b')))
+    await waitFor(() =>
+      expect(latest.attachments).toEqual([{ fileId: 'file_a' }, { fileId: 'file_b' }])
+    )
+    expect(latest.holdSubmit).toBe(false)
+
+    // Once the download works a new composer reuses just the component.
+    view.unmount()
+    render(<Composer initial={initial} Field={Field} />)
+    expect(await screen.findByText('a.txt')).toBeInTheDocument()
+    expect(screen.queryByText('b.txt')).toBeNull()
+    expect(load).toHaveBeenCalledTimes(3)
+  })
+
   it('opens an edit with its files and sends the whole set, without a removed one', async () => {
     const initial = [
       { fileId: 'file_a', url: '/a', name: 'a.txt', contentType: 'text/plain', size: 1 },
@@ -129,6 +171,39 @@ describe('attaching files in a post or comment composer', () => {
     await screen.findByText('a.txt')
     await waitFor(() => expect(latest.state).toMatchObject({ changed: false }))
     expect(latest.attachments).toBeUndefined()
+  })
+
+  it('never offers to remove files while an edit opens or refreshes', async () => {
+    const a = { fileId: 'file_a', url: '/a', name: 'a.txt', contentType: 'text/plain', size: 1 }
+    const b = { fileId: 'file_b', url: '/b', name: 'b.txt', contentType: 'text/plain', size: 1 }
+    // Inspect each committed render. The final state alone misses a brief empty replacement.
+    const replacements: Control['attachments'][] = []
+    const edit = (files: (typeof a)[]) => (
+      <Profiler
+        id="edit"
+        onRender={() => {
+          if (!latest.holdSubmit && latest.attachments !== undefined) {
+            replacements.push(latest.attachments)
+          }
+        }}
+      >
+        <Composer initial={files} />
+      </Profiler>
+    )
+    const view = render(edit([a]))
+    await screen.findByText('a.txt')
+    await waitFor(() => expect(latest.state?.changed).toBe(false))
+    expect.soft(replacements).toEqual([])
+
+    replacements.length = 0
+    view.rerender(edit([b]))
+    await screen.findByText('b.txt')
+    await waitFor(() => expect(latest.state?.attachments).toEqual([{ fileId: 'file_b' }]))
+    expect(replacements).toEqual([])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove b.txt' }))
+    await waitFor(() => expect(latest.attachments).toEqual([]))
+    expect(replacements).toContainEqual([])
   })
 
   it('opens on the files the post has now when they change on the server, unless edited', async () => {

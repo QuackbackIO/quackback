@@ -72,4 +72,27 @@ describe('OpenAPI coverage', () => {
     const phantom = [...documented].filter((op) => !served.has(op)).sort()
     expect(phantom, `Documented operations with no route:\n${phantom.join('\n')}`).toEqual([])
   })
+
+  it('documents unavailable types in ticket creation and type lookups without changing unrelated 404s', async () => {
+    const { generateOpenAPISpec } = await import('../openapi')
+    await import('../schemas')
+    const spec = generateOpenAPISpec()
+    const expectCode = (
+      path: string,
+      method: 'post' | 'get' | 'patch' | 'delete',
+      code: object
+    ) => {
+      expect(spec.paths?.[path]?.[method]?.responses?.['404'], method + ' ' + path).toMatchObject({
+        content: {
+          'application/json': { schema: { properties: { error: { properties: { code } } } } },
+        },
+      })
+    }
+    const missingType = { const: 'TICKET_TYPE_NOT_FOUND' }
+    for (const method of ['get', 'patch', 'delete'] as const)
+      expectCode('/ticket-types/{ticketTypeId}', method, missingType)
+    expectCode('/ticket-types/{ticketTypeId}/restore', 'post', missingType)
+    expectCode('/tickets', 'post', { enum: ['NOT_FOUND', 'TICKET_TYPE_NOT_FOUND'] })
+    expectCode('/tickets/{ticketId}', 'get', { const: 'NOT_FOUND' })
+  })
 })

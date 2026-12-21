@@ -22,6 +22,11 @@ import {
   notInArray,
   inArray,
 } from '@/lib/server/db'
+import {
+  matchSubscribers,
+  normalizedAddresses,
+  subscriberCounts,
+} from '@/lib/server/subscriber-import'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import type { PrincipalId, StatusComponentId, StatusIncidentId } from '@quackback/ids'
 import { NotFoundError } from '@/lib/shared/errors'
@@ -159,7 +164,7 @@ export type StatusSubscriptionTx = Parameters<Parameters<typeof db.transaction>[
 /** Subscribe (or re-subscribe) a principal. Idempotent: clears a prior
  *  unsubscribe but always applies the new scope/componentIds/source. Only for
  *  the person's own action (self-serve, or an address its owner confirmed);
- *  admin paths use `subscribeUnlessOptedOut`, which never overrides an
+ *  admin paths use `subscribeAccounts`, which never overrides an
  *  opt-out. */
 export async function subscribe(
   principalId: PrincipalId,
@@ -222,29 +227,58 @@ export async function writeIncidentFollow(
     })
 }
 
-/** Admin-side subscribe (manual add, CSV import), page-wide. Someone who
- *  unsubscribed stays unsubscribed: the conflict update only applies to an
- *  active row, so an opted-out row returns nothing. Returns whether the
- *  person is now subscribed. A brand-new row takes a slot; an existing
- *  active or opted-out row does not. */
-async function subscribeUnlessOptedOut(
-  exec: StatusDb,
-  principalId: PrincipalId,
-  source: StatusSubscriptionSource,
-  slots: SubscriberSlots
-): Promise<boolean> {
-  const state = await subscriptionState(exec, principalId)
-  if (!state.exists) await admitUnlessHolding(exec, slots, principalId)
-  const rows = await exec
-    .insert(statusSubscriptions)
-    .values({ principalId, scope: 'page', componentIds: [], source, unsubscribedAt: null })
-    .onConflictDoUpdate({
-      target: statusSubscriptions.principalId,
-      set: { scope: 'page', componentIds: [] },
-      setWhere: isNull(statusSubscriptions.unsubscribedAt),
-    })
-    .returning({ id: statusSubscriptions.id })
-  return rows.length > 0
+/**
+ * One transaction for an administrator's file. Preserve every existing
+ * choice, including a subscription to only a subset of components. A contact
+ * can opt out before creating an account with the same address.
+ */
+async function subscribeAccounts(normalized: string[], source: 'admin' | 'csv_import') {
+  if (!normalized.length) return subscriberCounts(0, 0, 0)
+  const cap = await subscriberLimit()
+  return db.transaction(async (tx) => {
+    const slots = await lockSubscriberSlots(tx, cap)
+    const { matched, eligible } = await matchSubscribers(tx, normalized, 'status')
+    if (!matched.length) return subscriberCounts(normalized.length, 0, 0)
+    if (eligible.length) {
+      await tx
+        .insert(statusSubscriptions)
+        .values(
+          eligible.map(({ principalId }) => ({
+            principalId,
+            scope: 'page' as const,
+            componentIds: [],
+            source,
+          }))
+        )
+        .onConflictDoNothing({ target: statusSubscriptions.principalId })
+    }
+    // Test the distinct union of active subscriptions and live incident
+    // follows under the same lock. A holder converting to a full subscriber
+    // uses no new slot, even after a plan downgrade. Throw rolls back the file.
+    if (slots.limit !== null && slots.active + eligible.length > slots.limit) {
+      const after = await countStatusSubscriberSlots(tx)
+      if (after > slots.limit && after > slots.active)
+        throw new TierLimitError({
+          limit: 'maxStatusSubscribers',
+          current: slots.active,
+          max: slots.limit,
+          message: `This import would exceed the plan limit of ${slots.limit} status subscribers.`,
+        })
+    }
+    const active = await tx
+      .select({ id: statusSubscriptions.id })
+      .from(statusSubscriptions)
+      .where(
+        and(
+          inArray(
+            statusSubscriptions.principalId,
+            matched.map((row) => row.principalId)
+          ),
+          isNull(statusSubscriptions.unsubscribedAt)
+        )
+      )
+    return subscriberCounts(normalized.length, matched.length, active.length)
+  })
 }
 
 /** Soft opt-out from every status email: the page or service subscription
@@ -347,25 +381,10 @@ export async function getMySubscription(
  *  Someone who unsubscribed is skipped, not re-subscribed: returns
  *  `{ subscribed: false }`. */
 export async function addStatusSubscriberByEmail(email: string): Promise<{ subscribed: boolean }> {
-  const normalized = email.trim().toLowerCase()
-  const matched = await db
-    .select({ principalId: principal.id })
-    .from(user)
-    .innerJoin(principal, eq(principal.userId, user.id))
-    .where(sql`lower(${user.email}) = ${normalized}`)
-    .limit(1)
-
-  const row = matched[0]
-  if (!row) {
+  const result = await subscribeAccounts(normalizedAddresses([email]), 'admin')
+  if (!result.total || result.skipped)
     throw new NotFoundError('STATUS_SUBSCRIBER_NOT_FOUND', 'No matching user for that email')
-  }
-
-  const limit = await subscriberLimit()
-
-  return db.transaction(async (tx) => {
-    const slots = await lockSubscriberSlots(tx, limit)
-    return { subscribed: await subscribeUnlessOptedOut(tx, row.principalId, 'admin', slots) }
-  })
+  return { subscribed: result.imported === 1 }
 }
 
 /**
@@ -379,40 +398,7 @@ export async function addStatusSubscriberByEmail(email: string): Promise<{ subsc
 export async function importStatusSubscribersFromEmails(
   emails: string[]
 ): Promise<StatusSubscriptionCsvImportResult> {
-  const normalized = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))]
-  if (normalized.length === 0) {
-    return { imported: 0, skipped: 0, optedOut: 0, total: 0 }
-  }
-
-  // One transaction: a file that would take the workspace past its plan cap is
-  // refused whole, so an admin never sees a partial import.
-  const limit = await subscriberLimit()
-  return db.transaction(async (tx) => {
-    const slots = await lockSubscriberSlots(tx, limit)
-    let imported = 0
-    let optedOut = 0
-    for (const email of normalized) {
-      const matched = await tx
-        .select({ principalId: principal.id })
-        .from(user)
-        .innerJoin(principal, eq(principal.userId, user.id))
-        .where(sql`lower(${user.email}) = ${email}`)
-        .limit(1)
-
-      const row = matched[0]
-      if (!row) continue
-
-      if (await subscribeUnlessOptedOut(tx, row.principalId, 'csv_import', slots)) imported++
-      else optedOut++
-    }
-
-    return {
-      imported,
-      skipped: normalized.length - imported - optedOut,
-      optedOut,
-      total: normalized.length,
-    }
-  })
+  return subscribeAccounts(normalizedAddresses(emails), 'csv_import')
 }
 
 /** Admin "remove" on one subscriber from the list. Sets the same opt-out

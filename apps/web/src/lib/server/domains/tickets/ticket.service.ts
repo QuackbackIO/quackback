@@ -43,7 +43,7 @@ import {
   type Actor,
   type SystemCascadeOptions,
 } from '@/lib/server/policy/types'
-import { ticketFilter } from '@/lib/server/policy/tickets'
+import { ticketCursorFilter, ticketFilter } from '@/lib/server/policy/tickets'
 import {
   afterMentionCursorSql,
   mentionTimeMicrosSql,
@@ -53,9 +53,11 @@ import {
 } from '@/lib/server/messages/note-mentions'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PermissionKey } from '@/lib/shared/permissions'
+import { assertInboxAssignee } from '../principals/inbox-assignment'
 import { isTeamMember } from '@/lib/shared/roles'
 import { getTeam } from '@/lib/server/domains/teams'
-import { NotFoundError, ValidationError, ForbiddenError } from '@/lib/shared/errors'
+import { NotFoundError, ForbiddenError } from '@/lib/shared/errors'
+import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
 import { logger } from '@/lib/server/logger'
 import { priorityRankSql } from '@/lib/server/utils/priority-rank'
 import {
@@ -229,6 +231,13 @@ function orderByForTicketSort(sort: TicketSort): SQL[] {
   }
 }
 
+// Timestamps must keep PostgreSQL's microseconds. Rounding a cursor to
+// a JS Date can repeat the last row ascending or skip its neighbours descending.
+type TicketCursor = Pick<Ticket, 'id' | 'priority' | 'slaApplied'> & {
+  createdAt: string
+  updatedAt: string
+}
+
 /**
  * Keyset cursor comparison for a sort: rows strictly after the cursor row in
  * the sort's order, assembled by the shared `buildKeysetCondition` (a
@@ -239,7 +248,7 @@ function orderByForTicketSort(sort: TicketSort): SQL[] {
  * conversation.query.ts's `cursorConditionForSort`, which uses the same
  * builder.
  */
-function cursorConditionForTicketSort(sort: TicketSort, t: Ticket): SQL {
+function cursorConditionForTicketSort(sort: TicketSort, t: TicketCursor): SQL {
   const d = ticketSortDescriptorFor(sort)
   const idTie = d.direction === 'asc' ? ascColumn(tickets.id, t.id) : descColumn(tickets.id, t.id)
   switch (d.primary) {
@@ -269,19 +278,11 @@ function cursorConditionForTicketSort(sort: TicketSort, t: Ticket): SQL {
     }
     case 'id':
       return buildKeysetCondition([idTie])
-    case 'createdAt': {
-      const col =
-        d.direction === 'asc'
-          ? ascColumn(tickets.createdAt, t.createdAt)
-          : descColumn(tickets.createdAt, t.createdAt)
-      return buildKeysetCondition([col, idTie])
-    }
-    case 'updatedAt':
-    default: {
-      const col =
-        d.direction === 'asc'
-          ? ascColumn(tickets.updatedAt, t.updatedAt)
-          : descColumn(tickets.updatedAt, t.updatedAt)
+    case 'createdAt':
+    case 'updatedAt': {
+      const column = tickets[d.primary]
+      const time = sql`${t[d.primary]}::timestamptz`
+      const col = d.direction === 'asc' ? ascColumn(column, time) : descColumn(column, time)
       return buildKeysetCondition([col, idTie])
     }
   }
@@ -319,7 +320,10 @@ export function excludeConversationLinkedCondition(): SQL {
  * server-side against the active sort (mirrors `listConversationsForAgent`) so
  * a page boundary can't be spoofed and ties are handled deterministically.
  */
-export async function listTickets(filter: TicketListFilter, actor: Actor): Promise<TicketListPage> {
+export async function listTickets(
+  filter: TicketListFilter & CursorPolicy,
+  actor: Actor
+): Promise<TicketListPage> {
   const limit = Math.min(Math.max(filter.limit ?? DEFAULT_LIST_LIMIT, 1), MAX_LIST_LIMIT)
   const sort = filter.sort ?? 'recent'
 
@@ -328,10 +332,21 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
   const mentioned = filter.mentionedPrincipalId
   const mentionTimes = mentioned && filter.mentionOrder ? ticketMentionTimesSql(mentioned) : null
 
-  let cursor: Ticket | null = null
+  let cursor: TicketCursor | null = null
   // The mention order's cursor carries its own position (afterMention).
   if (filter.cursor && !mentionTimes) {
-    const [row] = await db.select().from(tickets).where(eq(tickets.id, filter.cursor)).limit(1)
+    const [row] = await db
+      .select({
+        id: tickets.id,
+        priority: tickets.priority,
+        slaApplied: tickets.slaApplied,
+        createdAt: sql<string>`${tickets.createdAt}::text`,
+        updatedAt: sql<string>`${tickets.updatedAt}::text`,
+      })
+      .from(tickets)
+      .where(ticketCursorFilter(actor, filter.cursor, filter.strictCursor))
+      .limit(1)
+    checkCursorAnchor(row, filter)
     if (row) cursor = row
   }
 
@@ -351,7 +366,10 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
   // onto the FTS match — "42" finds ticket #42 as well as any FTS hit on "42".
   const searchCondition = search
     ? (() => {
-        const { condition } = ticketFtsMatch(search)
+        const { condition } = ticketFtsMatch(search, {
+          stripInternal: false,
+          excludeConversationLinked: filter.excludeConversationLinked,
+        })
         const numMatch = /^#?(\d+)$/.exec(search)
         return numMatch ? or(condition, eq(tickets.number, Number(numMatch[1])))! : condition
       })()
@@ -479,14 +497,7 @@ export async function createTicket(input: CreateTicketInput, actor: Actor): Prom
   // validated hard, mirroring assignTicket.
   let assigneePrincipalId = input.assigneePrincipalId ?? null
   if (assigneePrincipalId) {
-    const [assignee] = await db
-      .select({ role: principal.role })
-      .from(principal)
-      .where(eq(principal.id, assigneePrincipalId))
-      .limit(1)
-    if (!assignee || !isTeamMember(assignee.role)) {
-      throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
-    }
+    await assertInboxAssignee(assigneePrincipalId, 'ticket', actor)
   } else {
     assigneePrincipalId = await currentOwnerOf(sourceAssignee)
   }
@@ -948,16 +959,12 @@ export async function assignTicket(
 
   const patch: Partial<Ticket> = { updatedAt: new Date() }
 
-  if (input.assigneePrincipalId !== undefined) {
+  if (
+    input.assigneePrincipalId !== undefined &&
+    input.assigneePrincipalId !== existing.assigneePrincipalId
+  ) {
     if (input.assigneePrincipalId) {
-      const [assignee] = await db
-        .select({ role: principal.role })
-        .from(principal)
-        .where(eq(principal.id, input.assigneePrincipalId))
-        .limit(1)
-      if (!assignee || !isTeamMember(assignee.role)) {
-        throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
-      }
+      await assertInboxAssignee(input.assigneePrincipalId, 'ticket', actor)
     }
     patch.assigneePrincipalId = input.assigneePrincipalId
   }
@@ -1142,7 +1149,9 @@ export async function softDeleteTicket(id: TicketId, actor: Actor): Promise<void
   await assertTicketVisible(id, actor)
   const [updated] = await db
     .update(tickets)
-    .set({ deletedAt: new Date(), updatedAt: new Date() })
+    // deletedAt records the removal. Keep the last activity timestamp so
+    // a recent/oldest cursor still points between the same two tickets.
+    .set({ deletedAt: new Date(), updatedAt: sql`${tickets.updatedAt}` })
     .where(and(eq(tickets.id, id), isNull(tickets.deletedAt)))
     .returning()
   if (updated) {

@@ -294,18 +294,21 @@ describe('conversation.webhooks emit helpers', () => {
   })
 
   it.each([
-    ['message.created', emitMessageCreated, dispatch.dispatchMessageCreated],
-    ['message.note_created', emitMessageNoteCreated, dispatch.dispatchMessageNoteCreated],
-    ['message.updated', emitMessageUpdated, dispatch.dispatchMessageUpdated],
+    ['message.created', dispatch.dispatchMessageCreated],
+    ['message.note_created', dispatch.dispatchMessageNoteCreated],
+    ['message.updated', dispatch.dispatchMessageUpdated],
   ] as const)(
     '%s writes a teammate mention as @Label, never its principal id',
-    async (_event, emit, dispatched) => {
+    async (event, dispatched) => {
       const mention = {
         ...message,
         senderType: 'agent',
         content: 'Asking [@ id="principal_01m98exjfee01v75hhe8j245hj" label="Ben Agent"] now',
       } as unknown as ConversationMessage
-      await emit(visitorActor, anonAuthor, mention, baseConversation, false)
+      const args = [visitorActor, anonAuthor, mention, baseConversation] as const
+      if (event === 'message.created') await emitMessageCreated(...args, false)
+      else if (event === 'message.note_created') await emitMessageNoteCreated(...args)
+      else await emitMessageUpdated(...args)
       const data = dispatched.mock.calls[0][1] as { content: string }
       expect(data.content).toBe('Asking @Ben Agent now')
     }

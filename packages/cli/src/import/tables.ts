@@ -1,0 +1,193 @@
+import Papa from 'papaparse'
+import { decode, parseFileJson } from '../files'
+import { Problem, object } from '../result'
+import { normalize } from './mapping'
+import type { Input } from './input'
+
+export type Cells = Record<string, string>
+export interface Row {
+  n: number
+  cells: Cells
+  malformed: boolean
+}
+export interface Table {
+  file: string
+  headers: string[]
+  keys: string[]
+  rows: Row[]
+}
+export const tabular = /\.(?:csv|tsv|json|jsonl|ndjson)$/i
+const maxRows = 100000
+// A short CSV full of empty cells can expand into millions of properties.
+// Bound that cost across the entire export as well as each table.
+export class TableBudget {
+  remaining = 1500000
+  use(n: number) {
+    this.remaining -= n
+    if (this.remaining < 0)
+      throw new Problem(
+        'incomplete_scan',
+        'The selection exceeds 1,500,000 cells. Split it into smaller batches.',
+        11
+      )
+  }
+}
+
+export function* textLines(text: string) {
+  let start = 0
+  while (start < text.length) {
+    const end = text.indexOf('\n', start)
+    if (end === -1) {
+      yield text.slice(start)
+      break
+    }
+    yield text.slice(start, end)
+    start = end + 1
+  }
+}
+
+export function textFile(input: Input, name: string) {
+  try {
+    const value = decode(input.files.get(name)!)
+    if (value.includes('\0')) throw new Error()
+    return value
+  } catch {
+    throw new Problem(
+      'invalid_encoding',
+      'An input file is not UTF-8 text. Convert the original to UTF-8 and try again.'
+    )
+  }
+}
+
+function validate(headers: string[]): string[] {
+  if (headers.length > 256 || headers.some((h) => h.length > 256))
+    throw new Problem(
+      'invalid_columns',
+      'Use at most 256 columns with names of up to 256 characters.'
+    )
+  const keys = headers.map(normalize)
+  if (keys.some((k) => !k) || new Set(keys).size !== keys.length)
+    throw new Problem(
+      'invalid_columns',
+      'Column names must be non-empty and unique after normalisation. Use at most 256 columns.'
+    )
+  return keys
+}
+
+function csv(file: string, text: string, budget: number, cost: TableBudget): Table {
+  for (const line of textLines(text)) {
+    if (line.length > 1024 * 1024)
+      throw new Problem(
+        'incomplete_scan',
+        'A single CSV line exceeds 1 MiB. Check its delimiters and encoding.',
+        11
+      )
+  }
+  const rows: Row[] = []
+  let headers: string[] = [],
+    keys: string[] = [],
+    n = 0
+  Papa.parse<string[]>(text, {
+    delimiter: /\.tsv$/i.test(file) ? '\t' : '',
+    delimitersToGuess: [',', '\t', ';', '|'],
+    skipEmptyLines: true,
+    step({ data, errors }) {
+      n++
+      if (n > budget + 1)
+        throw new Problem(
+          'incomplete_scan',
+          'The selection exceeds 100,000 rows. Split it into smaller files.',
+          11
+        )
+      if (n === 1) {
+        // A single column has no separator to detect. Papa falls back to
+        // commas, so continue to field validation unless parsing itself failed.
+        if (errors.some((e) => e.code !== 'UndetectableDelimiter' || data.length !== 1))
+          throw new Problem('invalid_csv', 'The CSV header could not be parsed.')
+        headers = data.map((c) => c.trim())
+        keys = validate(headers)
+      } else {
+        cost.use(Math.max(data.length, keys.length))
+        const cells: Cells = Object.create(null)
+        keys.forEach((key, i) => (cells[key] = data[i]?.trim() ?? ''))
+        rows.push({ n, cells, malformed: errors.length > 0 || data.length !== keys.length })
+      }
+    },
+  })
+  return { file, headers, keys, rows }
+}
+
+function json(file: string, text: string, budget: number, cost: TableBudget): Table {
+  const lines = /\.(?:jsonl|ndjson)$/i.test(file)
+  const rows: Row[] = []
+  const fields = new Set<string>()
+  const add = (value: unknown, n: number) => {
+    if (rows.length >= budget)
+      throw new Problem(
+        'incomplete_scan',
+        'The selection exceeds 100,000 rows. Split it into smaller files.',
+        11
+      )
+    const cells: Cells = Object.create(null)
+    let malformed = !object(value)
+    if (object(value))
+      for (const [k, v] of Object.entries(value)) {
+        cost.use(1)
+        if (k.length > 256)
+          throw new Problem('invalid_columns', 'Column names may have up to 256 characters.')
+        fields.add(k)
+        if (fields.size > 256)
+          throw new Problem('invalid_columns', 'Expected at most 256 fields in each table.')
+        if (
+          (v != null && typeof v === 'object') ||
+          (typeof v === 'number' && !Number.isSafeInteger(v) && Number.isInteger(v))
+        )
+          malformed = true
+        else cells[normalize(k)] = String(v ?? '').trim()
+      }
+    rows.push({ n, cells, malformed })
+  }
+  try {
+    if (lines) {
+      let i = 0
+      for (const str of textLines(text)) {
+        i++
+        if (str.trim()) add(parseFileJson(str), i)
+      }
+    } else {
+      const value: unknown = parseFileJson(text)
+      if (!Array.isArray(value))
+        throw new Problem(
+          'invalid_json',
+          'Expected an array of flat records or a JSON Lines export.'
+        )
+      value.forEach((v, i) => add(v, i + 1))
+    }
+  } catch (e) {
+    if (e instanceof Problem) throw e
+    throw new Problem('invalid_json', 'The input contains invalid JSON.')
+  }
+  const headers = [...fields]
+  return { file, headers, keys: validate(headers), rows }
+}
+
+export function readTable(
+  input: Input,
+  name: string,
+  budget = maxRows,
+  cost = new TableBudget()
+): Table {
+  const text = textFile(input, name)
+  return /\.(?:csv|tsv)$/i.test(name)
+    ? csv(name, text, budget, cost)
+    : json(name, text, budget, cost)
+}
+export function readTables(input: Input, names: string[]) {
+  let budget = maxRows
+  const cost = new TableBudget()
+  return names.map((file) => {
+    const table = readTable(input, file, budget, cost)
+    budget -= table.rows.length
+    return table
+  })
+}

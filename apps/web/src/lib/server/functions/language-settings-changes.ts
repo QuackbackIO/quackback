@@ -58,14 +58,20 @@ export const updateLanguageSettingsFn = createServerFn({ method: 'POST' })
   })
 
 export const saveGlossaryTermFn = createServerFn({ method: 'POST' })
-  .validator(z.object({ term: glossaryTermSchema, replaces: z.string().max(100).optional() }))
+  .validator(
+    z.object({
+      term: glossaryTermSchema,
+      replaces: z.string().max(100).optional(),
+      changedLanguages: z.array(languageSchema).max(SUPPORTED_LOCALES.length).optional(),
+    })
+  )
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
     const [{ saveGlossaryTerm }, { getLanguageSettingsView }] = await Promise.all([
       import('@/lib/server/domains/settings/supported-languages.write'),
       import('@/lib/server/domains/settings/language-settings-view'),
     ])
-    const result = await saveGlossaryTerm(data.term, data.replaces)
+    const result = await saveGlossaryTerm(data.term, data.replaces, data.changedLanguages)
     return { ...(await getLanguageSettingsView()), result }
   })
 

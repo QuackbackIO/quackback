@@ -140,6 +140,10 @@ export const ASSISTANT_INABILITY_REASONS = [
   'no_relevant_sources',
   'tool_unavailable',
   'insufficient_context',
+  // A request the active role's scope rule declines (today: the
+  // customer-support Agent, for a request unrelated to its workspace). Kept
+  // apart from no_relevant_sources so a decline never reads as a knowledge gap.
+  'out_of_scope',
 ] as const
 
 export type AssistantInabilityReason = (typeof ASSISTANT_INABILITY_REASONS)[number]
@@ -833,7 +837,9 @@ export const reportInabilityTool = toolDefinition({
   inputSchema: z.object({
     reason: z
       .enum(ASSISTANT_INABILITY_REASONS)
-      .describe('Why the request cannot be completed in this turn.'),
+      .describe(
+        'Why the request cannot be completed in this turn. Use out_of_scope only when your active role has a scope rule that tells you to decline the request.'
+      ),
   }),
   outputSchema: withGateEnvelope(reportInabilityOutputSchema),
 })
@@ -1064,7 +1070,7 @@ async function executeEndConversation(
   if (row?.status === 'closed') {
     return { closed: true, note: 'Conversation was already closed.' }
   }
-  await setConversationStatus(conversationId, 'closed', ctx.actor)
+  await setConversationStatus(conversationId, 'closed', ctx.actor, { assistantResolution: true })
   // AI attribute classification (AI-ATTRIBUTES-PARITY-SPEC.md Phase 1): one
   // of the "job done" moments. Flag-gated and non-blocking inside the
   // service itself; the extra catch here is defense in depth so a

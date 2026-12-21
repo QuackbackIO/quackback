@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render as renderRTL, screen } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
-import { AgentMessageBubble, VisitorMessageBubble } from '../message-bubble'
+import { AgentMessageBubble } from '../message-bubble'
+import { VisitorMessageBubble } from '../visitor-message-bubble'
 import {
   AssistantAnswer,
   AssistantSourcesTrace,

@@ -14,10 +14,12 @@ import {
 } from '../openapi'
 import {
   TimestampSchema,
+  cursorListParameters,
   NullableTimestampSchema,
   UnauthorizedErrorSchema,
   NotFoundErrorSchema,
 } from './common'
+import { cursorListErrors } from './errors'
 import { CHANNELS, CONVERSATION_STATUSES } from '@/lib/shared/db-types'
 
 // Conversation schema (GET /conversations, GET /conversations/:id)
@@ -61,7 +63,10 @@ export const ConversationSchema = z.object({
 // Message schema (GET /conversations/:id/messages)
 export const MessageSchema = z.object({
   id: TypeIdSchema.meta({ example: 'conversation_msg_01h455vb4pex5vsknk084sn02q' }),
-  conversationId: TypeIdSchema.meta({ example: 'conversation_01h455vb4pex5vsknk084sn02q' }),
+  conversationId: TypeIdSchema.nullable().meta({
+    example: 'conversation_01h455vb4pex5vsknk084sn02q',
+    description: 'Null for a message on the other side of a paired thread.',
+  }),
   senderType: z.enum(['visitor', 'agent', 'system']).meta({
     description: 'Who sent the message',
     example: 'visitor',
@@ -129,20 +134,10 @@ registerPath('/conversations', {
         schema: { type: 'string' },
         description: "Filter by company ID (the visitor's company)",
       },
-      {
-        name: 'cursor',
-        in: 'query',
-        schema: { type: 'string' },
-        description: 'Pagination cursor from previous response',
-      },
-      {
-        name: 'limit',
-        in: 'query',
-        schema: { type: 'integer', default: 20, maximum: 100 },
-        description: 'Items per page (max 100)',
-      },
+      ...cursorListParameters,
     ],
     responses: {
+      ...cursorListErrors,
       200: {
         description: 'List of conversations',
         content: {
@@ -204,7 +199,7 @@ registerPath('/conversations/{conversationId}/messages', {
     tags: ['Conversations'],
     summary: 'List messages in a conversation',
     description:
-      'Returns a paginated list of messages in a conversation. Internal agent notes are excluded by default. Requires a team-role API key.',
+      'Newest page first, oldest first within each page. Includes a linked customer ticket only if visible to this caller. Internal agent notes are excluded by default. Requires a team-role API key.',
     parameters: [
       {
         name: 'conversationId',
@@ -213,6 +208,7 @@ registerPath('/conversations/{conversationId}/messages', {
         schema: { type: 'string' },
         description: 'Conversation ID',
       },
+      cursorListParameters[0],
       {
         name: 'includeInternal',
         in: 'query',
@@ -234,6 +230,7 @@ registerPath('/conversations/{conversationId}/messages', {
       },
     ],
     responses: {
+      ...cursorListErrors,
       200: {
         description: 'List of messages',
         content: {

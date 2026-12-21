@@ -177,6 +177,9 @@ async function begin(teammate: string): Promise<void> {
   await sql`UPDATE principal SET role = 'user'
     WHERE user_id IN (SELECT id FROM "user" WHERE email = ${teammate})`
   await writeProjection(null)
+  // The second cap is the number of busy boards plus one. Give a fresh
+  // seed a quiet board so that cap is always lower than the first one.
+  await board('E2E Plan limits quiet', false)
   const [boards] = await sql`SELECT count(*)::int AS n FROM boards WHERE deleted_at IS NULL`
   console.log(JSON.stringify({ boards: boards.n, seats: await seatCount() }))
 }
@@ -215,7 +218,7 @@ async function end(): Promise<void> {
   await bust()
 }
 
-async function board(name: string, withPost: boolean): Promise<void> {
+async function board(name: string, withPost: boolean) {
   const id = randomUUID()
   const slug = `${BOARD_PREFIX}${Date.now()}`
   await sql`INSERT INTO boards (id, slug, name) VALUES (${id}, ${slug}, ${name})`
@@ -230,7 +233,7 @@ async function board(name: string, withPost: boolean): Promise<void> {
         ${author.id}, ${status?.id ?? null})`
   }
   await bust()
-  console.log(JSON.stringify({ id: fromUuid('board', id), slug, name }))
+  return { id: fromUuid('board', id), slug, name }
 }
 
 async function overdue(teammate: string): Promise<void> {
@@ -319,7 +322,7 @@ try {
       break
     }
     case 'board':
-      await board(args[0]!, args[1] === 'with-post')
+      console.log(JSON.stringify(await board(args[0]!, args[1] === 'with-post')))
       break
     case 'role':
       await setRole(args[0]!, args[1]!)

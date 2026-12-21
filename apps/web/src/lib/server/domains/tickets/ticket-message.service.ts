@@ -120,7 +120,9 @@ import { can } from '@/lib/server/policy/authorize'
 import type { Actor } from '@/lib/server/policy/types'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PermissionKey } from '@/lib/shared/permissions'
-import { ForbiddenError, ValidationError } from '@/lib/shared/errors'
+import { ConflictError, ForbiddenError, ValidationError } from '@/lib/shared/errors'
+import { ReplyAlreadySentError, claimReply } from '../conversation/reply-receipt'
+import { sentTicketReply, ticketReplyReceiptKey } from './ticket-reply-receipt'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'ticket-message' })
@@ -189,6 +191,9 @@ export interface SendTicketMessageInput {
    *  non-tracker tickets and on a reply that already carries the
    *  `repliedAllFromTicketId` stamp. */
   replyAll?: boolean
+  /** The composer's id for this send, repeated when it sends the same draft
+   *  again after a failure. Honoured by `sendTicketMessage` only. */
+  attemptId?: string
 }
 
 /**
@@ -240,6 +245,10 @@ interface InsertTicketMessageOpts {
   /** The longest `content` this write stores: the composer's limit unless the
    *  caller is the reply-by-email path, whose bound is its own. */
   maxContentLength?: number
+  /** The composer's receipt for this send attempt, claimed with the message.
+   *  A second write with the same key throws `ReplyAlreadySentError` and
+   *  stores nothing. */
+  receiptKey?: string
 }
 
 /**
@@ -315,6 +324,7 @@ export async function insertTicketMessage(
         metadata: input.metadata ?? undefined,
       })
       .returning()
+    if (opts.receiptKey) await claimReply(opts.receiptKey, row!.id, tx)
     await linkFilesToMessage(tx, attachments, row!.id)
 
     await tx.update(tickets).set({ updatedAt: row.createdAt }).where(eq(tickets.id, input.ticketId))
@@ -431,8 +441,18 @@ async function sendViaPairConversation(
             // The agent caller checked the ticket, and a tracker reply-all is
             // a system effect, so the pair's conversation is not checked again.
             // This module's caller owns the ticket.replied signal for it.
-            { systemCascade: true, notifyCustomer: opts.notifyCustomer, fromTicketThread: true }
-          )
+            {
+              systemCascade: true,
+              notifyCustomer: opts.notifyCustomer,
+              fromTicketThread: true,
+              receiptKey: opts.receiptKey,
+            }
+          ).then((result) => {
+            // The pair already holds this attempt's reply: the ticket side has
+            // nothing left to do either.
+            if (result.alreadySent) throw new ReplyAlreadySentError()
+            return result
+          })
         ).message
   const message = { ...sent, author: supportAuthor }
 
@@ -506,12 +526,31 @@ export async function sendTicketMessage(
   if (input.replyAll && visible.type === 'tracker' && (input.attachments?.length ?? 0) > 0) {
     throw new ValidationError('REPLY_ALL_ATTACHMENTS', 'Reply all cannot include attachments')
   }
-  const { message, ticket } = await insertTicketMessage(input, principalId, {
+  // A retry of a reply that was stored answers with that reply and stops:
+  // nothing below runs twice, least of all a tracker's fan-out to every
+  // customer ticket it tracks.
+  const receiptKey = ticketReplyReceiptKey(principalId, input)
+  if (receiptKey) {
+    const sent = await sentTicketReply(receiptKey, principalId)
+    if (sent) return { message: sent }
+  }
+  const written = await insertTicketMessage(input, principalId, {
     ticket: visible,
     senderType: 'agent',
     isInternal: false,
     actor,
+    receiptKey,
+  }).catch((error: unknown) => {
+    // An overlapping send of the same attempt committed first.
+    if (!receiptKey || !(error instanceof ReplyAlreadySentError)) throw error
+    return null
   })
+  if (!written) {
+    const sent = await sentTicketReply(receiptKey!, principalId)
+    if (!sent) throw new ConflictError('REPLY_ALREADY_SENT', 'This reply was already sent')
+    return { message: sent }
+  }
+  const { message, ticket } = written
   // Replying opts the agent in as a watcher (reason 'replier'). Must never
   // fail the send itself; note authors and visitor replies subscribe nobody.
   await safeSubscribeToTicket(principalId, input.ticketId, 'replier')

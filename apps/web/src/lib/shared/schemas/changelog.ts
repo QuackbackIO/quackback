@@ -22,6 +22,7 @@ export const publishStateSchema = z.discriminatedUnion('type', [
  * Create changelog input schema
  */
 export const createChangelogSchema = z.object({
+  attemptId: z.uuid().optional(),
   title: z.string().min(1).max(200),
   content: z.string().max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG),
   contentJson: tiptapContentSchema.nullable().optional(),
@@ -40,7 +41,7 @@ export const createChangelogSchema = z.object({
   /** Whether the widget's "What's new" card above the launcher may announce
    *  this entry; default true. */
   announceOnLauncher: z.boolean().optional(),
-  /** Publish-time "Send email to subscribers" checkbox; default true. */
+  /** Notify subscribers by email and in-app on first publication. Defaults to true. */
   notify: z.boolean().optional(),
 })
 
@@ -67,14 +68,17 @@ export const updateChangelogSchema = z.object({
   /** Whether the widget's "What's new" card above the launcher may announce
    *  this entry; default true. */
   announceOnLauncher: z.boolean().optional(),
-  /** Publish-time "Send email to subscribers" checkbox; default true. */
+  /** Omit to keep the saved publication choice. */
   notify: z.boolean().optional(),
+  /** The choice the editor reviewed. Null means it was on hold. */
+  expectedNotify: z.boolean().nullable().optional(),
 })
 
 /**
  * List changelogs params schema
  */
 export const listChangelogsSchema = z.object({
+  filterText: z.string().optional(),
   status: z.enum(['draft', 'scheduled', 'published', 'all']).optional(),
   cursor: z.string().optional(),
   limit: PageLimitSchema,

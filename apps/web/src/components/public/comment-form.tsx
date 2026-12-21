@@ -24,7 +24,7 @@ import {
 import type { EditorDocument } from '@/components/ui/rich-text-editor'
 import { COMMENT_EDITOR_FEATURES } from './comment-editor-features'
 import type { TiptapContent } from '@/lib/shared/db-types'
-import type { PostId, PostCommentId } from '@quackback/ids'
+import { createId, toUuid, type PostId, type PostCommentId } from '@quackback/ids'
 import { useSessionContext } from '@/lib/client/hooks/use-root-context'
 import { shownName } from '@/lib/shared/greeting-name'
 import { errorText } from '@/lib/client/error-text'
@@ -107,6 +107,7 @@ export type CreateCommentMutation = UseMutationResult<
   unknown,
   Error,
   {
+    attemptId?: string
     content: string
     contentJson?: TiptapContent | null
     parentId?: string | null
@@ -211,6 +212,7 @@ export function CommentForm({
   // a submit attempt the form validates on change, so from then on each change
   // also reaches the field and its validation message follows the text.
   const editorDocumentRef = useRef<EditorDocument | null>(null)
+  const attemptId = useRef<string | undefined>(undefined)
   const submittedRef = useRef(false)
 
   function recordEditorChange(document: EditorDocument) {
@@ -223,9 +225,10 @@ export function CommentForm({
   }
 
   const attach = useAttachFiles()
+  const [mediaPending, setMediaPending] = useState(false)
 
   function submit() {
-    if (attach.holdSubmit) return
+    if (attach.holdSubmit || mediaPending) return
     submittedRef.current = true
     const markdown = editorDocumentRef.current?.markdown() ?? ''
     const problem = contentProblem(markdown)
@@ -291,6 +294,7 @@ export function CommentForm({
 
     createComment.mutate(
       {
+        attemptId: (attemptId.current ??= toUuid(createId('post_comment'))),
         content: markdown.trim(),
         contentJson: (editorDocumentRef.current?.json() ?? null) as TiptapContent | null,
         parentId: parentId || null,
@@ -305,6 +309,7 @@ export function CommentForm({
       },
       {
         onSuccess: () => {
+          attemptId.current = undefined
           attach.reset()
           setContent('')
           setContentError(null)
@@ -374,6 +379,7 @@ export function CommentForm({
               features={COMMENT_EDITOR_FEATURES}
               onImageUpload={onImageUpload}
               onVideoUpload={onImageUpload}
+              onMediaPendingChange={setMediaPending}
               placeholder={intl.formatMessage({
                 id: 'portal.commentForm.placeholder',
                 defaultMessage: 'Write a comment...',
@@ -567,7 +573,7 @@ export function CommentForm({
             <Button
               type="button"
               size="sm"
-              disabled={isSubmitting || attach.holdSubmit}
+              disabled={isSubmitting || attach.holdSubmit || mediaPending}
               className="h-7 text-xs"
               onClick={submit}
             >
@@ -614,6 +620,7 @@ export function CommentForm({
           features={COMMENT_EDITOR_FEATURES}
           onImageUpload={onImageUpload}
           onVideoUpload={onImageUpload}
+          onMediaPendingChange={setMediaPending}
           placeholder={intl.formatMessage({
             id: 'portal.commentForm.placeholder',
             defaultMessage: 'Write a comment...',
@@ -713,7 +720,7 @@ export function CommentForm({
         <Button
           type="button"
           size="sm"
-          disabled={isSubmitting || attach.holdSubmit}
+          disabled={isSubmitting || attach.holdSubmit || mediaPending}
           onClick={submit}
         >
           {isSubmitting

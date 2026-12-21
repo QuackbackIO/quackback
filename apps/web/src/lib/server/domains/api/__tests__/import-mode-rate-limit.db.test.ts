@@ -8,11 +8,12 @@
  * the rate_bucket table inside a rolled-back transaction, with the tier's base
  * cap lowered to 2 so a few requests cross it.
  */
+import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { createId, type PrincipalId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { apiKeys, principal, sql, user } from '@/lib/server/db'
-import { RateLimitError, UnauthorizedError } from '@/lib/shared/errors'
+import { ForbiddenError, RateLimitError, UnauthorizedError } from '@/lib/shared/errors'
 import { OSS_TIER_LIMITS } from '@/lib/server/domains/settings/tier-limits.types'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -113,6 +114,26 @@ describe.skipIf(!fixture.available)('import-mode rate limit (real Postgres)', ()
     await expect(withApiKeyAuth(call(token))).rejects.toThrow(RateLimitError)
   })
 
+  it('stops a required import after the key creator loses admin access', async () => {
+    const creator = await seedTeammate('admin')
+    const manager = await seedTeammate('admin')
+    const { plainTextKey } = await createApiKey({ name: 'Importer' }, creator)
+    const request = call(plainTextKey)
+    request.headers.set('x-require-import-mode', 'true')
+    expect((await withApiKeyAuth(request)).importMode).toBe(true)
+    await updateMemberRole(creator, 'member', manager, null, undefined, {
+      granterRole: 'admin',
+      granterPermissions: ALL_PERMISSIONS,
+    })
+    await expect(withApiKeyAuth(request)).rejects.toThrow(ForbiddenError)
+  })
+
+  it('does not treat a requirement as a grant or as the import mode hint', async () => {
+    const request = call(await keyFor('admin'), false)
+    request.headers.set('x-require-import-mode', 'true')
+    await expect(withApiKeyAuth(request)).rejects.toThrow(ForbiddenError)
+  })
+
   it('keeps an unauthenticated request asking for import mode at the base cap', async () => {
     for (let i = 0; i < BASE_CAP; i++) {
       await expect(withApiKeyAuth(call(UNKNOWN_KEY))).rejects.toThrow(UnauthorizedError)
@@ -132,7 +153,10 @@ describe.skipIf(!fixture.available)('import-mode rate limit (real Postgres)', ()
     const creator = await seedTeammate('admin')
     const manager = await seedTeammate('admin')
     const { plainTextKey } = await createApiKey({ name: 'Importer' }, creator)
-    await updateMemberRole(creator, 'member', manager, null, undefined, { granterRole: 'admin' })
+    await updateMemberRole(creator, 'member', manager, null, undefined, {
+      granterPermissions: ALL_PERMISSIONS,
+      granterRole: 'admin',
+    })
 
     for (let i = 0; i < BASE_CAP; i++) await withApiKeyAuth(call(plainTextKey))
     await expect(withApiKeyAuth(call(plainTextKey))).rejects.toThrow(RateLimitError)

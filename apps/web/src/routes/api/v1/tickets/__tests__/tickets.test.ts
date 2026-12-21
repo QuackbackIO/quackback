@@ -65,6 +65,7 @@ describe('GET /api/v1/tickets', () => {
     })
     expect(res.status).toBe(200)
     const body = await res.json()
+    expect(body.meta.pagination).toEqual({ cursor: null, hasMore: false })
     expect(body.data).toHaveLength(1)
     expect(body.data[0]).toMatchObject({
       id: TICKET_ID,
@@ -80,6 +81,29 @@ describe('GET /api/v1/tickets', () => {
     const [filter, actor] = mockListTickets.mock.calls[0]
     expect(filter).toMatchObject({ type: 'customer', limit: 5 })
     expect(actor.principalType).toBe('service')
+  })
+
+  it('continues after a ticket id and reports the last ticket when more remain', async () => {
+    const cursor = TICKET_ID.slice(0, -1) + 'r'
+    mockListTickets.mockResolvedValue({ tickets: [ticketDTO], hasMore: true })
+    const res = await getHandler(ListRoute)({
+      request: new Request('https://x.test/api/v1/tickets?cursor=' + cursor),
+      params: {},
+    })
+    expect((await res.json()).meta.pagination).toEqual({ cursor: TICKET_ID, hasMore: true })
+    expect(mockListTickets.mock.calls[0][0].cursor).toBe(cursor)
+  })
+
+  it('rejects a cursor from a different resource', async () => {
+    const res = await getHandler(ListRoute)({
+      request: new Request(
+        'https://x.test/api/v1/tickets?strictCursor=true&cursor=' +
+          TICKET_ID.replace('ticket_', 'post_')
+      ),
+      params: {},
+    })
+    expect(res.status).toBe(400)
+    expect(mockListTickets).not.toHaveBeenCalled()
   })
 
   it('passes the registry ticketTypeId filter through; a junk id is dropped (Phase 4)', async () => {
@@ -227,12 +251,43 @@ describe('GET /api/v1/tickets/:id/messages', () => {
     const body = await res.json()
     expect(mockListMessages).toHaveBeenCalledWith(TICKET_ID, {
       before: undefined,
+      strictCursor: false,
       includeInternal: false,
       preferAccountName: true,
     })
     expect(body.data.map((m: { id: string }) => m.id)).toEqual(['m_old', 'm_new'])
     // cursor for the next older page = the oldest (first) loaded message
     expect(body.meta.pagination).toEqual({ cursor: 'm_old', hasMore: true })
+  })
+
+  it('forwards a strict message cursor while keeping internal notes excluded', async () => {
+    const before = TICKET_ID.replace('ticket_', 'conversation_msg_')
+    mockAssertVisible.mockResolvedValue({ id: TICKET_ID })
+    mockListMessages.mockResolvedValue({ messages: [], hasMore: false })
+    const res = await getHandler(MessagesRoute)({
+      request: new Request(
+        `https://x.test/api/v1/tickets/${TICKET_ID}/messages?before=${before}&strictCursor=true`
+      ),
+      params: { ticketId: TICKET_ID },
+    })
+    expect(res.status).toBe(200)
+    expect(mockListMessages).toHaveBeenCalledWith(TICKET_ID, {
+      before,
+      strictCursor: true,
+      includeInternal: false,
+      preferAccountName: true,
+    })
+  })
+
+  it('rejects a ticket ID as a strict message cursor before loading the thread', async () => {
+    const res = await getHandler(MessagesRoute)({
+      request: new Request(
+        `https://x.test/api/v1/tickets/${TICKET_ID}/messages?before=${TICKET_ID}&strictCursor=true`
+      ),
+      params: { ticketId: TICKET_ID },
+    })
+    expect(res.status).toBe(400)
+    expect(mockListMessages).not.toHaveBeenCalled()
   })
 
   it('opts into internal notes with includeInternal=true', async () => {
@@ -246,6 +301,7 @@ describe('GET /api/v1/tickets/:id/messages', () => {
     })
     expect(mockListMessages).toHaveBeenCalledWith(TICKET_ID, {
       before: undefined,
+      strictCursor: false,
       includeInternal: true,
       preferAccountName: true,
     })

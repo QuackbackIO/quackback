@@ -15,6 +15,8 @@ import {
   eq,
   gte,
   lte,
+  lt,
+  or,
   ilike,
   inArray,
   notInArray,
@@ -28,7 +30,8 @@ import {
 } from '@/lib/server/db'
 import { createHash } from 'node:crypto'
 import { sql, type SQL } from 'drizzle-orm'
-import { fromUuid, type PrincipalId, type UserId } from '@quackback/ids'
+import { ValidationError } from '@/lib/shared/errors'
+import { fromUuid, type AuditLogId, type PrincipalId, type UserId } from '@quackback/ids'
 import type { AuditChannel, AuditCredentialKind } from '@/lib/shared/audit-attribution'
 import { getClientIp } from '@/lib/server/domains/api/rate-limit'
 import { presetForLegacyRole } from '@/lib/shared/permissions'
@@ -70,6 +73,7 @@ export type AuditEventType =
   | 'idp.credentials.changed'
   | 'idp.domain.enforced'
   | 'idp.domain.unenforced'
+  | 'idp.domain.removed'
   | 'sso.recovery_codes.generated'
   | 'sso.recovery_codes.used'
   | 'sso.recovery_codes.invalidated'
@@ -613,6 +617,8 @@ export interface QueryAuditEventsFilters {
    *  set — a deliberate selection always wins over the default-hide
    *  behaviour. */
   excludeEventTypes?: string[]
+  /** Exclusive cursor, ordered by timestamp and id. */
+  beforeId?: AuditLogId
   limit: number
 }
 
@@ -643,13 +649,34 @@ export async function queryAuditEvents(filters: QueryAuditEventsFilters): Promis
     conditions.push(notInArray(auditLog.eventType, filters.excludeEventTypes))
   }
 
+  if (filters.beforeId) {
+    // Keep the database timestamp’s microseconds. JS Dates truncate enough
+    // precision to skip records when a burst lands in a single millisecond.
+    const [anchor] = await db
+      .select({ at: sql<string>`${auditLog.occurredAt}::text` })
+      .from(auditLog)
+      .where(and(...conditions, eq(auditLog.id, filters.beforeId)))
+      .limit(1)
+    if (!anchor)
+      throw new ValidationError(
+        'INVALID_CURSOR',
+        'Restart the audit list with the current filters.'
+      )
+    const at = sql`${anchor.at}::timestamptz`
+    conditions.push(
+      or(
+        lt(auditLog.occurredAt, at),
+        and(eq(auditLog.occurredAt, at), lt(auditLog.id, filters.beforeId))
+      )!
+    )
+  }
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined
 
   const rows = await db
     .select()
     .from(auditLog)
     .where(whereClause)
-    .orderBy(desc(auditLog.occurredAt))
+    .orderBy(desc(auditLog.occurredAt), desc(auditLog.id))
     .limit(filters.limit)
 
   const names = await principalNames(rows.map((row) => row.onBehalfOfPrincipalId))

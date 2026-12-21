@@ -10,7 +10,9 @@ import type {
   OAuthTokens,
 } from '@modelcontextprotocol/sdk/shared/auth.js'
 import type { ConnectorId } from '@quackback/ids'
-import { eq } from 'drizzle-orm'
+import { eq, and, isNull } from 'drizzle-orm'
+import type { Initiator } from '../../api-keys/continued-authority'
+import type { ConnectorGuard } from './connector-access'
 import { db as defaultDb, connectors } from '@/lib/server/db'
 import { encrypt, decrypt } from '@/lib/server/encryption'
 import { signOAuthState, verifyOAuthState } from '@/lib/server/auth/oauth-state'
@@ -18,7 +20,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { buildCallbackUri } from '@/lib/server/integrations/oauth'
 import { safePinnedFetch } from '@/lib/server/content/ssrf-guard'
 import { logger } from '@/lib/server/logger'
-import { ValidationError } from '@/lib/shared/errors'
+import { ConflictError, ValidationError } from '@/lib/shared/errors'
 import { CONNECTOR_SECRETS_PURPOSE, getConnector, type ConnectorRow } from './connectors.service'
 
 const log = logger.child({ component: 'assistant-connectors-oauth' })
@@ -64,25 +66,44 @@ function readSecrets(row: ConnectorRow): {
 }
 
 async function writeSecrets(
-  id: ConnectorId,
+  row: ConnectorRow,
   next: { bearerToken?: string; oauth?: ConnectorOAuthSecrets },
   execDb = defaultDb
 ): Promise<void> {
   const ciphertext = encrypt(JSON.stringify(next), CONNECTOR_SECRETS_PURPOSE)
-  await execDb
+  // Neither an old callback nor a background refresh can restore a retired
+  // token or overwrite a newer authorization attempt.
+  const [saved] = await execDb
     .update(connectors)
     .set({ secrets: ciphertext, updatedAt: new Date() })
-    .where(eq(connectors.id, id))
+    .where(
+      and(
+        eq(connectors.id, row.id),
+        eq(connectors.url, row.url),
+        eq(connectors.authMode, 'oauth'),
+        eq(connectors.assignments, row.assignments),
+        row.secrets === null ? isNull(connectors.secrets) : eq(connectors.secrets, row.secrets)
+      )
+    )
+    .returning({ id: connectors.id })
+  if (!saved)
+    throw new ConflictError('CONFLICT', 'Connector changed during authorization. Start again.')
+  row.secrets = ciphertext
 }
 
 export function createConnectorOAuthProvider(
   row: ConnectorRow,
-  request?: Request
+  request?: Request,
+  flow?: { attempt: string; initiator: Initiator }
 ): OAuthClientProvider {
   const stored = readSecrets(row)
   const oauth: ConnectorOAuthSecrets = { ...(stored.oauth ?? {}) }
   const persist = async () => {
-    await writeSecrets(row.id, { ...stored, oauth })
+    if (flow) {
+      const { checkInitiator } = await import('./connector-grant')
+      await checkInitiator(row, flow.initiator)
+    }
+    await writeSecrets(row, { ...stored, oauth })
   }
   const callback = request ? buildCallbackUri('connector', request) : '/oauth/connector/callback'
 
@@ -100,7 +121,12 @@ export function createConnectorOAuthProvider(
       }
     },
     state() {
-      return signOAuthState({ connectorId: row.id, createdAt: Date.now() })
+      if (!flow)
+        throw new ValidationError(
+          'CONNECTOR_OAUTH_REQUIRED',
+          'Reconnect this server to authorize it.'
+        )
+      return signOAuthState({ connectorId: row.id, attempt: flow.attempt, createdAt: Date.now() })
     },
     clientInformation(): OAuthClientInformationMixed | undefined {
       if (!oauth.clientId) return undefined
@@ -168,7 +194,8 @@ export async function getValidConnectorAccessToken(
 ): Promise<string | null> {
   const stored = readSecrets(row)
   const oauth = stored.oauth
-  if (!oauth?.accessToken) return stored.bearerToken ?? null
+  if (row.authMode === 'bearer') return stored.bearerToken ?? null
+  if (row.authMode !== 'oauth' || !oauth?.accessToken) return null
   if (!oauth.refreshToken || !oauth.expiresAt || !oauth.tokenEndpoint) return oauth.accessToken
 
   const expiresAt = new Date(oauth.expiresAt).getTime()
@@ -201,10 +228,11 @@ export async function getValidConnectorAccessToken(
           ? new Date(Date.now() + json.expires_in * 1000).toISOString()
           : oauth.expiresAt,
     }
-    await writeSecrets(row.id, { ...stored, oauth: next }, execDb)
+    await writeSecrets(row, { ...stored, oauth: next }, execDb)
     return next.accessToken ?? null
   } catch (err) {
-    log.warn({ err, id: row.id }, 'connector oauth refresh failed')
+    if (err instanceof ConflictError) throw err
+    log.warn({ id: row.id }, 'connector oauth refresh failed')
     await execDb
       .update(connectors)
       .set({
@@ -214,7 +242,13 @@ export async function getValidConnectorAccessToken(
         errorCount: row.errorCount + 1,
         updatedAt: new Date(),
       })
-      .where(eq(connectors.id, row.id))
+      .where(
+        and(
+          eq(connectors.id, row.id),
+          eq(connectors.authMode, 'oauth'),
+          row.secrets === null ? isNull(connectors.secrets) : eq(connectors.secrets, row.secrets)
+        )
+      )
 
     return oauth.accessToken
   }
@@ -222,17 +256,27 @@ export async function getValidConnectorAccessToken(
 
 export async function startConnectorOAuth(
   id: ConnectorId,
-  request: Request
+  request: Request,
+  initiator: Initiator,
+  authorize: ConnectorGuard
 ): Promise<{ authorizationUrl: string }> {
   const row = await getConnector(id)
   if (!row) throw new ValidationError('CONNECTOR_NOT_FOUND', 'Connector not found')
-  const provider = createConnectorOAuthProvider(row, request)
+  authorize(row.assignments)
+  const { checkInitiator, rememberConsent } = await import('./connector-grant')
+  await checkInitiator(row, initiator)
+  const attempt = randomBytes(24).toString('hex')
+  const provider = createConnectorOAuthProvider(row, request, { attempt, initiator })
   try {
     await auth(provider, { serverUrl: row.url, fetchFn: safePinnedFetch })
     throw new ValidationError('CONNECTOR_OAUTH_READY', 'This connector is already authorized.')
   } catch (err) {
     if (err instanceof ConnectorOAuthRedirect) {
-      return { authorizationUrl: err.authorizationUrl.toString() }
+      const target = err.authorizationUrl
+      if (target.protocol !== 'https:' || target.username || target.password)
+        throw new ValidationError('VALIDATION_ERROR', 'A secure authorization URL is required.')
+      await rememberConsent(row, initiator, attempt)
+      return { authorizationUrl: target.toString() }
     }
     throw err
   }
@@ -248,26 +292,40 @@ export async function finishConnectorOAuth(request: Request): Promise<Response> 
   }
   const state = url.searchParams.get('state')
   const code = url.searchParams.get('code')
-  const parsed = state ? verifyOAuthState<{ connectorId?: string }>(state) : null
-  if (!parsed?.connectorId || !code) {
+  const parsed = state
+    ? verifyOAuthState<{ connectorId?: string; attempt?: string; createdAt?: number }>(state)
+    : null
+  if (
+    !parsed?.connectorId ||
+    !parsed.attempt ||
+    !/^[0-9a-f]{48}$/.test(parsed.attempt) ||
+    typeof parsed.createdAt !== 'number' ||
+    Date.now() - parsed.createdAt > 600_000 ||
+    !code
+  ) {
     return Response.redirect(`${origin}/admin/settings/ai/actions?oauth=error`, 302)
   }
   const row = await getConnector(parsed.connectorId as ConnectorId)
   if (!row) {
     return Response.redirect(`${origin}/admin/settings/ai/actions?oauth=error`, 302)
   }
-  const provider = createConnectorOAuthProvider(row, request)
   try {
+    const { claimConsent, checkInitiator } = await import('./connector-grant')
+    const initiator = await claimConsent(row, parsed.attempt)
+    const provider = createConnectorOAuthProvider(row, request, {
+      attempt: parsed.attempt,
+      initiator,
+    })
     const transport = new StreamableHTTPClientTransport(new URL(row.url), {
       authProvider: provider,
       fetch: safePinnedFetch,
     })
     await transport.finishAuth(code)
     const { refreshConnector } = await import('./connectors.health')
-    await refreshConnector(row.id)
+    await refreshConnector(row.id, await checkInitiator(row, initiator))
     return Response.redirect(`${origin}/admin/settings/ai/actions/${row.id}?oauth=connected`, 302)
-  } catch (err) {
-    log.warn({ err, id: row.id }, 'connector oauth finish failed')
+  } catch {
+    log.warn({ id: row.id }, 'connector oauth finish failed')
     return Response.redirect(`${origin}/admin/settings/ai/actions/${row.id}?oauth=error`, 302)
   }
 }

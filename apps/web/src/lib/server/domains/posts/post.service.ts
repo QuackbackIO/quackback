@@ -45,15 +45,23 @@ import {
 } from '@/lib/server/events/dispatch'
 import { announcePublishedPost } from './post.announce'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { isPausedTeamSeat } from '../plan-limits/plan-limits.seats'
 import { isTeamMember } from '@/lib/shared/roles'
 import { recordAuditEvent } from '@/lib/server/audit/log'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
-import { rehostExternalImages } from '@/lib/server/content/rehost-images'
+import { discardRehostedImages, rehostExternalImages } from '@/lib/server/content/rehost-images'
 import { checkInlineFiles, promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import { subscribeToPost } from '@/lib/server/domains/subscriptions/subscription.service'
 import type { CreatePostInput, UpdatePostInput, CreatePostResult } from './post.types'
 import { createActivity } from '@/lib/server/domains/activity/activity.service'
-import { canCreatePost, ANONYMOUS_ACTOR, isTeamActor, type Actor } from '@/lib/server/policy'
+import type { FeedbackReceipt } from '@/lib/server/feedback-receipt'
+import {
+  canViewPost,
+  canCreatePost,
+  ANONYMOUS_ACTOR,
+  isTeamActor,
+  type Actor,
+} from '@/lib/server/policy'
 import { contentHoldReason } from '@/lib/server/content/content-holds'
 import { getPortalConfig } from '@/lib/server/domains/settings/settings.service'
 import { startOfUtcMonth } from '@/lib/shared/utils/date'
@@ -136,6 +144,7 @@ export async function createPost(
     actor?: Actor
   },
   options?: {
+    receipt?: FeedbackReceipt<PostId>
     /** Establish a reference atomically, before any post.created events. */
     afterInsert?: (tx: Transaction, postId: PostId) => Promise<void>
     skipDispatch?: boolean
@@ -188,7 +197,7 @@ export async function createPost(
   // A test customer's idea is test data: it never counts toward a plan limit.
   const testIdea = await isTestCustomer(author.principalId)
   const limits = await getTierLimits()
-  if (!testIdea)
+  if (!testIdea && !options?.receipt?.savedId)
     await enforceCountLimit({
       limit: limits.maxPosts,
       name: 'maxPosts',
@@ -238,6 +247,30 @@ export async function createPost(
   if (!board) {
     throw new NotFoundError('BOARD_NOT_FOUND', `Board with ID ${input.boardId} not found`)
   }
+  const createActor = author.actor?.testFeedback
+    ? await resolveTestFeedbackActor(author.actor)
+    : (author.actor ?? ANONYMOUS_ACTOR)
+  // A retry reads an existing post. Apply visibility and ownership checks
+  // before returning it, even if the board no longer takes new posts or
+  // its required fields have changed since the original save.
+  if (options?.receipt?.savedId) {
+    const saved = await db.query.posts.findFirst({
+      where: and(
+        eq(posts.id, options.receipt.savedId),
+        eq(posts.boardId, board.id),
+        eq(posts.principalId, author.principalId),
+        isNull(posts.deletedAt)
+      ),
+    })
+    if (
+      !saved ||
+      !canViewPost(createActor, { ...saved, authorIsTest: testIdea }, { access: board.access })
+        .allowed
+    )
+      throw new NotFoundError('POST_NOT_FOUND', 'Post not found')
+    return { ...saved, boardSlug: board.slug }
+  }
+
   await assertBoardOpen(board.id, board.readOnly ?? false)
 
   // Validate submitted custom-field answers against the board's declared
@@ -259,9 +292,6 @@ export async function createPost(
   // requireApproval category land in 'pending' instead of 'published'.
   // Team always bypasses.
   const portalConfig = await getPortalConfig()
-  const createActor = author.actor?.testFeedback
-    ? await resolveTestFeedbackActor(author.actor)
-    : (author.actor ?? ANONYMOUS_ACTOR)
   const createDecision = canCreatePost(
     createActor,
     { access: board.access },
@@ -309,10 +339,12 @@ export async function createPost(
   })
   // The rest of the write runs inside: a refusal from here on (an attachment,
   // the board recheck) deletes the copies the promotion made.
-  const post = await promoted.run(async (parsedContentJson) => {
+  const uploadedKeys: string[] = []
+  const saving = promoted.run(async (parsedContentJson) => {
     const contentJson = await rehostExternalImages(parsedContentJson, {
       contentType: 'post',
       principalId: author.principalId,
+      uploadedKeys,
     })
 
     // Files are checked and copied last of all, once nothing else can refuse the
@@ -404,17 +436,34 @@ export async function createPost(
           principalId: author.principalId,
         })
 
+        await options?.receipt?.remember?.(tx, newPost.id)
         await options?.afterInsert?.(tx, newPost.id)
-        if (!preparedAttachments) return newPost
-        await options?.confirmAttachments?.(tx)
-        const attachments = await attachFilesToPost(tx, preparedAttachments, newPost.id)
-        return { ...newPost, attachments }
+
+        // Include held posts so the author can follow the thread after approval.
+        // A failed subscription must roll back the post before the caller retries.
+        if (!options?.skipDispatch) {
+          await subscribeToPost(author.principalId, newPost.id, 'author', { tx })
+        }
+
+        let attachments
+        if (preparedAttachments) {
+          await options?.confirmAttachments?.(tx)
+          attachments = await attachFilesToPost(tx, preparedAttachments, newPost.id)
+        }
+        // Once this callback returns, COMMIT can succeed even if its reply is
+        // lost. Never delete an image that a committed post might reference.
+        uploadedKeys.length = 0
+        return attachments ? { ...newPost, attachments } : newPost
       })
       .catch(async (err) => {
         // The copies made for this post belong to nothing now.
         await preparedAttachments?.discard()
         throw err
       })
+  })
+  const post = await saving.catch(async (error) => {
+    if (uploadedKeys.length) await discardRehostedImages(uploadedKeys)
+    throw error
   })
 
   if (moderationState === 'pending') {
@@ -450,12 +499,6 @@ export async function createPost(
   await queuePostLanguageNaming(post.id)
 
   if (!options?.skipDispatch) {
-    // Auto-subscribe the author to their own post. Runs even when held for
-    // moderation, so once approved the author follows the thread. The
-    // approval or rejection notice itself reaches the author directly from
-    // the post.approved / post.rejected events (moderation.service.ts).
-    await subscribeToPost(author.principalId, post.id, 'author')
-
     createActivity({
       postId: post.id,
       principalId: author.principalId,
@@ -566,9 +609,15 @@ async function checkPostUpdate(id: PostId, input: UpdatePostInput) {
   if (input.ownerPrincipalId && input.ownerPrincipalId !== existingPost.ownerPrincipalId) {
     const owner = await db.query.principal.findFirst({
       where: eq(principalTable.id, input.ownerPrincipalId),
-      columns: { role: true },
+      columns: { id: true, type: true, role: true, blockedAt: true },
     })
-    if (!owner || !isTeamMember(owner.role)) {
+    if (
+      !owner ||
+      owner.type !== 'user' ||
+      !isTeamMember(owner.role) ||
+      owner.blockedAt ||
+      (await isPausedTeamSeat(owner))
+    ) {
       throw new ValidationError('INVALID_OWNER', 'A post owner must be a teammate')
     }
   }

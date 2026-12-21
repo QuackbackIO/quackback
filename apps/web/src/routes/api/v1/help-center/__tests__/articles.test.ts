@@ -165,6 +165,8 @@ describe('GET /api/v1/help-center/articles', () => {
     expect(json.data).toHaveLength(1)
     expect(json.data[0].id).toBe('article_1')
     expect(json.data[0].title).toBe('How to Get Started')
+    expect(json.data[0].locale).toBe('en')
+    expect(json.data[0].category.urlId).toBe(1)
     expect(json.data[0].publishedAt).toBe('2026-01-15T00:00:00.000Z')
     expect(json.meta.pagination).toEqual({ cursor: null, hasMore: false })
   })
@@ -181,15 +183,24 @@ describe('GET /api/v1/help-center/articles', () => {
       'GET',
       'http://localhost/api/v1/help-center/articles?categoryId=cat_1&status=published&search=hello'
     )
-    await listHandlers.GET({ request })
-
-    expect(listArticles).toHaveBeenCalledWith({
-      categoryId: 'cat_1',
-      status: 'published',
-      search: 'hello',
-      cursor: undefined,
-      limit: 20,
+    const response = await listHandlers.GET({ request })
+    expect((await response.json()).meta.pagination).toEqual({
+      cursor: null,
+      hasMore: false,
+      searchMode: 'keyword',
     })
+
+    expect(listArticles).toHaveBeenCalledWith(
+      {
+        categoryId: 'cat_1',
+        status: 'published',
+        search: 'hello',
+        cursor: undefined,
+        limit: 20,
+        strictCursor: false,
+      },
+      { searchMode: 'keyword' }
+    )
   })
 
   it('returns 404 when feature disabled', async () => {

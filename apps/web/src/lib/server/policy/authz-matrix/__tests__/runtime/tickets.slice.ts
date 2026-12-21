@@ -18,11 +18,22 @@ import type { Workspace } from './world'
 
 export const TICKETS_SLICE: Slice = {
   serverFunctionFiles: ['lib/server/functions/tickets.ts'],
-  routeDirectories: ['routes/api/v1/tickets/', 'routes/api/v1/ticket-statuses/'],
+  routeDirectories: [
+    'routes/api/v1/tickets/',
+    'routes/api/v1/ticket-statuses/',
+    'routes/api/v1/ticket-types/',
+  ],
 }
 
 const ticket = async (w: Workspace) => ({ ticketId: (await w.newTicket()).ticketId })
 const ticketParams = async (w: Workspace): Promise<RouteCall> => ({ params: await ticket(w) })
+
+const changePriority = async (w: Workspace): Promise<RouteCall> => ({
+  body: {
+    ticketIds: [(await w.newTicket()).ticketId],
+    action: { type: 'priority', priority: 'high' },
+  },
+})
 
 const FN = 'lib/server/functions/tickets.ts'
 const fn = (name: string, c: SliceCase): [string, SliceCase] => [`${FN}::${name}`, c]
@@ -48,6 +59,11 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
   fn('exportTicketTranscriptFn', { input: ticket }),
   fn('getTicketWatchStatusFn', { input: ticket }),
   fn('listTicketWatchersFn', { input: ticket }),
+  fn('listEligibleTicketWatcherIdsFn', {
+    input: ticket,
+    // Returns existing teammate IDs, never the newly planted ticket ID.
+    whenRowsAreUnknown: (answer) => Array.isArray(answer) && answer.length === 0,
+  }),
 
   // Agent writes
   fn('createTicketFn', {
@@ -202,6 +218,90 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
     input: (w): RouteCall => ({ body: { title: `Billing question ${w.marker}` } }),
   }),
   route('tickets/$ticketId.ts', 'GET', { input: ticketParams, answersWithRows: true }),
+  route('tickets/$ticketId.ts', 'DELETE', { input: ticketParams }),
+  route('tickets/$ticketId.activity.ts', 'GET', { input: ticketParams }),
+  route('tickets/$ticketId.provenance.ts', 'GET', { input: ticketParams }),
+  route('tickets/$ticketId.transcript.ts', 'GET', { input: ticketParams }),
+  route('tickets/$ticketId.attributes.ts', 'GET', { input: ticketParams, answersWithRows: true }),
+  route('tickets/$ticketId.attributes.ts', 'PATCH', {
+    input: async (w) => ({
+      params: await ticket(w),
+      body: { key: await w.newAttribute(), value: w.marker },
+    }),
+    answersWithRows: true,
+  }),
+  route('tickets/$ticketId.read.ts', 'POST', { input: ticketParams }),
+  route('tickets/$ticketId.unread.ts', 'POST', {
+    input: async (w) => {
+      const { ticketId, messageId } = await w.newTicket()
+      return { params: { ticketId }, body: { messageId } }
+    },
+  }),
+  route('tickets/$ticketId.mute.ts', 'POST', {
+    input: async (w) => ({ params: { ticketId: await w.newWatchedTicket() }, body: { days: 7 } }),
+  }),
+  route('tickets/$ticketId.unmute.ts', 'POST', {
+    input: async (w) => ({ params: { ticketId: await w.newWatchedTicket() } }),
+  }),
+  route('tickets/$ticketId.watch.ts', 'GET', { input: ticketParams }),
+  route('tickets/$ticketId.watch.ts', 'POST', { input: ticketParams }),
+  route('tickets/$ticketId.unwatch.ts', 'POST', { input: ticketParams }),
+  route('tickets/$ticketId.watchers.ts', 'GET', { input: ticketParams }),
+  ...['watchers', 'watchers.remove'].map((suffix) =>
+    route(`tickets/$ticketId.${suffix}.ts`, 'POST', {
+      input: async (w) => ({
+        params: await ticket(w),
+        body: { principalId: w.manager.principalId },
+      }),
+    })
+  ),
+  route('tickets/$ticketId.issues.ts', 'GET', { input: ticketParams }),
+  route('tickets/$ticketId.issues.ts', 'POST', {
+    input: async (w) => ({
+      params: await ticket(w),
+      body: { provider: 'github', reference: 'acme/app#1' },
+    }),
+    allowed: 'passes-gate',
+  }),
+  route('tickets/$ticketId.issues.$issueLinkId.ts', 'DELETE', {
+    input: async (w) => ({
+      params: { ...(await ticket(w)), issueLinkId: createId('ticket_external_link') },
+    }),
+    allowed: 'passes-gate',
+  }),
+  route('tickets/$ticketId.issue-preview.ts', 'GET', {
+    input: async (w) => ({
+      params: await ticket(w),
+      query: { provider: 'github', message: 'omit' },
+    }),
+    allowed: 'passes-gate',
+  }),
+  route('tickets/$ticketId.issue-operations.ts', 'POST', {
+    input: async (w) => ({
+      params: await ticket(w),
+      body: { provider: 'github', message: 'omit', revision: '0'.repeat(64) },
+    }),
+    allowed: 'passes-gate',
+  }),
+  route('tickets/$ticketId.issue-operations.$operationId.ts', 'GET', {
+    input: async (w) => ({ params: { ...(await ticket(w)), operationId: crypto.randomUUID() } }),
+    allowed: 'passes-gate',
+  }),
+  route('tickets/bulk.ts', 'POST', {
+    input: changePriority,
+    variants: {
+      [PERMISSIONS.TICKET_SET_STATUS]: changePriority,
+      [PERMISSIONS.TICKET_ASSIGN]: async (w) => ({
+        body: {
+          ticketIds: [(await w.newTicket()).ticketId],
+          action: { type: 'assign', assignTo: w.manager.principalId },
+        },
+      }),
+    },
+    answersWithRows: true,
+    whenRowsAreUnknown: (answer) =>
+      (answer as { data: { succeeded: unknown[] } }).data.succeeded.length === 0,
+  }),
   route('tickets/$ticketId.messages.ts', 'GET', { input: ticketParams, answersWithRows: true }),
   route('tickets/$ticketId.reply.ts', 'POST', {
     input: async (w): Promise<RouteCall> => ({
@@ -233,5 +333,78 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
       body: { priority: 'high' },
     }),
   }),
+  route('tickets/$ticketId.links.ts', 'GET', { input: ticketParams, answersWithRows: true }),
+  ...['POST', 'DELETE'].map((method) =>
+    route('tickets/$ticketId.links.ts', method, {
+      input: async (w): Promise<RouteCall> => ({
+        params: await ticket(w),
+        body: { trackerTicketId: (await w.newTicket('tracker')).ticketId },
+      }),
+    })
+  ),
+  route('tickets/$ticketId.conversation.ts', 'POST', {
+    input: async (w): Promise<RouteCall> => ({
+      params: await ticket(w),
+      body: { conversationId: await w.newConversation() },
+    }),
+  }),
   route('ticket-statuses/index.ts', 'GET', { input: () => ({}) }),
+  route('ticket-statuses/index.ts', 'POST', {
+    input: () => ({
+      body: {
+        name: 'Updated ' + createId('ticket_status').slice(-10),
+        category: 'pending',
+        color: '#123456',
+      },
+    }),
+  }),
+  route('ticket-statuses/$ticketStatusId.ts', 'PATCH', {
+    input: async (w) => ({
+      params: { ticketStatusId: await w.newStatus() },
+      body: { color: '#abcada' },
+    }),
+  }),
+  route('ticket-statuses/$ticketStatusId.ts', 'DELETE', {
+    input: async (w) => ({ params: { ticketStatusId: await w.newStatus() } }),
+  }),
+  route('ticket-statuses/order.ts', 'PUT', {
+    input: async (w) => ({ body: { orderedIds: await w.allStatuses() } }),
+  }),
+  route('ticket-statuses/stages.ts', 'GET', { input: () => ({}) }),
+  route('ticket-statuses/stages.ts', 'PUT', {
+    input: () => ({
+      body: {
+        received: 'Received',
+        in_progress: 'Working',
+        awaiting_requester: 'Waiting',
+        resolved: 'Resolved',
+      },
+    }),
+  }),
+  route('ticket-types/index.ts', 'GET', {
+    input: async (w) => (await w.newType(), {}),
+    answersWithRows: true,
+  }),
+  route('ticket-types/usage.ts', 'GET', {
+    input: async (w) => (await w.newType(true), {}),
+    answersWithRows: true,
+  }),
+  route('ticket-types/index.ts', 'POST', {
+    input: () => ({
+      body: { name: 'Question ' + createId('ticket_type').slice(-10), category: 'customer' },
+    }),
+  }),
+  route('ticket-types/$ticketTypeId.ts', 'GET', {
+    input: async (w) => ({ params: { ticketTypeId: await w.newType() } }),
+    answersWithRows: true,
+  }),
+  route('ticket-types/$ticketTypeId.ts', 'PATCH', {
+    input: async (w) => ({ params: { ticketTypeId: await w.newType() }, body: { icon: 'box' } }),
+  }),
+  route('ticket-types/$ticketTypeId.ts', 'DELETE', {
+    input: async (w) => ({ params: { ticketTypeId: await w.newType() } }),
+  }),
+  route('ticket-types/$ticketTypeId.restore.ts', 'POST', {
+    input: async (w) => ({ params: { ticketTypeId: await w.newType(true) } }),
+  }),
 ])
