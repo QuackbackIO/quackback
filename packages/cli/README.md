@@ -166,6 +166,23 @@ Article search returns keyword matches newest first. Use `articles list --fields
 
 Older article searches can stop at 50 matches. If the API cannot confirm keyword pagination, `articles list --search …` shows `meta.pagination.mode: "limited"` and `--all` preserves the available rows with exit 11. Update the server before migration, or list without `--search`, reconcile the IDs and filter locally. If a list lacks the requested locale, use `articles get "$ARTICLE_ID" --fields locale`.
 
+### Change a post status
+
+Use a status slug such as `planned` to filter `posts list`. To change a status, use the ID from `statuses list` and choose whether to notify followers.
+
+```sh
+quackback statuses list
+quackback posts status-audience "$POST_ID"
+quackback posts update "$POST_ID" --status "$POST_STATUS_ID" --notify false --dry-run
+quackback posts bulk-status --posts "$POST_IDS" --status "$POST_STATUS_ID" --notify false --dry-run
+```
+
+Set `POST_IDS` to a comma-separated list of unique post IDs. Use `--notify true` to send follower notifications. With `--notify false`, comments still appear on the posts and integrations still receive changes. If you use `--data` or `api`, include `notifySubscribers` as a JSON boolean with `statusId`. Remove `--dry-run` after reviewing the change.
+
+A batch with failed IDs returns exit 11. Check the status and comments on each post in `data.failed` before trying again. A failure can occur after a status or comment was saved, even for `POST_NOT_FOUND`. Repeating the change can post the comment twice. If the response does not account for every requested ID exactly once, the CLI returns exit 12. Check every requested post before trying again.
+
+`api describe` shows the server schema. Its JSON output also lists the CLI requirements in `data.cliBodyRules.dependentRequired` for these two operations.
+
 ## Inspect an export
 
 ```sh
@@ -489,7 +506,7 @@ For a rejected key in a job, check that `QUACKBACK_API_KEY` belongs to the works
 
 If `posts create` exits with code 12, stop. The post may already exist. Check the board in the selected workspace. Use `quackback posts list` to look for it. An empty result does not prove the save failed. Ask an administrator to confirm if you are unsure.
 
-If `posts update` exits with code 12 or returns HTTP 404, check the workspace and post ID. Set `POST_ID` to the same ID and run `quackback posts get "$POST_ID"`. Compare the saved post with the changes you requested. If you cannot read the post or verify the result, ask a workspace administrator to check. Do not retry until you confirm the update failed.
+If `posts update` exits with code 12 or returns HTTP 404, check the workspace and post ID. Set `POST_ID` to the same ID and run `quackback posts get "$POST_ID"`. Compare the saved post with the changes you requested. If you included a comment, run `quackback comments list "$POST_ID"` too. If you cannot read the post or verify the result, ask a workspace administrator to check. Do not retry until you confirm the update failed.
 
 HTTP 406 means the server could not return the requested format. The CLI returns exit 1 with `unsupported_response`. An older workspace may lack that route, or a proxy may reject the requested format. Check the workspace URL and run `quackback doctor`. For permission lookups, check server support for `GET /me/permissions` before changing roles or key scopes.
 

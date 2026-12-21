@@ -66,7 +66,9 @@ const previewUnknown = (details: Problem['details'] = {}) =>
     }
   )
 const checkPostUpdate =
-  'Check the workspace URL and post ID. Set POST_ID to that ID. Run quackback posts get "$POST_ID" in the same workspace and compare the saved post with your change. If unsure, ask a workspace administrator to check. Do not retry until you confirm the update failed.'
+  'Check the workspace URL and post ID. Set POST_ID to that ID. Run quackback posts get "$POST_ID" in the same workspace and compare the saved post with your change. If you included a comment, run quackback comments list "$POST_ID" too. If unsure, ask a workspace administrator to check. Do not retry until you confirm the update failed.'
+const checkStatusBatch =
+  'Check the status and comments on every requested post in the same workspace. For each ID, run quackback posts get "$POST_ID" and quackback comments list "$POST_ID". Do not repeat the batch. Retry a post only if you can confirm its change was not saved.'
 
 export function uncertain(path?: string, method?: Request['method']) {
   const creatingPost = path === '/posts' && method === 'POST'
@@ -83,7 +85,9 @@ export function uncertain(path?: string, method?: Request['method']) {
         ? 'Check the board in the same workspace. Run quackback posts list with the same profile or environment settings. An empty list does not prove the save failed. If you cannot find the post, ask a workspace administrator to check. Submit again only if you confirm the post was not saved.'
         : updatingPost
           ? checkPostUpdate
-          : 'Check the result in the selected workspace. Retry only if you or an administrator can confirm the change was not saved.',
+          : path === '/posts/bulk-status' && method === 'POST'
+            ? checkStatusBatch
+            : 'Check the result in the selected workspace. Retry only if you or an administrator can confirm the change was not saved.',
     }
   )
 }

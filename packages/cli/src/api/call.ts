@@ -15,7 +15,7 @@ import {
   type Result,
 } from '../result'
 import { protocolError, uncertain, type Client, type Reply } from './client'
-import { subscriberImport, type Endpoint } from './catalog'
+import { postStatusChange, subscriberImport, type Endpoint } from './catalog'
 import { connectForRead } from './identity'
 import { prepareInputs } from './inputs'
 import { target } from './plans'
@@ -37,6 +37,14 @@ const promptFor = (
     // A prompt must be unambiguous about the scope of changes, even when
     // terminal output cannot safely contain their values (notes, tokens, etc.).
     if (fields.length) lines.push('Fields  ' + fields.join(', '))
+    if (postStatusChange(ep) && body.statusId) {
+      lines.push(
+        body.notifySubscribers
+          ? 'Followers can receive an email and a notification for each post.'
+          : 'Followers will not receive a status notification. Webhooks and integrations still receive the change.'
+      )
+      if (body.comment) lines.push('The comment will be posted on each selected post.')
+    }
     if (
       ep.template.endsWith('/updates') &&
       body.status === 'resolved' &&
@@ -535,6 +543,12 @@ export async function call(
     const data = {
       method: ep.method,
       path: '/api/v1' + path,
+      ...(postStatusChange(ep) && object(body) && body.statusId
+        ? {
+            records: Array.isArray(body.postIds) ? body.postIds.length : 1,
+            notifySubscribers: body.notifySubscribers,
+          }
+        : {}),
       ...((ep.command === 'tickets bulk' || ep.command === 'conversations bulk') &&
       object(body) &&
       object(body.action)
@@ -627,27 +641,41 @@ export async function call(
     await confirm(promptFor(ep, path, client.origin, workspaceId, keys, body), opts, client)
   }
   const result = await request(client, ep, path, input, opts)
-  if ((ep.command === 'tickets bulk' || ep.command === 'conversations bulk') && object(body)) {
+  const statusBatch = ep.key === 'POST /posts/bulk-status'
+  if (
+    (statusBatch || ep.command === 'tickets bulk' || ep.command === 'conversations bulk') &&
+    object(body)
+  ) {
     const { data } = result
     if (!object(data) || !Array.isArray(data.succeeded) || !Array.isArray(data.failed))
-      throw uncertain()
-    const expected = (body.ticketIds ?? body.conversationIds) as string[]
+      throw uncertain(path, ep.method)
+    const expected = (
+      statusBatch ? body.postIds : (body.ticketIds ?? body.conversationIds)
+    ) as string[]
     const returned = [...data.succeeded, ...data.failed.map((row) => (object(row) ? row.id : null))]
+    // Post status batches use only the two ID lists. Support batches also
+    // carry a required complete flag which must agree with their results.
+    const complete = data.failed.length === 0
     if (
-      data.complete !== (data.failed.length === 0) ||
+      ((!statusBatch || data.complete !== undefined) && data.complete !== complete) ||
       returned.length !== expected.length ||
       new Set(returned).size !== expected.length ||
       returned.some((id) => !expected.includes(id))
     )
-      throw uncertain()
-    result.meta = { ...result.meta, complete: data.complete }
+      throw uncertain(path, ep.method)
+    result.meta = { ...result.meta, complete }
     if (data.failed.length) {
       result.exit = 11
       result.error = {
         code: 'partial_result',
-        message: data.failed.some((row) => row.code === 'CHECK_REPLY')
-          ? 'Some replies or follow-up actions were not confirmed. Inspect each affected thread before sending again.'
-          : 'Review failed IDs before retrying individual changes. Successful changes were kept.',
+        message: statusBatch
+          ? data.failed.length +
+            ' of ' +
+            expected.length +
+            ' posts were not confirmed. Check the status and comments on each failed post before trying again. Do not repeat the batch.'
+          : data.failed.some((row) => row.code === 'CHECK_REPLY')
+            ? 'Some replies or follow-up actions were not confirmed. Inspect each affected thread before sending again.'
+            : 'Review failed IDs before retrying individual changes. Successful changes were kept.',
       }
     }
   }

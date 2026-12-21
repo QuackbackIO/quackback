@@ -6,12 +6,13 @@ import {
   inputs,
   kinds,
   optionName,
+  postStatusChange,
   subscriberImport,
   textField,
   type Endpoint,
   type Schema,
 } from './catalog'
-import { requireId } from './types'
+import { isId, requireId } from './types'
 
 const bodyLimit = 4 * 1024 * 1024
 const forbidden = new Set(['__proto__', 'prototype', 'constructor'])
@@ -492,6 +493,28 @@ export async function prepareInputs(
     )
   const required = (ep.body.required ?? []).filter((n) => !owns(body, n))
   if (required.length) requiredError(ep, required, named)
+  if (postStatusChange(ep)) {
+    if (body.statusId === undefined) {
+      if (body.comment !== undefined || body.notifySubscribers !== undefined)
+        usage(
+          named
+            ? 'Use --comment and --notify only with --status. Run quackback statuses list to find the ID.'
+            : 'Set statusId when using comment or notifySubscribers. Run quackback statuses list to find the ID.'
+        )
+    } else {
+      if (!isId(body.statusId, 'post_status'))
+        usage('Use a post_status_… ID for the new status. Run quackback statuses list to find it.')
+      if (typeof body.notifySubscribers !== 'boolean')
+        usage(
+          (named
+            ? 'Choose --notify true or --notify false'
+            : 'Set notifySubscribers to true or false in --data') +
+            ' to decide whether to notify followers. Run quackback posts status-audience <post-id> to check the audience.'
+        )
+    }
+    if (Array.isArray(body.postIds) && new Set(body.postIds).size !== body.postIds.length)
+      usage('Choose each post ID only once for a status change.')
+  }
   if (ep.command === 'email set-sender' || ep.command === 'email set-support-sender') {
     if ((body.mode === 'address') !== (body.addressId !== undefined))
       usage('Supply --address-id only with --mode address.')
