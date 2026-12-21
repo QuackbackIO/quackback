@@ -436,6 +436,46 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     scope: 'write:account',
     why: 'A personal key only changes the changelog subscription of its own user.',
   },
+  'routes/api/v1/status/overview.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_PUBLISH],
+    'Requires read:feedback and a live permission for status overview'
+  ),
+  'routes/api/v1/status/groups/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_MANAGE],
+    'Requires read:feedback and a live permission for monitor-groups list'
+  ),
+  'routes/api/v1/status/monitors/$monitorId.uptime.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_MANAGE],
+    'Requires read:feedback and a live permission for monitors uptime'
+  ),
+  'routes/api/v1/status/templates/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_PUBLISH],
+    'Requires read:feedback and a live permission for incident-templates list'
+  ),
+  'routes/api/v1/status/incidents/linkable.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_PUBLISH],
+    'Requires read:feedback and a live permission for incidents linkable'
+  ),
+  'routes/api/v1/conversations/$conversationId.incident.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_PUBLISH],
+    'Requires read:feedback + read:chat and a live permission for conversations incident'
+  ),
+  'routes/api/v1/status/incidents/$incidentId.conversations.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_PUBLISH],
+    'Requires read:feedback + read:chat and a live permission for incidents conversations'
+  ),
+  'routes/api/v1/status/downtimes/$downtimeId.conversations.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_PUBLISH],
+    'Requires read:feedback + read:chat and a live permission for downtimes conversations'
+  ),
   'routes/api/v1/portal/access.ts::GET': SCOPED_READ(
     'read:settings',
     [PERMISSIONS.SETTINGS_MANAGE],
