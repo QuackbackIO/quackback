@@ -478,6 +478,8 @@ For a rejected key in a job, check that `QUACKBACK_API_KEY` belongs to the works
 
 If `posts create` exits with code 12, stop. The post may already exist. Check the board in the selected workspace. Use `quackback posts list` to look for it. An empty result does not prove the save failed. Ask an administrator to confirm if you are unsure.
 
+If `posts update` exits with code 12 or returns HTTP 404, check the workspace and post ID. Set `POST_ID` to the same ID and run `quackback posts get "$POST_ID"`. Compare the saved post with the changes you requested. If you cannot read the post or verify the result, ask a workspace administrator to check. Do not retry until you confirm the update failed.
+
 HTTP 406 means the server could not return the requested format. The CLI returns exit 1 with `unsupported_response`. An older workspace may lack that route, or a proxy may reject the requested format. Check the workspace URL and run `quackback doctor`. For permission lookups, check server support for `GET /me/permissions` before changing roles or key scopes.
 
 A plan limit returns exit 1 and `error.code` equal to `tier_limit_exceeded`. For a known usage counter, the CLI includes `error.limit` and any available integer `error.current` and `error.max`. For example, a board creation can report `maxBoards` with the number of active boards and the current allowance. Check `quackback billing status` with a billing administrator. Retry only after changing the request or resolving the limit.

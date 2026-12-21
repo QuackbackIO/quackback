@@ -810,10 +810,8 @@ test('an interrupted error response cannot turn a permanent refusal into a retry
   assert.equal(calls.length, 1)
 })
 
-test('an unconfirmed post creation explains how to check the board without resubmitting', async (t) => {
-  const { cli } = await sandbox(t)
-  let reply
-  const { env, calls } = await mock(t, ({ method }, send, res) => {
+function mockPostWrite(t, handle) {
+  return mock(t, ({ method }, send, res) => {
     if (method === 'GET') {
       return send({
         data: {
@@ -826,8 +824,14 @@ test('an unconfirmed post creation explains how to check the board without resub
         },
       })
     }
-    reply(send, res)
+    handle(send, res)
   })
+}
+
+test('an unconfirmed post creation explains how to check the board without resubmitting', async (t) => {
+  const { cli } = await sandbox(t)
+  let reply
+  const { env, calls } = await mockPostWrite(t, (send, res) => reply(send, res))
   const args = ['posts', 'create', '--board', board, '--title', 'Retry check', '--yes']
   for (reply of [
     (_, res) => sendShortReply(res, 201),
@@ -854,4 +858,34 @@ test('an unconfirmed post creation explains how to check the board without resub
   assert.match(stderr, /Do not submit it again/)
   assert.match(stderr, /quackback posts list/)
   assert.equal(calls.filter((c) => c.method === 'POST').length, 5)
+})
+
+test('an unconfirmed post update points to a read without repeating the change', async (t) => {
+  const { cli } = await sandbox(t)
+  let reply
+  const { env, calls } = await mockPostWrite(t, (send, res) => reply(send, res))
+  const args = ['posts', 'update', first.id, '--data', '{"title":"Private update"}', '--yes']
+  for (reply of [
+    (_, res) => res.destroy(),
+    (_, res) => sendShortReply(res),
+    (send) => send({ data: null }),
+    (send) => send({}, 408),
+    (send) => send({}, 503),
+  ]) {
+    const before = calls.length
+    const { error } = await cli(args, { env, code: 12 })
+    assert.equal(error.code, 'outcome_unknown')
+    assert.equal(error.retryable, false)
+    assert.match(error.message, /Do not repeat/)
+    assert.ok(error.hint.includes('quackback posts get "$POST_ID"'))
+    assert.match(error.hint, /same workspace.*compare.*administrator.*Do not retry/)
+    assert.doesNotMatch(JSON.stringify(error), /Private update|post_01|qb_TEST|--yes|posts list/)
+    assert.deepEqual(
+      calls.slice(before).map((v) => v.method),
+      ['GET', 'PATCH']
+    )
+  }
+  const { stderr } = await cli([...args, '--human'], { env, code: 12 })
+  assert.match(stderr, /quackback posts get.*Do not retry/)
+  assert.equal(calls.filter((c) => c.method === 'PATCH').length, 6)
 })

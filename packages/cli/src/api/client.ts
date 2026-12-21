@@ -65,8 +65,12 @@ const previewUnknown = (details: Problem['details'] = {}) =>
       hint: 'Review the inputs and start a new plan when the workspace is available.',
     }
   )
+const checkPostUpdate =
+  'Check the workspace URL and post ID. Set POST_ID to that ID. Run quackback posts get "$POST_ID" in the same workspace and compare the saved post with your change. If unsure, ask a workspace administrator to check. Do not retry until you confirm the update failed.'
+
 export function uncertain(path?: string, method?: Request['method']) {
   const creatingPost = path === '/posts' && method === 'POST'
+  const updatingPost = method === 'PATCH' && /^\/posts\/[^/]+$/.test(path ?? '')
   return new Problem(
     'outcome_unknown',
     creatingPost
@@ -77,7 +81,9 @@ export function uncertain(path?: string, method?: Request['method']) {
       retryable: false,
       hint: creatingPost
         ? 'Check the board in the same workspace. Run quackback posts list with the same profile or environment settings. An empty list does not prove the save failed. If you cannot find the post, ask a workspace administrator to check. Submit again only if you confirm the post was not saved.'
-        : 'Check the result in the selected workspace. Retry only if you or an administrator can confirm the change was not saved.',
+        : updatingPost
+          ? checkPostUpdate
+          : 'Check the result in the selected workspace. Retry only if you or an administrator can confirm the change was not saved.',
     }
   )
 }
@@ -419,8 +425,7 @@ function serverError(
   } else if (status === 404 && policy && 'command' in policy && policy.command === 'posts update') {
     code = 'not_found'
     message = 'The workspace returned HTTP 404. The CLI could not confirm the post update.'
-    hint =
-      'Check the workspace URL and post ID. Set POST_ID to that ID. Run quackback posts get "$POST_ID" in the same workspace and compare the saved post with your change. If unsure, ask a workspace administrator to check. Do not retry until you confirm the update failed.'
+    hint = checkPostUpdate
   } else if (status === 404) {
     code = 'not_found'
     message = 'The resource is unavailable, hidden or unsupported on this instance.'
