@@ -20,6 +20,7 @@ import {
 import { pollFor, supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
+import { minutesFromNow, runSweep } from '../../support/sweeps'
 import { createTeam } from '../../support/teammates'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
@@ -324,6 +325,46 @@ for (const [title, pause, reply] of [
       }
       expect(await runsFor(chat, id)).toMatchObject([
         { id: run.id, state: refused ? 'interrupted' : 'done' },
+      ])
+    })
+  })
+}
+
+// A worker has died after its first timer commit. Use the exact claim
+// shapes seen on either side of the introduction of restart checkpoints.
+for (const hasCheckpoint of [false, true]) {
+  test(`upgrade holds an unverified timer claim (checkpoint: ${hasCheckpoint})`, async ({
+    marker,
+    page,
+    request,
+  }) => {
+    await withWorkflows([delayed(marker, close)], async ([id]) => {
+      const chat = await widgetStartConversation(page, marker)
+      const run = await parked(chat, id)
+      const [job] = await waitJobsOf(run.id)
+      // Once an older worker crashed, its authorised and refused claims
+      // looked the same. Capture a real committed plan before any action.
+      const { jobId, firstCommit } = await crashAtClaim(run.id, id, job.dedupe_key, 'after')
+      expect(firstCommit).toMatchObject({ state: 'running', recoverable: true })
+      const sql = supportDb()
+      if (!hasCheckpoint) {
+        await sql`UPDATE workflow_runs SET cursor=cursor - 'checkpoint' WHERE id=${run.id}`
+      }
+      await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute' WHERE job_id=${jobId}`
+      setWorkflowStatus(id, 'live')
+      await app.start(request)
+      // A different chat must still be able to run the same timer.
+      const other = await widgetStartConversation(page, marker + ' next')
+      const control = await parked(other, id)
+      expect(await fireWaitJobsNow(control.id)).toBe(1)
+      await delivered(control.id)
+      expect((await conversationRow(other)).status).toBe('closed')
+      if (!hasCheckpoint) await delivered(run.id)
+      await runSweep(request, 'workflow-sweep', { asOf: minutesFromNow(90) })
+      expect((await conversationRow(chat)).status).toBe('open')
+      expect(await transcript(chat)).toEqual([marker])
+      expect(await runsFor(chat, id)).toMatchObject([
+        { id: run.id, state: hasCheckpoint ? 'running' : 'interrupted' },
       ])
     })
   })
