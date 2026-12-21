@@ -7,7 +7,8 @@ import userEvent from '@testing-library/user-event'
 import { loadAreaMessages, loadPortalMessages } from '@/lib/shared/i18n'
 import type { ApiKey } from '@/lib/shared/types'
 
-const { createMine } = vi.hoisted(() => ({ createMine: vi.fn() }))
+const { createMine, approve } = vi.hoisted(() => ({ createMine: vi.fn(), approve: vi.fn() }))
+vi.mock('@/lib/server/functions/cli-login', () => ({ approveCliLoginFn: approve }))
 
 vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({ invalidate: vi.fn() }),
@@ -258,6 +259,27 @@ describe('CreatePersonalKeyDialog', () => {
     expect(screen.getByText('Feedback DE')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Feedback DE: Lesen' })).toBeInTheDocument()
   })
+
+  it.each([
+    ['POLICY_OFF', 'Your admin has turned off new personal keys.'],
+    ['INVALID', 'Check the name and access, then try again.'],
+    ['RATE_LIMITED', 'Too many attempts. Try again in a minute.'],
+    ['INVALID_CODE', 'That code is not valid. Check it and try again.'],
+  ])(
+    'explains a CLI approval refusal for %s and keeps the dialog editable',
+    async (code, message) => {
+      approve.mockResolvedValueOnce({ ok: false, code })
+      const created = vi.fn()
+      wrap(<CreatePersonalKeyDialog cli open onOpenChange={vi.fn()} onKeyCreated={created} />)
+      const input = screen.getByLabelText('Code shown on your device')
+      fireEvent.change(input, { target: { value: 'ABCDE-FGHJK' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Feedback: Read' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(message)
+      expect(input).toBeEnabled()
+      expect(created).not.toHaveBeenCalled()
+    }
+  )
 
   it('shows a refusal in catalogue words, not the server text', async () => {
     createMine.mockResolvedValue({

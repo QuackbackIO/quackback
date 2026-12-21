@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterAll, afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { createId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
@@ -8,6 +9,22 @@ import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
 
 import { approveCliLogin, cliEndpoint } from '../cli-login'
 import { personalKeysAllowed } from '../personal-key-issue'
+
+const { warn } = vi.hoisted(() => ({ warn: vi.fn() }))
+vi.mock('@/lib/server/logger', async (original) => {
+  const actual = await original<typeof import('@/lib/server/logger')>()
+  return {
+    ...actual,
+    logger: new Proxy(actual.logger, {
+      get(target, key) {
+        if (key === 'child')
+          return (fields: Record<string, unknown>) =>
+            fields.component === 'cli-login' ? { warn } : target.child(fields)
+        return Reflect.get(target, key)
+      },
+    }),
+  }
+})
 
 const { currentSession, pausedSeat, rate, workspace } = vi.hoisted(() => ({
   currentSession: vi.fn(),
@@ -141,8 +158,8 @@ async function loginRequest() {
 }
 async function approvedRequest() {
   const login = await loginRequest()
-  expect(await login.approve()).toBe(true)
-  expect(await login.approve()).toBe(false)
+  expect(await login.approve()).toEqual({ ok: true })
+  expect(await login.approve()).toEqual({ ok: false, code: 'INVALID_CODE' })
   expect(await testDb.select({ id: apiKeys.id }).from(apiKeys)).toHaveLength(0)
   return login
 }
@@ -151,6 +168,15 @@ async function expectNoKey() {
 }
 
 describe.skipIf(!fixture.available)('CLI workspace login, transaction-scoped', () => {
+  it('records only the error class on an unexpected service failure', async () => {
+    warn.mockClear()
+    rate.mockRejectedValueOnce(new TypeError('synthetic internal detail'))
+    const response = await invoke({ action: 'begin' })
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({ error: 'login_unavailable' })
+    expect(warn.mock.calls).toEqual([[{ error_class: 'TypeError' }, 'CLI login unavailable']])
+  })
+
   it('issues one scoped personal key at collection and consumes the approved request', async () => {
     const { member, collect } = await approvedRequest()
     const issued = await collect()
@@ -191,10 +217,13 @@ describe.skipIf(!fixture.available)('CLI workspace login, transaction-scoped', (
     expect((await collect(anotherOrigin)).status).toBe(410)
     workspace.mockReturnValueOnce(otherId)
     expect((await collect()).status).toBe(410)
-    expect(await approve(auth, anotherOrigin)).toBe(false)
-    expect(await approve({ ...auth, settings: { ...auth.settings, id: otherId } })).toBe(false)
+    expect(await approve(auth, anotherOrigin)).toEqual({ ok: false, code: 'INVALID_CODE' })
+    expect(await approve({ ...auth, settings: { ...auth.settings, id: otherId } })).toEqual({
+      ok: false,
+      code: 'INVALID_CODE',
+    })
     expect((await collect()).status).toBe(202)
-    expect(await approve()).toBe(true)
+    expect(await approve()).toEqual({ ok: true })
     await expectNoKey()
     expect((await collect()).status).toBe(200)
   })
@@ -214,30 +243,30 @@ describe.skipIf(!fixture.available)('CLI workspace login, transaction-scoped', (
       .update(verification)
       .set({ expiresAt: new Date(Date.now() - 1000) })
       .where(eq(verification.id, pending!.id))
-    expect(await approve()).toBe(false)
+    expect(await approve()).toEqual({ ok: false, code: 'INVALID_CODE' })
     expect((await collect()).status).toBe(410)
     await expectNoKey()
   })
   it('requires a dashboard request and the same signed-in dashboard user', async () => {
     const { approve, auth, sid, person } = await loginRequest()
-    expect(await approve({ ...auth, scope: 'portal' })).toBe(false)
+    expect(await approve({ ...auth, scope: 'portal' })).toEqual({ ok: false, code: 'INVALID_CODE' })
     currentSession.mockResolvedValueOnce({ session: { id: sid, scope: 'widget' }, user: person })
-    expect(await approve()).toBe(false)
+    expect(await approve()).toEqual({ ok: false, code: 'INVALID_CODE' })
     currentSession.mockResolvedValueOnce({
       session: { id: sid, scope: 'dashboard' },
       user: { ...person, id: createId('user') },
     })
-    expect(await approve()).toBe(false)
-    expect(await approve()).toBe(true)
+    expect(await approve()).toEqual({ ok: false, code: 'INVALID_CODE' })
+    expect(await approve()).toEqual({ ok: true })
     await expectNoKey()
   })
   it('applies the approval rate limit and leaves a valid request pending', async () => {
     const { approve, collect } = await loginRequest()
     rate.mockResolvedValueOnce({ count: 13 })
-    expect(await approve()).toBe(false)
+    expect(await approve()).toEqual({ ok: false, code: 'RATE_LIMITED' })
     expect((await collect()).status).toBe(202)
     rate.mockResolvedValueOnce({ count: 12 })
-    expect(await approve()).toBe(true)
+    expect(await approve()).toEqual({ ok: true })
     await expectNoKey()
   })
   it('checks live policy before the browser reports approval', async () => {
@@ -246,7 +275,7 @@ describe.skipIf(!fixture.available)('CLI workspace login, transaction-scoped', (
       .update(settings)
       .set({ developerConfig: JSON.stringify({ personalApiKeysEnabled: false }) })
       .where(eq(settings.id, id))
-    expect(await approve()).toBe(false)
+    expect(await approve()).toEqual({ ok: false, code: 'POLICY_OFF' })
     expect((await collect()).status).toBe(202)
     await expectNoKey()
   })
@@ -254,11 +283,12 @@ describe.skipIf(!fixture.available)('CLI workspace login, transaction-scoped', (
     'requires matching teammate permissions before approving %s',
     async (scope) => {
       const { auth, approve, collect } = await loginRequest()
-      await expect(approve({ ...auth, permissions: [] }, url, [scope])).rejects.toMatchObject({
-        code: 'FORBIDDEN',
+      expect(await approve({ ...auth, permissions: [] }, url, [scope])).toEqual({
+        ok: false,
+        code: 'INVALID',
       })
       expect((await collect()).status).toBe(202)
-      expect(await approve(auth, url, [scope])).toBe(true)
+      expect(await approve(auth, url, [scope])).toEqual({ ok: true })
       await expectNoKey()
     }
   )
