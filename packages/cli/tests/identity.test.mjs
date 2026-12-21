@@ -230,7 +230,7 @@ test('request guidance matches the failed operation without repeating a write', 
     write: false,
   })
   const entry = await file('client.mjs', bundle.outputFiles[0].contents)
-  const { Client } = await import(pathToFileURL(entry))
+  const { Client, uncertain } = await import(pathToFileURL(entry))
   const { origin, calls } = await mock(t, ({ url }, send) => {
     if (url.pathname.endsWith('/me'))
       return send({ error: { message: "This API key is missing the 'read:feedback' scope" } }, 403)
@@ -281,6 +281,24 @@ test('request guidance matches the failed operation without repeating a write', 
     )
   )
   assert.equal(calls.length, 7)
+
+  // Only a direct post update can be checked by reading the post back.
+  const post = '/posts/post_' + suffix
+  for (const [method, path] of [
+    ['DELETE', post],
+    ['POST', post + '/comments'],
+    ['POST', post + '/vote'],
+    ['PATCH', post + '/comments/comment_' + suffix], // Synthetic nested path
+    ['PATCH', '/boards/board_' + suffix],
+  ]) {
+    const error = uncertain(path, method)
+    assert.equal(error.code, 'outcome_unknown')
+    assert.equal(error.exit, 12)
+    assert.equal(error.details.retryable, false)
+    assert.match(error.details.hint, /selected workspace.*confirm/)
+    assert.doesNotMatch(error.details.hint, /quackback posts (?:get|list)/)
+    assert.ok(!error.details.hint.includes(suffix))
+  }
 })
 
 test('named profiles switch and log out locally without storing API keys or retargeting', async (t) => {
