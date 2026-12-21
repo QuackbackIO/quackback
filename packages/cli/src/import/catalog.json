@@ -595,8 +595,8 @@
     "group": "Product work and community",
     "name": "Dovetail, EnjoyHQ and customer research archives",
     "input": "Template",
-    "request": "Selected observations with references and approved redactions",
-    "check": "Keep internal evidence private. Do not publish full interview notes or treat every quote as an independent request.",
+    "request": "Original research files under their existing access and retention rules",
+    "check": "Keep the original archive unchanged. Copy only approved observations into a separate CSV. Apply required redactions. Leave out private evidence and full interview notes. Do not count each quote as a separate request.",
     "references": []
   },
   {

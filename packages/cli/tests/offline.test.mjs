@@ -195,6 +195,7 @@ test('detected columns still need a mapping file and repeat checks need unused o
   const first = await cli([...args, '--report', 'report.json'])
   assert.equal(first.meta.planning.status, 'needs_mapping')
   assert.match(first.meta.planning.message, /detected column mappings but did not save them/)
+  assert.match(first.meta.planning.message, /quackback boards list for targetBoardId/)
   assert.match(
     first.meta.planning.message,
     /needs a mapping file.*--write-map mapping.json.*must not already exist/

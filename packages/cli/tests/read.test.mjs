@@ -668,7 +668,10 @@ test('only known grant names are included in scope guidance', async (t) => {
     )
   )
   const valid = await cli([...list, '--search', 'feedback'], { env, code: 1 })
-  assert.match(valid.error.hint, /Set QUACKBACK_API_KEY.*same workspace.*read:feedback/)
+  assert.match(
+    valid.error.hint,
+    /environment credentials.*Set QUACKBACK_API_KEY.*same workspace.*read:feedback/
+  )
   assert.doesNotMatch(valid.error.hint, /--profile|qb_TEST/)
   const unknown = await cli([...list, '--search', 'private_field'], { env, code: 1 })
   assert.doesNotMatch(JSON.stringify(unknown), /private_field/)

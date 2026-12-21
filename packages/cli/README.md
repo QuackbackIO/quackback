@@ -317,7 +317,7 @@ For article imports, grant `write:settings` and `write:article` to the key. The 
 
 For an **authorized public site**, the server inspects a simple HTTPS root and path. Use a narrow documentation path and verify the inventory against your expected page list.
 
-Run `quackback guide import website` for a complete example. The guide works offline. In JSON, `data.websitePlan.mapping` shows the contents of `articles.json`. Replace the example IDs and source name before you run the plan.
+Run `quackback guide import website` for a complete example. The guide works offline. In JSON, `data.websitePlan.mapping` shows the contents of `articles.json`. Replace `docs:replace-me`, `<category-id>` and `<member-id>` before you run the plan. Keep the same source name for later imports from the same site. The CLI checks the placeholders before it contacts the workspace.
 
 ```sh
 quackback import plan https://docs.example.org/guide/ --from docusaurus \
@@ -462,7 +462,7 @@ For scripts, check `error.code` first. An `invalid_usage` error can include two 
 
 If `--from` names a format that the CLI cannot read directly, `error.helpArgs` opens the matching import guide. For an unknown format, it lists the local formats. You can also run `quackback import sources --search inspect`.
 
-If `import inspect` reports `validation_failed` or `incomplete_scan`, check `error.issueCode` and `data.issues[0]`. The first issue explains why the command stopped, even if earlier warnings filled the report. A CSV row counts one record. The header is row 1. Check `data.issueCounts` for the totals. Fix the source and repeat the check with the same path. Use new filenames for any outputs. This check stays local.
+If `import inspect` reports `validation_failed` or `incomplete_scan`, check `error.issueCode` and `data.issues[0]`. The first issue explains why the command stopped, even if earlier warnings filled the report. A CSV row counts one record, even if a quoted field spans several lines. The header is row 1. Empty rows do not count. Check `data.issueCounts` for the totals. Fix the source and repeat the check with the same path. Use new filenames for any outputs. This check stays local.
 
 ### Handle workspace errors
 

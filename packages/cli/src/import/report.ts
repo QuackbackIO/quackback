@@ -227,7 +227,7 @@ export class Scan {
         : ''
     const rowNote =
       first?.row && /\.[ct]sv$/i.test(first.file ?? '')
-        ? ' Count the header as row 1. Skip empty rows.'
+        ? ' Row numbers start at 1 for the header and skip empty rows.'
         : ''
     return {
       data: this.data(),

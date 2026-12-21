@@ -86,6 +86,11 @@ test('all import guides distinguish a transfer from an archive or an inventory',
     assert.equal(meta.offline, true)
     assert.equal(data.id, entry.id)
     if (entry.id !== 'mintlify') assert.doesNotMatch(human, /mintlify\.com/i, entry.id)
+    if (entry.id === 'research')
+      assert.match(
+        data.check,
+        /original archive unchanged.*approved observations.*separate CSV.*redactions/
+      )
     if (data.support !== 'guide') continue
     assert.equal(data.transfer, null)
     assert.equal(meta.next, null)

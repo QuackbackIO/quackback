@@ -375,7 +375,7 @@ function serverError(
     message = 'The workspace rejected the API key.'
     if (source === 'environment') {
       hint =
-        'Check that QUACKBACK_API_KEY belongs to the workspace at QUACKBACK_URL. Update the incorrect value.'
+        'Check both QUACKBACK_API_KEY and QUACKBACK_URL. Use a key issued for the workspace at that URL.'
       if (path !== '/me') hint += ' Then run quackback auth status to verify the connection.'
     } else if (source === 'profile') {
       hint =
@@ -393,7 +393,7 @@ function serverError(
     if (missingScope) {
       message = `This API key needs the ${missingScope} scope.`
       if (source === 'environment')
-        hint = `Set QUACKBACK_API_KEY to a key for the same workspace with ${missingScope}.`
+        hint = `This command uses environment credentials. Set QUACKBACK_API_KEY to a key for the same workspace with ${missingScope}.`
       else if (source === 'profile')
         hint = `Use --profile <name> to select a key for the same workspace with ${missingScope}.`
       else hint = `Supply a key for the same workspace with ${missingScope}.`

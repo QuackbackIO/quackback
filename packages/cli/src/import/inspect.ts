@@ -183,17 +183,16 @@ function planning(
   const feedback = feedbackNext(scan, opts, map)
   if (feedback && map)
     return { status: 'needs_review', code: 'unsupported_selection', message: feedback }
-  if (!map)
+  if (!map) {
+    const destination =
+      scan.unit === 'articles'
+        ? 'Set a permanent source name. Use quackback categories list for targetCategoryId and quackback members list for authorId.'
+        : 'Set a permanent source name. Use quackback boards list for targetBoardId and check the board visibility.'
     return {
       status: 'needs_mapping',
-      message:
-        feedback ??
-        (opts.writeMap
-          ? scan.unit === 'articles'
-            ? 'Set a permanent source name. Use quackback categories list for targetCategoryId and quackback members list for authorId.'
-            : 'Set a permanent source name. Use quackback boards list for targetBoardId and check the board visibility.'
-          : writeMapHint(scan) + ' Review the fields and destination before planning.'),
+      message: feedback ?? (opts.writeMap ? destination : writeMapHint(scan) + ' ' + destination),
     }
+  }
   try {
     selection(scan, map, opts)
   } catch (e) {

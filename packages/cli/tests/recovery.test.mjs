@@ -144,7 +144,7 @@ test('a blocked row gives the same first fix in JSON and on stderr', async (t) =
   assert.equal(error.retryable, false)
   assert.equal(error.issueCode, 'missing_title')
   assert.match(error.hint, /row 2/i)
-  assert.match(error.hint, /Count the header as row 1\. Skip empty rows/)
+  assert.match(error.hint, /Row numbers start at 1 for the header and skip empty rows/)
   assert.match(error.hint, /title/i)
   assert.equal(data.readiness.blocked, 1)
   assert.equal(meta.uploaded, false)
@@ -159,11 +159,11 @@ test('CSV row numbers count the header, skip blank records and keep multiline fi
     'source_id,title,content,author_name\n\na,Title,"one\ntwo",Avery\nb,,Text,Sky\n'
   )
   const { error } = await cli(['import', 'inspect', 'posts.csv'], { code: 1 })
-  assert.match(error.hint, /Check row 3.*header as row 1.*Skip empty rows/)
+  assert.match(error.hint, /Check row 3.*header and skip empty rows/)
   await file('posts.jsonl', '{"source_id":"b","title":"","content":"Text","author_name":"Sky"}\n')
   const json = await cli(['import', 'inspect', 'posts.jsonl'], { code: 1 })
   assert.match(json.error.hint, /Check row 1/)
-  assert.doesNotMatch(json.error.hint, /header|Skip empty rows/)
+  assert.doesNotMatch(json.error.hint, /header|skip empty rows/)
 })
 
 test('warnings cannot hide the reason the import failed', async (t) => {
@@ -253,6 +253,7 @@ test('pasted URLs and --from website lead to the same offline guide', async (t) 
     assert.equal(meta.offline, true)
     assert.match(data.websitePlan.setup, /quackback categories list.*quackback members list/)
     assert.ok(data.websitePlan.setup.includes('Replace ' + data.websitePlan.mapping.source))
+    assert.match(data.websitePlan.setup, /with docs: followed by a unique, permanent name/)
     assert.match(
       data.websitePlan.setup,
       /Keep the field names.*targetCategoryId value.*authorId value/
@@ -267,6 +268,43 @@ test('pasted URLs and --from website lead to the same offline guide', async (t) 
   const help = ['import', 'apply', '--help']
   assert.match((await cli(help, { env })).stdout, /quackback import apply/)
   assert.match((await cli([...help, '--json'], { env })).data.help, /quackback import apply/)
+  assert.equal(calls.length, 0)
+})
+
+test('website guide placeholders stop planning before the CLI contacts the workspace', async (t) => {
+  const { cli, file } = await sandbox(t)
+  const { env, calls } = await mock(t, (_, send) => send({}, 403))
+  const { data } = await cli(['guide', 'import', 'website'], { env })
+  const map = data.websitePlan.mapping
+  assert.equal(map.source, 'docs:replace-me')
+  assert.equal(map.targetCategoryId, '<category-id>')
+  assert.equal(map.authorId, '<member-id>')
+  const args = [
+    'import',
+    'plan',
+    'https://docs.example.org/',
+    '--from',
+    'website',
+    '--map',
+    'articles.json',
+    '--report',
+    'urls.json',
+    '--out',
+    'plan.json',
+  ]
+  for (const [values, expected] of [
+    [{}, /Replace the source value.*permanent name/],
+    [{ source: 'docs:one' }, /quackback categories list.*targetCategoryId/],
+    [
+      { targetCategoryId: 'kb_category_01h455vb4pex5vsknk084sn02q' },
+      /quackback members list.*authorId/,
+    ],
+  ]) {
+    Object.assign(map, values)
+    await file('articles.json', JSON.stringify(map))
+    const { error } = await cli(args, { env, code: 2 })
+    assert.match(error.message, expected)
+  }
   assert.equal(calls.length, 0)
 })
 

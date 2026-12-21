@@ -120,13 +120,13 @@ function websiteExample(adapter: string) {
       'Use an authorized public HTTPS site. The workspace server checks up to 25 static paths. No articles are published.',
     mapping: {
       version: 1,
-      source: 'docs:product',
+      source: 'docs:replace-me',
       columns: {},
-      targetCategoryId: 'kb_category_01h455vb4pex5vsknk084sn02q',
-      authorId: 'principal_01h455vb4pex5vsknk084sn02q',
+      targetCategoryId: '<category-id>',
+      authorId: '<member-id>',
     },
     setup:
-      'Save the mapping as articles.json. Keep the field names. Replace docs:product with a unique, permanent source name. Set the targetCategoryId value to an ID from quackback categories list. Set the authorId value to a human teammate ID from quackback members list.',
+      'Save the mapping as articles.json. Keep the field names. Replace docs:replace-me with docs: followed by a unique, permanent name for this site. Set the targetCategoryId value to an ID from quackback categories list. Set the authorId value to a human teammate ID from quackback members list.',
     example:
       'quackback import plan https://docs.example.org/ --from ' +
       adapter +
