@@ -29,7 +29,7 @@ import {
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { conversationFilter } from '../conversations'
 import { canViewTicket, ticketFilter } from '../tickets'
-import { rowInScope } from '../row-scope'
+import { apiAllowsResource, rowInScope } from '../row-scope'
 import { currentOwnerSql } from '../current-owner'
 import { teamIdsForPrincipal } from '@/lib/server/domains/teams'
 import { ANONYMOUS_ACTOR, type Actor } from '../types'
@@ -229,6 +229,30 @@ async function actorsFor(world: World): Promise<Array<[string, Actor]>> {
     ['anonymous', ANONYMOUS_ACTOR],
   ]
 }
+
+it.each(['ticket', 'conversation'] as const)(
+  'an API actor needs the %s view grant as well as chat scope',
+  (resource) => {
+    const actor = buildActor({
+      principalId: createId('principal'),
+      principalType: 'service',
+      apiKeyScopes: ['read:chat'],
+      permissions: new Set(
+        resource === 'ticket' ? [PERMISSIONS.TICKET_VIEW_ALL] : [PERMISSIONS.CONVERSATION_VIEW_ALL]
+      ),
+    })
+    expect(apiAllowsResource(actor, resource)).toBe(false)
+    const permission =
+      resource === 'ticket' ? PERMISSIONS.TICKET_VIEW : PERMISSIONS.CONVERSATION_VIEW
+    expect(apiAllowsResource({ ...actor, permissions: new Set([permission]) }, resource)).toBe(true)
+    expect(
+      apiAllowsResource(
+        { ...actor, permissions: new Set([permission]), apiKeyScopes: ['read:feedback'] },
+        resource
+      )
+    ).toBe(false)
+  }
+)
 
 describe.skipIf(!fixture.available)('rowInScope agrees with the SQL filters (real DB)', () => {
   beforeEach(fixture.begin)

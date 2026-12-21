@@ -8,7 +8,7 @@
  */
 import { eq, isNull, sql, type SQL } from 'drizzle-orm'
 import { tickets, teamMembers } from '@/lib/server/db'
-import type { TeamId } from '@quackback/ids'
+import type { TeamId, TicketId } from '@quackback/ids'
 import { can } from './authorize'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { apiAllowsResource, rowInScope } from './row-scope'
@@ -54,15 +54,29 @@ export function teamsForActor(principalId: string): SQL {
  * Every branch excludes `deleted_at IS NOT NULL`.
  */
 export function ticketFilter(actor: Actor): SQL {
+  return sql`(${isNull(tickets.deletedAt)} AND ${ticketAssignmentFilter(actor)})`
+}
+
+/**
+ * A dashboard page may keep the sort position of its soft-deleted last
+ * row. Read only the position of this ID, and only within the viewer's
+ * current assignment scope. API and strict cursors require a live ticket.
+ */
+export function ticketCursorFilter(actor: Actor, id: TicketId, strict = false): SQL {
+  const keepPosition = !strict && actor.principalType === 'user' && actor.apiKeyScopes === undefined
+  const visible = keepPosition ? ticketAssignmentFilter(actor) : ticketFilter(actor)
+  return sql`(${eq(tickets.id, id)} AND ${visible})`
+}
+
+function ticketAssignmentFilter(actor: Actor): SQL {
   if (!apiAllowsResource(actor, 'ticket')) return sql`false`
-  const notDeleted = isNull(tickets.deletedAt)
 
   // (1) Unscoped service principals first — workspace-wide, membership-independent.
   // A personal API key carries its creator and falls through to their scope.
-  if (isUnscopedService(actor)) return sql`${notDeleted}`
+  if (isUnscopedService(actor)) return sql`true`
 
   // (2) Workspace-wide viewers.
-  if (can(actor, PERMISSIONS.TICKET_VIEW_ALL)) return sql`${notDeleted}`
+  if (can(actor, PERMISSIONS.TICKET_VIEW_ALL)) return sql`true`
 
   // (3)/(4) Below here a scoped viewer needs both ticket.view and an identity;
   // without either they see nothing (anonymous/end-user principals never reach
@@ -75,7 +89,7 @@ export function ticketFilter(actor: Actor): SQL {
   // false, leaving assigned-to-me only — no separate no-membership branch.
   const assignedToMyTeam = sql`${tickets.assigneeTeamId} IN (${teamsForActor(principalId)})`
 
-  return sql`(${notDeleted} AND (${assignedToMe} OR ${assignedToMyTeam}))`
+  return sql`(${assignedToMe} OR ${assignedToMyTeam})`
 }
 
 /** The ticket fields `canViewTicket` reads. */
