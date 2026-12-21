@@ -443,6 +443,39 @@ docker run --rm \
 
 ## Upgrading
 
+### Review older workflow timer claims
+
+If your last worker included [timer recovery](https://github.com/QuackbackIO/quackback/pull/2015)
+but not [atomic Pause](https://github.com/QuackbackIO/quackback/pull/2107),
+a crash during Pause could leave a plan that looks authorised. Workers from
+before timer recovery have no plan to replay. Workers with the Pause fix
+already record the decision. Neither needs this hold procedure.
+
+1. Drain requests, stop **all** old web and worker processes and take a
+   database backup. Record the UTC cutover time before migrations and
+   before starting any new worker. From a separate checkout of the new
+   source with dependencies installed, point
+   `DATABASE_URL` at one workspace. Repeat for each workspace.
+2. Unheld timers can retry immediately on restart. Run
+   `bun --no-env-file apps/web/scripts/review-workflow-timers.ts list`.
+   This reads the outstanding claims. Check the conversation and the
+   workflow against your incident record. If a claim overlaps a possible
+   Pause and you cannot establish permission, wait for the old lease to
+   expire and run the script with `hold <claim-token> <cutover-UTC>`. Use
+   an ISO timestamp ending in `Z`. A timestamp alone cannot identify a
+   worker version. Never move the cutoff forward on a later deploy.
+3. Run `list` again and record the held job IDs. Continue with the upgrade below.
+   A held job keeps its run active, so it can block a new customer-facing
+   workflow in that chat. Resolve holds promptly.
+4. With writers stopped, run `list` and check each held conversation again.
+   Use `stop <job-ID>` if the timer was refused, the chat changed or the
+   evidence is inconclusive. Stop the held job even if a reply has
+   already interrupted its run. The job fails without sending and the stale
+   run sweep settles any abandoned claim. Only use `release <job-ID>` if
+   you verified the original permission and the action is still wanted.
+   It makes that saved plan eligible to run again. Restart workers and
+   check the conversation and run history.
+
 ### Docker Compose
 
 For the first upgrade from upstream MinIO to Silo, complete the [storage migration steps](#migrating-the-bundled-minio-to-silo) before pulling new source or restarting the stack.
