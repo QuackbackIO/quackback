@@ -7,7 +7,7 @@
  * 1. Dev server running: `bun run dev`
  * 2. Valid API key in database
  *
- * Run with: API_KEY=qb_xxx bun run test apps/web/src/lib/server/domains/api/__tests__/api-integration-advanced.test.ts
+ * Run with: (cd apps/web && API_KEY=qb_xxx bun x vitest run src/lib/server/domains/api/__tests__/api-integration-advanced.test.ts)
  *
  * To skip these tests (CI without server): SKIP_INTEGRATION=true bun run test
  */
