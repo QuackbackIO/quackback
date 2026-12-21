@@ -31,6 +31,10 @@ vi.mock('../conversation.query', () => ({
   resolveAuthor: vi.fn(),
 }))
 
+vi.mock('../../workflows/workflow-silence', () => ({
+  publicReplyCount: vi.fn(async () => 3),
+}))
+
 vi.mock('../conversation.webhooks', () => ({
   emitConversationCreated: vi.fn(),
   emitMessageCreated: vi.fn(),
@@ -73,7 +77,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
     ...(await importOriginal<typeof import('@/lib/server/db')>()),
     db: {
       transaction<T>(run: (tx: unknown) => Promise<T>) {
-        return run(this)
+        return run({ ...this })
       },
       select: () => chain(),
       update: () => chain(),
@@ -85,7 +89,10 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
   }
 })
 
+import { db } from '@/lib/server/db'
+import { publicReplyCount } from '../../workflows/workflow-silence'
 import { setConversationStatus } from '../conversation.service'
+import { emitConversationStatusChanged } from '../conversation.webhooks'
 
 const convId = 'conversation_1' as ConversationId
 
@@ -112,13 +119,41 @@ beforeEach(() => {
 describe('setConversationStatus: teammate-close classification hook', () => {
   it('classifies (trigger teammate_close) when a real teammate closes the conversation', async () => {
     await setConversationStatus(convId, 'closed', teammateActor)
+    expect(publicReplyCount).not.toHaveBeenCalled()
     expect(classifyConversationAttributes).toHaveBeenCalledWith(convId, {
       trigger: 'teammate_close',
     })
   })
 
-  it('never fires for a service actor (Quinn/workflow) closing through the same function', async () => {
-    await setConversationStatus(convId, 'closed', serviceActor)
+  it('keeps an automated close out of teammate classification', async () => {
+    const origin = { workflowRunId: 'run_1' }
+    await setConversationStatus(convId, 'closed', serviceActor, origin)
+    expect(publicReplyCount).toHaveBeenCalledOnce()
+    const tx = vi.mocked(publicReplyCount).mock.calls[0]![0]
+    expect(tx).not.toBe(db)
+    expect(publicReplyCount).toHaveBeenCalledWith(tx, convId)
+    expect(vi.mocked(emitConversationStatusChanged).mock.calls[0]?.[4]).toBe(tx)
+    expect(emitConversationStatusChanged).toHaveBeenCalledWith(
+      serviceActor,
+      expect.objectContaining({ status: 'closed' }),
+      'open',
+      { ...origin, closeReplies: 3 },
+      tx
+    )
+    expect(classifyConversationAttributes).not.toHaveBeenCalled()
+  })
+
+  it('keeps the confirmed assistant outcome separate from an automated close', async () => {
+    const origin = { assistantResolution: true as const }
+    await setConversationStatus(convId, 'closed', serviceActor, origin)
+    expect(publicReplyCount).not.toHaveBeenCalled()
+    expect(emitConversationStatusChanged).toHaveBeenCalledWith(
+      serviceActor,
+      expect.objectContaining({ status: 'closed' }),
+      'open',
+      origin,
+      expect.anything()
+    )
     expect(classifyConversationAttributes).not.toHaveBeenCalled()
   })
 
