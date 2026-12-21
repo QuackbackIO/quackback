@@ -8,12 +8,19 @@ import {
   principal,
   user,
   eq,
+  settings,
   ticketStatuses,
   tickets,
   ticketConversations,
 } from '@/lib/server/db'
+import { seedPerson, seedTicket } from '@/lib/server/__tests__/scope-seed'
 import { requestAs } from './route-fixture'
 import { personalContext } from './personal-context'
+import { Route as availability } from '@/routes/api/v1/inbox/availability'
+import { Route as saved } from '@/routes/api/v1/messages/saved'
+import { Route as threadMessages } from '@/routes/api/v1/conversations/$conversationId.messages'
+import { Route as exportThread } from '@/routes/api/v1/conversations/$conversationId.transcript'
+import { Route as exportTicket } from '@/routes/api/v1/tickets/$ticketId.transcript'
 import { Route as messages } from '@/routes/api/v1/messages/$messageId'
 import { Route as flag } from '@/routes/api/v1/messages/$messageId.saved'
 import { Route as react } from '@/routes/api/v1/messages/$messageId.reaction'
@@ -34,6 +41,11 @@ const member = personalContext(
   P.CONVERSATION_NOTE,
   P.CONVERSATION_REPLY
 )
+const workspace: typeof member = {
+  ...member,
+  scopePrincipalId: undefined,
+  apiKey: { ...member.apiKey, kind: 'workspace', scopes: ['write:chat'] },
+}
 const conversationId = createId('conversation')
 const messageId = createId('conversation_message')
 const entry = { params: { messageId }, path: 'messages/' + messageId }
@@ -206,5 +218,119 @@ describe.skipIf(!fixture.available)('message API and personal actions in a works
       expect((await requestAs(react, denied, reaction)).status).toBe(403)
     }
     expect((await requestAs(react, member, { ...reaction, body: { emoji: 'x' } })).status).toBe(400)
+  })
+  it('keeps saved replies and availability with the teammate who issued the key', async () => {
+    const status = { path: 'inbox/availability' }
+    const away = { ...status, method: 'PATCH', body: { availability: 'away' } } as const
+    const flags = { path: 'messages/saved' }
+    const noAccount = personalContext(['write:chat'], ...view)
+    const noView = personalContext(['write:chat', 'write:account'])
+    for (const denied of [workspace, noAccount, noView]) {
+      expect((await requestAs(saved, denied, flags)).status).toBe(403)
+      expect((await requestAs(availability, denied, status)).status).toBe(403)
+      expect((await requestAs(availability, denied, away)).status).toBe(403)
+    }
+    const readOnly: typeof member = {
+      ...member,
+      apiKey: { ...member.apiKey, scopes: ['write:chat', 'read:account'] },
+    }
+    expect((await requestAs(availability, readOnly, away)).status).toBe(403)
+    await testDb
+      .update(principal)
+      .set({ chatAvailability: 'online' })
+      .where(eq(principal.id, member.principalId))
+    expect((await requestAs(availability, member, away)).status).toBe(200)
+    expect(await (await requestAs(availability, readOnly, status)).json()).toMatchObject({
+      data: { availability: 'away' },
+    })
+    const [service] = await testDb
+      .select({ availability: principal.chatAvailability })
+      .from(principal)
+      .where(eq(principal.id, member.principalId))
+    expect(service.availability).toBe('online')
+    expect((await requestAs(flag, member, save)).status).toBe(200)
+    expect(await (await requestAs(saved, readOnly, flags)).json()).toMatchObject({
+      data: [{ messageId }],
+    })
+  })
+
+  it('requires a personal key for moderation and only edits the author’s own agent replies', async () => {
+    const manager = {
+      ...member,
+      permissions: new Set([...member.permissions, P.CONVERSATION_MANAGE]),
+    }
+    const update = { ...entry, method: 'PATCH', body: { content: 'Changed' } } as const
+    const remove = { ...entry, method: 'DELETE' } as const
+    expect((await requestAs(messages, member, update)).status).toBe(403)
+    const teammate = await seedPerson('teammate', 'member')
+    await testDb
+      .update(conversationMessages)
+      .set({ senderType: 'agent', principalId: teammate.id })
+      .where(eq(conversationMessages.id, messageId))
+    expect((await requestAs(messages, member, update)).status).toBe(403)
+    expect(
+      (await requestAs(messages, { ...workspace, permissions: manager.permissions }, remove)).status
+    ).toBe(403)
+    expect(await (await get()).json()).toMatchObject({ data: { content: 'Question' } })
+    expect((await requestAs(messages, manager, remove)).status).toBe(200)
+    expect((await get()).status).toBe(404)
+  })
+
+  it('includes linked ticket messages only with ticket visibility, and exports notes only on request', async () => {
+    await testDb.insert(settings).values({
+      id: createId('workspace'),
+      name: 'Inbox fixture',
+      slug: 'inbox-fixture',
+      createdAt: new Date(),
+    })
+    const { id: ticketId } = await seedTicket({ requester: member.scopePrincipalId! })
+    await testDb
+      .insert(ticketConversations)
+      .values({ ticketId, conversationId, ticketType: 'customer' })
+    const linkedId = createId('conversation_message')
+    const base = {
+      senderType: 'agent',
+      principalId: member.scopePrincipalId!,
+      createdAt: new Date(),
+    } as const
+    await testDb.insert(conversationMessages).values([
+      { ...base, id: linkedId, ticketId, content: 'Legacy ticket reply' },
+      { ...base, conversationId, content: 'Private agent note', isInternal: true },
+      { ...base, conversationId, content: 'Withdrawn message', deletedAt: new Date() },
+    ])
+    const both = {
+      ...member,
+      permissions: new Set([...member.permissions, P.TICKET_VIEW, P.TICKET_VIEW_ALL]),
+    }
+    const thread = { params: { conversationId }, path: 'conversations/' + conversationId }
+    const rows = { ...thread, path: thread.path + '/messages' }
+    for (const [caller, visible] of [
+      [member, false],
+      [both, true],
+    ] as const) {
+      const res = await requestAs(threadMessages, caller, rows)
+      expect(res.status).toBe(200)
+      const { data } = await res.json()
+      expect(data.map((m: { id: string }) => m.id).sort()).toEqual(
+        (visible ? [messageId, linkedId] : [messageId]).sort()
+      )
+    }
+    for (const [route, source, caller, includeLinked] of [
+      [exportThread, thread, member, false],
+      [exportThread, thread, both, true],
+      [exportTicket, { params: { ticketId }, path: 'tickets/' + ticketId }, both, true],
+    ] as const) {
+      for (const notes of [false, true]) {
+        const path = source.path + '/transcript' + (notes ? '?includeInternal=true' : '')
+        const res = await requestAs(route, caller, { ...source, path })
+        expect(res.status, path).toBe(200)
+        const { data } = await res.json()
+        expect(data.content).toContain('Question')
+        expect(data.content.includes('Private agent note')).toBe(notes)
+        expect(data.content.includes('Legacy ticket reply')).toBe(includeLinked)
+        expect(data.content).not.toContain('Withdrawn message')
+        expect(data.count).toBe(1 + Number(notes) + Number(includeLinked))
+      }
+    }
   })
 })
