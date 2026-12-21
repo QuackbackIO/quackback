@@ -328,6 +328,9 @@ export function handleDomainError(error: unknown): Response {
       case 'MAPPING_UNSUPPORTED_STRIPPED':
       case 'INTEGRATION_TARGET_REQUIRED':
       case 'INVALID_IDP_CONFIG':
+      case 'DOMAIN_NOT_VERIFIED':
+      case 'SENDING_DOMAIN_ACTION_REFUSED':
+      case 'EMAIL_SENDER_CHOICE_REFUSED':
       case 'ASSET_FILE_TYPE':
       case 'SVG_NOT_SAFE':
       case 'FILE_EXPIRED':
@@ -354,6 +357,8 @@ export function handleDomainError(error: unknown): Response {
       case 'INTEGRATION_RECONNECTED':
       case 'WEBHOOK_CHANGED':
       case 'LAST_SIGN_IN_METHOD':
+      case 'ADDRESS_IN_USE':
+      case 'EMAIL_DEFAULT_TEAM_MISSING':
       case 'MAPPING_CONFLICT':
       case 'PROVIDER_CHANGED':
       case 'VERIFY_RATE_LIMITED':
@@ -396,6 +401,14 @@ export function handleDomainError(error: unknown): Response {
           const s = (domainError as { statusCode: number }).statusCode
           if (s === 413 && domainError.code === 'PAYLOAD_TOO_LARGE')
             return errorResponse(domainError.code, domainError.message, 413)
+          if (s === 503 && domainError.code === 'SENDING_DOMAIN_ACTION_FAILED')
+            return errorResponse(
+              domainError.code,
+              'Could not complete the sending domain action.',
+              503
+            )
+          if (s === 503 && domainError.code === 'TEST_EMAIL_NOT_SENT')
+            return errorResponse(domainError.code, 'Could not send the test email.', 503)
           if (s === 503 && domainError.code === 'STORAGE_NOT_CONFIGURED')
             return errorResponse(
               domainError.code,

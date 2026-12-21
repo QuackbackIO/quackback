@@ -503,6 +503,42 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     [PERMISSIONS.INTEGRATION_MANAGE],
     'Requires read:feedback + read:settings + read:access and a live permission for integrations credentials'
   ),
+  'routes/api/v1/settings/email/configuration.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE, PERMISSIONS.CHANNEL_ACCOUNT_MANAGE],
+    'Requires read:settings + read:access and a live permission for email configuration'
+  ),
+  'routes/api/v1/settings/email/log.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CHANNEL_ACCOUNT_MANAGE],
+    'Requires read:chat and a live permission for email log'
+  ),
+  'routes/api/v1/settings/email/sender.ts::GET': SCOPED_READ(
+    'read:settings',
+    [
+      PERMISSIONS.SETTINGS_MANAGE,
+      PERMISSIONS.BOARD_MANAGE,
+      PERMISSIONS.CHANGELOG_MANAGE,
+      PERMISSIONS.STATUS_PAGE_MANAGE,
+    ],
+    'Requires read:settings and a live permission for email sender'
+  ),
+  'routes/api/v1/settings/email/preview.ts::GET': SCOPED_READ(
+    'read:settings',
+    [
+      PERMISSIONS.SETTINGS_MANAGE,
+      PERMISSIONS.CHANNEL_ACCOUNT_MANAGE,
+      PERMISSIONS.BOARD_MANAGE,
+      PERMISSIONS.CHANGELOG_MANAGE,
+      PERMISSIONS.STATUS_PAGE_MANAGE,
+      PERMISSIONS.SETTINGS_MODERATION,
+    ],
+    'Requires read:settings + read:account and a live permission for email preview'
+  ),
+  'routes/api/v1/settings/email/test.ts::POST': DYNAMIC_PERMISSION(
+    EMAIL_SWITCH_READ_PERMISSIONS,
+    'Write account scope plus permission and scope for the specific purpose. Test messages go only to the approving teammate.'
+  ),
   'routes/api/v1/integrations/issue-search.ts::GET': SCOPED_READ(
     'read:feedback',
     [PERMISSIONS.INTEGRATION_MANAGE],
@@ -707,6 +743,11 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     'read:feedback',
     [PERMISSIONS.POST_SET_STATUS],
     'Requires read:feedback and a live permission for posts status-audience'
+  ),
+  'routes/api/v1/settings/email/spam-filter.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings + read:chat + read:access and a live permission for email spam-filter'
   ),
   'routes/api/v1/messages/$messageId.ts::GET': SCOPED_READ(
     'read:chat',
