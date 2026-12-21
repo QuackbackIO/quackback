@@ -134,6 +134,10 @@ async function signIn(ctx, origin, name, page) {
   })
   assert.equal(complete.status(), 200)
 }
+function terminalLinks(output) {
+  return Array.from(output.matchAll(/https?:\/\/[^\s)]+/gi), ([link]) => new URL(link))
+}
+
 async function login(lab, w, ctx, env, hosting, interrupt = false) {
   const quote = (x) => "'" + x.replaceAll("'", "'\\''") + "'"
   const args = interrupt
@@ -190,7 +194,7 @@ async function login(lab, w, ctx, env, hosting, interrupt = false) {
       await until(/Choose hosting \[1\/2\]/)
       assert.match(output, /Cloud \(default\)/)
       assert.match(output, /Self-hosted/)
-      assert.ok(!output.includes('https://app.quackback.io/'))
+      assert.equal(terminalLinks(output).length, 0)
       child.stdin.write(hosting === 'cloud' ? '\n' : '2\n')
     }
     if (!interrupt && hosting === 'cloud') {
@@ -203,7 +207,7 @@ async function login(lab, w, ctx, env, hosting, interrupt = false) {
       if (journey !== 'direct') {
         const link =
           'https://app.quackback.io/' + (journey === 'new' ? 'new?create=true' : 'dashboard')
-        assert.ok(output.includes(link))
+        assert.ok(terminalLinks(output).some((url) => url.href === link))
         assert.match(output, values.launcher ? /Opening in your browser/ : /Open in your browser/)
       }
       child.stdin.write(w.origin + '/admin\n')
@@ -215,9 +219,13 @@ async function login(lab, w, ctx, env, hosting, interrupt = false) {
     }
     step('explicit origin confirmation')
     await until(/Request access to .* \[y\/N\]/)
-    assert.ok(output.includes(w.origin))
-    if (hosting === 'self-hosted' || journey === 'direct')
-      assert.ok(!output.includes('app.quackback.io'))
+    const links = terminalLinks(output)
+    assert.ok(links.some((url) => url.origin === w.origin))
+    if (hosting === 'self-hosted' || journey === 'direct') {
+      // The URL prompt also shows an example address.
+      const allowed = new Set([w.origin, 'https://feedback.example.org'])
+      assert.ok(links.every((url) => allowed.has(url.origin)))
+    }
     child.stdin.write('y\n')
     await until(/Waiting for approval/)
     const code = output.match(/Enter ([A-Z2-9]{5}-[A-Z2-9]{5}) on/)?.[1]
