@@ -1,0 +1,104 @@
+import type { Root, RootContent } from 'mdast'
+import { unified } from 'unified'
+import remarkGfm from 'remark-gfm'
+import remarkParse from 'remark-parse'
+import { CITATION_MARKER_RE } from './citation-markers'
+
+const parser = unified().use(remarkParse).use(remarkGfm)
+type Node = Root | RootContent
+
+/** A list of source numbers by itself is not an answer. */
+export function hasAnswerText(text: string): boolean {
+  return !/^(?:\[\d+\]\s*)*$/.test(text.trim())
+}
+
+// Assistant source numbers belong to the supplied citations. A Markdown
+// definition would turn [1] into a regular link before the citation renderer
+// sees it. Use Markdown positions so examples inside code stay intact.
+export function stripSourceDefinitions(text: string): string {
+  if (!/\[\d+\]:/.test(text)) return text
+  const edits: Array<{ start: number; end: number; definition?: string; label?: string }> = []
+  const labels = new Map<string, string>()
+  // A full reference like [the guide][1] or ![diagram][1] may share an
+  // identifier with a citation, including one renumbered after retrieval.
+  // Give the ordinary reference a non-numeric label to keep both working.
+  const inUse = new Set(Array.from(text.matchAll(/\[ref-(\d+)/gi), (match) => match[1]))
+  let next = 1
+  function visit(node: Node) {
+    const start = node.position?.start.offset
+    const end = node.position?.end.offset
+    if (start == null || end == null) return
+    if (node.type === 'definition' && /^\d+$/.test(node.identifier)) {
+      edits.push({ start, end, definition: node.identifier })
+    } else if (node.type === 'linkReference' || node.type === 'imageReference') {
+      if (!/^\d+$/.test(node.identifier)) return
+      if (node.type === 'linkReference' && /^\[\d+\](?:\[\d+\])?$/.test(text.slice(start, end)))
+        return
+      let label = labels.get(node.identifier)
+      if (!label) {
+        while (inUse.has(String(next))) next++
+        label = '[ref-' + next++ + ']'
+        labels.set(node.identifier, label)
+      }
+      const at = node.referenceType === 'shortcut' ? end : text.lastIndexOf('[', end - 1)
+      edits.push({ start: at, end, label })
+    } else if (node.type === 'text') {
+      // Without a blank line first, Markdown treats "[1]: /article" as
+      // more prose. Only remove a whole line with a local link target.
+      const local = /^[ \t]{0,3}\[\d+\]:[ \t]+(?:\.{0,2}\/|#)\S*[ \t]*$/gm
+      for (const match of text.slice(start, end).matchAll(local)) {
+        const at = start + match.index
+        const to = at + match[0].length
+        if (at && text[at - 1] !== '\n') continue
+        if (to < text.length && !/[\r\n]/.test(text[to]!)) continue
+        edits.push({ start: at, end: to })
+      }
+    } else if (node.type === 'link') {
+      // Some models append "[1]: [Article title](url)". With a space in the
+      // title this is ordinary text followed by a link, not a definition.
+      if (!/^[ \t]*(?:\r?\n|$)/.test(text.slice(end))) return
+      const line = text.lastIndexOf('\n', start - 1) + 1
+      if (/^[ \t]*\[\d+\]:[ \t]*$/.test(text.slice(line, start))) edits.push({ start: line, end })
+    } else if ('children' in node) {
+      for (const child of node.children) visit(child)
+    }
+  }
+  visit(parser.parse(text))
+  let out = ''
+  let cursor = 0
+  for (const { start, end, definition, label } of edits) {
+    out += text.slice(cursor, start)
+    if (label) out += label
+    if (definition && labels.has(definition))
+      out += labels.get(definition) + text.slice(start + definition.length + 2, end)
+    cursor = end
+  }
+  return cursor ? (out + text.slice(cursor)).trimEnd() : text
+}
+
+/** Only rewrite prose markers. Keep code, link text and destinations as written. */
+export function mapSourceMarkers(text: string, replace: (index: number) => string): string {
+  if (!/\[\d+\]/.test(text)) return text
+  let out = ''
+  let cursor = 0
+  function visit(node: Node) {
+    if (node.type === 'text') {
+      const start = node.position?.start.offset
+      const end = node.position?.end.offset
+      if (start == null || end == null) return
+      for (const match of text.slice(start, end).matchAll(CITATION_MARKER_RE)) {
+        const at = start + match.index
+        const after = at + match[0].length
+        const marker = replace(Number(match[1]))
+        // Dropping an unsupported source should leave "Save.", not "Save .".
+        const trimSpace = !marker && /[.,!?;:\s]/.test(text[after] ?? '') && text[at - 1] === ' '
+        out += text.slice(cursor, trimSpace ? at - 1 : at) + marker
+        cursor = after
+      }
+    } else if (node.type !== 'link' && node.type !== 'linkReference' && 'children' in node) {
+      for (const child of node.children) visit(child)
+    }
+  }
+  visit(parser.parse(text))
+  return out + text.slice(cursor)
+}

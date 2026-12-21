@@ -616,6 +616,16 @@ describe('structural completion check', () => {
     expect(() => validateAssistantCompletion({ text: '   ', citations: [] })).toThrowError(
       new AssistantCompletionError('empty_terminal_reply')
     )
+    expect(() =>
+      validateAssistantCompletion({ text: '[1]: https://example.invalid', citations: [] })
+    ).toThrowError(new AssistantCompletionError('empty_terminal_reply'))
+  })
+
+  it('rejects a list of source markers without an answer', () => {
+    expect(() =>
+      validateAssistantCompletion({ text: '[1][2] [1]\n\n[1]: /page', citations: [] })
+    ).toThrowError(new AssistantCompletionError('empty_terminal_reply'))
+    expect(() => validateAssistantCompletion({ text: '`[1]`', citations: [] })).not.toThrow()
   })
 })
 
@@ -705,7 +715,7 @@ describe('runAssistantTurn', () => {
       proposedActions: [],
       identity: DEFAULT_RUNTIME_CONFIG.config.identity,
       trace: {
-        promptVersion: 'support-agent-v8',
+        promptVersion: 'support-agent-v9',
         configRevision: 1,
         role: 'customer_support',
         tone: 'balanced',
@@ -866,6 +876,28 @@ describe('runAssistantTurn', () => {
     ).rejects.toThrow('requires the requesting actor')
     expect(mockChat).not.toHaveBeenCalled()
   })
+  it('does not post an empty Slack reply when only a source remains', async () => {
+    mockChat.mockImplementation(() =>
+      (async function* () {
+        yield* completeRun({ text: '[1]\n\n[1]: /page', citations: [] })
+      })()
+    )
+    const result = await runAssistantTurn({
+      ...copilotQaInput,
+      role: 'workspace_assistant',
+      surface: 'slack',
+      actor: {
+        principalId: 'principal_member' as never,
+        principalType: 'user' as const,
+        role: 'member' as const,
+        permissions: new Set<never>(),
+        segmentIds: new Set<never>(),
+      },
+      messages: customerAsks('reset instructions'),
+    })
+    expect(result).toMatchObject({ status: 'suppressed', reason: 'not_addressed' })
+  })
+
   it('passes the requesting workspace actor into the tool context unchanged', async () => {
     const actor = {
       principalId: 'principal_member' as never,
@@ -1221,10 +1253,9 @@ describe('runAssistantTurn', () => {
       cannotAnswerReason: 'insufficient_context',
       citations: [],
     })
-    // relinkCitations strips the marker itself (the leftover interior space is
-    // its long-standing behavior for mid-text markers).
+    // Dropping a marker between sentences leaves one space.
     expect(result.status === 'cannot_answer' && result.text).toBe(
-      'The docs only cover part of this.  I cannot answer fully.'
+      'The docs only cover part of this. I cannot answer fully.'
     )
   })
 
@@ -1836,7 +1867,7 @@ describe('runAssistantTurn', () => {
       ticketId: null,
       surface: 'widget',
       role: 'customer_support',
-      promptVersion: 'support-agent-v8',
+      promptVersion: 'support-agent-v9',
       configRevision: 1,
       tone: 'balanced',
       responseLength: 'balanced',
@@ -1925,7 +1956,7 @@ describe('runAssistantTurn', () => {
       internalSourced: false,
       proposedActions: [],
       identity: DEFAULT_RUNTIME_CONFIG.config.identity,
-      trace: expect.objectContaining({ promptVersion: 'support-agent-v8', configRevision: 1 }),
+      trace: expect.objectContaining({ promptVersion: 'support-agent-v9', configRevision: 1 }),
     })
     // Salvaged on the first attempt; no retry needed.
     expect(mockChat).toHaveBeenCalledTimes(1)
@@ -2548,7 +2579,7 @@ describe('runAssistantTurn: V2 prompt and config snapshot', () => {
     expect(result).toMatchObject({
       identity,
       trace: {
-        promptVersion: 'support-agent-v8',
+        promptVersion: 'support-agent-v9',
         configRevision: 12,
         role: 'customer_support',
         tone: 'warm',
@@ -2557,7 +2588,7 @@ describe('runAssistantTurn: V2 prompt and config snapshot', () => {
       },
     })
     expect(lastLoggedMetadata).toMatchObject({
-      promptVersion: 'support-agent-v8',
+      promptVersion: 'support-agent-v9',
       configRevision: 12,
       role: 'customer_support',
       tone: 'warm',
@@ -2806,9 +2837,55 @@ describe('relinkCitations', () => {
     expect(relinkCitations('Reset it.[1]', [cite('a')], [final('a')])).toBe('Reset it.[1]')
   })
 
+  it.each([
+    '[2]: https://example.invalid/other',
+    '[2]: [Amber plan pricing](/hc/en/articles/2-pricing)',
+    '[2]: [Pricing](/hc/en/articles/2-pricing)',
+    '[2]: <https://example.invalid/> "Alternative"',
+  ])('uses only the retrieved source for repeated markers with %s', (definition) => {
+    const text = 'Use Orders [2]. Choose Refund [2].\n\n' + definition
+    expect(relinkCitations(text, [cite('missing'), cite('b')], [final('b')])).toBe(
+      'Use Orders [1]. Choose Refund [1].'
+    )
+    expect(relinkCitations(text, [cite('missing'), cite('b')], [])).toBe(
+      'Use Orders. Choose Refund.'
+    )
+  })
+
+  it('drops an adjacent reference line without treating an inline label or code as a footer', () => {
+    const text = 'Save [2].\n[2]: /help/save\n[2]: ./other'
+    expect(relinkCitations(text, [cite('a'), cite('b')], [final('b')])).toBe('Save [1].')
+    const example = 'Label [2]: /path\n\n`[2]: /path`'
+    expect(relinkCitations(example, [cite('a'), cite('b')], [final('b')])).toBe(
+      'Label [1]: /path\n\n`[2]: /path`'
+    )
+  })
+
+  it('preserves ordinary links, images and examples of reference syntax in code', () => {
+    const text = [
+      'See [the guide][guide], [2](/page) and ![Image [2]](/image).',
+      '[guide]: https://example.org/a',
+      '',
+      '`[2]: https://example.org/demo`',
+      '',
+      '```md',
+      '[2]: [Example link](guide)',
+      '```',
+    ].join('\n')
+    expect(relinkCitations(text + '\n\nMore [2].', [cite('x'), cite('y')], [final('y')])).toBe(
+      text + '\n\nMore [1].'
+    )
+  })
+
   it('renumbers markers to the final (deduped/filtered) order', () => {
     // model cited [1]=a (dropped, hallucinated), [2]=b (kept) -> b is final #1
-    expect(relinkCitations('x[1] y[2]', [cite('a'), cite('b')], [final('b')])).toBe('x y[1]')
+    expect(relinkCitations('x.[1] y.[2]', [cite('a'), cite('b')], [final('b')])).toBe('x. y.[1]')
+  })
+
+  it('leaves attached indices literal like the renderer while remapping real citations', () => {
+    expect(
+      relinkCitations('Read rows[1] and rows[2] [2].', [cite('a'), cite('b')], [final('b')])
+    ).toBe('Read rows[1] and rows[2] [1].')
   })
 
   it('drops all markers when nothing survived the confidence floor', () => {

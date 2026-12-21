@@ -5,6 +5,7 @@ import { MagnifyingGlassIcon, ArrowTopRightOnSquareIcon } from '@heroicons/react
 import { cn } from '@/lib/shared/utils'
 import { getTimeAgo } from '@/components/ui/time-ago'
 import { MessageMarkdown } from './message-markdown'
+import { stripSourceDefinitions } from '@/lib/shared/assistant/answer-markdown'
 import { sanitizeUrl } from '@/lib/shared/utils/sanitize'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type {
@@ -233,7 +234,7 @@ export function AssistantAnswer({
 }) {
   return (
     <MessageMarkdown
-      text={text}
+      text={stripSourceDefinitions(text)}
       trailing={caret ? <AnswerCaret /> : undefined}
       renderCitation={(n) => {
         const citation = citations[n - 1]

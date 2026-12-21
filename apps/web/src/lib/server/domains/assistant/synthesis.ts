@@ -10,6 +10,11 @@
  */
 
 import { z } from 'zod'
+import {
+  hasAnswerText,
+  mapSourceMarkers,
+  stripSourceDefinitions,
+} from '@/lib/shared/assistant/answer-markdown'
 import type { StreamChunk } from '@tanstack/ai'
 import { config } from '@/lib/server/config'
 import { isAiClientConfigured } from '@/lib/server/domains/ai/config'
@@ -110,6 +115,7 @@ export function buildAskAiSystemPrompts(
     'Citations (required for a "grounded" answer):',
     '- Cite sources by the numbers they are listed under below. [1] always means Source 1, [2] means Source 2, and so on.',
     '- Place an inline citation marker right after the clause it supports, like [1] or [2].',
+    '- The app links the markers to articles. Do not add link definitions or a list of references to the answer.',
     '- In "sources", list each cited article once. Prefer the source number as a string ("1"). You may also copy the articleId printed on that source. Never invent an articleId.',
     'Style:',
     '- Reply in the same language as the question.',
@@ -261,10 +267,6 @@ function resolveCitedArticleId(cited: string, orderedIds: readonly string[]): st
   return null
 }
 
-function stuffedCitationMarker(): RegExp {
-  return /\[(\d+)\]/g
-}
-
 function stuffedIdAt(n: number, orderedIds: readonly string[]): string | null {
   if (n < 1 || n > orderedIds.length) return null
   return orderedIds[n - 1] ?? null
@@ -274,46 +276,25 @@ function stuffedIdAt(n: number, orderedIds: readonly string[]): string | null {
  * Inline [n] is the stuffed source number. Walk those first (display order),
  * then any articleIds the model listed that still resolve.
  */
-function collectCitedIds(
+function linkSources(
   answer: string,
   modelSources: Array<{ articleId: string }>,
   orderedIds: readonly string[]
-): string[] {
-  const seen = new Set<string>()
-  const out: string[] = []
+): { answer: string; sources: AskAiSource[] } {
+  const numbers = new Map<string, number>()
   const add = (id: string | null) => {
-    if (!id || seen.has(id)) return
-    seen.add(id)
-    out.push(id)
+    if (!id) return ''
+    if (!numbers.has(id)) numbers.set(id, numbers.size + 1)
+    return `[${numbers.get(id)}]`
   }
-  for (const match of answer.matchAll(stuffedCitationMarker())) {
-    add(stuffedIdAt(Number(match[1]), orderedIds))
-  }
+  const linked = mapSourceMarkers(answer, (n) => add(stuffedIdAt(n, orderedIds)))
   for (const source of modelSources) {
     add(resolveCitedArticleId(source.articleId, orderedIds))
   }
-  return out
-}
-
-/**
- * Rewrite stuffed [n] markers onto the final sources list so the UI's [n] →
- * sources[n-1] join holds. Markers whose stuffed source did not survive are
- * stripped.
- */
-function relinkStuffedCitations(
-  answer: string,
-  orderedIds: readonly string[],
-  finalIds: readonly string[]
-): string {
-  const finalIndexById = new Map(finalIds.map((id, i) => [id, i + 1]))
-  return answer
-    .replace(stuffedCitationMarker(), (_m, raw: string) => {
-      const id = stuffedIdAt(Number(raw), orderedIds)
-      if (!id) return ''
-      const mapped = finalIndexById.get(id)
-      return mapped != null ? `[${mapped}]` : ''
-    })
-    .trimEnd()
+  return {
+    answer: linked.trimEnd(),
+    sources: Array.from(numbers.keys(), (articleId) => ({ articleId })),
+  }
 }
 
 /**
@@ -328,16 +309,11 @@ function relinkStuffedCitations(
  */
 function validateAnswer(object: unknown, orderedIds: readonly string[]): AskAiAnswer {
   const parsed = answerSchema.parse(object)
-  const citedIds = collectCitedIds(parsed.answer, parsed.sources, orderedIds)
-  const sources = citedIds.map((articleId) => ({ articleId }))
-  if (parsed.kind === 'grounded' && sources.length > 0) {
-    return {
-      kind: 'grounded',
-      answer: relinkStuffedCitations(parsed.answer, orderedIds, citedIds),
-      sources,
-    }
+  const text = stripSourceDefinitions(parsed.answer)
+  if (parsed.kind === 'grounded') {
+    const { answer, sources } = linkSources(text, parsed.sources, orderedIds)
+    if (sources.length && hasAnswerText(answer)) return { kind: 'grounded', answer, sources }
   }
-  const trimmed = parsed.answer.trim()
-  const missText = parsed.kind === 'no_answer' && trimmed ? trimmed : ASK_AI_MISS_FALLBACK
-  return { kind: 'no_answer', answer: missText, sources: [] }
+  const miss = parsed.kind === 'no_answer' ? mapSourceMarkers(text, () => '').trim() : ''
+  return { kind: 'no_answer', answer: miss || ASK_AI_MISS_FALLBACK, sources: [] }
 }

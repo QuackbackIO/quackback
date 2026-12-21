@@ -261,6 +261,48 @@ describe('synthesizeAnswer', () => {
     })
   })
 
+  it('uses prose citations only and ignores a model-supplied reference definition', async () => {
+    const object = {
+      kind: 'grounded',
+      answer: 'Set `rows[1]` to zero [2].\n\n[2]: https://example.invalid/source',
+      sources: [],
+    }
+    mockChat.mockReturnValueOnce(chunkStream(completeRun(object, JSON.stringify(object))))
+    const result = await synthesizeAnswer({ query: 'q', articles: [article('a'), article('b')] })
+    expect(result).toEqual({
+      kind: 'grounded',
+      answer: 'Set `rows[1]` to zero [1].',
+      sources: [{ articleId: 'b' }],
+    })
+  })
+
+  it.each(['[1]: /page', '[1] [2]\n\n[1]: /page'])(
+    'rejects an answer made of references alone (%s)',
+    async (answer) => {
+      const object = { kind: 'grounded', answer, sources: [{ articleId: '1' }] }
+      mockChat.mockReturnValueOnce(chunkStream(completeRun(object, JSON.stringify(object))))
+      expect(await synthesizeAnswer({ query: 'q', articles: [article('a')] })).toEqual({
+        kind: 'no_answer',
+        answer: ASK_AI_MISS_FALLBACK,
+        sources: [],
+      })
+    }
+  )
+
+  it('removes stray source numbers from a miss without changing code', async () => {
+    const object = {
+      kind: 'no_answer',
+      answer: 'I could not verify `[1]` [1].\n\n[1]: /page',
+      sources: [],
+    }
+    mockChat.mockReturnValueOnce(chunkStream(completeRun(object, JSON.stringify(object))))
+    expect(await synthesizeAnswer({ query: 'q', articles: [article('a')] })).toEqual({
+      kind: 'no_answer',
+      answer: 'I could not verify `[1]`.',
+      sources: [],
+    })
+  })
+
   it('maps a stuffed source number onto the matching article id and relinks [n]', async () => {
     const object = {
       kind: 'grounded',
