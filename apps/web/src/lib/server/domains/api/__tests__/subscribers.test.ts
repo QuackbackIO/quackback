@@ -51,6 +51,16 @@ describe('subscriber actions', () => {
       /personal API key/
     )
   })
+  it('requires a personal key even when a workspace key has an associated person', async () => {
+    const owner = personalContext(['write:account'])
+    const workspace = { ...owner, apiKey: { ...owner.apiKey, kind: 'workspace' as const } }
+    expect(() => subs.myChangelog(workspace)).toThrow(/personal API key/)
+    await expect(subs.chooseChangelog(workspace, { subscribed: true })).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    })
+    expect(calls.getChangelogSubscriptionStatus).not.toHaveBeenCalled()
+    expect(calls.subscribeSelfServe).not.toHaveBeenCalled()
+  })
   it('records a removal once when the same update is repeated', async () => {
     const auth = personalContext(['write:feedback'])
     const id = createId('principal')
