@@ -8,6 +8,7 @@ import { resolveActorPermissions } from '@/lib/server/policy/permissions'
 import {
   hasApiScope,
   isPersonalScope,
+  PERSONAL_KEY_SCOPES,
   permissionsWithinScopes,
   type ApiKeyScope,
 } from '@/lib/shared/api-key-scopes'
@@ -246,6 +247,41 @@ describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
     const permissions = new Set(full.permissions)
     permissions.delete('conversation.view')
     expect(evaluate({ ...full, permissions }, preview)).toBe('deny')
+  })
+
+  it('requires both grants on a personal key for board access while keeping MCP isolated', () => {
+    const edit = surfaces.find(
+      (s) => s.surface === 'PUT' && s.file === 'routes/api/v1/boards/$boardId.access.ts'
+    )!
+    const legacy = byId('full_api_key')
+    const optedIn = {
+      ...legacy,
+      permissions: resolveActorPermissions('admin'),
+      restScopes: new Set(PERSONAL_KEY_SCOPES),
+    }
+    expect(evaluate(legacy, edit)).toBe('deny')
+    expect(evaluate(optedIn, edit)).toBe('allow')
+    expect(evaluate({ ...optedIn, permissions: new Set<PermissionKey>() }, edit)).toBe('deny')
+    expect(optedIn.mcpScopes?.has('write:account')).toBe(false)
+    expect(optedIn.mcpScopes?.has('write:access')).toBe(false)
+    expect(optedIn.mcpScopes?.has('write:billing')).toBe(false)
+  })
+
+  it('a reaction requires write access before evaluating visibility of the comment', () => {
+    const writes = surfaces.filter((s) => s.authz.type === 'scoped_write')
+    expect(writes.length).toBeGreaterThan(0)
+    for (const s of writes) {
+      expect(evaluate(byId('scoped_api_key'), s)).toBe('deny')
+      if (s.authz.type === 'scoped_write' && s.authz.scope === 'write:account') {
+        expect(evaluate(byId('full_api_key'), s)).toBe('deny')
+        expect(
+          evaluate({ ...byId('full_api_key'), restScopes: new Set(['read:account']) }, s)
+        ).toBe('deny')
+        expect(
+          evaluate({ ...byId('full_api_key'), restScopes: new Set(['write:account']) }, s)
+        ).toBe('allow')
+      } else expect(evaluate(byId('full_api_key'), s)).toBe('allow')
+    }
   })
 
   it('requires an explicit export grant and every data permission on all ZIP routes', () => {
