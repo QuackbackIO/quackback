@@ -2548,6 +2548,7 @@ export const responseFields = {
     'trialPlanName',
     'renewalAt',
     'cancellationAt',
+    'scheduledDowngrade',
     'canUpgrade',
     'canManageBilling',
     'billingPeriod',
@@ -5159,6 +5160,14 @@ export type BillingReview = {
     trialEndsAt: string | null
     cancellationAt: string | null
     renewalAt: string | null
+    effectiveAt?: string
+    scheduledDowngrade?: {
+      planId: 'pro' | 'business'
+      billingPeriod: 'monthly' | 'annual'
+      effectiveAt: string
+      brandingRemoval: boolean
+      revision: string
+    }
     brandingRemoved: boolean
     selection:
       | {

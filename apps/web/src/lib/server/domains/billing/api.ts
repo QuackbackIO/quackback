@@ -104,7 +104,11 @@ export async function billingRead(
     }
   const overview = await getBillingProjectionOverview(catalog)
   if (!overview) throw stale()
-  return { ...overview, billingPeriod: catalog.currentBillingPeriod ?? null }
+  return {
+    ...overview,
+    billingPeriod: catalog.currentBillingPeriod ?? null,
+    ...(catalog.scheduledDowngrade ? { scheduledDowngrade: catalog.scheduledDowngrade } : {}),
+  }
 }
 
 async function prepare(selection: BillingSelection) {
@@ -295,6 +299,37 @@ export async function applyBilling(
       error.status !== 408
     await complete(key, refused ? 'declined' : 'unknown')
     if (refused) {
+      if (error.status === 409) {
+        switch (error.message) {
+          case 'workspace_changed':
+            throw stale()
+          case 'downgrade_pending':
+            throw new ConflictError(
+              'BILLING_DOWNGRADE_PENDING',
+              'A downgrade is already scheduled. Review it in Billing.'
+            )
+          case 'cancellation_pending':
+            throw new ConflictError(
+              'BILLING_USE_RESUME',
+              'The plan is set to end. Resume it before changing plans.'
+            )
+          case 'billing_out_of_sync':
+            throw new ConflictError(
+              'BILLING_OUT_OF_SYNC',
+              'Quackback could not confirm the subscription. Check your plan and renewal date.'
+            )
+          case 'legacy_change_pending':
+            throw new ConflictError(
+              'BILLING_LEGACY_CHANGE_PENDING',
+              'A previous plan change is still pending. Contact support before you change plans.'
+            )
+          case 'billing_interval_conflict':
+            throw new ConflictError(
+              'BILLING_INTERVAL_CONFLICT',
+              'Keep the current billing period. An add-on renews separately.'
+            )
+        }
+      }
       throw new ConflictError(
         'BILLING_DECLINED',
         'The billing provider declined this request. Check the workspace subscription.'

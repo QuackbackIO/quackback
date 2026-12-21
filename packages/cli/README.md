@@ -424,6 +424,9 @@ quackback billing invoices
 
 Use the review ID from the first response. Reviews and outcomes are available for one day.
 
+- A paid downgrade with `data.terms.effectiveAt` starts at the next renewal. The current plan stays active until then. Scheduling the change creates no charge or credit. The next invoice can include taxes, credits and add-ons.
+- A `scheduled` receipt confirms the request. Run `quackback billing status` to see the current plan and `data.scheduledDowngrade`. To keep your plan, preview `quackback billing resume --dry-run`. A new downgrade or a move to Free replaces the previous scheduled change.
+- If a review has no start date, read the charge warning before you apply. A trial or an older server can use different timing.
 - An `updated` receipt confirms a subscription change. Payment may still be due. Check for open invoices even if the subscription is still `active`. If the subscription is `past_due`, check the payment method.
 - `billing invoices` shows the amount paid or due. A credit can leave a zero amount. Open the full invoice in **Settings > Billing** to see the credit.
 - If the request was interrupted or the review shows `pending` or `unknown`, do not repeat the change. Check the review, subscription and invoices. The server can block new changes for up to 11 minutes. The original result can still be `unknown` after the hold ends.
