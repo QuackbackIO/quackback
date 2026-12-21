@@ -456,6 +456,19 @@ export async function pushWorkspaceMembership(emails: string[]): Promise<void> {
   await callWorkspaceControlPlane('/api/v1/internal/membership/reconcile', { emails })
 }
 
+export async function previewWorkspaceDeletion() {
+  const preview = await getWorkspaceControlPlane<{
+    host: string
+    paid: boolean
+    planName: string | null
+    endsAt: string | null
+    purgeAt: string
+    openInvoice: boolean
+  }>('/api/v1/internal/lifecycle/soft-delete')
+  if (typeof preview?.paid !== 'boolean') throw new ControlPlaneUnavailableError()
+  return preview
+}
+
 export async function wipeCloudWorkspace(): Promise<void> {
   await callWorkspaceControlPlane('/api/v1/internal/lifecycle/soft-delete', { confirm: 'wipe' })
 }

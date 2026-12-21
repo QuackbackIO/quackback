@@ -2,10 +2,14 @@
 import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
-import { wipeCloudWorkspaceFn } from '@/lib/server/functions/workspace-wipe'
+import {
+  previewWorkspaceDeletionFn,
+  wipeCloudWorkspaceFn,
+} from '@/lib/server/functions/workspace-wipe'
 import { WorkspaceDangerCard } from '../workspace-danger-card'
 
 vi.mock('@/lib/server/functions/workspace-wipe', () => ({
+  previewWorkspaceDeletionFn: vi.fn(async () => null),
   wipeCloudWorkspaceFn: vi.fn(),
 }))
 
@@ -18,7 +22,10 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 describe('WorkspaceDangerCard', () => {
-  afterEach(cleanup)
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
 
   it('renders nothing when there is no irreversible action to offer', () => {
     const { container } = renderInEnglish(<WorkspaceDangerCard cloudEnabled={false} />)
@@ -35,11 +42,12 @@ describe('WorkspaceDangerCard', () => {
     expect(screen.queryByText(/export/i)).toBeNull()
   })
 
-  it('names the restore window and what happens after it, and describes no hosting', () => {
+  it('names the restore window and what happens after it, and describes no hosting', async () => {
     renderInEnglish(<WorkspaceDangerCard cloudEnabled />)
     expect(screen.getByText(/restore it from your Quackback dashboard for 30 days/i)).toBeTruthy()
     expect(screen.queryByText(/until it is purged/i)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }))
+    await screen.findByText(/paid plan won't renew/i)
     const dialog = screen.getByRole('alertdialog').textContent ?? ''
     expect(dialog).not.toMatch(/fleet/i)
     expect(dialog).toMatch(/offline/i)
@@ -47,7 +55,54 @@ describe('WorkspaceDangerCard', () => {
     expect(dialog).toMatch(/paid plan won't renew/i)
   })
 
-  it('holds the delete back until the workspace name is typed', () => {
+  it.each([false, true])('handles missing dates with paid set to %s', async (paid) => {
+    vi.mocked(previewWorkspaceDeletionFn).mockResolvedValueOnce({
+      host: 'portal.example.test',
+      paid,
+      planName: paid ? 'Pro' : null,
+      openInvoice: false,
+      endsAt: null,
+      purgeAt: '2099-03-22T00:00:00.000Z',
+    })
+    renderInEnglish(<WorkspaceDangerCard cloudEnabled workspaceName="Acme" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }))
+    await screen.findByText(/portal.example.test/)
+    expect(Boolean(screen.queryByText(/paid plan won't renew/i))).toBe(paid)
+    expect(Boolean(screen.queryByText('Cancel plan and delete workspace'))).toBe(paid)
+    expect(screen.queryByText('Your Pro plan ends')).toBeNull()
+  })
+
+  it('keeps a confirmed paid deletion open for retry and handles an invoice on retry', async () => {
+    vi.mocked(previewWorkspaceDeletionFn).mockResolvedValueOnce({
+      host: 'portal.example.test',
+      paid: true,
+      planName: 'Pro',
+      openInvoice: false,
+      endsAt: '2099-03-12T00:00:00.000Z',
+      purgeAt: '2099-03-22T00:00:00.000Z',
+    })
+    vi.mocked(wipeCloudWorkspaceFn)
+      .mockResolvedValueOnce({ wiped: false, reason: 'billing_stop_failed' })
+      .mockResolvedValueOnce({ wiped: false, reason: 'open_invoice' })
+    renderInEnglish(<WorkspaceDangerCard cloudEnabled workspaceName="Acme" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }))
+    expect(await screen.findByText('Your Pro plan ends')).toBeTruthy()
+    expect(screen.getByText(/portal.example.test/)).toBeTruthy()
+    expect(screen.getAllByText(/2099/)).toHaveLength(2)
+    fireEvent.change(screen.getByLabelText('Type Acme to confirm'), { target: { value: 'Acme' } })
+    fireEvent.click(screen.getByText('Cancel plan and delete workspace'))
+    expect(await screen.findByText('Nothing was deleted')).toBeTruthy()
+    await waitFor(() =>
+      expect(screen.getByText('Try again').closest('button')?.disabled).toBe(false)
+    )
+    fireEvent.click(screen.getByText('Try again'))
+    expect(await screen.findByText('Pay your open invoice first')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Go to billing' }).getAttribute('href')).toBe(
+      '/admin/settings/billing'
+    )
+  })
+
+  it('holds the delete back until the workspace name is typed', async () => {
     renderInEnglish(<WorkspaceDangerCard cloudEnabled workspaceName="Acme" />)
     fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }))
     const dialog = screen.getByRole('alertdialog')
@@ -56,7 +111,7 @@ describe('WorkspaceDangerCard', () => {
     )!
     expect(confirm.hasAttribute('disabled')).toBe(true)
     fireEvent.change(screen.getByLabelText('Type Acme to confirm'), { target: { value: 'Acme' } })
-    expect(confirm.hasAttribute('disabled')).toBe(false)
+    await waitFor(() => expect(confirm.hasAttribute('disabled')).toBe(false))
   })
 
   it('confirms before calling the delete, and calls it with the wipe confirmation', async () => {
@@ -73,6 +128,7 @@ describe('WorkspaceDangerCard', () => {
     const confirm = Array.from(dialog.querySelectorAll('button')).find(
       (b) => b.textContent === 'Delete workspace'
     )!
+    await waitFor(() => expect(confirm.hasAttribute('disabled')).toBe(false))
     fireEvent.click(confirm)
     await waitFor(() =>
       expect(wipeCloudWorkspaceFn).toHaveBeenCalledWith({ data: { confirm: 'wipe' } })
