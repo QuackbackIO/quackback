@@ -71,8 +71,7 @@ function installUsageErrors(command: Command) {
       if (/^error: unknown option '--recursive['=]/.test(error.message))
         syntax = 'Remove --recursive. The CLI already checks subfolders. '
       else if (/^error: unknown option '--path['=]/.test(error.message))
-        syntax =
-          'Remove --path. Put the path after inspect, as in quackback import inspect ./export. '
+        syntax = 'Remove --path. Put your file or folder path after quackback import inspect. '
     } else if (error.code === 'commander.excessArguments' && command.registeredArguments.length) {
       syntax = 'This command takes ' + command.usage().replace(/^\[options\] /, '') + '. '
     }

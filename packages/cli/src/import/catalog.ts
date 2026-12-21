@@ -126,7 +126,7 @@ function websiteExample(adapter: string) {
       authorId: 'principal_01h455vb4pex5vsknk084sn02q',
     },
     setup:
-      'Save the mapping as articles.json. Choose a unique, permanent source name. Replace targetCategoryId with an ID from quackback categories list. Replace authorId with a human teammate ID from quackback members list.',
+      'Save the mapping as articles.json. Replace docs:product with a unique, permanent source name. Replace targetCategoryId with an ID from quackback categories list. Replace authorId with a human teammate ID from quackback members list.',
     example:
       'quackback import plan https://docs.example.org/ --from ' +
       adapter +
@@ -210,11 +210,7 @@ export function sourceGuide(selector: string | undefined, search?: string): Resu
       item.name + ' · ' + item.group,
       '',
       ...(item.support === 'guide' && guidance
-        ? [
-            'Guide only. The CLI cannot import this source directly or connect to the service.',
-            guidance,
-            '',
-          ]
+        ? ['Guide only. The CLI cannot import this export or connect to the service.', guidance, '']
         : []),
       (item.support === 'guide' ? 'Archive  ' : 'Collect  ') + item.request,
       'Review   ' + item.check,

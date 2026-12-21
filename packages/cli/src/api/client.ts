@@ -76,7 +76,7 @@ export function uncertain(path?: string, method?: Request['method']) {
     {
       retryable: false,
       hint: creatingPost
-        ? 'Check the board in the same workspace. Run quackback posts list with the same profile or environment settings. An empty list does not prove the save failed. Submit again only if you or an administrator can confirm the post was not saved.'
+        ? 'Check the board in the same workspace. Run quackback posts list with the same profile or environment settings. An empty list does not prove the save failed. If you cannot find the post, ask a workspace administrator to check. Submit again only if you confirm the post was not saved.'
         : 'Check the result in the selected workspace. Retry only if you or an administrator can confirm the change was not saved.',
     }
   )
@@ -391,7 +391,11 @@ function serverError(
       'Ask a workspace administrator to check your key scopes and workspace role.'
     if (missingScope) {
       message = `This API key needs the ${missingScope} scope.`
-      hint = `Select a key with ${missingScope}.`
+      if (source === 'environment')
+        hint = `Set QUACKBACK_API_KEY to a key for the same workspace with ${missingScope}.`
+      else if (source === 'profile')
+        hint = `Use --profile <name> to select a key for the same workspace with ${missingScope}.`
+      else hint = `Supply a key for the same workspace with ${missingScope}.`
       if (path !== '/me') hint += ' Check the active key with quackback auth status.'
     } else if (code === 'missing_scope') {
       message = 'The API key is missing a required scope.'

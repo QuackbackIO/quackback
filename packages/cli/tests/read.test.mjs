@@ -640,7 +640,8 @@ test('only known grant names are included in scope guidance', async (t) => {
     )
   )
   const valid = await cli([...list, '--search', 'feedback'], { env, code: 1 })
-  assert.match(valid.error.hint, /read:feedback/)
+  assert.match(valid.error.hint, /Set QUACKBACK_API_KEY.*same workspace.*read:feedback/)
+  assert.doesNotMatch(valid.error.hint, /--profile|qb_TEST/)
   const unknown = await cli([...list, '--search', 'private_field'], { env, code: 1 })
   assert.doesNotMatch(JSON.stringify(unknown), /private_field/)
 })
@@ -765,6 +766,7 @@ test('an unconfirmed post creation explains how to check the board without resub
     assert.match(error.message, /Do not submit it again/)
     assert.match(error.hint, /board.*quackback posts list.*empty list/i)
     assert.match(error.hint, /same profile or environment settings/)
+    assert.match(error.hint, /cannot find the post.*ask a workspace administrator/)
     assert.match(error.hint, /Submit again only if.*confirm the post was not saved/)
     assert.doesNotMatch(JSON.stringify(error), /Retry check|qb_TEST|--yes/)
     assert.deepEqual(

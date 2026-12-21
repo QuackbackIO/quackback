@@ -75,13 +75,35 @@ test('auth status and doctor distinguish a public spec from a verified key', asy
   assert.match(rejected.error.hint, /QUACKBACK_API_KEY.*QUACKBACK_URL/)
   assert.doesNotMatch(rejected.error.hint, /auth status|auth list|auth login|qb_TEST/)
   const profiles = await cli(['auth', 'list', '--human'], { env })
-  assert.match(profiles.stdout, /No saved profiles.*quackback auth status/)
+  assert.match(
+    profiles.stdout,
+    /No saved profiles.*uses QUACKBACK_URL and QUACKBACK_API_KEY.*quackback auth status/
+  )
   assert.doesNotMatch(profiles.stdout, /auth login|qb_TEST/)
   code = 200
   const valid = await cli(['auth', 'status'], { env })
   assert.equal(valid.meta.verified, true)
   assert.deepEqual(valid.data.identity, identity)
   assert.doesNotMatch(JSON.stringify(valid), /secret|qb_TEST/)
+})
+
+test('auth list explains incomplete and conflicting credentials without verifying them', async (t) => {
+  const { cli } = await sandbox(t)
+  const { env, calls } = await mock(t, (_, send) => send({ data: identity }))
+  for (const partial of [
+    { QUACKBACK_URL: env.QUACKBACK_URL },
+    { QUACKBACK_API_KEY: env.QUACKBACK_API_KEY },
+  ]) {
+    const { stdout } = await cli(['auth', 'list', '--human'], { env: partial })
+    assert.match(stdout, /Set both QUACKBACK_URL and QUACKBACK_API_KEY/)
+    assert.doesNotMatch(stdout, /uses QUACKBACK|auth login|qb_TEST/)
+  }
+  const conflict = await cli(['auth', 'list', '--human'], {
+    env: { ...env, QUACKBACK_PROFILE: 'private-name' },
+  })
+  assert.match(conflict.stdout, /Remove --profile and unset QUACKBACK_PROFILE/)
+  assert.doesNotMatch(conflict.stdout, /private-name|qb_TEST|uses QUACKBACK/)
+  assert.equal(calls.length, 0)
 })
 
 test('doctor reports a blocked public API check separately from a valid key', async (t) => {
@@ -219,6 +241,8 @@ test('named profiles switch and log out locally without storing API keys or reta
   const { origin, calls } = await mock(t, (_, send) => {
     if (mode === 'missing') return send({}, 404)
     if (mode === 'rejected') return send({}, 401)
+    if (mode === 'limited')
+      return send({ error: { message: "This API key is missing the 'read:feedback' scope" } }, 403)
     if (mode === 'html') return send({}, 406)
     return send({
       data: mode === 'ok' ? identity : { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) },
@@ -243,6 +267,13 @@ test('named profiles switch and log out locally without storing API keys or reta
     assert.equal(e.code, 'invalid_credentials')
     assert.equal(e.exit, 4)
     assert.match(e.details.hint, /auth list.*--profile/)
+    assert.doesNotMatch(e.details.hint, /QUACKBACK_API_KEY|qb_PRIVATE/)
+    return true
+  })
+  mode = 'limited'
+  await assert.rejects(saved.request('/posts'), (e) => {
+    assert.equal(e.code, 'missing_scope')
+    assert.match(e.details.hint, /--profile <name>.*same workspace.*read:feedback/)
     assert.doesNotMatch(e.details.hint, /QUACKBACK_API_KEY|qb_PRIVATE/)
     return true
   })

@@ -330,6 +330,17 @@ async function doctor(opts: Options): Promise<Result> {
     ].join('\n'),
   }
 }
+// auth list is offline. Explain selection without reading or verifying a key.
+function environmentHint(opts: Options): string {
+  const { QUACKBACK_URL: url, QUACKBACK_API_KEY: key } = process.env
+  if (url === undefined && key === undefined) return ''
+  if (!url || !key)
+    return 'Set both QUACKBACK_URL and QUACKBACK_API_KEY or unset both to use a profile.'
+  if (profileOf(opts) !== undefined)
+    return 'Remove --profile and unset QUACKBACK_PROFILE to use the environment credentials.'
+  return 'The CLI uses QUACKBACK_URL and QUACKBACK_API_KEY. Run quackback auth status to verify the connection.'
+}
+
 export function authCommands(): Spec[] {
   return [
     {
@@ -360,8 +371,9 @@ export function authCommands(): Spec[] {
       effect: 'offline',
       description: 'List saved profiles without retrieving credentials',
       example: 'quackback auth list',
-      async run() {
+      async run(_, opts) {
         const { profiles, active } = await new Profiles().read()
+        const hint = environmentHint(opts)
         const data = profiles.map(({ name, origin, workspaceId, workspaceName, hosting }) => ({
           name,
           hosting: hosting ?? 'unknown',
@@ -373,10 +385,20 @@ export function authCommands(): Spec[] {
         return {
           data,
           human: data.length
-            ? table(data, ['name', 'hosting', 'workspaceName', 'origin', 'workspaceId', 'active'])
-            : process.env.QUACKBACK_API_KEY !== undefined || process.env.QUACKBACK_URL !== undefined
-              ? 'No saved profiles. Environment credentials are separate. Check QUACKBACK_URL and QUACKBACK_API_KEY with quackback auth status.'
-              : 'No saved profiles. Run quackback auth login to sign in.',
+            ? [
+                table(data, [
+                  'name',
+                  'hosting',
+                  'workspaceName',
+                  'origin',
+                  'workspaceId',
+                  'active',
+                ]),
+                hint,
+              ]
+                .filter(Boolean)
+                .join('\n')
+            : 'No saved profiles. ' + (hint || 'Run quackback auth login to sign in.'),
         }
       },
     },
