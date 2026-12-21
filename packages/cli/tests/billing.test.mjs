@@ -94,7 +94,8 @@ async function billing(t) {
     assert.equal((await readFile(file, 'utf8')).includes(checkout), false)
     if (process.getuid) assert.equal((await stat(file)).mode & 0o777, 0o600)
   }
-  return { run, save, posts, review, receipt, response, file, me, calls }
+  const preview = (args) => cli(['billing', ...args, '--dry-run', '--human'], { env })
+  return { run, save, posts, review, receipt, response, file, me, calls, preview }
 }
 
 test('billing help leads to prices and a preview without applying a change', async (t) => {
@@ -107,7 +108,7 @@ test('billing help leads to prices and a preview without applying a change', asy
   assert.match(data.help, /Neither option changes your subscription/)
   const help = data.help.replace(/\s+/g, ' ')
   assert.match(help, /Without either option.*--json.*--no-input.*pipe.*code 3 and makes no change/)
-  assert.match(help, /server review.*expires after 10 minutes/)
+  assert.match(help, /--dry-run Create a server review\. It expires after 10 minutes\./)
   assert.match(help, /asks for approval in a terminal.*may charge.*immediately or require checkout/)
   assert.match(help, /saves the link in the billing folder.*prints the file path/)
   assert.match(data.help, /quackback billing upgrade business --period monthly --dry-run/)
@@ -120,6 +121,27 @@ test('billing help leads to prices and a preview without applying a change', asy
   assert.deepEqual(
     posts().map((p) => p.path),
     ['/api/v1/billing/reviews']
+  )
+})
+
+test('a resume preview describes renewal while an upgrade still warns about a possible charge', async (t) => {
+  const { preview, posts, review } = await billing(t)
+  const upgradeReview = await preview(upgrade)
+  assert.match(upgradeReview.stdout, /may charge your saved payment method immediately/)
+  Object.assign(review.terms, {
+    currentPlan: 'pro',
+    currentPeriod: 'monthly',
+    currentStatus: 'active',
+    cancellationAt: new Date(Date.now() + 86400000).toISOString(),
+    selection: { action: 'resume' },
+  })
+  const { stdout } = await preview(['resume'])
+  assert.match(stdout, /renewal date and recurring price.*checkout.*automatic renewal/)
+  assert.match(stdout, /No billing change submitted/)
+  assert.doesNotMatch(stdout, /charge your saved payment method immediately|amount due now/)
+  assert.deepEqual(
+    posts().map((p) => p.path),
+    ['/api/v1/billing/reviews', '/api/v1/billing/reviews']
   )
 })
 

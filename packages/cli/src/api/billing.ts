@@ -190,9 +190,11 @@ function summary(review: BillingReview, origin: string) {
     ...(t.impact?.issues ?? []).map((i) => 'Blocked  ' + sanitize(i.message)),
     ...(t.impact?.info ?? []).map((i) => 'Notice   ' + sanitize(i.message)),
     ...(t.impact?.featuresDisabled ?? []).map((f) => 'Lose     ' + sanitize(f)),
-    billedActions.includes(s.action) || s.action === 'branding'
-      ? 'Recurring list prices only. The provider calculates credits, tax and the amount due now.\nApplying may charge your saved payment method immediately or require hosted checkout.'
-      : '',
+    s.action === 'resume'
+      ? 'Check the renewal date and recurring price. You may need to complete checkout to restore automatic renewal.'
+      : billedActions.includes(s.action) || s.action === 'branding'
+        ? 'Recurring list prices only. The provider calculates credits, tax and the amount due now.\nApplying may charge your saved payment method immediately or require hosted checkout.'
+        : '',
     'Review   ' + review.reviewId + ' · ' + review.status,
     'Expires  ' + sanitize(review.expiresAt),
   ]
