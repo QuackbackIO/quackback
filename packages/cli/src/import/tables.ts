@@ -123,7 +123,7 @@ function csv(file: string, text: string, budget: number, cost: TableBudget): Tab
           file: name,
           line: lineNumber,
           retryable: false,
-          hint: 'Keep the original file. In a copy, fix missing line breaks or shorten long fields. Check the copy again.',
+          hint: 'Keep the original file. In a copy, fix any missing line breaks. If the line is valid, ask the data owner before shortening it. Removed text will be missing from the import. Check the copy again.',
         }
       )
     }

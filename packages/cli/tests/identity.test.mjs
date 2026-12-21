@@ -264,13 +264,23 @@ test('request guidance matches the failed operation without repeating a write', 
     client.request('/posts', { method: 'POST' }),
     hasHint(/boards list.*same workspace.*board ID/)
   )
+  await assert.rejects(client.request('/posts/post_' + suffix, { method: 'PATCH' }), (e) => {
+    assert.equal(e.code, 'not_found')
+    assert.equal(e.details.retryable, false)
+    assert.match(e.message, /404.*could not confirm the post update/)
+    assert.ok(e.details.hint.includes('quackback posts get "$POST_ID"'))
+    assert.ok(!e.details.hint.includes(suffix))
+    return hasHint(
+      /workspace URL and post ID.*same workspace.*compare.*administrator.*Do not retry/
+    )(e)
+  })
   await assert.rejects(
-    client.request('/posts/post_' + suffix, { method: 'PATCH' }),
+    client.request('/posts/post_' + suffix, { method: 'DELETE' }),
     hasHint(
       /any IDs you supplied.*access.*doctor.*Check the workspace for changes before trying again/
     )
   )
-  assert.equal(calls.length, 6)
+  assert.equal(calls.length, 7)
 })
 
 test('named profiles switch and log out locally without storing API keys or retargeting', async (t) => {

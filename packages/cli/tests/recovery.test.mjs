@@ -247,7 +247,7 @@ test('the 1 MiB CSV limit applies to each physical line in UTF-8', async (t) => 
     assert.match(over.error.message, /Line 2 in posts.csv exceeds 1 MiB.*stopped without results/)
     assert.match(
       over.error.hint,
-      /Keep the original file.*copy.*line breaks.*shorten.*Check the copy/
+      /Keep the original file.*copy.*line breaks.*data owner.*shorten.*Removed text.*import.*Check the copy/
     )
     assert.equal(over.data, null)
     assert.equal(over.meta.complete, false)

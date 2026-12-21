@@ -416,6 +416,11 @@ function serverError(
   } else if (serverCode === 'EXPORT_EXPIRED') {
     code = 'export_expired'
     message = 'This archive has expired. Start a new workspace export.'
+  } else if (status === 404 && policy && 'command' in policy && policy.command === 'posts update') {
+    code = 'not_found'
+    message = 'The workspace returned HTTP 404. The CLI could not confirm the post update.'
+    hint =
+      'Check the workspace URL and post ID. Set POST_ID to that ID. Run quackback posts get "$POST_ID" in the same workspace and compare the saved post with your change. If unsure, ask a workspace administrator to check. Do not retry until you confirm the update failed.'
   } else if (status === 404) {
     code = 'not_found'
     message = 'The resource is unavailable, hidden or unsupported on this instance.'
