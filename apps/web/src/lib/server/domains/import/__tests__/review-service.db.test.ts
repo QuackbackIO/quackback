@@ -24,6 +24,7 @@ import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import type { ApiAuthContext } from '@/lib/server/domains/api/auth'
 import { kvGet, kvSet } from '@/lib/server/kv/pg-kv'
 import { stageImport, applyImport, importStatus, readReview, verifyImport } from '../review-service'
+import { reviewErrorResponse } from '../../api/review-response'
 import {
   digest,
   planInputSchema,
@@ -260,6 +261,37 @@ describe('reviewed imports', () => {
         .where(eq(importRuns.id, review.planId as ImportRunId))
     ).toEqual([])
   })
+  const invalidArticles: [string, Partial<DocsInput['records'][number]>][] = [
+    ['IMPORT_LOCALE', { locale: 'fr' }],
+    [
+      'IMPORT_CODE',
+      { content: '- Example\n\n\t~~~text\n\tconst title = "example"\n\t~~~\n', links: [] },
+    ],
+    ['IMPORT_ASSET', { content: '![Diagram](https://example.test/diagram.png)', links: [] }],
+    ['IMPORT_LINK', { content: '[Missing](other.md)', links: [] }],
+    ['IMPORT_LINK', { content: '[Local](#missing)', links: [] }],
+    [
+      'IMPORT_LINK',
+      {
+        content: '[Other](page-0.md#missing)',
+        links: [{ url: 'page-0.md#missing', target: digest(0) }],
+      },
+    ],
+  ]
+  it.each(invalidArticles)(
+    'reports the source record for %s in the second of three articles (case %#)',
+    async (code, change) => {
+      const records = [article(0, 3), { ...article(1, 3), ...change }, article(2, 3)]
+      const error = await stage({ ...docs, records }).catch((e: unknown) => e)
+      expect(error).toMatchObject({ code, cause: { record: 2 } })
+      const response = reviewErrorResponse(error)
+      expect(response.status).toBe(400)
+      const body = await response.json()
+      expect(body.error.code).toBe(code)
+      expect(body.error.details).toEqual({ record: 2 })
+    }
+  )
+
   it('requires the main language and never takes over an unrelated article slug', async () => {
     await expect(
       stage({ ...docs, records: docs.records.map((r) => ({ ...r, locale: 'fr' })) })
@@ -704,6 +736,7 @@ describe('reviewed imports', () => {
       }
       await expect(stage({ ...docs, records: [record] })).rejects.toMatchObject({
         code: 'IMPORT_LINK',
+        cause: { record: 1 },
       })
       expect(
         await testDb

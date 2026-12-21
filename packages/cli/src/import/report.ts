@@ -136,7 +136,19 @@ export class Scan {
     const firstBlocker =
       (severity === 'incomplete' && this.incomplete === 1) ||
       (severity === 'error' && this.errors === 1 && !this.incomplete)
-    if (!firstBlocker && this.issues.length >= MAX_ISSUES) return
+    // Keep an example of a new issue even when one repeated warning fills
+    // the report. Never evict the first location for the reason we stopped.
+    if (this.issues.length >= MAX_ISSUES) {
+      if (!firstBlocker && this.counts[code] !== 1) return
+      const seen = new Set<string>()
+      let duplicate = -1
+      for (const [index, example] of this.issues.entries()) {
+        if (seen.has(example.code)) duplicate = index
+        seen.add(example.code)
+      }
+      if (duplicate === -1 && !firstBlocker) return
+      this.issues.splice(duplicate, 1)
+    }
     const issue = {
       severity,
       code,
@@ -144,10 +156,8 @@ export class Scan {
       ...loc,
       ...(loc.file ? { file: safeImportLabel(loc.file) } : {}),
     }
-    if (firstBlocker) {
-      this.issues.unshift(issue)
-      if (this.issues.length > MAX_ISSUES) this.issues.pop()
-    } else this.issues.push(issue)
+    if (firstBlocker) this.issues.unshift(issue)
+    else this.issues.push(issue)
   }
   get readiness() {
     let ready = 0,

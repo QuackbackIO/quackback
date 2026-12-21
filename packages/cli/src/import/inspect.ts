@@ -12,7 +12,7 @@ import { Scan, type Mapping, type PlanningStatus } from './report'
 import { readTables, tabular, textFile } from './tables'
 import { readMapping, template } from './mapping'
 import { workspace } from './workspace'
-import { selectionBlocker, selection, sourceHint } from './prepare'
+import { selectionBlockers, selection, sourceHint } from './prepare'
 
 export async function inspect(source: string, opts: Options, map?: Mapping): Promise<Scan> {
   const override = localSource(source, opts.from)
@@ -65,7 +65,8 @@ export async function inspect(source: string, opts: Options, map?: Mapping): Pro
       scan.issue(
         'warning',
         'excluded_tables',
-        'Tabular records are outside this documentation selection.'
+        'Tabular records are outside this documentation selection.',
+        { file: tables[0] }
       )
     documents(scan)
     return scan
@@ -142,7 +143,7 @@ function feedbackNext(scan: Scan, opts: Options, map?: Mapping) {
   return steps.join(' ') + ' Check the same source again with --map and the edited file.'
 }
 
-function planning(
+export function planning(
   scan: Scan,
   opts: Options,
   map?: Mapping
@@ -150,6 +151,7 @@ function planning(
   status: PlanningStatus
   message: string
   code?: string
+  blockers?: ReturnType<typeof selectionBlockers>
 } {
   if (scan.type === 'quackback')
     return {
@@ -160,13 +162,17 @@ function planning(
           ? 'Regenerate the ZIP on an updated server if the totals differ.'
           : 'Compare the totals with the source workspace. Restore is unavailable.',
     }
+  const blockers = selectionBlockers(scan)
+  const reasons = blockers.map(({ message }) => message).join(' ')
   if (scan.exit) {
     const feedback = feedbackNext(scan, opts, map)
     return {
       status: 'blocked',
+      ...(blockers.length ? { blockers } : {}),
       message:
         feedback ??
         'Fix the errors shown above. Repeat the check with the same source.' +
+          (reasons ? ' ' + reasons : '') +
           (opts.writeMap ? ' Review the saved template and pass it with --map.' : ''),
     }
   }
@@ -178,8 +184,8 @@ function planning(
           ? 'This check only lists HTML pages. For draft articles, convert the pages to Markdown and run quackback guide import markdown.'
           : 'Review the supplied inventory. This reader cannot upload or publish records.',
     }
-  const blocker = selectionBlocker(scan)
-  if (blocker) return { status: 'needs_review', code: 'unsupported_selection', message: blocker }
+  if (blockers.length)
+    return { status: 'needs_review', code: 'unsupported_selection', message: reasons, blockers }
   const feedback = feedbackNext(scan, opts, map)
   if (feedback && map)
     return { status: 'needs_review', code: 'unsupported_selection', message: feedback }
