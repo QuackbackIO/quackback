@@ -95,6 +95,7 @@ export function cloudProjectionFloor(limits: ProjectedLimits): TierLimits {
     maxStatusMonitors: limits.maxStatusMonitors,
     minStatusMonitorIntervalSeconds: limits.minStatusMonitorIntervalSeconds,
     maxStatusMonitorLocations: limits.maxStatusMonitorLocations,
+    portalInvitesPerDay: limits.portalInvitesPerDay,
     apiRequestsPerMonth: limits.apiRequestsPerMonth,
     apiRequestsPerMinute: limits.apiRequestsPerMinute,
     features: { ...CLOSED_CLOUD_FEATURES },
