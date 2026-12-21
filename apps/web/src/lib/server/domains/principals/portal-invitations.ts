@@ -23,6 +23,7 @@ import {
   awaitingInvitee,
   claimPortalInviteResend,
   recordInviteSend,
+  forgetInviteSend,
   heldInviteError,
   lockInviteAddress,
   placePortalInvite,
@@ -396,8 +397,21 @@ export async function resendPortalInvitation(
     throw new ConflictError('INVITE_NOT_PENDING', 'Portal invitation is no longer pending.')
   }
 
+  // The claim recorded a send. A resend that fails before its email goes out
+  // takes that record back, so it does not use up a place in the daily limit.
+  const claimedAt = updated[0].lastSentAt
+  const giveBackPlace = async () => {
+    if (claimedAt) await forgetInviteSend(db, inviteId, claimedAt)
+  }
+
   const portalUrl = getBaseUrl()
-  const minted = await mintPortalInviteMagicLink(inv.email, inviteId, portalUrl)
+  let minted: Awaited<ReturnType<typeof mintPortalInviteMagicLink>>
+  try {
+    minted = await mintPortalInviteMagicLink(inv.email, inviteId, portalUrl)
+  } catch (mintError) {
+    await giveBackPlace()
+    throw mintError
+  }
   const { url: inviteLink, token: magicLinkToken } = minted
 
   // Add the new token to the invite's set (resend is additive — prior links
@@ -406,6 +420,7 @@ export async function resendPortalInvitation(
   const { revokeMagicLinkToken } = await import('@/lib/server/auth/magic-link-mint')
   if (!(await appendInviteMagicLinkToken(inviteId, magicLinkToken))) {
     await revokeMagicLinkToken(magicLinkToken) // invite no longer pending; drop it
+    await giveBackPlace()
     throw new ConflictError(
       'INVITE_NOT_PENDING',
       'Invitation is no longer pending — refresh and try again'
@@ -426,6 +441,7 @@ export async function resendPortalInvitation(
   } catch (sendError) {
     // The new link never went out — drop it from the set and revoke it.
     await removeInviteMagicLinkToken(inviteId, magicLinkToken)
+    await giveBackPlace()
     throw sendError
   }
 

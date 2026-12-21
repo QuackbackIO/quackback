@@ -382,6 +382,21 @@ describe.skipIf(!fixture.available)('the daily portal invitation limit', () => {
       expect(next.results).toMatchObject([{ ok: true, held: true }])
     })
 
+    it.each([
+      ['its link cannot be minted', () => hoisted.mint.mockRejectedValueOnce(new Error('mint'))],
+      ['its email fails', () => hoisted.delivery.mockRejectedValueOnce(new Error('provider'))],
+    ])('gives the place back when a resend fails because %s', async (_why, fail) => {
+      hoisted.limit = 2
+      await inviteCustomers({ emails: ['a@acme.example'] }, context())
+      const { id } = await rowOf('a@acme.example')
+      fail()
+
+      await expect(resendPortalInvitation(id as InviteId, context())).rejects.toThrow()
+      expect(await sendsOf(id as InviteId)).toHaveLength(1)
+      const { results } = await inviteCustomers({ emails: ['b@acme.example'] }, context())
+      expect(results).toMatchObject([{ ok: true, emailSent: true }])
+    })
+
     it('records two resends in one instant as two sends', async () => {
       const id = await seedInvite({
         email: 'a@acme.example',
