@@ -2273,7 +2273,15 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       expect(events.map((e) => e.kind).sort()).toEqual(['started', 'waiting'])
     })
 
-    it.each(['declined', 'unconfirmed', 'handoff'] as const)(
+    it.each([
+      'declined',
+      'unconfirmed',
+      'handoff',
+      'current close',
+      'current resolved',
+      'current expiry',
+      'current handoff',
+    ] as const)(
       'carries only a confirmed new turn past a reminder assistant (%s)',
       async (outcome) => {
         const conversationId = await seedConversation()
@@ -2284,8 +2292,10 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
           .where(eq(conversations.id, conversationId))
         const graph = assistantGraph()
         graph.nodes.push({ id: 'delay', type: 'wait', seconds: 60 })
-        graph.edges[2] = { from: 'la', to: 'delay', branch: 'escalated' }
-        graph.edges.push({ from: 'delay', to: 'a_escalated' })
+        const resolved = outcome === 'current resolved'
+        if (resolved) graph.edges[1] = { from: 'la', to: 'delay' }
+        else graph.edges[2] = { from: 'la', to: 'delay', branch: 'escalated' }
+        graph.edges.push({ from: 'delay', to: resolved ? 'a_default' : 'a_escalated' })
         const wf = await createWorkflow({
           name: 'Check for a handoff',
           class: 'customer_facing',
@@ -2309,19 +2319,28 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
           return
         }
         expect(start?.cursor.waitKind).toBe('assistant')
-        // A legacy assistant wait has no count. A close can take the same
-        // path as a real handoff, but it cannot prove customer engagement.
-        await testDb
-          .update(workflowRuns)
-          .set({ cursor: sql`cursor - 'reminderReview' - 'silenceReplies'` })
-          .where(eq(workflowRuns.id, start!.id))
+        if (!outcome.startsWith('current')) {
+          // A legacy assistant wait has no count. A close can take the same
+          // path as a real handoff, but it cannot prove customer engagement.
+          await testDb
+            .update(workflowRuns)
+            .set({ cursor: sql`cursor - 'reminderReview' - 'silenceReplies'` })
+            .where(eq(workflowRuns.id, start!.id))
+        }
         const next = await resumeWorkflowRun(start!.id, {
-          assistantOutcome: 'escalated',
-          claimEvent: outcome === 'handoff' ? 'block_engaged' : undefined,
+          assistantOutcome: resolved ? 'resolved' : 'escalated',
+          claimEvent: outcome.endsWith('handoff')
+            ? 'block_engaged'
+            : outcome === 'current expiry'
+              ? 'swept_assistant_expired'
+              : undefined,
         })
         expect(next?.cursor).toMatchObject({ waitKind: 'timer', waitSeq: 2 })
+        if (outcome === 'current close' || resolved)
+          expect.soft(next?.cursor.silenceReplies).toBe(0)
+        else expect(next?.cursor).not.toHaveProperty('silenceReplies')
         const result = await resumeWorkflowRun(start!.id)
-        if (outcome === 'handoff') {
+        if (outcome !== 'unconfirmed') {
           expect(result?.state).toBe('done')
           expect(applyAction).toHaveBeenCalledTimes(2)
         } else {

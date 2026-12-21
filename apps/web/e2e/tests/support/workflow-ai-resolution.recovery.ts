@@ -3,6 +3,10 @@
  * of the usage accounting job. */
 import { toUuid, type TeamId } from '@quackback/ids'
 import {
+  fireWaitJobsNow,
+  runEventKinds,
+  conversationRow,
+  runsFor,
   messagesOf,
   waitForRun,
   waitJobsOf,
@@ -12,6 +16,7 @@ import {
 import { pollFor, supportDb } from '../../support/db'
 import { fakeAi } from '../../support/fake-ai-client'
 import { expect, test } from '../../support/fixtures'
+import { minutesFromNow, runSweep } from '../../support/sweeps'
 import { RecoveryApp } from '../../support/recovery-app'
 import { clearAllPresence, conversationState, customerSays } from '../../support/routing'
 import { apiAs, fnOk, seedPerson, startPortalConversation } from '../../support/sla-csat'
@@ -237,6 +242,129 @@ for (const source of [
         fakeAi.clear(marker),
       ])
       await sql`UPDATE teams SET deleted_at=now() WHERE id=${toUuid(team.id as TeamId)}`
+    }
+  })
+}
+
+for (const path of ['automated close', 'reply after close', 'ordinary rule'] as const) {
+  test(`an assistant timer from the current worker after ${path}`, async ({
+    marker,
+    playwright,
+    newTeammate,
+    request,
+  }) => {
+    const person = await seedPerson(marker, 'customer')
+    const visitor = await apiAs(playwright, person)
+    const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+    const sql = supportDb()
+    const reminder = path !== 'ordinary rule'
+    const minutes = 14000
+    const rule: WorkflowSpec = {
+      name: marker,
+      class: 'customer_facing',
+      live: true,
+      triggerType: reminder ? 'conversation.teammate_unresponsive' : 'message.created',
+      ...(reminder ? { triggerSettings: { inactivityMinutes: minutes } } : {}),
+      graph: {
+        nodes: [
+          { id: 'start', type: 'trigger' },
+          { id: 'answer', type: 'let_assistant_answer' },
+          { id: 'hold', type: 'wait', seconds: 3600 },
+          { id: 'review', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+          { id: 'resolved', type: 'action', action: { type: 'set_priority', priority: 'none' } },
+        ],
+        edges: [
+          { from: 'start', to: 'answer' },
+          { from: 'answer', to: 'resolved' },
+          { from: 'answer', to: 'hold', branch: 'escalated' },
+          { from: 'hold', to: 'review' },
+        ],
+      },
+    }
+    const close: WorkflowSpec = {
+      name: 'Close ' + marker,
+      triggerType: 'conversation.priority_changed',
+      class: 'background',
+      live: true,
+      graph: {
+        nodes: [
+          { id: 'start', type: 'trigger' },
+          { id: 'close', type: 'action', action: { type: 'close' } },
+        ],
+        edges: [{ from: 'start', to: 'close' }],
+      },
+    }
+    try {
+      await withWorkflows([rule, close], async ([id]) => {
+        const answer = 'Check the refund on the original invoice.'
+        const enable = async () => {
+          await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
+          await fakeAi.script({ marker, reply: answer })
+        }
+        if (!reminder) await enable()
+        const { id: chat, uuid } = await startPortalConversation(
+          visitor,
+          person,
+          'Where is the March refund? ' + marker
+        )
+        await dispatched(chat, 'conversation.created')
+        await pollFor('opening message to dispatch', async () => {
+          const [done] =
+            await sql`SELECT 1 FROM job_queue WHERE queue='workflow-dispatch' AND status='succeeded'
+            AND payload#>>'{event,type}'='message.created' AND payload#>>'{event,data,message,conversationId}'=${chat}`
+          return done
+        })
+        if (reminder) {
+          await enable()
+          const due =
+            await sql`UPDATE conversations SET waiting_since=${minutesFromNow(-minutes - 2)}
+            WHERE id=${uuid} AND waiting_since IS NOT NULL`
+          expect(due.count).toBe(1)
+          await runSweep(request, 'workflow-sweep')
+        }
+        await expect
+          .poll(async () => (await messagesOf(chat)).filter((m) => m.content === answer).length, {
+            timeout: 20000,
+          })
+          .toBe(1)
+        const run = await waitForRun(chat, id, 'waiting')
+        expect(run.cursor.waitKind).toBe('assistant')
+        await fnOk(admin, 'setConversationPriorityFn', { conversationId: chat, priority: 'high' })
+        await dispatched(chat, statusEvent)
+        const timer = await waitForRun(chat, id, 'waiting')
+        expect(timer.cursor).toMatchObject({
+          waitKind: 'timer',
+          waitSeq: 2,
+          resumeNodeId: 'review',
+        })
+        if (!reminder) {
+          // A later edit and retention pass remove evidence of the old trigger.
+          await sql`UPDATE workflows SET trigger_type='conversation.customer_unresponsive',updated_at=now()
+            WHERE id=${run.workflow_id}`
+          await sql`DELETE FROM workflow_versions WHERE workflow_id=${run.workflow_id}`
+        }
+        await app.crash()
+        await app.start(request, { pauseDispatch: true })
+        const reply = path === 'reply after close'
+        if (reply) {
+          expect(
+            (await customerSays(visitor, 'The refund is still missing. ' + marker, chat))
+              .conversationId
+          ).toBe(chat)
+        }
+        expect(await fireWaitJobsNow(run.id)).toBe(1)
+        await expect
+          .poll(async () => (await waitJobsOf(run.id)).map((job) => job.status), { timeout: 20000 })
+          .toEqual(['succeeded'])
+        const [result] = await runsFor(chat, id)
+        expect.soft(result.state).toBe(reply ? 'interrupted' : 'done')
+        expect.soft(result.cursor).not.toHaveProperty('reminderReview', 'held')
+        expect.soft(await runEventKinds(run.id)).not.toContain('reminder_review_required')
+        expect((await conversationRow(chat)).priority).toBe(reply ? 'high' : 'low')
+      })
+    } finally {
+      await visitor.dispose()
+      await admin.dispose()
     }
   })
 }
