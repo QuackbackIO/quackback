@@ -4,6 +4,7 @@ import type { APIRequestContext } from '@playwright/test'
 import { fromUuid } from '@quackback/ids'
 import {
   conversationRow,
+  messagesOf,
   doc,
   runEventKinds,
   runsFor,
@@ -125,12 +126,17 @@ async function rateDuringSave(
   }
 }
 
+const followUpText = 'Sorry the refund is still outstanding.'
 const outageCases = [
   'expired while queued',
   'expired on old queue',
   'reopened',
   'closed again',
   'corrected',
+  'correction during escalation',
+  'correction during reply',
+  'correction during reopen',
+  'next question',
   'exhausted',
 ] as const
 type Outage = (typeof outageCases)[number]
@@ -187,17 +193,51 @@ async function afterOutage(
     expect.soft(await runEventKinds(run)).toEqual(kinds)
   }
   await app.crash()
-  await app.start(request)
+  const concurrent = timing.startsWith('correction during ')
+  if (concurrent) {
+    // A different transaction holds the customer's correction while
+    // the worker still sees 2/5. Commit it just before the first follow-up write.
+    await sql.begin(async (tx) => {
+      await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
+      const [gate] = await tx`UPDATE conversations SET csat_rating=5
+        WHERE id=${String(first.id)} RETURNING pg_backend_pid() AS pid`
+      await app.start(request)
+      await pollFor(
+        'the rating worker to request the conversation lock',
+        async () => {
+          const [blocked] = await sql`SELECT 1 FROM pg_stat_activity
+          WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+          AND query ILIKE '%conversations%'`
+          return blocked
+        },
+        { timeoutMs: 20000 }
+      )
+    })
+  } else {
+    await app.start(request)
+  }
   const finished = timing === 'exhausted' ? 'failed' : 'succeeded'
   await expect
     .poll(async () => (await waitJobsOf(run)).map((j) => j.status), { timeout: 20000 })
     .toEqual([finished])
-  const stale = timing === 'corrected' || timing === 'closed again' || timing === 'reopened'
+  if (timing === 'next question') {
+    await runSweep(request, 'workflow-sweep')
+    const [next] = await runsFor(chat, workflow)
+    expect(next.state).toBe('waiting')
+    expect(next.cursor).toMatchObject({ waitKind: 'input', waitSeq: 2, blockKind: 'buttons' })
+    expect(next.cursor).not.toHaveProperty('ratingOnFile')
+    expect(await runEventKinds(run)).toEqual([...kinds, 'block_sent', 'waiting'])
+    return
+  }
+  const corrected = timing === 'corrected' || concurrent
+  if (timing === 'correction during reply')
+    expect.soft((await messagesOf(chat)).filter((m) => m.content === followUpText)).toHaveLength(0)
+  const stale = corrected || timing === 'closed again' || timing === 'reopened'
   const skip = stale || timing === 'exhausted'
   const reason =
     timing === 'exhausted' ? 'rating_job_unavailable' : stale ? 'rating_superseded' : 'completed'
   const current = await conversationRow(chat)
-  expect.soft(current.csat_rating).toBe(timing === 'corrected' ? 5 : 2)
+  expect.soft(current.csat_rating).toBe(corrected ? 5 : 2)
   expect.soft(current.status).toBe(timing === 'reopened' ? 'open' : 'closed')
   expect.soft(current.priority).toBe(skip ? first.priority : 'urgent')
   expect.soft(await runEventKinds(run)).toEqual([...kinds, reason])
@@ -227,7 +267,27 @@ for (const timing of [
     const customer = await seedPerson(marker, 'customer')
     const visitor = await apiAs(playwright, customer)
     try {
-      await withWorkflows([survey(marker, false), survey(marker, true)], async ([ask, watch]) => {
+      const watchRule = survey(marker, true)
+      if (
+        timing === 'correction during reply' ||
+        timing === 'correction during reopen' ||
+        timing === 'next question'
+      ) {
+        const next = watchRule.graph.nodes.findIndex((n) => n.id === 'urgent')
+        watchRule.graph.nodes[next] =
+          timing === 'next question'
+            ? {
+                id: 'urgent',
+                type: 'reply_buttons',
+                body: doc('Would you like a callback?'),
+                options: [{ key: 'yes', label: 'Yes' }],
+                allowTyping: true,
+              }
+            : timing === 'correction during reply'
+              ? { id: 'urgent', type: 'message', body: doc(followUpText) }
+              : { id: 'urgent', type: 'action', action: { type: 'reopen' } }
+      }
+      await withWorkflows([survey(marker, false), watchRule], async ([ask, watch]) => {
         const { id: conversationId, uuid } = await startPortalConversation(
           visitor,
           customer,
