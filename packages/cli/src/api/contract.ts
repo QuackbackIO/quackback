@@ -4,6 +4,20 @@ import { queryParameters, responseFields } from './wire.generated'
 import { Problem } from '../result'
 
 export type Operation = keyof typeof manifest
+type CommandRoute = { effect: string; command?: string; via?: string }
+
+// Only suggest a list command that the bundled API supports without a parent ID.
+export function listForDetail(route?: CommandRoute) {
+  const name = route?.command ?? route?.via
+  if (route?.effect !== 'read' || !name?.endsWith(' get')) return
+  const list = name.slice(0, -3) + 'list'
+  for (const [key, entry] of Object.entries<CommandRoute>(manifest)) {
+    if (key.startsWith('GET ') && !key.includes('{') && (entry.command ?? entry.via) === list)
+      return list
+  }
+  return undefined
+}
+
 const routes = (Object.keys(manifest) as Operation[])
   .map((key) => {
     const [method, path] = key.split(' ')

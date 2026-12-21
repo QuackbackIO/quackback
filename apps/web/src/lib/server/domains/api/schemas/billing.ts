@@ -1,5 +1,6 @@
 import 'zod-openapi'
 import { z } from 'zod'
+import { scheduledDowngradeSchema } from '@/lib/shared/billing/paid-downgrade'
 import { registerPath, TypeIdSchema, ErrorResponseSchema } from '../openapi'
 import {
   billingRequest,
@@ -24,6 +25,7 @@ const current = z.object({
   trialPlanName: date.optional(),
   renewalAt: date,
   cancellationAt: date,
+  scheduledDowngrade: scheduledDowngradeSchema.optional(),
   canUpgrade: z.boolean(),
   canManageBilling: z.boolean(),
   billingPeriod: period,
@@ -63,6 +65,8 @@ const terms = z.object({
   trialEndsAt: date,
   cancellationAt: date,
   renewalAt: date,
+  effectiveAt: z.iso.datetime({ offset: true }).optional(),
+  scheduledDowngrade: scheduledDowngradeSchema.optional(),
   brandingRemoved: z.boolean(),
   selection: billingSelection,
   currency: z.literal('usd'),

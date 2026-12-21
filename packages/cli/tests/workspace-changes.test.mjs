@@ -139,5 +139,7 @@ test('an unexpected response leaves the outcome unknown and never retries a chan
   const result = await cli([...cases[0][0], '--yes'], { env, code: 12 })
   assert.equal(result.error.code, 'outcome_unknown')
   assert.equal(result.error.retryable, false)
+  assert.match(result.error.message, /Do not repeat/)
+  assert.doesNotMatch(result.error.hint, /posts list|board/)
   assert.equal(calls.filter((c) => c.method === 'PATCH').length, 1)
 })

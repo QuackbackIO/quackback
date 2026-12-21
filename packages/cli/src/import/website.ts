@@ -165,10 +165,12 @@ export async function websitePlan(source: string, map: Mapping, opts: Options) {
     usage(
       'Choose --from website, docusaurus or mintlify for server discovery of public documentation.'
     )
+  if (map.source.endsWith(':replace-me') || map.source === 'replace-me')
+    usage(
+      'Replace the source value in the mapping with a unique, permanent name for this site. Reuse this name for later imports from the same site.'
+    )
   if (
     opts.postsOnly ||
-    map.source.endsWith(':replace-me') ||
-    map.source === 'replace-me' ||
     Object.keys(map.columns).length ||
     map.targetBoardId ||
     map.votes ||
