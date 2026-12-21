@@ -6,8 +6,8 @@
  */
 import { db, settings, eq } from '@/lib/server/db'
 import { isTeamMember } from '@/lib/shared/roles'
-import { ValidationError, ConflictError } from '@/lib/shared/errors'
-import { incrementBucket } from '@/lib/server/utils/rate-bucket'
+import { ValidationError, ConflictError, RateLimitError } from '@/lib/shared/errors'
+import { bucketRetryAfter, incrementBucket } from '@/lib/server/utils/rate-bucket'
 import { logger } from '@/lib/server/logger'
 import { isWidgetMessengerEnabled } from '@/lib/shared/support-surfaces'
 import { resolveFeatureFlags } from '../settings/settings.types'
@@ -79,12 +79,13 @@ export async function assertInstallInstructionsAllowed(
   if (!isTeamMember(senderRole)) {
     throw new ValidationError('FORBIDDEN', 'Only teammates can send install instructions')
   }
-  const { count } = await incrementBucket({
-    key: `install-instructions:${senderPrincipalId}`,
-    windowSeconds: 3600,
-  })
+  const bucket = { key: `install-instructions:${senderPrincipalId}`, windowSeconds: 3600 }
+  const { count } = await incrementBucket(bucket)
   if (count !== null && count > INSTALL_INSTRUCTIONS_PER_HOUR) {
     log.warn({ principal_id: senderPrincipalId }, 'install instructions rate limited')
-    throw new ValidationError('RATE_LIMITED', 'Too many instruction emails. Try again in an hour.')
+    throw new RateLimitError(
+      await bucketRetryAfter(bucket),
+      'Too many instruction emails. Try again in an hour.'
+    )
   }
 }

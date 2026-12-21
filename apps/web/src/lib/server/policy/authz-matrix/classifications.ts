@@ -72,6 +72,8 @@ export interface Classification {
   requiredPermissions?: readonly PermissionKey[]
   /** For scoped reads and writes: the scope the key must hold. */
   scope?: ApiKeyScope
+  /** Extra requirements for an optional view, in addition to the scoped read. */
+  conditionalRead?: string
   why: string
 }
 
@@ -744,6 +746,29 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     [PERMISSIONS.POST_SET_STATUS],
     'Requires read:feedback and a live permission for posts status-audience'
   ),
+  'routes/api/v1/workspace/index.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for workspace get'
+  ),
+  'routes/api/v1/workspace/owned.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings + read:account + read:access and a live permission for workspace owned'
+  ),
+  'routes/api/v1/widget/snippet.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for widget snippet'
+  ),
+  'routes/api/v1/imports/runs/index.ts::GET': {
+    ...SCOPED_READ(
+      'read:settings',
+      [PERMISSIONS.SETTINGS_MANAGE],
+      'Requires read:settings and a live permission for import history'
+    ),
+    conditionalRead: 'view=workspace also requires admin, audit.view and read:access',
+  },
   'routes/api/v1/settings/email/spam-filter.ts::GET': SCOPED_READ(
     'read:settings',
     [PERMISSIONS.SETTINGS_MANAGE],

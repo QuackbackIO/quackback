@@ -285,7 +285,10 @@ describe('reviewed imports', () => {
         .where(eq(helpCenterArticles.categoryId, categoryId))
     ).toEqual([{ content: 'Original' }])
   })
-  it('rolls back a draft edit if its import link changes between comparison and write', async () => {
+  it.each([
+    ['a changed source link', 'STALE_IMPORT'],
+    ['an article leaving draft state', 'IMPORT_LINK'],
+  ] as const)('rolls back a draft edit after preparation with %s', async (_, code) => {
     const { prepare, sourceRecordKey } = await import('../review-plan')
     const id = (await run(await stage(docs))).runId as ImportRunId
     const original = await verifyImport(auth, id)
@@ -308,14 +311,22 @@ describe('reviewed imports', () => {
           review.expiresAt
         )
         expect(plan.summary.totals.update).toBe(1)
-        // Model a losing compare-and-set after preparation, without timing two connections.
-        await tx
-          .update(importRecordLinks)
-          .set({ inputDigest: digest('newer') })
-          .where(eq(importRecordLinks.sourceKey, key))
+        // Simulate a failed write guard in the same savepoint. Another connection
+        // would wait on the article's shared lock until this transaction finished.
+        if (code === 'STALE_IMPORT') {
+          await tx
+            .update(importRecordLinks)
+            .set({ inputDigest: digest('newer') })
+            .where(eq(importRecordLinks.sourceKey, key))
+        } else {
+          await tx
+            .update(helpCenterArticles)
+            .set({ publishedAt: new Date() })
+            .where(eq(helpCenterArticles.categoryId, categoryId))
+        }
         await plan.commit()
       })
-    ).rejects.toMatchObject({ code: 'STALE_IMPORT' })
+    ).rejects.toMatchObject({ code })
     expect((await verifyImport(auth, id)).records).toEqual(original.records)
     await expect(run(review)).resolves.toMatchObject({ runId: review.planId })
   })

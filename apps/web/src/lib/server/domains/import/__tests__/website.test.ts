@@ -145,6 +145,17 @@ describe('public documentation discovery', () => {
     expect(result.articles).toEqual([])
   })
 
+  it('marks a sitemap with user information incomplete before requesting the article', async () => {
+    const result = await site({
+      '/sitemap.xml': ok(
+        '<urlset><url><loc>https://name@docs.example.org/docs/hidden</loc></url></urlset>'
+      ),
+      '/docs/': page('Home'),
+    })
+    expect(result.discovery).toMatchObject({ complete: false, reason: 'invalid_url' })
+    expect(result.calls).not.toContain('/docs/hidden')
+    expect(result.articles).toEqual([])
+  })
   it('keeps a query-specific sitemap page out of a static collection', async () => {
     const result = await site({
       '/sitemap.xml': sitemap(['/docs/guide?lang=en']),
@@ -213,6 +224,32 @@ describe('public documentation discovery', () => {
       )
     ).toEqual([origin])
   })
+  it('keeps the text of a Mintlify heading that links to itself', () => {
+    const render = (section: string, adapter: SiteOptions['adapter'] = 'mintlify') =>
+      pageFromHtml('<article><h1>Setup</h1>' + section + '</article>', '/docs/', {
+        ...options,
+        adapter,
+      })
+    const heading =
+      '<h2 id="start"><a data-component-item="heading-anchor" href="#start">Start <em>here</em></a></h2>'
+    const page = render(heading)
+    expect(page.status).toBe('draft')
+    expect(page.article?.content).toBe('## Start *here*')
+    expect(page.article?.links).toEqual([])
+    for (const html of [
+      heading.replace('#start', '#different'),
+      heading.replace(' id="start"', ''),
+      heading.replace('heading-anchor', 'link'),
+      heading.replaceAll('h2', 'p'),
+      heading.replace('href="#start"', 'href="/docs/other#start"'),
+      '<p><a href="#start">In this article</a></p>',
+    ])
+      expect(render(html).status).toBe('invalid_link')
+    expect(render(heading, 'docusaurus').status).toBe('invalid_link')
+    expect(
+      render(heading.replace('#start', 'https://example.org/guide')).article?.content
+    ).toContain('https://example.org/guide')
+  })
   it('preserves Mintlify code and prose while excluding known page and code actions', () => {
     const render = (body: string) =>
       pageFromHtml(
@@ -267,6 +304,28 @@ describe('public documentation discovery', () => {
     expect(ok.article).toMatchObject({ title: 'Intro', content: 'Body' })
     expect(render(html + html).status).toBe('unsupported')
   })
+  it('skips fallback and hidden text when the visible content is present', () => {
+    const page = pageFromHtml(
+      '<article><h1>Basics</h1><p>First step</p><noscript>Enable JavaScript</noscript><p hidden>Alternative copy</p><p>Second step</p></article>',
+      '/docs/',
+      options
+    )
+    expect(page.status).toBe('draft')
+    expect(page.article?.content).toContain('First step')
+    expect(page.article?.content).toContain('Second step')
+    expect(page.article?.content).not.toMatch(/Enable JavaScript|Alternative copy/)
+  })
+  it('bounds flat element counts even for a short article', () => {
+    const render = (n: number) =>
+      pageFromHtml(
+        '<article><h1>Examples</h1>' + '<span></span>'.repeat(n) + '<p>Short</p></article>',
+        '/docs/',
+        options
+      )
+    expect(render(100).status).toBe('draft')
+    expect(render(30001).status).toBe('too_large')
+  })
+
   it('bounds markup nesting, code fences and final article length', () => {
     const render = (body: string) =>
       pageFromHtml('<article><h1>Examples</h1>' + body + '</article>', '/docs/', options)
@@ -318,6 +377,7 @@ describe('public documentation discovery', () => {
       ['<input type="password">', 'login'],
       ['<a href="javascript:void(0)">Go</a>', 'invalid_link'],
       ['<a href="http://docs.example.org/guide">Go</a>', 'invalid_link'],
+      ['<a href="https://name@docs.example.org/docs/test">Go</a>', 'invalid_link'],
       ['<a href="other#missing">Go</a>', 'invalid_link'],
       ['<table><tr><td>Cell</td></tr></table>', 'unsupported'],
     ] as const)

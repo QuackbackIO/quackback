@@ -238,6 +238,15 @@ export function pageFromHtml(html: string, path: string, opts: SiteOptions): Pag
       const href = attr(node, 'href')
       if (!href || !value || href.length > 2048 || /[\s\\()<>]/.test(href))
         return reject('invalid_link')
+      // Mintlify wraps the heading text in its own permalink. Preserve
+      // that text without creating a link to another draft.
+      if (opts.adapter === 'mintlify' && attr(node, 'data-component-item') === 'heading-anchor') {
+        const heading = node.parentNode
+        if (heading && 'tagName' in heading && /^h[2-6]$/.test(heading.tagName)) {
+          const id = attr(heading, 'id')
+          if (id && href === '#' + id) return contents
+        }
+      }
       let url
       try {
         url = new URL(href, root.origin + path)
