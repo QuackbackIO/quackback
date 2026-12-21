@@ -23,6 +23,9 @@ test('human tables fit terminal columns, preserve IDs and leave JSON intact', as
   const command = (await cli(['commands', '--human'])).stdout
   assert.match(command, /posts list · read · read:feedback/)
   assert.ok(command.split('\n').every((line) => line.length <= 80))
+  const publish = (await cli(['commands', 'changelog', 'publish', '--human'])).stdout
+  assert.match(publish, /--key <repository@tag>  +Stable/)
+  assert.ok(publish.split('\n').every((line) => line.length <= 80))
   const sources = (await cli(['import', 'sources', '--human'])).stdout.trimEnd().split('\n')
   assert.ok(sources.every((line) => line.length <= 80))
   assert.ok(sources.length <= 100)
