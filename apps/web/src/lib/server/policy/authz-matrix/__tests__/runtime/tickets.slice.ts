@@ -207,6 +207,38 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
     input: (w): RouteCall => ({ body: { title: `Billing question ${w.marker}` } }),
   }),
   route('tickets/$ticketId.ts', 'GET', { input: ticketParams, answersWithRows: true }),
+  route('tickets/$ticketId.issues.ts', 'GET', { input: ticketParams }),
+  route('tickets/$ticketId.issues.ts', 'POST', {
+    input: async (w) => ({
+      params: await ticket(w),
+      body: { provider: 'github', reference: 'acme/app#1' },
+    }),
+    allowed: 'passes-gate',
+  }),
+  route('tickets/$ticketId.issues.$issueLinkId.ts', 'DELETE', {
+    input: async (w) => ({
+      params: { ...(await ticket(w)), issueLinkId: createId('ticket_external_link') },
+    }),
+    allowed: 'passes-gate',
+  }),
+  route('tickets/$ticketId.issue-preview.ts', 'GET', {
+    input: async (w) => ({
+      params: await ticket(w),
+      query: { provider: 'github', message: 'omit' },
+    }),
+    allowed: 'passes-gate',
+  }),
+  route('tickets/$ticketId.issue-operations.ts', 'POST', {
+    input: async (w) => ({
+      params: await ticket(w),
+      body: { provider: 'github', message: 'omit', revision: '0'.repeat(64) },
+    }),
+    allowed: 'passes-gate',
+  }),
+  route('tickets/$ticketId.issue-operations.$operationId.ts', 'GET', {
+    input: async (w) => ({ params: { ...(await ticket(w)), operationId: crypto.randomUUID() } }),
+    allowed: 'passes-gate',
+  }),
   route('tickets/$ticketId.messages.ts', 'GET', { input: ticketParams, answersWithRows: true }),
   route('tickets/$ticketId.reply.ts', 'POST', {
     input: async (w): Promise<RouteCall> => ({

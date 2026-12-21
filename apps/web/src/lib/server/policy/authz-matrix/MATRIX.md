@@ -980,7 +980,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 464 surfaces
+### Public REST API (`withApiKeyAuth`) — 473 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1183,6 +1183,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/integrations/credentials.ts`::PUT | integration.manage + write:settings + write:access |
 | `routes/api/v1/integrations/credentials.ts`::DELETE | integration.manage + write:settings + write:access |
 | `routes/api/v1/integrations/index.ts`::GET | integration.view |
+| `routes/api/v1/integrations/issue-search.ts`::GET | SCOPED READ (read:feedback; integration.manage) + read:settings + read:access |
+| `routes/api/v1/integrations/issue-statuses.ts`::GET | SCOPED READ (read:feedback; integration.manage) + read:settings + read:access |
 | `routes/api/v1/invitations/$invitationId.resend.ts`::POST | member.manage |
 | `routes/api/v1/invitations/$invitationId.ts`::DELETE | member.manage |
 | `routes/api/v1/invitations/index.ts`::GET | SCOPED READ (read:access; member.manage) |
@@ -1236,6 +1238,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/posts/$postId.comments.ts`::GET | post.view_private |
 | `routes/api/v1/posts/$postId.comments.ts`::POST | comment.moderate |
 | `routes/api/v1/posts/$postId.eta.ts`::PUT | post.set_eta |
+| `routes/api/v1/posts/$postId.issues.ts`::GET | post.view_private |
 | `routes/api/v1/posts/$postId.merge-preview.ts`::GET | post.view_private |
 | `routes/api/v1/posts/$postId.merge.ts`::POST | post.merge |
 | `routes/api/v1/posts/$postId.restore.ts`::POST | post.delete |
@@ -1386,6 +1389,12 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/teams/index.ts`::POST | team.manage |
 | `routes/api/v1/ticket-statuses/index.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/$ticketId.assign.ts`::POST | ticket.assign |
+| `routes/api/v1/tickets/$ticketId.issue-operations.$operationId.ts`::GET | ticket.view |
+| `routes/api/v1/tickets/$ticketId.issue-operations.ts`::POST | ticket.assign + ticket.view + write:account |
+| `routes/api/v1/tickets/$ticketId.issue-preview.ts`::GET | ticket.view |
+| `routes/api/v1/tickets/$ticketId.issues.$issueLinkId.ts`::DELETE | ticket.assign + ticket.view |
+| `routes/api/v1/tickets/$ticketId.issues.ts`::GET | ticket.view |
+| `routes/api/v1/tickets/$ticketId.issues.ts`::POST | ticket.assign + ticket.view |
 | `routes/api/v1/tickets/$ticketId.messages.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/$ticketId.note.ts`::POST | ticket.note |
 | `routes/api/v1/tickets/$ticketId.priority.ts`::POST | ticket.set_status |
@@ -1556,7 +1565,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-286 of 1583 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+286 of 1592 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
