@@ -90,11 +90,12 @@ async function main(argv: string[]): Promise<number> {
   let result: Result | undefined
   let help = ''
   const root = new Command('quackback')
-    .description('Inspect feedback and documentation exports locally before a Quackback migration.')
+    .description('Sign in to a Quackback workspace and inspect migrations locally.')
     .version(pkg.version, '-V, --version')
     .option('--json', 'Write one JSON result, including failures (default when piped)')
     .option('--human', 'Write readable text even when piped')
     .option('--no-input', 'Do not prompt for input')
+    .option('--profile <name>', 'Choose a named workspace profile')
     .configureHelp({ showGlobalOptions: true, ...helpLayout(argv.includes('--json')) })
     .exitOverride()
     .configureOutput({
