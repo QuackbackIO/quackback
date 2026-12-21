@@ -569,16 +569,20 @@ test('transport preserves safe codes, hides secrets, and distinguishes protocol 
   const bad = await cli([...list, '--search', '401'], { env, code: 4 })
   assert.equal(bad.error.serverCode, 'UNAUTHORIZED')
   assert.equal(bad.error.requestId, 'req-123')
+  assert.match(bad.error.hint, /quackback auth list/)
+  assert.match(bad.error.hint, /QUACKBACK_API_KEY.*QUACKBACK_URL/)
   assert.doesNotMatch(JSON.stringify(bad), /qb_TEST|Bearer/)
-  assert.equal(
-    (await cli([...list, '--search', '403'], { env, code: 1 })).error.code,
-    'missing_scope'
-  )
+  const denied = await cli([...list, '--search', '403'], { env, code: 1 })
+  assert.equal(denied.error.code, 'missing_scope')
+  assert.match(denied.error.hint, /key scopes.*workspace role/)
+  assert.doesNotMatch(JSON.stringify(denied), /qb_TEST|Bearer/)
   assert.equal(
     (await cli([...list, '--search', '200'], { env, code: 1 })).error.code,
     'invalid_response'
   )
-  assert.equal((await cli(list, { env, code: 1 })).error.code, 'connection_failed')
+  const unavailable = await cli(list, { env, code: 1 })
+  assert.equal(unavailable.error.code, 'connection_failed')
+  assert.match(unavailable.error.hint, /workspace URL.*network/)
 })
 
 test('provider conflicts give safe, specific next steps without retrying', async (t) => {
@@ -753,6 +757,7 @@ test('a short response after a post creation leaves the outcome unknown and neve
   )
   assert.equal(result.error.code, 'outcome_unknown')
   assert.equal(result.error.retryable, false)
+  assert.match(result.error.hint, /Check the workspace first\. Do not repeat/)
   assert.deepEqual(
     calls.map((v) => v.method),
     ['GET', 'POST']

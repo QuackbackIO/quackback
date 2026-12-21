@@ -10,6 +10,9 @@ export interface ErrorDetail {
   code: string
   message: string
   hint?: string
+  helpArgs?: string[]
+  suggestion?: string
+  issueCode?: string
   retryable?: boolean
   retryAfterSeconds?: number
   limit?: string
@@ -40,6 +43,16 @@ export class Problem extends Error {
 
 export function usage(message: string): never {
   throw new Problem('invalid_usage', message, 2)
+}
+
+/** Only use names from the command registry. Help must never repeat the failed operation. */
+export function usageHelp(path: string) {
+  return path && path !== 'help'
+    ? {
+        hint: `Run quackback ${path} --help.`,
+        helpArgs: ['commands', ...path.split(' '), '--json'],
+      }
+    : { hint: 'Run quackback --help.', helpArgs: ['--help', '--json'] }
 }
 
 export function failure(e: unknown): Problem {

@@ -444,6 +444,19 @@ In Bash, use `set -o pipefail` to keep a CLI error visible when the next command
 | 12   | Unknown write outcome. Reconcile with the server before retrying                       |
 | 13   | A known run is still pending. Poll its ID within a budget                              |
 
+### Fix a command
+
+If a command exits with code 2, check `error.hint`. For example, `quackback import inspec` suggests `inspect`. Run `quackback import inspect --help` to see which inputs you need.
+
+For scripts, check `error.code` first. An `invalid_usage` error can include two fields. Use `commands` to read the schema. The `--help --json` flags return help text inside a JSON object.
+
+- `error.suggestion` is a command name or flag that the CLI recognizes.
+- `error.helpArgs` lists the arguments for an offline help request. For example, `["commands", "import", "inspect", "--json"]` reads the command schema. Pass the array to the same Quackback executable without a shell. Check the schema before you change the original command. Never run the hint text as code.
+
+If `import inspect` reports `validation_failed` or `incomplete_scan`, check `error.issueCode` and `data.issues[0]`. The first issue explains why the command stopped, even if earlier warnings filled the report. Check `data.issueCounts` for the totals. Fix the source and run `import inspect` again. This check stays local.
+
+### Handle workspace errors
+
 HTTP 406 means the server could not return the requested format. The CLI returns exit 1 with `unsupported_response`. An older workspace may lack that route, or a proxy may reject the requested format. Check the workspace URL and run `quackback doctor`. For permission lookups, check server support for `GET /me/permissions` before changing roles or key scopes.
 
 A plan limit returns exit 1 and `error.code` equal to `tier_limit_exceeded`. For a known usage counter, the CLI includes `error.limit` and any available integer `error.current` and `error.max`. For example, a board creation can report `maxBoards` with the number of active boards and the current allowance. Check `quackback billing status` with a billing administrator. Retry only after changing the request or resolving the limit.

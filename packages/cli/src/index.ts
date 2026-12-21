@@ -1,6 +1,6 @@
 import { Command, CommanderError, Help, type HelpConfiguration } from 'commander'
 import pkg from '../package.json'
-import { Problem, display, failure, type Result } from './result'
+import { Problem, display, failure, type Result, usageHelp } from './result'
 import { install } from './registry'
 import { commands } from './commands'
 
@@ -24,10 +24,15 @@ function correction(command: Command, error: CommanderError) {
   return ''
 }
 
-function installUsageErrors(command: Command, parent = '') {
-  const path = (parent + ' ' + command.name()).trim()
+function commandPath(command: Command): string {
+  return command.parent ? (commandPath(command.parent) + ' ' + command.name()).trim() : ''
+}
+
+function installUsageErrors(command: Command) {
   command.exitOverride((error) => {
     if (error.exitCode === 0) throw error
+    const name = commandPath(command)
+    const path = ('quackback ' + name).trim()
     let message = 'Invalid arguments for ' + path + '.'
     if (error.code === 'commander.optionMissingArgument') {
       const option = command.options.find((o) => error.message.includes("'" + o.flags + "'"))
@@ -37,21 +42,37 @@ function installUsageErrors(command: Command, parent = '') {
         error.message.includes("'" + a.name() + "'")
       )
       if (arg) message = 'Missing <' + arg.name() + '> for ' + path + '.'
+    } else if (error.code === 'commander.excessArguments') {
+      message = command.registeredArguments.length
+        ? 'Too many arguments for ' + path + '.'
+        : path + ' takes no positional arguments.'
     } else if (error.code === 'commander.unknownOption') {
       message = 'Unknown option for ' + path + '.'
-    } else if (error.code === 'commander.unknownCommand' || error.code === 'commander.help') {
+    } else if (error.code === 'commander.unknownCommand') {
+      message = 'Unknown command for ' + path + '.'
+    } else if (error.code === 'commander.help') {
       message = 'Choose a subcommand of ' + path + '.'
     }
     const children = command.commands.map((c) => c.name())
     const choices =
       children.length && children.length <= 8 ? ' Choose from ' + children.join(', ') + '.' : ''
     const match = correction(command, error)
-    const hint = match ? 'Did you mean ' + match + '? ' : ''
+    const target =
+      error.code === 'commander.unknownCommand' && match ? (name + ' ' + match).trim() : name
+    const { hint, helpArgs } = usageHelp(target)
+    let syntax = ''
+    if (name === 'import inspect' && !match && error.code !== 'commander.optionMissingArgument') {
+      syntax = 'Give a file or folder path. For example, run quackback import inspect ./export. '
+    } else if (error.code === 'commander.excessArguments' && command.registeredArguments.length) {
+      syntax = 'This command takes ' + command.usage().replace(/^\[options\] /, '') + '. '
+    }
     throw new Problem('invalid_usage', message, 2, {
-      hint: hint + 'Run ' + path + ' --help.' + (match ? '' : choices),
+      helpArgs,
+      ...(match ? { suggestion: match } : {}),
+      hint: match ? `Did you mean ${match}? ${hint}` : syntax + hint + choices,
     })
   })
-  for (const child of command.commands) installUsageErrors(child, path)
+  for (const child of command.commands) installUsageErrors(child)
 }
 
 // Keep JSON help independent of the caller's terminal. In narrow terminals
@@ -131,14 +152,21 @@ async function main(argv: string[]): Promise<number> {
       for (const name of parts) {
         const next = command.commands.find((child) => child.name() === name)
         if (!next)
-          throw new Problem('invalid_usage', 'Unknown command path.', 2, {
-            hint: 'Run quackback commands to list available commands.',
-          })
+          throw new Problem(
+            'invalid_usage',
+            'Unknown command path.',
+            2,
+            usageHelp(commandPath(command))
+          )
         command = next
       }
       command.help()
     })
   installUsageErrors(root)
+  let active: Command | undefined
+  root.hook('preAction', (_, command) => {
+    active = command
+  })
   try {
     await root.parseAsync(argv.length ? argv : ['--help'], { from: 'user' })
     if (!result) throw new Problem('invalid_usage', 'Choose a subcommand. Use quackback --help.', 2)
@@ -165,10 +193,17 @@ async function main(argv: string[]): Promise<number> {
             2
           )
         : failure(e)
-    return display(
-      { data: null, exit: error.exit, error: error.toJSON(), meta: { complete: false } },
-      json
-    )
+    const detail = error.toJSON()
+    if (detail.code === 'invalid_usage' && !detail.helpArgs) {
+      const help = usageHelp(active ? commandPath(active) : '')
+      detail.helpArgs = help.helpArgs
+      detail.hint ??= help.hint
+    }
+    // --help --json wraps help text. Only commands returns the command schema.
+    if (json && detail.hint && detail.helpArgs?.[0] === 'commands') {
+      detail.hint += ' For the command schema, run quackback ' + detail.helpArgs.join(' ') + '.'
+    }
+    return display({ data: null, exit: error.exit, error: detail, meta: { complete: false } }, json)
   }
 }
 

@@ -66,12 +66,10 @@ const previewUnknown = (details: Problem['details'] = {}) =>
     }
   )
 export const uncertain = () =>
-  new Problem(
-    'outcome_unknown',
-    'The server may have committed this change. Check the destination before retrying.',
-    12,
-    { retryable: false }
-  )
+  new Problem('outcome_unknown', 'The server may have saved your change.', 12, {
+    retryable: false,
+    hint: 'Check the workspace first. Do not repeat the command if the change is already there.',
+  })
 const timeout = () =>
   new Problem('timeout', 'The workspace did not respond within the time limit.', 1, {
     retryable: true,
@@ -349,14 +347,20 @@ function serverError(status: number, body: unknown, headers: Headers, path: stri
       'Restart without --cursor or --before and replace any earlier pages. Keep the same workspace, filters and sort.'
   } else if (status === 401) {
     code = 'invalid_credentials'
-    message = 'The API key was rejected. Check or replace the selected credential.'
+    message = 'The workspace rejected the API key.'
+    hint =
+      'Run quackback auth list to check the profile and workspace. If you use QUACKBACK_API_KEY, check that the key belongs to QUACKBACK_URL.'
     exit = 4
   } else if (status === 403) {
     code = missingScope || serverCode?.includes('SCOPE') ? 'missing_scope' : 'forbidden'
-    message = 'This key lacks a required scope, permission or access to the selected records.'
+    message = 'The workspace denied access. Check your API key scopes and your workspace role.'
     if (missingScope) {
       message = `This API key needs the ${missingScope} scope.`
       hint = `Select a key with ${missingScope}. Check the active key with quackback auth status.`
+    } else if (code === 'missing_scope') {
+      message = 'The API key is missing a required scope.'
+      hint =
+        'Check the API key scopes and your workspace role. Ask a workspace administrator for the missing access.'
     } else {
       const permission = permissionNames.find(
         (name) => error.message === `Requires the '${name}' permission`
@@ -652,12 +656,10 @@ export class Client {
             continue
           }
         }
-        throw new Problem(
-          'connection_failed',
-          'Could not reach the workspace. Check the origin, network and TLS certificate.',
-          1,
-          { retryable: true }
-        )
+        throw new Problem('connection_failed', 'The CLI could not reach the workspace.', 1, {
+          retryable: true,
+          hint: 'Check the workspace URL and your network connection. For a self-hosted workspace, check the TLS certificate.',
+        })
       }
       if (!response.ok) {
         const error = serverError(response.status, parsed, response.headers, path, this.#key)
@@ -667,7 +669,7 @@ export class Client {
           const unknown = uncertain()
           throw new Problem(unknown.code, unknown.message, unknown.exit, {
             ...error.details,
-            retryable: false,
+            ...unknown.details,
           })
         }
         throw error

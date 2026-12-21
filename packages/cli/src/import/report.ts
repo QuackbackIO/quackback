@@ -122,14 +122,16 @@ export class Scan {
     else this.warnings++
     if (item && this.items.get(item) !== 'blocked')
       this.items.set(item, severity === 'warning' ? 'review' : 'blocked')
-    if (this.issues.length < MAX_ISSUES)
-      this.issues.push({
-        severity,
-        code,
-        message,
-        ...loc,
-        ...(loc.file ? { file: safe(loc.file) } : {}),
-      })
+    // Keep the reason for the exit code visible even after 100 warnings.
+    const firstBlocker =
+      (severity === 'incomplete' && this.incomplete === 1) ||
+      (severity === 'error' && this.errors === 1 && !this.incomplete)
+    if (!firstBlocker && this.issues.length >= MAX_ISSUES) return
+    const issue = { severity, code, message, ...loc, ...(loc.file ? { file: safe(loc.file) } : {}) }
+    if (firstBlocker) {
+      this.issues.unshift(issue)
+      if (this.issues.length > MAX_ISSUES) this.issues.pop()
+    } else this.issues.push(issue)
   }
   get readiness() {
     let ready = 0,
@@ -217,20 +219,25 @@ export class Scan {
         lines.push('  Results are capped. Use --verbose or --json for up to 100 examples.')
     }
     lines.push('', 'Offline check. No uploads or workspace changes.')
+    const first = this.issues[0]
+    const location = first?.row
+      ? `Check row ${first.row}. `
+      : first?.line
+        ? `Check line ${first.line}. `
+        : ''
     return {
       data: this.data(),
       meta: { complete: this.complete, uploaded: false, offline: true },
       exit: this.exit,
-      error: !this.complete
-        ? {
-            code: 'incomplete_scan',
-            message: 'The scan is incomplete. Resolve the coverage problems and retry.',
-            retryable: false,
-          }
-        : this.errors
+      error:
+        this.exit && first
           ? {
-              code: 'validation_failed',
-              message: 'Fix the reported errors before planning an import.',
+              code: this.complete ? 'validation_failed' : 'incomplete_scan',
+              message: this.complete
+                ? `Fix ${this.errors} ${this.errors === 1 ? 'error' : 'errors'} before you plan the import.`
+                : 'The CLI could not check the entire source.',
+              issueCode: first.code,
+              hint: location + first.message,
               retryable: false,
             }
           : undefined,

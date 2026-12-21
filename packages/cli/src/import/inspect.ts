@@ -157,7 +157,7 @@ function planning(
       status: 'blocked',
       message:
         feedbackNext(scan, opts, map) ??
-        'Resolve the reported issues and inspect the source again.',
+        'Fix the errors in the source. Run quackback import inspect again.',
     }
   if (inventoryOnly.includes(scan.type))
     return {

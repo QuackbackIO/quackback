@@ -121,17 +121,19 @@ export function feedback(scan: Scan, tables: Table[], map?: Mapping) {
       scan.count('posts')
       scan.item(item)
       if (malformed) fail('malformed_row', 'Check the number of columns, quoting and value types.')
-      if (!title) fail('missing_title', 'Supply a title.', 'title')
-      if (title.length > 200) fail('title_too_long', 'The title exceeds 200 characters.', 'title')
+      if (!title) fail('missing_title', 'Add a title.', 'title')
+      if (title.length > 200)
+        fail('title_too_long', 'Shorten the title to 200 characters or fewer.', 'title')
       if (content.length > 10000)
-        fail('content_too_long', 'The post exceeds 10,000 characters.', 'content')
-      if (!author && !email) fail('missing_author', 'Supply an author name or email.', 'author')
+        fail('content_too_long', 'Shorten the post to 10,000 characters or fewer.', 'content')
+      if (!author && !email)
+        fail('missing_author', 'Add the author’s name or email address.', 'author')
       if (email && !emailOk(email))
         fail('invalid_email', 'Use a valid author email.', 'author_email')
       if (created && !validDate(created))
         fail(
           'invalid_date',
-          'Use an ISO date, including timezone when a time is present.',
+          'Use an ISO date such as 2026-05-01. If you include a time, include the time zone.',
           'created_at'
         )
       if (!id) {
