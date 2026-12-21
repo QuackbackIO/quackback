@@ -655,7 +655,9 @@ async function runPlanAndSettle(
       // Later actions can deliberately change the state of this chat.
       const rating = prior.ratingOnFile
       let beforeWrite: ((current: Conversation) => void) | undefined
-      if (rating != null && index <= ratingIndex + 1) {
+      // A declined assistant can continue with a different plan. Its first
+      // step must not mistake this workflow's own reopen for a new close.
+      if (rating != null && ratingIndex >= 0 && index <= ratingIndex + 1) {
         const [current] = await db
           .select({
             status: conversations.status,
