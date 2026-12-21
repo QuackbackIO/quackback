@@ -419,9 +419,16 @@ Without `--out` or `--dry-run`, the CLI asks for approval in an interactive term
 quackback billing apply review.json
 quackback billing review "$REVIEW_ID"
 quackback billing status
+quackback billing invoices
 ```
 
-Use the review ID from the first response. If checkout or a billing portal is required, open the private file named in `data.linkFile` and delete it when finished. `--show-url` exposes the sensitive link in the output. A replay does not reissue it. If a request is interrupted, inspect the review and the current subscription before taking any further action. Reviews and outcomes are available for one day.
+Use the review ID from the first response. Reviews and outcomes are available for one day.
+
+- An `updated` receipt confirms a subscription change. Payment may still be due. Check the invoice status. If the subscription is `past_due`, check the payment method with a billing administrator.
+- If the request was interrupted or the review shows `pending` or `unknown`, do not repeat the change. Check the review, subscription and invoices. Updates can take time to appear.
+- If checkout or a billing portal is required, open the private file named in `data.linkFile` and delete it when finished. `--show-url` exposes the sensitive link in the output. A replay does not reissue it.
+
+In scripts, check `data.status` on the review and subscription and each invoice's `status`. The CLI includes guidance in `meta.note` or `error.hint` when you need to check a payment.
 
 ## Export a workspace
 
