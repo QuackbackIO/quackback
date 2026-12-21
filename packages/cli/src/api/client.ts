@@ -420,13 +420,19 @@ function serverError(
     code = 'not_found'
     message = 'The resource is unavailable, hidden or unsupported on this instance.'
     const list = listForDetail(policy)
-    hint = list
-      ? `Run quackback ${list} in the same workspace to check the ID and your access.`
-      : path === '/posts' && policy?.effect === 'write'
-        ? 'Run quackback boards list in the same workspace. Check the board ID, any other IDs you supplied and your access.'
-        : path === '/openapi/json'
-          ? 'Check the workspace URL. Ask the operator to check access to /api/v1/openapi/json.'
-          : 'Check the workspace URL and your access. Run quackback doctor to check API compatibility.'
+    if (list) hint = `Run quackback ${list} in the same workspace to check the ID and your access.`
+    else if (path === '/posts' && policy?.effect === 'write')
+      hint =
+        'Run quackback boards list in the same workspace. Check the board ID, any other IDs you supplied and your access.'
+    else if (path === '/openapi/json')
+      hint = 'Check the workspace URL. Ask the operator to check access to /api/v1/openapi/json.'
+    else {
+      const check =
+        policy?.effect === 'write'
+          ? 'Check the workspace URL, any IDs you supplied and your access.'
+          : 'Check the workspace URL and your access.'
+      hint = check + ' Run quackback doctor to check API compatibility.'
+    }
   } else if (status === 406) {
     // A server without this route may offer only its HTML fallback. A proxy
     // can also reject the requested format, so avoid inferring an access denial.

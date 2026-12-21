@@ -87,16 +87,21 @@ function csvLines(text: string) {
       if (text.startsWith(separator, cursor)) cursor += separator.length
       else if (text.startsWith('""' + separator, cursor)) cursor += 2 + separator.length
       else break
+      if (separator === '\r' && text[cursor] === '\n') cursor++
       line++
     }
-    const first = line
+    // Papa picks one separator per file. A different line ending on a
+    // blank line can become part of the next record's first field.
+    const start = line
+    let first: number | undefined
     for (; cursor < end; cursor++) {
       if (text[cursor] === '\r') {
         if (text[cursor + 1] === '\n') cursor++
         line++
       } else if (text[cursor] === '\n') line++
+      else first ??= line
     }
-    return first
+    return first ?? start
   }
 }
 

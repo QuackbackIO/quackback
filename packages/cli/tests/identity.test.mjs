@@ -234,7 +234,12 @@ test('request guidance matches the failed operation without repeating a write', 
   const { origin, calls } = await mock(t, ({ url }, send) => {
     if (url.pathname.endsWith('/me'))
       return send({ error: { message: "This API key is missing the 'read:feedback' scope" } }, 403)
-    send({}, url.pathname.endsWith('/posts') || url.pathname.endsWith('/openapi/json') ? 404 : 409)
+    send(
+      {},
+      /\/posts(?:\/[^/]+)?$/.test(url.pathname) || url.pathname.endsWith('/openapi/json')
+        ? 404
+        : 409
+    )
   })
   const client = new Client({ origin, key: 'qb_TEST_SUPPLIED' })
   function hasHint(expected) {
@@ -259,7 +264,11 @@ test('request guidance matches the failed operation without repeating a write', 
     client.request('/posts', { method: 'POST' }),
     hasHint(/boards list.*same workspace.*board ID/)
   )
-  assert.equal(calls.length, 5)
+  await assert.rejects(
+    client.request('/posts/post_' + suffix, { method: 'PATCH' }),
+    hasHint(/any IDs you supplied.*access.*doctor/)
+  )
+  assert.equal(calls.length, 6)
 })
 
 test('named profiles switch and log out locally without storing API keys or retargeting', async (t) => {

@@ -198,6 +198,29 @@ test('file lines count skipped records, escaped quotes and all supported line en
   }
 })
 
+test('a blank line with a different line ending points to the visible CSV record', async (t) => {
+  const { cli, file } = await sandbox(t)
+  for (const blank of ['\n', '\r']) {
+    const rows = [
+      'source_id,title,author_name',
+      'one,OK,Jo',
+      blank + 'private-record-id,,Private name',
+      'three,,Jo',
+    ]
+    await file('posts.csv', rows.join('\r\n') + '\r\n')
+    const { data, error } = await cli(['import', 'inspect', 'posts.csv'], { code: 1 })
+    assert.deepEqual(
+      data.issues.map(({ row, line }) => [row, line]),
+      [
+        [3, 4],
+        [4, 5],
+      ]
+    )
+    assert.match(error.hint, /line 4.*row 3/)
+    assert.doesNotMatch(JSON.stringify({ data, error }), /private-record-id|Private name/)
+  }
+})
+
 test('warnings cannot hide the reason the import failed', async (t) => {
   const { cli, file } = await sandbox(t)
   const rows = Array.from({ length: 100 }, (_, i) => ',Idea ' + i + ',Avery')
