@@ -361,6 +361,31 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     [PERMISSIONS.INTEGRATION_MANAGE],
     'Requires read:feedback + read:settings + read:access and a live permission for integrations issue-statuses'
   ),
+  'routes/api/v1/widget/configuration.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for widget get'
+  ),
+  'routes/api/v1/languages/index.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for languages summary'
+  ),
+  'routes/api/v1/languages/preview.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for languages preview'
+  ),
+  'routes/api/v1/languages/help-center.ts::GET': SCOPED_READ(
+    'read:article',
+    [PERMISSIONS.HELP_CENTER_MANAGE],
+    'Requires read:article and a live permission for languages help-center'
+  ),
+  'routes/api/v1/languages/messenger.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for languages messenger'
+  ),
   'routes/api/v1/integrations/$integrationId.status-sync.ts::GET': SCOPED_READ(
     'read:feedback',
     [PERMISSIONS.INTEGRATION_MANAGE],

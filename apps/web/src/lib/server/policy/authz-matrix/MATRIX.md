@@ -980,7 +980,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 473 surfaces
+### Public REST API (`withApiKeyAuth`) — 481 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1199,6 +1199,12 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/keys/policy.ts`::GET | SCOPED READ (read:access; api_key.manage) |
 | `routes/api/v1/keys/policy.ts`::PUT | api_key.manage |
 | `routes/api/v1/keys/roles.ts`::GET | SCOPED READ (read:access; api_key.manage) |
+| `routes/api/v1/languages/help-center.ts`::GET | SCOPED READ (read:article; help_center.manage) |
+| `routes/api/v1/languages/help-center.ts`::POST | help_center.manage |
+| `routes/api/v1/languages/index.ts`::GET | SCOPED READ (read:settings; settings.manage) |
+| `routes/api/v1/languages/messenger.ts`::GET | SCOPED READ (read:settings; settings.manage) |
+| `routes/api/v1/languages/messenger.ts`::POST | settings.manage |
+| `routes/api/v1/languages/preview.ts`::GET | SCOPED READ (read:settings; settings.manage) |
 | `routes/api/v1/macros/$macroId.apply.ts`::POST | conversation.reply |
 | `routes/api/v1/macros/$macroId.preview.ts`::GET | SCOPED READ (read:chat; conversation.reply) |
 | `routes/api/v1/macros/$macroId.ts`::GET | SCOPED READ (read:chat; conversation.reply) |
@@ -1433,6 +1439,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/webhooks/$webhookId.ts`::DELETE | webhook.manage |
 | `routes/api/v1/webhooks/index.ts`::GET | webhook.view |
 | `routes/api/v1/webhooks/index.ts`::POST | webhook.manage |
+| `routes/api/v1/widget/configuration.ts`::GET | SCOPED READ (read:settings; settings.manage) |
+| `routes/api/v1/widget/configuration.ts`::PATCH | settings.manage |
 | `routes/api/v1/widget/hero.ts`::POST | settings.manage |
 | `routes/api/v1/widget/hero.ts`::DELETE | settings.manage |
 | `routes/api/v1/widget/install.ts`::GET | SCOPED READ (read:feedback) |
@@ -1565,7 +1573,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-286 of 1592 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+286 of 1600 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
