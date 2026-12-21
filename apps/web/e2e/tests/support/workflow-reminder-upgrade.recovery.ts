@@ -149,6 +149,7 @@ for (const scenario of [
   test(`upgrade checks a reminder with no reply count (${scenario})`, async ({
     page,
     request,
+    baseURL,
     newTeammate,
     playwright,
     marker,
@@ -282,7 +283,16 @@ for (const scenario of [
         expect.soft(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'waiting' }])
         expect(await runEventKinds(run.id)).toContain('reminder_review_required')
         // A completed timer would ordinarily be replaced by this sweep.
-        const advance = () => runSweep(request, 'workflow-sweep', { asOf: minutesFromNow(6000) })
+        const advance = async () => {
+          // Each pass may target a freshly restarted server. Do not reuse
+          // a socket from a killed process or retry a mutating request.
+          const client = await playwright.request.newContext({ baseURL })
+          try {
+            await runSweep(client, 'workflow-sweep', { asOf: minutesFromNow(6000) })
+          } finally {
+            await client.dispose()
+          }
+        }
         const before = await runEventKinds(run.id)
         if (scenario === 'quiet') {
           // Redelivery after the hold committed but before acknowledgement.

@@ -248,6 +248,7 @@ for (const source of [
 
 for (const path of [
   'assistant resolved',
+  'assistant resolved then timer',
   'automated close',
   'reply before close',
   'reply after close',
@@ -264,7 +265,7 @@ for (const path of [
     const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
     const sql = supportDb()
     const reminder = path !== 'ordinary rule'
-    const resolves = path === 'assistant resolved'
+    const resolves = path === 'assistant resolved' || path === 'assistant resolved then timer'
     const minutes = 14000
     const rule: WorkflowSpec = {
       name: marker,
@@ -278,11 +279,12 @@ for (const path of [
           { id: 'answer', type: 'let_assistant_answer' },
           { id: 'hold', type: 'wait', seconds: 3600 },
           { id: 'review', type: 'action', action: { type: 'set_priority', priority: 'low' } },
-          { id: 'resolved', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+          { id: 'resolved', type: 'action', action: { type: 'set_priority', priority: 'high' } },
         ],
         edges: [
           { from: 'start', to: 'answer' },
           { from: 'answer', to: 'resolved' },
+          ...(path === 'assistant resolved then timer' ? [{ from: 'resolved', to: 'hold' }] : []),
           { from: 'answer', to: 'hold', branch: 'escalated' },
           { from: 'hold', to: 'review' },
         ],
@@ -344,10 +346,12 @@ for (const path of [
           await customerSays(visitor, 'That solved it. Thanks. ' + code, chat)
           await dispatched(chat, statusEvent)
           expect((await conversationRow(chat)).status).toBe('closed')
-          expect.soft((await conversationRow(chat)).priority).toBe('low')
-          expect.soft((await runEventKinds(run.id)).at(-1)).toBe('completed')
-          expect(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'done' }])
-          return
+          expect.soft((await conversationRow(chat)).priority).toBe('high')
+          if (path === 'assistant resolved') {
+            expect.soft((await runEventKinds(run.id)).at(-1)).toBe('completed')
+            expect(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'done' }])
+            return
+          }
         }
         if (path === 'reply before close') {
           // The customer breaks the silence while the assistant still owns
@@ -360,8 +364,10 @@ for (const path of [
             .toBe(2)
           expect((await waitForRun(chat, id, 'waiting')).cursor.waitKind).toBe('assistant')
         }
-        await fnOk(admin, 'setConversationPriorityFn', { conversationId: chat, priority: 'high' })
-        await dispatched(chat, statusEvent)
+        if (!resolves) {
+          await fnOk(admin, 'setConversationPriorityFn', { conversationId: chat, priority: 'high' })
+          await dispatched(chat, statusEvent)
+        }
         const timer = await waitForRun(chat, id, 'waiting')
         expect(timer.cursor).toMatchObject({
           waitKind: 'timer',
@@ -376,7 +382,7 @@ for (const path of [
         }
         await app.crash()
         await app.start(request, { pauseDispatch: true })
-        const reply = path === 'reply after close' || path === 'reply before close'
+        const reply = resolves || path === 'reply after close' || path === 'reply before close'
         if (path === 'reply after close') {
           expect(
             (await customerSays(visitor, 'The refund is still missing. ' + marker, chat))
