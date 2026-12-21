@@ -12,6 +12,14 @@ const selection = { action: 'upgrade', planId: 'pro', billingPeriod: 'monthly' }
 const upgrade = ['upgrade', 'pro', '--period', 'monthly']
 const apply = ['apply', 'review.json']
 const checkout = 'https://checkout.example.test/session/private'
+const invoice = {
+  id: 'sample',
+  number: null,
+  status: 'paid',
+  amountCents: 1900,
+  currency: 'usd',
+  createdAt: '2026-01-02T00:00:00Z',
+}
 const other = 'workspace_01h455vb4pex5vsknk084sn02r'
 
 async function billing(t) {
@@ -66,24 +74,42 @@ async function billing(t) {
     status: 'checkout_required',
     url: checkout,
   }
-  const response = { status: 200 }
-  const { env, calls } = await mock(t, ({ method, url }, send) => {
+  const subscription = {
+    plan: 'pro',
+    planName: 'Pro',
+    status: 'active',
+    billingPeriod: 'monthly',
+    canManageBilling: true,
+    seats: { used: 1, pending: 0, limit: 5 },
+  }
+  const response = { status: 200, invoices: [] }
+  const { env, calls } = await mock(t, ({ method, url }, send, res) => {
     const path = method + ' ' + url.pathname
     if (path === 'GET /api/v1/me') return send({ data: me })
+    if (path === 'GET /api/v1/billing') return send({ data: subscription })
+    if (path === 'GET /api/v1/billing/invoices') return send({ data: response.invoices })
+    if (path === 'POST /api/v1/billing/reviews' && response.status === 409)
+      return send({ error: { code: 'BILLING_PENDING' } }, 409)
     if (
       path === 'POST /api/v1/billing/reviews' ||
       path === 'GET /api/v1/billing/reviews/' + reviewId
     )
       return send({ data: review })
+    if (path === 'POST /api/v1/billing/changes' && response.disconnect) return res.destroy()
     if (path === 'POST /api/v1/billing/changes')
       return response.status === 200
         ? send({ data: receipt })
-        : send({ error: { code: 'UNAVAILABLE' } }, response.status)
+        : send(
+            { error: { code: response.status === 409 ? 'BILLING_DECLINED' : 'UNAVAILABLE' } },
+            response.status
+          )
     send({ error: { code: 'UNEXPECTED' } }, 404)
   })
   const posts = () =>
     calls.filter((c) => c.method === 'POST').map((c) => ({ path: c.url.pathname, body: c.body }))
   const run = (args, code = 0) => cli(['billing', ...args, '--json', '--no-input'], { env, code })
+  const human = async (args) =>
+    (await cli(['billing', ...args, '--human', '--no-input'], { env })).stdout
   const file = join(cwd, 'review.json')
   async function save() {
     const result = await run([...upgrade, '--out', 'review.json'])
@@ -95,8 +121,211 @@ async function billing(t) {
     if (process.getuid) assert.equal((await stat(file)).mode & 0o777, 0o600)
   }
   const preview = (args) => cli(['billing', ...args, '--dry-run', '--human'], { env })
-  return { run, save, posts, review, receipt, response, file, me, calls, preview }
+  return {
+    run,
+    save,
+    posts,
+    review,
+    receipt,
+    response,
+    file,
+    me,
+    calls,
+    preview,
+    subscription,
+    human,
+  }
 }
+
+test('overdue payment guidance respects the key and available portal without extra requests', async (t) => {
+  const { run, human, subscription, me, calls } = await billing(t)
+  assert.equal((await run(['status'])).meta.note, undefined)
+  assert.match(await human(['status']), /billing plans or quackback billing usage/)
+  subscription.status = 'past_due'
+  for (const [manage, portal, deployment] of [
+    [true, true, true],
+    [false, true, true],
+    [true, false, true],
+    [true, true, false],
+  ]) {
+    me.capabilities.billingManage = manage
+    me.scopes = manage ? ['read:billing', 'write:billing'] : ['read:billing']
+    subscription.canManageBilling = portal
+    me.deployment.canManageBilling = deployment
+    const start = calls.length
+    const { data, meta } = await run(['status'])
+    assert.deepEqual(data, subscription)
+    assert.match(meta.note, /Payment is overdue.*quackback billing invoices/)
+    assert.equal(
+      meta.note.includes('quackback billing portal --help'),
+      manage && portal && deployment
+    )
+    assert.equal(meta.note.includes('billing administrator'), !manage)
+    assert.equal(meta.note.includes('Settings > Billing'), manage && !(portal && deployment))
+    const text = await human(['status'])
+    assert.ok(text.includes(meta.note))
+    assert.doesNotMatch(text, /billing usage/)
+    assert.deepEqual(
+      calls.slice(start).map((call) => call.method + ' ' + call.url.pathname),
+      ['GET /api/v1/me', 'GET /api/v1/billing', 'GET /api/v1/me', 'GET /api/v1/billing']
+    )
+  }
+})
+
+test('a zero amount points to the full invoice without guessing the credit or exposing a link', async (t) => {
+  const { run, human, response, posts } = await billing(t)
+  response.invoices.push({ ...invoice, hostedUrl: checkout })
+  assert.equal((await run(['invoices'])).meta.note, undefined)
+  response.invoices[0].amountCents = 0
+  const result = await run(['invoices'])
+  assert.deepEqual(result.data, [{ ...invoice, amountCents: 0 }])
+  assert.match(result.meta.note, /zero amount.*Settings > Billing.*check for credits/)
+  const text = await human(['invoices'])
+  assert.match(text, /0\.00 USD/)
+  assert.ok(text.includes(result.meta.note))
+  assert.doesNotMatch(text, /https?:\/\//i)
+  assert.doesNotMatch(JSON.stringify(result), /https?:\/\//i)
+  assert.deepEqual(posts(), [])
+})
+
+test('open invoices give a next step even when the subscription is still active', async (t) => {
+  const { run, human, me, response, calls } = await billing(t)
+  const row = { ...invoice, status: 'open' }
+  response.invoices.push(row)
+  assert.equal((await run(['status'])).data.status, 'active')
+  const start = calls.length
+  const result = await run(['invoices'])
+  assert.deepEqual(result.data, [row])
+  assert.match(result.meta.note, /open invoices.*billing portal --help/)
+  assert.doesNotMatch(result.meta.note, /failed|overdue/)
+  assert.ok((await human(['invoices'])).includes(result.meta.note))
+  me.deployment.canManageBilling = false
+  assert.doesNotMatch((await run(['invoices'])).meta.note, /billing portal/)
+  me.capabilities.billingManage = false
+  me.scopes = ['read:billing']
+  me.deployment.canManageBilling = true
+  const readOnly = await run(['invoices'])
+  assert.match(readOnly.meta.note, /billing administrator/)
+  assert.doesNotMatch(readOnly.meta.note, /billing portal/)
+  for (const state of ['uncollectible', 'draft', 'unknown']) {
+    row.status = state
+    assert.match((await run(['invoices'])).meta.note, /confirm the payment status/)
+  }
+  row.status = 'void'
+  assert.equal((await run(['invoices'])).meta.note, undefined)
+  assert.ok(
+    calls
+      .slice(start)
+      .every(
+        (call) =>
+          call.method === 'GET' &&
+          ['/api/v1/me', '/api/v1/billing/invoices'].includes(call.url.pathname)
+      )
+  )
+})
+
+test('a billing hold explains the wait without retrying the request', async (t) => {
+  const { run, response, posts } = await billing(t)
+  response.status = 409
+  const { error } = await run([...upgrade, '--dry-run'], 1)
+  assert.equal(error.serverCode, 'BILLING_PENDING')
+  assert.equal(error.retryable, false)
+  assert.match(
+    error.hint,
+    /11 minutes.*Do not repeat.*original review.*billing status.*billing invoices/
+  )
+  assert.equal(posts().length, 1)
+})
+
+test('a refused trial gives setup and eligibility checks without blaming a card provider', async (t) => {
+  const { run, response, review, posts } = await billing(t)
+  Object.assign(review.terms, {
+    selection: { action: 'trial', planId: 'pro' },
+    trialDays: 14,
+    planCents: null,
+    billingPeriod: null,
+  })
+  await run(['trial', 'pro', '--out', 'review.json'])
+  response.status = 409
+  const { error } = await run([...apply, '--yes'], 1)
+  assert.equal(error.serverCode, 'BILLING_DECLINED')
+  assert.equal(error.code, 'conflict')
+  assert.equal(error.retryable, false)
+  assert.match(error.hint, /setup.*trial.*billing status.*billing plans/)
+  assert.doesNotMatch(error.message + error.hint, /provider|card|payment/i)
+  review.status = 'declined'
+  const replay = await run([...apply, '--yes'], 1)
+  assert.equal(replay.error.code, 'billing_declined')
+  assert.equal(replay.error.hint, error.hint)
+  assert.equal(posts().length, 2)
+})
+
+test('an updated plan can still have an unpaid invoice, including on replay', async (t) => {
+  const { save, run, human, review, receipt, posts } = await billing(t)
+  await save()
+  receipt.status = 'updated'
+  delete receipt.url
+  const first = await run([...apply, '--yes'])
+  assert.deepEqual(first.data, receipt)
+  assert.match(first.meta.note, /Payment may still be due.*quackback billing invoices/)
+  review.status = 'updated'
+  const replay = await run([...apply, '--yes'])
+  assert.deepEqual(replay.data, { ...receipt, replayed: true })
+  assert.equal(replay.meta.note, first.meta.note)
+  assert.ok((await human([...apply, '--yes'])).includes(first.meta.note))
+  const result = await run(['review', reviewId])
+  assert.deepEqual(result.data, review)
+  assert.equal(result.meta.note, first.meta.note)
+  const text = await human(['review', reviewId])
+  assert.match(text, /Before +free/)
+  assert.doesNotMatch(text, /Applying may charge|Expires|Now +free/)
+  assert.ok(text.includes(first.meta.note))
+  assert.match(text, /quackback billing status/)
+  assert.equal(posts().length, 2)
+})
+
+test('other paid plan changes and branding point to invoices on updated receipts only', async (t) => {
+  const { run, review, posts } = await billing(t)
+  for (const action of ['switch', 'downgrade', 'branding']) {
+    Object.assign(review.terms, {
+      currentPlan: action === 'downgrade' ? 'business' : 'pro',
+      currentPeriod: action === 'switch' ? 'annual' : 'monthly',
+      currentStatus: 'active',
+      selection:
+        action === 'branding' ? { action, billingPeriod: 'monthly' } : { ...selection, action },
+      planCents: action === 'branding' ? null : 2500,
+      addOnCents: action === 'branding' ? 5900 : null,
+      impact:
+        action === 'downgrade'
+          ? { planId: 'pro', issues: [], info: [], featuresDisabled: [] }
+          : null,
+    })
+    review.status = 'updated'
+    const { meta } = await run(['review', reviewId])
+    assert.match(meta.note, /billing invoices/)
+    assert.equal(meta.note.includes('credits'), action === 'downgrade')
+    review.status = 'scheduled'
+    assert.equal((await run(['review', reviewId])).meta.note, undefined)
+  }
+  assert.deepEqual(posts(), [])
+})
+
+test('a receipt for resuming renewal does not warn about a new charge', async (t) => {
+  const { human, run, review, posts } = await billing(t)
+  review.status = 'updated'
+  Object.assign(review.terms, {
+    currentPlan: 'pro',
+    currentPeriod: 'monthly',
+    currentStatus: 'active',
+    cancellationAt: new Date(Date.now() + 86400000).toISOString(),
+    selection: { action: 'resume' },
+  })
+  const text = await human(['review', reviewId])
+  assert.match(text, /quackback billing status/)
+  assert.doesNotMatch(text, /billing invoices|payment method|complete checkout/i)
+  assert.equal((await run(['review', reviewId])).meta.note, undefined)
+  assert.deepEqual(posts(), [])
+})
 
 test('billing help leads to prices and a preview without applying a change', async (t) => {
   const { run, posts, calls } = await billing(t)
@@ -179,7 +408,7 @@ for (const [change, expected] of [
   ['declined', 'billing_declined'],
 ]) {
   test('billing apply refuses a change after a review update to ' + change, async (t) => {
-    const { run, save, posts, review, file } = await billing(t)
+    const { run, save, posts, review, file, human } = await billing(t)
     await save()
     if (change === 'workspace') review.workspaceId = other
     else if (change === 'terms') review.terms.planCents += 100
@@ -192,6 +421,16 @@ for (const [change, expected] of [
     } else review.status = change
     const result = await run([...apply, '--yes'], expected === 'outcome_unknown' ? 12 : 1)
     assert.equal(result.error.code, expected)
+    if (expected === 'outcome_unknown') {
+      assert.equal(result.error.retryable, false)
+      assert.match(result.error.hint, /billing review .*billing status.*billing invoices/)
+      const { data, meta } = await run(['review', reviewId])
+      assert.equal(data.status, change)
+      assert.match(meta.note, /Do not repeat.*billing status.*billing invoices.*time to appear/)
+      const text = await human(['review', reviewId])
+      assert.ok(text.includes(meta.note))
+      assert.doesNotMatch(text, /Applying may charge/)
+    }
     assert.equal(posts().length, 1)
   })
 }
@@ -236,7 +475,13 @@ for (const show of [false, true]) {
   )
 }
 
-for (const failure of ['http link', 'credentials in link', 'wrong receipt', 'server error']) {
+for (const failure of [
+  'http link',
+  'credentials in link',
+  'wrong receipt',
+  'server error',
+  'a dropped connection',
+]) {
   test('billing never retries or exposes a checkout after ' + failure, async (t) => {
     const { run, save, posts, receipt, response } = await billing(t)
     await save()
@@ -245,6 +490,7 @@ for (const failure of ['http link', 'credentials in link', 'wrong receipt', 'ser
       receipt.url = 'https://user:test@checkout.example.test/session/private'
     if (failure === 'wrong receipt') receipt.workspaceId = other
     if (failure === 'server error') response.status = 503
+    if (failure === 'a dropped connection') response.disconnect = true
     const result = await run([...apply, '--yes', '--show-url'], 12)
     assert.equal(result.error.code, 'outcome_unknown')
     assert.equal(result.error.retryable, false)
