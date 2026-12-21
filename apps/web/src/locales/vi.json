@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Ngừng hoạt động với mọi người",
   "admin.settings.workspace.workspaceDangerCard.services": "Cổng thông tin, tiện ích và {host} sẽ ngừng hoạt động.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Gói {plan} của bạn sẽ kết thúc",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Không còn khoản phí nào nữa. Không hoàn tiền cho số ngày còn lại.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "Gói trả phí sẽ không được gia hạn.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Kết thúc kỳ thanh toán hiện tại. Không còn khoản phí nào nữa và không hoàn tiền cho số ngày còn lại.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "Gói trả phí sẽ không được gia hạn. Gói kết thúc vào cuối kỳ thanh toán hiện tại.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Sau {days} ngày",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Bị xóa vĩnh viễn",
   "admin.settings.workspace.workspaceDangerCard.restore": "Cho đến lúc đó, bạn có thể khôi phục từ bảng điều khiển."

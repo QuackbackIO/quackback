@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Luar talian untuk semua orang",
   "admin.settings.workspace.workspaceDangerCard.services": "Portal, widget dan {host} anda akan berhenti berfungsi.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Pelan {plan} anda tamat",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Tiada caj lagi. Tiada bayaran balik untuk baki hari.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "Pelan berbayar tidak akan diperbaharui.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Tarikh tamat tempoh pengebilan semasa anda. Tiada caj lagi, dan tiada bayaran balik untuk baki hari.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "Pelan berbayar tidak akan diperbaharui. Pelan ini tamat pada akhir tempoh pengebilan semasa.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Dalam {days} hari",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Dipadam secara kekal",
   "admin.settings.workspace.workspaceDangerCard.restore": "Sehingga itu, anda boleh memulihkannya dari papan pemuka anda."

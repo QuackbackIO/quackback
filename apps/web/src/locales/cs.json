@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Pro všechny přestane být online",
   "admin.settings.workspace.workspaceDangerCard.services": "Váš portál, widget a {host} přestanou fungovat.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Váš {plan} tarif končí",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Žádné další platby. Za zbývající dny se peníze nevrací.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "Placený tarif se neobnoví.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Konec aktuálního fakturačního období. Žádné další platby. Za zbývající dny se peníze nevrací.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "Placený tarif se neobnoví. Skončí na konci aktuálního fakturačního období.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Za {days} dní",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Trvale smazán",
   "admin.settings.workspace.workspaceDangerCard.restore": "Do té doby můžete pracovní prostor obnovit z ovládacího panelu."

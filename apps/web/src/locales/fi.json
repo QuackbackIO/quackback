@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Poistuu käytöstä kaikilta",
   "admin.settings.workspace.workspaceDangerCard.services": "Portaalisi, widgetisi ja {host} lakkaavat toimimasta.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Pakettisi {plan} päättyy",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Veloituksia ei enää tule. Käyttämättömistä päivistä ei palauteta rahaa.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "Maksullista pakettia ei uusita.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Nykyisen laskutusjakson loppu. Veloituksia ei enää tule. Käyttämättömistä päivistä ei palauteta rahaa.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "Maksullista pakettia ei uusita. Se päättyy nykyisen laskutusjakson lopussa.",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} päivän kuluttua",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Poistetaan pysyvästi",
   "admin.settings.workspace.workspaceDangerCard.restore": "Siihen asti voit palauttaa sen Quackbackin koontinäkymästä."

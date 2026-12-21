@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Herkes için çevrimdışı olur",
   "admin.settings.workspace.workspaceDangerCard.services": "Portalınız, widget'ınız ve {host} çalışmayı durdurur.",
   "admin.settings.workspace.workspaceDangerCard.ends": "{plan} planınız sona erer",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Artık ücret alınmaz. Kalan günler için iade yapılmaz.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "Ücretli plan yenilenmez.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Mevcut faturalandırma döneminizin sonu. Artık ücret alınmaz ve kalan günler için iade yapılmaz.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "Ücretli plan yenilenmez. Mevcut faturalandırma döneminin sonunda sona erer.",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} gün sonra",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Kalıcı olarak silinir",
   "admin.settings.workspace.workspaceDangerCard.restore": "O zamana kadar gösterge panelinizden geri yükleyebilirsiniz."

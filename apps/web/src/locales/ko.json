@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "모두에게 오프라인이 돼요",
   "admin.settings.workspace.workspaceDangerCard.services": "포털과 위젯, 그리고 {host}의 작동이 멈춰요.",
   "admin.settings.workspace.workspaceDangerCard.ends": "{plan} 요금제가 끝나요",
-  "admin.settings.workspace.workspaceDangerCard.charges": "더 이상 청구되지 않아요. 남은 기간에 대한 환불은 없어요.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "유료 요금제는 갱신되지 않아요.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "현재 결제 주기가 끝나는 날이에요. 더 이상 청구되지 않으며, 남은 기간에 대한 환불은 없어요.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "유료 요금제는 갱신되지 않아요. 현재 결제 주기가 끝나면 종료돼요.",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days}일 후",
   "admin.settings.workspace.workspaceDangerCard.permanent": "영구적으로 삭제돼요",
   "admin.settings.workspace.workspaceDangerCard.restore": "그전까지는 대시보드에서 복원할 수 있어요."

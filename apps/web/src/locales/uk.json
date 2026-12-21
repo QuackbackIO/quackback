@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Вимкнеться для всіх",
   "admin.settings.workspace.workspaceDangerCard.services": "Ваш портал, віджет і {host} перестануть працювати.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Тариф {plan} завершується",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Списань більше не буде. Кошти за решту днів не повертаються.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "Платний тариф не подовжиться.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Кінець поточного періоду оплати. Списань більше не буде, а кошти за решту днів не повертаються.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "Платний тариф не подовжиться. Він завершиться в кінці поточного періоду оплати.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Через {days} дн.",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Видалено назавжди",
   "admin.settings.workspace.workspaceDangerCard.restore": "До того часу його можна відновити з панелі Quackback."

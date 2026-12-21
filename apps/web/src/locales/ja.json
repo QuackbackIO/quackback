@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "全員が利用できなくなります",
   "admin.settings.workspace.workspaceDangerCard.services": "ポータル、ウィジェット、{host}が使えなくなります。",
   "admin.settings.workspace.workspaceDangerCard.ends": "{plan}プランが終了します",
-  "admin.settings.workspace.workspaceDangerCard.charges": "今後の請求はありません。残りの日数分の返金もありません。",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "有料プランは更新されません。",
+  "admin.settings.workspace.workspaceDangerCard.charges": "現在の請求期間の終了日です。今後の請求はなく、残りの日数分の返金もありません。",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "有料プランは更新されません。現在の請求期間の終了時に終わります。",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days}日後",
   "admin.settings.workspace.workspaceDangerCard.permanent": "完全に削除されます",
   "admin.settings.workspace.workspaceDangerCard.restore": "それまではダッシュボードから復元できます。"

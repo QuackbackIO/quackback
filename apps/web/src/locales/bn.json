@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "সবার জন্য অফলাইন হয়ে যাবে",
   "admin.settings.workspace.workspaceDangerCard.services": "আপনার পোর্টাল, উইজেট ও {host} কাজ করা বন্ধ করবে।",
   "admin.settings.workspace.workspaceDangerCard.ends": "আপনার {plan} প্ল্যান শেষ হবে",
-  "admin.settings.workspace.workspaceDangerCard.charges": "আর কোনো চার্জ নেওয়া হবে না। বাকি দিনের জন্য ফেরত দেওয়া হবে না।",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "পেইড প্ল্যান নবায়ন হবে না।",
+  "admin.settings.workspace.workspaceDangerCard.charges": "বর্তমান বিলিং সময়কালের শেষ। আর কোনো চার্জ নেওয়া হবে না। বাকি দিনের জন্য ফেরত দেওয়া হবে না।",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "পেইড প্ল্যান নবায়ন হবে না। বর্তমান বিলিং সময়কালের শেষে এটি বন্ধ হবে।",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} দিন পরে",
   "admin.settings.workspace.workspaceDangerCard.permanent": "স্থায়ীভাবে মুছে যাবে",
   "admin.settings.workspace.workspaceDangerCard.restore": "ততদিন আপনি ড্যাশবোর্ড থেকে এটি ফিরিয়ে আনতে পারবেন।"

@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Mindenki számára elérhetetlen lesz",
   "admin.settings.workspace.workspaceDangerCard.services": "A portálod, a widgeted és a(z) {host} nem működik tovább.",
   "admin.settings.workspace.workspaceDangerCard.ends": "A(z) {plan} csomagod véget ér",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Nincs több díjterhelés. A hátralévő napokra nem jár visszatérítés.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "A fizetős csomag nem újul meg.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "A jelenlegi számlázási időszak vége. Nincs több díjterhelés, a hátralévő napokra pedig nem jár visszatérítés.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "A fizetős csomag nem újul meg. A jelenlegi számlázási időszak végén megszűnik.",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} nap múlva",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Véglegesen törlődik",
   "admin.settings.workspace.workspaceDangerCard.restore": "Addig az irányítópultodról visszaállíthatod."

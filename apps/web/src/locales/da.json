@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Går offline for alle",
   "admin.settings.workspace.workspaceDangerCard.services": "Din portal, widget og {host} holder op med at virke.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Din {plan} plan slutter",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Ingen flere opkrævninger. Ingen refusion for de resterende dage.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "En betalt plan fornyes ikke.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Slutningen af din nuværende faktureringsperiode. Ingen flere opkrævninger. Ingen refusion for de resterende dage.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "En betalt plan fornyes ikke. Den stopper ved udgangen af den nuværende faktureringsperiode.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Om {days} dage",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Slettes permanent",
   "admin.settings.workspace.workspaceDangerCard.restore": "Indtil da kan du gendanne arbejdsområdet fra dit dashboard."

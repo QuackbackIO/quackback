@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "خارج الخدمة للجميع",
   "admin.settings.workspace.workspaceDangerCard.services": "بوابتك وأداتك و{host} تتوقف عن العمل.",
   "admin.settings.workspace.workspaceDangerCard.ends": "تنتهي خطة {plan} الخاصة بك",
-  "admin.settings.workspace.workspaceDangerCard.charges": "لن تُحصَّل رسوم أخرى. لا استرداد للأيام المتبقية.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "لن تتجدد الخطة المدفوعة.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "نهاية فترة الفوترة الحالية. لن تُحصَّل رسوم أخرى. لا استرداد للأيام المتبقية.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "لن تتجدد الخطة المدفوعة. تتوقف عند نهاية فترة الفوترة الحالية.",
   "admin.settings.workspace.workspaceDangerCard.grace": "خلال {days} يومًا",
   "admin.settings.workspace.workspaceDangerCard.permanent": "تُحذف نهائيًا",
   "admin.settings.workspace.workspaceDangerCard.restore": "حتى ذلك الحين يمكنك التراجع عن الحذف من لوحة Quackback."

@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Devine indisponibil pentru toată lumea",
   "admin.settings.workspace.workspaceDangerCard.services": "Portalul, widgetul și {host} nu mai funcționează.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Abonamentul dvs. {plan} se încheie",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Nu mai există plăți. Nu se rambursează zilele rămase.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "Un abonament plătit nu se va reînnoi.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Sfârșitul perioadei de facturare curente. Nu mai există plăți și nu se rambursează zilele rămase.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "Un abonament plătit nu se va reînnoi. Se încheie la sfârșitul perioadei de facturare curente.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Peste {days} de zile",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Ștergere definitivă",
   "admin.settings.workspace.workspaceDangerCard.restore": "Până atunci îl puteți restaura din tabloul de bord."

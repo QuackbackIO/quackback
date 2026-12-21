@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Hamma uchun ishlamay qoladi",
   "admin.settings.workspace.workspaceDangerCard.services": "Portalingiz, vidjetingiz va {host} ishlamay qoladi.",
   "admin.settings.workspace.workspaceDangerCard.ends": "{plan} tarifingiz tugaydi",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Endi toʻlov olinmaydi. Qolgan kunlar uchun pul qaytarilmaydi.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "Pullik tarif yangilanmaydi.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Joriy toʻlov davrining oxiri. Endi toʻlov olinmaydi va qolgan kunlar uchun pul qaytarilmaydi.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "Pullik tarif yangilanmaydi. U joriy toʻlov davri oxirida tugaydi.",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} kundan keyin",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Butunlay oʻchiriladi",
   "admin.settings.workspace.workspaceDangerCard.restore": "Shu vaqtgacha uni Quackback hisobingizdan tiklashingiz mumkin."

@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "对所有人下线",
   "admin.settings.workspace.workspaceDangerCard.services": "你的门户、小组件和 {host} 将停止工作。",
   "admin.settings.workspace.workspaceDangerCard.ends": "你的 {plan} 套餐将到期",
-  "admin.settings.workspace.workspaceDangerCard.charges": "不再扣费。剩余天数不予退款。",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "付费套餐不会续订。",
+  "admin.settings.workspace.workspaceDangerCard.charges": "当前计费周期结束。不再扣费，剩余天数不予退款。",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "付费套餐不会续订。将在当前计费周期结束时停止。",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} 天后",
   "admin.settings.workspace.workspaceDangerCard.permanent": "永久删除",
   "admin.settings.workspace.workspaceDangerCard.restore": "在此之前，你可以从控制台恢复。"

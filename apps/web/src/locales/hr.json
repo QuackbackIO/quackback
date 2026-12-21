@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Svima postaje nedostupan",
   "admin.settings.workspace.workspaceDangerCard.services": "Vaš portal, widget i {host} prestaju raditi.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Paket {plan} završava",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Nema više naplate. Nema povrata za preostale dane.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "Plaćeni paket se neće obnoviti.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Kraj tekućeg obračunskog razdoblja. Nema više naplate i nema povrata za preostale dane.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "Plaćeni paket se neće obnoviti. Prestaje na kraju tekućeg obračunskog razdoblja.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Za {days} dana",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Trajno se briše",
   "admin.settings.workspace.workspaceDangerCard.restore": "Do tada ga možete vratiti s nadzorne ploče."

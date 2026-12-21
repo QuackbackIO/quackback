@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Sai do ar para todos",
   "admin.settings.workspace.workspaceDangerCard.services": "Seu portal, widget e {host} deixam de funcionar.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Seu plano {plan} termina",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Sem novas cobranças. Sem reembolso pelos dias restantes.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "Um plano pago não será renovado.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Fim do período de cobrança atual. Sem novas cobranças, e sem reembolso pelos dias restantes.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "Um plano pago não será renovado. Ele termina no fim do período de cobrança atual.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Em {days} dias",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Excluído permanentemente",
   "admin.settings.workspace.workspaceDangerCard.restore": "Até lá, você pode restaurá-lo no seu painel do Quackback."

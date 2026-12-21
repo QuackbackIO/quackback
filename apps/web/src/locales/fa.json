@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "برای همه از دسترس خارج می‌شود",
   "admin.settings.workspace.workspaceDangerCard.services": "پورتال، ویجت و {host} شما از کار می‌افتند.",
   "admin.settings.workspace.workspaceDangerCard.ends": "پلن {plan} شما پایان می‌یابد",
-  "admin.settings.workspace.workspaceDangerCard.charges": "دیگر هیچ هزینه‌ای گرفته نمی‌شود. برای روزهای باقی‌مانده بازپرداختی وجود ندارد.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "پلن پولی تمدید نمی‌شود.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "پایان دوره صورتحساب فعلی. دیگر هیچ هزینه‌ای گرفته نمی‌شود. برای روزهای باقی‌مانده بازپرداختی وجود ندارد.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "پلن پولی تمدید نمی‌شود. در پایان دوره صورتحساب فعلی متوقف می‌شود.",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} روز دیگر",
   "admin.settings.workspace.workspaceDangerCard.permanent": "برای همیشه حذف می‌شود",
   "admin.settings.workspace.workspaceDangerCard.restore": "تا آن زمان می‌توانید آن را از داشبورد خود بازیابی کنید."

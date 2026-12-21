@@ -301,14 +301,16 @@ export function WorkspaceDangerCard({
                     )}
                     detail={intl.formatMessage({
                       id: 'admin.settings.workspace.workspaceDangerCard.charges',
-                      defaultMessage: 'No more charges. No refund for the days left.',
+                      defaultMessage:
+                        'The end of your current billing period. No more charges, and no refund for the days left.',
                     })}
                   />
                 ) : (
                   <TimelineRow
                     title={intl.formatMessage({
                       id: 'admin.settings.workspace.workspaceDangerCard.noRenew',
-                      defaultMessage: "A paid plan won't renew.",
+                      defaultMessage:
+                        "Your paid plan won't renew. It stops at the end of the current billing period.",
                     })}
                   />
                 ))}

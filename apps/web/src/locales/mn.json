@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Бүх хүнд хандах боломжгүй болно",
   "admin.settings.workspace.workspaceDangerCard.services": "Таны портал, виджет болон {host} ажиллахаа болино.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Таны {plan} багц дуусна",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Цаашид төлбөр авахгүй. Үлдсэн өдрүүдийн мөнгө буцаан олгохгүй.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "Төлбөртэй багц сунгагдахгүй.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Одоогийн төлбөрийн хугацааны сүүлийн өдөр. Цаашид төлбөр авахгүй. Үлдсэн өдрүүдийн мөнгө буцаан олгохгүй.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "Төлбөртэй багц сунгагдахгүй. Энэ нь одоогийн төлбөрийн хугацаа дуусахад зогсоно.",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} хоногийн дараа",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Бүрмөсөн устгагдсан",
   "admin.settings.workspace.workspaceDangerCard.restore": "Тэр хүртэл та үүнийг хянах самбараасаа сэргээж болно."

@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Queda sin conexión para todos",
   "admin.settings.workspace.workspaceDangerCard.services": "Tu portal, tu widget y {host} dejan de funcionar.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Tu plan {plan} termina",
-  "admin.settings.workspace.workspaceDangerCard.charges": "No habrá más cargos. No hay reembolso de los días que quedan.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "Un plan de pago no se renovará.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Fin del periodo de facturación actual. No habrá más cargos. No hay reembolso de los días que quedan.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "Un plan de pago no se renovará. Termina al final del periodo de facturación actual.",
   "admin.settings.workspace.workspaceDangerCard.grace": "En {days} días",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Eliminado para siempre",
   "admin.settings.workspace.workspaceDangerCard.restore": "Hasta entonces puedes restaurarlo desde tu panel."

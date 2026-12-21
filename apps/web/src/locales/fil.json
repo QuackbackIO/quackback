@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "Mao-offline para sa lahat",
   "admin.settings.workspace.workspaceDangerCard.services": "Titigil sa paggana ang portal, widget, at {host} mo.",
   "admin.settings.workspace.workspaceDangerCard.ends": "Matatapos ang {plan} plan mo",
-  "admin.settings.workspace.workspaceDangerCard.charges": "Wala nang sisingilin. Walang refund para sa natitirang mga araw.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "Hindi na magre-renew ang bayad na plan.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "Katapusan ng kasalukuyang panahon ng billing. Wala nang sisingilin. Walang refund para sa natitirang mga araw.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "Hindi na magre-renew ang bayad na plan. Matatapos ito sa katapusan ng kasalukuyang panahon ng billing.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Sa loob ng {days} araw",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Permanenteng na-delete",
   "admin.settings.workspace.workspaceDangerCard.restore": "Hanggang doon, puwede mo itong ibalik mula sa dashboard mo."

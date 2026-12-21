@@ -11832,8 +11832,8 @@
   "admin.settings.workspace.workspaceDangerCard.offline": "יורדת מהאוויר לכולם",
   "admin.settings.workspace.workspaceDangerCard.services": "הפורטל, הווידג׳ט ו-{host} שלכם מפסיקים לעבוד.",
   "admin.settings.workspace.workspaceDangerCard.ends": "התוכנית {plan} שלכם מסתיימת",
-  "admin.settings.workspace.workspaceDangerCard.charges": "לא יהיו עוד חיובים. לא יוחזר כסף עבור הימים שנותרו.",
-  "admin.settings.workspace.workspaceDangerCard.noRenew": "תוכנית בתשלום לא תתחדש.",
+  "admin.settings.workspace.workspaceDangerCard.charges": "סוף תקופת החיוב הנוכחית. לא יהיו עוד חיובים. לא יוחזר כסף עבור הימים שנותרו.",
+  "admin.settings.workspace.workspaceDangerCard.noRenew": "תוכנית בתשלום לא תתחדש. היא מסתיימת בסוף תקופת החיוב הנוכחית.",
   "admin.settings.workspace.workspaceDangerCard.grace": "בעוד {days} ימים",
   "admin.settings.workspace.workspaceDangerCard.permanent": "נמחקת לצמיתות",
   "admin.settings.workspace.workspaceDangerCard.restore": "עד אז אפשר לשחזר אותה מלוח הבקרה שלכם."
