@@ -83,7 +83,7 @@ async function billing(t) {
     seats: { used: 1, pending: 0, limit: 5 },
   }
   const response = { status: 200, invoices: [] }
-  const { env, calls } = await mock(t, ({ method, url }, send) => {
+  const { env, calls } = await mock(t, ({ method, url }, send, res) => {
     const path = method + ' ' + url.pathname
     if (path === 'GET /api/v1/me') return send({ data: me })
     if (path === 'GET /api/v1/billing') return send({ data: subscription })
@@ -95,6 +95,7 @@ async function billing(t) {
       path === 'GET /api/v1/billing/reviews/' + reviewId
     )
       return send({ data: review })
+    if (path === 'POST /api/v1/billing/changes' && response.disconnect) return res.destroy()
     if (path === 'POST /api/v1/billing/changes')
       return response.status === 200
         ? send({ data: receipt })
@@ -182,7 +183,8 @@ test('a zero amount points to the full invoice without guessing the credit or ex
   const text = await human(['invoices'])
   assert.match(text, /0\.00 USD/)
   assert.ok(text.includes(result.meta.note))
-  assert.ok(!text.includes(checkout) && !JSON.stringify(result).includes(checkout))
+  assert.doesNotMatch(text, /https?:\/\//i)
+  assert.doesNotMatch(JSON.stringify(result), /https?:\/\//i)
   assert.deepEqual(posts(), [])
 })
 
@@ -473,7 +475,13 @@ for (const show of [false, true]) {
   )
 }
 
-for (const failure of ['http link', 'credentials in link', 'wrong receipt', 'server error']) {
+for (const failure of [
+  'http link',
+  'credentials in link',
+  'wrong receipt',
+  'server error',
+  'a dropped connection',
+]) {
   test('billing never retries or exposes a checkout after ' + failure, async (t) => {
     const { run, save, posts, receipt, response } = await billing(t)
     await save()
@@ -482,6 +490,7 @@ for (const failure of ['http link', 'credentials in link', 'wrong receipt', 'ser
       receipt.url = 'https://user:test@checkout.example.test/session/private'
     if (failure === 'wrong receipt') receipt.workspaceId = other
     if (failure === 'server error') response.status = 503
+    if (failure === 'a dropped connection') response.disconnect = true
     const result = await run([...apply, '--yes', '--show-url'], 12)
     assert.equal(result.error.code, 'outcome_unknown')
     assert.equal(result.error.retryable, false)
