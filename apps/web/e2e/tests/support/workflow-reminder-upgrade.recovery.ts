@@ -1,3 +1,4 @@
+import type { APIRequestContext, Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { toUuid, type ConversationId } from '@quackback/ids'
 import {
@@ -15,8 +16,10 @@ import {
   widgetSend,
   widgetStartConversation,
   withWorkflows,
+  type RunRow,
   type WorkflowSpec,
 } from '../../support/automation'
+import { crashAtClaim } from '../../support/timer-claim'
 import { supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
 import { supportEnv } from '../../support/env'
@@ -43,15 +46,17 @@ function rule(marker: string, who: 'customer' | 'teammate', minutes: number): Wo
   }
 }
 
-function previousReminderWorker() {
-  const previousWebRoot = process.env.E2E_REMINDER_LEGACY_WEB
+function previousReminderWorker(claimed = false) {
+  const previousWebRoot = claimed
+    ? process.env.E2E_TIMER_CHECKPOINT_WEB
+    : process.env.E2E_REMINDER_LEGACY_WEB
   if (previousWebRoot) {
     const revision = execFileSync('git', ['rev-parse', 'HEAD'], {
       cwd: previousWebRoot,
       encoding: 'utf8',
     }).trim()
     expect([
-      'ab5db47b844291ba7eb647041dc8fbdee107e4bf',
+      ...(claimed ? [] : ['ab5db47b844291ba7eb647041dc8fbdee107e4bf']),
       'a18e659096d6151a3be16cc838f99aa8d57a1cba',
     ]).toContain(revision)
     test.info().annotations.push({ type: 'upgrade', description: revision })
@@ -145,6 +150,10 @@ for (const scenario of [
   'reply while held',
   'close while held',
   'after an answer',
+  'claimed then answered',
+  'claimed then quiet',
+  'claimed then late reply',
+  'claimed then pruned',
 ] as const) {
   test(`upgrade checks a reminder with no reply count (${scenario})`, async ({
     page,
@@ -153,7 +162,8 @@ for (const scenario of [
     playwright,
     marker,
   }) => {
-    const previousWebRoot = previousReminderWorker()
+    const claimed = scenario.startsWith('claimed')
+    const previousWebRoot = previousReminderWorker(claimed)
     // Let the setup messages finish dispatching on the first worker.
     // An older delayed teammate event can itself interrupt a parked wait.
     await app.start(request, { previousWebRoot })
@@ -249,6 +259,20 @@ for (const scenario of [
         }
         await expect.poll(() => waitJobsOf(run.id)).toMatchObject([{ status: 'pending' }])
         expect((await messagesOf(chat)).filter((m) => m.content === markerText)).toHaveLength(1)
+        if (claimed) {
+          await checkClaimedReminder({
+            run,
+            id,
+            chat,
+            scenario,
+            page,
+            request,
+            notice,
+            previousWebRoot,
+            original,
+          })
+          return
+        }
         if (previousWebRoot) expect(run.cursor).not.toHaveProperty('silenceReplies')
         else {
           // The normal suite models a pre-count wait after a real park.
@@ -344,4 +368,110 @@ for (const scenario of [
       await admin.dispose()
     }
   })
+}
+
+async function checkClaimedReminder({
+  run,
+  id,
+  chat,
+  scenario,
+  page,
+  request,
+  notice,
+  previousWebRoot,
+  original,
+}: {
+  run: RunRow
+  id: string
+  chat: string
+  scenario: string
+  page: Page
+  request: APIRequestContext
+  notice: string
+  previousWebRoot?: string
+  original: number
+}) {
+  const sql = supportDb()
+  const [timer] = await waitJobsOf(run.id)
+  const { jobId, firstCommit } = await crashAtClaim(app, run.id, id, timer.dedupe_key, null)
+  expect(firstCommit).toMatchObject({ state: 'running', recoverable: true })
+  if (!previousWebRoot) {
+    // Model the earlier worker only after a genuine timer claim and crash.
+    expect(run.cursor.silenceReplies).toBe(original)
+    await sql`UPDATE workflow_runs SET cursor=cursor-'silenceReplies' WHERE id=${run.id}`
+  }
+  const readPlan = async () => {
+    const [row] = await sql`SELECT cursor->'checkpoint'->'plan' AS plan,
+      cursor->'checkpoint'->>'next' AS next, cursor->>'silenceReplies' AS count,
+      cursor->>'resumedAt' AS resumed, cursor->>'reminderReview' AS review
+      FROM workflow_runs WHERE id=${run.id}`
+    return row
+  }
+  const claim = await readPlan()
+  expect(claim).toMatchObject({
+    next: '0',
+    count: null,
+    review: null,
+    resumed: expect.any(String),
+    plan: expect.any(Object),
+  })
+  const notices = async () => (await messagesOf(chat)).filter((m) => m.content === notice)
+  expect(await notices()).toHaveLength(0)
+  const answered = scenario === 'claimed then answered'
+  const pruned = scenario === 'claimed then pruned'
+  const late = scenario === 'claimed then late reply'
+  await app.start(request, { pauseDispatch: true })
+  if (answered) await widgetSend(page, 'It is still missing. Please keep this open.')
+  await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute' WHERE job_id=${jobId}`
+  const delivered = async () => {
+    await expect
+      .poll(async () => (await waitJobsOf(run.id))[0]?.status, { timeout: 22000 })
+      .toBe('succeeded')
+  }
+  await delivered()
+  expect.soft((await conversationRow(chat)).status).toBe('open')
+  expect.soft(await notices()).toHaveLength(0)
+  expect(await runEventKinds(run.id)).toContain('reminder_review_required')
+  // Neither stale-run cleanup nor a second delivery can consume the plan.
+  const retry = await sql`UPDATE job_queue SET status='pending', finished_at=NULL, run_at=now()
+    WHERE job_id=${jobId} AND status='succeeded' AND attempts=2`
+  expect(retry.count).toBe(1)
+  await delivered()
+  await runSweep(request, 'workflow-sweep', { asOf: minutesFromNow(6000) })
+  expect(await readPlan()).toMatchObject({ ...claim, review: 'held' })
+  expect(
+    (await runEventKinds(run.id)).filter((k) => k === 'reminder_review_required')
+  ).toHaveLength(1)
+  await app.crash()
+  const { hold, claimed } = heldReminder(chat)
+  expect(claimed).toBe(true)
+  if (answered || pruned) {
+    if (pruned) await sql`DELETE FROM job_queue WHERE job_id=${jobId}`
+    expect(() => reviewReminder('release', hold, String(original))).toThrow(
+      pruned ? /original timer/ : /transcript/
+    )
+    reviewReminder('stop', hold)
+    expect(await runsFor(chat, id)).toMatchObject([{ state: 'interrupted' }])
+    expect((await runsFor(chat, id))[0].cursor).not.toHaveProperty('checkpoint')
+    expect(await runEventKinds(run.id)).toContain('reminder_stopped')
+    expect(await notices()).toHaveLength(0)
+    return
+  }
+  reviewReminder('release', hold, String(original))
+  expect(await readPlan()).toEqual({ ...claim, count: String(original) })
+  const [ready] = await sql`SELECT attempts,status FROM job_queue WHERE job_id=${jobId}`
+  expect(ready).toMatchObject({ status: 'pending', attempts: 2 })
+  if (late) {
+    await app.start(request, { pauseDispatch: true, pauseWaits: true })
+    await widgetSend(page, 'The refund never arrived.')
+    await app.crash()
+  }
+  await app.start(request, { pauseDispatch: true })
+  await delivered()
+  expect((await conversationRow(chat)).status).toBe(late ? 'open' : 'closed')
+  expect(await notices()).toHaveLength(late ? 0 : 1)
+  expect(await runsFor(chat, id)).toMatchObject([
+    { id: run.id, state: late ? 'interrupted' : 'done' },
+  ])
+  expect(await runEventKinds(run.id)).toContain(late ? 'silence_ended' : 'completed')
 }
