@@ -10,7 +10,12 @@ import {
   portalInvitesQueryOptions,
   type PortalInvite,
 } from '@/lib/client/queries/portal-invites'
-import type { InviteActionError, InviteFailure, InviteFormError } from './invite-words'
+import {
+  inviteSendOutcome,
+  type InviteActionError,
+  type InviteFailure,
+  type InviteFormError,
+} from './invite-words'
 
 export { PORTAL_INVITES_QUERY_KEY, type PortalInvite }
 
@@ -77,7 +82,8 @@ export function usePortalInvites(options: UsePortalInvitesOptions = {}) {
   const query = useQuery({ ...portalInvitesQueryOptions(), enabled })
 
   const invites = query.data ?? []
-  const pendingCount = invites.filter((i) => i.status === 'pending').length
+  // A held invitation is waiting to be sent, so it counts with the pending ones.
+  const pendingCount = invites.filter((i) => i.status === 'pending' || i.status === 'held').length
   const acceptedCount = invites.filter((i) => i.status === 'accepted').length
   const expiredCount = invites.filter((i) => i.status === 'expired').length
   const canceledCount = invites.filter((i) => i.status === 'canceled').length
@@ -91,11 +97,15 @@ export function usePortalInvites(options: UsePortalInvitesOptions = {}) {
   const [emailError, setEmailError] = useState<InviteFormError | null>(null)
   const [batchResults, setBatchResults] = useState<null | {
     sent: number
+    held: number
     failed: InviteFailure[]
   }>(null)
   const [sendBusy, setSendBusy] = useState(false)
-  // The number of invites the last full send delivered, for its brief notice.
-  const [lastSentSummary, setLastSentSummary] = useState<number | null>(null)
+  // What the last full send did, for its brief notice: how many invites went
+  // out and how many are held until the daily limit allows.
+  const [lastSentSummary, setLastSentSummary] = useState<{ sent: number; held: number } | null>(
+    null
+  )
 
   // Tracks any pending fade-out timers (lastSentSummary, resendConfirm)
   // so we can cancel them on unmount — otherwise the timeout fires
@@ -159,20 +169,19 @@ export function usePortalInvites(options: UsePortalInvitesOptions = {}) {
     try {
       const message = messageInput.trim() || undefined
       const result = await sendPortalInviteFn({ data: { emails: valid, message } })
-      const sent = result.results.filter((r) => r.ok).length
-      const failed = result.results.filter((r): r is InviteFailure & { ok: false } => !r.ok)
-      if (sent > 0) {
+      const { sent, held, failed } = inviteSendOutcome(result.results)
+      if (sent + held > 0) {
         void refetch()
       }
       // Full success → close + brief inline summary. Partial fail → keep
       // open with only the failed addresses in the textarea so retry sends
       // only those.
       if (failed.length === 0) {
-        setLastSentSummary(sent)
+        setLastSentSummary({ sent, held })
         trackedSetTimeout(() => setLastSentSummary(null), 4000)
         handleDialogChange(false)
       } else {
-        setBatchResults({ sent, failed })
+        setBatchResults({ sent, held, failed })
         setEmailsInput(failed.map((f) => f.email).join(', '))
       }
     } catch (err) {

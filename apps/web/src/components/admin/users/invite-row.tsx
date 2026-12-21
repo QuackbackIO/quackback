@@ -18,6 +18,12 @@ export function InviteStatusBadge({ status }: { status: string | null }) {
           <FormattedMessage id="admin.people.inviteRow.pending" defaultMessage="Pending" />
         </Badge>
       )
+    case 'held':
+      return (
+        <Badge variant="secondary" className="text-[11px] px-1.5 py-0">
+          <FormattedMessage id="admin.people.inviteRow.held" defaultMessage="Held" />
+        </Badge>
+      )
     case 'accepted':
       return (
         <Badge variant="outline" className="border-success/40 text-success text-[11px] px-1.5 py-0">
@@ -57,7 +63,9 @@ interface InviteRowProps {
 
 /**
  * One row in the portal-invites list. Pending invites show Copy-link /
- * Resend / Revoke actions; other statuses just show the badge.
+ * Resend / Revoke actions; other statuses just show the badge. A held invite
+ * (over the daily invitation limit, sent automatically when it allows) has no
+ * link yet, so it says when it is sent and can only be revoked.
  *
  * The Revoke button uses an inline "confirm" two-step (avoids a dialog
  * for a per-row destructive action). Copy-link mints a fresh magic-link
@@ -73,6 +81,7 @@ export function InviteRow({ invite, onRevoke, onResend, revoking, resending }: I
   // reach the admin — surface it here for manual copy rather than losing it.
   const [fallbackLink, setFallbackLink] = useState<string | null>(null)
   const sentDate = invite.lastSentAt ?? invite.createdAt
+  const held = invite.status === 'held'
   const copyStateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const clearCopyStateTimeout = () => {
@@ -139,60 +148,71 @@ export function InviteRow({ invite, onRevoke, onResend, revoking, resending }: I
             {invite.email}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            <FormattedMessage
-              id="admin.people.inviteRow.sent"
-              defaultMessage={'Sent {date}'}
-              values={{ date: <LocalDate date={sentDate} options={INVITE_DATE} /> }}
-            />
+            {held ? (
+              <FormattedMessage
+                id="admin.people.inviteRow.heldHint"
+                defaultMessage="Over today's invitation limit. It is sent automatically when the limit allows."
+              />
+            ) : (
+              <FormattedMessage
+                id="admin.people.inviteRow.sent"
+                defaultMessage={'Sent {date}'}
+                values={{ date: <LocalDate date={sentDate} options={INVITE_DATE} /> }}
+              />
+            )}
           </p>
         </div>
         <InviteStatusBadge status={invite.status} />
-        {invite.status === 'pending' && (
+        {(invite.status === 'pending' || held) && (
           <div className="flex shrink-0 items-center gap-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => void handleCopyLink()}
-              disabled={copyState === 'copying' || revoking || resending}
-              className="h-7 px-2 text-xs"
-              title={intl.formatMessage({
-                id: 'admin.people.inviteRow.copyHint',
-                defaultMessage: 'Mint a fresh sign-in link and copy it to your clipboard',
-              })}
-            >
-              {copyState === 'copying' && (
-                <ArrowPathIcon className="me-1 h-3.5 w-3.5 animate-spin" />
-              )}
-              {copyState === 'copied'
-                ? intl.formatMessage({
-                    id: 'admin.people.inviteRow.copied',
-                    defaultMessage: 'Link copied',
-                  })
-                : copyState === 'error'
-                  ? intl.formatMessage({
-                      id: 'admin.people.inviteRow.copyFailed',
-                      defaultMessage: 'Copy failed',
-                    })
-                  : intl.formatMessage({
-                      id: 'admin.people.inviteRow.copy',
-                      defaultMessage: 'Copy link',
-                    })}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => void onResend(invite.id)}
-              disabled={resending || revoking}
-              className="h-7 px-2 text-xs"
-            >
-              {resending ? (
-                <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <FormattedMessage id="admin.people.inviteRow.resend" defaultMessage="Resend" />
-              )}
-            </Button>
+            {!held && (
+              <>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void handleCopyLink()}
+                  disabled={copyState === 'copying' || revoking || resending}
+                  className="h-7 px-2 text-xs"
+                  title={intl.formatMessage({
+                    id: 'admin.people.inviteRow.copyHint',
+                    defaultMessage: 'Mint a fresh sign-in link and copy it to your clipboard',
+                  })}
+                >
+                  {copyState === 'copying' && (
+                    <ArrowPathIcon className="me-1 h-3.5 w-3.5 animate-spin" />
+                  )}
+                  {copyState === 'copied'
+                    ? intl.formatMessage({
+                        id: 'admin.people.inviteRow.copied',
+                        defaultMessage: 'Link copied',
+                      })
+                    : copyState === 'error'
+                      ? intl.formatMessage({
+                          id: 'admin.people.inviteRow.copyFailed',
+                          defaultMessage: 'Copy failed',
+                        })
+                      : intl.formatMessage({
+                          id: 'admin.people.inviteRow.copy',
+                          defaultMessage: 'Copy link',
+                        })}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void onResend(invite.id)}
+                  disabled={resending || revoking}
+                  className="h-7 px-2 text-xs"
+                >
+                  {resending ? (
+                    <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <FormattedMessage id="admin.people.inviteRow.resend" defaultMessage="Resend" />
+                  )}
+                </Button>
+              </>
+            )}
             <Button
               type="button"
               variant="ghost"

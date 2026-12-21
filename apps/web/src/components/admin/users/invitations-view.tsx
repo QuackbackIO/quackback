@@ -89,6 +89,10 @@ export function InvitationsView({ status }: InvitationsViewProps) {
   // server-side filter would only matter at the thousands.
   const visible = useMemo(() => {
     if (status === 'all') return portal.invites
+    // A held invitation has yet to be sent, so it lists with the pending ones.
+    if (status === 'pending') {
+      return portal.invites.filter((i) => i.status === 'pending' || i.status === 'held')
+    }
     return portal.invites.filter((i) => i.status === status)
   }, [portal.invites, status])
 
@@ -135,7 +139,7 @@ export function InvitationsView({ status }: InvitationsViewProps) {
       {/* Inline status messages */}
       {(portal.lastSentSummary || portal.actionError || portal.resendConfirm) && (
         <div className="px-4 pt-3 space-y-1 sm:px-6">
-          {portal.lastSentSummary && <InviteSentNotice sent={portal.lastSentSummary} />}
+          {portal.lastSentSummary && <InviteSentNotice {...portal.lastSentSummary} />}
           {portal.actionError && (
             <p className="text-xs text-destructive" role="alert">
               {inviteActionErrorText(intl, portal.actionError)}
