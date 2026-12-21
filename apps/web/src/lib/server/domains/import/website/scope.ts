@@ -1,8 +1,33 @@
 import { isIP } from 'node:net'
+import type { Discovery, SitePage, WebsiteRequest } from '../../api/website-contract'
 
+// Cross the worker boundary with plain data only. The worker can name an
+// in-scope path, never an origin, credentials, headers or a request method.
+export type SiteOptions = Pick<WebsiteRequest, 'root' | 'adapter'> & {
+  deadline: number
+  locale: string
+}
 export type PageRead = { path: string; resource: 'robots' | 'sitemap' | 'article' }
+export type PageResponse = {
+  status: number
+  body?: string
+  location?: string
+  blocked?: SitePage['status'] | 'byte_limit'
+}
+export type Read = (request: PageRead) => Promise<PageResponse>
+export type WebArticle = {
+  path: string
+  title: string
+  content: string
+  links: Array<{ url: string; target: string }>
+}
+export type Crawl = { discovery: Discovery; articles: WebArticle[] }
+export type Message =
+  { type: 'read'; request: PageRead } | { type: 'done'; result: Crawl } | { type: 'failed' }
 export const readerToken = 'QuackbackDocsReader'
+export const maxSiteBytes = 8 * 1024 * 1024
 export const maxPageBytes = 1024 * 1024
+export const maxDurationMs = 20000
 
 // Pilot supports simple public documentation paths only. No decoding,
 // percent-encoded separators, credentials, special ports or query strings.
