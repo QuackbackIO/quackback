@@ -59,6 +59,7 @@ vi.mock('@/lib/server/domains/conversation/conversation.query', () => ({
 import { exportConversationTranscriptFn } from '../conversation'
 
 type Msg = {
+  id: string
   senderType: string
   content: string
   createdAt: string
@@ -68,6 +69,7 @@ type Msg = {
   attachments: unknown[]
 }
 const message = (over: Partial<Msg>): Msg => ({
+  id: 'message_one',
   senderType: 'visitor',
   content: 'hi',
   createdAt: '2026-07-04T09:15:30.000Z',
@@ -128,13 +130,57 @@ describe('exportConversationTranscriptFn', () => {
     expect(hoisted.listMessages).not.toHaveBeenCalled()
   })
 
+  it('refuses an apparently complete transcript when the server restarts pagination', async () => {
+    const row = message({ content: 'duplicate' })
+    hoisted.listMessages
+      .mockResolvedValueOnce(page([row], { hasMore: true, nextCursor: row.id }))
+      .mockResolvedValueOnce(page([row]))
+    await expect(
+      exportConversationTranscriptFn({ data: { conversationId: 'conversation_1' } })
+    ).rejects.toMatchObject({ code: 'INVALID_CURSOR' })
+  })
+
+  it('stops as soon as the serialized pages exceed 32 MiB across reads', async () => {
+    // Each page is just over 16 MiB in UTF-8. The two pages fit if counted as characters.
+    const content = 'é'.repeat(8 * 1024 * 1024)
+    hoisted.listMessages
+      .mockResolvedValueOnce(page([message({ id: 'first', content })], { hasMore: true }))
+      .mockResolvedValueOnce(page([message({ id: 'second', content })], { hasMore: true }))
+    await expect(
+      exportConversationTranscriptFn({ data: { conversationId: 'conversation_1' } })
+    ).rejects.toMatchObject({ code: 'TRANSCRIPT_TOO_LARGE' })
+    expect(hoisted.listMessages).toHaveBeenCalledTimes(2)
+  })
+  it('refuses the rendered file above 12 MiB even when the page fits', async () => {
+    hoisted.listMessages.mockResolvedValueOnce(
+      page([message({ content: 'é'.repeat(6 * 1024 * 1024) })])
+    )
+    await expect(
+      exportConversationTranscriptFn({ data: { conversationId: 'conversation_1' } })
+    ).rejects.toMatchObject({ code: 'TRANSCRIPT_TOO_LARGE' })
+    expect(hoisted.listMessages).toHaveBeenCalledTimes(1)
+  })
   it('pages the full history oldest-first across multiple pages', async () => {
     hoisted.listMessages
       .mockResolvedValueOnce(
-        page([message({ content: 'newer', createdAt: '2026-07-04T10:00:00.000Z' })], {
-          hasMore: true,
-          nextCursor: 'cursor_older',
-        })
+        page(
+          [
+            message({
+              id: 'cursor_older',
+              content: 'middle message',
+              createdAt: '2026-07-04T10:00:00.000Z',
+            }),
+            message({
+              id: 'cursor_latest',
+              content: 'newer',
+              createdAt: '2026-07-04T10:15:00.000Z',
+            }),
+          ],
+          {
+            hasMore: true,
+            nextCursor: null,
+          }
+        )
       )
       .mockResolvedValueOnce(
         page([message({ content: 'older', createdAt: '2026-07-04T09:00:00.000Z' })])
@@ -149,9 +195,9 @@ describe('exportConversationTranscriptFn', () => {
     expect(hoisted.listMessages).toHaveBeenNthCalledWith(
       2,
       'conversation_1',
-      expect.objectContaining({ before: 'cursor_older' })
+      expect.objectContaining({ before: 'cursor_older', strictCursor: true })
     )
     // Older block assembled before the newer block.
-    expect(res.content.indexOf('older')).toBeLessThan(res.content.indexOf('newer'))
+    expect(res.content).toMatch(/older[\s\S]*middle message[\s\S]*newer/)
   })
 })
