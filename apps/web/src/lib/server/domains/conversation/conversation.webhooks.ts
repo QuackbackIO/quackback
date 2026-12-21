@@ -327,12 +327,13 @@ export async function emitConversationPriorityChanged(
 
 export async function emitConversationCsatSubmitted(
   actor: Actor,
-  conversation: Conversation
+  conversation: Conversation,
+  tx?: Transaction
 ): Promise<void> {
   // Only emit for an actually-submitted rating; never fabricate a 0/no-timestamp event.
   if (conversation.csatRating == null || conversation.csatSubmittedAt == null) return
   const { csatRating, csatSubmittedAt } = conversation
-  await safe('conversation.csat_submitted', () =>
+  const write = () =>
     dispatchConversationCsatSubmitted(
       toEventActor(actor),
       conversationRef(conversation),
@@ -340,14 +341,17 @@ export async function emitConversationCsatSubmitted(
       // Comments have their own once-only event. Keeping this null prevents a
       // comment-first request from delivering the same text on both topics.
       null,
-      csatSubmittedAt.toISOString()
+      csatSubmittedAt.toISOString(),
+      tx
     )
-  )
+  if (tx) return write()
+  await safe('conversation.csat_submitted', write)
 }
 
 export async function emitConversationCsatCommentAdded(
   actor: Actor,
-  conversation: Conversation
+  conversation: Conversation,
+  tx?: Transaction
 ): Promise<void> {
   // The optional follow-up comment is its own event so csat_submitted can stay
   // a once-per-survey signal. Only emit once the rating + comment are on file.
@@ -359,15 +363,17 @@ export async function emitConversationCsatCommentAdded(
     return
   }
   const { csatRating, csatComment, csatSubmittedAt } = conversation
-  await safe('conversation.csat_comment_added', () =>
+  const write = () =>
     dispatchConversationCsatCommentAdded(
       toEventActor(actor),
       conversationRef(conversation),
       csatRating,
       csatComment,
-      csatSubmittedAt.toISOString()
+      csatSubmittedAt.toISOString(),
+      tx
     )
-  )
+  if (tx) return write()
+  await safe('conversation.csat_comment_added', write)
 }
 
 /**
@@ -378,19 +384,22 @@ export async function emitConversationCsatCommentAdded(
 export async function emitConversationCsatChanged(
   actor: Actor,
   conversation: Conversation,
-  previousRating: number
+  previousRating: number,
+  tx?: Transaction
 ): Promise<void> {
   if (conversation.csatRating == null || conversation.csatSubmittedAt == null) return
   if (conversation.csatRating === previousRating) return
   const { csatRating, csatSubmittedAt, updatedAt } = conversation
-  await safe('conversation.csat_changed', () =>
+  const write = () =>
     dispatchConversationCsatChanged(
       toEventActor(actor),
       conversationRef(conversation),
       csatRating,
       previousRating,
       csatSubmittedAt.toISOString(),
-      (updatedAt ?? new Date()).toISOString()
+      (updatedAt ?? new Date()).toISOString(),
+      tx
     )
-  )
+  if (tx) return write()
+  await safe('conversation.csat_changed', write)
 }

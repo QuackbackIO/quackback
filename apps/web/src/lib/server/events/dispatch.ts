@@ -540,13 +540,15 @@ export async function dispatchConversationCsatSubmitted(
   conversation: EventConversationRef,
   rating: number,
   comment: string | null,
-  submittedAt: string
+  submittedAt: string,
+  tx?: Transaction
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.csat_submitted',
     data: { conversation, rating, comment, submittedAt },
-  })
+  }
+  await dispatchConversationEvent(event, tx)
 }
 
 export async function dispatchConversationCsatCommentAdded(
@@ -554,13 +556,15 @@ export async function dispatchConversationCsatCommentAdded(
   conversation: EventConversationRef,
   rating: number,
   comment: string,
-  submittedAt: string
+  submittedAt: string,
+  tx?: Transaction
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.csat_comment_added',
     data: { conversation, rating, comment, submittedAt },
-  })
+  }
+  await dispatchConversationEvent(event, tx)
 }
 
 export async function dispatchConversationCsatChanged(
@@ -569,13 +573,15 @@ export async function dispatchConversationCsatChanged(
   rating: number,
   previousRating: number,
   submittedAt: string,
-  changedAt: string
+  changedAt: string,
+  tx?: Transaction
 ): Promise<void> {
-  await dispatchEvent({
+  const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.csat_changed',
     data: { conversation, rating, previousRating, submittedAt, changedAt },
-  })
+  }
+  await dispatchConversationEvent(event, tx)
 }
 
 export interface ConversationNoteMentionedInput {
