@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { ChevronDownIcon, LockClosedIcon } from '@heroicons/react/24/solid'
 import { MagnifyingGlassIcon, ArrowTopRightOnSquareIcon } from '@heroicons/react/24/outline'
 import { cn } from '@/lib/shared/utils'
 import { getTimeAgo } from '@/components/ui/time-ago'
 import { MessageMarkdown } from './message-markdown'
+import { normalizeSourceLinks } from '@/lib/shared/assistant/answer-markdown'
 import { sanitizeUrl } from '@/lib/shared/utils/sanitize'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type {
@@ -231,9 +232,11 @@ export function AssistantAnswer({
   /** When set, citation dots become in-app buttons instead of new-tab links. */
   onCitationOpen?: CitationOpen
 }) {
+  // A finished reply can receive its citations after the text has settled.
+  const answer = useMemo(() => normalizeSourceLinks(text), [text])
   return (
     <MessageMarkdown
-      text={text}
+      text={answer}
       trailing={caret ? <AnswerCaret /> : undefined}
       renderCitation={(n) => {
         const citation = citations[n - 1]

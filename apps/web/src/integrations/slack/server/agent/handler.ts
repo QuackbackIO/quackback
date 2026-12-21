@@ -28,7 +28,6 @@ import {
   mapSlackThread,
   replyBlocks,
   slackThreadKey,
-  formatSlackAnswer,
   toSlackMrkdwn,
   escapeSlack,
   SlackReplyStream,
@@ -652,7 +651,6 @@ async function handleSlackQuestion(input: {
       if (!command) await touchSlackThreadSession(team, channel, thread, 'bot')
       return
     }
-    const formatted = formatSlackAnswer(result.text)
     const blocks = replyBlocks(
       result.citations,
       result.proposedActions,
@@ -661,9 +659,10 @@ async function handleSlackQuestion(input: {
       runtime.workspaceName,
       getBaseUrl()
     )
-    if (command) await respondViaUrl(responseUrl, toSlackMrkdwn(formatted), blocks)
+    // The slash command formatter already escapes mentions and other markup.
+    if (command) await respondViaUrl(responseUrl, toSlackMrkdwn(result.text.trim()), blocks)
     else if (replyStream) {
-      await replyStream.finish({ fallbackText: formatted, blocks })
+      await replyStream.finish({ finalText: result.text, blocks })
       stopped = true
     }
     await db.insert(assistantEvents).values({
