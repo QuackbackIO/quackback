@@ -43,7 +43,12 @@ import { routesIncomingEmail } from './email-routing'
 import { mayStart, supersededDuringPause } from './workflow-pause'
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
 import { slaWarningSkipReason } from '@/lib/server/domains/sla/sla-warning-clock'
-import { publicReplyCount, SilenceEnded, silenceSkipReason } from './workflow-silence'
+import {
+  needsReminderReview,
+  publicReplyCount,
+  SilenceEnded,
+  silenceSkipReason,
+} from './workflow-silence'
 import { captureMessageFacts, pinnedRunValues, withMessageFacts } from './workflow-values'
 import { applyAction, type ResolvedBlockDeps } from './action.executor'
 import { walkWorkflow, type WorkflowGraph, type WalkResult } from '@/lib/shared/workflows/graph'
@@ -328,7 +333,9 @@ export async function runWorkflow(
             ...messageFacts,
             ...(opts.silenceSinceAt !== undefined
               ? { silenceReplies: await publicReplyCount(tx, opts.conversationId) }
-              : {}),
+              : plan.status === 'waiting' && (plan.waitKind ?? 'timer') === 'timer'
+                ? { reminderReview: 'unnecessary' }
+                : {}),
             ...(opts.manual ? await manualStartCursor(tx, opts.conversationId) : {}),
             ...failurePolicy(workflow.triggerSettings),
             ...(owners ? { owners } : {}),
@@ -933,7 +940,13 @@ async function runPlanAndSettle(
       waitSeconds,
       waitSeq,
       waitStartedAt: new Date().toISOString(),
-      ...(silenceReplies !== undefined ? { silenceReplies } : {}),
+      // A skipped question or declined assistant alone does not
+      // establish that the customer started a new turn.
+      ...(silenceReplies !== undefined
+        ? { silenceReplies }
+        : prior.reminderReview === 'unnecessary'
+          ? { reminderReview: 'unnecessary' as const }
+          : {}),
       ...pinnedRunValues(readCursor(run)),
     }
     return (await parkRun(run, cursor)) ?? currentRun(run.id)
@@ -1091,8 +1104,10 @@ async function prepareResume(
   if (workflow?.status !== 'live' || (await isFeaturePaused('workflows'))) {
     return 'interrupted' as const
   }
-  if ((cursor.waitKind ?? 'timer') === 'timer' && (await supersededDuringPause(run, workflow))) {
-    return 'interrupted' as const
+  if ((cursor.waitKind ?? 'timer') === 'timer') {
+    if (await supersededDuringPause(run, workflow)) return 'interrupted' as const
+    const review = await needsReminderReview(run, workflow, cursor)
+    if (review) return review
   }
 
   const ctx = await resolveConditionContext(run.conversationId, {
@@ -1161,8 +1176,30 @@ export async function resumeWorkflowRun(
     .from(workflowRuns)
     .where(and(...claimFilters))
   if (!waiting) return null
-  const prepared = await prepareResume(waiting, opts)
   const previous = readCursor(waiting)
+  if (previous.reminderReview === 'held' || previous.reminderReview === 'verify_trigger')
+    return null
+  const prepared = await prepareResume(waiting, opts)
+  if (prepared === 'held' || prepared === 'verify_trigger') {
+    // Consume this timer once. A sweep must not rearm it until a reviewer
+    // has checked the original wait and transcript.
+    return db.transaction(async (tx) => {
+      const [held] = await tx
+        .update(workflowRuns)
+        .set({ cursor: { ...waiting.cursor, reminderReview: prepared } })
+        .where(and(...claimFilters, eq(workflowRuns.cursor, waiting.cursor)))
+        .returning()
+      if (!held) return null
+      await logRunEvent(
+        held.id,
+        held.workflowId,
+        held.subjectPrincipalId,
+        'reminder_review_required',
+        tx
+      )
+      return held
+    })
+  }
   const watchFor =
     typeof prepared === 'string' || previous.teamVersion
       ? 0
@@ -1181,6 +1218,13 @@ export async function resumeWorkflowRun(
           : { state: 'running' as const }),
         cursor: {
           ...waiting.cursor,
+          // Timer checks ran during preparation. For an older interactive
+          // wait require an actual engagement or expiry, recorded with
+          // this claim (or earlier, alongside a saved rating).
+          ...(previous.silenceReplies === undefined &&
+          (kind === 'timer' || opts?.claimEvent || previous.ratingOnFile)
+            ? { reminderReview: 'unnecessary' }
+            : {}),
           ...(watchFor && typeof prepared !== 'string'
             ? {
                 teamVersion: await watchTeam(

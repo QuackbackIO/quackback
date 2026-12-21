@@ -111,6 +111,17 @@ upgrade command and starts the current worker against the same database.
 Only the release control pauses **after** authorisation. The other cases
 pause **during** the claim and must keep the conversation open.
 
+The same old builds can park a reminder that outlives a deployment.
+Run once for each build listed above. The test holds reply dispatch while
+the new worker receives the timer. It also checks quiet releases,
+replies after release, lost timers after edits, ordinary timers and
+a new turn after the customer answers a question.
+
+```sh
+E2E_REMINDER_LEGACY_WEB=/path/to/legacy/apps/web \
+bun run test:e2e:workflows workflow-reminder-upgrade.recovery
+```
+
 ## Writing a test
 
 ```ts

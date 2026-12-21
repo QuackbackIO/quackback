@@ -495,6 +495,8 @@ docker compose -f docker-compose.prod.yml up -d
 
 **There is no downgrade.** Migrations are not reversible, so the way back is the dump from step 1: keep it until the upgrade work below is done and you have checked the new version (an upgrade that changes existing data logs a summary line; read it first), and restore it to go back. Never start an older image on an upgraded database: it starts without an error and reads data the new version has already changed.
 
+**Workflow timers.** After a stopped-worker upgrade, [check older inactivity reminders](#check-older-inactivity-reminders) as timers fall due.
+
 **Workflow ratings.** Stop all old workers before starting the new version.
 New workers can finish pending ratings on the original timer queue. A rating
 saved while its workflow is entering a wait now uses `workflow-rating`.
@@ -631,6 +633,72 @@ bun run build
 # Restart
 bun run --filter @quackback/web start
 ```
+
+### Check older inactivity reminders
+
+Stop the old web and worker processes together and back up the database
+before upgrading. Do not mix worker versions. Older workers can leave a
+reminder waiting without a count of public replies. On expiry the new
+worker holds these timers for review. This also protects an older wait
+that lost the count during a repair. A timer with ambiguous trigger
+history can appear here even if the workflow now has a different trigger.
+This check covers waiting timers. A worker crash after claiming a timer
+can leave a running step that needs separate review before restart.
+
+Check for holds after upgrading and again as older timers fall due. From
+the new checkout with dependencies installed and `DATABASE_URL` set for
+one workspace, run
+
+```sh
+bun --no-env-file apps/web/scripts/review-workflow-reminders.ts list
+```
+
+With Docker Compose, build the command in a separate checkout using Bun
+and the new dependencies. Copy `review-reminders.mjs` to the directory
+with your Compose file and `.env`. The second command uses the internal
+database network without starting the app or running migrations.
+
+```sh
+bun build apps/web/scripts/review-workflow-reminders.ts --target=bun --outfile review-reminders.mjs
+
+# From the Compose directory
+review_workflow_reminders() {
+  docker compose -f docker-compose.prod.yml run --rm --no-deps -T \
+    --entrypoint bun app --no-env-file run - "$@" < review-reminders.mjs
+}
+review_workflow_reminders list
+```
+
+The read-only report lists IDs, start and hold times, the **current** reply
+count and latest public reply time. It omits message content. Resolve
+holds promptly. A held customer-facing run can occupy its chat until a
+reply interrupts it or you resolve it. A hold never releases automatically.
+
+1. Check the original workflow and transcript. A later public reply ends
+   the silence. If the chat changed or the original count is uncertain,
+   choose **stop**. To release, use an independent record from the start
+   of the wait, such as a contemporaneous transcript or audit snapshot.
+   Today's total and timestamps cannot prove silence. A later commit can
+   have an earlier timestamp.
+2. With writers stopped, run `list` again. For each remaining hold use the
+   same command with `stop <hold>` to end the run without sending or closing,
+   or `release <hold> <original-count>` **only** after verifying the chat
+   has stayed quiet and the follow-up is still wanted. Count the visitor
+   and human teammate replies at the original start, including deleted
+   message placeholders. Exclude private notes and service messages.
+   When `verifyTrigger` is true, you can instead run
+   `release-ordinary <hold>` **only** if an independent record proves
+   the original timer was unrelated to inactivity. The current workflow
+   alone is insufficient. This bypasses the reply count check.
+3. Restart and check the run history. The next timer sweep schedules the
+   released step. The worker checks for new replies before closing. If
+   release is refused, check the transcript again and stop the reminder.
+
+Never run an older worker on a database with held reminders. It cannot
+recognise a hold. Rollback requires restoring the backup from before
+the upgrade. Restoring also discards decisions made since that backup.
+Check the original waits and any intervening activity separately before
+allowing timers to run again.
 
 ---
 
