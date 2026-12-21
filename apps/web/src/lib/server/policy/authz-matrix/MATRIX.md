@@ -980,7 +980,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 322 surfaces
+### Public REST API (`withApiKeyAuth`) — 351 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1065,6 +1065,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/conversations/$conversationId.priority.ts`::POST | conversation.set_status |
 | `routes/api/v1/conversations/$conversationId.read.ts`::POST | conversation.set_status |
 | `routes/api/v1/conversations/$conversationId.reply.ts`::POST | conversation.reply |
+| `routes/api/v1/conversations/$conversationId.sla.ts`::DELETE | conversation.set_status |
 | `routes/api/v1/conversations/$conversationId.status.ts`::POST | conversation.set_status |
 | `routes/api/v1/conversations/$conversationId.tags.ts`::POST | conversation.set_tags |
 | `routes/api/v1/conversations/$conversationId.tags.ts`::DELETE | conversation.set_tags |
@@ -1159,6 +1160,13 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/keys/policy.ts`::GET | SCOPED READ (read:access; api_key.manage) |
 | `routes/api/v1/keys/policy.ts`::PUT | api_key.manage |
 | `routes/api/v1/keys/roles.ts`::GET | SCOPED READ (read:access; api_key.manage) |
+| `routes/api/v1/macros/$macroId.apply.ts`::POST | conversation.reply |
+| `routes/api/v1/macros/$macroId.preview.ts`::GET | SCOPED READ (read:chat; conversation.reply) |
+| `routes/api/v1/macros/$macroId.ts`::GET | SCOPED READ (read:chat; conversation.reply) |
+| `routes/api/v1/macros/$macroId.ts`::PATCH | conversation.manage |
+| `routes/api/v1/macros/$macroId.ts`::DELETE | conversation.manage |
+| `routes/api/v1/macros/index.ts`::GET | SCOPED READ (read:chat; conversation.reply) |
+| `routes/api/v1/macros/index.ts`::POST | conversation.manage |
 | `routes/api/v1/me.permissions.ts`::GET | KEY IDENTITY (own grant only) |
 | `routes/api/v1/me.ts`::GET | KEY IDENTITY (own grant only) |
 | `routes/api/v1/members/seats.ts`::GET | SCOPED READ (read:access; member.view) |
@@ -1219,6 +1227,14 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/settings/email/switches.ts`::GET | DYNAMIC (settings.manage | board.manage | settings.moderation | channel_account.manage | changelog.manage | status_page.manage) |
 | `routes/api/v1/settings/index.ts`::GET | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
 | `routes/api/v1/settings/receipts.$receiptId.undo.ts`::POST | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
+| `routes/api/v1/sla-policies/$policyId.restore.ts`::POST | sla.manage |
+| `routes/api/v1/sla-policies/$policyId.ts`::GET | SCOPED READ (read:chat; sla.manage) |
+| `routes/api/v1/sla-policies/$policyId.ts`::PATCH | sla.manage |
+| `routes/api/v1/sla-policies/$policyId.ts`::DELETE | sla.manage |
+| `routes/api/v1/sla-policies/index.ts`::GET | SCOPED READ (read:chat; sla.manage) |
+| `routes/api/v1/sla-policies/index.ts`::POST | sla.manage |
+| `routes/api/v1/sla-policies/office-hours.ts`::GET | SCOPED READ (read:chat; sla.manage) |
+| `routes/api/v1/sla-policies/options.ts`::GET | conversation.view |
 | `routes/api/v1/status/-downtime-handlers.ts`::listDowntimesHandler | status_page.publish |
 | `routes/api/v1/status/-downtime-handlers.ts`::downtimeActionHandler | status_page.publish |
 | `routes/api/v1/status/-maintenance-window-handlers.ts`::listMaintenanceWindowsHandler | status_page.publish |
@@ -1301,6 +1317,19 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/widget/pair.ts`::POST | settings.manage + write:access |
 | `routes/api/v1/widget/secret.rotate.ts`::POST | settings.manage + write:access |
 | `routes/api/v1/widget/secret.ts`::POST | settings.manage + write:access |
+| `routes/api/v1/workflows/$workflowId.preview.$conversationId.ts`::GET | SCOPED READ (read:chat; routing.manage) + conversation.view |
+| `routes/api/v1/workflows/$workflowId.run.ts`::POST | conversation.reply + conversation.view |
+| `routes/api/v1/workflows/$workflowId.status.ts`::PUT | workflow.manage + write:settings |
+| `routes/api/v1/workflows/$workflowId.ts`::GET | SCOPED READ (read:chat; routing.manage) + read:settings |
+| `routes/api/v1/workflows/$workflowId.ts`::PATCH | workflow.manage + write:settings |
+| `routes/api/v1/workflows/$workflowId.ts`::DELETE | workflow.manage + write:settings |
+| `routes/api/v1/workflows/$workflowId.versions.$versionId.restore.ts`::POST | workflow.manage + write:settings |
+| `routes/api/v1/workflows/$workflowId.versions.ts`::GET | SCOPED READ (read:chat; routing.manage) |
+| `routes/api/v1/workflows/index.ts`::GET | SCOPED READ (read:chat; routing.manage) |
+| `routes/api/v1/workflows/index.ts`::POST | workflow.manage + write:settings |
+| `routes/api/v1/workflows/order.ts`::PUT | workflow.manage + write:settings |
+| `routes/api/v1/workflows/runnable.ts`::GET | SCOPED READ (read:chat; conversation.reply) |
+| `routes/api/v1/workflows/webhook-secret.ts`::POST | workflow.manage + webhook.manage |
 | `routes/api/v1/workspace/limits.board.ts`::PUT | settings.manage + write:access |
 | `routes/api/v1/workspace/limits.components.ts`::PUT | status_page.manage + write:access |
 | `routes/api/v1/workspace/limits.domains.ts`::PUT | channel_account.manage + write:access |
@@ -1414,7 +1443,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-286 of 1441 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+286 of 1470 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 

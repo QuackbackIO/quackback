@@ -222,6 +222,32 @@ describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
     }
   })
 
+  it('requires workflow scopes for editing and visibility permission for a preview', () => {
+    const surface = (file: string, method: string) =>
+      surfaces.find(
+        (s) => s.surface === method && s.file === 'routes/api/v1/workflows/' + file + '.ts'
+      )!
+    const full = byId('full_api_key')
+    const edit = surface('$workflowId', 'PATCH')
+    expect(edit.authz).toEqual({
+      type: 'permission',
+      permission: 'workflow.manage',
+      alsoScopes: ['write:settings'],
+    })
+    expect(evaluate(full, edit)).toBe('allow')
+    expect(evaluate({ ...full, restScopes: new Set(['write:chat']) }, edit)).toBe('deny')
+    const preview = surface('$workflowId.preview.$conversationId', 'GET')
+    expect(preview.authz).toEqual({
+      type: 'scoped_read',
+      scope: 'read:chat',
+      permissions: ['routing.manage'],
+      also: ['conversation.view'],
+    })
+    const permissions = new Set(full.permissions)
+    permissions.delete('conversation.view')
+    expect(evaluate({ ...full, permissions }, preview)).toBe('deny')
+  })
+
   it('requires an explicit export grant and every data permission on all ZIP routes', () => {
     const exports = surfaces.filter((s) => s.file.startsWith('routes/api/v1/exports/'))
     expect(exports).toHaveLength(4)

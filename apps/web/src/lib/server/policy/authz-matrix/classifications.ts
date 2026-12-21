@@ -177,6 +177,61 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     [PERMISSIONS.API_KEY_MANAGE],
     'Requires read:access and a live permission for keys get'
   ),
+  'routes/api/v1/macros/index.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_REPLY],
+    'Requires read:chat and a live permission for macros list'
+  ),
+  'routes/api/v1/macros/$macroId.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_REPLY],
+    'Requires read:chat and a live permission for macros get'
+  ),
+  'routes/api/v1/macros/$macroId.preview.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_REPLY],
+    'Requires read:chat and a live permission for macros preview'
+  ),
+  'routes/api/v1/sla-policies/index.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.SLA_MANAGE],
+    'Requires read:chat and a live permission for sla list'
+  ),
+  'routes/api/v1/sla-policies/office-hours.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.SLA_MANAGE],
+    'Requires read:chat and a live permission for sla office-hours'
+  ),
+  'routes/api/v1/sla-policies/$policyId.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.SLA_MANAGE],
+    'Requires read:chat and a live permission for sla get'
+  ),
+  'routes/api/v1/workflows/index.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.ROUTING_MANAGE],
+    'Requires read:chat and a live permission for workflows list'
+  ),
+  'routes/api/v1/workflows/$workflowId.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.ROUTING_MANAGE],
+    'Requires read:chat + read:settings and a live permission for workflows get'
+  ),
+  'routes/api/v1/workflows/$workflowId.versions.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.ROUTING_MANAGE],
+    'Requires read:chat and a live permission for workflows versions'
+  ),
+  'routes/api/v1/workflows/$workflowId.preview.$conversationId.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.ROUTING_MANAGE],
+    'Requires read:chat and a live permission for workflows preview'
+  ),
+  'routes/api/v1/workflows/runnable.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_REPLY],
+    'Requires read:chat and a live permission for workflows runnable'
+  ),
   'routes/api/v1/exports/index.ts::GET': {
     intent: 'SCOPED_ALL',
     scope: 'read:exports',
