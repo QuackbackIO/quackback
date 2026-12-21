@@ -162,6 +162,48 @@ async function actorsFor(world: World): Promise<Array<[string, Actor]>> {
       buildActor({ principalId: createId('principal') as PrincipalId, principalType: 'service' }),
     ],
     [
+      'workspace key without a chat scope',
+      buildActor({
+        principalId: createId('principal'),
+        principalType: 'service',
+        apiKeyScopes: ['read:feedback'],
+        permissions: new Set([
+          ...both,
+          PERMISSIONS.CONVERSATION_VIEW_ALL,
+          PERMISSIONS.TICKET_VIEW_ALL,
+        ]),
+      }),
+    ],
+    [
+      'workspace key with chat scope and ticket access only',
+      buildActor({
+        principalId: createId('principal'),
+        principalType: 'service',
+        apiKeyScopes: ['read:chat'],
+        permissions: new Set([PERMISSIONS.TICKET_VIEW]),
+      }),
+    ],
+    [
+      'personal key of A with a chat scope',
+      buildActor({
+        principalId: createId('principal'),
+        principalType: 'service',
+        scopePrincipalId: world.agentA,
+        apiKeyScopes: ['read:chat'],
+        permissions: new Set(both),
+      }),
+    ],
+    [
+      'personal key of A with a feedback scope',
+      buildActor({
+        principalId: createId('principal'),
+        principalType: 'service',
+        scopePrincipalId: world.agentA,
+        apiKeyScopes: ['read:feedback'],
+        permissions: new Set(both),
+      }),
+    ],
+    [
       'personal key of A',
       buildActor({
         principalId: createId('principal') as PrincipalId,

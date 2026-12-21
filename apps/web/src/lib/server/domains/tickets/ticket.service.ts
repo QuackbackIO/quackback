@@ -57,6 +57,7 @@ import { assertInboxAssignee } from '../principals/inbox-assignment'
 import { isTeamMember } from '@/lib/shared/roles'
 import { getTeam } from '@/lib/server/domains/teams'
 import { NotFoundError, ForbiddenError } from '@/lib/shared/errors'
+import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
 import { logger } from '@/lib/server/logger'
 import { priorityRankSql } from '@/lib/server/utils/priority-rank'
 import {
@@ -319,7 +320,10 @@ export function excludeConversationLinkedCondition(): SQL {
  * server-side against the active sort (mirrors `listConversationsForAgent`) so
  * a page boundary can't be spoofed and ties are handled deterministically.
  */
-export async function listTickets(filter: TicketListFilter, actor: Actor): Promise<TicketListPage> {
+export async function listTickets(
+  filter: TicketListFilter & CursorPolicy,
+  actor: Actor
+): Promise<TicketListPage> {
   const limit = Math.min(Math.max(filter.limit ?? DEFAULT_LIST_LIMIT, 1), MAX_LIST_LIMIT)
   const sort = filter.sort ?? 'recent'
 
@@ -340,8 +344,9 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
         updatedAt: sql<string>`${tickets.updatedAt}::text`,
       })
       .from(tickets)
-      .where(eq(tickets.id, filter.cursor))
+      .where(and(eq(tickets.id, filter.cursor), ticketFilter(actor)))
       .limit(1)
+    checkCursorAnchor(row, filter)
     if (row) cursor = row
   }
 

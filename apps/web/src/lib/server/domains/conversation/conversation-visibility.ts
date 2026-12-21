@@ -61,7 +61,9 @@ export async function loadConversationOr404(
 
 /**
  * A conversation the actor may see, or NotFound. One query: the row is the
- * visitor's own, or `conversationFilter` admits it for the actor.
+ * visitor's own, or `conversationFilter` admits it for the actor. Keys
+ * act only through the team gate, even when recording a private flag for
+ * the owner of an account that also contacted the team as a customer.
  */
 export async function assertConversationVisible(
   conversationId: ConversationId,
@@ -69,7 +71,9 @@ export async function assertConversationVisible(
   tx?: Transaction
 ): Promise<Conversation> {
   const ownConversation =
-    actor.principalId != null ? eq(conversations.visitorPrincipalId, actor.principalId) : sql`false`
+    actor.principalType !== 'service' && actor.principalId != null
+      ? eq(conversations.visitorPrincipalId, actor.principalId)
+      : sql`false`
   const select = (tx ?? db)
     .select()
     .from(conversations)
@@ -91,7 +95,9 @@ export async function visibleConversationIds(
   const valid = ids.filter((id): id is ConversationId => isValidTypeId(id, 'conversation'))
   if (valid.length === 0) return new Set()
   const ownConversation =
-    actor.principalId != null ? eq(conversations.visitorPrincipalId, actor.principalId) : sql`false`
+    actor.principalType !== 'service' && actor.principalId != null
+      ? eq(conversations.visitorPrincipalId, actor.principalId)
+      : sql`false`
   const rows = await db
     .select({ id: conversations.id })
     .from(conversations)

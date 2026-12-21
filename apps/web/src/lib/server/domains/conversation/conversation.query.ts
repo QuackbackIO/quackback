@@ -62,6 +62,7 @@ import {
 import { nextSlaDue } from '@/lib/shared/conversation/sla'
 import type { SlaApplied } from '@/lib/server/domains/sla/sla.service'
 import { assistantPrincipalIdOnce } from '@/lib/server/messages/assistant-principal'
+import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
 import { hasLinkedCustomerTicketSql } from '@/lib/server/messages/pair-link'
 import { readThreadPage } from '@/lib/server/messages/thread-page'
 import { customerVisibleMessageSql } from '@/lib/server/messages/customer-audience'
@@ -1213,6 +1214,7 @@ export async function listMessages(
   conversationId: ConversationId,
   opts?: {
     before?: string
+    strictCursor?: boolean
     limit?: number
     includeInternal?: boolean
     /** Merge the paired customer ticket's rows when this viewer can see it. */
@@ -1231,6 +1233,7 @@ export async function listMessages(
     { conversationId, ticketId: linkedTicketId },
     {
       before: opts?.before,
+      strictCursor: opts?.strictCursor,
       includeInternal: opts?.includeInternal ?? false,
       limit,
     }
@@ -1329,7 +1332,7 @@ export async function listConversationMessagesForGrounding(
   )
 }
 
-export interface ConversationListFilter {
+export interface ConversationListFilter extends CursorPolicy {
   status?: ConversationStatus
   /** Inbound source discriminator ('widget' today; email/others join later).
    *  Plumbing for channel/source nav scopes — the column is plain text. */
@@ -1497,20 +1500,30 @@ function relevanceOrderBy(relevance: SQL<number>) {
   return [sql`${relevance} DESC`, desc(conversations.lastMessageAt), desc(conversations.id)]
 }
 
+// The default driver mapping of timestamptz to Date truncates microseconds.
+// Keep the exact PostgreSQL value through the cursor round trip. Do not
+// select a full conversation just to compare a page boundary.
+type ConversationCursor = Pick<Conversation, 'id' | 'priority' | 'slaApplied'> & {
+  createdAt: string
+  lastMessageAt: string
+  waitingSince: string | null
+}
+const exactTime = (raw: string) => sql`${raw}::timestamptz`
+
 /**
  * Keyset cursor comparison for a relevance-ordered list, mirroring
  * `relevanceOrderBy`. The score is a float8, but both sides are produced by the
  * same expression against the same clock anchor within one request, so the
  * equality arm compares identical doubles rather than merely close ones.
  */
-function relevanceCursorCondition(relevance: SQL<number>, score: number, c: Conversation) {
+function relevanceCursorCondition(relevance: SQL<number>, score: number, c: ConversationCursor) {
   const scoreCol: KeysetColumn = {
     equal: sql`${relevance} = ${score}::float8`,
     strict: sql`${relevance} < ${score}::float8`,
   }
   return buildKeysetCondition([
     scoreCol,
-    descColumn(conversations.lastMessageAt, c.lastMessageAt),
+    descColumn(conversations.lastMessageAt, exactTime(c.lastMessageAt)),
     descColumn(conversations.id, c.id),
   ])
 }
@@ -1524,7 +1537,7 @@ function relevanceCursorCondition(relevance: SQL<number>, score: number, c: Conv
  * a client string) so ties + sub-ms precision are exact. Covers every sort,
  * including the waiting/SLA NULLS-LAST boundary and the priority-rank CASE.
  */
-function cursorConditionForSort(sort: ConversationSort, c: Conversation) {
+function cursorConditionForSort(sort: ConversationSort, c: ConversationCursor) {
   const d = sortDescriptorFor(sort)
   switch (d.primary) {
     case 'priorityRank': {
@@ -1535,7 +1548,7 @@ function cursorConditionForSort(sort: ConversationSort, c: Conversation) {
       }
       return buildKeysetCondition([
         rankCol,
-        descColumn(conversations.lastMessageAt, c.lastMessageAt),
+        descColumn(conversations.lastMessageAt, exactTime(c.lastMessageAt)),
         descColumn(conversations.id, c.id),
       ])
     }
@@ -1547,9 +1560,9 @@ function cursorConditionForSort(sort: ConversationSort, c: Conversation) {
       // after every non-null one), then the id tiebreak.
       const waitingCol: KeysetColumn = c.waitingSince
         ? {
-            equal: eq(conversations.waitingSince, c.waitingSince),
+            equal: eq(conversations.waitingSince, exactTime(c.waitingSince)),
             strict: or(
-              gt(conversations.waitingSince, c.waitingSince),
+              gt(conversations.waitingSince, exactTime(c.waitingSince)),
               isNull(conversations.waitingSince)
             )!,
           }
@@ -1576,8 +1589,8 @@ function cursorConditionForSort(sort: ConversationSort, c: Conversation) {
     case 'createdAt': {
       const col =
         d.direction === 'asc'
-          ? ascColumn(conversations.createdAt, c.createdAt)
-          : descColumn(conversations.createdAt, c.createdAt)
+          ? ascColumn(conversations.createdAt, exactTime(c.createdAt))
+          : descColumn(conversations.createdAt, exactTime(c.createdAt))
       const idTie =
         d.direction === 'asc'
           ? ascColumn(conversations.id, c.id)
@@ -1588,8 +1601,8 @@ function cursorConditionForSort(sort: ConversationSort, c: Conversation) {
     default: {
       const col =
         d.direction === 'asc'
-          ? ascColumn(conversations.lastMessageAt, c.lastMessageAt)
-          : descColumn(conversations.lastMessageAt, c.lastMessageAt)
+          ? ascColumn(conversations.lastMessageAt, exactTime(c.lastMessageAt))
+          : descColumn(conversations.lastMessageAt, exactTime(c.lastMessageAt))
       const idTie =
         d.direction === 'asc'
           ? ascColumn(conversations.id, c.id)
@@ -1856,17 +1869,28 @@ export async function listConversationsForAgent(
   // (mirrors listMessages). An unknown or hidden id → first page, and a malformed cursor
   // can no longer reach a date parse / 500 the list. Relevance-ordered pages
   // additionally need the cursor row's score, recomputed by the same expression.
-  let cursor: Conversation | null = null
+  let cursor: ConversationCursor | null = null
   let cursorRelevance = 0
   // The mention order's cursor carries its own position (afterMention).
   if (filter.before && !mentionTimes) {
     const [row] = await db
-      .select({ row: conversations, relevance: relevance ?? sql<number>`0::float8` })
+      .select({
+        row: {
+          id: conversations.id,
+          priority: conversations.priority,
+          slaApplied: conversations.slaApplied,
+          createdAt: sql<string>`${conversations.createdAt}::text`,
+          lastMessageAt: sql<string>`${conversations.lastMessageAt}::text`,
+          waitingSince: sql<string | null>`${conversations.waitingSince}::text`,
+        },
+        relevance: relevance ?? sql<number>`0::float8`,
+      })
       .from(conversations)
       // Scoped like the page: a cursor on a conversation the actor cannot see
       // reads like an unknown one (the first page), and its text is never scored.
       .where(and(eq(conversations.id, filter.before as ConversationId), conversationFilter(actor)))
       .limit(1)
+    checkCursorAnchor(row, filter)
     if (row) {
       cursor = row.row
       cursorRelevance = Number(row.relevance)
@@ -2054,7 +2078,7 @@ export async function listConversationsForAgent(
         // link pointing at a soft-deleted ticket so a deleted ticket's pair
         // can't keep listing. The shared fragment keeps this view and the
         // inbox nav's pair badge in lockstep.
-        filter.hasLinkedCustomerTicket ? hasLinkedCustomerTicketSql() : undefined,
+        filter.hasLinkedCustomerTicket ? hasLinkedCustomerTicketSql(actor) : undefined,
         // Keyset comparison for the active order (re-resolved cursor row). id is
         // always the final tiebreak so a page boundary never dupes or skips.
         mentionTimes

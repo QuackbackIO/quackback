@@ -15,6 +15,7 @@
  * answers for every actor shape.
  */
 import type { TeamId } from '@quackback/ids'
+import { hasApiScope } from '@/lib/shared/api-key-scopes'
 import { can } from './authorize'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { isUnscopedService, rowScopePrincipalId, type Actor } from './types'
@@ -45,6 +46,18 @@ const KEYS: Record<ScopedResource, { view: PermissionKey; viewAll: PermissionKey
 }
 
 /**
+ * A workspace key is workspace-wide WITHIN an authorized resource. A
+ * relationship, a count or the other half of a union never confers a grant.
+ * REST also requires the base view permission on the individual endpoints.
+ */
+export function apiAllowsResource(actor: Actor, resource: ScopedResource) {
+  return (
+    actor.apiKeyScopes === undefined ||
+    (hasApiScope(actor.apiKeyScopes, 'read:chat') && can(actor, KEYS[resource].view))
+  )
+}
+
+/**
  * Whether `actor`'s scope holds an item with this owner and team. Branches, in
  * order: an unscoped service sees everything; the `view_all` key sees
  * everything; the `view` key sees items assigned to the actor or to one of
@@ -57,6 +70,7 @@ export function rowInScope(
   row: ScopedRow,
   actorTeamIds: ReadonlySet<TeamId | string>
 ): boolean {
+  if (!apiAllowsResource(actor, resource)) return false
   if (isUnscopedService(actor)) return true
   const keys = KEYS[resource]
   if (can(actor, keys.viewAll)) return true

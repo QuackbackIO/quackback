@@ -50,6 +50,7 @@ import {
   user,
   settings,
   eq,
+  sql,
 } from '@/lib/server/db'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { resolveActorPermissions } from '@/lib/server/policy/permissions'
@@ -300,6 +301,38 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
       expect(ids).not.toContain(closedConversation)
       expect(ids).not.toContain(closedTicket.id)
     })
+  })
+
+  it('keeps PostgreSQL microseconds in queue cursors even for rows inserted together', async () => {
+    await seedSettings()
+    const visitor = await seedVisitor()
+    const ids = []
+    for (let i = 0; i < 5; i++) {
+      const id = await seedConversation(visitor)
+      ids.push(id)
+      const exact = sql`'2026-01-02T00:00:00.000987Z'::timestamptz`
+      await testDb
+        .update(conversations)
+        .set({ createdAt: exact, lastMessageAt: exact, waitingSince: exact })
+        .where(eq(conversations.id, id))
+    }
+    for (const sort of ['recent', 'priority', 'created', 'oldest', 'waiting'] as const) {
+      const seen: string[] = []
+      let cursor: string | undefined
+      do {
+        const page = await listInboxItems(conversationOnlyActor(), {
+          facet: 'all',
+          limit: 2,
+          cursor,
+          sort,
+        })
+        for (const item of page.items)
+          if (item.kind === 'conversation') seen.push(item.conversation.id)
+        cursor = page.cursor ?? undefined
+        expect(seen.length).toBeLessThanOrEqual(ids.length)
+      } while (cursor)
+      expect(seen.sort()).toEqual([...ids].sort())
+    }
   })
 
   describe('cursor stability under a concurrent insert', () => {
@@ -721,6 +754,34 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
       expect(counts.ticketsByType.customer).toBe(1)
       // The joins add no rows: each open conversation is counted once.
       expect(counts.unassigned).toBe(3)
+
+      const key = {
+        ...actor,
+        apiKeyScopes: ['read:chat'],
+        permissions: new Set([PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.CONVERSATION_VIEW_ALL]),
+      }
+      const limited = await countInboxScopes(key)
+      expect(limited.ticketsByType.customer).toBe(0)
+      expect(limited.unassigned).toBe(3)
+      const filters = {
+        facet: 'all' as const,
+        linkedPairsOnly: true,
+        kinds: ['conversation' as const],
+      }
+      expect((await listInboxItems(key, filters)).items).toEqual([])
+      const full = {
+        ...key,
+        permissions: new Set([
+          ...key.permissions,
+          PERMISSIONS.TICKET_VIEW,
+          PERMISSIONS.TICKET_VIEW_ALL,
+        ]),
+      }
+      expect((await countInboxScopes(full)).ticketsByType.customer).toBe(1)
+      expect((await listInboxItems(full, filters)).items).toHaveLength(1)
+      expect(
+        (await countInboxScopes({ ...full, apiKeyScopes: ['read:feedback'] })).unassigned
+      ).toBe(0)
     })
   })
 
