@@ -266,7 +266,9 @@ test('request guidance matches the failed operation without repeating a write', 
   )
   await assert.rejects(
     client.request('/posts/post_' + suffix, { method: 'PATCH' }),
-    hasHint(/any IDs you supplied.*access.*doctor/)
+    hasHint(
+      /any IDs you supplied.*access.*doctor.*Check the workspace for changes before trying again/
+    )
   )
   assert.equal(calls.length, 6)
 })

@@ -25,6 +25,8 @@ export interface ErrorDetail {
   serverCode?: string
   requestId?: string
   record?: number
+  file?: string
+  line?: number
 }
 
 export class Problem extends Error {

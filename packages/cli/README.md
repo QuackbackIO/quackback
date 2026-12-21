@@ -462,9 +462,11 @@ For scripts, check `error.code` first. An `invalid_usage` error can include two 
 
 If `--from` names a format that the CLI cannot read directly, `error.helpArgs` opens the matching import guide. For an unknown format, it lists the local formats. You can also run `quackback import sources --search inspect`.
 
-If `import inspect` reports `validation_failed` or `incomplete_scan`, check `error.issueCode` and `data.issues[0]`. The first issue explains why the command stopped, even if earlier warnings filled the report. Check `data.issueCounts` for the totals.
+If `import inspect` reports `validation_failed` or `incomplete_scan`, check `error.issueCode`. When the CLI returns a report, `data.issues[0]` explains why the command stopped, even if earlier warnings filled the report. Check `data.issueCounts` for the totals.
 
 For CSV and TSV records, `row` counts the header as row 1 and skips empty rows. One quoted field can span several lines. In a text editor, go to `line` to find the start of the record. For example, `row 3 · line 5` means the third record starts on line 5 of the file.
+
+The CLI counts LF, CRLF and CR as one line break each. If your editor shows different lines, use the row number. Each physical line can contain up to 1 MiB of UTF-8 text. If a line exceeds that limit, the scan stops before it returns a report. For `error.issueCode` equal to `line_too_long`, check `error.file` and `error.line`. The CLI masks recognized email addresses and API keys in the file label. Keep the original export and check a corrected copy.
 
 For `missing_scope`, `error.requiredScope` names the scope only when the server identifies a known scope. Otherwise, use `error.helpArgs` when available to check the command's local scope. A command can make several requests, so ask a workspace administrator to confirm which grant is missing.
 

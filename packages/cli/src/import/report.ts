@@ -77,7 +77,7 @@ export interface Mapping {
   visibility?: 'private' | 'public'
 }
 
-function safe(value: string): string {
+export function safeImportLabel(value: string): string {
   return sanitize(value)
     .replace(/[^\s/\\]+@[^\s/\\]+/g, '[address]')
     .replace(/\bqb_[A-Za-z0-9_-]{8,}/g, '[credential]')
@@ -137,7 +137,13 @@ export class Scan {
       (severity === 'incomplete' && this.incomplete === 1) ||
       (severity === 'error' && this.errors === 1 && !this.incomplete)
     if (!firstBlocker && this.issues.length >= MAX_ISSUES) return
-    const issue = { severity, code, message, ...loc, ...(loc.file ? { file: safe(loc.file) } : {}) }
+    const issue = {
+      severity,
+      code,
+      message,
+      ...loc,
+      ...(loc.file ? { file: safeImportLabel(loc.file) } : {}),
+    }
     if (firstBlocker) {
       this.issues.unshift(issue)
       if (this.issues.length > MAX_ISSUES) this.issues.pop()
@@ -186,8 +192,8 @@ export class Scan {
         const label =
           this.type === 'quackback' && kind === 'metric' && k === 'users'
             ? 'People (users.csv)'
-            : safe(kind === 'metric' ? metricLabel(k) : k)
-        const value = typeof v === 'number' ? v.toLocaleString('en-US') : safe(String(v))
+            : safeImportLabel(kind === 'metric' ? metricLabel(k) : k)
+        const value = typeof v === 'number' ? v.toLocaleString('en-US') : safeImportLabel(String(v))
         return `  ${label.padEnd(23)} ${kind === 'mapping' ? '→ ' : ''}${value}`
       })
     const source = catalog.find((item) => item.id === this.type)?.name ?? this.type
@@ -242,7 +248,9 @@ export class Scan {
                 ? `Fix ${this.errors} ${this.errors === 1 ? 'error' : 'errors'} before you plan the import.`
                 : 'The CLI could not check the entire source.',
               issueCode: first.code,
-              hint: issueHint(first),
+              hint:
+                issueHint(first) +
+                (this.errors > 1 ? ' Review the Issues list and repeat the check.' : ''),
               retryable: false,
             }
           : undefined,

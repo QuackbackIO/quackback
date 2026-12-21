@@ -216,7 +216,7 @@ test('a blank line with a different line ending points to the visible CSV record
         [4, 5],
       ]
     )
-    assert.match(error.hint, /line 4.*row 3/)
+    assert.match(error.hint, /line 4.*row 3.*Review the Issues list/)
     assert.doesNotMatch(JSON.stringify({ data, error }), /private-record-id|Private name/)
   }
 })
@@ -241,8 +241,34 @@ test('the 1 MiB CSV limit applies to each physical line in UTF-8', async (t) => 
     await file('posts.csv', header + end + line + 'x' + end)
     const over = await cli(inspect, { code: 11 })
     assert.equal(over.error.code, 'incomplete_scan')
-    assert.match(over.error.message, /CSV line exceeds 1 MiB/)
+    assert.equal(over.error.issueCode, 'line_too_long')
+    assert.equal(over.error.line, 2)
+    assert.equal(over.error.file, 'posts.csv')
+    assert.match(over.error.message, /Line 2 in posts.csv exceeds 1 MiB.*stopped without results/)
+    assert.match(
+      over.error.hint,
+      /Keep the original file.*copy.*line breaks.*shorten.*Check the copy/
+    )
+    assert.equal(over.data, null)
+    assert.equal(over.meta.complete, false)
+    assert.equal(over.error.retryable, false)
   }
+})
+
+test('an oversized TSV line reports its location without showing private fields or credentials', async (t) => {
+  const { cli, file } = await sandbox(t)
+  const source = 'data/private@example.test/qb_PRIVATE_TOKEN_123.tsv'
+  const text =
+    'source_id\ttitle\r\n\r\nfirst\t"two\nlines"\rhidden-name\t' + 'x'.repeat(1024 * 1024)
+  await file(source, text)
+  const args = ['import', 'inspect', 'data']
+  const result = await cli(args, { code: 11 })
+  assert.equal(result.error.file, '[address]/[credential].tsv')
+  assert.equal(result.error.line, 5)
+  const { stderr } = await cli([...args, '--human'], { code: 11 })
+  assert.match(stderr, /Line 5.*exceeds 1 MiB.*stopped/)
+  assert.match(stderr, /Keep the original file/)
+  assert.doesNotMatch(JSON.stringify(result) + stderr, /hidden-name|private@|PRIVATE_TOKEN/)
 })
 
 test('warnings cannot hide the reason the import failed', async (t) => {

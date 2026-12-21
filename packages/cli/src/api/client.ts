@@ -433,6 +433,7 @@ function serverError(
           : 'Check the workspace URL and your access.'
       hint = check + ' Run quackback doctor to check API compatibility.'
     }
+    if (policy?.effect === 'write') hint += ' Check the workspace for changes before trying again.'
   } else if (status === 406) {
     // A server without this route may offer only its HTML fallback. A proxy
     // can also reject the requested format, so avoid inferring an access denial.
