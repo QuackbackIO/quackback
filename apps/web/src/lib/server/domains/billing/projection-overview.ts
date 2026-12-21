@@ -82,7 +82,7 @@ export function trialPlanIdForOverview(input: {
 }
 
 export async function getBillingProjectionOverview(
-  catalogueOverride?: BillingCatalogue
+  catalogueOverride?: BillingCatalogue | null
 ): Promise<BillingProjectionOverview | null> {
   const cloud = await getCloudConfig()
   if (!cloud.enabled || !cloud.plan) return null
@@ -97,7 +97,8 @@ export async function getBillingProjectionOverview(
     getTierLimits(),
     countSeatUsage(),
     aiTokensInWindow(aiWindow.start, aiWindow.end),
-    catalogueOverride ?? loadCatalogue(),
+    // An explicit null means the caller already tried to load the catalogue.
+    catalogueOverride === undefined ? loadCatalogue() : catalogueOverride,
   ])
 
   const includedCents = catalogueAiIncludedCents(catalogue, cloud.plan)
