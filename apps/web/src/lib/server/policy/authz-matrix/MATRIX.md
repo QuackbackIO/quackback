@@ -980,7 +980,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 374 surfaces
+### Public REST API (`withApiKeyAuth`) — 387 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1054,6 +1054,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/changelog/$entryId.ts`::DELETE | changelog.manage |
 | `routes/api/v1/changelog/index.ts`::GET | changelog.view_draft |
 | `routes/api/v1/changelog/index.ts`::POST | changelog.manage |
+| `routes/api/v1/changelog/subscribers.import.ts`::POST | changelog.manage |
 | `routes/api/v1/comments/$commentId.ts`::GET | post.view_private |
 | `routes/api/v1/comments/$commentId.ts`::PATCH | comment.edit |
 | `routes/api/v1/comments/$commentId.ts`::DELETE | comment.edit |
@@ -1212,6 +1213,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/principals/index.ts`::GET | member.view |
 | `routes/api/v1/profile/avatar.ts`::POST | SCOPED WRITE (write:account) |
 | `routes/api/v1/profile/avatar.ts`::DELETE | SCOPED WRITE (write:account) |
+| `routes/api/v1/profile/changelog.ts`::GET | SCOPED READ (read:account) |
+| `routes/api/v1/profile/changelog.ts`::PATCH | SCOPED WRITE (write:account) |
 | `routes/api/v1/profile/index.ts`::GET | SCOPED READ (read:account) |
 | `routes/api/v1/profile/index.ts`::PATCH | SCOPED WRITE (write:account) |
 | `routes/api/v1/roadmaps/$roadmapId.columns.$columnId.ts`::PATCH | roadmap.manage |
@@ -1275,6 +1278,14 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/status/incidents/$incidentId.updates.ts`::POST | status_page.publish |
 | `routes/api/v1/status/incidents/index.ts`::GET | SCOPED READ (read:feedback; status_page.publish | status_page.manage) |
 | `routes/api/v1/status/incidents/index.ts`::POST | status_page.publish |
+| `routes/api/v1/status/subscribers/$principalId.ts`::DELETE | status_page.manage |
+| `routes/api/v1/status/subscribers/counts.ts`::GET | SCOPED READ (read:feedback; status_page.manage) |
+| `routes/api/v1/status/subscribers/follows.ts`::GET | SCOPED READ (read:feedback; status_page.manage) |
+| `routes/api/v1/status/subscribers/import.ts`::POST | status_page.manage |
+| `routes/api/v1/status/subscribers/index.ts`::GET | SCOPED READ (read:feedback; status_page.manage) |
+| `routes/api/v1/status/subscribers/index.ts`::POST | status_page.manage |
+| `routes/api/v1/status/subscribers/pending.$subscriptionRequestId.ts`::DELETE | status_page.manage |
+| `routes/api/v1/status/subscribers/pending.ts`::GET | SCOPED READ (read:feedback; status_page.manage) |
 | `routes/api/v1/status/summary.ts`::GET | SCOPED READ (read:feedback) |
 | `routes/api/v1/statuses/$statusId.ts`::GET | status.view |
 | `routes/api/v1/statuses/$statusId.ts`::PATCH | status.manage |
@@ -1315,6 +1326,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/users/$principalId.block.ts`::GET | people.view |
 | `routes/api/v1/users/$principalId.block.ts`::POST | people.manage |
 | `routes/api/v1/users/$principalId.block.ts`::DELETE | people.manage |
+| `routes/api/v1/users/$principalId.changelog.ts`::GET | people.view |
+| `routes/api/v1/users/$principalId.changelog.ts`::PATCH | people.manage + people.view |
 | `routes/api/v1/users/$principalId.company.qualify.ts`::POST | company.manage |
 | `routes/api/v1/users/$principalId.company.ts`::GET | company.view |
 | `routes/api/v1/users/$principalId.company.ts`::PUT | company.manage |
@@ -1466,7 +1479,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-286 of 1493 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+286 of 1506 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 

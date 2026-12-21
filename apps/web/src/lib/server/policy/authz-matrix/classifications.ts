@@ -391,6 +391,36 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     scope: 'write:account',
     why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
   },
+  'routes/api/v1/status/subscribers/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_MANAGE],
+    'Requires read:feedback and a live permission for status-subscribers list'
+  ),
+  'routes/api/v1/status/subscribers/counts.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_MANAGE],
+    'Requires read:feedback and a live permission for status-subscribers counts'
+  ),
+  'routes/api/v1/status/subscribers/follows.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_MANAGE],
+    'Requires read:feedback and a live permission for status-subscribers follows'
+  ),
+  'routes/api/v1/status/subscribers/pending.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.STATUS_PAGE_MANAGE],
+    'Requires read:feedback and a live permission for status-subscribers pending'
+  ),
+  'routes/api/v1/profile/changelog.ts::GET': SCOPED_READ(
+    'read:account',
+    [],
+    'Scope required for profile changelog before checking visibility of individual results'
+  ),
+  'routes/api/v1/profile/changelog.ts::PATCH': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'A personal key only changes the changelog subscription of its own user.',
+  },
   'routes/api/v1/assets/status.ts::GET': SCOPED_READ(
     'read:settings',
     [PERMISSIONS.SETTINGS_MANAGE],
