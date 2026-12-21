@@ -13,7 +13,7 @@ import { z } from 'zod'
 import {
   hasAnswerText,
   mapSourceMarkers,
-  stripSourceDefinitions,
+  normalizeSourceLinks,
 } from '@/lib/shared/assistant/answer-markdown'
 import type { StreamChunk } from '@tanstack/ai'
 import { config } from '@/lib/server/config'
@@ -309,7 +309,7 @@ function linkSources(
  */
 function validateAnswer(object: unknown, orderedIds: readonly string[]): AskAiAnswer {
   const parsed = answerSchema.parse(object)
-  const text = stripSourceDefinitions(parsed.answer)
+  const text = normalizeSourceLinks(parsed.answer)
   if (parsed.kind === 'grounded') {
     const { answer, sources } = linkSources(text, parsed.sources, orderedIds)
     if (sources.length && hasAnswerText(answer)) return { kind: 'grounded', answer, sources }

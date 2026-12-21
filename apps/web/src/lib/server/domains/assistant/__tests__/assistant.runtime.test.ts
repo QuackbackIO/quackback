@@ -1635,6 +1635,79 @@ describe('runAssistantTurn', () => {
     expect(lastLoggedMetadata?.citedSources).toEqual([{ type: 'article', id: 'article_1' }])
   })
 
+  it('resolves only issued article references before logging, deduplication and display', async () => {
+    const id = 'kb_article_01h455vb4pex5vsknk084sn02q'
+    mockRetrieve.mockResolvedValue([makeKbArticle(id)])
+    mockChat.mockImplementation(
+      (opts: {
+        tools: Array<{ name: string; execute: (args: unknown, o: unknown) => Promise<unknown> }>
+        context: unknown
+      }) =>
+        (async function* () {
+          const search = opts.tools.find((t) => t.name === 'search')!
+          await search.execute(
+            { query: 'billing' },
+            { context: opts.context, emitCustomEvent: () => {} }
+          )
+          yield* completeRun({
+            text: 'Details [1][2][3][4]. Read [5].',
+            citations: [
+              { type: 'article', id: 'A2' },
+              { type: 'post', id: 'A1' },
+              { type: 'article', id: 'A01' },
+              { type: 'article', id: 'A1' },
+              { type: 'article', id },
+            ],
+          })
+        })()
+    )
+    const result = await runAssistantTurn({ ...baseInput, messages: customerAsks('billing') })
+    expect(result).toMatchObject({
+      text: 'Details [1]. Read [1].',
+      citations: [{ type: 'article', id }],
+    })
+    expect(lastLoggedMetadata?.citedSources).toEqual([{ type: 'article', id }])
+    expect(lastLoggedMetadata?.citationCandidates).toBe(1)
+  })
+
+  it('starts references over on retry and numbers the final sources in citation order', async () => {
+    mockRetrieve
+      .mockResolvedValueOnce([makeKbArticle('old')])
+      .mockResolvedValueOnce([makeKbArticle('first')])
+      .mockResolvedValueOnce([makeKbArticle('second')])
+    let attempt = 0
+    mockChat.mockImplementation(
+      (opts: {
+        tools: Array<{ name: string; execute: (args: unknown, o: unknown) => Promise<unknown> }>
+        context: unknown
+      }) =>
+        (async function* () {
+          const search = opts.tools.find((t) => t.name === 'search')!
+          const ctx = { context: opts.context, emitCustomEvent: () => {} }
+          await search.execute({ query: 'billing' }, ctx)
+          if (++attempt === 1) {
+            yield { type: 'RUN_ERROR', message: 'provider disconnected' }
+            return
+          }
+          await search.execute({ query: 'billing dates' }, ctx)
+          yield* completeRun({
+            text: 'Dates [1]. Terms [2].',
+            citations: [
+              { type: 'article', id: 'A2' },
+              { type: 'article', id: 'A1' },
+            ],
+          })
+        })()
+    )
+    const result = await runAssistantTurn({ ...baseInput, messages: customerAsks('billing dates') })
+    const citations = [
+      { type: 'article', id: 'second' },
+      { type: 'article', id: 'first' },
+    ]
+    expect(result).toMatchObject({ text: 'Dates [1]. Terms [2].', citations })
+    expect(lastLoggedMetadata?.citedSources).toEqual(citations)
+  })
+
   it('logs citedSources with one entry per distinct source actually cited, dropping a hallucinated id', async () => {
     mockRetrieve.mockResolvedValue([makeKbArticle('article_1'), makeKbArticle('article_2')])
     mockChat.mockImplementation(
@@ -2839,6 +2912,13 @@ describe('relinkCitations', () => {
 
   it.each([
     '[2]: https://example.invalid/other',
+    '[ 2]: https://example.invalid/other',
+    '[2 ]: https://example.invalid/other',
+    '[2\n]: https://example.invalid/other',
+    '[\t2\t]: https://example.invalid/other',
+    '[ 2 ]: [Plan pricing](/hc/en/articles/2-pricing)',
+    '> [2]: /other',
+    '- [2]: /other',
     '[2]: [Amber plan pricing](/hc/en/articles/2-pricing)',
     '[2]: [Pricing](/hc/en/articles/2-pricing)',
     '[2]: <https://example.invalid/> "Alternative"',
@@ -2849,6 +2929,13 @@ describe('relinkCitations', () => {
     )
     expect(relinkCitations(text, [cite('missing'), cite('b')], [])).toBe(
       'Use Orders. Choose Refund.'
+    )
+  })
+
+  it('keeps a source-looking link tied to the article and removes extra gaps when dropping markers', () => {
+    const text = 'Save [[2]](/other)  [9] [0]. Then see [Chapter [2]](/book).'
+    expect(relinkCitations(text, [cite('a'), cite('b')], [final('b')])).toBe(
+      'Save [1]. Then see [Chapter [2]](/book).'
     )
   })
 
@@ -2863,7 +2950,7 @@ describe('relinkCitations', () => {
 
   it('preserves ordinary links, images and examples of reference syntax in code', () => {
     const text = [
-      'See [the guide][guide], [2](/page) and ![Image [2]](/image).',
+      'See [the guide][guide], [2](/page), [Chapter [2]](/book) and ![Image [2]](/image).',
       '[guide]: https://example.org/a',
       '',
       '`[2]: https://example.org/demo`',

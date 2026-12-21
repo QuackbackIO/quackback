@@ -47,7 +47,8 @@ describe('assistant production system prompt', () => {
     expect(support).toContain('Only offer to check an order or account if an available tool')
     expect(support).toContain('Do not guess when a time limit starts')
     expect(support).toContain('Use the exact names of controls and tabs')
-    expect(support).toContain('Stop after that sentence')
+    expect(support).toContain('Stop after that sentence unless the human support')
+    expect(support).toContain('rules above call for an offer or a handoff')
     expect(support).toContain('a way to contact us or a promise to check later')
     const tools = [{ name: 'report_inability', promptGuidance: 'Record inability.' }]
     expect(joined({ tools })).toContain('Omit referrals, follow-up offers and contact suggestions')

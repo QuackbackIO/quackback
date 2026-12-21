@@ -201,7 +201,7 @@ describe('search', () => {
     expect(mockRetrieve).toHaveBeenCalledWith('billing', { audience: 'team', topK: 15 })
     expect(out.results).toHaveLength(1)
     expect(out.results[0]).toEqual({
-      id: 'article_1',
+      id: 'A1',
       kind: 'article',
       title: 'Title article_1',
       url: '/hc/en/articles/1-slug-article_1',
@@ -215,6 +215,33 @@ describe('search', () => {
       url: '/hc/en/articles/1-slug-article_1',
       updatedAt: '2026-06-01T00:00:00.000Z',
     })
+  })
+
+  it('keeps article references stable across support searches and scoped to one attempt', async () => {
+    const c = ctx()
+    const search = await findTool(c, 'search')
+    async function lookup(ids: string[]) {
+      mockRetrieve.mockResolvedValue(ids.map((id) => makeKbArticle(id)))
+      const result = (await search.execute({ query: 'billing' }, toolCtx(c))) as {
+        results: { id: string }[]
+      }
+      return result.results.map((item) => item.id)
+    }
+    expect(await lookup(['first'])).toEqual(['A1'])
+    expect(await lookup(['second'])).toEqual(['A2'])
+    expect(await lookup(['first'])).toEqual(['A1'])
+    expect(c.ledger.sources.size).toBe(2)
+    const cite = { type: 'article' as const, id: 'A2' }
+    expect(c.ledger.articleReferences.resolve([cite])).toEqual([{ ...cite, id: 'second' }])
+    expect(ctx().ledger.articleReferences.resolve([cite])).toEqual([cite])
+  })
+
+  it('keeps the actual article ID in Copilot search results', async () => {
+    mockRetrieve.mockResolvedValue([makeKbArticle('article_1')])
+    const c = ctx({ role: 'copilot_qa', audience: 'team' })
+    const search = await findTool(c, 'search')
+    const result = await search.execute({ query: 'billing' }, toolCtx(c))
+    expect(result).toMatchObject({ results: [{ id: 'article_1', kind: 'article' }] })
   })
 
   it('leaves the ledger empty when nothing clears the confidence floor', async () => {

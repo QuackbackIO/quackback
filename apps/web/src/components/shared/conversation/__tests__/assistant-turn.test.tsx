@@ -44,32 +44,53 @@ const internalCitation: RenderableCitation = {
 }
 
 describe('<AssistantAnswer> citations', () => {
-  it('uses the supplied article for both references in saved and streaming replies', async () => {
-    const user = userEvent.setup()
-    const open = vi.fn()
-    const text = 'Reset it [1]. Check your inbox [1].\n\n[1]: https://example.invalid/unverified'
-    const { container, rerender } = render(<AssistantAnswer text={text} citations={[]} caret />)
-    expect(container.querySelector('a')).toBeNull()
-    rerender(<AssistantAnswer text={text} citations={[publicCitation]} />)
-    const links = screen.getAllByRole('link')
-    expect(links).toHaveLength(2)
-    for (const link of links) expect(link).toHaveAttribute('href', publicCitation.url)
-    rerender(<AssistantAnswer text={text} citations={[publicCitation]} onCitationOpen={open} />)
-    const buttons = screen.getAllByRole('button', { name: 'Source 1: Resetting your password' })
-    expect(buttons).toHaveLength(2)
-    for (const button of buttons) await user.click(button)
-    expect(open.mock.calls).toEqual([[publicCitation], [publicCitation]])
-    expect(container.querySelector('a')).toBeNull()
-  })
+  it.each(['[1]', '[ 1]', '[1 ]', '[1\n]'])(
+    'uses the supplied article for saved and streaming replies with a %s definition',
+    async (label) => {
+      const user = userEvent.setup()
+      const open = vi.fn()
+      const text =
+        'Reset it [1]. Check your inbox [1].\n\n' + label + ': https://example.invalid/unverified'
+      const { container, rerender } = render(<AssistantAnswer text={text} citations={[]} caret />)
+      expect(container.querySelector('a')).toBeNull()
+      rerender(<AssistantAnswer text={text} citations={[publicCitation]} />)
+      const links = screen.getAllByRole('link')
+      expect(links).toHaveLength(2)
+      for (const link of links) {
+        expect(link).toHaveAttribute('href', publicCitation.url)
+        expect(link).toHaveAttribute('target', '_blank')
+        expect(link).toHaveAttribute('rel', 'noreferrer')
+      }
+      rerender(<AssistantAnswer text={text} citations={[publicCitation]} onCitationOpen={open} />)
+      const buttons = screen.getAllByRole('button', { name: 'Source 1: Resetting your password' })
+      expect(buttons).toHaveLength(2)
+      for (const button of buttons) await user.click(button)
+      expect(open.mock.calls).toEqual([[publicCitation], [publicCitation]])
+      expect(container.querySelector('a')).toBeNull()
+    }
+  )
 
   it('omits a redundant reference line and keeps the ordinary Markdown link', () => {
     const text =
       'Use [Orders](/orders) [1].\n\n[1]: [Resetting your password](/hc/en/articles/2-reset)'
     const { container } = render(<AssistantAnswer text={text} citations={[publicCitation]} />)
-    expect(screen.getByRole('link', { name: 'Orders' })).toHaveAttribute('href', '/orders')
+    const orders = screen.getByRole('link', { name: 'Orders' })
+    expect(orders).toHaveAttribute('href', '/orders')
+    expect(orders).toHaveAttribute('target', '_blank')
+    expect(orders).toHaveAttribute('rel', 'noopener noreferrer')
     expect(screen.getAllByRole('link')).toHaveLength(2)
     expect(container.querySelectorAll('a[aria-label]')).toHaveLength(1)
     expect(container.querySelector('a[href^="/hc/"]')).toBeNull()
+  })
+
+  it.each(['[[1]](/other)', '[\\[1\\]](/other)'])('uses the supplied article for %s', (link) => {
+    const text = 'See ' + link + ' and [Chapter [1]](/book).'
+    render(<AssistantAnswer text={text} citations={[publicCitation]} />)
+    expect(screen.getByRole('link', { name: 'Source 1: Resetting your password' })).toHaveAttribute(
+      'href',
+      publicCitation.url
+    )
+    expect(screen.getByRole('link', { name: 'Chapter [1]' })).toHaveAttribute('href', '/book')
   })
 
   it('keeps a numbered definition used by an ordinary named link', () => {
@@ -77,16 +98,21 @@ describe('<AssistantAnswer> citations', () => {
     expect(screen.getByRole('link', { name: 'the guide' })).toHaveAttribute('href', '/guide')
   })
 
-  it('keeps a named link and source marker that share a number separate', () => {
-    const text = 'See [a guide][1] and [another][ref-1]. Save [1].\n\n[1]: /guide\n[ref-1]: /other'
-    render(<AssistantAnswer text={text} citations={[publicCitation]} />)
-    expect(screen.getByRole('link', { name: 'a guide' })).toHaveAttribute('href', '/guide')
-    expect(screen.getByRole('link', { name: 'another' })).toHaveAttribute('href', '/other')
-    expect(screen.getByRole('link', { name: 'Source 1: Resetting your password' })).toHaveAttribute(
-      'href',
-      publicCitation.url
-    )
-  })
+  it.each(['[1]', '[ 1 ]', '[1\n]'])(
+    'keeps a named link to %s and a source marker separate',
+    (label) => {
+      const text =
+        'See [a guide][ 1 ] and [another][ ref-1 ]. Save [1].\n\n[ ref-1 ]: /other\n' +
+        label +
+        ': /guide'
+      render(<AssistantAnswer text={text} citations={[publicCitation]} />)
+      expect(screen.getByRole('link', { name: 'a guide' })).toHaveAttribute('href', '/guide')
+      expect(screen.getByRole('link', { name: 'another' })).toHaveAttribute('href', '/other')
+      expect(
+        screen.getByRole('link', { name: 'Source 1: Resetting your password' })
+      ).toHaveAttribute('href', publicCitation.url)
+    }
+  )
 
   it('renders a non-internal citation exactly as before: no amber classes, no lock badge', () => {
     const { container } = render(

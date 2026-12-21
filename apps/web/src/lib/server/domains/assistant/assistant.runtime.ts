@@ -17,7 +17,7 @@ import { z } from 'zod'
 import {
   hasAnswerText,
   mapSourceMarkers,
-  stripSourceDefinitions,
+  normalizeSourceLinks,
 } from '@/lib/shared/assistant/answer-markdown'
 import { config } from '@/lib/server/config'
 import { db, conversations, principal, eq } from '@/lib/server/db'
@@ -417,7 +417,7 @@ export function validateAssistantCompletion(final: unknown): asserts final is As
   const parsedResult = assistantOutputSchema.safeParse(final)
   if (!parsedResult.success) throw new AssistantCompletionError('non_conformant_output')
 
-  if (!hasAnswerText(stripSourceDefinitions(parsedResult.data.text))) {
+  if (!hasAnswerText(normalizeSourceLinks(parsedResult.data.text))) {
     throw new AssistantCompletionError('empty_terminal_reply')
   }
 }
@@ -584,7 +584,7 @@ export function relinkCitations(
     const target = finalIndexById.get(c.id)
     if (target != null) remap.set(i + 1, target)
   })
-  return mapSourceMarkers(stripSourceDefinitions(text), (n) => {
+  return mapSourceMarkers(normalizeSourceLinks(text), (n) => {
     const mapped = remap.get(n)
     return mapped != null ? `[${mapped}]` : ''
   }).trimEnd()
@@ -1373,7 +1373,7 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
         // (analytics/copilot-usage.ts), never duplicated into this
         // privacy-minimal trace.
         const citedSources = assembleCitations(
-          parseAttemptCitations(attempt.final),
+          toolContext.ledger.articleReferences.resolve(parseAttemptCitations(attempt.final)),
           toolContext.ledger.sources
         ).map((c) => ({ type: c.type, id: c.id }))
         return {
@@ -1438,7 +1438,7 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
       throw new AssistantCompletionError('non_conformant_output')
     }
     const parsed = parsedResult.data
-    if (surface === 'slack' && !hasAnswerText(stripSourceDefinitions(parsed.text))) {
+    if (surface === 'slack' && !hasAnswerText(normalizeSourceLinks(parsed.text))) {
       return {
         status: 'suppressed',
         reason: 'not_addressed',
@@ -1448,9 +1448,10 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
     // Honest inability never dresses itself in sources: dropping the cited ids
     // up front also makes relinkCitations strip their inline markers, so an
     // "I can't help" reply renders without source chips.
+    const modelCitations = toolContext.ledger.articleReferences.resolve(parsed.citations)
     const citations = toolContext.ledger.inabilityReport
       ? []
-      : assembleCitations(parsed.citations, toolContext.ledger.sources)
+      : assembleCitations(modelCitations, toolContext.ledger.sources)
     // Operational decisions come exclusively from tool calls. This compatibility
     // projection lets existing consumers render the handoff state; the model's
     // final object contains no action field.
@@ -1474,7 +1475,7 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
         : {}),
     }
     const delivered = {
-      text: relinkCitations(parsed.text, parsed.citations, citations),
+      text: relinkCitations(parsed.text, modelCitations, citations),
       // Quackback AI's self-classification (copilot surface only); every other surface
       // omits it, and so does a model that didn't bother — both land on the
       // customer-safe default, so this never demotes a widget reply.

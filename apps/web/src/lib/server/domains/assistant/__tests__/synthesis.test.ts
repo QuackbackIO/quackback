@@ -261,20 +261,23 @@ describe('synthesizeAnswer', () => {
     })
   })
 
-  it('uses prose citations only and ignores a model-supplied reference definition', async () => {
-    const object = {
-      kind: 'grounded',
-      answer: 'Set `rows[1]` to zero [2].\n\n[2]: https://example.invalid/source',
-      sources: [],
+  it.each(['[2]', '[ 2]', '[2 ]', '[2\n]'])(
+    'uses prose citations and ignores the definition for %s',
+    async (label) => {
+      const object = {
+        kind: 'grounded',
+        answer: 'Set `rows[1]` to zero [2].\n\n' + label + ': https://example.invalid/source',
+        sources: [],
+      }
+      mockChat.mockReturnValueOnce(chunkStream(completeRun(object, JSON.stringify(object))))
+      const result = await synthesizeAnswer({ query: 'q', articles: [article('a'), article('b')] })
+      expect(result).toEqual({
+        kind: 'grounded',
+        answer: 'Set `rows[1]` to zero [1].',
+        sources: [{ articleId: 'b' }],
+      })
     }
-    mockChat.mockReturnValueOnce(chunkStream(completeRun(object, JSON.stringify(object))))
-    const result = await synthesizeAnswer({ query: 'q', articles: [article('a'), article('b')] })
-    expect(result).toEqual({
-      kind: 'grounded',
-      answer: 'Set `rows[1]` to zero [1].',
-      sources: [{ articleId: 'b' }],
-    })
-  })
+  )
 
   it.each(['[1]: /page', '[1] [2]\n\n[1]: /page'])(
     'rejects an answer made of references alone (%s)',
