@@ -1,5 +1,6 @@
 /** A second workflow can watch a survey already shown in the chat. Only
  * the visitor submits the rating, including when it beats the new wait. */
+import type { APIRequestContext } from '@playwright/test'
 import { fromUuid } from '@quackback/ids'
 import {
   conversationRow,
@@ -124,7 +125,89 @@ async function rateDuringSave(
   }
 }
 
+const outageCases = [
+  'expired while queued',
+  'expired on old queue',
+  'reopened',
+  'closed again',
+  'corrected',
+  'exhausted',
+] as const
+type Outage = (typeof outageCases)[number]
+
+// The answer and job were committed before the crash. Move just the
+// abandonment clock for expiry. In stale chat cases let the worker go first.
+async function afterOutage(
+  timing: Outage,
+  request: APIRequestContext,
+  admin: APIRequestContext,
+  chat: string,
+  workflow: string,
+  run: string
+) {
+  const sql = supportDb()
+  const id = fromUuid('workflow_run', run)
+  const [saved] =
+    await sql`UPDATE workflow_runs SET cursor=jsonb_set(cursor,'{expiresAt}',to_jsonb(now()+interval '1 minute'))
+      WHERE id=${run} AND state='waiting' RETURNING cursor->>'expiresAt' AS deadline`
+  const first = await conversationRow(chat)
+  expect((first.csat_submitted_at as Date).getTime()).toBeLessThan(Date.parse(saved.deadline))
+  if (timing === 'exhausted') {
+    const jobs =
+      await sql`UPDATE job_queue SET status='failed', attempts=max_attempts, finished_at=now(),
+      locked_by=NULL,lease_token=NULL,locked_until=NULL WHERE queue='workflow-rating' AND payload->>'runId'=${id}`
+    expect(jobs.count).toBe(1)
+  }
+  await app.start(request, { pauseWaits: true, pauseDispatch: true })
+  if (timing === 'reopened' || timing === 'closed again') {
+    await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'open' })
+    if (timing === 'closed again')
+      await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+  }
+  if (timing === 'corrected') {
+    // A correction leaves the first submission time on the conversation.
+    await sql`UPDATE conversations SET csat_rating=5 WHERE id=${String(first.id)}`
+    expect((await conversationRow(chat)).csat_submitted_at).toEqual(first.csat_submitted_at)
+  }
+  const kinds = await runEventKinds(run)
+  expect(kinds.filter((k) => k === 'block_engaged')).toHaveLength(1)
+  // Sweep twice. An accepted answer must not be treated as an abandoned chat.
+  if (
+    timing === 'expired while queued' ||
+    timing === 'expired on old queue' ||
+    timing === 'exhausted'
+  ) {
+    for (let i = 0; i < 2; i++)
+      await runSweep(request, 'workflow-sweep', {
+        asOf: new Date(Date.parse(saved.deadline) + 60000),
+      })
+  }
+  if (timing !== 'exhausted') {
+    expect.soft(await runsFor(chat, workflow)).toMatchObject([{ id: run, state: 'waiting' }])
+    expect.soft(await runEventKinds(run)).toEqual(kinds)
+  }
+  await app.crash()
+  await app.start(request)
+  const finished = timing === 'exhausted' ? 'failed' : 'succeeded'
+  await expect
+    .poll(async () => (await waitJobsOf(run)).map((j) => j.status), { timeout: 20000 })
+    .toEqual([finished])
+  const stale = timing === 'corrected' || timing === 'closed again' || timing === 'reopened'
+  const skip = stale || timing === 'exhausted'
+  const reason =
+    timing === 'exhausted' ? 'rating_job_unavailable' : stale ? 'rating_superseded' : 'completed'
+  const current = await conversationRow(chat)
+  expect.soft(current.csat_rating).toBe(timing === 'corrected' ? 5 : 2)
+  expect.soft(current.status).toBe(timing === 'reopened' ? 'open' : 'closed')
+  expect.soft(current.priority).toBe(skip ? first.priority : 'urgent')
+  expect.soft(await runEventKinds(run)).toEqual([...kinds, reason])
+  expect(await runsFor(chat, workflow)).toMatchObject([
+    { id: run, state: skip ? 'interrupted' : 'done' },
+  ])
+}
+
 for (const timing of [
+  ...outageCases,
   'before',
   'after',
   'during',
@@ -133,7 +216,7 @@ for (const timing of [
   'older queue',
   'paused waits',
 ] as const) {
-  test(`one escalation for a rating on an existing survey (${timing})`, async ({
+  test(`a rating on an existing survey (${timing})`, async ({
     marker,
     newTeammate,
     playwright,
@@ -194,7 +277,7 @@ for (const timing of [
             const jobs = await waitJobsOf(run.id)
             expect(jobs).toMatchObject([{ payload: { waitSeq } }])
             const runId = fromUuid('workflow_run', run.id)
-            if (timing === 'older queue') {
+            if (timing === 'older queue' || timing === 'expired on old queue') {
               // An existing saved job uses the original timer queue.
               await sql`UPDATE job_queue SET queue='workflow-wait'
                 WHERE queue='workflow-rating' AND payload->>'runId'=${runId}`
@@ -202,6 +285,12 @@ for (const timing of [
             await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
               WHERE queue IN ('workflow-wait','workflow-rating') AND status='running'
                 AND payload->>'runId'=${runId}`
+            const outage = outageCases.find((item) => item === timing)
+            if (outage) {
+              await afterOutage(outage, request, admin, conversationId, watch, run.id)
+              expect(await sink.waitForDeliveries(marker)).toHaveLength(1)
+              return
+            }
             if (timing === 'older worker') {
               // Simulate the older set of queues. Prove the timer worker is
               // polling with a stale timer for the already interrupted run.
