@@ -980,7 +980,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 351 surfaces
+### Public REST API (`withApiKeyAuth`) — 374 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1016,6 +1016,15 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/apps/search.ts`::GET | post.view_private |
 | `routes/api/v1/apps/suggest.ts`::GET | post.view_private |
 | `routes/api/v1/apps/unlink.ts`::POST | post.vote_on_behalf |
+| `routes/api/v1/assets/agent-avatar.ts`::POST | ai.customer.manage + write:settings |
+| `routes/api/v1/assets/article-image.ts`::POST | help_center.manage |
+| `routes/api/v1/assets/changelog-image.ts`::POST | changelog.manage |
+| `routes/api/v1/assets/favicon.ts`::POST | settings.manage |
+| `routes/api/v1/assets/font.ts`::POST | settings.branding |
+| `routes/api/v1/assets/header-logo.ts`::POST | settings.branding |
+| `routes/api/v1/assets/icon.ts`::POST | settings.manage |
+| `routes/api/v1/assets/post-image.ts`::POST | post.create |
+| `routes/api/v1/assets/status.ts`::GET | SCOPED READ (read:settings; settings.manage) |
 | `routes/api/v1/audit.ts`::GET | audit.view |
 | `routes/api/v1/billing/changes.ts`::POST | billing.manage |
 | `routes/api/v1/billing/index.ts`::GET | SCOPED READ (read:billing; billing.manage) |
@@ -1175,6 +1184,14 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/moderation/pending.ts`::GET | post.approve |
 | `routes/api/v1/moderation/posts.$postId.approve.ts`::POST | post.approve |
 | `routes/api/v1/moderation/posts.$postId.reject.ts`::POST | post.approve |
+| `routes/api/v1/notifications/$notificationId.archive.ts`::POST | SCOPED WRITE (write:account) |
+| `routes/api/v1/notifications/$notificationId.read.ts`::POST | SCOPED WRITE (write:account) |
+| `routes/api/v1/notifications/archive.ts`::POST | SCOPED WRITE (write:account) |
+| `routes/api/v1/notifications/index.ts`::GET | SCOPED READ (read:account) |
+| `routes/api/v1/notifications/preferences.ts`::GET | SCOPED READ (read:account) |
+| `routes/api/v1/notifications/preferences.ts`::PATCH | SCOPED WRITE (write:account) |
+| `routes/api/v1/notifications/read.ts`::POST | SCOPED WRITE (write:account) |
+| `routes/api/v1/notifications/unread.ts`::GET | SCOPED READ (read:account) |
 | `routes/api/v1/posts/$postId.activity.ts`::GET | post.view_private |
 | `routes/api/v1/posts/$postId.comments.ts`::GET | post.view_private |
 | `routes/api/v1/posts/$postId.comments.ts`::POST | comment.moderate |
@@ -1193,6 +1210,10 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/principals/$principalId.ts`::PATCH | member.manage |
 | `routes/api/v1/principals/$principalId.ts`::DELETE | member.manage |
 | `routes/api/v1/principals/index.ts`::GET | member.view |
+| `routes/api/v1/profile/avatar.ts`::POST | SCOPED WRITE (write:account) |
+| `routes/api/v1/profile/avatar.ts`::DELETE | SCOPED WRITE (write:account) |
+| `routes/api/v1/profile/index.ts`::GET | SCOPED READ (read:account) |
+| `routes/api/v1/profile/index.ts`::PATCH | SCOPED WRITE (write:account) |
 | `routes/api/v1/roadmaps/$roadmapId.columns.$columnId.ts`::PATCH | roadmap.manage |
 | `routes/api/v1/roadmaps/$roadmapId.columns.$columnId.ts`::DELETE | roadmap.manage |
 | `routes/api/v1/roadmaps/$roadmapId.columns.ts`::GET | post.view_private |
@@ -1314,6 +1335,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/webhooks/$webhookId.ts`::DELETE | webhook.manage |
 | `routes/api/v1/webhooks/index.ts`::GET | webhook.view |
 | `routes/api/v1/webhooks/index.ts`::POST | webhook.manage |
+| `routes/api/v1/widget/hero.ts`::POST | settings.manage |
+| `routes/api/v1/widget/hero.ts`::DELETE | settings.manage |
 | `routes/api/v1/widget/pair.ts`::POST | settings.manage + write:access |
 | `routes/api/v1/widget/secret.rotate.ts`::POST | settings.manage + write:access |
 | `routes/api/v1/widget/secret.ts`::POST | settings.manage + write:access |
@@ -1443,7 +1466,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-286 of 1470 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+286 of 1493 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
