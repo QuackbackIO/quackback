@@ -46,6 +46,8 @@ describe('assistant production system prompt', () => {
     expect(support).toContain('Do not add an exception or review process')
     expect(support).toContain('Only offer to check an order or account if an available tool')
     expect(support).toContain('Do not guess when a time limit starts')
+    expect(support).toContain('Leave out other possible policies')
+    expect(support).toContain('Do not offer to investigate an unrelated issue')
     expect(support).toContain('Use the exact names of controls and tabs')
     expect(support).toContain('Stop after that sentence unless the human support')
     expect(support).toContain('rules above call for an offer or a handoff')

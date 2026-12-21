@@ -83,15 +83,17 @@ describe('<AssistantAnswer> citations', () => {
     expect(container.querySelector('a[href^="/hc/"]')).toBeNull()
   })
 
-  it.each(['[[1]](/other)', '[\\[1\\]](/other)'])('uses the supplied article for %s', (link) => {
-    const text = 'See ' + link + ' and [Chapter [1]](/book).'
-    render(<AssistantAnswer text={text} citations={[publicCitation]} />)
-    expect(screen.getByRole('link', { name: 'Source 1: Resetting your password' })).toHaveAttribute(
-      'href',
-      publicCitation.url
-    )
-    expect(screen.getByRole('link', { name: 'Chapter [1]' })).toHaveAttribute('href', '/book')
-  })
+  it.each(['[[1]](/other)', '[\\[1\\]](/other)', '[&#91;1&#93;](/other)'])(
+    'uses the supplied article for %s',
+    (link) => {
+      const text = 'See ' + link + ' and [Chapter [1]](/book).'
+      render(<AssistantAnswer text={text} citations={[publicCitation]} />)
+      expect(
+        screen.getByRole('link', { name: 'Source 1: Resetting your password' })
+      ).toHaveAttribute('href', publicCitation.url)
+      expect(screen.getByRole('link', { name: 'Chapter [1]' })).toHaveAttribute('href', '/book')
+    }
+  )
 
   it('keeps a numbered definition used by an ordinary named link', () => {
     render(<AssistantAnswer text={'See [the guide][1].\n\n[1]: /guide'} citations={[]} />)

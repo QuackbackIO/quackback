@@ -18,7 +18,9 @@ export function hasAnswerText(text: string): boolean {
 export function normalizeSourceLinks(text: string): string {
   // Markdown folds spaces, tabs and line breaks inside a definition label.
   // Let the parser decide whether the normalized label is a source number.
-  if (!text.includes(']:') && !text.includes('](')) return text
+  // Most answers only have prose markers or ordinary inline links. Avoid
+  // parsing those twice. A visible "[" can also be escaped or an HTML entity.
+  if (!text.includes(']:') && !(text.includes('](') && /\[(?:\\?\[|&)/.test(text))) return text
   const edits: Array<{
     start: number
     end: number
