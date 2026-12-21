@@ -247,6 +247,7 @@ for (const source of [
 }
 
 for (const path of [
+  'assistant resolved',
   'automated close',
   'reply before close',
   'reply after close',
@@ -263,6 +264,7 @@ for (const path of [
     const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
     const sql = supportDb()
     const reminder = path !== 'ordinary rule'
+    const resolves = path === 'assistant resolved'
     const minutes = 14000
     const rule: WorkflowSpec = {
       name: marker,
@@ -276,7 +278,7 @@ for (const path of [
           { id: 'answer', type: 'let_assistant_answer' },
           { id: 'hold', type: 'wait', seconds: 3600 },
           { id: 'review', type: 'action', action: { type: 'set_priority', priority: 'low' } },
-          { id: 'resolved', type: 'action', action: { type: 'set_priority', priority: 'none' } },
+          { id: 'resolved', type: 'action', action: { type: 'set_priority', priority: 'low' } },
         ],
         edges: [
           { from: 'start', to: 'answer' },
@@ -300,7 +302,7 @@ for (const path of [
       },
     }
     try {
-      await withWorkflows([rule, close], async ([id]) => {
+      await withWorkflows(resolves ? [rule] : [rule, close], async ([id]) => {
         const answer = 'Check the refund on the original invoice.'
         const enable = async () => {
           await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
@@ -334,6 +336,19 @@ for (const path of [
           .toBe(1)
         const run = await waitForRun(chat, id, 'waiting')
         expect(run.cursor.waitKind).toBe('assistant')
+        if (resolves) {
+          // The customer is expected to talk to the assistant. A confirmed
+          // resolution must still run the immediate resolved branch.
+          const code = 'solved' + marker.slice(-9)
+          await handScript(code, 'resolved')
+          await customerSays(visitor, 'That solved it. Thanks. ' + code, chat)
+          await dispatched(chat, statusEvent)
+          expect((await conversationRow(chat)).status).toBe('closed')
+          expect.soft((await conversationRow(chat)).priority).toBe('low')
+          expect.soft((await runEventKinds(run.id)).at(-1)).toBe('completed')
+          expect(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'done' }])
+          return
+        }
         if (path === 'reply before close') {
           // The customer breaks the silence while the assistant still owns
           // the chat. An automated close must not start a new silent turn.
