@@ -7,7 +7,8 @@
  * workspace with no limit (the default) never enqueues a run.
  */
 import { sendPortalInviteEmail } from '@quackback/email'
-import { db, and, asc, eq, gt, inArray, invitation } from '@/lib/server/db'
+import type { InviteId } from '@quackback/ids'
+import { db, and, asc, eq, gt, invitation, notInArray } from '@/lib/server/db'
 import { recordAuditEvent } from '@/lib/server/audit/log'
 import { revokeMagicLinkToken } from '@/lib/server/auth/magic-link-mint'
 import { getBaseUrl } from '@/lib/server/config'
@@ -15,10 +16,7 @@ import { recipientEmailLocale } from '@/lib/server/email/email-locale'
 import { sealedRecipient } from '@/lib/server/email/recipient'
 import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service'
 import { migrationAppliedIn } from '@/lib/server/fleet/schema-floor'
-import {
-  appendInviteMagicLinkToken,
-  removeInviteMagicLinkToken,
-} from '@/lib/server/functions/invitation-magic-link'
+import { removeInviteMagicLinkToken } from '@/lib/server/functions/invitation-magic-link'
 import type { JobHandler } from '@/lib/server/jobs/definitions'
 import { logger } from '@/lib/server/logger'
 import { safeEmail } from '@/lib/shared/utils/string'
@@ -44,13 +42,17 @@ const HELD_RELEASE_MAX_FAILURES_IN_A_ROW = 3
  * Send the held portal invitations the daily limit has room for, oldest first.
  * With no limit, every held invitation goes, up to `HELD_RELEASE_BATCH` a run.
  *
- * Flip, then send. One transaction under the allowance lock counts what was
- * sent, takes the oldest held rows that fit and marks them `pending` with
- * `last_sent_at` set, so they count against the limit from that moment and a
- * second run, here or in another process, cannot take the same rows. The link
- * and the email of each follow outside the lock. An invitation whose email
- * fails goes back to `held` exactly as it was, giving its place back, and a
- * later run sends it.
+ * One invitation at a time: mint its link, flip it, send it. The flip is one
+ * transaction under the allowance lock that counts what was sent and, when
+ * there is room, marks the row `pending` with `last_sent_at` set and the link
+ * in its token set. So it counts against the limit from that moment, a second
+ * run, here or in another process, cannot take the same row, and a cancel
+ * revokes the link. Only the invitation being emailed has left `held`: a run
+ * that stops part way leaves every invitation it did not reach held, for the
+ * next run. An invitation whose email fails goes back to `held` exactly as it
+ * was, giving its place back, and a later run sends it; one whose link cannot
+ * be minted never left. An email the mailer declines to deliver is a send all
+ * the same, as it is for a first invitation: the link is there to copy.
  *
  * Returns how many were sent and how many failed.
  */
@@ -59,143 +61,162 @@ export async function releaseHeldPortalInvitations(): Promise<{
   failed: number
 }> {
   const { portalInvitesPerDay: limit } = await getTierLimits()
+  const portalUrl = getBaseUrl()
+  let workspace: { name: string } | undefined
 
-  const { claimedAt, claimed } = await db.transaction(async (tx) => {
-    await lockInviteAllowance(tx)
-    const at = new Date()
-    const room =
-      limit === null
-        ? HELD_RELEASE_BATCH
-        : Math.min(HELD_RELEASE_BATCH, limit - (await invitesSentInLastDay(tx, at)))
-    if (room <= 0) return { claimedAt: at, claimed: [] }
-
-    const due = await tx
-      .select({ id: invitation.id, expiresAt: invitation.expiresAt })
-      .from(invitation)
-      .where(
-        and(
-          eq(invitation.kind, 'portal'),
-          eq(invitation.status, 'held'),
-          gt(invitation.expiresAt, at)
-        )
-      )
-      .orderBy(asc(invitation.createdAt), asc(invitation.id))
-      .limit(room)
-      .for('update')
-    if (due.length === 0) return { claimedAt: at, claimed: [] }
-
-    const flipped = await tx
-      .update(invitation)
-      .set({
-        status: 'pending',
-        lastSentAt: at,
-        expiresAt: new Date(at.getTime() + PORTAL_INVITE_EXPIRY_MS),
-      })
-      .where(
-        and(
-          inArray(
-            invitation.id,
-            due.map((row) => row.id)
-          ),
-          eq(invitation.status, 'held')
-        )
-      )
-      .returning({
+  // Every invitation this run has tried, so one that went back to held is
+  // left for the next run.
+  const tried: InviteId[] = []
+  let released = 0
+  let failed = 0
+  let failedInARow = 0
+  // The mail provider is failing: stop asking it, and leave the rest held.
+  while (tried.length < HELD_RELEASE_BATCH && failedInARow < HELD_RELEASE_MAX_FAILURES_IN_A_ROW) {
+    const now = new Date()
+    if (limit !== null && (await invitesSentInLastDay(db, now)) >= limit) break
+    const [next] = await db
+      .select({
         id: invitation.id,
         email: invitation.email,
         heldMessage: invitation.heldMessage,
         expiresAt: invitation.expiresAt,
       })
-    const byId = new Map(flipped.map((row) => [row.id, row]))
-    return {
-      claimedAt: at,
-      // Oldest first, each with the expiry it had while held.
-      claimed: due.flatMap((row) => {
-        const taken = byId.get(row.id)
-        return taken ? [{ ...taken, heldExpiresAt: row.expiresAt }] : []
-      }),
-    }
-  })
-  if (claimed.length === 0) return { released: 0, failed: 0 }
-
-  const workspace = await db.query.settings.findFirst({ columns: { name: true } })
-  const portalUrl = getBaseUrl()
-
-  // Back to held, exactly as it was. Pinned to this run's claim, so an
-  // invitation someone canceled or resent in the meantime is left alone.
-  const hold = (row: (typeof claimed)[number]) =>
-    db
-      .update(invitation)
-      .set({ status: 'held', lastSentAt: null, expiresAt: row.heldExpiresAt })
+      .from(invitation)
       .where(
         and(
-          eq(invitation.id, row.id),
           eq(invitation.kind, 'portal'),
-          eq(invitation.status, 'pending'),
-          eq(invitation.lastSentAt, claimedAt)
+          eq(invitation.status, 'held'),
+          gt(invitation.expiresAt, now),
+          tried.length > 0 ? notInArray(invitation.id, tried) : undefined
         )
       )
+      .orderBy(asc(invitation.createdAt), asc(invitation.id))
+      .limit(1)
+    if (!next) break
+    tried.push(next.id)
 
-  let released = 0
-  let failed = 0
-  let failedInARow = 0
-  for (const row of claimed) {
-    // The mail provider is failing: stop asking it, and leave the rest held.
-    if (!workspace || failedInARow >= HELD_RELEASE_MAX_FAILURES_IN_A_ROW) {
-      await hold(row)
+    workspace ??= await db.query.settings.findFirst({ columns: { name: true } })
+    if (!workspace) {
+      log.warn('no workspace settings, held portal invites stay held')
+      break
+    }
+
+    const stillHeld = (err: unknown) => {
+      failed += 1
+      failedInARow += 1
+      log.warn(
+        {
+          invite_id: next.id,
+          email_masked: safeEmail(next.email),
+          error_name: err instanceof Error ? err.name : typeof err,
+        },
+        'held portal invite could not be sent, still held'
+      )
+    }
+
+    let minted: Awaited<ReturnType<typeof mintPortalInviteMagicLink>>
+    try {
+      minted = await mintPortalInviteMagicLink(next.email, next.id, portalUrl)
+    } catch (err) {
+      stillHeld(err)
+      continue
+    }
+    const token = minted.token
+    const flip = await db
+      .transaction(async (tx) => {
+        if (limit !== null) await lockInviteAllowance(tx)
+        const at = new Date()
+        if (limit !== null && (await invitesSentInLastDay(tx, at)) >= limit)
+          return { full: true as const }
+        const [row] = await tx
+          .update(invitation)
+          .set({
+            status: 'pending',
+            lastSentAt: at,
+            expiresAt: new Date(at.getTime() + PORTAL_INVITE_EXPIRY_MS),
+            magicLinkTokens: [token],
+          })
+          .where(
+            and(
+              eq(invitation.id, next.id),
+              eq(invitation.kind, 'portal'),
+              eq(invitation.status, 'held'),
+              gt(invitation.expiresAt, at)
+            )
+          )
+          .returning({ expiresAt: invitation.expiresAt })
+        return { full: false as const, at, row }
+      })
+      .catch(async (err) => {
+        // The link is on no row, so nothing else could revoke it.
+        await revokeMagicLinkToken(token)
+        throw err
+      })
+    if (flip.full || !flip.row) {
+      // No room, or canceled or taken by another run since it was read: there
+      // is no invitation here to send.
+      await revokeMagicLinkToken(token)
+      if (flip.full) break
       continue
     }
 
-    const message = row.heldMessage ?? undefined
-    let token: string | undefined
+    const message = next.heldMessage ?? undefined
+    let delivery: Awaited<ReturnType<typeof sendPortalInviteEmail>>
     try {
-      const minted = await mintPortalInviteMagicLink(row.email, row.id, portalUrl)
-      token = minted.token
-      if (!(await appendInviteMagicLinkToken(row.id, token))) {
-        // Canceled since the claim: there is no invitation left to send.
-        await revokeMagicLinkToken(token)
-        continue
-      }
-      await sendPortalInviteEmail({
+      delivery = await sendPortalInviteEmail({
         to: sealedRecipient(minted),
-        i18n: await recipientEmailLocale({ email: row.email }),
+        i18n: await recipientEmailLocale({ email: next.email }),
         workspaceName: workspace.name,
         inviteLink: minted.url,
         personalMessage: message,
       })
     } catch (err) {
-      failed += 1
-      failedInARow += 1
       // The link never went out: drop it from the set and revoke it.
-      if (token) await removeInviteMagicLinkToken(row.id, token)
-      await hold(row)
-      log.warn(
-        { err, invite_id: row.id, email_masked: safeEmail(row.email) },
-        'held portal invite could not be sent, still held'
-      )
+      await removeInviteMagicLinkToken(next.id, token)
+      // Back to held, exactly as it was. Pinned to this run's flip, so an
+      // invitation someone canceled or resent in the meantime is left alone.
+      await db
+        .update(invitation)
+        .set({ status: 'held', lastSentAt: null, expiresAt: next.expiresAt })
+        .where(
+          and(
+            eq(invitation.id, next.id),
+            eq(invitation.kind, 'portal'),
+            eq(invitation.status, 'pending'),
+            eq(invitation.lastSentAt, flip.at)
+          )
+        )
+      stillHeld(err)
       continue
     }
     failedInARow = 0
     released += 1
 
     // Sent: the stored message has done its work.
-    await db.update(invitation).set({ heldMessage: null }).where(eq(invitation.id, row.id))
+    await db.update(invitation).set({ heldMessage: null }).where(eq(invitation.id, next.id))
     await recordAuditEvent({
       event: 'portal.invite.sent',
       outcome: 'success',
       actor: { type: 'system' },
-      target: { type: 'invitation', id: row.id },
+      target: { type: 'invitation', id: next.id },
       metadata: {
-        email: row.email,
-        expiresAt: row.expiresAt.toISOString(),
+        email: next.email,
+        expiresAt: flip.row.expiresAt.toISOString(),
         hasMessage: !!message,
         released: true,
       },
-    }).catch((err) => log.warn({ err, invite_id: row.id }, 'audit emit failed'))
-    log.info({ invite_id: row.id, email_masked: safeEmail(row.email) }, 'held portal invite sent')
+    }).catch((err) =>
+      log.warn(
+        { invite_id: next.id, error_name: err instanceof Error ? err.name : typeof err },
+        'audit emit failed'
+      )
+    )
+    log.info(
+      { invite_id: next.id, email_masked: safeEmail(next.email), email_sent: delivery.sent },
+      'held portal invite sent'
+    )
   }
 
-  if (!workspace) log.warn('no workspace settings, held portal invites stay held')
   return { released, failed }
 }
 

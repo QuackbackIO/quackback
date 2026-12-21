@@ -551,6 +551,63 @@ describe.skipIf(!fixture.available)('the daily portal invitation limit', () => {
       })
     })
 
+    it('takes one invitation at a time, so a run that stops leaves the rest held', async () => {
+      const now = Date.now()
+      await seedHeld('first@acme.example', new Date(now - 3 * HOUR))
+      await seedHeld('second@acme.example', new Date(now - 2 * HOUR))
+      await seedHeld('third@acme.example', new Date(now - HOUR))
+      const duringFirstEmail: Array<{ status: string; magicLinkTokens: string[] }> = []
+      hoisted.delivery.mockImplementationOnce(async () => {
+        const rows = await testDb.select().from(invitation).orderBy(asc(invitation.createdAt))
+        duringFirstEmail.push(
+          ...rows.map(({ status, magicLinkTokens }) => ({ status, magicLinkTokens }))
+        )
+        return { sent: true }
+      })
+
+      expect(await releaseHeldPortalInvitations()).toEqual({ released: 3, failed: 0 })
+
+      // Only the invitation being emailed has left `held`, and its link is
+      // already on the row, where a cancel revokes it.
+      expect(duringFirstEmail).toEqual([
+        { status: 'pending', magicLinkTokens: ['link-token-1'] },
+        { status: 'held', magicLinkTokens: [] },
+        { status: 'held', magicLinkTokens: [] },
+      ])
+    })
+
+    it('releases an invitation whose email is not delivered, as a first send does', async () => {
+      await seedHeld('held@acme.example', new Date(Date.now() - HOUR), 'Welcome')
+      hoisted.delivery.mockResolvedValue({ sent: false, reason: 'no_provider' })
+
+      expect(await releaseHeldPortalInvitations()).toEqual({ released: 1, failed: 0 })
+
+      // Pending with its link on the row, so the link can be copied.
+      expect(await rowOf('held@acme.example')).toMatchObject({
+        status: 'pending',
+        magicLinkTokens: ['link-token-1'],
+      })
+      expect(hoisted.revoke).not.toHaveBeenCalled()
+      expect(auditEvents()).toEqual(['portal.invite.sent'])
+    })
+
+    it('leaves an invitation held when its link cannot be minted, and sends the others', async () => {
+      const now = Date.now()
+      await seedHeld('fails@acme.example', new Date(now - 2 * HOUR), 'Welcome')
+      await seedHeld('works@acme.example', new Date(now - HOUR))
+      hoisted.mint.mockRejectedValueOnce(new Error('mint unavailable'))
+
+      expect(await releaseHeldPortalInvitations()).toEqual({ released: 1, failed: 1 })
+
+      expect(await rowOf('fails@acme.example')).toMatchObject({
+        status: 'held',
+        heldMessage: 'Welcome',
+        lastSentAt: null,
+        magicLinkTokens: [],
+      })
+      expect(await rowOf('works@acme.example')).toMatchObject({ status: 'pending' })
+    })
+
     it('does not send a held invitation that has expired', async () => {
       await seedHeld('stale@acme.example', new Date(Date.now() - LIFETIME - HOUR))
 

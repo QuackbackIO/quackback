@@ -12,11 +12,21 @@
  *
  * Every path that spends the allowance counts and writes inside one
  * transaction that holds `lockInviteAllowance`, so two requests cannot both
- * take the last place. Links are minted and mail is sent after that
- * transaction commits, never under the lock.
+ * take the last place. Mail is sent after that transaction commits, and no
+ * link is minted under the lock.
  */
 import type { InviteId, UserId } from '@quackback/ids'
-import { db, invitation, eq, and, gt, or, sql, type Transaction } from '@/lib/server/db'
+import {
+  db,
+  invitation,
+  eq,
+  and,
+  gt,
+  or,
+  sql,
+  type Database,
+  type Transaction,
+} from '@/lib/server/db'
 import { type AuditActor, recordAuditEvent } from '@/lib/server/audit/log'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import { appendInviteMagicLinkToken } from '@/lib/server/functions/invitation-magic-link'
@@ -42,8 +52,11 @@ export async function lockInviteAllowance(tx: Transaction): Promise<void> {
 }
 
 /** Portal invitations emailed in the 24 hours before `now`. */
-export async function invitesSentInLastDay(tx: Transaction, now: Date): Promise<number> {
-  const [row] = await tx
+export async function invitesSentInLastDay(
+  executor: Database | Transaction,
+  now: Date
+): Promise<number> {
+  const [row] = await executor
     .select({ count: sql<number>`count(*)::int` })
     .from(invitation)
     .where(
