@@ -87,3 +87,23 @@ quackback workspace setup --url https://feedback.example.org \
 ```
 
 Removing `--dry-run` starts setup with the operator token. A public discovery request checks whether this origin offers operator setup before sending the token. A legacy 404 or 406 on discovery falls back to the selected server’s setup endpoint. The server enforces the one-time claim. Cloud setup stays in the dashboard. The CLI asks for it privately or reads it from stdin with `--with-token`. Setup can promote an existing verified account and sign out its sessions. Protect the owner workspace key in `owner.key`, replace it with a narrowly scoped key and revoke the setup key after provisioning.
+
+## Find and read records
+
+```sh
+quackback commands --search "top feature requests" --json
+quackback boards list
+quackback posts list --sort votes --limit 3 --fields id,title,voteCount --json
+quackback posts list --search "single sign-on" --from 2025-01-01 --all --max-pages 5
+quackback posts get "$POST_ID" --fields title,content
+quackback tickets list --limit 10 --all --max-pages 5
+quackback tickets messages "$TICKET_ID" --all --max-pages 5
+quackback articles list --search "getting started"
+quackback articles get "$ARTICLE_ID" --locale fr --fields title,locale,requestedLocale,fallback
+quackback changelog list --published true
+quackback api list --search tickets
+quackback api describe POST /posts
+quackback api get /roadmaps --dry-run
+```
+
+`commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values. `api list` and `api describe` inspect the reviewed API catalogue offline. Generic `api get`, `post`, `patch`, `put` and `delete` calls use only listed methods and paths. Pass a resource path without `/api/v1`. Their `--dry-run` validates the request locally. Dedicated operations such as billing changes require the named command and its review flow.
