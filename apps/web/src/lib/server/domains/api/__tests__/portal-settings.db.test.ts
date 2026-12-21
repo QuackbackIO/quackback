@@ -41,6 +41,26 @@ describe.skipIf(!fixture.available)('portal invitation pages', () => {
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+  it('refuses a portal policy naming a segment missing at the locked read', async () => {
+    const config = { access: { visibility: 'private' }, features: { allowAnonymous: false } }
+    calls.getPortalConfig.mockResolvedValueOnce(config)
+    const { revision } = await getPortalAccess()
+    calls.writeLockedSettings.mockImplementation((_, apply) =>
+      apply(testDb, { portalConfig: config })
+    )
+    await expect(
+      setPortalAccess(
+        personalContext(['write:settings']),
+        {
+          revision,
+          allowedSegmentIds: [createId('segment')],
+        },
+        new Headers()
+      )
+    ).rejects.toMatchObject({ code: 'INVALID_SEGMENTS' })
+    expect(calls.updatePortalConfig).not.toHaveBeenCalled()
+    expect(calls.auditPortalAccess).not.toHaveBeenCalled()
+  })
   it('keeps team invitations, roles and link material out of every page, even with a team cursor', async () => {
     const inviterId = createId('user')
     await testDb
@@ -125,6 +145,17 @@ describe('portal approval boundaries', () => {
     ).rejects.toMatchObject({ code: 'STALE_REVIEW' })
     expect(calls.updatePortalConfig).not.toHaveBeenCalled()
     expect(calls.auditPortalAccess).not.toHaveBeenCalled()
+  })
+  it('requires a new appearance review after another editor makes a change', async () => {
+    const auth = personalContext(['write:settings'])
+    calls.portalAppearance
+      .mockReturnValueOnce({ title: 'Before' })
+      .mockReturnValueOnce({ title: 'Updated' })
+    const { revision } = await appearance(auth)
+    await expect(publish(auth, { revision }, headers)).rejects.toMatchObject({
+      code: 'STALE_REVIEW',
+    })
+    expect(calls.publishPortalCustomisation).not.toHaveBeenCalled()
   })
   it('requires a real policy edit and rejects unknown options', () => {
     const revision = '1'.repeat(64)
