@@ -49,6 +49,8 @@ jobs:
           bun run --cwd packages/cli typecheck
           bun --no-env-file run cli:contract
           bun --no-env-file run cli:test
+          bun --no-env-file run cli:pack
+          node --test apps/web/scripts/cli-qa/stress/verify.test.mjs
       - name: Check feedback table imports
         run: |
           bun run tsc --noEmit -p scripts/import/tsconfig.json

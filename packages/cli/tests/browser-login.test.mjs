@@ -1,0 +1,172 @@
+import test from 'node:test'
+import { strict as assert } from 'node:assert'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { sandbox, mock } from './helpers.mjs'
+
+const suffix = '01h455vb4pex5vsknk084sn02q'
+const workspaceId = 'workspace_' + suffix
+const key = 'qb_SYNTHETIC_LOGIN'
+const deviceCode = 'D'.repeat(43)
+const start = { protocol: 1, deviceCode, userCode: 'ABCDE-FGHJK', interval: 1, expiresIn: 120 }
+const terminal = new URL('./login-terminal.mjs', import.meta.url).href
+
+async function device(
+  t,
+  { hosting = 'self-hosted', challenge = start, identity = {}, exchange, redirect = false } = {}
+) {
+  const { cli, cwd } = await sandbox(t)
+  const { calls, origin } = await mock(t, ({ url, method, body }, send) => {
+    if (url.pathname === '/api/cli') {
+      if (redirect) return send({}, 302, { location: '/other' })
+      if (method === 'GET')
+        return send({ protocol: 1, hosting, deviceLogin: true, operatorSetup: false })
+      if (body?.action === 'begin') return send(challenge)
+      if (body?.action === 'exchange') {
+        if (exchange === 410) return send({}, 410)
+        if (exchange === 'pending' && calls.length === 3) return send({ status: 'pending' }, 202)
+        return send({ status: 'approved', workspaceId, key })
+      }
+    }
+    if (url.pathname === '/api/v1/me')
+      return send({
+        data: {
+          workspaceId,
+          workspaceName: 'Example',
+          keyKind: 'personal',
+          principalId: 'principal_' + suffix,
+          scopePrincipalId: 'principal_' + suffix,
+          scopes: ['read:feedback'],
+          capabilities: {},
+          deployment: {
+            protocol: 1,
+            hosting,
+            browserLogin: true,
+            billing: false,
+            canUpgrade: false,
+            canManageBilling: false,
+            entitlements: {},
+          },
+          ...identity,
+        },
+      })
+    send({ error: { code: 'UNEXPECTED' } }, 404)
+  })
+  const list = async () => (await cli(['auth', 'list', '--json'])).data
+  async function login({ args = ['--url', origin], answers = ['yes'], code = 0 } = {}) {
+    const result = await cli(['auth', 'login', '--browser', '--manual', '--human', ...args], {
+      code,
+      env: {
+        NODE_OPTIONS: '--import=' + terminal,
+        LOGIN_TEST_ORIGIN: origin,
+        LOGIN_TEST_ANSWERS: JSON.stringify(answers),
+      },
+    })
+    assert.ok(!JSON.stringify(result).includes(deviceCode))
+    assert.ok(!JSON.stringify(result).includes(key))
+    if (code !== 0) {
+      assert.doesNotMatch(result.stderr, /Test keyring saved/)
+      assert.deepEqual(await list(), [])
+    }
+    return result
+  }
+  return { login, list, origin, calls, cwd }
+}
+
+if (process.platform !== 'linux') {
+  test('unsupported keychain stops approval before discovery', async (t) => {
+    const { login, calls } = await device(t)
+    assert.match((await login({ code: 3 })).stderr, /keychain_unavailable/)
+    assert.deepEqual(calls, [])
+  })
+} else {
+  for (const hosting of ['self-hosted', 'cloud']) {
+    test(
+      'browser login saves verified ' + hosting + ' access after pending approval',
+      async (t) => {
+        const { login, calls, list, cwd, origin } = await device(t, {
+          hosting,
+          exchange: 'pending',
+        })
+        const cloud = hosting === 'cloud'
+        const { stdout, stderr } = await login(
+          cloud ? { args: [], answers: ['', '3', origin + '/admin', 'yes'] } : undefined
+        )
+        assert.match(stderr, /ABCDE-FGHJK/)
+        assert.ok(stderr.includes(origin + '/settings/api-keys?cli=1'))
+        assert.equal(stderr.match(/Test keyring saved/g)?.length, 1)
+        if (cloud) assert.match(stderr, /Cloud \(default\)/)
+        else assert.doesNotMatch(stderr, /app\.quackback\.io/)
+        assert.match(stdout, /read:feedback/)
+        assert.deepEqual(
+          calls.map((c) => [c.method, c.url.pathname, c.body]),
+          [
+            ['GET', '/api/cli', null],
+            ['POST', '/api/cli', { action: 'begin' }],
+            ['POST', '/api/cli', { action: 'exchange', deviceCode }],
+            ['POST', '/api/cli', { action: 'exchange', deviceCode }],
+            ['GET', '/api/v1/me', null],
+          ]
+        )
+        assert.deepEqual(
+          calls.map((c) => c.headers.authorization),
+          [undefined, undefined, undefined, undefined, 'Bearer ' + key]
+        )
+        const profiles = await list()
+        assert.equal(profiles.length, 1)
+        assert.equal(profiles[0].origin, origin)
+        assert.equal(profiles[0].workspaceId, workspaceId)
+        assert.equal(profiles[0].hosting, hosting)
+        const config = await readFile(join(cwd, 'config', 'quackback', 'profiles.json'), 'utf8')
+        assert.ok(!config.includes(key) && !config.includes(deviceCode))
+      }
+    )
+  }
+
+  test('declining a browser approval ends login at discovery', async (t) => {
+    const { login, calls } = await device(t)
+    assert.match((await login({ answers: [''], code: 3 })).stderr, /cancelled/)
+    assert.equal(calls.length, 1)
+  })
+  test('interactive self-hosting rejects a Cloud server before beginning login', async (t) => {
+    const { login, calls, origin } = await device(t, { hosting: 'cloud' })
+    const { stderr } = await login({ args: [], answers: ['2', origin], code: 3 })
+    assert.match(stderr, /hosting_mismatch/)
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].method, 'GET')
+  })
+  test('discovery refuses redirects', async (t) => {
+    const { login, calls } = await device(t, { redirect: true })
+    assert.match((await login({ code: 1 })).stderr, /redirect_refused/)
+    assert.equal(calls.length, 1)
+  })
+  for (const [name, value] of Object.entries({
+    userCode: 'bad',
+    deviceCode: 'short',
+    interval: 0,
+    expiresIn: 601,
+  })) {
+    test('invalid ' + name + ' stops device login before polling', async (t) => {
+      const { login, calls } = await device(t, { challenge: { ...start, [name]: value } })
+      assert.match((await login({ code: 3 })).stderr, /browser_login_unavailable/)
+      assert.equal(calls.length, 2)
+    })
+  }
+  test('an expired approval never produces a saved profile', async (t) => {
+    const { login, calls } = await device(t, { exchange: 410 })
+    assert.match((await login({ code: 3 })).stderr, /login_expired/)
+    assert.equal(calls.length, 3)
+  })
+  for (const [reason, identity] of Object.entries({
+    'workspace key': { keyKind: 'workspace', scopePrincipalId: null },
+    'empty scopes': { scopes: [] },
+    'another workspace': { workspaceId: 'workspace_' + '0'.repeat(26) },
+  })) {
+    test('browser login requires verified personal access and rejects ' + reason, async (t) => {
+      const { login, calls } = await device(t, { identity })
+      const { stderr } = await login({ code: 1 })
+      assert.match(stderr, /Revoke it/)
+      assert.equal(calls.at(-1).url.pathname, '/api/v1/me')
+    })
+  }
+}

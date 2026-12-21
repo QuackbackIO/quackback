@@ -74,7 +74,8 @@ async function setup(t) {
       state.summary = {
         planId,
         snapshot: 'a'.repeat(64),
-        workspaceId: body.workspaceId,
+        workspaceId:
+          state.mode === 'wrongPreviewWorkspace' ? 'workspace_' + '0'.repeat(26) : body.workspaceId,
         sourceDigest: body.sourceDigest,
         mappingDigest: body.mappingDigest,
         expiresAt: new Date(Date.now() + 3600_000).toISOString(),
@@ -109,7 +110,7 @@ async function setup(t) {
         data:
           state.mode === 'stale' ? { ...state.summary, snapshot: 'b'.repeat(64) } : state.summary,
       })
-    const done = { runId: planId, status: 'completed', summary: state.summary }
+    const done = { runId: state.runId ?? planId, status: 'completed', summary: state.summary }
     if (route === 'imports/runs' && method === 'POST') {
       state.writes++
       if (state.mode === 'lost') return res.destroy()
@@ -141,6 +142,7 @@ async function setup(t) {
             : state.mode === 'edited'
               ? [{ ...item, match: 'changed' }]
               : [item]
+      if (state.second) records.push(state.second)
       return send({ data: { ...done, records, complete: true, matched: records.length } })
     }
     return send({}, 404)
@@ -325,6 +327,54 @@ test('verification independently reconciles selected counts, identities and matc
   }
   state.mode = 'ok'
   assert.equal((await cli(verify, { env })).meta.complete, true)
+})
+
+test('a plan, run status and verification report must identify the selected workspace and run', async (t) => {
+  const { cli, env, state, cwd } = await setup(t)
+  state.mode = 'wrongPreviewWorkspace'
+  const bad = await cli(plan, { env, code: 1 })
+  assert.equal(bad.error.code, 'invalid_response')
+  await assert.rejects(readFile(join(cwd, 'plan.json')), { code: 'ENOENT' })
+  state.mode = 'ok'
+  await cli(plan, { env })
+  state.summary.workspaceId = 'workspace_' + '0'.repeat(26)
+  for (const args of [status, verify])
+    assert.equal((await cli(args, { env, code: 1 })).error.code, 'invalid_response')
+  state.summary.workspaceId = identity.workspaceId
+  state.runId = 'import_run_' + '0'.repeat(26)
+  for (const args of [status, verify])
+    assert.equal((await cli(args, { env, code: 1 })).error.code, 'invalid_response')
+  assert.equal(state.writes, 0)
+})
+
+test('verification checks each side of the source to destination mapping independently', async (t) => {
+  const { cli, env, state } = await setup(t)
+  await cli(plan, { env })
+  // Only one created row, even when the report claims another unchanged row.
+  state.summary.totals = { rows: 2, create: 1, unchanged: 1 }
+  async function incomplete() {
+    const result = await cli(verify, { env, code: 11 })
+    assert.equal(result.error.code, 'incomplete_transfer')
+    assert.equal(result.meta.complete, false)
+  }
+  await incomplete()
+  const second = {
+    record: 2,
+    sourceKey: 'e'.repeat(64),
+    targetId: 'post_' + '0'.repeat(26),
+    action: 'unchanged',
+    historicalVotes: 0,
+    match: 'matched',
+  }
+  state.second = { ...second, sourceKey: 'c'.repeat(64) }
+  await incomplete()
+  state.second = { ...second, targetId: 'post_' + suffix }
+  await incomplete()
+  state.second = second
+  const valid = await cli(verify, { env })
+  assert.equal(valid.meta.complete, true)
+  assert.equal(valid.meta.matched, 2)
+  assert.equal(state.writes, 0)
 })
 
 test('website discovery is explicit, rejects unsafe roots locally, and requires its own capability', async (t) => {
