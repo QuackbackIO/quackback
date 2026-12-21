@@ -11,11 +11,8 @@ import {
   type Database,
   type Transaction,
 } from '@/lib/server/db'
-import {
-  assertApiPermissions,
-  assertApiScope,
-  type ApiAuthContext,
-} from '@/lib/server/domains/api/auth'
+import { assertApiPermissions, type ApiAuthContext } from '@/lib/server/domains/api/auth'
+import { assertImportAccess } from '../api/review-access'
 import { apiWorkspaceId } from '@/lib/server/domains/api/identity'
 import { getMainLanguage, isFeatureEnabled } from '@/lib/server/domains/settings/settings.service'
 import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service'
@@ -52,20 +49,6 @@ const cacheKey = (id: string) => 'reviewed-import:' + id
 const unavailable = () =>
   new NotFoundError('IMPORT_NOT_FOUND', 'The review is unavailable or expired.')
 
-function authorize(auth: ApiAuthContext, kind: PlanInput['kind']) {
-  assertApiPermissions(auth, [PERMISSIONS.SETTINGS_MANAGE])
-  if (kind === 'post') {
-    assertApiPermissions(auth, [
-      PERMISSIONS.POST_VIEW_PRIVATE,
-      PERMISSIONS.POST_CREATE,
-      PERMISSIONS.POST_SET_AUTHOR,
-    ])
-  } else {
-    assertApiScope(auth, 'read:article')
-    assertApiPermissions(auth, [PERMISSIONS.HELP_CENTER_MANAGE])
-  }
-}
-
 export async function checkWebsiteDestination(
   auth: ApiAuthContext,
   input: Pick<DocsInput, 'workspaceId' | 'categoryId' | 'authorId'>
@@ -79,7 +62,7 @@ async function context(
   auth: ApiAuthContext,
   input: Exclude<PlanInput, DocsInput> | Pick<DocsInput, 'kind' | 'workspaceId'>
 ): Promise<Context> {
-  authorize(auth, input.kind)
+  assertImportAccess(auth, input.kind)
   const workspaceId = await apiWorkspaceId()
   if (workspaceId !== input.workspaceId) throw stale()
   if (input.kind === 'article') {
@@ -127,7 +110,7 @@ async function staged(auth: ApiAuthContext, planId: ImportRunId) {
   }
   if (data.summary.planId !== planId || Date.parse(data.summary.expiresAt) <= Date.now())
     throw unavailable()
-  authorize(auth, data.input.kind)
+  assertImportAccess(auth, data.input.kind)
   return data
 }
 
@@ -145,7 +128,7 @@ async function completed(
     )
   if (!row) return null
   const summary = reviewSummarySchema.parse(row.summary)
-  authorize(auth, summary.kind)
+  assertImportAccess(auth, summary.kind)
   return { summary, items: row.items }
 }
 

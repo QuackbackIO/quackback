@@ -247,6 +247,43 @@ describe.skipIf(!fixture.available)('CLI workspace login, transaction-scoped', (
     expect((await collect()).status).toBe(410)
     await expectNoKey()
   })
+  it('refuses an expired approval even when the dashboard session is still valid', async () => {
+    const { collect } = await approvedRequest()
+    const [approved] = await testDb.select({ id: verification.id }).from(verification)
+    await testDb
+      .update(verification)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(verification.id, approved!.id))
+    expect((await collect()).status).toBe(410)
+    await expectNoKey()
+  })
+  it('limits login starts to ten per minute', async () => {
+    const counts = new Map<string, number>()
+    rate.mockImplementation(async ({ key }: { key: string }) => {
+      const count = (counts.get(key) ?? 0) + 1
+      counts.set(key, count)
+      return { count }
+    })
+    for (let n = 0; n < 10; n++) expect((await invoke({ action: 'begin' })).status).toBe(200)
+    const res = await invoke({ action: 'begin' })
+    expect(res.status).toBe(429)
+    expect(await res.json()).toEqual({ error: 'rate_limited' })
+    expect(rate).toHaveBeenCalledWith({
+      key: expect.stringMatching(/^cli:login:begin:/),
+      windowSeconds: 60,
+    })
+    expect(await testDb.select({ id: verification.id }).from(verification)).toHaveLength(10)
+    await expectNoKey()
+  })
+  it('retains the first grant when an already approved code is submitted with a different scope', async () => {
+    const { approve, auth, collect } = await loginRequest()
+    expect(await approve()).toEqual({ ok: true })
+    expect(await approve(auth, url, ['read:chat'])).toEqual({ ok: false, code: 'INVALID_CODE' })
+    expect((await collect()).status).toBe(200)
+    expect(await testDb.select({ scopes: apiKeys.scopes }).from(apiKeys)).toEqual([
+      { scopes: JSON.stringify(['read:feedback']) },
+    ])
+  })
   it('requires a dashboard request and the same signed-in dashboard user', async () => {
     const { approve, auth, sid, person } = await loginRequest()
     expect(await approve({ ...auth, scope: 'portal' })).toEqual({ ok: false, code: 'INVALID_CODE' })
