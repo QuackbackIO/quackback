@@ -4,6 +4,7 @@ import { PERMISSIONS as P, type PermissionKey } from '@/lib/shared/permissions'
 import type { ApiKeyScope } from '@/lib/shared/api-key-scopes'
 import { testDb, createDbTestFixture } from '@/lib/server/__tests__/db-test-fixture'
 import { principal, user } from '@/lib/server/db'
+import { requestAs } from './route-fixture'
 import { Route as subscribers } from '@/routes/api/v1/status/subscribers/index'
 import { Route as follows } from '@/routes/api/v1/status/subscribers/follows'
 import { Route as counts } from '@/routes/api/v1/status/subscribers/counts'
@@ -12,7 +13,6 @@ import { Route as profile } from '@/routes/api/v1/profile/changelog'
 import { Route as other } from '@/routes/api/v1/users/$principalId.changelog'
 import { personalContext } from './personal-context'
 
-const lookup = vi.hoisted(() => ({ key: vi.fn(), authority: vi.fn() }))
 const service = vi.hoisted(() => ({
   listStatusSubscriptions: vi.fn(),
   listOpenIncidentFollows: vi.fn(),
@@ -24,17 +24,6 @@ const service = vi.hoisted(() => ({
   subscribeAdmin: vi.fn(),
   unsubscribeChangelog: vi.fn(),
 }))
-vi.mock('@tanstack/react-router', () => ({
-  createFileRoute: () => (options: unknown) => ({ options }),
-}))
-vi.mock('@/lib/server/domains/api-keys/api-key.service', () => ({ verifyApiKey: lookup.key }))
-vi.mock('@/lib/server/domains/api-keys/api-key-authority', () => ({
-  resolveApiKeyAuthority: lookup.authority,
-}))
-vi.mock('../rate-limit', () => ({
-  getClientIp: () => '127.0.0.1',
-  checkRateLimit: async () => ({ allowed: true }),
-}))
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
@@ -42,7 +31,6 @@ vi.mock('@/lib/server/db', async (original) => ({
 vi.mock('@/lib/server/domains/status', () => service)
 vi.mock('@/lib/server/domains/changelog/changelog-subscription.service', () => service)
 
-type Handler = (event: { request: Request; params: { principalId: string } }) => Promise<Response>
 function call(
   route: unknown,
   scopes: ApiKeyScope[],
@@ -50,17 +38,12 @@ function call(
   body?: unknown,
   principalId = createId('principal')
 ) {
-  const { options } = route as { options: { server: { handlers: Record<string, Handler> } } }
-  const auth = personalContext(scopes, ...permissions)
-  lookup.key.mockResolvedValueOnce(auth.apiKey)
-  lookup.authority.mockResolvedValueOnce(auth)
-  const method = body === undefined ? 'GET' : 'PATCH'
-  const request = new Request('https://workspace.example.test/api/v1/subscriptions', {
-    method,
-    headers: { authorization: 'Bearer synthetic', 'content-type': 'application/json' },
-    body: JSON.stringify(body),
+  return requestAs(route, personalContext(scopes, ...permissions), {
+    path: 'subscriptions',
+    method: body === undefined ? 'GET' : 'PATCH',
+    params: { principalId },
+    body,
   })
-  return options.server.handlers[method]!({ request, params: { principalId } })
 }
 beforeEach(() => {
   vi.resetAllMocks()

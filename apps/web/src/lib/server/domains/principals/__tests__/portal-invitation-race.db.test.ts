@@ -1,4 +1,4 @@
-import { afterAll, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 import { createId } from '@quackback/ids'
 import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
@@ -9,6 +9,7 @@ import { eq, invitation, user } from '@/lib/server/db'
 // Use a dedicated pool and remove just this test's rows in finally.
 const pool = postgres(requireTestDatabaseUrl(), { max: 3, onnotice: () => {} })
 const database = createDbFromSql(pool)
+beforeEach(() => vi.resetAllMocks())
 afterAll(() => pool.end())
 
 const delivery = vi.fn(async () => ({ sent: true }))
@@ -65,7 +66,7 @@ it('sends one portal invitation when both requests pass the initial pending chec
     expect(audit).toHaveBeenCalledTimes(1)
     expect(mint).toHaveBeenCalledTimes(2)
     const pending = await database.select().from(invitation).where(eq(invitation.email, email))
-    expect(pending).toMatchObject([{ kind: 'portal', status: 'pending' }])
+    expect(pending).toMatchObject([{ kind: 'portal', status: 'pending', role: null }])
     expect(pending[0].magicLinkTokens).toHaveLength(1)
     const unused = tokens.filter((token) => !pending[0].magicLinkTokens.includes(token))
     expect(unused).toHaveLength(1)
@@ -76,3 +77,49 @@ it('sends one portal invitation when both requests pass the initial pending chec
     await database.delete(user).where(eq(user.id, id))
   }
 })
+
+it.each(['cancel', 'resend'] as const)(
+  'refuses to %s a team invitation through the portal',
+  async (action) => {
+    const { cancelPortalInvitation, resendPortalInvitation } = await import('../portal-invitations')
+    const id = createId('user')
+    const inviteId = createId('invite')
+    const context = {
+      auth: { user: { id }, settings: { name: 'Demo' } },
+      actor: { userId: id },
+      headers: new Headers(),
+    }
+    await database.insert(user).values({ id, name: 'Inviter', email: `inviter-${id}@example.test` })
+    try {
+      // Team and portal invitations share the same identifier format.
+      const [before] = await database
+        .insert(invitation)
+        .values({
+          id: inviteId,
+          inviterId: id,
+          email: `team-${id}@example.test`,
+          kind: 'team',
+          role: 'admin',
+          status: 'pending',
+          expiresAt: new Date(Date.now() + 3_600_000),
+          lastSentAt: new Date(Date.now() - 3_600_000),
+        })
+        .returning()
+      const update = action === 'cancel' ? cancelPortalInvitation : resendPortalInvitation
+      await expect(update(inviteId, context)).rejects.toMatchObject({
+        code: 'PORTAL_INVITE_NOT_FOUND',
+        statusCode: 404,
+      })
+      expect(await database.select().from(invitation).where(eq(invitation.id, inviteId))).toEqual([
+        before,
+      ])
+      expect(mint).not.toHaveBeenCalled()
+      expect(revoke).not.toHaveBeenCalled()
+      expect(delivery).not.toHaveBeenCalled()
+      expect(audit).not.toHaveBeenCalled()
+    } finally {
+      await database.delete(invitation).where(eq(invitation.id, inviteId))
+      await database.delete(user).where(eq(user.id, id))
+    }
+  }
+)
