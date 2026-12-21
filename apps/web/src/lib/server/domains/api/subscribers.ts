@@ -5,11 +5,12 @@ import type {
   StatusSubscriptionRequestId,
 } from '@quackback/ids'
 import { db, principal, and, eq, ne } from '@/lib/server/db'
-import { NotFoundError, ForbiddenError } from '@/lib/shared/errors'
+import { NotFoundError } from '@/lib/shared/errors'
 import { recordAuditEvent } from '@/lib/server/audit/log'
 import * as updates from '../changelog/changelog-subscription.service'
 import * as status from '../status'
 import { apiKeyAuditActor, type ApiAuthContext } from './auth'
+import { self } from './account'
 import { validatedQuery } from './query'
 import { parseTypeId, parseOptionalTypeId } from './validation'
 import {
@@ -97,15 +98,11 @@ async function person(value: string) {
   if (!row) throw new NotFoundError('NOT_FOUND', 'Person not found.')
   return row.id
 }
-function owner(auth: ApiAuthContext) {
-  if (!auth.scopePrincipalId) throw new ForbiddenError('FORBIDDEN', 'Use a personal API key.')
-  return auth.scopePrincipalId
-}
 export function myChangelog(auth: ApiAuthContext) {
-  return updates.getChangelogSubscriptionStatus(owner(auth))
+  return updates.getChangelogSubscriptionStatus(self(auth))
 }
 export async function chooseChangelog(auth: ApiAuthContext, input: z.infer<typeof ownChoice>) {
-  const id = owner(auth)
+  const id = self(auth)
   if (input.subscribed) await updates.subscribeSelfServe(id)
   else await updates.unsubscribeChangelog(id)
   return updates.getChangelogSubscriptionStatus(id)
