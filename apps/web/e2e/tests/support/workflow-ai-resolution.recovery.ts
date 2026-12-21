@@ -246,8 +246,13 @@ for (const source of [
   })
 }
 
-for (const path of ['automated close', 'reply after close', 'ordinary rule'] as const) {
-  test(`an assistant timer from the current worker after ${path}`, async ({
+for (const path of [
+  'automated close',
+  'reply before close',
+  'reply after close',
+  'ordinary rule',
+] as const) {
+  test(`an assistant timer from the current worker (${path})`, async ({
     marker,
     playwright,
     newTeammate,
@@ -329,6 +334,17 @@ for (const path of ['automated close', 'reply after close', 'ordinary rule'] as 
           .toBe(1)
         const run = await waitForRun(chat, id, 'waiting')
         expect(run.cursor.waitKind).toBe('assistant')
+        if (path === 'reply before close') {
+          // The customer breaks the silence while the assistant still owns
+          // the chat. An automated close must not start a new silent turn.
+          await customerSays(visitor, 'I still need that refund. ' + marker, chat)
+          await expect
+            .poll(async () => (await messagesOf(chat)).filter((m) => m.content === answer).length, {
+              timeout: 20000,
+            })
+            .toBe(2)
+          expect((await waitForRun(chat, id, 'waiting')).cursor.waitKind).toBe('assistant')
+        }
         await fnOk(admin, 'setConversationPriorityFn', { conversationId: chat, priority: 'high' })
         await dispatched(chat, statusEvent)
         const timer = await waitForRun(chat, id, 'waiting')
@@ -345,8 +361,8 @@ for (const path of ['automated close', 'reply after close', 'ordinary rule'] as 
         }
         await app.crash()
         await app.start(request, { pauseDispatch: true })
-        const reply = path === 'reply after close'
-        if (reply) {
+        const reply = path === 'reply after close' || path === 'reply before close'
+        if (path === 'reply after close') {
           expect(
             (await customerSays(visitor, 'The refund is still missing. ' + marker, chat))
               .conversationId
@@ -359,7 +375,9 @@ for (const path of ['automated close', 'reply after close', 'ordinary rule'] as 
         const [result] = await runsFor(chat, id)
         expect.soft(result.state).toBe(reply ? 'interrupted' : 'done')
         expect.soft(result.cursor).not.toHaveProperty('reminderReview', 'held')
-        expect.soft(await runEventKinds(run.id)).not.toContain('reminder_review_required')
+        const history = await runEventKinds(run.id)
+        expect.soft(history).not.toContain('reminder_review_required')
+        expect.soft(history.at(-1)).toBe(reply ? 'silence_ended' : 'completed')
         expect((await conversationRow(chat)).priority).toBe(reply ? 'high' : 'low')
       })
     } finally {

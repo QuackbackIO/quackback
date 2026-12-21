@@ -97,6 +97,22 @@ describe('humanizeRunEventKind', () => {
     )
   })
 
+  it('describes reminder holds and their outcomes', () => {
+    expect(humanizeRunEventKind(ENGLISH, 'reminder_review_required')).toBe(
+      'Timer on hold · Administrator review required'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'reminder_stopped')).toBe('Reminder stopped after review')
+    expect(humanizeRunEventKind(ENGLISH, 'reminder_released')).toBe(
+      'Reminder released after review'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'ordinary_timer_released')).toBe(
+      'Timer released after review'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'silence_ended')).toBe(
+      'Reminder stopped · Inactivity ended'
+    )
+  })
+
   it('names the skipped alert and the recovery that made it stale', () => {
     expect(humanizeRunEventKind(ENGLISH, 'status_skipped:monitor_recovered:notify_team')).toBe(
       'Notify teammates · Skipped · Monitor recovered'

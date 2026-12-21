@@ -333,7 +333,7 @@ export async function runWorkflow(
             ...messageFacts,
             ...(opts.silenceSinceAt !== undefined
               ? { silenceReplies: await publicReplyCount(tx, opts.conversationId) }
-              : plan.status === 'waiting' && (plan.waitKind ?? 'timer') === 'timer'
+              : plan.status === 'waiting' || plan.status === 'refresh'
                 ? { reminderReview: 'unnecessary' }
                 : {}),
             ...(opts.manual ? await manualStartCursor(tx, opts.conversationId) : {}),
@@ -549,6 +549,15 @@ export async function completeRunning(run: WorkflowRun, cycleStopped = false) {
   return done ?? currentRun(run.id)
 }
 
+// An automated close can resume the assistant without starting a new
+// customer turn. Keep the original count across that wait. Only a known
+// ordinary start can opt out when an older worker left no count.
+function reminderOrigin(prior: ReturnType<typeof readCursor>) {
+  if (prior.silenceReplies !== undefined) return { silenceReplies: prior.silenceReplies }
+  if (prior.reminderReview === 'unnecessary') return { reminderReview: 'unnecessary' as const }
+  return {}
+}
+
 /** Read settings before opening a message transaction. Start the expiry
  * clock at the actual park, including after a slow translation. */
 async function prepareResponseWait(run: WorkflowRun, plan: WalkResult) {
@@ -579,7 +588,7 @@ async function prepareResponseWait(run: WorkflowRun, plan: WalkResult) {
           allowTypingInterrupt: plan.allowTypingInterrupt ?? false,
           ...(watchesRating ? { watchesRating: true } : {}),
         } satisfies InputWaitCursor)
-      : ({ ...base, waitKind: 'assistant' } satisfies WaitCursor)
+      : ({ ...base, waitKind: 'assistant', ...reminderOrigin(prior) } satisfies WaitCursor)
   }
 }
 
@@ -942,11 +951,7 @@ async function runPlanAndSettle(
       waitStartedAt: new Date().toISOString(),
       // A skipped question or declined assistant alone does not
       // establish that the customer started a new turn.
-      ...(silenceReplies !== undefined
-        ? { silenceReplies }
-        : prior.reminderReview === 'unnecessary'
-          ? { reminderReview: 'unnecessary' as const }
-          : {}),
+      ...reminderOrigin(prior),
       ...pinnedRunValues(readCursor(run)),
     }
     return (await parkRun(run, cursor)) ?? currentRun(run.id)
@@ -1205,6 +1210,17 @@ export async function resumeWorkflowRun(
       ? 0
       : teamWatchSeconds(readGraph(waiting.graph ?? prepared.workflow.graph), previous)
 
+  const resumeCursor = { ...waiting.cursor }
+  // Only a confirmed handoff or expiry ends the assistant's original turn.
+  // An automated close must neither drop the count nor reset it to today's.
+  if (kind === 'assistant' && opts?.claimEvent) delete resumeCursor.silenceReplies
+  if (
+    resumeCursor.silenceReplies === undefined &&
+    (kind === 'timer' || opts?.claimEvent || previous.ratingOnFile)
+  ) {
+    resumeCursor.reminderReview = 'unnecessary'
+  }
+
   // Keep the transaction short. No variable lookups, network calls or
   // message delivery under a row lock.
   const claim = async (executor: typeof db | Transaction) => {
@@ -1217,14 +1233,7 @@ export async function resumeWorkflowRun(
           ? { state: prepared, endedAt: new Date() }
           : { state: 'running' as const }),
         cursor: {
-          ...waiting.cursor,
-          // Timer checks ran during preparation. For an older interactive
-          // wait require an actual engagement or expiry, recorded with
-          // this claim (or earlier, alongside a saved rating).
-          ...(previous.silenceReplies === undefined &&
-          (kind === 'timer' || opts?.claimEvent || previous.ratingOnFile)
-            ? { reminderReview: 'unnecessary' }
-            : {}),
+          ...resumeCursor,
           ...(watchFor && typeof prepared !== 'string'
             ? {
                 teamVersion: await watchTeam(

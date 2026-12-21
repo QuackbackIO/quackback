@@ -66,6 +66,26 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
   },
   interrupted: { id: 'admin.automation.runs.event.interrupted', defaultMessage: 'Interrupted' },
   swept_stale: { id: 'admin.automation.runs.event.sweptStale', defaultMessage: 'Swept (stale)' },
+  reminder_review_required: {
+    id: 'admin.automation.runs.event.reminderReviewRequired',
+    defaultMessage: 'Timer on hold · Administrator review required',
+  },
+  reminder_stopped: {
+    id: 'admin.automation.runs.event.reminderStopped',
+    defaultMessage: 'Reminder stopped after review',
+  },
+  reminder_released: {
+    id: 'admin.automation.runs.event.reminderReleased',
+    defaultMessage: 'Reminder released after review',
+  },
+  ordinary_timer_released: {
+    id: 'admin.automation.runs.event.ordinaryTimerReleased',
+    defaultMessage: 'Timer released after review',
+  },
+  silence_ended: {
+    id: 'admin.automation.runs.event.silenceEnded',
+    defaultMessage: 'Reminder stopped · Inactivity ended',
+  },
   swept_rescheduled: {
     id: 'admin.automation.runs.event.sweptRescheduled',
     defaultMessage: 'Swept (rescheduled)',
