@@ -130,6 +130,14 @@ describe('exportConversationTranscriptFn', () => {
     expect(hoisted.listMessages).not.toHaveBeenCalled()
   })
 
+  it('rejects an empty first page that claims an older page exists', async () => {
+    hoisted.listMessages.mockResolvedValueOnce(page([], { hasMore: true }))
+    await expect(
+      exportConversationTranscriptFn({ data: { conversationId: 'conversation_1' } })
+    ).rejects.toMatchObject({ code: 'INVALID_CURSOR' })
+    expect(hoisted.listMessages).toHaveBeenCalledOnce()
+  })
+
   it('refuses an apparently complete transcript when the server restarts pagination', async () => {
     const row = message({ content: 'duplicate' })
     hoisted.listMessages

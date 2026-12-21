@@ -182,6 +182,11 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     [PERMISSIONS.CONVERSATION_MANAGE_TAGS],
     'Requires read:chat and a live permission for labels usage'
   ),
+  'routes/api/v1/ticket-types/usage.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.TICKET_MANAGE_TYPES],
+    'Requires read:chat and a live permission for ticket-types usage'
+  ),
   'routes/api/v1/macros/index.ts::GET': SCOPED_READ(
     'read:chat',
     [PERMISSIONS.CONVERSATION_REPLY],
@@ -702,6 +707,30 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     'read:feedback',
     [PERMISSIONS.POST_SET_STATUS],
     'Requires read:feedback and a live permission for posts status-audience'
+  ),
+  'routes/api/v1/messages/$messageId.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.TICKET_VIEW],
+    'Requires read:chat and a live permission for messages get'
+  ),
+  'routes/api/v1/messages/$messageId.ts::PATCH': DYNAMIC_PERMISSION(
+    [
+      PERMISSIONS.CONVERSATION_NOTE,
+      PERMISSIONS.CONVERSATION_REPLY,
+      PERMISSIONS.TICKET_NOTE,
+      PERMISSIONS.TICKET_REPLY,
+    ],
+    'Personal write:account and write:chat. The visible parent and note status select the required author permission.'
+  ),
+  'routes/api/v1/messages/$messageId.ts::DELETE': DYNAMIC_PERMISSION(
+    [
+      PERMISSIONS.CONVERSATION_NOTE,
+      PERMISSIONS.CONVERSATION_REPLY,
+      PERMISSIONS.TICKET_NOTE,
+      PERMISSIONS.TICKET_REPLY,
+      PERMISSIONS.CONVERSATION_MANAGE,
+    ],
+    'Personal write:account and write:chat. The visible parent and note status select the required author permission. Moderation can remove other messages.'
   ),
   'routes/api/v1/tickets/bulk.ts::POST': DYNAMIC_PERMISSION(
     [PERMISSIONS.TICKET_ASSIGN, PERMISSIONS.TICKET_SET_STATUS],

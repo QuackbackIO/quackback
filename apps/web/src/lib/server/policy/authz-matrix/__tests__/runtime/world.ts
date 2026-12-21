@@ -18,6 +18,7 @@ import type {
   PrincipalId,
   TeamId,
   TicketId,
+  TicketTypeId,
   TicketStatusId,
   UserId,
 } from '@quackback/ids'
@@ -25,6 +26,7 @@ import {
   db,
   eq,
   inArray,
+  isNull,
   conversationMessages,
   conversations,
   permissions,
@@ -126,8 +128,11 @@ export interface Workspace extends WorkspaceEntry {
   /** A new ticket of `portalUser`, with one message in its thread. */
   newTicket(type?: 'customer' | 'tracker'): Promise<PlantedTicket>
   /** A new status nothing uses. */
-  newAttribute(): Promise<string>
   newStatus(): Promise<TicketStatusId>
+  newAttribute(): Promise<string>
+  newWatchedTicket(): Promise<TicketId>
+  allStatuses(): Promise<TicketStatusId[]>
+  newType(archived?: boolean): Promise<TicketTypeId>
   /** A new messenger conversation of `portalUser`. */
   newConversation(): Promise<ConversationId>
   /** Make `ticketId` the customer ticket of `conversationId`. */
@@ -272,6 +277,37 @@ export async function seedWorkspace(entry: WorkspaceEntry, marker: string): Prom
           return { ticketId: id, messageId: message.id, word }
         }),
 
+      allStatuses: () =>
+        entry.run(async () =>
+          (
+            await db
+              .select({ id: ticketStatuses.id })
+              .from(ticketStatuses)
+              .where(isNull(ticketStatuses.deletedAt))
+          ).map((r) => r.id as TicketStatusId)
+        ),
+      newType: (archived = false) =>
+        entry.run(async () => {
+          const id = createId('ticket_type') as TicketTypeId
+          await db.insert(ticketTypes).values({
+            id,
+            name: `Requested ${marker} ${next()}`,
+            slug: `request_${next()}`,
+            category: 'back_office',
+            deletedAt: archived ? new Date() : null,
+          })
+          plantedIds.add(id)
+          return id
+        }),
+      newWatchedTicket: async () => {
+        const { ticketId } = await ws.newTicket()
+        await entry.run(async () => {
+          const { subscribeToTicket } =
+            await import('@/lib/server/domains/tickets/ticket-subscription.service')
+          await subscribeToTicket(owner.principalId, ticketId, 'manual')
+        })
+        return ticketId
+      },
       newAttribute: () =>
         entry.run(async () => {
           const { createConversationAttribute } =
