@@ -169,6 +169,8 @@ const outageCases = [
   'correction during escalation',
   'correction during decline',
   'assistant declines first',
+  'restart after decline',
+  'restart after fallback reopen',
   'correction during reply',
   'correction during reopen',
   'next question',
@@ -255,7 +257,54 @@ async function afterOutage(
   }
   await app.crash()
   const concurrent = timing.startsWith('correction during ')
-  if (concurrent) {
+  const declinedBeforeCrash = timing === 'restart after decline'
+  if (declinedBeforeCrash || timing === 'restart after fallback reopen') {
+    // The fallback plan has been saved. Stop before its tag commits,
+    // either at the first step or after a deliberate Reopen.
+    await sql.begin(async (tx) => {
+      await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
+      const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+      await tx`LOCK TABLE conversation_tag_assignments IN SHARE MODE`
+      await app.start(request)
+      const worker = await pollFor(
+        'the fallback to try to apply its tag',
+        async () => {
+          const [blocked] =
+            await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+          AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%insert%conversation_tag_assignments%'
+          AND EXISTS(SELECT 1 FROM workflow_runs WHERE id=${run} AND state='running'
+            AND cursor#>>'{checkpoint,next}'=${declinedBeforeCrash ? '0' : '1'})`
+          return blocked
+        },
+        { timeoutMs: 20000 }
+      )
+      await app.crash()
+      // PostgreSQL can finish a blocked write even after its client dies.
+      await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
+        WHERE datname=current_database() AND pid=${worker.pid}
+        AND ${gate.pid}=ANY(pg_blocking_pids(pid))`
+    })
+    const tagged = async () =>
+      (
+        await sql`SELECT conversation_tag_id FROM conversation_tag_assignments
+      WHERE conversation_id=${String(first.id)}`
+      ).length
+    expect(await tagged()).toBe(0)
+    if (declinedBeforeCrash) {
+      await app.start(request, { pauseRatings: true })
+      await correct(5)
+      await dispatched(chat, 'conversation.csat_changed')
+      await app.crash()
+    }
+    const expired = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
+      WHERE queue='workflow-rating' AND payload->>'runId'=${id} AND status='running'`
+    expect(expired.count).toBe(1)
+    await app.start(request)
+    await expect
+      .poll(async () => (await waitJobsOf(run)).map((j) => j.status), { timeout: 20000 })
+      .toEqual(['succeeded'])
+    expect.soft(await tagged()).toBe(declinedBeforeCrash ? 0 : 1)
+  } else if (concurrent) {
     // Stand the customer's correction in front of the worker on the
     // conversation row. Both see the first score until we release it.
     const delayed = await sql`UPDATE job_queue SET run_at=now()+interval '1 hour', status='pending',
@@ -324,7 +373,8 @@ async function afterOutage(
     expect(await runEventKinds(run)).toEqual([...kinds, 'block_sent', 'waiting'])
     return
   }
-  const corrected = timing === 'corrected' || timing === 'corrected down' || concurrent
+  const corrected =
+    timing === 'corrected' || timing === 'corrected down' || concurrent || declinedBeforeCrash
   if (timing === 'correction during reply')
     expect.soft((await messagesOf(chat)).filter((m) => m.content === followUpText)).toHaveLength(0)
   const stale = corrected || reclosed || timing === 'reopened'
@@ -335,7 +385,13 @@ async function afterOutage(
   expect.soft(current.csat_rating).toBe(corrected && timing !== 'corrected down' ? 5 : 2)
   expect
     .soft(current.status)
-    .toBe(timing === 'reopened' || timing === 'reopen then assistant declines' ? 'open' : 'closed')
+    .toBe(
+      timing === 'reopened' ||
+        timing === 'reopen then assistant declines' ||
+        timing === 'restart after fallback reopen'
+        ? 'open'
+        : 'closed'
+    )
   expect.soft(current.priority).toBe(skip ? first.priority : 'urgent')
   if (timing === 'closed again') {
     await app.crash()
@@ -370,6 +426,11 @@ for (const timing of [
     const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
     const customer = await seedPerson(marker, 'customer')
     const visitor = await apiAs(playwright, customer)
+    const fallback =
+      timing === 'restart after decline' || timing === 'restart after fallback reopen'
+    const [tag] = fallback
+      ? await sql`INSERT INTO conversation_tags (id, name) VALUES (gen_random_uuid(), ${marker}) RETURNING id`
+      : []
     try {
       const watchRule = survey(marker, true)
       if (
@@ -391,14 +452,34 @@ for (const timing of [
               ? { id: 'urgent', type: 'message', body: doc(followUpText) }
               : { id: 'urgent', type: 'action', action: { type: 'reopen' } }
       }
-      if (timing === 'correction during decline' || timing === 'assistant declines first') {
+      if (
+        timing === 'correction during decline' ||
+        timing === 'assistant declines first' ||
+        fallback
+      ) {
         await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: false, respond: false })
         watchRule.graph.nodes.push({ id: 'assistant', type: 'let_assistant_answer' })
         watchRule.graph.edges = [
           ...watchRule.graph.edges.filter((edge) => edge.from !== 'rate'),
           { from: 'rate', to: 'assistant', branch: '2' },
-          { from: 'assistant', to: 'urgent', branch: 'escalated' },
+          {
+            from: 'assistant',
+            to: tag ? (timing === 'restart after decline' ? 'tag' : 'open') : 'urgent',
+            branch: 'escalated',
+          },
         ]
+        if (tag) {
+          watchRule.graph.nodes.push({
+            id: 'tag',
+            type: 'action',
+            action: { type: 'add_tag', tagId: fromUuid('conversation_tag', tag.id) },
+          })
+          watchRule.graph.edges.push({ from: 'tag', to: 'urgent' })
+          if (timing === 'restart after fallback reopen') {
+            watchRule.graph.nodes.push({ id: 'open', type: 'action', action: { type: 'reopen' } })
+            watchRule.graph.edges.push({ from: 'open', to: 'tag' })
+          }
+        }
       }
       if (timing === 'reopen then assistant declines') {
         // A disabled assistant immediately takes the escalated edge.
@@ -554,6 +635,7 @@ for (const timing of [
         expect(await sink.waitForDeliveries(marker)).toHaveLength(1)
       })
     } finally {
+      if (tag) await sql`DELETE FROM conversation_tags WHERE id=${tag.id}`
       await sink.respondWith(marker, 200)
       await visitor.dispose()
       await admin.dispose()
