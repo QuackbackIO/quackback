@@ -167,6 +167,8 @@ const outageCases = [
   'corrected down',
   'same close again',
   'correction during escalation',
+  'correction during decline',
+  'assistant declines first',
   'correction during reply',
   'correction during reopen',
   'next question',
@@ -268,7 +270,7 @@ async function afterOutage(
           WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid))
           AND query ILIKE '%conversations%'
           AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=${run} AND state='running'
-            AND cursor#>>'{checkpoint,next}'='1')`
+            AND cursor#>>'{checkpoint,next}'=${timing === 'correction during decline' ? '0' : '1'})`
           return blocked
         },
         { timeoutMs: 20000 }
@@ -364,6 +366,15 @@ for (const timing of [
             : timing === 'correction during reply'
               ? { id: 'urgent', type: 'message', body: doc(followUpText) }
               : { id: 'urgent', type: 'action', action: { type: 'reopen' } }
+      }
+      if (timing === 'correction during decline' || timing === 'assistant declines first') {
+        await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: false, respond: false })
+        watchRule.graph.nodes.push({ id: 'assistant', type: 'let_assistant_answer' })
+        watchRule.graph.edges = [
+          ...watchRule.graph.edges.filter((edge) => edge.from !== 'rate'),
+          { from: 'rate', to: 'assistant', branch: '2' },
+          { from: 'assistant', to: 'urgent', branch: 'escalated' },
+        ]
       }
       if (timing === 'reopen then assistant declines') {
         // A disabled assistant immediately takes the escalated edge.
