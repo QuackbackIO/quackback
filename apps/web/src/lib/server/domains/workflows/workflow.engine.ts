@@ -615,7 +615,10 @@ async function runPlanAndSettle(
 
   const prior = readCursor(run)
   const autoTranslate = prior.autoTranslate === true
-  const { silenceReplies } = prior
+  // A customer can talk to the assistant before it resolves the issue.
+  // Run the immediate outcome as usual. Keep the original count on the
+  // cursor so any later reminder still checks that same silence.
+  const silenceReplies = prior.waitKind === 'assistant' ? undefined : prior.silenceReplies
   const requireSilence =
     silenceReplies === undefined
       ? undefined
