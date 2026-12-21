@@ -14,6 +14,7 @@ import {
   ticketConversations,
 } from '@/lib/server/db'
 import { seedPerson, seedTicket } from '@/lib/server/__tests__/scope-seed'
+import { emitMessageUpdated } from '../../conversation/conversation.webhooks'
 import { requestAs } from './route-fixture'
 import { personalContext } from './personal-context'
 import { Route as availability } from '@/routes/api/v1/inbox/availability'
@@ -189,7 +190,17 @@ describe.skipIf(!fixture.available)('message API and personal actions in a works
     expect(await (await get()).json()).toMatchObject({
       data: { id: messageId, content: 'Question' },
     })
+    vi.mocked(emitMessageUpdated).mockClear()
     expect((await requestAs(messages, member, patch)).status).toBe(200)
+    expect(vi.mocked(emitMessageUpdated).mock.calls).toHaveLength(1)
+    const [actor, editor, updated] = vi.mocked(emitMessageUpdated).mock.calls[0]!
+    expect(actor).toMatchObject({
+      principalId: member.principalId,
+      scopePrincipalId: member.scopePrincipalId,
+      principalType: 'service',
+    })
+    expect(editor.principalId).toBe(member.principalId)
+    expect(updated.id).toBe(messageId)
     expect(await (await get()).json()).toMatchObject({
       data: { id: messageId, content: 'Changed' },
     })
@@ -273,6 +284,11 @@ describe.skipIf(!fixture.available)('message API and personal actions in a works
     ).toBe(403)
     expect(await (await get()).json()).toMatchObject({ data: { content: 'Question' } })
     expect((await requestAs(messages, manager, remove)).status).toBe(200)
+    const [deleted] = await testDb
+      .select({ by: conversationMessages.deletedByPrincipalId })
+      .from(conversationMessages)
+      .where(eq(conversationMessages.id, messageId))
+    expect(deleted?.by).toBe(manager.principalId)
     expect((await get()).status).toBe(404)
   })
 

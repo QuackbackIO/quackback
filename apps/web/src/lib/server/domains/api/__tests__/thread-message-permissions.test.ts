@@ -48,16 +48,20 @@ for (const [route, method, path, body] of [
       ]
       if (route !== message || method !== 'GET')
         denied.push(personalContext(['write:chat'], ...permissions))
+      if (route === react || route === unreact)
+        denied.push(
+          personalContext(['write:account', 'write:chat'], P.CONVERSATION_VIEW, P.CONVERSATION_NOTE)
+        )
+      const request = { method, path: path.replace(':id', messageId), params: { messageId }, body }
       for (const key of denied) {
-        const res = await requestAs(route, key, {
-          method,
-          path: path.replace(':id', messageId),
-          params: { messageId },
-          body,
-        })
+        const res = await requestAs(route, key, request)
         expect(res.status).toBe(403)
       }
       expect(action).not.toHaveBeenCalled()
+      action.mockResolvedValueOnce({})
+      const allowed = personalContext(['write:account', 'write:chat'], ...permissions)
+      expect((await requestAs(route, allowed, request)).status).toBe(200)
+      expect(action).toHaveBeenCalledTimes(1)
     }
   )
 }

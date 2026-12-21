@@ -1,4 +1,5 @@
 import { resource } from './resource'
+import { NotFoundErrorSchema } from './common'
 import {
   createTicketTypeSchema,
   editTicketType,
@@ -11,6 +12,13 @@ import { z } from 'zod'
 import { TypeIdSchema as id } from '../openapi'
 import { TicketStatusSchema } from './tickets'
 import { ticketFormSchema } from '@/lib/shared/tickets'
+const notFound = {
+  description: 'Ticket type not found',
+  schema: NotFoundErrorSchema.extend({
+    error: NotFoundErrorSchema.shape.error.extend({ code: z.literal('TICKET_TYPE_NOT_FOUND') }),
+  }),
+}
+
 const kind = z.object({
   id,
   name: z.string(),
@@ -35,13 +43,14 @@ resource('/ticket-types', 'Tickets', {
   },
 })
 resource('/ticket-types/{ticketTypeId}', 'Tickets', {
-  get: { summary: 'Inspect a ticket type and its form', data: kind },
+  get: { summary: 'Inspect a ticket type and its form', data: kind, notFound },
   patch: {
     summary: 'Change the name, category or form of a ticket type',
     body: editTicketType,
+    notFound,
     data: kind,
   },
-  delete: { summary: 'Archive a ticket type without deleting its history', data: kind },
+  delete: { summary: 'Archive a ticket type without deleting its history', data: kind, notFound },
 })
 resource('/ticket-types/usage', 'Tickets', {
   get: {
@@ -50,7 +59,7 @@ resource('/ticket-types/usage', 'Tickets', {
   },
 })
 resource('/ticket-types/{ticketTypeId}/restore', 'Tickets', {
-  post: { summary: 'Restore an archived ticket type', data: kind },
+  post: { summary: 'Restore an archived ticket type', data: kind, notFound },
 })
 resource('/ticket-statuses', 'Tickets', {
   post: {
