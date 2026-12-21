@@ -75,9 +75,9 @@ export function isSlackStoppedByUser(error: unknown): boolean {
  * overlapping append() both call startStream and post duplicate messages.
  */
 export class SlackReplyStream {
-  private pending = ''
+  private pending: string | null = ''
   private chain = Promise.resolve()
-  private sent = false
+  private sent = ''
   private cancelled = false
   constructor(
     private readonly sink: SlackStreamSink,
@@ -102,12 +102,23 @@ export class SlackReplyStream {
   }
 
   push(delta: string): void {
-    if (this.cancelled) return
-    this.pending += delta.replace(/<@/g, '&lt;@')
-    const safe = takeSafeMarkdownPrefix(this.pending)
-    if (!safe) return
-    this.pending = this.pending.slice(safe.length)
-    this.sent = true
+    if (this.cancelled || this.pending === null) return
+    this.pending += delta
+    // Slack appends cannot be edited. Once a possible source appears, wait
+    // for the runtime to filter and renumber the sources before sending more.
+    if (/\[\s*\d/.test(this.pending)) {
+      this.pending = null
+      return
+    }
+    // Keep the separator with the next word. Removing a source may turn
+    // "Save [2]." into "Save." even when "Save " already arrived.
+    const words = this.pending.trimStart()
+    const chunk = takeSafeMarkdownPrefix(words).trimEnd()
+    if (!chunk) return
+    const gap = this.pending.length - words.length
+    const safe = (this.sent ? this.pending.slice(0, gap) : '') + formatSlackAnswer(chunk)
+    this.pending = words.slice(chunk.length)
+    this.sent += safe
     void this.enqueue(async () => {
       if (this.cancelled) return
       try {
@@ -122,18 +133,12 @@ export class SlackReplyStream {
     })
   }
 
-  async finish(opts: { fallbackText?: string; blocks?: KnownBlock[] }): Promise<void> {
+  async finish(opts: { finalText: string; blocks?: KnownBlock[] }): Promise<void> {
     await this.enqueue(async () => {
       if (this.cancelled) return
-      if (this.pending) {
-        await this.sink.append({ markdown_text: this.pending })
-        this.pending = ''
-        this.sent = true
-      }
-      if (!this.sent && opts.fallbackText) {
-        await this.sink.append({ markdown_text: formatSlackAnswer(opts.fallbackText) })
-        this.sent = true
-      }
+      const answer = formatSlackAnswer(opts.finalText)
+      const rest = answer.startsWith(this.sent) ? answer.slice(this.sent.length) : '\n\n' + answer
+      if (rest) await this.sink.append({ markdown_text: rest })
       await this.sink.stop({ blocks: opts.blocks })
     })
   }
@@ -243,13 +248,13 @@ export function replyBlocks(
   workspaceName: string,
   baseUrl: string
 ): KnownBlock[] {
-  const sources = citations.slice(0, 5).flatMap((citation) => {
+  const sources = citations.slice(0, 5).flatMap((citation, index) => {
     if (!citation.url) return []
     try {
       const url = new URL(citation.url, baseUrl)
       if (url.protocol !== 'https:' && url.protocol !== 'http:') return []
       return [
-        `<${escapeSlack(url.href)}|${escapeSlack(citation.title ?? 'Source').replaceAll('|', ' ')}>`,
+        `[${index + 1}] <${escapeSlack(url.href)}|${escapeSlack(citation.title ?? 'Source').replaceAll('|', ' ')}>`,
       ]
     } catch {
       return []

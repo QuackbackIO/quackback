@@ -6,6 +6,7 @@ import {
   buildProposalBlocks,
   parseProposalButtonValue,
   formatSlackAnswer,
+  replyBlocks,
   takeSafeMarkdownPrefix,
   SlackReplyStream,
   isSlackStoppedByUser,
@@ -108,10 +109,71 @@ describe('Slack presentation', () => {
     stream.push('[Import from CSV (3)](https://example.com/')
     stream.push('post_01abc) ')
     stream.push('done.\n')
-    await stream.finish({ blocks: [] })
+    const finalText =
+      'The highest-voted feedback is [Import from CSV (3)](https://example.com/post_01abc) done.'
+    await stream.finish({ finalText, blocks: [] })
     expect(max).toBe(1)
-    expect(chunks.join('')).toContain('[Import from CSV (3)](https://example.com/post_01abc)')
-    expect(chunks.join('')).toContain('done.')
+    expect(chunks.join('')).toBe(finalText)
+  })
+
+  it.each([
+    ['Save [2].\n\n[ 2 ]: /other', 'Save [1].'],
+    ['Save [2].', 'Save.'],
+    ['Save [2]. Then reload [4].', 'Save [1]. Then reload [2].'],
+    ['Save [the guide][2].\n\n[2]: /guide', 'Save [the guide][ref-1].\n\n[ref-1]: /guide'],
+  ])('streams prose but waits for final sources in %s', async (raw, finalText) => {
+    const chunks: string[] = []
+    const stream = new SlackReplyStream({
+      async append({ markdown_text }) {
+        chunks.push(markdown_text)
+      },
+      async stop() {
+        chunks.push('<end>')
+      },
+    })
+    for (const char of raw) stream.push(char)
+    await Promise.resolve()
+    expect(chunks.join('')).toBe('Save')
+    await stream.finish({ finalText })
+    expect(chunks.join('')).toBe(finalText + '<end>')
+  })
+
+  it('keeps line breaks and escapes a mention split between chunks before a source', async () => {
+    const chunks: string[] = []
+    const stream = new SlackReplyStream({
+      async append({ markdown_text }) {
+        chunks.push(markdown_text)
+      },
+      async stop() {},
+    })
+    stream.push('Step 1\n\nSend <')
+    stream.push('@U123> the link ')
+    stream.push('[3].')
+    await stream.finish({ finalText: 'Step 1\n\nSend <@U123> the link [1].' })
+    expect(chunks.join('')).toBe('Step 1\n\nSend &lt;@U123> the link [1].')
+  })
+
+  it('uses the final position for each link even when an earlier URL cannot be shown', () => {
+    const blocks = replyBlocks(
+      [
+        { type: 'article', id: 'a', url: 'mailto:contact@example.invalid', title: 'Email' },
+        { type: 'article', id: 'b', url: '/orders?a=b&c=d', title: 'Orders & refunds' },
+      ],
+      [],
+      'turn',
+      'AI',
+      'Team',
+      'https://example.invalid'
+    )
+    expect(blocks[0]).toEqual({
+      type: 'context',
+      elements: [
+        {
+          type: 'mrkdwn',
+          text: '[2] <https://example.invalid/orders?a=b&amp;c=d|Orders &amp; refunds>',
+        },
+      ],
+    })
   })
 
   it('treats Slack stopped_by_user as a user stop', () => {

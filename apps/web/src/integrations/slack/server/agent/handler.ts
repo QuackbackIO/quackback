@@ -652,7 +652,6 @@ async function handleSlackQuestion(input: {
       if (!command) await touchSlackThreadSession(team, channel, thread, 'bot')
       return
     }
-    const formatted = formatSlackAnswer(result.text)
     const blocks = replyBlocks(
       result.citations,
       result.proposedActions,
@@ -661,9 +660,10 @@ async function handleSlackQuestion(input: {
       runtime.workspaceName,
       getBaseUrl()
     )
-    if (command) await respondViaUrl(responseUrl, toSlackMrkdwn(formatted), blocks)
+    if (command)
+      await respondViaUrl(responseUrl, toSlackMrkdwn(formatSlackAnswer(result.text)), blocks)
     else if (replyStream) {
-      await replyStream.finish({ fallbackText: formatted, blocks })
+      await replyStream.finish({ finalText: result.text, blocks })
       stopped = true
     }
     await db.insert(assistantEvents).values({
