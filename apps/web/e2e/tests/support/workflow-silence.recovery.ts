@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { fromUuid, toUuid, type ConversationId } from '@quackback/ids'
 import {
@@ -73,9 +74,9 @@ async function queued(id: string, chat: string) {
   )
 }
 
-async function release(request: APIRequestContext, job: string) {
+async function release(request: APIRequestContext, job: string, previousWebRoot?: string) {
   await app.crash()
-  await app.start(request)
+  await app.start(request, { previousWebRoot })
   return pollFor(
     'the held dispatch to finish',
     async () => {
@@ -530,6 +531,85 @@ for (const reply of [
         expect(await runsFor(chat, id)).toMatchObject([
           { id: run.id, state: quiet ? 'done' : 'interrupted' },
         ])
+      })
+    } finally {
+      await admin.dispose()
+    }
+  })
+}
+
+function previousReminderWorker() {
+  const previousWebRoot = process.env.E2E_REMINDER_LEGACY_WEB
+  if (previousWebRoot) {
+    const revision = execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: previousWebRoot,
+      encoding: 'utf8',
+    }).trim()
+    expect([
+      'ab5db47b844291ba7eb647041dc8fbdee107e4bf',
+      'a18e659096d6151a3be16cc838f99aa8d57a1cba',
+    ]).toContain(revision)
+    test.info().annotations.push({ type: 'upgrade', description: revision })
+  }
+  return previousWebRoot
+}
+
+for (const answer of [true, false]) {
+  test(`upgrade holds a reminder with no reply count (${answer ? 'answered' : 'quiet'})`, async ({
+    page,
+    request,
+    newTeammate,
+    playwright,
+    marker,
+  }) => {
+    const previousWebRoot = previousReminderWorker()
+    if (previousWebRoot) {
+      await app.crash()
+      await app.start(request, { previousWebRoot, pauseDispatch: true })
+    }
+    const markerText = 'Do you still need help?'
+    const notice = 'Closing the conversation due to inactivity.'
+    const minutes = 18000
+    const workflow = rule(marker, 'customer', minutes)
+    workflow.graph = attrChain(key, marker, [
+      { id: 'check', type: 'message', body: doc(markerText) },
+      { id: 'later', type: 'wait', seconds: 172800 },
+      { id: 'notice', type: 'message', body: doc(notice) },
+      { id: 'close', type: 'action', action: { type: 'close', lifecycle: 'auto_closed' } },
+    ])
+    const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+    try {
+      await withWorkflows([workflow], async ([id]) => {
+        const chat = await widgetStartConversation(page, marker)
+        await setScopeAttribute(chat, key, marker)
+        await adminWrite(admin, 'reply', chat, 'Did the refund arrive?')
+        const sql = supportDb()
+        await sql`UPDATE conversations SET last_message_at=${minutesFromNow(-minutes - 4)}
+        WHERE id=${toUuid(chat as ConversationId)} AND waiting_since IS NULL`
+        await runSweep(request, 'workflow-sweep')
+        await release(request, await queued(id, chat), previousWebRoot)
+        const run = await waitForRun(chat, id, 'waiting')
+        expect((await messagesOf(chat)).filter((m) => m.content === markerText)).toHaveLength(1)
+        if (previousWebRoot) expect(run.cursor).not.toHaveProperty('silenceReplies')
+        else {
+          // The normal suite models a pre-count wait after a real park.
+          expect(run.cursor.silenceReplies).toBe(2)
+          await sql`UPDATE workflow_runs SET cursor=cursor - 'silenceReplies' WHERE id=${run.id}`
+        }
+        await app.crash()
+        await app.start(request, { pauseDispatch: true })
+        if (answer) await widgetSend(page, 'It is still missing. ' + marker)
+        expect(await fireWaitJobsNow(run.id)).toBe(1)
+        await expect
+          .poll(async () => (await waitJobsOf(run.id))[0]?.status, { timeout: 15000 })
+          .toBe('succeeded')
+
+        // The original transcript length cannot be inferred even when this
+        // happens to be a quiet conversation. Require a verified decision.
+        expect.soft((await conversationRow(chat)).status).toBe('open')
+        expect.soft((await messagesOf(chat)).filter((m) => m.content === notice)).toHaveLength(0)
+        expect.soft(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'waiting' }])
+        expect(await runEventKinds(run.id)).toContain('reminder_review_required')
       })
     } finally {
       await admin.dispose()
