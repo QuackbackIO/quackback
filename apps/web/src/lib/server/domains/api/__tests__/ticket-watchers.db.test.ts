@@ -7,6 +7,7 @@ import { principal, ticketSubscriptions, eq } from '@/lib/server/db'
 import { requestAs } from './route-fixture'
 import { personalContext } from './personal-context'
 import { Route as watchers } from '@/routes/api/v1/tickets/$ticketId.watchers'
+import { Route as removeWatcher } from '@/routes/api/v1/tickets/$ticketId.watchers.remove'
 import { Route as watch } from '@/routes/api/v1/tickets/$ticketId.watch'
 import { Route as unwatch } from '@/routes/api/v1/tickets/$ticketId.unwatch'
 import { Route as read } from '@/routes/api/v1/tickets/$ticketId.read'
@@ -52,8 +53,21 @@ describe.skipIf(!fixture.available)('ticket participants and read state', () => 
       expect(await res.json()).toMatchObject({ error: { code: 'INVALID_WATCHER' } })
       expect(await subscriptions()).toEqual([])
     }
+    const reader = personalContext(['write:chat'], P.TICKET_VIEW, P.TICKET_VIEW_ALL)
+    const edit = {
+      params: { ticketId },
+      path: 'tickets/' + ticketId + '/watchers',
+      method: 'POST',
+      body: { principalId: owner.id },
+    } as const
+    expect((await requestAs(watchers, reader, edit)).status).toBe(403)
+    expect(await subscriptions()).toEqual([])
     expect((await add(owner.id)).status).toBe(200)
+    const remove = { ...edit, path: edit.path + '/remove' }
+    expect((await requestAs(removeWatcher, reader, remove)).status).toBe(403)
     expect(await subscriptions()).toEqual([{ principalId: owner.id }])
+    expect((await requestAs(removeWatcher, manager, remove)).status).toBe(200)
+    expect(await subscriptions()).toEqual([])
   })
   it('requires account access to check or change your own watch', async () => {
     const person = await seedPerson('requester', 'user')
@@ -100,7 +114,13 @@ describe.skipIf(!fixture.available)('ticket participants and read state', () => 
         body,
       } as const
       expect((await requestAs(route, denied, req)).status).toBe(403)
-      expect((await requestAs(route, unassigned, req)).status).toBe(404)
+      const hidden = await requestAs(route, unassigned, req)
+      expect(hidden.status).toBe(404)
+      // The HTTP layer normalizes TICKET_NOT_FOUND to NOT_FOUND. Ensure
+      // the ticket check ran before any lookup of the unread anchor.
+      expect(await hidden.json()).toMatchObject({
+        error: { code: 'NOT_FOUND', message: 'Ticket not found' },
+      })
     }
   })
 })

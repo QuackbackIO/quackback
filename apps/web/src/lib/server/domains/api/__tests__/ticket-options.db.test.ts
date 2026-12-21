@@ -5,6 +5,8 @@ import { ticketStatuses, ticketTypes } from '@/lib/server/db'
 import { PERMISSIONS as P } from '@/lib/shared/permissions'
 import { requestAs } from './route-fixture'
 import { personalContext } from './personal-context'
+import { Route as types } from '@/routes/api/v1/ticket-types/index'
+import { Route as tickets } from '@/routes/api/v1/tickets/index'
 import { Route as ticketType } from '@/routes/api/v1/ticket-types/$ticketTypeId'
 import { Route as order } from '@/routes/api/v1/ticket-statuses/order'
 import { listTicketStatuses } from '../../tickets/ticket-status.service'
@@ -61,20 +63,47 @@ describe.skipIf(!fixture.available)('ticket status order', () => {
     )
     expect(saved.map((row) => row.id)).not.toContain(retired)
   })
-  it('omits archived types from individual lookups', async () => {
+  it('lists active types and reports unavailable types consistently on lookup and ticket creation', async () => {
     const ticketTypeId = createId('ticket_type')
-    await testDb.insert(ticketTypes).values({
-      id: ticketTypeId,
-      name: 'Old',
-      slug: 'old_' + ticketTypeId.slice(-12),
-      category: 'customer',
-      deletedAt: new Date(),
-    })
-    const res = await requestAs(ticketType, personalContext(['read:chat'], P.TICKET_VIEW), {
-      params: { ticketTypeId },
-      path: 'ticket-types/' + ticketTypeId,
-    })
-    expect(res.status).toBe(404)
-    expect(await res.json()).toMatchObject({ error: { code: 'TICKET_TYPE_NOT_FOUND' } })
+    const activeId = createId('ticket_type')
+    await testDb.insert(ticketTypes).values([
+      {
+        id: ticketTypeId,
+        name: 'Old',
+        slug: 'old_' + ticketTypeId.slice(-12),
+        category: 'customer',
+        deletedAt: new Date(),
+      },
+      {
+        id: activeId,
+        name: 'Current',
+        slug: 'active_' + activeId.slice(-12),
+        category: 'customer',
+      },
+    ])
+    const reader = personalContext(['read:chat'], P.TICKET_VIEW)
+    const list = await requestAs(types, reader, { path: 'ticket-types' })
+    expect(list.status).toBe(200)
+    const ids = (await list.json()).data.map((row: { id: string }) => row.id)
+    expect(ids).toContain(activeId)
+    expect(ids).not.toContain(ticketTypeId)
+    const writer = personalContext(['write:chat'], P.TICKET_CREATE)
+    for (const id of [ticketTypeId, createId('ticket_type')]) {
+      const lookup = await requestAs(ticketType, reader, {
+        params: { ticketTypeId: id },
+        path: 'ticket-types/' + id,
+      })
+      const create = await requestAs(tickets, writer, {
+        method: 'POST',
+        path: 'tickets',
+        body: { ticketTypeId: id, title: 'Example' },
+      })
+      for (const res of [lookup, create]) {
+        expect(res.status).toBe(404)
+        expect(await res.json()).toMatchObject({
+          error: { code: 'TICKET_TYPE_NOT_FOUND', message: 'Ticket type not found' },
+        })
+      }
+    }
   })
 })

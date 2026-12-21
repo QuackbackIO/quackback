@@ -13,6 +13,7 @@ interface ResourceOperation {
   query?: z.ZodObject
   data: z.ZodType
   created?: boolean
+  notFound?: { description: string; schema: z.ZodType }
 }
 
 /** The body and query schemas come from the handler's own validator. */
@@ -71,6 +72,14 @@ export function resource(
         responses: {
           [status]: { description: op.summary, content: { 'application/json': { schema } } },
           ...errorResponses(400, 403, 404, 409),
+          ...(op.notFound
+            ? {
+                404: {
+                  description: op.notFound.description,
+                  content: { 'application/json': { schema: op.notFound.schema } },
+                },
+              }
+            : {}),
         },
       },
     })

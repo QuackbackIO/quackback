@@ -132,7 +132,20 @@ registerPath('/tickets', {
       content: { 'application/json': { schema: asSchema(CreateTicketBodySchema) } },
     },
     responses: {
-      ...errorResponses(404),
+      ...errorResponses(),
+      404: {
+        description:
+          'An unknown or archived ticket type returns TICKET_TYPE_NOT_FOUND. Other missing resources return NOT_FOUND.',
+        content: {
+          'application/json': {
+            schema: NotFoundErrorSchema.extend({
+              error: NotFoundErrorSchema.shape.error.extend({
+                code: z.enum(['NOT_FOUND', 'TICKET_TYPE_NOT_FOUND']),
+              }),
+            }),
+          },
+        },
+      },
       201: {
         description: 'Ticket created',
         content: {
