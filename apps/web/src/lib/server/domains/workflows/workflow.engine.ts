@@ -43,7 +43,12 @@ import { routesIncomingEmail } from './email-routing'
 import { mayStart, supersededDuringPause } from './workflow-pause'
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
 import { slaWarningSkipReason } from '@/lib/server/domains/sla/sla-warning-clock'
-import { publicReplyCount, SilenceEnded, silenceSkipReason } from './workflow-silence'
+import {
+  needsReminderReview,
+  publicReplyCount,
+  SilenceEnded,
+  silenceSkipReason,
+} from './workflow-silence'
 import { captureMessageFacts, pinnedRunValues, withMessageFacts } from './workflow-values'
 import { applyAction, type ResolvedBlockDeps } from './action.executor'
 import { walkWorkflow, type WorkflowGraph, type WalkResult } from '@/lib/shared/workflows/graph'
@@ -328,7 +333,9 @@ export async function runWorkflow(
             ...messageFacts,
             ...(opts.silenceSinceAt !== undefined
               ? { silenceReplies: await publicReplyCount(tx, opts.conversationId) }
-              : {}),
+              : plan.status === 'waiting' || plan.status === 'refresh'
+                ? { reminderReview: 'unnecessary' }
+                : {}),
             ...(opts.manual ? await manualStartCursor(tx, opts.conversationId) : {}),
             ...failurePolicy(workflow.triggerSettings),
             ...(owners ? { owners } : {}),
@@ -542,6 +549,15 @@ export async function completeRunning(run: WorkflowRun, cycleStopped = false) {
   return done ?? currentRun(run.id)
 }
 
+// An automated close can resume the assistant without starting a new
+// customer turn. Keep the original count across that wait. Only a known
+// ordinary start can opt out when an older worker left no count.
+function reminderOrigin(prior: ReturnType<typeof readCursor>) {
+  if (prior.silenceReplies !== undefined) return { silenceReplies: prior.silenceReplies }
+  if (prior.reminderReview === 'unnecessary') return { reminderReview: 'unnecessary' as const }
+  return {}
+}
+
 /** Read settings before opening a message transaction. Start the expiry
  * clock at the actual park, including after a slow translation. */
 async function prepareResponseWait(run: WorkflowRun, plan: WalkResult) {
@@ -572,7 +588,7 @@ async function prepareResponseWait(run: WorkflowRun, plan: WalkResult) {
           allowTypingInterrupt: plan.allowTypingInterrupt ?? false,
           ...(watchesRating ? { watchesRating: true } : {}),
         } satisfies InputWaitCursor)
-      : ({ ...base, waitKind: 'assistant' } satisfies WaitCursor)
+      : ({ ...base, waitKind: 'assistant', ...reminderOrigin(prior) } satisfies WaitCursor)
   }
 }
 
@@ -599,7 +615,10 @@ async function runPlanAndSettle(
 
   const prior = readCursor(run)
   const autoTranslate = prior.autoTranslate === true
-  const { silenceReplies } = prior
+  // A customer can talk to the assistant before it resolves the issue.
+  // Run the immediate outcome as usual. Keep the original count on the
+  // cursor so any later reminder still checks that same silence.
+  const silenceReplies = prior.waitKind === 'assistant' ? undefined : prior.silenceReplies
   const requireSilence =
     silenceReplies === undefined
       ? undefined
@@ -933,7 +952,9 @@ async function runPlanAndSettle(
       waitSeconds,
       waitSeq,
       waitStartedAt: new Date().toISOString(),
-      ...(silenceReplies !== undefined ? { silenceReplies } : {}),
+      // A skipped question or declined assistant alone does not
+      // establish that the customer started a new turn.
+      ...reminderOrigin(prior),
       ...pinnedRunValues(readCursor(run)),
     }
     return (await parkRun(run, cursor)) ?? currentRun(run.id)
@@ -1091,8 +1112,10 @@ async function prepareResume(
   if (workflow?.status !== 'live' || (await isFeaturePaused('workflows'))) {
     return 'interrupted' as const
   }
-  if ((cursor.waitKind ?? 'timer') === 'timer' && (await supersededDuringPause(run, workflow))) {
-    return 'interrupted' as const
+  if ((cursor.waitKind ?? 'timer') === 'timer') {
+    if (await supersededDuringPause(run, workflow)) return 'interrupted' as const
+    const review = await needsReminderReview(run, workflow, cursor)
+    if (review) return review
   }
 
   const ctx = await resolveConditionContext(run.conversationId, {
@@ -1161,12 +1184,45 @@ export async function resumeWorkflowRun(
     .from(workflowRuns)
     .where(and(...claimFilters))
   if (!waiting) return null
-  const prepared = await prepareResume(waiting, opts)
   const previous = readCursor(waiting)
+  if (previous.reminderReview === 'held' || previous.reminderReview === 'verify_trigger')
+    return null
+  const prepared = await prepareResume(waiting, opts)
+  if (prepared === 'held' || prepared === 'verify_trigger') {
+    // Consume this timer once. A sweep must not rearm it until a reviewer
+    // has checked the original wait and transcript.
+    return db.transaction(async (tx) => {
+      const [held] = await tx
+        .update(workflowRuns)
+        .set({ cursor: { ...waiting.cursor, reminderReview: prepared } })
+        .where(and(...claimFilters, eq(workflowRuns.cursor, waiting.cursor)))
+        .returning()
+      if (!held) return null
+      await logRunEvent(
+        held.id,
+        held.workflowId,
+        held.subjectPrincipalId,
+        'reminder_review_required',
+        tx
+      )
+      return held
+    })
+  }
   const watchFor =
     typeof prepared === 'string' || previous.teamVersion
       ? 0
       : teamWatchSeconds(readGraph(waiting.graph ?? prepared.workflow.graph), previous)
+
+  const resumeCursor = { ...waiting.cursor }
+  // Only a confirmed handoff or expiry ends the assistant's original turn.
+  // An automated close must neither drop the count nor reset it to today's.
+  if (kind === 'assistant' && opts?.claimEvent) delete resumeCursor.silenceReplies
+  if (
+    resumeCursor.silenceReplies === undefined &&
+    (kind === 'timer' || opts?.claimEvent || previous.ratingOnFile)
+  ) {
+    resumeCursor.reminderReview = 'unnecessary'
+  }
 
   // Keep the transaction short. No variable lookups, network calls or
   // message delivery under a row lock.
@@ -1180,7 +1236,7 @@ export async function resumeWorkflowRun(
           ? { state: prepared, endedAt: new Date() }
           : { state: 'running' as const }),
         cursor: {
-          ...waiting.cursor,
+          ...resumeCursor,
           ...(watchFor && typeof prepared !== 'string'
             ? {
                 teamVersion: await watchTeam(

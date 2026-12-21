@@ -852,6 +852,63 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
     return { conversationId, wf, run: waiting! }
   }
 
+  it('does not turn an ordinary timer into a reminder after a trigger edit', async () => {
+    const { wf, run } = await parkBeforeClose()
+    await updateWorkflow(wf.id, { triggerType: 'conversation.customer_unresponsive' })
+    expect((await resumeWorkflowRun(run.id))?.state).toBe('done')
+    expect(applyAction).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a verified ordinary timer from an older worker after a rename', async () => {
+    const { wf, run } = await parkBeforeClose()
+    await testDb
+      .update(workflowRuns)
+      .set({
+        cursor: sql`cursor - 'reminderReview'`,
+      })
+      .where(eq(workflowRuns.id, run.id))
+    await updateWorkflow(wf.id, { name: 'New name' })
+    expect((await resumeWorkflowRun(run.id))?.state).toBe('done')
+    expect(applyAction).toHaveBeenCalledTimes(1)
+  })
+
+  it('holds a legacy reminder once even if the live trigger changed and the timer retries', async () => {
+    const { wf, run } = await parkBeforeClose()
+    await testDb
+      .update(workflowRuns)
+      .set({
+        cursor: sql`cursor - 'reminderReview'`,
+      })
+      .where(eq(workflowRuns.id, run.id))
+    await updateWorkflow(wf.id, { triggerType: 'conversation.teammate_unresponsive' })
+    await updateWorkflow(wf.id, { triggerType: 'conversation.created' })
+    expect((await resumeWorkflowRun(run.id))?.cursor.reminderReview).toBe('verify_trigger')
+    expect(await resumeWorkflowRun(run.id)).toBeNull()
+    const events = await testDb
+      .select()
+      .from(workflowRunEvents)
+      .where(eq(workflowRunEvents.runId, run.id))
+    expect(events.filter((e) => e.kind === 'reminder_review_required')).toHaveLength(1)
+    expect(applyAction).not.toHaveBeenCalled()
+  })
+
+  it.each(['block_engaged', 'swept_assistant_expired'])(
+    'recognises a new turn before a legacy reminder timer after %s',
+    async (kind) => {
+      const { wf, run } = await parkBeforeClose()
+      await updateWorkflow(wf.id, { triggerType: 'conversation.teammate_unresponsive' })
+      await testDb
+        .update(workflowRuns)
+        .set({
+          cursor: sql`(cursor - 'reminderReview') || '{"waitSeq":2}'::jsonb`,
+        })
+        .where(eq(workflowRuns.id, run.id))
+      await testDb.insert(workflowRunEvents).values({ runId: run.id, workflowId: wf.id, kind })
+      expect((await resumeWorkflowRun(run.id))?.state).toBe('done')
+      expect(applyAction).toHaveBeenCalledTimes(1)
+    }
+  )
+
   it('leaves the wait untouched on a failed lookup so a retry can still claim it', async () => {
     const { run } = await parkBeforeClose()
     vi.mocked(resolveConditionContext).mockRejectedValueOnce(new Error('transient blip'))
@@ -2215,6 +2272,83 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
         .where(eq(workflowRunEvents.runId, run!.id))
       expect(events.map((e) => e.kind).sort()).toEqual(['started', 'waiting'])
     })
+
+    it.each([
+      'declined',
+      'unconfirmed',
+      'handoff',
+      'current close',
+      'current resolved',
+      'current expiry',
+      'current handoff',
+    ] as const)(
+      'carries only a confirmed new turn past a reminder assistant (%s)',
+      async (outcome) => {
+        const conversationId = await seedConversation()
+        const since = new Date(Date.now() - 3600000)
+        await testDb
+          .update(conversations)
+          .set({ lastMessageAt: since, waitingSince: null })
+          .where(eq(conversations.id, conversationId))
+        const graph = assistantGraph()
+        graph.nodes.push({ id: 'delay', type: 'wait', seconds: 60 })
+        const resolved = outcome === 'current resolved'
+        if (resolved) graph.edges[1] = { from: 'la', to: 'delay' }
+        else graph.edges[2] = { from: 'la', to: 'delay', branch: 'escalated' }
+        graph.edges.push({ from: 'delay', to: resolved ? 'a_default' : 'a_escalated' })
+        const wf = await createWorkflow({
+          name: 'Check for a handoff',
+          class: 'customer_facing',
+          triggerType: 'conversation.customer_unresponsive',
+          triggerSettings: { inactivityMinutes: 15 },
+          graph,
+        })
+        await setWorkflowStatus(wf.id, 'live')
+        applyAction.mockResolvedValueOnce({
+          label: 'assistant',
+          assistantDeclined: outcome === 'declined',
+        })
+        const start = await runWorkflow(wf, ctx(), {
+          conversationId,
+          silenceSinceAt: since.toISOString(),
+        })
+        expect(start?.state).toBe('waiting')
+        if (outcome === 'declined') {
+          expect(start?.cursor).toMatchObject({ waitKind: 'timer', silenceReplies: 0 })
+          expect(start?.cursor).not.toHaveProperty('reminderReview')
+          return
+        }
+        expect(start?.cursor.waitKind).toBe('assistant')
+        if (!outcome.startsWith('current')) {
+          // A legacy assistant wait has no count. A close can take the same
+          // path as a real handoff, but it cannot prove customer engagement.
+          await testDb
+            .update(workflowRuns)
+            .set({ cursor: sql`cursor - 'reminderReview' - 'silenceReplies'` })
+            .where(eq(workflowRuns.id, start!.id))
+        }
+        const next = await resumeWorkflowRun(start!.id, {
+          assistantOutcome: resolved ? 'resolved' : 'escalated',
+          claimEvent: outcome.endsWith('handoff')
+            ? 'block_engaged'
+            : outcome === 'current expiry'
+              ? 'swept_assistant_expired'
+              : undefined,
+        })
+        expect(next?.cursor).toMatchObject({ waitKind: 'timer', waitSeq: 2 })
+        if (outcome === 'current close' || resolved)
+          expect.soft(next?.cursor.silenceReplies).toBe(0)
+        else expect(next?.cursor).not.toHaveProperty('silenceReplies')
+        const result = await resumeWorkflowRun(start!.id)
+        if (outcome !== 'unconfirmed') {
+          expect(result?.state).toBe('done')
+          expect(applyAction).toHaveBeenCalledTimes(2)
+        } else {
+          expect(result?.cursor.reminderReview).toBe('held')
+          expect(applyAction).toHaveBeenCalledTimes(1)
+        }
+      }
+    )
 
     it('resumes the escalated edge immediately when Quinn declines to run', async () => {
       applyAction

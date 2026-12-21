@@ -83,9 +83,12 @@ export interface WaitCursor {
   onActionFailure?: 'continue'
   /** Original message comparisons. Old waits have no saved answers. */
   messageFacts?: boolean[]
-  /** Only inactivity starts and subsequent timers carry this. A deliberate
-   * input or assistant hand-off starts a new turn. */
+  /** Carry the inactivity count across timers and assistant waits. A
+   * confirmed handoff or expiry starts a new turn. */
   silenceReplies?: number
+  /** Current timers unrelated to inactivity are explicit. A timer started
+   * on an older worker can need a transcript check before it can resume. */
+  reminderReview?: 'unnecessary' | 'held' | 'verify_trigger'
   initialTeamAssignment?: boolean
   /** Assignment revision before a possible handoff. Absent on older runs. */
   teamVersion?: string

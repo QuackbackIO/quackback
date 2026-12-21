@@ -192,7 +192,14 @@ export async function sweepOrphanedWaitingRuns(now: Date): Promise<number> {
   const candidates = await db
     .select()
     .from(workflowRuns)
-    .where(and(eq(workflowRuns.state, 'waiting'), due, isTimerWait))
+    .where(
+      and(
+        eq(workflowRuns.state, 'waiting'),
+        due,
+        isTimerWait,
+        sql`coalesce(${workflowRuns.cursor}->>'reminderReview','') NOT IN ('held','verify_trigger')`
+      )
+    )
     .orderBy(asc(workflowRuns.startedAt))
     .limit(SWEEP_BATCH_SIZE)
 
@@ -216,6 +223,7 @@ export async function sweepOrphanedWaitingRuns(now: Date): Promise<number> {
       waitStartedAt: now.toISOString(),
       // This is the same wait. A public reply may already be queued for dispatch.
       ...(cursor.silenceReplies !== undefined ? { silenceReplies: cursor.silenceReplies } : {}),
+      ...(cursor.reminderReview ? { reminderReview: cursor.reminderReview } : {}),
       ...pinnedRunValues(cursor),
     }
     // Lock this exact park before making a replacement job visible. A
