@@ -14,10 +14,11 @@ import type { Actor } from '@/lib/server/policy/types'
  */
 import { parsePartialJSON, maxIterations, type StreamChunk } from '@tanstack/ai'
 import { z } from 'zod'
-import { unified } from 'unified'
-import remarkGfm from 'remark-gfm'
-import remarkParse from 'remark-parse'
-import type { Root, RootContent } from 'mdast'
+import {
+  hasAnswerText,
+  mapSourceMarkers,
+  normalizeSourceLinks,
+} from '@/lib/shared/assistant/answer-markdown'
 import { config } from '@/lib/server/config'
 import { db, conversations, principal, eq } from '@/lib/server/db'
 import type { Executor } from '@/lib/server/domains/principals/principal.factory'
@@ -416,7 +417,7 @@ export function validateAssistantCompletion(final: unknown): asserts final is As
   const parsedResult = assistantOutputSchema.safeParse(final)
   if (!parsedResult.success) throw new AssistantCompletionError('non_conformant_output')
 
-  if (parsedResult.data.text.trim().length === 0) {
+  if (!hasAnswerText(normalizeSourceLinks(parsedResult.data.text))) {
     throw new AssistantCompletionError('empty_terminal_reply')
   }
 }
@@ -583,47 +584,10 @@ export function relinkCitations(
     const target = finalIndexById.get(c.id)
     if (target != null) remap.set(i + 1, target)
   })
-  const relink = (prose: string) =>
-    prose.replace(/\[(\d+)\]/g, (_m, n) => {
-      const mapped = remap.get(Number(n))
-      return mapped != null ? `[${mapped}]` : ''
-    })
-  // `rows[0]` in code is an array index, not a citation, so code is copied as
-  // written and only the prose between code ranges is relinked.
-  let out = ''
-  let cursor = 0
-  for (const [start, end] of markdownCodeRanges(text)) {
-    out += relink(text.slice(cursor, start)) + text.slice(start, end)
-    cursor = end
-  }
-  return (out + relink(text.slice(cursor))).trimEnd()
-}
-
-type MarkdownNode = Root | RootContent
-
-const markdownParser = unified().use(remarkParse).use(remarkGfm)
-
-/**
- * Source offsets of everything Markdown reads as code (fenced or indented
- * blocks, inline spans), in order. Parsed with the grammar the renderer uses,
- * so a stray run of backticks or tildes in prose is not mistaken for a fence.
- */
-function markdownCodeRanges(text: string): Array<[number, number]> {
-  // No marker to relink: skip the parse. Code can sit anywhere a marker can
-  // (inside a quote or a list item too), so nothing cheaper is a safe test.
-  if (!/\[\d+\]/.test(text)) return []
-  const ranges: Array<[number, number]> = []
-  const walk = (node: MarkdownNode) => {
-    const start = node.position?.start.offset
-    const end = node.position?.end.offset
-    if ((node.type === 'code' || node.type === 'inlineCode') && start != null && end != null) {
-      ranges.push([start, end])
-    } else if ('children' in node) {
-      for (const child of node.children) walk(child)
-    }
-  }
-  walk(markdownParser.parse(text))
-  return ranges
+  return mapSourceMarkers(normalizeSourceLinks(text), (n) => {
+    const mapped = remap.get(n)
+    return mapped != null ? `[${mapped}]` : ''
+  }).trimEnd()
 }
 
 /**
@@ -1337,6 +1301,7 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
       configRevision: runtimeConfig.revision,
     })
 
+    let sendText = input.onTextDelta
     const outcome = await runSynthesis<never, AssistantToolContext>({
       model,
       systemPrompts,
@@ -1363,7 +1328,7 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
       // converted into a canned Quackback AI message.
       onFailure: 'throw',
       signal: input.signal,
-      onTextDelta: input.onTextDelta,
+      onTextDelta: input.onTextDelta && ((delta) => sendText?.(delta)),
       onActivity: input.onActivity,
       wireSink: input.wireSink,
       usageLogParams: {
@@ -1409,7 +1374,7 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
         // (analytics/copilot-usage.ts), never duplicated into this
         // privacy-minimal trace.
         const citedSources = assembleCitations(
-          parseAttemptCitations(attempt.final),
+          toolContext.ledger.articleReferences.resolve(parseAttemptCitations(attempt.final)),
           toolContext.ledger.sources
         ).map((c) => ({ type: c.type, id: c.id }))
         return {
@@ -1457,6 +1422,9 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
         toolContext.ledger.proposedActions.push(...filed)
       },
       onRetry: (_attempt, error) => {
+        // Slack cannot replace an already streamed opening. Send the next
+        // attempt once, when the final text is available to the handler.
+        if (surface === 'slack') sendText = undefined
         if (
           error instanceof AssistantCompletionError &&
           !systemPrompts.includes(ASSISTANT_STRUCTURAL_REPAIR_PROMPT)
@@ -1474,7 +1442,7 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
       throw new AssistantCompletionError('non_conformant_output')
     }
     const parsed = parsedResult.data
-    if (surface === 'slack' && parsed.text.trim().length === 0) {
+    if (surface === 'slack' && !hasAnswerText(normalizeSourceLinks(parsed.text))) {
       return {
         status: 'suppressed',
         reason: 'not_addressed',
@@ -1484,9 +1452,10 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
     // Honest inability never dresses itself in sources: dropping the cited ids
     // up front also makes relinkCitations strip their inline markers, so an
     // "I can't help" reply renders without source chips.
+    const modelCitations = toolContext.ledger.articleReferences.resolve(parsed.citations)
     const citations = toolContext.ledger.inabilityReport
       ? []
-      : assembleCitations(parsed.citations, toolContext.ledger.sources)
+      : assembleCitations(modelCitations, toolContext.ledger.sources)
     // Operational decisions come exclusively from tool calls. This compatibility
     // projection lets existing consumers render the handoff state; the model's
     // final object contains no action field.
@@ -1510,7 +1479,7 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
         : {}),
     }
     const delivered = {
-      text: relinkCitations(parsed.text, parsed.citations, citations),
+      text: relinkCitations(parsed.text, modelCitations, citations),
       // Quackback AI's self-classification (copilot surface only); every other surface
       // omits it, and so does a model that didn't bother — both land on the
       // customer-safe default, so this never demotes a widget reply.
