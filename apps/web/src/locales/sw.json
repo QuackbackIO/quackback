@@ -4904,6 +4904,8 @@
   "admin.automation.runs.event.completed": "Imekamilika",
   "admin.automation.runs.event.cycleStopped": "Ilisimama kabla ya kurudia hatua",
   "admin.automation.runs.event.interrupted": "Imekatizwa",
+  "admin.automation.runs.event.ratingSuperseded": "Ufuatiliaji ulisimamishwa · Ukadiriaji au mazungumzo yalibadilika",
+  "admin.automation.runs.event.ratingJobUnavailable": "Ukadiriaji ulihifadhiwa · Kazi ya ufuatiliaji haipatikani",
   "admin.automation.runs.event.sweptStale": "Imesafishwa (imepitwa na wakati)",
   "admin.automation.runs.event.sweptRescheduled": "Imesafishwa (imepangwa upya)",
   "admin.automation.runs.event.sweptExpired": "Imeisha muda (mteja hakujibu kamwe)",

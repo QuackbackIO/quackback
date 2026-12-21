@@ -4904,6 +4904,8 @@
   "admin.automation.runs.event.completed": "Užbaigta",
   "admin.automation.runs.event.cycleStopped": "Sustabdyta prieš kartojant veiksmą",
   "admin.automation.runs.event.interrupted": "Nutraukta",
+  "admin.automation.runs.event.ratingSuperseded": "Tolesni veiksmai sustabdyti · Įvertinimas arba pokalbis pasikeitė",
+  "admin.automation.runs.event.ratingJobUnavailable": "Įvertinimas išsaugotas · Tolesnių veiksmų užduotis nepasiekiama",
   "admin.automation.runs.event.sweptStale": "Išvalyta (pasenusi)",
   "admin.automation.runs.event.sweptRescheduled": "Išvalyta (perplanuota)",
   "admin.automation.runs.event.sweptExpired": "Baigėsi laikas (klientas neatsakė)",

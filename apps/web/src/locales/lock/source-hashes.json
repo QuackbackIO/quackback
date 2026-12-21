@@ -5027,6 +5027,8 @@
   "admin.automation.runs.event.completed": "22a970d2",
   "admin.automation.runs.event.cycleStopped": "2897fc31",
   "admin.automation.runs.event.interrupted": "132d124d",
+  "admin.automation.runs.event.ratingSuperseded": "1c91dc81",
+  "admin.automation.runs.event.ratingJobUnavailable": "8406249e",
   "admin.automation.runs.event.sweptStale": "a13b485a",
   "admin.automation.runs.event.sweptRescheduled": "78b969d0",
   "admin.automation.runs.event.sweptExpired": "620d7b50",

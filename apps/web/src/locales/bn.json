@@ -4901,6 +4901,8 @@
   "admin.automation.runs.event.completed": "সম্পন্ন",
   "admin.automation.runs.event.cycleStopped": "একটি ধাপ পুনরাবৃত্তির আগে থেমেছে",
   "admin.automation.runs.event.interrupted": "বাধাপ্রাপ্ত",
+  "admin.automation.runs.event.ratingSuperseded": "ফলো-আপ থামানো হয়েছে · রেটিং বা কথোপকথন বদলেছে",
+  "admin.automation.runs.event.ratingJobUnavailable": "রেটিং সংরক্ষিত হয়েছে · ফলো-আপের কাজটি পাওয়া যায়নি",
   "admin.automation.runs.event.sweptStale": "পরিষ্কার করা হয়েছে (পুরোনো)",
   "admin.automation.runs.event.sweptRescheduled": "পরিষ্কার করা হয়েছে (পুনর্নির্ধারিত)",
   "admin.automation.runs.event.sweptExpired": "মেয়াদ শেষ (গ্রাহক কখনও উত্তর দেননি)",

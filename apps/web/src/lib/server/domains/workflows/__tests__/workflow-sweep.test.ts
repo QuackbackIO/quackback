@@ -21,6 +21,7 @@ import {
   user,
   principal,
   eq,
+  sql,
 } from '@/lib/server/db'
 import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 
@@ -928,6 +929,57 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
         .returning()
       return run
     }
+
+    it('keeps only the exact job for an accepted rating, even with auto-close off', async () => {
+      const chat = await seedConversation()
+      const run = await seedExpiredRun(chat, {
+        blockKind: 'csat',
+        watchesRating: true,
+        ratingOnFile: 2,
+        expiresAt: null,
+        waitSeq: 2,
+      })
+      // A job for the previous question cannot answer this one.
+      await testDb.execute(sql`INSERT INTO job_queue (job_id, queue, dedupe_key, payload, run_at, max_attempts)
+        VALUES (gen_random_uuid()::text, 'workflow-rating', ${workflowWaitJobId(run.id, 1)},
+        jsonb_build_object('runId', ${run.id}::text,'waitSeq',1), now(),3)`)
+      expect(await sweepExpiredInputWaits(new Date())).toBe(1)
+      const events = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, run.id))
+      expect(events.map((e) => e.kind)).toEqual(['rating_job_unavailable'])
+      expect(setConversationStatus).not.toHaveBeenCalled()
+    })
+
+    it('can still expire an unanswered wait behind a full batch of queued answers', async () => {
+      const workflow = await seedWorkflow()
+      const rows = await testDb
+        .insert(workflowRuns)
+        .values(
+          Array.from({ length: 201 }, () => ({
+            workflowId: workflow.id,
+            state: 'waiting' as const,
+            cursor: expiredInputCursor({ blockKind: 'csat', watchesRating: true, ratingOnFile: 2 }),
+            startedAt: new Date(Date.now() - 360000),
+          }))
+        )
+        .returning({ id: workflowRuns.id })
+      const values = rows.map(
+        ({ id }) =>
+          sql`(gen_random_uuid()::text,'workflow-rating',${workflowWaitJobId(id, 1)},jsonb_build_object('runId',${id}::text,'waitSeq',1),now(),3)`
+      )
+      await testDb.execute(
+        sql`INSERT INTO job_queue (job_id,queue,dedupe_key,payload,run_at,max_attempts) VALUES ${sql.join(values, sql`, `)}`
+      )
+      const chat = await seedConversation()
+      const run = await seedExpiredRun(chat)
+      expect(await sweepExpiredInputWaits(new Date())).toBe(1)
+      expect(await sweepExpiredInputWaits(new Date())).toBe(0)
+      const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+      expect(after.state).toBe('interrupted')
+      expect(setConversationStatus).toHaveBeenCalledTimes(1)
+    })
 
     it('does not close a new question if an answer arrived during expiry checks', async () => {
       const conversationId = await seedConversation()

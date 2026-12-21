@@ -4987,6 +4987,8 @@
   "admin.automation.runs.event.completed": "Zakończono",
   "admin.automation.runs.event.cycleStopped": "Zatrzymano przed powtórzeniem kroku",
   "admin.automation.runs.event.interrupted": "Przerwane",
+  "admin.automation.runs.event.ratingSuperseded": "Dalsze działania zatrzymane · Ocena lub rozmowa uległa zmianie",
+  "admin.automation.runs.event.ratingJobUnavailable": "Ocena zapisana · Zadanie dalszych działań niedostępne",
   "admin.automation.runs.event.sweptStale": "Wyczyszczone (nieaktualne)",
   "admin.automation.runs.event.sweptRescheduled": "Wyczyszczone (przełożone)",
   "admin.automation.runs.event.sweptExpired": "Wygasło (klient nie odpowiedział)",

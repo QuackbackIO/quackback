@@ -4987,6 +4987,8 @@
   "admin.automation.runs.event.completed": "Завершено",
   "admin.automation.runs.event.cycleStopped": "Зупинено перед повторенням кроку",
   "admin.automation.runs.event.interrupted": "Перервано",
+  "admin.automation.runs.event.ratingSuperseded": "Подальшу дію зупинено · Оцінка або розмова змінилася",
+  "admin.automation.runs.event.ratingJobUnavailable": "Оцінку збережено · Завдання подальшої дії недоступне",
   "admin.automation.runs.event.sweptStale": "Очищено (застаріло)",
   "admin.automation.runs.event.sweptRescheduled": "Очищено (перенесено)",
   "admin.automation.runs.event.sweptExpired": "Минув термін (клієнт так і не відповів)",

@@ -4901,6 +4901,8 @@
   "admin.automation.runs.event.completed": "انجام شد",
   "admin.automation.runs.event.cycleStopped": "پیش از تکرار یک گام متوقف شد",
   "admin.automation.runs.event.interrupted": "متوقف شد",
+  "admin.automation.runs.event.ratingSuperseded": "پیگیری متوقف شد · امتیاز یا گفت‌وگو تغییر کرد",
+  "admin.automation.runs.event.ratingJobUnavailable": "امتیاز ذخیره شد · کار پیگیری در دسترس نیست",
   "admin.automation.runs.event.sweptStale": "پاک‌سازی شد (کهنه)",
   "admin.automation.runs.event.sweptRescheduled": "پاک‌سازی شد (زمان‌بندی دوباره)",
   "admin.automation.runs.event.sweptExpired": "منقضی شد (مشتری هرگز پاسخ نداد)",

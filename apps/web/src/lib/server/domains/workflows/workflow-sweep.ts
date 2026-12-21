@@ -12,6 +12,7 @@ import {
   db,
   and,
   eq,
+  gt,
   lt,
   asc,
   sql,
@@ -34,6 +35,7 @@ import { realEmail } from '@/lib/shared/anonymous-email'
 import { mapWithConcurrency } from '@/lib/server/utils'
 import { logger } from '@/lib/server/logger'
 import { kvGetOrCreate } from '@/lib/server/kv/pg-kv'
+import { activeRatingResumes } from './workflow-rating-queue'
 import { recoverJobRun } from './workflow-recovery'
 import { checkpoint, noReminderHold, settleRunning } from './workflow-checkpoint'
 import { sweepSilences, type SilenceCounts } from './workflow-silence-sweep'
@@ -341,16 +343,48 @@ async function closeIfAbandoned(
   await setConversationStatus(conversationId, 'closed', sweepActor(), undefined, 'auto_closed')
 }
 
+/** Expiry applies to unanswered questions. Accepted scores already have
+ * their own resume job. Also collect broken receipts when auto-close is off.
+ * Page past live jobs so a paused queue cannot hide another expired wait. */
+async function expiredInputCandidates(now: Date) {
+  const candidates: WorkflowRun[] = []
+  let after: WorkflowRun['id'] | undefined
+  while (candidates.length < SWEEP_BATCH_SIZE) {
+    const page: WorkflowRun[] = await db
+      .select()
+      .from(workflowRuns)
+      .where(
+        and(
+          eq(workflowRuns.state, 'waiting'),
+          sql`${workflowRuns.cursor}->>'waitKind' = 'input'`,
+          sql`(${workflowRuns.cursor}->>'ratingOnFile' IS NOT NULL OR
+          (${workflowRuns.cursor}->>'expiresAt')::timestamptz <= ${now.toISOString()}::timestamptz)`,
+          after ? gt(workflowRuns.id, after) : undefined
+        )
+      )
+      .orderBy(asc(workflowRuns.id))
+      .limit(SWEEP_BATCH_SIZE)
+    const active = await activeRatingResumes(page)
+    for (const run of page) {
+      if (!active.has(run.id)) candidates.push(run)
+      if (candidates.length === SWEEP_BATCH_SIZE) break
+    }
+    if (page.length < SWEEP_BATCH_SIZE) break
+    after = page[page.length - 1]!.id
+  }
+  return candidates
+}
+
 /**
  * Abandoned-journey auto-close (support platform, abandoned-journey
  * auto-close spec): sweep every 'waiting' run parked at an interactive
  * block's input wait (workflow-wait-queue.ts's InputWaitCursor) whose stamped
- * `expiresAt` has passed. `expiresAt` is null unless the workspace enabled
- * the setting at park time (see workflow.engine.ts's applyPlanAndSettle), so
- * this pass naturally examines nothing when the feature is off — no separate
- * enabled-check needed here.
+ * `expiresAt` has passed. An accepted rating is never abandonment. Check
+ * its exact job even when auto-close is off, leaving pending and running
+ * jobs alone. A missing or terminal job interrupts with a reason and never
+ * closes the chat.
  *
- * Two steps per expired run, in this order:
+ * Two steps per unanswered expired run, in this order:
  *
  *  1. Guarded settle to 'interrupted' (guarded on state='waiting', mirroring
  *     sweepStaleRunningRuns's guard on 'running' — the analogous race: a
@@ -377,18 +411,7 @@ async function closeIfAbandoned(
  * by the current value, not whatever was configured when each one parked.
  */
 export async function sweepExpiredInputWaits(now: Date): Promise<number> {
-  const isExpiredInputWait = and(
-    eq(workflowRuns.state, 'waiting'),
-    sql`coalesce(${workflowRuns.cursor}->>'waitKind', 'timer') = 'input'`,
-    sql`(${workflowRuns.cursor}->>'expiresAt') IS NOT NULL`,
-    sql`(${workflowRuns.cursor}->>'expiresAt')::timestamptz <= ${now.toISOString()}::timestamptz`
-  )
-  const candidates = await db
-    .select()
-    .from(workflowRuns)
-    .where(isExpiredInputWait)
-    .orderBy(asc(workflowRuns.startedAt))
-    .limit(SWEEP_BATCH_SIZE)
+  const candidates = await expiredInputCandidates(now)
   if (candidates.length === 0) return 0
 
   const { keepIfEmailCaptured } = await getWorkflowAbandonedAutoCloseSettings()
@@ -407,14 +430,17 @@ export async function sweepExpiredInputWaits(now: Date): Promise<number> {
           )
         )
         .returning()
-      if (row)
-        await logRunEvent(row.id, row.workflowId, row.subjectPrincipalId, 'swept_expired', tx)
+      if (row) {
+        const reason =
+          readCursor(row).ratingOnFile != null ? 'rating_job_unavailable' : 'swept_expired'
+        await logRunEvent(row.id, row.workflowId, row.subjectPrincipalId, reason, tx)
+      }
       return row
     })
     if (!settled) continue
     swept++
 
-    if (run.conversationId) {
+    if (run.conversationId && readCursor(run).ratingOnFile == null) {
       await closeIfAbandoned(run.conversationId, keepIfEmailCaptured)
     }
   }

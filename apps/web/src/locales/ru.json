@@ -4987,6 +4987,8 @@
   "admin.automation.runs.event.completed": "Завершено",
   "admin.automation.runs.event.cycleStopped": "Остановлено перед повтором шага",
   "admin.automation.runs.event.interrupted": "Прервано",
+  "admin.automation.runs.event.ratingSuperseded": "Последующее действие остановлено · Оценка или переписка изменилась",
+  "admin.automation.runs.event.ratingJobUnavailable": "Оценка сохранена · Задание последующего действия недоступно",
   "admin.automation.runs.event.sweptStale": "Очищен (устарел)",
   "admin.automation.runs.event.sweptRescheduled": "Очищен (перенесён)",
   "admin.automation.runs.event.sweptExpired": "Истёк (клиент так и не ответил)",

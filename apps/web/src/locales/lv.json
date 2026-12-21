@@ -4904,6 +4904,8 @@
   "admin.automation.runs.event.completed": "Pabeigts",
   "admin.automation.runs.event.cycleStopped": "Apturēts pirms soļa atkārtošanas",
   "admin.automation.runs.event.interrupted": "Pārtraukts",
+  "admin.automation.runs.event.ratingSuperseded": "Turpmākā darbība apturēta · Vērtējums vai saruna mainījās",
+  "admin.automation.runs.event.ratingJobUnavailable": "Vērtējums saglabāts · Turpmākās darbības uzdevums nav pieejams",
   "admin.automation.runs.event.sweptStale": "Notīrīts (novecojis)",
   "admin.automation.runs.event.sweptRescheduled": "Notīrīts (pārplānots)",
   "admin.automation.runs.event.sweptExpired": "Beidzies (klients neatbildēja)",

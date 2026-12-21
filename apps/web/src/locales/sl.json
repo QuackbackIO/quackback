@@ -4904,6 +4904,8 @@
   "admin.automation.runs.event.completed": "Dokončano",
   "admin.automation.runs.event.cycleStopped": "Ustavljeno pred ponovitvijo koraka",
   "admin.automation.runs.event.interrupted": "Prekinjeno",
+  "admin.automation.runs.event.ratingSuperseded": "Nadaljnje dejanje ustavljeno · Ocena ali pogovor se je spremenil",
+  "admin.automation.runs.event.ratingJobUnavailable": "Ocena shranjena · Opravilo za nadaljnje dejanje ni na voljo",
   "admin.automation.runs.event.sweptStale": "Počiščeno (zastarelo)",
   "admin.automation.runs.event.sweptRescheduled": "Počiščeno (ponovno načrtovano)",
   "admin.automation.runs.event.sweptExpired": "Poteklo (stranka ni odgovorila)",

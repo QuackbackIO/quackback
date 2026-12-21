@@ -4901,6 +4901,8 @@
   "admin.automation.runs.event.completed": "Selesai",
   "admin.automation.runs.event.cycleStopped": "Berhenti sebelum mengulangi langkah",
   "admin.automation.runs.event.interrupted": "Terganggu",
+  "admin.automation.runs.event.ratingSuperseded": "Tindakan susulan dihentikan · Penilaian atau perbualan berubah",
+  "admin.automation.runs.event.ratingJobUnavailable": "Penilaian disimpan · Tugas tindakan susulan tidak tersedia",
   "admin.automation.runs.event.sweptStale": "Dibersihkan (lapuk)",
   "admin.automation.runs.event.sweptRescheduled": "Dibersihkan (dijadualkan semula)",
   "admin.automation.runs.event.sweptExpired": "Tamat tempoh (pelanggan tidak menjawab)",

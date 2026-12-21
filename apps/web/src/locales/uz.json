@@ -4904,6 +4904,8 @@
   "admin.automation.runs.event.completed": "Yakunlandi",
   "admin.automation.runs.event.cycleStopped": "Qadamni takrorlashdan oldin to‘xtadi",
   "admin.automation.runs.event.interrupted": "Toʻxtatildi",
+  "admin.automation.runs.event.ratingSuperseded": "Keyingi amal toʻxtatildi · Baho yoki suhbat oʻzgardi",
+  "admin.automation.runs.event.ratingJobUnavailable": "Baho saqlandi · Keyingi amal vazifasi mavjud emas",
   "admin.automation.runs.event.sweptStale": "Tozalandi (eskirgan)",
   "admin.automation.runs.event.sweptRescheduled": "Tozalandi (qayta rejalashtirildi)",
   "admin.automation.runs.event.sweptExpired": "Muddati tugadi (mijoz javob bermadi)",

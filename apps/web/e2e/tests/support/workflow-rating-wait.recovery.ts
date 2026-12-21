@@ -1,8 +1,10 @@
 /** A second workflow can watch a survey already shown in the chat. Only
  * the visitor submits the rating, including when it beats the new wait. */
+import type { APIRequestContext } from '@playwright/test'
 import { fromUuid } from '@quackback/ids'
 import {
   conversationRow,
+  messagesOf,
   doc,
   runEventKinds,
   runsFor,
@@ -14,7 +16,13 @@ import {
 import { pollFor, supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
-import { apiAs, fnOk, seedPerson, startPortalConversation } from '../../support/sla-csat'
+import {
+  apiAs,
+  fnOk,
+  mintCsatToken,
+  seedPerson,
+  startPortalConversation,
+} from '../../support/sla-csat'
 import { runSweep } from '../../support/sweeps'
 import { sink } from '../../support/webhook-sink-client'
 
@@ -80,7 +88,8 @@ async function rateDuringSave(
   run: string,
   marker: string,
   answer: () => Promise<void>,
-  crash: boolean
+  crash: boolean,
+  rating: number
 ) {
   const sql = supportDb()
   const gate = await sql.reserve()
@@ -115,7 +124,7 @@ async function rateDuringSave(
       const [parked] = await saved
       await app.crash()
       expect(parked.state).toBe('waiting')
-      expect(parked.cursor.ratingOnFile).toBe(2)
+      expect(parked.cursor.ratingOnFile).toBe(rating)
       return parked.cursor.waitSeq as number
     })
   } finally {
@@ -124,7 +133,177 @@ async function rateDuringSave(
   }
 }
 
+// Stop only after the event relay has handed the change to the paused
+// workflow queue. Otherwise a crash can leave the relay on its own lease.
+async function waitForChange(
+  chat: string,
+  change: 'open' | 'closed' | 'correction',
+  status: 'pending' | 'succeeded' = 'pending'
+) {
+  const type = change === 'correction' ? 'conversation.csat_changed' : 'conversation.status_changed'
+  await pollFor(
+    `${change} to be ${status}`,
+    async () => {
+      const [row] = await supportDb()`SELECT 1 FROM job_queue
+      WHERE queue='workflow-dispatch' AND status=${status}
+        AND payload#>>'{event,type}'=${type}
+        AND payload#>>'{event,data,conversation,id}'=${chat}
+        AND (${change === 'correction'} OR payload#>>'{event,data,newStatus}'=${change})`
+      return row
+    },
+    { timeoutMs: 20000 }
+  )
+}
+
+const followUpText = 'Sorry the refund is still outstanding.'
+const outageCases = [
+  'expired while queued',
+  'expired on old queue',
+  'reopened',
+  'closed again',
+  'close dispatched before retry',
+  'corrected',
+  'corrected down',
+  'correction during escalation',
+  'correction during reply',
+  'correction during reopen',
+  'next question',
+  'reopen then assistant declines',
+  'exhausted',
+] as const
+type Outage = (typeof outageCases)[number]
+
+// The answer and job were committed before the crash. Move just the
+// abandonment clock for expiry. In stale chat cases let the worker go first.
+async function afterOutage(
+  timing: Outage,
+  request: APIRequestContext,
+  admin: APIRequestContext,
+  chat: string,
+  workflow: string,
+  run: string,
+  correct: (rating: number) => Promise<void>
+) {
+  const sql = supportDb()
+  const id = fromUuid('workflow_run', run)
+  const [saved] =
+    await sql`UPDATE workflow_runs SET cursor=jsonb_set(cursor,'{expiresAt}',to_jsonb(now()+interval '1 minute'))
+      WHERE id=${run} AND state='waiting' RETURNING cursor->>'expiresAt' AS deadline`
+  const first = await conversationRow(chat)
+  expect((first.csat_submitted_at as Date).getTime()).toBeLessThan(Date.parse(saved.deadline))
+  if (timing === 'exhausted') {
+    const jobs =
+      await sql`UPDATE job_queue SET status='failed', attempts=max_attempts, finished_at=now(),
+      locked_by=NULL,lease_token=NULL,locked_until=NULL WHERE queue='workflow-rating' AND payload->>'runId'=${id}`
+    expect(jobs.count).toBe(1)
+  }
+  await app.start(request, { pauseWaits: true, pauseRatings: true, pauseDispatch: true })
+  const reclosed = timing === 'closed again' || timing === 'close dispatched before retry'
+  if (timing === 'reopened' || reclosed) {
+    await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'open' })
+    await waitForChange(chat, 'open')
+    if (reclosed) {
+      await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+      await waitForChange(chat, 'closed')
+    }
+  }
+  if (timing === 'corrected' || timing === 'corrected down') {
+    await correct(timing === 'corrected' ? 5 : 2)
+    await waitForChange(chat, 'correction')
+    expect((await conversationRow(chat)).csat_submitted_at).toEqual(first.csat_submitted_at)
+  }
+  const kinds = await runEventKinds(run)
+  expect(kinds.filter((k) => k === 'block_engaged')).toHaveLength(1)
+  // Sweep twice. An accepted answer must not be treated as an abandoned chat.
+  if (
+    timing === 'expired while queued' ||
+    timing === 'expired on old queue' ||
+    timing === 'exhausted'
+  ) {
+    for (let i = 0; i < 2; i++)
+      await runSweep(request, 'workflow-sweep', {
+        asOf: new Date(Date.parse(saved.deadline) + 60000),
+      })
+  }
+  if (timing !== 'exhausted') {
+    expect.soft(await runsFor(chat, workflow)).toMatchObject([{ id: run, state: 'waiting' }])
+    expect.soft(await runEventKinds(run)).toEqual(kinds)
+  }
+  await app.crash()
+  const concurrent = timing.startsWith('correction during ')
+  if (concurrent) {
+    // A different transaction holds the customer's correction while
+    // the worker still sees 2/5. Commit it just before the first follow-up write.
+    await sql.begin(async (tx) => {
+      await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
+      const [gate] = await tx`UPDATE conversations SET csat_rating=5
+        WHERE id=${String(first.id)} RETURNING pg_backend_pid() AS pid`
+      await app.start(request)
+      await pollFor(
+        'the rating worker to request the conversation lock',
+        async () => {
+          const [blocked] = await sql`SELECT 1 FROM pg_stat_activity
+          WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+          AND query ILIKE '%conversations%'
+          AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=${run} AND state='running'
+            AND cursor#>>'{checkpoint,next}'='1')`
+          return blocked
+        },
+        { timeoutMs: 20000 }
+      )
+    })
+  } else {
+    // Exercise both winners. The same close must have one explanation
+    // whether the interrupt or the queued follow-up sees it first.
+    if (timing === 'close dispatched before retry') {
+      await app.start(request, { pauseWaits: true, pauseRatings: true })
+      await waitForRun(chat, workflow, 'interrupted')
+      await waitForChange(chat, 'closed', 'succeeded')
+      await app.crash()
+    }
+    await app.start(request, { pauseDispatch: timing === 'closed again' })
+  }
+  const finished = timing === 'exhausted' ? 'failed' : 'succeeded'
+  await expect
+    .poll(async () => (await waitJobsOf(run)).map((j) => j.status), { timeout: 20000 })
+    .toEqual([finished])
+  if (timing === 'next question') {
+    await runSweep(request, 'workflow-sweep')
+    const [next] = await runsFor(chat, workflow)
+    expect(next.state).toBe('waiting')
+    expect(next.cursor).toMatchObject({ waitKind: 'input', waitSeq: 2, blockKind: 'buttons' })
+    expect(next.cursor).not.toHaveProperty('ratingOnFile')
+    expect(await runEventKinds(run)).toEqual([...kinds, 'block_sent', 'waiting'])
+    return
+  }
+  const corrected = timing === 'corrected' || timing === 'corrected down' || concurrent
+  if (timing === 'correction during reply')
+    expect.soft((await messagesOf(chat)).filter((m) => m.content === followUpText)).toHaveLength(0)
+  const stale = corrected || reclosed || timing === 'reopened'
+  const skip = stale || timing === 'exhausted'
+  const reason =
+    timing === 'exhausted' ? 'rating_job_unavailable' : stale ? 'rating_superseded' : 'completed'
+  const current = await conversationRow(chat)
+  expect.soft(current.csat_rating).toBe(corrected && timing !== 'corrected down' ? 5 : 2)
+  expect
+    .soft(current.status)
+    .toBe(timing === 'reopened' || timing === 'reopen then assistant declines' ? 'open' : 'closed')
+  expect.soft(current.priority).toBe(skip ? first.priority : 'urgent')
+  if (timing === 'closed again') {
+    await app.crash()
+    await app.start(request)
+    await waitForChange(chat, 'closed', 'succeeded')
+  }
+  if (timing === 'corrected' || timing === 'corrected down')
+    await dispatched(chat, 'conversation.csat_changed')
+  expect.soft(await runEventKinds(run)).toEqual([...kinds, reason])
+  expect(await runsFor(chat, workflow)).toMatchObject([
+    { id: run, state: skip ? 'interrupted' : 'done' },
+  ])
+}
+
 for (const timing of [
+  ...outageCases,
   'before',
   'after',
   'during',
@@ -133,7 +312,7 @@ for (const timing of [
   'older queue',
   'paused waits',
 ] as const) {
-  test(`one escalation for a rating on an existing survey (${timing})`, async ({
+  test(`a rating on an existing survey (${timing})`, async ({
     marker,
     newTeammate,
     playwright,
@@ -144,7 +323,42 @@ for (const timing of [
     const customer = await seedPerson(marker, 'customer')
     const visitor = await apiAs(playwright, customer)
     try {
-      await withWorkflows([survey(marker, false), survey(marker, true)], async ([ask, watch]) => {
+      const watchRule = survey(marker, true)
+      if (
+        timing === 'correction during reply' ||
+        timing === 'correction during reopen' ||
+        timing === 'next question'
+      ) {
+        const next = watchRule.graph.nodes.findIndex((n) => n.id === 'urgent')
+        watchRule.graph.nodes[next] =
+          timing === 'next question'
+            ? {
+                id: 'urgent',
+                type: 'reply_buttons',
+                body: doc('Would you like a callback?'),
+                options: [{ key: 'yes', label: 'Yes' }],
+                allowTyping: true,
+              }
+            : timing === 'correction during reply'
+              ? { id: 'urgent', type: 'message', body: doc(followUpText) }
+              : { id: 'urgent', type: 'action', action: { type: 'reopen' } }
+      }
+      if (timing === 'reopen then assistant declines') {
+        // A disabled assistant immediately takes the escalated edge.
+        // The workflow itself reopened the conversation on the same turn.
+        await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: false, respond: false })
+        watchRule.graph.nodes.push(
+          { id: 'open', type: 'action', action: { type: 'reopen' } },
+          { id: 'assistant', type: 'let_assistant_answer' }
+        )
+        watchRule.graph.edges = [
+          ...watchRule.graph.edges.filter((edge) => edge.from !== 'rate'),
+          { from: 'rate', to: 'open', branch: '2' },
+          { from: 'open', to: 'assistant' },
+          { from: 'assistant', to: 'urgent', branch: 'escalated' },
+        ]
+      }
+      await withWorkflows([survey(marker, false), watchRule], async ([ask, watch]) => {
         const { id: conversationId, uuid } = await startPortalConversation(
           visitor,
           customer,
@@ -155,8 +369,9 @@ for (const timing of [
         const start = (workflowId: string) =>
           fnOk<{ state: string }>(admin, 'runWorkflowManuallyFn', { conversationId, workflowId })
         const comment = 'I still need help with my order.'
+        const initial = timing === 'corrected down' ? 5 : 2
         const answer = async () => {
-          await fnOk(visitor, 'submitCsatFn', { conversationId, rating: 2, comment })
+          await fnOk(visitor, 'submitCsatFn', { conversationId, rating: initial, comment })
           await dispatched(conversationId, 'conversation.csat_submitted')
         }
 
@@ -182,7 +397,7 @@ for (const timing of [
           await sink.waitForDeliveries(marker)
           const run = await waitForRun(conversationId, watch, 'running')
           const restart = timing !== 'during'
-          const waitSeq = await rateDuringSave(run.id, marker, answer, restart)
+          const waitSeq = await rateDuringSave(run.id, marker, answer, restart, initial)
           const result = await pending
           if (restart) {
             expect(await runEventKinds(run.id)).toEqual([
@@ -194,7 +409,7 @@ for (const timing of [
             const jobs = await waitJobsOf(run.id)
             expect(jobs).toMatchObject([{ payload: { waitSeq } }])
             const runId = fromUuid('workflow_run', run.id)
-            if (timing === 'older queue') {
+            if (timing === 'older queue' || timing === 'expired on old queue') {
               // An existing saved job uses the original timer queue.
               await sql`UPDATE job_queue SET queue='workflow-wait'
                 WHERE queue='workflow-rating' AND payload->>'runId'=${runId}`
@@ -202,6 +417,27 @@ for (const timing of [
             await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
               WHERE queue IN ('workflow-wait','workflow-rating') AND status='running'
                 AND payload->>'runId'=${runId}`
+            const outage = outageCases.find((item) => item === timing)
+            if (outage) {
+              await afterOutage(
+                outage,
+                request,
+                admin,
+                conversationId,
+                watch,
+                run.id,
+                async (rating) => {
+                  // Use the same save as the public rating page, with no email sent.
+                  const result = await fnOk(visitor, 'recordCsatViaTokenFn', {
+                    token: mintCsatToken(conversationId, customer.principalId),
+                    rating,
+                  })
+                  expect(result).toMatchObject({ success: true })
+                }
+              )
+              expect(await sink.waitForDeliveries(marker)).toHaveLength(1)
+              return
+            }
             if (timing === 'older worker') {
               // Simulate the older set of queues. Prove the timer worker is
               // polling with a stale timer for the already interrupted run.

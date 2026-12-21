@@ -4904,6 +4904,8 @@
   "admin.automation.runs.event.completed": "Befejeződött",
   "admin.automation.runs.event.cycleStopped": "Leállt egy lépés megismétlése előtt",
   "admin.automation.runs.event.interrupted": "Megszakadt",
+  "admin.automation.runs.event.ratingSuperseded": "Utókövetés leállítva · Az értékelés vagy a beszélgetés megváltozott",
+  "admin.automation.runs.event.ratingJobUnavailable": "Értékelés mentve · Az utókövetési feladat nem érhető el",
   "admin.automation.runs.event.sweptStale": "Takarítva (elavult)",
   "admin.automation.runs.event.sweptRescheduled": "Takarítva (átütemezve)",
   "admin.automation.runs.event.sweptExpired": "Lejárt (az ügyfél nem válaszolt)",

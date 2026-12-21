@@ -4904,6 +4904,8 @@
   "admin.automation.runs.event.completed": "Valmis",
   "admin.automation.runs.event.cycleStopped": "Pysäytetty ennen vaiheen toistamista",
   "admin.automation.runs.event.interrupted": "Keskeytetty",
+  "admin.automation.runs.event.ratingSuperseded": "Jatkotoimi pysäytettiin · Arvio tai keskustelu muuttui",
+  "admin.automation.runs.event.ratingJobUnavailable": "Arvio tallennettiin · Jatkotoimen työ ei ole saatavilla",
   "admin.automation.runs.event.sweptStale": "Siivottu (vanhentunut)",
   "admin.automation.runs.event.sweptRescheduled": "Siivottu (ajastettu uudelleen)",
   "admin.automation.runs.event.sweptExpired": "Vanhentunut (asiakas ei vastannut)",

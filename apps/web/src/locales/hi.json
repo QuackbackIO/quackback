@@ -4901,6 +4901,8 @@
   "admin.automation.runs.event.completed": "पूरा हुआ",
   "admin.automation.runs.event.cycleStopped": "चरण दोहराने से पहले रुक गया",
   "admin.automation.runs.event.interrupted": "रुक गया",
+  "admin.automation.runs.event.ratingSuperseded": "फ़ॉलो-अप बंद किया गया · रेटिंग या बातचीत बदल गई",
+  "admin.automation.runs.event.ratingJobUnavailable": "रेटिंग सहेजी गई · फ़ॉलो-अप जॉब उपलब्ध नहीं",
   "admin.automation.runs.event.sweptStale": "साफ़ किया गया (पुराना)",
   "admin.automation.runs.event.sweptRescheduled": "साफ़ किया गया (फिर से शेड्यूल हुआ)",
   "admin.automation.runs.event.sweptExpired": "समय खत्म (ग्राहक ने कभी जवाब नहीं दिया)",
