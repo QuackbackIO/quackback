@@ -175,6 +175,31 @@ describe('CheckoutBuilder', () => {
     expect(screen.getByRole('button', { name: 'Downgrade to Free' })).toBeInTheDocument()
   })
 
+  it('shows a pending downgrade and prevents a conflicting upgrade or add-on purchase', () => {
+    renderBuilder(
+      { ...proOverview, plan: 'business', planName: 'Business' },
+      { plan: 'enterprise', branding: true },
+      {
+        canChangePlan: true,
+        catalogue: {
+          ...catalogue,
+          scheduledDowngrade: {
+            planId: 'pro',
+            billingPeriod: 'monthly',
+            brandingRemoval: false,
+            effectiveAt: '2030-10-12T12:00:00Z',
+            revision: '29a900c3-1023-416e-b5df-b511c4ed7994',
+          },
+        },
+      }
+    )
+    expect(screen.getByText(/Pro starts on/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Keep Business' })).toBeInTheDocument()
+    expect(checkoutForm()).toBeNull()
+    expect(document.querySelector('input[value="branding"]')).toBeNull()
+    expect(screen.queryByText(/billed pro-rata/)).toBeNull()
+  })
+
   it('explains pro-rata and end-of-period timing when moving between paid plans', () => {
     renderBuilder(proOverview, { plan: 'enterprise' })
     expect(screen.getByText(/Moving up applies now, billed pro-rata/)).toBeInTheDocument()

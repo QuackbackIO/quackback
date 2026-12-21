@@ -26,6 +26,7 @@ import {
   type BillingPeriod,
 } from '@/lib/shared/billing/checkout-path'
 import { INLINE_LINK } from '@/components/admin/settings/inline-link'
+import { ScheduledDowngradeNotice } from './scheduled-downgrade'
 
 /** The downgrade dialog loads when it opens, so the page never ships the plan limits list. */
 const PlanDowngradeDialog = lazy(() =>
@@ -85,19 +86,30 @@ export function CheckoutBuilder(props: {
     : null
   const freeAction = freePlan ? billingPlanAction('free', overview, trialedPlanIds) : null
   const canPurchase = overview.canUpgrade || overview.canManageBilling
+  const pending = catalogue.scheduledDowngrade
   const selectedAction = selectedPlan
-    ? billingPlanAction(selectedPlan.id, overview, trialedPlanIds, currentPeriod)
+    ? billingPlanAction(selectedPlan.id, overview, trialedPlanIds, currentPeriod, Boolean(pending))
     : null
   // Resuming is its own action: branding removal waits until the plan is kept.
   const resuming = selectedAction?.kind === 'resume'
   const branding = catalogue.brandingRemoval ?? null
+  const canAddBranding =
+    canPurchase && !resuming && (!pending || selectedAction?.kind === 'downgrade')
   const brandingInOrder = Boolean(
-    branding && selection.branding && !overview.hideBranding && canPurchase && !resuming
+    branding && selection.branding && !overview.hideBranding && canAddBranding
   )
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
       <div className="space-y-8">
+        {pending ? (
+          <ScheduledDowngradeNotice
+            key={pending.revision}
+            catalogue={catalogue}
+            currentName={overview.planName}
+            canManage={overview.canManageBilling && props.canChangePlan === true}
+          />
+        ) : null}
         <section className="space-y-3">
           <SectionTitle>
             <FormattedMessage
@@ -147,7 +159,13 @@ export function CheckoutBuilder(props: {
                 plan={plan}
                 period={selection.period}
                 selected={plan.id === selection.plan}
-                action={billingPlanAction(plan.id, overview, trialedPlanIds, currentPeriod)}
+                action={billingPlanAction(
+                  plan.id,
+                  overview,
+                  trialedPlanIds,
+                  currentPeriod,
+                  Boolean(pending)
+                )}
                 trialActive={overview.trialActive && overview.plan === plan.id}
                 onSelect={() => props.onChange({ plan: plan.id as PaidPlanId })}
               />
@@ -167,7 +185,7 @@ export function CheckoutBuilder(props: {
               price={branding}
               period={selection.period}
               hideBranding={overview.hideBranding}
-              canPurchase={canPurchase && !resuming}
+              canPurchase={canAddBranding}
               checked={brandingInOrder}
               onCheckedChange={(next) => props.onChange({ branding: next })}
             />
@@ -183,6 +201,7 @@ export function CheckoutBuilder(props: {
         trialDays={trialDays}
         currentPlanRank={catalogue.plans.find((plan) => plan.id === overview.plan)?.rank ?? 0}
         action={selectedAction}
+        changeBlocked={Boolean(pending && selectedAction?.kind === 'unavailable')}
       />
     </div>
   )
@@ -474,6 +493,7 @@ function BrandingAddOnRow(props: {
 }
 
 function OrderSummary(props: {
+  changeBlocked: boolean
   overview: BillingProjectionOverview
   plan: CataloguePlan | null
   period: BillingPeriod
@@ -619,65 +639,67 @@ function OrderSummary(props: {
             trialDays={props.trialDays}
           />
           <p className="text-[12px] leading-snug text-muted-foreground">
-            {!canAct
-              ? intl.formatMessage({
-                  id: 'admin.settings.workspace.checkoutBuilder.ownersOnly',
-                  defaultMessage: 'Only workspace owners can change the plan.',
-                })
-              : brandingOnly
-                ? plan
-                  ? intl.formatMessage({
-                      id: 'admin.settings.workspace.checkoutBuilder.addOnOnly',
-                      defaultMessage:
-                        'You are already on this plan; only the add-on is charged, pro-rata on your current subscription.',
-                    })
-                  : intl.formatMessage({
-                      id: 'admin.settings.workspace.checkoutBuilder.brandingRenews',
-                      defaultMessage:
-                        'Payment is handled by Stripe. Branding removal renews on its own cycle until you cancel it.',
-                    })
-                : resume
-                  ? intl.formatMessage(
-                      {
-                        id: 'admin.settings.workspace.checkoutBuilder.planEnds',
-                        defaultMessage: 'Your plan ends {date}.',
-                      },
-                      {
-                        date:
-                          format(resume.endsAt, {
-                            year: 'numeric',
-                            month: 'short',
-                            day: 'numeric',
-                          }) || resume.endsAt,
-                      }
-                    )
-                  : props.action?.kind === 'current'
+            {props.changeBlocked
+              ? null
+              : !canAct
+                ? intl.formatMessage({
+                    id: 'admin.settings.workspace.checkoutBuilder.ownersOnly',
+                    defaultMessage: 'Only workspace owners can change the plan.',
+                  })
+                : brandingOnly
+                  ? plan
                     ? intl.formatMessage({
-                        id: 'admin.settings.workspace.checkoutBuilder.alreadyOnPlan',
-                        defaultMessage: 'You are already on this plan.',
+                        id: 'admin.settings.workspace.checkoutBuilder.addOnOnly',
+                        defaultMessage:
+                          'You are already on this plan; only the add-on is charged, pro-rata on your current subscription.',
                       })
-                    : overview.trialActive
+                    : intl.formatMessage({
+                        id: 'admin.settings.workspace.checkoutBuilder.brandingRenews',
+                        defaultMessage:
+                          'Payment is handled by Stripe. Branding removal renews on its own cycle until you cancel it.',
+                      })
+                  : resume
+                    ? intl.formatMessage(
+                        {
+                          id: 'admin.settings.workspace.checkoutBuilder.planEnds',
+                          defaultMessage: 'Your plan ends {date}.',
+                        },
+                        {
+                          date:
+                            format(resume.endsAt, {
+                              year: 'numeric',
+                              month: 'short',
+                              day: 'numeric',
+                            }) || resume.endsAt,
+                        }
+                      )
+                    : props.action?.kind === 'current'
                       ? intl.formatMessage({
-                          id: 'admin.settings.workspace.checkoutBuilder.endsTrial',
-                          defaultMessage:
-                            'Payment is handled by Stripe. Billing starts today and your trial ends when it goes through.',
+                          id: 'admin.settings.workspace.checkoutBuilder.alreadyOnPlan',
+                          defaultMessage: 'You are already on this plan.',
                         })
-                      : movingDown
+                      : overview.trialActive
                         ? intl.formatMessage({
-                            id: 'admin.settings.workspace.checkoutBuilder.lowerPlan',
+                            id: 'admin.settings.workspace.checkoutBuilder.endsTrial',
                             defaultMessage:
-                              'Payment is handled by Stripe. Moving to a lower plan takes effect at the end of the current period.',
+                              'Payment is handled by Stripe. Billing starts today and your trial ends when it goes through.',
                           })
-                        : fromPaid
+                        : movingDown
                           ? intl.formatMessage({
-                              id: 'admin.settings.workspace.checkoutBuilder.movingUp',
+                              id: 'admin.settings.workspace.checkoutBuilder.lowerPlan',
                               defaultMessage:
-                                'Payment is handled by Stripe. Moving up applies now, billed pro-rata.',
+                                'Payment is handled by Stripe. Moving to a lower plan takes effect at the end of the current period.',
                             })
-                          : intl.formatMessage({
-                              id: 'admin.settings.workspace.checkoutBuilder.stripe',
-                              defaultMessage: 'Payment is handled by Stripe.',
-                            })}
+                          : fromPaid
+                            ? intl.formatMessage({
+                                id: 'admin.settings.workspace.checkoutBuilder.movingUp',
+                                defaultMessage:
+                                  'Payment is handled by Stripe. Moving up applies now, billed pro-rata.',
+                              })
+                            : intl.formatMessage({
+                                id: 'admin.settings.workspace.checkoutBuilder.stripe',
+                                defaultMessage: 'Payment is handled by Stripe.',
+                              })}
           </p>
         </div>
       </div>

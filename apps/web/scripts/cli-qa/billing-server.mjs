@@ -93,6 +93,22 @@ globalThis.fetch = Object.assign(async (resource, init) => {
       trialedPlanIds: [],
       recommendedPlanId: 'business',
       currentBillingPeriod: name === 'cloudfree' ? null : 'monthly',
+      ...(name === 'cloudpaid' ? { paidDowngradeAt: '2031-06-01T00:00:00.000Z' } : {}),
+      ...(mode === 'separate-addon' ? { paidDowngradeSamePeriodOnly: true } : {}),
+      ...(mode === 'pending' || mode === 'replaced'
+        ? {
+            scheduledDowngrade: {
+              planId: 'pro',
+              billingPeriod: 'monthly',
+              effectiveAt: '2031-06-01T00:00:00.000Z',
+              brandingRemoval: false,
+              revision:
+                mode === 'pending'
+                  ? 'eb9da067-0259-4929-8872-96a35d5c3cde'
+                  : '882732bc-dc81-41e7-8395-d279aa12ed38',
+            },
+          }
+        : {}),
       brandingRemoval: { monthlyCents: 1000, annualCents: 10000 },
     })
   }
@@ -127,7 +143,8 @@ globalThis.fetch = Object.assign(async (resource, init) => {
   if (url.pathname.endsWith('start-trial')) return Response.json({ status: 'started' })
   if (mode === 'checkout' || action.action === 'portal')
     return Response.json({ url: 'https://pay.example.test/private-checkout' })
-  if (action.action === 'downgrade') return Response.json({ status: 'scheduled' })
+  if (action.action === 'downgrade' || action.downgrade)
+    return Response.json({ status: 'scheduled' })
   return Response.json({ status: 'updated' })
 }, fetchLocal)
 const endpoints = {

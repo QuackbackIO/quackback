@@ -15,16 +15,21 @@ export const fetchBillingOverviewFn = createServerFn({ method: 'GET' }).handler(
 })
 
 /**
- * Advertised plan stickers. Same payload Plan & billing renders.
- * Any signed-in teammate may read it so upgrade offers stay consistent;
- * checkout and invoices stay billing.manage.
+ * Any signed-in teammate can read advertised prices for upgrade offers.
+ * Only billing managers can see scheduled changes and their approval data.
  */
 export const fetchBillingCatalogueFn = createServerFn({ method: 'GET' }).handler(async () => {
-  await requireAuth()
+  const auth = await requireAuth()
   const { getCloudConfig } = await import('@/lib/server/domains/settings/cloud/cloud.service')
   if (!(await getCloudConfig()).enabled) return null
   const { fetchBillingCatalogue } = await import('@/lib/server/control-plane/client')
-  return fetchBillingCatalogue()
+  const catalogue = await fetchBillingCatalogue()
+  if (auth.permissions.includes(PERMISSIONS.BILLING_MANAGE)) return catalogue
+  const advertised = { ...catalogue }
+  delete advertised.scheduledDowngrade
+  delete advertised.paidDowngradeAt
+  delete advertised.paidDowngradeSamePeriodOnly
+  return advertised
 })
 
 /**
@@ -70,11 +75,26 @@ export const fetchDowngradePreviewFn = createServerFn({ method: 'GET' })
       await import('@/lib/server/domains/billing/usage-counts')
     const planId = parseTargetPlanId(data.planId)
     if (!planId) throw new Error('invalid')
+    const { getCloudConfig } = await import('@/lib/server/domains/settings/cloud/cloud.service')
+    if (!(await getCloudConfig()).enabled) throw new Error('unavailable')
     const { getBillingProjectionOverview } =
       await import('@/lib/server/domains/billing/projection-overview')
     const { loadDowngradePreview } = await import('@/lib/server/domains/billing/downgrade-preview')
-    const [overview, used] = await Promise.all([getBillingProjectionOverview(), loadUsageCounts()])
-    return loadDowngradePreview({ planId, overview, used })
+    const { fetchBillingCatalogue } = await import('@/lib/server/control-plane/client')
+    const { downgradeApproval } = await import('@/lib/shared/billing/paid-downgrade')
+    const catalogue = await fetchBillingCatalogue()
+    const [overview, used] = await Promise.all([
+      getBillingProjectionOverview(catalogue),
+      loadUsageCounts(),
+    ])
+    const preview = await loadDowngradePreview({ planId, overview, used, catalogue })
+    const approval =
+      planId === 'free' && !catalogue.scheduledDowngrade
+        ? null
+        : overview
+          ? downgradeApproval(overview, catalogue)
+          : 'unavailable'
+    return { ...preview, approval, samePeriodOnly: catalogue.paidDowngradeSamePeriodOnly === true }
   })
 
 /** @deprecated Use {@link fetchDowngradePreviewFn} with `planId: 'free'`. */
