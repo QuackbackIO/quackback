@@ -7510,6 +7510,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "הזמנה",
   "admin.settings.workspace.addPeopleDialog.removeChip": "הסרת {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "האדם הזה",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "הזמנות שנותרו להיום: {count, number}. הוסיפו פחות אנשים או נסו שוב מאוחר יותר.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "אפשר להוסיף עד {max, number} אנשים בכל פעם.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "אתם כבר בצוות.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} כבר בצוות.",

@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "inviter",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Fjern {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Denne person",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Invitationer tilbage i dag: {count, number}. Tilføj færre personer, eller prøv igen senere.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Tilføj højst {max, number} personer ad gangen.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Du er allerede med i teamet.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} er allerede med i teamet.",

@@ -7604,6 +7604,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "5014f9af",
   "admin.settings.workspace.addPeopleDialog.removeChip": "e6a3c4a1",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "75a49069",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "fcafeac1",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "781e9efb",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "6f242ade",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "4ec85efa",

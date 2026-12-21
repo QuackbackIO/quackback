@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "taklif qilish",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Olib tashlash: {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Bu kishi",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Bugun qolgan taklifnomalar: {count, number}. Kamroq kishi qoʻshing yoki keyinroq qayta urinib koʻring.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Bir vaqtda koʻpi bilan {max, number} kishini qoʻshing.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Siz allaqachon jamoadasiz.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} allaqachon jamoada.",

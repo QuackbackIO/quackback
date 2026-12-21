@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "undang",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Hapus {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Orang ini",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Sisa undangan hari ini: {count, number}. Tambahkan lebih sedikit orang atau coba lagi nanti.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Tambahkan maksimal {max, number} orang sekaligus.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Anda sudah ada di tim.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} sudah ada di tim.",

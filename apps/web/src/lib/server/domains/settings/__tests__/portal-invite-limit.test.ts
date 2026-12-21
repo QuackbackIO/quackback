@@ -26,6 +26,7 @@ const LIMITS: ProjectedLimits = {
   minStatusMonitorIntervalSeconds: null,
   maxStatusMonitorLocations: 0,
   portalInvitesPerDay: 20,
+  teamInvitesPerDay: null,
 }
 
 const PROJECTION: BillingProjection = {
@@ -91,6 +92,22 @@ describe('portalInvitesPerDay', () => {
       portalInvitesPerDay: null,
     })
     expect(config({ maxBoards: 3 }).success).toBe(true)
+  })
+
+  it('has a team counterpart that reads the same way', () => {
+    expect(OSS_TIER_LIMITS.teamInvitesPerDay).toBeNull()
+    const limited = { ...LIMITS, teamInvitesPerDay: 10 }
+    const parsed = parseBillingProjection({
+      ...PROJECTION,
+      freeLimits: limited,
+      planLimits: limited,
+    })
+    expect(resolveEffectiveTierLimits(null, parsed, NOW).teamInvitesPerDay).toBe(10)
+    const { teamInvitesPerDay: _omitted, ...legacy } = LIMITS
+    const older = parseBillingProjection({ ...PROJECTION, freeLimits: legacy, planLimits: legacy })
+    expect(resolveEffectiveTierLimits(null, older, NOW).teamInvitesPerDay).toBeNull()
+    expect(config({ teamInvitesPerDay: 10 }).success).toBe(true)
+    expect(config({ teamInvitesPerDay: 1.5 }).success).toBe(false)
   })
 
   it.each([-1, 1.5, '3'])('is refused by the config file given %j', (value) => {

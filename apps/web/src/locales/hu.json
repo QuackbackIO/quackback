@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "meghívás",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Eltávolítás: {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Ez a személy",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Ma még küldhető meghívók: {count, number}. Adj hozzá kevesebb személyt, vagy próbáld újra később.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Egyszerre legfeljebb {max, number} személyt adhatsz hozzá.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Már a csapat tagja vagy.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} már a csapat tagja.",

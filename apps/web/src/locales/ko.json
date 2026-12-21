@@ -7510,6 +7510,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "초대",
   "admin.settings.workspace.addPeopleDialog.removeChip": "{name} 제거",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "이 사람",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "오늘 남은 초대 수: {count, number}. 추가할 인원을 줄이거나 나중에 다시 시도해 주세요.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "한 번에 최대 {max, number}명까지 추가할 수 있어요.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "이미 팀에 속해 있어요.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "이미 팀에 있는 사람이에요: {who}.",

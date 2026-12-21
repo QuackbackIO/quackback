@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "povabi",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Odstrani {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Ta oseba",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Preostala povabila za danes: {count, number}. Dodajte manj oseb ali poskusite znova pozneje.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Naenkrat dodajte največ {max, number} oseb.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Že ste v ekipi.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} je že v ekipi.",

@@ -7510,6 +7510,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "jemput",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Alih keluar {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Orang ini",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Baki jemputan hari ini: {count, number}. Tambah lebih sedikit orang atau cuba lagi kemudian.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Tambah paling banyak {max, number} orang pada satu masa.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Anda sudah berada dalam pasukan.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} sudah berada dalam pasukan.",

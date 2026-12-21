@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "invitați",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Eliminați {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Această persoană",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Invitații rămase astăzi: {count, number}. Adăugați mai puține persoane sau încercați din nou mai târziu.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Adăugați cel mult {max, number} persoane odată.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Faceți deja parte din echipă.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} face deja parte din echipă.",

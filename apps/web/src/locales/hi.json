@@ -7510,6 +7510,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "आमंत्रित करें",
   "admin.settings.workspace.addPeopleDialog.removeChip": "{name} को हटाएं",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "यह व्यक्ति",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "आज बचे हुए आमंत्रण: {count, number}। कम लोगों को जोड़ें या बाद में फिर से कोशिश करें।",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "एक बार में ज़्यादा से ज़्यादा {max, number} लोगों को जोड़ें।",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "आप पहले से टीम में हैं।",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} पहले से टीम में हैं।",

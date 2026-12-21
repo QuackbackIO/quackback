@@ -7564,6 +7564,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "คำเชิญ",
   "admin.settings.workspace.addPeopleDialog.removeChip": "นำ {name} ออก",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "บุคคลนี้",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "คำเชิญที่เหลือวันนี้: {count, number} ลดจำนวนคนที่เพิ่มหรือลองอีกครั้งภายหลัง",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "เพิ่มได้ครั้งละไม่เกิน {max, number} คน",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "คุณอยู่ในทีมแล้ว",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} อยู่ในทีมแล้ว",

@@ -7564,6 +7564,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "邀請",
   "admin.settings.workspace.addPeopleDialog.removeChip": "移除{name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "此人",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "今日剩餘邀請數：{count, number}。請減少新增人數或稍後再試。",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "每次最多新增 {max, number} 人。",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "你已經是團隊成員。",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} 已經是團隊成員。",

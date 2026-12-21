@@ -7510,6 +7510,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "mời",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Gỡ {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Người này",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Số lời mời còn lại hôm nay: {count, number}. Hãy thêm ít người hơn hoặc thử lại sau.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Mỗi lần chỉ thêm được tối đa {max, number} người.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Bạn đã ở trong nhóm.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} đã ở trong nhóm.",

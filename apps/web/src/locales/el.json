@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "πρόσκληση",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Κατάργηση {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Αυτό το άτομο",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Προσκλήσεις που απομένουν σήμερα: {count, number}. Προσθέστε λιγότερα άτομα ή δοκιμάστε ξανά αργότερα.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Προσθέστε έως {max, number} άτομα κάθε φορά.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Είστε ήδη στην ομάδα.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} είναι ήδη στην ομάδα.",

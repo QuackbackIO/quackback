@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "урих",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Хасах: {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Энэ хүн",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Өнөөдөр үлдсэн урилга: {count, number}. Цөөн хүн нэмэх эсвэл дараа дахин оролдоно уу.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Нэг удаад дээд тал нь {max, number} хүн нэмнэ үү.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Та аль хэдийн багт байна.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} аль хэдийн багт байна.",
