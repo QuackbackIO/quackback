@@ -638,8 +638,20 @@ async function runPlanAndSettle(
           })
           .from(conversations)
           .where(and(eq(conversations.id, conversationId), conversationFilter(actor)))
-        if (!current || !ratingMatches(current, rating, prior.expiresAt))
-          return interruptWithReason(run, 'rating_superseded')
+        // A crash can leave a committed reply awaiting its separate score
+        // write. Only record_csat can repair it, and only on the same close.
+        const missingScore =
+          action.type === 'record_csat' &&
+          current?.status === 'closed' &&
+          current.csatRating == null &&
+          !current.csatSubmittedAt &&
+          prior.waitStartedAt &&
+          (!current.resolvedAt || current.resolvedAt.getTime() <= Date.parse(prior.waitStartedAt))
+        if (!current || (!missingScore && !ratingMatches(current, rating, prior.expiresAt))) {
+          const late =
+            current?.csatSubmittedAt && ratingWindow(prior, current.csatSubmittedAt) === 'late'
+          return interruptWithReason(run, late ? 'rating_after_deadline' : 'rating_superseded')
+        }
         beforeWrite = (chat) => {
           if (!ratingMatches(chat, rating, prior.expiresAt)) throw new RatingSuperseded()
         }
@@ -1205,9 +1217,12 @@ export async function resumeWorkflowRun(
     const saved = opts.ratingSubmittedAt
       ? { rating: opts.blockAnswer.rating, submittedAt: opts.ratingSubmittedAt }
       : await savedRating(db, waiting.conversationId)
-    if (!saved || ratingWindow(previous, saved.submittedAt) !== 'accepted') return null
-    acceptedRating = saved.rating
-    opts = { ...opts, blockAnswer: { ...opts.blockAnswer, rating: saved.rating } }
+    if (saved && ratingWindow(previous, saved.submittedAt) !== 'accepted') return null
+    // A server-confirmed in-thread answer is durable before the survey
+    // write. If that write was lost, its existing record_csat action can
+    // still save the answer. Check the actual save before following up.
+    acceptedRating = saved?.rating ?? opts.blockAnswer.rating
+    opts = { ...opts, blockAnswer: { ...opts.blockAnswer, rating: acceptedRating } }
   }
   const prepared = await prepareResume(waiting, opts)
   if (prepared === 'held' || prepared === 'verify_trigger') {
