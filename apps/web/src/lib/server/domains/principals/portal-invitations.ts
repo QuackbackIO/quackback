@@ -397,49 +397,47 @@ export async function resendPortalInvitation(
     throw new ConflictError('INVITE_NOT_PENDING', 'Portal invitation is no longer pending.')
   }
 
-  // The claim recorded a send. A resend that fails before its email goes out
-  // takes that record back, so it does not use up a place in the daily limit.
-  const giveBackPlace = () => forgetInviteSend(db, inviteId, updated[0].lastSentAt)
-
-  const portalUrl = getBaseUrl()
-  let minted: Awaited<ReturnType<typeof mintPortalInviteMagicLink>>
-  try {
-    minted = await mintPortalInviteMagicLink(inv.email, inviteId, portalUrl)
-  } catch (mintError) {
-    await giveBackPlace()
-    throw mintError
-  }
-  const { url: inviteLink, token: magicLinkToken } = minted
-
-  // Add the new token to the invite's set (resend is additive — prior links
-  // keep working until accept/cancel/expiry). Recorded the moment it's minted,
-  // so a send failure or worker restart can't leave it live-but-untracked.
-  const { revokeMagicLinkToken } = await import('@/lib/server/auth/magic-link-mint')
-  if (!(await appendInviteMagicLinkToken(inviteId, magicLinkToken))) {
-    await revokeMagicLinkToken(magicLinkToken) // invite no longer pending; drop it
-    await giveBackPlace()
-    throw new ConflictError(
-      'INVITE_NOT_PENDING',
-      'Invitation is no longer pending — refresh and try again'
-    )
-  }
-
+  // The claim recorded a send. A resend that fails, at any step before its
+  // email goes out, takes that record back, so it does not use up a place in
+  // the daily limit.
+  let inviteLink: string
   let result: Awaited<ReturnType<typeof sendPortalInviteEmail>>
   try {
-    const { sealedRecipient } = await import('@/lib/server/email/recipient')
-    // The same language as the first invitation, never the inviter's browser.
-    const { recipientEmailLocale } = await import('@/lib/server/email/email-locale')
-    result = await sendPortalInviteEmail({
-      to: sealedRecipient(minted),
-      i18n: await recipientEmailLocale({ email: inv.email }),
-      workspaceName: auth.settings.name,
-      inviteLink,
-    })
-  } catch (sendError) {
-    // The new link never went out — drop it from the set and revoke it.
-    await removeInviteMagicLinkToken(inviteId, magicLinkToken)
-    await giveBackPlace()
-    throw sendError
+    const minted = await mintPortalInviteMagicLink(inv.email, inviteId, getBaseUrl())
+    inviteLink = minted.url
+    const magicLinkToken = minted.token
+
+    // Add the new token to the invite's set (resend is additive — prior links
+    // keep working until accept/cancel/expiry). Recorded the moment it's
+    // minted, so a send failure or worker restart can't leave it
+    // live-but-untracked.
+    const { revokeMagicLinkToken } = await import('@/lib/server/auth/magic-link-mint')
+    if (!(await appendInviteMagicLinkToken(inviteId, magicLinkToken))) {
+      await revokeMagicLinkToken(magicLinkToken) // invite no longer pending; drop it
+      throw new ConflictError(
+        'INVITE_NOT_PENDING',
+        'Invitation is no longer pending — refresh and try again'
+      )
+    }
+
+    try {
+      const { sealedRecipient } = await import('@/lib/server/email/recipient')
+      // The same language as the first invitation, never the inviter's browser.
+      const { recipientEmailLocale } = await import('@/lib/server/email/email-locale')
+      result = await sendPortalInviteEmail({
+        to: sealedRecipient(minted),
+        i18n: await recipientEmailLocale({ email: inv.email }),
+        workspaceName: auth.settings.name,
+        inviteLink,
+      })
+    } catch (sendError) {
+      // The new link never went out — drop it from the set and revoke it.
+      await removeInviteMagicLinkToken(inviteId, magicLinkToken)
+      throw sendError
+    }
+  } catch (resendError) {
+    await forgetInviteSend(db, inviteId, updated[0].lastSentAt).catch(() => {})
+    throw resendError
   }
 
   await recordAuditEvent({
