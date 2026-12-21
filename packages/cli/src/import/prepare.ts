@@ -37,7 +37,7 @@ export function selectionBlocker(scan: Scan) {
 }
 
 export function sourceHint(scan: Scan) {
-  return `In the mapping file, set source to a name such as ${scan.type}:acme. Use a different name for each source account. Keep it for repeat imports.`
+  return `In the mapping file, set source to a name such as ${scan.type}:acme. Use a different name for each source account. Use the same source name for repeat imports from that account.`
 }
 
 function prepareSelection(scan: Scan, map: Mapping, opts: Options) {

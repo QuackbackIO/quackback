@@ -717,8 +717,8 @@
     "group": "Support history",
     "name": "Zendesk Support",
     "input": "API",
-    "request": "Tickets, comments, private flags, attachment files and a final export cursor",
-    "check": "Verify all messages and author IDs. Check deleted or redacted content and reconcile the cutover interval.",
+    "request": "Tickets, comments, privacy flags and attachments. Save the final export cursor so you can continue from the same point.",
+    "check": "Verify messages and author IDs. Check deletions and redactions. Compare tickets created or updated between the last export and the switch.",
     "references": [
       "https://developer.zendesk.com/api-reference/ticketing/ticket-management/incremental_exports/",
       "https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_comments/"

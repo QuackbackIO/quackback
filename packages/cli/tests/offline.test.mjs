@@ -204,7 +204,7 @@ test('detected columns still need a mapping file and repeat checks need unused o
   assert.match(first.meta.planning.message, /detected column mappings but did not save them/)
   assert.match(
     first.meta.planning.message,
-    /In the mapping file, set source to a name such as intermediate:acme.*different name for each source account.*repeat imports/
+    /In the mapping file, set source to a name such as intermediate:acme.*different name for each source account.*same source name for repeat imports from that account/
   )
   assert.match(
     first.meta.planning.message,

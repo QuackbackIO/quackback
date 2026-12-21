@@ -34,6 +34,16 @@ interface Issue extends Location {
   message: string
 }
 
+function issueHint({ line, row, message }: Issue): string {
+  if (line && row) {
+    const note = line === row ? '' : ' A quoted field can span several lines.'
+    return `In a text editor, go to line ${line}. ${message} This is row ${row}. The CLI counts the header and skips empty rows.${note}`
+  }
+  if (line) return `Check line ${line}. ${message}`
+  if (row) return `Check row ${row}. ${message}`
+  return message
+}
+
 export type Post = {
   source_id?: string
   title: string
@@ -206,7 +216,7 @@ export class Scan {
         const location = [
           i.file,
           i.row ? 'row ' + i.row : '',
-          i.line && i.line !== i.row ? 'line ' + i.line : '',
+          i.line ? 'line ' + i.line : '',
           i.field,
         ]
           .filter(Boolean)
@@ -220,12 +230,6 @@ export class Scan {
     }
     lines.push('', 'Offline check. No uploads or workspace changes.')
     const first = this.issues[0]
-    const location = first?.row
-      ? `Check row ${first.row}. `
-      : first?.line
-        ? `Check line ${first.line}. `
-        : ''
-    const rowNote = first?.row && first.line ? ` In a text editor, go to line ${first.line}.` : ''
     return {
       data: this.data(),
       meta: { complete: this.complete, uploaded: false, offline: true },
@@ -238,7 +242,7 @@ export class Scan {
                 ? `Fix ${this.errors} ${this.errors === 1 ? 'error' : 'errors'} before you plan the import.`
                 : 'The CLI could not check the entire source.',
               issueCode: first.code,
-              hint: location + first.message + rowNote,
+              hint: issueHint(first),
               retryable: false,
             }
           : undefined,

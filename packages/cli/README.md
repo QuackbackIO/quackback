@@ -299,15 +299,15 @@ quackback import inspect ./docs --from mintlify --write-map articles.json
 quackback import plan ./docs --from mintlify --map articles.json --out drafts.json
 ```
 
-Edit `articles.json` between inspection and planning. Choose one existing category and an active human teammate. For web-only sources, start with the same structure.
+Edit `articles.json` between inspection and planning. For a website, start with the same structure. Replace all three placeholders. Choose a permanent source name, one existing category and an active human teammate.
 
 ```json
 {
   "version": 1,
-  "source": "docs:product",
+  "source": "docs:replace-me",
   "columns": {},
-  "targetCategoryId": "kb_category_01h455vb4pex5vsknk084sn02q",
-  "authorId": "principal_01h455vb4pex5vsknk084sn02q"
+  "targetCategoryId": "<category-id>",
+  "authorId": "<member-id>"
 }
 ```
 
@@ -465,6 +465,8 @@ If `--from` names a format that the CLI cannot read directly, `error.helpArgs` o
 If `import inspect` reports `validation_failed` or `incomplete_scan`, check `error.issueCode` and `data.issues[0]`. The first issue explains why the command stopped, even if earlier warnings filled the report. Check `data.issueCounts` for the totals.
 
 For CSV and TSV records, `row` counts the header as row 1 and skips empty rows. One quoted field can span several lines. In a text editor, go to `line` to find the start of the record. For example, `row 3 · line 5` means the third record starts on line 5 of the file.
+
+For `missing_scope`, `error.requiredScope` names the scope only when the server identifies a known scope. Otherwise, use `error.helpArgs` when available to check the command's local scope. A command can make several requests, so ask a workspace administrator to confirm which grant is missing.
 
 Fix the source and repeat the check with the same path. Use new filenames for any outputs. This check stays local.
 

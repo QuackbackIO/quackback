@@ -95,7 +95,11 @@ test('all import guides distinguish a transfer from an archive or an inventory',
     assert.equal(data.transfer, null)
     assert.equal(meta.next, null)
     assert.ok(data.guidance && human.includes(data.guidance), data.id)
-    assert.match(human, /Guide only\. The CLI cannot import directly from this source\./)
+    assert.match(human, /Guide only\. The CLI does not import this source\./)
+    if (data.id === 'zendesk-support') {
+      assert.match(human, /Save the final export cursor so you can continue/)
+      assert.match(human, /tickets created or updated between the last export and the switch/)
+    }
     if (data.id === 'changelog') assert.doesNotMatch(human, /connect to the service/)
     assert.ok(human.indexOf(data.guidance) < human.indexOf('Archive  '), data.id)
     assert.doesNotMatch(human, /mapped CSV, Markdown or HTML|quackback import (plan|apply)/)

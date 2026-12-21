@@ -1,5 +1,6 @@
 import test from 'node:test'
 import { strict as assert } from 'node:assert'
+import { readFile } from 'node:fs/promises'
 import { mock, sandbox } from './helpers.mjs'
 
 test('a rejected option never implies the supplied folder is missing', async (t) => {
@@ -149,7 +150,8 @@ test('a blocked row gives the same first fix in JSON and on stderr', async (t) =
   assert.match(error.hint, /title/i)
   assert.equal(data.readiness.blocked, 1)
   assert.equal(meta.uploaded, false)
-  const { stderr } = await cli([...args, '--human'], { code: 1 })
+  const { stderr, stdout } = await cli([...args, '--human'], { code: 1 })
+  assert.match(stdout, /posts\.csv · row 2 · line 2 · title/)
   assert.ok(stderr.includes(error.hint))
 })
 
@@ -162,7 +164,8 @@ test('CSV row numbers count the header, skip blank records and keep multiline fi
   const { error, data } = await cli(['import', 'inspect', 'posts.csv'], { code: 1 })
   assert.equal(data.issues[0].row, 3)
   assert.equal(data.issues[0].line, 5)
-  assert.match(error.hint, /Check row 3.*In a text editor, go to line 5/)
+  assert.match(error.hint, /^In a text editor, go to line 5\. Add a title\. This is row 3\./)
+  assert.match(error.hint, /counts the header and skips empty rows.*quoted field/)
   await file('posts.jsonl', '{"source_id":"b","title":"","content":"Text","author_name":"Sky"}\n')
   const json = await cli(['import', 'inspect', 'posts.jsonl'], { code: 1 })
   assert.match(json.error.hint, /Check row 1/)
@@ -190,7 +193,7 @@ test('file lines count skipped records, escaped quotes and all supported line en
     const { data, error } = await cli(['import', 'inspect', source], { code: 1 })
     assert.equal(data.issues[0].row, 3)
     assert.equal(data.issues[0].line, 7)
-    assert.match(error.hint, /Check row 3.*line 7/)
+    assert.match(error.hint, /line 7.*row 3/)
     assert.doesNotMatch(JSON.stringify({ data, error }), /private-record-id|Private name/)
   }
 })
@@ -309,6 +312,8 @@ test('website guide placeholders stop planning before the CLI contacts the works
   assert.equal(map.source, 'docs:replace-me')
   assert.equal(map.targetCategoryId, '<category-id>')
   assert.equal(map.authorId, '<member-id>')
+  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8')
+  assert.ok(readme.includes(JSON.stringify(map, null, 2)))
   const args = [
     'import',
     'plan',
