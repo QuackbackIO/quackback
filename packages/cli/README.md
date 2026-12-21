@@ -107,3 +107,81 @@ quackback api get /roadmaps --dry-run
 ```
 
 `commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values. `api list` and `api describe` inspect the reviewed API catalogue offline. Generic `api get`, `post`, `patch`, `put` and `delete` calls use only listed methods and paths. Pass a resource path without `/api/v1`. Their `--dry-run` validates the request locally. Dedicated operations such as billing changes require the named command and its review flow.
+
+## Review a setting or publish a release
+
+```sh
+quackback settings list
+quackback settings get messenger
+quackback settings describe messenger
+quackback settings plan messenger --file welcome.json --out change.json
+quackback settings apply change.json
+quackback settings undo "$RECEIPT_ID"
+```
+
+For this example, put `{"welcomeMessage":"How can we help?"}` in `welcome.json`. Use `settings describe <area>` offline to inspect the patch schema and access requirements for `branding`, `portal`, `messenger`, `modules`, `office_hours`, `routing`, `email_ack`, `auto_close`, `close_spam`, `default_sla`, `status`, `changelog`, `help_center` or `languages`. The server previews the patch. The private file contains the old and new text and revision. Apply repeats the preview and uses the reviewed revision. If the value changed, make a fresh plan. A no-op makes no write. An undoable receipt can be reversed with its saved local reference while the server still allows it.
+
+If a settings write exits 12, run `quackback settings get messenger` in the same workspace and compare the value with the reviewed change. A lost response can leave the change in place without a local undo reference.
+
+```sh
+quackback changelog publish --key acme/product@v2.0.0 \
+  --title "Product 2.0" --file notes.md
+```
+
+**This publishes immediately after confirmation and may notify subscribers.** Use static Markdown without images, up to 200,000 characters within a 1 MiB request. Each workspace reserves the release key. The exact same title and file bytes recover the original receipt. A changed payload conflicts. Keep the key and original inputs when resolving an uncertain response.
+
+## Edit a workflow or change one inbox address
+
+Use `workflows get` to review the current version. Copy the `updatedAt` and `status` fields together when you save, pause or restore a workflow. The example uses jq to keep those fields from the same read. Set WORKFLOW_ID to an ID from `workflows list`.
+
+```sh
+revision=$(quackback workflows get "$WORKFLOW_ID" --json | jq -ce '.data | {updatedAt, status} | select(.updatedAt and .status)') &&
+  quackback workflows update "$WORKFLOW_ID" --name "Mail triage" --revision "$revision" --dry-run
+```
+
+Review the preview before removing `--dry-run`. The same `--revision` works on `workflows status` and `workflows restore`. To use `--data @restore.json`, put both fields inside a `revision` object. If the server reports a conflict, read the latest version before deciding whether to proceed. A restore keeps the current lifecycle status. Omitting the revision skips this check.
+
+List the inbox addresses before editing one. These examples are independent previews.
+
+```sh
+quackback email configuration --json | jq '.data.forwardingAddresses'
+quackback email set-forwarding --target sales@example.test --add true --dry-run
+quackback email set-forwarding --target help@example.test --previous support@example.test --dry-run
+quackback email clear-forwarding --address sales@example.test --dry-run
+```
+
+The first address remains the default. Removing it promotes the next one. Omitting `--address` from `clear-forwarding` removes the first address. Omitting both `--add` and `--previous` replaces the first address or creates it if the list is empty. These older forms can change a different address if the list changes. The CLI checks the chosen server and key for `workflowRevisions` or `inboundAddresses` before sending a change that uses these new fields.
+
+## Review a Cloud subscription change
+
+This workflow requires a compatible Quackback Cloud server and a personal key created by a teammate with `billing.manage`. Explicitly grant `read:billing` to inspect plans and usage. Grant `write:billing` only when charging a payment method or changing a subscription is intended. It includes billing reads. Legacy full-access keys, workspace keys, OAuth and MCP sessions cannot make this change.
+
+```sh
+quackback billing status
+quackback billing plans
+quackback billing usage
+quackback billing invoices
+quackback billing upgrade business --period monthly --out review.json
+```
+
+The last command saves a private review for ten minutes. `--dry-run` also creates a server review. Neither applies the change. Check the workspace, price, billing cycle, add-ons and effective date. The payment provider calculates final charges, taxes, credits and proration. A plan change in an interactive terminal without `--out` or `--dry-run` can proceed directly to confirmation.
+
+**Applying an approved change can charge the saved payment method.** Keep the same workspace and key. In non-interactive jobs, use `billing apply review.json --yes` only after separate approval.
+
+```sh
+quackback billing apply review.json
+quackback billing review "$REVIEW_ID"
+quackback billing status
+```
+
+Use the review ID from the first response. If checkout or a billing portal is required, open the private file named in `data.linkFile` and delete it when finished. `--show-url` exposes the sensitive link in the output. A replay does not reissue it. If a request is interrupted, inspect the review and the current subscription before taking any further action. Reviews and outcomes are available for one day.
+
+## Export a workspace
+
+```sh
+quackback access explain exports workspace
+quackback exports workspace --out workspace.zip
+quackback import inspect workspace.zip --from quackback
+```
+
+A full export requires an explicit personal export grant and the underlying data permissions. The archive may contain private data. Keep it out of shared logs, source control and public directories. Local inspection checks the manifest counts and, when the columns are present, looks for missing posts, parent comments and original changelog entries. A deletion or a change during export can leave a link unresolved. Review the flagged rows in the original files. Warnings preserve the counts and exit successfully. Inspection cannot restore a workspace.
