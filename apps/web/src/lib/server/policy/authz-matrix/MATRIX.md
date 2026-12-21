@@ -980,7 +980,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 623 surfaces
+### Public REST API (`withApiKeyAuth`) — 635 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1229,6 +1229,14 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/identity/providers/$identityProviderId.ts`::DELETE | auth.manage + write:settings |
 | `routes/api/v1/identity/providers/index.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
 | `routes/api/v1/identity/providers/index.ts`::PUT | auth.manage + write:settings |
+| `routes/api/v1/imports/plans/$planId.diff.ts`::GET | settings.manage + help_center.manage |
+| `routes/api/v1/imports/plans/$planId.ts`::GET | settings.manage |
+| `routes/api/v1/imports/plans/index.ts`::POST | settings.manage |
+| `routes/api/v1/imports/runs/$runId.report.ts`::GET | settings.manage |
+| `routes/api/v1/imports/runs/$runId.ts`::GET | settings.manage |
+| `routes/api/v1/imports/runs/index.ts`::GET | SCOPED READ (read:settings; settings.manage) (view=workspace also requires admin, audit.view and read:access) |
+| `routes/api/v1/imports/runs/index.ts`::POST | settings.manage |
+| `routes/api/v1/imports/websites.ts`::POST | settings.manage + help_center.manage |
 | `routes/api/v1/inbox-views/$inboxViewId.pin.ts`::PUT | conversation.view + write:chat |
 | `routes/api/v1/inbox-views/$inboxViewId.pin.ts`::DELETE | conversation.view + write:chat |
 | `routes/api/v1/inbox-views/$inboxViewId.ts`::PATCH | conversation.manage_views |
@@ -1586,9 +1594,11 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/widget/hero.ts`::POST | settings.manage |
 | `routes/api/v1/widget/hero.ts`::DELETE | settings.manage |
 | `routes/api/v1/widget/install.ts`::GET | SCOPED READ (read:feedback) |
+| `routes/api/v1/widget/instructions.ts`::POST | settings.manage + write:account |
 | `routes/api/v1/widget/pair.ts`::POST | settings.manage + write:access |
 | `routes/api/v1/widget/secret.rotate.ts`::POST | settings.manage + write:access |
 | `routes/api/v1/widget/secret.ts`::POST | settings.manage + write:access |
+| `routes/api/v1/widget/snippet.ts`::GET | SCOPED READ (read:settings; settings.manage) |
 | `routes/api/v1/workflows/$workflowId.preview.$conversationId.ts`::GET | SCOPED READ (read:chat; routing.manage) + conversation.view |
 | `routes/api/v1/workflows/$workflowId.run.ts`::POST | conversation.reply + conversation.view |
 | `routes/api/v1/workflows/$workflowId.status.ts`::PUT | workflow.manage + write:settings |
@@ -1602,11 +1612,13 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/workflows/order.ts`::PUT | workflow.manage + write:settings |
 | `routes/api/v1/workflows/runnable.ts`::GET | SCOPED READ (read:chat; conversation.reply) |
 | `routes/api/v1/workflows/webhook-secret.ts`::POST | workflow.manage + webhook.manage |
+| `routes/api/v1/workspace/index.ts`::GET | SCOPED READ (read:settings; settings.manage) |
 | `routes/api/v1/workspace/limits.board.ts`::PUT | settings.manage + write:access |
 | `routes/api/v1/workspace/limits.components.ts`::PUT | status_page.manage + write:access |
 | `routes/api/v1/workspace/limits.domains.ts`::PUT | channel_account.manage + write:access |
 | `routes/api/v1/workspace/limits.seats.ts`::PUT | member.manage |
 | `routes/api/v1/workspace/limits.ts`::GET | SCOPED READ (read:access; member.view) |
+| `routes/api/v1/workspace/owned.ts`::GET | SCOPED READ (read:settings; settings.manage) + read:account + read:access |
 
 ### Session-authenticated routes (`requireAuth`) — 1 surface
 
@@ -1715,7 +1727,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-286 of 1742 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+286 of 1754 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { isValidTypeId } from '@quackback/ids'
+import { reviewSummarySchema } from './review-contract'
 
 export const sitePageLimit = 25
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
@@ -63,6 +64,10 @@ export const websiteDiscoverySchema = z.strictObject({
     )
     .max(sitePageLimit),
   contentDigest: hash.optional(),
+})
+export const websiteResponseSchema = z.strictObject({
+  discovery: websiteDiscoverySchema,
+  review: reviewSummarySchema.nullable(),
 })
 export type WebsiteRequest = z.infer<typeof websiteRequestSchema>
 export type Discovery = z.infer<typeof websiteDiscoverySchema>

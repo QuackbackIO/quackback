@@ -121,14 +121,16 @@ function authzLabel(s: ResolvedSurface): string {
       return [s.authz.scope, ...s.authz.permissions].join(' + ')
     case 'scoped_write':
       return `SCOPED WRITE (${s.authz.scope})`
-    case 'scoped_read':
-      return [
+    case 'scoped_read': {
+      const baseline = [
         s.authz.permissions.length === 0
           ? `SCOPED READ (${s.authz.scope})`
           : `SCOPED READ (${s.authz.scope}; ${s.authz.permissions.join(' | ')})`,
         ...(s.authz.also ?? []),
         ...(s.authz.alsoScopes ?? []),
       ].join(' + ')
+      return s.authz.conditionalRead ? baseline + ' (' + s.authz.conditionalRead + ')' : baseline
+    }
     case 'role_gate': {
       const bar = s.authz.bar === 'admin' ? 'ADMIN-ONLY' : 'TEAM-ONLY'
       return `${bar}${s.authz.permission ? ` (~${s.authz.permission})` : ''}`

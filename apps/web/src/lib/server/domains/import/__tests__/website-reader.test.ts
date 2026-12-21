@@ -114,6 +114,18 @@ describe('website reader', () => {
     expect(worker.terminate).toHaveBeenCalledOnce()
   })
 
+  it('fetches a selected page at most once per run', async () => {
+    const { worker, result, read } = start()
+    fixture.fetch.mockResolvedValueOnce(
+      new Response('Guide', { headers: { 'content-type': 'text/html' } })
+    )
+    expect(await read('/docs/intro')).toEqual({ status: 200, body: 'Guide' })
+    worker.emit('message', { type: 'read', request: { resource: 'article', path: '/docs/intro' } })
+    await expect(result).rejects.toMatchObject({ code: 'IMPORT_WEBSITE_READER' })
+    expect(fixture.fetch).toHaveBeenCalledOnce()
+    expect(worker.terminate).toHaveBeenCalledOnce()
+  })
+
   it('enforces the selection before fetching a page', async () => {
     const { worker, result } = start()
     worker.emit('message', { type: 'read', request: { resource: 'article', path: '/news/' } })

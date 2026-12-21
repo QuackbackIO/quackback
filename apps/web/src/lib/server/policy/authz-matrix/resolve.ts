@@ -50,6 +50,7 @@ export type ResolvedAuthz =
   | { type: 'scoped_write'; scope: ApiKeyScope }
   | {
       type: 'scoped_read'
+      conditionalRead?: string
       scope: ApiKeyScope
       permissions: readonly PermissionKey[]
       also?: PermissionKey[]
@@ -230,6 +231,7 @@ export function resolveSurfaces(srcRoot: string): ResolveResult {
           ...base,
           authz: {
             type: 'scoped_read',
+            ...(cls.conditionalRead ? { conditionalRead: cls.conditionalRead } : {}),
             scope: cls.scope,
             permissions: perms,
             ...additional(undefined, cls.scope),
