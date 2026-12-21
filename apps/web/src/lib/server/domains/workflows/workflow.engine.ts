@@ -1177,6 +1177,7 @@ export async function resumeWorkflowRun(
     /** null matches only a legacy wait with no sequence. */
     expectedWaitSeq?: number | null
     ratingSubmittedAt?: Date
+    ratingReplyCreatedAt?: string
     progress?: DispatchProgress
     timerJob?: Pick<ClaimedJob, 'id' | 'leaseToken'>
     /** Record the cause of the resume in the same transaction as the claim. */
@@ -1218,6 +1219,16 @@ export async function resumeWorkflowRun(
       ? { rating: opts.blockAnswer.rating, submittedAt: opts.ratingSubmittedAt }
       : await savedRating(db, waiting.conversationId)
     if (saved && ratingWindow(previous, saved.submittedAt) !== 'accepted') return null
+    if (!saved && previous.watchesRating) {
+      // This wait shares a survey, so its block ID cannot identify the
+      // close. Do not repair a message that predates the current close.
+      const [chat] = await db
+        .select({ resolvedAt: conversations.resolvedAt })
+        .from(conversations)
+        .where(eq(conversations.id, waiting.conversationId))
+      const repliedAt = Date.parse(opts.ratingReplyCreatedAt ?? '')
+      if (!chat?.resolvedAt || !(repliedAt >= chat.resolvedAt.getTime())) return null
+    }
     // A server-confirmed in-thread answer is durable before the survey
     // write. If that write was lost, its existing record_csat action can
     // still save the answer. Check the actual save before following up.

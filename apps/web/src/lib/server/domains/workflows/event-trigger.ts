@@ -397,6 +397,7 @@ async function tryResumeInputWait(
 
   const resumed = await resumeWorkflowRun(run.id, {
     blockAnswer: toBlockAnswer(blockReply),
+    ...(watching ? { ratingReplyCreatedAt: event.data.message.createdAt } : {}),
     claimEvent: 'block_engaged',
     expectedWaitSeq: cursor.waitSeq,
     progress,
