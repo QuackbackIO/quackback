@@ -8,6 +8,8 @@ import { Route as history } from '@/routes/api/v1/tickets/$ticketId.activity'
 import { Route as links } from '@/routes/api/v1/tickets/$ticketId.provenance'
 import { Route as mute } from '@/routes/api/v1/tickets/$ticketId.mute'
 import { Route as participants } from '@/routes/api/v1/conversations/$conversationId.participants'
+import { Route as remove } from '@/routes/api/v1/conversations/$conversationId.participants.remove'
+import { Route as conversations } from '@/routes/api/v1/conversations/index'
 import { Route as unread } from '@/routes/api/v1/conversations/$conversationId.unread'
 import { Route as exportTicket } from '@/routes/api/v1/tickets/$ticketId.transcript'
 import { Route as exportThread } from '@/routes/api/v1/conversations/$conversationId.transcript'
@@ -21,6 +23,8 @@ const service = vi.hoisted(() => ({
   status: vi.fn(),
   mute: vi.fn(),
   add: vi.fn(),
+  list: vi.fn(),
+  remove: vi.fn(),
   unread: vi.fn(),
   ticketTranscript: vi.fn(),
   conversationTranscript: vi.fn(),
@@ -36,6 +40,8 @@ vi.mock('../../conversation/conversation-visibility', () => ({
 }))
 vi.mock('../../conversation/conversation-participant.service', () => ({
   addConversationParticipantByEmail: service.add,
+  removeConversationParticipant: service.remove,
+  listConversationParticipants: service.list,
 }))
 vi.mock('../../conversation/conversation.service', () => ({
   markConversationUnreadFromMessage: service.unread,
@@ -182,6 +188,44 @@ describe('ticket and conversation handlers', () => {
     )
   })
 
+  it('checks permissions and visibility before listing or removing participants', async () => {
+    const req = { ...conversation, path: conversation.path + '/participants' }
+    const deletion = {
+      ...req,
+      method: 'POST',
+      path: req.path + '/remove',
+      body: { principalId: createId('principal') },
+    } as const
+    const writer = personalContext(['write:chat'], P.CONVERSATION_VIEW, P.CONVERSATION_REPLY)
+    const noView = personalContext(['write:chat'], P.CONVERSATION_REPLY)
+    const noReply = personalContext(['write:chat'], P.CONVERSATION_VIEW)
+    expect((await requestAs(participants, noView, req)).status).toBe(403)
+    for (const denied of [noView, noReply]) {
+      expect((await requestAs(remove, denied, deletion)).status).toBe(403)
+    }
+    expect(service.thread).not.toHaveBeenCalled()
+    service.thread.mockRejectedValueOnce(new NotFoundError('CONVERSATION_NOT_FOUND', 'Unavailable'))
+    expect((await requestAs(participants, key, req)).status).toBe(404)
+    service.thread.mockRejectedValueOnce(new NotFoundError('CONVERSATION_NOT_FOUND', 'Unavailable'))
+    expect((await requestAs(remove, writer, deletion)).status).toBe(404)
+    expect(service.list).not.toHaveBeenCalled()
+    expect(service.remove).not.toHaveBeenCalled()
+    service.list.mockResolvedValue([])
+    expect((await requestAs(participants, key, req)).status).toBe(200)
+    expect((await requestAs(remove, writer, deletion)).status).toBe(200)
+    expect(service.remove).toHaveBeenCalledWith(
+      conversationId,
+      deletion.body.principalId,
+      expect.objectContaining({ scopePrincipalId: writer.scopePrincipalId })
+    )
+  })
+
+  it.each(['status', 'priority'])('rejects an unknown %s filter', async (field) => {
+    const res = await requestAs(conversations, key, { path: 'conversations?' + field + '=bogus' })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: { code: 'VALIDATION_ERROR' } })
+  })
+
   for (const [name, route, input, id, reader] of [
     ['ticket', exportTicket, ticket, ticketId, service.ticketTranscript],
     ['conversation', exportThread, conversation, conversationId, service.conversationTranscript],
@@ -190,6 +234,10 @@ describe('ticket and conversation handlers', () => {
       name + ' exports exclude internal notes by default and validate the explicit opt-in',
       async () => {
         const path = input.path + '/transcript'
+        expect(
+          (await requestAs(route, personalContext(['read:chat']), { ...input, path })).status
+        ).toBe(403)
+        expect(reader).not.toHaveBeenCalled()
         reader.mockResolvedValue({ content: 'Transcript' })
         for (const suffix of ['', '?includeInternal=false', '?includeInternal=true']) {
           expect((await requestAs(route, key, { ...input, path: path + suffix })).status).toBe(200)

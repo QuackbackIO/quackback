@@ -367,6 +367,8 @@ export function handleDomainError(error: unknown): Response {
       case 'EXPORT_NOT_READY':
       case 'EXPORT_INVALID':
         return errorResponse(domainError.code, domainError.message, 409)
+      case 'TICKET_TYPE_NOT_FOUND':
+        return errorResponse(domainError.code, 'Ticket type not found', 404)
       case 'EXPORT_EXPIRED':
         return errorResponse(domainError.code, domainError.message, 404)
       case 'DUPLICATE_SLUG':
