@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { join } from 'node:path'
+import { cliAuthorityErrors } from './cli-authority'
 import { resolveSurfaces } from '../resolve'
 import { scanAllMcpTools, scanAllEntryPoints } from '../scan'
 import { PRINCIPAL_CLASS_BY_ID, ALL_MCP_SCOPES } from '../principals'
@@ -160,6 +161,10 @@ describe('wide logo writes', () => {
 })
 
 describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
+  it('keeps the CLI catalog aligned with the enforced scopes and permissions', () => {
+    expect(cliAuthorityErrors(SRC_ROOT, surfaces, entryPoints)).toEqual([])
+  })
+
   it('a read-only scoped key is denied every write tool a full key passes', () => {
     const writeTools = tools.filter((t) => t.scopes.every((s) => s.startsWith('write:')))
     expect(writeTools.length).toBeGreaterThan(0)

@@ -44,9 +44,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-      - name: Typecheck and test the offline CLI
+      - name: Check the CLI against the local API and test the built CLI
         run: |
           bun run --cwd packages/cli typecheck
+          bun --no-env-file run cli:contract
           bun --no-env-file run cli:test
       - name: Check feedback table imports
         run: |
