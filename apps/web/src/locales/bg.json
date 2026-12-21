@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "Работното пространство {host} е блокирано заради нарушаване на условията за ползване.",
   "workspaceUnavailable.suspended.warningLead": "Бъдете внимателни с всичко, което ви е изпратило.",
   "workspaceUnavailable.suspended.warning": "Ако имейл или страница от това работно пространство са поискали пари, парола или лични данни, може да става дума за измама. Не отговаряйте и не плащайте. Ако вече сте споделили парола или номер на карта, сменете паролата и се обадете на банката си.",
-  "workspaceUnavailable.suspended.owner": "Вие ли управлявате това работно пространство? Отговорете на имейла, който сте получили за него.",
+  "workspaceUnavailable.suspended.owner": "Вие ли управлявате това работно пространство? Пишете на {email}.",
   "workspaceUnavailable.suspended.report": "Имате какво да докладвате? Пишете на {email}.",
   "workspaceUnavailable.unknown.title": "Тук няма работно пространство",
   "workspaceUnavailable.unknown.body": "На {host} няма нищо настроено. Проверете адреса за правописни грешки.",

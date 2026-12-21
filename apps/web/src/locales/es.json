@@ -2786,7 +2786,7 @@
   "workspaceUnavailable.suspended.body": "{host} se ha suspendido por infringir las condiciones del servicio.",
   "workspaceUnavailable.suspended.warningLead": "Ten cuidado con todo lo que te haya enviado.",
   "workspaceUnavailable.suspended.warning": "Si un correo o una página de este espacio te pidió dinero, una contraseña o datos personales, puede ser una estafa. No respondas ni pagues. Si ya compartiste una contraseña o un número de tarjeta, cambia la contraseña y llama a tu banco.",
-  "workspaceUnavailable.suspended.owner": "¿Administras este espacio? Responde al correo que recibiste sobre él.",
+  "workspaceUnavailable.suspended.owner": "¿Administras este espacio? Escribe a {email}.",
   "workspaceUnavailable.suspended.report": "¿Tienes algo que informar? Escribe a {email}.",
   "workspaceUnavailable.unknown.title": "Aquí no hay ningún espacio",
   "workspaceUnavailable.unknown.body": "No hay nada configurado en {host}. Comprueba que la dirección no tenga errores de escritura.",

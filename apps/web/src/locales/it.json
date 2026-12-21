@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "Lo spazio di lavoro {host} è stato sospeso per violazione dei termini di servizio.",
   "workspaceUnavailable.suspended.warningLead": "Fai attenzione a tutto ciò che ti ha inviato.",
   "workspaceUnavailable.suspended.warning": "Se un’email o una pagina di questo spazio di lavoro ti ha chiesto denaro, una password o dati personali, potrebbe trattarsi di una truffa. Non rispondere e non pagare. Se hai già condiviso una password o un numero di carta, cambia la password e chiama la tua banca.",
-  "workspaceUnavailable.suspended.owner": "Gestisci questo spazio di lavoro? Rispondi all’email che hai ricevuto in merito.",
+  "workspaceUnavailable.suspended.owner": "Gestisci questo spazio di lavoro? Scrivi a {email}.",
   "workspaceUnavailable.suspended.report": "Hai qualcosa da segnalare? Scrivi a {email}.",
   "workspaceUnavailable.unknown.title": "Qui non c’è nessuno spazio di lavoro",
   "workspaceUnavailable.unknown.body": "Non c’è niente configurato su {host}. Controlla che l’indirizzo non contenga errori di battitura.",

@@ -119,14 +119,20 @@ describe('unavailableResponse', () => {
       expect(html).toContain('<strong>Take care with anything it sent you.</strong>')
       expect(html).toContain('it may be a scam')
       expect(html).toContain('change the password and call your bank.')
-      expect(html).toContain(
-        'Do you run this workspace? Reply to the email you were sent about it.'
-      )
+    })
+
+    it('gives whoever runs the workspace an address to write to, when one is configured', async () => {
+      vi.stubEnv('QUACKBACK_SUPPORT_EMAIL', 'support@example.com')
+      expect(await page()).toContain('Do you run this workspace? Write to support@example.com.')
+      expect(await page({ accept: 'de' })).toContain('Schreib an support@example.com.')
+      vi.stubEnv('QUACKBACK_SUPPORT_EMAIL', '')
+      expect(await page()).not.toContain('Do you run this workspace?')
     })
 
     it('has no link of any kind, no sign-in and no Powered by', async () => {
       vi.stubEnv('QUACKBACK_CONTROL_PLANE_URL', 'https://app.example.com/')
       vi.stubEnv('QUACKBACK_ABUSE_REPORT_EMAIL', 'abuse@example.com')
+      vi.stubEnv('QUACKBACK_SUPPORT_EMAIL', 'support@example.com')
       const html = await page()
       expect(html).not.toMatch(/<a[\s>]|href=|mailto:|Sign in|class="by"|app\.example\.com/)
     })
@@ -155,9 +161,11 @@ describe('unavailableResponse', () => {
       '<script>@example.com',
       'a@b.c\nx@y.zz',
       'https://example.com',
-    ])('ignores %j as a report address', async (value) => {
+    ])('ignores %j as an address', async (value) => {
       vi.stubEnv('QUACKBACK_ABUSE_REPORT_EMAIL', value)
+      vi.stubEnv('QUACKBACK_SUPPORT_EMAIL', value)
       const html = await page()
+      expect(html).not.toContain('Do you run this workspace?')
       expect(html).not.toContain('Something to report?')
       expect(html).not.toContain('<script>')
     })

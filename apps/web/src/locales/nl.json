@@ -2786,7 +2786,7 @@
   "workspaceUnavailable.suspended.body": "De werkruimte {host} is opgeschort wegens schending van de servicevoorwaarden.",
   "workspaceUnavailable.suspended.warningLead": "Wees voorzichtig met alles wat ze je heeft gestuurd.",
   "workspaceUnavailable.suspended.warning": "Als een e-mail of pagina van deze werkruimte om geld, een wachtwoord of persoonlijke gegevens vroeg, kan het oplichting zijn. Reageer niet en betaal niet. Als je al een wachtwoord of kaartnummer hebt gedeeld, wijzig dan je wachtwoord en bel je bank.",
-  "workspaceUnavailable.suspended.owner": "Beheer je deze werkruimte? Beantwoord de e-mail die je hierover hebt gekregen.",
+  "workspaceUnavailable.suspended.owner": "Beheer je deze werkruimte? Schrijf naar {email}.",
   "workspaceUnavailable.suspended.report": "Wil je iets melden? Schrijf naar {email}.",
   "workspaceUnavailable.unknown.title": "Hier is geen werkruimte",
   "workspaceUnavailable.unknown.body": "Op {host} is niets ingesteld. Controleer het adres op typefouten.",

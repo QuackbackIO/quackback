@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "Радни простор {host} је суспендован због кршења услова коришћења.",
   "workspaceUnavailable.suspended.warningLead": "Будите опрезни са свим што вам је послао.",
   "workspaceUnavailable.suspended.warning": "Ако су имејл или страница из овог радног простора тражили новац, лозинку или личне податке, може се радити о превари. Немојте одговарати нити плаћати. Ако сте већ поделили лозинку или број картице, промените лозинку и назовите своју банку.",
-  "workspaceUnavailable.suspended.owner": "Да ли ви водите овај радни простор? Одговорите на имејл који сте добили о њему.",
+  "workspaceUnavailable.suspended.owner": "Да ли ви водите овај радни простор? Пишите на {email}.",
   "workspaceUnavailable.suspended.report": "Имате нешто да пријавите? Пишите на {email}.",
   "workspaceUnavailable.unknown.title": "Овде нема радног простора",
   "workspaceUnavailable.unknown.body": "На адреси {host} ништа није подешено. Проверите да ли у адреси има грешака у куцању.",

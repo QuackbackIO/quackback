@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "Na-suspend ang {host} dahil sa paglabag sa mga tuntunin ng serbisyo.",
   "workspaceUnavailable.suspended.warningLead": "Mag-ingat sa anumang ipinadala nito sa iyo.",
   "workspaceUnavailable.suspended.warning": "Kung ang isang email o page mula sa workspace na ito ay humingi ng pera, password, o personal na detalye, maaaring scam ito. Huwag sumagot o magbayad. Kung naibahagi mo na ang isang password o numero ng card, palitan ang password at tawagan ang iyong bangko.",
-  "workspaceUnavailable.suspended.owner": "Ikaw ba ang nagpapatakbo ng workspace na ito? Sagutin ang email na ipinadala sa iyo tungkol dito.",
+  "workspaceUnavailable.suspended.owner": "Ikaw ba ang nagpapatakbo ng workspace na ito? Sumulat sa {email}.",
   "workspaceUnavailable.suspended.report": "May gusto kang i-report? Sumulat sa {email}.",
   "workspaceUnavailable.unknown.title": "Walang workspace dito",
   "workspaceUnavailable.unknown.body": "Walang naka-set up sa {host}. Tingnan kung may typo ang address.",

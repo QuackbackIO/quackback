@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "Darbvieta {host} ir bloķēta par pakalpojuma noteikumu pārkāpšanu.",
   "workspaceUnavailable.suspended.warningLead": "Esiet piesardzīgi ar visu, ko tā jums nosūtījusi.",
   "workspaceUnavailable.suspended.warning": "Ja šīs darbvietas e-pasts vai lapa lūdza naudu, paroli vai personas datus, tā var būt krāpšana. Neatbildiet un nemaksājiet. Ja jau esat kādam nodevuši paroli vai kartes numuru, nomainiet paroli un piezvaniet savai bankai.",
-  "workspaceUnavailable.suspended.owner": "Vai jūs pārvaldāt šo darbvietu? Atbildiet uz e-pastu, ko par to saņēmāt.",
+  "workspaceUnavailable.suspended.owner": "Vai jūs pārvaldāt šo darbvietu? Rakstiet uz {email}.",
   "workspaceUnavailable.suspended.report": "Vēlaties par kaut ko ziņot? Rakstiet uz {email}.",
   "workspaceUnavailable.unknown.title": "Šeit nav darbvietas",
   "workspaceUnavailable.unknown.body": "Adresē {host} nekas nav iestatīts. Pārbaudiet, vai adresē nav drukas kļūdu.",

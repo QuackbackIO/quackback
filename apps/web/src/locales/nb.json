@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "{host} er suspendert for brudd på vilkårene for bruk.",
   "workspaceUnavailable.suspended.warningLead": "Vær forsiktig med alt det har sendt deg.",
   "workspaceUnavailable.suspended.warning": "Hvis en e-post eller side fra dette arbeidsområdet ba om penger, et passord eller personlige opplysninger, kan det være svindel. Ikke svar og ikke betal. Hvis du allerede har delt et passord eller et kortnummer, bytter du passord og ringer banken din.",
-  "workspaceUnavailable.suspended.owner": "Er det du som driver dette arbeidsområdet? Svar på e-posten du fikk om det.",
+  "workspaceUnavailable.suspended.owner": "Er det du som driver dette arbeidsområdet? Skriv til {email}.",
   "workspaceUnavailable.suspended.report": "Er det noe du vil melde fra om? Skriv til {email}.",
   "workspaceUnavailable.unknown.title": "Det finnes ikke noe arbeidsområde her",
   "workspaceUnavailable.unknown.body": "Ingenting er satt opp på {host}. Sjekk adressen for skrivefeil.",

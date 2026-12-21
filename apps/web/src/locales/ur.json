@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "سروس کی شرائط کی خلاف ورزی پر {host} کو معطل کر دیا گیا ہے۔",
   "workspaceUnavailable.suspended.warningLead": "اس نے آپ کو جو کچھ بھیجا ہو، اس کے بارے میں محتاط رہیں۔",
   "workspaceUnavailable.suspended.warning": "اگر اس ورک اسپیس کی کسی ای میل یا صفحے نے پیسے، پاس ورڈ یا ذاتی معلومات مانگی تھیں تو یہ فراڈ ہو سکتا ہے۔ جواب نہ دیں اور ادائیگی نہ کریں۔ اگر آپ پہلے ہی پاس ورڈ یا کارڈ نمبر بتا چکے ہیں تو پاس ورڈ بدلیں اور اپنے بینک کو فون کریں۔",
-  "workspaceUnavailable.suspended.owner": "کیا یہ ورک اسپیس آپ چلاتے ہیں؟ اس کے بارے میں آپ کو بھیجی گئی ای میل کا جواب دیں۔",
+  "workspaceUnavailable.suspended.owner": "کیا یہ ورک اسپیس آپ چلاتے ہیں؟ {email} پر لکھیں۔",
   "workspaceUnavailable.suspended.report": "کچھ رپورٹ کرنا ہے؟ {email} پر لکھیں۔",
   "workspaceUnavailable.unknown.title": "یہاں کوئی ورک اسپیس نہیں ہے",
   "workspaceUnavailable.unknown.body": "{host} پر کچھ بھی سیٹ اپ نہیں ہے۔ پتہ چیک کریں کہ اس میں ٹائپو تو نہیں۔",

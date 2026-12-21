@@ -2786,7 +2786,7 @@
   "workspaceUnavailable.suspended.body": "عُلّقت مساحة العمل {host} بسبب مخالفة شروط الخدمة.",
   "workspaceUnavailable.suspended.warningLead": "احذر مما أرسلته إليك.",
   "workspaceUnavailable.suspended.warning": "إذا طلب منك بريد إلكتروني أو صفحة من مساحة العمل هذه مالًا أو كلمة مرور أو بيانات شخصية، فقد يكون ذلك احتيالًا. لا تردّ ولا تدفع. وإذا شاركت كلمة مرور أو رقم بطاقة بالفعل، فغيّر كلمة المرور واتصل بمصرفك.",
-  "workspaceUnavailable.suspended.owner": "هل تدير مساحة العمل هذه؟ ردّ على البريد الإلكتروني الذي وصلك بشأنها.",
+  "workspaceUnavailable.suspended.owner": "هل تدير مساحة العمل هذه؟ اكتب إلى {email}.",
   "workspaceUnavailable.suspended.report": "هل لديك ما تريد الإبلاغ عنه؟ اكتب إلى {email}.",
   "workspaceUnavailable.unknown.title": "لا توجد مساحة عمل هنا",
   "workspaceUnavailable.unknown.body": "لا يوجد شيء مُعدّ على {host}. تحقّق من العنوان بحثًا عن أخطاء إملائية.",

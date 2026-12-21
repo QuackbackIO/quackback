@@ -2786,7 +2786,7 @@
   "workspaceUnavailable.suspended.body": "{host} wurde wegen eines Verstoßes gegen die Nutzungsbedingungen gesperrt.",
   "workspaceUnavailable.suspended.warningLead": "Sei vorsichtig mit allem, was dir von hier geschickt wurde.",
   "workspaceUnavailable.suspended.warning": "Falls eine E-Mail oder Seite von diesem Workspace Geld, ein Passwort oder persönliche Daten verlangt hat, könnte es sich um Betrug handeln. Antworte nicht und zahle nichts. Wenn du bereits ein Passwort oder eine Kartennummer weitergegeben hast, ändere das Passwort und ruf deine Bank an.",
-  "workspaceUnavailable.suspended.owner": "Betreibst du diesen Workspace? Antworte auf die E-Mail, die du dazu bekommen hast.",
+  "workspaceUnavailable.suspended.owner": "Betreibst du diesen Workspace? Schreib an {email}.",
   "workspaceUnavailable.suspended.report": "Möchtest du etwas melden? Schreib an {email}.",
   "workspaceUnavailable.unknown.title": "Hier gibt es keinen Workspace",
   "workspaceUnavailable.unknown.body": "Unter {host} ist nichts eingerichtet. Prüfe die Adresse auf Tippfehler.",

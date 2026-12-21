@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "{host} çalışma alanı hizmet şartlarının ihlali nedeniyle askıya alındı.",
   "workspaceUnavailable.suspended.warningLead": "Bu alanın size gönderdiği her şeye dikkat edin.",
   "workspaceUnavailable.suspended.warning": "Bu çalışma alanından gelen bir e-posta ya da sayfa sizden para, parola veya kişisel bilgi istediyse bu bir dolandırıcılık olabilir. Yanıt vermeyin, ödeme yapmayın. Daha önce bir parola veya kart numarası paylaştıysanız parolanızı değiştirin ve bankanızı arayın.",
-  "workspaceUnavailable.suspended.owner": "Bu çalışma alanını siz mi yönetiyorsunuz? Bununla ilgili size gönderilen e-postayı yanıtlayın.",
+  "workspaceUnavailable.suspended.owner": "Bu çalışma alanını siz mi yönetiyorsunuz? {email} adresine yazın.",
   "workspaceUnavailable.suspended.report": "Bildirmek istediğiniz bir şey mi var? {email} adresine yazın.",
   "workspaceUnavailable.unknown.title": "Burada çalışma alanı yok",
   "workspaceUnavailable.unknown.body": "{host} adresinde kurulu bir şey yok. Adreste yazım hatası olup olmadığını kontrol edin.",

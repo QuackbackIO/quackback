@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "{host} ish maydoni xizmat shartlarini buzgani uchun bloklandi.",
   "workspaceUnavailable.suspended.warningLead": "Undan sizga kelgan narsalardan ehtiyot boʻling.",
   "workspaceUnavailable.suspended.warning": "Agar bu ish maydonidan kelgan xat yoki sahifa pul, parol yoki shaxsiy maʼlumot soʻragan boʻlsa, bu firibgarlik boʻlishi mumkin. Javob bermang va toʻlov qilmang. Agar parol yoki karta raqamini allaqachon bergan boʻlsangiz, parolni almashtiring va bankingizga qoʻngʻiroq qiling.",
-  "workspaceUnavailable.suspended.owner": "Bu ish maydonini siz boshqarasizmi? U haqida sizga yuborilgan xatga javob bering.",
+  "workspaceUnavailable.suspended.owner": "Bu ish maydonini siz boshqarasizmi? {email} manziliga yozing.",
   "workspaceUnavailable.suspended.report": "Xabar beradigan narsangiz bormi? {email} manziliga yozing.",
   "workspaceUnavailable.unknown.title": "Bu yerda ish maydoni yoʻq",
   "workspaceUnavailable.unknown.body": "{host} manzilida hech narsa sozlanmagan. Manzilda xatolar yoʻqligini tekshiring.",

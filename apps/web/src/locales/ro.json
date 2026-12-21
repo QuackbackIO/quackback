@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "Spațiul de lucru {host} a fost suspendat pentru încălcarea termenilor de utilizare.",
   "workspaceUnavailable.suspended.warningLead": "Aveți grijă la tot ce v-a trimis.",
   "workspaceUnavailable.suspended.warning": "Dacă un e-mail sau o pagină din acest spațiu de lucru a cerut bani, o parolă sau date personale, poate fi o înșelătorie. Nu răspundeți și nu plătiți. Dacă ați dezvăluit deja o parolă sau un număr de card, schimbați parola și sunați la banca dumneavoastră.",
-  "workspaceUnavailable.suspended.owner": "Administrați acest spațiu de lucru? Răspundeți la e-mailul primit despre acesta.",
+  "workspaceUnavailable.suspended.owner": "Administrați acest spațiu de lucru? Scrieți la {email}.",
   "workspaceUnavailable.suspended.report": "Aveți ceva de raportat? Scrieți la {email}.",
   "workspaceUnavailable.unknown.title": "Aici nu există niciun spațiu de lucru",
   "workspaceUnavailable.unknown.body": "Nu este nimic configurat la {host}. Verificați dacă adresa nu conține greșeli de scriere.",

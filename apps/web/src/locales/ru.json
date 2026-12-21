@@ -2786,7 +2786,7 @@
   "workspaceUnavailable.suspended.body": "Пространство {host} заблокировано за нарушение условий использования.",
   "workspaceUnavailable.suspended.warningLead": "Будьте осторожны со всем, что оно вам присылало.",
   "workspaceUnavailable.suspended.warning": "Если письмо или страница из этого пространства требовали деньги, пароль или личные данные, это может быть мошенничество. Не отвечайте и не платите. Если вы уже сообщили пароль или номер карты, смените пароль и позвоните в свой банк.",
-  "workspaceUnavailable.suspended.owner": "Это ваше пространство? Ответьте на письмо, которое вы получили о нём.",
+  "workspaceUnavailable.suspended.owner": "Это ваше пространство? Напишите на {email}.",
   "workspaceUnavailable.suspended.report": "Хотите о чём-то сообщить? Напишите на {email}.",
   "workspaceUnavailable.unknown.title": "Здесь нет пространства",
   "workspaceUnavailable.unknown.body": "По адресу {host} ничего не настроено. Проверьте, нет ли в адресе опечаток.",

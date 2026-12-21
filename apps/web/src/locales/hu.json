@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "A(z) {host} munkaterület fel lett függesztve a szolgáltatási feltételek megsértése miatt.",
   "workspaceUnavailable.suspended.warningLead": "Légy óvatos mindennel, amit küldött neked.",
   "workspaceUnavailable.suspended.warning": "Ha ennek a munkaterületnek egy e-mailje vagy oldala pénzt, jelszót vagy személyes adatokat kért, az átverés lehet. Ne válaszolj, és ne fizess. Ha már megosztottál jelszót vagy kártyaszámot, változtasd meg a jelszót, és hívd a bankodat.",
-  "workspaceUnavailable.suspended.owner": "Te üzemelteted ezt a munkaterületet? Válaszolj az e-mailre, amelyet erről kaptál.",
+  "workspaceUnavailable.suspended.owner": "Te üzemelteted ezt a munkaterületet? Írj ide: {email}.",
   "workspaceUnavailable.suspended.report": "Van bejelentenivalód? Írj ide: {email}.",
   "workspaceUnavailable.unknown.title": "Itt nincs munkaterület",
   "workspaceUnavailable.unknown.body": "A(z) {host} címen nincs semmi beállítva. Ellenőrizd, hogy nincs-e elgépelés a címben.",

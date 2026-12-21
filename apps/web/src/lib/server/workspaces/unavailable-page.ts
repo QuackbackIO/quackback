@@ -40,7 +40,7 @@ interface Message {
 
 /**
  * `owner` is the line beside the sign-in link; a state without one shows
- * neither. `note` is a muted second line under the body.
+ * neither. The suspended one names an address instead of a link. `note` is a muted second line under the body.
  */
 const COPY: Record<
   UnavailableState,
@@ -92,7 +92,7 @@ const COPY: Record<
     },
     owner: {
       id: 'workspaceUnavailable.suspended.owner',
-      defaultMessage: 'Do you run this workspace? Reply to the email you were sent about it.',
+      defaultMessage: 'Do you run this workspace? Write to {email}.',
     },
   },
   unknown: {
@@ -139,12 +139,15 @@ export function controlPlaneUrl(path: string): string | null {
 }
 
 /**
- * The address a suspended page asks people to write to, when the operator set
- * one. Anything that does not look like a single plain address is ignored, so
+ * An address the suspended page asks people to write to, when the operator set
+ * one: `QUACKBACK_SUPPORT_EMAIL` for whoever runs the workspace,
+ * `QUACKBACK_ABUSE_REPORT_EMAIL` for a visitor with something to report. Anything that does not look like a single plain address is ignored, so
  * the page never prints markup or a second line from a misconfigured value.
  */
-export function abuseReportEmail(): string | null {
-  const raw = process.env.QUACKBACK_ABUSE_REPORT_EMAIL?.trim()
+export function configuredEmail(
+  setting: 'QUACKBACK_SUPPORT_EMAIL' | 'QUACKBACK_ABUSE_REPORT_EMAIL'
+): string | null {
+  const raw = process.env[setting]?.trim()
   if (!raw || raw.length > 254) return null
   return /^[^\s@<>"'&]+@[^\s@<>"'&]+\.[^\s@<>"'&]{2,}$/.test(raw) ? raw : null
 }
@@ -196,16 +199,20 @@ async function renderPage(
     values?: Record<string, string>
   ) => escapeHtml(intl.formatMessage(descriptor, values))
   const signIn = controlPlaneUrl('/login')
-  // `suspended` has an owner line but no link; `unknown` has neither.
+  // `suspended` has an owner line but no link, and only when there is an
+  // address to name in it; `unknown` has neither.
+  const writeTo = state === 'suspended' ? configuredEmail('QUACKBACK_SUPPORT_EMAIL') : null
   const owner =
     state === 'suspended' && copy.owner
-      ? `<p class="owner">${text(copy.owner)}</p>`
+      ? writeTo
+        ? `<p class="owner">${text(copy.owner, { email: writeTo })}</p>`
+        : ''
       : signIn && copy.owner
         ? `<p class="owner">${text(copy.owner)}</p>
       <a class="btn" href="${escapeHtml(signIn)}">${text(SIGN_IN)}</a>`
         : ''
   const note = copy.note ? `<p class="note">${text(copy.note)}</p>` : ''
-  const reportTo = state === 'suspended' ? abuseReportEmail() : null
+  const reportTo = state === 'suspended' ? configuredEmail('QUACKBACK_ABUSE_REPORT_EMAIL') : null
   const suspended =
     state === 'suspended'
       ? `<div class="warning" role="note"><p><strong>${text(SUSPENDED_WARNING_LEAD)}</strong> ${text(SUSPENDED_WARNING)}</p></div>`

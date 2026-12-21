@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "Pracovní prostor {host} byl zablokován za porušení podmínek služby.",
   "workspaceUnavailable.suspended.warningLead": "Buďte opatrní se vším, co vám poslal.",
   "workspaceUnavailable.suspended.warning": "Pokud e-mail nebo stránka z tohoto pracovního prostoru žádaly o peníze, heslo nebo osobní údaje, může jít o podvod. Neodpovídejte a neplaťte. Pokud jste už heslo nebo číslo karty sdělili, změňte si heslo a zavolejte své bance.",
-  "workspaceUnavailable.suspended.owner": "Provozujete tento pracovní prostor? Odpovězte na e-mail, který jste o něm dostali.",
+  "workspaceUnavailable.suspended.owner": "Provozujete tento pracovní prostor? Napište na {email}.",
   "workspaceUnavailable.suspended.report": "Chcete něco nahlásit? Napište na {email}.",
   "workspaceUnavailable.unknown.title": "Tady žádný pracovní prostor není",
   "workspaceUnavailable.unknown.body": "Na adrese {host} není nic nastaveno. Zkontrolujte, zda v adrese nejsou překlepy.",

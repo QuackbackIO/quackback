@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "{host} har stängts av för brott mot användarvillkoren.",
   "workspaceUnavailable.suspended.warningLead": "Var försiktig med allt som den har skickat till dig.",
   "workspaceUnavailable.suspended.warning": "Om ett e-postmeddelande eller en sida från den här arbetsytan bad om pengar, ett lösenord eller personuppgifter kan det vara en bluff. Svara inte och betala inte. Om du redan har delat ett lösenord eller ett kortnummer, byt lösenord och ring din bank.",
-  "workspaceUnavailable.suspended.owner": "Är det du som driver den här arbetsytan? Svara på e-postmeddelandet du fick om den.",
+  "workspaceUnavailable.suspended.owner": "Är det du som driver den här arbetsytan? Skriv till {email}.",
   "workspaceUnavailable.suspended.report": "Är det något du vill anmäla? Skriv till {email}.",
   "workspaceUnavailable.unknown.title": "Det finns ingen arbetsyta här",
   "workspaceUnavailable.unknown.body": "Inget är konfigurerat på {host}. Kontrollera adressen så att den inte innehåller stavfel.",

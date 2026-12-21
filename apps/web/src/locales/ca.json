@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "L’espai de treball {host} s’ha suspès per haver infringit les condicions del servei.",
   "workspaceUnavailable.suspended.warningLead": "Vés amb compte amb tot el que t’hagi enviat.",
   "workspaceUnavailable.suspended.warning": "Si un correu o una pàgina d’aquest espai de treball et demanava diners, una contrasenya o dades personals, pot ser una estafa. No responguis ni paguis. Si ja has compartit una contrasenya o un número de targeta, canvia la contrasenya i truca al teu banc.",
-  "workspaceUnavailable.suspended.owner": "Gestiones aquest espai de treball? Respon al correu que et van enviar sobre aquest tema.",
+  "workspaceUnavailable.suspended.owner": "Gestiones aquest espai de treball? Escriu a {email}.",
   "workspaceUnavailable.suspended.report": "Vols comunicar-nos alguna cosa? Escriu a {email}.",
   "workspaceUnavailable.unknown.title": "Aquí no hi ha cap espai de treball",
   "workspaceUnavailable.unknown.body": "No hi ha res configurat a {host}. Comprova que l’adreça no tingui errors d’escriptura.",

@@ -2826,7 +2826,7 @@
   "workspaceUnavailable.suspended.body": "{host} has been suspended for violating the terms of service.",
   "workspaceUnavailable.suspended.warningLead": "Take care with anything it sent you.",
   "workspaceUnavailable.suspended.warning": "If an email or page from this workspace asked for money, a password or personal details, it may be a scam. Don't reply or pay. If you already shared a password or card number, change the password and call your bank.",
-  "workspaceUnavailable.suspended.owner": "Do you run this workspace? Reply to the email you were sent about it.",
+  "workspaceUnavailable.suspended.owner": "Do you run this workspace? Write to {email}.",
   "workspaceUnavailable.suspended.report": "Something to report? Write to {email}.",
   "workspaceUnavailable.unknown.title": "There's no workspace here",
   "workspaceUnavailable.unknown.body": "Nothing is set up at {host}. Check the address for typos.",

@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "{host} 워크스페이스는 서비스 약관을 위반해 정지되었어요.",
   "workspaceUnavailable.suspended.warningLead": "이곳에서 받은 내용은 조심해 주세요.",
   "workspaceUnavailable.suspended.warning": "이 워크스페이스에서 온 이메일이나 페이지가 돈, 비밀번호, 개인 정보를 요구했다면 사기일 수 있어요. 답장하거나 결제하지 마세요. 이미 비밀번호나 카드 번호를 알려 주셨다면 비밀번호를 바꾸고 은행에 전화해 주세요.",
-  "workspaceUnavailable.suspended.owner": "이 워크스페이스를 운영하고 계신가요? 이와 관련해 받으신 이메일에 답장해 주세요.",
+  "workspaceUnavailable.suspended.owner": "이 워크스페이스를 운영하고 계신가요? {email}로 연락해 주세요.",
   "workspaceUnavailable.suspended.report": "신고할 내용이 있나요? {email}로 보내 주세요.",
   "workspaceUnavailable.unknown.title": "여기에는 워크스페이스가 없어요",
   "workspaceUnavailable.unknown.body": "{host}에 설정된 워크스페이스가 없어요. 주소에 오타가 없는지 확인해 주세요.",

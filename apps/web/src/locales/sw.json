@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "Eneo la kazi la {host} limezuiwa kwa kukiuka masharti ya huduma.",
   "workspaceUnavailable.suspended.warningLead": "Kuwa mwangalifu na chochote ambacho kimekutumia.",
   "workspaceUnavailable.suspended.warning": "Ikiwa barua pepe au ukurasa kutoka eneo hili la kazi uliomba pesa, nenosiri au taarifa binafsi, huenda ni ulaghai. Usijibu wala kulipa. Ikiwa tayari umeshiriki nenosiri au namba ya kadi, badilisha nenosiri na upige simu benki yako.",
-  "workspaceUnavailable.suspended.owner": "Je, wewe ndiye unayeendesha eneo hili la kazi? Jibu barua pepe uliyotumiwa kuhusu hilo.",
+  "workspaceUnavailable.suspended.owner": "Je, wewe ndiye unayeendesha eneo hili la kazi? Andika kwa {email}.",
   "workspaceUnavailable.suspended.report": "Una cha kuripoti? Andika kwa {email}.",
   "workspaceUnavailable.unknown.title": "Hakuna eneo la kazi hapa",
   "workspaceUnavailable.unknown.body": "Hakuna kilichowekwa kwenye {host}. Angalia anwani kama ina makosa ya uchapaji.",

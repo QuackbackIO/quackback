@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "सेवा की शर्तों के उल्लंघन के कारण {host} को निलंबित कर दिया गया है।",
   "workspaceUnavailable.suspended.warningLead": "इसने आपको जो कुछ भेजा हो, उससे सावधान रहें।",
   "workspaceUnavailable.suspended.warning": "अगर इस वर्कस्पेस के किसी ईमेल या पेज ने पैसे, पासवर्ड या निजी जानकारी मांगी थी, तो यह धोखाधड़ी हो सकती है। जवाब न दें और भुगतान न करें। अगर आप पहले ही पासवर्ड या कार्ड नंबर साझा कर चुके हैं, तो पासवर्ड बदलें और अपने बैंक को फ़ोन करें।",
-  "workspaceUnavailable.suspended.owner": "क्या यह वर्कस्पेस आप चलाते हैं? इसके बारे में आपको जो ईमेल भेजा गया था, उसका जवाब दें।",
+  "workspaceUnavailable.suspended.owner": "क्या यह वर्कस्पेस आप चलाते हैं? {email} पर लिखें।",
   "workspaceUnavailable.suspended.report": "कुछ रिपोर्ट करना है? {email} पर लिखें।",
   "workspaceUnavailable.unknown.title": "यहां कोई वर्कस्पेस नहीं है",
   "workspaceUnavailable.unknown.body": "{host} पर कुछ भी सेट अप नहीं है। जांचें कि पते में कोई टाइपो न हो।",

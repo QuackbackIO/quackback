@@ -2786,7 +2786,7 @@
   "workspaceUnavailable.suspended.body": "{host} 因違反服務條款已被停權。",
   "workspaceUnavailable.suspended.warningLead": "請謹慎對待它傳送給您的任何內容。",
   "workspaceUnavailable.suspended.warning": "如果來自此工作區的郵件或頁面向您索取款項、密碼或個人資料，這可能是詐騙。請不要回覆，也不要付款。如果您已經提供了密碼或卡號，請立即更改密碼並致電您的銀行。",
-  "workspaceUnavailable.suspended.owner": "您在管理這個工作區嗎？請回覆您收到的相關郵件。",
+  "workspaceUnavailable.suspended.owner": "您在管理這個工作區嗎？請寫信至 {email}。",
   "workspaceUnavailable.suspended.report": "有需要檢舉的內容嗎？請寫信至 {email}。",
   "workspaceUnavailable.unknown.title": "這裡沒有工作區",
   "workspaceUnavailable.unknown.body": "{host} 上沒有設定任何內容。請檢查網址是否有錯字。",

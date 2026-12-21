@@ -2786,7 +2786,7 @@
   "workspaceUnavailable.suspended.body": "เวิร์กสเปซ {host} ถูกระงับเนื่องจากละเมิดข้อกำหนดในการให้บริการ",
   "workspaceUnavailable.suspended.warningLead": "โปรดระวังสิ่งที่เวิร์กสเปซนี้ส่งถึงคุณ",
   "workspaceUnavailable.suspended.warning": "หากอีเมลหรือหน้าเว็บจากเวิร์กสเปซนี้ขอเงิน รหัสผ่าน หรือข้อมูลส่วนตัว อาจเป็นการหลอกลวง อย่าตอบกลับหรือจ่ายเงิน หากคุณเคยให้รหัสผ่านหรือเลขบัตรไปแล้ว ให้เปลี่ยนรหัสผ่านและโทรหาธนาคารของคุณ",
-  "workspaceUnavailable.suspended.owner": "คุณดูแลเวิร์กสเปซนี้อยู่ใช่ไหม ตอบกลับอีเมลที่คุณได้รับเกี่ยวกับเรื่องนี้",
+  "workspaceUnavailable.suspended.owner": "คุณดูแลเวิร์กสเปซนี้อยู่ใช่ไหม เขียนมาที่ {email}",
   "workspaceUnavailable.suspended.report": "มีเรื่องที่ต้องการแจ้งไหม เขียนมาที่ {email}",
   "workspaceUnavailable.unknown.title": "ไม่มีเวิร์กสเปซที่นี่",
   "workspaceUnavailable.unknown.body": "ยังไม่มีการตั้งค่าใดๆ ที่ {host} ตรวจสอบว่าที่อยู่ไม่มีการพิมพ์ผิด",

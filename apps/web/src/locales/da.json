@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "{host} er suspenderet for overtrædelse af servicevilkårene.",
   "workspaceUnavailable.suspended.warningLead": "Vær forsigtig med alt, det har sendt til dig.",
   "workspaceUnavailable.suspended.warning": "Hvis en e-mail eller side fra dette arbejdsområde bad om penge, en adgangskode eller personlige oplysninger, kan det være svindel. Svar ikke, og betal ikke. Hvis du allerede har delt en adgangskode eller et kortnummer, skal du ændre adgangskoden og ringe til din bank.",
-  "workspaceUnavailable.suspended.owner": "Driver du dette arbejdsområde? Svar på den e-mail, du fik om det.",
+  "workspaceUnavailable.suspended.owner": "Driver du dette arbejdsområde? Skriv til {email}.",
   "workspaceUnavailable.suspended.report": "Er der noget, du vil anmelde? Skriv til {email}.",
   "workspaceUnavailable.unknown.title": "Der er intet arbejdsområde her",
   "workspaceUnavailable.unknown.body": "Der er ikke sat noget op på {host}. Tjek, at der ikke er tastefejl i adressen.",

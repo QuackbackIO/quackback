@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "Không gian làm việc {host} đã bị đình chỉ do vi phạm điều khoản dịch vụ.",
   "workspaceUnavailable.suspended.warningLead": "Hãy cẩn thận với mọi thứ nó đã gửi cho bạn.",
   "workspaceUnavailable.suspended.warning": "Nếu một email hoặc trang từ không gian làm việc này yêu cầu tiền, mật khẩu hoặc thông tin cá nhân, đó có thể là lừa đảo. Đừng trả lời hay thanh toán. Nếu bạn đã chia sẻ mật khẩu hoặc số thẻ, hãy đổi mật khẩu và gọi cho ngân hàng của bạn.",
-  "workspaceUnavailable.suspended.owner": "Bạn quản lý không gian làm việc này? Hãy trả lời email bạn đã nhận về việc này.",
+  "workspaceUnavailable.suspended.owner": "Bạn quản lý không gian làm việc này? Hãy viết đến {email}.",
   "workspaceUnavailable.suspended.report": "Bạn có điều gì cần báo cáo? Hãy viết đến {email}.",
   "workspaceUnavailable.unknown.title": "Không có không gian làm việc nào ở đây",
   "workspaceUnavailable.unknown.body": "Chưa có gì được thiết lập tại {host}. Hãy kiểm tra xem địa chỉ có lỗi chính tả không.",

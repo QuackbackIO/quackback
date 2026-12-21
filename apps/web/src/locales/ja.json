@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "{host}は利用規約違反のため停止されました。",
   "workspaceUnavailable.suspended.warningLead": "このワークスペースから届いたものには注意してください。",
   "workspaceUnavailable.suspended.warning": "このワークスペースからのメールやページで、金銭、パスワード、個人情報を求められた場合は、詐欺の可能性があります。返信や支払いはしないでください。すでにパスワードやカード番号を伝えてしまった場合は、パスワードを変更し、銀行に連絡してください。",
-  "workspaceUnavailable.suspended.owner": "このワークスペースの運営者の方は、これに関して届いたメールに返信してください。",
+  "workspaceUnavailable.suspended.owner": "このワークスペースの運営者の方は、{email}までご連絡ください。",
   "workspaceUnavailable.suspended.report": "報告したいことがありますか？{email}までご連絡ください。",
   "workspaceUnavailable.unknown.title": "ここにはワークスペースがありません",
   "workspaceUnavailable.unknown.body": "{host}には何も設定されていません。アドレスに入力ミスがないか確認してください。",

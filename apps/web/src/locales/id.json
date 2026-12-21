@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "Ruang kerja {host} telah ditangguhkan karena melanggar ketentuan layanan.",
   "workspaceUnavailable.suspended.warningLead": "Berhati-hatilah terhadap apa pun yang dikirimkannya kepada Anda.",
   "workspaceUnavailable.suspended.warning": "Jika email atau halaman dari ruang kerja ini meminta uang, kata sandi, atau data pribadi, itu mungkin penipuan. Jangan membalas atau membayar. Jika Anda sudah membagikan kata sandi atau nomor kartu, ganti kata sandi dan hubungi bank Anda.",
-  "workspaceUnavailable.suspended.owner": "Apakah Anda mengelola ruang kerja ini? Balas email yang Anda terima tentang hal ini.",
+  "workspaceUnavailable.suspended.owner": "Apakah Anda mengelola ruang kerja ini? Tulis ke {email}.",
   "workspaceUnavailable.suspended.report": "Ada yang ingin dilaporkan? Tulis ke {email}.",
   "workspaceUnavailable.unknown.title": "Tidak ada ruang kerja di sini",
   "workspaceUnavailable.unknown.body": "Tidak ada yang disiapkan di {host}. Periksa apakah ada salah ketik pada alamatnya.",

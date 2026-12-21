@@ -2733,7 +2733,7 @@
   "workspaceUnavailable.suspended.body": "{host} ажлын орчин үйлчилгээний нөхцөлийг зөрчсөн тул түдгэлзсэн.",
   "workspaceUnavailable.suspended.warningLead": "Үүнээс танд ирсэн аливаа зүйлд болгоомжтой хандана уу.",
   "workspaceUnavailable.suspended.warning": "Энэ ажлын орчноос ирсэн имэйл эсвэл хуудас мөнгө, нууц үг эсвэл хувийн мэдээлэл асуусан бол залилан байж магадгүй. Хариу бичихгүй, төлбөр хийхгүй байна уу. Хэрэв нууц үг эсвэл картын дугаараа аль хэдийн өгсөн бол нууц үгээ солиод банкдаа залгана уу.",
-  "workspaceUnavailable.suspended.owner": "Та энэ ажлын орчныг удирддаг уу? Энэ талаар танд илгээсэн имэйлд хариу бичнэ үү.",
+  "workspaceUnavailable.suspended.owner": "Та энэ ажлын орчныг удирддаг уу? {email} хаяг руу бичнэ үү.",
   "workspaceUnavailable.suspended.report": "Мэдээлэх зүйл байна уу? {email} хаяг руу бичнэ үү.",
   "workspaceUnavailable.unknown.title": "Энд ажлын орчин алга",
   "workspaceUnavailable.unknown.body": "{host} хаяг дээр юу ч тохируулаагүй байна. Хаягаа үсгийн алдаатай эсэхийг шалгана уу.",
