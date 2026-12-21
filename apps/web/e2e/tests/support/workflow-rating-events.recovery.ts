@@ -1,5 +1,5 @@
-/** A committed customer rating should reach its workflow even if the
- * server goes away before its event reaches the queue. */
+/** A rating, its event and the private timeline entry must survive
+ * together, even if the server goes away during submission. */
 import {
   conversationRow,
   runsFor,
@@ -64,19 +64,22 @@ async function interrupt(
   chat: string,
   source: Source,
   send: () => Promise<boolean>,
-  stop: boolean
+  stop: boolean,
+  timeline: boolean
 ) {
   const sql = supportDb()
   await sql.begin(async (tx) => {
     await tx`SET LOCAL idle_in_transaction_session_timeout='60s'`
-    await tx`LOCK TABLE events IN SHARE MODE`
+    if (timeline) await tx`LOCK TABLE conversation_messages IN SHARE MODE`
+    else await tx`LOCK TABLE events IN SHARE MODE`
+    const insert = timeline ? '%insert%conversation_messages%' : '%insert%events%'
     const [lock] = await tx`SELECT pg_backend_pid() AS pid`
     const response = send().catch(() => false)
     const writer = await pollFor(
-      'the rating event to reach the outbox',
+      timeline ? 'the private timeline insert' : 'the rating event to reach the outbox',
       async () => {
         const [row] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-       AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%insert%events%'`
+       AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE ${insert}`
         return row
       },
       { timeoutMs: 20000 }
@@ -88,18 +91,26 @@ async function interrupt(
     // Only cancel this test's blocked writer. The server process can exit
     // without the database seeing the disconnect until it releases the lock.
     await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE datname=current_database()
-       AND pid=${writer.pid} AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%insert%events%'`
+       AND pid=${writer.pid} AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE ${insert}`
     await pollFor('the blocked write to stop', async () => {
       const [row] = await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
        AND pid=${writer.pid} AND ${lock.pid}=ANY(pg_blocking_pids(pid))`
       return !row
     })
-    expect.soft(await response, 'the server accepted a rating without its event').toBe(false)
+    expect
+      .soft(await response, 'the server accepted a rating without its event or timeline entry')
+      .toBe(false)
   })
 }
 
 for (const source of ['score', 'correction', 'comment'] as const) {
-  for (const phase of ['restart', 'write error', 'control'] as const) {
+  for (const phase of [
+    'restart',
+    'write error',
+    'timeline restart',
+    'timeline write error',
+    'control',
+  ] as const) {
     test(`rating and event stay together (${source}, ${phase})`, async ({
       marker,
       playwright,
@@ -146,8 +157,17 @@ for (const source of ['score', 'correction', 'comment'] as const) {
           }
 
           if (phase !== 'control') {
-            await interrupt(chat, source, send, phase === 'restart')
-            if (phase === 'restart') await app.start(request)
+            const restart = phase.endsWith('restart')
+            const timeline = phase.startsWith('timeline')
+            if (timeline) {
+              // A priority rule also inserts a system message. Keep its
+              // worker out of the cut so only the rating writer can block.
+              await app.crash()
+              await app.start(request, { pauseEvents: true })
+            }
+            await interrupt(chat, source, send, restart, timeline)
+            if (timeline && !restart) await app.crash()
+            if (timeline || restart) await app.start(request)
           }
           expect(await send()).toBe(true)
           if (phase === 'control') await expect.poll(() => countEvents(chat, type)).toBe(1)
@@ -155,6 +175,26 @@ for (const source of ['score', 'correction', 'comment'] as const) {
           const row = await conversationRow(chat)
           expect(row.csat_rating).toBe(source === 'comment' ? 5 : 2)
           if (source === 'comment') expect(row.csat_comment).toBe('Still missing my refund')
+          // A retry must not duplicate a score or comment. These system
+          // messages belong only in the teammate's transcript.
+          const notes =
+            await sql`SELECT content, is_internal, metadata#>>'{systemEvent,rating}' AS score
+            FROM conversation_messages WHERE conversation_id=${uuid} AND sender_type='system'
+            AND (metadata#>>'{systemEvent,kind}'='csat_submitted' OR content LIKE '%Still missing my refund%')
+            ORDER BY created_at,id`
+          expect
+            .soft(notes.map((n) => n.score))
+            .toEqual(source === 'score' ? ['2'] : source === 'comment' ? ['5', null] : ['5', '2'])
+          const transcript = await fnOk(
+            visitor,
+            'listConversationMessagesFn',
+            { conversationId: chat },
+            { method: 'GET' }
+          )
+          for (const note of notes) {
+            expect(note.is_internal).toBe(true)
+            expect(JSON.stringify(transcript)).not.toContain(note.content)
+          }
           const count = await countEvents(chat, type)
           expect.soft(count).toBe(1)
           if (count === 1) {
