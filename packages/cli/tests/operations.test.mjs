@@ -17,7 +17,7 @@ before(async (t) => {
   await build({
     stdin: {
       contents:
-        "export { Command } from 'commander'; export {commands} from './commands'; export {install} from './registry'; export {catalog,inputs,pathNames} from './api/catalog';",
+        "export { Command } from 'commander'; export {commands} from './commands'; export {install} from './registry'; export {catalog,inputs,pathNames} from './api/catalog'; export { operation } from './api/contract';",
       resolveDir: dirname(fileURLToPath(new URL('../src/index.ts', import.meta.url))),
       loader: 'ts',
     },
@@ -33,6 +33,17 @@ before(async (t) => {
   registry = await import(pathToFileURL(path))
   specs = registry.commands(new registry.Command('quackback'))
 })
+test('route parameters only allow dots in purpose identifiers', () => {
+  const { operation } = registry
+  assert.equal(operation('GET', '/posts/post_123'), 'GET /posts/{postId}')
+  for (const value of ['..', 'a.b', '%2e'])
+    assert.throws(() => operation('GET', '/posts/' + value), { code: 'unsupported_operation' })
+  assert.equal(
+    operation('PATCH', '/settings/email/switches/posts.updates'),
+    'PATCH /settings/email/switches/{purposeId}'
+  )
+})
+
 async function invoke(args) {
   const root = new registry.Command('quackback')
     .exitOverride()
