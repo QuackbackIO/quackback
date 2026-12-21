@@ -3,12 +3,22 @@ import { createId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { apiKeys, eq, settings, verification, user, principal, session } from '@/lib/server/db'
 import type { AuthContext } from '@/lib/server/functions/auth-helpers'
+import type { PersonalKeyRequest } from '@/lib/shared/personal-key-request'
 import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
 
 import { approveCliLogin, cliEndpoint } from '../cli-login'
 import { personalKeysAllowed } from '../personal-key-issue'
 
-const currentSession = vi.hoisted(() => vi.fn())
+const { currentSession, pausedSeat, rate, workspace } = vi.hoisted(() => ({
+  currentSession: vi.fn(),
+  pausedSeat: vi.fn(),
+  rate: vi.fn(),
+  workspace: vi.fn(),
+}))
+vi.mock('@/lib/server/domains/plan-limits/plan-limits.seats', async (load) => ({
+  ...(await load<typeof import('@/lib/server/domains/plan-limits/plan-limits.seats')>()),
+  isPausedTeamSeat: pausedSeat,
+}))
 vi.mock('@/lib/server/auth/request-session', async (actual) => ({
   ...(await actual<typeof import('@/lib/server/auth/request-session')>()),
   getRequestSession: currentSession,
@@ -21,7 +31,7 @@ vi.mock('@/lib/server/db', async (actual) => ({
 // Keep rate and request caches out of transaction-scoped tests. The browser
 // suite exercises both caches with the built server and real sign-in.
 vi.mock('@/lib/server/utils/rate-bucket', () => ({
-  incrementBucket: vi.fn(async () => ({ count: 1 })),
+  incrementBucket: rate,
 }))
 vi.mock('@/lib/server/domains/api/rate-limit', () => ({ getClientIp: () => '127.0.0.1' }))
 vi.mock('@/lib/server/domains/settings/settings.helpers', async (load) => {
@@ -33,7 +43,10 @@ vi.mock('@/lib/server/domains/settings/settings.helpers', async (load) => {
   })
   return {
     ...helpers,
-    requireSettingsCached: cached,
+    requireSettingsCached: async () => {
+      const current = await cached()
+      return { ...current, id: workspace() ?? current.id }
+    },
     readSettingsRow: (freshness?: string) =>
       freshness === 'fresh' ? helpers.requireSettings() : cached(),
   }
@@ -46,6 +59,10 @@ const fixture = await createDbTestFixture({
 const id = createId('workspace')
 if (fixture.available) {
   beforeEach(async () => {
+    pausedSeat.mockReset().mockResolvedValue(false)
+    rate.mockReset().mockResolvedValue({ count: 1 })
+    currentSession.mockReset()
+    workspace.mockReset()
     await fixture.begin()
     await testDb.insert(settings).values({
       id,
@@ -59,11 +76,12 @@ if (fixture.available) {
   afterAll(() => fixture.close())
 }
 const url = 'http://127.0.0.1:4201/api/cli'
-function invoke(input?: object) {
+const anotherOrigin = 'http://127.0.0.1:4202/api/cli'
+function invoke(input?: object, origin = url) {
   if (!input) return cliEndpoint(new Request(url))
   const body = JSON.stringify(input)
   return cliEndpoint(
-    new Request(url, {
+    new Request(origin, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -74,7 +92,7 @@ function invoke(input?: object) {
   )
 }
 
-async function approvedRequest() {
+async function loginRequest() {
   const person = { id: createId('user'), email: 'login@example.test', name: 'Maya', image: null }
   const member = { id: createId('principal'), type: 'user', role: 'admin' } as const
   const sid = 'dashboard-' + person.id
@@ -102,16 +120,34 @@ async function approvedRequest() {
     userCode: string
     deviceCode: string
   }
-  const approve = () =>
-    approveCliLogin(new Request(url), auth, userCode, {
+  const approve = (
+    actor: AuthContext = auth,
+    origin = url,
+    scopes: PersonalKeyRequest['scopes'] = ['read:feedback']
+  ) =>
+    approveCliLogin(new Request(origin), actor, userCode, {
       name: 'Reader',
-      scopes: ['read:feedback'],
+      scopes,
       expiry: '30d',
     })
-  expect(await approve()).toBe(true)
-  expect(await approve()).toBe(false)
+  return {
+    sid,
+    member,
+    person,
+    auth,
+    approve,
+    collect: (origin = url) => invoke({ action: 'exchange', deviceCode }, origin),
+  }
+}
+async function approvedRequest() {
+  const login = await loginRequest()
+  expect(await login.approve()).toBe(true)
+  expect(await login.approve()).toBe(false)
   expect(await testDb.select({ id: apiKeys.id }).from(apiKeys)).toHaveLength(0)
-  return { sid, member, collect: () => invoke({ action: 'exchange', deviceCode }) }
+  return login
+}
+async function expectNoKey() {
+  expect(await testDb.select({ id: apiKeys.id }).from(apiKeys)).toEqual([])
 }
 
 describe.skipIf(!fixture.available)('CLI workspace login, transaction-scoped', () => {
@@ -148,6 +184,114 @@ describe.skipIf(!fixture.available)('CLI workspace login, transaction-scoped', (
       expect(await testDb.select({ id: apiKeys.id }).from(apiKeys)).toHaveLength(0)
     }
   )
+
+  it('keeps a pending approval bound to the original workspace and local port', async () => {
+    const { approve, auth, collect } = await loginRequest()
+    const otherId = createId('workspace')
+    expect((await collect(anotherOrigin)).status).toBe(410)
+    workspace.mockReturnValueOnce(otherId)
+    expect((await collect()).status).toBe(410)
+    expect(await approve(auth, anotherOrigin)).toBe(false)
+    expect(await approve({ ...auth, settings: { ...auth.settings, id: otherId } })).toBe(false)
+    expect((await collect()).status).toBe(202)
+    expect(await approve()).toBe(true)
+    await expectNoKey()
+    expect((await collect()).status).toBe(200)
+  })
+  it.each(['origin', 'workspace'] as const)(
+    'does not issue after the %s changes between approval and collection',
+    async (change) => {
+      const { collect } = await approvedRequest()
+      if (change === 'workspace') workspace.mockReturnValueOnce(createId('workspace'))
+      expect((await collect(change === 'origin' ? anotherOrigin : url)).status).toBe(410)
+      await expectNoKey()
+    }
+  )
+  it('declines approval after the request expires', async () => {
+    const { approve, collect } = await loginRequest()
+    const [pending] = await testDb.select({ id: verification.id }).from(verification)
+    await testDb
+      .update(verification)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(verification.id, pending!.id))
+    expect(await approve()).toBe(false)
+    expect((await collect()).status).toBe(410)
+    await expectNoKey()
+  })
+  it('requires a dashboard request and the same signed-in dashboard user', async () => {
+    const { approve, auth, sid, person } = await loginRequest()
+    expect(await approve({ ...auth, scope: 'portal' })).toBe(false)
+    currentSession.mockResolvedValueOnce({ session: { id: sid, scope: 'widget' }, user: person })
+    expect(await approve()).toBe(false)
+    currentSession.mockResolvedValueOnce({
+      session: { id: sid, scope: 'dashboard' },
+      user: { ...person, id: createId('user') },
+    })
+    expect(await approve()).toBe(false)
+    expect(await approve()).toBe(true)
+    await expectNoKey()
+  })
+  it('applies the approval rate limit and leaves a valid request pending', async () => {
+    const { approve, collect } = await loginRequest()
+    rate.mockResolvedValueOnce({ count: 13 })
+    expect(await approve()).toBe(false)
+    expect((await collect()).status).toBe(202)
+    rate.mockResolvedValueOnce({ count: 12 })
+    expect(await approve()).toBe(true)
+    await expectNoKey()
+  })
+  it('checks live policy before the browser reports approval', async () => {
+    const { approve, collect } = await loginRequest()
+    await testDb
+      .update(settings)
+      .set({ developerConfig: JSON.stringify({ personalApiKeysEnabled: false }) })
+      .where(eq(settings.id, id))
+    expect(await approve()).toBe(false)
+    expect((await collect()).status).toBe(202)
+    await expectNoKey()
+  })
+  it.each(['read:exports', 'write:exports', 'read:access', 'write:access'] as const)(
+    'requires matching teammate permissions before approving %s',
+    async (scope) => {
+      const { auth, approve, collect } = await loginRequest()
+      await expect(approve({ ...auth, permissions: [] }, url, [scope])).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      })
+      expect((await collect()).status).toBe(202)
+      expect(await approve(auth, url, [scope])).toBe(true)
+      await expectNoKey()
+    }
+  )
+  it.each(['expired', 'portal', 'principal changed', 'paused', 'workspace changed'] as const)(
+    'rechecks the approving teammate before issuance when %s',
+    async (change) => {
+      const { member, sid, collect } = await approvedRequest()
+      if (change === 'expired')
+        await testDb
+          .update(session)
+          .set({ expiresAt: new Date(Date.now() - 1000) })
+          .where(eq(session.id, sid))
+      if (change === 'portal')
+        await testDb.update(session).set({ scope: 'portal' }).where(eq(session.id, sid))
+      if (change === 'principal changed')
+        await testDb
+          .update(principal)
+          .set({ id: createId('principal') })
+          .where(eq(principal.id, member.id))
+      if (change === 'paused') pausedSeat.mockResolvedValueOnce(true)
+      if (change === 'workspace changed')
+        workspace.mockReturnValueOnce(id).mockReturnValueOnce(createId('workspace'))
+      expect((await collect()).status).toBe(403)
+      await expectNoKey()
+    }
+  )
+  it('ends the exchange before checking a seat when a teammate has left', async () => {
+    const { member, collect } = await approvedRequest()
+    await testDb.update(principal).set({ role: 'user' }).where(eq(principal.id, member.id))
+    expect((await collect()).status).toBe(403)
+    expect(pausedSeat).not.toHaveBeenCalled()
+    await expectNoKey()
+  })
 
   it('reports only deployment metadata before login and keeps operator setup off on dedicated Cloud', async () => {
     const local = await invoke()
