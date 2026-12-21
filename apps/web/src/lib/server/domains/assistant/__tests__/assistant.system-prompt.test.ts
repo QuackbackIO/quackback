@@ -46,6 +46,8 @@ describe('assistant production system prompt', () => {
     expect(support).toContain('Do not add an exception or review process')
     expect(support).toContain('Only offer to check an order or account if an available tool')
     expect(support).toContain('Do not guess when a time limit starts')
+    expect(support).toContain('Do not introduce another number for comparison')
+    expect(support).toContain('Do not answer or decline a question the customer did not ask')
     expect(support).toContain('Leave out other possible policies')
     expect(support).toContain('Do not offer to investigate an unrelated issue')
     expect(support).toContain('Use the exact names of controls and tabs')
@@ -58,6 +60,7 @@ describe('assistant production system prompt', () => {
       const prompt = joined({ role, tools })
       expect(prompt).toContain('The app links it to the source')
       expect(prompt).not.toContain('Only offer to check an order')
+      expect(prompt).not.toContain('Do not introduce another number for comparison')
       expect(prompt).not.toContain('Omit referrals')
     }
   })
