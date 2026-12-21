@@ -6,6 +6,8 @@ type OptionSpec = [flag: string, description: string]
 export interface Spec {
   path: string
   args?: string
+  /** Where to find a single required argument. Also shown when it is missing. */
+  argumentHint?: string
   description: string
   keywords?: string
   effect: Effect
@@ -50,6 +52,7 @@ function describe(spec: Spec, root: Command) {
     description: spec.description,
     effect: spec.effect,
     arguments: spec.args ?? '',
+    ...(spec.argumentHint ? { argumentHint: spec.argumentHint } : {}),
     stdin: spec.path === 'auth login' ? 'token with --with-token' : (spec.stdin ?? 'none'),
     ...(spec.operation ? { operation: spec.operation } : {}),
     flags: (spec.options ?? []).map(([flag, description]) => ({ flag, description })),
@@ -85,6 +88,7 @@ export function discovery(specs: Spec[], root: Command): Spec {
         const human = [
           ('quackback ' + spec.path + ' ' + data.arguments).trim(),
           labelled('', spec.description),
+          ...(spec.argumentHint ? [labelled('', spec.argumentHint)] : []),
           '',
           '  ' + spec.example,
           '',
@@ -171,7 +175,8 @@ export function install(
       parent = group
     }
     const child = parent.command(verb ?? noun!).description(spec.description)
-    if (spec.args) child.arguments(spec.args)
+    if (spec.args && spec.argumentHint) child.argument(spec.args, spec.argumentHint)
+    else if (spec.args) child.arguments(spec.args)
     for (const [flag, help] of spec.options ?? []) child.option(flag, help)
     child.addHelpText(
       'after',

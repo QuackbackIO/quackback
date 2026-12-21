@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { writeJson, writeNew } from '../files'
 import { confirm } from '../prompt'
-import { outOption, yesOption, type Spec } from '../registry'
+import { yesOption, type Spec } from '../registry'
 import { object, Problem, sanitize, table, usage, type Options, type Result } from '../result'
 import { protocolError, type Client } from './client'
 import { deploymentRestriction } from './hosting'
@@ -39,7 +39,9 @@ function select(action: Action, id: string | undefined, opts: Options): Selectio
     case 'switch':
     case 'downgrade':
       if (!plan(id))
-        usage('Choose pro, business or enterprise. For the free plan use billing cancel.')
+        usage(
+          'Choose pro, business or enterprise. Run quackback billing plans to compare plans and prices. For the free plan use billing cancel.'
+        )
       if (!period(opts.period)) usage('Choose --period monthly or --period annual explicitly.')
       return {
         action,
@@ -48,7 +50,10 @@ function select(action: Action, id: string | undefined, opts: Options): Selectio
         ...(opts.brandingRemoval ? { brandingRemoval: true } : {}),
       }
     case 'trial':
-      if (!plan(id)) usage('Choose pro, business or enterprise.')
+      if (!plan(id))
+        usage(
+          'Choose pro, business or enterprise. Run quackback billing plans to compare plans and prices.'
+        )
       return { action, planId: id }
     case 'portal':
       if (opts.flow !== 'card' && opts.flow !== 'details')
@@ -391,7 +396,7 @@ async function requestReview(selection: Selection, opts: Options): Promise<Resul
       !process.stderr.isTTY)
   )
     throw new Problem('confirmation_required', 'Review this change before applying it.', 3, {
-      hint: 'Add --out review.json, inspect the terms, then run quackback billing apply review.json --yes.',
+      hint: 'Use --dry-run to preview the change or --out review.json to save a review. Neither option changes your subscription.',
     })
   const { client, destination, me } = await connectBilling(opts, true)
   const restricted = deploymentRestriction('billing ' + selection.action, me.deployment, true)
@@ -592,7 +597,7 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
 
 const showUrl: ['--show-url', string] = [
   '--show-url',
-  'Print a private checkout or portal link once. Default saves to a private file.',
+  'Print a private checkout or portal link once. By default, the CLI saves the link in the billing folder under your Quackback configuration directory and prints the file path.',
 ]
 const withPlan = ['upgrade', 'switch', 'downgrade', 'trial']
 const withPeriod = ['upgrade', 'switch', 'downgrade', 'branding']
@@ -620,14 +625,25 @@ export function billingCommands(): Spec[] {
       ])
     options.push(
       ['--dry-run', 'Create a ten-minute server review without applying a change'],
-      outOption,
+      [
+        '--out <file>',
+        'Create a ten-minute server review and save it to a new private file without applying a change',
+      ],
       showUrl
     )
     const id = action === 'downgrade' ? 'pro' : 'business'
     specs.push({
       path: 'billing ' + action,
       args: withPlan.includes(action) ? '<plan>' : undefined,
-      description: actions[action] + '. Preview with --dry-run or save with --out.',
+      argumentHint: withPlan.includes(action)
+        ? 'Run quackback billing plans to compare plans and prices.'
+        : undefined,
+      description:
+        actions[action] +
+        '. Use --dry-run to preview or --out to save a review. Neither option changes your subscription.' +
+        (billedActions.includes(action) || action === 'branding'
+          ? ' Without either option, the CLI asks for approval in a terminal. Approval may charge your saved payment method immediately or require checkout.'
+          : ''),
       effect: 'write',
       permission,
       scope: 'write:billing',
@@ -639,7 +655,7 @@ export function billingCommands(): Spec[] {
         withPlan.includes(action) ? id : '',
         withPeriod.includes(action) ? '--period monthly' : '',
         action === 'portal' ? '--flow card' : '',
-        '--out review.json',
+        '--dry-run',
       ]
         .filter(Boolean)
         .join(' '),

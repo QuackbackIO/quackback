@@ -1,6 +1,6 @@
 import { Command, CommanderError, Help, type HelpConfiguration } from 'commander'
 import pkg from '../package.json'
-import { Problem, display, failure, type Result, usageHelp } from './result'
+import { InvalidRange, Problem, display, failure, type Result, usageHelp } from './result'
 import { install } from './registry'
 import { commands } from './commands'
 
@@ -34,6 +34,7 @@ function installUsageErrors(command: Command) {
     const name = commandPath(command)
     const path = ('quackback ' + name).trim()
     let message = 'Invalid arguments for ' + path + '.'
+    let syntax = ''
     if (error.code === 'commander.optionMissingArgument') {
       const option = command.options.find((o) => error.message.includes("'" + o.flags + "'"))
       if (option) message = 'Missing value for ' + option.flags + '. ' + option.description + '.'
@@ -41,11 +42,14 @@ function installUsageErrors(command: Command) {
       const arg = command.registeredArguments.find((a) =>
         error.message.includes("'" + a.name() + "'")
       )
-      if (arg) message = 'Missing <' + arg.name() + '> for ' + path + '.'
+      if (arg) {
+        message = 'Missing <' + arg.name() + '> for ' + path + '.'
+        if (arg.description) syntax = arg.description + ' '
+      }
     } else if (error.code === 'commander.excessArguments') {
       message = command.registeredArguments.length
         ? 'Too many arguments for ' + path + '.'
-        : path + ' takes no positional arguments.'
+        : path + ' takes no arguments. Remove the extra argument.'
     } else if (error.code === 'commander.unknownOption') {
       message = 'Unknown option for ' + path + '.'
     } else if (error.code === 'commander.unknownCommand') {
@@ -60,9 +64,15 @@ function installUsageErrors(command: Command) {
     const target =
       error.code === 'commander.unknownCommand' && match ? (name + ' ' + match).trim() : name
     const { hint, helpArgs } = usageHelp(target)
-    let syntax = ''
-    if (name === 'import inspect' && !match && error.code !== 'commander.optionMissingArgument') {
+    if (name === 'import inspect' && error.code === 'commander.missingArgument') {
       syntax = 'Give a file or folder path. For example, run quackback import inspect ./export. '
+    } else if (name === 'import inspect' && error.code === 'commander.unknownOption') {
+      // Match known mistakes only. The rest of the option may contain private input.
+      if (/^error: unknown option '--recursive['=]/.test(error.message))
+        syntax = 'Remove --recursive. The CLI already checks subfolders. '
+      else if (/^error: unknown option '--path['=]/.test(error.message))
+        syntax =
+          'Remove --path. Put the path after inspect, as in quackback import inspect ./export. '
     } else if (error.code === 'commander.excessArguments' && command.registeredArguments.length) {
       syntax = 'This command takes ' + command.usage().replace(/^\[options\] /, '') + '. '
     }
@@ -197,7 +207,8 @@ async function main(argv: string[]): Promise<number> {
     if (detail.code === 'invalid_usage' && !detail.helpArgs) {
       const help = usageHelp(active ? commandPath(active) : '')
       detail.helpArgs = help.helpArgs
-      detail.hint ??= help.hint
+      // A numeric range gives the whole fix. Keep the schema lookup for scripts.
+      if (json || !(error instanceof InvalidRange)) detail.hint ??= help.hint
     }
     // --help --json wraps help text. Only commands returns the command schema.
     if (json && detail.hint && detail.helpArgs?.[0] === 'commands') {

@@ -24,7 +24,7 @@
     "input": "Folder",
     "request": "A local folder or Git checkout with front matter and assets",
     "check": "Check links, assets, components and headings deeper than level three. MDX, build scripts and configuration are never executed.",
-    "references": ["https://www.mintlify.com/docs/migration"]
+    "references": []
   },
   {
     "id": "website",
@@ -33,7 +33,7 @@
     "input": "URL",
     "request": "An authorized public HTTPS documentation root or path. Discovery checks /sitemap.xml at the site root.",
     "check": "Start at server planning. Check the inventory, redirects and missing locales. Use a local Markdown export for sections over 25 paths.",
-    "references": ["https://www.mintlify.com/docs/migration"]
+    "references": []
   },
   {
     "id": "html",
@@ -289,10 +289,7 @@
     "input": "Folder or URL",
     "request": "docs, sidebars, versions.json, versioned_docs, translations and static assets",
     "check": "Check the docs directory, version folders, static assets and generated navigation. JavaScript is never executed. Use static Markdown. For larger public sites see apps/web/scripts/docusaurus-export in the Quackback repository.",
-    "references": [
-      "https://docusaurus.io/docs/versioning",
-      "https://www.mintlify.com/docs/migration/docusaurus"
-    ]
+    "references": ["https://docusaurus.io/docs/versioning"]
   },
   {
     "id": "mintlify",
@@ -655,7 +652,7 @@
     "name": "CHANGELOG.md and release notes",
     "input": "Files",
     "request": "Markdown with a section per release, original dates, versions and assets",
-    "check": "Check ambiguous headings, unreleased sections, duplicate versions and locale variants. Import as drafts.",
+    "check": "Check ambiguous headings, unreleased sections, duplicate versions and locale variants. Preserve draft status in the archive.",
     "references": []
   },
   {
@@ -691,7 +688,7 @@
     "name": "Canny and Featurebase changelogs",
     "input": "API",
     "request": "Authorised release records, linked feedback, categories, dates and original URLs",
-    "check": "Import separately from feedback. Preserve translations, audience restrictions and draft status. Flag absent post links.",
+    "check": "Keep releases separate from feedback. Preserve translations, audience restrictions and draft status. Flag missing post links.",
     "references": [
       "https://developers.canny.io/api-reference",
       "https://help.featurebase.app/api-reference/changelogs/list-changelogs"
@@ -755,7 +752,7 @@
     "name": "Help Scout Inbox",
     "input": "API",
     "request": "Mailbox conversations with complete threads and attachments",
-    "check": "Distinguish notes from replies. Check full thread bodies and original mailboxes before applying.",
+    "check": "Separate private notes from replies. Check that the archive contains full threads and original mailbox IDs.",
     "references": ["https://developer.helpscout.com/mailbox-api/endpoints/conversations/list/"]
   },
   {
@@ -800,7 +797,7 @@
     "name": "Jira Service Management, Zoho Desk, Dixa, Kustomer and custom help desks",
     "input": "Template",
     "request": "Normalised tickets, messages, attachments, identities and explicit visibility",
-    "check": "A flat list can be inventoried only. Defer writes until the same historical safeguards as named connectors are available.",
+    "check": "A flat list omits thread history. Check the archive for missing replies, attachments and private notes.",
     "references": [
       "https://support.atlassian.com/jira/kb/how-to-export-issues-from-jira-cloud-in-csv-format"
     ]

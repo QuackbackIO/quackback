@@ -48,9 +48,27 @@ export function sourceName(key: string) {
   return Object.hasOwn(aliases, name) ? aliases[name]! : name
 }
 
-export function localSource(key: string): string {
+function websiteInspectionError(fromOption = false): never {
+  throw new Problem(
+    'invalid_usage',
+    fromOption
+      ? 'Remove --from website to check local files and folders offline.'
+      : 'This command checks local files and folders. To stay offline, inspect a local export.',
+    2,
+    {
+      hint: 'For a public site, run quackback guide import website. Website planning uses your workspace server.',
+      helpArgs: ['guide', 'import', 'website', '--json'],
+    }
+  )
+}
+
+export function localSource(source: string, key?: string): string | undefined {
+  // A URL still needs a local export even if --from website was also set.
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(source)) websiteInspectionError()
+  if (key === undefined) return
   const name = sourceName(key)
   if (localSources.includes(name)) return name
+  if (name === 'website') websiteInspectionError(true)
   const entry = catalog.find((item) => item.id === name)
   if (!entry)
     throw new Problem('invalid_usage', 'Unknown format for --from.', 2, {
@@ -62,13 +80,60 @@ export function localSource(key: string): string {
   const message =
     entry.id === 'zip'
       ? 'Pass the ZIP file as the source. Leave out --from zip.'
-      : entry.id === 'website'
-        ? 'Local inspection requires a file or folder. A website URL needs a separate import plan.'
-        : `The CLI cannot inspect ${entry.name} exports directly.`
+      : `The CLI cannot inspect ${entry.name} exports directly.`
   throw new Problem('invalid_usage', message, 2, {
     hint: `Run quackback guide import ${entry.id} to see how to prepare the source.`,
     helpArgs: ['guide', 'import', entry.id, '--json'],
   })
+}
+
+// A file format does not tell us which records the destination can preserve.
+// Only offer a conversion when the destination matches the source.
+function preparationAdvice(item: (typeof catalog)[number]): string {
+  switch (item.group) {
+    case 'Support history':
+      return 'The CLI cannot recreate support conversations. Keep tickets, private notes, customer messages and attachments in the original archive. Do not convert them to feedback posts.'
+    case 'Customers and companies':
+      return 'The CLI cannot create customer accounts or company records from this export. For a local inventory of people and companies, run quackback guide import people. Keep private fields out of feedback posts.'
+    case 'Changelog and release history':
+      return 'The CLI cannot recreate release history. Keep the original archive, including drafts, dates and audience restrictions. Do not convert releases to feedback posts.'
+    case 'Status pages and incidents':
+      return 'The CLI cannot recreate incident history. Keep the original timeline and service IDs in the archive. Keep subscriber lists separate.'
+    case 'Documentation and help centers':
+      return 'For draft articles, export the approved pages as static Markdown. Run quackback guide import markdown. Check access restrictions, links and attachments before planning.'
+    case 'Feedback and roadmaps':
+      return 'For new feedback posts, prepare a CSV of unrestricted posts. Run quackback guide import csv. Check board visibility first. Keep private data, comments and individual votes separate.'
+    case 'Product work and community':
+      return 'The CLI cannot preserve the original conversations or permissions. Keep the original archive. Only prepare a separate feedback CSV for content approved for the target board. Run quackback guide import csv.'
+    default:
+      if (item.id === 'spreadsheet')
+        return 'Export one sheet as CSV. For feedback posts, run quackback guide import csv. For a local customer inventory, run quackback guide import people.'
+      if (item.id === 'documents')
+        return 'For draft articles, convert the approved pages to static Markdown and run quackback guide import markdown.'
+      return 'This source cannot be transferred directly. Keep the original files. For draft articles, prepare the page content as static Markdown and run quackback guide import markdown.'
+  }
+}
+
+function websiteExample(adapter: string) {
+  return {
+    instructions:
+      'Use an authorized public HTTPS site. The workspace server checks up to 25 static paths. No articles are published.',
+    mapping: {
+      version: 1,
+      source: 'docs:product',
+      columns: {},
+      targetCategoryId: 'kb_category_01h455vb4pex5vsknk084sn02q',
+      authorId: 'principal_01h455vb4pex5vsknk084sn02q',
+    },
+    setup:
+      'Save the mapping as articles.json. Choose a unique, permanent source name. Replace targetCategoryId with an ID from quackback categories list. Replace authorId with a human teammate ID from quackback members list.',
+    example:
+      'quackback import plan https://docs.example.org/ --from ' +
+      adapter +
+      ' --map articles.json --report urls.json --out plan.json',
+    files:
+      'urls.json contains the URL inventory. A successful plan also saves the private review in plan.json. Review both files before you apply the plan to create drafts.',
+  }
 }
 
 export function sourceGuide(selector: string | undefined, search?: string): Result {
@@ -123,6 +188,15 @@ export function sourceGuide(selector: string | undefined, search?: string): Resu
       ].join('\n'),
     }
   const item = entries[0]!
+  const guidance =
+    item.support === 'guide'
+      ? preparationAdvice(item)
+      : item.id === 'html'
+        ? 'HTML inspection is local only. For draft articles, convert the pages to Markdown and run quackback guide import markdown.'
+        : item.id === 'notion' || item.id === 'confluence'
+          ? 'For draft articles, select static Markdown pages. HTML pages and database tables need a separate review.'
+          : undefined
+  const websitePlan = item.website ? websiteExample(item.id) : undefined
   const next =
     item.support === 'inspect'
       ? ['import', 'inspect', './export', '--from', item.id]
@@ -130,19 +204,25 @@ export function sourceGuide(selector: string | undefined, search?: string): Resu
         ? ['import', 'inspect', './export.zip']
         : null
   return {
-    data: item,
+    data: { ...item, guidance, websitePlan },
     meta: { offline: true, next },
     human: [
       item.name + ' · ' + item.group,
       '',
-      'Collect  ' + item.request,
+      ...(item.support === 'guide' && guidance
+        ? [
+            'Guide only. The CLI cannot import this source directly or connect to the service.',
+            guidance,
+            '',
+          ]
+        : []),
+      (item.support === 'guide' ? 'Archive  ' : 'Collect  ') + item.request,
       'Review   ' + item.check,
-      '',
-      next
-        ? 'Local inspection\n  quackback ' + next.join(' ')
-        : item.website
-          ? 'Public website. Discovery runs only during an authenticated server plan.'
-          : 'Guide only. No dedicated reader or live connector. Use a mapped CSV, Markdown or HTML export if applicable.',
+      ...(next ? ['', 'Local inspection\n  quackback ' + next.join(' ')] : []),
+      ...(item.support === 'plan'
+        ? ['', 'Public website. Discovery runs only during an authenticated server plan.']
+        : []),
+      ...(item.support !== 'guide' && guidance ? [guidance] : []),
       ...(next && (item.transfer === 'posts' || item.transfer === 'draft_articles')
         ? [
             item.transfer === 'posts'
@@ -154,12 +234,15 @@ export function sourceGuide(selector: string | undefined, search?: string): Resu
               ' --map mapping.json --out plan.json',
           ]
         : []),
-      ...(item.website
+      ...(websitePlan
         ? [
-            'Server discovery · up to 25 static paths, drafts only\n  quackback import plan https://docs.example.org/ --from ' +
-              item.id +
-              ' --map articles.json --report urls.json --out plan.json',
-            'Map fields · version 1, permanent source name, empty columns, targetCategoryId and authorId.',
+            '',
+            websitePlan.instructions,
+            websitePlan.setup,
+            JSON.stringify(websitePlan.mapping, null, 2),
+            'Replace the example URL with your documentation URL.',
+            '  ' + websitePlan.example,
+            websitePlan.files,
           ]
         : []),
       ...(item.transfer === 'inventory_only'

@@ -94,8 +94,29 @@ async function billing(t) {
     assert.equal((await readFile(file, 'utf8')).includes(checkout), false)
     if (process.getuid) assert.equal((await stat(file)).mode & 0o777, 0o600)
   }
-  return { run, save, posts, review, receipt, response, file, me }
+  return { run, save, posts, review, receipt, response, file, me, calls }
 }
+
+test('billing help leads to prices and a preview without applying a change', async (t) => {
+  const { run, posts, calls } = await billing(t)
+  const missing = await run(['upgrade'], 2)
+  assert.match(missing.error.hint, /quackback billing plans/)
+  assert.deepEqual(missing.error.helpArgs, ['commands', 'billing', 'upgrade', '--json'])
+  const { data } = await run(['upgrade', '--help'])
+  assert.match(data.help, /quackback billing plans/)
+  assert.match(data.help, /Neither option changes your subscription/)
+  const help = data.help.replace(/\s+/g, ' ')
+  assert.match(help, /asks for approval in a terminal.*may charge.*immediately or require checkout/)
+  assert.match(help, /saves the link in the billing folder.*prints the file path/)
+  assert.match(data.help, /quackback billing upgrade business --period monthly --dry-run/)
+  assert.equal(calls.length, 0)
+  const preview = await run([...upgrade, '--dry-run'])
+  assert.equal(preview.meta.applied, false)
+  assert.deepEqual(
+    posts().map((p) => p.path),
+    ['/api/v1/billing/reviews']
+  )
+})
 
 test('billing requires a review and explicit approval before submitting a change', async (t) => {
   const { run, save, posts } = await billing(t)

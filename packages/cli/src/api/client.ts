@@ -65,11 +65,22 @@ const previewUnknown = (details: Problem['details'] = {}) =>
       hint: 'Review the inputs and start a new plan when the workspace is available.',
     }
   )
-export const uncertain = () =>
-  new Problem('outcome_unknown', 'The server may have saved your change.', 12, {
-    retryable: false,
-    hint: 'Check the workspace first. Do not repeat the command if the change is already there.',
-  })
+export function uncertain(path?: string, method?: Request['method']) {
+  const creatingPost = path === '/posts' && method === 'POST'
+  return new Problem(
+    'outcome_unknown',
+    creatingPost
+      ? 'The server may have saved your post. Do not submit it again yet.'
+      : 'The server may have saved your change. Do not repeat the command yet.',
+    12,
+    {
+      retryable: false,
+      hint: creatingPost
+        ? 'Check the board in the same workspace. Run quackback posts list with the same profile or environment settings. An empty list does not prove the save failed. Submit again only if you or an administrator can confirm the post was not saved.'
+        : 'Check the result in the selected workspace. Retry only if you or an administrator can confirm the change was not saved.',
+    }
+  )
+}
 const timeout = () =>
   new Problem('timeout', 'The workspace did not respond within the time limit.', 1, {
     retryable: true,
@@ -304,7 +315,16 @@ const managementErrors: Record<string, [string, string]> = {
   ],
 }
 
-function serverError(status: number, body: unknown, headers: Headers, path: string, key?: string) {
+type KeySource = 'profile' | 'environment' | 'provided'
+
+function serverError(
+  status: number,
+  body: unknown,
+  headers: Headers,
+  path: string,
+  source: KeySource,
+  key?: string
+) {
   const error = object(body) && object(body.error) ? body.error : {}
   const safe = (raw: unknown) =>
     typeof raw === 'string' &&
@@ -345,22 +365,37 @@ function serverError(status: number, body: unknown, headers: Headers, path: stri
     message = 'This cursor no longer points to an available record.'
     hint =
       'Restart without --cursor or --before and replace any earlier pages. Keep the same workspace, filters and sort.'
+  } else if (path === '/openapi/json' && (status === 401 || status === 403)) {
+    code = 'public_api_unavailable'
+    message = 'The server denied access to the public API description. This check sends no API key.'
+    hint = 'Check the workspace URL. Ask the operator to check access to /api/v1/openapi/json.'
   } else if (status === 401) {
     code = 'invalid_credentials'
     message = 'The workspace rejected the API key.'
-    hint =
-      'Run quackback auth list to check the profile and workspace. If you use QUACKBACK_API_KEY, check that the key belongs to QUACKBACK_URL.'
+    if (source === 'environment') {
+      hint =
+        'Check that QUACKBACK_API_KEY belongs to the workspace at QUACKBACK_URL. Update the incorrect value.'
+      if (path !== '/me') hint += ' Then run quackback auth status to verify the connection.'
+    } else if (source === 'profile') {
+      hint =
+        'Run quackback auth list to check the saved workspace. Choose the correct profile with --profile or sign in with quackback auth login under a new profile name.'
+    } else {
+      hint = 'Check the workspace URL and the key you supplied. Use a key from that workspace.'
+    }
     exit = 4
   } else if (status === 403) {
     code = missingScope || serverCode?.includes('SCOPE') ? 'missing_scope' : 'forbidden'
-    message = 'The workspace denied access. Check your API key scopes and your workspace role.'
+    message = 'The workspace denied access.'
+    const checkAccess =
+      (path === '/me' ? '' : 'Run quackback auth status to check the active key. ') +
+      'Ask a workspace administrator to check your key scopes and workspace role.'
     if (missingScope) {
       message = `This API key needs the ${missingScope} scope.`
-      hint = `Select a key with ${missingScope}. Check the active key with quackback auth status.`
+      hint = `Select a key with ${missingScope}.`
+      if (path !== '/me') hint += ' Check the active key with quackback auth status.'
     } else if (code === 'missing_scope') {
       message = 'The API key is missing a required scope.'
-      hint =
-        'Check the API key scopes and your workspace role. Ask a workspace administrator for the missing access.'
+      hint = checkAccess
     } else {
       const permission = permissionNames.find(
         (name) => error.message === `Requires the '${name}' permission`
@@ -368,7 +403,7 @@ function serverError(status: number, body: unknown, headers: Headers, path: stri
       if (permission) {
         message = `The selected role needs the ${permission} permission.`
         hint = 'Check the role and key together with quackback access check ' + permission + '.'
-      }
+      } else hint = checkAccess
     }
   } else if (serverCode === 'EXPORT_ACTIVE') {
     code = 'export_active'
@@ -461,14 +496,17 @@ export class Client {
   readonly profile?: string
   readonly workspaceId?: string
   readonly #key?: string
+  readonly #keySource: KeySource
   // Populated only after verifying GET /me for this command. Never used for authorization.
   confirmation?: string
   constructor(
-    creds: Credentials | { origin: string; key?: never; profile?: never; workspaceId?: never }
+    creds: Credentials | { origin: string; key?: never; profile?: never; workspaceId?: never },
+    source: 'environment' | 'provided' = 'provided'
   ) {
     this.origin = originOf(creds.origin)
     this.#key = creds.key === undefined ? undefined : tokenOf(creds.key)
     this.profile = creds.profile
+    this.#keySource = creds.profile ? 'profile' : source
     this.workspaceId = creds.workspaceId
   }
 
@@ -487,7 +525,7 @@ export class Client {
       response.body.error != null
     ) {
       if (response.stage) throw previewUnknown()
-      if (opts.method && opts.method !== 'GET' && !opts.preview) throw uncertain()
+      if (opts.method && opts.method !== 'GET' && !opts.preview) throw uncertain(path, opts.method)
       throw protocolError()
     }
     return {
@@ -641,7 +679,7 @@ export class Client {
         // A redirect can follow a successful write. Refuse the redirect in
         // every case, and preserve the uncertain outcome for reconciliation.
         if (stage) throw previewUnknown()
-        if (mutates) throw uncertain()
+        if (mutates) throw uncertain(path, method)
         if (e instanceof Problem) throw e
         if (signal.aborted) throw timeout()
         if (
@@ -662,11 +700,18 @@ export class Client {
         })
       }
       if (!response.ok) {
-        const error = serverError(response.status, parsed, response.headers, path, this.#key)
+        const error = serverError(
+          response.status,
+          parsed,
+          response.headers,
+          path,
+          this.#keySource,
+          this.#key
+        )
         if (stage && (response.status >= 500 || response.status === 408))
           throw previewUnknown(error.details)
         if (mutates && (response.status >= 500 || response.status === 408)) {
-          const unknown = uncertain()
+          const unknown = uncertain(path, method)
           throw new Problem(unknown.code, unknown.message, unknown.exit, {
             ...error.details,
             ...unknown.details,

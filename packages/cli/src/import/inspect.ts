@@ -15,7 +15,7 @@ import { workspace } from './workspace'
 import { selectionBlocker, selection } from './prepare'
 
 export async function inspect(source: string, opts: Options, map?: Mapping): Promise<Scan> {
-  const override = opts.from === undefined ? undefined : localSource(opts.from)
+  const override = localSource(source, opts.from)
   const input = await inventory(source)
   const names = [...input.files.keys()]
   const manifests = names.filter(
@@ -107,6 +107,9 @@ export async function inspect(source: string, opts: Options, map?: Mapping): Pro
   return scan
 }
 
+const writeMapHint =
+  'Planning needs a mapping file. Repeat this check with --write-map mapping.json. The file must not already exist.'
+
 function feedbackNext(scan: Scan, opts: Options, map?: Mapping) {
   if (scan.unit !== 'posts' || scan.exit === 11) return
   const fields = new Set(Object.values(scan.mappings))
@@ -128,8 +131,8 @@ function feedbackNext(scan: Scan, opts: Options, map?: Mapping) {
           : 'Map the original submitter to author_name or author_email.'
     )
   if (!steps.length) return
-  if (!opts.writeMap && !map) steps.unshift('Generate a mapping with --write-map mapping.json.')
-  return steps.join(' ') + ' Inspect again with --map.'
+  if (!opts.writeMap && !map) steps.unshift(writeMapHint)
+  return steps.join(' ') + ' Check the same source again with --map and the edited file.'
 }
 
 function planning(
@@ -150,17 +153,23 @@ function planning(
           ? 'Regenerate the ZIP on an updated server if the totals differ.'
           : 'Compare the totals with the source workspace. Restore is unavailable.',
     }
-  if (scan.exit)
+  if (scan.exit) {
+    const feedback = feedbackNext(scan, opts, map)
     return {
       status: 'blocked',
       message:
-        feedbackNext(scan, opts, map) ??
-        'Fix the errors in the source. Run quackback import inspect again.',
+        feedback ??
+        'Fix the errors shown above. Repeat the check with the same source.' +
+          (opts.writeMap ? ' Review the saved template and pass it with --map.' : ''),
     }
+  }
   if (inventoryOnly.includes(scan.type))
     return {
       status: 'inventory_only',
-      message: 'Review the supplied inventory. This reader cannot upload or publish records.',
+      message:
+        scan.type === 'html'
+          ? 'This check only lists HTML pages. For draft articles, convert the pages to Markdown and run quackback guide import markdown.'
+          : 'Review the supplied inventory. This reader cannot upload or publish records.',
     }
   const blocker = selectionBlocker(scan)
   if (blocker) return { status: 'needs_review', code: 'unsupported_selection', message: blocker }
@@ -176,7 +185,7 @@ function planning(
           ? scan.unit === 'articles'
             ? 'Set a permanent source name. Use quackback categories list for targetCategoryId and quackback members list for authorId.'
             : 'Set a permanent source name. Use quackback boards list for targetBoardId and check the board visibility.'
-          : 'Generate a mapping with --write-map mapping.json and review the selection.'),
+          : writeMapHint + ' Review the fields and destination before planning.'),
     }
   try {
     selection(scan, map, opts)
@@ -199,6 +208,10 @@ export async function inspectCommand(source: string, opts: Options): Promise<Res
   if (opts.postsOnly && (scan.unit !== 'posts' || !map || inventoryOnly.includes(scan.type)))
     usage('Use --posts-only with a feedback mapping to check explicit exclusions.')
   const next = planning(scan, opts, map)
+  if (next.status === 'blocked' && opts.writeMap)
+    next.message += ' Use a new file name if you save another template.'
+  if (opts.report && (next.status === 'blocked' || next.status === 'needs_mapping'))
+    next.message += ' Omit --report or choose a new report file.'
   const result = scan.result(opts.verbose, next.status)
   result.meta = { ...result.meta, planning: next }
   if (opts.writeMap) {
@@ -220,7 +233,11 @@ export async function inspectCommand(source: string, opts: Options): Promise<Res
   result.human += '\n' + labelled('Next', next.message, 6)
   if (
     opts.destinations ||
-    (process.stdout.isTTY && !opts.json && !opts.noInput && !process.env.CI)
+    ((next.status === 'ready' || next.status === 'needs_mapping') &&
+      process.stdout.isTTY &&
+      !opts.json &&
+      !opts.noInput &&
+      !process.env.CI)
   ) {
     const destinations = [
       { label: 'New Cloud workspace', command: 'quackback auth login --cloud --new-workspace' },

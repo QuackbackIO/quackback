@@ -72,11 +72,49 @@ test('auth status and doctor distinguish a public spec from a verified key', asy
   const rejected = await cli(['auth', 'status'], { env, code: 4 })
   assert.equal(rejected.data.status, 'rejected')
   assert.equal(rejected.error.code, 'invalid_credentials')
+  assert.match(rejected.error.hint, /QUACKBACK_API_KEY.*QUACKBACK_URL/)
+  assert.doesNotMatch(rejected.error.hint, /auth status|auth list|auth login|qb_TEST/)
+  const profiles = await cli(['auth', 'list', '--human'], { env })
+  assert.match(profiles.stdout, /No saved profiles.*quackback auth status/)
+  assert.doesNotMatch(profiles.stdout, /auth login|qb_TEST/)
   code = 200
   const valid = await cli(['auth', 'status'], { env })
   assert.equal(valid.meta.verified, true)
   assert.deepEqual(valid.data.identity, identity)
   assert.doesNotMatch(JSON.stringify(valid), /secret|qb_TEST/)
+})
+
+test('doctor reports a blocked public API check separately from a valid key', async (t) => {
+  const { cli } = await sandbox(t)
+  for (const status of [401, 403]) {
+    const { env, origin, calls } = await mock(t, ({ url }, send) => {
+      if (url.pathname === '/api/v1/me') return send({ data: identity })
+      send({ error: { message: 'private message' } }, status)
+    })
+    const publicCheck = await cli(['doctor', '--url', origin], { code: 1 })
+    assert.equal(publicCheck.error.code, 'public_api_unavailable')
+    assert.match(publicCheck.error.message, /sends no API key/)
+    assert.match(publicCheck.error.hint, /\/api\/v1\/openapi\/json/)
+    const result = await cli(['doctor'], { env, code: 1 })
+    assert.equal(result.meta.verified, true)
+    assert.equal(result.data.status, 'verified')
+    assert.equal(result.data.apiError, publicCheck.error.code)
+    assert.doesNotMatch(JSON.stringify(result), /private message|QUACKBACK_API_KEY|qb_TEST/)
+    assert.equal(calls[0].headers.authorization, undefined)
+    assert.equal(calls[1].headers.authorization, undefined)
+    assert.equal(calls[2].headers.authorization, 'Bearer ' + env.QUACKBACK_API_KEY)
+  }
+})
+
+test('denied access suggests a key check without sending auth status back to itself', async (t) => {
+  const { cli } = await sandbox(t)
+  const { env } = await mock(t, (_, send) => send({}, 403))
+  const denied = await cli(['posts', 'list'], { env, code: 1 })
+  assert.equal(denied.error.code, 'forbidden')
+  assert.match(denied.error.hint, /auth status.*workspace administrator/)
+  const status = await cli(['auth', 'status'], { env, code: 1 })
+  assert.doesNotMatch(status.error.hint, /auth status/)
+  assert.match(status.error.hint, /administrator.*key scopes.*role/)
 })
 
 test('login and setup disable echo before prompting and restore it on cancellation', async (t) => {
@@ -149,6 +187,8 @@ test('noninteractive login never prompts or falls back to storing plaintext', as
   assert.equal(calls.length, 1)
   assert.equal(calls[0].headers.authorization, 'Bearer qb_TEST_STDIN')
   assert.doesNotMatch(JSON.stringify(invalid), /qb_TEST/)
+  assert.doesNotMatch(invalid.error.hint, /QUACKBACK_API_KEY|auth list/)
+  assert.match(invalid.error.hint, /workspace URL/)
   assert.deepEqual((await cli(['auth', 'list'])).data, [])
   await assert.rejects(access(join(cwd, 'config', 'quackback', 'profiles.json')))
   await cli([...args, '--token', 'qb_secret'], { code: 2 })
@@ -178,6 +218,7 @@ test('named profiles switch and log out locally without storing API keys or reta
   let mode = 'ok'
   const { origin, calls } = await mock(t, (_, send) => {
     if (mode === 'missing') return send({}, 404)
+    if (mode === 'rejected') return send({}, 401)
     if (mode === 'html') return send({}, 406)
     return send({
       data: mode === 'ok' ? identity : { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) },
@@ -197,6 +238,14 @@ test('named profiles switch and log out locally without storing API keys or reta
     calls.map((c) => c.url.pathname),
     Array(4).fill('/api/v1/me')
   )
+  mode = 'rejected'
+  await assert.rejects(verified(saved), (e) => {
+    assert.equal(e.code, 'invalid_credentials')
+    assert.equal(e.exit, 4)
+    assert.match(e.details.hint, /auth list.*--profile/)
+    assert.doesNotMatch(e.details.hint, /QUACKBACK_API_KEY|qb_PRIVATE/)
+    return true
+  })
   await storage.forget('check')
   const workspaceId = identity.workspaceId
   await storage.add('a', { origin: 'https://first.example', key, workspaceId })

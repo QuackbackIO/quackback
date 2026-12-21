@@ -57,7 +57,7 @@ quackback import inspect ./posts.csv --destinations
 quackback import inspect ./docs --destinations --no-input --json
 ```
 
-The suggestions are optional commands. Local inspection can run before login. It sends no files, selects no profile and opens no browser. A separate transfer plan may upload selected material. Website discovery requires its own network access. In scripts, read `meta.destinations` and `meta.uploaded` when you request suggestions.
+The suggestions are optional commands. In an interactive terminal they appear when the source is ready for mapping or planning. Use `--destinations` to request them explicitly, including after a failed check. Local inspection can run before login. It sends no files, selects no profile and opens no browser. A separate transfer plan may upload selected material. Website discovery requires its own network access. In scripts, read `meta.destinations` and `meta.uploaded` when you request suggestions.
 
 ## Connect to one workspace
 
@@ -177,6 +177,8 @@ quackback import inspect ./export --from canny --map feedback.json --verbose
 ```
 
 The catalogue covers 89 sources and formats. Of the **24 local readers**, eight support posts, nine support draft articles and seven provide inventory only. One additional entry supports website discovery, one handles ZIP containers and 63 offer export guidance. A guide does not connect to a provider.
+
+Check `quackback guide import <source>` before you convert a file. When `data.support` is `guide`, read `data.guidance` for the next step or the reason to stop. The feedback CSV reader creates board posts. Keep private support messages and internal notes in their original archive. For a local inventory of customer records, use `quackback guide import people`.
 
 Choose a single file, folder or ZIP. Keep maps, plans and reports **outside** the source directory. Use a new filename for every output. Keep them private and out of version control. The CLI creates files exclusively with mode 0600 on Unix. Inspection reports include field names and issue locations. Treat them as sensitive even though sample customer values are omitted.
 
@@ -315,6 +317,8 @@ For article imports, grant `write:settings` and `write:article` to the key. The 
 
 For an **authorized public site**, the server inspects a simple HTTPS root and path. Use a narrow documentation path and verify the inventory against your expected page list.
 
+Run `quackback guide import website` for a complete example. The guide works offline. In JSON, `data.websitePlan.mapping` shows the contents of `articles.json`. Replace the example IDs and source name before you run the plan.
+
 ```sh
 quackback import plan https://docs.example.org/guide/ --from docusaurus \
   --map articles.json --report urls.json --out site-plan.json
@@ -401,6 +405,7 @@ quackback billing status
 quackback billing plans
 quackback billing usage
 quackback billing invoices
+quackback billing upgrade business --period monthly --dry-run
 quackback billing upgrade business --period monthly --out review.json
 ```
 
@@ -455,9 +460,13 @@ For scripts, check `error.code` first. An `invalid_usage` error can include two 
 
 If `--from` names a format that the CLI cannot read directly, `error.helpArgs` opens the matching import guide. For an unknown format, it lists the local formats. You can also run `quackback import sources --search inspect`.
 
-If `import inspect` reports `validation_failed` or `incomplete_scan`, check `error.issueCode` and `data.issues[0]`. The first issue explains why the command stopped, even if earlier warnings filled the report. Check `data.issueCounts` for the totals. Fix the source and run `import inspect` again. This check stays local.
+If `import inspect` reports `validation_failed` or `incomplete_scan`, check `error.issueCode` and `data.issues[0]`. The first issue explains why the command stopped, even if earlier warnings filled the report. A CSV row counts one record. The header is row 1. Check `data.issueCounts` for the totals. Fix the source and repeat the check with the same path. Use new filenames for any outputs. This check stays local.
 
 ### Handle workspace errors
+
+For a rejected key in a job, check that `QUACKBACK_API_KEY` belongs to the workspace at `QUACKBACK_URL`. After correcting the job settings, run `quackback auth status`. The `auth list` command only lists saved profiles.
+
+If `posts create` exits with code 12, stop. The post may already exist. Check the board in the selected workspace. Use `quackback posts list` to look for it. An empty result does not prove the save failed. Ask an administrator to confirm if you are unsure.
 
 HTTP 406 means the server could not return the requested format. The CLI returns exit 1 with `unsupported_response`. An older workspace may lack that route, or a proxy may reject the requested format. Check the workspace URL and run `quackback doctor`. For permission lookups, check server support for `GET /me/permissions` before changing roles or key scopes.
 

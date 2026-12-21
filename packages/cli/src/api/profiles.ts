@@ -257,7 +257,9 @@ export class Profiles {
     if (!profile)
       throw new Problem(
         'credentials_required',
-        'Select a saved profile, run quackback auth login, or supply QUACKBACK_URL and QUACKBACK_API_KEY together.',
+        state.profiles.length
+          ? 'Run quackback auth list to find a saved workspace. Select it with --profile <name>.'
+          : 'No workspace selected. Run quackback auth login to sign in. For a script, set QUACKBACK_URL and QUACKBACK_API_KEY together.',
         3
       )
     return profile
@@ -306,7 +308,7 @@ export async function connect(opts: Options) {
     if (!origin || !key) usage('QUACKBACK_URL and QUACKBACK_API_KEY must be set together.')
     if (opts.profile !== undefined || process.env.QUACKBACK_PROFILE !== undefined)
       usage('Use the environment credential pair or a named profile. Do not combine them.')
-    return new Client({ origin, key })
+    return new Client({ origin, key }, 'environment')
   }
   return new Profiles().client(profile)
 }

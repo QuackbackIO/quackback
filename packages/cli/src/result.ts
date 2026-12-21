@@ -135,6 +135,12 @@ export function sanitize(value: unknown): string {
   return String(value ?? '').replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, ' ')
 }
 
+export class InvalidRange extends Problem {
+  constructor(flag: string, max: number) {
+    super('invalid_usage', `--${flag} must be a whole number from 1 to ${max}.`, 2)
+  }
+}
+
 export function positive(
   str: string | undefined,
   fallback: number,
@@ -142,8 +148,7 @@ export function positive(
   flag: string
 ): number {
   if (str === undefined) return fallback
-  if (!/^[1-9]\d*$/.test(str) || Number(str) > max)
-    usage(`--${flag} must be a whole number from 1 to ${max}.`)
+  if (!/^[1-9]\d*$/.test(str) || Number(str) > max) throw new InvalidRange(flag, max)
   return Number(str)
 }
 

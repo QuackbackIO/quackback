@@ -188,6 +188,35 @@ test('mapping guidance names the actual documentation source and both lookup com
 })
 const good = 'id,title,body,author_email\n001,Better filters,"one,\ntwo",person@example.org\n'
 
+test('detected columns still need a mapping file and repeat checks need unused output paths', async (t) => {
+  const { cli, file } = await sandbox(t)
+  await file('sample.csv', good)
+  const args = [...inspect, 'sample.csv']
+  const first = await cli([...args, '--report', 'report.json'])
+  assert.equal(first.meta.planning.status, 'needs_mapping')
+  assert.match(
+    first.meta.planning.message,
+    /needs a mapping file.*--write-map mapping.json.*must not already exist/
+  )
+  assert.match(first.meta.planning.message, /Omit --report/)
+  const saved = await cli([...args, '--write-map', 'mapping.json'])
+  assert.equal(saved.meta.mapWritten, true)
+  assert.doesNotMatch(saved.meta.planning.message, /--write-map|--report/)
+  await file('broken.csv', 'source_id,title,author_name\na,,Author\n')
+  const blocked = await cli(
+    [...inspect, 'broken.csv', '--report', 'issues.json', '--write-map', 'template.json'],
+    { code: 1 }
+  )
+  assert.equal(blocked.error.issueCode, 'missing_title')
+  assert.match(blocked.meta.planning.message, /same source.*--map.*new file name.*Omit --report/)
+  assert.doesNotMatch(blocked.meta.planning.message, /--write-map/)
+  await file('broken.csv', 'source_id,title,author_name\na,Ready,Author\n')
+  const checked = await cli([...inspect, 'broken.csv', '--map', 'template.json'])
+  assert.equal(checked.data.readiness.ready, 1)
+  assert.equal(checked.meta.uploaded, false)
+  assert.equal(checked.meta.planning.status, 'needs_review')
+})
+
 test('detect Canny classic and save private reusable templates without event data', async (t) => {
   const { cli, file, cwd } = await sandbox(t)
   await file(

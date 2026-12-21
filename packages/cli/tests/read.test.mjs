@@ -569,11 +569,13 @@ test('transport preserves safe codes, hides secrets, and distinguishes protocol 
   const bad = await cli([...list, '--search', '401'], { env, code: 4 })
   assert.equal(bad.error.serverCode, 'UNAUTHORIZED')
   assert.equal(bad.error.requestId, 'req-123')
-  assert.match(bad.error.hint, /quackback auth list/)
+  assert.doesNotMatch(bad.error.hint, /auth list|auth login/)
+  assert.match(bad.error.hint, /quackback auth status/)
   assert.match(bad.error.hint, /QUACKBACK_API_KEY.*QUACKBACK_URL/)
   assert.doesNotMatch(JSON.stringify(bad), /qb_TEST|Bearer/)
   const denied = await cli([...list, '--search', '403'], { env, code: 1 })
   assert.equal(denied.error.code, 'missing_scope')
+  assert.match(denied.error.hint, /auth status.*workspace administrator/)
   assert.match(denied.error.hint, /key scopes.*workspace role/)
   assert.doesNotMatch(JSON.stringify(denied), /qb_TEST|Bearer/)
   assert.equal(
@@ -731,8 +733,9 @@ test('an interrupted error response cannot turn a permanent refusal into a retry
   assert.equal(calls.length, 1)
 })
 
-test('a short response after a post creation leaves the outcome unknown and never retries', async (t) => {
+test('an unconfirmed post creation explains how to check the board without resubmitting', async (t) => {
   const { cli } = await sandbox(t)
+  let reply
   const { env, calls } = await mock(t, ({ method }, send, res) => {
     if (method === 'GET') {
       return send({
@@ -746,20 +749,31 @@ test('a short response after a post creation leaves the outcome unknown and neve
         },
       })
     }
-    sendShortReply(res, 201)
+    reply(send, res)
   })
-  const result = await cli(
-    ['posts', 'create', '--board', board, '--title', 'Retry check', '--yes'],
-    {
-      env,
-      code: 12,
-    }
-  )
-  assert.equal(result.error.code, 'outcome_unknown')
-  assert.equal(result.error.retryable, false)
-  assert.match(result.error.hint, /Check the workspace first\. Do not repeat/)
-  assert.deepEqual(
-    calls.map((v) => v.method),
-    ['GET', 'POST']
-  )
+  const args = ['posts', 'create', '--board', board, '--title', 'Retry check', '--yes']
+  for (reply of [
+    (_, res) => sendShortReply(res, 201),
+    (send) => send({ missing: 'data' }, 201),
+    (send) => send({ data: null }, 201),
+    (send) => send({}, 503, { 'x-request-id': 'request-1' }),
+  ]) {
+    const before = calls.length
+    const { error } = await cli(args, { env, code: 12 })
+    assert.equal(error.code, 'outcome_unknown')
+    assert.equal(error.retryable, false)
+    assert.match(error.message, /Do not submit it again/)
+    assert.match(error.hint, /board.*quackback posts list.*empty list/i)
+    assert.match(error.hint, /same profile or environment settings/)
+    assert.match(error.hint, /Submit again only if.*confirm the post was not saved/)
+    assert.doesNotMatch(JSON.stringify(error), /Retry check|qb_TEST|--yes/)
+    assert.deepEqual(
+      calls.slice(before).map((v) => v.method),
+      ['GET', 'POST']
+    )
+  }
+  const { stderr } = await cli([...args, '--human'], { env, code: 12 })
+  assert.match(stderr, /Do not submit it again/)
+  assert.match(stderr, /quackback posts list/)
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 5)
 })

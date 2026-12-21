@@ -1,6 +1,56 @@
 import test from 'node:test'
 import { strict as assert } from 'node:assert'
-import { sandbox } from './helpers.mjs'
+import { mock, sandbox } from './helpers.mjs'
+
+test('a rejected option never implies the supplied folder is missing', async (t) => {
+  const { cli, file } = await sandbox(t)
+  await file('export/subfolder/start.md', '# Hello\n\nA paragraph.')
+  const args = ['import', 'inspect', 'export']
+  for (const flag of [
+    '--recursive',
+    '--recursive=private-value',
+    '--path',
+    '--verbosee',
+    '--other=private-value',
+  ]) {
+    const { error } = await cli([...args, flag], { code: 2 })
+    assert.doesNotMatch(JSON.stringify(error), /private-value|Give a file or folder path/)
+    assert.deepEqual(error.helpArgs, ['commands', 'import', 'inspect', '--json'])
+    if (flag.startsWith('--recursive')) assert.match(error.hint, /Remove --recursive.*subfolders/)
+    else assert.doesNotMatch(error.hint, /subfolders/)
+    if (flag === '--path') assert.match(error.hint, /Remove --path/)
+    if (flag === '--verbosee') assert.equal(error.suggestion, '--verbose')
+  }
+  assert.equal((await cli(args)).data.readiness.ready, 1)
+})
+
+test('a numeric range is enough in a terminal while agents keep the schema', async (t) => {
+  const { cli } = await sandbox(t)
+  const args = ['posts', 'list', '--limit', 'not-a-number']
+  const { stderr } = await cli([...args, '--human'], { code: 2 })
+  assert.match(stderr, /whole number from 1 to 100/)
+  assert.doesNotMatch(stderr, /--help|not-a-number/)
+  assert.deepEqual((await cli(args, { code: 2 })).error.helpArgs, [
+    'commands',
+    'posts',
+    'list',
+    '--json',
+  ])
+})
+
+test('a missing ID and the offline help both show how to find a visible article', async (t) => {
+  const { cli } = await sandbox(t)
+  const { env, calls } = await mock(t, (_, send) => send({}, 403))
+  const args = ['articles', 'get']
+  const { error } = await cli(args, { env, code: 2 })
+  assert.match(error.hint, /quackback articles list/)
+  assert.deepEqual(error.helpArgs, ['commands', 'articles', 'get', '--json'])
+  const schema = await cli(error.helpArgs, { env })
+  assert.match(schema.data.argumentHint, /quackback articles list/)
+  const help = await cli([...args, '--help', '--json'], { env })
+  assert.match(help.data.help, /quackback articles list/)
+  assert.equal(calls.length, 0)
+})
 
 test('a parser error points to the correct offline command schema', async (t) => {
   const { cli } = await sandbox(t)
@@ -148,6 +198,57 @@ test('an unsupported local format leads to the right offline guide or format lis
     choices.data,
     all.data.filter((item) => item.support === 'inspect')
   )
+})
+
+test('pasted URLs and --from website lead to the same offline guide', async (t) => {
+  const { cli } = await sandbox(t)
+  const { env, calls } = await mock(t, (_, send) => send({}, 403))
+  for (const source of [
+    ['https://docs.example.invalid/private-input?key=private-value'],
+    ['https://docs.example.invalid/private-input?key=private-value', '--from', 'website'],
+    ['./private-input', '--from', 'website'],
+  ]) {
+    const args = ['import', 'inspect', ...source]
+    const { error } = await cli(args, { env, code: 2 })
+    assert.equal(error.code, 'invalid_usage')
+    assert.deepEqual(error.helpArgs, ['guide', 'import', 'website', '--json'])
+    assert.match(error.message, /local files and folders/)
+    if (source[0].startsWith('./')) assert.match(error.message, /Remove --from website/)
+    else assert.doesNotMatch(error.message, /--from/)
+    assert.match(error.hint, /quackback guide import website.*workspace server/)
+    const { stderr } = await cli([...args, '--human'], { env, code: 2 })
+    assert.ok(stderr.includes(error.hint))
+    assert.doesNotMatch(stderr + JSON.stringify(error), /private-input|private-value|qb_TEST/)
+  }
+  for (const source of ['website', 'mintlify', 'docusaurus']) {
+    const args = ['guide', 'import', source]
+    const { data, meta } = await cli(args, { env })
+    const { stdout } = await cli([...args, '--human'], { env })
+    assert.equal(meta.offline, true)
+    assert.match(data.websitePlan.setup, /quackback categories list.*quackback members list/)
+    assert.doesNotMatch(stdout, /mintlify\.com\/docs\/migration/)
+    assert.ok(stdout.includes(JSON.stringify(data.websitePlan.mapping, null, 2)))
+    assert.ok(stdout.includes(data.websitePlan.example))
+    assert.ok(data.websitePlan.example.includes('--from ' + source + ' --map articles.json'))
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('restricted rows cannot be treated as ready feedback posts', async (t) => {
+  const { cli, file } = await sandbox(t)
+  const { env, calls } = await mock(t, (_, send) => send({}, 403))
+  for (const [key, value] of [
+    ['visibility', 'team'],
+    ['is_private', 'true'],
+  ]) {
+    await file('posts.csv', 'source_id,title,author_name,' + key + '\n1,Test,Jo,' + value)
+    const result = await cli(['import', 'inspect', 'posts.csv', '--from', 'csv'], { env })
+    assert.equal(result.data.readiness.ready, 0)
+    assert.equal(result.data.issueCounts.restricted_record, 1)
+    assert.equal(result.meta.planning.status, 'needs_review')
+    assert.equal(result.meta.uploaded, false)
+  }
+  assert.equal(calls.length, 0)
 })
 
 test('broken links and missing images explain how to fix the source', async (t) => {

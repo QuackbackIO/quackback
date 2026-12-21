@@ -194,7 +194,8 @@ test('compatibility hints keep missing resources and denied access distinct', as
   status = 403
   const denied = await run('access', 'permissions')
   assert.equal(denied.code, 'forbidden')
-  assert.equal(denied.hint, undefined)
+  assert.match(denied.hint, /auth status.*workspace administrator/)
+  assert.doesNotMatch(denied.hint, /doctor|GET \/me\/permissions/)
   status = 406
   const auth = await cli(['auth', 'status'], { env })
   assert.equal(auth.meta.verified, false)

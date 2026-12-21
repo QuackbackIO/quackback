@@ -374,7 +374,9 @@ export function authCommands(): Spec[] {
           data,
           human: data.length
             ? table(data, ['name', 'hosting', 'workspaceName', 'origin', 'workspaceId', 'active'])
-            : 'No profiles yet. Run quackback auth login.',
+            : process.env.QUACKBACK_API_KEY !== undefined || process.env.QUACKBACK_URL !== undefined
+              ? 'No saved profiles. Environment credentials are separate. Check QUACKBACK_URL and QUACKBACK_API_KEY with quackback auth status.'
+              : 'No saved profiles. Run quackback auth login to sign in.',
         }
       },
     },

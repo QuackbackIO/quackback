@@ -61,6 +61,43 @@ async function invoke(args) {
   return result
 }
 
+test('all import guides distinguish a transfer from an archive or an inventory', async () => {
+  const all = await invoke(['import', 'sources'])
+  const tested = {}
+  for (const entry of all.data) {
+    const { data, human, meta } = await invoke(['guide', 'import', entry.id])
+    assert.equal(meta.offline, true)
+    assert.equal(data.id, entry.id)
+    if (data.support !== 'guide') continue
+    assert.equal(data.transfer, null)
+    assert.equal(meta.next, null)
+    assert.ok(data.guidance && human.includes(data.guidance), data.id)
+    assert.match(human, /Guide only\. The CLI cannot import this source directly/)
+    assert.ok(human.indexOf(data.guidance) < human.indexOf('Archive  '), data.id)
+    assert.doesNotMatch(human, /mapped CSV, Markdown or HTML|quackback import (plan|apply)/)
+    const rule = {
+      'Support history': /private notes.*original archive.*Do not convert/,
+      'Customers and companies':
+        /cannot create customer accounts.*local inventory.*guide import people/,
+      'Changelog and release history': /cannot recreate release history.*drafts/,
+      'Status pages and incidents': /cannot recreate incident history.*timeline/,
+    }[data.group]
+    if (rule) {
+      tested[data.group] = (tested[data.group] ?? 0) + 1
+      assert.match(data.guidance, rule)
+      assert.doesNotMatch(human, /guide import csv|before applying|Import as drafts/)
+    }
+    for (const [, name] of data.guidance.matchAll(/quackback guide import ([a-z-]+)/g))
+      assert.equal(all.data.find((s) => s.id === name)?.support, 'inspect')
+  }
+  assert.deepEqual(tested, {
+    'Support history': 10,
+    'Customers and companies': 4,
+    'Changelog and release history': 7,
+    'Status pages and incidents': 4,
+  })
+})
+
 test('a roadmap column must use the serialized ID, even for a local preview', async () => {
   for (const prefix of ['roadmap_column', 'roadmap', 'board']) {
     await assert.rejects(
