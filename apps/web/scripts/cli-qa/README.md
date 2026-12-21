@@ -158,3 +158,5 @@ The `imports`, `releases` and website checks query PostgreSQL for the audit trai
 ## Check permissions across the API
 
 Run `bun run cli:test:workspaces --authority` against the local build. Each workspace uses synthetic roles and keys.
+
+Use `bun run cli:test:workspaces --operations` to exercise workspace administration, roles, subscriptions and integrations with local services.

@@ -7,6 +7,7 @@ import { runLab, safeDiagnostic } from './runtime.mjs'
 import { coverage, observer } from './stress/coverage.mjs'
 import { terminal, supportsProfiles } from './terminal.mjs'
 import { authority } from './authority.mjs'
+import { operations } from './operations.mjs'
 import { scenarios } from './scenarios.mjs'
 import { scale } from './scale.mjs'
 import { platforms, spreadsheets } from './platforms.mjs'
@@ -25,6 +26,7 @@ function argumentsForRun() {
         report: { type: 'string' },
         scale: { type: 'string' },
         mix: { type: 'boolean' },
+        operations: { type: 'boolean' },
         authority: { type: 'boolean' },
         platforms: { type: 'boolean' },
         upgrade: { type: 'boolean' },
@@ -49,12 +51,13 @@ function argumentsForRun() {
 const { values, positionals } = argumentsForRun()
 if (values.help) {
   console.log(
-    'Usage: bun run cli:test:workspaces [scenario ...] [--list] [--upgrade | --authority | --platforms | --published <projects-dir> | --live-public <rendered-dir> | --compiled <builds-dir> | --sheets <calc-dir> | --recipes | --rollback | --scale <batches> [--mix]] [--packed] [--observe-routes] [--client <node-wrapper>] [--report <new-file>]\n\nBuild the web app and set a local TEST_DATABASE_URL first.\nUse --observe-routes to count HTTP responses by operation in local Node CLI processes. Use --authority for generated access checks across every bearer route. Use --list for available scenarios or --packed to reuse the verified tarball.\nThe default runs the standard suite. With --upgrade, populate each workspace on schema 0366 and apply the receipt migrations before starting the server. Use --platforms for the verified export matrix and --published with the projects directory from upstream.py. Only --live-public contacts the six public documentation pages in public-pages.json. It takes the rendered directory from upstream.py as a comparison. Use --compiled with the site directory from vendor-projects.mjs after building all five projects. Use --sheets with the output of spreadsheets.py to verify CSV files saved through LibreOffice. Use --recipes for two reviewed issue tracker mappings. Use --rollback to rehearse failure of the final import receipt in disposable databases. Use --scale 200 alone for 100,000 posts plus 10,000 drafts. Add --mix to rotate across all writable file readers. This paced test can take over an hour.'
+    'Usage: bun run cli:test:workspaces [scenario ...] [--list] [--upgrade | --operations | --authority | --platforms | --published <projects-dir> | --live-public <rendered-dir> | --compiled <builds-dir> | --sheets <calc-dir> | --recipes | --rollback | --scale <batches> [--mix]] [--packed] [--observe-routes] [--client <node-wrapper>] [--report <new-file>]\n\nBuild the web app and set a local TEST_DATABASE_URL first.\nUse --observe-routes to count HTTP responses by operation in local Node CLI processes. Use --authority for generated access checks across every bearer route. Use --operations for workspace administration, subscription and role tests. Use --list for available scenarios or --packed to reuse the verified tarball.\nThe default runs the standard suite. With --upgrade, populate each workspace on schema 0366 and apply the receipt migrations before starting the server. Use --platforms for the verified export matrix and --published with the projects directory from upstream.py. Only --live-public contacts the six public documentation pages in public-pages.json. It takes the rendered directory from upstream.py as a comparison. Use --compiled with the site directory from vendor-projects.mjs after building all five projects. Use --sheets with the output of spreadsheets.py to verify CSV files saved through LibreOffice. Use --recipes for two reviewed issue tracker mappings. Use --rollback to rehearse failure of the final import receipt in disposable databases. Use --scale 200 alone for 100,000 posts plus 10,000 drafts. Add --mix to rotate across all writable file readers. This paced test can take over an hour.'
   )
   process.exit(0)
 }
 const live = values['live-public']
 const exclusive = [
+  values.operations,
   values.authority,
   values.upgrade,
   values.compiled,
@@ -74,6 +77,7 @@ if (
   values.client !== undefined &&
   (!values.client ||
     !(
+      values.operations ||
       values.authority ||
       values.platforms ||
       values.published ||
@@ -111,6 +115,7 @@ if (
   process.exit(2)
 }
 function selectedSuite() {
+  if (values.operations) return operations
   if (values.authority) return authority()
   if (batches) return { scale }
   if (live) return livePublic(live)
