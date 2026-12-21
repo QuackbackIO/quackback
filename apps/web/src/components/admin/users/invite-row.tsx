@@ -142,8 +142,8 @@ export function InviteRow({ invite, onRevoke, onResend, revoking, resending }: I
 
   return (
     <li className="rounded-md border border-border/50 bg-muted/20 px-3 py-2">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 flex-1">
+      <div className="flex items-center justify-between gap-3 max-sm:flex-wrap max-sm:gap-y-1">
+        <div className="min-w-0 flex-1 max-sm:basis-full">
           <p className="truncate text-sm" dir="auto">
             {invite.email}
           </p>
@@ -164,7 +164,7 @@ export function InviteRow({ invite, onRevoke, onResend, revoking, resending }: I
         </div>
         <InviteStatusBadge status={invite.status} />
         {(invite.status === 'pending' || held) && (
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1 max-sm:max-w-full max-sm:flex-wrap">
             {!held && (
               <>
                 <Button

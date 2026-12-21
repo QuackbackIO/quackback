@@ -107,6 +107,15 @@ export function usePortalInvites(options: UsePortalInvitesOptions = {}) {
     null
   )
 
+  // The notice clears itself. Tying the timer to the summary means a newer
+  // notice is never cut short by an older one's timer, and none outlives
+  // the component.
+  useEffect(() => {
+    if (!lastSentSummary) return
+    const timer = setTimeout(() => setLastSentSummary(null), 4000)
+    return () => clearTimeout(timer)
+  }, [lastSentSummary])
+
   // Tracks any pending fade-out timers (lastSentSummary, resendConfirm)
   // so we can cancel them on unmount — otherwise the timeout fires
   // setState on a torn-down hook (three live consumer components mount
@@ -181,7 +190,6 @@ export function usePortalInvites(options: UsePortalInvitesOptions = {}) {
         // one afterwards is what leaves it on screen.
         handleDialogChange(false)
         setLastSentSummary({ sent, held })
-        trackedSetTimeout(() => setLastSentSummary(null), 4000)
       } else {
         setBatchResults({ sent, held, failed })
         setEmailsInput(failed.map((f) => f.email).join(', '))

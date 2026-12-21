@@ -157,7 +157,7 @@ export function InvitationsView({ status }: InvitationsViewProps) {
       )}
 
       {/* List */}
-      <div className="w-full max-w-5xl flex-1 overflow-y-auto px-4 py-3 sm:px-6">
+      <div className="w-full max-w-5xl flex-1 overflow-y-auto px-4 py-3 max-lg:pb-20 sm:px-6">
         {portal.isLoading ? (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" />
