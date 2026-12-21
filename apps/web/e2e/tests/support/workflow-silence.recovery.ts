@@ -22,6 +22,7 @@ import { expect, test } from '../../support/fixtures'
 import { adminWrite } from '../../support/widget-portal'
 import { RecoveryApp } from '../../support/recovery-app'
 import { minutesFromNow, runSweep } from '../../support/sweeps'
+import { waitForHydration } from '../../utils/helpers'
 
 // Run the real sweep at explicit times. Hold only the dispatch worker
 // until the outbox and event workers have prepared this chat's reminder.
@@ -436,6 +437,7 @@ for (const reply of [
 ] as const) {
   test(`after a silence reminder the timer rechecks the transcript (${reply})`, async ({
     page,
+    browser,
     request,
     newTeammate,
     playwright,
@@ -455,7 +457,8 @@ for (const reply of [
       { id: 'close', type: 'action', action: { type: 'close', lifecycle: 'auto_closed' } },
       { id: 'extra', type: 'action', action: { type: 'set_priority', priority: 'high' } },
     ])
-    const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+    const teammate = await newTeammate({ roleKey: 'admin' })
+    const admin = await teammate.api(playwright)
     try {
       await withWorkflows([workflow], async ([id]) => {
         const chat = await widgetStartConversation(page, marker)
@@ -509,6 +512,20 @@ for (const reply of [
         expect(await runsFor(chat, id)).toMatchObject([
           { id: run.id, state: quiet ? 'done' : 'interrupted' },
         ])
+        if (reply === 'customer' || reply === 'teammate') {
+          const history = await teammate.newPage(browser)
+          try {
+            await history.goto('/admin/settings/workflows')
+            const trigger = history.getByRole('button', { name: `View runs · ${marker}` })
+            await waitForHydration(trigger)
+            await trigger.click()
+            await expect(
+              history.getByText('Stopped after a new reply', { exact: true })
+            ).toBeVisible()
+          } finally {
+            await history.close()
+          }
+        }
       })
     } finally {
       await admin.dispose()
