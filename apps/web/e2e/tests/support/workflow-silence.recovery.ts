@@ -508,6 +508,8 @@ for (const reply of [
             WHERE id=${run.id}`
           await runSweep(request, 'workflow-sweep')
           expect(await runEventKinds(run.id)).toContain('swept_rescheduled')
+          const [repaired] = await runsFor(chat, id)
+          expect(repaired.cursor.silenceReplies).toBe(run.cursor.silenceReplies)
         } else expect(await fireWaitJobsNow(run.id)).toBe(1)
         await expect
           .poll(async () => (await waitJobsOf(run.id))[0]?.status, { timeout: 15000 })

@@ -586,34 +586,37 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       })
     })
 
-    it('keeps completed steps and the original reply count when rescheduling a wait', async () => {
-      getWorkflowWaitJob.mockResolvedValue(undefined)
-      const conversationId = await seedConversation()
-      const wf = await seedWorkflow()
-      const cursor = {
-        waitKind: 'timer',
-        resumeNodeId: 'a2',
-        visitedNodeIds: ['t1', 'a1', 'w1'],
-        silenceReplies: 0,
-        waitSeconds: 60,
-        waitSeq: 2,
-        waitStartedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+    it.each([0, 2])(
+      'keeps completed steps and a reply count of %i when rescheduling a wait',
+      async (silenceReplies) => {
+        getWorkflowWaitJob.mockResolvedValue(undefined)
+        const conversationId = await seedConversation()
+        const wf = await seedWorkflow()
+        const cursor = {
+          waitKind: 'timer',
+          resumeNodeId: 'a2',
+          visitedNodeIds: ['t1', 'a1', 'w1'],
+          silenceReplies,
+          waitSeconds: 60,
+          waitSeq: 2,
+          waitStartedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+        }
+        const [run] = await testDb
+          .insert(workflowRuns)
+          .values({ workflowId: wf.id, conversationId, state: 'waiting', cursor })
+          .returning()
+
+        expect(await sweepOrphanedWaitingRuns(new Date())).toBe(1)
+
+        const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+        expect(after.cursor).toMatchObject({
+          resumeNodeId: 'a2',
+          visitedNodeIds: ['t1', 'a1', 'w1'],
+          silenceReplies,
+          waitSeq: 2,
+        })
       }
-      const [run] = await testDb
-        .insert(workflowRuns)
-        .values({ workflowId: wf.id, conversationId, state: 'waiting', cursor })
-        .returning()
-
-      expect(await sweepOrphanedWaitingRuns(new Date())).toBe(1)
-
-      const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
-      expect(after.cursor).toMatchObject({
-        resumeNodeId: 'a2',
-        visitedNodeIds: ['t1', 'a1', 'w1'],
-        silenceReplies: 0,
-        waitSeq: 2,
-      })
-    })
+    )
 
     it('adds no step history to a legacy cursor that never had one', async () => {
       getWorkflowWaitJob.mockResolvedValue(undefined)
