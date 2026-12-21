@@ -4915,6 +4915,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Tulemus teadmata",
   "admin.automation.runs.event.assignmentPriority": "Määramine jäeti vahele · {workflow} oli eelisjärjekorras",
   "admin.automation.runs.event.assignmentClosed": "Määramine jäeti vahele · Vestlus suletud",
+  "admin.automation.runs.event.incidentChanged": "Uuendus jäeti vahele · Intsident on muutunud",
+  "admin.automation.runs.event.silenceEnded": "Peatatud pärast uut vastust",
   "admin.automation.runs.event.monitorRecovered": "{action} · Vahele jäetud · Monitor taastus",
   "admin.automation.runs.event.assignmentKept": "Praegune määramine säilitati",
   "admin.automation.runs.openConversation": "Ava vestlus",

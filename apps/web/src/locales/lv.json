@@ -4915,6 +4915,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Rezultāts nav zināms",
   "admin.automation.runs.event.assignmentPriority": "Piešķiršana izlaista · {workflow} bija prioritāte",
   "admin.automation.runs.event.assignmentClosed": "Piešķiršana izlaista · Saruna slēgta",
+  "admin.automation.runs.event.incidentChanged": "Atjauninājums izlaists · Incidenta informācija ir mainījusies",
+  "admin.automation.runs.event.silenceEnded": "Apturēts pēc jaunas atbildes",
   "admin.automation.runs.event.monitorRecovered": "{action} · Izlaists · Monitors atjaunojās",
   "admin.automation.runs.event.assignmentKept": "Saglabāts pašreizējais piešķīrums",
   "admin.automation.runs.openConversation": "Atvērt sarunu",

@@ -4912,6 +4912,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · نتیجه نامشخص است",
   "admin.automation.runs.event.assignmentPriority": "تخصیص انجام نشد · {workflow} اولویت داشت",
   "admin.automation.runs.event.assignmentClosed": "تخصیص انجام نشد · گفت‌وگو بسته شد",
+  "admin.automation.runs.event.incidentChanged": "از به‌روزرسانی صرف‌نظر شد · رخداد تغییر کرده است",
+  "admin.automation.runs.event.silenceEnded": "پس از پاسخ جدید متوقف شد",
   "admin.automation.runs.event.monitorRecovered": "{action} · صرف‌نظرشده · مانیتور بازیابی شد",
   "admin.automation.runs.event.assignmentKept": "تخصیص فعلی حفظ شد",
   "admin.automation.runs.openConversation": "باز کردن گفت‌وگو",

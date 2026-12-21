@@ -4912,6 +4912,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · התוצאה אינה ידועה",
   "admin.automation.runs.event.assignmentPriority": "ההקצאה דולגה · ניתנה עדיפות ל־{workflow}",
   "admin.automation.runs.event.assignmentClosed": "ההקצאה דולגה · השיחה נסגרה",
+  "admin.automation.runs.event.incidentChanged": "המערכת דילגה על העדכון · פרטי התקלה השתנו",
+  "admin.automation.runs.event.silenceEnded": "התהליך נעצר בעקבות תשובה חדשה",
   "admin.automation.runs.event.monitorRecovered": "{action} · דולג · מוניטור חזר לפעול",
   "admin.automation.runs.event.assignmentKept": "ההקצאה הנוכחית נשמרה",
   "admin.automation.runs.openConversation": "פתיחת השיחה",

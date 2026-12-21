@@ -4915,6 +4915,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Výsledek není znám",
   "admin.automation.runs.event.assignmentPriority": "Přiřazení přeskočeno · {workflow} má přednost",
   "admin.automation.runs.event.assignmentClosed": "Přiřazení přeskočeno · Konverzace byla uzavřena",
+  "admin.automation.runs.event.incidentChanged": "Aktualizace přeskočena · Incident se změnil",
+  "admin.automation.runs.event.silenceEnded": "Zastaveno po nové odpovědi",
   "admin.automation.runs.event.monitorRecovered": "{action} · Přeskočeno · Monitor obnoven",
   "admin.automation.runs.event.assignmentKept": "Aktuální přiřazení zachováno",
   "admin.automation.runs.openConversation": "Otevřít konverzaci",

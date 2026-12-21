@@ -4915,6 +4915,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Okänt resultat",
   "admin.automation.runs.event.assignmentPriority": "Tilldelning hoppades över · {workflow} hade företräde",
   "admin.automation.runs.event.assignmentClosed": "Tilldelning hoppades över · Konversationen stängdes",
+  "admin.automation.runs.event.incidentChanged": "Uppdatering överhoppad · Störningen har ändrats",
+  "admin.automation.runs.event.silenceEnded": "Stoppades efter ett nytt svar",
   "admin.automation.runs.event.monitorRecovered": "{action} · Överhoppat · Bevakning återställd",
   "admin.automation.runs.event.assignmentKept": "Befintlig tilldelning behölls",
   "admin.automation.runs.openConversation": "Öppna konversationen",

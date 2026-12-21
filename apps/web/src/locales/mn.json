@@ -4915,6 +4915,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Үр дүн тодорхойгүй",
   "admin.automation.runs.event.assignmentPriority": "Хуваарилалтыг алгаслаа · {workflow} давуу эрхтэй байсан",
   "admin.automation.runs.event.assignmentClosed": "Хуваарилалтыг алгаслаа · Харилцан яриаг хаасан",
+  "admin.automation.runs.event.incidentChanged": "Мэдээлэл нийтлэхийг алгассан · Доголдлын мэдээлэл өөрчлөгдсөн",
+  "admin.automation.runs.event.silenceEnded": "Шинэ хариуны дараа зогссон",
   "admin.automation.runs.event.monitorRecovered": "{action} · Алгассан · Монитор сэргэсэн",
   "admin.automation.runs.event.assignmentKept": "Одоогийн хуваарилалтыг хэвээр үлдээлээ",
   "admin.automation.runs.openConversation": "Харилцан яриаг нээх",

@@ -4998,6 +4998,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Результат неизвестен",
   "admin.automation.runs.event.assignmentPriority": "Назначение пропущено · Приоритет у {workflow}",
   "admin.automation.runs.event.assignmentClosed": "Назначение пропущено · Переписка закрыта",
+  "admin.automation.runs.event.incidentChanged": "Обновление пропущено · Данные об инциденте изменились",
+  "admin.automation.runs.event.silenceEnded": "Выполнение остановлено после нового ответа",
   "admin.automation.runs.event.monitorRecovered": "{action} · Пропущено · Монитор снова работает",
   "admin.automation.runs.event.assignmentKept": "Текущее назначение сохранено",
   "admin.automation.runs.openConversation": "Открыть диалог",

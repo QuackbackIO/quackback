@@ -4915,6 +4915,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Izid ni znan",
   "admin.automation.runs.event.assignmentPriority": "Dodelitev preskočena · {workflow} ima prednost",
   "admin.automation.runs.event.assignmentClosed": "Dodelitev preskočena · Pogovor je zaprt",
+  "admin.automation.runs.event.incidentChanged": "Posodobitev preskočena · Incident se je spremenil",
+  "admin.automation.runs.event.silenceEnded": "Ustavljeno po novem odgovoru",
   "admin.automation.runs.event.monitorRecovered": "{action} · Preskočeno · Nadzor spet deluje",
   "admin.automation.runs.event.assignmentKept": "Trenutna dodelitev je ohranjena",
   "admin.automation.runs.openConversation": "Odpri pogovor",

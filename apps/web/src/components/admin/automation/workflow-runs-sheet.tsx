@@ -57,6 +57,14 @@ const RUN_STATE_META: Record<
 }
 
 const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
+  'status_skipped:incident_changed': {
+    id: 'admin.automation.runs.event.incidentChanged',
+    defaultMessage: 'Update skipped · The incident has changed',
+  },
+  silence_ended: {
+    id: 'admin.automation.runs.event.silenceEnded',
+    defaultMessage: 'Stopped after a new reply',
+  },
   started: { id: 'admin.automation.runs.event.started', defaultMessage: 'Started' },
   waiting: { id: 'admin.automation.runs.event.waiting', defaultMessage: 'Waiting' },
   completed: { id: 'admin.automation.runs.event.completed', defaultMessage: 'Completed' },

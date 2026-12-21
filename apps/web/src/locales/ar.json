@@ -4998,6 +4998,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · النتيجة غير معروفة",
   "admin.automation.runs.event.assignmentPriority": "تم تخطي الإسناد · الأولوية لسير العمل {workflow}",
   "admin.automation.runs.event.assignmentClosed": "تم تخطي الإسناد · تم إغلاق المحادثة",
+  "admin.automation.runs.event.incidentChanged": "تم تخطّي التحديث · تغيّرت تفاصيل الحادثة",
+  "admin.automation.runs.event.silenceEnded": "توقّفت بعد ردّ جديد",
   "admin.automation.runs.event.monitorRecovered": "{action} · تم التخطي · عاد مراقب للعمل",
   "admin.automation.runs.event.assignmentKept": "تم الإبقاء على الإسناد الحالي",
   "admin.automation.runs.openConversation": "فتح المحادثة",

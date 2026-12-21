@@ -4915,6 +4915,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Rezultat necunoscut",
   "admin.automation.runs.event.assignmentPriority": "Atribuire omisă · {workflow} a avut prioritate",
   "admin.automation.runs.event.assignmentClosed": "Atribuire omisă · Conversația a fost închisă",
+  "admin.automation.runs.event.incidentChanged": "Actualizare omisă · Incidentul s-a modificat",
+  "admin.automation.runs.event.silenceEnded": "Execuția s-a oprit după un nou răspuns",
   "admin.automation.runs.event.monitorRecovered": "{action} · Omis · Monitorul și-a revenit",
   "admin.automation.runs.event.assignmentKept": "S-a păstrat atribuirea actuală",
   "admin.automation.runs.openConversation": "Deschideți conversația",

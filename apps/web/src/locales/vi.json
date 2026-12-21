@@ -4912,6 +4912,8 @@
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Chưa rõ kết quả",
   "admin.automation.runs.event.assignmentPriority": "Đã bỏ qua chỉ định · {workflow} được ưu tiên",
   "admin.automation.runs.event.assignmentClosed": "Đã bỏ qua chỉ định · Đã đóng cuộc trò chuyện",
+  "admin.automation.runs.event.incidentChanged": "Đã bỏ qua bản cập nhật · Thông tin sự cố đã thay đổi",
+  "admin.automation.runs.event.silenceEnded": "Đã dừng sau khi có câu trả lời mới",
   "admin.automation.runs.event.monitorRecovered": "{action} · Đã bỏ qua · Mục giám sát đã phục hồi",
   "admin.automation.runs.event.assignmentKept": "Đã giữ nguyên chỉ định hiện tại",
   "admin.automation.runs.openConversation": "Mở cuộc trò chuyện",
