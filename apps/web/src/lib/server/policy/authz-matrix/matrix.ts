@@ -15,7 +15,7 @@ import { resolveActorPermissions } from '@/lib/server/policy/permissions'
 import type { ResolvedSurface } from './resolve'
 import { PRINCIPAL_CLASSES, type PrincipalClass } from './principals'
 import type { ScannedMcpTool, EntryPoint } from './scan'
-import { SESSION_REACH } from './classifications'
+import { SESSION_REACH, SERVICE_CONDITIONS } from './classifications'
 
 export type Outcome = 'allow' | 'deny' | 'n/a'
 
@@ -199,7 +199,9 @@ export function renderMatrixDoc(
     out.push('| Surface | Enforces |')
     out.push('| --- | --- |')
     for (const s of rows) {
-      out.push(`| \`${s.file}\`::${s.surface} | ${authzLabel(s)} |`)
+      const condition = SERVICE_CONDITIONS[`${s.file}::${s.surface}`]
+      const label = condition ? `${authzLabel(s)} (${condition})` : authzLabel(s)
+      out.push(`| \`${s.file}\`::${s.surface} | ${label} |`)
     }
     out.push('')
   }

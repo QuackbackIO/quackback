@@ -30,6 +30,15 @@ import {
 import { EMAIL_SWITCH_READ_PERMISSIONS } from '@/lib/shared/email-switch-permissions'
 import { AI_ANY_PERMISSIONS } from '@/lib/shared/ai-permissions'
 
+// Service conditions supplement the scanned route gates. These notes do not
+// grant permission or replace the runtime checks for the selected provider.
+export const SERVICE_CONDITIONS: Readonly<Record<string, string>> = {
+  'routes/api/v1/integrations/authorize.ts::POST':
+    'personal key with write:feedback, plus access to existing events and status sync',
+  'routes/api/v1/integrations/connect.ts::POST':
+    'personal key with write:feedback, plus access to existing events and status sync. Segment also needs people.manage and segment.manage',
+}
+
 export type SurfaceIntent =
   /** Bare `requireAuth()`: any authenticated principal (team, portal, or widget). */
   | 'END_USER'
@@ -251,6 +260,31 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     'read:access',
     [PERMISSIONS.AUTH_MANAGE],
     'Requires read:access + read:settings and a live permission for identity oauth'
+  ),
+  'routes/api/v1/integration-sync/$operationId.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.INTEGRATION_MANAGE],
+    'Requires read:feedback + read:settings + read:access and a live permission for integration-sync inspect'
+  ),
+  'routes/api/v1/integrations/$integrationId.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.INTEGRATION_MANAGE],
+    'Requires read:feedback + read:settings + read:access and a live permission for integrations get'
+  ),
+  'routes/api/v1/integrations/$integrationId.destinations.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.INTEGRATION_MANAGE],
+    'Requires read:feedback + read:settings + read:access and a live permission for integrations destinations'
+  ),
+  'routes/api/v1/integrations/credentials.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.INTEGRATION_MANAGE],
+    'Requires read:feedback + read:settings + read:access and a live permission for integrations credentials'
+  ),
+  'routes/api/v1/integrations/$integrationId.status-sync.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.INTEGRATION_MANAGE],
+    'Requires read:feedback + read:chat + read:settings + read:access and a live permission for integrations status-sync'
   ),
   'routes/api/v1/members/seats.ts::GET': SCOPED_READ(
     'read:access',
