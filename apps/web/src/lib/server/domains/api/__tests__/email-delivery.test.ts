@@ -387,6 +387,32 @@ describe('personal email previews and tests', () => {
     body: { purposeId: 'new-comment' },
   } as const
   const writer = personalContext(['write:account', 'write:feedback'], P.BOARD_MANAGE, admin)
+
+  it.each([
+    [P.SETTINGS_MANAGE, 'write:settings', 'tickets.resolved'],
+    [P.CHANNEL_ACCOUNT_MANAGE, 'write:chat', 'support.new_message'],
+    [P.BOARD_MANAGE, 'write:feedback', 'feedback.new_comment'],
+    [P.CHANGELOG_MANAGE, 'write:changelog', 'changelog.new_entry'],
+    [P.STATUS_PAGE_MANAGE, 'write:feedback', 'status.incident_or_maintenance'],
+    [P.SETTINGS_MODERATION, 'write:feedback', 'feedback.moderation_decision'],
+  ] as const)(
+    'requires the purpose scope for a test email with %s',
+    async (permission, scope, purposeId) => {
+      const body = { purposeId }
+      const accountOnly = personalContext(['write:account'], permission)
+      expect((await requestAs(send, accountOnly, { ...testRequest, body })).status).toBe(403)
+      expect(services.sendEmailTestToSelf).not.toHaveBeenCalled()
+
+      const caller = personalContext(['write:account', scope], permission)
+      services.sendEmailTestToSelf.mockResolvedValue({ ok: true })
+      expect((await requestAs(send, caller, { ...testRequest, body })).status).toBe(200)
+      expect(services.sendEmailTestToSelf).toHaveBeenCalledWith(
+        { ...actor, permissions: [permission] },
+        body
+      )
+    }
+  )
+
   it('sends only to the caller and forwards permissions limited to the key scopes', async () => {
     for (const denied of [
       personalContext(['write:feedback'], P.BOARD_MANAGE),
