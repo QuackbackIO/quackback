@@ -21,7 +21,8 @@
  * | `registry_unavailable` — not in the fleet directory, and the control database is failing | 503 + `Retry-After: 60` | none |
  * | `redirect` — obsolete friendly platform hostname | 308 for GET/HEAD, 409 otherwise; an integration webhook is served by the destination when this process serves it | none; a webhook opens the destination's |
  * | `suspended` because deleted — in its restore window | 404, "isn't available" page | none |
- * | `suspended` as a takedown — fraud, spam, prohibited content, a legal request | 404, "isn't available" page | none |
+ * | `suspended` for a policy removal — fraud, spam, prohibited content | 404, "suspended" page with a scam warning | none |
+ * | `suspended` for a legal request | 404, "no workspace here" page | none |
  * | `suspended` for maintenance | 503 + `Retry-After: 60`, "back in a few minutes" page | none |
  * | `suspended` for any other reason — paused | 503 + `Retry-After`, "paused" page; the reason is never shown | none |
  * | `deleting` — teardown in flight | 410, "isn't available" page | none |
@@ -57,21 +58,21 @@ import { runWithWorkspaceScope } from './workspace-context'
 import { PROBER_API_PATHS } from '@/lib/server/domains/status/prober/prober-api-paths'
 
 /**
- * Suspension reasons a visitor reads as "gone", not "paused".
- *
- * `deleted` is a workspace in its restore window. The rest are the control
- * plane's takedown reasons (its lib/suspension-reasons.ts, `portal:
- * 'unavailable'`): a page posing as another company's sign-in must not tell its
- * visitors to come back in an hour. A reason this build does not know falls
- * through to "paused", which is the safe reading of an unknown code.
+ * Suspension reasons for a workspace removed for breaking the terms. A visitor
+ * may have been sent here by a message that asked them for money or
+ * credentials, so the page says the workspace is suspended and warns them,
+ * instead of reading as an address with nothing at it. The page is worded as a
+ * possibility, never a verdict. The code behind it is never shown.
  */
-const GONE_REASONS: ReadonlySet<string> = new Set([
-  'deleted',
-  'fraud',
-  'spam',
-  'prohibited_content',
-  'legal',
-])
+const POLICY_REASONS: ReadonlySet<string> = new Set(['fraud', 'spam', 'prohibited_content'])
+
+/**
+ * Suspension reasons a visitor reads as "gone", not "paused", and that are not
+ * policy removals: a workspace in its restore window (`deleted`) and a legal
+ * request. A reason this build does not know falls through to "paused", which
+ * is the safe reading of an unknown code.
+ */
+const GONE_REASONS: ReadonlySet<string> = new Set(['deleted', 'legal'])
 
 /**
  * The suspension reason for a short planned outage: the workspace's operator is
@@ -239,15 +240,21 @@ export async function resolveWorkspaceAndContinue<T>({
       )
       // The reason goes to the log, never to the visitor: they are the
       // workspace's customers, and a billing or moderation reason is not theirs
-      // to read. A deleted workspace is gone as far as they can tell, and so is
-      // one taken down; maintenance ends by itself; any other suspension is a
+      // to read. A deleted workspace is gone as far as they can tell; a policy
+      // removal is suspended, a legal one blank; maintenance ends by itself; any other suspension is a
       // pause the team can lift.
       if (acquisition.reason === 'deleted') {
         return unavailableResponse(request, 'deleted', { status: 404, host: acquisition.hostname })
       }
-      // A takedown is not "deleted by the team that ran it", and its owner
-      // cannot restore it, so the deleted page would say two untrue things.
-      // It reads as an address with nothing at it.
+      // A policy removal is not "deleted by the team that ran it" and its owner
+      // cannot restore it, so it gets its own page, with a warning.
+      if (POLICY_REASONS.has(acquisition.reason)) {
+        return unavailableResponse(request, 'suspended', {
+          status: 404,
+          host: acquisition.hostname,
+        })
+      }
+      // A legal removal reads as an address with nothing at it.
       if (GONE_REASONS.has(acquisition.reason)) {
         return unavailableResponse(request, 'unknown', { status: 404, host: acquisition.hostname })
       }

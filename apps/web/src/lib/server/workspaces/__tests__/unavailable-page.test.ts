@@ -89,6 +89,114 @@ describe('unavailableResponse', () => {
     expect(html).not.toContain('http://app.example.com')
   })
 
+  it('keeps an unknown address quiet: no sign-in, no link, no Powered by', async () => {
+    vi.stubEnv('QUACKBACK_CONTROL_PLANE_URL', 'https://app.example.com/')
+    const html = await (
+      await unavailableResponse(browser(), 'unknown', { status: 404, host: 't1.example.com' })
+    ).text()
+    expect(html).toContain('Nothing is set up at t1.example.com. Check the address for typos.')
+    expect(html).toContain(
+      'If an email you weren&#39;t expecting sent you here, you can ignore it.'
+    )
+    expect(html).not.toMatch(/<a |Sign in|class="owner"|class="by"|app\.example\.com/)
+  })
+
+  describe('suspended', () => {
+    const page = async (init?: { accept?: string; host?: string }) =>
+      (
+        await unavailableResponse(browser(init?.accept), 'suspended', {
+          status: 404,
+          host: init?.host ?? 't1.example.com',
+        })
+      ).text()
+
+    it('says the workspace is suspended for violating the terms, and warns of a possible scam', async () => {
+      const html = await page()
+      expect(html).toContain('<h1>This workspace is suspended</h1>')
+      expect(html).toContain(
+        't1.example.com has been suspended for violating the terms of service.'
+      )
+      expect(html).toContain('<strong>Take care with anything it sent you.</strong>')
+      expect(html).toContain('it may be a scam')
+      expect(html).toContain('change the password and call your bank.')
+      expect(html).toContain(
+        'Do you run this workspace? Reply to the email you were sent about it.'
+      )
+    })
+
+    it('has no link of any kind, no sign-in and no Powered by', async () => {
+      vi.stubEnv('QUACKBACK_CONTROL_PLANE_URL', 'https://app.example.com/')
+      vi.stubEnv('QUACKBACK_ABUSE_REPORT_EMAIL', 'abuse@example.com')
+      const html = await page()
+      expect(html).not.toMatch(/<a[\s>]|href=|mailto:|Sign in|class="by"|app\.example\.com/)
+    })
+
+    it('escapes the host', async () => {
+      const html = await page({ host: '<b>x</b>.example.com' })
+      expect(html).toContain('&lt;b&gt;x&lt;/b&gt;.example.com')
+      expect(html).not.toContain('<b>x</b>')
+    })
+
+    it('omits the report line unless an address is configured', async () => {
+      vi.stubEnv('QUACKBACK_ABUSE_REPORT_EMAIL', '')
+      expect(await page()).not.toContain('Something to report?')
+    })
+
+    it('shows the report line, as plain text, for a valid address', async () => {
+      vi.stubEnv('QUACKBACK_ABUSE_REPORT_EMAIL', 'abuse@example.com')
+      const html = await page()
+      expect(html).toContain('Something to report? Write to abuse@example.com.')
+      expect(html).not.toContain('mailto:')
+    })
+
+    it.each([
+      'not an address',
+      'a@b',
+      '<script>@example.com',
+      'a@b.c\nx@y.zz',
+      'https://example.com',
+    ])('ignores %j as a report address', async (value) => {
+      vi.stubEnv('QUACKBACK_ABUSE_REPORT_EMAIL', value)
+      const html = await page()
+      expect(html).not.toContain('Something to report?')
+      expect(html).not.toContain('<script>')
+    })
+
+    it('styles the warning as a callout with its own light and dark colours', async () => {
+      const html = await page()
+      expect(html).toContain('class="warning"')
+      expect(html).toContain('--warn-bg:#fdf6d8')
+      expect(html).toMatch(/prefers-color-scheme:dark[^}]*--warn-bg/)
+    })
+
+    it("renders the title in the visitor's language", async () => {
+      const html = await page({ accept: 'de-DE,de;q=0.9' })
+      expect(html).toContain('<html lang="de" dir="ltr">')
+      expect(html).not.toContain('This workspace is suspended')
+      expect(html).toMatch(/<h1>[^<]*[Ss]uspendiert[^<]*<\/h1>|<h1>[^<]*gesperrt[^<]*<\/h1>/)
+    })
+
+    it('answers JSON clients with the state and text clients with the title', async () => {
+      const json = await unavailableResponse(
+        new Request('https://t1.example.com/api/x', { headers: { accept: 'application/json' } }),
+        'suspended',
+        { status: 404, host: 't1.example.com' }
+      )
+      expect(await json.json()).toEqual({
+        error: { code: 'workspace_unavailable', state: 'suspended' },
+      })
+      const text = await unavailableResponse(
+        new Request('https://t1.example.com/api/x'),
+        'suspended',
+        {
+          status: 404,
+          host: 't1.example.com',
+        }
+      )
+      expect(await text.text()).toBe('This workspace is suspended')
+    })
+  })
+
   it('keeps one line of text for clients that asked for neither HTML nor JSON', async () => {
     const res = await unavailableResponse(new Request('https://t1.example.com/api/x'), 'unknown', {
       status: 404,

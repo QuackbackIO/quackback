@@ -6,9 +6,18 @@
  * registry's reason (`deleted`, `trial_ended`, `admin`, …) is never shown: it
  * is the control plane's business, and a billing reason in particular is not a
  * stranger's to read. The page says only whether the workspace is gone,
- * paused or briefly down for maintenance, and points whoever runs it at their
- * Quackback dashboard. Maintenance is nobody's to fix, so its page has no
- * sign-in line.
+ * paused, suspended or briefly down for maintenance, and points whoever runs
+ * it at their Quackback dashboard. Maintenance is nobody's to fix, so its page
+ * has no sign-in line.
+ *
+ * Two states are written for a stranger rather than for the workspace's own
+ * customer. An address with nothing at it (`unknown`) must not invite anyone
+ * into the product, so it has no sign-in line and no link. A workspace removed
+ * for breaking the terms (`suspended`) may have been used to send people
+ * email or pages that ask for money or credentials, so it warns the visitor
+ * and offers nothing to click: no sign-in, no "Powered by", no mail link. The
+ * warning says "may be a scam", never that it is one, because a suspension can
+ * be a mistake. The reason behind it is still never shown.
  *
  * There is no workspace to take a language from, so the page follows the
  * visitor's Accept-Language. Its strings live in the catalogs under
@@ -22,15 +31,21 @@ import { htmlLangDir } from '@/lib/shared/document-locale'
 import { loadMessages, resolveLocale } from '@/lib/shared/i18n'
 import { QUACKBACK_DUCK_SVG } from './quackback-duck'
 
-export type UnavailableState = 'deleted' | 'paused' | 'maintenance' | 'unknown'
+export type UnavailableState = 'deleted' | 'paused' | 'maintenance' | 'suspended' | 'unknown'
 
 interface Message {
   id: string
   defaultMessage: string
 }
 
-/** `owner` is the line beside the sign-in link; a state without one shows neither. */
-const COPY: Record<UnavailableState, { title: Message; body: Message; owner?: Message }> = {
+/**
+ * `owner` is the line beside the sign-in link; a state without one shows
+ * neither. `note` is a muted second line under the body.
+ */
+const COPY: Record<
+  UnavailableState,
+  { title: Message; body: Message; owner?: Message; note?: Message }
+> = {
   deleted: {
     title: {
       id: 'workspaceUnavailable.deleted.title',
@@ -66,6 +81,20 @@ const COPY: Record<UnavailableState, { title: Message; body: Message; owner?: Me
       defaultMessage: "It's down for maintenance. Anything you've already shared is kept.",
     },
   },
+  suspended: {
+    title: {
+      id: 'workspaceUnavailable.suspended.title',
+      defaultMessage: 'This workspace is suspended',
+    },
+    body: {
+      id: 'workspaceUnavailable.suspended.body',
+      defaultMessage: '{host} has been suspended for violating the terms of service.',
+    },
+    owner: {
+      id: 'workspaceUnavailable.suspended.owner',
+      defaultMessage: 'Do you run this workspace? Reply to the email you were sent about it.',
+    },
+  },
   unknown: {
     title: {
       id: 'workspaceUnavailable.unknown.title',
@@ -73,14 +102,27 @@ const COPY: Record<UnavailableState, { title: Message; body: Message; owner?: Me
     },
     body: {
       id: 'workspaceUnavailable.unknown.body',
-      defaultMessage:
-        'Nothing is set up at {host}. Check the address, or ask whoever sent you the link.',
+      defaultMessage: 'Nothing is set up at {host}. Check the address for typos.',
     },
-    owner: {
-      id: 'workspaceUnavailable.unknown.owner',
-      defaultMessage: 'Setting up a workspace? Sign in to Quackback.',
+    note: {
+      id: 'workspaceUnavailable.unknown.note',
+      defaultMessage: "If an email you weren't expecting sent you here, you can ignore it.",
     },
   },
+}
+
+const SUSPENDED_WARNING_LEAD = {
+  id: 'workspaceUnavailable.suspended.warningLead',
+  defaultMessage: 'Take care with anything it sent you.',
+}
+const SUSPENDED_WARNING = {
+  id: 'workspaceUnavailable.suspended.warning',
+  defaultMessage:
+    "If an email or page from this workspace asked for money, a password or personal details, it may be a scam. Don't reply or pay. If you already shared a password or card number, change the password and call your bank.",
+}
+const SUSPENDED_REPORT = {
+  id: 'workspaceUnavailable.suspended.report',
+  defaultMessage: 'Something to report? Write to {email}.',
 }
 
 const SIGN_IN = { id: 'workspaceUnavailable.signIn', defaultMessage: 'Sign in to Quackback' }
@@ -94,6 +136,17 @@ export function controlPlaneUrl(path: string): string | null {
   const raw = process.env.QUACKBACK_CONTROL_PLANE_URL
   if (!raw || !raw.startsWith('https://')) return null
   return `${raw.replace(/\/$/, '')}${path}`
+}
+
+/**
+ * The address a suspended page asks people to write to, when the operator set
+ * one. Anything that does not look like a single plain address is ignored, so
+ * the page never prints markup or a second line from a misconfigured value.
+ */
+export function abuseReportEmail(): string | null {
+  const raw = process.env.QUACKBACK_ABUSE_REPORT_EMAIL?.trim()
+  if (!raw || raw.length > 254) return null
+  return /^[^\s@<>"'&]+@[^\s@<>"'&]+\.[^\s@<>"'&]{2,}$/.test(raw) ? raw : null
 }
 
 function escapeHtml(value: string): string {
@@ -143,16 +196,28 @@ async function renderPage(
     values?: Record<string, string>
   ) => escapeHtml(intl.formatMessage(descriptor, values))
   const signIn = controlPlaneUrl('/login')
+  // `suspended` has an owner line but no link; `unknown` has neither.
   const owner =
-    signIn && copy.owner
-      ? `<p class="owner">${text(copy.owner)}</p>
+    state === 'suspended' && copy.owner
+      ? `<p class="owner">${text(copy.owner)}</p>`
+      : signIn && copy.owner
+        ? `<p class="owner">${text(copy.owner)}</p>
       <a class="btn" href="${escapeHtml(signIn)}">${text(SIGN_IN)}</a>`
+        : ''
+  const note = copy.note ? `<p class="note">${text(copy.note)}</p>` : ''
+  const reportTo = state === 'suspended' ? abuseReportEmail() : null
+  const suspended =
+    state === 'suspended'
+      ? `<div class="warning" role="note"><p><strong>${text(SUSPENDED_WARNING_LEAD)}</strong> ${text(SUSPENDED_WARNING)}</p></div>`
       : ''
+  const report = reportTo
+    ? `<p class="owner">${text(SUSPENDED_REPORT, { email: reportTo })}</p>`
+    : ''
   // A paused workspace, or one briefly down for maintenance, may have bought
   // branding removal, and nothing here can say: the page is served without
-  // opening the workspace.
+  // opening the workspace. A suspended or unknown page offers no link at all.
   const poweredBy =
-    state === 'paused' || state === 'maintenance'
+    state === 'paused' || state === 'maintenance' || state === 'suspended' || state === 'unknown'
       ? ''
       : `<a class="by" href="https://quackback.io">${QUACKBACK_DUCK_SVG}${text(POWERED_BY, { brand: 'Quackback' })}</a>`
   return `<!doctype html>
@@ -163,14 +228,16 @@ async function renderPage(
 <meta name="robots" content="noindex">
 <title>${text(copy.title)}</title>
 <style>
-:root{--bg:#f7f6f2;--card:#fff;--fg:#111;--muted:#5f5d56;--line:#e8e5dc;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#121211;--card:#191917;--fg:#f3f1ea;--muted:#a6a398;--line:#2b2a26;color-scheme:dark}}
+:root{--bg:#f7f6f2;--card:#fff;--fg:#111;--muted:#5f5d56;--line:#e8e5dc;--warn-bg:#fdf6d8;--warn-line:#e6d48a;--warn-fg:#2b2817;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#121211;--card:#191917;--fg:#f3f1ea;--muted:#a6a398;--line:#2b2a26;--warn-bg:#2c2713;--warn-line:#6b5d22;--warn-fg:#f3ecc9;color-scheme:dark}}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:var(--bg);color:var(--fg);font:16px/1.55 Figtree,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
 main{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:32px 28px;display:grid;gap:14px;justify-items:center;text-align:center}
 h1{margin:0;font-size:24px;line-height:1.15;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
 p{margin:0;color:var(--muted);overflow-wrap:anywhere}
-.owner{font-size:14px}
+.owner,.note{font-size:14px}
+.warning{width:100%;text-align:start;background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:10px;padding:12px 14px}
+.warning p{color:var(--warn-fg);font-size:14px}
 .btn{display:inline-flex;align-items:center;padding:10px 14px;border:1px solid color-mix(in srgb,var(--fg) 28%,transparent);border-radius:8px;color:var(--fg);font-weight:600;font-size:14px;text-decoration:none}
 .btn:focus-visible{outline:2px solid var(--muted);outline-offset:2px}
 .by{display:flex;gap:6px;align-items:center;margin-top:6px;font-size:12.5px;color:var(--muted);text-decoration:none}
@@ -181,7 +248,10 @@ p{margin:0;color:var(--muted);overflow-wrap:anywhere}
 <main>
   <h1>${text(copy.title)}</h1>
   <p>${text(copy.body, { host: host || '…' })}</p>
+  ${note}
+  ${suspended}
   ${owner}
+  ${report}
   ${poweredBy}
 </main>
 </body>
