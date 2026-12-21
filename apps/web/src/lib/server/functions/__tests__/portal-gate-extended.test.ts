@@ -11,22 +11,21 @@
  *   - Authorized caller on private portal → data flows.
  *
  * Handler registration order (portal.ts):
- *   0  getPrincipalIdForUser
- *   1  fetchPortalData
- *   2  fetchPublicBoards
- *   3  fetchPublicBoardBySlug
- *   4  fetchPublicPostDetail
- *   5  fetchPublicPosts
- *   6  fetchPublicStatuses
- *   7  fetchPublicTags
- *   8  fetchUserAvatar
- *   9  fetchAvatars
- *  10  fetchSubscriptionStatus
- *  11  fetchPublicRoadmaps
- *  12  fetchPublicRoadmapPosts
- *  13  fetchPublicRoadmapDateBuckets
- *  14  getCommentsSectionDataFn
- *  15  fetchBoardCapabilitiesFn
+ *   0  fetchPortalData
+ *   1  fetchPublicBoards
+ *   2  fetchPublicBoardBySlug
+ *   3  fetchPublicPostDetail
+ *   4  fetchPublicPosts
+ *   5  fetchPublicStatuses
+ *   6  fetchPublicTags
+ *   7  fetchUserAvatar
+ *   8  fetchAvatars
+ *   9  fetchSubscriptionStatus
+ *  10  fetchPublicRoadmaps
+ *  11  fetchPublicRoadmapPosts
+ *  12  fetchPublicRoadmapDateBuckets
+ *  13  getCommentsSectionDataFn
+ *  14  fetchBoardCapabilitiesFn
  *
  * Handler registration order (changelog.ts):
  *   0  createChangelogFn
@@ -309,15 +308,15 @@ async function loadExportedHandler(modulePath: string, exportName: string): Prom
 
 // Portal handler indices (see file header comment)
 const PORTAL = '@/lib/server/functions/portal' as const
-const FETCH_PORTAL_DATA = 1
-const FETCH_PUBLIC_BOARDS = 2
-const FETCH_PUBLIC_BOARD_BY_SLUG = 3
-const FETCH_PUBLIC_POST_DETAIL = 4
-const FETCH_PUBLIC_POSTS = 5
-const FETCH_PUBLIC_STATUSES = 6
-const FETCH_PUBLIC_TAGS = 7
-const FETCH_PUBLIC_ROADMAPS = 11
-const FETCH_PUBLIC_ROADMAP_POSTS = 12
+const FETCH_PORTAL_DATA = 0
+const FETCH_PUBLIC_BOARDS = 1
+const FETCH_PUBLIC_BOARD_BY_SLUG = 2
+const FETCH_PUBLIC_POST_DETAIL = 3
+const FETCH_PUBLIC_POSTS = 4
+const FETCH_PUBLIC_STATUSES = 5
+const FETCH_PUBLIC_TAGS = 6
+const FETCH_PUBLIC_ROADMAPS = 10
+const FETCH_PUBLIC_ROADMAP_POSTS = 11
 
 // Changelog handler indices
 const CHANGELOG = '@/lib/server/functions/changelog' as const

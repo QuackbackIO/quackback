@@ -1,62 +1,34 @@
-import { useId, type SVGProps } from 'react'
+import { useId } from 'react'
 import { FormattedMessage } from 'react-intl'
-import { LightBulbIcon, ChatBubbleLeftRightIcon, BookOpenIcon } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/button'
 import { SetupCheckCircleIcon } from './setup-icons'
 import type { OnboardingOutcome } from '@/lib/shared/db-types'
 import { cn } from '@/lib/shared/utils'
-
-/**
- * The outline signal icon, drawn here rather than imported. The shared icon
- * module lives inside the workflow builder's chunk; importing it from this
- * route would split it into a chunk of its own and add a request to every
- * page that loads the builder.
- */
-function StatusPageIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
-      strokeWidth={1.5}
-      stroke="currentColor"
-      aria-hidden="true"
-      data-slot="icon"
-      {...props}
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M9.348 14.652a3.75 3.75 0 0 1 0-5.304m5.304 0a3.75 3.75 0 0 1 0 5.304m-7.425 2.121a6.75 6.75 0 0 1 0-9.546m9.546 0a6.75 6.75 0 0 1 0 9.546M5.106 18.894c-3.808-3.807-3.808-9.98 0-13.788m13.788 0c3.808 3.807 3.808 9.98 0 13.788M12 12h.008v.008H12V12Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z"
-      />
-    </svg>
-  )
-}
 
 const options = [
   {
     id: 'product_feedback',
     label: 'Feedback & roadmap',
     description: 'Collect ideas and votes',
-    icon: LightBulbIcon,
+    icon: 'feedback',
   },
   {
     id: 'customer_support',
     label: 'Support inbox',
     description: 'Live chat and email',
-    icon: ChatBubbleLeftRightIcon,
+    icon: 'support',
   },
   {
     id: 'help_center',
     label: 'Help center',
     description: 'Searchable help articles',
-    icon: BookOpenIcon,
+    icon: 'guide',
   },
   {
     id: 'status_page',
     label: 'Status page',
     description: 'Updates when things break',
-    icon: StatusPageIcon,
+    icon: 'status',
   },
 ] as const
 
@@ -77,23 +49,16 @@ export function GoalSelector({
 }) {
   const locked = disabled || managed
   const hintId = useId()
-  const startsId = useId()
+  const plansId = useId()
   const missing = required && !managed && goals.length === 0
-  // The launch plan starts with the first goal picked, and the order picked
-  // is the order kept, so the start moves to the next pick when it is dropped.
-  const first = options.find((option) => option.id === goals[0])
   return (
-    <fieldset
-      disabled={locked}
-      aria-describedby={first ? `${hintId} ${startsId}` : hintId}
-      className="min-w-0"
-    >
+    <fieldset disabled={locked} aria-describedby={`${hintId} ${plansId}`} className="min-w-0">
       {/* The legend floats so the hint can sit beside it while staying out of
           the group's name: the hint describes the group rather than naming it. */}
       <legend className="float-start me-2 mb-3 text-sm font-medium">
         <FormattedMessage
-          id="onboarding.goals.title"
-          defaultMessage="What do you want to run first?"
+          id="onboarding.goals.modulesTitle"
+          defaultMessage="Which modules do you want?"
         />
       </legend>
       <p id={hintId} className="mb-3 text-xs leading-5 text-muted-foreground">
@@ -112,9 +77,8 @@ export function GoalSelector({
         )}
       </p>
       <div className="clear-both grid gap-3 sm:grid-cols-2">
-        {options.map(({ id, label, description, icon: Icon }) => {
+        {options.map(({ id, label, description, icon }) => {
           const picked = goals.includes(id)
-          const starts = first?.id === id
           return (
             <Button
               key={id}
@@ -123,11 +87,9 @@ export function GoalSelector({
               disabled={locked}
               aria-pressed={picked}
               aria-labelledby={`goal-${id}-label`}
-              aria-describedby={
-                starts ? `goal-${id}-description goal-${id}-starts` : `goal-${id}-description`
-              }
+              aria-describedby={`goal-${id}-description`}
               className={cn(
-                'relative h-auto flex-col items-start justify-start gap-1.5 whitespace-normal rounded-[14px]! p-4 text-start focus-visible:ring-ring',
+                'group relative h-auto flex-col items-start justify-start gap-1.5 whitespace-normal rounded-[14px]! p-4 text-start focus-visible:ring-ring',
                 // Picked wins over hover, so the tile just clicked never looks unpicked.
                 picked && 'border-foreground bg-muted hover:border-foreground hover:bg-muted',
                 managed && picked && 'disabled:opacity-100'
@@ -136,16 +98,12 @@ export function GoalSelector({
                 onGoalsChange(picked ? goals.filter((goal) => goal !== id) : [...goals, id])
               }
             >
-              {starts ? (
-                <span
-                  id={`goal-${id}-starts`}
-                  className="absolute -top-2.5 start-3 rounded-full bg-foreground px-2 text-[11px] leading-5 font-semibold text-background motion-safe:animate-in motion-safe:fade-in"
-                >
-                  <FormattedMessage id="onboarding.goals.startsHere" defaultMessage="Starts here" />
-                </span>
-              ) : null}
               <span className="flex w-full items-start gap-2.5">
-                <Icon className="mt-px size-5 shrink-0" aria-hidden="true" />
+                <img
+                  alt=""
+                  src={`/illustrations/${icon}.svg`}
+                  className="h-6 w-7 shrink-0 motion-safe:transition-transform group-aria-pressed:-rotate-6"
+                />
                 <span id={`goal-${id}-label`} className="font-semibold">
                   <FormattedMessage id={`onboarding.goals.${id}`} defaultMessage={label} />
                 </span>
@@ -170,27 +128,17 @@ export function GoalSelector({
         })}
       </div>
       <div className="mt-3 flex flex-col gap-1 text-xs text-muted-foreground">
-        {first ? (
-          <p id={startsId} className="text-foreground">
-            <FormattedMessage
-              id="onboarding.goals.startsWith"
-              defaultMessage="Your launch plan starts with {goal}."
-              values={{
-                goal: (
-                  <FormattedMessage
-                    id={`onboarding.goals.${first.id}`}
-                    defaultMessage={first.label}
-                  />
-                ),
-              }}
-            />
-          </p>
-        ) : null}
+        <p id={plansId} className="text-foreground">
+          <FormattedMessage
+            id="onboarding.goals.ownSteps"
+            defaultMessage="Each one you add gets its own steps in your launch plan."
+          />
+        </p>
         {managed ? null : (
           <p>
             <FormattedMessage
-              id="onboarding.goals.later"
-              defaultMessage="You can turn any of these on or off later in Settings."
+              id="onboarding.goals.addLater"
+              defaultMessage="You can add or remove these later in Settings."
             />
           </p>
         )}

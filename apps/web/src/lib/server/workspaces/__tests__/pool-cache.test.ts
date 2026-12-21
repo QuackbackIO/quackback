@@ -40,6 +40,14 @@ async function defaultObservation(sql: { dsn?: string }) {
 }
 
 const ended: string[] = []
+/** Raw statements checkout ran, in order. */
+const statements: string[] = []
+/** What `upgrade_state.min_app_version` holds in the stubbed database. */
+let minAppVersion: string | null = null
+let upgradeStateError: Error | null = null
+let recordError: Error | null = null
+/** When set, the served-version record never answers. */
+let recordHangs = false
 let observation: unknown = null
 let observeError: Error | null = null
 
@@ -48,6 +56,20 @@ const postgresFactory = vi.fn((dsn: string, options?: Record<string, unknown>) =
   void options
   return {
     dsn,
+    // The upgrade-state statements, the only raw ones checkout issues on this
+    // handle: the app-floor read, then the served-version record.
+    unsafe: vi.fn(async (query: string, params: unknown[] = []) => {
+      statements.push(query.replace(/\s+/g, ' ').trim())
+      if (/SELECT value FROM upgrade_state/.test(query)) {
+        if (upgradeStateError) throw upgradeStateError
+        const stored = params[0] === 'min_app_version' ? minAppVersion : null
+        return stored === null ? [] : [{ value: stored }]
+      }
+      if (recordError && /INSERT INTO app_version_boots/.test(query)) throw recordError
+      if (recordHangs && /INSERT INTO app_version_boots/.test(query)) await new Promise(() => {})
+      if (/INSERT INTO upgrade_state/.test(query)) return [{ key: params[0] }]
+      return []
+    }),
     end: vi.fn(async () => {
       ended.push(dsn)
     }),
@@ -66,6 +88,26 @@ vi.mock('@quackback/db/client', async (importOriginal) => {
     })),
   }
 })
+
+/** The fleet directory as the cache sees it: unloaded unless a test loads it. */
+const directory = vi.hoisted(() => ({
+  served: null as Set<string> | null,
+  /** Workspaces the directory holds in a state other than ok (suspended, say). */
+  held: new Set<string>(),
+  fetchedAt: 0,
+}))
+vi.mock('../directory', () => ({
+  directoryActive: () => (directory.served === null ? null : { workspaces: [], refused: [] }),
+  directoryWorkspace: (key: string) =>
+    directory.served === null
+      ? undefined
+      : directory.served.has(key)
+        ? { kind: 'ok' }
+        : directory.held.has(key)
+          ? { kind: 'suspended' }
+          : undefined,
+  directoryFetchedAt: () => (directory.served === null ? null : directory.fetchedAt),
+}))
 
 vi.mock('@/lib/server/fleet/ensure-schema-current', () => ({
   ensureWorkspaceSchemaCurrent: vi.fn(async () => {}),
@@ -121,7 +163,15 @@ describe('workspace pool cache', () => {
   beforeEach(async () => {
     vi.resetModules()
     vi.clearAllMocks()
+    directory.served = null
+    directory.held = new Set()
+    directory.fetchedAt = 0
     ended.length = 0
+    statements.length = 0
+    minAppVersion = null
+    upgradeStateError = null
+    recordError = null
+    recordHangs = false
     observeError = null
     observation = {
       workspaceId: 'w',
@@ -161,6 +211,34 @@ describe('workspace pool cache', () => {
     await cache.closeAllWorkspacePools()
   })
 
+  it('refuses a workspace database whose host is not one of this fleet’s, before connecting', async () => {
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    // The pooled host is listed and the direct one is not: either is enough to refuse.
+    vi.stubEnv('QUACKBACK_FLEET_PG_HOSTS', 'pooler.example')
+    const cache = await loadCache()
+    await expect(cache.acquireWorkspacePool(descriptor('t1'))).rejects.toMatchObject({
+      code: 'database_host_not_in_fleet',
+    })
+    await expect(cache.openWorkspaceDirectPool(descriptor('t1'))).rejects.toMatchObject({
+      code: 'database_host_not_in_fleet',
+    })
+    // The migrator reaches the direct DSN through the password; it is refused there too.
+    await expect(cache.resolveWorkspacePassword(descriptor('t1'))).rejects.toMatchObject({
+      code: 'database_host_not_in_fleet',
+    })
+    expect(postgresFactory).not.toHaveBeenCalled()
+    expect(cache.getPoolCacheStats().created).toBe(0)
+  })
+
+  it('opens a workspace database whose hosts are both listed', async () => {
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    vi.stubEnv('QUACKBACK_FLEET_PG_HOSTS', 'pooler.example,direct.example')
+    const cache = await loadCache()
+    await cache.acquireWorkspacePool(descriptor('t1'))
+    expect(postgresFactory).toHaveBeenCalledTimes(1)
+    await cache.closeAllWorkspacePools()
+  })
+
   it('reuses the pool on a second acquisition', async () => {
     const cache = await loadCache()
     const first = await cache.acquireWorkspacePool(descriptor('t1'))
@@ -187,6 +265,63 @@ describe('workspace pool cache', () => {
     await cache.acquireWorkspacePool(descriptor('t1'))
     await cache.evict('t1', 'manual')
     expect(ended).toEqual([expect.stringContaining('/t1')])
+  })
+
+  it('closes a pool, busy or not, once a pull taken after it was built no longer holds its workspace', async () => {
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    const cache = await loadCache()
+    const { db } = await cache.acquireWorkspacePool(descriptor('t1'))
+    await cache.acquireWorkspacePool(descriptor('t2'))
+    const open = db.transaction(() => new Promise<void>(() => {}))
+    void open
+
+    // Moved to another fleet or deleted: a later pull no longer holds it,
+    // however the pool was built (directory, fallthrough or a held descriptor).
+    directory.served = new Set(['t2'])
+    directory.fetchedAt = Date.now() + 1
+    expect(await cache.sweepIdlePools(Date.now())).toBe(1)
+    expect(ended).toEqual([expect.stringContaining('/t1')])
+    expect(cache.getPoolCacheStats().evictedByReason.left_fleet).toBe(1)
+  })
+
+  it('closes a pool at once when the directory holds its workspace in a state it does not serve', async () => {
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    const cache = await loadCache()
+    await cache.acquireWorkspacePool(descriptor('t1'))
+    directory.served = new Set()
+    directory.held = new Set(['t1'])
+    directory.fetchedAt = 0
+    expect(await cache.sweepIdlePools(Date.now())).toBe(1)
+  })
+
+  it('keeps the pool of a workspace created since the last pull', async () => {
+    // Served through the registry fallthrough, so it has a pool and the
+    // directory, pulled before the pool was built, cannot hold it yet.
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    const cache = await loadCache()
+    directory.served = new Set(['t2'])
+    directory.fetchedAt = Date.now() - 1_000
+    await cache.acquireWorkspacePool(descriptor('t1'))
+    expect(await cache.sweepIdlePools(Date.now())).toBe(0)
+    expect(ended).toHaveLength(0)
+  })
+
+  it('runs the registered sweep hooks after every sweep', async () => {
+    const cache = await loadCache()
+    const hook = vi.fn(async () => {})
+    const remove = cache.onPoolSweep(hook)
+    await cache.sweepIdlePools(Date.now())
+    expect(hook).toHaveBeenCalledTimes(1)
+    remove()
+    await cache.sweepIdlePools(Date.now())
+    expect(hook).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes nothing for the directory before it has loaded', async () => {
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    const cache = await loadCache()
+    await cache.acquireWorkspacePool(descriptor('t1'))
+    expect(await cache.sweepIdlePools(Date.now())).toBe(0)
   })
 
   it('evicts pools idle past the threshold, and counts them', async () => {
@@ -340,6 +475,71 @@ describe('workspace pool cache', () => {
     expect(stats.evictedByReason.refused).toBe(1)
     // And the socket is closed, not leaked.
     expect(ended).toHaveLength(1)
+  })
+
+  it('refuses a workspace whose app floor is above this build, before migrating it', async () => {
+    // A build older than the database allows must not catch the schema up, seed
+    // or serve. The refusal carries its own code, so it is never reported as a
+    // fingerprint or a connection failure.
+    minAppVersion = '999.0.0'
+    const cache = await loadCache()
+    const { ensureWorkspaceSchemaCurrent } =
+      await import('@/lib/server/fleet/ensure-schema-current')
+
+    const err = await cache.acquireWorkspacePool(descriptor('t1')).catch((e: unknown) => e)
+    expect((err as { code?: string }).code).toBe('app_below_floor')
+    expect((err as Error).message).toMatch(/needs Quackback 999\.0\.0 or newer/)
+    expect((err as Error).message).toMatch(/restore a backup/)
+    expect(ensureWorkspaceSchemaCurrent).not.toHaveBeenCalled()
+    expect(cache.getPoolCacheStats().live).toBe(0)
+    expect(ended).toHaveLength(1)
+  })
+
+  it('does not call an unanswered floor read a refusal by this build', async () => {
+    // Only a verdict refuses as `app_below_floor`. A read that failed is an
+    // ordinary checkout failure and is reported as one.
+    upgradeStateError = new Error('connection terminated')
+    const cache = await loadCache()
+    const err = await cache.acquireWorkspacePool(descriptor('t1')).catch((e: unknown) => e)
+    expect((err as Error).message).toBe('connection terminated')
+    expect((err as { code?: string }).code).toBeUndefined()
+  })
+
+  it('serves a workspace whose app floor this build meets', async () => {
+    minAppVersion = '0.0.1'
+    const cache = await loadCache()
+    await expect(cache.acquireWorkspacePool(descriptor('t1'))).resolves.toBeDefined()
+  })
+
+  it('reads the floor once per pool, and records the served version after the schema checks', async () => {
+    const cache = await loadCache()
+    await cache.acquireWorkspacePool(descriptor('t1'))
+    await cache.acquireWorkspacePool(descriptor('t1'))
+    // The record runs behind the checkout; let its statements finish.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const floorReads = statements.filter((q) => /SELECT value FROM upgrade_state/.test(q))
+    // One for the floor and one for the last-served version: per pool, not per
+    // acquisition, and nothing that repeats while the pool sits idle.
+    expect(floorReads).toHaveLength(2)
+    expect(statements[0]).toMatch(/SELECT value FROM upgrade_state/)
+    expect(statements.some((q) => /INSERT INTO app_version_boots/.test(q))).toBe(true)
+    expect(statements.some((q) => /server_instances/.test(q))).toBe(false)
+  })
+
+  it('hands the pool out when the served version cannot be recorded', async () => {
+    // A record, never a gate.
+    recordError = new Error('cannot execute INSERT in a read-only transaction')
+    const cache = await loadCache()
+    await expect(cache.acquireWorkspacePool(descriptor('t1'))).resolves.toBeDefined()
+    expect(statements.some((q) => /INSERT INTO app_version_boots/.test(q))).toBe(true)
+  })
+
+  it('does not hold the checkout for the served-version record', async () => {
+    // Its statements run behind the first request rather than in front of it.
+    recordHangs = true
+    const cache = await loadCache()
+    await expect(cache.acquireWorkspacePool(descriptor('t1'))).resolves.toBeDefined()
+    expect(statements.some((q) => /INSERT INTO app_version_boots/.test(q))).toBe(true)
   })
 
   it('evicts and closes the socket when the database cannot be read at all', async () => {

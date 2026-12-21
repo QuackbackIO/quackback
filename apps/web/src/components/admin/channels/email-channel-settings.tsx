@@ -8,22 +8,19 @@
  */
 import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import { usePageLocale } from '@/components/ui/local-date'
-import { useCallback, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
 import { EnvelopeIcon, GlobeAltIcon } from '@heroicons/react/24/outline'
 import { toast } from 'sonner'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { RowIcon, SettingsList, SettingsListRow } from '@/components/admin/settings/settings-list'
-import { ConfirmDialog } from '@/components/shared/confirm-dialog'
+import { InboundRouteSection } from './inbound-route-section'
 import { EmptyState } from '@/components/shared/empty-state'
 import { PhaseBadge } from './phase-badge'
 import {
-  useCreateInboundRoute,
   useRestartSendingDomainChecks,
   useSendTestEmail,
-  useUpdateInboundTrust,
-  useClearInboundForwarding,
 } from '@/lib/client/mutations/channel-accounts'
 import type { EmailSendersDTO, SendingDomainDTO } from '@/lib/server/functions/channel-accounts'
 import { DomainSetupPanel } from './domain-setup-panel'
@@ -37,6 +34,7 @@ import {
   type SendingAddress,
 } from './sending-removal'
 import { SendingPausedNotice } from './sending-paused-notice'
+import { routingMessages as R } from './routing-messages'
 import { SendFromCard, type SenderSurfaceKey } from './send-from-card'
 import {
   useVerifyDomainLinks,
@@ -45,13 +43,7 @@ import {
 } from './verify-domain-link'
 import { addDomainLink } from '@/lib/shared/domains-permissions'
 import { addedDomainsQuery, verifiedDomainNames } from '@/lib/client/queries/channel-accounts'
-import {
-  inboundTarget,
-  oldestFirst,
-  senderLabel,
-  useEmailConfigView,
-  type AddressMode,
-} from './email-config-view'
+import { oldestFirst, senderLabel, useEmailConfigView, type AddressMode } from './email-config-view'
 import { sendingErrorText } from './sending-error-text'
 import { SendingAddressDialog, type SendingAddressDialogTarget } from './sending-address-dialog'
 import {
@@ -63,9 +55,6 @@ import {
   type DomainPhase,
 } from './sending-domain-view'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { cn } from '@/lib/shared/utils'
 import { toastError } from '@/lib/client/error-notice'
 
 /**
@@ -142,11 +131,7 @@ export function SupportInboxSettings({ canManageSending }: { canManageSending: b
         paused={data?.sendingPaused ?? null}
         ownServer={data?.addressMode === 'any'}
       />
-      <InboundRouteSection
-        forwardingTarget={inboundTarget(data?.inboundRoute)}
-        platformAddress={data?.platformAddress ?? null}
-        inboundTrust={data?.inboundRoute?.inboundTrust ?? 'strict'}
-      />
+      <InboundRouteSection config={data} failed={view.failed} />
       <SendFromCard
         {...view.sendFrom}
         rows={['support']}
@@ -155,16 +140,18 @@ export function SupportInboxSettings({ canManageSending }: { canManageSending: b
           defaultMessage: 'Replies',
         })}
         description={
-          canManageSending
-            ? intl.formatMessage({
-                id: 'admin.settings.domains.sending.emailChannelSettings.repliesDescription',
-                defaultMessage: 'The address support replies come from.',
-              })
-            : intl.formatMessage({
-                id: 'admin.settings.domains.sending.emailChannelSettings.repliesDescriptionAsk',
-                defaultMessage:
-                  'The address support replies come from. An admin adds sending addresses in Settings > Email.',
-              })
+          canManageSending && view.senders.support?.mode === 'inbox'
+            ? intl.formatMessage(R.eInbox)
+            : canManageSending
+              ? intl.formatMessage({
+                  id: 'admin.settings.domains.sending.emailChannelSettings.repliesDescription',
+                  defaultMessage: 'The address support replies come from.',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.domains.sending.emailChannelSettings.repliesDescriptionAsk',
+                  defaultMessage:
+                    'The address support replies come from. An admin adds sending addresses in Settings > Email.',
+                })
         }
         action={
           canManageSending ? (
@@ -190,262 +177,6 @@ export function SupportInboxSettings({ canManageSending }: { canManageSending: b
 }
 
 /** How the two inbound trust settings are offered. */
-const TRUST_OPTIONS = [
-  {
-    value: 'strict',
-    label: {
-      id: 'admin.settings.domains.sending.emailChannelSettings.trustStrict',
-      defaultMessage: 'Quarantine',
-    },
-  },
-  {
-    value: 'lenient',
-    label: {
-      id: 'admin.settings.domains.sending.emailChannelSettings.trustLenient',
-      defaultMessage: 'Accept',
-    },
-  },
-] as const
-
-function InboundRouteSection({
-  forwardingTarget,
-  platformAddress,
-  inboundTrust,
-}: {
-  forwardingTarget: string | null
-  platformAddress: string | null
-  inboundTrust: 'strict' | 'lenient'
-}) {
-  const intl = useIntl()
-  const [value, setValue] = useState('')
-  const [editing, setEditing] = useState(false)
-  const [confirmClear, setConfirmClear] = useState(false)
-  // One inline line for the last failed action, as on the Sending addresses card.
-  const [actionError, setActionError] = useState<string | null>(null)
-  const create = useCreateInboundRoute()
-  const clear = useClearInboundForwarding()
-  const trust = useUpdateInboundTrust()
-  const showError = (fallback: string) => (error: unknown) =>
-    setActionError(sendingErrorText(intl, error, fallback))
-
-  const showEditor = !forwardingTarget || editing
-
-  return (
-    <SettingsCard
-      title={intl.formatMessage({
-        id: 'admin.settings.domains.sending.emailChannelSettings.supportInbox',
-        defaultMessage: 'Support inbox',
-      })}
-      description={intl.formatMessage({
-        id: 'admin.settings.domains.sending.emailChannelSettings.forwardYourSupportAddress',
-        defaultMessage: 'Forward your support address here so its email becomes conversations.',
-      })}
-    >
-      {platformAddress && (
-        <p className="mb-4 text-[13px] text-muted-foreground">
-          <FormattedMessage
-            id="admin.settings.domains.sending.emailChannelSettings.emailBecomesConversation"
-            defaultMessage="Email to <b>{address}</b> becomes a conversation."
-            values={{
-              address: platformAddress,
-              b: (chunks: ReactNode) => (
-                <span className="font-medium text-foreground" dir="ltr">
-                  {chunks}
-                </span>
-              ),
-            }}
-          />
-        </p>
-      )}
-      {forwardingTarget && !editing ? (
-        <div className="flex items-center justify-between gap-3 py-1">
-          <div className="min-w-0">
-            <p className="font-mono text-sm font-medium truncate">{forwardingTarget}</p>
-            {platformAddress && (
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                <FormattedMessage
-                  id="admin.settings.domains.sending.emailChannelSettings.forwardingTo"
-                  defaultMessage="Forwarding to {address}"
-                  values={{ address: platformAddress }}
-                />
-              </p>
-            )}
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setValue(forwardingTarget)
-                setEditing(true)
-              }}
-            >
-              <FormattedMessage
-                id="admin.settings.domains.sending.emailChannelSettings.edit"
-                defaultMessage="Edit"
-              />
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={clear.isPending}
-              onClick={() => setConfirmClear(true)}
-            >
-              <FormattedMessage
-                id="admin.settings.domains.sending.emailChannelSettings.remove"
-                defaultMessage="Remove"
-              />
-            </Button>
-          </div>
-        </div>
-      ) : showEditor ? (
-        <div className="flex items-end gap-2">
-          <div className="flex-1 space-y-1.5">
-            <Label htmlFor="fwd">
-              <FormattedMessage
-                id="admin.settings.domains.sending.emailChannelSettings.forwardingAddress"
-                defaultMessage="Forwarding address"
-              />
-            </Label>
-            <Input
-              id="fwd"
-              type="email"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              placeholder={intl.formatMessage({
-                id: 'admin.settings.domains.sending.emailChannelSettings.supportYourcompanyCom',
-                defaultMessage: 'support@yourcompany.com',
-              })}
-            />
-          </div>
-          <Button
-            variant="outline"
-            disabled={!value.trim() || create.isPending}
-            onClick={() => {
-              setActionError(null)
-              create.mutate(value.trim(), {
-                onSuccess: () => {
-                  setValue('')
-                  setEditing(false)
-                },
-                onError: showError(
-                  intl.formatMessage({
-                    id: 'admin.settings.domains.sending.emailChannelSettings.saveForwardingFailed',
-                    defaultMessage: "Couldn't save the forwarding address.",
-                  })
-                ),
-              })
-            }}
-          >
-            <FormattedMessage
-              id="admin.settings.domains.sending.emailChannelSettings.save"
-              defaultMessage="Save"
-            />
-          </Button>
-          {editing && (
-            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
-              <FormattedMessage
-                id="admin.settings.domains.sending.emailChannelSettings.cancel"
-                defaultMessage="Cancel"
-              />
-            </Button>
-          )}
-        </div>
-      ) : null}
-
-      <div className="mt-4 flex items-center justify-between border-t border-border/40 pt-4">
-        <div className="pe-4">
-          <p className="text-sm font-medium">
-            <FormattedMessage
-              id="admin.settings.domains.sending.emailChannelSettings.unverifiedSenders"
-              defaultMessage="Unverified senders"
-            />
-          </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            <FormattedMessage
-              id="admin.settings.domains.sending.emailChannelSettings.quarantineMovesEmailThat"
-              defaultMessage="Quarantine moves email that fails authentication to Spam. Accept lets it in, marked unverified."
-            />
-          </p>
-        </div>
-        <div
-          role="radiogroup"
-          aria-label={intl.formatMessage({
-            id: 'admin.settings.domains.sending.emailChannelSettings.unverifiedSenders',
-            defaultMessage: 'Unverified senders',
-          })}
-          className="inline-flex shrink-0 rounded-lg border border-border p-0.5"
-        >
-          {TRUST_OPTIONS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              role="radio"
-              aria-checked={inboundTrust === option.value}
-              disabled={trust.isPending}
-              onClick={() => {
-                setActionError(null)
-                trust.mutate(option.value, {
-                  onError: showError(
-                    intl.formatMessage({
-                      id: 'admin.settings.domains.sending.emailChannelSettings.trustFailed',
-                      defaultMessage: "Couldn't change unverified senders.",
-                    })
-                  ),
-                })
-              }}
-              className={cn(
-                'rounded-md px-2.5 py-1 text-[13px] font-medium transition-colors',
-                inboundTrust === option.value
-                  ? 'bg-muted text-foreground'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              {intl.formatMessage(option.label)}
-            </button>
-          ))}
-        </div>
-      </div>
-      {actionError && (
-        <p role="alert" className="mt-3 text-sm text-destructive">
-          {actionError}
-        </p>
-      )}
-      <ConfirmDialog
-        open={confirmClear}
-        onOpenChange={setConfirmClear}
-        title={intl.formatMessage({
-          id: 'admin.settings.domains.sending.emailChannelSettings.removeTheForwardingAddress',
-          defaultMessage: 'Remove the forwarding address?',
-        })}
-        description={intl.formatMessage({
-          id: 'admin.settings.domains.sending.emailChannelSettings.forwardedEmailStopsBecoming',
-          defaultMessage:
-            'Forwarded email stops becoming conversations until you set an address again.',
-        })}
-        confirmLabel={intl.formatMessage({
-          id: 'admin.settings.domains.sending.emailChannelSettings.remove',
-          defaultMessage: 'Remove',
-        })}
-        variant="destructive"
-        isPending={clear.isPending}
-        onConfirm={() => {
-          setActionError(null)
-          clear.mutate(undefined, {
-            onError: showError(
-              intl.formatMessage({
-                id: 'admin.settings.domains.sending.emailChannelSettings.removeForwardingFailed',
-                defaultMessage: "Couldn't remove the forwarding address.",
-              })
-            ),
-          })
-          setConfirmClear(false)
-        }}
-      />
-    </SettingsCard>
-  )
-}
-
 /**
  * A row's icon from sm up. On a phone the tile is left out: every row carries
  * the same one, and its width is what lets an address sit on one line.
@@ -825,19 +556,23 @@ function SendingAddressesSection({
           description={
             !available
               ? unavailable
-              : platformFrom
-                ? intl.formatMessage(
-                    {
-                      id: 'admin.settings.domains.sending.emailChannelSettings.emptyFrom',
-                      defaultMessage:
-                        'Email comes from {address}. Add an address to send from your own domain.',
-                    },
-                    { address: platformFrom }
-                  )
-                : intl.formatMessage({
-                    id: 'admin.settings.domains.sending.emailChannelSettings.emptyNoFrom',
-                    defaultMessage: 'Add an address to send email from your own domain.',
-                  })
+              : senders.support?.mode === 'inbox'
+                ? platformFrom
+                  ? intl.formatMessage(R.eDefaultInbox, { address: platformFrom })
+                  : intl.formatMessage(R.eInbox)
+                : platformFrom
+                  ? intl.formatMessage(
+                      {
+                        id: 'admin.settings.domains.sending.emailChannelSettings.emptyFrom',
+                        defaultMessage:
+                          'Email comes from {address}. Add an address to send from your own domain.',
+                      },
+                      { address: platformFrom }
+                    )
+                  : intl.formatMessage({
+                      id: 'admin.settings.domains.sending.emailChannelSettings.emptyNoFrom',
+                      defaultMessage: 'Add an address to send email from your own domain.',
+                    })
           }
           action={
             available ? (

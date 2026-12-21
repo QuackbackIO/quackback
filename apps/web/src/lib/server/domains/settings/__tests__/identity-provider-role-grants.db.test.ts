@@ -75,6 +75,7 @@ async function insertProvider(claimMapping: unknown = null): Promise<IdentityPro
       label: 'Test IdP',
       clientId: 'client',
       enabled: false,
+      autoProvisionRole: 'user',
       claimMapping: claimMapping as never,
     })
     .returning()
@@ -93,6 +94,98 @@ async function storedRules(id: IdentityProviderId) {
 }
 
 describe.skipIf(!fixture.available)('saving role rules that grant a workspace role', () => {
+  it('checks the effective default when editing a role rule and allows a user default', async () => {
+    const id = await insertProvider()
+    const options = {
+      expectedClaimMapping: null,
+      operations: [
+        {
+          op: 'insertRoleRule' as const,
+          index: 0,
+          rule: { role: 'user' as const, whenContains: 'ops' },
+        },
+      ],
+      checkRoleGrants: roleRuleGrantCheck([PERMISSIONS.AUTH_MANAGE], 'member'),
+    }
+    for (const autoProvisionRole of ['member', null] as const) {
+      await testDb
+        .update(identityProvider)
+        .set({ autoProvisionRole })
+        .where(eq(identityProvider.id, id))
+      await expect(saveIdentityProviderClaimMapping(id, options)).rejects.toBeInstanceOf(
+        ForbiddenError
+      )
+      expect(await storedRules(id)).toBeUndefined()
+    }
+    await testDb
+      .update(identityProvider)
+      .set({ autoProvisionRole: 'user' })
+      .where(eq(identityProvider.id, id))
+    await saveIdentityProviderClaimMapping(id, options)
+    expect(await storedRules(id)).toEqual([options.operations[0]!.rule])
+  })
+  it.each(['enabled', 'autoCreateUsers'] as const)(
+    'rechecks saved admin rules when turning on %s',
+    async (field) => {
+      const id = await insertProvider({
+        role: { claimPath: 'groups', rules: [{ role: 'admin', whenContains: 'ops' }] },
+      })
+      const [row] = await testDb
+        .update(identityProvider)
+        .set({
+          enabled: false,
+          autoCreateUsers: false,
+          discoveryUrl: 'https://idp.example.test/.well-known/openid-configuration',
+        })
+        .where(eq(identityProvider.id, id))
+        .returning()
+      const common = {
+        id,
+        registrationId: row!.registrationId,
+        clientId: 'client',
+        label: 'Test IdP',
+        checkRoleGrants: roleRuleGrantCheck([PERMISSIONS.AUTH_MANAGE], 'member'),
+      }
+      await expect(upsertIdentityProvider({ ...common, [field]: true })).rejects.toBeInstanceOf(
+        ForbiddenError
+      )
+      const after = await upsertIdentityProvider({ ...common, label: 'Renamed' })
+      expect(after).toMatchObject({ label: 'Renamed', [field]: false })
+    }
+  )
+  it('preserves the member tier in both management actions even with all permissions', async () => {
+    const { manageSaveIdentityProviderClaimMapping, manageUpsertIdentityProvider } =
+      await import('../sso-management')
+    const id = await insertProvider()
+    const [row] = await testDb.select().from(identityProvider).where(eq(identityProvider.id, id))
+    const auth = {
+      actor: { type: 'user' as const },
+      headers: new Headers(),
+      principal: { role: 'member' as const, id: createId('principal') },
+      permissions: ALL_PERMISSIONS,
+    }
+    const rule = { role: 'admin' as const, whenContains: 'ops' }
+    await expect(
+      manageSaveIdentityProviderClaimMapping(auth, {
+        id,
+        expectedClaimMapping: null,
+        operations: [{ op: 'insertRoleRule', index: 0, rule }],
+        acknowledgeAdminRules: true,
+      })
+    ).rejects.toBeInstanceOf(ForbiddenError)
+    await expect(
+      manageUpsertIdentityProvider(auth, {
+        id,
+        registrationId: row!.registrationId,
+        label: 'Test IdP',
+        clientId: 'client',
+        autoProvisionRole: 'user',
+        claimMapping: { role: { claimPath: 'groups', rules: [rule] } },
+        acknowledgeAdminRules: true,
+      })
+    ).rejects.toBeInstanceOf(ForbiddenError)
+    expect(await storedRules(id)).toBeUndefined()
+  })
   it('saves a grantable custom role', async () => {
     const support = await insertRole([PERMISSIONS.CONVERSATION_VIEW])
     const id = await insertProvider()
@@ -111,7 +204,7 @@ describe.skipIf(!fixture.available)('saving role rules that grant a workspace ro
     const err = await saveIdentityProviderClaimMapping(id, {
       expectedClaimMapping: null,
       operations: [insertRule(createId('role'))],
-      checkRoleGrants: roleRuleGrantCheck(ALL_PERMISSIONS),
+      checkRoleGrants: roleRuleGrantCheck(ALL_PERMISSIONS, 'admin'),
     }).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(ValidationError)
     expect((err as ValidationError).code).toBe('ROLE_RULE_UNKNOWN_ROLE')
@@ -138,7 +231,7 @@ describe.skipIf(!fixture.available)('saving role rules that grant a workspace ro
       saveIdentityProviderClaimMapping(id, {
         expectedClaimMapping: null,
         operations: [insertRule(owner)],
-        checkRoleGrants: roleRuleGrantCheck(ALL_PERMISSIONS),
+        checkRoleGrants: roleRuleGrantCheck(ALL_PERMISSIONS, 'admin'),
         acknowledgeAdminRules: true,
       })
     ).rejects.toBeInstanceOf(ForbiddenError)
@@ -161,14 +254,14 @@ describe.skipIf(!fixture.available)('saving role rules that grant a workspace ro
     const err = await saveIdentityProviderClaimMapping(id, {
       expectedClaimMapping: null,
       operations: [insertRule(admin)],
-      checkRoleGrants: roleRuleGrantCheck(ALL_PERMISSIONS),
+      checkRoleGrants: roleRuleGrantCheck(ALL_PERMISSIONS, 'admin'),
     }).catch((e: unknown) => e)
     expect((err as ValidationError).code).toBe('MAPPING_ADMIN_ACK_REQUIRED')
 
     await saveIdentityProviderClaimMapping(id, {
       expectedClaimMapping: null,
       operations: [insertRule(admin)],
-      checkRoleGrants: roleRuleGrantCheck(ALL_PERMISSIONS),
+      checkRoleGrants: roleRuleGrantCheck(ALL_PERMISSIONS, 'admin'),
       acknowledgeAdminRules: true,
     })
     expect(await storedRules(id)).toEqual([
@@ -194,6 +287,96 @@ describe.skipIf(!fixture.available)('saving role rules that grant a workspace ro
     ])
   })
 
+  it.each(['admin', 'member'] as const)(
+    'refuses direct %s rules above the grantor even with acknowledgement',
+    async (role) => {
+      const id = await insertProvider()
+      const operations = [
+        { op: 'insertRoleRule' as const, index: 0, rule: { role, whenContains: 'admins' } },
+      ]
+      for (const checkRoleGrants of [
+        undefined,
+        roleRuleGrantCheck([PERMISSIONS.AUTH_MANAGE], 'member'),
+        roleRuleGrantCheck([PERMISSIONS.AUTH_MANAGE], 'admin'),
+      ]) {
+        await expect(
+          saveIdentityProviderClaimMapping(id, {
+            expectedClaimMapping: null,
+            operations,
+            checkRoleGrants,
+            acknowledgeAdminRules: true,
+          })
+        ).rejects.toBeInstanceOf(ForbiddenError)
+      }
+      if (role === 'admin')
+        await expect(
+          saveIdentityProviderClaimMapping(id, {
+            expectedClaimMapping: null,
+            operations,
+            checkRoleGrants: roleRuleGrantCheck(ALL_PERMISSIONS, 'member'),
+            acknowledgeAdminRules: true,
+          })
+        ).rejects.toBeInstanceOf(ForbiddenError)
+      expect(await storedRules(id)).toBeUndefined()
+      await saveIdentityProviderClaimMapping(id, {
+        expectedClaimMapping: null,
+        operations,
+        checkRoleGrants: roleRuleGrantCheck(ALL_PERMISSIONS, 'admin'),
+        acknowledgeAdminRules: true,
+      })
+      expect(await storedRules(id)).toEqual([operations[0]!.rule])
+    }
+  )
+  it('checks the default preset on insert and edit, including the implicit member fallback', async () => {
+    const input = {
+      registrationId: `oidc_${Math.random().toString(36).slice(2, 10)}`,
+      label: 'Test',
+      clientId: 'test',
+      enabled: false,
+      checkRoleGrants: roleRuleGrantCheck([PERMISSIONS.AUTH_MANAGE], 'member'),
+    }
+    await expect(upsertIdentityProvider(input)).rejects.toBeInstanceOf(ForbiddenError)
+    await expect(
+      upsertIdentityProvider({ ...input, autoProvisionRole: 'admin' })
+    ).rejects.toBeInstanceOf(ForbiddenError)
+    const { id } = await upsertIdentityProvider({ ...input, autoProvisionRole: 'user' })
+    for (const autoProvisionRole of [null, 'member', 'admin'] as const) {
+      await expect(
+        upsertIdentityProvider({ ...input, id, autoProvisionRole })
+      ).rejects.toBeInstanceOf(ForbiddenError)
+    }
+    const [row] = await testDb.select().from(identityProvider).where(eq(identityProvider.id, id))
+    expect(row?.autoProvisionRole).toBe('user')
+  })
+  it('requires acknowledgement of new admin rules on insert and a second grant check on a new connection', async () => {
+    const input = {
+      registrationId: `oidc_${Math.random().toString(36).slice(2, 10)}`,
+      label: 'Test',
+      clientId: 'test',
+      autoProvisionRole: 'user' as const,
+      enabled: false,
+      checkRoleGrants: roleRuleGrantCheck(ALL_PERMISSIONS, 'admin'),
+    }
+    const claimMapping = {
+      role: { claimPath: 'groups', rules: [{ role: 'admin' as const, whenContains: 'ops' }] },
+    }
+    await expect(upsertIdentityProvider({ ...input, claimMapping })).rejects.toMatchObject({
+      code: 'MAPPING_ADMIN_ACK_REQUIRED',
+    })
+    const { id } = await upsertIdentityProvider({
+      ...input,
+      claimMapping,
+      acknowledgeAdminRules: true,
+    })
+    await expect(
+      upsertIdentityProvider({
+        ...input,
+        id,
+        clientId: 'another',
+        checkRoleGrants: roleRuleGrantCheck([PERMISSIONS.AUTH_MANAGE], 'member'),
+      })
+    ).rejects.toBeInstanceOf(ForbiddenError)
+  })
   it('the whole-provider save path checks the grant too', async () => {
     const billing = await insertRole([PERMISSIONS.BILLING_MANAGE])
     const err = await upsertIdentityProvider({

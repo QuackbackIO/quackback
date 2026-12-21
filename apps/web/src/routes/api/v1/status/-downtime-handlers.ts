@@ -10,16 +10,16 @@
 import { z } from 'zod'
 import type { StatusComponentId, StatusMonitorDowntimeId } from '@quackback/ids'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
+import { readOffsetPage } from '@/lib/server/domains/api/offset-page'
 import {
   badRequestResponse,
-  decodeCursor,
-  encodeCursor,
   errorResponse,
   handleDomainError,
   parsePaginationParams,
   successResponse,
 } from '@/lib/server/domains/api/responses'
 import { readJsonBody } from '@/lib/server/domains/api/request'
+import { isStorableDate } from '@/lib/server/domains/api/date-input'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type {
@@ -72,7 +72,9 @@ function actionResponse(result: GuardedPostResult | DowntimeActionResult): Respo
       ? { postedAt: iso(result.postedAt) }
       : result.code === 'BLOCKED'
         ? { reason: result.reason, postAt: iso(result.postAt) }
-        : undefined
+        : result.code === 'HELD'
+          ? { reason: result.reason }
+          : undefined
   )
 }
 
@@ -85,20 +87,24 @@ export async function listDowntimesHandler(request: Request, monitorId: string) 
   try {
     await withApiKeyAuth(request, { permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
     const id = parseTypeId<StatusComponentId>(monitorId, 'status_component', 'monitor ID')
-    const { cursor, limit } = parsePaginationParams(new URL(request.url))
-    const offset = decodeCursor(cursor)
     const { listMonitorDowntimes } = await import('@/lib/server/domains/status')
-    const { items, hasMore } = await listMonitorDowntimes(id, { offset, limit })
-    return successResponse(items.map(serializeDowntime), {
-      pagination: { cursor: hasMore ? encodeCursor(offset + limit) : null, hasMore },
-    })
+    const { items, pagination } = await readOffsetPage(
+      parsePaginationParams(new URL(request.url)),
+      (page) => listMonitorDowntimes(id, page),
+      (row) => row.id
+    )
+    return successResponse(items.map(serializeDowntime), { pagination })
   } catch (error) {
     return handleDomainError(error)
   }
 }
 
 const notifySchema = z.object({ notifySubscribers: z.boolean().optional() })
-const snoozeSchema = z.object({ until: z.iso.datetime({ offset: true }) })
+const snoozeSchema = z.object({
+  until: z.iso.datetime({ offset: true }).refine((value) => isStorableDate(new Date(value)), {
+    message: 'Date must be between the years 0100 and 9999',
+  }),
+})
 
 async function parseBody<T>(request: Request, schema: z.ZodType<T>): Promise<T | Response> {
   // No body reads as {}; a body that is not JSON is refused (readJsonBody throws a 400).

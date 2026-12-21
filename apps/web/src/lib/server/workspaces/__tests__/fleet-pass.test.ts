@@ -6,15 +6,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const HOUR = 3_600_000
-const listActiveWorkspaces = vi.fn()
+const listServedWorkspaces = vi.fn()
 const acquireWorkspaceScope = vi.fn()
 const acquireScopeForWorkspaceId = vi.fn()
 
 vi.mock('@/lib/server/config', () => ({
   config: { isPooledTenancy: true, workspaceDormantAfterHours: 168 },
 }))
-vi.mock('../registry', () => ({ listActiveWorkspaces, getControlSql: () => ({}) }))
-vi.mock('../resolver', () => ({ acquireWorkspaceScope, acquireScopeForWorkspaceId }))
+vi.mock('../registry', () => ({ getControlSql: () => ({}) }))
+vi.mock('../resolver', () => ({
+  acquireWorkspaceScope,
+  acquireScopeForWorkspaceId,
+  listServedWorkspaces,
+}))
 vi.mock('../workspace-context', () => ({
   runWithWorkspaceScope: async (_scope: unknown, body: () => Promise<unknown>) => body(),
 }))
@@ -47,7 +51,7 @@ beforeEach(async () => {
 describe('runFleetPass', () => {
   it('skips dormant workspaces without opening a scope, and counts them', async () => {
     const now = Date.now()
-    listActiveWorkspaces.mockResolvedValue({
+    listServedWorkspaces.mockResolvedValue({
       workspaces: [
         ws('inst_live', new Date(now - HOUR)),
         ws('inst_idle', new Date(now - 200 * HOUR)),
@@ -68,7 +72,7 @@ describe('runFleetPass', () => {
 
   it('still visits an idle workspace the worker is keeping awake for standing work', async () => {
     const now = Date.now()
-    listActiveWorkspaces.mockResolvedValue({
+    listServedWorkspaces.mockResolvedValue({
       workspaces: [ws('inst_idle', new Date(now - 200 * HOUR))],
       refused: [],
     })
@@ -81,7 +85,7 @@ describe('runFleetPass', () => {
 })
 
 it('explicit maintenance scripts include dormant workspaces without changing sweep defaults', async () => {
-  listActiveWorkspaces.mockResolvedValue({
+  listServedWorkspaces.mockResolvedValue({
     workspaces: [ws('inst_idle', new Date(Date.now() - 200 * HOUR))],
     refused: [],
   })
@@ -105,7 +109,7 @@ it('explicit maintenance scripts include dormant workspaces without changing swe
 describe('pool holds', () => {
   it("holds each workspace's pool for as long as its body runs", async () => {
     const { runFleetPass } = await import('../fleet')
-    listActiveWorkspaces.mockResolvedValue({
+    listServedWorkspaces.mockResolvedValue({
       workspaces: [ws('inst_a', new Date()), ws('inst_b', new Date())],
       refused: [],
     })

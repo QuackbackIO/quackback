@@ -604,7 +604,7 @@ export const publicServiceIds = (s: PublicSnapshot) => [
 // ---------------------------------------------------------------------------
 
 export interface NotPostedFixture {
-  /** The monitor: a manual one, so no prober checks it and the sweep never posts it. */
+  /** The monitor: a Heartbeat one nothing pings, Up before this Down. */
   service: Service
   /** The downtime id, which is also the incident page's id. */
   id: string
@@ -616,9 +616,10 @@ const downtimeUuid = (id: string) => toUuid(id as `status_downtime_${string}`)
 
 /**
  * An ongoing Not posted incident, written straight to the database the way a
- * confirmed Down opens one. The monitor is manual, so no prober in the test
- * server checks it and the escalation sweep never posts it by itself; its
- * post time is an hour out so the deadline line reads as it would.
+ * confirmed Down opens one. No prober in the test server checks its monitor,
+ * and with no confirming source the unattended post guard never lets the
+ * escalation sweep post it; its post time is an hour out so the deadline
+ * line reads as it would.
  */
 export async function createNotPosted(
   api: APIRequestContext,
@@ -629,9 +630,20 @@ export async function createNotPosted(
   const publicName = `${marker} Checkout API`
   const service = await createService(api, friendlyName)
   const sql = supportDb()
-  await sql`UPDATE status_components SET public_name = ${publicName} WHERE id = ${uuid(service.id)}`
-  const id = generateId('status_downtime')
   const started = new Date(Date.now() - (options.startedMinutesAgo ?? 5) * 60_000)
+  // A Heartbeat monitor that was Up before this Down, as every real Not posted
+  // incident's monitor is: a manual service never goes Down, and one never Up
+  // waits for a person. Nothing probes it, and its one-day grace and interval
+  // keep the heartbeat sweep from changing it while a test runs.
+  await sql`
+    UPDATE status_components
+    SET public_name = ${publicName}, check_type = 'heartbeat', check_config = '{"graceSeconds":86400}',
+        interval_seconds = 86400, first_up_at = ${new Date(started.getTime() - 86_400_000)}
+    WHERE id = ${uuid(service.id)}`
+  await sql`
+    INSERT INTO status_monitor_state (component_id, state, state_changed_at, last_ping_at)
+    VALUES (${uuid(service.id)}, 'down', ${started}, ${new Date(started.getTime() - 86_400_000)})`
+  const id = generateId('status_downtime')
   await sql`
     INSERT INTO status_monitor_downtimes
       (id, component_id, started_at, confirmed_at, root_cause, state, post_at)

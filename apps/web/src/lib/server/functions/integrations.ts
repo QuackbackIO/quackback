@@ -1,13 +1,9 @@
-import { ConflictError, NotFoundError } from '@/lib/shared/errors'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { requireAuth } from './auth-helpers'
-import { db, integrations, integrationEventMappings, eq, and, sql } from '@/lib/server/db'
-import type { IntegrationId } from '@quackback/ids'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { logger } from '@/lib/server/logger'
-// cacheDel/CACHE_KEYS are imported dynamically inside handlers to keep the
-// database stack out of the client bundle
+import { auditableDestination, changedFields } from '@/lib/server/audit/redact'
 
 const log = logger.child({ component: 'integrations' })
 
@@ -18,7 +14,22 @@ const log = logger.child({ component: 'integrations' })
 const updateIntegrationSchema = z.object({
   id: z.string(),
   enabled: z.boolean().optional(),
-  config: z.record(z.string(), z.unknown()).optional(),
+  // Credential, webhook and status fields are only written by their
+  // dedicated handlers. A dashboard edit may select a destination.
+  config: z
+    .strictObject({
+      channelId: z
+        .string()
+        .max(512)
+        .regex(/^[^\x00-\x1f\x7f?#\\]*$/)
+        .refine((id) => !id.includes('://'))
+        .optional(),
+      teamId: z.string().max(256).optional(),
+      spaceId: z.string().max(256).optional(),
+      boardId: z.string().max(256).optional(),
+      onDeleteAction: z.enum(['archive', 'nothing']).optional(),
+    })
+    .optional(),
   eventMappings: z
     .array(
       z.object({
@@ -47,61 +58,26 @@ export const updateIntegrationFn = createServerFn({ method: 'POST' })
   .validator(updateIntegrationSchema)
   .handler(async ({ data }) => {
     log.debug({ integration_id: data.id }, 'update integration')
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
 
-    const integrationId = data.id as IntegrationId
-
-    const integration = await db.query.integrations.findFirst({
-      where: eq(integrations.id, integrationId),
+    const { updateInstallation } = await import('@/lib/server/integrations/management')
+    const integration = await updateInstallation(data, undefined, auth.permissions)
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'integration.updated',
+      target: { type: 'integration', id: data.id },
+      // Config values can hold tokens and private URLs, so only their keys are kept.
+      metadata: {
+        integrationType: integration.integrationType,
+        changed: changedFields({
+          enabled: data.enabled,
+          config: data.config,
+          eventMappings: data.eventMappings,
+        }),
+        ...(data.enabled !== undefined ? { enabled: data.enabled } : {}),
+        ...(data.config ? { configKeys: Object.keys(data.config).sort() } : {}),
+      },
     })
-
-    if (!integration) {
-      throw new NotFoundError('INTEGRATION_NOT_FOUND', 'Integration not found')
-    }
-
-    const updates: Partial<typeof integrations.$inferInsert> = {
-      updatedAt: new Date(),
-    }
-
-    if (data.enabled !== undefined) {
-      updates.status = data.enabled ? 'active' : 'paused'
-    }
-
-    if (data.config) {
-      const existingConfig = (integration.config as Record<string, unknown>) || {}
-      updates.config = { ...existingConfig, ...data.config }
-    }
-
-    await db.update(integrations).set(updates).where(eq(integrations.id, integrationId))
-
-    // Batch upsert all event mappings in a single query
-    if (data.eventMappings && data.eventMappings.length > 0) {
-      await db
-        .insert(integrationEventMappings)
-        .values(
-          data.eventMappings.map((mapping) => ({
-            integrationId,
-            eventType: mapping.eventType,
-            actionType: 'send_message' as const,
-            enabled: mapping.enabled,
-          }))
-        )
-        .onConflictDoUpdate({
-          target: [
-            integrationEventMappings.integrationId,
-            integrationEventMappings.eventType,
-            integrationEventMappings.actionType,
-            integrationEventMappings.targetKey,
-          ],
-          set: {
-            enabled: sql`excluded.enabled`,
-            updatedAt: new Date(),
-          },
-        })
-    }
-
-    const { cacheDel, CACHE_KEYS } = await import('@/lib/server/cache')
-    await cacheDel(CACHE_KEYS.INTEGRATION_MAPPINGS)
     log.info({ integration_id: data.id }, 'integration updated')
     return { success: true }
   })
@@ -113,69 +89,16 @@ export const deleteIntegrationFn = createServerFn({ method: 'POST' })
   .validator(deleteIntegrationSchema)
   .handler(async ({ data }) => {
     log.debug({ integration_id: data.id }, 'delete integration')
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
 
-    const integrationId = data.id as IntegrationId
-
-    const integration = await db.query.integrations.findFirst({
-      where: eq(integrations.id, integrationId),
+    const { disconnectInstallation } = await import('@/lib/server/integrations/management')
+    const integration = await disconnectInstallation(data)
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'integration.disconnected',
+      target: { type: 'integration', id: data.id },
+      metadata: { integrationType: integration.integrationType },
     })
-
-    if (!integration) {
-      throw new NotFoundError('INTEGRATION_NOT_FOUND', 'Integration not found')
-    }
-
-    // Resolve platform credentials before acquiring the provider transaction: DB
-    // credential reads must not request a second connection from a one-slot pool.
-    const { getIntegration } = await import('@/lib/server/integrations')
-    const { decryptSecrets } = await import('@/lib/server/integrations/encryption')
-    const { getPlatformCredentials } =
-      await import('@/lib/server/domains/platform-credentials/platform-credential.service')
-    const definition = getIntegration(integration.integrationType)
-    const credentials = definition?.onDisconnect
-      ? ((await getPlatformCredentials(integration.integrationType)) ?? undefined)
-      : undefined
-    await db.transaction(async (tx) => {
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtext(${`integration:${integration.integrationType}`}))`
-      )
-      const current = await tx.query.integrations.findFirst({
-        where: eq(integrations.id, integrationId),
-      })
-      if (!current) return
-      if (
-        current.secrets !== integration.secrets ||
-        current.connectedAt?.getTime() !== integration.connectedAt?.getTime()
-      )
-        throw new ConflictError(
-          'INTEGRATION_RECONNECTED',
-          'Integration was reconnected. Reload before disconnecting.'
-        )
-      if (current.secrets && definition?.onDisconnect) {
-        try {
-          await definition.onDisconnect(
-            decryptSecrets(current.secrets),
-            (current.config ?? {}) as Record<string, unknown>,
-            credentials
-          )
-        } catch (err) {
-          log.error({ err, integration_type: current.integrationType }, 'onDisconnect failed')
-        }
-      }
-      const { unregisterInstall } = await import('@/lib/server/integrations/install-registry')
-      await unregisterInstall(
-        current.integrationType,
-        (current.config ?? {}) as Record<string, unknown>
-      )
-      await tx.delete(integrations).where(eq(integrations.id, integrationId))
-    })
-
-    const { cacheDel, CACHE_KEYS } = await import('@/lib/server/cache')
-    await cacheDel(CACHE_KEYS.INTEGRATION_MAPPINGS)
-    // A disconnected integration may be the fix for an integrations plan limit.
-    const { invalidatePlanLimits } =
-      await import('@/lib/server/domains/plan-limits/plan-limits.cache')
-    await invalidatePlanLimits()
     log.info({ integration_id: data.id }, 'integration deleted')
     return { id: data.id }
   })
@@ -219,43 +142,20 @@ export const addNotificationChannelFn = createServerFn({ method: 'POST' })
   .validator(addNotificationChannelSchema)
   .handler(async ({ data }) => {
     log.debug({ channel_id: data.channelId }, 'add notification channel')
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
 
-    const integrationId = data.integrationId as IntegrationId
-    const { validateIntegrationDestination } = await import('@/lib/server/integrations/destination')
-    await validateIntegrationDestination(integrationId, { channelId: data.channelId })
-    const filters = data.boardIds?.length ? { boardIds: data.boardIds } : null
-
-    await db
-      .insert(integrationEventMappings)
-      .values(
-        data.events.map((eventType) => ({
-          integrationId,
-          eventType,
-          actionType: 'send_message' as const,
-          targetKey: data.channelId,
-          actionConfig: { channelId: data.channelId },
-          filters,
-          enabled: true,
-        }))
-      )
-      .onConflictDoUpdate({
-        target: [
-          integrationEventMappings.integrationId,
-          integrationEventMappings.eventType,
-          integrationEventMappings.actionType,
-          integrationEventMappings.targetKey,
-        ],
-        set: {
-          enabled: sql`excluded.enabled`,
-          actionConfig: sql`excluded.action_config`,
-          filters: sql`excluded.filters`,
-          updatedAt: new Date(),
-        },
-      })
-
-    const { cacheDel, CACHE_KEYS } = await import('@/lib/server/cache')
-    await cacheDel(CACHE_KEYS.INTEGRATION_MAPPINGS)
+    const { addChannel } = await import('@/lib/server/integrations/management')
+    await addChannel(data, undefined, auth.permissions)
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'integration.channel.added',
+      target: { type: 'integration', id: data.integrationId },
+      metadata: {
+        destination: auditableDestination(data.channelId),
+        events: data.events,
+        boardIds: data.boardIds ?? null,
+      },
+    })
     log.info(
       { channel_id: data.channelId, event_count: data.events.length },
       'notification channel added'
@@ -270,54 +170,20 @@ export const updateNotificationChannelFn = createServerFn({ method: 'POST' })
   .validator(updateNotificationChannelSchema)
   .handler(async ({ data }) => {
     log.debug({ channel_id: data.channelId }, 'update notification channel')
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
 
-    const integrationId = data.integrationId as IntegrationId
-    const { validateIntegrationDestination } = await import('@/lib/server/integrations/destination')
-    await validateIntegrationDestination(integrationId, { channelId: data.channelId })
-    const filters = data.boardIds?.length ? { boardIds: data.boardIds } : null
-
-    // Upsert event mappings for this channel
-    await db
-      .insert(integrationEventMappings)
-      .values(
-        data.events.map((event) => ({
-          integrationId,
-          eventType: event.eventType,
-          actionType: 'send_message' as const,
-          targetKey: data.channelId,
-          actionConfig: { channelId: data.channelId },
-          filters,
-          enabled: event.enabled,
-        }))
-      )
-      .onConflictDoUpdate({
-        target: [
-          integrationEventMappings.integrationId,
-          integrationEventMappings.eventType,
-          integrationEventMappings.actionType,
-          integrationEventMappings.targetKey,
-        ],
-        set: {
-          enabled: sql`excluded.enabled`,
-          filters: sql`excluded.filters`,
-          updatedAt: new Date(),
-        },
-      })
-
-    // Also update filters on any existing mappings for this channel that weren't in the upsert
-    await db
-      .update(integrationEventMappings)
-      .set({ filters, updatedAt: new Date() })
-      .where(
-        and(
-          eq(integrationEventMappings.integrationId, integrationId),
-          eq(integrationEventMappings.targetKey, data.channelId)
-        )
-      )
-
-    const { cacheDel, CACHE_KEYS } = await import('@/lib/server/cache')
-    await cacheDel(CACHE_KEYS.INTEGRATION_MAPPINGS)
+    const { changeChannel } = await import('@/lib/server/integrations/management')
+    await changeChannel(data, undefined, auth.permissions)
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'integration.channel.updated',
+      target: { type: 'integration', id: data.integrationId },
+      metadata: {
+        destination: auditableDestination(data.channelId),
+        events: data.events,
+        boardIds: data.boardIds ?? null,
+      },
+    })
     log.info({ channel_id: data.channelId }, 'notification channel updated')
     return { success: true }
   })
@@ -329,21 +195,16 @@ export const removeNotificationChannelFn = createServerFn({ method: 'POST' })
   .validator(removeNotificationChannelSchema)
   .handler(async ({ data }) => {
     log.debug({ channel_id: data.channelId }, 'remove notification channel')
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
 
-    const integrationId = data.integrationId as IntegrationId
-
-    await db
-      .delete(integrationEventMappings)
-      .where(
-        and(
-          eq(integrationEventMappings.integrationId, integrationId),
-          eq(integrationEventMappings.targetKey, data.channelId)
-        )
-      )
-
-    const { cacheDel, CACHE_KEYS } = await import('@/lib/server/cache')
-    await cacheDel(CACHE_KEYS.INTEGRATION_MAPPINGS)
+    const { removeChannel } = await import('@/lib/server/integrations/management')
+    await removeChannel(data)
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'integration.channel.removed',
+      target: { type: 'integration', id: data.integrationId },
+      metadata: { destination: auditableDestination(data.channelId) },
+    })
     log.info({ channel_id: data.channelId }, 'notification channel removed')
     return { success: true }
   })

@@ -151,6 +151,30 @@ export async function hasProbedMonitors(): Promise<boolean> {
   return row !== undefined
 }
 
+/**
+ * Whether any live, unpaused probed monitor is checked from `sourceId`, by the
+ * same assignment rules as `loadCheckedMonitors`. Reads only each monitor's
+ * chosen sources: nothing is decrypted or built, so a monitor whose settings
+ * cannot be used still counts.
+ */
+export async function hasMonitorsCheckedFrom(
+  sourceId: string,
+  deps: LoadAssignmentsDeps = {}
+): Promise<boolean> {
+  const limits = await (deps.limits ?? (() => getTierLimits()))()
+  if (!checkedMonitorsAllowed(limits)) return false
+  const sources = await (deps.registry ?? monitorSourceRegistry()).listSources()
+  if (!sources.some((s) => s.id === sourceId && s.enabled)) return false
+  const maxLocations = await monitorLocationCap(sources, async () => limits)
+  const rows = await db
+    .select({ checkSources: statusComponents.checkSources })
+    .from(statusComponents)
+    .where(and(probedMonitorFilter(), componentReadFilter('team')))
+  return rows.some((row) =>
+    assignedSourceIds(row.checkSources, sources, maxLocations).includes(sourceId)
+  )
+}
+
 /** Probed check types, not paused. Callers add `componentReadFilter` in the same statement. */
 function probedMonitorFilter() {
   return and(

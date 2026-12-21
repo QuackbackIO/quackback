@@ -43,6 +43,8 @@ export function useQuackbackInit(options: UseQuackbackInitOptions): void {
       const latest = optsRef.current
       const { shouldInitialize: _s, initializeDelay: _d, ...init } = latest
       Quackback.init(init as InitOptions)
+      // A restart can reuse the same identity without rerunning the identity effect.
+      sentIdentityKeyRef.current = init.identity === undefined ? null : JSON.stringify(init.identity)
     }
 
     if (initializeDelay && initializeDelay > 0) {

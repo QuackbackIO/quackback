@@ -508,8 +508,8 @@ test.describe('customer conversation emails', () => {
       const mail = await waitForMailWhere(customer.email, 'the opening message', (m) =>
         m.HTML.includes(`Reaching out ${marker}`)
       )
-      // The conversation's subject is its opening line, so the subject is Re: that.
-      expect(mail.Subject).toBe(`Re: Reaching out ${marker}`)
+      // The opening message is the subject, with no Re:.
+      expect(mail.Subject).toBe(`Reaching out ${marker}`)
       expect(mail.HTML).toContain('Ada Admin from Acme Corp sent you a message.')
       await admin.dispose()
     }

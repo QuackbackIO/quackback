@@ -18,6 +18,7 @@ import {
   IMPACT_LABEL,
 } from '@/components/portal/status/status-colors'
 import { durationLabel } from '../monitors/monitor-labels'
+import { deadlineLine } from '../incidents/incident-labels'
 import { NotPostedActions } from '../incidents/not-posted-actions'
 import type { OverviewDecision } from './overview-model'
 import { dotLine, writtenName } from '../written-parts'
@@ -43,32 +44,29 @@ export function DecisionCard({
   const startedAt = new Date(decision.startedAt)
   // Visitors read times in UTC.
   const utcTime = formatDate(startedAt, { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
-  const deadline = decision.postAt ? new Date(decision.postAt).getTime() : null
+  const deadline = deadlineLine(intl, formatDate, decision, now)
   const { preview } = decision
   const visitorHex = COMPONENT_STATUS_COLORS[visitorStatus]
 
   return (
     <section
       data-decision-card=""
-      className="rounded-xl border border-border/50 bg-card shadow-sm overflow-hidden"
+      className="rounded-lg border border-border/60 bg-card overflow-hidden"
     >
       <div className="flex flex-wrap items-start gap-3 px-4 pt-3.5 pb-3">
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium text-muted-foreground">
-            {intl.formatMessage({
-              id: 'admin.status.overview.needsDecision',
-              defaultMessage: 'Needs a decision',
-            })}
-          </p>
-          <h2 className="mt-0.5 flex items-center gap-2 text-base font-semibold">
+          <h2 className="flex items-center gap-2 text-base font-semibold">
             <span
               className="h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ backgroundColor: COMPONENT_STATUS_COLORS.major_outage }}
             />
-            {intl.formatMessage(
-              { id: 'admin.status.overview.isDown', defaultMessage: '{name} is down' },
-              { name: writtenName(decision.name) }
-            )}
+            {/* One flex item: the gap would otherwise widen the space after the name. */}
+            <span className="min-w-0">
+              {intl.formatMessage(
+                { id: 'admin.status.overview.isDown', defaultMessage: '{name} is down' },
+                { name: writtenName(decision.name) }
+              )}
+            </span>
           </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {dotLine([
@@ -105,22 +103,13 @@ export function DecisionCard({
         {deadline !== null && (
           <p className="flex items-center gap-1.5 rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs font-medium text-warning">
             <ClockIcon className="h-4 w-4 shrink-0" />
-            {intl.formatMessage(
-              {
-                id: 'admin.status.monitors.incident.deadline',
-                defaultMessage: 'Posts in {duration}, at {time}, unless someone acts.',
-              },
-              {
-                duration: durationLabel(intl, Math.max(0, deadline - now)),
-                time: time(new Date(deadline)),
-              }
-            )}
+            {deadline}
           </p>
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-2 px-4 pb-4 md:grid-cols-[minmax(0,0.8fr)_auto_minmax(0,1.2fr)] md:items-start">
-        <div className="min-w-0">
+      <div className="grid grid-cols-1 gap-2 px-4 pb-4 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col">
           <p className="mb-1.5 text-xs font-medium text-muted-foreground">
             {intl.formatMessage({
               id: 'admin.status.overview.visitorsSee',
@@ -129,7 +118,7 @@ export function DecisionCard({
           </p>
           <div
             data-visitors-see=""
-            className="rounded-lg border px-3 py-2.5"
+            className="flex-1 rounded-lg border px-3 py-2.5"
             style={{ borderColor: `${visitorHex}4d`, backgroundColor: `${visitorHex}12` }}
           >
             <p className="flex items-center gap-2 text-sm font-semibold">
@@ -157,14 +146,14 @@ export function DecisionCard({
           className="rtl:-scale-x-100 hidden h-4 w-4 self-center text-muted-foreground/60 md:block md:mt-6"
           aria-hidden="true"
         />
-        <div className="min-w-0">
+        <div className="flex min-w-0 flex-col">
           <p className="mb-1.5 text-xs font-medium text-muted-foreground">
             {intl.formatMessage({
               id: 'admin.status.overview.afterPost',
               defaultMessage: 'After Post',
             })}
           </p>
-          <div data-after-post="" className="rounded-lg border border-border px-3 py-2.5">
+          <div data-after-post="" className="flex-1 rounded-lg border border-border px-3 py-2.5">
             {/* The post is the workspace's words, in its own direction. */}
             <Written as="p" className="text-sm font-semibold">
               {preview.title}
@@ -212,7 +201,11 @@ export function DecisionCard({
       </div>
 
       <NotPostedActions
-        incident={{ id: decision.downtimeId, subscriberCount: decision.recipients }}
+        incident={{
+          id: decision.downtimeId,
+          subscriberCount: decision.recipients,
+          postBlockedReason: decision.postBlockedReason,
+        }}
         className="border-t border-border/40 bg-muted/30 px-4 py-2.5"
       />
     </section>

@@ -51,6 +51,7 @@ vi.mock('@/lib/server/domains/conversation/conversation-tag.service', () => ({
 }))
 vi.mock('@/lib/server/markdown-tiptap', () => ({
   markdownToTiptapJson: (md: string) => ({ doc: md }),
+  noteMarkdownToTiptapJson: (md: string) => ({ doc: md }),
 }))
 vi.mock('@/lib/server/sanitize-tiptap', () => ({
   sanitizeTiptapContent: (json: unknown) => json,
@@ -234,7 +235,10 @@ describe('POST /conversations/:id/assign', () => {
 
   it('refuses a non-teammate with the INVALID_ASSIGNEE code', async () => {
     mockAssign.mockRejectedValue(
-      new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
+      new ValidationError(
+        'INVALID_ASSIGNEE',
+        'Choose an active team member who can view assigned conversations'
+      )
     )
     const res = await handler(
       AssignRoute,
@@ -247,7 +251,10 @@ describe('POST /conversations/:id/assign', () => {
     })
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({
-      error: { code: 'INVALID_ASSIGNEE', message: 'Can only assign to a team member' },
+      error: {
+        code: 'INVALID_ASSIGNEE',
+        message: 'Choose an active team member who can view assigned conversations',
+      },
     })
   })
 })

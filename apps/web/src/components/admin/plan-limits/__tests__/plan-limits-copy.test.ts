@@ -33,6 +33,10 @@ const BANNED =
   /\b(grace|frozen|freeze|held|switch(ed|ing)?|enforced|enforcement|extras)\b|current plan|on your plan|choose a plan|choose pro|keep pro|restore what is paused|—|!/i
 
 const CAP_KEYS = Object.keys(PLAN_NUMERIC_CAPS.free) as PlanCapKey[]
+it('links a paused AI translation to the page with its switches', () => {
+  expect(PLAN_FEATURE_LINKS.aiArticleTranslation?.href).toBe('/admin/settings/languages')
+})
+
 const FEATURE_KEYS = Object.keys(PLAN_FEATURE_LINKS) as PlanFeatureKey[]
 const TENSES: PlanLimitsTense[] = ['grace', 'enforced']
 const PLAN_NAMES: Array<string | null> = ['Free', 'Pro', null]

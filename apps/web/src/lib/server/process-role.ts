@@ -199,6 +199,24 @@ export function shouldRunProber(env: NodeJS.ProcessEnv = process.env): boolean {
   return role === 'worker' && setting === 'on'
 }
 
+/**
+ * Whether this process watches for checked monitors that no process checks
+ * (`domains/status/prober/prober-coverage.ts`): a `worker` on `auto` in a
+ * single-database deployment. That is the web + worker split, where nothing
+ * runs checks unless a `prober` replica does or the worker opts in. The worker
+ * does not take the checks over itself: it would compete for the lease with a
+ * `prober` replica placed for its outbound address. `all` and `on` check in
+ * this process, `off` is a choice, and a pooled fleet runs its probers as a
+ * service of their own.
+ */
+export function shouldWatchProberCoverage(
+  pooled: boolean,
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  if (pooled) return false
+  return getProcessRole() === 'worker' && getProberSetting(env) === 'auto'
+}
+
 /** Test seam for the QUACKBACK_PROBER warn-once latch. */
 export function __resetProberWarningForTests(): void {
   warnedInvalidProber = false

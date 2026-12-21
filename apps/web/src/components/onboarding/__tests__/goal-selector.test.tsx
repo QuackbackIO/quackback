@@ -51,7 +51,7 @@ it('selects multiple products with the keyboard and offers no private choice', a
 // The group is named by its question alone; the hint describes it.
 it('names the group by its question and describes it with the hint', () => {
   renderPicker()
-  const group = screen.getByRole('group', { name: 'What do you want to run first?' })
+  const group = screen.getByRole('group', { name: 'Which modules do you want?' })
   const hint = document.getElementById(group.getAttribute('aria-describedby')!.split(' ')[0]!)
   expect(hint).toHaveTextContent('Pick any')
   expect(hint?.tagName).toBe('P')
@@ -83,13 +83,16 @@ it('asks for a pick only when the form needs one', async () => {
   expect(screen.getByText('Pick any')).toBeInTheDocument()
 })
 
-// The first pick is the goal the launch plan starts with, so the screen says
-// which one that is, and the order picked is the order kept.
-it('marks the first pick as where the launch plan starts, and keeps pick order', async () => {
+// Every module picked gets its own tab in the launch plan, so no pick is
+// singled out as where it starts; the order picked is still kept.
+it('says each module gets its own steps, singles none out, and keeps pick order', async () => {
   const user = userEvent.setup()
   renderPicker([])
-  expect(screen.queryByText('Starts here')).toBeNull()
-  expect(screen.queryByText(/launch plan starts with/)).toBeNull()
+  const group = screen.getByRole('group', { name: 'Which modules do you want?' })
+  expect(group).toHaveAccessibleDescription(
+    /Each one you add gets its own steps in your launch plan\./
+  )
+  expect(screen.getByText('You can add or remove these later in Settings.')).toBeInTheDocument()
 
   const support = screen.getByRole('button', { name: 'Support inbox' })
   const help = screen.getByRole('button', { name: 'Help center' })
@@ -97,14 +100,7 @@ it('marks the first pick as where the launch plan starts, and keeps pick order',
   await user.click(help)
 
   expect(screen.getByTestId('order')).toHaveTextContent('customer_support,help_center')
-  expect(screen.getAllByText('Starts here')).toHaveLength(1)
-  expect(support).toHaveAccessibleDescription(/Starts here/)
-  expect(help).not.toHaveAccessibleDescription(/Starts here/)
-  expect(screen.getByText('Your launch plan starts with Support inbox.')).toBeInTheDocument()
-
-  // Deselecting the first pick hands the start to the next one picked.
-  await user.click(support)
-  expect(screen.getByTestId('order')).toHaveTextContent('help_center')
-  expect(help).toHaveAccessibleDescription(/Starts here/)
-  expect(screen.getByText('Your launch plan starts with Help center.')).toBeInTheDocument()
+  expect(screen.queryByText('Starts here')).toBeNull()
+  expect(screen.queryByText(/launch plan starts with/)).toBeNull()
+  expect(support).toHaveAccessibleDescription('Live chat and email')
 })

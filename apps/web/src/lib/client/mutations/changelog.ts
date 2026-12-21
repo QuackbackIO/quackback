@@ -10,6 +10,7 @@ import {
   createChangelogFn,
   updateChangelogFn,
   deleteChangelogFn,
+  getChangelogFn,
 } from '@/lib/server/functions/changelog'
 import { changelogKeys } from '@/lib/client/queries/changelog'
 import type { CreateChangelogInput, UpdateChangelogInput } from '@/lib/shared/schemas/changelog'
@@ -56,6 +57,37 @@ export function useUpdateChangelog() {
   })
 }
 
+function isMissingEntry(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'CHANGELOG_NOT_FOUND'
+  )
+}
+
+async function deleteEntry(id: ChangelogId) {
+  try {
+    const result = await deleteChangelogFn({ data: { id } })
+    if (result?.success !== true) throw new Error('Unconfirmed changelog deletion')
+    return result
+  } catch (error) {
+    if (isMissingEntry(error)) return { success: true }
+    // Keep a definite refusal even if someone else deletes the same entry.
+    const status = (error as { statusCode?: unknown } | null)?.statusCode
+    if (typeof status === 'number' && status >= 400 && status < 500) throw error
+
+    // A disconnect can hide a committed delete. Only a typed answer about
+    // this entry confirms it is gone. Don't retry the write or trust a generic 404.
+    try {
+      await getChangelogFn({ data: { id } })
+    } catch (readError) {
+      if (isMissingEntry(readError)) return { success: true }
+    }
+    throw error
+  }
+}
+
 /**
  * Delete a changelog entry
  */
@@ -63,7 +95,7 @@ export function useDeleteChangelog() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (id: ChangelogId) => deleteChangelogFn({ data: { id } }),
+    mutationFn: deleteEntry,
     onSuccess: (_data, id) => {
       // Remove from detail cache
       queryClient.removeQueries({ queryKey: changelogKeys.detail(id) })

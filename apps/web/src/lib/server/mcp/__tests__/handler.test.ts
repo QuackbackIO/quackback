@@ -391,6 +391,10 @@ const MOCK_MEMBER_RECORD = {
   },
 }
 
+// Load the handler after its mocks are initialized. Otherwise whichever test runs
+// first spends its request timeout importing the entire MCP tool registry.
+await import('../handler')
+
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 function jsonRpcRequest(method: string, params?: Record<string, unknown>, id?: number) {
@@ -989,7 +993,8 @@ describe('MCP HTTP Handler', () => {
           title: 'Title only post',
           content: '',
         }),
-        expect.any(Object)
+        expect.any(Object),
+        expect.objectContaining({ attachmentSender: expect.any(Object) })
       )
     })
 
@@ -1340,7 +1345,8 @@ describe('MCP HTTP Handler', () => {
       expect(mockCreateComment).toHaveBeenCalledWith(
         expect.objectContaining({ isPrivate: true }),
         expect.any(Object),
-        expect.any(Object)
+        expect.any(Object),
+        expect.objectContaining({ attachmentSender: expect.any(Object) })
       )
     })
 

@@ -7,7 +7,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import type { JSONContent } from '@tiptap/core'
-import { generateContentHTML } from '../content-html'
+import { EMAIL_TEXT_LANGUAGE, generateContentHTML } from '../content-html'
 
 describe('generateContentHTML', () => {
   it('preserves an ordered list start while refusing invalid attribute values', () => {
@@ -147,6 +147,27 @@ describe('generateContentHTML', () => {
     expect(html).toContain('const x = 1 &lt; 2')
   })
 
+  it('renders the text of a long email as text that wraps, and code as code', () => {
+    const block = (language: string) =>
+      generateContentHTML({
+        type: 'doc',
+        content: [
+          {
+            type: 'codeBlock',
+            attrs: { language },
+            content: [{ type: 'text', text: 'a <b>\n\nc' }],
+          },
+        ],
+      })
+    expect(block(EMAIL_TEXT_LANGUAGE)).toBe(
+      '<pre class="not-prose rounded-lg bg-muted p-4 overflow-x-auto whitespace-pre-wrap font-sans">' +
+        '<code class="language-email-text font-sans">a &lt;b&gt;\n\nc</code></pre>'
+    )
+    expect(block('plaintext')).toBe(
+      '<pre class="not-prose rounded-lg bg-muted p-4 overflow-x-auto"><code class="language-plaintext">a &lt;b&gt;\n\nc</code></pre>'
+    )
+  })
+
   it('renders an image node with a sanitized src', () => {
     const html = generateContentHTML({
       type: 'doc',
@@ -169,6 +190,21 @@ describe('generateContentHTML', () => {
     })
     expect(html).toContain('<img')
     expect(html).not.toContain('aspect-ratio')
+  })
+
+  it('keeps the natural aspect ratio when stored width/height disagree with the image', () => {
+    // Pre-#539 pastes stored the extension default 500×500 for any screenshot.
+    const html = generateContentHTML({
+      type: 'doc',
+      content: [
+        {
+          type: 'resizableImage',
+          attrs: { src: 'https://cdn.example.com/wide.png', width: 500, height: 500 },
+        },
+      ],
+    })
+    expect(html).toContain('aspect-ratio: auto 500 / 500')
+    expect(html).not.toMatch(/aspect-ratio:\s*500/)
   })
 
   it('drops an image with an unsafe (javascript:) src', () => {

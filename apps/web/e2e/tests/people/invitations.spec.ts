@@ -4,7 +4,7 @@
  * accepting an invitation, cancel and resend.
  *
  * Journeys: PPL-T-09, PPL-T-11, PPL-T-13, PPL-T-14, PPL-T-15, PPL-T-17 (smoke),
- * PPL-T-18, PPL-T-20, PPL-T-24, PPL-T-25
+ * PPL-T-18, PPL-T-18b, PPL-T-20, PPL-T-24, PPL-T-25
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -119,6 +119,44 @@ test.describe('accepting an invitation', () => {
       expect(principals[0].id).toBe(person.principalUuid)
       expect(principals[0].role).toBe('member')
       expect((await invitationFor(person.email))?.status).toBe('accepted')
+    }
+  )
+
+  test(
+    'PPL-T-18b a name entered before the invitation page loads is saved on the first try',
+    { tag: '@core' },
+    async ({ browser, playwright, marker }) => {
+      const person = await portalUser(browser, marker)
+      const admin = await personApi(playwright, 'admin')
+      const invite = await inviteByEmail(admin, person.email)
+      await admin.dispose()
+
+      // The server renders the name field before React can listen for input.
+      const page = await person.context.newPage()
+      const scripts = Promise.withResolvers<void>()
+      let waiting = false
+      await page.route('**/assets/*.js', async (route) => {
+        waiting = true
+        await scripts.promise
+        await route.continue()
+      })
+      const name = page.getByLabel('Your name')
+      const entered = 'Taylor Drew'
+      try {
+        await page.goto(`/complete-signup/${invite.typeId}`, { waitUntil: 'commit' })
+        await expect.poll(() => waiting).toBe(true)
+        await name.fill(entered)
+      } finally {
+        scripts.resolve()
+      }
+
+      const start = page.getByRole('button', { name: 'Get started' })
+      await expect(start).toBeEnabled({ timeout: 15_000 })
+      await expect(name).toHaveValue(entered)
+      await start.click()
+      await expect(page).toHaveURL(/\/admin/, { timeout: 15_000 })
+      const [user] = await supportDb()`SELECT name FROM "user" WHERE id = ${person.userUuid}`
+      expect(user.name).toBe(entered)
     }
   )
 

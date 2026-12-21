@@ -80,6 +80,30 @@ describe.skipIf(!fixture.available)('plan limits section hostnames (real DB)', (
     expect(sources?.sectionHostnames).toEqual(['help.acme.com', 'status.acme.com'])
   })
 
+  it('counts AI translation as used while a switch the plan pays for is on', async () => {
+    const used = async (
+      language: Record<string, boolean>,
+      articles = false,
+      additional = ['de']
+    ) => {
+      await seed({
+        languageConfig: JSON.stringify({ mainLanguage: 'en', ...language }),
+        helpCenterConfig: JSON.stringify({
+          locales: { default: 'en', additional },
+          autoTranslate: { enabled: articles },
+        }),
+      })
+      return (await readPlanLimitsSources())?.autoTranslate
+    }
+    expect(await used({})).toBe(false)
+    expect(await used({ translateConversations: true })).toBe(false)
+    expect(await used({}, true)).toBe(true)
+    expect(await used({ translateChangelog: true })).toBe(true)
+    expect(await used({ translatePosts: true })).toBe(true)
+    // Nothing for articles and the changelog to be translated into.
+    expect(await used({ translateChangelog: true }, true, [])).toBe(false)
+  })
+
   it('leaves out a verified section whose section is off', async () => {
     await seed({
       featureFlags: JSON.stringify({ feedback: true, helpCenter: false }),
@@ -162,6 +186,19 @@ describe.skipIf(!fixture.available)('plan limits section hostnames (real DB)', (
       expect(await deriveFromSettingsCached('name', derive)).toBe('Acme Two')
       expect(derive).toHaveBeenCalledTimes(2)
     })
+  })
+
+  it('counts the assistant as replying only while it is switched on and replying', async () => {
+    const messenger = (assistant: Record<string, boolean>) =>
+      JSON.stringify({ messenger: { assistant } })
+    await seed({ widgetConfig: messenger({ enabled: true, respond: true }) })
+    expect((await readPlanLimitsSources())?.assistantResponds).toBe(true)
+    // Switched off with replies left on, as an older settings card saved it:
+    // the agent does not answer, so it is not in use.
+    await seed({ widgetConfig: messenger({ enabled: false, respond: true }) })
+    expect((await readPlanLimitsSources())?.assistantResponds).toBe(false)
+    await seed({ widgetConfig: messenger({ enabled: true, respond: false }) })
+    expect((await readPlanLimitsSources())?.assistantResponds).toBe(false)
   })
 
   it('reads the sources once per request', async () => {

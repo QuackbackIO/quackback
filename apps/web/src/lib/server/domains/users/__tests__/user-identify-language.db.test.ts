@@ -78,6 +78,14 @@ describe.skipIf(!fixture.available)('identifyPortalUser language', () => {
     expect((await stored(email)).preferredLanguage).toBe('nl')
   })
 
+  it("leaves a teammate's language alone", async () => {
+    const email = `teammate-lang-${runSuffix()}@example.com`
+    const { principalId } = await identifyPortalUser({ email, language: 'de' })
+    await testDb.update(principal).set({ role: 'member' }).where(eq(principal.id, principalId))
+    await identifyPortalUser({ email, language: 'fr' })
+    expect((await stored(email)).detectedLocale).toBe('de')
+  })
+
   it('ignores a language the product does not have', async () => {
     const email = `eo-lang-${runSuffix()}@example.com`
     await identifyPortalUser({ email, language: 'es' })

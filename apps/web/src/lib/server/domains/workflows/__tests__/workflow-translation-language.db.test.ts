@@ -14,6 +14,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 }))
 vi.mock('@/lib/server/domains/conversation/conversation.webhooks', () => ({
   emitConversationCreated: vi.fn(async () => {}),
+  recordVisitorEvents: vi.fn(),
   emitMessageCreated: vi.fn(async () => {}),
   emitMessageNoteCreated: vi.fn(),
   emitMessageDeleted: vi.fn(),
@@ -47,6 +48,12 @@ const main = vi.hoisted(() => ({ language: 'en' }))
 vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
   getMainLanguage: async () => main.language,
+}))
+vi.mock('@/lib/server/domains/settings/supported-languages', () => ({
+  getTranslatedLanguages: async () => ({
+    defaultLanguage: main.language,
+    extra: ['en', 'fr', 'de', 'es', 'nl', 'it', 'pt-br', 'zh-cn'],
+  }),
 }))
 // Detection is the AI call; each test says what it answers and how fast.
 const detect = vi.hoisted(() => ({

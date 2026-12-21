@@ -13,6 +13,7 @@ import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { WidgetConnectionRow } from '@/components/admin/settings/widget/widget-connection-row'
 import { WidgetSigningSecret } from '@/components/admin/settings/widget/widget-signing-secret'
+import { WidgetTokenExpiryNotice } from '@/components/admin/settings/widget/widget-token-expiry-notice'
 import { copyWithFallback } from '@/components/admin/activation-action-button'
 import { CopyAgentPromptButton } from '@/components/admin/settings/widget/copy-agent-prompt-button'
 import {
@@ -33,6 +34,9 @@ export function WidgetInstallPage() {
   const intl = useIntl()
   const baseUrl = useBaseUrl()
   const secretQuery = useSuspenseQuery(settingsQueries.widgetSecret())
+  // Seeded by the route loader. Read without suspending: the page is complete
+  // without it, and it only decides whether the expiry notice shows.
+  const configQuery = useQuery(settingsQueries.widgetConfig())
   const mintInstallCode = useMintWidgetInstallCode()
   // The install status is served only with member.view, which a custom role
   // may lack: such a viewer gets the install steps without the live status.
@@ -166,7 +170,10 @@ export function WidgetInstallPage() {
   )
 
   const secretBlock = secretQuery.data ? (
-    <WidgetSigningSecret secret={secretQuery.data} />
+    <>
+      <WidgetSigningSecret secret={secretQuery.data} />
+      <WidgetTokenExpiryNotice warning={configQuery.data?.tokenExpiryWarning} />
+    </>
   ) : (
     <p className="text-sm text-muted-foreground">
       <FormattedMessage

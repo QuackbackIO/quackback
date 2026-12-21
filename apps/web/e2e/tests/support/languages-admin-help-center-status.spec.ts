@@ -227,21 +227,14 @@ test.describe('the status page admin in the teammate language', { tag: '@isolate
             .click()
           await expect(report).toBeHidden()
 
-          // An incident link that leads nowhere: the editor's not-found shell.
-          // The open dialog hides the rail from the accessibility tree, so the
-          // page is not waited on through the rail.
+          // An old editor link that leads nowhere: the incident page's not found.
           await page.goto(
             `/admin/status?view=overview&incident=${fromUuid('status_incident', randomUUID())}`
           )
-          const missing = page.getByRole('dialog').first()
           await expect(
-            missing.getByText(words['admin.status.incidentEditor.incidentNotFound']).first()
+            page.getByText(words['admin.status.incidents.notFound']).first()
           ).toBeVisible({ timeout: 15_000 })
-          await expect(
-            missing.getByText(words['admin.status.incidentEditor.sectionIncidents']).first()
-          ).toBeVisible()
-          await expect(missing).toHaveAccessibleName(words['admin.status.incidentEditor.srTitle'])
-          await expectReads(page, locale, allow, 'incident not found', '[role="dialog"]')
+          await expectReads(page, locale, allow, 'incident not found')
           await snap(page, `status-${locale}-incident-not-found`)
         } finally {
           await context.close()

@@ -46,10 +46,10 @@ async function writtenTexts(): Promise<string[]> {
   return [...new Set(rows.map((row) => row.text ?? '').filter((text) => text.trim()))]
 }
 
-async function archivedCount(): Promise<number> {
-  const [row] = await supportDb()<{ n: number }[]>`
-    SELECT count(*)::int AS n FROM sla_policies WHERE deleted_at IS NOT NULL`
-  return row!.n
+async function policyArchived(name: string): Promise<boolean | undefined> {
+  const [row] = await supportDb()<{ archived: boolean }[]>`
+    SELECT deleted_at IS NOT NULL AS archived FROM sla_policies WHERE name = ${name}`
+  return row?.archived
 }
 
 function wordsFor(locale: string) {
@@ -164,7 +164,8 @@ test.describe('Settings > SLA in the teammate language', () => {
             .fill('4')
           await create.click()
           await expect(dialog).toBeHidden({ timeout: 20_000 })
-          const row = page.locator('[data-slot="settings-list-row"]').filter({ hasText: name })
+          const policies = page.locator('[data-slot="settings-list-row"]')
+          const row = policies.filter({ hasText: name })
           await expect(row).toBeVisible()
           // The policy's targets in the language: "Erste Antwort 4 Std."
           // Formatted by the browser, whose unit data the page uses.
@@ -187,18 +188,22 @@ test.describe('Settings > SLA in the teammate language', () => {
           await page.getByRole('menuitem', { name: w('admin.settings.sla.row.archive') }).click()
           await expect(page.getByText(w('admin.settings.sla.page.archived'))).toBeVisible()
           await expect(row).toBeHidden()
-          // The second tab, Archived, names its count in the language.
+          expect(await policyArchived(name)).toBe(true)
           const archivedTab = page.getByRole('tab').nth(1)
-          await expect(archivedTab).toHaveText(
-            plural(locale, words['admin.settings.sla.page.archivedTab']!, await archivedCount())
-          )
           await archivedTab.click()
           await expect(row).toBeVisible()
+          // Other workers can archive more policies after this page fetched its list.
+          // Check the localized count against the rows from the same response.
+          await expect(archivedTab).toHaveText(
+            plural(locale, words['admin.settings.sla.page.archivedTab']!, await policies.count())
+          )
           await expectReads(page, locale, allow, 'archived policies')
           await snap(page, `sla-${locale}-archived`)
           await row.getByRole('button').last().click()
           await page.getByRole('menuitem', { name: w('admin.settings.sla.row.restore') }).click()
           await expect(page.getByText(w('admin.settings.sla.page.restored'))).toBeVisible()
+          await expect(row).toBeHidden()
+          expect(await policyArchived(name)).toBe(false)
         } finally {
           await supportDb()`UPDATE sla_policies SET deleted_at = now() WHERE name = ${name}`.catch(
             () => undefined

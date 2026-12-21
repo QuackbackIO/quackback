@@ -5,18 +5,31 @@ import { IntlProvider } from 'react-intl'
 
 const historyParams: unknown[] = []
 let items: unknown[] = []
+let hasNextPage = false
+const fetchNextPage = vi.fn()
 
 vi.mock('@tanstack/react-query', () => ({
   useInfiniteQuery: () => ({
     data: { pages: [{ items, nextCursor: null, hasMore: false }] },
     isLoading: false,
-    hasNextPage: false,
+    hasNextPage,
     isFetchingNextPage: false,
-    fetchNextPage: vi.fn(),
+    fetchNextPage,
   }),
   useQuery: () => ({ data: { items: [], notPostedLast7d: 6 } }),
 }))
-vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }))
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => vi.fn(),
+  Link: ({
+    children,
+    params,
+    to,
+  }: {
+    children: React.ReactNode
+    params?: Record<string, string>
+    to: string
+  }) => <a href={to.replace('$incidentId', params?.incidentId ?? '')}>{children}</a>,
+}))
 vi.mock('@/lib/client/queries/status', () => ({
   statusDowntimeQueries: {
     history: (params: unknown) => {
@@ -30,7 +43,6 @@ vi.mock('@/lib/client/mutations/status', () => ({
   useStatusDowntimeAction: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 vi.mock('@/lib/client/hooks/use-infinite-scroll', () => ({ useInfiniteScroll: () => null }))
-vi.mock('../../status-report-incident-dialog', () => ({ ReportIncidentDialog: () => null }))
 
 import { IncidentsHistoryView } from '../incidents-history-view'
 
@@ -84,10 +96,10 @@ function posted(id: string, title: string) {
   }
 }
 
-function renderView() {
+function renderView(search?: string) {
   return render(
     <IntlProvider locale="en" defaultLocale="en" onError={() => {}}>
-      <IncidentsHistoryView />
+      <IncidentsHistoryView search={search} />
     </IntlProvider>
   )
 }
@@ -96,6 +108,8 @@ describe('IncidentsHistoryView', () => {
   afterEach(() => {
     cleanup()
     historyParams.length = 0
+    hasNextPage = false
+    fetchNextPage.mockReset()
   })
 
   it('says how each Not posted incident ended and offers the right action', () => {
@@ -129,10 +143,52 @@ describe('IncidentsHistoryView', () => {
     expect(rows[1].textContent).toContain('Undo dismissal')
     expect(rows[2].textContent).toContain('Checkout API is unavailable')
     expect(rows[2].textContent).toContain('lasted 18 min')
-    expect(rows[2].textContent).toContain('Report')
+    // The title is the link to the report (keyboard users reach it); there is no separate Report link.
+    const links = rows[2].querySelectorAll('a')
+    expect(links).toHaveLength(1)
+    expect(links[0].getAttribute('href')).toBe('/admin/status/incidents/status_incident_1')
+    expect(links[0].closest('h3')).toBeTruthy()
+    expect(rows[2].querySelector('button')).toBeNull()
+    expect(rows[0].querySelector('h3 a')?.getAttribute('href')).toBe(
+      '/admin/status/incidents/status_downtime_1'
+    )
     expect(screen.getByText('Last 7 days')).toBeTruthy()
     expect(screen.getByText('Earlier')).toBeTruthy()
-    expect(screen.getByText('6 not posted in the last 7 days')).toBeTruthy()
+  })
+
+  it('counts the last 7 days on the Not posted filter, not in a line of its own', () => {
+    items = []
+    renderView()
+    expect(screen.getByRole('button', { name: 'Not posted 6' })).toBeTruthy()
+    expect(screen.queryByText(/not posted in the last 7 days/)).toBeNull()
+  })
+
+  it('leaves incidents still open to the card above', () => {
+    const open = posted('status_incident_2', 'Search is slow')
+    open.incident.resolvedAt = null as unknown as string
+    open.incident.status = 'identified'
+    items = [open, posted('status_incident_1', 'Checkout API is unavailable')]
+    renderView()
+    const rows = document.querySelectorAll('[data-history-row]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].textContent).toContain('Checkout API is unavailable')
+  })
+
+  it('keeps loading, not saying it is empty, while a page held only open incidents', () => {
+    const open = posted('status_incident_2', 'Search is slow')
+    open.incident.resolvedAt = null as unknown as string
+    items = [open]
+    hasNextPage = true
+    renderView()
+    expect(screen.queryByText('No incidents yet.')).toBeNull()
+    expect(fetchNextPage).toHaveBeenCalled()
+  })
+
+  it('searches with the page search and says when nothing matches', () => {
+    items = []
+    renderView('checkout')
+    expect(historyParams.at(-1)).toMatchObject({ search: 'checkout' })
+    expect(screen.getByText('No incidents match your search')).toBeTruthy()
   })
 
   it('filters by All, Posted and Not posted', () => {
@@ -141,7 +197,7 @@ describe('IncidentsHistoryView', () => {
     expect(historyParams.at(-1)).toMatchObject({ filter: 'all' })
     fireEvent.click(screen.getByRole('button', { name: 'Posted' }))
     expect(historyParams.at(-1)).toMatchObject({ filter: 'posted' })
-    fireEvent.click(screen.getByRole('button', { name: 'Not posted' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Not posted/ }))
     expect(historyParams.at(-1)).toMatchObject({ filter: 'not_posted' })
     expect(screen.getByText('No incidents yet.')).toBeTruthy()
   })

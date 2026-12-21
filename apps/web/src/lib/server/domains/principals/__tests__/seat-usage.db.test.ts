@@ -1,7 +1,7 @@
 /**
  * Seat usage is a count against live roster + invite rows, not a stub.
  * Pending team invites hold a seat; portal invites and service principals
- * do not. The purchased cap is the projected maxTeamSeats limit.
+ * do not. The cap is the plan's maxTeamSeats limit.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type PrincipalId, type UserId } from '@quackback/ids'
@@ -159,7 +159,7 @@ describe.skipIf(!fixture.available)('countSeatUsage', () => {
     expect(after.used).toBe(before.used + 4)
   })
 
-  it('blocks a new invite once purchased seats are held by members plus pending team invites', async () => {
+  it('blocks a new invite once every seat on the plan is held by members plus pending team invites', async () => {
     const before = await countSeatUsage()
     const inviterId = await seedHuman('member')
     await projectMaxTeamSeats(before.used + 2)
@@ -172,7 +172,7 @@ describe.skipIf(!fixture.available)('countSeatUsage', () => {
     )
   })
 
-  it('refuses a racing accept once members already fill the purchased cap', async () => {
+  it('refuses a racing accept once members already fill the seat cap', async () => {
     const before = await countSeatUsage()
     const inviterId = await seedHuman('member')
     await projectMaxTeamSeats(before.members + 2)
@@ -248,7 +248,7 @@ describe.skipIf(!fixture.available)('countSeatUsage', () => {
     expect(after.used).toBe(before.used)
   })
 
-  it('does not let portal invites consume a purchased seat', async () => {
+  it('does not let portal invites consume a seat', async () => {
     const before = await countSeatUsage()
     const inviterId = await seedUserOnly()
     await projectMaxTeamSeats(before.used + 1)

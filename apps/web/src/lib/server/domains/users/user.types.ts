@@ -149,7 +149,7 @@ export interface PortalUserListParams {
    *   the analytics Visitors section covers that tier.
    * - lead ('leads'): anonymous (type='anonymous') AND engaged — authored a
    *   message/post/vote/comment/reaction or volunteered a contact email
-   *   (unverified). Enforced by leadEngagementWhere() in user.service.ts.
+   *   (unverified). Enforced by leadEngagementWhere() in directory-activity.ts.
    * - user ('users', default): verified identified account (type='user');
    *   the identity merge carries a lead's history forward on sign-in.
    */
@@ -215,7 +215,10 @@ export interface PortalUserDetail extends PortalUserListItem {
   createdAt: Date // user.createdAt (account creation)
   /** Null for a portal user or lead; set for a teammate. */
   teamRole: PersonTeamRole | null
-  /** Has signed in (provider account or non-widget session): may be added to the team directly. */
+  /**
+   * Has signed in (provider account or non-widget session). With a verified
+   * email, the person may be added to the team directly.
+   */
   hasSignedIn: boolean
   /** All posts this user has engaged with (authored, commented, or voted on) */
   engagedPosts: EngagedPost[]

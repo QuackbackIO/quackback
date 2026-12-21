@@ -77,7 +77,7 @@ export const assistantVoiceSchema = z.object({
 })
 
 /**
- * The two peer agents Quinn drives (D3/D4). A guidance rule, a knowledge map,
+ * The two peer agents Quackback AI drives (D3/D4). A guidance rule, a knowledge map,
  * and every runtime resolution belong to exactly one of these. `roleToAgent`
  * below is the single, exhaustive mint point that maps a pipeline role onto
  * one of these — callers never re-derive it from a role literal (C3).

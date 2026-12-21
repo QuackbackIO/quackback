@@ -8,6 +8,7 @@
 import 'zod-openapi' // TypeScript type augmentation for .meta()
 import { createDocument, type ZodOpenApiPathsObject } from 'zod-openapi'
 import { z } from 'zod'
+import { errorResponses } from './schemas/errors'
 
 // Re-export z for use in schema files
 export { z }
@@ -15,11 +16,31 @@ export { z }
 // Store registered paths for the document
 const registeredPaths: ZodOpenApiPathsObject = {}
 
+const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'patch', 'head', 'options'] as const
+
 /**
- * Register an API path
+ * What every operation behind an API key can answer, whatever else it lists:
+ * 400 for an id, query or body the route cannot read, 401 for a missing or
+ * invalid key, 403 for insufficient access and 429 from the rate limit that runs before the key is checked.
+ */
+const API_KEY_ERROR_RESPONSES = errorResponses(400, 403)
+
+/**
+ * Register an API path. An operation that uses the document's default
+ * security (an API key) gets the responses in API_KEY_ERROR_RESPONSES unless
+ * it documents that status itself.
  */
 export function registerPath(path: string, methods: ZodOpenApiPathsObject[string]) {
-  registeredPaths[path] = { ...registeredPaths[path], ...methods }
+  const withDefaults = { ...methods }
+  for (const method of HTTP_METHODS) {
+    const operation = withDefaults[method]
+    if (!operation || operation.security) continue
+    withDefaults[method] = {
+      ...operation,
+      responses: { ...API_KEY_ERROR_RESPONSES, ...operation.responses },
+    }
+  }
+  registeredPaths[path] = { ...registeredPaths[path], ...withDefaults }
 }
 
 /**
@@ -139,6 +160,7 @@ Example: \`post_01h455vb4pex5vsknk084sn02q\`
     security: [{ bearerAuth: [] }],
     tags: [
       { name: 'Posts', description: 'Manage feedback posts' },
+      { name: 'Imports', description: 'Review and apply private staged transfers' },
       { name: 'Boards', description: 'Manage feedback boards' },
       { name: 'Comments', description: 'Manage post comments' },
       { name: 'Votes', description: 'Manage post votes' },
@@ -151,7 +173,7 @@ Example: \`post_01h455vb4pex5vsknk084sn02q\`
       { name: 'Apps', description: 'Endpoints for apps embedded in external help desks' },
       {
         name: 'Workspace',
-        description: 'Mention lookups and usage counters, authenticated without an API key',
+        description: 'Authenticated key identity, mention lookups and usage counters',
       },
       {
         name: 'Settings',
@@ -218,14 +240,15 @@ Example: \`post_01h455vb4pex5vsknk084sn02q\`
  */
 export function createPaginatedResponseSchema<T extends z.ZodTypeAny>(
   itemSchema: T,
-  description: string
+  description: string,
+  pagination = PaginationMetaSchema
 ) {
   return z
     .object({
       data: z.array(itemSchema),
       meta: z
         .object({
-          pagination: PaginationMetaSchema,
+          pagination,
         })
         .optional(),
     })

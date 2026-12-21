@@ -1,6 +1,8 @@
 /**
  * Who the members page "Add people" picker offers. Only people who have
  * signed in are offered, never the caller, and never a placeholder address.
+ * A person whose email is not verified is offered as `unverified`: they are
+ * invited at their address, not added directly.
  */
 import {
   account,
@@ -31,7 +33,7 @@ import { classifyInviteEmail } from './team-invitation'
 const RECENT_LIMIT = 5
 const SEARCH_LIMIT = 8
 
-export type PersonToAddStatus = 'portal_user' | 'member' | 'admin'
+export type PersonToAddStatus = 'portal_user' | 'unverified' | 'member' | 'admin'
 
 export interface PersonToAdd {
   principalId: PrincipalId
@@ -40,6 +42,11 @@ export interface PersonToAdd {
   /** Real email, else how the person signs in; never a placeholder address. */
   detail: string
   status: PersonToAddStatus
+  /**
+   * `unverified` only: the real address their invitation goes to. Absent when
+   * they have no address that can receive one.
+   */
+  inviteAddress?: string
 }
 
 export interface EmailToAdd {
@@ -103,6 +110,7 @@ interface PersonRow {
   role: string
   name: string
   email: string | null
+  emailVerified: boolean
   image: string | null
   imageKey: string | null
 }
@@ -113,6 +121,7 @@ const personColumns = {
   role: principal.role,
   name: user.name,
   email: user.email,
+  emailVerified: user.emailVerified,
   image: user.image,
   imageKey: user.imageKey,
 }
@@ -126,7 +135,8 @@ const RECENT_MAX_PAGES = 6
  * newest-first on session_updatedAt_idx a page at a time (keyset on
  * updated_at, id), joining each to its portal-user principal, and stops once
  * five distinct people are found. A live non-widget session is itself proof
- * of sign-in, so no further eligibility check is needed.
+ * of sign-in; whether the person can be added directly or must be invited is
+ * read from their verified flag when the rows are shaped.
  */
 async function recentPortalUserRows(callerPrincipalId: PrincipalId): Promise<PersonRow[]> {
   const found = new Map<string, PersonRow>()
@@ -246,13 +256,15 @@ async function toPeopleToAdd(rows: PersonRow[], query: string): Promise<PersonTo
         if (chosen.accountId) detail += ` · ${chosen.accountId}`
       }
     }
-    return {
+    const person = {
       principalId: r.principalId,
       name: r.name,
       avatarUrl: resolveUserAvatarUrl({ userImage: r.image, userImageKey: r.imageKey }),
       detail,
-      status: r.role === 'admin' ? 'admin' : r.role === 'member' ? 'member' : 'portal_user',
     }
+    if (r.role === 'admin' || r.role === 'member') return { ...person, status: r.role }
+    if (r.emailVerified) return { ...person, status: 'portal_user' }
+    return { ...person, status: 'unverified', ...(email ? { inviteAddress: email } : {}) }
   })
 }
 

@@ -4,11 +4,11 @@
  * person's own change has made obsolete. A leaf module, so the translation
  * and article services can call it without importing the job handler.
  */
+import { HELP_CENTER_TRANSLATE_QUEUE } from '@/lib/server/translation/translate-queue'
 import { db, sql } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 
-/** The logical queue name. Matches the definition in `jobs/definitions.ts`. */
-export const HELP_CENTER_TRANSLATE_QUEUE = 'help-center-translate'
+export { HELP_CENTER_TRANSLATE_QUEUE }
 
 /**
  * Remove pending auto-translate jobs for an article (one locale, or all of

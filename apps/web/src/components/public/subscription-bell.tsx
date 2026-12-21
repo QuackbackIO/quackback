@@ -161,7 +161,24 @@ export function SubscriptionBell({
           {loading ? (
             <ArrowPathIcon className="h-5 w-5 animate-spin" />
           ) : (
-            <BellIconComponent className="h-5 w-5" />
+            <>
+              <BellIconComponent className="h-5 w-5" />
+              {isSubscribed && (
+                <span className="ms-1.5 hidden text-xs font-medium lg:inline">
+                  {level === 'status_only' ? (
+                    <FormattedMessage
+                      id="portal.subscriptionBell.level.statusOnly"
+                      defaultMessage="Status changes"
+                    />
+                  ) : (
+                    <FormattedMessage
+                      id="portal.subscriptionBell.level.all"
+                      defaultMessage="All activity"
+                    />
+                  )}
+                </span>
+              )}
+            </>
           )}
         </button>
       </DropdownMenuTrigger>

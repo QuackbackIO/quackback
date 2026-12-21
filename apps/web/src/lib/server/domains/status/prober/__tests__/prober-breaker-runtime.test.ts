@@ -72,6 +72,8 @@ interface HarnessOptions {
   workspaces?: number
   /** Give each monitor a registrable name of its own. */
   ownNames?: boolean
+  /** Give up on a pending read of the stored breaker after this long. */
+  breakerReadTimeoutMs?: number
 }
 
 function harness(count: number, options: HarnessOptions = {}) {
@@ -136,6 +138,7 @@ function harness(count: number, options: HarnessOptions = {}) {
     reloadMs: 3_600_000,
     breaker: { canaries: options.canaries ? { urls: CANARIES, intervalMs: 30_000 } : null },
     pooled: options.pooled ?? false,
+    breakerReadTimeoutMs: options.breakerReadTimeoutMs,
   })
   const verdicts = () =>
     (backend.recordSourceVerdict.mock.calls as unknown as Array<[string, ProberVerdict]>).map(
@@ -382,6 +385,42 @@ describe('prober circuit breaker', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(h.downs()).toHaveLength(2)
     expect(heldDowns()).toEqual([])
+  })
+
+  it('does not start a second read of the stored breaker while one is pending when a Down is refused', async () => {
+    h = harness(1, { breakerReadTimeoutMs: 1_000_000 })
+    h.failing.add(url(0))
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    // The stored breaker's table is locked: every later read hangs.
+    h.backend.breaker.openUntil.mockReturnValue(new Promise(() => {}))
+    h.backend.recordSourceVerdict.mockResolvedValueOnce({ written: false, reason: 'breaker_open' })
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(heldDowns()).toEqual([id(0)])
+    // The tick at 10 s started the one read; the refused Down and every later
+    // tick joined it.
+    const reads = h.backend.breaker.openUntil.mock.calls.length
+    expect(reads).toBe(2)
+  })
+
+  it('picks up a breaker another process opened while every renew overruns the interval', async () => {
+    h = harness(1)
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    // Every renew from now on takes 11 s, so each pass is followed at once by another.
+    h.backend.lease.renew.mockImplementation(
+      (grants: LeaseGrant[]) =>
+        new Promise<LeaseGrant[]>((resolve) => setTimeout(() => resolve(grants), 11_000))
+    )
+    await vi.advanceTimersByTimeAsync(15_000)
+    h.stored.until = new Date(Date.now() + 10 * 60_000)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(h.runtime.isLive(0)).toBe(true)
+    expect(h.runtime.breaker.isOpen()).toBe(true)
+    // Let the renew in flight answer so the stop does not wait on it.
+    const stopped = h.runtime.stop()
+    await vi.advanceTimersByTimeAsync(11_000)
+    await stopped
   })
 
   describe('canaries', () => {

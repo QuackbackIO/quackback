@@ -161,18 +161,18 @@ describe('checkedMonitorsAllowed', () => {
 })
 
 describe('monitor interval floor', () => {
-  it('is 30 seconds on a self-host with no limits', () => {
-    expect(STATUS_MONITOR_INTERVAL_FLOOR_SECONDS).toBe(30)
-    expect(monitorIntervalFloor(OSS_TIER_LIMITS)).toBe(30)
+  it('is 60 seconds on a self-host with no limits', () => {
+    expect(STATUS_MONITOR_INTERVAL_FLOOR_SECONDS).toBe(60)
+    expect(monitorIntervalFloor(OSS_TIER_LIMITS)).toBe(60)
   })
 
   it('is the plan minimum when one is set', () => {
-    expect(monitorIntervalFloor({ minStatusMonitorIntervalSeconds: 60 })).toBe(60)
+    expect(monitorIntervalFloor({ minStatusMonitorIntervalSeconds: 300 })).toBe(300)
   })
 
-  it('never drops below 30 seconds, whatever the plan says', () => {
-    expect(monitorIntervalFloor({ minStatusMonitorIntervalSeconds: 5 })).toBe(30)
-    expect(monitorIntervalFloor({ minStatusMonitorIntervalSeconds: 0 })).toBe(30)
+  it('never drops below 60 seconds, whatever the plan says', () => {
+    expect(monitorIntervalFloor({ minStatusMonitorIntervalSeconds: 5 })).toBe(60)
+    expect(monitorIntervalFloor({ minStatusMonitorIntervalSeconds: 0 })).toBe(60)
   })
 
   it('raises an interval below the floor and keeps one above it', () => {
@@ -180,8 +180,8 @@ describe('monitor interval floor', () => {
     expect(monitorIntervalWithinPlan(10, pro)).toBe(60)
     expect(monitorIntervalWithinPlan(60, pro)).toBe(60)
     expect(monitorIntervalWithinPlan(300, pro)).toBe(300)
-    expect(monitorIntervalWithinPlan(10, OSS_TIER_LIMITS)).toBe(30)
-    expect(monitorIntervalWithinPlan(45, OSS_TIER_LIMITS)).toBe(45)
+    expect(monitorIntervalWithinPlan(45, OSS_TIER_LIMITS)).toBe(60)
+    expect(monitorIntervalWithinPlan(90, OSS_TIER_LIMITS)).toBe(90)
   })
 })
 

@@ -2,7 +2,7 @@
 
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { useState } from 'react'
-import { CheckIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/solid'
+import { CheckIcon, ChevronUpDownIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/solid'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/shared/utils'
@@ -109,13 +109,21 @@ interface StatusSelectProps {
   options: readonly StatusOption[]
   onChange: (value: string) => void
   disabled?: boolean
+  /** Adds an up-down chevron after the label, for places where the picker must read as clickable. */
+  chevron?: boolean
 }
 
 /**
  * Generic status dropdown with colored dot + text pattern.
  * Matches the visual style of StatusDropdown/StatusBadge used in feedback posts.
  */
-export function StatusSelect({ value, options, onChange, disabled = false }: StatusSelectProps) {
+export function StatusSelect({
+  value,
+  options,
+  onChange,
+  disabled = false,
+  chevron = false,
+}: StatusSelectProps) {
   const [open, setOpen] = useState(false)
   const currentOption = options.find((o) => o.value === value)
 
@@ -132,6 +140,9 @@ export function StatusSelect({ value, options, onChange, disabled = false }: Sta
           className={cn(
             'inline-flex items-center gap-1.5 text-xs font-medium text-foreground',
             'cursor-pointer hover:opacity-80 transition-opacity',
+            // The hover fill reaches past the dot and chevron without widening the button.
+            chevron &&
+              'relative isolate h-7 max-w-full whitespace-nowrap before:absolute before:-inset-x-2 before:inset-y-0 before:-z-10 before:rounded-md hover:opacity-100 hover:before:bg-muted',
             disabled && 'opacity-50 cursor-not-allowed'
           )}
         >
@@ -139,7 +150,15 @@ export function StatusSelect({ value, options, onChange, disabled = false }: Sta
             className="size-1.5 shrink-0 rounded-full"
             style={{ backgroundColor: currentOption?.color }}
           />
-          <span dir="auto">{currentOption?.label}</span>
+          <span dir="auto" className={cn(chevron && 'min-w-0 truncate')}>
+            {currentOption?.label}
+          </span>
+          {chevron && (
+            <ChevronUpDownIcon
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-muted-foreground"
+            />
+          )}
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-44 p-1">

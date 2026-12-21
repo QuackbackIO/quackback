@@ -128,7 +128,7 @@ test.describe('emails in the reader language', () => {
       expect(mailText(mail)).toContain(
         `${ADMIN_NAME} a répondu à votre conversation avec ${WORKSPACE}.`
       )
-      expect(mail.From.Name).toBe(`${ADMIN_NAME} de ${WORKSPACE}`)
+      expect(mail.From.Name).toBe(`${ADMIN_NAME} chez ${WORKSPACE}`)
     }
   )
 

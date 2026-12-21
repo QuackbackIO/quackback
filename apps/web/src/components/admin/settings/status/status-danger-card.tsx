@@ -42,13 +42,7 @@ export function StatusDangerCard() {
   }
 
   return (
-    <SettingsCard
-      title={intl.formatMessage({
-        id: 'admin.settings.statusPage.danger.title',
-        defaultMessage: 'Danger zone',
-      })}
-      variant="danger"
-    >
+    <SettingsCard variant="danger">
       <SettingRows>
         <SettingRow
           label={intl.formatMessage({

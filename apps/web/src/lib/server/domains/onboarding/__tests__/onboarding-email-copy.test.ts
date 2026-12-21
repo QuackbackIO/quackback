@@ -181,7 +181,7 @@ describe('stalledEmailCopy', () => {
       'Your launch plan is waiting on one step: Put Messenger on your site.',
     ])
     expect(copy.cta).toEqual({ label: 'Put Messenger on your site', url: MESSENGER_STEP.url })
-    expect(copy.footer.reason).toBe('You are getting this because you set up Acme recently.')
+    expect(copy.footer.reason).toBe("You're receiving this because you set up Acme recently.")
   })
 
   it('offers the link to share for a goal that has one', async () => {

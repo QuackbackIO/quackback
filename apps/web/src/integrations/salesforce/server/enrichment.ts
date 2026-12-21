@@ -1,11 +1,7 @@
 import type { IntegrationDefinition } from '@/lib/server/integrations/types'
 import { integrationFetch } from '@/lib/server/integrations/sync/transport'
 
-export const salesforceContext: NonNullable<IntegrationDefinition['context']> = async ({
-  accessToken,
-  config,
-  email,
-}) => {
+export function salesforceOrigin(config: Record<string, unknown>) {
   const instance = new URL(String(config.instanceUrl))
   if (
     instance.protocol !== 'https:' ||
@@ -15,10 +11,19 @@ export const salesforceContext: NonNullable<IntegrationDefinition['context']> = 
     instance.port
   )
     throw new Error('Invalid Salesforce instance')
+  return instance.origin
+}
+
+export const salesforceContext: NonNullable<IntegrationDefinition['context']> = async ({
+  accessToken,
+  config,
+  email,
+}) => {
+  const origin = salesforceOrigin(config)
   const safeEmail = email.replace(/\\/g, '\\\\').replace(/'/g, "\\'")
   const query = `SELECT Id, Name, Account.Name FROM Contact WHERE Email = '${safeEmail}' LIMIT 1`
   const response = await integrationFetch(
-    `${instance.origin}/services/data/v62.0/query?${new URLSearchParams({ q: query })}`,
+    `${origin}/services/data/v62.0/query?${new URLSearchParams({ q: query })}`,
     {
       headers: { Authorization: `Bearer ${accessToken}` },
     }
@@ -34,7 +39,7 @@ export const salesforceContext: NonNullable<IntegrationDefinition['context']> = 
         provider: 'salesforce',
         name: contact.Name,
         company: contact.Account?.Name,
-        url: `${instance.origin}/lightning/r/Contact/${encodeURIComponent(contact.Id)}/view`,
+        url: `${origin}/lightning/r/Contact/${encodeURIComponent(contact.Id)}/view`,
         fields: [],
       }
     : null

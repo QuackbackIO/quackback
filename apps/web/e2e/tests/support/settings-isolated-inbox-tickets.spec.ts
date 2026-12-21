@@ -11,7 +11,12 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/inbox'
 import { pollFor, supportDb } from '../../support/db'
-import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
+import {
+  ISOLATED,
+  ISOLATED_SKIP,
+  openInboxThread,
+  widgetStartConversation,
+} from '../../support/automation'
 import { fakeAi } from '../../support/fake-ai-client'
 import {
   SUPPORT_FLAGS_ON,
@@ -251,6 +256,43 @@ test.describe('inbox translation', { tag: '@isolated' }, () => {
         expect(sent[0].content).toBe(reply)
         expect(sent[0].metadata?.translatedFrom ?? null).toBeNull()
         await expect(threadMessages(admin, `${marker} We will call you tomorrow`)).toBeVisible()
+      })
+    }
+  )
+
+  test(
+    "INB-38b a message written in the widget shows in the teammate's language by itself, in a conversation opened by its link before its language is known",
+    { tag: '@core' },
+    async ({ page, asPerson, marker }) => {
+      const automatic = {
+        ...TRANSLATION_BASELINE,
+        language_config: { mainLanguage: 'en', translateConversations: true },
+        help_center_config: { 'locales.default': 'en', 'locales.additional': ['fr'] },
+      }
+      await withSettings(automatic, async () => {
+        const incoming = `${marker} Ma facture est fausse`
+        const english = `${marker} My invoice is wrong`
+        // One answer for both calls: the detection reads `language`, the translation `content`.
+        await fakeAi.script({ marker: incoming, json: { language: 'fr', content: english } })
+        try {
+          const conversationId = await widgetStartConversation(page, incoming)
+          const uuid = toUuid(conversationId as `conversation_${string}`)
+          const [stored] = await supportDb()`SELECT m.content_json, c.detected_customer_language
+            FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id
+            WHERE c.id = ${uuid} AND m.sender_type = 'visitor'`
+          expect(stored.content_json).not.toBeNull()
+          expect(stored.detected_customer_language).toBeNull()
+
+          const admin = await asPerson('admin')
+          await openInboxThread(admin, conversationId)
+          await expect(threadMessages(admin, english)).toBeVisible({ timeout: 20_000 })
+          await admin
+            .getByRole('button', { name: 'Translated from French · Show original' })
+            .click()
+          await expect(threadMessages(admin, incoming)).toBeVisible()
+        } finally {
+          await fakeAi.clear(incoming)
+        }
       })
     }
   )

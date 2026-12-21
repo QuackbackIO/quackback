@@ -4,6 +4,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { ALL_PERMISSIONS, PERMISSIONS } from '@/lib/shared/permissions'
+
+let held = new Set(ALL_PERMISSIONS)
+let tier = 'admin'
+vi.mock('@/lib/client/hooks/use-root-context', () => ({
+  usePermissions: () => held,
+  useUserRole: () => tier,
+}))
+
 const addTeamMembersFn = vi.hoisted(() => vi.fn())
 const team = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/server/functions/team-people', () => ({ addTeamMembersFn }))
@@ -14,6 +23,10 @@ vi.mock('@/lib/client/queries/settings', () => ({
   settingsQueries: {
     teamMembersAndInvitations: () => ({ queryKey: ['settings', 'team'], queryFn: team }),
   },
+}))
+const billing = vi.hoisted(() => ({ canChangePlan: true }))
+vi.mock('@/lib/client/hooks/use-permission', () => ({
+  useCanChangePlan: () => billing.canChangePlan,
 }))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
@@ -29,6 +42,8 @@ import {
 } from '../invite-team-sheet'
 
 beforeEach(() => {
+  held = new Set(ALL_PERMISSIONS)
+  tier = 'admin'
   addTeamMembersFn.mockReset()
   team.mockReset()
   team.mockResolvedValue({ seatUsage: { used: 1, limit: null } })
@@ -53,6 +68,39 @@ function addChips(...values: string[]) {
   }
 }
 afterEach(cleanup)
+
+it('offers only the presets that the signed-in teammate may grant', () => {
+  tier = 'member'
+  renderSheet()
+  const [member, admin] = screen.getAllByRole('radio')
+  expect(member.getAttribute('aria-disabled')).not.toBe('true')
+  expect(admin.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(admin)
+  expect(member.getAttribute('aria-checked')).toBe('true')
+  cleanup()
+  tier = 'admin'
+  held.delete(PERMISSIONS.BILLING_MANAGE)
+  renderSheet()
+  expect(screen.getAllByRole('radio')[1].getAttribute('aria-disabled')).toBe('true')
+})
+
+it.each([PERMISSIONS.MEMBER_MANAGE, PERMISSIONS.POST_EDIT])(
+  'blocks invites without %s even through a setup link',
+  (key) => {
+    held.delete(key)
+    renderSheet()
+    addChips('maya@acme.example')
+    for (const item of screen.getAllByRole('radio')) {
+      expect(item.getAttribute('aria-disabled')).toBe('true')
+      fireEvent.click(item)
+      expect(item.getAttribute('aria-checked')).toBe('false')
+    }
+    const send = screen.getByRole('button', { name: /Send 1 invite/ })
+    expect(send.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(send)
+    expect(addTeamMembersFn).not.toHaveBeenCalled()
+  }
+)
 
 it('reads pasted lists of addresses', () => {
   expect(parseInviteEmails(' A@acme.example, b@acme.example;c@acme.example\nd ')).toEqual([
@@ -165,11 +213,13 @@ it('counts pending invites in the seat meter and stops before the limit', async 
   team.mockResolvedValue({ seatUsage: { used: 2, members: 1, pendingInvites: 1, limit: 3 } })
   renderSheet()
   expect(await screen.findByText('Seats: 2 of 3 used, counting pending invites')).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Manage seats' }).getAttribute('href')).toBe(
+  expect(screen.getByRole('link', { name: 'Compare plans' }).getAttribute('href')).toBe(
     '/admin/settings/billing'
   )
   addChips('a@acme.example', 'b@acme.example')
-  expect(await screen.findByText('1 seat left. Remove an address or add seats.')).toBeTruthy()
+  expect(
+    await screen.findByText('1 seat left. Remove an address or upgrade your plan.')
+  ).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Send 2 invites' }).hasAttribute('disabled')).toBe(true)
 })
 
@@ -191,11 +241,23 @@ it('turns a seat limit refusal into a clear message', async () => {
   addChips('a@acme.example')
   fireEvent.click(screen.getByRole('button', { name: 'Send 1 invite' }))
   expect(
-    await screen.findByText('No seat left for a@acme.example. Add seats to invite them.')
+    await screen.findByText('No seat left for a@acme.example. Upgrade your plan to invite them.')
   ).toBeTruthy()
 })
 
 it('opens the address field with an email keyboard on phones', () => {
   renderSheet()
   expect(screen.getByLabelText('Email addresses').getAttribute('inputmode')).toBe('email')
+})
+
+it('shows no Compare plans link to someone who cannot open Plan & billing', async () => {
+  billing.canChangePlan = false
+  try {
+    team.mockResolvedValue({ seatUsage: { used: 2, members: 1, pendingInvites: 1, limit: 3 } })
+    renderSheet()
+    expect(await screen.findByText('Seats: 2 of 3 used, counting pending invites')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Compare plans' })).toBeNull()
+  } finally {
+    billing.canChangePlan = true
+  }
 })

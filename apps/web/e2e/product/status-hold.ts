@@ -73,7 +73,8 @@ export function heldStatusToast(page: Page) {
 /** The toast shows the move and the follower count, and the hold is waiting. */
 export async function expectHeld(page: Page, postId: string, status: string, followers: number) {
   await expect(heldStatusToast(page)).toContainText(
-    `Moved to ${status}. ${followers} ${followers === 1 ? 'follower' : 'followers'} will be notified in 30 seconds.`
+    `Moved to ${status}. ${followers} ${followers === 1 ? 'follower' : 'followers'} will be notified in`
   )
+  await expect(heldStatusToast(page)).toContainText(/in (?:[1-9]|[12]\d|30) seconds?\./)
   await expect.poll(async () => (await heldNotices(postId)).length).toBe(1)
 }

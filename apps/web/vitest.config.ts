@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 import { serverWorkers } from './src/lib/build/server-workers'
+import { testDatabaseEnv, testRunEnvironment } from './src/lib/server/__tests__/test-database'
 
 export default defineConfig({
   plugins: [react(), serverWorkers()],
@@ -23,14 +24,11 @@ export default defineConfig({
     // DNS (cimd-transport.test.ts). Matches the root config.
     server: { deps: { inline: ['@better-auth/cimd'] } },
     setupFiles: [path.resolve(__dirname, '../../vitest.setup.ts')],
+    globalSetup: [path.resolve(__dirname, './src/lib/server/__tests__/test-database-preflight.ts')],
     exclude: ['**/node_modules/**', '**/.output/**', '**/e2e/**'],
-    env: {
-      // Overridable, because `quackback_test` is shared with every other
-      // checkout on the machine and a branch mid-rename needs a schema the
-      // others would fail against. Default unchanged.
-      DATABASE_URL:
-        process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test',
-    },
+    // Same rule as the root config: TEST_DATABASE_URL chooses the database,
+    // and DATABASE_URL from the shell never reaches a test.
+    env: testDatabaseEnv(testRunEnvironment(path.resolve(__dirname, '../..')).env),
   },
   resolve: {
     alias: {

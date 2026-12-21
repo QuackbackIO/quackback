@@ -38,11 +38,13 @@ export function Field({ label, children }: { label: string; children: React.Reac
 
 export function EntitySelect({
   value,
+  label,
   placeholder,
   items,
   onChange,
 }: {
   value: string
+  label?: string
   placeholder: string
   items: EntityOption[]
   onChange: (id: string) => void
@@ -52,7 +54,7 @@ export function EntitySelect({
   const selected = isNeedsSetupRef(value) ? '' : value
   return (
     <Select value={selected} onValueChange={onChange}>
-      <SelectTrigger size="sm" className="w-full">
+      <SelectTrigger size="sm" aria-label={label ?? placeholder} className="w-full">
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>

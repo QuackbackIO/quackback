@@ -490,3 +490,36 @@ export async function openWidgetAt(
   await page.goto(path)
   return page.frameLocator(WIDGET_FRAME)
 }
+
+export const LANGUAGES_PAGE = '/admin/settings/languages'
+
+/** A language's row on Settings > Languages, by its own name. */
+export function languageRow(admin: Page, own: string) {
+  return admin.locator('[data-slot="setting-row"]').filter({ hasText: own })
+}
+
+/** Open Settings > Languages and one of its pickers, and pick a language in it. */
+export async function pickLanguage(
+  admin: Page,
+  opener: 'Add language' | 'Change default',
+  option: RegExp
+) {
+  await admin.goto(LANGUAGES_PAGE)
+  // The page is server rendered: a click before hydration opens nothing.
+  const search = admin.getByPlaceholder('Search languages')
+  await expect(async () => {
+    if (!(await search.isVisible())) await admin.getByRole('button', { name: opener }).click()
+    await expect(search).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 20_000 })
+  await admin.getByRole('option', { name: option }).click({ timeout: 10_000 })
+}
+
+/** Pick another default language, up to the confirmation and its counts. */
+export async function chooseDefaultLanguage(admin: Page, option: RegExp) {
+  await pickLanguage(admin, 'Change default', option)
+  const dialog = admin.getByRole('alertdialog')
+  await expect(dialog.getByRole('button', { name: 'Change default' })).toBeEnabled({
+    timeout: 20_000,
+  })
+  return dialog
+}

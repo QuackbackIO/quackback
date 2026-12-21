@@ -18,6 +18,7 @@ import { toApiKeyRefusal } from '@/lib/server/domains/api-keys/api-key-refusal'
 import type { ApiKeyRefusal } from '@/lib/shared/api-key-refusal'
 import type { RoleId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
+import { apiKeyAuditView } from '@/lib/server/domains/api-keys/api-key-audit'
 
 const log = logger.child({ component: 'api-keys' })
 
@@ -28,7 +29,7 @@ const log = logger.child({ component: 'api-keys' })
 const createApiKeySchema = z.object({
   name: z.string().min(1, 'Name is required').max(255, 'Name must be 255 characters or less'),
   expiresAt: z.string().datetime().optional().nullable(),
-  scopes: z.array(z.enum(API_KEY_SCOPES)).min(1, EMPTY_SCOPES_MESSAGE).optional(),
+  scopes: z.array(z.enum(API_KEY_SCOPES)).min(1, EMPTY_SCOPES_MESSAGE),
   roleId: z.string().min(1),
 })
 
@@ -149,6 +150,13 @@ export const createApiKeyFn = createServerFn({ method: 'POST' })
         auth.principal.id,
         { permissions: auth.permissions, role: auth.principal.role }
       )
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'api_key.created',
+        target: { type: 'api_key', id: result.apiKey.id },
+        after: { ...apiKeyAuditView(result.apiKey), roleId: data.roleId },
+        metadata: { kind: 'workspace' },
+      })
       log.info({ api_key_id: result.apiKey.id }, 'workspace api key created')
       return { ok: true as const, ...result }
     } catch (error) {
@@ -168,6 +176,13 @@ export const updateApiKeyFn = createServerFn({ method: 'POST' })
     const { updateApiKeyName } = await import('@/lib/server/domains/api-keys/api-key.service')
     try {
       const apiKey = await updateApiKeyName(data.id as ApiKeyId, data.name, workspaceKeysOf(auth))
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'api_key.updated',
+        target: { type: 'api_key', id: apiKey.id },
+        after: apiKeyAuditView(apiKey),
+        metadata: { kind: 'workspace', changed: ['name'] },
+      })
       log.info({ api_key_id: apiKey.id }, 'api key updated')
       return { ok: true as const, apiKey }
     } catch (error) {
@@ -187,6 +202,13 @@ export const rotateApiKeyFn = createServerFn({ method: 'POST' })
     const { rotateApiKey } = await import('@/lib/server/domains/api-keys/api-key.service')
     try {
       const result = await rotateApiKey(data.id as ApiKeyId, workspaceKeysOf(auth))
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'api_key.rotated',
+        target: { type: 'api_key', id: data.id },
+        after: apiKeyAuditView(result.apiKey),
+        metadata: { kind: 'workspace' },
+      })
       log.info({ api_key_id: result.apiKey.id }, 'api key rotated')
       return { ok: true as const, ...result }
     } catch (error) {
@@ -201,11 +223,21 @@ export const revokeApiKeyFn = createServerFn({ method: 'POST' })
   .validator(revokeApiKeySchema)
   .handler(async ({ data }) => {
     log.debug({ api_key_id: data.id }, 'revoke api key')
-    await requireAuth({ permission: PERMISSIONS.API_KEY_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.API_KEY_MANAGE })
 
-    const { revokeApiKey } = await import('@/lib/server/domains/api-keys/api-key.service')
+    const { revokeApiKey, getApiKeyById } =
+      await import('@/lib/server/domains/api-keys/api-key.service')
     try {
+      // Read for the audit row only: a revoked key is hidden from every list.
+      const revoked = await getApiKeyById(data.id as ApiKeyId).catch(() => null)
       await revokeApiKey(data.id as ApiKeyId)
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'api_key.revoked',
+        target: { type: 'api_key', id: data.id },
+        ...(revoked ? { before: apiKeyAuditView(revoked) } : {}),
+        metadata: { kind: 'workspace' },
+      })
       log.info({ api_key_id: data.id }, 'api key revoked')
       return { ok: true as const, id: data.id as ApiKeyId }
     } catch (error) {
@@ -230,6 +262,13 @@ export const setWorkspaceKeyRoleFn = createServerFn({ method: 'POST' })
         { permissions: auth.permissions, role: auth.principal.role },
         auth.principal.id
       )
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'api_key.role_changed',
+        target: { type: 'api_key', id: apiKey.id },
+        after: { ...apiKeyAuditView(apiKey), roleId: data.roleId },
+        metadata: { kind: 'workspace' },
+      })
       log.info({ api_key_id: apiKey.id }, 'workspace key role changed')
       return { ok: true as const, apiKey }
     } catch (error) {

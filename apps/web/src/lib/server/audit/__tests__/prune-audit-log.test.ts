@@ -1,42 +1,67 @@
 /**
  * `pruneAuditLog` retention sweep.
  *
- * Called once a day from startup.ts (with a 30s post-boot delay) to drop
- * audit_log rows older than `auditLogRetentionDays`. Defaults to 365
- * days (SOC2's one-year minimum). `0` or any non-positive value
- * short-circuits to no-op so operators can keep history forever.
+ * Runs once a day to drop audit_log rows older than the workspace's
+ * `auditLogRetentionDays` window. `0` or any non-positive value is a no-op so
+ * operators can keep history forever, and a window that cannot be read
+ * deletes nothing.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const mockExecute = vi.fn()
+const mockRetentionDays = vi.fn()
 
 vi.mock('@/lib/server/db', () => ({
   db: { execute: (...a: unknown[]) => mockExecute(...a) },
 }))
 
-const { pruneAuditLog, DEFAULT_AUDIT_RETENTION_DAYS } = await import('../log')
+vi.mock('@/lib/server/domains/settings/settings.audit-retention', () => ({
+  getAuditLogRetentionDays: () => mockRetentionDays(),
+}))
+
+const { pruneAuditLog } = await import('../log')
+
+/** The interval the DELETE was sent with, e.g. `30 days`. */
+function deletedOlderThan(): string | undefined {
+  const query = mockExecute.mock.calls[0]?.[0] as { queryChunks: unknown[] }
+  return query.queryChunks.find((c): c is string => typeof c === 'string' && / days$/.test(c))
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
   mockExecute.mockResolvedValue({ count: 0 })
+  mockRetentionDays.mockResolvedValue(365)
 })
 
 describe('pruneAuditLog', () => {
-  it('exposes 365 as the default retention window', () => {
-    expect(DEFAULT_AUDIT_RETENTION_DAYS).toBe(365)
-  })
-
-  it('runs a DELETE against audit_log when called with no opts', async () => {
+  it('deletes rows older than the workspace window', async () => {
+    mockRetentionDays.mockResolvedValue(90)
     mockExecute.mockResolvedValue({ count: 7 })
     const deleted = await pruneAuditLog()
     expect(deleted).toBe(7)
     expect(mockExecute).toHaveBeenCalledTimes(1)
+    expect(deletedOlderThan()).toBe('90 days')
   })
 
-  it('honors a custom retentionDays override', async () => {
+  it('deletes nothing when the workspace window is 0', async () => {
+    mockRetentionDays.mockResolvedValue(0)
+    expect(await pruneAuditLog()).toBe(0)
+    expect(mockExecute).not.toHaveBeenCalled()
+  })
+
+  it('rejects without deleting when the window cannot be read', async () => {
+    mockRetentionDays.mockRejectedValue(new Error('settings read failed'))
+    await expect(pruneAuditLog()).rejects.toThrow('settings read failed')
+    expect(mockExecute).not.toHaveBeenCalled()
+  })
+
+  it('takes an explicit retentionDays over the workspace window', async () => {
+    mockRetentionDays.mockResolvedValue(0)
     mockExecute.mockResolvedValue({ count: 12 })
     const deleted = await pruneAuditLog({ retentionDays: 30 })
     expect(deleted).toBe(12)
+    expect(deletedOlderThan()).toBe('30 days')
+    expect(mockRetentionDays).not.toHaveBeenCalled()
   })
 
   it('short-circuits to 0 without hitting the DB when retentionDays=0', async () => {

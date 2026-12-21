@@ -1,10 +1,10 @@
 /**
- * The most posts one status change covers (the inbox bulk bar, the Change
- * status dialog's follower count, and the bulk fan-out all hold to it).
+ * The most posts one status change covers (the bulk change behind REST and
+ * MCP, and the follower count before a change, both hold to it).
  */
 export const STATUS_CHANGE_MAX_POSTS = 200
 
-/** What the bulk bar and the dialog say above the cap. */
+/** What a bulk change answers above the cap. */
 export const STATUS_CHANGE_TOO_MANY = `Select up to ${STATUS_CHANGE_MAX_POSTS} posts`
 
 /**
@@ -14,6 +14,3 @@ export const STATUS_CHANGE_TOO_MANY = `Select up to ${STATUS_CHANGE_MAX_POSTS} p
  */
 export const STATUS_NOTICE_HOLD_SECONDS = 30
 export const STATUS_NOTICE_HOLD_MS = STATUS_NOTICE_HOLD_SECONDS * 1000
-
-/** Key of the bulk status change, so the bulk bar can tell a batch is running. */
-export const BULK_POST_STATUS_MUTATION_KEY = ['posts', 'bulk-status'] as const

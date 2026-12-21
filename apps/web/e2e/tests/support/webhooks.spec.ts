@@ -819,32 +819,13 @@ test.describe('message events', () => {
       const hook = await subscribe(api, marker, ['message.updated'])
       try {
         const id = await emailConversation(request, customerEmail, marker)
-        // Edits are the author's: the admin writes both through the service.
-        const { messageId: replyId } = hookOp<{ messageId: string }>({
-          op: 'agent-reply',
+        // Run all four service calls in one process so cold starts don't consume
+        // the test timeout. Only the reply edit should emit message.updated.
+        const { replyId, noteId } = hookOp<{ replyId: string; noteId: string }>({
+          op: 'edit-reply-and-note',
           conversationId: id,
           authorEmail: people.people.admin.email,
-          text: `Before ${marker}`,
-        })
-        // A note by the same author, edited by them too: no message.updated.
-        const { messageId: noteId } = hookOp<{ messageId: string }>({
-          op: 'note-mention',
-          conversationId: id,
-          authorEmail: people.people.admin.email,
-          mentionEmail: people.people.admin.email,
-          text: `Note before ${marker}`,
-        })
-        hookOp({
-          op: 'edit',
-          messageId: noteId,
-          authorEmail: people.people.admin.email,
-          text: `Note after ${marker}`,
-        })
-        hookOp({
-          op: 'edit',
-          messageId: replyId,
-          authorEmail: people.people.admin.email,
-          text: `After ${marker}`,
+          marker,
         })
         const [d] = await deliveriesOf(marker, 'message.updated', replyId)
         const { data } = bodyOf<{ message: Json; conversation: Json; editedAt: string }>(d)

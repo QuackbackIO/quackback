@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   CalendarIcon,
+  ChevronDownIcon,
   DocumentTextIcon,
   EnvelopeIcon,
   ExclamationTriangleIcon,
@@ -11,6 +12,7 @@ import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
 import { useIntl } from 'react-intl'
 import { AdminFilterLayout } from '@/components/admin/admin-filter-layout'
 import { FilterSection } from '@/components/shared/filter-section'
+import { Button } from '@/components/ui/button'
 import { MENU_ICON, MENU_ROW } from '@/components/ui/menu'
 import { cn } from '@/lib/shared/utils'
 import { Route } from '@/routes/admin/status'
@@ -18,13 +20,12 @@ import { listStatusIncidentsAdminFn } from '@/lib/server/functions/status'
 import {
   statusComponentQueries,
   statusDowntimeQueries,
+  statusIncidentQueries,
   statusKeys,
   statusSubscriberQueries,
 } from '@/lib/client/queries/status'
 import { MaintenanceListView } from './maintenance/maintenance-list-view'
-import { IncidentsHistoryView } from './incidents/incidents-history-view'
-import { IncidentsOpenView } from './incidents/incidents-open-view'
-import { StatusIncidentModal } from './status-incident-editor'
+import { IncidentsView } from './incidents/incidents-view'
 import { StatusOverviewView } from './status-overview-view'
 import { StatusTemplatesView } from './status-templates-view'
 import { StatusSubscribersView } from './status-subscribers-view'
@@ -107,12 +108,21 @@ function SideItem({
   )
 }
 
-/** The view the menu marks: Monitors on its pages, else the `view` search param. */
-function useActiveView(fallback: StatusAdminView): StatusAdminView {
+/** The view the menu marks: Monitors on its pages, Maintenance on a window's
+ *  occurrence, else the `view` search param. */
+function useActiveView(fallback: StatusAdminView, access: StatusAccess): StatusAdminView {
   const search = Route.useSearch()
   const pathname = useLocation({ select: (l) => l.pathname })
+  // An incident page's kind is in its incident, which that page loads anyway.
+  const incidentId = pathname.match(/^\/admin\/status\/incidents\/(status_incident_[^/]+)/)?.[1]
+  const { data: incident } = useQuery({
+    ...statusIncidentQueries.detail(incidentId ?? ''),
+    enabled: !!incidentId && access.canPublish,
+  })
   if (pathname.startsWith('/admin/status/monitors')) return 'monitors'
-  if (pathname.startsWith('/admin/status/incidents')) return 'open'
+  if (pathname.startsWith('/admin/status/incidents')) {
+    return incident?.kind === 'maintenance' ? 'maintenance' : 'open'
+  }
   if (pathname.startsWith('/admin/status/maintenance')) return 'maintenance'
   const view = search.view ?? fallback
   return view === 'components' ? 'monitors' : view
@@ -123,8 +133,17 @@ function useActiveView(fallback: StatusAdminView): StatusAdminView {
  * Templates (the incident composer has no link to it). Only views this role
  * can open, and counts only where the role can read what they count.
  */
-function StatusFilterNav({ view, access }: { view: StatusAdminView; access: StatusAccess }) {
+function StatusFilterNav({
+  fallback,
+  access,
+  onSelect,
+}: {
+  fallback: StatusAdminView
+  access: StatusAccess
+  onSelect?: () => void
+}) {
   const intl = useIntl()
+  const view = useActiveView(fallback, access)
   const navigate = useNavigate({ from: Route.fullPath })
   const attention = useQuery({ ...statusDowntimeQueries.badge(), enabled: access.canPublish })
   const maintenanceCount = useIncidentCount('maintenance', 'active', access.canPublish)
@@ -140,6 +159,7 @@ function StatusFilterNav({ view, access }: { view: StatusAdminView; access: Stat
     : undefined
 
   function go(next: StatusAdminView) {
+    onSelect?.()
     if (next === 'monitors') void navigate({ to: '/admin/status/monitors' })
     else void navigate({ to: '/admin/status', search: { view: next } })
   }
@@ -226,46 +246,6 @@ function StatusFilterNav({ view, access }: { view: StatusAdminView; access: Stat
   )
 }
 
-/** Open and History over the incident list. */
-function IncidentTabs({ view }: { view: 'open' | 'all' }) {
-  const intl = useIntl()
-  const navigate = useNavigate({ from: Route.fullPath })
-  const tabs = [
-    {
-      view: 'open' as const,
-      label: intl.formatMessage({ id: 'admin.status.incidents.tabOpen', defaultMessage: 'Open' }),
-    },
-    {
-      view: 'all' as const,
-      label: intl.formatMessage({
-        id: 'admin.status.incidents.tabHistory',
-        defaultMessage: 'History',
-      }),
-    },
-  ]
-  return (
-    <div role="tablist" className="flex gap-4 px-6 pt-3 text-sm">
-      {tabs.map((tab) => (
-        <button
-          key={tab.view}
-          type="button"
-          role="tab"
-          aria-selected={view === tab.view}
-          onClick={() => void navigate({ to: '/admin/status', search: { view: tab.view } })}
-          className={cn(
-            'border-b-2 pb-1.5 transition-colors',
-            view === tab.view
-              ? 'border-foreground font-medium text-foreground'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          )}
-        >
-          {tab.label}
-        </button>
-      ))}
-    </div>
-  )
-}
-
 /** The views on `/admin/status` itself, picked by the `view` search param. */
 export function StatusAdminViews() {
   const search = Route.useSearch()
@@ -276,19 +256,9 @@ export function StatusAdminViews() {
   return (
     <>
       {view === 'overview' && <StatusOverviewView />}
-      {view === 'open' && (
-        <div className="flex flex-col flex-1 min-h-0">
-          <IncidentTabs view="open" />
-          <IncidentsOpenView />
-        </div>
-      )}
+      {/* One page for both: `all` scrolls it to Past incidents. */}
+      {(view === 'open' || view === 'all') && <IncidentsView view={view} />}
       {view === 'maintenance' && <MaintenanceListView />}
-      {view === 'all' && (
-        <div className="flex flex-col flex-1 min-h-0">
-          <IncidentTabs view="all" />
-          <IncidentsHistoryView />
-        </div>
-      )}
       {view === 'templates' && <StatusTemplatesView />}
       {view === 'subscribers' && <StatusSubscribersView />}
     </>
@@ -298,10 +268,8 @@ export function StatusAdminViews() {
 /** The Status admin shell: the menu beside the page the route opens. */
 export function StatusAdmin() {
   const intl = useIntl()
-  const search = Route.useSearch()
   const access = useStatusAccess()
   const fallback = defaultStatusView(access)
-  const view = useActiveView(fallback ?? 'overview')
 
   // A role with neither status permission can read none of this.
   if (!fallback) {
@@ -312,20 +280,27 @@ export function StatusAdmin() {
     )
   }
 
+  const title = intl.formatMessage({
+    id: 'admin.status.admin.headerTitle',
+    defaultMessage: 'Status',
+  })
   return (
-    <>
-      <AdminFilterLayout
-        headerTitle={intl.formatMessage({
-          id: 'admin.status.admin.headerTitle',
-          defaultMessage: 'Status',
-        })}
-        filters={<StatusFilterNav view={view} access={access} />}
-      >
-        <Outlet />
-      </AdminFilterLayout>
-
-      {/* The editor reads and writes incidents, which is publish's to do. */}
-      {access.canPublish && <StatusIncidentModal incidentId={search.incident} />}
-    </>
+    <AdminFilterLayout
+      headerTitle={title}
+      filters={<StatusFilterNav fallback={fallback} access={access} />}
+      mobileNavigation={{
+        trigger: (
+          <Button size="sm" variant="ghost" className="max-w-full gap-1.5">
+            {title}
+            <ChevronDownIcon aria-hidden="true" className="size-4" />
+          </Button>
+        ),
+        content: (close) => (
+          <StatusFilterNav fallback={fallback} access={access} onSelect={close} />
+        ),
+      }}
+    >
+      <Outlet />
+    </AdminFilterLayout>
   )
 }

@@ -64,11 +64,11 @@ export function SignupNotAllowedEmail({
   const workspace = workspaceName
   return (
     <EmailLayout preview={t(M.preview)} logoUrl={logoUrl} showPoweredBy={false} i18n={i18n}>
-      <Heading style={{ ...typography.h1, textAlign: 'center' }}>{t(M.heading)}</Heading>
-      <Text style={{ ...typography.text, textAlign: 'center' }}>
+      <Heading style={typography.h1}>{t(M.heading)}</Heading>
+      <Text style={typography.text}>
         {workspace ? t(M.asked, { workspace }) : t(M.askedUnnamed)}
       </Text>
-      <Text style={{ ...typography.text, textAlign: 'center' }}>
+      <Text style={typography.text}>
         {workspace ? t(M.noAccount, { workspace }) : t(M.noAccountUnnamed)}
       </Text>
 

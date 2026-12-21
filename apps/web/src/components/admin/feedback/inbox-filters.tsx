@@ -22,6 +22,7 @@ import type { InboxFilters } from '@/components/admin/feedback/use-inbox-filters
 import type { InboxFilterCounts } from '@/lib/shared/types'
 import type { Board, PostTag, PostStatusEntity } from '@/lib/shared/db-types'
 import type { SegmentListItem } from '@/lib/client/hooks/use-segments-queries'
+import { OwnDirection } from '@/components/ui/own-direction'
 
 interface InboxFiltersProps {
   filters: InboxFilters
@@ -182,8 +183,8 @@ export const InboxFiltersPanel = memo(function InboxFiltersPanel({
                     className="h-2.5 w-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: segment.color }}
                   />
-                  <span dir="auto" className="min-w-0 flex-1 truncate text-start">
-                    {segment.name}
+                  <span className="min-w-0 flex-1 truncate text-start">
+                    <OwnDirection>{segment.name}</OwnDirection>
                   </span>
                   {count != null && (
                     <span className="ms-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">

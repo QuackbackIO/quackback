@@ -12,6 +12,7 @@ import { useRecordArticleView } from '@/components/help-center/use-record-articl
 import { buildCategoryBreadcrumbs } from '@/components/help-center/help-center-utils'
 import {
   extractHeadings,
+  generateArticleHTML,
   computePrevNext,
 } from '@/components/help-center/help-center-article-utils'
 import { Avatar } from '@/components/ui/avatar'
@@ -20,7 +21,7 @@ import { JsonLd } from '@/components/json-ld'
 import { buildArticleJsonLd, buildBreadcrumbJsonLd } from '@/lib/shared/json-ld'
 import { cn, stripMarkdownPreview } from '@/lib/shared/utils'
 import { isPortalSupportSurfaceEnabled } from '@/lib/shared/support-surfaces'
-import { hcArticlePath, hcCollectionPath } from '@/lib/shared/help-center-url'
+import { hcArticlePath, hcCollectionPath, hcLocationHref } from '@/lib/shared/help-center-url'
 import { helpCenterHeadPortal } from '@/components/help-center/help-center-head'
 import { HelpCenterFallbackNotice } from '@/components/help-center/help-center-category-grid'
 import { contentLangProps } from '@/lib/shared/i18n'
@@ -45,11 +46,13 @@ export const Route = createFileRoute('/_portal/hc/$locale/articles/$idSlug/')({
     }
     if (data.canonicalIdSlug !== params.idSlug) {
       throw redirect({
-        href: hcArticlePath({
-          locale: params.locale,
-          urlId: data.article.urlId,
-          slug: data.article.slug,
-        }),
+        href: hcLocationHref(
+          hcArticlePath({
+            locale: params.locale,
+            urlId: data.article.urlId,
+            slug: data.article.slug,
+          })
+        ),
         statusCode: 301,
       })
     }
@@ -242,7 +245,10 @@ function ArticleDetailPage() {
             >
               {article.contentJson && isRichTextContent(article.contentJson) ? (
                 <EmbedHydration>
-                  <RichTextContent content={article.contentJson as JSONContent} />
+                  <RichTextContent
+                    content={article.contentJson as JSONContent}
+                    toHtml={generateArticleHTML}
+                  />
                 </EmbedHydration>
               ) : (
                 <p className="whitespace-pre-wrap">{article.content}</p>
@@ -250,6 +256,7 @@ function ArticleDetailPage() {
             </div>
 
             <HelpCenterArticleFeedback
+              key={article.id}
               articleId={article.id}
               supportHref={supportEnabled ? '/support/new' : null}
             />

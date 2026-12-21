@@ -58,8 +58,8 @@ describe('StatusTemplatesView access', () => {
 
     expect(screen.getByText('API outage')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /New template/ })).toBeNull()
-    // No row actions (edit, delete) at all.
-    expect(container.querySelectorAll('.group button')).toHaveLength(0)
+    // No name link and no row menu at all.
+    expect(container.querySelectorAll('[class~="group/row"] button')).toHaveLength(0)
     expect(queried).not.toContain('status/components')
   })
 
@@ -68,6 +68,6 @@ describe('StatusTemplatesView access', () => {
     const { container } = renderInEnglish(<StatusTemplatesView />)
 
     expect(screen.getByRole('button', { name: /New template/ })).toBeTruthy()
-    expect(container.querySelectorAll('.group button')).toHaveLength(2)
+    expect(container.querySelectorAll('[class~="group/row"] button')).toHaveLength(2)
   })
 })

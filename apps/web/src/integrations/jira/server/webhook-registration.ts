@@ -37,7 +37,8 @@ export async function registerJiraWebhook(
   accessToken: string,
   cloudId: string,
   callbackUrl: string,
-  projectRef: string
+  projectRef: string,
+  includeCreates = false
 ): Promise<JiraWebhookResult> {
   if (!PROJECT_REF.test(projectRef)) {
     throw new Error('Invalid Jira project reference')
@@ -57,7 +58,9 @@ export async function registerJiraWebhook(
         webhooks: [
           {
             jqlFilter: `project = ${projectRef}`,
-            events: ['jira:issue_updated'],
+            events: includeCreates
+              ? ['jira:issue_updated', 'jira:issue_created']
+              : ['jira:issue_updated'],
           },
         ],
       }),

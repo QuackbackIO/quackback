@@ -10,7 +10,7 @@ import { JsonLd } from '@/components/json-ld'
 import { buildCollectionPageJsonLd, buildBreadcrumbJsonLd } from '@/lib/shared/json-ld'
 import { CategoryIcon } from '@/components/help-center/category-icon'
 import { Avatar } from '@/components/ui/avatar'
-import { hcArticlePath, hcCollectionPath } from '@/lib/shared/help-center-url'
+import { hcArticlePath, hcCollectionPath, hcLocationHref } from '@/lib/shared/help-center-url'
 import { helpCenterHeadPortal } from '@/components/help-center/help-center-head'
 import {
   HelpCenterFallbackNotice,
@@ -48,11 +48,13 @@ export const Route = createFileRoute('/_portal/hc/$locale/collections/$idSlug')(
     }
     if (data.canonicalIdSlug !== params.idSlug) {
       throw redirect({
-        href: hcCollectionPath({
-          locale: params.locale,
-          urlId: data.category.urlId,
-          slug: data.category.slug,
-        }),
+        href: hcLocationHref(
+          hcCollectionPath({
+            locale: params.locale,
+            urlId: data.category.urlId,
+            slug: data.category.slug,
+          })
+        ),
         statusCode: 301,
       })
     }

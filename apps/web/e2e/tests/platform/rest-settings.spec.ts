@@ -23,13 +23,20 @@ import { adminApi, missingScope, roleKeyOf, uuid } from '../../product/api-rest-
 test.describe.configure({ timeout: 60_000 })
 
 const AREA_IDS = [
+  'auto_close',
   'branding',
   'changelog',
+  'close_spam',
+  'default_sla',
+  'email_ack',
+  'help_center',
   'languages',
   'messenger',
   'modules',
   'office_hours',
   'portal',
+  'routing',
+  'status',
 ]
 const SETTINGS = ['read:settings', 'write:settings']
 
@@ -397,7 +404,7 @@ test.describe('REST settings: workspace-wide areas', () => {
 
 test.describe('REST settings: languages', () => {
   test(
-    'API-R-180 the languages area keeps a glossary, and its main language never overrides a visitor browser',
+    'API-R-180 the languages area keeps a glossary, and its default language never overrides a visitor browser',
     { tag: ['@core', '@isolated'] },
     async ({ playwright, baseURL, people, browser }) => {
       test.skip(!ISOLATED, 'runs in product-isolated')
@@ -409,7 +416,7 @@ test.describe('REST settings: languages', () => {
         },
         async () => {
           const before = await readArea(api, 'languages')
-          expect(before.value).toMatchObject({ mainLanguage: 'de' })
+          expect(before.value).toMatchObject({ defaultLanguage: 'de' })
           expect(before.value).not.toHaveProperty('visitorLanguage')
           // There is no setting that shows the main language to every visitor.
           const refused = await expectJson(
@@ -418,12 +425,17 @@ test.describe('REST settings: languages', () => {
           )
           expect(refused.error.code).toBe('VALIDATION_ERROR')
           const applied = await expectJson(
-            await patchArea(api, 'languages', { glossary: ['Quackback'] }, before.revision),
+            await patchArea(
+              api,
+              'languages',
+              { glossary: [{ term: 'Quackback', translations: {} }] },
+              before.revision
+            ),
             200
           )
           expect(applied.data.status).toBe('applied')
           expect((await readArea(api, 'languages')).value).toMatchObject({
-            glossary: ['Quackback'],
+            glossary: [{ term: 'Quackback', translations: {} }],
           })
 
           // A visitor whose browser asks for English gets English, not the

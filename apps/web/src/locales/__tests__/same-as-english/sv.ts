@@ -2,6 +2,7 @@
 // interface uses, technical names, and examples.
 export const SV: readonly string[] = [
   'Feedback',
+  'Term',
   'Portal',
   'Team',
   'Support',
@@ -12,6 +13,7 @@ export const SV: readonly string[] = [
   'via MCP',
   'System',
   'Status',
+  'Integration',
   'Status:',
   'Segment',
   'Segment:',

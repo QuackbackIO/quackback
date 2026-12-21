@@ -24,6 +24,7 @@ const hoisted = vi.hoisted(() => ({
   mockRecordAuditEvent: vi.fn(),
   mockUpdateAuthConfig: vi.fn(),
   mockGetAuthConfig: vi.fn(),
+  mockSignInGuard: vi.fn(),
 }))
 
 vi.mock('@/lib/server/functions/auth-helpers', () => ({
@@ -96,6 +97,7 @@ vi.mock('@/lib/server/auth/sign-in-method-availability', () => ({
     leavesSsoOnly: false,
   })),
   assertBreakGlassAvailable: vi.fn(async () => {}),
+  signInMethodGuard: vi.fn(async () => hoisted.mockSignInGuard),
 }))
 
 beforeEach(() => {
@@ -232,5 +234,44 @@ describe('updateAuthConfigFn audit-log wiring', () => {
 
     const events = hoisted.mockRecordAuditEvent.mock.calls.map((c) => c[0].event)
     expect(events).not.toContain('sso.config.changed')
+  })
+})
+
+describe('updateAuthConfigFn sign-in method guard', () => {
+  it('hands the save the guard, judged on the oauth map of the config it merges', async () => {
+    await updateAuthConfig({ data: { oauth: { password: false } } })
+
+    const options = hoisted.mockUpdateAuthConfig.mock.calls[0]?.[1]
+    expect(options?.assertMerged).toBeTypeOf('function')
+    const lockedTx = {}
+    await options.assertMerged({ oauth: { password: false, magicLink: true } }, lockedTx)
+    expect(hoisted.mockSignInGuard).toHaveBeenCalledWith(
+      { password: false, magicLink: true },
+      lockedTx
+    )
+  })
+
+  it('records the failure and rethrows when the guard refuses the merged config', async () => {
+    hoisted.mockSignInGuard.mockImplementation(() => {
+      throw new Error('Cannot disable the last enabled sign-in method.')
+    })
+    hoisted.mockUpdateAuthConfig.mockImplementation(async (input, options) => {
+      options.assertMerged({ oauth: { password: true, magicLink: true, ...input.oauth } })
+      return input
+    })
+
+    await expect(updateAuthConfig({ data: { oauth: { magicLink: false } } })).rejects.toThrow(
+      /last enabled sign-in method/
+    )
+    const call = hoisted.mockRecordAuditEvent.mock.calls.find(
+      (c) => c[0].event === 'auth.magic_link.disabled'
+    )
+    expect(call?.[0].outcome).toBe('failure')
+  })
+
+  it('gives a save that leaves the sign-in methods alone no guard', async () => {
+    await updateAuthConfig({ data: { openSignup: true } })
+
+    expect(hoisted.mockUpdateAuthConfig.mock.calls[0]?.[1]?.assertMerged).toBeUndefined()
   })
 })

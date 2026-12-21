@@ -140,7 +140,8 @@ export async function loadMonitorAlert(event: {
     kind,
     componentId: monitor.id,
     downtimeId: downtime?.id ?? null,
-    name: incidentTitle ?? monitor.name,
+    // An Up names the monitor: the incident title describes the outage ("X is down").
+    name: kind === 'up' ? monitor.name : (incidentTitle ?? monitor.name),
     friendlyName: monitor.name,
     incidentTitle,
     posted,

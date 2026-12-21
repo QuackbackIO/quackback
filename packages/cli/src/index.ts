@@ -1,0 +1,181 @@
+import { Command, CommanderError, Help, type HelpConfiguration } from 'commander'
+import pkg from '../package.json'
+import { Problem, display, failure, type Result } from './result'
+import { install } from './registry'
+import { commands } from './commands'
+
+// Commander quotes user input in diagnostics. Only repeat a suggestion
+// when it matches a name or long flag found in our own registry.
+function correction(command: Command, error: CommanderError) {
+  if (!['commander.unknownCommand', 'commander.unknownOption'].includes(error.code)) return ''
+  const name = /\n\(Did you mean ([a-z-]+)\?\)$/.exec(error.message)?.[1]
+  if (!name) return ''
+  if (error.code === 'commander.unknownCommand')
+    return command.commands.some((child) => child.name() === name) ? name : ''
+  for (let cmd: Command | null = command; cmd; cmd = cmd.parent) {
+    if (
+      cmd
+        .createHelp()
+        .visibleOptions(cmd)
+        .some((option) => option.long === name)
+    )
+      return name
+  }
+  return ''
+}
+
+function installUsageErrors(command: Command, parent = '') {
+  const path = (parent + ' ' + command.name()).trim()
+  command.exitOverride((error) => {
+    if (error.exitCode === 0) throw error
+    let message = 'Invalid arguments for ' + path + '.'
+    if (error.code === 'commander.optionMissingArgument') {
+      const option = command.options.find((o) => error.message.includes("'" + o.flags + "'"))
+      if (option) message = 'Missing value for ' + option.flags + '. ' + option.description + '.'
+    } else if (error.code === 'commander.missingArgument') {
+      const arg = command.registeredArguments.find((a) =>
+        error.message.includes("'" + a.name() + "'")
+      )
+      if (arg) message = 'Missing <' + arg.name() + '> for ' + path + '.'
+    } else if (error.code === 'commander.unknownOption') {
+      message = 'Unknown option for ' + path + '.'
+    } else if (error.code === 'commander.unknownCommand' || error.code === 'commander.help') {
+      message = 'Choose a subcommand of ' + path + '.'
+    }
+    const children = command.commands.map((c) => c.name())
+    const choices =
+      children.length && children.length <= 8 ? ' Choose from ' + children.join(', ') + '.' : ''
+    const match = correction(command, error)
+    const hint = match ? 'Did you mean ' + match + '? ' : ''
+    throw new Problem('invalid_usage', message, 2, {
+      hint: hint + 'Run ' + path + ' --help.' + (match ? '' : choices),
+    })
+  })
+  for (const child of command.commands) installUsageErrors(child, path)
+}
+
+// Keep JSON help independent of the caller's terminal. In narrow terminals
+// Commander normally stops wrapping when the second column would be too small.
+// Stack descriptions instead and let the terminal soft-wrap copyable examples.
+function helpLayout(json: boolean): HelpConfiguration {
+  if (json) return { helpWidth: 80 }
+  const columns = process.stdout.columns
+  if (!process.stdout.isTTY || !columns) return {}
+  return {
+    minWidthToWrap: 12,
+    formatItem(term, termWidth, description, helper) {
+      if (!description || columns - termWidth - 4 >= 40)
+        return Help.prototype.formatItem.call(helper, term, termWidth, description, helper)
+      const text = helper.boxWrap(description, Math.max(12, columns - 4))
+      return '  ' + term + '\n    ' + text.replaceAll('\n', '\n    ')
+    },
+  }
+}
+
+// Usage and effect metadata sit outside Commander's option columns. Never
+// insert hard line breaks in an example someone may paste into a shell.
+function wrapHelpHeadings(text: string) {
+  const width = process.stdout.columns
+  if (!process.stdout.isTTY || !width) return text
+  const helper = new Help()
+  helper.minWidthToWrap = 12
+  return text.replace(/^(Usage: |Effect: )(.+)$/gm, (_, heading: string, body: string) => {
+    const wrapped = helper.boxWrap(body, width - heading.length)
+    return heading + wrapped.replaceAll('\n', '\n' + ' '.repeat(heading.length))
+  })
+}
+
+async function main(argv: string[]): Promise<number> {
+  const json = argv.includes('--json') || (!process.stdout.isTTY && !argv.includes('--human'))
+  let result: Result | undefined
+  let help = ''
+  const root = new Command('quackback')
+    .description(
+      'Manage feedback, support, docs, settings, billing and migrations in a Quackback workspace.'
+    )
+    .version(pkg.version, '-V, --version')
+    .option('--json', 'Write one JSON result, including failures (default when piped)')
+    .option('--human', 'Write readable text even when piped')
+    .option('--no-input', 'Do not prompt for input')
+    .option('--profile <name>', 'Choose a named workspace profile')
+    .configureHelp({ showGlobalOptions: true, ...helpLayout(argv.includes('--json')) })
+    .exitOverride()
+    .configureOutput({
+      writeOut: (s) => {
+        help += s
+      },
+      writeErr: () => {},
+    })
+    .addHelpText(
+      'after',
+      '\nStart offline:\n  quackback commands --search "move my docs"\n  quackback guide import\n  quackback import inspect ./export --human\n'
+    )
+  // Avoid creating hundreds of unused parsers on every invocation. Keep all
+  // group names for help and suggestions. Fall back to the full tree whenever
+  // the position of the subcommand is ambiguous.
+  const group = argv.find((arg) => !['--json', '--human', '--no-input'].includes(arg))
+  install(
+    root,
+    commands(root),
+    (value) => {
+      result = value
+    },
+    group && !group.startsWith('-') && group !== 'help' ? group : undefined
+  )
+  // Commander's built-in help stops at the first path component.
+  root
+    .command('help [path...]')
+    .description('Show help for a group or command')
+    .action((parts: string[]) => {
+      let command = root
+      for (const name of parts) {
+        const next = command.commands.find((child) => child.name() === name)
+        if (!next)
+          throw new Problem('invalid_usage', 'Unknown command path.', 2, {
+            hint: 'Run quackback commands to list available commands.',
+          })
+        command = next
+      }
+      command.help()
+    })
+  installUsageErrors(root)
+  try {
+    await root.parseAsync(argv.length ? argv : ['--help'], { from: 'user' })
+    if (!result) throw new Problem('invalid_usage', 'Choose a subcommand. Use quackback --help.', 2)
+    return display(result, json)
+  } catch (e) {
+    if (e instanceof CommanderError && e.exitCode === 0) {
+      if (argv.includes('--json'))
+        return display(
+          {
+            data:
+              e.code === 'commander.version' ? { version: pkg.version } : { help: help.trimEnd() },
+          },
+          true
+        )
+      process.stdout.write(wrapHelpHeadings(help))
+      return 0
+    }
+    // The parser can quote argv, including a token accidentally supplied as an option.
+    const error =
+      e instanceof CommanderError
+        ? new Problem(
+            'invalid_usage',
+            'Invalid command, argument or option. Use quackback --help or <command> --help.',
+            2
+          )
+        : failure(e)
+    return display(
+      { data: null, exit: error.exit, error: error.toJSON(), meta: { complete: false } },
+      json
+    )
+  }
+}
+
+process.stdout.on('error', (err) => {
+  // A reader such as head can close before the final write. Let main set
+  // the status even if the consumer never reads the error or partial result.
+  if ((err as NodeJS.ErrnoException).code === 'EPIPE') return
+  throw err
+})
+process.exitCode = await main(process.argv.slice(2))

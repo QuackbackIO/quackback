@@ -8,7 +8,8 @@ const mockPrincipalFindFirst = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: vi.fn(() => (opts: unknown) => ({ options: opts })),
 }))
-vi.mock('@/lib/server/domains/api/auth', () => ({
+vi.mock('@/lib/server/domains/api/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/api/auth')>()),
   withApiKeyAuth: (...args: unknown[]) => mockWithApiKeyAuth(...args),
 }))
 vi.mock('@/lib/server/domains/posts/post.service', () => ({
@@ -38,16 +39,15 @@ const OVERRIDE_PRINCIPAL = 'principal_01kqhxq697fvgat0fvps13rmy2' as unknown as 
 const SERVICE_PRINCIPAL = 'principal_01kqhxq697fvgat0g3rfzp3971' as unknown as PrincipalId
 const BOARD_ID = 'board_01kqhxq697fvgat0geegv834v0' as unknown as BoardId
 
-const adminAuth = { principalId: ADMIN_KEY_PRINCIPAL, role: 'admin', importMode: false }
+const adminAuth = {
+  principalId: ADMIN_KEY_PRINCIPAL,
+  role: 'admin',
+  importMode: false,
+  permissions: new Set(['post.set_author']),
+  apiKey: { scopes: ['write:feedback'] },
+}
 const memberAuth = { principalId: ADMIN_KEY_PRINCIPAL, role: 'member', importMode: false }
 
-const apiKeyHolderRecord = {
-  id: ADMIN_KEY_PRINCIPAL,
-  displayName: 'API Key',
-  role: 'admin',
-  type: 'service',
-  user: { id: null, name: 'API Key', email: null },
-}
 const userPrincipalRecord = {
   id: OVERRIDE_PRINCIPAL,
   displayName: null,
@@ -88,6 +88,20 @@ describe('POST /api/v1/posts authorPrincipalId override', () => {
     })
   })
 
+  it('refuses an author override without the live grant even on the admin preset', async () => {
+    mockWithApiKeyAuth.mockResolvedValue({ ...adminAuth, permissions: new Set() })
+    const res = await POST({
+      request: makeRequest({
+        boardId: BOARD_ID,
+        title: 'T',
+        content: 'Hello',
+        authorPrincipalId: OVERRIDE_PRINCIPAL,
+      }),
+    })
+    expect(res.status).toBe(403)
+    expect(mockCreatePost).not.toHaveBeenCalled()
+  })
+
   it('attributes to the override principal for an admin caller', async () => {
     mockWithApiKeyAuth.mockResolvedValue(adminAuth)
     mockPrincipalFindFirst.mockResolvedValue(userPrincipalRecord)
@@ -105,20 +119,17 @@ describe('POST /api/v1/posts authorPrincipalId override', () => {
     expect(author.email).toBe('uv@example.com')
   })
 
-  it('ignores authorPrincipalId for non-admin callers', async () => {
-    mockWithApiKeyAuth.mockResolvedValue(memberAuth)
-    mockPrincipalFindFirst.mockResolvedValue(apiKeyHolderRecord)
-    await POST({
-      request: makeRequest({
-        boardId: BOARD_ID,
-        title: 'T',
-        content: 'C',
-        authorPrincipalId: OVERRIDE_PRINCIPAL,
-      }),
-    })
-    const author = mockCreatePost.mock.calls[0][1]
-    expect(author.principalId).toBe(ADMIN_KEY_PRINCIPAL)
-  })
+  it.each([{ authorPrincipalId: OVERRIDE_PRINCIPAL }, { createdAt: '2024-02-01T12:00:00Z' }])(
+    'rejects unauthorized import metadata %o instead of silently replacing it',
+    async (metadata) => {
+      mockWithApiKeyAuth.mockResolvedValue(memberAuth)
+      const response = await POST({
+        request: makeRequest({ boardId: BOARD_ID, title: 'Test', content: 'Example', ...metadata }),
+      })
+      expect(response.status).toBe(403)
+      expect(mockCreatePost).not.toHaveBeenCalled()
+    }
+  )
 
   it('returns 404 when authorPrincipalId does not exist', async () => {
     mockWithApiKeyAuth.mockResolvedValue(adminAuth)

@@ -1,4 +1,3 @@
-import { isProduction } from '@/lib/server/config'
 import { createWidgetIdentityToken } from '@/lib/server/widget/identity-token'
 import { ensureWidgetSecret } from '@/lib/server/domains/settings/settings.widget'
 import { isE2eHarnessEnabled } from '@/lib/server/e2e-harness/gate'
@@ -14,12 +13,11 @@ export const E2E_WIDGET_CSAT_SUBJECT = 'E2E CSAT thread'
 export type E2eWidgetPersona = 'anon' | 'customer' | 'teammate'
 
 /**
- * Open in development (the dev-server e2e jobs rely on it). In a production
- * build only behind the shared harness gate: `E2E_HARNESS=1` on a loopback
- * `BASE_URL`, so the flag alone never opens it on a real deployment.
+ * Open only behind the shared harness gate: `E2E_HARNESS=1` on a loopback
+ * `BASE_URL`, in development as much as in a production build. The page mints
+ * identity tokens, so it is never on just because `NODE_ENV` is not production.
  */
 export function isE2eWidgetHarnessEnabled(): boolean {
-  if (!isProduction()) return true
   return isE2eHarnessEnabled()
 }
 

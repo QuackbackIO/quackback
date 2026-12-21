@@ -5,8 +5,9 @@
  *
  * Usage: bun create-support-api-key.ts <creator-email> [personal|workspace]
  */
-import { db, eq, principal, roles, user } from '@/lib/server/db'
+import { apiKeys, db, eq, principal, roles, user } from '@/lib/server/db'
 import { createApiKey } from '@/lib/server/domains/api-keys/api-key.service'
+import { API_KEY_SCOPES } from '@/lib/shared/api-key-scopes'
 import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
 import type { RoleId } from '@quackback/ids'
 
@@ -36,11 +37,21 @@ try {
       .limit(1)
     roleId = adminRole?.id as RoleId | undefined
   }
-  const { plainTextKey } = await createApiKey(
-    { name: `support e2e ${kind} key ${Date.now()}`, kind, roleId },
+  // The service refuses a workspace key without scopes, so a full-access one is
+  // created with every scope and then stored the way a pre-scopes key is.
+  const { apiKey, plainTextKey } = await createApiKey(
+    {
+      name: `support e2e ${kind} key ${Date.now()}`,
+      kind,
+      roleId,
+      ...(kind === 'workspace' ? { scopes: API_KEY_SCOPES } : {}),
+    },
     creator.id,
     kind === 'workspace' ? { permissions: ALL_PERMISSIONS, role: 'admin' } : undefined
   )
+  if (kind === 'workspace') {
+    await db.update(apiKeys).set({ scopes: null }).where(eq(apiKeys.id, apiKey.id))
+  }
   process.stdout.write(plainTextKey)
   process.exit(0)
 } catch (err) {

@@ -1,5 +1,5 @@
 /**
- * Query-options factory for a live Quinn pending-action row. Both
+ * Query-options factory for a live Quackback AI pending-action row. Both
  * proposed-action cards (the inbox approval card, PendingActionCard, and the
  * Copilot answer card — see `usePendingActionDecision`) fetch this ONCE for
  * the current status instead of trusting the stale note snapshot

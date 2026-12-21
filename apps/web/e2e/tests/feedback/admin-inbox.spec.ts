@@ -7,6 +7,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
+import { waitForHydration } from '../../utils/helpers'
 import { callServerFn, personApi, serverFnId } from '../../support/server-fns'
 import { pollFor, supportDb } from '../../support/db'
 import { createRole } from '../../support/access'
@@ -40,10 +41,14 @@ import {
 
 /**
  * A row of the inbox list (the badge sits beside the card): the element that
- * holds the row's own select box, found by its label rather than a styling class.
+ * holds the card with this exact title, found by the card's post id marker
+ * rather than a styling class.
  */
 function rowOf(page: Page, title: string) {
-  return page.getByRole('checkbox', { name: `Select ${title}`, exact: true }).locator('..')
+  return page
+    .locator('[data-post-id]')
+    .filter({ has: page.getByText(title, { exact: true }) })
+    .locator('..')
 }
 
 test(
@@ -849,12 +854,15 @@ test(
     await admin.route(listUrl, (route) =>
       route.fulfill({ status: 500, contentType: 'text/plain', body: 'Inbox is down' })
     )
-    // The nav link's name grows "N waiting for review" while any post is held.
-    await admin
+    // Clicking a server-rendered link before hydration loads a new document.
+    // Its server-side list read bypasses the browser's simulated outage.
+    const feedback = admin
       .getByRole('navigation')
       .getByRole('link', { name: /^Feedback(\s|$)/ })
       .first()
-      .click()
+    await waitForHydration(feedback)
+    const [outage] = await Promise.all([admin.waitForResponse(listUrl), feedback.click()])
+    expect(outage.status()).toBe(500)
     await expect(admin.getByText('Failed to load feedback')).toBeVisible({ timeout: 15_000 })
     await admin.unroute(listUrl)
     await admin.getByRole('button', { name: 'Try again' }).click()

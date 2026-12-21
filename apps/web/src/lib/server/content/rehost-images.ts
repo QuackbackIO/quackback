@@ -16,7 +16,7 @@
  */
 
 import type { TiptapContent } from '@/lib/server/db'
-import { isS3Usable, uploadImageBuffer } from '@/lib/server/storage/s3'
+import { deleteObject, isS3Usable, uploadImageBuffer } from '@/lib/server/storage/s3'
 import { safeFetch, SsrfError, ResponseTooLargeError, TimeoutError } from './ssrf-guard'
 import { sniffImageMime, ALLOWED_REHOST_MIMES } from './magic-bytes'
 import { logger } from '@/lib/server/logger'
@@ -31,7 +31,8 @@ const IMAGE_NODE_TYPES = new Set(['image', 'resizableImage'])
 
 export type RehostContentType = 'post' | 'changelog' | 'help-center' | 'comment'
 
-const PREFIX_BY_CONTENT_TYPE: Record<RehostContentType, string> = {
+/** The public prefix each kind of content keeps its inline images under. */
+export const PREFIX_BY_CONTENT_TYPE: Record<RehostContentType, string> = {
   post: 'post-images',
   changelog: 'changelog-images',
   'help-center': 'help-center',
@@ -41,6 +42,15 @@ const PREFIX_BY_CONTENT_TYPE: Record<RehostContentType, string> = {
 export interface RehostOptions {
   contentType: RehostContentType
   principalId?: string
+  /** Fresh, non-shared uploads the caller may discard if its write aborts. */
+  uploadedKeys?: string[]
+}
+
+/** Only pass the fresh keys from a write that failed before COMMIT. */
+export async function discardRehostedImages(keys: readonly string[]): Promise<void> {
+  const removed = await Promise.allSettled(keys.map((key) => deleteObject(key)))
+  const failed = removed.filter((result) => result.status === 'rejected').length
+  if (failed) log.warn({ failed }, 'new images left behind after a failed write')
 }
 
 interface ImageNode {
@@ -203,7 +213,7 @@ async function fetchWithLimits(
 async function rehostOne(
   src: string,
   opts: RehostOptions
-): Promise<{ url: string } | { rejected: RejectReason }> {
+): Promise<{ url: string; key: string } | { rejected: RejectReason }> {
   // Data URI path
   if (src.startsWith('data:')) {
     let mime: string
@@ -219,12 +229,7 @@ async function rehostOne(
     // Skip magic-byte sniff for data URIs — the declared mime is authoritative
     // and we already validated it against the allow-list.
     try {
-      const { url } = await uploadImageBuffer(
-        buffer,
-        mime,
-        PREFIX_BY_CONTENT_TYPE[opts.contentType]
-      )
-      return { url }
+      return await uploadImageBuffer(buffer, mime, PREFIX_BY_CONTENT_TYPE[opts.contentType])
     } catch {
       return { rejected: 'upload-error' }
     }
@@ -243,12 +248,11 @@ async function rehostOne(
   }
 
   try {
-    const { url } = await uploadImageBuffer(
+    return await uploadImageBuffer(
       fetched.buffer,
       sniffedMime,
       PREFIX_BY_CONTENT_TYPE[opts.contentType]
     )
-    return { url }
   } catch {
     return { rejected: 'upload-error' }
   }
@@ -299,6 +303,7 @@ export async function rehostExternalImages(
     for (const [src, entry] of unique) {
       const result = await rehostOne(src, opts)
       if ('url' in result) {
+        opts.uploadedKeys?.push(result.key)
         entry.rewrite = result.url
       } else {
         logRejection(src, result.rejected, opts)

@@ -22,6 +22,7 @@ import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import type { CommentTreeNode } from '@/lib/shared/comment-tree'
 import type {
   PostId,
+  PostCommentId,
   BoardId,
   PostTagId,
   ChangelogId,
@@ -47,6 +48,7 @@ import {
   parseFlexibleDate,
   categoryResult,
   withAuthorFacts,
+  readableFiles,
   READ_ONLY,
   type AuthorAt,
 } from './helpers'
@@ -280,7 +282,7 @@ Examples:
           // team — portal users should hit the public portal API.
           const roleDenied = requireTeamRole(auth)
           if (roleDenied) return roleDenied
-          return getPostDetails(args.id as PostId)
+          return getPostDetails(args.id as PostId, auth)
         }
         case 'changelog': {
           const denied = requireScope(auth, 'read:feedback')
@@ -537,6 +539,7 @@ function serializeMcpComment(c: CommentTreeNode): Record<string, unknown> {
     isPrivate: c.isPrivate,
     createdAt: c.createdAt,
     deletedAt: c.deletedAt,
+    attachments: readableFiles({ commentId: c.id as PostCommentId }, c.attachments),
     replies: c.replies.map(serializeMcpComment),
   }
 }
@@ -549,10 +552,10 @@ function commentAuthors(comments: CommentTreeNode[], prefix: string): AuthorAt[]
   ])
 }
 
-async function getPostDetails(postId: PostId): Promise<CallToolResult> {
+async function getPostDetails(postId: PostId, auth: McpAuthContext): Promise<CallToolResult> {
   const [post, comments, mergedPosts] = await Promise.all([
     getPostWithDetails(postId),
-    getCommentsWithReplies(postId),
+    getCommentsWithReplies(postId, auth.principalId, auth.permissions),
     getMergedPosts(postId),
   ])
 
@@ -597,6 +600,7 @@ async function getPostDetails(postId: PostId): Promise<CallToolResult> {
     createdAt: post.createdAt,
     updatedAt: post.updatedAt,
     deletedAt: post.deletedAt ?? null,
+    attachments: readableFiles({ postId: post.id }, post.attachments),
     comments: comments.map(serializeMcpComment),
   })
   return withAuthorFacts(result, authors)

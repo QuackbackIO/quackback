@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { render, cleanup, screen, fireEvent, within } from '@testing-library/react'
+import { act, render, cleanup, screen, fireEvent, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import userEvent from '@testing-library/user-event'
 
@@ -100,6 +100,7 @@ vi.mock('@/lib/server/functions/owner-workspaces', () => ({
 }))
 
 import { AdminSidebar, buildRailItems } from '../admin-sidebar'
+import { CloudQuackbackWidget } from '@/components/shared/cloud-quackback-widget'
 import { DEFAULT_FEATURE_FLAGS } from '@/lib/shared/types/settings'
 import { ALL_PERMISSIONS, PERMISSIONS, SYSTEM_ROLE_PERMISSIONS } from '@/lib/shared/permissions'
 
@@ -529,6 +530,32 @@ describe('AdminSidebar: help and the phone menu', () => {
     delete window.Quackback
   })
 
+  it('marks Help while our support has replied and the reply is unread', () => {
+    renderSidebar('admin', { cloudEnabled: true })
+    // A portal-scoped session: the launcher loads without identifying anyone.
+    const ctx = mockGetRouteContext() as { session: object }
+    mockGetRouteContext.mockReturnValue({
+      ...ctx,
+      session: { ...ctx.session, session: { scope: 'portal' } },
+    })
+    render(
+      <IntlProvider locale="en" messages={{}}>
+        <CloudQuackbackWidget launcherHidden />
+      </IntlProvider>
+    )
+    const queue = (window.Quackback as unknown as { q: unknown[][] }).q
+    const on = queue.find((args) => args[0] === 'on' && args[1] === 'unread')
+    const handler = on![2] as (e: Record<string, number>) => void
+    expect(screen.getByRole('button', { name: 'Help' })).toBeTruthy()
+
+    act(() => handler({ count: 1, messages: 1, changelog: 0, tickets: 0 }))
+    expect(screen.getByRole('button', { name: 'Help New reply from support' })).toBeTruthy()
+
+    act(() => handler({ count: 0, messages: 0, changelog: 0, tickets: 0 }))
+    expect(screen.getByRole('button', { name: 'Help' })).toBeTruthy()
+    delete window.Quackback
+  })
+
   it('has no Contact us where there is no help launcher', async () => {
     renderSidebar('admin', { cloudEnabled: false })
     await userEvent.setup().click(screen.getByRole('button', { name: 'Help' }))
@@ -590,8 +617,8 @@ describe('AdminSidebar: help and the phone menu', () => {
 
   it('carries the launch plan and the trial in the phone menu, and names Changelog once', () => {
     localStorage.setItem(
-      'quackback:launch-plan-dock:user_1',
-      JSON.stringify({ step: 2, total: 3, resolved: false })
+      'quackback:launch-plan-dock:v2:user_1',
+      JSON.stringify({ done: 2, total: 3, shown: true })
     )
     renderSidebar('admin', {
       flags: { feedback: true, changelog: true },
@@ -603,7 +630,7 @@ describe('AdminSidebar: help and the phone menu', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
     const menu = screen.getByRole('dialog')
-    expect(within(menu).getByRole('link', { name: /Step 2 of 3/ })).toHaveAttribute(
+    expect(within(menu).getByRole('link', { name: /2 of 3/ })).toHaveAttribute(
       'href',
       '/admin/getting-started'
     )

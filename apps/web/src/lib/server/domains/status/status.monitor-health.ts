@@ -43,6 +43,7 @@ import { componentReadFilter } from '@/lib/server/policy/status'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
 import { decisionColumns, withGroupDraft } from './status.monitor-group'
 import { heartbeatPingUrl } from './status.heartbeat'
+import { draftsWaitingMonitors, shownHold, type MonitorFacts } from './status.monitor-held'
 import { maskedInboundWebhookUrl } from './status.inbound-alert'
 import { PUSH_SOURCE_IDS, isPushType, monitorSourceRegistry } from './status.monitor-sources'
 import { locationOptions, monitorLocationRows } from './status.monitor-locations'
@@ -65,6 +66,7 @@ type HealthComponent = {
   checkType: string
   pausedAt: Date | null
   firstUpAt: Date | null
+  visibility: string
 }
 
 function displayState(component: HealthComponent, stored: string | null): MonitorDisplayState {
@@ -141,10 +143,12 @@ async function readDowntimes(componentIds: StatusComponentId[], since: Date) {
       state: statusMonitorDowntimes.state,
       rootCause: statusMonitorDowntimes.rootCause,
       postAt: decision.postAt,
+      postBlockedReason: decision.postBlockedReason,
       snoozedUntil: decision.snoozedUntil,
       snoozedBy: decision.snoozedBy,
       dismissedBy: statusMonitorDowntimes.dismissedBy,
       incidentId: statusMonitorDowntimes.incidentId,
+      groupDraftId: statusMonitorDowntimes.groupDraftId,
     })
     .from(statusMonitorDowntimes)
     .leftJoin(statusGroupDrafts, withGroupDraft())
@@ -202,6 +206,8 @@ interface HealthInputs {
   lastChecks: Awaited<ReturnType<typeof readLastChecks>>
   states: Awaited<ReturnType<typeof readStates>>
   firstUpAt: Map<StatusComponentId, Date | null>
+  /** The monitors still waiting in each group draft an open downtime is in. */
+  draftWaiting: Map<string, MonitorFacts[]>
 }
 
 /** Uptime over the window starting at `windowStart`, by the monitor's type. */
@@ -230,6 +236,7 @@ function healthOf(component: HealthComponent, inputs: HealthInputs, now: number)
   const last = inputs.lastChecks.get(component.id)
   const spans = inputs.downtimes.filter((d) => d.componentId === component.id)
   const open = spans.find((d) => d.endedAt === null) ?? null
+  const hidden = component.visibility === 'hidden'
   const shown = displayState(component, state?.state ?? null)
   const hours = inputs.rollups.get(component.id)
   const firstHour = hourOf(now) - 23 * HOUR_MS
@@ -245,8 +252,14 @@ function healthOf(component: HealthComponent, inputs: HealthInputs, now: number)
   return {
     componentId: component.id,
     state: shown,
+    // A Down counts from the downtime's start, the clock the decision card and
+    // the incident use, not from when the monitor confirmed it.
     since: toIsoStringOrNull(
-      shown === 'paused' ? component.pausedAt : (state?.stateChangedAt ?? null)
+      shown === 'paused'
+        ? component.pausedAt
+        : shown === 'down' && open
+          ? open.startedAt
+          : (state?.stateChangedAt ?? null)
     ),
     lastCheckedAt: toIsoStringOrNull(last?.lastCheckedAt ?? null),
     lastLatencyMs: last?.lastLatencyMs ?? null,
@@ -258,7 +271,19 @@ function healthOf(component: HealthComponent, inputs: HealthInputs, now: number)
           id: open.id,
           startedAt: toIsoString(open.startedAt),
           state: open.state,
-          postAt: toIsoStringOrNull(open.postAt),
+          // A hidden monitor's incident never posts, so it has no deadline and
+          // no reason it was held back (one stamped before it was hidden).
+          postAt: hidden ? null : toIsoStringOrNull(open.postAt),
+          postBlockedReason: hidden
+            ? null
+            : open.state === 'not_posted'
+              ? shownHold(
+                  open.postBlockedReason,
+                  open.groupDraftId
+                    ? (inputs.draftWaiting.get(open.groupDraftId) ?? [])
+                    : [component]
+                )
+              : open.postBlockedReason,
           snoozedUntil: toIsoStringOrNull(open.snoozedUntil),
           rootCause: open.rootCause,
           incidentId: open.incidentId,
@@ -277,12 +302,17 @@ async function readHealthInputs(components: HealthComponent[], since: Date): Pro
     readLastChecks(ids),
     readStates(ids),
   ])
+  const draftWaiting = await draftsWaitingMonitors(
+    db,
+    downtimes.flatMap((d) => (d.groupDraftId && d.endedAt === null ? [d.groupDraftId] : []))
+  )
   return {
     rollups,
     downtimes,
     lastChecks,
     states,
     firstUpAt: new Map(components.map((c) => [c.id, c.firstUpAt])),
+    draftWaiting,
   }
 }
 
@@ -303,6 +333,7 @@ export async function listMonitorHealth(now = new Date()): Promise<MonitorHealth
       checkType: statusComponents.checkType,
       pausedAt: statusComponents.pausedAt,
       firstUpAt: statusComponents.firstUpAt,
+      visibility: statusComponents.visibility,
     })
     .from(statusComponents)
     .where(and(ne(statusComponents.checkType, 'manual'), componentReadFilter('team')))
@@ -334,6 +365,7 @@ export async function getMonitorDetail(
       checkType: statusComponents.checkType,
       pausedAt: statusComponents.pausedAt,
       firstUpAt: statusComponents.firstUpAt,
+      visibility: statusComponents.visibility,
     })
     .from(statusComponents)
     .where(

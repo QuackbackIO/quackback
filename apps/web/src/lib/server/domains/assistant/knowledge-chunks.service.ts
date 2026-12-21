@@ -1,5 +1,5 @@
 /**
- * Writing and embedding the passages (`assistant_knowledge_chunks`) Quinn
+ * Writing and embedding the passages (`assistant_knowledge_chunks`) Quackback AI
  * retrieves from uploaded documents and crawled web pages.
  *
  * Ingest writes a parent's chunks in the same transaction as the parent row,
@@ -152,6 +152,23 @@ export async function embedKnowledgeChunks(
     .where(and(parentColumn(parent), isNull(assistantKnowledgeChunks.embedding)))
     .orderBy(asc(assistantKnowledgeChunks.ordinal))
 
+  return embedPassages(title, pending, async (id, values) => {
+    await db.update(assistantKnowledgeChunks).set(values).where(eq(assistantKnowledgeChunks.id, id))
+  })
+}
+
+export async function embedPassages(
+  title: string,
+  pending: Array<{ id: string; heading: string | null; content: string }>,
+  save: (
+    id: string,
+    values: {
+      embedding: ReturnType<typeof sql<number[]>>
+      embeddingModel: string
+      embeddingUpdatedAt: Date
+    }
+  ) => Promise<void>
+) {
   let embedded = 0
   let next = 0
   let failedInARow = 0
@@ -170,26 +187,23 @@ export async function embedKnowledgeChunks(
           failedInARow += 1
           continue
         }
-        await db
-          .update(assistantKnowledgeChunks)
-          .set({
-            embedding: sql<number[]>`${`[${embedding.join(',')}]`}::vector`,
-            embeddingModel: model,
-            embeddingUpdatedAt: new Date(),
-          })
-          .where(eq(assistantKnowledgeChunks.id, chunk.id))
+        await save(chunk.id, {
+          embedding: sql<number[]>`${`[${embedding.join(',')}]`}::vector`,
+          embeddingModel: model,
+          embeddingUpdatedAt: new Date(),
+        })
         embedded += 1
         failedInARow = 0
       } catch (err) {
         failedInARow += 1
-        log.error({ err, parent }, 'assistant knowledge chunk embedding failed')
+        log.error({ err, passageId: chunk.id }, 'assistant knowledge chunk embedding failed')
       }
     }
   }
   await Promise.all(Array.from({ length: Math.min(EMBED_CONCURRENCY, pending.length) }, worker))
 
   const missing = pending.length - embedded
-  log.info({ parent, embedded, missing }, 'assistant knowledge chunks embedded')
+  log.info({ embedded, missing }, 'assistant knowledge chunks embedded')
   return { embedded, missing }
 }
 

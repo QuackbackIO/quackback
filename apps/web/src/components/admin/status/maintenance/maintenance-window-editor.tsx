@@ -1,10 +1,11 @@
 /**
- * The maintenance window editor, new or existing. The public choice comes
- * first: Post on status page, with the message to visitors and a preview of
- * what they will see. Then the schedule (repeat, date, start time, timezone,
- * duration) with the next occurrence spelled out, the title, and the
- * monitors it holds, each with the name visitors read. Pause and Delete sit
- * in the header; Save changes at the end.
+ * The maintenance window editor, new or existing. The title comes first,
+ * then the public choice: Post on status page, with the message to visitors
+ * and a preview of what they will see. Then the schedule (repeat, date,
+ * start time, timezone, duration) on one grid with the next occurrence
+ * spelled out, and the monitors it holds, each with the name visitors read.
+ * Pause and Delete sit in the header; Save changes (Schedule maintenance on
+ * a new window) at the end.
  */
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -15,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Written } from '@/components/shared/written'
 import { writtenName } from '../written-parts'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -40,7 +42,6 @@ import {
   scheduleProblem,
   type MaintenanceRepeat,
 } from '@/lib/shared/status-maintenance-schedule'
-import { StatusCard } from '../status-cards'
 import { StatusNoAccess, useStatusAccess } from '../status-access'
 import { occurrenceRange, repeatSummary, thenSummary, weekdayName } from './maintenance-labels'
 
@@ -278,8 +279,8 @@ function MaintenanceWindowEditor({ original }: { original: StatusMaintenanceWind
   const heading = original
     ? original.title
     : intl.formatMessage({
-        id: 'admin.status.maintenance.new',
-        defaultMessage: 'New maintenance window',
+        id: 'admin.status.maintenance.scheduleButton',
+        defaultMessage: 'Schedule maintenance',
       })
   const saving = create.isPending || update.isPending
 
@@ -352,6 +353,33 @@ function MaintenanceWindowEditor({ original }: { original: StatusMaintenanceWind
       )}
 
       <section className="space-y-4 rounded-lg border border-border/60 bg-card p-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="mw-title">
+            {intl.formatMessage({
+              id: 'admin.status.maintenance.titleField',
+              defaultMessage: 'Title',
+            })}
+          </Label>
+          <Input
+            id="mw-title"
+            dir="auto"
+            value={values.title}
+            maxLength={200}
+            placeholder={intl.formatMessage({
+              id: 'admin.status.maintenance.titlePlaceholder',
+              defaultMessage: 'Weekly database patching',
+            })}
+            onChange={(e) => set('title', e.target.value)}
+            aria-invalid={!!shown('title')}
+          />
+          <p className="text-xs text-muted-foreground">
+            {intl.formatMessage({
+              id: 'admin.status.maintenance.titleHint',
+              defaultMessage: 'Visitors see this title while posting is on.',
+            })}
+          </p>
+          {shown('title') && <p className="text-xs text-destructive">{shown('title')}</p>}
+        </div>
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-0.5">
             <Label htmlFor="mw-post" className="text-sm font-semibold">
@@ -389,9 +417,10 @@ function MaintenanceWindowEditor({ original }: { original: StatusMaintenanceWind
                   defaultMessage: 'Message to visitors',
                 })}
               </Label>
-              <Input
+              <Textarea
                 id="mw-message"
                 dir="auto"
+                rows={3}
                 value={values.message}
                 maxLength={5000}
                 onChange={(e) => set('message', e.target.value)}
@@ -428,7 +457,9 @@ function MaintenanceWindowEditor({ original }: { original: StatusMaintenanceWind
                         ].join(' · ')}
                       </p>
                     )}
-                    {values.message.trim() && <p className="text-sm">{values.message.trim()}</p>}
+                    {values.message.trim() && (
+                      <p className="text-sm whitespace-pre-line">{values.message.trim()}</p>
+                    )}
                     {chosen.length > 0 && (
                       <p className="text-xs text-muted-foreground">
                         {intl.formatMessage(
@@ -460,7 +491,7 @@ function MaintenanceWindowEditor({ original }: { original: StatusMaintenanceWind
             defaultMessage: 'Schedule',
           })}
         </h2>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           <div className="space-y-1.5">
             <Label>
               {intl.formatMessage({
@@ -490,46 +521,6 @@ function MaintenanceWindowEditor({ original }: { original: StatusMaintenanceWind
               onChange={(e) => set('startsOn', e.target.value)}
             />
           </div>
-        </div>
-        {values.repeat === 'weekly' && (
-          <fieldset className="space-y-1.5">
-            <legend className="text-xs text-muted-foreground">
-              {intl.formatMessage({
-                id: 'admin.status.maintenance.repeatDays',
-                defaultMessage: 'On',
-              })}
-            </legend>
-            <div className="flex flex-wrap gap-1.5">
-              {[1, 2, 3, 4, 5, 6, 0].map((day) => {
-                const on = values.repeatDays.includes(day)
-                return (
-                  <button
-                    key={day}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() =>
-                      set(
-                        'repeatDays',
-                        on
-                          ? values.repeatDays.filter((d) => d !== day)
-                          : [...values.repeatDays, day]
-                      )
-                    }
-                    className={cn(
-                      'rounded-md border px-2.5 py-1 text-xs',
-                      on
-                        ? 'border-foreground bg-foreground text-background'
-                        : 'border-border/60 text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    {weekdayName(intl, day, 'short')}
-                  </button>
-                )
-              })}
-            </div>
-          </fieldset>
-        )}
-        <div className="grid gap-3 sm:grid-cols-3">
           <div className="space-y-1.5">
             <Label htmlFor="mw-time">
               {intl.formatMessage({
@@ -544,7 +535,45 @@ function MaintenanceWindowEditor({ original }: { original: StatusMaintenanceWind
               onChange={(e) => set('startTime', e.target.value)}
             />
           </div>
-          <div className="space-y-1.5">
+          {values.repeat === 'weekly' && (
+            <fieldset className="space-y-1.5 sm:col-span-3">
+              <legend className="text-xs text-muted-foreground">
+                {intl.formatMessage({
+                  id: 'admin.status.maintenance.repeatDays',
+                  defaultMessage: 'On',
+                })}
+              </legend>
+              <div className="flex flex-wrap gap-1.5">
+                {[1, 2, 3, 4, 5, 6, 0].map((day) => {
+                  const on = values.repeatDays.includes(day)
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() =>
+                        set(
+                          'repeatDays',
+                          on
+                            ? values.repeatDays.filter((d) => d !== day)
+                            : [...values.repeatDays, day]
+                        )
+                      }
+                      className={cn(
+                        'rounded-md border px-2.5 py-1 text-xs',
+                        on
+                          ? 'border-foreground bg-foreground text-background'
+                          : 'border-border/60 text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      {weekdayName(intl, day, 'short')}
+                    </button>
+                  )
+                })}
+              </div>
+            </fieldset>
+          )}
+          <div className="space-y-1.5 sm:col-span-2">
             <Label>
               {intl.formatMessage({
                 id: 'admin.status.maintenance.timezone',
@@ -597,33 +626,6 @@ function MaintenanceWindowEditor({ original }: { original: StatusMaintenanceWind
         ) : (
           shown('schedule') && <p className="text-xs text-destructive">{shown('schedule')}</p>
         )}
-        <div className="space-y-1.5">
-          <Label htmlFor="mw-title">
-            {intl.formatMessage({
-              id: 'admin.status.maintenance.titleField',
-              defaultMessage: 'Title',
-            })}
-          </Label>
-          <Input
-            id="mw-title"
-            dir="auto"
-            value={values.title}
-            maxLength={200}
-            placeholder={intl.formatMessage({
-              id: 'admin.status.maintenance.titlePlaceholder',
-              defaultMessage: 'Weekly database patching',
-            })}
-            onChange={(e) => set('title', e.target.value)}
-            aria-invalid={!!shown('title')}
-          />
-          <p className="text-xs text-muted-foreground">
-            {intl.formatMessage({
-              id: 'admin.status.maintenance.titleHint',
-              defaultMessage: 'Visitors see this title while posting is on.',
-            })}
-          </p>
-          {shown('title') && <p className="text-xs text-destructive">{shown('title')}</p>}
-        </div>
       </section>
 
       <AffectedMonitors
@@ -648,10 +650,15 @@ function MaintenanceWindowEditor({ original }: { original: StatusMaintenanceWind
           {intl.formatMessage({ id: 'admin.status.maintenance.cancel', defaultMessage: 'Cancel' })}
         </Button>
         <Button type="submit" disabled={saving}>
-          {intl.formatMessage({
-            id: 'admin.status.maintenance.save',
-            defaultMessage: 'Save changes',
-          })}
+          {original
+            ? intl.formatMessage({
+                id: 'admin.status.maintenance.save',
+                defaultMessage: 'Save changes',
+              })
+            : intl.formatMessage({
+                id: 'admin.status.maintenance.scheduleButton',
+                defaultMessage: 'Schedule maintenance',
+              })}
         </Button>
       </div>
 
@@ -724,17 +731,19 @@ function AffectedMonitors({
     : []
 
   return (
-    <StatusCard
-      title={intl.formatMessage({
-        id: 'admin.status.maintenance.monitors',
-        defaultMessage: 'Affected monitors',
-      })}
-      aside={String(chosen.length)}
-      flush
-    >
-      <div className="relative border-b border-border/50 p-3">
+    <section className="space-y-4 rounded-lg border border-border/60 bg-card p-4">
+      <h2 className="flex items-center justify-between gap-3 text-sm font-semibold">
+        {intl.formatMessage({
+          id: 'admin.status.maintenance.monitors',
+          defaultMessage: 'Affected monitors',
+        })}
+        <span className="text-xs font-normal tabular-nums text-muted-foreground">
+          {intl.formatNumber(chosen.length)}
+        </span>
+      </h2>
+      <div className="relative">
         <MagnifyingGlassIcon
-          className="pointer-events-none absolute start-5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+          className="pointer-events-none absolute start-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
           aria-hidden
         />
         <Input
@@ -753,7 +762,7 @@ function AffectedMonitors({
         {matches.length > 0 && (
           <ul
             role="listbox"
-            className="absolute start-3 end-3 top-full z-50 mt-1 rounded-md border border-border/60 bg-popover py-1 shadow-md"
+            className="absolute start-0 end-0 top-full z-50 mt-1 rounded-md border border-border/60 bg-popover py-1 shadow-md"
           >
             {matches.map((m) => (
               <li key={m.id}>
@@ -776,12 +785,12 @@ function AffectedMonitors({
         )}
       </div>
       {chosen.length > 0 && (
-        <ul className="divide-y divide-border/50">
+        <ul className="divide-y divide-border/50 rounded-md border border-border/50">
           {chosen.map((m) => (
             <li
               key={m.id}
               data-affected-monitor={m.id}
-              className="flex items-center gap-3 px-4 py-2.5"
+              className="flex items-center gap-3 py-2 ps-3 pe-1"
             >
               <div className="min-w-0 flex-1">
                 <Written as="p" className="truncate text-sm font-medium">
@@ -813,7 +822,7 @@ function AffectedMonitors({
           ))}
         </ul>
       )}
-      {error && <p className="px-4 py-2 text-xs text-destructive">{error}</p>}
-    </StatusCard>
+      {error && <p className="text-xs text-destructive">{error}</p>}
+    </section>
   )
 }

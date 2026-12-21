@@ -4,6 +4,8 @@
  * Handles the admin inbox listing with advanced filtering and cursor-based pagination.
  */
 
+import { ownerAttachmentsForClient } from '@/lib/server/domains/files/files.links'
+import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
 import {
   db,
   posts,
@@ -151,10 +153,14 @@ export function inboxFilterConditions(params: InboxPostListParams, omit?: InboxF
   }
 
   if (dateFrom) {
-    conditions.push(sql`${posts.createdAt} >= ${dateFrom.toISOString()}`)
+    conditions.push(
+      sql`${posts.createdAt} >= ${typeof dateFrom === 'string' ? dateFrom : dateFrom.toISOString()}`
+    )
   }
   if (dateTo) {
-    conditions.push(sql`${posts.createdAt} <= ${dateTo.toISOString()}`)
+    conditions.push(
+      sql`${posts.createdAt} <= ${typeof dateTo === 'string' ? dateTo : dateTo.toISOString()}`
+    )
   }
 
   if (minVotes !== undefined && minVotes > 0) {
@@ -221,7 +227,7 @@ const priorityScoreSql = sql<number>`
  * @returns Result containing inbox post list or an error
  */
 export async function listInboxPosts(
-  params: InboxPostListParams,
+  params: InboxPostListParams & CursorPolicy,
   actor?: Actor
 ): Promise<InboxPostListResult> {
   const { search, searchMode = 'all', cursor, limit = 20 } = params
@@ -235,10 +241,14 @@ export async function listInboxPosts(
   if (cursor) {
     const cursorPost = await db.query.posts.findFirst({
       where: eq(posts.id, cursor as PostId),
-      columns: { id: true, createdAt: true, voteCount: true },
+      columns: { id: true, voteCount: true },
+      // The order is on the database instant. A JavaScript Date drops the last
+      // three fractional digits and can skip rows or include the anchor again.
+      extras: { cursorTime: sql<string>`${posts.createdAt}::text`.as('cursor_time') },
     })
+    checkCursorAnchor(cursorPost, params)
     if (cursorPost) {
-      const cursorDate = cursorPost.createdAt.toISOString()
+      const cursorDate = cursorPost.cursorTime
       const cursorUuid = toUuid(cursorPost.id)
       if (sort === 'relevance' && search) {
         // Keyset on the rank: read the cursor post's rank with the same
@@ -320,6 +330,7 @@ export async function listInboxPosts(
       mergedAt: true,
       summaryJson: true,
       summaryUpdatedAt: true,
+      attachments: true,
     },
     where: whereClause,
     orderBy: orderByMap[sort],
@@ -350,6 +361,8 @@ export async function listInboxPosts(
   // that no caller reads from list items, but PostListItem extends the full Post type.
   const items = sliced.map((post) => ({
     ...post,
+    // As a client may hold them: stable links, no storage keys.
+    attachments: ownerAttachmentsForClient({ postId: post.id }, post.attachments),
     board: post.board,
     tags: post.tags.map((pt) => ({ ...pt.tag, autoTagged: pt.autoTagged })),
     commentCount: post.commentCount,

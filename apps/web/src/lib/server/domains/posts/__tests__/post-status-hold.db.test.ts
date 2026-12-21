@@ -141,6 +141,7 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import { changeStatus } from '../post.status'
 import { changeStatuses } from '../post.status-bulk'
 import { updatePost } from '../post.service'
+import { normaliseStatusRules } from '@/lib/server/integrations/status-mapping'
 import { applySyncedPostStatus } from '../post-status-sync'
 import { createComment } from '@/lib/server/domains/comments/comment.service'
 import { events, postComments } from '@/lib/server/db'
@@ -653,13 +654,35 @@ describe.skipIf(!fixture.available)('a held status notice', () => {
     expect(sent.status).toEqual([])
   })
 
+  it('a quiet tracker rule retires a pending notice without telling followers later', async () => {
+    const { by, postId, planned, building } = await seed()
+    await changeStatus(postId, planned, by, { holdNotice: true })
+    await deliverDispatched()
+    const rules = normaliseStatusRules({ statusMappings: { Building: building } })
+    rules[0].notify = false
+    await applySyncedPostStatus(testDb as never, postId, rules, by.principalId, {
+      provider: 'linear',
+      externalStatus: 'Building',
+    })
+    expect(await pendingHolds(postId)).toHaveLength(0)
+    const [synced] = await testDb
+      .select({ payload: events.payload })
+      .from(events)
+      .where(eq(events.entityId, postId))
+    expect(synced.payload).toMatchObject({ newStatus: 'In Progress', notifySubscribers: false })
+    await runOutHold(postId)
+    expect(sent.status).toEqual([])
+  })
+
   it('a tracker sync inside the window takes the hold over: one email, from where followers last heard', async () => {
     const { ann, vic, by, postId, planned, building } = await seed()
     await changeStatus(postId, planned, by, { holdNotice: true })
     await deliverDispatched()
 
-    await applySyncedPostStatus(testDb as never, postId, building, by.principalId, {
+    const legacy = normaliseStatusRules({ statusMappings: { Building: building } })
+    await applySyncedPostStatus(testDb as never, postId, legacy, by.principalId, {
       provider: 'linear',
+      externalStatus: 'Building',
     })
 
     // The tracker's own event reaches webhooks; it tells no follower.
@@ -721,7 +744,11 @@ describe.skipIf(!fixture.available)('the comment form status selector', () => {
       settings: { id: 'ws', slug: 'acme', name: 'Acme', logoKey: null },
       user: { id: tess.userId, name: tess.name, email: tess.email, image: null },
       principal: { id: tess.id, role: 'admin', type: 'user' },
-      permissions: [PERMISSIONS.POST_SET_STATUS, PERMISSIONS.POST_VIEW_PRIVATE],
+      permissions: [
+        PERMISSIONS.POST_SET_STATUS,
+        PERMISSIONS.POST_VIEW_PRIVATE,
+        PERMISSIONS.COMMENT_VIEW_PRIVATE,
+      ],
       scope: 'portal',
     } as unknown as AuthContext
   }

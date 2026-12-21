@@ -11,7 +11,7 @@
  *
  * Silent misattribution is the case worth catching. If bravo happens to hold a
  * principal row with the same id — impossible today, entirely possible after a
- * restore, a clone, or a seeded fixture — the FK is satisfied and Quinn's
+ * restore, a clone, or a seeded fixture — the FK is satisfied and Quackback AI's
  * replies in bravo are attributed to a principal from alpha. Nothing errors.
  */
 

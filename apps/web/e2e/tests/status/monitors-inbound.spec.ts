@@ -42,8 +42,18 @@ test(
     await openAdmin(ui, '/admin/status/monitors/new')
     await ui.locator('[data-type-tile="inbound"]').click()
     await ui.locator('[data-inbound-preset="state_alerting_ok"]').click()
+    await expect(ui.getByLabel('State field')).toHaveCount(0)
+    await ui.getByRole('button', { name: /JSON fields/ }).click()
     await expect(ui.getByLabel('State field')).toHaveValue('state')
     await expect(ui.getByLabel('Down when it is')).toHaveValue('alerting')
+    await ui.getByRole('button', { name: /Preview a JSON alert/ }).click()
+    await ui.getByRole('button', { name: '{"state":"alerting"}', exact: true }).click()
+    await expect(ui.getByText(/Matches Down/)).toBeVisible()
+    await ui.getByRole('button', { name: '{"state":"ok"}', exact: true }).click()
+    await expect(ui.getByText(/Matches Up/)).toBeVisible()
+    const sharing = ui.getByRole('switch', { name: 'Show on status page' })
+    await expect(sharing).not.toBeChecked()
+    await sharing.click()
     await ui.getByLabel('Friendly name').fill(name)
     await ui.getByRole('button', { name: 'Create monitor' }).click()
 
@@ -57,6 +67,8 @@ test(
     trackMonitor(id)
     // The page shows the URL with its token hidden.
     await expect(ui.getByText(/\/api\/v1\/status\/inbound\/•+/)).toBeVisible()
+    await expect(ui.getByText(/Waiting for the first matching webhook/)).toBeVisible()
+    await expect(ui.locator('[data-monitor-measurements]')).toHaveCount(0)
 
     const path = new URL(webhookUrl).pathname
     const send = (body: unknown) => request.post(path, { data: body })
@@ -80,7 +92,9 @@ test(
     const downtime = await waitForOpenDowntime(id)
     expect(downtime.postAt).not.toBeNull()
 
-    await openAdmin(ui, `/admin/status/incidents/${downtime.id}`)
+    await openAdmin(ui, `/admin/status/monitors/${id}`)
+    await ui.getByRole('link', { name: 'Review incident' }).click()
+    await expect(ui).toHaveURL(new RegExp('/admin/status/incidents/' + downtime.id))
     await expect(ui.getByRole('heading', { name: `${name} is down` })).toBeVisible()
     await expect(ui.locator('ol', { hasText: 'went Down' }).locator('li').nth(1)).toHaveText(
       /Confirmed Down, incident opened, not posted/

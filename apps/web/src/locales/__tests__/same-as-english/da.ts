@@ -1,6 +1,7 @@
 // The English Danish keeps as written: product words and loanwords its
 // interface uses, technical names, and examples.
 export const DA: readonly string[] = [
+  'Destination',
   'Feedback',
   'Portal',
   'Team',
@@ -19,6 +20,7 @@ export const DA: readonly string[] = [
   'System',
   'Top',
   'Status',
+  'Integration',
   'Tags',
   'single sign-on',
   'Status:',

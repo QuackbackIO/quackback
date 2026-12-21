@@ -21,73 +21,26 @@ import {
   postVotes,
   postStatuses,
   boards,
-  userSegments,
-  segments,
   visitorDevices,
-  asc,
   or,
   principalRoleAssignments,
   roles,
 } from '@/lib/server/db'
-import type { PrincipalId, SegmentId } from '@quackback/ids'
+import type { PrincipalId } from '@quackback/ids'
 import { InternalError } from '@/lib/shared/errors'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { truncate } from '@/lib/shared/utils/string'
 import { logger } from '@/lib/server/logger'
 import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
 import { hasSignedInSql } from '@/lib/server/domains/principals/team-promotion'
-import { presetForLegacyRole } from '@/lib/shared/permissions'
+import { fetchSegmentsForPrincipals } from './directory-segments'
+import { directoryActivity } from './directory-activity'
+import { PERMISSIONS, presetForLegacyRole, type PermissionKey } from '@/lib/shared/permissions'
 import { notTestPrincipal } from '@/lib/server/test-data'
 
 const log = logger.child({ component: 'user-detail' })
-import type {
-  PortalUserDetail,
-  PersonTeamRole,
-  EngagedPost,
-  EngagementType,
-  UserSegmentSummary,
-} from './user.types'
+import type { PortalUserDetail, PersonTeamRole, EngagedPost, EngagementType } from './user.types'
 import { personLanguageColumns, personLanguageOf } from './person-language'
-
-// ---------------------------------------------------------------------------
-// Internal helper: batch-fetch segments for a set of principal IDs
-// ---------------------------------------------------------------------------
-
-async function fetchSegmentsForUser(
-  principalIds: string[]
-): Promise<Map<string, UserSegmentSummary[]>> {
-  if (principalIds.length === 0) return new Map()
-
-  const rows = await db
-    .select({
-      principalId: userSegments.principalId,
-      segmentId: segments.id,
-      segmentName: segments.name,
-      segmentColor: segments.color,
-      segmentType: segments.type,
-    })
-    .from(userSegments)
-    .innerJoin(segments, eq(userSegments.segmentId, segments.id))
-    .where(
-      and(
-        inArray(userSegments.principalId, principalIds as PrincipalId[]),
-        isNull(segments.deletedAt)
-      )
-    )
-    .orderBy(asc(segments.name))
-
-  const map = new Map<string, UserSegmentSummary[]>()
-  for (const row of rows) {
-    if (!map.has(row.principalId)) map.set(row.principalId, [])
-    map.get(row.principalId)!.push({
-      id: row.segmentId as SegmentId,
-      name: row.segmentName,
-      color: row.segmentColor,
-      type: row.segmentType as 'manual' | 'dynamic',
-    })
-  }
-  return map
-}
 
 /**
  * A teammate's tier plus the workspace-wide grant when it is not the tier's
@@ -124,15 +77,16 @@ async function resolveTeamRole(
  */
 export async function getPortalUserDetail(
   principalId: PrincipalId,
-  opts?: {
+  opts: {
     /** Also find identified teammates (the admin people page shows a person after they join the team). */
     includeTeammates?: boolean
+    permissions: Iterable<PermissionKey>
   }
 ): Promise<PortalUserDetail | null> {
   try {
     // Portal users (role='user'); with includeTeammates also human teammates,
     // never Cloud support or service principals.
-    const roleWhere = opts?.includeTeammates
+    const roleWhere = opts.includeTeammates
       ? or(
           eq(principal.role, 'user'),
           and(inArray(principal.role, ['admin', 'member']), eq(principal.type, 'user'))
@@ -167,13 +121,16 @@ export async function getPortalUserDetail(
     }
 
     const principalData = principalResult[0]
-    const realPost = and(isNull(posts.deletedAt), notTestPrincipal(posts.principalId))
+    const permissions = new Set(opts.permissions)
+    const visibility = directoryActivity(permissions)
+    const realPost = and(visibility.post, notTestPrincipal(posts.principalId))
 
     // Run independent queries in parallel for better performance
     const [authoredPosts, commentedPostIds, votedPostIds] = await Promise.all([
       // Get posts authored by this user (via principalId)
       db
         .select({
+          total: sql<number>`count(*) over ()::int`.as('authored_total'),
           id: posts.id,
           title: posts.title,
           content: posts.content,
@@ -200,18 +157,23 @@ export async function getPortalUserDetail(
       db
         .select({
           postId: postComments.postId,
+          total: sql<number>`(sum(count(*)) over ())::int`.as('comment_total'),
           latestCommentAt: sql<Date>`max(${postComments.createdAt})`.as('latest_comment_at'),
         })
         .from(postComments)
         .innerJoin(posts, eq(posts.id, postComments.postId))
-        .where(and(eq(postComments.principalId, principalData.principalId), realPost))
+        .where(
+          and(eq(postComments.principalId, principalData.principalId), visibility.comment, realPost)
+        )
         .groupBy(postComments.postId)
+        .orderBy(desc(sql`max(${postComments.createdAt})`), desc(postComments.postId))
         .limit(100),
 
       // Get post IDs the user has voted on (via indexed principalId column)
       db
         .select({
           postId: postVotes.postId,
+          total: sql<number>`count(*) over ()::int`.as('vote_total'),
           votedAt: postVotes.createdAt,
         })
         .from(postVotes)
@@ -269,7 +231,7 @@ export async function getPortalUserDetail(
             .where(
               and(
                 inArray(postComments.postId, allCommentPostIds),
-                isNull(postComments.deletedAt),
+                visibility.comment,
                 notTestPrincipal(postComments.principalId)
               )
             )
@@ -347,13 +309,16 @@ export async function getPortalUserDetail(
       (a, b) => b.engagedAt.getTime() - a.engagedAt.getTime()
     )
 
-    const postCount = engagementData.authoredPosts.length
-    const commentCount = engagementData.commentedPostIds.length
-    const voteCount = engagementData.votedPostIds.length
+    // The previews are bounded independently from the visible totals.
+    const postCount = Number(authoredPosts[0]?.total ?? 0)
+    const commentCount = Number(commentedPostIds[0]?.total ?? 0)
+    const voteCount = Number(votedPostIds[0]?.total ?? 0)
 
     const teamRole = await resolveTeamRole(principalData.principalId, principalData.role)
-    const segmentMap = await fetchSegmentsForUser([principalData.principalId])
-    const userSegmentList = segmentMap.get(principalData.principalId) ?? []
+    const segmentMap = permissions.has(PERMISSIONS.SEGMENT_VIEW)
+      ? await fetchSegmentsForPrincipals([principalData.principalId])
+      : undefined
+    const userSegmentList = segmentMap?.get(principalData.principalId) ?? []
 
     // Freshest activity signal: session touch or device beacon (layer 2).
     const [[sessionSeen], [deviceSeen]] = await Promise.all([

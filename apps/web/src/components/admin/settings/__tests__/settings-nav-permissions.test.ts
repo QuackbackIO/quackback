@@ -36,6 +36,7 @@ describe('navSectionsFor', () => {
 
     expect(labels(only(PERMISSIONS.SETTINGS_MANAGE), 'Workspace')).toEqual([
       'General',
+      'Languages',
       'Domains',
       'Email',
       'Notifications',

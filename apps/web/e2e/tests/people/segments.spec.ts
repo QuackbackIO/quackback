@@ -6,7 +6,8 @@
  * Journeys: PPL-G-01, PPL-G-03, PPL-G-05, PPL-G-06, PPL-G-07, PPL-G-08,
  * PPL-G-17, PPL-G-20, PPL-G-21, PPL-G-22, PPL-G-25, PPL-G-27, PPL-G-28,
  * PPL-G-30, PPL-G-44; nightly PPL-G-02, PPL-G-09, PPL-G-11, PPL-G-12, PPL-G-13,
- * PPL-G-15, PPL-G-19, PPL-G-23, PPL-G-31, PPL-G-45
+ * PPL-G-15, PPL-G-19, PPL-G-23, PPL-G-31, PPL-G-45,
+ * PPL-G-51
  */
 import type { Locator, Page } from '@playwright/test'
 import { waitForHydration } from '../../utils/helpers'
@@ -38,6 +39,7 @@ import {
   seedPost,
   segmentAudit,
   segmentRow,
+  setBoardAccess,
   setUserMetadata,
   usersUrl,
   type SegmentCondition,
@@ -793,6 +795,37 @@ test.describe('segment rules and lifecycle (nightly)', () => {
       await mustCall(admin, 'deleteSegmentFn', { segmentId: first.id })
       const third = await createSegment(admin, { name, type: 'manual' })
       expect(third.slug).toBe(`enterprise-${marker}`)
+      await admin.dispose()
+    }
+  )
+
+  test(
+    'PPL-G-51 a renamed segment keeps its slug, and a segment a board uses cannot be deleted',
+    { tag: '@nightly' },
+    async ({ playwright, marker }) => {
+      const admin = await personApi(playwright, 'admin')
+      const seg = await createSegment(admin, { name: `Acme ${marker}`, type: 'manual' })
+      await mustCall(admin, 'updateSegmentFn', { segmentId: seg.id, name: `Globex ${marker}` })
+      await mustCall(admin, 'updateSegmentFn', { segmentId: seg.id, description: 'Tenant' })
+      expect((await segmentRow(seg.id)).slug).toBe(seg.slug)
+      expect(await segmentAudit(seg.id, 'segment.updated')).toHaveLength(2)
+
+      const board = await seedBoard(marker)
+      const restricted = await setBoardAccess(
+        admin,
+        board.id,
+        { view: 'segments', vote: 'segments', comment: 'segments', submit: 'segments' },
+        { view: [seg.id], vote: [seg.id], comment: [seg.id], submit: [seg.id] }
+      )
+      expect(restricted.ok, restricted.raw).toBe(true)
+      const refused = await refusedCall(admin, 'deleteSegmentFn', { segmentId: seg.id })
+      expect(refused.code).toBe('SEGMENT_IN_USE')
+      expect(refused.raw).toContain(board.name)
+      expect((await segmentRow(seg.id)).deleted_at).toBeNull()
+
+      const opened = await setBoardAccess(admin, board.id, {}, {})
+      expect(opened.ok, opened.raw).toBe(true)
+      await mustCall(admin, 'deleteSegmentFn', { segmentId: seg.id })
       await admin.dispose()
     }
   )

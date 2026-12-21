@@ -19,8 +19,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useLocalDateFormatter } from '@/components/ui/local-date'
 import { MENU_LABEL } from '@/components/ui/menu'
 import { cn } from '@/lib/shared/utils'
-import { usePermission } from '@/lib/client/hooks/use-permission'
-import { PERMISSIONS } from '@/lib/shared/permissions'
+import { useIncidentLinkAccess } from '@/components/admin/status/incidents/use-incident-link-access'
 import { toastError, toastErrorLine } from '@/lib/client/error-notice'
 import {
   statusLinkQueries,
@@ -45,8 +44,7 @@ export function StatusIncidentLinkSection({
   conversationId: ConversationId
   visible: boolean
 }) {
-  const canRead = usePermission(PERMISSIONS.STATUS_PAGE_PUBLISH)
-  const canLink = usePermission(PERMISSIONS.CONVERSATION_REPLY)
+  const { canRead, canLink } = useIncidentLinkAccess()
   const { data: link, isLoading } = useQuery({
     ...statusLinkQueries.conversation(conversationId),
     enabled: canRead && visible,
@@ -143,7 +141,7 @@ function LinkedIncident({ link, canEdit }: { link: ConversationIncidentLink; can
         )}
       </div>
       {active ? (
-        <PlannedReply key={t.reply.body} target={t} canEdit={canEdit} compact />
+        <PlannedReply key={t.reply.body} target={t} compact />
       ) : (
         <p className="text-xs text-muted-foreground" data-testid="linked-reply-state">
           {replyStateLabel(intl, formatDate, link, t.end)}

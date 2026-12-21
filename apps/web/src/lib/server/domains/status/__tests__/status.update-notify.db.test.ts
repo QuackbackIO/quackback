@@ -6,7 +6,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { and, asc, eq, events, statusIncidentUpdates } from '@/lib/server/db'
-import type { StatusIncidentId } from '@quackback/ids'
+import { createId, type StatusIncidentId, type StatusIncidentTemplateId } from '@quackback/ids'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -17,7 +17,9 @@ vi.mock('@/lib/server/events/scheduler', () => ({
   cancelScheduledDispatch: vi.fn().mockResolvedValue(undefined),
 }))
 
-import { createIncident, postIncidentUpdate } from '../status.service'
+import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
+import { getPublicStatusIncident, listActiveStatusIncidents } from '../status.public'
+import { createIncident, getStatusIncidentById, postIncidentUpdate } from '../status.service'
 import {
   HOUR,
   author,
@@ -27,7 +29,9 @@ import {
   service,
 } from './status-lifecycle-harness'
 
-async function publish(opts: { notifySubscribers?: boolean } = {}) {
+async function publish(
+  opts: { notifySubscribers?: boolean; templateId?: StatusIncidentTemplateId } = {}
+) {
   const api = await service('API')
   return createIncident(
     {
@@ -37,6 +41,7 @@ async function publish(opts: { notifySubscribers?: boolean } = {}) {
       body: 'Looking into it.',
       affectedComponents: [{ componentId: api, componentStatus: 'major_outage' }],
       notifySubscribers: opts.notifySubscribers ?? true,
+      templateId: opts.templateId,
     },
     { principalId: author }
   )
@@ -81,6 +86,24 @@ describe('notify subscribers on an update (Postgres)', () => {
   })
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('refuses to create an incident from a missing template', async () => {
+    await expect(publish({ templateId: createId('status_tmpl') })).rejects.toMatchObject({
+      code: 'STATUS_TEMPLATE_NOT_FOUND',
+    })
+  })
+
+  it('does not post an update when its template no longer exists', async () => {
+    const incident = await publish()
+    await expect(
+      postIncidentUpdate(
+        incident.id,
+        { status: 'identified', body: 'Found it.', templateId: createId('status_tmpl') },
+        { principalId: author }
+      )
+    ).rejects.toMatchObject({ code: 'STATUS_TEMPLATE_NOT_FOUND' })
+    expect(await laterUpdates(incident.id)).toHaveLength(0)
+  })
 
   it('emails the update that resolves an incident by default', async () => {
     const incident = await publish()
@@ -157,6 +180,33 @@ describe('notify subscribers on an update (Postgres)', () => {
     await post(past.id, 'resolved', true)
     expect((await laterUpdates(past.id))[0].notifiedAt).toBeNull()
     expect((await updateEvents(past.id)).map((e) => e.notifySubscribers)).toEqual([false])
+  })
+
+  it('keeps simultaneous updates in posting order on every timeline', async () => {
+    const { id } = await publish()
+    await post(id, 'identified', true)
+    await post(id, 'monitoring')
+
+    // A timestamp alone must not let the last row written to disk win.
+    // Rewrite the rows in reverse order with exactly the same timestamp.
+    const at = new Date()
+    for (const status of ['monitoring', 'identified', 'investigating'] as const) {
+      await testDb
+        .update(statusIncidentUpdates)
+        .set({ createdAt: at })
+        .where(
+          and(eq(statusIncidentUpdates.incidentId, id), eq(statusIncidentUpdates.status, status))
+        )
+    }
+
+    const admin = await getStatusIncidentById(id)
+    const detail = await getPublicStatusIncident(ANONYMOUS_ACTOR, id)
+    const list = await listActiveStatusIncidents(ANONYMOUS_ACTOR)
+    for (const item of [admin, detail, list.find((incident) => incident.id === id)]) {
+      expect
+        .soft(item?.updates.map((update) => update.status))
+        .toEqual(['investigating', 'identified', 'monitoring'])
+    }
   })
 
   it('shows which updates were emailed on the incident', async () => {

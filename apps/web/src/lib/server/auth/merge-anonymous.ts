@@ -127,5 +127,12 @@ export async function absorbSignupIntoAnonymous(
     cacheKeysToBust = fieldResult.cacheKeysToBust
   })
 
+  // The visitor is now an identified person, new to every segment's audience.
+  if (anonPrincipalId) {
+    const { reevaluateSegmentsForNewcomer } =
+      await import('@/lib/server/domains/segments/segment-person-change')
+    await reevaluateSegmentsForNewcomer({ principalId: anonPrincipalId }, 'anonymous_signup')
+  }
+
   return { cacheKeysToBust }
 }

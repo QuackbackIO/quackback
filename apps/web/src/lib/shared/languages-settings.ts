@@ -1,56 +1,59 @@
 /**
  * The workspace's languages as one settings area (REST settings API and MCP
- * get_settings / update_settings): the main language, the help center's
- * extra languages and the words each one shows on its pages, automatic
- * translation and its glossary, whether feedback posts are translated for
- * readers, and the languages changelog entries can have versions in.
+ * get_settings / update_settings): the default language, the other supported
+ * languages, what is translated into them automatically, the glossary, and
+ * the words each language shows on its help center pages.
  */
 import { z } from 'zod'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
+import { glossarySchema } from '@/lib/shared/language-settings-view'
 
 const language = z.enum(SUPPORTED_LOCALES)
 
-/** The words an extra language shows on its help center pages. */
-export const languagePageLabelsSchema = z
+/**
+ * The words an extra language shows on its help center pages. An empty title
+ * or description shows the default language's.
+ */
+const pageLabelsSchema = z
   .object({
     language,
-    homepageTitle: z.string().trim().min(1).max(200),
-    homepageDescription: z.string().max(500).default(''),
-    searchPlaceholder: z.string().max(200).default(''),
+    homepageTitle: z.string().trim().max(200),
+    homepageDescription: z.string().max(500),
+    searchPlaceholder: z.string().max(200),
   })
   .strict()
 
+/** A change to them. The words left out stay as they are. */
+const pageLabelsPatchSchema = pageLabelsSchema.partial().required({ language: true })
+export type LanguagePageLabelsPatch = z.infer<typeof pageLabelsPatchSchema>
+
 export const languagesValueSchema = z.object({
-  mainLanguage: language,
+  defaultLanguage: language,
   extraLanguages: z.array(language),
-  pageLabels: z.array(languagePageLabelsSchema),
-  autoTranslate: z.boolean(),
-  glossary: z.array(z.string()),
+  pageLabels: z.array(pageLabelsSchema),
+  translateArticles: z.boolean(),
+  translateChangelog: z.boolean(),
   translatePosts: z.boolean(),
-  changelogLanguages: z.array(language),
+  translateConversations: z.boolean(),
+  glossary: z.array(
+    z.object({ term: z.string(), translations: z.partialRecord(language, z.string()) })
+  ),
 })
 
 /**
  * A change to the languages area. Arrays replace: `extraLanguages` is the full
- * list, `pageLabels` the words of every extra language, `glossary` every term
- * automatic translation keeps as written.
+ * list and `glossary` every term; `pageLabels` holds only the words that change.
  */
 export const languagesPatchSchema = z
   .object({
-    mainLanguage: language.optional(),
+    defaultLanguage: language.optional(),
     extraLanguages: z.array(language).max(SUPPORTED_LOCALES.length).optional(),
-    pageLabels: z.array(languagePageLabelsSchema).max(SUPPORTED_LOCALES.length).optional(),
-    autoTranslate: z.boolean().optional(),
-    glossary: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
+    pageLabels: z.array(pageLabelsPatchSchema).max(SUPPORTED_LOCALES.length).optional(),
+    translateArticles: z.boolean().optional(),
+    translateChangelog: z.boolean().optional(),
     translatePosts: z.boolean().optional(),
-    changelogLanguages: z.array(language).max(SUPPORTED_LOCALES.length).optional(),
+    translateConversations: z.boolean().optional(),
+    glossary: glossarySchema.optional(),
   })
   .strict()
-
-/** The fields that change the help center, which also needs the help center permission. */
-export const LANGUAGES_HELP_CENTER_FIELDS: ReadonlySet<string> = new Set([
-  'extraLanguages',
-  'pageLabels',
-  'autoTranslate',
-  'glossary',
-])
+export type LanguagesPatch = z.infer<typeof languagesPatchSchema>

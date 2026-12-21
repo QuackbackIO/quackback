@@ -15,22 +15,30 @@ import {
   eq,
   gte,
   lte,
+  lt,
+  or,
   ilike,
   inArray,
   notInArray,
   principal,
+  principalRoleAssignments,
+  roles,
+  isNull,
   user,
+  type Database,
   type Transaction,
 } from '@/lib/server/db'
 import { createHash } from 'node:crypto'
 import { sql, type SQL } from 'drizzle-orm'
-import { fromUuid, type PrincipalId, type UserId } from '@quackback/ids'
+import { ValidationError } from '@/lib/shared/errors'
+import { fromUuid, type AuditLogId, type PrincipalId, type UserId } from '@quackback/ids'
 import type { AuditChannel, AuditCredentialKind } from '@/lib/shared/audit-attribution'
 import { getClientIp } from '@/lib/server/domains/api/rate-limit'
+import { presetForLegacyRole } from '@/lib/shared/permissions'
 import type { AuthContext } from '@/lib/server/functions/auth-helpers'
 import { logger } from '@/lib/server/logger'
 import type { JsonValue } from '@/lib/shared/json'
-import { auditAttributionColumns } from './attribution'
+import { auditAttributionColumns, getAuditBoundaryActor } from './attribution'
 
 const log = logger.child({ component: 'audit' })
 
@@ -65,6 +73,7 @@ export type AuditEventType =
   | 'idp.credentials.changed'
   | 'idp.domain.enforced'
   | 'idp.domain.unenforced'
+  | 'idp.domain.removed'
   | 'sso.recovery_codes.generated'
   | 'sso.recovery_codes.used'
   | 'sso.recovery_codes.invalidated'
@@ -114,6 +123,9 @@ export type AuditEventType =
   | 'comment.moderation.approved'
   | 'comment.moderation.rejected'
   | 'comment.moderation.held'
+  | 'segment.created'
+  | 'segment.updated'
+  | 'segment.deleted'
   | 'segment.member.added'
   | 'segment.member.removed'
   | 'segment.sso_mapping.changed'
@@ -204,6 +216,51 @@ export type AuditEventType =
   // redirect URIs.
   | 'oauth.client.discovered'
   | 'oauth.client.refreshed'
+  // Outgoing webhooks. Rows name the destination by host only and never
+  // carry a signing secret.
+  | 'webhook.created'
+  | 'webhook.updated'
+  | 'webhook.deleted'
+  | 'webhook.secret_rotated'
+  // Integrations: a connection made or remade, its settings, its removal, and
+  // the notification destinations under it.
+  | 'integration.connected'
+  | 'integration.updated'
+  | 'integration.disconnected'
+  | 'integration.channel.added'
+  | 'integration.channel.updated'
+  | 'integration.channel.removed'
+  // Stored app credentials for an integration or a sign-in provider. Rows
+  // name the fields that were saved, never their values.
+  | 'platform_credentials.saved'
+  | 'platform_credentials.deleted'
+  | 'auth_provider.credentials.saved'
+  | 'auth_provider.credentials.deleted'
+  // API keys, workspace and personal (metadata.kind says which), and the
+  // switch that allows new personal keys.
+  | 'api_key.created'
+  | 'api_key.updated'
+  | 'api_key.rotated'
+  | 'api_key.revoked'
+  | 'api_key.role_changed'
+  | 'api_key.personal_policy.changed'
+  // Email sending and receiving: addresses, the sending domains behind them,
+  // which address each kind of email sends from, and the inbound route.
+  | 'email.sending_address.added'
+  | 'email.sending_address.renamed'
+  | 'email.sending_address.removed'
+  | 'email.sending_domain.check_restarted'
+  | 'email.sending_domain.removed'
+  | 'email.sender.changed'
+  | 'email.inbound_forwarding.set'
+  | 'email.inbound_forwarding.cleared'
+  | 'email.inbound_trust.changed'
+  // Domains a workspace proves it owns, and the web address of each section.
+  | 'domain.added'
+  | 'domain.verified'
+  | 'domain.removed'
+  | 'section_domain.changed'
+  | 'section_domain.verified'
 
 export type AuditEventOutcome = 'success' | 'failure'
 
@@ -219,7 +276,21 @@ export interface AuditActor {
   type?: AuditActorType | null
   /** Auth method for sign-in events; null for all others. */
   authMethod?: AuditAuthMethod | null
+  /**
+   * The principal whose workspace role the row names: a teammate, or a
+   * workspace API key's own principal. Not stored: the writer reads that
+   * role's name (a custom role, or the preset the tier stands for) and keeps
+   * it on the row as it was at the time. Left out, it is the principal of
+   * `userId`; null names no role, and the row keeps only the tier in `role`.
+   */
+  principalId?: PrincipalId | null
 }
+
+/**
+ * The `metadata` key that holds the actor's role name, as it was when the
+ * event happened. Rows written before it existed have only the tier.
+ */
+export const ACTOR_ROLE_NAME_KEY = 'actorRoleName'
 
 export interface AuditTarget {
   type: string
@@ -245,6 +316,7 @@ export function actorFromAuth(auth: AuthContext): AuditActor {
     email: auth.user.email,
     role: auth.principal.role,
     type: auth.principal.type as AuditActorType,
+    principalId: auth.principal.id,
     // authMethod is generally unknowable from a session-cookie context;
     // sign-in events that DO know the method should set it explicitly.
   }
@@ -267,7 +339,7 @@ function capRequestId(value: string | null): string | null {
 }
 
 export async function recordAuditEvent(input: RecordAuditEventInput): Promise<void> {
-  const values = auditInsertValues(input)
+  const values = auditInsertValues(input, await actorRoleName(input.actor))
 
   try {
     await db.insert(auditLog).values(values)
@@ -276,7 +348,120 @@ export async function recordAuditEvent(input: RecordAuditEventInput): Promise<vo
   }
 }
 
-function auditInsertValues(input: RecordAuditEventInput): typeof auditLog.$inferInsert {
+/** A teammate's tier; only these name a workspace role. */
+const TEAM_TIERS = new Set(['admin', 'member'])
+
+type RoleNameSubject =
+  { principalId: PrincipalId; userId?: undefined } | { principalId?: undefined; userId: UserId }
+
+/**
+ * Who the actor's role name is read for, or null when the row names no role.
+ * An explicit null `principalId` names no role. Left out, the actor's user
+ * stands in; an actor with neither, built by hand for a request a workspace
+ * key made, is that key, the principal its request boundary authenticated.
+ */
+function roleNameSubject(actor: AuditActor): RoleNameSubject | null {
+  if (!actor.role || !TEAM_TIERS.has(actor.role)) return null
+  const { principalId, userId } = actor
+  if (principalId === null) return null
+  if (principalId) return { principalId }
+  if (userId) return { userId }
+  // The boundary names a principal only for a workspace key (domains/api/auth.ts).
+  const keyPrincipalId = getAuditBoundaryActor()?.principalId
+  return keyPrincipalId ? { principalId: keyPrincipalId } : null
+}
+
+/**
+ * The name of the workspace role the actor holds now, named as the team and
+ * key lists name it: a person's or a key's assigned role, or, for a workspace
+ * key with no assignment (the Owner and Manager presets ride the tier), the
+ * preset its tier stands for. A person with no assignment reads as their tier
+ * there, so they get no name here either. Null too when the actor is not on
+ * the team. Throws when the read fails; callers decide how to keep the row.
+ */
+async function readActorRoleName(
+  subject: RoleNameSubject,
+  tier: string,
+  executor: Database | Transaction
+): Promise<string | null> {
+  const who = subject.principalId
+    ? eq(principal.id, subject.principalId)
+    : eq(principal.userId, subject.userId as UserId)
+  const [row] = await executor
+    .select({ type: principal.type, assigned: roles.name })
+    .from(principal)
+    .leftJoin(
+      principalRoleAssignments,
+      and(
+        eq(principalRoleAssignments.principalId, principal.id),
+        isNull(principalRoleAssignments.teamId)
+      )
+    )
+    .leftJoin(roles, eq(roles.id, principalRoleAssignments.roleId))
+    .where(who)
+    .orderBy(desc(principalRoleAssignments.createdAt))
+    .limit(1)
+  if (!row) return null
+  if (row.assigned) return row.assigned
+  const preset = row.type === 'service' ? presetForLegacyRole(tier) : null
+  if (!preset) return null
+  const [presetRole] = await executor
+    .select({ name: roles.name })
+    .from(roles)
+    .where(eq(roles.key, preset))
+    .limit(1)
+  return presetRole?.name ?? null
+}
+
+function roleNameLookupFailed(error: unknown): null {
+  log.warn({ err: error }, 'audit actor role name lookup failed')
+  return null
+}
+
+/**
+ * The actor's role name, read on the shared pool. A failed read leaves the
+ * row with only the tier rather than unwritten.
+ */
+async function actorRoleName(actor: AuditActor): Promise<string | null> {
+  const subject = roleNameSubject(actor)
+  if (!subject) return null
+  return readActorRoleName(subject, actor.role as string, db).catch(roleNameLookupFailed)
+}
+
+/**
+ * The actor's role name, read inside the caller's transaction. The read runs
+ * in a savepoint with the catch outside it: a failed read rolls back to the
+ * savepoint, so it cannot abort the caller's transaction, and the row is
+ * still written with only the tier.
+ */
+async function actorRoleNameInTransaction(
+  actor: AuditActor,
+  tx: Transaction
+): Promise<string | null> {
+  const subject = roleNameSubject(actor)
+  if (!subject) return null
+  try {
+    return await tx.transaction((sp) => readActorRoleName(subject, actor.role as string, sp))
+  } catch (error) {
+    return roleNameLookupFailed(error)
+  }
+}
+
+/** The row's metadata, with the actor's role name when there is one. */
+function metadataWithRoleName(
+  metadata: Record<string, unknown> | undefined,
+  roleName: string | null
+): Record<string, unknown> | null {
+  // Only the writer records the name, so a caller's metadata cannot forge one.
+  const { [ACTOR_ROLE_NAME_KEY]: _forged, ...rest } = metadata ?? {}
+  if (roleName) return { ...rest, [ACTOR_ROLE_NAME_KEY]: roleName }
+  return metadata ? rest : null
+}
+
+function auditInsertValues(
+  input: RecordAuditEventInput,
+  roleName: string | null = null
+): typeof auditLog.$inferInsert {
   const ip = input.headers ? getClientIp(input.headers) : null
   const userAgent = input.headers?.get('user-agent') ?? null
   const requestId = capRequestId(
@@ -298,7 +483,7 @@ function auditInsertValues(input: RecordAuditEventInput): typeof auditLog.$infer
     targetId: input.target?.id ?? null,
     beforeValue: input.before ?? null,
     afterValue: input.after ?? null,
-    metadata: input.metadata ?? null,
+    metadata: metadataWithRoleName(input.metadata, roleName),
     // How the change arrived, from the boundary the caller runs under (see
     // attribution.ts), so no call site has to pass it.
     ...auditAttributionColumns(),
@@ -335,12 +520,13 @@ export async function recordAuditRollup(
   const failed = input.outcome === 'failure'
   const failures = failed ? 1 : 0
   try {
+    const roleName = await actorRoleName(input.actor)
     await db
       .insert(auditLog)
       .values({
-        ...auditInsertValues(input),
+        ...auditInsertValues(input, roleName),
         id: rollupRowId(rollupKey) as typeof auditLog.$inferInsert.id,
-        metadata: { ...(input.metadata ?? {}), count: 1, failures },
+        metadata: { ...metadataWithRoleName(input.metadata, roleName), count: 1, failures },
       })
       .onConflictDoUpdate({
         target: auditLog.id,
@@ -365,7 +551,7 @@ export async function recordAuditEventInTransaction(
 ): Promise<string> {
   const [row] = await tx
     .insert(auditLog)
-    .values(auditInsertValues(input))
+    .values(auditInsertValues(input, await actorRoleNameInTransaction(input.actor, tx)))
     .returning({ id: auditLog.id })
   return row.id
 }
@@ -380,6 +566,11 @@ export interface AuditEventRow {
   actorUserId: string | null
   actorEmail: string | null
   actorRole: string | null
+  /**
+   * The name of the workspace role the actor held when the event happened
+   * (from `metadata`), or null on rows that recorded only the tier.
+   */
+  actorRoleName: string | null
   actorIp: string | null
   actorUserAgent: string | null
   eventType: string
@@ -426,6 +617,8 @@ export interface QueryAuditEventsFilters {
    *  set — a deliberate selection always wins over the default-hide
    *  behaviour. */
   excludeEventTypes?: string[]
+  /** Exclusive cursor, ordered by timestamp and id. */
+  beforeId?: AuditLogId
   limit: number
 }
 
@@ -456,13 +649,34 @@ export async function queryAuditEvents(filters: QueryAuditEventsFilters): Promis
     conditions.push(notInArray(auditLog.eventType, filters.excludeEventTypes))
   }
 
+  if (filters.beforeId) {
+    // Keep the database timestamp’s microseconds. JS Dates truncate enough
+    // precision to skip records when a burst lands in a single millisecond.
+    const [anchor] = await db
+      .select({ at: sql<string>`${auditLog.occurredAt}::text` })
+      .from(auditLog)
+      .where(and(...conditions, eq(auditLog.id, filters.beforeId)))
+      .limit(1)
+    if (!anchor)
+      throw new ValidationError(
+        'INVALID_CURSOR',
+        'Restart the audit list with the current filters.'
+      )
+    const at = sql`${anchor.at}::timestamptz`
+    conditions.push(
+      or(
+        lt(auditLog.occurredAt, at),
+        and(eq(auditLog.occurredAt, at), lt(auditLog.id, filters.beforeId))
+      )!
+    )
+  }
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined
 
   const rows = await db
     .select()
     .from(auditLog)
     .where(whereClause)
-    .orderBy(desc(auditLog.occurredAt))
+    .orderBy(desc(auditLog.occurredAt), desc(auditLog.id))
     .limit(filters.limit)
 
   const names = await principalNames(rows.map((row) => row.onBehalfOfPrincipalId))
@@ -473,6 +687,7 @@ export async function queryAuditEvents(filters: QueryAuditEventsFilters): Promis
     actorUserId: row.actorUserId,
     actorEmail: row.actorEmail,
     actorRole: row.actorRole,
+    actorRoleName: storedActorRoleName(row.metadata),
     actorIp: row.actorIp,
     actorUserAgent: row.actorUserAgent,
     eventType: row.eventType,
@@ -494,6 +709,12 @@ export async function queryAuditEvents(filters: QueryAuditEventsFilters): Promis
       ? (names.get(row.onBehalfOfPrincipalId) ?? null)
       : null,
   }))
+}
+
+function storedActorRoleName(metadata: unknown): string | null {
+  if (!metadata || typeof metadata !== 'object') return null
+  const name = (metadata as Record<string, unknown>)[ACTOR_ROLE_NAME_KEY]
+  return typeof name === 'string' && name ? name : null
 }
 
 /**
@@ -523,25 +744,27 @@ async function principalNames(
 const MAX_REASON_LEN = 200
 
 /**
- * Default retention for audit-log rows. 365 days covers SOC2's
- * one-year minimum with no extra work for operators. Self-hosters
- * can override via the `auditLogRetentionDays` field on
- * `settings.audit_config` (added below). 0 = keep forever.
- */
-export const DEFAULT_AUDIT_RETENTION_DAYS = 365
-
-/**
- * Delete audit_log rows older than the configured retention window.
- * Single SQL DELETE, indexed by occurred_at DESC so the work is
- * bounded. Returns the number of rows deleted.
+ * Delete audit_log rows older than the retention window. The window is the
+ * workspace's `auditLogRetentionDays` setting (see `settings.audit-retention`):
+ * 365 days when unset, and 0 keeps every row. An explicit `opts.retentionDays`
+ * takes its place.
  *
- * Called from `startup.ts` daily (with a 30s post-boot delay).
- * Idempotent and concurrency-safe — concurrent runs in the unlikely
- * event of two pods racing each other simply delete fewer rows in
- * each.
+ * Single SQL DELETE, indexed by occurred_at DESC so the work is bounded.
+ * Returns the number of rows deleted. Rejects without deleting when the
+ * setting cannot be read.
+ *
+ * Runs daily from the maintenance cron. Idempotent and concurrency-safe:
+ * two runs racing each other simply delete fewer rows each.
  */
 export async function pruneAuditLog(opts?: { retentionDays?: number }): Promise<number> {
-  const retentionDays = opts?.retentionDays ?? DEFAULT_AUDIT_RETENTION_DAYS
+  let retentionDays = opts?.retentionDays
+  if (retentionDays === undefined) {
+    // Dynamic import: the settings modules record audit events through this
+    // file, so a static import would be a load-time cycle.
+    const { getAuditLogRetentionDays } =
+      await import('@/lib/server/domains/settings/settings.audit-retention')
+    retentionDays = await getAuditLogRetentionDays()
+  }
   if (retentionDays <= 0) return 0
 
   const { db } = await import('@/lib/server/db')

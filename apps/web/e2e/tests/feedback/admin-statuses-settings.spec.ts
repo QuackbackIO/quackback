@@ -5,8 +5,7 @@
  * Every test makes its own marker-named statuses and deletes them after, so
  * the seed's statuses keep their names, order and default.
  *
- * Journeys: FBA-T-20 FBA-T-21 FBA-T-22 FBA-T-23 FBA-T-24 FBA-T-25
- * Skipped: FBA-T-26 (see the test)
+ * Journeys: FBA-T-20 FBA-T-21 FBA-T-22 FBA-T-23 FBA-T-24 FBA-T-25 FBA-T-26
  */
 import type { APIRequestContext, Page } from '@playwright/test'
 import { fromUuid } from '@quackback/ids'
@@ -15,6 +14,7 @@ import { callServerFn, personApi } from '../../support/server-fns'
 import { supportDb } from '../../support/db'
 import { waitForHydration } from '../../utils/helpers'
 import { ISOLATED } from '../../support/automation'
+import { createRole } from '../../support/access'
 import { makeBoard, makePost, statusIdBySlug, uuid } from '../../product/feedback-admin'
 import { eventTypesFor, statusRowByName } from '../../product/feedback-admin-settings'
 
@@ -390,7 +390,24 @@ test(
 test(
   'FBA-T-26 a role with status.manage but not status.view cannot open the statuses page',
   { tag: '@nightly' },
-  async () => {
-    test.skip(true, 'the manage + view gate lands with #1145, which is not merged into this base')
+  async ({ browser, newTeammate, marker }) => {
+    for (const canView of [false, true]) {
+      const roleKey = await createRole(
+        marker,
+        canView ? ['status.manage', 'status.view'] : ['status.manage']
+      )
+      const page = await (await newTeammate({ roleKey })).newPage(browser)
+      await page.goto('/admin/settings/statuses')
+      const create = page.getByRole('button', { name: 'New status' })
+      if (canView) {
+        await expect(page).toHaveURL(/\/admin\/settings\/statuses(?:[?#]|$)/)
+        await waitForHydration(create)
+        await expect(create).toBeEnabled()
+      } else {
+        await expect(page).toHaveURL(/error=not_team_member/)
+        await expect(page.getByRole('link', { name: 'Admin', exact: true })).toBeVisible()
+        await expect(create).toHaveCount(0)
+      }
+    }
   }
 )

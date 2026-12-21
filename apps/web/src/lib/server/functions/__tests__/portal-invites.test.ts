@@ -86,6 +86,8 @@ vi.mock('@/lib/server/db', () => {
   }
   return {
     db: {
+      transaction: (run: (tx: unknown) => Promise<unknown>) =>
+        run({ execute: vi.fn(), query: hoisted.mockDbQuery, insert: () => insertChain }),
       query: hoisted.mockDbQuery,
       insert: () => insertChain,
       update: () => updateChain,
@@ -260,13 +262,17 @@ describe('sendPortalInviteFn — validation (per-email, single)', () => {
     expect(r.results[0]).toMatchObject({ ok: false, code: 'ALREADY_MEMBER' })
   })
 
-  it('keeps any other error to its sentence, without a code', async () => {
+  it('returns a safe message for an unexpected error without a code', async () => {
     const driverError = Object.assign(new Error('duplicate key value'), { code: '23505' })
     hoisted.mockDbQuery.user.findFirst.mockRejectedValue(driverError)
 
     const result = await sendHandler({ data: { emails: ['someone@example.com'] } })
     const r = result as { results: Array<{ ok: boolean; error?: string; code?: string }> }
-    expect(r.results[0]).toMatchObject({ ok: false, error: 'duplicate key value' })
+    expect(r.results[0]).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('could not be confirmed'),
+    })
+    expect(r.results[0].error).not.toContain('duplicate key value')
     expect(r.results[0]).not.toHaveProperty('code')
   })
 })
@@ -362,6 +368,7 @@ describe('sendPortalInviteFn — bulk', () => {
     // b@acme.com has a pending invite; a@acme.com is clean
     hoisted.mockDbQuery.invitation.findFirst
       .mockResolvedValueOnce(null) // a@acme.com: no pending invite
+      .mockResolvedValueOnce(null) // Still available under the per-address lock
       .mockResolvedValueOnce({
         id: 'invite_existing',
         status: 'pending',

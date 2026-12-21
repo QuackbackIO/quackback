@@ -86,7 +86,7 @@ const SHARE_LABEL: Record<ShareKind, MessageDescriptor> = {
 const WAITING: Record<ShareKind | 'support', MessageDescriptor> = {
   feedback: {
     id: 'email.onboarding.nudge.waiting.feedback',
-    defaultMessage: 'Nobody outside your team has posted yet.',
+    defaultMessage: 'Nobody outside your team has posted or voted yet.',
   },
   helpCenter: {
     id: 'email.onboarding.nudge.waiting.helpCenter',
@@ -203,7 +203,7 @@ export async function readyEmailCopy(
       reason: intl.formatMessage(
         {
           id: 'email.onboarding.ready.reason',
-          defaultMessage: 'You are getting this because you just set up {workspace}.',
+          defaultMessage: "You're receiving this because you just set up {workspace}.",
         },
         { workspace }
       ),
@@ -271,7 +271,7 @@ export async function nudgeEmailCopy(
       reason: intl.formatMessage(
         {
           id: 'email.onboarding.nudge.reason',
-          defaultMessage: 'You are getting this because you set up {workspace} this week.',
+          defaultMessage: "You're receiving this because you set up {workspace} this week.",
         },
         { workspace }
       ),
@@ -336,7 +336,7 @@ export async function stalledEmailCopy(
       reason: intl.formatMessage(
         {
           id: 'email.onboarding.stalled.reason',
-          defaultMessage: 'You are getting this because you set up {workspace} recently.',
+          defaultMessage: "You're receiving this because you set up {workspace} recently.",
         },
         { workspace }
       ),

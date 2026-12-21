@@ -219,6 +219,41 @@ test.describe('what the requester sees', () => {
   )
 
   test(
+    'TKT-66b a stage change before the stream opens updates the ticket card and thread together',
+    { tag: '@core' },
+    async ({ playwright, baseURL, browser, marker, customerEmail }) => {
+      const api = await ticketApi(playwright, baseURL)
+      const { customer, ticket, conversationId } = await pairedCustomerTicket(
+        api,
+        customerEmail,
+        'Delayed connection ' + marker
+      )
+      const page = await signedInAs(browser, customer.userId)
+      const release = Promise.withResolvers<void>()
+      let attempts = 0
+      await page.route('**/api/chat/stream?**', async (route) => {
+        if (new URL(route.request().url()).searchParams.get('conversationId') === conversationId) {
+          attempts++
+          await release.promise
+        }
+        await route.continue()
+      })
+      const progress = page.getByRole('list', { name: 'Ticket progress' })
+      const current = progress.locator('li[aria-current="step"]')
+      try {
+        await openRequesterThread(page, conversationId)
+        await expect(current).toHaveText('Received')
+        await expect.poll(() => attempts).toBeGreaterThan(0)
+        await setStatus(api, ticket.id, 'Investigating')
+      } finally {
+        release.resolve()
+      }
+      await expect(page.getByText('Status updated to In progress')).toBeVisible({ timeout: 15_000 })
+      await expect(current).toHaveText('In progress')
+    }
+  )
+
+  test(
     "TKT-79 the requester's thread never shows internal notes from the ticket or its conversation",
     { tag: '@core' },
     async ({ playwright, baseURL, browser, asPerson, marker, customerEmail }) => {
@@ -400,7 +435,10 @@ test.describe('requester watching', () => {
       const resolved = `Your ticket ${ticket.reference} was resolved`
       await setStatus(api, ticket.id, 'Resolved')
       // The same event reaches the watching teammate; the requester gets nothing.
-      await waitForMail({ to: people.people.agentB.email, subject: resolved })
+      await waitForMail({
+        to: people.people.agentB.email,
+        subject: `Ticket ${ticket.reference} was resolved`,
+      })
       await new Promise((r) => setTimeout(r, 1_500))
       expect(
         (await emailLogFor(customerEmail)).filter((r) => (r.subject ?? '') === resolved)

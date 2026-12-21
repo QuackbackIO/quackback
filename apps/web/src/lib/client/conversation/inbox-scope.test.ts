@@ -331,8 +331,11 @@ describe('usesUnifiedInboxList', () => {
     expect(usesUnifiedInboxList({ kind: 'view', view: 'tickets_tracker' })).toBe(true)
   })
 
-  it('keeps mentions/quinn/saved and tag/segment/custom scopes on the legacy endpoint', () => {
-    expect(usesUnifiedInboxList({ kind: 'view', view: 'mentions' })).toBe(false)
+  it('routes Mentions through the unified endpoint, so mentioned tickets list too', () => {
+    expect(usesUnifiedInboxList({ kind: 'view', view: 'mentions' })).toBe(true)
+  })
+
+  it('keeps quinn/saved and tag/segment/custom scopes on the legacy endpoint', () => {
     expect(usesUnifiedInboxList({ kind: 'view', view: 'quinn' })).toBe(false)
     expect(usesUnifiedInboxList({ kind: 'view', view: 'saved' })).toBe(false)
     expect(usesUnifiedInboxList({ kind: 'tag', tagId })).toBe(false)
@@ -360,6 +363,25 @@ describe('usesUnifiedInboxList', () => {
 })
 
 describe('buildInboxListParams', () => {
+  it('maps Mentions to both kinds, whatever their status, and carries search, company and sort', () => {
+    expect(
+      buildInboxListParams(
+        { kind: 'view', view: 'mentions' },
+        'open',
+        'high',
+        'refund',
+        'company_acme' as CompanyId,
+        'oldest'
+      )
+    ).toEqual({
+      facet: 'all',
+      mentions: true,
+      search: 'refund',
+      companyId: 'company_acme',
+      sort: 'oldest',
+    })
+  })
+
   it('maps the mine/unassigned assignee queues to conversation-only kinds', () => {
     expect(buildInboxListParams({ kind: 'view', view: 'mine' }, 'open', 'all', '')).toEqual({
       facet: 'open',

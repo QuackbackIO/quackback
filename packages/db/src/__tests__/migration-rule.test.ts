@@ -1,14 +1,18 @@
 /**
  * The migration rule (MIGRATIONS.md), enforced on every numbered migration.
  *
- * `conversations`, `tickets`, `conversation_messages`, `events` and `email_log`
- * grow large, and the whole lineage runs in one transaction, so a statement that scans or
- * rewrites one of them holds its lock, and every lock taken before it, for as
- * long as the scan takes. On those tables a migration may not:
+ * `conversations`, `tickets`, `conversation_messages`, `events`, `email_log`,
+ * `kb_articles` and `kb_article_translations` grow large, and the whole lineage
+ * runs in one transaction, so a statement that scans or rewrites one of them
+ * holds its lock, and every lock taken before it, for as long as the scan
+ * takes. On those tables a migration may not:
  *
  * - build an index (it goes in `CONCURRENT_INDEX_SPECS` or `DEFERRED_INDEX_SPECS`),
  *   except in the file that creates the table, where it is still empty;
  * - update rows (a backfill is a startup backfill, `apps/web/src/lib/server/backfills`);
+ * - rewrite the table: add a stored generated or identity column, or change a
+ *   column's type or generation expression (add a plain column and fill it
+ *   with a startup backfill);
  * - add a foreign key or a check that is validated at once (add it `NOT VALID`, or
  *   write the foreign key inline on a new column);
  * - put a check inline on a new column (that scans the table too);
@@ -39,12 +43,15 @@ const HOT_TABLES = [
   'conversation_messages',
   'events',
   'email_log',
+  'kb_articles',
+  'kb_article_translations',
 ] as const
 const DRIZZLE_DIR = path.resolve(__dirname, '../../drizzle')
 
 type Rule =
   | 'hot-index'
   | 'hot-update'
+  | 'hot-rewrite'
   | 'hot-validated-constraint'
   | 'hot-inline-check'
   | 'hot-principal-column-unindexed'
@@ -160,6 +167,10 @@ function migrationRuleViolations(
     'i'
   )
   const addColumn = /^ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"?([a-z_][a-z0-9_]*)"?\s+(.*)$/i
+  const rewrites =
+    /\bGENERATED\s+ALWAYS\s+AS\s*\(.*\)\s*STORED\b|\bGENERATED\s+(?:ALWAYS|BY\s+DEFAULT)\s+AS\s+IDENTITY\b/i
+  const rewritesColumn =
+    /^ALTER\s+(?:COLUMN\s+)?"?([a-z_][a-z0-9_]*)"?\s+(?:(?:SET\s+DATA\s+)?TYPE\b|SET\s+EXPRESSION\b)/i
   const addConstraint = /^ADD\s+CONSTRAINT\s+"?[a-z0-9_]+"?\s+(FOREIGN\s+KEY|CHECK)\b(.*)$/i
 
   for (const statement of statements(sqlText)) {
@@ -194,6 +205,9 @@ function migrationRuleViolations(
         let set = addedColumns.get(table)
         if (!set) addedColumns.set(table, (set = new Set()))
         set.add(name)
+        if (isHot(table) && rewrites.test(column[2])) {
+          out.push({ file, rule: 'hot-rewrite', detail: `${table}.${name}` })
+        }
         if (isHot(table) && /\bCHECK\s*\(/i.test(column[2])) {
           out.push({ file, rule: 'hot-inline-check', detail: `${table}.${name}` })
         }
@@ -204,6 +218,11 @@ function migrationRuleViolations(
         ) {
           out.push({ file, rule: 'hot-principal-column-unindexed', detail: `${table}.${name}` })
         }
+        continue
+      }
+      const retyped = clause.match(rewritesColumn)
+      if (retyped && isHot(table)) {
+        out.push({ file, rule: 'hot-rewrite', detail: `${table}.${retyped[1]}` })
         continue
       }
       const constraint = clause.match(addConstraint)
@@ -235,7 +254,12 @@ function migrationRuleViolations(
 
 /** Violations that predate the rule. This list only ever shrinks. */
 const KNOWN_EXCEPTIONS: readonly string[] = [
+  '0039_swift_hiroim.sql hot-validated-constraint kb_articles FOREIGN KEY',
+  '0042_closed_lady_bullseye.sql hot-index kb_articles kb_articles_category_position_idx',
+  '0042_closed_lady_bullseye.sql hot-rewrite kb_articles.embedding',
+  '0045_needy_centennial.sql hot-rewrite kb_articles.embedding',
   '0098_normalize_snoozed_conversations.sql hot-update conversations',
+  '0122_help_center_slug_backfill.sql hot-update kb_articles',
   '0124_conversation_channel_messenger.sql hot-update conversations',
   '0139_conversation_lifecycle.sql hot-index conversations conversations_last_message_at_id_idx',
   '0139_conversation_lifecycle.sql hot-index conversations conversations_snoozed_until_idx',
@@ -247,10 +271,12 @@ const KNOWN_EXCEPTIONS: readonly string[] = [
   '0150_tickets.sql hot-validated-constraint tickets FOREIGN KEY',
   '0151_message_polymorphism.sql hot-index conversation_messages conversation_messages_search_vector_idx',
   '0151_message_polymorphism.sql hot-index conversation_messages conversation_messages_ticket_created_idx',
+  '0151_message_polymorphism.sql hot-rewrite conversation_messages.search_vector',
   '0151_message_polymorphism.sql hot-validated-constraint conversation_messages CHECK',
   '0151_message_polymorphism.sql hot-validated-constraint conversation_messages FOREIGN KEY',
   '0152_email_channel.sql hot-index conversations conversations_channel_account_id_idx',
   '0152_email_channel.sql hot-validated-constraint conversations FOREIGN KEY',
+  '0161_kb_translations.sql hot-validated-constraint kb_article_translations FOREIGN KEY',
   '0173_conversation_messages_style_idx.sql hot-index conversation_messages conversation_messages_style_mining_idx',
   '0177_unified_inbox.sql hot-index tickets tickets_created_at_id_idx',
   '0177_unified_inbox.sql hot-index tickets tickets_updated_at_id_idx',
@@ -283,7 +309,11 @@ const KNOWN_EXCEPTIONS: readonly string[] = [
   '0252_conversation_spam_retention_idx.sql hot-index conversations conversations_spam_resolved_at_idx',
   '0253_event_dispatch_owner.sql hot-validated-constraint events CHECK',
   '0270_github_channel.sql hot-index conversation_messages conversation_messages_github_comment_id_idx',
+  '0272_kb_url_id.sql hot-index kb_articles kb_articles_url_id_idx',
+  '0272_kb_url_id.sql hot-rewrite kb_articles.url_id',
   '0274_slack_agent_gateway.sql separate-check-on-new-column assistant_pending_actions.workspace_thread_key',
+  '0288_kb_translations_dutch_search.sql hot-index kb_article_translations kb_article_translations_search_vector_idx',
+  '0288_kb_translations_dutch_search.sql hot-rewrite kb_article_translations.search_vector',
   '0294_workspace_copilot.sql hot-index conversation_messages conversation_messages_workspace_created_idx',
   '0294_workspace_copilot.sql hot-index conversation_messages conversation_messages_workspace_run_sender_idx',
 ]
@@ -404,6 +434,49 @@ CREATE INDEX IF NOT EXISTS "conversations_x_idx" ON "conversations" ("x");`).map
       { file: '9999_sample.sql', rule: 'hot-update', detail: 'tickets' },
     ])
     expect(check(`UPDATE roles SET name = 'Admin' WHERE key = 'admin';`)).toEqual([])
+  })
+
+  it('refuses a rewrite of a hot table, and takes a plain column', () => {
+    const stored =
+      "ALTER TABLE kb_articles ADD COLUMN IF NOT EXISTS v tsvector GENERATED ALWAYS AS (to_tsvector('simple', title)) STORED;"
+    expect(check(stored)).toEqual([
+      { file: '9999_sample.sql', rule: 'hot-rewrite', detail: 'kb_articles.v' },
+    ])
+    expect(
+      check(
+        'ALTER TABLE "kb_article_translations" ADD COLUMN "n" integer GENERATED BY DEFAULT AS IDENTITY;'
+      ).map((v) => v.rule)
+    ).toEqual(['hot-rewrite'])
+    expect(
+      check('ALTER TABLE tickets ALTER COLUMN "title" TYPE varchar(500);').map((v) => v.rule)
+    ).toEqual(['hot-rewrite'])
+    expect(
+      check(
+        "ALTER TABLE kb_articles ALTER COLUMN v SET EXPRESSION AS (to_tsvector('english', title));"
+      ).map((v) => v.rule)
+    ).toEqual(['hot-rewrite'])
+    expect(
+      check(`DO $$ BEGIN
+  IF true THEN
+    ALTER TABLE "kb_articles" DROP COLUMN IF EXISTS "v";
+    ALTER TABLE "kb_articles" ADD COLUMN "v" tsvector GENERATED ALWAYS AS (to_tsvector('simple', title)) STORED;
+  END IF;
+END $$;`).map((v) => v.rule)
+    ).toEqual(['hot-rewrite'])
+    expect(check('ALTER TABLE kb_articles ADD COLUMN IF NOT EXISTS v tsvector;')).toEqual([])
+    expect(check('ALTER TABLE kb_articles ALTER COLUMN v DROP EXPRESSION IF EXISTS;')).toEqual([])
+    expect(check(stored.replaceAll('kb_articles', 'posts'))).toEqual([])
+  })
+
+  it('refuses an index or an update on the help center article tables', () => {
+    expect(
+      check('CREATE INDEX IF NOT EXISTS "kb_x" ON "kb_article_translations" USING gin ("v");')
+    ).toEqual([
+      { file: '9999_sample.sql', rule: 'hot-index', detail: 'kb_article_translations kb_x' },
+    ])
+    expect(check(`UPDATE kb_articles SET locale = 'en';`).map((v) => v.rule)).toEqual([
+      'hot-update',
+    ])
   })
 
   it('refuses a foreign key added without NOT VALID on a hot table', () => {

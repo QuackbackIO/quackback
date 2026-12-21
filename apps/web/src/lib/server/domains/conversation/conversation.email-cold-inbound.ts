@@ -58,6 +58,7 @@ import {
   type ParsedInboundEmail,
 } from './conversation.email-inbound'
 import type { ConversationAuthorInput } from './conversation.types'
+import { fitEmailBody, refusedForGood, type EmailHtmlCut } from './conversation.email-body'
 import { activeTestOwnerOf, isTestCustomer } from '@/lib/server/test-data'
 import { emitConversationCreated, emitMessageCreated } from './conversation.webhooks'
 import { singleLineSubject } from '@quackback/email/subject'
@@ -179,6 +180,7 @@ export async function resolveColdInboundSender(
 export async function createEmailConversation(input: {
   parsed: ParsedInboundEmail
   channelAccountId: ChannelAccountId
+  inboundAddress?: string | null
   principalId: PrincipalId
   unverified: boolean
   /** The mail failed sender authentication (a DMARC failure, ARC-rescued or
@@ -192,12 +194,18 @@ export async function createEmailConversation(input: {
   contentJson?: TiptapContent | null
   /** Discrete files rehosted from the inbound MIME parts, or none. */
   attachments?: ConversationAttachment[]
+  /** Set when the email's HTML was longer than is converted (see `fitEmailBody`). */
+  htmlCut?: EmailHtmlCut
   /** Refused mail, or mail a fixed spam rule filed: file to Spam in the
    *  insert and raise no signals. The cause is the enumerated one the Spam
    *  view badges the row with. */
   quarantine?: { cause: ConversationSpamFiledBy; note: string } | null
 }): Promise<ConversationId> {
-  const { parsed, channelAccountId, principalId, unverified, content, contentJson } = input
+  const { parsed, channelAccountId, principalId, unverified, contentJson } = input
+  // A first email had no length limit at all, so a body past what the message
+  // table can index failed its insert on every delivery. Same fit as a reply.
+  const fitted = await fitEmailBody(input.content, input.attachments, principalId, input.htmlCut)
+  const content = fitted.content
   const quarantine = input.quarantine ?? null
   // Direct insert bypasses sendVisitorMessage, so mirror its guards here: an
   // untrusted sender's inline images may only reference our own storage (a
@@ -208,10 +216,11 @@ export async function createEmailConversation(input: {
     ? sanitizeTiptapContent(contentJson, { restrictImagesToTrustedOrigins: true })
     : null
   // The attachments were stored by the inbound pipeline as this sender's files.
-  const attachments = await resolveAttachments(input.attachments, {
-    principalId,
-    canAttachAnyFile: false,
-  })
+  // The one typed refusal this write has: an attachment it will not take, on
+  // this delivery or any other.
+  const attachments = await refusedForGood(() =>
+    resolveAttachments(fitted.attachments, { principalId, canAttachAnyFile: false })
+  )
   const now = new Date()
   const { conversation, message } = await db.transaction(async (tx) => {
     // A test customer's thread goes to the teammate trying it out, and keeps
@@ -226,6 +235,8 @@ export async function createEmailConversation(input: {
         channel: 'email',
         source: 'email',
         channelAccountId,
+        inboundAddress: input.inboundAddress ?? null,
+        inboundRoutingHeld: !!(quarantine && input.inboundAddress && !isTest),
         status: quarantine ? 'closed' : 'open',
         subject: parsed.subject != null ? singleLineSubject(parsed.subject).slice(0, 200) : null,
         lastMessagePreview: (content || (attachments[0] ? attachments[0].name : '')).slice(0, 200),
@@ -267,7 +278,11 @@ export async function createEmailConversation(input: {
         // The same derivation the cold-inbound path deduplicated on a moment
         // ago, so the row a redelivery has to match is filed under the key that
         // redelivery will look up.
-        metadata: { source: 'email', emailMessageId: inboundDedupeKey(parsed) ?? undefined },
+        metadata: {
+          source: 'email',
+          emailMessageId: inboundDedupeKey(parsed) ?? undefined,
+          ...fitted.metadata,
+        },
       })
       .returning()
     await linkFilesToMessage(tx, attachments, inserted!.id)
@@ -286,7 +301,15 @@ export async function createEmailConversation(input: {
     segmentIds: new Set(),
   }
   const author: ConversationAuthorInput = { principalId, displayName: null }
-  await emitConversationCreated(actor, author, conversation)
+  // A live address rule gets first refusal. Hand off the fallback along
+  // with the creation event, so an empty team queue never competes with
+  // the workspace-wide router. An outbox failure retains the local fallback.
+  const { shouldRouteAfterWorkflows } = await import('../workflows/email-routing')
+  const defer =
+    !!conversation.inboundAddress &&
+    !conversation.assignedAgentPrincipalId &&
+    (await shouldRouteAfterWorkflows())
+  const deferred = await emitConversationCreated(actor, author, conversation, defer)
   // `true` is not decoration: the notification hook's anti-spam gate skips the
   // team bell entirely when the message is NOT the first one and any agent is
   // online, so passing false here would leave this defect half-fixed.
@@ -300,7 +323,7 @@ export async function createEmailConversation(input: {
   const { publishConversationStarted, routeUnassignedConversation } =
     await import('./conversation.service')
   await publishConversationStarted(conversation, message, author)
-  await routeUnassignedConversation(conversation)
+  if (!deferred) await routeUnassignedConversation(conversation)
 
   // The team email a widget-started conversation sends from sendVisitorMessage
   // when no agent is online. The direct inserts above bypass that path, so

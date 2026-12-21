@@ -111,8 +111,11 @@ test.describe(
             mate.name,
             mate.email,
             MADE_NAMES,
-            // The incident's own update, as the workspace wrote it.
+            // The API key that wrote the records, named as its creator named it.
+            /support e2e personal key \d+/,
+            // The incident's and the maintenance's own updates, as the workspace wrote them.
             `Checkout requests fail for some people ${marker}`,
+            `Database upgrade window ${marker}`,
           ]
           try {
             for (const [view, title] of [
@@ -126,20 +129,19 @@ test.describe(
               await snap(page, `status-${locale}-${view}-with-records`)
             }
 
-            // Each editor, with its footer's keyboard hint worded.
+            // Each incident's page, with its update box worded.
             for (const [id, where] of [
-              [incidentId, 'incident editor'],
-              [maintenanceId, 'maintenance editor'],
+              [incidentId, 'incident page'],
+              [maintenanceId, 'maintenance page'],
             ] as const) {
-              await page.goto(`/admin/status?view=overview&incident=${id}`)
-              const editor = page.getByRole('dialog').first()
+              await openAdminIn(page, `/admin/status/incidents/${id}`, locale)
               await expect(
-                editor.getByText(words['admin.status.incidentEditor.hintToPost']).first()
+                page
+                  .getByPlaceholder(words['admin.status.incidentEditor.whatsTheLatestThis'])
+                  .first()
               ).toBeVisible({ timeout: 20_000 })
-              await expectReads(page, locale, allow, where, '[role="dialog"]')
+              await expectReads(page, locale, allow, where)
               await snap(page, `status-${locale}-${where.replace(' ', '-')}`)
-              await page.keyboard.press('Escape')
-              await expect(editor).toBeHidden()
             }
 
             // Schedule maintenance on the overview opens the new window's page.
@@ -149,8 +151,11 @@ test.describe(
               .first()
               .click({ timeout: 15_000 })
             await expect(page).toHaveURL(/\/admin\/status\/maintenance\/new/, { timeout: 15_000 })
+            // The new window's page is headed with the action that opened it.
             await expect(
-              page.getByText(say(locale, 'admin.status.maintenance.new')).first()
+              page.getByRole('heading', {
+                name: say(locale, 'admin.status.maintenance.scheduleButton'),
+              })
             ).toBeVisible({ timeout: 20_000 })
             await expectReads(page, locale, allow, 'schedule maintenance')
             await snap(page, `status-${locale}-schedule-maintenance`)
@@ -158,7 +163,7 @@ test.describe(
             // The New template form, then its impact choices.
             await openAdminIn(page, '/admin/status?view=templates', locale)
             await page
-              .getByRole('button', { name: words['admin.status.templatesView.newTemplateButton'] })
+              .getByRole('button', { name: words['admin.status.templatesView.newTemplate'] })
               .first()
               .click({ timeout: 15_000 })
             const form = page.getByRole('dialog').first()

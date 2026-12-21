@@ -35,6 +35,8 @@ export const SAME_AS_ENGLISH_EVERYWHERE = [
   'PDF',
   'API',
   'CSV',
+  // Standard email header in the workflow sample.
+  'Cc',
   'Quackback AI',
   'jane@example.com',
   'you@example.com',
@@ -101,6 +103,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Chat',
     '{name} (Team)',
     '(optional)',
+    'optional',
     'Optional',
     'Optional: {items}',
     'Admin',
@@ -179,6 +182,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Claim',
     'Claims',
     'Domain',
+    'Integration',
     'Hostname',
     'Realm',
     'Scopes',
@@ -202,6 +206,9 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Filipino',
   ],
   fr: [
+    'Destination',
+    'page',
+    'pages',
     // Settings > Ticket types: a field shown to customers, and a type's ticket count.
     'Visible',
     '{count, plural, one {# ticket} other {# tickets}}',
@@ -411,6 +418,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   ar: ['help@yourcompany.com', 'Realm', 'support@yourcompany.com'],
   ru: ['help', 'Realm', 'Heartbeat'],
   'pt-br': [
+    'item',
     // Settings > Ticket types: a type's ticket count.
     '{count, plural, one {# ticket} other {# tickets}}',
     // Settings > Moderation: posts holding links.
@@ -495,6 +503,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL', 'Ping URL'],
   'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL', 'Ping URL'],
   nl: [
+    // Settings > Languages: a glossary word.
+    'Term',
     // Settings > Ticket types: a type's ticket count.
     '{count, plural, one {# ticket} other {# tickets}}',
     // Settings > Moderation: posts holding links.
@@ -812,7 +822,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Widget',
     'bot',
     '{action}: {tier}',
-    '{count, number} Manual',
+    '{count, number} manual',
     '{count} Manual',
     '{count} min',
     '{count} s',
@@ -839,6 +849,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   // Changelog, Email, the sign-in provider fields. CLDR's Filipino names of
   // most languages are their English names too.
   fil: [
+    'card',
     '(system)',
     '(user)',
     '<b>Endpoint:</b> {url}',
@@ -850,6 +861,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'AI classifier',
     'AI spam filter',
     'API key',
+    'Integration',
     'API reference',
     'Access',
     'Access token',
@@ -1187,9 +1199,9 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'yourcompany.com',
     '{action}: {tier}',
     '{channel, select, messenger {Messenger} email {Email} other {GitHub}}',
-    '{count, number} Down',
-    '{count, number} Manual',
-    '{count, number} Up',
+    '{count, number} down',
+    '{count, number} manual',
+    '{count, number} up',
     '{count, plural, =0 {Live} other {Live (#)}}',
     '{count} Down',
     '{count} Manual',

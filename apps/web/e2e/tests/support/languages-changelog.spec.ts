@@ -15,7 +15,14 @@ import { test, expect } from '../../support/fixtures'
 import { ISOLATED } from '../../support/automation'
 import { supportDb } from '../../support/db'
 import { withSettings, type SettingsPatch } from '../../support/isolated-settings'
-import { asVisitor, openWidgetAt, snap, words } from '../../support/languages'
+import {
+  asVisitor,
+  languageRow,
+  openWidgetAt,
+  pickLanguage,
+  snap,
+  words,
+} from '../../support/languages'
 import { fakeAi } from '../../support/fake-ai-client'
 import { waitForMail } from '../../support/mailpit'
 import { mcpCall } from '../../support/api-client'
@@ -163,27 +170,20 @@ test.describe('the changelog in more than one language', () => {
   )
 
   test(
-    'LANG-CL-2 the changelog languages are picked on the Language card; an English edit flags German "Needs update", and "Mark as up to date" clears it',
+    'LANG-CL-2 a language added on Settings > Languages is one of the changelog languages; an English edit flags German "Needs update", and "Mark as up to date" clears it',
     { tag: ['@core', '@isolated'] },
     async ({ asPerson, marker }) => {
       await withSettings(
-        { ...CHANGELOG_LANGUAGES, language_config: { mainLanguage: 'en', changelogLanguages: [] } },
+        {
+          ...CHANGELOG_LANGUAGES,
+          language_config: { mainLanguage: 'en' },
+          help_center_config: { 'locales.default': 'en', 'locales.additional': [] },
+        },
         async () => {
           const admin = await asPerson('admin')
-          await admin.goto('/admin/settings/general')
-          const picker = admin.getByRole('button', { name: 'Changelog languages' })
-          await waitForHydration(picker)
-          await expect(picker).toHaveText('Main language only')
-          await picker.click()
-          await admin.getByRole('menuitemcheckbox', { name: 'German (Deutsch)' }).click()
-          await expect(picker).toHaveText('German')
-          await expect(admin.getByRole('menuitemcheckbox', { name: 'English' })).toHaveCount(0)
-          await snap(admin, 'lang-cl-2-language-card')
-          await admin.keyboard.press('Escape')
-          const [stored] = await supportDb()`SELECT language_config FROM settings LIMIT 1`
-          expect(JSON.parse(stored.language_config as string)).toMatchObject({
-            changelogLanguages: ['de'],
-          })
+          await pickLanguage(admin, 'Add language', /German/)
+          await expect(languageRow(admin, 'Deutsch')).toBeVisible()
+          await snap(admin, 'lang-cl-2-languages-page')
 
           const entryId = await seedEntry(`Dark mode ${marker}`, 'Dark mode is here.')
           await seedVersion(entryId, 'de', {
@@ -287,7 +287,7 @@ test.describe('the changelog in more than one language', () => {
   test(
     'LANG-CL-4 publish with notify: the German subscriber gets a German subject and body; the French one gets French words with the English entry; the count matches the mails',
     { tag: ['@core', '@isolated'] },
-    async ({ asPerson, marker }) => {
+    async ({ asPerson, playwright, marker }) => {
       try {
         await withSettings(CHANGELOG_LANGUAGES, async () => {
           const segment = await seedSegment(marker)
@@ -295,11 +295,15 @@ test.describe('the changelog in more than one language', () => {
           const french = await subscriberIn(marker, segment, 'fr')
           const english = `Dark mode ${marker}`
           const germanTitle = `Dunkelmodus ${marker}`
-          const entryId = generateId('changelog')
-          await supportDb()`INSERT INTO changelog_entries (id, title, content, locale, segment_ids)
-            VALUES (${toUuid(entryId)}, ${english}, 'Dark mode is here.', 'en',
-                    ${supportDb().json([segment])})`
-          trackEntry(entryId)
+          // Use the editor's draft default. A missing stored choice is a legacy hold.
+          const api = await personApi(playwright, 'admin')
+          const { id: entryId } = await createEntry(api, {
+            title: english,
+            content: 'Dark mode is here.',
+            state: 'draft',
+            segmentIds: [segment],
+          })
+          await api.dispose()
           await seedVersion(entryId, 'de', {
             title: germanTitle,
             body: 'Der Dunkelmodus ist da.',
@@ -314,7 +318,13 @@ test.describe('the changelog in more than one language', () => {
           await waitForHydration(status)
           await status.click()
           await admin.getByRole('button', { name: 'Published', exact: true }).last().click()
+          const notify = admin.getByRole('checkbox', { name: 'Notify subscribers', exact: true })
+          await expect(notify).toBeChecked()
           const audience = admin.getByTestId('changelog-email-audience').locator('visible=true')
+          await expect(audience).toBeVisible()
+          await notify.uncheck()
+          await expect(audience).toHaveCount(0)
+          await notify.check()
           await expect(audience).toHaveText(
             'Email to 2 subscribers: Deutsch 1, Français 1 (no version yet, gets English)'
           )
@@ -448,7 +458,7 @@ test.describe('the changelog in more than one language', () => {
           })
           expect(notOffered.status()).toBe(400)
           expect((await notOffered.json()).error.message).toContain(
-            "Add it to the changelog's languages first"
+            'Add it to the supported languages first'
           )
 
           // MCP: write and publish French, then read it in French.

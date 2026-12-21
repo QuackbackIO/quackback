@@ -5,7 +5,7 @@ import { Squares2X2Icon, TagIcon, UserGroupIcon, ChevronRightIcon } from '@heroi
 import { cn } from '@/lib/shared/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { AdminListHeader } from '@/components/admin/admin-list-header'
-import { useDebouncedSearch } from '@/lib/client/hooks/use-debounced-search'
+import { useDebouncedSearch } from '@/components/shared/search-input'
 import { FilterAddButton, FilterChip, type FilterOption } from '@/components/shared/filter-chip'
 import type { RoadmapFilters } from '@/lib/shared/types'
 import type { PostTag } from '@/lib/shared/db-types'

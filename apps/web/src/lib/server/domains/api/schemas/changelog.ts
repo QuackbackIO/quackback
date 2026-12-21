@@ -2,17 +2,26 @@
  * Changelog API Schema Registrations
  */
 import 'zod-openapi'
+import { entryExtras } from '../publishing-contract'
 import { z } from 'zod'
-import { registerPath, TypeIdSchema, createItemResponseSchema, asSchema } from '../openapi'
 import {
+  registerPath,
+  TypeIdSchema,
+  createItemResponseSchema,
+  createPaginatedResponseSchema,
+  asSchema,
+} from '../openapi'
+import {
+  MarkdownBodySchema,
   TimestampSchema,
+  cursorListParameters,
   NullableTimestampSchema,
   HexColorSchema,
   UnauthorizedErrorSchema,
   NotFoundErrorSchema,
   ValidationErrorSchema,
-  PaginationMetaSchema,
 } from './common'
+import { cursorListErrors, errorResponses } from './errors'
 
 const LinkedPostSchema = z.object({
   id: TypeIdSchema.meta({ example: 'post_01h455vb4pex5vsknk084sn02q' }),
@@ -85,6 +94,9 @@ const ChangelogEntrySchema = z.object({
     description: ANNOUNCE_ON_LAUNCHER_DESCRIPTION,
     example: true,
   }),
+  featuredImageUrl: z.string().nullable(),
+  categoryIds: z.array(z.string()),
+  segmentIds: z.array(z.string()),
   linkedPosts: z.array(LinkedPostSchema).meta({
     description: 'Posts linked to this changelog entry',
   }),
@@ -101,12 +113,14 @@ const CreateChangelogEntrySchema = z
       .min(1)
       .max(200)
       .meta({ description: 'Entry title', example: 'New Dark Mode Feature' }),
-    content: z.string().min(1).meta({ description: 'Entry content (supports markdown)' }),
+    content: MarkdownBodySchema.meta({ description: 'Entry content (supports markdown)' }),
     publishedAt: z
       .string()
       .datetime()
       .optional()
       .meta({ description: 'Publish date (omit to save as draft)' }),
+    displayDate: z.string().datetime().nullable().optional(),
+    ...entryExtras,
     linkedPostIds: LinkedPostIdsSchema,
     announceOnLauncher: AnnounceOnLauncherSchema.optional().meta({
       description: `${ANNOUNCE_ON_LAUNCHER_DESCRIPTION} Defaults to true.`,
@@ -117,7 +131,7 @@ const CreateChangelogEntrySchema = z
 const UpdateChangelogEntrySchema = z
   .object({
     title: z.string().min(1).max(200).optional(),
-    content: z.string().min(1).optional(),
+    content: MarkdownBodySchema.optional(),
     publishedAt: z
       .string()
       .datetime()
@@ -128,6 +142,7 @@ const UpdateChangelogEntrySchema = z
       description:
         'Portal display override for published entries. Null clears override. Must not be in the future.',
     }),
+    ...entryExtras,
     linkedPostIds: LinkedPostIdsSchema,
     announceOnLauncher: AnnounceOnLauncherSchema.optional().meta({
       description: `${ANNOUNCE_ON_LAUNCHER_DESCRIPTION} Omit to leave it unchanged.`,
@@ -136,12 +151,10 @@ const UpdateChangelogEntrySchema = z
   .meta({ description: 'Update changelog entry request body' })
 
 // Response schemas
-const ChangelogListResponseSchema = z
-  .object({
-    data: z.array(ChangelogEntrySchema),
-    pagination: PaginationMetaSchema,
-  })
-  .meta({ description: 'Paginated changelog entries' })
+const ChangelogListResponseSchema = createPaginatedResponseSchema(
+  ChangelogEntrySchema,
+  'Paginated changelog entries'
+)
 
 // Register GET /changelog
 registerPath('/changelog', {
@@ -156,18 +169,7 @@ registerPath('/changelog', {
         schema: { type: 'string', enum: ['true', 'false'] },
         description: 'Filter by published status',
       },
-      {
-        name: 'cursor',
-        in: 'query',
-        schema: { type: 'string' },
-        description: 'Pagination cursor for next page',
-      },
-      {
-        name: 'limit',
-        in: 'query',
-        schema: { type: 'integer', default: 20, maximum: 100 },
-        description: 'Items per page',
-      },
+      ...cursorListParameters,
       CHANGELOG_LOCALE_QUERY,
     ],
     responses: {
@@ -179,10 +181,7 @@ registerPath('/changelog', {
           },
         },
       },
-      401: {
-        description: 'Unauthorized',
-        content: { 'application/json': { schema: UnauthorizedErrorSchema } },
-      },
+      ...cursorListErrors,
     },
   },
 })
@@ -247,10 +246,7 @@ registerPath('/changelog/{entryId}', {
           },
         },
       },
-      401: {
-        description: 'Unauthorized',
-        content: { 'application/json': { schema: UnauthorizedErrorSchema } },
-      },
+      ...errorResponses(403),
       404: {
         description: 'Changelog entry not found',
         content: { 'application/json': { schema: NotFoundErrorSchema } },

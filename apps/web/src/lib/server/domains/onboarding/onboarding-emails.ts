@@ -23,14 +23,8 @@ import {
 } from '@/lib/server/db'
 import { getSetupState } from '@/lib/shared/db-types'
 import { isLaunchWindowOpen, launchWindowFor } from '@/lib/shared/launch-window'
-import {
-  BRAND_STEP_ID,
-  isOpenLaunchStep,
-  launchPath,
-  type LaunchPath,
-  type LaunchStatus,
-  type LaunchTask,
-} from '@/lib/shared/launch-checklist'
+import type { LaunchStatus, LaunchTask } from '@/lib/shared/launch-checklist'
+import { launchEmailFocus } from '@/lib/shared/launch-tabs'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { isTeamMember } from '@/lib/shared/roles'
 import { enqueueJob, type JobSqlExecutor } from '@/lib/server/jobs/job-queue'
@@ -40,7 +34,6 @@ import { ONBOARDING_TIPS_KEY } from '@/lib/shared/onboarding-tips'
 import { loadLaunchStatus } from './launch-status'
 import { permissionsForLegacyRole } from '@/lib/server/policy/permissions'
 import type { Role } from '@/lib/shared/roles'
-import { detectFirstWin } from '@/lib/server/activation-wins'
 import { getCloudConfig } from '@/lib/server/domains/settings/cloud/cloud.service'
 import { PLAN_CATALOGUE } from '@/lib/server/domains/settings/cloud/cloud.types'
 import { sendOnboardingNudgeEmail, sendOnboardingWelcomeEmail } from '@quackback/email'
@@ -112,12 +105,10 @@ interface EmailContext {
   locale: SupportedLocale
   workspaceName: string
   status: LaunchStatus
-  /** The launch plan's one path, the same steps Home shows. */
-  path: LaunchPath
-  /** Path steps already done (the goal step once it is), in order. */
-  done: LaunchTask[]
-  /** Path steps still to do, the next one first. */
-  tasks: LaunchTask[]
+  /** The goal of the module tab nearest its first customer: its share link and wording. */
+  goal: OnboardingOutcome | null
+  /** That tab's step the email names, or null once every module has its first customer. */
+  nextStep: LaunchTask | null
 }
 
 /** Why this email should not go out, or what it needs when it should. */
@@ -166,11 +157,6 @@ export async function onboardingEmailContext(
     .limit(1)
   if (sent) return { ok: false, reason: 'already-sent' }
 
-  if (kind !== 'welcome') {
-    if ((await detectFirstWin(setupState)).reached)
-      return { ok: false, reason: 'first-result-reached' }
-  }
-
   // The plan as this teammate would see it on Home.
   const status: LaunchStatus = await loadLaunchStatus({
     principalId,
@@ -178,17 +164,11 @@ export async function onboardingEmailContext(
     role: person.role as Role,
     permissions: permissionsForLegacyRole(person.role as Role),
   })
-  // The path as Home shows it. Only the first win closes it: a workspace that
-  // has done every chore still gets the nudge toward its first customer.
-  const path = launchPath(status)
-  if (path.complete) return { ok: false, reason: 'first-result-reached' }
-  // The emails are about reaching the first customer, so they lead with the
-  // goal step. The brand step is Home's to offer: it is optional there too.
-  const steps = path.steps.filter((task) => task.id !== BRAND_STEP_ID)
-  const next =
-    path.next?.id === BRAND_STEP_ID
-      ? (steps.find((task) => !task.isReady && isOpenLaunchStep(task)) ?? null)
-      : path.next
+  // The module tab nearest its first customer, as Home shows it. Only every
+  // module's first customer ends the emails: a workspace that has done every
+  // step still gets the nudge toward the customers it is waiting on.
+  const focus = launchEmailFocus(status)
+  if (!focus && kind !== 'welcome') return { ok: false, reason: 'first-result-reached' }
   const name = (person.userName || person.displayName || '').trim().split(/\s+/)[0] || null
   const locale = emailLocaleOf({
     chosen: person.preferredLanguage,
@@ -203,13 +183,8 @@ export async function onboardingEmailContext(
       locale,
       workspaceName: org.name,
       status,
-      path,
-      done: steps.filter((task) => task.isCompleted || task.isReady),
-      // The next step first: the ready email and the nudge lead with it.
-      tasks: [
-        ...(next ? [next] : []),
-        ...steps.filter((task) => task !== next && !task.isCompleted && !task.isReady),
-      ],
+      goal: focus?.goal ?? null,
+      nextStep: focus?.step ?? null,
     },
   }
 }
@@ -304,12 +279,12 @@ async function deliver(
   unsubscribe: string
 ): Promise<void> {
   const root = base.replace(/\/$/, '')
-  const next = context.tasks[0]
+  const next = context.nextStep
   const common = {
     locale: context.locale,
     name: context.name,
     workspaceName: context.workspaceName,
-    goal: primaryGoal(context.status),
+    goal: context.goal ?? primaryGoal(context.status),
     base,
   }
   if (kind === 'welcome') {
@@ -326,7 +301,8 @@ async function deliver(
       ...copy,
     })
   } else {
-    const nextStep = emailStep(next ?? context.path.steps.at(-1)!, base)
+    // A nudge is only built while some module waits, so there is a step to name.
+    const nextStep = emailStep(next!, base)
     const copy =
       kind === 'stalled'
         ? await stalledEmailCopy({ ...common, nextStep })

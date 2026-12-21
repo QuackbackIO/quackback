@@ -1,7 +1,8 @@
 /**
  * The last step before a response leaves the process, applied by the server
- * entry to the framework's final response: run any body-end hook registered
- * for it, then compress it when the client accepts compression.
+ * entry to the framework's final response: give it the default security
+ * headers it does not already carry, run any body-end hook registered for
+ * it, then compress it when the client accepts compression.
  *
  * This happens here rather than in request middleware because the SSR
  * handler disposes a streamed document whose response a middleware replaced
@@ -9,8 +10,11 @@
  */
 import { maybeCompress } from '@/lib/server/middleware/compression'
 import { takeResponseBodyEndHook } from '@/lib/server/response-hooks'
+import { withSecurityHeaders } from '@/lib/server/security-headers'
 
-export async function finishResponse(request: Request, response: Response): Promise<Response> {
+export async function finishResponse(request: Request, framework: Response): Promise<Response> {
+  // Every route's own headers are on the response by now.
+  const response = withSecurityHeaders(request, framework)
   const hook = takeResponseBodyEndHook(response)
   const observed = hook ? withBodyEnd(response, hook) : response
   // Kill switch: QUACKBACK_COMPRESSION=off hands responses back unencoded,

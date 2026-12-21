@@ -35,14 +35,14 @@ import { resolveUserAvatarUrl } from './principal-display'
 import { logger } from '@/lib/server/logger'
 import { setPrincipalRole } from './principal.factory'
 import {
-  classifyTeamCandidate,
+  assertJoinsAtOnce,
   loadTeamCandidates,
   promotePortalUsers,
   retirePendingInvitesFor,
   revokeRetiredInviteTokens,
 } from './team-promotion'
 import { assertSeatsAvailable, lockSeatLedger } from './seat-limit'
-import { assertCanChangeTeamRole } from '@/lib/server/domains/roles/role.grants'
+import { assertCanChangeTeamRole, assertPresetGrant } from '@/lib/server/domains/roles/role.grants'
 import { cacheDel } from '@/lib/server/cache'
 import { personLanguageColumns, personLanguageOf } from '../users/person-language'
 
@@ -271,7 +271,7 @@ export async function countMembers(): Promise<number> {
  * @throws ForbiddenError if trying to modify own role
  * @throws ForbiddenError GRANT_CEILING if a non-admin grants Admin, or a role above the granter
  * @throws ForbiddenError if this would leave no admins
- * @throws ValidationError NOT_ELIGIBLE if the portal user has never signed in
+ * @throws ValidationError NOT_ELIGIBLE if the portal user has never signed in or their email is not verified
  * @throws TierLimitError SEAT_LIMIT if adding a portal user needs a seat that is not free
  * @throws NotFoundError if the principal is not a teammate or a portal user
  */
@@ -341,7 +341,7 @@ export async function updateMemberRole(
     // A customer teammate changes role; a portal user joins the team. Cloud
     // support (type=support) is an admin for privilege but is not on the
     // customer roster, and anonymous or service principals never join.
-    const isTeammate = isTeamMember(targetMember.role) && targetMember.type !== 'support'
+    const isTeammate = isTeamMember(targetMember.role) && targetMember.type === 'user'
     const isPortalUser =
       targetMember.role === 'user' && targetMember.type === 'user' && targetMember.userId != null
     if (!isTeammate && !isPortalUser) {
@@ -349,14 +349,10 @@ export async function updateMemberRole(
     }
     // Only an admin changes an admin's role.
     assertCanChangeTeamRole(targetMember.role, opts?.granterRole)
+    if (!opts?.assignRoleId) assertPresetGrant(newRole, opts?.granterPermissions)
     if (isPortalUser) {
       const [candidate] = await loadTeamCandidates([principalId])
-      if (!candidate || classifyTeamCandidate(candidate) !== 'eligible') {
-        throw new ValidationError(
-          'NOT_ELIGIBLE',
-          `${candidate?.name || 'This person'} hasn't signed in yet. Invite them by email instead.`
-        )
-      }
+      assertJoinsAtOnce(candidate)
     }
 
     // If demoting an admin to member, ensure at least one human admin remains
@@ -469,7 +465,7 @@ export async function removeTeamMember(
     }
 
     // Ensure target is a customer teammate. Cloud support is not on the roster.
-    if (!isTeamMember(targetMember.role) || targetMember.type === 'support') {
+    if (!isTeamMember(targetMember.role) || targetMember.type !== 'user') {
       throw new NotFoundError('MEMBER_NOT_FOUND', 'Team member not found')
     }
 

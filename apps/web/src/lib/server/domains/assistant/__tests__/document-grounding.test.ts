@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * Capability proof for knowledge-file upload: an admin uploads a PDF, and
- * Quinn's customer-facing agent answers a customer question grounded on the
+ * The AI Agent answers a customer question grounded on the
  * PDF's content, citing the document.
  *
  * The arc in one file: a real one-page PDF is built in-test with mupdf's

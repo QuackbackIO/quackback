@@ -44,7 +44,7 @@ describe('SendingDomainAttentionEmail', () => {
     expect(text).toContain(
       "Until it's fixed, email from this domain comes from your default address."
     )
-    expect(text).toContain('to see the records and check again.')
+    expect(text).toContain('Open email settings')
   })
 
   it('says what was found instead when the value is wrong', async () => {

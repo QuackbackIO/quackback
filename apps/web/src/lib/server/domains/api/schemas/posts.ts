@@ -12,12 +12,24 @@ import {
 } from '../openapi'
 import {
   TimestampSchema,
+  cursorListParameters,
   NullableTimestampSchema,
   HexColorSchema,
   UnauthorizedErrorSchema,
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
+import { cursorListErrors, errorResponses } from './errors'
+import {
+  CanonicalPostIdSchema,
+  IsCommentsLockedSchema,
+  MergedAtSchema,
+  MergedPostSchema,
+  PostAttachmentsSchema as AttachmentsSchema,
+  NewPostAttachmentsSchema,
+  PostAttachmentsUpdateSchema,
+  PostSummarySchema,
+} from './posts.fields'
 
 // PostTag nested schema (shared between list and detail)
 const TagSchema = z.object({
@@ -59,8 +71,16 @@ const PostListItemSchema = z.object({
   authorName: z.string().nullable().meta({ example: 'John Doe' }),
   ownerId: z.string().nullable().meta({ description: 'Assigned team member ID' }),
   tags: z.array(TagSchema).meta({ description: 'Tags assigned to this post' }),
+  summaryJson: PostSummarySchema,
+  canonicalPostId: CanonicalPostIdSchema,
+  mergedAt: MergedAtSchema,
+  isCommentsLocked: IsCommentsLockedSchema,
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
+  deletedAt: NullableTimestampSchema.meta({
+    description: 'When the post was deleted, null if active',
+  }),
 })
 
 // Post detail schema (GET /posts/:id)
@@ -84,14 +104,27 @@ const PostDetailSchema = z.object({
   statusId: TypeIdSchema.nullable().meta({ example: 'post_status_01h455vb4pex5vsknk084sn02q' }),
   authorName: z.string().nullable().meta({ example: 'John Doe' }),
   authorEmail: z.string().nullable().meta({ example: 'user@example.com' }),
-  ownerId: z.string().nullable().meta({ description: 'Assigned team member ID' }),
+  ownerPrincipalId: TypeIdSchema.nullable().meta({
+    description: 'Principal ID of the assigned team member, null when unassigned',
+  }),
   tags: z.array(TagSchema).meta({ description: 'Tags assigned to this post' }),
   pinnedComment: PinnedCommentSchema.meta({
     description: 'Pinned comment used as official response',
   }),
+  summaryJson: PostSummarySchema,
+  summaryUpdatedAt: NullableTimestampSchema.meta({
+    description: 'When the summary was last written, null when none exists',
+  }),
+  canonicalPostId: CanonicalPostIdSchema,
+  mergedAt: MergedAtSchema,
+  isCommentsLocked: IsCommentsLockedSchema,
+  mergedPosts: z
+    .array(MergedPostSchema)
+    .meta({ description: 'Posts that were merged into this one' }),
   eta: NullableTimestampSchema.meta({
     description: 'Target ship date for time-based roadmaps, null if unset',
   }),
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
   deletedAt: NullableTimestampSchema.meta({
@@ -108,6 +141,7 @@ const PostCreateResponseSchema = z.object({
   boardId: TypeIdSchema,
   statusId: TypeIdSchema.nullable(),
   authorName: z.string().nullable(),
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 })
@@ -121,8 +155,8 @@ const PostUpdateResponseSchema = z.object({
   voteCount: z.number(),
   boardId: TypeIdSchema,
   statusId: TypeIdSchema.nullable(),
-  authorName: z.string().nullable(),
-  ownerId: z.string().nullable(),
+  ownerPrincipalId: TypeIdSchema.nullable(),
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 })
@@ -138,13 +172,23 @@ const CreatePostSchema = z
     content: z
       .string()
       .max(10000)
-      .meta({ description: 'Post content (optional)', example: 'It would be great to have...' }),
+      .optional()
+      .meta({ description: 'Post content', example: 'It would be great to have...' }),
     boardId: TypeIdSchema.meta({
       description: 'Board ID',
       example: 'board_01h455vb4pex5vsknk084sn02q',
     }),
+    authorPrincipalId: TypeIdSchema.optional().meta({
+      description: 'Original author. Requires an admin key with post.set_author.',
+    }),
+    createdAt: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .meta({ description: 'Original timestamp. Requires an admin key with post.set_author.' }),
     statusId: TypeIdSchema.optional().meta({ description: 'Initial status ID' }),
     tagIds: z.array(TypeIdSchema).optional().meta({ description: 'PostTag IDs to assign' }),
+    attachments: NewPostAttachmentsSchema,
   })
   .meta({ description: 'Create post request body' })
 
@@ -152,17 +196,12 @@ const UpdatePostSchema = z
   .object({
     title: z.string().min(1).max(200).optional(),
     content: z.string().max(10000).optional(),
-    statusId: z
-      .string()
-      .nullable()
-      .optional()
-      .meta({ description: 'Status ID (set to null to clear)' }),
+    statusId: z.string().optional().meta({ description: 'Destination status ID' }),
     tagIds: z.array(TypeIdSchema).optional(),
-    ownerId: z
-      .string()
-      .nullable()
-      .optional()
-      .meta({ description: 'Assigned team member ID (set to null to unassign)' }),
+    ownerPrincipalId: z.string().nullable().optional().meta({
+      description: 'Principal ID of the team member to assign (set to null to unassign)',
+    }),
+    attachments: PostAttachmentsUpdateSchema,
     comment: z.string().min(1).max(5000).optional().meta({
       description:
         'A comment (markdown) posted as the caller with the status change. Requires statusId. Followers get one email and one notification carrying the new status and this comment, not a separate new-comment email. An @name in it is text, not a mention, so it notifies nobody. The comment needs no permission of its own: the change needs post.set_status, as the Change status dialog in the app does',
@@ -180,50 +219,31 @@ registerPath('/posts', {
   get: {
     tags: ['Posts'],
     summary: 'List posts',
-    description: 'Returns a paginated list of posts with optional filtering',
+    description:
+      'Returns a paginated list of posts. Malformed board IDs, tag IDs, date bounds and sort values return HTTP 400 to avoid accidentally widening a query.',
     parameters: [
-      {
-        name: 'boardId',
-        in: 'query',
-        schema: { type: 'string' },
-        description: 'Filter by board ID',
-      },
-      {
-        name: 'status',
-        in: 'query',
-        schema: { type: 'string' },
-        description: 'Filter by status slug',
-      },
-      {
-        name: 'tagIds',
-        in: 'query',
-        schema: { type: 'string' },
-        description: 'Filter by tag IDs (comma-separated)',
-      },
-      {
-        name: 'search',
-        in: 'query',
-        schema: { type: 'string' },
-        description: 'Search in title and content',
-      },
+      ...Object.entries({
+        boardId: 'Filter by board ID',
+        status: 'Filter by status slug',
+        tagIds: 'Filter by tag IDs (comma-separated)',
+        search: 'Search in title and content',
+        dateFrom:
+          'Created on or after this UTC date (YYYY-MM-DD) or ISO timestamp. A timestamp with a timezone keeps up to six fractional digits. A value that is not a date is ignored.',
+        dateTo:
+          'Created on or before this UTC date or ISO timestamp. Includes the entire final day for a date. A value that is not a date is ignored.',
+      }).map(([name, description]) => ({
+        name,
+        description,
+        in: 'query' as const,
+        schema: { type: 'string' as const },
+      })),
       {
         name: 'sort',
         in: 'query',
         schema: { type: 'string', enum: ['newest', 'oldest', 'votes'] },
         description: 'Sort order',
       },
-      {
-        name: 'cursor',
-        in: 'query',
-        schema: { type: 'string' },
-        description: 'Pagination cursor from previous response',
-      },
-      {
-        name: 'limit',
-        in: 'query',
-        schema: { type: 'integer', default: 20, maximum: 100 },
-        description: 'Items per page (max 100)',
-      },
+      ...cursorListParameters,
     ],
     responses: {
       200: {
@@ -234,10 +254,7 @@ registerPath('/posts', {
           },
         },
       },
-      401: {
-        description: 'Unauthorized',
-        content: { 'application/json': { schema: UnauthorizedErrorSchema } },
-      },
+      ...cursorListErrors,
     },
   },
 })
@@ -258,6 +275,7 @@ registerPath('/posts', {
       },
     },
     responses: {
+      ...errorResponses(404),
       201: {
         description: 'Post created',
         content: {
@@ -302,10 +320,7 @@ registerPath('/posts/{postId}', {
           },
         },
       },
-      401: {
-        description: 'Unauthorized',
-        content: { 'application/json': { schema: UnauthorizedErrorSchema } },
-      },
+      ...errorResponses(403),
       404: {
         description: 'Post not found',
         content: { 'application/json': { schema: NotFoundErrorSchema } },
@@ -378,6 +393,7 @@ registerPath('/posts/{postId}', {
       },
     ],
     responses: {
+      ...errorResponses(403),
       204: { description: 'Post deleted' },
       401: {
         description: 'Unauthorized',

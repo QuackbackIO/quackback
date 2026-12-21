@@ -29,6 +29,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 vi.mock('@/lib/server/functions/settings', () => ({
   updateAuthConfigFn: vi.fn(),
+  fetchAuthConfigFn: vi.fn(),
   updatePortalConfigFn: vi.fn(),
 }))
 
@@ -57,10 +58,10 @@ function renderTab(teamAuth: AuthConfig) {
   const qc = new QueryClient()
   // The tab reads the identity-providers suspense query for its method count.
   qc.setQueryData(['settings', 'identityProviders'], [])
+  qc.setQueryData(['settings', 'authConfig'], teamAuth)
   return renderInEnglish(
     <QueryClientProvider client={qc}>
       <SignInProvidersTab
-        initialTeamAuthConfig={teamAuth}
         credentialStatus={{ _emailConfigured: true }}
         customOidcProviderTier={false}
       />

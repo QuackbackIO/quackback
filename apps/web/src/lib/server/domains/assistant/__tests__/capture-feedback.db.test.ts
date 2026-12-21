@@ -11,12 +11,20 @@
  * image rehosting) are stubbed.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createId, type BoardId, type ConversationId, type PrincipalId } from '@quackback/ids'
+import {
+  createId,
+  type BoardId,
+  type ConversationId,
+  type FileId,
+  type PrincipalId,
+} from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   boards,
+  conversationMessages,
   conversations,
   eq,
+  files,
   postExternalLinks,
   posts,
   postStatuses,
@@ -75,8 +83,28 @@ vi.mock('@/lib/server/domains/posts/post.autotag', () => ({
   autoTagPost: async () => [],
 }))
 
+/** The object store: what was copied where. */
+const bucket = vi.hoisted(() => new Map<string, string>())
+vi.mock('@/lib/server/storage/s3', async (original) => {
+  const actual = await original<typeof import('@/lib/server/storage/s3')>()
+  return {
+    ...actual,
+    copyObject: vi.fn(async (from: string, to: string) => {
+      if (!bucket.has(from)) throw new actual.StorageObjectMissingError(from)
+      bucket.set(to, bucket.get(from)!)
+    }),
+    deleteObject: vi.fn(async (key: string) => {
+      bucket.delete(key)
+    }),
+  }
+})
+
 import { assembleAssistantToolset } from '../assistant.tools'
-import { makeAssistantToolContext, ASSISTANT_TOOL_SPECS } from '../assistant.toolspec'
+import {
+  captureFeedbackTool,
+  makeAssistantToolContext,
+  ASSISTANT_TOOL_SPECS,
+} from '../assistant.toolspec'
 import { quinnActor } from '../assistant.actor'
 
 const fixture = await createDbTestFixture()
@@ -107,7 +135,10 @@ beforeEach(async () => {
       .values({ name: 'Acme', slug: `acme-${board}`, createdAt: new Date() })
   }
 })
-afterEach(fixture.rollback)
+afterEach(async () => {
+  bucket.clear()
+  await fixture.rollback()
+})
 afterAll(fixture.close)
 
 async function openConversation(): Promise<ConversationId> {
@@ -122,6 +153,103 @@ async function openConversation(): Promise<ConversationId> {
     .returning()
   return row!.id
 }
+
+/** A message in the conversation carrying one file the customer sent (or a team note's). */
+async function messageFile(
+  conversationId: ConversationId,
+  name: string,
+  isInternal = false
+): Promise<FileId> {
+  const fileId = createId('file') as FileId
+  const storageKey = `files/2026/12/${fileId}-${name}`
+  bucket.set(storageKey, name)
+  const [message] = await testDb
+    .insert(conversationMessages)
+    .values({
+      conversationId,
+      principalId: isInternal ? assistant : visitor,
+      senderType: isInternal ? 'agent' : 'visitor',
+      content: 'See attached',
+      isInternal,
+      attachments: [
+        {
+          url: `/api/storage/${storageKey}`,
+          name,
+          contentType: 'text/plain',
+          size: 4,
+          fileId,
+          family: 'text',
+        },
+      ],
+    })
+    .returning()
+  await testDb.insert(files).values({
+    id: fileId,
+    storageKey,
+    name,
+    contentType: 'text/plain',
+    declaredType: 'text/plain',
+    family: 'text',
+    size: 4,
+    sha256: '0'.repeat(64),
+    source: 'widget',
+    uploadedById: visitor,
+    messageId: message!.id,
+    attachedAt: new Date(),
+  })
+  return fileId
+}
+
+async function captureTool(conversationId: ConversationId) {
+  const ctx = makeAssistantToolContext({
+    db: testDb,
+    assistantPrincipalId: assistant,
+    audience: 'public',
+    conversationId,
+    role: 'customer_support',
+    writeToolPolicy: 'execute',
+    simulate: false,
+  })
+  const { tools } = await assembleAssistantToolset(ctx)
+  const tool = tools.find((t) => t.name === 'capture_feedback')!
+  return (args: Record<string, unknown>) =>
+    tool.execute!(args, { context: ctx, emitCustomEvent: () => {} } as never)
+}
+
+describe('capture_feedback never carries files', () => {
+  // A customer steers the agent: a visitor may learn a file id from their own
+  // upload and ask for it to be attached. Files go onto a post only from the
+  // teammate's dialog, never from the agent.
+  it('takes no file input', () => {
+    const shape = (captureFeedbackTool.inputSchema as unknown as { shape: Record<string, unknown> })
+      .shape
+    expect(Object.keys(shape).sort()).toEqual(['boardId', 'content', 'title'])
+  })
+
+  it('copies nothing when its arguments name files, under any key', async () => {
+    const conversationId = await openConversation()
+    const visitorFile = await messageFile(conversationId, 'screenshot.png')
+    const note = await messageFile(conversationId, 'internal.txt', true)
+    const capture = await captureTool(conversationId)
+
+    const out = await capture({
+      boardId: board,
+      title: 'Crash on export',
+      fileIds: [visitorFile, note],
+      attachments: [{ fileId: visitorFile }],
+      files: [visitorFile],
+    })
+
+    expect(out).toMatchObject({ created: true })
+    const post = await testDb.query.posts.findFirst({
+      where: eq(posts.id, (out as { postId: string }).postId as never),
+    })
+    expect(post!.attachments).toBeNull()
+    expect([...bucket.keys()].filter((k) => k.startsWith('attachments/'))).toEqual([])
+    const owned = await testDb.select().from(files).where(eq(files.postId, post!.id))
+    expect(owned).toEqual([])
+  })
+})
 
 describe('capture_feedback on a customer-support turn', () => {
   it('creates a post attributed to the customer under the AI agent’s own actor', async () => {
@@ -161,6 +289,41 @@ describe('capture_feedback on a customer-support turn', () => {
       where: eq(postExternalLinks.externalId, conversationId),
     })
     expect(link?.postId).toBe(postId)
+  })
+
+  it('drops a link to an uploaded file from the captured text instead of refusing the capture', async () => {
+    const conversationId = await openConversation()
+    const ctx = makeAssistantToolContext({
+      db: testDb,
+      assistantPrincipalId: assistant,
+      audience: 'public',
+      conversationId,
+      role: 'customer_support',
+      writeToolPolicy: 'execute',
+      simulate: false,
+    })
+    const { tools } = await assembleAssistantToolset(ctx)
+    const captureFeedback = tools.find((t) => t.name === 'capture_feedback')
+    const fileUrl =
+      'http://localhost:3000/api/storage/files/2026/12/00000000-0000-0000-0000-000000000000-log.txt'
+
+    const out = await captureFeedback!.execute!(
+      {
+        boardId: board,
+        title: 'Export fails',
+        content: `Export fails, log at ${fileUrl}\n\nAlso [the log](${fileUrl}) again.`,
+      },
+      { context: ctx, emitCustomEvent: () => {} } as never
+    )
+
+    expect(out).toMatchObject({ created: true })
+    const post = await testDb.query.posts.findFirst({
+      where: eq(posts.id, (out as { postId: string }).postId as never),
+    })
+    expect(post!.content).toContain('Export fails, log at')
+    expect(post!.content).toContain('the log')
+    expect(post!.content).not.toContain('/api/storage/files/')
+    expect(JSON.stringify(post!.contentJson)).not.toContain('/api/storage/files/')
   })
 
   it('is the only built-in tool that the post.create and post.vote_on_behalf grants unlock', () => {

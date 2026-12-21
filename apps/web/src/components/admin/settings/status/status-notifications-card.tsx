@@ -28,10 +28,6 @@ export function StatusNotificationsCard({
       <SettingRows>
         <SettingRow
           label={intl.formatMessage({
-            id: 'admin.settings.statusPage.notifications.label',
-            defaultMessage: 'Email notifications',
-          })}
-          description={intl.formatMessage({
             id: 'admin.settings.statusPage.notifications.description',
             defaultMessage:
               'Email subscribers when an incident is published or maintenance is scheduled',

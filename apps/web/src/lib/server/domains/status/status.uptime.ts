@@ -17,8 +17,8 @@
  *   (`deriveUptimeDays`).
  *
  * Each day also counts the posted incidents open on it, and each series
- * carries its uptime over the last 24 hours and the last 7, 30 and 90 days
- * (null past the window read). All components are read together: a fixed
+ * carries its uptime over the last 24 hours and the last 7, 30 and 90 days,
+ * and the time measured in each (null past the window read). All components are read together: a fixed
  * handful of queries, whatever their number.
  */
 import {
@@ -55,9 +55,10 @@ import {
   windowStartMs,
   type DownSpan,
   type MeasuredTimeline,
+  type RangeMeasure,
   type Span,
 } from './status.uptime-measured'
-import type { UptimeDay, UptimeRanges, UptimeSeries } from './status.types'
+import type { UptimeDay, UptimeSeries } from './status.types'
 
 type ComponentRow = typeof statusComponents.$inferSelect
 export type UptimeComponent = Pick<
@@ -262,16 +263,24 @@ function manualTimeline(
   }
 }
 
-function ranges(timeline: MeasuredTimeline, windowDays: number, now: Date): UptimeRanges {
+function ranges(
+  timeline: MeasuredTimeline,
+  windowDays: number,
+  now: Date
+): Pick<UptimeSeries, 'uptime' | 'measuredMs'> {
   const measured = measuredSpans(timeline)
   const nowMs = now.getTime()
-  const over = (from: number) => uptimePct(measureRange(measured, timeline.down, from, nowMs))
+  const over = (from: number) => measureRange(measured, timeline.down, from, nowMs)
   const days = (n: number) => (n <= windowDays ? over(windowStartMs(n, now)) : null)
+  const h24 = over(nowMs - DAY_MS)
+  const d7 = days(RANGE_DAYS.d7)
+  const d30 = days(RANGE_DAYS.d30)
+  const d90 = days(RANGE_DAYS.d90)
+  const pct = (r: RangeMeasure | null) => (r ? uptimePct(r) : null)
+  const ms = (r: RangeMeasure | null) => (r ? r.measuredMs : null)
   return {
-    h24: over(nowMs - DAY_MS),
-    d7: days(RANGE_DAYS.d7),
-    d30: days(RANGE_DAYS.d30),
-    d90: days(RANGE_DAYS.d90),
+    uptime: { h24: pct(h24), d7: pct(d7), d30: pct(d30), d90: pct(d90) },
+    measuredMs: { h24: ms(h24), d7: ms(d7), d30: ms(d30), d90: ms(d90) },
   }
 }
 
@@ -327,7 +336,7 @@ export async function readUptimeSeries(
         // No event before the window start reads as 'operational' (the
         // schema's default), as for a component with no history at all.
         days: countIncidents(deriveUptimeDays(list, 'operational', windowDays, now), incidents),
-        uptime: ranges(manualTimeline(list, from, nowMs), windowDays, now),
+        ...ranges(manualTimeline(list, from, nowMs), windowDays, now),
       }
     }
     const timeline = checkedTimeline(
@@ -343,7 +352,7 @@ export async function readUptimeSeries(
     return {
       componentId: c.id,
       days: countIncidents(measuredUptimeDays(timeline, windowDays, now), incidents),
-      uptime: ranges(timeline, windowDays, now),
+      ...ranges(timeline, windowDays, now),
     }
   })
 }

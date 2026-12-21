@@ -69,6 +69,30 @@ describe('GET /api/v1/conversations', () => {
     )
   })
 
+  it('forwards the visitorPrincipalId and companyId filters', async () => {
+    mockList.mockResolvedValue({ conversations: [], hasMore: false, nextCursor: null })
+    const visitorPrincipalId = 'principal_01h455vb4pex5vsknk084sn02q'
+    const companyId = 'company_01h455vb4pex5vsknk084sn02q'
+    const res = await GET({
+      request: new Request(
+        `http://test/api/v1/conversations?visitorPrincipalId=${visitorPrincipalId}&companyId=${companyId}`
+      ),
+    })
+    expect(res.status).toBe(200)
+    expect(mockList).toHaveBeenCalledWith(
+      expect.objectContaining({ visitorPrincipalId, companyId }),
+      expect.objectContaining({ principalType: 'service' })
+    )
+  })
+
+  it.each(['visitorPrincipalId', 'companyId'])('rejects a malformed %s (400)', async (param) => {
+    const res = await GET({
+      request: new Request(`http://test/api/v1/conversations?${param}=not-a-typeid`),
+    })
+    expect(res.status).toBe(400)
+    expect(mockList).not.toHaveBeenCalled()
+  })
+
   it('rejects a non-team key (403 from withApiKeyAuth)', async () => {
     const { ForbiddenError } = await import('@/lib/shared/errors')
     mockAuth.mockRejectedValue(new ForbiddenError('FORBIDDEN', 'Team member access required'))

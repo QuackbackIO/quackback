@@ -42,7 +42,10 @@ export const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | nul
     importers: null,
   },
   deviceSignIn: {
-    users: /^(components\/device\/device-approval\.tsx|routes\/device\.tsx)$/,
+    // The CLI connection dialog borrows the device text inside an AreaMessages
+    // boundary. Its importer must mount that boundary to use these strings.
+    users:
+      /^(components\/device\/device-approval\.tsx|routes\/device\.tsx|components\/settings\/api-keys\/create-personal-key-dialog\.tsx)$/,
     importers: /^routes\/device\.tsx$/,
   },
   ratingPage: {
@@ -50,8 +53,9 @@ export const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | nul
     importers: /^routes\/csat\.tsx$/,
   },
   languageSettings: {
-    users: /^components\/admin\/settings\/(language\/|help-center\/domains-languages-tab\.tsx$)/,
-    importers: null,
+    users: /^components\/admin\/settings\/language\//,
+    importers:
+      /^(components\/admin\/settings\/(language\/|help-center\/homepage-card\.tsx$|messenger-channel-page\.tsx$)|routes\/admin\/settings\.(languages|help-center|channels_\.messenger)\.tsx$)/,
   },
   // The admin areas: each is seeded by the loaders of its routes (see
   // `seedAdminAreas`), so its strings may be used by the area's own modules
@@ -128,7 +132,7 @@ export const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | nul
     users:
       /^(components\/shared\/dns-record-table\.tsx|components\/admin\/channels\/[a-z-]+\.tsx?|components\/admin\/settings\/(domain-words\.ts|(domain-view|domains-cards|domains-overview|section-domain[a-z-]*|add-custom-domain-dialog|add-domain-dialog|verified-domain-picker)\.tsx))$/,
     importers:
-      /^(components\/shared\/dns-record-table\.tsx|components\/admin\/channels\/|components\/admin\/settings\/(security\/|help-center\/|domain-words\.ts$|(domain-view|domains-cards|domains-overview|section-domain[a-z-]*|add-custom-domain-dialog|add-domain-dialog|verified-domain-picker|portal-custom-domains-tab|channels-hub-page|email-channel-page|workspace-email-page|email\/sender-tab)\.tsx$)|routes\/admin\/settings_?\.(domains|security|portal|status|help-center|channels|email)[.a-zA-Z_$-]*\.tsx$)/,
+      /^(components\/shared\/dns-record-table\.tsx|components\/admin\/channels\/|components\/admin\/settings\/(security\/|help-center\/|status\/status-general-card\.tsx|domain-words\.ts$|(domain-view|domains-cards|domains-overview|section-domain[a-z-]*|add-custom-domain-dialog|add-domain-dialog|verified-domain-picker|portal-custom-domains-tab|channels-hub-page|email-channel-page|workspace-email-page|email\/sender-tab)\.tsx$)|routes\/admin\/settings_?\.(domains|security|portal|status|help-center|channels|email)[.a-zA-Z_$-]*\.tsx$)/,
   },
   // The New board dialog: the boards list, and Home's and the Launch plan's
   // board task, which load it with their own strings.
@@ -240,7 +244,7 @@ export const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | nul
   },
   adminIntegrationCatalog: {
     users:
-      /^(integrations\/|components\/admin\/settings\/integrations\/catalogue-words\.ts$|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type)\.tsx$)/,
+      /^(integrations\/|components\/admin\/settings\/integrations\/(catalogue-words\.ts|directory-entries\.ts|integration-list\.tsx)$|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type)\.tsx$)/,
     importers:
       /^(integrations\/|components\/admin\/settings\/integrations\/|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type)\.tsx$)/,
   },

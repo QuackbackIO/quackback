@@ -19,6 +19,11 @@ import { createId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { user, session, account, verification, settings, eq, sql } from '@/lib/server/db'
 import type { IdentityProjection } from '@/lib/server/domains/settings/cloud/identity-projection'
+import {
+  CUSTOMER_HOST_HEADER,
+  CUSTOMER_HOST_SIG_HEADER,
+  signCustomerHost,
+} from '@/lib/server/workspaces/saas-edge-host'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -158,6 +163,9 @@ describe.skipIf(!fixture.available)('rename-transfer OTT consume', () => {
         schema: { user, session, account, verification },
       }),
       emailAndPassword: { enabled: true },
+      // Better Auth skips its origin check under NODE_ENV=test; production
+      // runs it, and it is what refused custom-domain handoffs.
+      advanced: { disableOriginCheck: false },
       plugins: [oneTimeToken({ expiresIn: 10 })],
     })
     hoisted.handler.mockImplementation((request: unknown) => auth.handler(request as Request))
@@ -176,6 +184,62 @@ describe.skipIf(!fixture.available)('rename-transfer OTT consume', () => {
     if (result.kind !== 'redirect') return
     expect(result.cookies.some((cookie) => cookie.toLowerCase().includes('session'))).toBe(true)
     expect(await ottRowCount(token)).toBe(0)
+  })
+
+  describe('on a custom domain served through the edge', () => {
+    // The edge fetches the origin, so Host is the origin's name, which the
+    // allowlist does not hold; the customer's name rides in a signed header.
+    const ORIGIN_HOST = 'origin.up.example'
+    const EDGE_SECRET = 'edge-secret-for-tests'
+    const edgeHeaders = (signedWith: string) =>
+      new Headers({
+        host: ORIGIN_HOST,
+        // Better Auth checks the origin only when the request carries a cookie,
+        // and a browser behind the edge always has one.
+        cookie: 'cf_clearance=edge',
+        'x-forwarded-proto': 'https',
+        referer: 'https://app.quackback.io/',
+        [CUSTOMER_HOST_HEADER]: FRIENDLY_HOST,
+        [CUSTOMER_HOST_SIG_HEADER]: signCustomerHost(signedWith, FRIENDLY_HOST),
+      })
+
+    beforeEach(() => {
+      vi.stubEnv('QUACKBACK_SAAS_RAILWAY_ORIGIN', ORIGIN_HOST)
+      vi.stubEnv('QUACKBACK_SAAS_EDGE_SECRET', EDGE_SECRET)
+    })
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it('redeems an Open handoff as the customer domain', async () => {
+      const { sessionToken } = await seedSessionUser()
+      const token = await seedOtt({ sessionToken, expiresAt: future() })
+
+      const result = await consumeOpenHandoff({ ott: token, headers: edgeHeaders(EDGE_SECRET) })
+
+      expect(result).toMatchObject({ kind: 'redirect', to: '/' })
+    })
+
+    it('redeems a rename transfer on the customer domain', async () => {
+      const { sessionToken } = await seedSessionUser()
+      const token = await seedOtt({ sessionToken, expiresAt: future() })
+      const headers = edgeHeaders(EDGE_SECRET)
+
+      const result = await consumeOriginTransfer({ ott: token, host: ORIGIN_HOST, headers })
+
+      expect(result).toMatchObject({ kind: 'redirect', to: '/admin/settings/general' })
+    })
+
+    it('refuses a customer domain whose signature does not verify', async () => {
+      const { sessionToken } = await seedSessionUser()
+      const token = await seedOtt({ sessionToken, expiresAt: future() })
+      const headers = edgeHeaders('not-the-edge-secret')
+
+      const result = await consumeOriginTransfer({ ott: token, host: ORIGIN_HOST, headers })
+
+      expect(result).toEqual({ kind: 'error', status: 'invalid' })
+      expect(await ottRowCount(token)).toBe(1)
+    })
   })
 
   it('refuses a replay and leaves no session cookie', async () => {

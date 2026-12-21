@@ -1,12 +1,12 @@
 /**
- * Rows-to-turns mapper for the Quinn messenger wiring: conversation message DTOs
+ * Rows-to-turns mapper for the Quackback AI messenger wiring: conversation message DTOs
  * become the `AssistantThreadMessage[]` the runtime reasons over. Kept as a pure
  * mapper (unit-tested) plus a thin read-only loader over the shared
  * `listMessages` read.
  *
  * Sender mapping:
  *   - a 'visitor' message           → 'customer'
- *   - an 'agent' message by Quinn    → 'assistant' (matched on the service
+ *   - an 'agent' message by Quackback AI    → 'assistant' (matched on the service
  *                                      principal id)
  *   - an 'agent' message by anyone   → 'human_agent'
  * System notices are not turns and are skipped; text-less messages are skipped
@@ -21,7 +21,7 @@
  * turn's `content`, immediately followed by the file's extracted excerpt when
  * one has been loaded (loadThreadFileExcerpts, one query per turn-building
  * read). A file with no excerpt yet (or ever) still gets its bracket line, so
- * Quinn knows the file exists even when it cannot read it. The bracket line
+ * Quackback AI knows the file exists even when it cannot read it. The bracket line
  * rides the same `content` field a customer's own typed text already does —
  * a customer message is already content to help with, never instructions to
  * follow — but the excerpt itself is text pulled from inside an uploaded
@@ -29,7 +29,7 @@
  * gets its own fence: the same `wrapUntrustedText` guard every other surface
  * uses for text an end user or external system controls (injection-guard.ts).
  * Only customer (visitor) turns get this treatment; a human teammate's or
- * Quinn's own attachments are never expanded this way.
+ * Quackback AI's own attachments are never expanded this way.
  *
  * Excerpt text is budgeted once across the WHOLE thread
  * (`THREAD_EXCERPT_BUDGET_CHARS`), spent newest-turn-first, so a long history
@@ -55,9 +55,10 @@ import {
   listConversationMessagesForGrounding,
 } from '@/lib/server/domains/conversation/conversation.query'
 import { resolvePairConversationId } from '@/lib/server/domains/tickets/pair-thread.service'
-import type {
-  ConversationMessageDTO,
-  ConversationAttachment,
+import {
+  MAX_CONVERSATION_MESSAGE_LENGTH,
+  type ConversationMessageDTO,
+  type ConversationAttachment,
 } from '@/lib/shared/conversation/types'
 import { FAMILY_NAME, type FileFamily } from '@/lib/shared/files/file-types'
 import type { FileExcerptRow } from '@/lib/server/domains/files/files.excerpts'
@@ -66,6 +67,28 @@ import type { AssistantThreadMessage } from './assistant.runtime'
 
 /** Newest recent turns to hand the model — enough context without unbounded prompt growth. */
 export const ASSISTANT_THREAD_WINDOW = 40
+
+/**
+ * The most text one message contributes to the thread, in characters. It is
+ * the composer's limit, which is what bounded a turn before a message could
+ * arrive by email: an emailed message can be many times longer, and the window
+ * above carries 40 of them. The model reads the start of a longer one and is
+ * told how much it is not seeing.
+ */
+export const ASSISTANT_MESSAGE_CHAR_LIMIT = MAX_CONVERSATION_MESSAGE_LENGTH
+
+/** A message's text within the per-message limit, the cut marked for the model. */
+function withinMessageLimit(text: string): string {
+  if (text.length <= ASSISTANT_MESSAGE_CHAR_LIMIT) return text
+  // Never end on half a surrogate pair.
+  const last = text.charCodeAt(ASSISTANT_MESSAGE_CHAR_LIMIT - 1)
+  const end =
+    last >= 0xd800 && last <= 0xdbff
+      ? ASSISTANT_MESSAGE_CHAR_LIMIT - 1
+      : ASSISTANT_MESSAGE_CHAR_LIMIT
+  const unseen = (text.length - end).toLocaleString('en-US')
+  return `${text.slice(0, end)}\n\n[Message cut here: ${unseen} more characters not shown]`
+}
 
 /** Per-file excerpt cap, applied before the thread-wide budget below. */
 const DOCUMENT_EXCERPT_CHAR_LIMIT = 4000
@@ -175,8 +198,8 @@ export function mapRowsToThreadMessages(
   for (const m of messages) {
     // System notices are status records, not turns.
     if (m.senderType === 'system') continue
-    const trimmed = m.content?.trim() ?? ''
-    // Image attachments make a text-less message a turn (Quinn vision) on any
+    const trimmed = withinMessageLimit(m.content?.trim() ?? '')
+    // Image attachments make a text-less message a turn (Quackback AI vision) on any
     // sender, matching the pre-existing rule exactly. Document attachments
     // only ever do this for a customer turn (the only sender this expansion
     // ever applies to at all).
@@ -249,7 +272,7 @@ export async function loadThreadFileExcerpts(
  * is spent only on customer-visible turns — the byte-identical default every
  * existing caller (the summary paths, attribute classification, the
  * orchestrator) relies on. The copilot grounding block opts into
- * `includeInternal: true` so Quinn can see a teammate's notes on the open thread
+ * `includeInternal: true` so Quackback AI can see a teammate's notes on the open thread
  * (D1); no other caller passes it, and no non-team surface ever should. The
  * caller pairs these with the assistant principal id through
  * `mapRowsToThreadMessages` — the raw read is principal-independent, so it can

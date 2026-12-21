@@ -1,18 +1,12 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { CatchBoundary, createFileRoute, type ErrorComponentProps } from '@tanstack/react-router'
 import { cn } from '@/lib/shared/utils'
+import { DefaultErrorPage } from '@/components/shared/error-page'
+import { createWidgetEditorLoader } from '@/components/widget/widget-editor-view'
+import { lazyWidgetView, WidgetViewLoadError } from '@/components/widget/lazy-widget-view'
 import type { BoardPermission } from '@/lib/shared/types/boards'
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
-import {
-  lazy,
-  Suspense,
-  useState,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  type ReactNode,
-} from 'react'
+import { Suspense, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { CheckCircleIcon } from '@heroicons/react/24/solid'
 import { ArrowLeftIcon } from '@heroicons/react/24/outline'
@@ -63,6 +57,7 @@ import {
 import { conversationAvailable } from '@/lib/shared/conversation/presence'
 import { ConversationTeamHeader } from '@/components/shared/conversation/conversation-team-header'
 import { resolveReplyTime } from '@/lib/shared/widget/reply-time'
+import { resolveWidgetAssistant } from '@/lib/shared/widget/assistant-presence'
 import { isStatusPagePublished } from '@/lib/shared/status-settings'
 import { Avatar } from '@/components/ui/avatar'
 import {
@@ -90,29 +85,49 @@ import '@/lib/client/widget-host-safe-area'
 // The shared import thunks below also feed an idle-time warm-up of the enabled
 // tabs' views once the widget is shown (useWarmLazyViews), so by the time a
 // visitor clicks a tab the chunk is already cached.
-const loadPostDetail = () => import('@/components/widget/widget-post-detail')
+const loadEditorView = createWidgetEditorLoader()
+const loadPostDetail = () => loadEditorView(() => import('@/components/widget/widget-post-detail'))
 const loadChangelog = () => import('@/components/widget/widget-changelog')
 const loadChangelogDetail = () => import('@/components/widget/widget-changelog-detail')
 const loadHelp = () => import('@/components/widget/widget-help')
 const loadHelpCategory = () => import('@/components/widget/widget-help-category')
 const loadHelpDetail = () => import('@/components/widget/widget-help-detail')
-const loadMessenger = () => import('@/components/widget/widget-messenger')
+const loadMessenger = () => loadEditorView(() => import('@/components/widget/widget-messenger'))
 const loadMessagesView = () => import('@/components/widget/widget-messages')
 const loadTicketsView = () => import('@/components/widget/widget-tickets')
 
-const WidgetPostDetail = lazy(() => loadPostDetail().then((m) => ({ default: m.WidgetPostDetail })))
-const WidgetChangelog = lazy(() => loadChangelog().then((m) => ({ default: m.WidgetChangelog })))
-const WidgetChangelogDetail = lazy(() =>
-  loadChangelogDetail().then((m) => ({ default: m.WidgetChangelogDetail }))
-)
-const WidgetHelp = lazy(() => loadHelp().then((m) => ({ default: m.WidgetHelp })))
-const WidgetHelpCategory = lazy(() =>
-  loadHelpCategory().then((m) => ({ default: m.WidgetHelpCategory }))
-)
-const WidgetHelpDetail = lazy(() => loadHelpDetail().then((m) => ({ default: m.WidgetHelpDetail })))
-const WidgetMessenger = lazy(() => loadMessenger().then((m) => ({ default: m.WidgetMessenger })))
-const WidgetMessages = lazy(() => loadMessagesView().then((m) => ({ default: m.WidgetMessages })))
-const WidgetTickets = lazy(() => loadTicketsView().then((m) => ({ default: m.WidgetTickets })))
+// React.lazy keeps a failed import on the component. Give each widget its own
+// handles so a retry can replace them without losing the requested destination.
+function createLazyViews(previousFailure?: Error) {
+  return {
+    previousFailure,
+    WidgetPostDetail: lazyWidgetView(() =>
+      loadPostDetail().then((m) => ({ default: m.WidgetPostDetail }))
+    ),
+    WidgetChangelog: lazyWidgetView(() =>
+      loadChangelog().then((m) => ({ default: m.WidgetChangelog }))
+    ),
+    WidgetChangelogDetail: lazyWidgetView(() =>
+      loadChangelogDetail().then((m) => ({ default: m.WidgetChangelogDetail }))
+    ),
+    WidgetHelp: lazyWidgetView(() => loadHelp().then((m) => ({ default: m.WidgetHelp }))),
+    WidgetHelpCategory: lazyWidgetView(() =>
+      loadHelpCategory().then((m) => ({ default: m.WidgetHelpCategory }))
+    ),
+    WidgetHelpDetail: lazyWidgetView(() =>
+      loadHelpDetail().then((m) => ({ default: m.WidgetHelpDetail }))
+    ),
+    WidgetMessenger: lazyWidgetView(() =>
+      loadMessenger().then((m) => ({ default: m.WidgetMessenger }))
+    ),
+    WidgetMessages: lazyWidgetView(() =>
+      loadMessagesView().then((m) => ({ default: m.WidgetMessages }))
+    ),
+    WidgetTickets: lazyWidgetView(() =>
+      loadTicketsView().then((m) => ({ default: m.WidgetTickets }))
+    ),
+  }
+}
 
 /** The lazy views a visitor can reach from the enabled tabs. */
 function lazyViewLoadersFor(tabs: {
@@ -192,6 +207,16 @@ export const Route = createFileRoute('/widget/')({
     // (name + image only), so the anonymous SSR baseline is correct for everyone.
     let team: { name: string; avatarUrl: string | null }[] = []
     let showPoweredBy = true
+    // Whether the AI agent answers visitors right now: the server's verdict,
+    // carried on the conversation read. A failed read fronts the team.
+    let assistantLive = false
+    // The language the widget shows, resolved once for the seeds that read in it.
+    const widgetLocale =
+      changelogTabEnabled || helpTabEnabled
+        ? getWidgetLocaleFn({
+            data: { explicitLocale: (location.search as { locale?: string }).locale },
+          })
+        : null
     const [portalData, portalOrigin] = await Promise.all([
       feedbackProductEnabled
         ? queryClient.ensureQueryData(
@@ -232,10 +257,8 @@ export const Route = createFileRoute('/widget/')({
         : Promise.resolve(),
       // Seeded in the language the widget will show, which the layout's
       // loader resolves the same way.
-      changelogTabEnabled
-        ? getWidgetLocaleFn({
-            data: { explicitLocale: (location.search as { locale?: string }).locale },
-          })
+      changelogTabEnabled && widgetLocale
+        ? widgetLocale
             .then(({ locale }) =>
               queryClient.ensureInfiniteQueryData(
                 widgetChangelogListQuery(INITIAL_SESSION_VERSION, locale)
@@ -248,8 +271,9 @@ export const Route = createFileRoute('/widget/')({
             .ensureQueryData(widgetHelpCategoriesQuery(INITIAL_SESSION_VERSION, DEFAULT_LOCALE))
             .catch(() => {})
         : Promise.resolve(),
-      helpTabEnabled
-        ? widgetListPublicArticlesFn({ data: { limit: 4 } })
+      helpTabEnabled && widgetLocale
+        ? widgetLocale
+            .then(({ locale }) => widgetListPublicArticlesFn({ data: { limit: 4, locale } }))
             .then((res) => {
               topArticles = res.items.map((a) => ({ slug: a.slug, title: a.title }))
             })
@@ -259,6 +283,7 @@ export const Route = createFileRoute('/widget/')({
         ? import('@/lib/server/functions/widget/conversation')
             .then(({ widgetGetMyConversationFn }) => widgetGetMyConversationFn())
             .then((res) => {
+              assistantLive = res.assistant != null
               queryClient.setQueryData(conversationSummaryKey(INITIAL_SESSION_VERSION), {
                 conversation: res.conversation ?? null,
                 teamName: res.teamName,
@@ -350,14 +375,13 @@ export const Route = createFileRoute('/widget/')({
       // Teammate avatars for the Home header cluster (empty when disabled).
       team,
       // AI-assistant display identity — fronts unassigned conversations in the
-      // Messages list and the Home messages card. Null when disabled.
-      assistant:
-        messengerTabEnabled && settings?.publicWidgetConfig?.messenger?.assistant?.enabled
-          ? {
-              name: settings.publicWidgetConfig.messenger.assistant.name?.trim() || 'Quackback AI',
-              avatarUrl: settings.publicWidgetConfig.messenger.assistant.avatarUrl || null,
-            }
-          : null,
+      // Messages list and the Home messages card. Null unless the agent
+      // answers right now (off, paused, no AI set up, not on the plan, or out
+      // of allowance): the team fronts conversations then.
+      assistant: resolveWidgetAssistant(
+        messengerTabEnabled && assistantLive,
+        settings?.publicWidgetConfig?.messenger?.assistant
+      ),
       defaultBoard: settings?.publicWidgetConfig?.defaultBoard,
       portalAccess: {
         isPrivate: settings?.publicPortalConfig?.portalAccess?.isPrivate ?? false,
@@ -462,6 +486,33 @@ function ViewTransition({
 }
 
 function WidgetPage() {
+  const [views, setViews] = useState(() => createLazyViews())
+  // CatchBoundary renders this as a component. Keep it stable so that a new
+  // open command from the host doesn't replace the focused retry button.
+  const ViewError = useCallback(
+    ({ error }: ErrorComponentProps) => {
+      if (!(error instanceof WidgetViewLoadError)) throw error
+      // WebKit can replay the very same rejection for a failed dependency
+      // without fetching it again. Only a new document can recover in that case.
+      const reset =
+        error.failure === views.previousFailure
+          ? undefined
+          : () => setViews(createLazyViews(error.failure))
+      return <DefaultErrorPage error={error} reset={reset} />
+    },
+    [views.previousFailure]
+  )
+  const {
+    WidgetPostDetail,
+    WidgetChangelog,
+    WidgetChangelogDetail,
+    WidgetHelp,
+    WidgetHelpCategory,
+    WidgetHelpDetail,
+    WidgetMessenger,
+    WidgetMessages,
+    WidgetTickets,
+  } = views
   const {
     posts,
     postsHasMore,
@@ -586,7 +637,11 @@ function WidgetPage() {
 
   // Warm the enabled tabs' lazy view chunks once the widget is shown, so tab
   // clicks resolve from cache instead of hitting the network.
-  const warmLoaders = useMemo(() => lazyViewLoadersFor(tabs), [tabs])
+  // Defer the Tickets list until it has a destination for this visitor.
+  const warmLoaders = useMemo(() => {
+    const loaders = lazyViewLoadersFor(tabs)
+    return hasTickets ? loaders : loaders.filter((load) => load !== loadTicketsView)
+  }, [tabs, hasTickets])
   useWarmLazyViews(warmLoaders)
 
   // Where a cross-navigation came from (e.g. Home's "Search for help" jumping
@@ -1000,7 +1055,7 @@ function WidgetPage() {
       )
     ) : undefined
 
-  return (
+  const shell = (
     <WidgetShell
       orgSlug={orgSlug}
       activeTab={activeTab}
@@ -1281,6 +1336,14 @@ function WidgetPage() {
         </ViewTransition>
       )}
     </WidgetShell>
+  )
+
+  // Keep the selected post, article or thread above the error boundary. A
+  // route reset would remount the widget on Home, losing the host's open command.
+  return (
+    <CatchBoundary getResetKey={() => views} errorComponent={ViewError}>
+      {shell}
+    </CatchBoundary>
   )
 }
 

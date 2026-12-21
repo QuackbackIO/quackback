@@ -1,5 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { PrincipalId } from '@quackback/ids'
+import { randomUUID } from 'node:crypto'
+import { RateLimitError } from '@/lib/shared/errors'
+import {
+  cleanupWorkspaces,
+  closeHarness,
+  ensureKvSchema,
+  testDb,
+  withRealWorkspace,
+  workspacePair,
+} from '@/lib/server/kv/__tests__/harness'
 
 // --- Mock: capture handlers registered via createServerFn ---
 
@@ -67,8 +77,8 @@ vi.mock('@/lib/server/functions/portal-access', () => ({
 
 const mockVoteOnPost = vi.fn()
 const mockCheckAnonVoteRateLimit = vi.fn().mockResolvedValue(true)
-const mockReserveAnonPostSlot = vi.fn().mockResolvedValue(true)
-const mockAnonPostRetryAfter = vi.fn().mockResolvedValue(1200)
+const mockChargePost = vi.fn().mockResolvedValue(undefined)
+const mockPrepareAnonPostCharge = vi.fn().mockResolvedValue(mockChargePost)
 const mockAnonVoteRetryAfter = vi.fn().mockResolvedValue(900)
 
 vi.mock('@/lib/server/domains/posts/post.voting', () => ({
@@ -86,8 +96,7 @@ vi.mock('@/lib/server/domains/posts/post.access', () => ({
 
 vi.mock('@/lib/server/utils/anon-rate-limit', () => ({
   checkAnonVoteRateLimit: (...args: unknown[]) => mockCheckAnonVoteRateLimit(...args),
-  reserveAnonPostSlot: (...args: unknown[]) => mockReserveAnonPostSlot(...args),
-  anonPostRetryAfter: (...args: unknown[]) => mockAnonPostRetryAfter(...args),
+  prepareAnonPostCharge: (...args: unknown[]) => mockPrepareAnonPostCharge(...args),
   anonVoteRetryAfter: (...args: unknown[]) => mockAnonVoteRetryAfter(...args),
 }))
 
@@ -167,7 +176,6 @@ const mockCreateComment = vi.fn()
 vi.mock('@/lib/server/domains/comments/comment.service', () => ({
   createComment: (...args: unknown[]) => mockCreateComment(...args),
   deleteComment: vi.fn(),
-  updateComment: vi.fn(),
 }))
 
 vi.mock('@/lib/server/domains/comments/comment.reactions', () => ({
@@ -213,7 +221,7 @@ let createCommentHandler: AnyHandler
 beforeEach(async () => {
   vi.clearAllMocks()
   mockCheckAnonVoteRateLimit.mockResolvedValue(true)
-  mockReserveAnonPostSlot.mockResolvedValue(true)
+  mockPrepareAnonPostCharge.mockResolvedValue(mockChargePost)
 
   if (publicPostsHandlers.length === 0) {
     currentHandlerTarget = publicPostsHandlers
@@ -266,7 +274,7 @@ describe('toggleVoteFn anonymous feature flag', () => {
     const result = await toggleVoteHandler({ data: { postId: 'post_123' } })
 
     expect(result).toEqual({ voted: true, voteCount: 5 })
-    expect(mockVoteOnPost).toHaveBeenCalledWith('post_123', ANON_PRINCIPAL.id)
+    expect(mockVoteOnPost).toHaveBeenCalledWith('post_123', ANON_PRINCIPAL.id, undefined)
   })
 
   it('blocks anonymous vote when allowAnonymous is disabled', async () => {
@@ -377,7 +385,7 @@ describe('createPublicPostFn anonymous feature flag', () => {
     const result = (await createPublicPostHandler({ data: POST_DATA })) as Record<string, unknown>
 
     expect(result).toHaveProperty('id', 'post_new')
-    expect(mockReserveAnonPostSlot).not.toHaveBeenCalled()
+    expect(mockPrepareAnonPostCharge).not.toHaveBeenCalled()
   })
 
   it('tells the author when their new post is held for review', async () => {
@@ -394,10 +402,77 @@ describe('createPublicPostFn anonymous feature flag', () => {
     expect(live).toHaveProperty('pendingReview', false)
   })
 
+  it('returns the saved post on an identical retry without charging the address twice', async () => {
+    mockRequireAuth.mockResolvedValue(ANON_AUTH)
+    setupPostMocks({ features: { allowAnonymous: true } })
+    const [workspace] = workspacePair()
+    const data = { ...POST_DATA, attemptId: randomUUID() }
+    const send = () => withRealWorkspace(workspace, () => createPublicPostHandler({ data }))
+    try {
+      await ensureKvSchema()
+      mockCreatePost.mockImplementation(async (_input, _author, options) => {
+        if (options.receipt.savedId) return { ...MOCK_POST, id: options.receipt.savedId }
+        await testDb().transaction(async (tx) => {
+          await options.receipt.remember(tx, MOCK_POST.id)
+          await options.afterInsert(tx, MOCK_POST.id)
+        })
+        return MOCK_POST
+      })
+      await send()
+      await send()
+      const receipts = mockCreatePost.mock.calls.map(([, , options]) => options.receipt)
+      expect(receipts).toEqual([{ remember: expect.any(Function) }, { savedId: MOCK_POST.id }])
+      expect(mockChargePost).toHaveBeenCalledTimes(1)
+      expect(mockPrepareAnonPostCharge).toHaveBeenCalledTimes(1)
+      expect(mockPrepareAnonPostCharge).toHaveBeenCalledWith('203.0.113.5')
+    } finally {
+      await cleanupWorkspaces(workspace)
+      await closeHarness()
+    }
+  })
+
+  it('charges one post when two copies both miss the receipt', async () => {
+    const real = await vi.importActual<typeof import('@/lib/server/utils/anon-rate-limit')>(
+      '@/lib/server/utils/anon-rate-limit'
+    )
+    mockPrepareAnonPostCharge.mockImplementation(real.prepareAnonPostCharge)
+    mockRequireAuth.mockResolvedValue(ANON_AUTH)
+    setupPostMocks({ features: { allowAnonymous: true } })
+    const [workspace] = workspacePair()
+    const data = { ...POST_DATA, attemptId: randomUUID() }
+    const send = () => withRealWorkspace(workspace, () => createPublicPostHandler({ data }))
+    const ready = Promise.withResolvers<void>()
+    let fresh = 0
+    try {
+      await ensureKvSchema()
+      mockCreatePost.mockImplementation(async (_input, _author, options) => {
+        if (options.receipt.savedId) return { ...MOCK_POST, id: options.receipt.savedId }
+        // Neither transaction may publish its receipt before the other copy arrives.
+        if (++fresh === 2) ready.resolve()
+        await ready.promise
+        await testDb().transaction(async (tx) => {
+          await options.receipt.remember(tx, MOCK_POST.id)
+          await options.afterInsert?.(tx, MOCK_POST.id)
+        })
+        return MOCK_POST
+      })
+      const results = await Promise.all([send(), send()])
+      for (const post of results) expect(post).toMatchObject({ id: MOCK_POST.id })
+      expect(fresh).toBe(2)
+      const { rateBucketCount } = await import('@/lib/server/kv/pg-kv')
+      expect(
+        await withRealWorkspace(workspace, () => rateBucketCount('anon:post:ip:203.0.113.5'))
+      ).toBe(1)
+    } finally {
+      await cleanupWorkspaces(workspace)
+      await closeHarness()
+    }
+  })
+
   it('refuses an anonymous idea once the address has posted too many this hour', async () => {
     mockRequireAuth.mockResolvedValue(ANON_AUTH)
     setupPostMocks({ features: { allowAnonymous: true } })
-    mockReserveAnonPostSlot.mockImplementation(async (ip: string) => ip !== '203.0.113.5')
+    mockPrepareAnonPostCharge.mockRejectedValueOnce(new RateLimitError(1200))
 
     // A rate-limit refusal (429) carrying how long to wait, not a 400.
     await expect(createPublicPostHandler({ data: POST_DATA })).rejects.toMatchObject({
@@ -405,8 +480,7 @@ describe('createPublicPostFn anonymous feature flag', () => {
       statusCode: 429,
       retryAfter: 1200,
     })
-    expect(mockReserveAnonPostSlot).toHaveBeenCalledWith('203.0.113.5')
-    expect(mockAnonPostRetryAfter).toHaveBeenCalledWith('203.0.113.5')
+    expect(mockPrepareAnonPostCharge).toHaveBeenCalledWith('203.0.113.5')
     expect(mockCreatePost).not.toHaveBeenCalled()
   })
 

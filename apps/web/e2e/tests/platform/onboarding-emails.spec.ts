@@ -26,6 +26,7 @@ import type { TestTeammate } from '../../support/teammates'
 import { createBoard, runPlatformSweep, withSetupState } from '../../product/platform'
 import { mailText } from '../../support/email-journeys'
 import { supportEnv } from '../../support/env'
+import { bustSettingsCache } from '../../support/isolated-settings'
 import {
   acceptLanguage,
   emailWords,
@@ -237,7 +238,7 @@ test(
 )
 
 test(
-  'INT-ON-12 the nudge is skipped once the first result has happened',
+  'INT-ON-12 the nudge is skipped once every module has its first customer',
   { tag: ['@core', '@isolated'] },
   async ({ marker, newTeammate, playwright, request, people }) => {
     await asFirstLanding(
@@ -247,7 +248,20 @@ test(
         await runPlatformSweep(request, 'onboarding-email', { asOf: new Date() })
         await waitForMail({ to: owner.email, subject: `${workspace} is ready`, timeoutMs: 20_000 })
 
-        // A teammate other than the owner posts on the team board: the first win.
+        // Every other module the suite has on already has its first customer;
+        // feedback (the team board) is the last one waiting.
+        const wonAt = new Date(Date.now() - 60_000).toISOString()
+        await supportDb()`
+          UPDATE settings SET setup_state = jsonb_set(
+            setup_state::jsonb, '{activationMilestones}',
+            coalesce(setup_state::jsonb -> 'activationMilestones', '{}'::jsonb)
+              || jsonb_build_object('firstWins', jsonb_build_object(
+                   'support', ${wonAt}::text, 'helpCenter', ${wonAt}::text,
+                   'status', ${wonAt}::text))
+          )::text`
+        await bustSettingsCache()
+
+        // A teammate other than the owner posts on the team board: the last first win.
         const [status] = await supportDb()<{ id: string }[]>`
           SELECT id FROM post_statuses WHERE is_default LIMIT 1`
         await supportDb()`

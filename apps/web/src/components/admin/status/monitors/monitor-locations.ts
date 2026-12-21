@@ -28,20 +28,20 @@ export function majorityOf(count: number): number {
 }
 
 /**
- * The checked locations a form starts with: the stored list, or every
- * location (null). When the plan allows fewer than there are, "every
- * location" cannot be saved, so a new monitor starts with the first ones.
+ * Mirror the server's assignedSourceIds for display. The stored null follows
+ * the available locations as the plan changes. Keep it in the form until a
+ * teammate explicitly changes the selection.
  */
-export function initialCheckSources(
-  stored: string[] | null | undefined,
+export function effectiveCheckSources(
+  stored: readonly string[] | null,
   locations: readonly LocationOption[],
   maxLocations: number | null
 ): string[] | null {
-  if (stored && stored.length > 0) return stored
-  if (maxLocations !== null && locations.length > maxLocations) {
-    return locations.slice(0, Math.max(1, maxLocations)).map((l) => l.id)
-  }
-  return null
+  const ids = locations.map((location) => location.id)
+  if (stored === null && (maxLocations === null || ids.length <= maxLocations)) return null
+  const available = new Set(ids)
+  const selected = stored === null ? ids : [...new Set(stored)].filter((id) => available.has(id))
+  return maxLocations === null ? selected : selected.slice(0, Math.max(1, maxLocations))
 }
 
 /** The locations a choice checks from, in the order they are listed. */

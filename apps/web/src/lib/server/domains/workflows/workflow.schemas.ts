@@ -24,7 +24,7 @@ import {
   COMPANY_ATTRIBUTE_FIELD_PREFIX,
   CONDITION_FIELDS,
   type WorkflowCondition,
-} from './condition.evaluator'
+} from '@/lib/shared/workflows/condition.evaluator'
 import {
   AUTHORABLE_TRIGGER_TYPES,
   MAX_NOTIFY_TEAM_PRINCIPALS,
@@ -266,7 +266,25 @@ const nodeSchema = z.discriminatedUnion('type', [
   z.object({
     id: z.string().min(1),
     type: z.literal('branch'),
-    branches: z.array(z.object({ key: z.string().min(1), condition: conditionSchema })),
+    // The engine matches {} unconditionally. An editor must distinguish a
+    // deliberately added fallback from a condition still being filled out.
+    branches: z
+      .array(
+        z.object({
+          key: z.string().min(1),
+          condition: conditionSchema,
+          otherwise: z.literal(true).optional(),
+        })
+      )
+      .refine(
+        (paths) =>
+          paths.every(
+            (path, index) =>
+              !path.otherwise ||
+              (index === paths.length - 1 && Object.keys(path.condition).length === 0)
+          ),
+        'An Otherwise path must be last and have no conditions'
+      ),
   }),
   z.object({
     id: z.string().min(1),
@@ -431,7 +449,7 @@ export const workflowGraphSchema = z
  * (Phase C, slices C-1/C-6): reply_buttons / collect_data / collect_reply /
  * request_csat wait for a customer's matching structured reply
  * (event-trigger.ts's tryResumeInputWait); let_assistant_answer waits for
- * Quinn's own hand-off/close signal (tryResumeAssistantWait).
+ * Quackback AI's own hand-off/close signal (tryResumeAssistantWait).
  * disable_composer never parks on its own, but it only ever makes sense
  * adjacent to one of the above (it's builder sugar forcing allowTyping:false
  * on its neighbor), so it's restricted the same way — an admin who wants it
@@ -553,11 +571,8 @@ export const MAX_BREACH_LEAD_MINUTES = 24 * 60
 export const DEFAULT_BREACH_LEAD_MINUTES = 15
 
 /** Trigger settings stay an open bag (channels, and whatever else the
- *  authoring surface adds later) — only `frequencyCap`/`audience`/
- *  `sendWindow`/`inactivityMinutes`/`breachLeadMinutes` get a validated shape
- *  when present, via `.catchall(z.unknown())` rather than `.strict()` or a
- *  plain `z.record`, so an unrecognized key still round-trips instead of
- *  being rejected or silently dropped. */
+ *  authoring surface adds later). Validate known fields when present and
+ *  preserve extension keys through a version restore. */
 /** `triggerSettings.ticketStatusCategory` (ticket triggers extension):
  *  `ticket.status_changed` only — restricts the trigger to firing when the
  *  ticket ENTERS this category (a genuine crossing, not same-category churn;
@@ -581,6 +596,7 @@ export type StatusTriggerFilter = z.infer<typeof statusTriggerFilterSchema>
 
 export const triggerSettingsSchema = z
   .object({
+    onActionFailure: z.enum(['stop', 'continue']).optional(),
     frequencyCap: frequencyCapSchema.optional(),
     audience: audienceConditionSchema.optional(),
     sendWindow: sendWindowSchema.optional(),
@@ -600,22 +616,8 @@ export const triggerSettingsSchema = z
      *  absent list never restricts; every non-empty one must match. Enforced
      *  by status-dispatcher.ts's statusFilterAllows. */
     status: statusTriggerFilterSchema.optional(),
-    /** `triggerSettings.autoTranslate`: send this workflow's messages in each
-     *  customer's language (workflow-translation.ts). A run copies it when it
-     *  starts. Absent = off. */
-    autoTranslate: z.boolean().optional(),
   })
   .catchall(z.unknown())
-
-/** Whether a workflow sends its messages in each customer's language. */
-export function workflowTranslatesMessages(workflow: { triggerSettings: unknown }): boolean {
-  const settings = workflow.triggerSettings
-  return (
-    typeof settings === 'object' &&
-    settings !== null &&
-    (settings as Record<string, unknown>).autoTranslate === true
-  )
-}
 
 /**
  * Validate a raw `inactivityMinutes`/`breachLeadMinutes` value against its

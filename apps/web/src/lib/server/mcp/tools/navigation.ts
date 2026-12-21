@@ -183,6 +183,8 @@ Examples:
       const page = buildAskDestinations({
         permissions: actor.permissions,
         featureFlags,
+        // Asked by path, the page is always there to open.
+        launchPlan: true,
         billingEnabled:
           commercial.enabled && (commercial.canUpgrade || commercial.canManageBilling),
       }).find((item) => item.href === entry.href)

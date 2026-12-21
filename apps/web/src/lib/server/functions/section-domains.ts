@@ -32,15 +32,35 @@ export const getSectionDomainsFn = createServerFn({ method: 'GET' }).handler(asy
 export const setSectionDomainFn = createServerFn({ method: 'POST' })
   .validator(setSectionDomainSchema)
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.SETTINGS_CUSTOM_DOMAIN })
+    const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_CUSTOM_DOMAIN })
     const { setSectionDomain } = await service()
-    return setSectionDomain(data.section, data.hostname)
+    const result = await setSectionDomain(data.section, data.hostname)
+    if (result.ok) {
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'section_domain.changed',
+        target: { type: 'section_domain', id: data.section },
+        after: { hostname: result.sectionDomains[data.section]?.hostname ?? null },
+      })
+    }
+    return result
   })
 
 export const verifySectionDomainFn = createServerFn({ method: 'POST' })
   .validator(z.object({ section: sectionSchema }).strict())
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.SETTINGS_CUSTOM_DOMAIN })
+    const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_CUSTOM_DOMAIN })
     const { verifySectionDomain } = await service()
-    return verifySectionDomain(data.section)
+    const result = await verifySectionDomain(data.section)
+    // A check can leave a hostname unverified or marked; only one that confirms it is recorded.
+    const entry = result.ok ? result.sectionDomains[data.section] : undefined
+    if (entry?.verifiedAt && !entry.unconfirmedSince) {
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'section_domain.verified',
+        target: { type: 'section_domain', id: data.section },
+        after: { hostname: entry.hostname },
+      })
+    }
+    return result
   })

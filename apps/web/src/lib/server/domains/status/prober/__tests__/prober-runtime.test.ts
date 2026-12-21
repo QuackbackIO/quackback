@@ -19,6 +19,16 @@ import type { FlushBatch } from '../prober-rollups'
 import type { FreshCheckRequest } from '../prober-fresh-check'
 import { FreshCheckResponder, verifyNow } from '../prober-verify'
 
+const logged = vi.hoisted(() => ({ warn: vi.fn() }))
+
+vi.mock('@/lib/server/logger', () => {
+  const noop = () => {}
+  const log = { trace: noop, debug: noop, info: noop, error: noop, fatal: noop, warn: logged.warn }
+  return { logger: { ...log, child: () => log } }
+})
+
+const warn = logged.warn
+
 const T0 = 1_800_000_000_000
 const MONITOR = 'status_comp_acme' as StatusComponentId
 const OTHER = 'status_comp_other' as StatusComponentId
@@ -73,6 +83,7 @@ interface Harness {
     assignments: ReturnType<typeof vi.fn>
     recordSourceVerdict: ReturnType<typeof vi.fn>
     flush: ReturnType<typeof vi.fn>
+    breaker: { open: ReturnType<typeof vi.fn>; openUntil: ReturnType<typeof vi.fn> }
     freshChecks: { pending: ReturnType<typeof vi.fn>; answer: ReturnType<typeof vi.fn> }
   }
   probe: ReturnType<typeof vi.fn>
@@ -84,7 +95,8 @@ interface Harness {
 
 function harness(
   initial: MonitorAssignment[] = [assignment(MONITOR)],
-  reloadMs = 3_600_000
+  reloadMs = 3_600_000,
+  extra: Partial<ConstructorParameters<typeof ProberRuntime>[0]> = {}
 ): Harness {
   const order: string[] = []
   const monitors = { list: initial }
@@ -133,6 +145,7 @@ function harness(
     probe,
     lag,
     reloadMs,
+    ...extra,
   })
   return {
     runtime,
@@ -331,6 +344,72 @@ describe('prober runtime', () => {
     expect(h.runtime.isLive(0)).toBe(true)
   })
 
+  it('keeps renewing every 10 s while a read of the stored breaker hangs', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    // From now on the breaker read never answers (its table is locked, say).
+    h.backend.breaker.openUntil.mockReturnValue(new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(4)
+    expect(h.backend.lease.claim).toHaveBeenCalledTimes(1)
+    expect(h.runtime.isLive(0)).toBe(true)
+  })
+
+  it('reads the breaker one at a time while a read is pending', async () => {
+    h = harness(undefined, undefined, { breakerReadTimeoutMs: 1_000_000 })
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(1)
+    h.backend.breaker.openUntil.mockReturnValue(new Promise(() => {}))
+    // Ticks at 10, 20 and 30 s: the first starts a read, the others find it pending.
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(2)
+  })
+
+  it('warns once on a hung breaker read and starts no second read until it settles', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    let answer!: (until: Date | null) => void
+    h.backend.breaker.openUntil.mockReturnValue(
+      new Promise<Date | null>((resolve) => {
+        answer = resolve
+      })
+    )
+    warn.mockClear()
+    // The read started at 10 s is still pending at 18 s and 40 s: one warn, no new read.
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0][1]).toMatch(/still pending; no new read/)
+    expect(warn.mock.calls[0][0]).toMatchObject({ timeoutMs: 8_000 })
+    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(2)
+    expect(h.runtime.isLive(0)).toBe(true)
+    // Once it settles, the next tick reads again.
+    h.backend.breaker.openUntil.mockResolvedValue(null)
+    answer(null)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(3)
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('logs no slow-read warning once it has stopped', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    // The read started by the 10 s tick never answers.
+    h.backend.breaker.openUntil.mockReturnValue(new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(2)
+    warn.mockClear()
+    await h.runtime.stop()
+    // Well past the read's 8 s warning time: a stopped prober has nothing to warn about.
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(warn).not.toHaveBeenCalled()
+  })
+
   it('writes nothing from a check that outlasted the safe window', async () => {
     h = harness()
     h.probe.mockResolvedValue(result('down'))
@@ -400,6 +479,100 @@ describe('prober runtime', () => {
     const before = h.probe.mock.calls.length
     await vi.advanceTimersByTimeAsync(120_000)
     expect(h.probe.mock.calls.length).toBe(before)
+  })
+
+  it('renews again at once after a renew that took longer than the interval', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    // The renew at 10 s takes 25 s; the ticks at 20 s and 30 s pass meanwhile.
+    h.backend.lease.renew.mockImplementationOnce(
+      (grants: LeaseGrant[]) =>
+        new Promise<LeaseGrant[]>((resolve) => setTimeout(() => resolve(grants), 25_000))
+    )
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(25_000)
+    // At 35 s, not on the next tick at 40 s.
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(3)
+  })
+
+  describe('counts of a shard whose lease lapsed', () => {
+    const counted = (h: Harness) =>
+      (h.backend.flush.mock.calls as unknown as Array<[string, FlushBatch]>).map(([, batch]) => [
+        batch.epoch,
+        batch.rollups.reduce((n, r) => n + r.counts.checks, 0),
+      ])
+
+    const grant = (epoch: number): LeaseGrant => ({ shard: 0, epoch, token: `tok-${epoch}` })
+    /** Hold the next load until the returned function is called. */
+    function holdNextLoad(h: Harness): () => void {
+      let loaded!: () => void
+      const original = h.backend.assignments.getMockImplementation() as (
+        ...args: unknown[]
+      ) => Promise<WorkspaceAssignments[]>
+      h.backend.assignments.mockImplementationOnce(async (...args: unknown[]) => {
+        await new Promise<void>((resolve) => (loaded = resolve))
+        return original(...args)
+      })
+      return () => loaded()
+    }
+
+    /** Start, run five minutes of checks, and return how many ran. */
+    async function afterChecks(): Promise<number> {
+      h = harness()
+      h.runtime.start()
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      expect(h.probe.mock.calls.length).toBeGreaterThanOrEqual(4)
+      return h.probe.mock.calls.length
+    }
+
+    /** The next renews find the lease lapsed; the claims after them get these epochs. */
+    function lapse(...epochs: number[]) {
+      for (const epoch of epochs) {
+        h.backend.lease.renew.mockResolvedValueOnce([])
+        h.backend.lease.claim.mockResolvedValueOnce({ shardCount: 1, grants: [grant(epoch)] })
+      }
+    }
+
+    // Whether a claim came between is the flush scheduler's call (prober-flush.test.ts).
+    it('are written under the next epoch when this process claims it with nobody in between', async () => {
+      const checks = await afterChecks()
+      lapse(5)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(h.runtime.snapshot().shards).toEqual([grant(5)])
+      await h.runtime.stop()
+      expect(counted(h)).toEqual([[5, checks]])
+    })
+
+    it('carry over through a second lapse that comes before the workspace is loaded again', async () => {
+      const checks = await afterChecks()
+      // The load after the first re-claim waits until after the second.
+      const loaded = holdNextLoad(h)
+      lapse(5, 6)
+      await vi.advanceTimersByTimeAsync(20_000)
+      loaded()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.runtime.snapshot().shards).toEqual([grant(6)])
+      await h.runtime.stop()
+      expect(counted(h)).toEqual([[6, checks]])
+    })
+
+    it('are written at shutdown under the epoch they were carried over to, before the workspace is loaded again', async () => {
+      const checks = await afterChecks()
+      // The load after the re-claim has not answered when the process stops.
+      const loaded = holdNextLoad(h)
+      lapse(5)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(h.runtime.snapshot().workspaces).toEqual({})
+      await h.runtime.stop()
+      loaded()
+      expect(counted(h)).toEqual([[5, checks]])
+    })
   })
 
   it('stops a shard when a write says a later owner fenced it', async () => {

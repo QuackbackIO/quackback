@@ -232,7 +232,9 @@ Examples:
     scope: 'write:article',
     teamOnly: true,
     handler: async (args) => {
-      if (args.locale || args.removeLocale) return updateArticleLanguage(args)
+      if (args.locale || args.removeLocale) {
+        return updateArticleLanguage({ ...args, writerPrincipalId: auth.principalId })
+      }
       const articleId = parseTypeId<KbArticleId>(args.articleId, 'article', 'article ID')
       const authorPrincipalId = parseOptionalTypeId<PrincipalId>(
         args.authorId,
@@ -255,7 +257,7 @@ Examples:
       // never leaves the article in a partially-published state.
       let article = null
       if (hasUpdates) {
-        article = await updateArticle(articleId, updateData, authorPrincipalId)
+        article = await updateArticle(articleId, updateData, authorPrincipalId, auth.principalId)
       }
 
       if (args.publishedAt !== undefined) {

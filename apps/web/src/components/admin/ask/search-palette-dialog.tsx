@@ -13,6 +13,7 @@ import {
   usePermissions,
 } from '@/lib/client/hooks/use-root-context'
 import { buildAskDestinations, searchAskDestinations } from '@/lib/shared/ask-destinations'
+import { useLaunchPlanShownInSidebar } from '@/components/onboarding/launch-plan-dock'
 import { MIN_SEARCH_LENGTH, searchResultsHref } from '@/lib/shared/assistant/ask-search'
 import { searchWorkspaceFn } from '@/lib/server/functions/ask-search'
 
@@ -61,9 +62,10 @@ function SearchPaletteDialogView({ open, onOpenChange, returnFocus }: SearchPale
     enabled: open && debouncedQuery.length >= MIN_SEARCH_LENGTH,
     staleTime: 30_000,
   })
+  const launchPlan = useLaunchPlanShownInSidebar()
   const options = useMemo(
-    () => ({ permissions, featureFlags, billingEnabled }),
-    [permissions, featureFlags, billingEnabled]
+    () => ({ permissions, featureFlags, billingEnabled, launchPlan }),
+    [permissions, featureFlags, billingEnabled, launchPlan]
   )
   const label = (item: { messageId: string; defaultMessage: string }) =>
     intl.formatMessage({ id: item.messageId, defaultMessage: item.defaultMessage })

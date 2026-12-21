@@ -4,8 +4,8 @@
  * admin presence switch (`/api/e2e/presence`), the provider fake host map
  * (`./provider-fake.ts`), the OIDC provider fake allowance (`./oidc-fake.ts`),
  * the integration connect route (`/api/e2e/integrations/connect`), the uptime
- * monitor fake target and short clocks (`./monitors.ts`) and the prober switch
- * (`/api/e2e/prober`).
+ * monitor fake target and short clocks (`./monitors.ts`), the prober switch
+ * (`/api/e2e/prober`) and the widget host page (`/e2e/widget`).
  *
  * Open only when ALL of these hold:
  *

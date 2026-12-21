@@ -13,9 +13,12 @@
 import { readFileSync } from 'node:fs'
 import type { Download } from '@playwright/test'
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
+import { CSV_TEMPLATE } from '../../../src/lib/shared/schemas/import'
 import { test, expect } from '../../support/fixtures'
+import { personStatePath } from '../../support/people'
 import { personApi, callServerFn } from '../../support/server-fns'
 import { supportDb } from '../../support/db'
+import { waitForHydration } from '../../utils/helpers'
 import { createRole } from '../../support/access'
 import {
   makeBoard,
@@ -818,6 +821,29 @@ test.describe('board export', () => {
 
 test.describe('imports hub', () => {
   test(
+    'FBA-X-05 the CSV template downloads before the app scripts load',
+    { tag: '@core' },
+    async ({ browser }) => {
+      const context = await browser.newContext({
+        javaScriptEnabled: false,
+        storageState: personStatePath('admin'),
+      })
+      try {
+        const admin = await context.newPage()
+        await admin.goto('/admin/settings/imports')
+        const [file] = await Promise.all([
+          admin.waitForEvent('download'),
+          admin.getByRole('link', { name: 'Download template' }).click(),
+        ])
+        expect(file.suggestedFilename()).toBe('import-template.csv')
+        expect(readFileSync(await file.path(), 'utf8')).toBe(CSV_TEMPLATE)
+      } finally {
+        await context.close()
+      }
+    }
+  )
+
+  test(
     'FBA-X-05 FBA-X-07 FBA-X-08 the hub previews a chosen CSV, imports it and reports the totals',
     { tag: '@core' },
     async ({ playwright, asPerson, marker }) => {
@@ -835,13 +861,17 @@ test.describe('imports hub', () => {
 
       // The template is the import contract.
       const templateDownload = admin.waitForEvent('download')
-      await admin.getByRole('button', { name: 'Download template' }).click()
+      await admin.getByRole('link', { name: 'Download template' }).click()
       const template = readFileSync(await (await templateDownload).path(), 'utf8')
       expect(template.split('\n')[0]).toBe(
         'title,content,status,tags,board,author_name,author_email,email_verified,vote_count,created_at,source_id'
       )
 
-      await admin.getByRole('combobox').filter({ hasText: 'Default board (optional)' }).click()
+      const boardPicker = admin
+        .getByRole('combobox')
+        .filter({ hasText: 'Default board (optional)' })
+      await waitForHydration(boardPicker)
+      await boardPicker.click()
       await admin.getByRole('option', { name: board.name }).click()
 
       const csv = csvOf(
@@ -875,6 +905,70 @@ test.describe('imports hub', () => {
       ).toBeVisible()
       const [one] = await postsTitled(`${marker} hub one`)
       expect(one.board_id).toBe(uuid(board.id))
+    }
+  )
+
+  test(
+    'FBA-X-08b losing the response after commit still imports each row only once on retry',
+    { tag: '@core' },
+    async ({ playwright, asPerson, marker }) => {
+      test.setTimeout(60_000)
+      const api = await personApi(playwright, 'admin')
+      const board = await makeBoard(api, marker)
+      await api.dispose()
+      const admin = await asPerson('admin')
+      await admin.goto('/admin/settings/imports')
+      const selector = admin.getByRole('combobox').filter({ hasText: 'Default board (optional)' })
+      await waitForHydration(selector)
+      await selector.click()
+      await admin.getByRole('option', { name: board.name }).click()
+      const title = marker + ' import this once'
+      const csv = csvOf([row({ title })], COLUMNS)
+      const filename = marker + '-once.csv'
+      await admin.locator('input[type="file"]').setInputFiles({
+        name: filename,
+        mimeType: 'text/csv',
+        buffer: Buffer.from(csv),
+      })
+      const button = admin.getByRole('button', { name: /^Import 1 post/ })
+      await expect(button).toBeVisible()
+      // WebKit's route.fetch() replay can drop the file part of a multipart
+      // body. Let the browser submit the original FormData on every attempt.
+      const commits = await admin.evaluateHandle(() => {
+        const replies: { status: number; runId: string }[] = []
+        const browser: Window = window
+        const request = browser.fetch.bind(browser)
+        browser.fetch = async (url, init) => {
+          if (url !== '/api/import' || init?.method !== 'POST') return request(url, init)
+          const send = async () => {
+            const response = await request(url, init)
+            const { runId } = await response.clone().json()
+            replies.push({ status: response.status, runId })
+            return response
+          }
+          if (replies.length) return send()
+          // Race two commits of the same preview and lose both acknowledgements.
+          await Promise.all([send(), send()])
+          throw new TypeError('Simulated loss of the import response')
+        }
+        return replies
+      })
+      await button.click()
+      await expect(admin.getByText('Could not start the import')).toBeVisible()
+      await expect.poll(async () => (await postsTitled(title)).length).toBe(1)
+      await button.click()
+      await expect(admin.getByText('Import complete')).toBeVisible({ timeout: 30_000 })
+      const stored = await sql()`SELECT id FROM import_runs WHERE file_name=${filename}`
+      expect(await postsTitled(title)).toHaveLength(1)
+      expect(stored).toHaveLength(1)
+      const replies = await commits.jsonValue()
+      expect(replies).toHaveLength(3)
+      for (const reply of replies) {
+        expect(reply.status).toBe(202)
+        expect(uuid(reply.runId)).toBe(stored[0].id)
+      }
+      await admin.reload()
+      await expect(admin.getByRole('row').filter({ hasText: filename })).toHaveCount(1)
     }
   )
 

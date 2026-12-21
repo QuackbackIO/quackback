@@ -11,7 +11,6 @@ import { StatusNotificationsCard } from '@/components/admin/settings/status/stat
 import { StatusMessengerCard } from '@/components/admin/settings/status/status-messenger-card'
 import { StatusDangerCard } from '@/components/admin/settings/status/status-danger-card'
 import { StatusBadgesCard } from '@/components/admin/settings/status/status-badges-card'
-import { SectionDomainSettingsCard } from '@/components/admin/settings/section-domain-card'
 import { updateStatusSettingsFn } from '@/lib/server/functions/status'
 import { statusSettingsQueries } from '@/lib/client/queries/status'
 import { useDebouncedSave } from '@/lib/client/hooks/use-debounced-save'
@@ -78,7 +77,6 @@ function StatusSettingsPage() {
   return (
     <SettingsPage page="/admin/settings/status">
       <StatusGeneralCard settings={settings} onChange={onChange} onFlushText={textSave.flush} />
-      <SectionDomainSettingsCard section="status" />
       <StatusVisibilityCard settings={settings} onChange={onChange} disabled={mutation.isPending} />
       <StatusMessengerCard settings={settings} onChange={onChange} disabled={mutation.isPending} />
       <StatusNotificationsCard

@@ -33,7 +33,10 @@ test.describe.configure({ timeout: 60_000 })
 
 type Api = Awaited<ReturnType<typeof apiFor>>
 
-const SUPPORT_TOOLS: Record<string, 'read:chat' | 'write:chat'> = {
+type ToolScope = 'read:chat' | 'write:chat' | 'write:feedback'
+
+// The scopes each support tool advertises; holding any one is enough.
+const SUPPORT_TOOLS: Record<string, ToolScope | ToolScope[]> = {
   list_conversations: 'read:chat',
   get_conversation: 'read:chat',
   reply_to_conversation: 'write:chat',
@@ -47,7 +50,8 @@ const SUPPORT_TOOLS: Record<string, 'read:chat' | 'write:chat'> = {
   add_ticket_note: 'write:chat',
   link_ticket: 'write:chat',
   unlink_ticket: 'write:chat',
-  upload_file: 'write:chat',
+  // A file can be attached to a feedback post or comment as well.
+  upload_file: ['write:chat', 'write:feedback'],
 }
 
 async function keyApi(
@@ -189,7 +193,7 @@ test.describe('MCP auth', () => {
   )
 
   test(
-    'API-67 the tool listing advertises read:chat or write:chat per support tool',
+    'API-67 the tool listing advertises the scopes each support tool accepts',
     { tag: '@nightly' },
     async ({ playwright, baseURL, people }) => {
       const api = await keyApi(playwright, baseURL, { creatorEmail: people.people.admin.email })
@@ -201,7 +205,9 @@ test.describe('MCP auth', () => {
       for (const [name, scope] of Object.entries(SUPPORT_TOOLS)) {
         const tool = tools.find((t) => t.name === name)
         expect(tool, name).toBeTruthy()
-        expect(tool!._meta?.securitySchemes, name).toEqual([{ type: 'oauth2', scopes: [scope] }])
+        expect(tool!._meta?.securitySchemes, name).toEqual([
+          { type: 'oauth2', scopes: Array.isArray(scope) ? scope : [scope] },
+        ])
       }
       await api.dispose()
     }
@@ -542,7 +548,7 @@ test.describe('MCP conversations', () => {
   )
 
   test(
-    'API-65 upload_file returns a fileId usable in a reply; over 3 MB is refused clearly; needs write:chat',
+    'API-65 upload_file returns a fileId usable in a reply; over 3 MB is refused clearly; needs write:chat or write:feedback',
     { tag: '@nightly' },
     async ({ playwright, baseURL, people, marker }) => {
       test.setTimeout(90_000)
@@ -595,9 +601,22 @@ test.describe('MCP conversations', () => {
         scopes: ['read:chat'],
       })
       const noScope = await mcpCall(ro, 'upload_file', { name: 'a.txt', contentBase64: 'YQ==' })
-      expect(noScope.text).toBe('Error: Insufficient scope. Required: write:chat')
-      await api.dispose()
-      await ro.dispose()
+      expect(noScope.isError).toBe(true)
+      expect(noScope.text).toBe('Error: Insufficient scope. Required: write:chat or write:feedback')
+
+      // The feedback write scope alone admits it too: a file for a post or comment.
+      const feedbackOnly = await keyApi(playwright, baseURL, {
+        creatorEmail: people.people.admin.email,
+        scopes: ['write:feedback'],
+      })
+      const forPost = await mcpCall(feedbackOnly, 'upload_file', {
+        name: `${marker}-post.txt`,
+        contentBase64: Buffer.from(`post ${marker}`).toString('base64'),
+      })
+      expect(forPost.isError, forPost.text).toBe(false)
+      expect(forPost.json.fileId).toMatch(/^file_/)
+      expect(forPost.json.name).toBe(`${marker}-post.txt`)
+      for (const a of [api, ro, feedbackOnly]) await a.dispose()
     }
   )
 })

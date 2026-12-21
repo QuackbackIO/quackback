@@ -27,7 +27,7 @@ describe('getWorkItemStatus', () => {
     })
     const [url, init] = fetchMock.mock.calls[0]
     expect(String(url)).toBe(
-      'https://dev.azure.com/contoso/_apis/wit/workitems/2580?fields=System.State,System.TeamProject,System.ChangedDate&api-version=7.1'
+      'https://dev.azure.com/contoso/_apis/wit/workitems/2580?fields=System.State,System.TeamProject,System.ChangedDate,System.Title,System.AssignedTo&api-version=7.1'
     )
     expect(init?.method).toBe('GET')
     expect(new Headers(init?.headers).get('Authorization')).toBe(

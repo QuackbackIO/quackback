@@ -1,13 +1,16 @@
 import type { SyncErrorCode, SyncState } from '@/lib/shared/integration-sync'
-import type { integrationSyncOperations } from '@/lib/server/db'
+import type { integrationSyncOperations, Transaction } from '@/lib/server/db'
 
 export type SyncOperation = typeof integrationSyncOperations.$inferSelect
 export type SyncExecutor =
   | 'hook'
   | 'refresh'
   | 'ticket-create'
+  | 'post-create'
   | 'inbound-status'
   | 'inbound-webhook'
+  | 'label-post'
+  | 'customer-fields'
   | 'identify'
   | 'segment'
   | 'archive'
@@ -30,6 +33,8 @@ export type SyncOutcome =
         | 'superseded'
       errorCode?: SyncErrorCode
       retryAfterMs?: number
+      /** Local only. Record a skipped delivery together with its final state. */
+      onSuperseded?: (tx: Transaction) => Promise<void>
     }
 export interface SyncIntent {
   operationKey: string

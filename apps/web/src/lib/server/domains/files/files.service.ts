@@ -1,9 +1,10 @@
 /**
- * Files attached to conversation and ticket messages.
+ * Files attached to conversation and ticket messages. Posts and comments take
+ * files through `files.attach.ts`.
  *
  * Every entry point (the agent composer, the widget, the portal, inbound email
  * and the public API) stores bytes through `storeFile`, which decides the type
- * from the bytes, applies the sender's policy and size cap, writes the object
+ * from the bytes, applies the policy of its source and the size cap, writes the object
  * and a `files` row, and queues the preview job. A message then attaches files
  * by id through `resolveAttachments`, which takes type, size and URL from the
  * row rather than from the request.
@@ -22,15 +23,19 @@ import {
   type Transaction,
 } from '@/lib/server/db'
 import type { ConversationAttachment, FilePreviewMeta, FileRecord } from '@/lib/server/db'
-import { sniffFile, isRefusedFromUnverifiedSender } from '@/lib/server/content/file-sniff'
+import { sniffFile, isRefusedFromCustomer } from '@/lib/server/content/file-sniff'
 import { generateStorageKey, uploadObject, getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { isTrustedAttachmentUrl, namesPipelineFile } from '@/lib/server/storage/trusted-url'
-import { toUserContentUrl } from '@/lib/server/storage/asset-url'
+import { storedAssetKeyFromSrc, toUserContentUrl } from '@/lib/server/storage/asset-url'
 import {
   familyFor,
   maxBytesForFamily,
   formatBytes,
   PIPELINE_FILES_PREFIX,
+  isBlockedExtension,
+  savedNameFor,
+  storedFileName,
+  typeForExtension,
   type FileFamily,
 } from '@/lib/shared/files/file-types'
 import { stripInvisible } from '@/lib/shared/files/file-name'
@@ -48,6 +53,14 @@ const log = logger.child({ component: 'files' })
 export const FILES_PREFIX = PIPELINE_FILES_PREFIX
 
 export type FileSource = 'agent' | 'visitor' | 'portal' | 'email' | 'api'
+
+/**
+ * The sources a customer's file arrives by. Whoever the customer is, signed in
+ * or anonymous, these refuse executables, scripts, shortcuts and packages
+ * (`isRefusedFromCustomer`). The others are a team member's composer and an
+ * API key, which may store any type.
+ */
+const CUSTOMER_SOURCES: ReadonlySet<FileSource> = new Set(['visitor', 'portal', 'email'])
 
 export type FileRejection = 'empty' | 'too_large' | 'blocked'
 
@@ -70,10 +83,14 @@ export interface StoreFileInput {
   source: FileSource
   uploadedById?: PrincipalId | null
   /**
-   * Anonymous widget visitors and inbound email: their identity is not
-   * verified, so executables and scripts are refused.
+   * The bytes are UTF-8 text this server wrote out itself (an email's body
+   * kept as a file), so they are stored as plain text whatever they begin
+   * with: a body that opens with "#!" or "MZ" is still a body, and reading its
+   * first bytes as a program's would refuse the one copy of the text there is.
+   * Never set for bytes a person uploaded or attached: those are read for what
+   * they are, and the customer file policy applies to them.
    */
-  unverifiedSender: boolean
+  serverWrittenText?: boolean
 }
 
 /**
@@ -114,8 +131,16 @@ export async function storeFile(input: StoreFileInput): Promise<FileRecord> {
   const size = input.bytes.byteLength
   if (size === 0) throw new FileRejectedError('empty', 'The file is empty')
 
-  const sniffed = sniffFile(input.bytes, name)
-  if (input.unverifiedSender && isRefusedFromUnverifiedSender(sniffed, name)) {
+  const sniffed: ReturnType<typeof sniffFile> = input.serverWrittenText
+    ? {
+        contentType: 'text/plain',
+        family: 'text',
+        executable: false,
+        script: false,
+        macro: false,
+      }
+    : sniffFile(input.bytes, name)
+  if (CUSTOMER_SOURCES.has(input.source) && isRefusedFromCustomer(sniffed, name)) {
     throw new FileRejectedError('blocked', "This file type can't be sent")
   }
   const cap = maxBytesForFamily(sniffed.family)
@@ -169,7 +194,7 @@ async function queueFilePreview(fileId: FileId): Promise<void> {
  * upload) or is removing. The code lets a client say what to do: attach it
  * again.
  */
-function fileExpiredError(): ValidationError {
+export function fileExpiredError(): ValidationError {
   return new ValidationError('FILE_EXPIRED', 'This file is no longer available. Attach it again.')
 }
 
@@ -182,7 +207,10 @@ export interface AttachmentSender {
   canAttachAnyFile: boolean
 }
 
-function legacyAttachment(a: ConversationAttachment): ConversationAttachment {
+function legacyAttachment(
+  a: ConversationAttachment,
+  sender: AttachmentSender
+): ConversationAttachment {
   if (!isTrustedAttachmentUrl(a?.url)) {
     throw new ValidationError('VALIDATION_ERROR', 'Invalid attachment')
   }
@@ -193,8 +221,18 @@ function legacyAttachment(a: ConversationAttachment): ConversationAttachment {
       'Invalid attachment: attach this file by its fileId'
     )
   }
-  const name = stripInvisible(String(a.name ?? '')).slice(0, 255)
-  const contentType = String(a.contentType ?? '').slice(0, 128)
+  // The name is the sender's to choose, the type is not: it ends in the
+  // extension of the stored object the URL names, so a stored image cannot be
+  // handed on under another type's name. A customer cannot attach an object
+  // stored under a blocked extension at all.
+  const stored = storedFileName(a.url)
+  const asked = stripInvisible(String(a.name ?? '')).slice(0, 255)
+  const name = savedNameFor(stored, asked) ?? stored
+  if (!sender.canAttachAnyFile && isBlockedExtension(name)) {
+    throw new ValidationError('VALIDATION_ERROR', 'Invalid attachment')
+  }
+  // The type is the stored extension's when that is a known one, else as claimed.
+  const contentType = typeForExtension(stored)?.mime ?? String(a.contentType ?? '').slice(0, 128)
   const size = Number(a.size)
   const cap = maxBytesForFamily(familyFor(name, contentType))
   if (!Number.isFinite(size) || size < 0 || size > cap) {
@@ -259,7 +297,7 @@ export async function resolveAttachments(
   const byId = new Map(rows.map((r) => [r.id as string, r]))
 
   return raw.map((a) => {
-    if (typeof a?.fileId !== 'string') return legacyAttachment(a)
+    if (typeof a?.fileId !== 'string') return legacyAttachment(a, sender)
     const row = byId.get(a.fileId)
     if (!row) throw new ValidationError('VALIDATION_ERROR', 'Invalid attachment')
     if (!sender.canAttachAnyFile && row.uploadedById !== (sender.principalId ?? null)) {
@@ -281,6 +319,10 @@ export async function resolveAttachments(
  * row, so either the sweep claimed it before this read (and the send fails
  * with `FILE_EXPIRED`) or it waits for this transaction and finds the file
  * linked or referenced.
+ *
+ * A post or comment may have taken a file between the send reading its row
+ * and this link (`files.attach.ts` moves a staged file's objects). The row
+ * read here says where the file is now, and the message is pointed there.
  */
 export async function linkFilesToMessage(
   executor: Transaction | typeof db,
@@ -290,7 +332,7 @@ export async function linkFilesToMessage(
   const ids = [...new Set(attachments.map((a) => a.fileId).filter((id): id is string => !!id))]
   if (ids.length === 0) return
   const live = await executor
-    .select({ id: files.id })
+    .select({ id: files.id, storageKey: files.storageKey })
     .from(files)
     .where(and(inArray(files.id, ids as FileId[]), isNull(files.deletedAt)))
     .for('no key update')
@@ -307,12 +349,23 @@ export async function linkFilesToMessage(
   // message takes the row's current preview here. Linking locks the row, so a
   // job that writes later finds the message and patches it itself.
   const fresh = new Map(linked.map((r) => [r.id as string, r]))
+  const keys = new Map(live.map((r) => [r.id as string, r.storageKey]))
   let changed = false
   const next = attachments.map((a) => {
+    let out = a
+    const key = a.fileId ? keys.get(a.fileId) : undefined
+    if (key && storedAssetKeyFromSrc(a.url) !== key) {
+      const url = getPublicUrlOrNull(key)
+      if (url) {
+        changed = true
+        out = { ...out, url }
+      }
+    }
     const row = a.fileId ? fresh.get(a.fileId) : undefined
-    if (!row || JSON.stringify(row.meta ?? {}) === JSON.stringify(a.preview ?? {})) return a
+    if (!row || JSON.stringify(previewOf(row.meta ?? {})) === JSON.stringify(a.preview ?? {}))
+      return out
     changed = true
-    return withFilePreview(a, row.family, row.meta ?? {})
+    return withFilePreview(out, row.family, row.meta ?? {})
   })
   if (changed) {
     await executor
@@ -329,11 +382,18 @@ export function withFilePreview(
   meta: FilePreviewMeta
 ): ConversationAttachment {
   const { preview: _stale, ...rest } = attachment
+  const preview = previewOf(meta)
   return {
     ...rest,
     family: family as FileFamily,
-    ...(Object.keys(meta).length > 0 ? { preview: meta } : {}),
+    ...(Object.keys(preview).length > 0 ? { preview } : {}),
   }
+}
+
+/** What of a file's meta a reader sees: everything but the server's own records. */
+function previewOf(meta: FilePreviewMeta): FilePreviewMeta {
+  const { promoted: _promoted, ...preview } = meta
+  return preview
 }
 
 /** Count a viewer open, so usage by format is measurable. */

@@ -279,4 +279,28 @@ describe('runGetReplyPreview', () => {
     const preview = await runGetReplyPreview(widgetCtx)
     expect(preview!.messages[0].text).toBe(exact)
   })
+
+  it('reads a teammate mention as @Label, never the directive or its principal id', async () => {
+    const mention = 'Ask [@ id="principal_01m98exjfee01v75hhe8j245hj" label="Ben Agent"] about it'
+    hoisted.listVisitorUnreadReplies.mockResolvedValue(listed([row(1, mention, 'principal_alex')]))
+    const out = await runGetReplyPreview(widgetCtx)
+    expect(out?.messages.map((m) => m.text)).toEqual(['Ask @Ben Agent about it'])
+    expect(out?.recent.map((m) => m.text)).toEqual(['Ask @Ben Agent about it'])
+    expect(JSON.stringify(out)).not.toContain('principal_01m98')
+  })
+
+  it.each([
+    ['Sam [@ Ops', 'Sam [@ Ops'],
+    ['A [@ id="x', 'A [@ id="x'],
+    ['of 601 characters holding a quote', `${'a'.repeat(300)}"${'b'.repeat(300)}`],
+  ])('keeps the principal id off the card for the name %s', async (_name, label) => {
+    const mention = `Ask [@ id="principal_01m98exjfee01v75hhe8j245hj" label="${label}"] about it`
+    hoisted.listVisitorUnreadReplies.mockResolvedValue(listed([row(1, mention, 'principal_alex')]))
+    const out = await runGetReplyPreview(widgetCtx)
+    for (const text of [...out!.messages, ...out!.recent].map((m) => m.text)) {
+      expect(text).toMatch(/^Ask @/)
+      expect(text).not.toContain('[@ id=')
+    }
+    expect(JSON.stringify(out)).not.toContain('principal_01m98')
+  })
 })

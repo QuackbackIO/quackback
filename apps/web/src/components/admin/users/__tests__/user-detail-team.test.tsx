@@ -254,6 +254,13 @@ describe('UserDetail team actions', () => {
     expect(screen.queryByRole('menuitem', { name: 'Make teammate…' })).toBeNull()
   })
 
+  it('does not offer someone whose email is not verified', async () => {
+    renderDetail(detail({ ...BASE_USER, emailVerified: false }))
+    await openMenu()
+    expect(screen.queryByRole('menuitem', { name: 'Make teammate…' })).toBeNull()
+    expect(dialogs.add).toBeNull()
+  })
+
   it('does not offer a lead to the team', async () => {
     renderDetail(detail({ ...BASE_USER, isLead: true, email: null }))
     await openMenu()

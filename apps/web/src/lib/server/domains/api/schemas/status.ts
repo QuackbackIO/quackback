@@ -17,7 +17,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
-import { ForbiddenErrorSchema } from './errors'
+import { ForbiddenErrorSchema, errorResponses } from './errors'
 import {
   MONITOR_CHECK_TYPES,
   MONITOR_PUBLISH_MODES,
@@ -253,6 +253,9 @@ const IncidentUpdateSchema = z.object({
 })
 
 const AdminIncidentUpdateSchema = IncidentUpdateSchema.extend({
+  createdBy: TypeIdSchema.nullable().meta({
+    description: 'Principal ID of whoever posted the update; null for an automatic one',
+  }),
   notifiedAt: NullableTimestampSchema.meta({
     description: 'When subscribers were emailed this update; null when it was not emailed',
   }),
@@ -289,6 +292,10 @@ const StatusIncidentSchema = z.object({
 
 const CreateStatusIncidentSchema = z
   .object({
+    templateId: TypeIdSchema.optional().meta({
+      description:
+        'Record which incident template you used. Supply the actual title and body separately.',
+    }),
     kind: z.enum(['incident', 'maintenance']),
     title: z.string().min(1).max(200),
     status: IncidentLifecycleStatusSchema,
@@ -316,6 +323,10 @@ const CreateStatusIncidentSchema = z
 
 const PostIncidentUpdateSchema = z
   .object({
+    templateId: TypeIdSchema.optional().meta({
+      description:
+        'Record which incident template you used. Supply the actual title and body separately.',
+    }),
     status: IncidentLifecycleStatusSchema,
     body: z.string().min(1),
     skipRestore: z.boolean().optional().meta({
@@ -405,7 +416,8 @@ const PublicStatusSummarySchema = z
     }),
     status: ComponentStatusSchema.meta({ description: 'Worst-of status across the services' }),
     uptime: UptimeRangesSchema.meta({
-      description: "The mean of the services' uptime over each range",
+      description:
+        "The mean of the services' uptime over each range, leaving out services with under 24 hours of measured history unless every service is that new",
     }),
     components: z.array(
       z.object({
@@ -532,6 +544,7 @@ const heartbeatPing = (method: string) => ({
   responses: {
     200: { description: 'Ping received' },
     404: { description: 'No heartbeat monitor has this token' },
+    429: { description: 'Too many pings from this address; see the Retry-After header' },
     503: { description: 'The ping could not be stored; try again' },
   },
 })
@@ -725,6 +738,7 @@ function componentCollectionPath(label: string, deprecatedNote?: string) {
         400: componentValidationErrorResponse,
         401: componentUnauthorizedResponse,
         402: componentLimitResponse,
+        ...errorResponses(409),
       },
     },
   }

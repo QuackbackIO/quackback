@@ -1,10 +1,20 @@
 import { describe, it, expect } from 'vitest'
 import { join } from 'node:path'
+import { EMAIL_SWITCH_READ_PERMISSIONS } from '@/lib/shared/email-switch-permissions'
+import { SETTINGS_AREA_META } from '@/lib/shared/settings-registry'
+import { cliAuthorityErrors } from './cli-authority'
 import { resolveSurfaces } from '../resolve'
 import { scanAllMcpTools, scanAllEntryPoints } from '../scan'
 import { PRINCIPAL_CLASS_BY_ID, ALL_MCP_SCOPES } from '../principals'
 import { evaluate, evaluateMcpTool, renderMatrixDoc } from '../matrix'
 import { resolveActorPermissions } from '@/lib/server/policy/permissions'
+import {
+  hasApiScope,
+  isPersonalScope,
+  PERSONAL_KEY_SCOPES,
+  permissionsWithinScopes,
+  type ApiKeyScope,
+} from '@/lib/shared/api-key-scopes'
 import type { PermissionKey } from '@/lib/shared/permissions'
 import { STATUS_PAGE_READ_PERMISSIONS } from '@/routes/api/v1/status/-serialize'
 
@@ -88,7 +98,9 @@ describe('API-route channel reachability', () => {
         s.authz.type === 'public_data'
           ? 'allow'
           : s.authz.type === 'permission'
-            ? byId('full_api_key').permissions.has(s.authz.permission)
+            ? [s.authz.permission, ...(s.authz.also ?? [])].every((p) =>
+                byId('full_api_key').permissions.has(p)
+              ) && (s.authz.alsoScopes ?? []).every((scope) => hasApiScope(ALL_MCP_SCOPES, scope))
               ? 'allow'
               : 'deny'
             : evaluate(byId('full_api_key'), s)
@@ -151,6 +163,53 @@ describe('wide logo writes', () => {
 })
 
 describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
+  it('keeps the CLI catalog aligned with the enforced scopes and permissions', () => {
+    expect(cliAuthorityErrors(SRC_ROOT, surfaces, entryPoints)).toEqual([])
+  })
+
+  it('detects a weak scope, missing permissions and invented conditions in the CLI catalogue', () => {
+    const errors = cliAuthorityErrors(SRC_ROOT, surfaces, entryPoints, {
+      'PATCH /posts/{postId}': { scope: 'read:feedback', permission: 'post.view_private' },
+      'POST /posts': { scope: 'write:feedback', permission: 'post.create plus post.unknown' },
+      'POST /files': { scope: 'write:feedback + write:chat' },
+      'GET /help-center/articles': {
+        permission: 'post.view_private for drafts and restricted content',
+      },
+      'POST /settings/email/test': { permission: 'settings.manage' },
+    })
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('PATCH /posts/{postId} expects scope write:feedback'),
+        expect.stringContaining('PATCH /posts/{postId} expects permission'),
+        expect.stringContaining('POST /posts expects permission'),
+        expect.stringContaining('POST /posts lists unknown permission post.unknown'),
+        expect.stringContaining('POST /files expects scope'),
+        expect.stringContaining('GET /help-center/articles expects permission help_center.manage'),
+        expect.stringContaining('POST /settings/email/test expects permission'),
+      ])
+    )
+  })
+
+  // The CLI describes these grants by area or purpose. Check the full set of
+  // possible permissions independently of that short description.
+  const areas = Object.values(SETTINGS_AREA_META).map((area) => area.permission)
+  it.each([
+    ['GET', 'index', areas],
+    ['GET', '$area', areas],
+    ['PATCH', '$area', areas],
+    ['POST', 'receipts.$receiptId.undo', areas],
+    ['GET', 'email/switches', EMAIL_SWITCH_READ_PERMISSIONS],
+    ['PATCH', 'email/switches.$purposeId', EMAIL_SWITCH_READ_PERMISSIONS],
+    ['POST', 'email/test', EMAIL_SWITCH_READ_PERMISSIONS],
+  ] as const)('checks the registered permissions for %s settings/%s', (method, file, expected) => {
+    const route = surfaces.find(
+      (s) => s.file === 'routes/api/v1/settings/' + file + '.ts' && s.surface === method
+    )
+    expect(route?.authz.type).toBe('dynamic_permission')
+    if (route?.authz.type === 'dynamic_permission')
+      expect(new Set(route.authz.permissions)).toEqual(new Set(expected))
+  })
+
   it('a read-only scoped key is denied every write tool a full key passes', () => {
     const writeTools = tools.filter((t) => t.scopes.every((s) => s.startsWith('write:')))
     expect(writeTools.length).toBeGreaterThan(0)
@@ -189,10 +248,158 @@ describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
   it('scoped reads admit a read-only key and refuse a key without the read scope', () => {
     const scopedReads = surfaces.filter((s) => s.authz.type === 'scoped_read')
     expect(scopedReads.length).toBeGreaterThan(0)
-    const chatOnly = { ...byId('scoped_api_key'), mcpScopes: new Set(['read:chat']) }
+    const chatOnly = { ...byId('scoped_api_key'), restScopes: new Set(['read:chat']) }
     for (const s of scopedReads) {
-      expect(evaluate(byId('scoped_api_key'), s), `${s.file}::${s.surface}`).toBe('allow')
-      expect(evaluate(chatOnly, s), `${s.file}::${s.surface}`).toBe('deny')
+      if (s.authz.type !== 'scoped_read') continue
+      const expected = [s.authz.scope, ...(s.authz.alsoScopes ?? [])].some(isPersonalScope)
+        ? 'deny'
+        : 'allow'
+      expect(evaluate(byId('scoped_api_key'), s), `${s.file}::${s.surface}`).toBe(expected)
+      if (expected === 'deny') {
+        const own = {
+          ...byId('scoped_api_key'),
+          restScopes: new Set([s.authz.scope, ...(s.authz.alsoScopes ?? [])]),
+        }
+        if (s.authz.alsoScopes?.length)
+          expect(evaluate({ ...own, restScopes: new Set([s.authz.scope]) }, s)).toBe('deny')
+        expect(evaluate(own, s)).toBe('allow')
+        expect(evaluate(byId('full_api_key'), s)).toBe('deny')
+      }
+      expect(evaluate(chatOnly, s), `${s.file}::${s.surface}`).toBe(
+        s.authz.scope === 'read:chat' && !s.authz.alsoScopes?.length ? 'allow' : 'deny'
+      )
+      const noReadScope = { ...byId('scoped_api_key'), restScopes: new Set<string>() }
+      expect(evaluate(noReadScope, s)).toBe('deny')
+    }
+  })
+
+  it('requires workflow scopes for editing and visibility permission for a preview', () => {
+    const surface = (file: string, method: string) =>
+      surfaces.find(
+        (s) => s.surface === method && s.file === 'routes/api/v1/workflows/' + file + '.ts'
+      )!
+    const full = byId('full_api_key')
+    const edit = surface('$workflowId', 'PATCH')
+    expect(edit.authz).toEqual({
+      type: 'permission',
+      permission: 'workflow.manage',
+      alsoScopes: ['write:settings'],
+    })
+    expect(evaluate(full, edit)).toBe('allow')
+    expect(evaluate({ ...full, restScopes: new Set(['write:chat']) }, edit)).toBe('deny')
+    const preview = surface('$workflowId.preview.$conversationId', 'GET')
+    expect(preview.authz).toEqual({
+      type: 'scoped_read',
+      scope: 'read:chat',
+      permissions: ['routing.manage'],
+      also: ['conversation.view'],
+    })
+    const permissions = new Set(full.permissions)
+    permissions.delete('conversation.view')
+    expect(evaluate({ ...full, permissions }, preview)).toBe('deny')
+  })
+  it('requires every permission for a cross-domain write', () => {
+    const conversion = surfaces.find(
+      (s) =>
+        s.surface === 'POST' && s.file === 'routes/api/v1/conversations/$conversationId.posts.ts'
+    )!
+    expect(conversion.authz).toEqual({
+      type: 'permission',
+      permission: 'post.create',
+      also: ['post.set_author', 'conversation.reply', 'conversation.view'],
+    })
+    const full = byId('full_api_key')
+    expect(evaluate(full, conversion)).toBe('allow')
+    for (const without of [
+      'post.create',
+      'post.set_author',
+      'conversation.reply',
+      'conversation.view',
+    ] as const) {
+      const permissions = new Set(full.permissions)
+      permissions.delete(without)
+      expect(evaluate({ ...full, permissions }, conversion)).toBe('deny')
+    }
+  })
+
+  it('requires both grants on a personal key for board access while keeping MCP isolated', () => {
+    const edit = surfaces.find(
+      (s) => s.surface === 'PUT' && s.file === 'routes/api/v1/boards/$boardId.access.ts'
+    )!
+    const legacy = byId('full_api_key')
+    const optedIn = {
+      ...legacy,
+      permissions: resolveActorPermissions('admin'),
+      restScopes: new Set(PERSONAL_KEY_SCOPES),
+    }
+    expect(evaluate(legacy, edit)).toBe('deny')
+    expect(evaluate(optedIn, edit)).toBe('allow')
+    expect(evaluate({ ...optedIn, permissions: new Set<PermissionKey>() }, edit)).toBe('deny')
+    expect(optedIn.mcpScopes?.has('write:account')).toBe(false)
+    expect(optedIn.mcpScopes?.has('write:access')).toBe(false)
+    expect(optedIn.mcpScopes?.has('write:billing')).toBe(false)
+  })
+
+  it('a reaction requires write access before evaluating visibility of the comment', () => {
+    const writes = surfaces.filter((s) => s.authz.type === 'scoped_write')
+    expect(writes.length).toBeGreaterThan(0)
+    for (const s of writes) {
+      expect(evaluate(byId('scoped_api_key'), s)).toBe('deny')
+      if (s.authz.type === 'scoped_write' && s.authz.scope === 'write:account') {
+        expect(evaluate(byId('full_api_key'), s)).toBe('deny')
+        expect(
+          evaluate({ ...byId('full_api_key'), restScopes: new Set(['read:account']) }, s)
+        ).toBe('deny')
+        expect(
+          evaluate({ ...byId('full_api_key'), restScopes: new Set(['write:account']) }, s)
+        ).toBe('allow')
+      } else expect(evaluate(byId('full_api_key'), s)).toBe('allow')
+    }
+  })
+
+  it('requires an explicit export grant and every data permission on all ZIP routes', () => {
+    const exports = surfaces.filter((s) => s.file.startsWith('routes/api/v1/exports/'))
+    expect(exports).toHaveLength(4)
+    for (const surface of exports) {
+      const full = byId('full_api_key')
+      const reader = { ...full, restScopes: new Set(['read:exports']) }
+      expect(surface.authz.type).toBe('scoped_all')
+      expect(evaluate(full, surface)).toBe('deny')
+      expect(evaluate({ ...full, restScopes: new Set(['write:exports']) }, surface)).toBe('allow')
+      expect(evaluate(reader, surface)).toBe(surface.surface === 'GET' ? 'allow' : 'deny')
+      expect(evaluate({ ...reader, role: 'member' }, surface)).toBe('deny')
+    }
+  })
+
+  it('reserves billing for explicit personal grants on every route', () => {
+    const billing = surfaces.filter((s) => s.file.startsWith('routes/api/v1/billing/'))
+    expect(billing).toHaveLength(12)
+    for (const s of billing) {
+      for (const key of ['scoped_api_key', 'full_api_key'])
+        expect(evaluate(byId(key), s), s.file).toBe('deny')
+    }
+  })
+
+  it('billing requires an explicit personal grant even for an owner', () => {
+    const billing = surfaces.filter((s) => s.file.startsWith('routes/api/v1/billing/'))
+    expect(billing).toHaveLength(12)
+    const owner = byId('full_api_key')
+    function billingKey(scope: ApiKeyScope) {
+      const restScopes = new Set([scope])
+      return {
+        ...owner,
+        restScopes,
+        permissions: permissionsWithinScopes(resolveActorPermissions('admin'), restScopes),
+      }
+    }
+    const reader = billingKey('read:billing')
+    const writer = billingKey('write:billing')
+    for (const route of billing) {
+      expect(evaluate(owner, route), route.file).toBe('deny')
+      expect(evaluate(reader, route), route.file).toBe(
+        route.authz.type === 'scoped_read' ? 'allow' : 'deny'
+      )
+      expect(evaluate(writer, route), route.file).toBe('allow')
     }
   })
 
@@ -217,6 +424,19 @@ describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
       expect(s.authz.scope, `${s.file}::${s.surface}`).toBe('read:feedback')
       if (s.file.endsWith('summary.ts')) {
         expect(s.authz.permissions, `${s.file}::${s.surface}`).toEqual([])
+      } else if (
+        s.file.startsWith('routes/api/v1/status/subscribers/') ||
+        s.file.endsWith('.uptime.ts') ||
+        s.file.endsWith('groups/index.ts')
+      ) {
+        expect(s.authz.permissions, `${s.file}::${s.surface}`).toEqual(['status_page.manage'])
+      } else if (
+        s.file.endsWith('overview.ts') ||
+        s.file.endsWith('templates/index.ts') ||
+        s.file.endsWith('incidents/linkable.ts') ||
+        s.file.endsWith('.conversations.ts')
+      ) {
+        expect(s.authz.permissions, `${s.file}::${s.surface}`).toEqual(['status_page.publish'])
       } else {
         expect([...s.authz.permissions].sort(), `${s.file}::${s.surface}`).toEqual(
           [...STATUS_PAGE_READ_PERMISSIONS].sort()
@@ -225,7 +445,18 @@ describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
     }
   })
 
-  it('no REST read is open to any valid key: each names a scope or a permission', () => {
+  it('only the key identity and permissions endpoints permit introspection of a general API grant', () => {
+    const self = surfaces.filter((s) => s.authz.type === 'key_identity')
+    expect(self.map((s) => `${s.file}::${s.surface}`).sort()).toEqual([
+      'routes/api/v1/me.permissions.ts::GET',
+      'routes/api/v1/me.ts::GET',
+    ])
+    for (const id of ['scoped_api_key', 'full_api_key']) {
+      for (const s of self) expect(evaluate(byId(id), s)).toBe('allow')
+    }
+  })
+
+  it('no workspace data read is open to any valid key: each names a scope or a permission', () => {
     const publicReads = surfaces.filter(
       (s) => s.channel === 'api-route' && s.authz.type === 'public_data'
     )
@@ -252,6 +483,25 @@ describe('OAuth scope enforcement (same model as scoped keys)', () => {
 })
 
 describe('inline secondary gates', () => {
+  it.each([
+    ['personal-api-keys', 'createMyApiKeyFn'],
+    ['cli-login', 'approveCliLoginFn'],
+  ])('keeps %s restricted to teammates at the dashboard boundary', (file, handler) => {
+    const gates = surfaces.filter(
+      (s) =>
+        s.file === 'lib/server/functions/' + file + '.ts' &&
+        s.surface === handler &&
+        s.authz.type === 'role_gate'
+    )
+    expect(gates).toHaveLength(1)
+    const gate = gates[0]!
+    expect(evaluate(byId('admin'), gate)).toBe('allow')
+    expect(evaluate(byId('member'), gate)).toBe('allow')
+    expect(evaluate(byId('portal_user'), gate)).toBe('deny')
+    expect(evaluate(byId('verified_widget'), gate)).toBe('deny')
+    expect(evaluate(byId('full_api_key'), gate)).toBe('n/a')
+  })
+
   const stream = surfaces.find((s) => s.channel === 'sse' && s.authz.type === 'role_gate')
   const onboarding = surfaces.find((s) => s.authz.type === 'role_gate' && s.authz.bar === 'admin')
 

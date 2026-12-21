@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { useIntl } from 'react-intl'
-import { Link } from '@tanstack/react-router'
+import { Link, useHydrated } from '@tanstack/react-router'
 import { ChevronUpIcon } from '@heroicons/react/24/solid'
 import { LinkIcon } from '@heroicons/react/16/solid'
 import { cn } from '@/lib/shared/utils'
@@ -57,8 +57,12 @@ export function SimilarPostsSection({
   const intl = useIntl()
   const { data: allPosts = [] } = useQuery(similarPostsQuery(postTitle))
   const posts = allPosts.filter((p) => p.id !== currentPostId)
+  // The server renders no list: it does not wait for this query. Its result is
+  // streamed with the page, though, and can be in the cache before the post
+  // hydrates, so the list is drawn only once hydrated, never during it.
+  const hydrated = useHydrated()
 
-  if (posts.length === 0) {
+  if (!hydrated || posts.length === 0) {
     return null
   }
 

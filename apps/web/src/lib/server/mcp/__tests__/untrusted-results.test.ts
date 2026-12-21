@@ -434,6 +434,7 @@ describe('get_details', () => {
       isPrivate: c.isPrivate,
       createdAt: ISO1,
       deletedAt: null,
+      attachments: [],
       replies: (c.replies as ReturnType<typeof comment>[]).map(serialized),
     }
   }
@@ -548,6 +549,7 @@ describe('get_details', () => {
         createdAt: ISO1,
         updatedAt: ISO2,
         deletedAt: null,
+        attachments: [],
         comments: comments.map(serialized),
       })
     )
@@ -650,6 +652,7 @@ describe('get_details', () => {
         createdAt: ISO1,
         updatedAt: ISO2,
         deletedAt: null,
+        attachments: [],
         comments: comments.map(serialized),
       })
     )

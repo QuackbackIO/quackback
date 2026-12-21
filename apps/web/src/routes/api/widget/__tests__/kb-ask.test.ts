@@ -413,3 +413,44 @@ describe('POST /api/widget/kb-ask', () => {
     })
   })
 })
+
+describe('handleKbAsk with deeply nested JSON', () => {
+  const DEPTH = 100_000
+  const deepArray = '['.repeat(DEPTH) + ']'.repeat(DEPTH)
+  const deepObject = '{"a":'.repeat(DEPTH) + '1' + '}'.repeat(DEPTH)
+  const post = (body: string) =>
+    new Request('http://localhost/api/widget/kb-ask', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '203.0.113.9', 'content-type': 'application/json' },
+      body,
+    })
+  const run = (fields: string) =>
+    `{"threadId":"thread-test","runId":"run-test","tools":[],"context":[],${fields}}`
+  const question = '"messages":[{"id":"q","role":"user","content":"How do I export?"}]'
+
+  it.each([
+    ['as the whole body', deepArray],
+    ['as the messages', run(`"messages":${deepArray},"state":{},"forwardedProps":{}`)],
+    ['as a message', run(`"messages":[${deepObject}],"state":{},"forwardedProps":{}`)],
+    [
+      'as the question',
+      run(
+        `"messages":[{"id":"q","role":"user","content":${deepArray}}],"state":{},"forwardedProps":{}`
+      ),
+    ],
+  ])('answers 400 without asking the model when it arrives %s', async (_name, body) => {
+    const response = await handleKbAsk({ request: post(body) })
+    expect(response.status).toBe(400)
+    expect(mockRetrieve).not.toHaveBeenCalled()
+    expect(mockSynthesize).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['state', run(`${question},"state":${deepObject},"forwardedProps":{}`)],
+    ['forwardedProps', run(`${question},"state":{},"forwardedProps":${deepObject}`)],
+  ])('answers the question when only the unused %s field is nested', async (_name, body) => {
+    const response = await handleKbAsk({ request: post(body) })
+    expect(response.status).toBe(200)
+    expect(mockRetrieve).toHaveBeenCalledTimes(1)
+  })
+})

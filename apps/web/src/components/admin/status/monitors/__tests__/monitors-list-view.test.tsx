@@ -6,6 +6,8 @@ import de from '@/locales/de.json'
 
 let components: unknown
 let health: unknown
+let failed = false
+const retry = vi.fn()
 let permissions: string[] = []
 
 vi.mock('@tanstack/react-query', () => ({
@@ -13,6 +15,9 @@ vi.mock('@tanstack/react-query', () => ({
   useQuery: (opts: { queryKey: string[] }) => ({
     data: opts.queryKey[0] === 'components' ? components : health,
     isLoading: false,
+    isError: opts.queryKey[0] === 'health' && failed,
+    dataUpdatedAt: health ? Date.now() : 0,
+    refetch: retry,
   }),
 }))
 vi.mock('@tanstack/react-router', () => ({
@@ -43,6 +48,7 @@ vi.mock('@/lib/client/mutations/status', () => {
 })
 
 import { MonitorsListView } from '../monitors-list-view'
+import { COMPONENT_STATUS_COLORS } from '../../status-admin-colors'
 
 function c(id: string, name: string, over: Record<string, unknown> = {}) {
   return {
@@ -92,7 +98,9 @@ const renderList = () =>
   )
 
 beforeEach(() => {
-  permissions = ['status_page.manage']
+  failed = false
+  retry.mockReset()
+  permissions = ['status_page.manage', 'status_page.publish']
   components = {
     groups: [
       { id: 'g1', name: 'Core', components: [c('a', 'API'), c('w', 'Website')] },
@@ -115,6 +123,7 @@ beforeEach(() => {
           startedAt: new Date().toISOString(),
           state: 'not_posted',
           postAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+          postBlockedReason: null,
           snoozedUntil: null,
           rootCause: 'HTTP 503',
           incidentId: null,
@@ -131,6 +140,57 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('<MonitorsListView>', () => {
+  it('offers retry instead of a permanent skeleton or a false Pending state', () => {
+    failed = true
+    health = undefined
+    const { container } = renderList()
+    expect(screen.getByRole('alert').textContent).toContain('Could not load monitor data.')
+    expect(container.querySelector('[data-monitor-state]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(retry).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the last good rows on a refresh error without a live posting countdown', () => {
+    failed = true
+    const { container } = renderList()
+    expect(screen.getByRole('alert').textContent).toContain('Refresh failed. Showing results from')
+    const pinned = container.querySelector('[data-pinned-monitor]') as HTMLElement
+    expect(within(pinned).getByText('Checkout API')).toBeTruthy()
+    expect(pinned.textContent).not.toContain('unless someone acts')
+  })
+
+  it('shows the incident cause even if the last probe from one location passed', () => {
+    const [, , , k] = (health as { monitors: Array<Record<string, unknown>> }).monitors
+    k.openDowntime = { ...(k.openDowntime as object), rootCause: 'HTTP 503' }
+    const { container } = renderList()
+    const pinned = container.querySelector('[data-pinned-monitor]') as HTMLElement
+    expect(pinned.querySelector('[data-name-cell]')?.textContent).toContain('HTTP 503')
+  })
+
+  it('leaves out duplicate public names, query strings and a strip with no data', () => {
+    components = {
+      groups: [],
+      ungrouped: [
+        c('f', 'Front', {
+          visibility: 'segments',
+          publicName: 'Front',
+          checkConfig: { url: 'https://example.org/private?token=q' },
+        }),
+      ],
+    }
+    health = {
+      ...(health as object),
+      monitors: [h('f', 'pending', { hours24h: Array(24).fill(null), uptime24h: null })],
+    }
+    const { container } = renderList()
+    const row = container.querySelector('[data-monitor-row="Front"]') as HTMLElement
+    expect(row.textContent).toContain('Segments')
+    expect(row.textContent).not.toContain('Shown as')
+    expect(row.textContent).toContain('example.org')
+    expect(row.innerHTML).not.toContain('private?token')
+    expect(row.querySelector('[data-uptime-cell] [data-empty-cell]')).toBeTruthy()
+  })
+
   it('counts Up, Down, Paused and Manual', () => {
     const { container } = renderList()
     expect(container.querySelector('[data-monitor-counts]')?.textContent).toBe(
@@ -166,6 +226,66 @@ describe('<MonitorsListView>', () => {
     expect(rows.filter((r) => r === 'Checkout API')).toHaveLength(1)
   })
 
+  it('says why a blocked incident will not post, instead of promising a deadline', () => {
+    const [, , , k] = (health as { monitors: Array<Record<string, unknown>> }).monitors
+    k.openDowntime = {
+      ...(k.openDowntime as object),
+      postAt: new Date(Date.now() - 60_000).toISOString(),
+      postBlockedReason: 'never_up',
+    }
+    const { container } = renderList()
+    const pinned = container.querySelector('[data-pinned-monitor]') as HTMLElement
+    expect(pinned.textContent).toContain('It will not post by itself.')
+    expect(pinned.textContent).not.toContain('unless someone acts')
+  })
+
+  it('shows a dismissed incident as dismissed, with no deadline', () => {
+    const [, , , k] = (health as { monitors: Array<Record<string, unknown>> }).monitors
+    k.openDowntime = { ...(k.openDowntime as object), state: 'dismissed' }
+    const { container } = renderList()
+    const pinned = container.querySelector('[data-pinned-monitor]') as HTMLElement
+    expect(pinned.textContent).toContain('Dismissed as Not an outage.')
+    expect(pinned.textContent).not.toContain('Incident not posted.')
+    expect(pinned.textContent).not.toContain('unless someone acts')
+  })
+
+  it('offers no incident to open for a hidden monitor that never posts', () => {
+    const { container: shown } = renderList()
+    expect(
+      within(shown.querySelector('[data-pinned-monitor]') as HTMLElement).queryByText(
+        'Review incident'
+      )
+    ).toBeTruthy()
+    cleanup()
+    const groups = (components as { groups: Array<{ components: Array<Record<string, unknown>> }> })
+      .groups
+    groups[1].components[1] = { ...groups[1].components[1], visibility: 'hidden' }
+    const { container } = renderList()
+    const pinned = container.querySelector('[data-pinned-monitor]') as HTMLElement
+    expect(pinned.textContent).toContain('Incident not posted.')
+    expect(within(pinned).queryByText('Review incident')).toBeNull()
+    expect(pinned.textContent).not.toContain('unless someone acts')
+  })
+
+  it('keeps the deadline but omits the review link for a role without incident access', () => {
+    permissions = ['status_page.manage']
+    const { container } = renderList()
+    const pinned = container.querySelector('[data-pinned-monitor]') as HTMLElement
+    expect(pinned.textContent).toContain('unless someone acts')
+    expect(within(pinned).queryByText('Review incident')).toBeNull()
+  })
+
+  it('still opens the posted incident of a monitor hidden afterwards', () => {
+    const groups = (components as { groups: Array<{ components: Array<Record<string, unknown>> }> })
+      .groups
+    groups[1].components[1] = { ...groups[1].components[1], visibility: 'hidden' }
+    const [, , , k] = (health as { monitors: Array<Record<string, unknown>> }).monitors
+    k.openDowntime = { ...(k.openDowntime as object), state: 'posted', incidentId: 'inc' }
+    const { container } = renderList()
+    const pinned = container.querySelector('[data-pinned-monitor]') as HTMLElement
+    expect(within(pinned).queryByText('Open incident')).toBeTruthy()
+  })
+
   it('keeps the page order and folds the healthy group', () => {
     const { container } = renderList()
     const groups = Array.from(container.querySelectorAll('[data-monitor-group]')).map((g) =>
@@ -177,20 +297,118 @@ describe('<MonitorsListView>', () => {
         r.getAttribute('data-monitor-row')
       )
     expect(rows()).not.toContain('API')
-    expect(screen.getByText('2 monitors · all up')).toBeTruthy()
+    const core = container.querySelector('[data-monitor-group="Core"]') as HTMLElement
+    // Name, a muted count, the rollup and, folded, the group's uptime.
+    expect(core.textContent).toBe('Core2all up100%')
+    const checkout = container.querySelector('[data-monitor-group="Checkout"]') as HTMLElement
+    expect(checkout.textContent).toContain('1 down, pinned above')
+    expect(checkout.textContent).not.toContain('all up')
+    expect(within(checkout).getByText('Checkout').closest('button')).toBeNull()
+    expect(within(core).getByText('Core').closest('button')?.getAttribute('aria-expanded')).toBe(
+      'false'
+    )
 
     fireEvent.click(screen.getByText('Core'))
     expect(rows()).toContain('API')
   })
 
-  it('shows a manual monitor with its public status, and Resume on a paused one', () => {
+  it('shows a manual monitor with its public status as a picker, and its type after the name', () => {
     const { container } = renderList()
     const desk = container.querySelector('[data-monitor-row="Support desk"]') as HTMLElement
-    expect(desk.textContent).toContain('Operational')
-    expect(desk.textContent).toContain('status set by hand')
+    const status = desk.querySelector('[data-status-cell]') as HTMLElement
+    expect(within(status).getByRole('button', { name: 'Operational' })).toBeTruthy()
+    const name = desk.querySelector('[data-name-cell]') as HTMLElement
+    expect(name.textContent).toBe('Support deskManual (no check)')
+  })
+
+  it('shows Paused, for how long and Resume in the Status cell, and Team only after the name', () => {
+    components = {
+      ...(components as object),
+      ungrouped: [
+        c('s', 'Staging', {
+          pausedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+          visibility: 'hidden',
+        }),
+      ],
+    }
+    const { container } = renderList()
     const staging = container.querySelector('[data-monitor-row="Staging"]') as HTMLElement
-    expect(within(staging).getByRole('button', { name: 'Resume' })).toBeTruthy()
-    expect(staging.textContent).toContain('Hidden')
+    const status = staging.querySelector('[data-status-cell]') as HTMLElement
+    expect(status.textContent).toContain('Paused3 d')
+    expect(within(status).getAllByRole('button', { name: 'Resume' })).toHaveLength(1)
+    const name = staging.querySelector('[data-name-cell]') as HTMLElement
+    expect(name.textContent).toContain('Team only')
+  })
+
+  it('shows "Shown as" after the name of a monitor with a public name', () => {
+    components = {
+      ...(components as object),
+      ungrouped: [c('d', 'Support desk', { checkType: 'manual', publicName: 'Help' })],
+    }
+    const { container } = renderList()
+    // Its only monitor is healthy, so the section starts folded.
+    fireEvent.click(screen.getByText('Not in a group'))
+    const desk = container.querySelector('[data-monitor-row="Support desk"]') as HTMLElement
+    expect((desk.querySelector('[data-name-cell]') as HTMLElement).textContent).toContain(
+      'Shown as Help'
+    )
+  })
+
+  it('leaves out Response and Uptime when every monitor is manual', () => {
+    components = {
+      groups: [{ id: 'g1', name: 'Core', components: [c('a', 'API', { checkType: 'manual' })] }],
+      ungrouped: [c('d', 'Support desk', { checkType: 'manual' })],
+      planHidden: null,
+    }
+    renderList()
+    expect(screen.getByText('Status')).toBeTruthy()
+    expect(screen.queryByText('Last result')).toBeNull()
+    expect(screen.queryByText('Uptime, 24h')).toBeNull()
+  })
+
+  it('keeps Response and Uptime, with an empty mark for a manual row, when some monitor is checked', () => {
+    const { container } = renderList()
+    // Searched down to the manual monitor, the columns still follow every monitor.
+    fireEvent.change(screen.getByPlaceholderText('Search monitors…'), {
+      target: { value: 'support' },
+    })
+    expect(screen.getByText('Last result')).toBeTruthy()
+    expect(screen.getByText('Uptime, 24h')).toBeTruthy()
+    const desk = container.querySelector('[data-monitor-row="Support desk"]') as HTMLElement
+    expect(desk.querySelector('[data-response-cell] [data-empty-cell]')).toBeTruthy()
+    expect(desk.querySelector('[data-uptime-cell] [data-empty-cell]')).toBeTruthy()
+  })
+
+  it('shows one menu per row', () => {
+    const { container } = renderList()
+    const desk = container.querySelector('[data-monitor-row="Support desk"]') as HTMLElement
+    expect(within(desk).getAllByRole('button', { name: 'Monitor actions' })).toHaveLength(1)
+  })
+
+  it("colours a manual monitor's status dot with its real status colour", () => {
+    components = {
+      groups: [],
+      ungrouped: [c('d', 'Support desk', { checkType: 'manual', status: 'major_outage' })],
+      planHidden: null,
+    }
+    const { container } = renderList()
+    const desk = container.querySelector('[data-monitor-row="Support desk"]') as HTMLElement
+    const dot = desk.querySelector('button span.rounded-full') as HTMLElement
+    expect(desk.textContent).toContain('Major outage')
+    expect(dot.getAttribute('style')).toContain(COMPONENT_STATUS_COLORS.major_outage)
+  })
+
+  it("colours a manual monitor's status dot with its real status colour", () => {
+    components = {
+      groups: [],
+      ungrouped: [c('d', 'Support desk', { checkType: 'manual', status: 'major_outage' })],
+      planHidden: null,
+    }
+    const { container } = renderList()
+    const desk = container.querySelector('[data-monitor-row="Support desk"]') as HTMLElement
+    const dot = desk.querySelector('button span.rounded-full') as HTMLElement
+    expect(desk.textContent).toContain('Major outage')
+    expect(dot.getAttribute('style')).toContain(COMPONENT_STATUS_COLORS.major_outage)
   })
 
   it('unfolds nothing while searching, and shows only matches', () => {

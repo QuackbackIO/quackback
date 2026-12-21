@@ -138,6 +138,9 @@ export function SimilarPostsCard({ postId, onNavigateToPost }: SimilarPostsCardP
             {suggestions.map((suggestion) => {
               const isSource = suggestion.sourcePostId === postId
               const otherPostId = isSource ? suggestion.targetPostId : suggestion.sourcePostId
+              const currentTitle = isSource
+                ? suggestion.sourcePostTitle
+                : suggestion.targetPostTitle
               const otherTitle = isSource ? suggestion.targetPostTitle : suggestion.sourcePostTitle
               const otherVoteCount = isSource
                 ? suggestion.targetPostVoteCount
@@ -177,20 +180,28 @@ export function SimilarPostsCard({ postId, onNavigateToPost }: SimilarPostsCardP
                             defaultMessage="Merge"
                           />
                         </TooltipContent>
-                        <DropdownMenuContent align="end" className="w-56">
+                        <DropdownMenuContent align="end" className="w-72 max-w-[90vw]">
                           <DropdownMenuItem onClick={() => handleAccept(suggestion.id, isSource)}>
                             <ArrowDownIcon className="size-4 me-2" />
-                            <FormattedMessage
-                              id="admin.feedback.similarPosts.mergeIntoThis"
-                              defaultMessage="Merge into this"
-                            />
+                            <span className="min-w-0 whitespace-normal break-words">
+                              <FormattedMessage
+                                id="admin.feedback.mergeResult.current"
+                                defaultMessage="Keep “{title}” (this post)"
+                                values={{
+                                  title: <bdi className="break-words">{currentTitle}</bdi>,
+                                }}
+                              />
+                            </span>
                           </DropdownMenuItem>
                           <DropdownMenuItem onClick={() => handleAccept(suggestion.id, !isSource)}>
                             <ArrowUpIcon className="size-4 me-2" />
-                            <FormattedMessage
-                              id="admin.feedback.similarPosts.mergeIntoThat"
-                              defaultMessage="Merge into that"
-                            />
+                            <span className="min-w-0 whitespace-normal break-words">
+                              <FormattedMessage
+                                id="admin.feedback.mergeResult.other"
+                                defaultMessage="Keep “{title}” (similar post)"
+                                values={{ title: <bdi className="break-words">{otherTitle}</bdi> }}
+                              />
+                            </span>
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>

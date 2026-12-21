@@ -107,7 +107,7 @@ test(
     // The admin sees the address and how it subscribed.
     const ui = await asPerson('admin')
     await openAdmin(ui, '/admin/status?view=subscribers')
-    const row = ui.locator('div.group', { hasText: email })
+    const row = ui.locator('[data-subscriber-row]', { hasText: email })
     await searchList(ui, email, row, 'Search subscribers…')
     await expect(row.getByText('Confirmed by email')).toBeVisible()
 

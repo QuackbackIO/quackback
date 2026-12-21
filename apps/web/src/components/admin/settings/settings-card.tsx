@@ -38,7 +38,7 @@ export function AllEmailsLink({ group }: { group: EmailGroupAnchorKey }) {
   const permissions = usePermissions()
   if (!EMAIL_LINK_PERMISSIONS.some((permission) => permissions.has(permission))) return null
   return (
-    <Button variant="ghost" size="sm" asChild>
+    <Button variant="ghost" size="sm" className="-me-3" asChild>
       <Link to="/admin/settings/email" search={{ tab: 'emails' }} hash={emailGroupAnchor(group)}>
         {intl.formatMessage({
           id: 'admin.shell.settingsCard.allEmails',

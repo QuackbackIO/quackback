@@ -29,6 +29,7 @@ vi.stubGlobal('__APP_VERSION__', '0.0.0-test')
 const shell = vi.hoisted(() => ({
   sidebarRenders: 0,
   widgetRenders: 0,
+  launcherHidden: null as boolean | null,
   avatarUrl: 'https://cdn.example.com/a.png',
   sidebarAvatar: null as string | null,
   guardCalls: [] as unknown[],
@@ -47,8 +48,9 @@ vi.mock('@/components/admin/admin-sidebar', () => ({
   },
 }))
 vi.mock('@/components/shared/cloud-quackback-widget', () => ({
-  CloudQuackbackWidget: () => {
+  CloudQuackbackWidget: ({ launcherHidden }: { launcherHidden?: boolean }) => {
     shell.widgetRenders++
+    shell.launcherHidden = launcherHidden ?? false
     return null
   },
 }))
@@ -133,6 +135,11 @@ function buildRouter(queryClient: QueryClient, initialEntry = '/admin/inbox') {
     path: '/admin',
     getParentRoute: () => rootRoute,
   } as never) as unknown as AnyRoute
+  const home = createRoute({
+    getParentRoute: () => adminRoute,
+    path: '/',
+    component: () => <p>home page</p>,
+  })
   const inbox = createRoute({
     getParentRoute: () => adminRoute,
     path: '/inbox',
@@ -152,13 +159,13 @@ function buildRouter(queryClient: QueryClient, initialEntry = '/admin/inbox') {
     component: () => <p>feedback page</p>,
   })
   return createRouter({
-    routeTree: rootRoute.addChildren([adminRoute.addChildren([inbox, roadmap, seeded])]),
+    routeTree: rootRoute.addChildren([adminRoute.addChildren([home, inbox, roadmap, seeded])]),
     history: createMemoryHistory({ initialEntries: [initialEntry] }),
     context: { queryClient },
   })
 }
 
-async function mount(initialEntry?: string) {
+async function mount(initialEntry?: string, page = 'inbox page') {
   shell.sidebarRenders = 0
   shell.widgetRenders = 0
   const queryClient = new QueryClient()
@@ -168,7 +175,7 @@ async function mount(initialEntry?: string) {
       <RouterProvider router={router as never} />
     </QueryClientProvider>
   )
-  await screen.findByText('inbox page')
+  await screen.findByText(page)
   return router
 }
 
@@ -184,6 +191,27 @@ describe('admin layout renders', () => {
     await screen.findByText('roadmap page')
 
     expect({ sidebar: shell.sidebarRenders, widget: shell.widgetRenders }).toEqual(settled)
+  })
+
+  it('shows the help launcher on Home only, and only the launcher renders again', async () => {
+    grant([])
+    const router = await mount('/admin/', 'home page')
+    expect(shell.launcherHidden).toBe(false)
+    const settled = { sidebar: shell.sidebarRenders, widget: shell.widgetRenders }
+
+    await act(() => router.navigate({ to: '/admin/inbox' } as never))
+    await screen.findByText('inbox page')
+    expect(shell.launcherHidden).toBe(true)
+
+    await act(() => router.navigate({ to: '/admin/feedback' } as never))
+    await screen.findByText('feedback page')
+    expect(shell.launcherHidden).toBe(true)
+
+    // Leaving Home hides the launcher: it renders once more, the rail never.
+    expect({ sidebar: shell.sidebarRenders, widget: shell.widgetRenders }).toEqual({
+      ...settled,
+      widget: settled.widget + 1,
+    })
   })
 
   it('opens a post in one dialog, its content arriving inside it', async () => {

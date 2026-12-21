@@ -37,13 +37,13 @@ export interface AgentConversationPanels {
   history?: ConversationListPage
   company?: CompanyDTO | null
   assistantActivity?: ConversationAssistantActivity | null
-  languagePreference?: string | null
+  languagePreference?: string
   macros?: { macros: MacroDTO[] }
   runnableWorkflows?: RunnableWorkflowDTO[]
   teamMembers?: TeamMember[]
 }
 
-/** Quinn's latest involvement in a conversation, as `getConversationAssistantActivityFn` returns it. */
+/** Quackback AI's latest involvement in a conversation, as `getConversationAssistantActivityFn` returns it. */
 export async function loadConversationAssistantActivity(
   conversationId: ConversationId
 ): Promise<ConversationAssistantActivity | null> {
@@ -132,7 +132,7 @@ export async function loadAgentConversationPanels(
         import('@/lib/server/domains/users/user.detail'),
         import('./admin'),
       ])
-      const detail = await getPortalUserDetail(visitor)
+      const detail = await getPortalUserDetail(visitor, { permissions: caller.permissions })
       return detail ? serializePortalUserDetail(detail) : null
     },
     history: async () => {
@@ -150,8 +150,8 @@ export async function loadAgentConversationPanels(
     },
     assistantActivity: () => loadConversationAssistantActivity(conversation.id),
     languagePreference: async () => {
-      const { readPreferredLanguage } = await import('./teammate-preferences')
-      return readPreferredLanguage(caller.userId)
+      const { readTeammateLanguage } = await import('./teammate-preferences')
+      return readTeammateLanguage(caller.userId)
     },
     macros: async () => {
       const { listMacros } = await import('@/lib/server/domains/macros/macro.service')

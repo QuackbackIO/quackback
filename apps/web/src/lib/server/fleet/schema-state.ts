@@ -103,6 +103,11 @@ export interface ClaimWorkspacesInput {
   cohort?: string
   /** Restrict to one workspace. Used by the CLI's single-workspace mode. */
   workspaceKey?: string
+  /**
+   * Restrict to these workspaces. A process with a fleet id passes the ones it
+   * serves, so it never claims (and then fails) a row another fleet owns.
+   */
+  workspaceKeys?: readonly string[]
 }
 
 /**
@@ -121,6 +126,14 @@ export async function claimWorkspaces(input: ClaimWorkspacesInput): Promise<Clai
     sql`(current_version IS NULL OR current_version < target_version)`,
     input.cohort ? sql`cohort = ${input.cohort}` : null,
     input.workspaceKey ? sql`workspace_key = ${input.workspaceKey}` : null,
+    input.workspaceKeys
+      ? input.workspaceKeys.length === 0
+        ? sql`false`
+        : sql`workspace_key IN (${sql.join(
+            input.workspaceKeys.map((k) => sql`${k}`),
+            sql`, `
+          )})`
+      : null,
   ].filter((f): f is NonNullable<typeof f> => f !== null)
 
   const where = filters.reduce((acc, f, i) => (i === 0 ? f : sql`${acc} AND ${f}`))

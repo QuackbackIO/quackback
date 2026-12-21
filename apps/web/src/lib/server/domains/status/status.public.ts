@@ -33,6 +33,7 @@ import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import type { StatusSettings } from '@/lib/shared/status-settings'
 import { deriveTopLevelStatus } from './status.calc'
 import { readUptimeSeries } from './status.uptime'
+import { readPublicUptimeSeries } from './status.uptime-cache'
 import { publicNameOf } from './status.monitor-draft'
 import { PROBED_CHECK_TYPES } from './prober/prober-assignments'
 import {
@@ -296,19 +297,20 @@ export async function getUptimeSeries(
     options.admin ? null : planVisibleComponentIds(),
   ])
 
-  const visibleComponents = componentRows.filter(
+  // IN returns each row once, in no guaranteed order. Keep the caller's
+  // first occurrence of each id, even after updates move rows in Postgres.
+  const byId = new Map(componentRows.map((row) => [row.id, row]))
+  const ordered = [...new Set(componentIds)].flatMap((id) => byId.get(id) ?? [])
+  const visibleComponents = ordered.filter(
     (c) =>
       canViewStatusComponent(actor, { segmentIds: c.segmentIds }) &&
       (planVisible === null || planVisible.includes(c.id))
   )
   if (visibleComponents.length === 0) return []
 
-  return readUptimeSeries(
-    visibleComponents,
-    windowDays,
-    new Date(),
-    options.admin ? 'team' : 'public'
-  )
+  return options.admin
+    ? readUptimeSeries(visibleComponents, windowDays, new Date(), 'team')
+    : readPublicUptimeSeries(visibleComponents, windowDays)
 }
 
 export async function listIncidentHistory(

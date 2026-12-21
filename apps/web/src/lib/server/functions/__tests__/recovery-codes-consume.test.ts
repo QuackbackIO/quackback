@@ -183,8 +183,10 @@ describe('consumeRecoveryCodeFn', () => {
     expect(result.redirectUrl).toContain('verify-magic-link')
 
     expect(hoisted.updateUsedFn).toHaveBeenCalled()
+    // Marked as a recovery link, which is what lets it verify for an address
+    // at a domain that requires SSO.
     expect(hoisted.mintMagicLinkUrl).toHaveBeenCalledWith(
-      expect.objectContaining({ email: 'admin@example.com' })
+      expect.objectContaining({ email: 'admin@example.com', purpose: 'recovery' })
     )
   })
 

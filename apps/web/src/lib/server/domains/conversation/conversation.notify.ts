@@ -47,7 +47,14 @@ import { requireChannelAdapter } from '@/lib/server/domains/channels'
 import type { Conversation, ConversationAttachment } from '@/lib/server/db'
 import type { ConversationId, ConversationMessageId, PrincipalId } from '@quackback/ids'
 import type { JSONContent } from '@tiptap/core'
-import { generateContentHTML } from '@/lib/shared/content-html'
+import { generateEmailContentHTML } from '@/lib/shared/email-content-html'
+import {
+  hasTextLeaf,
+  mentionDirectivesToText,
+  mentionNodesToText,
+  tiptapJsonToText,
+} from '@/lib/server/markdown-tiptap'
+import type { TiptapContent } from '@/lib/shared/db-types'
 import { withEmailProxyHint } from '@/lib/server/content/email-image-proxy'
 import { isPrincipalOnline, readAvailableAgentIds } from '@/lib/server/realtime/presence'
 import { buildHookContext, type HookContext } from '@/lib/server/events/hook-context'
@@ -55,6 +62,7 @@ import { hookOrigins } from '@/lib/server/events/hook-origins'
 import { sectionUrl, type SectionOrigins } from '@/lib/shared/section-links'
 import { truncate } from '@/lib/shared/utils/string'
 import { resolveReplyRecipient } from './conversation.recipient'
+import { deliverInboundNotification } from './conversation.inbound-notifications'
 import {
   inboundReplyToAddress,
   isEmailInboundConfigured,
@@ -78,7 +86,20 @@ import { conversationTestDelivery } from './conversation.test-delivery'
 
 const log = logger.child({ component: 'conversation-notify' })
 
-const previewOf = (content: string) => truncate(content, 140)
+/**
+ * A message's plain words, for the parts of an email that show text only (the
+ * preview line, a quoted earlier message). A message written in the rich
+ * composer stores markdown beside its doc, so the words come from the doc; a
+ * message with no doc, or a doc with no text in it, is read as it was stored.
+ * A teammate mention reads as `@Label` either way.
+ */
+function plainWordsOf(content: string, contentJson?: JSONContent | null): string {
+  const doc = contentJson as TiptapContent | null | undefined
+  return mentionDirectivesToText(doc && hasTextLeaf(doc) ? tiptapJsonToText(doc) : content)
+}
+
+const previewOf = (content: string, contentJson?: JSONContent | null) =>
+  truncate(plainWordsOf(content, contentJson), 140)
 
 /** Escape a plain-text string for safe interpolation into HTML text content. */
 function escapeHtmlText(text: string): string {
@@ -105,11 +126,14 @@ function plaintextBodyHtml(content: string): string {
  * `contentJson` rendered through the shared JSON→HTML serializer when present
  * (text nodes are HTML-escaped by the serializer), else the plain-text content
  * wrapped in escaped paragraphs. Empty when there's nothing to render, in which
- * case the template falls back to its truncated preview quote.
+ * case the template falls back to its truncated preview quote. A teammate
+ * mention reads as `@Label` either way: an email has no use for the mention's
+ * principal id.
  */
 function messageBodyHtml(content: string, contentJson?: JSONContent | null): string {
-  if (contentJson) return generateContentHTML(withEmailProxyHint(contentJson))
-  return plaintextBodyHtml(content)
+  if (contentJson)
+    return generateEmailContentHTML(withEmailProxyHint(mentionNodesToText(contentJson)))
+  return plaintextBodyHtml(mentionDirectivesToText(content))
 }
 
 /**
@@ -181,6 +205,7 @@ async function loadQuotedPreviousMessage(
   const rows = await db
     .select({
       content: conversationMessages.content,
+      contentJson: conversationMessages.contentJson,
       createdAt: conversationMessages.createdAt,
       senderType: conversationMessages.senderType,
       name: user.name,
@@ -203,7 +228,11 @@ async function loadQuotedPreviousMessage(
   const previous = rows[1]
   if (!previous?.content) return null
   const name = previous.name?.trim() || (previous.senderType === 'agent' ? 'Support' : 'Customer')
-  return { date: previous.createdAt, name, text: previous.content }
+  return {
+    date: previous.createdAt,
+    name,
+    text: plainWordsOf(previous.content, previous.contentJson),
+  }
 }
 
 async function loadConversationMailContext(conversationId: ConversationId): Promise<{
@@ -338,13 +367,14 @@ export async function notifyVisitorMessage(opts: {
 
     if (team.length === 0) return
 
-    const body = previewOf(opts.content)
+    const body = previewOf(opts.content, opts.contentJson)
 
     // Email the team: no teammate who can see it is online to handle it live.
     const ctx = await buildHookContext()
     if (!ctx) return
     const ctaUrl = `${ctx.portalBaseUrl.replace(/\/$/, '')}/admin/inbox?i=${opts.conversation.id}`
-    const { sendConversationMessageEmail } = await import('@quackback/email')
+    const { getEmailProvider, sendConversationMessageEmail } = await import('@quackback/email')
+    const provider = getEmailProvider()
     const { teamThreadRootMessageId, mintTeamOutboundMessageId } =
       await import('@/lib/server/domains/conversation/conversation.email-channel')
     const teamRoot = teamThreadRootMessageId(opts.conversation.id)
@@ -367,26 +397,32 @@ export async function notifyVisitorMessage(opts: {
           const to = contactRecipientFrom({ accountEmail: t.email, contactEmail: t.contactEmail })
           return to ? [{ ...t, to }] : []
         })
-        .map(async (t) =>
-          mailContact(sendConversationMessageEmail, t.to, {
-            i18n: await recipientEmailLocale({ principalId: t.principalId }),
-            direction: 'visitor_message',
-            purpose: 'support.new_message',
-            senderName: opts.authorName,
-            messagePreview: body,
-            bodyHtml: resolvedBody.bodyHtml,
-            attachments: resolvedBody.attachments,
-            ctaUrl,
-            workspaceName: ctx.workspaceName,
-            logoUrl: ctx.logoUrl ?? undefined,
-            isFirstMessage: opts.isFirstMessage,
-            conversationSubject: opts.conversation.subject,
-            messageId: mintTeamOutboundMessageId(opts.conversation.id) ?? undefined,
-            inReplyTo: teamRoot ?? undefined,
-            references: teamRoot ? [teamRoot] : undefined,
-            conversationId: opts.conversation.id,
+        .map((t) => {
+          // Prepare each message inside its slot. A pre-send retry keeps the
+          // same Message-ID and language without querying the recipient again.
+          let message: Omit<Parameters<typeof sendConversationMessageEmail>[0], 'to'> | undefined
+          return deliverInboundNotification(provider, async () => {
+            message ??= {
+              i18n: await recipientEmailLocale({ principalId: t.principalId }),
+              direction: 'visitor_message',
+              purpose: 'support.new_message',
+              senderName: opts.authorName,
+              messagePreview: body,
+              bodyHtml: resolvedBody.bodyHtml,
+              attachments: resolvedBody.attachments,
+              ctaUrl,
+              workspaceName: ctx.workspaceName,
+              logoUrl: ctx.logoUrl ?? undefined,
+              isFirstMessage: opts.isFirstMessage,
+              conversationSubject: opts.conversation.subject,
+              messageId: mintTeamOutboundMessageId(opts.conversation.id) ?? undefined,
+              inReplyTo: teamRoot ?? undefined,
+              references: teamRoot ? [teamRoot] : undefined,
+              conversationId: opts.conversation.id,
+            }
+            return mailContact(sendConversationMessageEmail, t.to, message)
           })
-        )
+        })
     )
   } catch (err) {
     log.warn({ err }, 'notify visitor message failed')
@@ -480,6 +516,8 @@ export async function sendVisitorConversationEmail(opts: {
   visitorPrincipalId: PrincipalId
   recipient: string
   direction: 'agent_reply' | 'agent_started'
+  /** See AgentMessageDeliveryCtx.offlineCopy. */
+  offlineCopy?: boolean
   senderName: string
   /** `senderName` is the support team's, not a person's: the From and the
    *  copy speak as the team, with no "X from" in front. */
@@ -540,14 +578,15 @@ export async function sendVisitorConversationEmail(opts: {
         to: opts.recipient,
         i18n,
         direction: opts.direction,
-        // On a channel the customer writes from (email) this is the reply itself;
-        // on a chat it covers for a customer who is not on the page.
-        purpose: correspondence ? 'support.team_reply' : 'support.offline_reply',
+        // The message itself, unless the caller marks it a cover for a customer
+        // who left the chat. On a channel they write from (email) it never is.
+        purpose:
+          opts.offlineCopy && !correspondence ? 'support.offline_reply' : 'support.team_reply',
         senderName: opts.senderName,
         senderIsTeam: opts.senderIsTeam,
         // The truncated preview backs the subject/preheader; the full body is
         // carried by bodyHtml so the recipient reads the whole reply inline.
-        messagePreview: previewOf(opts.content),
+        messagePreview: previewOf(opts.content, opts.contentJson),
         bodyHtml: resolvedBody.bodyHtml,
         attachments: resolvedBody.attachments,
         ctaUrl: opts.ctaUrl,
@@ -713,6 +752,8 @@ export async function notifyAgentReply(opts: {
         workspaceName: ctx.workspaceName,
         logoUrl: ctx.logoUrl,
         direction: 'agent_reply',
+        // On the customer's ticket this is their only copy of the reply.
+        offlineCopy: !ticketId,
         attachments: opts.attachments,
       })
     }
@@ -759,7 +800,7 @@ export async function notifyAgentReply(opts: {
       log.warn({ err, conversation_id: opts.conversationId }, 'participant reply fan-out failed')
     }
   } catch (err) {
-    log.warn({ err }, 'notify agent reply failed')
+    log.warn({ err, conversation_id: opts.conversationId }, 'notify agent reply failed')
   }
 }
 

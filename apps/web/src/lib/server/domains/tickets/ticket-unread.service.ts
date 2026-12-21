@@ -1,6 +1,6 @@
 /**
  * Ticket read receipts (unified inbox §3.3), mirroring the conversation unread
- * model (conversation.query.ts's unreadCountFor / batched list-unread query,
+ * model (conversation.query.ts's unreadCountsFor / batched list-unread query,
  * conversation.service.ts's markConversationRead) but against
  * conversation_messages WHERE ticket_id = X. A ticket message's senderType
  * discriminates the side ('agent' == assignee, 'visitor' == requester) the

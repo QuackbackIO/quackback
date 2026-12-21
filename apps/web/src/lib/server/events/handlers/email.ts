@@ -339,9 +339,16 @@ async function deliverEmail(
         postUrl: cfg.postUrl,
         previousStatus: cfg.previousStatus!,
         newStatus: cfg.newStatus!,
-        // The comment the teammate posted with the change, when there is one.
-        ...(cfg.commentPreview
-          ? { comment: { authorName: cfg.commenterName ?? '', text: cfg.commentPreview } }
+        // The comment the teammate posted with the change, when there is one:
+        // its text, its files, or both.
+        ...(cfg.commentPreview || cfg.attachments?.length
+          ? {
+              comment: {
+                authorName: cfg.commenterName ?? '',
+                text: cfg.commentPreview ?? '',
+                attachments: cfg.attachments,
+              },
+            }
           : {}),
         isPostAuthor: cfg.isPostAuthor === true,
         workspaceName: cfg.workspaceName,
@@ -360,6 +367,7 @@ async function deliverEmail(
         commentPreview: cfg.commentPreview!,
         isTeamMember: cfg.isTeamMember ?? false,
         isPostAuthor: cfg.isPostAuthor === true,
+        attachments: cfg.attachments,
         workspaceName: cfg.workspaceName,
         unsubscribeUrl,
         preferencesUrl: cfg.preferencesUrl,
@@ -378,6 +386,7 @@ async function deliverEmail(
         postTitle: data.postTitle,
         excerpt: data.excerpt,
         postUrl: data.postUrl,
+        attachments: cfg.attachments,
         workspaceName: cfg.workspaceName,
         unsubscribeUrl,
         preferencesUrl: cfg.preferencesUrl,
@@ -397,6 +406,7 @@ async function deliverEmail(
         postTitle: event.data.postTitle,
         excerpt: event.data.excerpt,
         postUrl: cfg.postUrl,
+        attachments: cfg.attachments,
         workspaceName: cfg.workspaceName,
         unsubscribeUrl,
         preferencesUrl: cfg.preferencesUrl,
@@ -426,6 +436,7 @@ async function deliverEmail(
         authorName: c.authorName,
         preview: c.preview,
         conversationUrl: c.ctaUrl,
+        onTicket: Boolean(c.ticketId),
         workspaceName: c.workspaceName,
         preferencesUrl: c.preferencesUrl,
         logoUrl: c.logoUrl,
@@ -483,7 +494,8 @@ async function deliverEmail(
         impact: (c.impact as StatusUpdateImpact) ?? 'none',
         ...localizeStatusEmail(c, i18n),
         body: (c.body as string) ?? '',
-        incidentUrl: c.incidentUrl as string,
+        // Absent when the status page no longer shows the incident.
+        incidentUrl: (c.incidentUrl as string | null) ?? null,
         workspaceName: cfg.workspaceName,
         unsubscribeUrl: unsubscribeUrl ?? '',
         preferencesUrl: cfg.preferencesUrl,

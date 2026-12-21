@@ -18,7 +18,15 @@ fi
 # Migrations: skipped in K8s where a pre-upgrade Helm hook Job runs them
 # before pods roll. Set SKIP_MIGRATIONS=true to opt out of the on-start
 # migration step. Default behavior matches `docker run` ergonomics.
-if [ "$SKIP_MIGRATIONS" = "true" ]; then
+#
+# A prober in another place (QUACKBACK_ROLE=prober with QUACKBACK_PROBER_API_URL,
+# the rule in process-role.ts isRemoteProber) reaches the app over HTTPS and has
+# no DATABASE_URL, so it never migrates. Both values are trimmed, as the app does.
+trim() { printf %s "$1" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
+if [ "$(trim "$QUACKBACK_ROLE")" = "prober" ] && [ -n "$(trim "$QUACKBACK_PROBER_API_URL")" ]; then
+  echo ""
+  echo "Remote prober (QUACKBACK_PROBER_API_URL set): skipping startup migration (no database)"
+elif [ "$SKIP_MIGRATIONS" = "true" ]; then
   echo ""
   echo "SKIP_MIGRATIONS=true — skipping startup migration (handled out-of-band)"
 else

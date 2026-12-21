@@ -17,7 +17,9 @@ const hoisted = vi.hoisted(() => ({
   permissions: [] as string[],
   marks: [] as { userId: string; key: string }[],
   settings: null as { setupState: string; createdAt: Date } | null,
-  win: { reached: false, reachedAt: null as string | null },
+  /** The module wins the workspace's setup state has stamped. */
+  wins: {} as Record<string, string>,
+  summaryOutcome: null as string | null,
   progress: {} as Record<string, string>,
 }))
 
@@ -34,7 +36,10 @@ vi.mock('@/lib/server/db', async (original) => ({
   db: { query: { user: { findFirst: async () => ({ metadata: null }) } } },
 }))
 vi.mock('@/lib/server/domains/onboarding/first-win-summary', () => ({
-  firstWinSummary: async () => ({ kind: 'idea', name: 'Ana', href: '/admin/feedback?post=p' }),
+  firstWinSummary: async (_state: unknown, outcome: string) => {
+    hoisted.summaryOutcome = outcome
+    return { kind: 'idea', name: 'Ana', href: '/admin/feedback?post=p' }
+  },
 }))
 vi.mock('@/lib/server/onboarding-progress', () => ({
   readOnboardingProgress: () => hoisted.progress,
@@ -45,18 +50,20 @@ vi.mock('@/lib/server/onboarding-progress', () => ({
 }))
 vi.mock('../workspace', () => ({ getSettings: async () => hoisted.settings }))
 vi.mock('@/lib/server/activation-wins', () => ({
-  detectFirstWin: async (state: { completedAt?: string } | null) => {
-    // The win is only reported for the setup state the workspace really has.
-    expect(state?.completedAt).toBe(JSON.parse(hoisted.settings!.setupState).completedAt)
-    return hoisted.win
-  },
+  moduleWinOutcome: (module: string) =>
+    ({
+      feedback: 'product_feedback',
+      support: 'customer_support',
+      helpCenter: 'help_center',
+      status: 'status_page',
+    })[module],
 }))
 
 const {
   markTourSeenFn,
   dismissTourOfferFn,
-  getFirstWinCardFn,
-  dismissFirstWinFn,
+  getWinCardFn,
+  dismissWinCardFn,
   getLaunchWindowOpenFn,
 } = await import('../onboarding-progress')
 
@@ -78,6 +85,7 @@ function workspace(createdAt: number, completedAt: number) {
       },
       completedAt: new Date(completedAt).toISOString(),
       useCase: 'product_feedback',
+      activationMilestones: { firstWins: hoisted.wins },
     }),
   }
 }
@@ -86,7 +94,8 @@ beforeEach(() => {
   hoisted.permissions = [PERMISSIONS.MEMBER_VIEW as PermissionKey]
   hoisted.marks = []
   hoisted.settings = null
-  hoisted.win = { reached: false, reachedAt: null }
+  hoisted.wins = {}
+  hoisted.summaryOutcome = null
   hoisted.progress = {}
 })
 
@@ -108,45 +117,64 @@ describe('tour markers', () => {
   })
 })
 
-describe('the first-win card', () => {
-  it('names a win inside a new workspace launch window, until it is dismissed', async () => {
+describe('a module first-win card', () => {
+  const feedback = { data: { module: 'feedback' as const } }
+  const support = { data: { module: 'support' as const } }
+
+  it('names a module win inside 30 days of setup, until it is dismissed', async () => {
     const now = Date.now()
+    hoisted.wins = { support: new Date(now - DAY).toISOString() }
     workspace(now - 2 * DAY, now - 2 * DAY + 60_000)
-    hoisted.win = { reached: true, reachedAt: new Date(now - DAY).toISOString() }
-    expect(await getFirstWinCardFn()).toEqual({
+    expect(await getWinCardFn(support)).toEqual({
+      module: 'support',
       summary: { kind: 'idea', name: 'Ana', href: '/admin/feedback?post=p' },
     })
+    // The record is found by the support rule, not the primary goal's.
+    expect(hoisted.summaryOutcome).toBe('customer_support')
     // Reading it twice is fine: the card stays until Dismiss.
-    expect(await getFirstWinCardFn()).not.toBeNull()
+    expect(await getWinCardFn(support)).not.toBeNull()
     expect(hoisted.marks).toEqual([])
-    await dismissFirstWinFn()
-    expect(hoisted.marks).toEqual([{ userId: 'user_caller', key: 'firstWinShownAt' }])
-    hoisted.progress = { firstWinShownAt: new Date(now).toISOString() }
-    expect(await getFirstWinCardFn()).toBeNull()
+    await dismissWinCardFn(support)
+    expect(hoisted.marks).toEqual([{ userId: 'user_caller', key: 'supportWinShownAt' }])
+    hoisted.progress = { supportWinShownAt: new Date(now).toISOString() }
+    expect(await getWinCardFn(support)).toBeNull()
+  })
+
+  it('names nothing for a module that has no first customer yet', async () => {
+    const now = Date.now()
+    hoisted.wins = { support: new Date(now - DAY).toISOString() }
+    workspace(now - 2 * DAY, now - 2 * DAY)
+    expect(await getWinCardFn(feedback)).toBeNull()
+  })
+
+  it('still celebrates a win after the 14-day plan, up to day 30', async () => {
+    const now = Date.now()
+    hoisted.wins = { feedback: new Date(now - DAY).toISOString() }
+    workspace(now - 20 * DAY, now - 20 * DAY)
+    expect(await getWinCardFn(feedback)).not.toBeNull()
+    hoisted.wins = { feedback: new Date(now - DAY).toISOString() }
+    workspace(now - 40 * DAY, now - 40 * DAY)
+    expect(await getWinCardFn(feedback)).toBeNull()
   })
 
   it('never celebrates for an established workspace after an upgrade', async () => {
     const now = Date.now()
+    hoisted.wins = { feedback: new Date(now - 300 * DAY).toISOString() }
     workspace(now - 400 * DAY, now - 60_000)
-    hoisted.win = { reached: true, reachedAt: new Date(now - 300 * DAY).toISOString() }
-    expect(await getFirstWinCardFn()).toBeNull()
+    expect(await getWinCardFn(feedback)).toBeNull()
   })
 
-  it('ignores a win that predates setup and a workspace whose window closed', async () => {
+  it('ignores a win that predates setup', async () => {
     const now = Date.now()
+    hoisted.wins = { feedback: new Date(now - 2 * DAY).toISOString() }
     workspace(now - 2 * DAY, now - DAY)
-    hoisted.win = { reached: true, reachedAt: new Date(now - 2 * DAY).toISOString() }
-    expect(await getFirstWinCardFn()).toBeNull()
-
-    workspace(now - 30 * DAY, now - 30 * DAY)
-    hoisted.win = { reached: true, reachedAt: new Date(now - 29 * DAY).toISOString() }
-    expect(await getFirstWinCardFn()).toBeNull()
+    expect(await getWinCardFn(feedback)).toBeNull()
   })
 
-  it('needs a reached win', async () => {
-    const now = Date.now()
-    workspace(now - DAY, now - DAY)
-    expect(await getFirstWinCardFn()).toBeNull()
+  it('is only read and dismissed by the team', async () => {
+    hoisted.permissions = []
+    await expect(getWinCardFn(feedback)).rejects.toThrow(/member\.view/)
+    await expect(dismissWinCardFn(feedback)).rejects.toThrow(/member\.view/)
   })
 })
 

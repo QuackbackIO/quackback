@@ -1,5 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
+import { serviceActorFromApiAuth } from '@/lib/server/domains/api/service-actor'
+import { importAuthorship } from '@/lib/server/domains/api/authorship'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import {
@@ -9,12 +11,13 @@ import {
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import type { PostId, PrincipalId } from '@quackback/ids'
 import { readJsonBody } from '@/lib/server/domains/api/request'
 
 const bodySchema = z.object({
   voterPrincipalId: z.string().min(1, 'Voter principal ID is required'),
-  createdAt: z.string().datetime().optional(),
+  createdAt: apiDateTime().optional(),
 })
 
 export const Route = createFileRoute('/api/v1/posts/$postId/vote/proxy')({
@@ -47,11 +50,9 @@ export const Route = createFileRoute('/api/v1/posts/$postId/vote/proxy')({
             'voter principal ID'
           )
 
-          // Only admins can set createdAt (for imports)
-          const createdAt =
-            parsed.data.createdAt && auth.role === 'admin'
-              ? new Date(parsed.data.createdAt)
-              : undefined
+          const { createdAt } = importAuthorship(auth, parsed.data)
+          const { assertPostVotable } = await import('@/lib/server/domains/posts/post.access')
+          await assertPostVotable(postId, serviceActorFromApiAuth(auth))
 
           const { addVoteOnBehalf } = await import('@/lib/server/domains/posts/post.voting')
           const { createActivity } = await import('@/lib/server/domains/activity/activity.service')
@@ -87,11 +88,14 @@ export const Route = createFileRoute('/api/v1/posts/$postId/vote/proxy')({
        */
       DELETE: async ({ request, params }) => {
         try {
-          const { principalId: removedByPrincipalId } = await withApiKeyAuth(request, {
+          const auth = await withApiKeyAuth(request, {
             permission: PERMISSIONS.POST_VOTE_ON_BEHALF,
           })
 
           const postId = parseTypeId<PostId>(params.postId, 'post', 'post ID')
+          const { principalId: removedByPrincipalId } = auth
+          const { assertPostViewable } = await import('@/lib/server/domains/posts/post.access')
+          await assertPostViewable(postId, serviceActorFromApiAuth(auth))
 
           const body = await readJsonBody(request)
           const parsed = bodySchema.safeParse(body)

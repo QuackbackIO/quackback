@@ -154,4 +154,38 @@ describe('chunkKnowledgeText', () => {
     expect(chunks.length).toBeLessThan(expected * 1.6)
     expect(chunks.at(-1)!.content).toContain('Sentence m3999-7')
   })
+
+  it.each([
+    ['## Title ##', 'Title'],
+    ['### Title###', 'Title'],
+    ['#   Spaced   title  ', 'Spaced title'],
+    ['#\tTabbed', 'Tabbed'],
+    ['###### Six marks', 'Six marks'],
+    ['# C# and F#', 'C# and F'],
+    ['# Title # #', 'Title #'],
+    ['# ###', '#'],
+  ])('reads the title of the markdown heading %j', (line, title) => {
+    const chunks = chunkKnowledgeText(`${line}\n\nThe body explains the details.`)
+    expect(chunks).toEqual([
+      { ordinal: 0, heading: title, content: 'The body explains the details.' },
+    ])
+  })
+
+  it.each(['####### Seven marks', '#NoSpace', '#', '##'])(
+    'keeps %j as passage text, not a markdown heading',
+    (line) => {
+      const chunks = chunkKnowledgeText(`${line}\n\nThe body explains the details.`)
+      expect(chunks).toHaveLength(1)
+      expect(chunks[0].content).toBe(`${line}\n\nThe body explains the details.`)
+    }
+  )
+
+  it('reads a heading line of any length in time proportional to its length', () => {
+    const line = `# ${'#'.repeat(200_000)}a`
+    const started = performance.now()
+    const chunks = chunkKnowledgeText(`${line}\n\nThe body explains the details.`)
+    expect(performance.now() - started).toBeLessThan(5_000)
+    expect(chunks[0].heading).toBe(`${'#'.repeat(200_000)}a`.slice(0, 80))
+    expect(chunks[0].content).toBe('The body explains the details.')
+  })
 })

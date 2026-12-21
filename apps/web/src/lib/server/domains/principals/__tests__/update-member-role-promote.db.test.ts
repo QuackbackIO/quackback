@@ -24,7 +24,7 @@ import {
   settings,
   user,
 } from '@/lib/server/db'
-import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
+import { ALL_PERMISSIONS, PERMISSIONS, SYSTEM_ROLE_PERMISSIONS } from '@/lib/shared/permissions'
 import { countSeatUsage } from '../seat-usage'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -72,11 +72,14 @@ async function seedPerson(opts: {
     | 'email-signin-audit'
     | 'anonymous-signin-audit'
     | 'none'
+  emailVerified?: boolean
 }): Promise<Seeded & { email: string }> {
   const userId = createId('user') as UserId
   const principalId = createId('principal') as PrincipalId
   const email = `p-${suffix()}@example.com`
-  await testDb.insert(user).values({ id: userId, name: `P ${suffix()}`, email })
+  await testDb
+    .insert(user)
+    .values({ id: userId, name: `P ${suffix()}`, email, emailVerified: opts.emailVerified ?? true })
   await testDb.insert(principal).values({
     id: principalId,
     userId,
@@ -328,6 +331,61 @@ describe.skipIf(!fixture.available)('updateMemberRole: only an admin grants Admi
     ).rejects.toMatchObject({ code: 'GRANT_CEILING' })
   })
 
+  it('requires all the permissions in the default Member grant to promote a portal user', async () => {
+    const granter = await seedPerson({ role: 'member' })
+    const target = await seedPerson({ role: 'user', signIn: 'account' })
+    const promote = (granterPermissions: typeof ALL_PERMISSIONS) =>
+      updateMemberRole(target.principalId, 'member', granter.principalId, actor, undefined, {
+        granterPermissions,
+        granterRole: 'member',
+      })
+    await expect(promote([PERMISSIONS.MEMBER_MANAGE])).rejects.toMatchObject({
+      code: 'GRANT_CEILING',
+    })
+    expect(await roleOf(target.principalId)).toBe('user')
+    await promote([...SYSTEM_ROLE_PERMISSIONS.manager, PERMISSIONS.MEMBER_MANAGE])
+    expect(await roleOf(target.principalId)).toBe('member')
+  })
+
+  it('keeps a custom role intact if the reset would grant more than the caller holds', async () => {
+    const granter = await seedPerson({ role: 'member' })
+    const target = await seedPerson({ role: 'member' })
+    const roleId = createId('role') as RoleId
+    await testDb
+      .insert(roles)
+      .values({ id: roleId, key: roleId, name: 'Limited role', isSystem: false })
+    await testDb
+      .insert(principalRoleAssignments)
+      .values({ principalId: target.principalId, roleId })
+    await expect(
+      updateMemberRole(target.principalId, 'member', granter.principalId, actor, undefined, {
+        granterRole: 'member',
+        granterPermissions: [PERMISSIONS.MEMBER_MANAGE],
+      })
+    ).rejects.toMatchObject({ code: 'GRANT_CEILING' })
+    const grants = await testDb
+      .select({ roleId: principalRoleAssignments.roleId })
+      .from(principalRoleAssignments)
+      .where(eq(principalRoleAssignments.principalId, target.principalId))
+    expect(grants).toEqual([{ roleId }])
+  })
+
+  it('requires the Owner permissions even when an admin grants Admin', async () => {
+    const granter = await seedPerson({ role: 'admin' })
+    const target = await seedPerson({ role: 'member' })
+    const promote = (granterPermissions: typeof ALL_PERMISSIONS) =>
+      updateMemberRole(target.principalId, 'admin', granter.principalId, actor, undefined, {
+        granterRole: 'admin',
+        granterPermissions,
+      })
+    await expect(promote(SYSTEM_ROLE_PERMISSIONS.admin)).rejects.toMatchObject({
+      code: 'GRANT_CEILING',
+    })
+    expect(await roleOf(target.principalId)).toBe('member')
+    await promote(ALL_PERMISSIONS)
+    expect(await roleOf(target.principalId)).toBe('admin')
+  })
+
   it('lets a non-admin add a portal user as a member', async () => {
     const manager = await seedPerson({ role: 'member' })
     const target = await seedPerson({ role: 'user' })
@@ -361,6 +419,37 @@ describe.skipIf(!fixture.available)('undo: removing someone just promoted', () =
     expect(assigned).toEqual([])
     const rows = await auditRows(target.principalId)
     expect(rows.map((r) => r.eventType).sort()).toEqual(['user.removed', 'user.role.changed'])
+  })
+})
+
+describe.skipIf(!fixture.available)('a portal user whose email is not verified', () => {
+  const promote = (targetId: PrincipalId, adminId: PrincipalId) =>
+    updateMemberRole(targetId, 'member', adminId, actor, undefined, {
+      granterPermissions: ALL_PERMISSIONS,
+      granterRole: 'admin',
+    })
+
+  it('is not given a team role, whatever way they signed in', async () => {
+    const admin = await seedPerson({ role: 'admin' })
+    for (const signIn of ['account', 'portal-session', 'email-signin-audit'] as const) {
+      const target = await seedPerson({ role: 'user', signIn, emailVerified: false })
+
+      await expect(promote(target.principalId, admin.principalId)).rejects.toMatchObject({
+        code: 'NOT_ELIGIBLE',
+        message: expect.stringMatching(/verified email/i),
+      })
+      expect(await roleOf(target.principalId)).toBe('user')
+      expect(await auditRows(target.principalId)).toEqual([])
+    }
+  })
+
+  it('joins once the address is verified', async () => {
+    const admin = await seedPerson({ role: 'admin' })
+    const target = await seedPerson({ role: 'user', signIn: 'account', emailVerified: false })
+    await testDb.update(user).set({ emailVerified: true }).where(eq(user.id, target.userId))
+
+    await promote(target.principalId, admin.principalId)
+    expect(await roleOf(target.principalId)).toBe('member')
   })
 })
 

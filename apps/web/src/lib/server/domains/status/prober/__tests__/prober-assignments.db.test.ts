@@ -145,7 +145,7 @@ describe.skipIf(!fixture.available)('prober discovery on a single database', () 
       new Map((await loadCheckedMonitors(SOURCE, { limits: l })).map((m) => [m.componentId, m]))
 
     const open = await byId(limits({ minStatusMonitorIntervalSeconds: null }))
-    expect(open.get(fast)?.intervalMs).toBe(30_000)
+    expect(open.get(fast)?.intervalMs).toBe(60_000)
     expect(open.get(unset)?.intervalMs).toBe(60_000)
     expect(open.get(slow)?.intervalMs).toBe(300_000)
 

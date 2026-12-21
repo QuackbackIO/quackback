@@ -313,8 +313,7 @@ export function NotificationMatrixForm({
                 })
               : intl.formatMessage({
                   id: 'portal.settings.notifications.pauseAll.description',
-                  defaultMessage:
-                    'Turn off email delivery for every notification type below. In-app notifications keep working.',
+                  defaultMessage: 'Stops email to you only. In-app notifications keep working.',
                 })
           }
           control={

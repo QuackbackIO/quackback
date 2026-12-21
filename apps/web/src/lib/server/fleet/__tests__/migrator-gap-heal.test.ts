@@ -43,7 +43,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
-import { runMigrations } from '@quackback/db/migrate'
+import { upgradeDatabase } from '@quackback/db/migrate'
 import { verifySchemaPostconditions } from '@quackback/db/schema-ops'
 import {
   BUNDLED_MIGRATIONS,
@@ -60,12 +60,7 @@ import { assessReplaySafety } from '@/lib/server/policy/migration-contract/repla
 // the real code.
 vi.mock('@/lib/server/workspaces/pool-cache', () => ({
   resolveWorkspacePassword: async () =>
-    decodeURIComponent(
-      new URL(
-        process.env.DRIFT_CHECK_DATABASE_URL ??
-          'postgresql://postgres:password@localhost:5432/postgres'
-      ).password
-    ),
+    decodeURIComponent(new URL(process.env.DRIFT_CHECK_DATABASE_URL!).password),
 }))
 
 /**
@@ -84,7 +79,7 @@ vi.mock('@quackback/db/migrate', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@quackback/db/migrate')>()
   return {
     ...actual,
-    runMigrations: async (...args: Parameters<typeof actual.runMigrations>) =>
+    upgradeDatabase: async (...args: Parameters<typeof actual.upgradeDatabase>) =>
       executor.pretendItRan
         ? {
             healed: [],
@@ -102,15 +97,14 @@ vi.mock('@quackback/db/migrate', async (importOriginal) => {
               },
             },
           }
-        : actual.runMigrations(...args),
+        : actual.upgradeDatabase(...args),
   }
 })
 
 const { ledgerGapFor, migrateWorkspace, planFor, replaySetFor } = await import('../migrator')
 type WorkspaceDescriptor = Parameters<typeof migrateWorkspace>[0]
 
-const ADMIN_URL =
-  process.env.DRIFT_CHECK_DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/postgres'
+const ADMIN_URL = process.env.DRIFT_CHECK_DATABASE_URL!
 const SUFFIX = randomUUID().replace(/-/g, '').slice(0, 10)
 const TEMPLATE = `qb_gapheal_tpl_${SUFFIX}`
 
@@ -253,7 +247,7 @@ beforeAll(async () => {
   // The full production path — extensions, lineage, concurrent indexes, seed and
   // verify — so a copy of it is a workspace that is genuinely correct, and the
   // post-condition check has something honest to pass on.
-  await runMigrations(dsnFor(TEMPLATE), {})
+  await upgradeDatabase(dsnFor(TEMPLATE), {})
 }, 180_000)
 
 afterAll(async () => {
@@ -689,7 +683,7 @@ describe('the lock a replay of 0250 has to take', () => {
    */
   async function replayFrom0250(db: string, lockTimeoutMs?: number) {
     await withSql(db, (sql) => truncateAppliedLedger(sql, whenOf('0250')))
-    return runMigrations(dsnFor(db), {
+    return upgradeDatabase(dsnFor(db), {
       concurrentIndexes: false,
       seed: false,
       verify: false,

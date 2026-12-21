@@ -103,7 +103,7 @@ test(
     for (const w of [running, upcoming]) {
       const row = ui.locator(`[data-maintenance-window="${w.id}"]`)
       await expect(
-        row.getByText('Not on status page · silences checks and alerts only')
+        row.locator('[data-window-flag]', { hasText: 'Not on status page' })
       ).toBeVisible()
     }
   }
@@ -184,7 +184,7 @@ test(
     await expect(
       ui
         .locator(`[data-maintenance-window="${w.id}"]`)
-        .getByText(/Repeats every Monday and Thursday/)
+        .locator('[data-window-repeat]', { hasText: /Repeats every Monday and Thursday/ })
     ).toBeVisible()
 
     await openAdmin(ui, `/admin/status/maintenance/${w.id}`)

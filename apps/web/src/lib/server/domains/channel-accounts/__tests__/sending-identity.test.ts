@@ -243,6 +243,26 @@ describe('domains that may never be claimed', () => {
   it('normalises what a person actually types', () => {
     expect(normalizeSendingDomain('  HTTPS://Tenant-A.Example/mail  ', {})).toBe('tenant-a.example')
     expect(normalizeSendingDomain('tenant-a.example.', {})).toBe('tenant-a.example')
+    expect(normalizeSendingDomain('http://tenant-a.example', {})).toBe('tenant-a.example')
+  })
+
+  it('says why, so each refusal is the one that was meant', () => {
+    expect(() => normalizeSendingDomain('support@tenant-a.example', {})).toThrow(
+      'Enter a domain, not an email address.'
+    )
+    expect(() => normalizeSendingDomain('  localhost ', {})).toThrow(
+      'localhost is not a valid domain name.'
+    )
+    expect(() => normalizeSendingDomain('Sub.Mail.Platform.Test', env)).toThrow(
+      "sub.mail.platform.test can't be added because it's part of the platform's own email domain."
+    )
+    let refusal: unknown
+    try {
+      normalizeSendingDomain('localhost', {})
+    } catch (err) {
+      refusal = err
+    }
+    expect(refusal).toMatchObject({ code: 'SENDING_DOMAIN_REFUSED' })
   })
 
   it('stores an internationalised domain in the form everything else speaks', () => {
@@ -325,6 +345,10 @@ describe('domains that may never be claimed', () => {
     expect(domainsOverlap('x.a.example', 'a.example')).toBe(true)
     expect(domainsOverlap('a.example', 'x.a.example')).toBe(true)
     expect(domainsOverlap('xa.example', 'a.example')).toBe(false)
+    // A blank side names no domain, so it overlaps nothing, itself included.
+    expect(domainsOverlap('', '')).toBe(false)
+    expect(domainsOverlap('', 'a.example')).toBe(false)
+    expect(domainsOverlap('a.example', ' ')).toBe(false)
   })
 })
 

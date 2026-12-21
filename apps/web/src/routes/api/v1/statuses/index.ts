@@ -8,7 +8,7 @@ import {
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { HexColorSchema } from '@/lib/shared/schemas/taxonomy'
+import { HexColorSchema, PositionSchema } from '@/lib/shared/schemas/taxonomy'
 import { readJsonBody } from '@/lib/server/domains/api/request'
 
 // Input validation schema
@@ -21,7 +21,7 @@ const createStatusSchema = z.object({
     .regex(/^[a-z0-9_]+$/, 'Slug must be lowercase with underscores only'),
   color: HexColorSchema,
   category: z.enum(['active', 'complete', 'closed']),
-  position: z.number().int().min(0).optional(),
+  position: PositionSchema.optional(),
   showOnRoadmap: z.boolean().optional().default(false),
   isDefault: z.boolean().optional().default(false),
 })

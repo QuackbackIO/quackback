@@ -26,7 +26,7 @@ import {
   sql,
 } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
-import { conversationFilter } from '@/lib/server/policy/conversations'
+import { conversationFilter, conversationOwnerJoin } from '@/lib/server/policy/conversations'
 import { ticketFilter } from '@/lib/server/policy/tickets'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import { getEmbeddingModel } from '@/lib/server/domains/ai/models'
@@ -34,7 +34,7 @@ import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
 import { logger } from '@/lib/server/logger'
 import type { SearchKind, SearchResult } from '@/lib/shared/assistant/ask-search'
 import {
-  articleHref,
+  withArticleHrefs,
   articleSearchScope,
   changelogSearchScope,
   postSearchScope,
@@ -256,7 +256,7 @@ const SEMANTIC_SEARCHERS: Partial<
           .orderBy(...orderBy)
           .limit(search.depth)
     )
-    return rows.map((row) => ({ ...row, href: articleHref(manager, row) }))
+    return withArticleHrefs(manager, rows)
   },
   changelog: (search) =>
     bestByScore(
@@ -303,7 +303,10 @@ const SEMANTIC_SEARCHERS: Partial<
           })
           .from(conversationSummaries)
           .innerJoin(conversations, eq(conversations.id, conversationSummaries.conversationId))
-          .where(and(conversationFilter(search.actor), where))
+          // Ranking by meaning reads every summary, so the owner is joined
+          // once rather than looked up per row.
+          .leftJoin(...conversationOwnerJoin())
+          .where(and(conversationFilter(search.actor, { ownerJoined: true }), where))
           .orderBy(...orderBy)
           .limit(search.depth)
     ),

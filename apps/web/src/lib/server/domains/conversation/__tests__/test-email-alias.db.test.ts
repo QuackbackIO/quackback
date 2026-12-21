@@ -30,6 +30,18 @@ vi.mock('@/lib/server/utils/rate-bucket', () => ({
   incrementBuckets: vi.fn().mockResolvedValue([1]),
   bucketRetryAfter: vi.fn().mockResolvedValue(60),
 }))
+// The real conversion, with a record of each body it was given.
+const convertedHtml = vi.hoisted(() => vi.fn<(html: string) => void>())
+vi.mock('@/lib/server/content/email-html-to-content', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/server/content/email-html-to-content')>()
+  return {
+    ...real,
+    emailHtmlToContent: (html: string) => {
+      convertedHtml(html)
+      return real.emailHtmlToContent(html)
+    },
+  }
+})
 const ack = vi.hoisted(() => vi.fn())
 vi.mock('../conversation.auto-ack', () => ({ maybeSendColdInboundAck: ack }))
 
@@ -37,6 +49,7 @@ import { ingestParsedEmail } from '../conversation.email-inbound.service'
 import { testEmailAlias } from '../conversation.email-channel'
 import { mailSlugFor, withWorkspace } from '@/lib/server/__tests__/workspace-scope'
 import { testOwnerOf } from '@/lib/server/test-data'
+import { incrementBucket } from '@/lib/server/utils/rate-bucket'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -85,6 +98,8 @@ describe.skipIf(!fixture.available)('the test email alias (real DB, rolled back)
   beforeEach(async () => {
     await fixture.begin()
     ack.mockReset()
+    convertedHtml.mockReset()
+    vi.mocked(incrementBucket).mockReset().mockResolvedValue({ count: 1 })
     owner = createId('principal') as PrincipalId
     const uid = createId('user') as UserId
     await testDb.insert(user).values({ id: uid, name: 'Acme', email: 'you@example.com' })
@@ -121,6 +136,42 @@ describe.skipIf(!fixture.available)('the test email alias (real DB, rolled back)
     const forged = `${SLUG}+test-${'0'.repeat(20)}@tenaevexeo.resend.app`
     const { testOwner } = await ingest(forged, 'stranger@example.org')
     expect(testOwner).toBeNull()
+  })
+
+  // Whoever sends it, mail to the alias lands on one test customer, so the
+  // sender's own limit does not bound it: a new sender address is a new budget.
+  it('turns mail away once the test customer is over the send limit, before its body is converted', async () => {
+    const alias = testEmailAlias(owner, SLUG)!
+    const { row } = await ingest(alias, 'first@example.org')
+    const customerBucket = `conversation:send:${row.visitorPrincipalId}`
+    const withHtml = (from: string): ParsedInboundEmail => ({
+      ...mail(alias, from),
+      html: '<p>Hello <b>there</b></p>',
+    })
+
+    // Every sender is within their own limit; only the test customer is over.
+    vi.mocked(incrementBucket).mockImplementation(async ({ key }) => ({
+      count: key === customerBucket ? 21 : 1,
+    }))
+    const refused = await asWorkspace(() => ingestParsedEmail(withHtml('second@example.org')))
+    expect(refused).toEqual({ status: 'rate_limited' })
+    expect(convertedHtml).not.toHaveBeenCalled()
+    const threads = await testDb
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(eq(conversations.visitorPrincipalId, row.visitorPrincipalId))
+    expect(threads).toHaveLength(1)
+
+    // The last message the limit lets through.
+    vi.mocked(incrementBucket).mockImplementation(async ({ key }) => ({
+      count: key === customerBucket ? 20 : 1,
+    }))
+    const taken = await asWorkspace(() => ingestParsedEmail(withHtml('third@example.org')))
+    expect(taken.status).toBe('ingested')
+    expect(convertedHtml).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(incrementBucket).mock.calls.map(([spec]) => spec.key)).toContain(
+      customerBucket
+    )
   })
 
   it("stops routing a former teammate's alias", async () => {

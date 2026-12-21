@@ -138,6 +138,17 @@ describe('attachmentForClient', () => {
     expect(original).toEqual(stored())
   })
 
+  it('gives a stored attachment without a file id a name that ends in the stored extension', () => {
+    const out = attachmentForClient({
+      url: '/api/storage/widget-media/2026/10/0b5c3f43-8d0a-4c4e-9a59-2f1d1f6c1a11-shot.png',
+      name: 'Invoice.hta',
+      contentType: 'image/png',
+      size: 10,
+    })
+    expect(out.name).toBe('Invoice.hta.png')
+    expect(attachmentForClient(stored()).name).toBe('report.pdf')
+  })
+
   it('stays relative when the setting is off', () => {
     const out = attachmentForClient(stored())
     expect(out.url).toBe(getPublicUrlOrNull(FILE_KEY))
@@ -148,8 +159,8 @@ describe('attachmentForClient', () => {
     const { fileId: _id, ...byUrl } = stored()
     expect(attachmentForClient(byUrl).url).toBe(`/api/storage/${FILE_KEY}?read=old`)
     // Every other prefix keeps its fresh capability.
-    const other = { ...byUrl, url: '/api/storage/attachments/2026/10/a.pdf?read=old' }
-    expect(attachmentForClient(other).url).toBe(getPublicUrlOrNull('attachments/2026/10/a.pdf'))
+    const other = { ...byUrl, url: '/api/storage/contracts/2026/10/a.pdf?read=old' }
+    expect(attachmentForClient(other).url).toBe(getPublicUrlOrNull('contracts/2026/10/a.pdf'))
   })
 })
 

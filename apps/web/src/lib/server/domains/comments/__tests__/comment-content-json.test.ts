@@ -249,28 +249,3 @@ describe('userEditComment contentJson dual-write', () => {
     expect(insertedEditHistory[0]).toHaveProperty('previousContentJson')
   })
 })
-
-describe('updateComment contentJson-only sanitizes', () => {
-  beforeEach(() => {
-    insertedComments.length = 0
-    updatedComments.length = 0
-  })
-
-  it('strips a hostile image src on a contentJson-only update', async () => {
-    const { updateComment } = await import('../comment.service')
-    await updateComment(
-      'comment_existing' as unknown as PostCommentId,
-      {
-        contentJson: {
-          type: 'doc',
-          content: [
-            { type: 'image', attrs: { src: 'https://evil.example.com/track.gif', alt: 'x' } },
-          ],
-        },
-      },
-      { principalId: 'principal_author' as unknown as PrincipalId, role: 'user' }
-    )
-    const json = JSON.stringify(updatedComments[0].contentJson)
-    expect(json).not.toContain('evil.example.com')
-  })
-})

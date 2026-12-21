@@ -1,3 +1,4 @@
+import { INBOX_ACTIONS } from '@/lib/shared/conversation/inbox-actions'
 import type { IntlShape } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { nameInitial } from '@/lib/shared/utils/initial'
@@ -152,6 +153,7 @@ interface ConversationListColumnProps {
   items: InboxItemDTO[]
   selectedId: string | null
   onSelect: (id: string) => void
+  onMove?: (delta: number) => void
 }
 
 /**
@@ -184,7 +186,14 @@ export function ConversationListColumn({
   items,
   selectedId,
   onSelect,
+  onMove,
 }: ConversationListColumnProps) {
+  const intl = useOptionalIntl()
+  // Keep selection out of the memoized header when a reply reorders the list.
+  const index =
+    onMove && selectedId && items.length > 1
+      ? items.findIndex((item) => itemId(item) === selectedId)
+      : -1
   const queryClient = useQueryClient()
   const prefetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const cancelPrefetch = useCallback(() => {
@@ -212,10 +221,10 @@ export function ConversationListColumn({
   return (
     <div
       className={cn(
-        'flex min-h-0 w-full shrink-0 flex-col border-e border-border/50 md:w-72 xl:w-[22.5rem]',
-        // On mobile the list and thread are one column: hide the list while an
-        // item is open (a back button returns to it).
-        selectedId && 'hidden md:flex'
+        'flex min-h-0 w-full shrink-0 flex-col border-e border-border/50 md:w-72 xl:w-[22.5rem] md:max-xl:short:flex-1 md:max-xl:short:min-w-0',
+        // In a narrow or short split view, give the active thread the full
+        // column. Back returns to the list.
+        selectedId && 'hidden md:flex md:max-xl:short:hidden'
       )}
     >
       <ConversationListHeader
@@ -239,6 +248,35 @@ export function ConversationListColumn({
         sort={sort}
         onSort={onSort}
       />
+      {onMove && index >= 0 && (
+        <div className="hidden md:flex justify-end gap-1 px-2 py-1">
+          {([-1, 1] as const).map((delta) => {
+            const id = delta === 1 ? 'next' : 'prev'
+            const shortcut = INBOX_ACTIONS.find((action) => action.id === id)?.shortcut
+
+            return (
+              <button
+                type="button"
+                key={id}
+                disabled={index + delta < 0 || index + delta >= items.length}
+                onClick={() => onMove(delta)}
+                className="rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted disabled:opacity-40"
+              >
+                {delta === 1
+                  ? intl.formatMessage({
+                      id: 'admin.inbox.navigation.next',
+                      defaultMessage: 'Next',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.inbox.navigation.prev',
+                      defaultMessage: 'Previous',
+                    })}{' '}
+                <kbd className="rounded border px-1">{shortcut?.toUpperCase()}</kbd>
+              </button>
+            )
+          })}
+        </div>
+      )}
       <ScrollArea className="min-h-0 flex-1">
         {loading ? (
           <ConversationListSkeleton />
@@ -284,7 +322,7 @@ export function ConversationListColumn({
 
 type ConversationListHeaderProps = Omit<
   ConversationListColumnProps,
-  'loading' | 'items' | 'selectedId' | 'onSelect'
+  'loading' | 'items' | 'selectedId' | 'onSelect' | 'onMove'
 >
 
 /**
@@ -318,10 +356,14 @@ const ConversationListHeader = memo(function ConversationListHeader({
   const [composeOpen, setComposeOpen] = useState(false)
   // A tickets-only workspace has no conversations to start.
   const canCompose = useSupportConversationsEnabled()
+  const composeLabel = intl.formatMessage({
+    id: 'admin.shell.newConversationDialog.newConversation',
+    defaultMessage: 'New conversation',
+  })
   const searching = searchInput.trim().length > 0
   return (
     <>
-      <div className="flex items-center justify-between gap-2 border-b border-border/50 px-4 py-3">
+      <div className="@container/inbox-header flex items-center justify-between gap-2 border-b border-border/50 px-4 py-3">
         {/* At lg+ the nav sidebar owns scope selection, so the header is a
             plain label. Below lg the sidebar is hidden, so offer a dropdown. */}
         <h2 className="hidden min-w-0 truncate text-sm font-semibold leading-tight lg:block">
@@ -331,11 +373,13 @@ const ConversationListHeader = memo(function ConversationListHeader({
           <InboxScopeMenu nav={nav} onSelect={onSelectNav} />
         </div>
         {canCompose && (
-          <NewButton noun="conversation" onClick={() => setComposeOpen(true)} className="shrink-0">
-            {intl.formatMessage({
-              id: 'admin.shell.newConversationDialog.newConversation',
-              defaultMessage: 'New conversation',
-            })}
+          <NewButton
+            noun="conversation"
+            onClick={() => setComposeOpen(true)}
+            title={composeLabel}
+            className="max-w-[60%] shrink-0 @max-[20rem]/inbox-header:size-8 @max-[20rem]/inbox-header:p-0"
+          >
+            <span className="truncate @max-[20rem]/inbox-header:sr-only">{composeLabel}</span>
           </NewButton>
         )}
       </div>
@@ -406,7 +450,11 @@ function EmptyList({
     (facet !== 'all' && facet !== 'open')
   // A workspace that has never had a conversation gets the first-run state in
   // every main queue, whatever its launch plan says.
-  const { data: history } = useQuery({
+  const {
+    data: history,
+    isFetching: checkingHistory,
+    isError: historyFailed,
+  } = useQuery({
     queryKey: ['inbox', 'has-conversations'],
     queryFn: () => hasConversationsFn(),
     enabled: isMainConversationQueue && !isFiltered,
@@ -438,6 +486,15 @@ function EmptyList({
       className="px-4 py-10 text-center space-y-3"
       data-tour={isMainConversationQueue && !isFiltered ? 'support-empty' : undefined}
     >
+      {!checkingHistory &&
+        !historyFailed &&
+        (firstRun || (isAllClear && history?.hasConversations)) && (
+          <img
+            alt=""
+            src={`/illustrations/${firstRun ? 'support' : 'rest'}.svg`}
+            className="mx-auto w-16"
+          />
+        )}
       <p className="text-sm font-medium text-foreground">{emptyMsg}</p>
       {isFiltered && (
         <p className="mx-auto max-w-[16rem] text-xs text-muted-foreground">

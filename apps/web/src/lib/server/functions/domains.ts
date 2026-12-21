@@ -30,9 +30,19 @@ const nameInput = z.object({ name: z.string().max(253) })
 export const addDomainFn = createServerFn({ method: 'POST' })
   .validator(nameInput)
   .handler(async ({ data }): Promise<{ name: string }> => {
-    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
-    const { addDomain } = await import('@/lib/server/domains/domain-proof/domains.service')
+    const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    const { addDomain, getDomain } =
+      await import('@/lib/server/domains/domain-proof/domains.service')
+    // Adding a name twice returns the row already there, which is no change.
+    const existed = (await getDomain(data.name)) !== null
     const row = await addDomain(data.name)
+    if (!existed) {
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'domain.added',
+        target: { type: 'domain', id: row.name },
+      })
+    }
     return { name: row.name }
   })
 
@@ -44,6 +54,15 @@ export const checkDomainOwnershipFn = createServerFn({ method: 'POST' })
     const { checkDomainOwnership } =
       await import('@/lib/server/domains/domain-proof/domains.service')
     const result = await checkDomainOwnership(data.name)
+    // Only a check that found the domain's own record writes anything. One that
+    // finds nothing, or rests on an already-proven zone, changes nothing.
+    if (result.ok && result.via === 'dns') {
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'domain.verified',
+        target: { type: 'domain', id: data.name },
+      })
+    }
     if (!result.ok || result.via === 'dns') return result
     return { ok: true, via: shownProofSource(result.via, auth.permissions) }
   })
@@ -52,9 +71,14 @@ export const checkDomainOwnershipFn = createServerFn({ method: 'POST' })
 export const removeDomainFn = createServerFn({ method: 'POST' })
   .validator(nameInput)
   .handler(async ({ data }): Promise<{ name: string }> => {
-    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
     const { removeDomain } = await import('@/lib/server/domains/domain-proof/domains.service')
     await removeDomain(data.name)
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'domain.removed',
+      target: { type: 'domain', id: data.name },
+    })
     return { name: data.name }
   })
 

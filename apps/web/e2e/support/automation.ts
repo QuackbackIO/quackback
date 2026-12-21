@@ -14,6 +14,7 @@ import { supportEnv } from './env'
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
 import { sendInboundEmail, supportInboxAddress } from './inbound-email'
 import { pollFor, supportDb } from './db'
+import { widgetTab } from './widget-portal'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -100,17 +101,11 @@ export interface WorkflowSpec {
   live?: boolean
 }
 
-/**
- * Create a workflow (validated like the builder's save). When nothing was
- * live before, the app may hold a cached "no live workflow" for 30 s, so wait
- * that out once (callers raise their timeout; the sentinel keeps it rare).
- */
+/** Create a workflow through the service with the builder's graph validation. */
 export async function createWorkflow(spec: WorkflowSpec): Promise<string> {
   const out = JSON.parse(runScript('create-support-workflow.ts', [JSON.stringify(spec)])) as {
     id: string
-    coldCache: boolean
   }
-  if (out.coldCache) await new Promise((r) => setTimeout(r, 31_000))
   return out.id
 }
 
@@ -283,7 +278,7 @@ export async function widgetExpectText(page: Page, text: string, opening: string
     await expect(page.getByText(text).first()).toBeVisible({ timeout: 20_000 })
   } catch {
     await page.reload()
-    await page.getByRole('button', { name: 'Messages', exact: true }).click()
+    await widgetTab(page, 'Messages').click({ timeout: 15_000 })
     // The list row shows the conversation's subject (its first message) or its latest message.
     await page
       .getByText(new RegExp(`${escapeRegExp(opening)}|${escapeRegExp(text)}`))
@@ -460,13 +455,22 @@ export async function replyInInbox(
   conversationId: string,
   text: string
 ): Promise<void> {
+  await submitInboxReply(page, conversationId, text)
+  await expect(page.getByText(text).first()).toBeVisible({ timeout: 10_000 })
+}
+
+/** Recovery tests verify the committed turn before killing the app. */
+export async function submitInboxReply(
+  page: Page,
+  conversationId: string,
+  text: string
+): Promise<void> {
   await openInboxThread(page, conversationId)
   const composer = page.locator('.ProseMirror[contenteditable="true"]').last()
   await expect(composer).toBeVisible({ timeout: 15_000 })
   await composer.click()
   await composer.fill(text)
   await page.getByRole('button', { name: 'Send reply' }).click()
-  await expect(page.getByText(text).first()).toBeVisible({ timeout: 10_000 })
 }
 
 // ---------------------------------------------------------------------------
@@ -514,9 +518,10 @@ export async function enableWidgetTickets(): Promise<void> {
   await supportDb()`DELETE FROM kv_store WHERE key LIKE '%settings%'`
 }
 
-/** The workflow-wait job rows of a run (uuid as stored on workflow_runs). */
+/** Timer and rating jobs of a run (uuid as stored on workflow_runs). */
 export async function waitJobsOf(runUuid: string): Promise<
   Array<{
+    queue: string
     dedupe_key: string
     status: string
     run_at: Date
@@ -524,8 +529,8 @@ export async function waitJobsOf(runUuid: string): Promise<
   }>
 > {
   const runId = fromUuid('workflow_run', runUuid)
-  const rows = await supportDb()`SELECT dedupe_key, status, run_at, payload FROM job_queue
-    WHERE queue = 'workflow-wait' AND payload ->> 'runId' = ${runId} ORDER BY created_at`
+  const rows = await supportDb()`SELECT queue, dedupe_key, status, run_at, payload FROM job_queue
+    WHERE queue IN ('workflow-wait', 'workflow-rating') AND payload ->> 'runId' = ${runId} ORDER BY created_at`
   return rows as never
 }
 

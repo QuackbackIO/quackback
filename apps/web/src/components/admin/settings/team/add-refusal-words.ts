@@ -86,6 +86,14 @@ export function addRefusalText(
         },
         { who }
       )
+    case 'unverified':
+      return intl.formatMessage(
+        {
+          id: 'admin.settings.workspace.addPeopleDialog.refusal.unverified',
+          defaultMessage: '{who} needs a verified email address to join the team.',
+        },
+        { who }
+      )
     case 'not_invitable':
       return intl.formatMessage(
         {

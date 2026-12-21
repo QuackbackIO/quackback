@@ -1,5 +1,6 @@
 import type { MessageDescriptor } from 'react-intl'
 import { SCOPE_LABELS } from './inbox-labels'
+import { toastError } from '@/lib/client/error-notice'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { memo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -72,10 +73,11 @@ import {
   type InboxTeam,
 } from '@/lib/client/queries/inbox-teams'
 import { useFeatureFlag } from '@/lib/client/hooks/use-root-context'
+import { OwnDirection } from '@/components/ui/own-direction'
 
 // Start with the broad conversation queue, then progressively narrow to the
 // teammate's own work and secondary personal feeds.
-// Status is no longer a view; it's a list filter. Quinn AI and the Tickets
+// Status is no longer a view; it's a list filter. Quackback AI and the Tickets
 // section (below) render as their own nav groups, in that order (§2.3).
 export const CONVERSATION_VIEWS = [
   {
@@ -334,8 +336,8 @@ function ScopeFilterSection({
                 className="h-2.5 w-2.5 shrink-0 rounded-full"
                 style={{ backgroundColor: r.color }}
               />
-              <span dir="auto" className="min-w-0 flex-1 truncate text-start">
-                {r.name}
+              <span className="min-w-0 flex-1 truncate text-start">
+                <OwnDirection>{r.name}</OwnDirection>
               </span>
               {showCounts && (
                 <span className="shrink-0 text-[11px] text-muted-foreground">
@@ -384,8 +386,8 @@ function ScopeMenuSection({
               className="h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ backgroundColor: r.color }}
             />
-            <span dir="auto" className="min-w-0 flex-1 truncate">
-              {r.name}
+            <span className="min-w-0 flex-1 truncate">
+              <OwnDirection>{r.name}</OwnDirection>
             </span>
             {showCounts && (
               <span className="shrink-0 text-xs text-muted-foreground">
@@ -429,17 +431,35 @@ function useViewMutations() {
     void queryClient.invalidateQueries({ queryKey: conversationKeys.agentViews() })
     void queryClient.invalidateQueries({ queryKey: conversationKeys.agentConversations() })
   }
+  const intl = useOptionalIntl()
+  const reportFailure = (error: unknown, action: 'save' | 'delete') => {
+    const fallback =
+      action === 'delete'
+        ? intl.formatMessage({
+            id: 'admin.inbox.inboxNavSidebar.deleteFailed',
+            defaultMessage: 'Failed to delete view',
+          })
+        : intl.formatMessage({
+            id: 'admin.inbox.conversationViewDialog.saveFailed',
+            defaultMessage: 'Failed to save view',
+          })
+    toastError(error, fallback)
+    invalidate()
+  }
   const pin = useMutation({
     mutationFn: (viewId: ConversationViewId) => pinConversationViewFn({ data: { viewId } }),
     onSuccess: invalidate,
+    onError: (error) => reportFailure(error, 'save'),
   })
   const unpin = useMutation({
     mutationFn: (viewId: ConversationViewId) => unpinConversationViewFn({ data: { viewId } }),
     onSuccess: invalidate,
+    onError: (error) => reportFailure(error, 'save'),
   })
   const remove = useMutation({
     mutationFn: (viewId: ConversationViewId) => deleteConversationViewFn({ data: { viewId } }),
     onSuccess: invalidate,
+    onError: (error) => reportFailure(error, 'delete'),
   })
   return { pin, unpin, remove }
 }
@@ -506,8 +526,8 @@ function ViewsFilterSection({
                   ) : (
                     <FunnelIcon className={cn('size-4 shrink-0', active && 'text-primary')} />
                   )}
-                  <span dir="auto" className="min-w-0 flex-1 truncate">
-                    {v.name}
+                  <span className="min-w-0 flex-1 truncate">
+                    <OwnDirection>{v.name}</OwnDirection>
                   </span>
                 </button>
                 <DropdownMenu>
@@ -826,7 +846,7 @@ export function InboxScopeMenu({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-1 text-sm font-semibold leading-tight"
+          className="flex max-w-full items-center gap-1 text-sm font-semibold leading-tight"
         >
           <span className="truncate">
             {scopeLabelFor((m) => intl.formatMessage(m), nav, tags, segments, teams, views)}
@@ -943,8 +963,8 @@ export function InboxScopeMenu({
                   ) : (
                     <FunnelIcon className="h-4 w-4" />
                   )}
-                  <span dir="auto" className="min-w-0 flex-1 truncate">
-                    {v.name}
+                  <span className="min-w-0 flex-1 truncate">
+                    <OwnDirection>{v.name}</OwnDirection>
                   </span>
                 </DropdownMenuItem>
               )

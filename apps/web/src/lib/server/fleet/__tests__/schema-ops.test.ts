@@ -40,9 +40,10 @@ import {
   type PreflightFacts,
 } from '@quackback/db/schema-ops'
 
-const ADMIN_URL =
-  process.env.DRIFT_CHECK_DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/postgres'
+const ADMIN_URL = process.env.DRIFT_CHECK_DATABASE_URL!
 const SCRATCH = `qb_p10_ops_${randomUUID().replace(/-/g, '').slice(0, 12)}`
+
+const SCRATCH_URL = ADMIN_URL.replace(/\/[^/]+$/, `/${SCRATCH}`)
 
 let admin: postgres.Sql
 let sql: postgres.Sql
@@ -56,7 +57,7 @@ async function invalidate(indexName: string) {
 beforeAll(async () => {
   admin = postgres(ADMIN_URL, { max: 1, onnotice: () => {} })
   await admin.unsafe(`CREATE DATABASE ${SCRATCH}`)
-  sql = postgres(ADMIN_URL.replace(/\/[^/]+$/, `/${SCRATCH}`), { max: 2, onnotice: () => {} })
+  sql = postgres(SCRATCH_URL, { max: 2, onnotice: () => {} })
 }, 60_000)
 
 afterAll(async () => {
@@ -121,7 +122,7 @@ describe('dropInvalidIndexes', () => {
 
   it('is a no-op on a healthy database', async () => {
     await sql.unsafe(`CREATE INDEX widgets_name_idx ON widgets (name)`)
-    expect(await dropInvalidIndexes(sql)).toEqual({ dropped: [], skipped: [] })
+    expect(await dropInvalidIndexes(sql)).toEqual({ dropped: [], skipped: [], busy: [] })
   })
 
   it('finds an invalid index with no name it was told to look for', async () => {
@@ -132,6 +133,283 @@ describe('dropInvalidIndexes', () => {
     await invalidate('widgets_adhoc_idx')
     expect((await listInvalidIndexes(sql)).map((i) => i.name)).toEqual(['widgets_adhoc_idx'])
   })
+})
+
+/**
+ * A real `CREATE INDEX CONCURRENTLY` on another connection, held in its last
+ * phase by an older repeatable-read snapshot. Until `finish()` it looks exactly
+ * like a killed build in the catalogue (`indisvalid = false`), which is what
+ * another replica booting, or a restart mid-build, sees.
+ */
+async function startLiveBuild(name: string, ddl: string) {
+  const holder = postgres(SCRATCH_URL, { max: 1, onnotice: () => {} })
+  const builder = postgres(SCRATCH_URL, { max: 1, onnotice: () => {} })
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  let snapshotTaken!: () => void
+  const taken = new Promise<void>((resolve) => (snapshotTaken = resolve))
+  const held = holder.begin('isolation level repeatable read', async (tx) => {
+    await tx`SELECT 1`
+    snapshotTaken()
+    await gate
+  })
+  await taken
+  const build = builder.unsafe(ddl).then(() => undefined)
+  const deadline = Date.now() + 15_000
+  for (;;) {
+    const [row] = await sql.unsafe<{ phase: string; indisvalid: boolean }[]>(
+      `SELECT p.phase, i.indisvalid
+         FROM pg_stat_progress_create_index p
+         JOIN pg_index i ON i.indexrelid = p.index_relid
+        WHERE p.index_relid = to_regclass($1)`,
+      [name]
+    )
+    if (row?.phase === 'waiting for old snapshots' && row.indisvalid === false) break
+    if (Date.now() > deadline) throw new Error(`build of ${name} never reached its last phase`)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  return {
+    async finish() {
+      release()
+      await held
+      await build
+      await holder.end({ timeout: 5 })
+      await builder.end({ timeout: 5 })
+    },
+  }
+}
+
+/** Settles within `ms`, or reports that it was still waiting. */
+async function within<T>(ms: number, work: Promise<T>): Promise<T | 'still waiting'> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<'still waiting'>((resolve) => {
+    timer = setTimeout(() => resolve('still waiting'), ms)
+  })
+  try {
+    return await Promise.race([work, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function indexState(name: string): Promise<'missing' | 'valid' | 'invalid'> {
+  const [row] = await sql.unsafe<{ indisvalid: boolean | null }[]>(
+    `SELECT (SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass($1)) AS indisvalid`,
+    [name]
+  )
+  if (row!.indisvalid === null) return 'missing'
+  return row!.indisvalid ? 'valid' : 'invalid'
+}
+
+describe('an index another session is still building', () => {
+  const LIVE = 'widgets_name_idx'
+  const LIVE_DDL = `CREATE INDEX CONCURRENTLY IF NOT EXISTS ${LIVE} ON widgets (name)`
+
+  it('the heal leaves it to its builder, and still drops a leftover nobody is building', async () => {
+    await sql.unsafe(`DROP TABLE IF EXISTS gadgets`)
+    await sql.unsafe(`CREATE TABLE gadgets (id serial PRIMARY KEY, label text)`)
+    await sql.unsafe(`CREATE INDEX gadgets_label_idx ON gadgets (label)`)
+    await invalidate('gadgets_label_idx')
+
+    const live = await startLiveBuild(LIVE, LIVE_DDL)
+    let healed: Awaited<ReturnType<typeof dropInvalidIndexes>> | 'still waiting'
+    try {
+      healed = await within(10_000, dropInvalidIndexes(sql))
+    } finally {
+      await live.finish()
+    }
+
+    expect(healed).not.toBe('still waiting')
+    if (healed === 'still waiting') return
+    expect(healed.dropped.map((i) => i.name)).toEqual(['gadgets_label_idx'])
+    expect(healed.busy.map((i) => i.name)).toEqual([LIVE])
+    // The build finished and its index survived the boot that ran beside it.
+    expect(await indexState(LIVE)).toBe('valid')
+    expect(await indexState('gadgets_label_idx')).toBe('missing')
+    await sql.unsafe(`DROP TABLE gadgets`)
+  }, 30_000)
+
+  it('the deferred build leaves it to its builder instead of dropping it', async () => {
+    const spec: ConcurrentIndexSpec = { name: LIVE, concurrent: true, ddl: LIVE_DDL }
+    const live = await startLiveBuild(LIVE, LIVE_DDL)
+    let rebuilt: string[] | 'still waiting'
+    try {
+      rebuilt = await within(10_000, ensureConcurrentIndexes(sql, [spec]))
+    } finally {
+      await live.finish()
+    }
+
+    expect(rebuilt).toEqual([])
+    expect(await indexState(LIVE)).toBe('valid')
+  }, 30_000)
+
+  it('a boot does not queue behind a build of another index on the same table', async () => {
+    // CREATE INDEX CONCURRENTLY IF NOT EXISTS takes the table lock before it
+    // looks up the name, so even for an index that is already valid it waits
+    // behind a running build, and can deadlock with it.
+    await sql.unsafe(`CREATE INDEX widgets_code_lower_idx ON widgets (lower(code))`)
+    const spec: ConcurrentIndexSpec = {
+      name: 'widgets_code_lower_idx',
+      concurrent: true,
+      ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS widgets_code_lower_idx ON widgets (lower(code))',
+    }
+    const live = await startLiveBuild(LIVE, LIVE_DDL)
+    let rebuilt: string[] | 'still waiting'
+    try {
+      rebuilt = await within(5_000, ensureConcurrentIndexes(sql, [spec]))
+    } finally {
+      await live.finish()
+    }
+
+    expect(rebuilt).toEqual([])
+    expect(await indexState(LIVE)).toBe('valid')
+    expect(await indexState('widgets_code_lower_idx')).toBe('valid')
+  }, 30_000)
+
+  it('the heal gives up on a busy table and drops the leftover on the next run', async () => {
+    await sql.unsafe(`CREATE INDEX ${LIVE} ON widgets (name)`)
+    await invalidate(LIVE)
+
+    // A long transaction holding the table: DROP INDEX would queue behind it,
+    // and every read of the table would queue behind the DROP.
+    const reader = postgres(SCRATCH_URL, { max: 1, onnotice: () => {} })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let locked!: () => void
+    const isLocked = new Promise<void>((resolve) => (locked = resolve))
+    const held = reader.begin(async (tx) => {
+      await tx`LOCK TABLE widgets IN ACCESS SHARE MODE`
+      locked()
+      await gate
+    })
+    await isLocked
+    let healed: Awaited<ReturnType<typeof dropInvalidIndexes>> | 'still waiting'
+    try {
+      healed = await within(5_000, dropInvalidIndexes(sql, { lockTimeoutMs: 200 }))
+    } finally {
+      release()
+      await held
+      await reader.end({ timeout: 5 })
+    }
+
+    expect(healed).not.toBe('still waiting')
+    if (healed === 'still waiting') return
+    expect(healed.dropped).toEqual([])
+    expect(healed.busy.map((i) => i.name)).toEqual([LIVE])
+    expect(await indexState(LIVE)).toBe('invalid')
+
+    const next = await dropInvalidIndexes(sql)
+    expect(next.dropped.map((i) => i.name)).toEqual([LIVE])
+    expect(await indexState(LIVE)).toBe('missing')
+  }, 30_000)
+})
+
+describe('a build in another database on the same server', () => {
+  // Two databases cloned from one template hold the same index under the same
+  // OID, and the progress view lists builds from every database on the
+  // server. A rebuild of the copy in B must not pass for a build of the
+  // leftover in A.
+  const TEMPLATE = `${SCRATCH}_t`
+  const A = `${SCRATCH}_a`
+  const B = `${SCRATCH}_b`
+  const TWIN = 'gizmos_twin_idx'
+  const urlOf = (db: string) => ADMIN_URL.replace(/\/[^/]+$/, `/${db}`)
+
+  it('neither the check nor the build in A takes it for a build of its own leftover', async () => {
+    const dropAll = () =>
+      Promise.all(
+        [A, B, TEMPLATE].map((db) => admin.unsafe(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`))
+      )
+    await dropAll()
+    // Every database made below is dropped however the test ends.
+    try {
+      await build()
+    } finally {
+      await dropAll().catch(() => {})
+    }
+  }, 60_000)
+
+  async function build() {
+    await admin.unsafe(`CREATE DATABASE ${TEMPLATE}`)
+    const template = postgres(urlOf(TEMPLATE), { max: 1, onnotice: () => {} })
+    // The index expression waits on an advisory lock, so a rebuild in B can be
+    // held in progress for as long as the test needs.
+    await template.unsafe(`
+      CREATE TABLE gizmos (id int PRIMARY KEY, name text);
+      INSERT INTO gizmos SELECT g, 'g' || g FROM generate_series(1, 5) g;
+      CREATE FUNCTION held(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$
+        BEGIN PERFORM pg_advisory_xact_lock_shared(4242); RETURN t; END $$;
+      CREATE INDEX ${TWIN} ON gizmos (held(name));
+      UPDATE pg_index SET indisvalid = false WHERE indexrelid = '${TWIN}'::regclass;
+    `)
+    await template.end({ timeout: 5 })
+    await admin.unsafe(`CREATE DATABASE ${A} TEMPLATE ${TEMPLATE}`)
+    await admin.unsafe(`CREATE DATABASE ${B} TEMPLATE ${TEMPLATE}`)
+
+    const inA = postgres(urlOf(A), { max: 1, onnotice: () => {} })
+    const holder = postgres(urlOf(B), { max: 1, onnotice: () => {} })
+    const rebuilder = postgres(urlOf(B), { max: 1, onnotice: () => {} })
+    let rebuild: Promise<unknown> | undefined
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let locked!: () => void
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve))
+    const held = holder.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(4242)`
+      locked()
+      await gate
+    })
+    try {
+      // If the holder fails before it takes the lock, fail now, not at the timeout.
+      const endedEarly = held.then(() => {
+        throw new Error('the lock holder ended before taking the lock')
+      })
+      endedEarly.catch(() => {})
+      await Promise.race([lockTaken, endedEarly])
+      const [twinInA] = await inA.unsafe<{ oid: number }[]>(
+        `SELECT '${TWIN}'::regclass::oid AS oid`
+      )
+      // A plain REINDEX keeps the index's OID, so B's progress row names the
+      // OID the leftover has in A.
+      rebuild = rebuilder.unsafe(`REINDEX INDEX ${TWIN}`).then(() => undefined)
+      const deadline = Date.now() + 15_000
+      for (;;) {
+        const rows = await admin.unsafe<{ index_relid: number }[]>(
+          `SELECT p.index_relid FROM pg_stat_progress_create_index p
+             JOIN pg_database d ON d.oid = p.datid
+            WHERE d.datname = $1`,
+          [B]
+        )
+        if (rows.length > 0) {
+          expect(rows.map((r) => r.index_relid)).toEqual([twinInA!.oid])
+          break
+        }
+        if (Date.now() > deadline) throw new Error(`the rebuild in ${B} never started`)
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+
+      const report = await verifySchemaPostconditions(inA)
+      expect(report.observed.invalidIndexes.map((i) => i.name)).toEqual([TWIN])
+      expect(report.observed.buildingIndexes).toEqual([])
+      expect(report.violations.some((v) => v.detail.includes(TWIN))).toBe(true)
+
+      const spec: ConcurrentIndexSpec = {
+        name: TWIN,
+        concurrent: false,
+        ddl: `CREATE INDEX IF NOT EXISTS ${TWIN} ON gizmos (held(name))`,
+      }
+      expect(await ensureConcurrentIndexes(inA, [spec])).toEqual([TWIN])
+      const [state] = await inA.unsafe<{ indisvalid: boolean }[]>(
+        `SELECT indisvalid FROM pg_index WHERE indexrelid = '${TWIN}'::regclass`
+      )
+      expect(state!.indisvalid).toBe(true)
+    } finally {
+      release()
+      await held.catch(() => {})
+      await rebuild?.catch(() => {})
+      await Promise.all([inA, holder, rebuilder].map((c) => c.end({ timeout: 5 }).catch(() => {})))
+    }
+  }
 })
 
 describe('verifySchemaPostconditions', () => {
@@ -190,6 +468,51 @@ describe('verifySchemaPostconditions', () => {
     expect(plain.violations.some((v) => v.detail.includes('widgets_deferred_code_idx'))).toBe(true)
     await sql.unsafe(`DROP INDEX widgets_deferred_code_idx`)
   })
+
+  it('reports an index another session is still building as building, not a violation', async () => {
+    // A real build, not a flipped flag: the catalogue reads the same for a
+    // build in progress and a killed one, and only the progress view tells
+    // them apart.
+    const BUILDING = 'widgets_name_code_idx'
+
+    // Made before the build starts (it takes a lock the build would block). A real leftover on the same table: a build that was killed, not one that
+    // is running. Matching by table instead of by index would hide it.
+    const LEFTOVER = 'widgets_code_leftover_idx'
+    await sql.unsafe(`CREATE INDEX ${LEFTOVER} ON widgets (code, name)`)
+    await invalidate(LEFTOVER)
+    const live = await startLiveBuild(
+      BUILDING,
+      `CREATE INDEX CONCURRENTLY ${BUILDING} ON widgets (name, code)`
+    )
+    let report: Awaited<ReturnType<typeof verifySchemaPostconditions>>
+    try {
+      report = await verifySchemaPostconditions(sql)
+    } finally {
+      await live.finish()
+    }
+
+    expect(report.violations.filter((v) => v.detail.includes(BUILDING))).toEqual([])
+    expect(report.violations.some((v) => v.detail.includes(LEFTOVER))).toBe(true)
+    expect(report.observed.invalidIndexes.map((i) => i.name)).toEqual([LEFTOVER])
+    expect(report.observed.buildingIndexes).toEqual([BUILDING])
+    expect(await indexState(BUILDING)).toBe('valid')
+  }, 30_000)
+
+  it('keeps a required boot index that another session is building as a violation', async () => {
+    const BOOT = CONCURRENT_INDEX_SPECS[0]!.name
+    const live = await startLiveBuild(BOOT, `CREATE INDEX CONCURRENTLY ${BOOT} ON widgets (name)`)
+    let report: Awaited<ReturnType<typeof verifySchemaPostconditions>>
+    try {
+      report = await verifySchemaPostconditions(sql)
+    } finally {
+      await live.finish()
+    }
+
+    const named = report.violations.filter((v) => v.detail.includes(BOOT))
+    expect(named.map((v) => v.kind)).toEqual(['invalid_index'])
+    expect(named[0]!.detail).toContain('still being built by another session')
+    expect(report.observed.buildingIndexes).toEqual([])
+  }, 30_000)
 
   it('derives what must exist from the creator list, not from a second list', async () => {
     // A hand-maintained "expected indexes" list would drift the day someone

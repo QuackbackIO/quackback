@@ -23,7 +23,7 @@ const USAGE_QUOTAS = [
   { key: 'maxCustomRoles', label: 'custom roles' },
   { key: 'maxSendingDomains', label: 'sending domains' },
   { key: 'maxInboundEmailAddresses', label: 'inbound email addresses' },
-  { key: 'maxHelpCenterLocales', label: 'help center languages' },
+  { key: 'maxHelpCenterLocales', label: 'languages' },
   { key: 'maxStatusSubscribers', label: 'status subscribers' },
   { key: 'maxStatusMonitors', label: 'checked monitors' },
   { key: 'aiTokensPerMonth', label: 'AI tokens this month' },

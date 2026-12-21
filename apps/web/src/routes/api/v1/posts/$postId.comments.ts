@@ -1,3 +1,4 @@
+import { importAuthorship } from '@/lib/server/domains/api/authorship'
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
@@ -10,10 +11,13 @@ import {
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId, parseOptionalTypeId } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import type { Role } from '@/lib/shared/roles'
-import type { PostId, PostCommentId, PrincipalId } from '@quackback/ids'
+import type { PostId, PostCommentId } from '@quackback/ids'
 import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { readJsonBody } from '@/lib/server/domains/api/request'
+import { ownerAttachmentsForApi } from '@/lib/server/domains/files/files.links'
+import { writeAttachmentsSchema } from '../-write-validation'
 
 // Input validation schema
 const createCommentSchema = z.object({
@@ -21,8 +25,9 @@ const createCommentSchema = z.object({
   contentJson: z.unknown().nullable().optional(),
   parentId: z.string().optional().nullable(),
   isPrivate: z.boolean().optional(),
-  createdAt: z.string().datetime().optional(),
+  createdAt: apiDateTime().optional(),
   authorPrincipalId: z.string().optional(),
+  attachments: writeAttachmentsSchema.optional(),
 })
 
 export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
@@ -34,13 +39,13 @@ export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
        */
       GET: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { permission: PERMISSIONS.POST_VIEW_PRIVATE })
+          const auth = await withApiKeyAuth(request, { permission: PERMISSIONS.POST_VIEW_PRIVATE })
 
           const postId = parseTypeId<PostId>(params.postId, 'post', 'post ID')
 
           const { getCommentsWithReplies } = await import('@/lib/server/domains/posts/post.query')
 
-          const comments = await getCommentsWithReplies(postId)
+          const comments = await getCommentsWithReplies(postId, auth.principalId, auth.permissions)
 
           const serializeComment = (c: (typeof comments)[0]): unknown => ({
             id: c.id,
@@ -57,6 +62,10 @@ export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
             isRemovedByTeam:
               !!c.deletedAt && !!c.deletedByPrincipalId && c.deletedByPrincipalId !== c.principalId,
             reactions: c.reactions,
+            attachments: ownerAttachmentsForApi(
+              { commentId: c.id as PostCommentId },
+              c.attachments
+            ),
             replies: c.replies.map(serializeComment),
           })
 
@@ -91,15 +100,9 @@ export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
             'parent ID'
           )
 
-          // Admin-only override; mirrors the createdAt gate further down.
-          const overridePrincipalId =
-            auth.role === 'admin'
-              ? parseOptionalTypeId<PrincipalId>(
-                  parsed.data.authorPrincipalId,
-                  'principal',
-                  'authorPrincipalId'
-                )
-              : undefined
+          // Require the live field permissions as well as the existing
+          // admin-only override rule. A custom role can omit these grants.
+          const { overridePrincipalId, createdAt } = importAuthorship(auth, parsed.data)
           const targetPrincipalId = overridePrincipalId ?? auth.principalId
 
           const { createComment } = await import('@/lib/server/domains/comments/comment.service')
@@ -130,12 +133,6 @@ export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
               'authorPrincipalId may not reference a service principal'
             )
           }
-
-          // Only admins can set createdAt (for imports)
-          const createdAt =
-            parsed.data.createdAt && auth.role === 'admin'
-              ? new Date(parsed.data.createdAt)
-              : undefined
 
           // Build the policy actor from the API-key holder (the caller).
           // On override, the author differs from the caller — policy reflects
@@ -172,6 +169,7 @@ export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
               parentId,
               isPrivate: parsed.data.isPrivate,
               createdAt,
+              attachments: parsed.data.attachments,
             },
             {
               principalId: targetPrincipalId,
@@ -182,7 +180,12 @@ export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
               role: principalRecord.role as Role,
             },
             callerActor,
-            { skipDispatch: auth.importMode }
+            {
+              skipDispatch: auth.importMode,
+              // The key attaches, whoever the comment is written for. A team
+              // key may attach any staged file, as a teammate's reply may.
+              attachmentSender: { principalId: auth.principalId, canAttachAnyFile: true },
+            }
           )
 
           return createdResponse({
@@ -194,6 +197,10 @@ export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
             principalId: result.comment.principalId,
             isTeamMember: result.comment.isTeamMember,
             isPrivate: result.comment.isPrivate,
+            attachments: ownerAttachmentsForApi(
+              { commentId: result.comment.id },
+              result.comment.attachments
+            ),
             createdAt: result.comment.createdAt.toISOString(),
           })
         } catch (error) {

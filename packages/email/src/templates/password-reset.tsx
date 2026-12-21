@@ -13,7 +13,7 @@ export const PASSWORD_RESET_MESSAGES = defineEmailMessages({
   heading: { id: 'email.passwordReset.heading', defaultMessage: 'Reset your password' },
   body: {
     id: 'email.passwordReset.body',
-    defaultMessage: 'Click the button below to set a new password. This link expires in 24 hours.',
+    defaultMessage: 'Set a new password with the button below. This link expires in 24 hours.',
   },
   cta: { id: 'email.passwordReset.cta', defaultMessage: 'Reset password' },
   footer: {
@@ -45,8 +45,8 @@ export function PasswordResetEmail({
       i18n={i18n}
     >
       {/* Content */}
-      <Heading style={{ ...typography.h1, textAlign: 'center' }}>{t(M.heading)}</Heading>
-      <Text style={{ ...typography.text, textAlign: 'center' }}>{t(M.body)}</Text>
+      <Heading style={typography.h1}>{t(M.heading)}</Heading>
+      <Text style={typography.text}>{t(M.body)}</Text>
 
       {/* CTA Button */}
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>

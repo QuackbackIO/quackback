@@ -333,6 +333,9 @@ const configSchema = z
     // Telemetry (optional)
     disableTelemetry: envBoolean,
 
+    // Update check (optional)
+    disableUpdateCheck: envBoolean,
+
     // Product analytics for the admin app (optional, off unless a key is set)
     posthogKey: z.preprocess(emptyToUndefined, z.string().optional()),
     posthogHost: z.preprocess(emptyToUndefined, z.string().url().optional()),
@@ -527,6 +530,9 @@ function buildConfigFromEnv(): unknown {
 
     // Telemetry
     disableTelemetry: env('DISABLE_TELEMETRY'),
+
+    // Update check
+    disableUpdateCheck: env('DISABLE_UPDATE_CHECK'),
 
     // Product analytics
     posthogKey: env('POSTHOG_KEY'),
@@ -858,6 +864,14 @@ export const config = {
   // Telemetry
   get disableTelemetry() {
     return loadConfig().disableTelemetry
+  },
+
+  /**
+   * Operator opt-out of the admin app's update check. Separate from telemetry
+   * on purpose: turning one off never silences the other.
+   */
+  get disableUpdateCheck() {
+    return loadConfig().disableUpdateCheck
   },
 
   /**

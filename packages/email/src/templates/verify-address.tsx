@@ -65,10 +65,8 @@ export function VerifyAddressEmail({
       logoUrl={logoUrl}
       i18n={i18n}
     >
-      <Heading style={{ ...typography.h1, textAlign: 'center' }}>{t(M.heading)}</Heading>
-      <Text style={{ ...typography.text, textAlign: 'center' }}>
-        {workspace ? t(M.bodyNamed, { workspace }) : t(M.body)}
-      </Text>
+      <Heading style={typography.h1}>{t(M.heading)}</Heading>
+      <Text style={typography.text}>{workspace ? t(M.bodyNamed, { workspace }) : t(M.body)}</Text>
       <Section style={utils.codeBox}>
         <Text style={utils.code}>{code}</Text>
       </Section>

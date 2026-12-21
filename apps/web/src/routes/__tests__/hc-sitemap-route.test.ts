@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   visibility: 'public' as 'public' | 'private',
   noSettings: false,
   additional: [] as string[],
+  open: undefined as string[] | undefined,
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -36,7 +37,7 @@ vi.mock('@/lib/server/domains/settings/settings.service', () => ({
     return { access: { visibility: state.visibility } }
   },
   getHelpCenterConfig: async () => ({
-    locales: { default: 'en', additional: state.additional },
+    locales: { default: 'en', additional: state.additional, open: state.open },
     seo: { indexable: true },
     domain: { domain: null, verifiedAt: null },
   }),
@@ -73,6 +74,21 @@ describe('help center sitemap origin', () => {
   beforeEach(() => {
     state.articles = []
     state.additional = []
+    state.open = undefined
+  })
+
+  it('leaves out a language whose pages are not open yet', async () => {
+    state.origins = allOnPrimary('https://feedback.example.com')
+    state.additional = ['de', 'fr']
+    state.open = ['de']
+    const article = { slug: 'reset', updatedAt: new Date(), category: { slug: 'basics' } }
+    state.articles = [
+      { ...article, id: 'a1', urlId: 7, locale: 'de' },
+      { ...article, id: 'a2', urlId: 8, locale: 'fr' },
+    ]
+    const locs = await sitemapLocs('https://feedback.example.com/hc/sitemap.xml')
+    expect(locs.some((loc) => loc.includes('/hc/de/'))).toBe(true)
+    expect(locs.some((loc) => loc.includes('/hc/fr'))).toBe(false)
   })
 
   it("lists an article on its own language's page even when its collection's page is canonical in another language", async () => {

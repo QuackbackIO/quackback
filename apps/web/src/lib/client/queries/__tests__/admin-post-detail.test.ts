@@ -27,7 +27,7 @@ const PANELS = {
   customerContext: [] as unknown[],
   voters: [{ principalId: 'principal_v', displayName: 'Voter', createdAt: '2026-01-02T00:00:00Z' }],
   mergeSuggestions: [{ id: 'suggestion_1', createdAt: '2026-01-03T00:00:00Z' }],
-  externalLinks: [{ id: 'link_1', integrationType: 'linear' }],
+  externalLinks: { links: [{ id: 'link_1', integrationType: 'linear' }], trackers: [] },
   ownerCandidates: [{ principalId: 'principal_a', name: 'Ada', avatarUrl: null }],
 }
 

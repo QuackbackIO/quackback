@@ -740,7 +740,7 @@ export async function visitorSend(
 type Frame = ReturnType<Page['frameLocator']>
 
 /** A widget bottom-bar tab; its name carries an unread prefix when badged. */
-export function widgetTab(widget: Frame, label: 'Messages' | 'Tickets' | 'Home' | 'Help') {
+export function widgetTab(widget: Frame | Page, label: 'Messages' | 'Tickets' | 'Home' | 'Help') {
   return widget.getByRole('button', {
     name: new RegExp(`^(?:\\d+ (?:unread|tickets? updated|new updates?) )?${label}$`),
   })
@@ -791,12 +791,11 @@ export async function visitorType(scope: Frame | Page, text: string) {
  * can land before the page hydrates.
  */
 export async function inboxWrite(admin: Page, mode: 'Reply' | 'Note', text: string) {
-  const other = mode === 'Reply' ? 'Note' : 'Reply'
-  const trigger = admin.getByRole('button', { name: /^(Reply|Note)$/ })
+  const trigger = admin.getByRole('button', { name: /^(Reply(?: to .+)?|Internal note)$/ })
   await expect(trigger).toBeVisible({ timeout: 15_000 })
-  if ((await trigger.textContent())?.trim() !== mode) {
+  if (((await trigger.textContent())?.trim() === 'Internal note') !== (mode === 'Note')) {
     await expect(async () => {
-      await admin.getByRole('button', { name: other, exact: true }).click()
+      await trigger.click()
       await admin.getByRole('menuitemradio', { name: mode }).click({ timeout: 2_000 })
     }).toPass({ timeout: 15_000 })
   }

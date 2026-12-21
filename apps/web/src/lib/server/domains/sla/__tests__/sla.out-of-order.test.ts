@@ -158,9 +158,13 @@ async function stampOf(conversationId: ConversationId): Promise<SlaApplied> {
 /** The next-response events logged for the thread once the sweep has run, late in the day. */
 async function nextResponseEvents(conversationId: ConversationId) {
   await sweepOverdueSlaBreaches(at('23:00'))
-  return (await testDb.select().from(slaEvents).where(eq(slaEvents.conversationId, conversationId)))
-    .filter((event) => event.kind.startsWith('next_response'))
-    .map((event) => ({ kind: event.kind, dueAt: event.meta.dueAt, at: event.meta.at }))
+  return (
+    (await testDb.select().from(slaEvents).where(eq(slaEvents.conversationId, conversationId)))
+      .filter((event) => event.kind.startsWith('next_response'))
+      .map((event) => ({ kind: event.kind, dueAt: event.meta.dueAt, at: event.meta.at }))
+      // The select has no order, so put the events in the order they happened.
+      .sort((a, b) => String(a.at).localeCompare(String(b.at)))
+  )
 }
 
 describe.skipIf(!fixture.available)('next-response clock from reactions run out of order', () => {
@@ -262,6 +266,7 @@ describe.skipIf(!fixture.available)('response clocks from replies reacted to out
     (await testDb.select().from(slaEvents).where(eq(slaEvents.conversationId, conversationId)))
       .filter((event) => event.kind.startsWith('first_response'))
       .map((event) => ({ kind: event.kind, at: event.meta.at }))
+      .sort((a, b) => String(a.at).localeCompare(String(b.at)))
 
   it('two replies reacted to in reverse settle the cycle at the first of them', async () => {
     const thread = await seedAnsweredThread()

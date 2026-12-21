@@ -166,7 +166,7 @@ describe('NotificationChannelRouter', () => {
       [{ channelId: 'c1', events: [{ eventType: 'post.created', enabled: true }], boardIds: null }]
     )
 
-    fireEvent.click(screen.getByText('general'))
+    fireEvent.click(screen.getByRole('button', { name: 'general' }))
     fireEvent.click(await screen.findByRole('button', { name: /remove channel/i }))
     fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
     expect(await screen.findByText(failure)).toBeTruthy()

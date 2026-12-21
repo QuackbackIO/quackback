@@ -14,7 +14,6 @@ import {
   and,
   eq,
   ne,
-  isNull,
   notInArray,
   sql,
 } from '@/lib/server/db'
@@ -29,6 +28,7 @@ import {
   orUnspacedHit,
   withUnspacedScore,
 } from './help-center-unspaced-match'
+import { searchVectorMatches, searchVectorOf } from './help-center-search-vector'
 
 /**
  * Cosine-similarity floor for related-article candidates. Mirrors the
@@ -88,8 +88,8 @@ const relatedArticleColumns = {
  *    Japanese or Thai words as substrings (help-center-unspaced-match), with
  *    the same floor.
  *
- * The article itself is always excluded, candidates come from the same public
- * visibility slice as search, and a scarce ranked pool is padded with the
+ * The article itself is always excluded, it and the candidates come from the
+ * same public visibility slice as search, and a scarce ranked pool is padded with the
  * most recently published articles from the same category so the block stays
  * useful for young or unembedded content.
  */
@@ -98,6 +98,9 @@ export async function getRelatedArticles(
   limit = RELATED_ARTICLES_LIMIT,
   viewer: Actor = ANONYMOUS_ACTOR
 ): Promise<RelatedArticle[]> {
+  // The article read from is held to the same slice as the ones recommended:
+  // one the viewer cannot open recommends nothing.
+  const visibility = helpCenterVisibilityConditions('public', viewer)
   const [source] = await db
     .select({
       id: helpCenterArticles.id,
@@ -106,12 +109,12 @@ export async function getRelatedArticles(
       embedding: helpCenterArticles.embedding,
     })
     .from(helpCenterArticles)
-    .where(and(eq(helpCenterArticles.id, articleId as never), isNull(helpCenterArticles.deletedAt)))
+    .innerJoin(helpCenterCategories, eq(helpCenterArticles.categoryId, helpCenterCategories.id))
+    .where(and(eq(helpCenterArticles.id, articleId as never), ...visibility))
     .limit(1)
 
   if (!source) return []
 
-  const visibility = helpCenterVisibilityConditions('public', viewer)
   const notSelf = ne(helpCenterArticles.id, source.id as never)
 
   let scoreExpr
@@ -129,13 +132,13 @@ export async function getRelatedArticles(
     const tsQuery = orTermsTsQueryForArticles(source.title)
     const unspaced = articleUnspacedScore(source.title, KEYWORD_RANK_FLOOR)
     scoreExpr = withUnspacedScore(
-      sql`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`,
+      sql`ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery})`,
       unspaced
     ).as('related_score')
     matchCondition = sql`(
       (
-        ${helpCenterArticles.searchVector} @@ ${tsQuery}
-        AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
+        ${searchVectorMatches(helpCenterArticles, tsQuery)}
+        AND ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
       )${orUnspacedHit(unspaced, KEYWORD_RANK_FLOOR)}
     )`
   }

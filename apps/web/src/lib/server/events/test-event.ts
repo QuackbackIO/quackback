@@ -31,6 +31,20 @@ export async function isTestEvent(
   event: { entityId?: string; payload: unknown; actorId?: string },
   executor: Database | Transaction = db
 ): Promise<boolean> {
+  const condition = testEventCondition(event)
+  if (typeof condition === 'boolean') return condition
+  const rows = getExecuteRows<{ test: boolean }>(
+    await executor.execute(sql`select ${condition} as test`)
+  )
+  return rows[0]?.test === true
+}
+
+/** Also usable inside an outbox insert. Each row must check its own references. */
+export function testEventCondition(event: {
+  entityId?: string
+  payload: unknown
+  actorId?: string
+}): SQL<boolean> | boolean {
   const data = record(event.payload)
   const refs = new Set(
     [
@@ -108,8 +122,5 @@ export async function isTestEvent(
   }
   if (probes.length === 0) return false
 
-  const rows = getExecuteRows<{ test: boolean }>(
-    await executor.execute(sql`select exists (${sql.join(probes, sql` union all `)}) as test`)
-  )
-  return rows[0]?.test === true
+  return sql<boolean>`exists (${sql.join(probes, sql` union all `)})`
 }

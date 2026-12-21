@@ -111,9 +111,9 @@ test.describe(
               ${sql.json([serviceId])}, 'self_serve')`
           try {
             await openAdminIn(page, '/admin/status?view=subscribers', locale)
-            const row = page.locator('div.group', { hasText: mate.email }).first()
+            const row = page.locator('[data-subscriber-row]', { hasText: mate.email }).first()
             await expect(row).toBeVisible({ timeout: 20_000 })
-            await expect(row.locator('[data-slot="badge"]').first()).toHaveText(ONE_SERVICE[locale])
+            await expect(row.getByText(ONE_SERVICE[locale], { exact: true })).toBeVisible()
             await page.waitForLoadState('networkidle')
             const found = await adminLeftovers(page, locale, {
               allow: [workspace, mate.name, mate.email, MADE_NAMES],

@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vitest'
+import { describe, test, expect, vi } from 'vitest'
 import {
   markdownToTiptapJson,
   tiptapJsonToMarkdown,
@@ -12,7 +12,17 @@ import {
   hasImageNode,
   hasExternalLink,
   commentPlainText,
+  noteMarkdownToTiptapJson,
+  mentionNodesToText,
+  markdownToEmailText,
+  tiptapJsonToEmailText,
 } from '../markdown-tiptap'
+import { failOnParserFault } from './markdown-fault-log'
+
+vi.mock('@/lib/server/logger', async () => (await import('./markdown-fault-log')).loggerModule())
+
+// Plain text is expected here of a limit, never of a fault in the code.
+failOnParserFault()
 
 describe('markdownToTiptapJson', () => {
   test('converts a simple paragraph', () => {
@@ -434,6 +444,23 @@ describe('githubMarkdownToTiptapJson', () => {
 })
 
 describe('tiptapJsonToText', () => {
+  test('keeps an emoji node as its character', () => {
+    const doc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Nice ' },
+            { type: 'emoji', attrs: { emoji: '🎉' } },
+            { type: 'text', text: ' work' },
+          ],
+        },
+      ],
+    }
+    expect(tiptapJsonToText(doc)).toBe('Nice 🎉 work')
+  })
+
   test('joins multiple paragraphs with a newline', () => {
     const doc = {
       type: 'doc',
@@ -476,6 +503,19 @@ describe('tiptapJsonToText', () => {
       ],
     }
     expect(tiptapJsonToText(doc)).toContain('[image]')
+  })
+
+  test('a mention with an empty or missing label never falls back to its principal id', () => {
+    for (const attrs of [{ id: 'principal_x', label: '' }, { id: 'principal_x' }] as Record<
+      string,
+      string
+    >[]) {
+      const text = tiptapJsonToText({
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'mention', attrs }] }],
+      })
+      expect(text).toBe('@someone')
+    }
   })
 
   test('renders a mention as @label', () => {
@@ -613,5 +653,747 @@ describe('hasImageNode / hasExternalLink / commentPlainText', () => {
 
   test('commentPlainText parses image markdown when JSON is absent', () => {
     expect(commentPlainText({ content: '![alt](https://example.com/x.png)' })).toBe('[image]')
+  })
+})
+
+describe('noteMarkdownToTiptapJson', () => {
+  const ID = 'principal_01m98exay6e8h9qgfsgckp2crm'
+  const firstParagraphOf = (doc: { content?: Array<{ content?: unknown }> }) =>
+    doc.content?.[0]?.content as unknown as Array<Record<string, unknown>>
+  const firstParagraph = (md: string) => firstParagraphOf(noteMarkdownToTiptapJson(md))
+  const mentionsIn = (doc: unknown) =>
+    JSON.stringify(doc)
+      .match(/"type":"mention","attrs":\{[^}]*\}/g)
+      ?.map((m) => JSON.parse(m.slice(m.indexOf('{'))) as Record<string, string>) ?? []
+
+  test('reads the composer mention directive as a mention node', () => {
+    expect(firstParagraph(`Heads up [@ id="${ID}" label="Quinn Johnson"] please look`)).toEqual([
+      { type: 'text', text: 'Heads up ' },
+      { type: 'mention', attrs: expect.objectContaining({ id: ID, label: 'Quinn Johnson' }) },
+      { type: 'text', text: ' please look' },
+    ])
+  })
+
+  test.each([
+    ['quoted label', `[@ id="${ID}" label="Ann "Bee" Cee"]`, { id: ID, label: 'Ann "Bee" Cee' }],
+    ['bracket in label', `[@ id="${ID}" label="A]B"]`, { id: ID, label: 'A]B' }],
+    ['no label', `[@ id="${ID}"]`, { id: ID }],
+    ['extra attribute', `[@ id="${ID}" label="L" char="#"]`, { id: ID, label: 'L' }],
+  ])('reads the directive as the composer writes it: %s', (_name, directive, attrs) => {
+    expect(firstParagraph(`Hi ${directive} bye`)).toEqual([
+      { type: 'text', text: 'Hi ' },
+      { type: 'mention', attrs: expect.objectContaining(attrs) },
+      { type: 'text', text: ' bye' },
+    ])
+  })
+
+  test('reads two mentions in one line', () => {
+    const nodes = firstParagraph(`[@ id="a" label="One"] and [@ id="b" label="Two"]`)
+    expect(nodes.filter((n) => n.type === 'mention').map((n) => n.attrs)).toEqual([
+      expect.objectContaining({ id: 'a', label: 'One' }),
+      expect.objectContaining({ id: 'b', label: 'Two' }),
+    ])
+  })
+
+  test('a line opening with a mention and a colon stays a paragraph', () => {
+    expect(firstParagraph(`[@ id="${ID}" label="Casey"]: https://x.test/a`)).toEqual([
+      { type: 'mention', attrs: expect.objectContaining({ id: ID, label: 'Casey' }) },
+      expect.objectContaining({ type: 'text' }),
+      expect.anything(),
+    ])
+    const text = JSON.stringify(noteMarkdownToTiptapJson(`[@ id="${ID}" label="Casey"]: FYI`))
+    expect(text).toContain('"mention"')
+    expect(text).toContain(': FYI')
+    expect(text).not.toContain('\\\\:')
+  })
+
+  test('a bracket starting with @ but naming no id stays text', () => {
+    expect(firstParagraph('ping [@channel] and [@ label="Nobody"] now')).toEqual([
+      { type: 'text', text: 'ping [@channel] and [@ label="Nobody"] now' },
+    ])
+  })
+
+  test('a directive with an empty id stays text', () => {
+    expect(firstParagraph('ping [@ id="" label="Nobody"] now')).toEqual([
+      { type: 'text', text: 'ping [@ id="" label="Nobody"] now' },
+    ])
+  })
+
+  test('an escaped directive stays text, read as plain markdown reads it', () => {
+    const md = `see \\[@ id="${ID}" label="A"] and [@ id="b" label="B"]`
+    const doc = noteMarkdownToTiptapJson(md)
+    expect(firstParagraphOf(doc)).toEqual([
+      { type: 'text', text: `see [@ id="${ID}" label="A"] and ` },
+      { type: 'mention', attrs: expect.objectContaining({ id: 'b', label: 'B' }) },
+    ])
+    const escapedOnly = `see \\[@ id="${ID}" label="A"] now`
+    expect(noteMarkdownToTiptapJson(escapedOnly)).toEqual(markdownToTiptapJson(escapedOnly))
+  })
+
+  test('an escaped backslash before a directive leaves the directive a mention', () => {
+    const nodes = firstParagraph(`a \\\\[@ id="${ID}" label="A"]`)
+    expect(nodes).toEqual([
+      { type: 'text', text: 'a \\' },
+      { type: 'mention', attrs: expect.objectContaining({ id: ID, label: 'A' }) },
+    ])
+  })
+
+  test.each([
+    ['an image alt', `![[@ id="a" label="A"]](https://x.test/i.png)`, '"alt":"@A"'],
+    ['an angle link target', `[t](<[@ id="a" label="A"]>)`, '"href":"@A"'],
+    ['a link title', `[t](https://x.test '[@ id="a" label="A"]')`, '"title":"@A"'],
+  ])('a directive in %s reads as @Name, and other mentions still count', (_name, part, kept) => {
+    const doc = noteMarkdownToTiptapJson(`${part} and [@ id="b" label="B"]`)
+    const json = JSON.stringify(doc)
+    const mentions = firstParagraphOf(doc).filter((n) => n.type === 'mention')
+    expect(mentions).toEqual([
+      { type: 'mention', attrs: expect.objectContaining({ id: 'b', label: 'B' }) },
+    ])
+    expect(json).toContain(kept)
+    expect(json).not.toContain('id=')
+    expect(json).not.toMatch(/[-]/)
+  })
+
+  test('a directive as a link target reads as plain markdown reads it: text, with the mention in it', () => {
+    expect(firstParagraph(`see [docs]([@ id="a" label="A"]) and more`)).toEqual([
+      { type: 'text', text: 'see [docs](' },
+      { type: 'mention', attrs: { id: 'a', label: 'A' } },
+      { type: 'text', text: ') and more' },
+    ])
+  })
+
+  test('a directive as a link definition target keeps its line, with the mention in it', () => {
+    expect(firstParagraph('[FYI]: [@ id="a" label="A"]')).toEqual([
+      { type: 'text', text: '[FYI]: ' },
+      { type: 'mention', attrs: { id: 'a', label: 'A' } },
+    ])
+    const doc = noteMarkdownToTiptapJson(
+      '[Owner]: [@ id="a" label="A"]\nplease take this one [@ id="b" label="B"]'
+    )
+    expect(firstParagraphOf(doc)).toEqual([
+      { type: 'text', text: '[Owner]: ' },
+      { type: 'mention', attrs: { id: 'a', label: 'A' } },
+      { type: 'text', text: '\nplease take this one ' },
+      { type: 'mention', attrs: { id: 'b', label: 'B' } },
+    ])
+  })
+
+  test.each([
+    ['a quote ending the next line', '[FYI]: [@ id="a" label="A"]\nplease look"', '\nplease look"'],
+    ['a lone quote after it', '[Owner]: [@ id="a" label="A"] "', ' "'],
+    ['a quote alone on the next line', '[FYI]: [@ id="a" label="A"]\n"', '\n"'],
+    [
+      'a quote two lines down',
+      '[FYI]: [@ id="a" label="A"]\nplease look at this\nand that"',
+      '\nplease look at this\nand that"',
+    ],
+  ])('a directive as a link definition target keeps its line with %s', (_name, md, after) => {
+    const [label] = md.split(' [@') as [string]
+    expect(firstParagraph(md)).toEqual([
+      { type: 'text', text: `${label} ` },
+      { type: 'mention', attrs: { id: 'a', label: 'A' } },
+      { type: 'text', text: after },
+    ])
+  })
+
+  test('a backslash in a label escapes what follows it, as plain markdown reads it', () => {
+    // Markdown reads `\'` as a quote inside the title, so the title holds the
+    // directive and the link stands; that directive reads as @Name.
+    const doc = noteMarkdownToTiptapJson(
+      `see [l](https://x.test '[@ id="e" label="a\\'"]') and [@ id="q" label="Quinn"]`
+    )
+    expect(mentionsIn(doc)).toEqual([{ id: 'q', label: 'Quinn' }])
+    expect(firstParagraphOf(doc)[1]).toEqual(
+      expect.objectContaining({ text: 'l', marks: [expect.objectContaining({ type: 'link' })] })
+    )
+  })
+
+  test('a later paragraph is untouched by a definition target with a quote below it', () => {
+    const doc = noteMarkdownToTiptapJson(
+      '[FYI]: [@ id="a" label="A"]\nplease look\nand that"\n\nnext [@ id="b" label="B"]'
+    )
+    expect(mentionsIn(doc)).toEqual([
+      { id: 'a', label: 'A' },
+      { id: 'b', label: 'B' },
+    ])
+  })
+
+  test('a directive in a double-quoted link definition title keeps its line, as markdown does', () => {
+    const json = JSON.stringify(
+      noteMarkdownToTiptapJson('[FYI]: https://x.test "[@ id="a" label="A"]"')
+    )
+    expect(json).toContain('"text":"[FYI]: "')
+    expect(json).toContain('"mention"')
+    expect(json).not.toMatch(/[-]/)
+  })
+
+  test('a quote in a label in a single-quoted definition title: the line reads as text, with its mention', () => {
+    const doc = noteMarkdownToTiptapJson(
+      `[x]: https://x.test '[@ id="e" label="it's"]'\n\n` +
+        '**Note** id="main"] stays, and [@ id="q" label="Quinn"] should be notified'
+    )
+    const json = JSON.stringify(doc)
+    expect(json).toContain(`"text":" '"},{"type":"mention","attrs":{"id":"e","label":"it's"}}`)
+    expect(json).toContain('"text":" id=\\"main\\"] stays, and "')
+    expect(json).not.toContain('@someone')
+    expect(doc.content?.[1]?.content).toContainEqual({
+      type: 'mention',
+      attrs: { id: 'q', label: 'Quinn' },
+    })
+  })
+
+  test.each([
+    [
+      'in the title',
+      `[x]: https://x.test '[@ id="e" label="it's"]\nplease [@ id="q" label="Quinn"] look'`,
+    ],
+    [
+      'on the next line',
+      `[x]: https://x.test\n'[@ id="e" label="it's"]\n[@ id="q" label="Quinn"] look'`,
+    ],
+    [
+      'in a link title',
+      `see [l](https://x.test '[@ id="e" label="it's"]\nplease [@ id="q" label="Quinn"] look')`,
+    ],
+    [
+      'in a parenthesised title',
+      `[x]: https://x.test ([@ id="e" label="a)b"]\n[@ id="q" label="Quinn"] look)`,
+    ],
+    [
+      'a quote, a letter, then a parenthesis',
+      `see [l](https://x.test '[@ id="e" label="x'y) z"]') [@ id="q" label="Quinn"]`,
+    ],
+    [
+      'an open parenthesis in a parenthesised title',
+      `[x]: https://x.test ([@ id="e" label="a(b"]\n[@ id="q" label="Quinn"] look)`,
+    ],
+    ['< in an angle-bracket target', `[t](<[@ id="e" label="a<b"]>) [@ id="q" label="Quinn"]`],
+    ['> in an angle-bracket target', `[t](<[@ id="e" label="a>b"]>) [@ id="q" label="Quinn"]`],
+  ])(
+    'a quote, parenthesis or angle bracket in one label never turns another mention into text (%s)',
+    (_name, md) => {
+      // Markdown reads these lines as a paragraph, so both directives are mentions.
+      expect(mentionsIn(noteMarkdownToTiptapJson(md))).toEqual([
+        { id: 'e', label: expect.any(String) },
+        { id: 'q', label: 'Quinn' },
+      ])
+      expect(JSON.stringify(noteMarkdownToTiptapJson(md))).not.toMatch(/@Quinn|id=/)
+    }
+  )
+
+  test('a directive markdown drops in a table, as it drops any text there, does not turn off the others', () => {
+    const md =
+      '| owner | [@ id="q" label="Quinn"] |\n|---|---|\n| r | b | cc [@ id="e" label="Emily"]'
+    const json = JSON.stringify(noteMarkdownToTiptapJson(md))
+    expect(json).toContain('{"type":"mention","attrs":{"id":"q","label":"Quinn"}}')
+    expect(json).not.toContain('"e"')
+    expect(json).not.toContain('Emily')
+    expect(JSON.stringify(markdownToTiptapJson(md))).not.toContain('Emily')
+  })
+
+  test('a directive as link text keeps the mention and leaves no id anywhere', () => {
+    for (const md of [
+      `![[@ id="e" label="E"]](https://x.test/i.png)\n\n[@ id="q" label="Quinn"](https://x.test/profile) please look`,
+      '| owner | [@ id="q" label="Quinn"](https://x.test) |\n|---|---|\n| r | b | cc [@ id="e" label="Emily"]',
+    ]) {
+      const json = JSON.stringify(noteMarkdownToTiptapJson(md))
+      expect(json).toContain('{"type":"mention","attrs":{"id":"q","label":"Quinn"}}')
+      expect(json).not.toMatch(/id=|"e"/)
+    }
+  })
+
+  test('a directive right after a bare URL reads as @Name, and other mentions still count', () => {
+    const doc = noteMarkdownToTiptapJson(
+      '[@ id="b" label="B"] see https://x.test/a[@ id="a" label="A"]'
+    )
+    const json = JSON.stringify(doc)
+    expect(firstParagraphOf(doc)[0]).toEqual({
+      type: 'mention',
+      attrs: expect.objectContaining({ id: 'b', label: 'B' }),
+    })
+    expect(json).toContain('https://x.test/a@A')
+    expect(json).not.toContain('"a"')
+    expect(json).not.toMatch(/[-]/)
+  })
+
+  test('a directive written as text is escaped, so its label stays plain', () => {
+    const json = JSON.stringify(
+      noteMarkdownToTiptapJson('see https://x.test/a[@ id="a" label="x *y* [y](z) ~~s~~ <b>"]')
+    )
+    expect(json).toContain('"text":" *y* [y](z) ~~s~~ <b>"')
+    expect(json).not.toMatch(/"(italic|strike|bold)"|"href":"z"|"a"/)
+  })
+
+  test('a pipe in a label written as text stays in its table cell', () => {
+    const md = '| h | i |\n|---|---|\n| see https://x.test/a[@ id="a" label="p|q"] | z |'
+    const json = JSON.stringify(noteMarkdownToTiptapJson(md))
+    expect(json).toContain('@p|q')
+    expect(json).toContain('"text":"z"')
+  })
+
+  test('a mention a neighbour written as text pulls into a bare URL reads as @Name there', () => {
+    const doc = noteMarkdownToTiptapJson(
+      'see www.x.test/[@ id="a" label="A"][@ id="b" label="B"] tail [@ id="c" label="C"]'
+    )
+    expect(firstParagraphOf(doc)).toEqual([
+      { type: 'text', text: 'see ' },
+      {
+        type: 'text',
+        text: 'www.x.test/@A@B',
+        marks: [{ type: 'link', attrs: { href: 'http://www.x.test/@A@B', title: null } }],
+      },
+      { type: 'text', text: ' tail ' },
+      { type: 'mention', attrs: { id: 'c', label: 'C' } },
+    ])
+  })
+
+  test('code and ordinary text are left alone when a directive is written as text', () => {
+    const doc = noteMarkdownToTiptapJson(
+      `![[@ id="a" label="it's"]](https://x.test/i.png)\n\n` +
+        'use id="main" and `[@ id="c" label="C"]` then [@ id="d" label="D"]'
+    )
+    const json = JSON.stringify(doc)
+    expect(json).toContain(`"alt":"@it's"`)
+    expect(json).toContain('use id=\\"main\\" and ')
+    expect(json).toContain('"text":"[@ id=\\"c\\" label=\\"C\\"]"')
+    expect(json).toContain('{"type":"mention","attrs":{"id":"d","label":"D"}}')
+    expect(json).not.toContain('id=\\"a')
+  })
+
+  test('a directive with no label, where it cannot be a mention, reads as @someone', () => {
+    const json = JSON.stringify(noteMarkdownToTiptapJson('![[@ id="a"]](https://x.test/i.png)'))
+    expect(json).toContain('"alt":"@someone"')
+  })
+
+  test('a directive nested in a label leaves no id in the label', () => {
+    const doc = noteMarkdownToTiptapJson('[@ id="c" label="[@ id="q" label="Q"]"] tail')
+    const json = JSON.stringify(doc)
+    expect(json).not.toContain('id=')
+    expect(json).not.toContain('"q"')
+    expect(firstParagraphOf(doc)[0]).toEqual({ type: 'mention', attrs: { id: 'c' } })
+  })
+
+  test('placeholder-like characters in the note do not turn off mentions', () => {
+    const doc = noteMarkdownToTiptapJson('x %\uE0000 00"0"\uE001% [@ id="b" label="B"]')
+    expect(firstParagraphOf(doc)).toEqual([
+      { type: 'text', text: 'x %\uE0000 00"0"\uE001% ' },
+      { type: 'mention', attrs: expect.objectContaining({ id: 'b', label: 'B' }) },
+    ])
+  })
+
+  test.each([
+    ['hex', '&#xE000;', '&#xE001;'],
+    ['upper hex with zeros', '&#X0E000;', '&#X0E001;'],
+    ['decimal', '&#57344;', '&#57345;'],
+    ['decimal with zeros', '&#0057344;', '&#0057345;'],
+  ])("private-use characters spelled as references (%s) stay the note's own text", (_n, a, b) => {
+    const typed = `%${a}0 ${b}%`
+    const shown = ' %\uE0000 \uE001%'
+    // The placeholder of an image's directive does not survive into its alt.
+    const image = firstParagraph(`![[@ id="q" label="Quinn"]](u) ${typed}`)
+    expect(image).toEqual([
+      { type: 'image', attrs: expect.objectContaining({ src: 'u', alt: '@Quinn' }) },
+      { type: 'text', text: shown },
+    ])
+    // The typed text does not become a second mention.
+    const doc = noteMarkdownToTiptapJson(`[@ id="q" label="Quinn"] and ${typed}`)
+    expect(mentionsIn(doc)).toHaveLength(1)
+    expect(firstParagraphOf(doc)).toEqual([
+      { type: 'mention', attrs: { id: 'q', label: 'Quinn' } },
+      { type: 'text', text: ` and${shown}` },
+    ])
+  })
+
+  test('a placeholder-shaped reference to no directive is kept as typed', () => {
+    expect(firstParagraph('[@ id="q" label="Quinn"] keep %&#xE000;9 &#xE001;% this')).toEqual([
+      { type: 'mention', attrs: { id: 'q', label: 'Quinn' } },
+      { type: 'text', text: ' keep %\uE0009 \uE001% this' },
+    ])
+  })
+
+  test('an escaped directive whose label runs into a real one still mentions it', () => {
+    const doc = noteMarkdownToTiptapJson('\\[@ id="x" label="oops [@ id="q" label="Quinn"] tail')
+    expect(firstParagraphOf(doc)).toEqual([
+      { type: 'text', text: '[@ id="x" label="oops ' },
+      { type: 'mention', attrs: { id: 'q', label: 'Quinn' } },
+      { type: 'text', text: ' tail' },
+    ])
+    expect(JSON.stringify(doc)).not.toContain('id=\\"q\\"')
+  })
+
+  test('a directive inside code stays code, as written', () => {
+    const directive = `[@ id="${ID}" label="Q"]`
+    const inline = noteMarkdownToTiptapJson(`see \`${directive}\``)
+    expect(JSON.stringify(inline)).not.toContain('"mention"')
+    expect(firstParagraphOf(inline)).toContainEqual(expect.objectContaining({ text: directive }))
+    const block = noteMarkdownToTiptapJson(`\`\`\`\n${directive}\n\`\`\``)
+    expect(JSON.stringify(block)).not.toContain('"mention"')
+    expect(JSON.stringify(block)).toContain(JSON.stringify(directive).slice(1, -1))
+  })
+
+  test('a mention keeps the marks around it', () => {
+    expect(firstParagraph(`**[@ id="${ID}" label="Q"]**`)).toEqual([
+      { type: 'mention', attrs: { id: ID, label: 'Q' }, marks: [{ type: 'bold' }] },
+    ])
+  })
+
+  test('emphasis next to a directive opens and closes as markdown reads it', () => {
+    expect(firstParagraph('_it_[@ id="a" label="A"] please')).toEqual([
+      { type: 'text', text: 'it', marks: [{ type: 'italic' }] },
+      { type: 'mention', attrs: { id: 'a', label: 'A' } },
+      { type: 'text', text: ' please' },
+    ])
+    expect(firstParagraph('**[@ id="a" label="A"]**please')).toEqual([
+      { type: 'text', text: '**' },
+      { type: 'mention', attrs: { id: 'a', label: 'A' } },
+      { type: 'text', text: '**please' },
+    ])
+    expect(firstParagraph('_[@ id="a" label="A"]_[@ id="b" label="B"]')).toEqual([
+      { type: 'mention', attrs: { id: 'a', label: 'A' }, marks: [{ type: 'italic' }] },
+      { type: 'mention', attrs: { id: 'b', label: 'B' } },
+    ])
+  })
+
+  test('posts and comments keep the directive as text', () => {
+    const directive = `[@ id="${ID}" label="Quinn"]`
+    for (const doc of [
+      markdownToTiptapJson(`Hi ${directive}`),
+      commentMarkdownToTiptapJson(`Hi ${directive}`),
+    ]) {
+      expect(JSON.stringify(doc)).not.toContain('"mention"')
+      expect(firstParagraphOf(doc)).toEqual([{ type: 'text', text: `Hi ${directive}` }])
+    }
+  })
+})
+
+describe('noteMarkdownToTiptapJson over generated notes', () => {
+  // A seeded generator (mulberry32), so a failure names an input that replays.
+  function random(seed: number) {
+    let a = seed >>> 0
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0
+      let t = a
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+  }
+  const LABELS = ['Quinn', 'Ann Bee', "it's", 'x"y', 'a]b', '*em*', 'p|q', '`c`', '', 'Ann "Bee"']
+  const PIECES = [
+    '[',
+    ']',
+    '(',
+    ')',
+    '](',
+    '![',
+    '<',
+    '>',
+    '**',
+    '_',
+    '`',
+    '```\n',
+    '|',
+    '\n|---|---|\n',
+    '\n',
+    '\n\n',
+    '> ',
+    '- ',
+    '# ',
+    '[x]: ',
+    'https://x.test/',
+    'www.x.test/',
+    '"',
+    "'",
+    ' id="w9"] ',
+    '<!-- ',
+    ' -->',
+    '[@',
+    '&amp;',
+    '',
+    ':',
+    '[ref]',
+    '\\',
+  ]
+  const liveId = (n: number) => `principal_live${n}x`
+  const escapedId = 'principal_escapedx'
+
+  function generate(next: () => number): string {
+    const pick = <T>(items: readonly T[]) => items[Math.floor(next() * items.length)] as T
+    let md = ''
+    const parts = 4 + Math.floor(next() * 24)
+    let words = 0
+    for (let i = 0; i < parts; i++) {
+      const roll = next()
+      // A backslash right before a directive escapes it; only the escaped
+      // fragment below may do that, so its id is told apart from live ones.
+      const safe = md.endsWith('\\') ? `${md} ` : md
+      if (roll < 0.3) {
+        md = `${safe}[@ id="${liveId(Math.floor(next() * 4))}" label="${pick(LABELS)}"]`
+      } else if (roll < 0.35) {
+        md = `${safe}\\[@ id="${escapedId}" label="E"]`
+      } else if (roll < 0.6) {
+        md += `w${words++}`
+      } else {
+        md += pick(PIECES)
+      }
+      md += pick(['', '', ' ', '\n'])
+    }
+    return md
+  }
+
+  /** Every string in the doc outside mention attributes and code, joined. */
+  function visibleStrings(node: unknown, inCode = false): string[] {
+    if (typeof node === 'string') return inCode ? [] : [node]
+    if (Array.isArray(node)) return node.flatMap((child) => visibleStrings(child, inCode))
+    if (!node || typeof node !== 'object') return []
+    const value = node as Record<string, unknown>
+    if (value.type === 'mention') return []
+    const code =
+      inCode ||
+      value.type === 'codeBlock' ||
+      (Array.isArray(value.marks) &&
+        value.marks.some((mark: { type?: unknown }) => mark?.type === 'code'))
+    return Object.values(value).flatMap((child) => visibleStrings(child, code))
+  }
+
+  function mentions(node: unknown): Array<{ id: string }> {
+    if (Array.isArray(node)) return node.flatMap(mentions)
+    if (!node || typeof node !== 'object') return []
+    const value = node as { type?: string; attrs?: { id: string }; content?: unknown }
+    if (value.type === 'mention' && value.attrs) return [value.attrs]
+    return mentions(value.content)
+  }
+
+  test('holds the note invariants over 1,500 generated notes', () => {
+    const next = random(1727)
+    for (let run = 0; run < 1500; run++) {
+      const md = generate(next)
+      const doc = noteMarkdownToTiptapJson(md)
+      const json = JSON.stringify(doc)
+      const context = `input: ${JSON.stringify(md)}`
+
+      // No placeholder character the note did not hold, and nothing left of a
+      // placeholder's body (the notes hold no `%` and no `00"`).
+      for (const char of json.match(/[-]/g) ?? []) {
+        expect(md.includes(char), context).toBe(true)
+      }
+      expect(visibleStrings(doc).join('\n'), context).not.toMatch(/%|00"/)
+      // Only directives written in the note become mentions.
+      for (const mention of mentions(doc)) {
+        expect(md, context).toContain(`id="${mention.id}"`)
+      }
+      // A live id is never stored outside a mention node, apart from code.
+      expect(visibleStrings(doc).join('\n'), context).not.toMatch(/principal_live/)
+      // No text main's plain parse keeps is lost, and none is invented.
+      const plain = JSON.stringify(markdownToTiptapJson(md))
+      for (const word of plain.match(/w\d+/g) ?? []) expect(json, context).toContain(word)
+      for (const word of json.match(/w\d+/g) ?? []) expect(md, context).toContain(word)
+    }
+  })
+
+  test('an odd line never turns off a mention on a later line', () => {
+    const next = random(99)
+    for (let run = 0; run < 1500; run++) {
+      const odd = generate(next)
+      const context = `input: ${JSON.stringify(odd)}`
+      // Only where plain markdown reads the last line as ordinary text.
+      const plain = markdownToTiptapJson(`${odd}\n\nZZTAIL`)
+      if (!visibleStrings(plain).some((text) => text.includes('ZZTAIL'))) continue
+      const doc = noteMarkdownToTiptapJson(`${odd}\n\nZZTAIL [@ id="principal_tail" label="T"]`)
+      expect(mentions(doc), context).toContainEqual({ id: 'principal_tail', label: 'T' })
+    }
+  })
+})
+
+describe('mentionNodesToText', () => {
+  const ID = 'principal_01m98exay6e8h9qgfsgckp2crm'
+
+  test('replaces a mention at any depth with its @Label text, keeping the rest', () => {
+    const doc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'bulletList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [
+                    { type: 'text', text: 'Ask ' },
+                    { type: 'mention', attrs: { id: ID, label: 'Quinn Johnson' } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    const out = mentionNodesToText(doc)
+    expect(JSON.stringify(out)).not.toContain(ID)
+    expect(out.content?.[0].content?.[0].content?.[0].content).toEqual([
+      { type: 'text', text: 'Ask ' },
+      { type: 'text', text: '@Quinn Johnson' },
+    ])
+    // The input doc is left as it was.
+    expect(JSON.stringify(doc)).toContain(ID)
+  })
+
+  test('a mention with no label reads as @someone', () => {
+    const out = mentionNodesToText({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'mention', attrs: { id: ID } }] }],
+    })
+    expect(out.content?.[0].content).toEqual([{ type: 'text', text: '@someone' }])
+  })
+})
+
+describe('markdownToEmailText', () => {
+  test('reads emphasis, code and headings as their words', () => {
+    expect(markdownToEmailText('## Title\n\nA **bold**, _soft_ and `coded` ~~old~~ word.')).toBe(
+      'Title\n\nA bold, soft and coded old word.'
+    )
+  })
+
+  test('separates paragraphs and list items with a blank line and keeps list markers', () => {
+    expect(markdownToEmailText('Intro\n\n- one\n- two\n\n3. three\n4. four\n\n- [ ] todo')).toBe(
+      ['Intro', '- one', '- two', '3. three', '4. four', '- todo'].join('\n\n')
+    )
+  })
+
+  test('keeps the address of a link whose text is not the address', () => {
+    expect(markdownToEmailText('See [the guide](https://example.com/guide).')).toBe(
+      'See the guide (https://example.com/guide).'
+    )
+    expect(markdownToEmailText('See https://example.com/guide now')).toBe(
+      'See https://example.com/guide now'
+    )
+  })
+
+  test('leaves plain words with markdown-looking characters alone', () => {
+    const plain = 'price is 3 * 4 * 5 for snake_case_name, 1 < 2'
+    expect(markdownToEmailText(plain)).toBe(plain)
+  })
+
+  test('keeps words written inside angle brackets, escaped or not', () => {
+    expect(markdownToEmailText('Replace <your-api-key> with **the** key')).toBe(
+      'Replace <your-api-key> with the key'
+    )
+    expect(markdownToEmailText('Replace &lt;your-api-key&gt; with the key, 1 &lt; 2')).toBe(
+      'Replace <your-api-key> with the key, 1 < 2'
+    )
+    expect(markdownToEmailText('Wrap it in `<div>` then <script>alert(1)</script>')).toBe(
+      'Wrap it in <div> then <script>alert(1)</script>'
+    )
+    expect(markdownToEmailText('Mail <https://example.com/a> today')).toBe(
+      'Mail https://example.com/a today'
+    )
+  })
+
+  test.each([
+    ['a bare email address', 'Email me at jane@example.com.'],
+    ['bare web addresses', 'See https://example.com and www.example.com ok'],
+    ['an address with a trailing slash', 'See https://example.com/ now'],
+    ['an address with a letter outside ASCII', 'https://example.com/ü?q=a'],
+    ['an email address in angle brackets', 'Write to <a@b.c> today'],
+    ['a mention whose label is an email address', 'Thanks @a@b.com for this'],
+  ])('reads %s as it was written', (_name, written) => {
+    expect(markdownToEmailText(written)).toBe(written)
+  })
+
+  // A stored doc went through the sanitizer, which rewrites an address (a
+  // trailing slash, an added scheme, percent-encoding, a lower-cased host).
+  test.each([
+    ['a bare email address', 'Email me at jane@example.com.'],
+    ['bare web addresses', 'See https://example.com and www.example.com ok'],
+    ['an address with a letter outside ASCII', 'https://example.com/ü?q=a'],
+    ['an address with capitals in its host', 'See https://Example.com/Path and Example.com'],
+    ['a link written with its own address', '[support@example.com](mailto:support@example.com)'],
+  ])('reads %s in a stored doc without repeating the address', (_name, written) => {
+    const words = tiptapJsonToEmailText(commentMarkdownToTiptapJson(written))
+    expect(words).not.toContain('(')
+    expect(words).not.toContain('mailto:')
+  })
+
+  test('adds the address once after a formatted link in a stored doc', () => {
+    expect(
+      tiptapJsonToEmailText(
+        commentMarkdownToTiptapJson('Open [the **reset** page](https://example.com/reset) now')
+      )
+    ).toBe('Open the reset page (https://example.com/reset) now')
+  })
+
+  test('adds the address once after a link that breaks across lines', () => {
+    const link = [{ type: 'link', attrs: { href: 'https://example.com/reset' } }]
+    expect(
+      tiptapJsonToEmailText({
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'the reset', marks: link },
+              { type: 'hardBreak', marks: link },
+              { type: 'text', text: 'page', marks: link },
+            ],
+          },
+        ],
+      })
+    ).toBe('the reset\npage (https://example.com/reset)')
+  })
+
+  test('writes out only a web address for an image', () => {
+    const image = (attrs: Record<string, string>) => ({ type: 'resizableImage', attrs })
+    expect(
+      tiptapJsonToEmailText({
+        type: 'doc',
+        content: [
+          image({ src: 'data:image/png;base64,AAAA', alt: 'the error' }),
+          image({ src: '/api/storage/a.png', alt: '' }),
+          image({ src: 'https://x.test/a.png', alt: '' }),
+        ],
+      })
+    ).toBe('[image: the error]\n\n[image]\n\n[image: https://x.test/a.png]')
+  })
+
+  test('adds no address to a link whose text already is the address', () => {
+    expect(markdownToEmailText('[support@example.com](mailto:support@example.com)')).toBe(
+      'support@example.com'
+    )
+    expect(markdownToEmailText('[example.com/a](https://example.com/a/)')).toBe('example.com/a')
+  })
+
+  test('adds the address once after a link that holds formatted words', () => {
+    expect(markdownToEmailText('Open [the **reset** page](https://example.com/reset) now')).toBe(
+      'Open the reset page (https://example.com/reset) now'
+    )
+  })
+
+  test('keeps the address of an image, with its description when it has one', () => {
+    expect(
+      markdownToEmailText('![the error](https://x.test/a.png) and ![](https://x.test/b.png)')
+    ).toBe('[image: the error https://x.test/a.png] and [image: https://x.test/b.png]')
+  })
+
+  test('keeps a reference definition line and the words that point at it', () => {
+    expect(markdownToEmailText('See [the guide][g] here\n\n[g]: https://example.com/guide')).toBe(
+      'See [the guide][g] here\n\n[g]: https://example.com/guide'
+    )
+    expect(markdownToEmailText('Intro\n\n[1]: https://example.com/unused')).toBe(
+      'Intro\n\n[1]: https://example.com/unused'
+    )
+  })
+
+  test('keeps every level of a deeply nested list', () => {
+    const levels = Array.from({ length: 14 }, (_, i) => `level ${i + 1}`)
+    const text = markdownToEmailText(levels.map((l, i) => `${'  '.repeat(i)}- ${l}`).join('\n'))
+    for (const level of levels) expect(text).toContain(level)
+  })
+
+  test('returns empty for blank input and the input itself when nothing reads as text', () => {
+    expect(markdownToEmailText('  \n ')).toBe('')
+    expect(markdownToEmailText('**')).toBe('**')
   })
 })

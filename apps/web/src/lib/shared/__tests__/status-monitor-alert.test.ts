@@ -24,10 +24,10 @@ describe('the deadline line', () => {
 })
 
 describe('one name per stage', () => {
-  it('uses the Friendly name before Post and the public title after', () => {
+  it('uses the Friendly name before Post and on Up, and the public title once posted', () => {
     expect(monitorAlertHeadline(downAlert())).toBe('Down: Checkout API health')
     expect(monitorAlertHeadline(autoPostedAlert())).toBe('Posted: Checkout API is unavailable')
-    expect(monitorAlertHeadline(upAlert())).toBe('Up again: Checkout API is unavailable')
+    expect(monitorAlertHeadline(upAlert())).toBe('Up again: Checkout API health')
   })
 })
 
@@ -41,7 +41,7 @@ describe('where a Down alert says the incident stands', () => {
 
   it('says why nothing will post on its own', () => {
     expect(line({ neverUp: true, postAt: null })).toBe(
-      'Not posted. Down since it was set up; check the URL'
+      'Not posted. Down since it was set up; check its settings'
     )
     expect(line({ hidden: true, postAt: null })).toBe(
       'Hidden: alerts only, never on the status page'

@@ -17,6 +17,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { FilterSection } from '@/components/shared/filter-section'
 import { PaneAddButton } from '@/components/shared/pane-add-button'
 import { MENU_ICON, MENU_ROW } from '@/components/ui/menu'
+import { OwnDirection } from '@/components/ui/own-direction'
 import { cn } from '@/lib/shared/utils'
 import type { SegmentListItem } from '@/lib/client/hooks/use-segments-queries'
 
@@ -327,8 +328,8 @@ function SegmentNavItem({
         className={cn(MENU_ROW, 'flex-1 min-w-0 text-start', isSelected && 'font-medium')}
       >
         <FunnelIcon className={MENU_ICON} />
-        <span className="flex-1 truncate" dir="auto">
-          {segment.name}
+        <span className="min-w-0 flex-1 truncate text-start">
+          <OwnDirection>{segment.name}</OwnDirection>
         </span>
         {segment.type === 'dynamic' && (
           <BoltIcon
@@ -475,8 +476,8 @@ export function MobileSegmentSelector({
                   selectedSegmentIds.includes(seg.id) && 'bg-muted text-foreground font-medium'
                 )}
               >
-                <span className="flex-1 truncate" dir="auto">
-                  {seg.name}
+                <span className="min-w-0 flex-1 truncate text-start">
+                  <OwnDirection>{seg.name}</OwnDirection>
                 </span>
                 {seg.type === 'dynamic' && <BoltIcon className="h-2.5 w-2.5 opacity-50" />}
                 <span className="text-xs text-muted-foreground/60 tabular-nums">

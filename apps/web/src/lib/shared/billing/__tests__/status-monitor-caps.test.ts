@@ -33,8 +33,8 @@ describe('status monitor plan values', () => {
     expect(PLAN_STATUS_MONITOR_LIMITS).toEqual({
       free: { minStatusMonitorIntervalSeconds: null, maxStatusMonitorLocations: 0 },
       pro: { minStatusMonitorIntervalSeconds: 60, maxStatusMonitorLocations: 1 },
-      business: { minStatusMonitorIntervalSeconds: 30, maxStatusMonitorLocations: 1 },
-      enterprise: { minStatusMonitorIntervalSeconds: 30, maxStatusMonitorLocations: 1 },
+      business: { minStatusMonitorIntervalSeconds: 60, maxStatusMonitorLocations: 1 },
+      enterprise: { minStatusMonitorIntervalSeconds: 60, maxStatusMonitorLocations: 1 },
     })
   })
 })
