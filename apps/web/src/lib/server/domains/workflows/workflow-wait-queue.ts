@@ -86,6 +86,8 @@ export interface WaitCursor {
   /** Carry the inactivity count across timers and assistant waits. A
    * confirmed handoff or expiry starts a new turn. */
   silenceReplies?: number
+  /** Only the immediate steps of an assistant wait resumed by automation. */
+  assistantCloseReplies?: number
   /** Current timers unrelated to inactivity are explicit. A timer started
    * on an older worker can need a transcript check before it can resume. */
   reminderReview?: 'unnecessary' | 'held' | 'verify_trigger'

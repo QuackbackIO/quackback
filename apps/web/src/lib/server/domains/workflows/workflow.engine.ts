@@ -615,10 +615,11 @@ async function runPlanAndSettle(
 
   const prior = readCursor(run)
   const autoTranslate = prior.autoTranslate === true
-  // A customer can talk to the assistant before it resolves the issue.
-  // Run the immediate outcome as usual. Keep the original count on the
-  // cursor so any later reminder still checks that same silence.
-  const silenceReplies = prior.waitKind === 'assistant' ? undefined : prior.silenceReplies
+  // The customer can talk to the assistant before the close. Only a
+  // later reply cancels its immediate automated branch. A subsequent
+  // timer still checks the original silence, even after a restart.
+  const silenceReplies =
+    prior.waitKind === 'assistant' ? prior.assistantCloseReplies : prior.silenceReplies
   const requireSilence =
     silenceReplies === undefined
       ? undefined
@@ -1155,6 +1156,7 @@ export async function resumeWorkflowRun(
   opts?: {
     blockAnswer?: BlockAnswer
     assistantOutcome?: AssistantOutcome
+    assistantCloseReplies?: number
     /** null matches only a legacy wait with no sequence. */
     expectedWaitSeq?: number | null
     progress?: DispatchProgress
@@ -1217,6 +1219,9 @@ export async function resumeWorkflowRun(
   // Only a confirmed handoff or expiry ends the assistant's original turn.
   // An automated close must neither drop the count nor reset it to today's.
   if (kind === 'assistant' && opts?.claimEvent) delete resumeCursor.silenceReplies
+  if (kind === 'assistant' && opts?.assistantCloseReplies !== undefined) {
+    resumeCursor.assistantCloseReplies = opts.assistantCloseReplies
+  }
   if (
     resumeCursor.silenceReplies === undefined &&
     (kind === 'timer' || opts?.claimEvent || previous.ratingOnFile)

@@ -417,7 +417,8 @@ async function tryResumeAssistantWait(
   outcome: AssistantOutcome,
   eventType: EventData['type'],
   progress?: DispatchProgress,
-  closingRunId?: WorkflowRunId
+  closingRunId?: WorkflowRunId,
+  assistantCloseReplies?: number
 ): Promise<ResumeAttempt | null> {
   const run = await findWaitingCustomerFacingRun(conversationId)
   if (!run || run.id === closingRunId) return null
@@ -427,6 +428,9 @@ async function tryResumeAssistantWait(
 
   const resumed = await resumeWorkflowRun(run.id, {
     assistantOutcome: outcome,
+    ...(cursor.silenceReplies !== undefined && assistantCloseReplies !== undefined
+      ? { assistantCloseReplies }
+      : {}),
     // An automated close can also take the escalated path. Only a handoff
     // represents engagement by the customer.
     claimEvent: eventType === 'assistant.handed_off' ? 'block_engaged' : undefined,
@@ -625,7 +629,8 @@ export async function dispatchWorkflowsForEvent(
           assistantOutcome,
           event.type,
           progress,
-          closingRunId
+          closingRunId,
+          isClose && assistantOutcome === 'escalated' ? event.closeReplies : undefined
         )
       : null
   // A rating, however it arrived, answers a csat step waiting for it: one

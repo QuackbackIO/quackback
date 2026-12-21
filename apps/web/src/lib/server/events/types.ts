@@ -484,8 +484,13 @@ export interface ConversationStatusOrigin {
   workflowRunId?: string
   /** Only an executed end_conversation tool can set this. Not a billing outcome. */
   assistantResolution?: true
+  /** Transcript position at an automated close, before a reply can reopen it. */
+  closeReplies?: number
 }
-export interface ConversationStatusChangedPayload extends ConversationStatusOrigin {
+export interface ConversationStatusChangedPayload extends Pick<
+  ConversationStatusOrigin,
+  'workflowRunId' | 'assistantResolution'
+> {
   conversation: EventConversationRef
   previousStatus: string
   newStatus: string
@@ -888,6 +893,8 @@ export interface ConversationCreatedEvent extends EventBase<'conversation.create
 }
 export interface ConversationStatusChangedEvent extends EventBase<'conversation.status_changed'> {
   data: ConversationStatusChangedPayload
+  /** Private context only. Never add this to the public payload. */
+  closeReplies?: number
 }
 export interface ConversationAssignedEvent extends EventBase<'conversation.assigned'> {
   data: ConversationAssignedPayload

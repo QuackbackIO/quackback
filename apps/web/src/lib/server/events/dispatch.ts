@@ -460,6 +460,10 @@ export async function dispatchConversationStatusChanged(
   const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.status_changed',
+    // Keep the count out of the stored payload, including for older webhook workers.
+    ...(actor.type === 'service' && newStatus === 'closed' && origin?.closeReplies !== undefined
+      ? { closeReplies: origin.closeReplies }
+      : {}),
     data: {
       conversation,
       previousStatus,

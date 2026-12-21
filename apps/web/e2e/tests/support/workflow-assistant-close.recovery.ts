@@ -45,6 +45,9 @@ for (const order of [
   'reopened before resume',
   'reopened during step',
   'restart',
+  'restart after claim',
+  'teammate reply',
+  'private note',
 ] as const) {
   test(`a delayed assistant close respects a new customer reply (${order})`, async ({
     marker,
@@ -140,28 +143,68 @@ for (const order of [
         }
         const triggerClose = () =>
           fnOk(admin, 'setConversationPriorityFn', { conversationId: chat, priority: 'high' })
-        if (order === 'reopened before resume' || order === 'restart') {
+        const afterClaim = order === 'restart after claim'
+        if (order === 'reopened before resume' || order === 'restart' || afterClaim) {
           // Hold the claim until the new message commits.
-          await sql.begin(async (tx) => {
-            await tx`SET LOCAL idle_in_transaction_session_timeout='60s'`
-            const [gate] = await tx`SELECT pg_backend_pid() AS pid FROM workflow_runs
+          const hold = afterClaim ? await sql.reserve() : null
+          const probe = hold ?? sql
+          try {
+            await sql.begin(async (tx) => {
+              await tx`SET LOCAL idle_in_transaction_session_timeout='60s'`
+              const [gate] = await tx`SELECT pg_backend_pid() AS pid FROM workflow_runs
               WHERE id=${run.id} AND state='waiting' FOR NO KEY UPDATE`
-            await triggerClose()
-            await pollFor(
-              'closed before the assistant run can resume',
-              async () => {
-                const [waiting] =
-                  await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+              await triggerClose()
+              await pollFor(
+                'closed before the assistant run can resume',
+                async () => {
+                  const [waiting] =
+                    await probe`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
                 AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%update%workflow_runs%'`
-                return waiting
-              },
-              { timeoutMs: 20000 }
-            )
-            expect((await conversationRow(chat)).status).toBe('closed')
+                  return waiting
+                },
+                { timeoutMs: 20000 }
+              )
+              const [row] = await probe`SELECT status FROM conversations WHERE id=${uuid}`
+              expect(row.status).toBe('closed')
+              if (hold) {
+                await hold`BEGIN`
+                await hold`SET LOCAL idle_in_transaction_session_timeout='45s'`
+                await hold`SET LOCAL lock_timeout='10s'`
+                // Block the worker's first transcript check, after the claim
+                // but before the external request has been submitted.
+                await hold`LOCK TABLE conversation_messages IN ACCESS EXCLUSIVE MODE`
+                return
+              }
+              await reopen()
+              if (order === 'restart') await app.crash()
+            })
+            if (hold) {
+              await waitForRun(chat, id, 'running')
+              const [gate] = await hold`SELECT pg_backend_pid() AS pid`
+              await pollFor(
+                'the claimed run to read public replies',
+                async () => {
+                  const [read] =
+                    await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%count(%conversation_messages%'`
+                  return read
+                },
+                { timeoutMs: 16000 }
+              )
+              await app.crash()
+            }
+          } finally {
+            if (hold) {
+              await hold`ROLLBACK`
+              hold.release()
+            }
+          }
+          if (afterClaim) {
+            await app.start(request, { pauseDispatch: true })
             await reopen()
-            if (order === 'restart') await app.crash()
-          })
-          if (order === 'restart') {
+            await app.crash()
+          }
+          if (order === 'restart' || afterClaim) {
             // Expire the abandoned lease instead of waiting for the production timeout.
             const lease = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
               WHERE status='running' AND queue='workflow-dispatch' AND payload#>>'{event,type}'=${statusEvent}
@@ -170,12 +213,22 @@ for (const order of [
             await app.start(request)
           }
         } else {
-          if (order === 'reopened during step') await sink.respondWith(marker, 'hold')
+          if (order !== 'quiet') await sink.respondWith(marker, 'hold')
           await triggerClose()
           await sink.waitForDeliveries(marker)
-          expect((await conversationRow(chat)).status).toBe('closed')
-          if (order === 'reopened during step') {
-            await reopen()
+          if (order !== 'quiet') {
+            expect((await conversationRow(chat)).status).toBe('closed')
+            if (order === 'teammate reply')
+              await fnOk(admin, 'sendAgentMessageFn', {
+                conversationId: chat,
+                content: 'I will review this refund today.',
+              })
+            else if (order === 'private note')
+              await fnOk(admin, 'addConversationNoteFn', {
+                conversationId: chat,
+                content: 'Check the invoice.',
+              })
+            else await reopen()
             await sink.respondWith(marker, 200)
           }
         }
@@ -190,8 +243,15 @@ for (const order of [
           },
           { timeoutMs: 20000 }
         )
-        const [result] = await runsFor(chat, id)
-        const quiet = order === 'quiet'
+        const result = await pollFor(
+          'the reminder to finish',
+          async () => {
+            const [row] = await runsFor(chat, id)
+            return row?.state === 'done' || row?.state === 'interrupted' ? row : null
+          },
+          { timeoutMs: 16000 }
+        )
+        const quiet = order === 'quiet' || order === 'private note'
         expect
           .soft((await messagesOf(chat)).filter((m) => m.content === notice))
           .toHaveLength(quiet ? 1 : 0)
@@ -205,8 +265,15 @@ for (const order of [
           .toBe(quiet ? 'completed' : 'silence_ended')
         expect
           .soft(await sink.deliveries(marker))
-          .toHaveLength(quiet || order === 'reopened during step' ? 1 : 0)
+          .toHaveLength(
+            quiet || order === 'reopened during step' || order === 'teammate reply' ? 1 : 0
+          )
         expect(events.n).toBe(quiet ? 2 : 1)
+        const [closeEvent] =
+          await sql`SELECT payload,context FROM events WHERE type='conversation.status_changed'
+            AND entity_id=${chat} AND payload->>'newStatus'='closed' ORDER BY id LIMIT 1`
+        expect(closeEvent.payload).not.toHaveProperty('closeReplies')
+        expect(closeEvent.context.closeReplies).toBe(1)
       })
     } finally {
       await sink.respondWith(marker, 200)
