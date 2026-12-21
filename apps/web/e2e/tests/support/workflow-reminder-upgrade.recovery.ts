@@ -332,7 +332,7 @@ for (const scenario of [
         if (scenario === 'reply while held' || scenario === 'close while held') {
           const { hold } = heldReminder(chat)
           await app.start(request)
-          if (scenario === 'reply while held') await widgetSend(page, 'I am still here.')
+          if (scenario === 'reply while held') await widgetSend(page, 'I am still here. ' + marker)
           else
             await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
           await waitForRun(chat, id, 'interrupted')
@@ -359,7 +359,7 @@ for (const scenario of [
         } finally {
           await app.start(request, { pauseDispatch: true })
         }
-        if (scenario === 'late reply') await widgetSend(page, 'The refund never arrived.')
+        if (scenario === 'late reply') await widgetSend(page, 'The refund never arrived. ' + marker)
         await advance()
         if (!answer) await waitForRun(chat, id, quiet ? 'done' : 'interrupted')
         expect((await conversationRow(chat)).status).toBe(quiet ? 'closed' : 'open')
@@ -428,7 +428,7 @@ async function checkClaimedReminder({
   const pruned = scenario === 'claimed then pruned'
   const late = scenario === 'claimed then late reply'
   await app.start(request, { pauseDispatch: true })
-  if (answered) await widgetSend(page, 'It is still missing. Please keep this open.')
+  if (answered) await widgetSend(page, 'It is still missing. Please keep this open. ' + run.id)
   await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute' WHERE job_id=${jobId}`
   const delivered = async () => {
     await expect
@@ -473,7 +473,11 @@ async function checkClaimedReminder({
   expect(ready).toMatchObject({ status: 'pending', attempts: redeliver ? 2 : 1 })
   if (late) {
     await app.start(request, { pauseDispatch: true, pauseWaits: true })
-    await widgetSend(page, 'The refund never arrived.')
+    // widgetSend waits by text. Verify the committed row is in this chat
+    // before killing the process, even if another test uses similar text.
+    const reply = 'The refund never arrived. ' + run.id
+    await widgetSend(page, reply)
+    expect((await messagesOf(chat)).filter((m) => m.content === reply)).toHaveLength(1)
     await app.crash()
   }
   await app.start(request, { pauseDispatch: true })
