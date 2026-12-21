@@ -256,26 +256,50 @@ async function afterOutage(
   await app.crash()
   const concurrent = timing.startsWith('correction during ')
   if (concurrent) {
-    // A different transaction holds the customer's correction while
-    // the worker still sees 2/5. Commit it just before the first follow-up write.
-    await sql.begin(async (tx) => {
-      await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
-      const [gate] = await tx`UPDATE conversations SET csat_rating=5
-        WHERE id=${String(first.id)} RETURNING pg_backend_pid() AS pid`
-      await app.start(request)
-      await pollFor(
-        'the rating worker to request the conversation lock',
-        async () => {
-          const [blocked] = await sql`SELECT 1 FROM pg_stat_activity
-          WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid))
-          AND query ILIKE '%conversations%'
-          AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=${run} AND state='running'
-            AND cursor#>>'{checkpoint,next}'=${timing === 'correction during decline' ? '0' : '1'})`
-          return blocked
-        },
-        { timeoutMs: 20000 }
-      )
-    })
+    // Stand the customer's correction in front of the worker on the
+    // conversation row. Both see the first score until we release it.
+    const delayed = await sql`UPDATE job_queue SET run_at=now()+interval '1 hour', status='pending',
+      lease_token=NULL,locked_by=NULL,locked_until=NULL
+      WHERE queue='workflow-rating' AND payload->>'runId'=${id} AND status IN ('pending','running')`
+    expect(delayed.count).toBe(1)
+    await app.start(request)
+    let correction: Promise<void> | undefined
+    try {
+      await sql.begin(async (tx) => {
+        await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
+        const [gate] =
+          await tx`SELECT pg_backend_pid() AS pid FROM conversations WHERE id=${String(first.id)} FOR NO KEY UPDATE`
+        correction = correct(5)
+        const writer = await pollFor(
+          'the customer correction to queue',
+          async () => {
+            const [blocked] =
+              await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+            AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%csat_rating%for update%'`
+            return blocked
+          },
+          { timeoutMs: 15000 }
+        )
+        const released = await sql`UPDATE job_queue SET run_at=now()
+          WHERE queue='workflow-rating' AND payload->>'runId'=${id} AND status='pending'`
+        expect(released.count).toBe(1)
+        await pollFor(
+          'the rating worker to queue behind the correction',
+          async () => {
+            const [blocked] = await sql`SELECT 1 FROM pg_stat_activity
+              WHERE datname=current_database() AND ${writer.pid}=ANY(pg_blocking_pids(pid))
+              AND query ILIKE '%conversations%'
+              AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=${run} AND state='running'
+                AND cursor#>>'{checkpoint,next}'=${timing === 'correction during decline' ? '0' : '1'})`
+            return blocked
+          },
+          { timeoutMs: 17000 }
+        )
+      })
+    } finally {
+      await correction
+    }
+    await dispatched(chat, 'conversation.csat_changed')
   } else {
     // Exercise both winners. The same close must have one explanation
     // whether the interrupt or the queued follow-up sees it first.
