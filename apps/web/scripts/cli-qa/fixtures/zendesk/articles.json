@@ -1,0 +1,28 @@
+{
+  "articles": [
+    {
+      "id": 701,
+      "author_id": 271,
+      "section_id": 14,
+      "permission_group_id": 3,
+      "locale": "en-us",
+      "source_locale": "en-us",
+      "title": "Team tools",
+      "body": "<p>Invite a teammate.</p>",
+      "draft": false,
+      "user_segment_ids": [
+        11
+      ],
+      "html_url": "https://docs.example.org/hc/en-us/articles/701"
+    }
+  ],
+  "meta": {
+    "has_more": false,
+    "after_cursor": null,
+    "before_cursor": null
+  },
+  "links": {
+    "prev": null,
+    "next": null
+  }
+}

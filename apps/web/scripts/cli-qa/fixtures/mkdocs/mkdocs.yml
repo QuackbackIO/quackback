@@ -1,0 +1,5 @@
+site_name: Workspace
+nav:
+  - Start: start.md
+  - More:
+      - Details: details.md
