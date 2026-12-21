@@ -221,6 +221,30 @@ test('a blank line with a different line ending points to the visible CSV record
   }
 })
 
+test('the 1 MiB CSV limit applies to each physical line in UTF-8', async (t) => {
+  const { cli, file } = await sandbox(t)
+  const inspect = ['import', 'inspect', 'posts.csv']
+  const header = 'source_id,title,author_name,content'
+  const size = 1024 * 1024
+  const rows = Array.from({ length: 1200 }, (_, i) => `${i},Title ${i},Jo,${'x'.repeat(900)}`)
+  await file('posts.csv', [header, ...rows, 'last,,Jo,Text'].join('\r'))
+  const { data } = await cli(inspect, { code: 1 })
+  assert.equal(data.readiness.ready, rows.length)
+  assert.equal(data.issues[0].line, rows.length + 2)
+  for (const end of ['\r', '\n', '\r\n']) {
+    const start = 'one,,Jo,'
+    const line = start + 'é'.repeat((size - start.length) / 2)
+    assert.equal(Buffer.byteLength(line), size)
+    await file('posts.csv', header + end + line + end)
+    const atLimit = await cli(inspect, { code: 1 })
+    assert.equal(atLimit.data.issues[0].line, 2)
+    await file('posts.csv', header + end + line + 'x' + end)
+    const over = await cli(inspect, { code: 11 })
+    assert.equal(over.error.code, 'incomplete_scan')
+    assert.match(over.error.message, /CSV line exceeds 1 MiB/)
+  }
+})
+
 test('warnings cannot hide the reason the import failed', async (t) => {
   const { cli, file } = await sandbox(t)
   const rows = Array.from({ length: 100 }, (_, i) => ',Idea ' + i + ',Avery')

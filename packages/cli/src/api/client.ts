@@ -351,7 +351,7 @@ function serverError(
       : undefined
   const missingScope =
     typeof error.message === 'string'
-      ? /^This API key is missing the '((?:read|write):(?:feedback|article|chat|settings|billing|access|exports|account)|write:changelog)' scope(?: required by '[a-z_.]+')?$/.exec(
+      ? /^This API key is missing the '((?:read|write):(?:feedback|article|chat|settings|billing|access|exports|account)|write:changelog)' scope(?: required by (?:'[a-z_.]+'|the '[a-z_.]+' event))?$/.exec(
           error.message
         )?.[1]
       : undefined
@@ -399,7 +399,7 @@ function serverError(
       else hint = `Supply a key for the same workspace with ${missingScope}.`
       if (path !== '/me') hint += ' Check the active key with quackback auth status.'
     } else if (code === 'missing_scope') {
-      message = 'The API key is missing a required scope. The server did not name it.'
+      message = 'The CLI could not confirm which scope this API key is missing.'
       hint = checkAccess
     } else {
       const permission = permissionNames.find(

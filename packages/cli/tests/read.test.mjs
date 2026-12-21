@@ -582,7 +582,7 @@ test('transport preserves safe codes, hides secrets, and distinguishes protocol 
   const denied = await cli([...list, '--search', '403'], { env, code: 1 })
   assert.equal(denied.error.code, 'missing_scope')
   assert.equal(denied.error.requiredScope, undefined)
-  assert.match(denied.error.message, /server did not name it/)
+  assert.match(denied.error.message, /CLI could not confirm which scope/)
   assert.match(denied.error.hint, /quackback posts list requires read:feedback/)
   assert.deepEqual(denied.error.helpArgs, ['commands', 'posts', 'list', '--json'])
   assert.equal((await cli(denied.error.helpArgs)).data.scope, 'read:feedback')
@@ -697,6 +697,29 @@ test('only known grant names are included in scope guidance', async (t) => {
   const unknown = await cli([...list, '--search', 'private_field'], { env, code: 1 })
   assert.equal(unknown.error.requiredScope, undefined)
   assert.doesNotMatch(JSON.stringify(unknown), /private_field/)
+})
+
+test('scope guidance recognizes webhook events without repeating event names or unknown grants', async (t) => {
+  const { cli } = await sandbox(t)
+  const { env } = await mock(t, ({ url }, send) => {
+    const hook = url.searchParams.get('search') === 'hook'
+    const error = hook
+      ? {
+          code: 'WEBHOOK_EVENT_NOT_ALLOWED',
+          message:
+            "This API key is missing the 'read:chat' scope required by the 'conversation.created' event",
+        }
+      : { code: 'MISSING_SCOPE', message: "This API key is missing the 'read:everything' scope" }
+    send({ error }, 403)
+  })
+  const hook = await cli([...list, '--search', 'hook'], { env, code: 1 })
+  assert.equal(hook.error.requiredScope, 'read:chat')
+  assert.match(hook.error.hint, /same workspace with read:chat/)
+  assert.doesNotMatch(JSON.stringify(hook), /conversation\.created|read:feedback/)
+  const unknown = await cli([...list, '--search', 'unknown'], { env, code: 1 })
+  assert.equal(unknown.error.requiredScope, undefined)
+  assert.match(unknown.error.message, /CLI could not confirm which scope/)
+  assert.doesNotMatch(JSON.stringify(unknown), /read:everything|did not name/)
 })
 
 test('a dropped read recovers without double-counting pages and shares the retry budget with HTTP errors', async (t) => {

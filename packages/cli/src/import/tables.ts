@@ -106,13 +106,17 @@ function csvLines(text: string) {
 }
 
 function csv(file: string, text: string, budget: number, cost: TableBudget): Table {
-  for (const line of textLines(text)) {
-    if (line.length > 1024 * 1024)
+  // Count UTF-8 bytes between physical line breaks. CSV allows CR, LF or CRLF.
+  let start = 0
+  for (let i = 0; i <= text.length; i++) {
+    if (i < text.length && text[i] !== '\n' && text[i] !== '\r') continue
+    if (Buffer.byteLength(text.slice(start, i)) > 1024 * 1024)
       throw new Problem(
         'incomplete_scan',
         'A single CSV line exceeds 1 MiB. Check its delimiters and encoding.',
         11
       )
+    start = i + 1
   }
   const rows: Row[] = []
   let headers: string[] = [],
