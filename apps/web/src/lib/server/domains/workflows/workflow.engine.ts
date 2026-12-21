@@ -33,6 +33,7 @@ import {
 } from '@/lib/server/db'
 import type { ConversationId, PrincipalId } from '@quackback/ids'
 import type { Actor } from '@/lib/server/policy/types'
+import { conversationFilter } from '@/lib/server/policy/conversations'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { boundedServiceActor } from '@/lib/server/policy/service-actor'
 import { logger } from '@/lib/server/logger'
@@ -663,7 +664,7 @@ async function runPlanAndSettle(
             csatSubmittedAt: conversations.csatSubmittedAt,
           })
           .from(conversations)
-          .where(eq(conversations.id, conversationId))
+          .where(and(eq(conversations.id, conversationId), conversationFilter(actor)))
         if (!current || !ratingMatches(current, rating, prior.expiresAt))
           return interruptWithReason(run, 'rating_superseded')
         beforeWrite = (chat) => {
