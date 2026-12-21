@@ -24,6 +24,67 @@ test('offline assistance, flags, discovery and usage errors', async (t) => {
   assert.equal(JSON.parse(bad.stdout).error.code, 'invalid_usage')
 })
 
+test('usage errors name missing inputs without quoting unknown values or credentials', async (t) => {
+  const { cli } = await sandbox(t)
+  const missing = await cli(
+    ['import', 'status', 'qb_private_input', '--wait', '--no-input', '--json'],
+    { code: 2 }
+  )
+  assert.match(missing.error.message, /--wait <seconds>/)
+  assert.match(missing.error.hint, /quackback import status --help/)
+  assert.doesNotMatch(JSON.stringify(missing), /qb_private_input/)
+  const target = await cli(['import', 'inspect'], { code: 2 })
+  assert.match(target.error.message, /<source>/)
+  const unknown = await cli(['posts', 'list', '--qb_secret=another_secret'], { code: 2 })
+  assert.doesNotMatch(JSON.stringify(unknown), /qb_secret|another_secret/)
+  assert.match(unknown.error.hint, /quackback posts list --help/)
+})
+
+test('nested help and typo corrections only print registered names', async (t) => {
+  const { cli } = await sandbox(t)
+  const direct = await cli(['import', 'plan', '--help', '--json'])
+  assert.deepEqual((await cli(['help', 'import', 'plan', '--json'])).data, direct.data)
+  assert.match((await cli(['help', '--json'])).data.help, /Start offline/)
+  const group = (await cli(['commands', 'posts'])).data
+  const all = (await cli(['commands'])).data
+  assert.deepEqual(
+    group,
+    all.filter((c) => c.path[0] === 'posts')
+  )
+  for (const verb of [
+    'list',
+    'get',
+    'create',
+    'update',
+    'delete',
+    'vote',
+    'vote-for',
+    'unvote-for',
+    'voters',
+    'activity',
+    'merge',
+    'bulk-status',
+    'restore',
+    'move',
+    'unmerge',
+    'eta',
+    'comments-lock',
+    'conversations',
+  ]) {
+    assert.ok(
+      group.some((c) => c.path[1] === verb),
+      verb
+    )
+  }
+  const wrongGroup = await cli(['post', 'list'], { code: 2 })
+  assert.match(wrongGroup.error.hint, /Did you mean posts\?/)
+  const wrongFlag = await cli(['posts', 'list', '--limt', 'private-value'], { code: 2 })
+  assert.match(wrongFlag.error.hint, /Did you mean --limit\?/)
+  assert.doesNotMatch(JSON.stringify(wrongFlag), /private-value|--limt/)
+  const badHelp = await cli(['help', 'import', 'qb_private_value', '--json'], { code: 2 })
+  assert.doesNotMatch(JSON.stringify(badHelp), /qb_private_value/)
+})
+
 test('the full source catalogue separates local readers from guidance', async (t) => {
   const { cli } = await sandbox(t)
   const catalog = await cli(['import', 'sources'])
@@ -485,6 +546,16 @@ test('task discovery and nested help point to usable flags and fields', async (t
     const results = await cli(['commands', '--search', query])
     assert.equal(results.data[0].path.join(' '), 'import inspect')
   }
+  const help = await cli(['tickets', 'list', '--help', '--json'])
+  for (const text of ['--all', '--max-pages', '--no-input', '--profile', '--json', 'read:chat'])
+    assert.ok(help.data.help.includes(text), text)
+  const detail = await cli(['commands', 'posts', 'list', '--human'])
+  assert.match(detail.stdout, /Fields\s+id, title/)
+  assert.match(detail.stdout, /--sort <order>/)
+  const unknown = await cli(['auth', 'typo'], { code: 2 })
+  assert.match(unknown.error.hint, /login, status/)
+  const none = await cli(['commands', '--search', 'no-such-task', '--human'])
+  assert.match(none.stdout, /fewer keywords/)
 })
 
 test('Notion single-part wrappers match their inner ZIP, exclude the export index and reject missing parts', async (t) => {

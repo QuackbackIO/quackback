@@ -1,6 +1,6 @@
 # Import related feedback tables over REST
 
-Use this Bun script when a migration needs individual votes, comments, threaded replies or private notes. It reads **intermediate CSV**. Convert vendor exports to the columns below first.
+Use this Bun script when a migration needs individual votes, comments, threaded replies or private notes. It reads **intermediate CSV**. Convert vendor exports to the columns below first. The [packaged Quackback CLI](../../packages/cli/README.md) can inspect vendor files and plan, apply and verify eligible posts and help articles. Its `--posts-only` flag leaves the related tables out.
 
 This script makes individual requests to the REST API. Each accepted request is a real write. There is no atomic commit for the whole file, preview on the server or automatic undo. Practice in a disposable workspace with a private board first.
 
