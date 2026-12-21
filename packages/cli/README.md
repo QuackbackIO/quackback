@@ -21,4 +21,69 @@ Run `bun run cli import sources` for the full list. Each source distinguishes a 
 
 For example, `bun run cli import inspect ./export --write-map ./mapping.json` creates a new mapping file. Edit it and repeat inspection with `--map ./mapping.json`. Keep mapping and report files private. Piped output defaults to JSON. Use `--human` to request readable text.
 
-This first preview contains only local commands. Sign-in and transfer steps in migration guides describe the subsequent workspace workflow. No destination is contacted and no content is uploaded. `bun run cli:test` builds and tests the executable.
+In this checkout, use `bun run cli` wherever these examples use `quackback`.
+
+## Choose Cloud or self-hosting
+
+The same open-source package works with both. Interactive login offers Cloud first and waits for you to choose. It never selects a workspace from a hostname, an email address or a missing configuration.
+
+```sh
+quackback auth login --profile team
+quackback auth login --cloud --new-workspace --profile launch
+quackback auth login --url https://feedback.example.org --browser --profile support
+```
+
+Choose one of these paths.
+
+- **Existing Cloud workspace.** Choose Cloud, open your workspace in the dashboard and paste its URL at the terminal. If you already know the URL, enter it directly. Use `--cloud` to start at the Cloud workspace chooser.
+- **New Cloud workspace.** Use `--cloud --new-workspace` to open the creation screen. Complete setup and paste the new workspace address. The dashboard handles your Cloud account. The terminal asks the selected workspace for a personal key.
+- **Self-hosted workspace.** Choose self-hosted in the prompt, or use `--url` directly. With `--browser`, the terminal opens the personal API key page on this installation. Without it, the terminal prompts for your existing key. No Cloud account, sign-in service or network request to Cloud is needed.
+
+For browser login, check the origin and hosting mode, then confirm. Sign in on the workspace, enter the code from your own terminal, choose scopes and expiry, and approve. The code expires after five minutes. The CLI checks the resulting personal key against the workspace ID and saves it in Linux Secret Service. Use `--manual` to copy links to another browser. For a direct URL, combine it with `--browser`. The code stays out of the URL.
+
+Before collection, Ctrl+C stops polling. The server only issues a key when the terminal collects approval. If the connection fails during collection or saving, check your personal API keys and revoke any unused key before trying again. Logging out of the CLI removes the local profile. Revoke a key in the workspace to disable it everywhere.
+
+Browser approval requires this workspace server revision and a working credential store. Use the process credential pair below for headless environments, agents or machines without Linux Secret Service. A workspace may disable personal key creation. The browser flow uses the personal API key policy and never uses an MCP grant.
+
+### Starting from an export
+
+```sh
+quackback import inspect ./posts.csv --destinations
+quackback import inspect ./docs --destinations --no-input --json
+```
+
+The suggestions are optional commands. Local inspection can run before login. It sends no files, selects no profile and opens no browser. A separate transfer plan may upload selected material. Website discovery requires its own network access. In scripts, read `meta.destinations` and `meta.uploaded` when you request suggestions.
+
+## Connect to one workspace
+
+Use a personal key from `/settings/api-keys` if enabled. An administrator can create a scoped workspace key under `/admin/settings/developers` for CI. Use the smallest grants needed for the job.
+
+- **Process credentials** work without a keychain. Supply `QUACKBACK_URL` and `QUACKBACK_API_KEY` together through your environment or secret manager. The URL is the workspace origin, for example `https://feedback.example.com`. Omit `/api/v1`. The only HTTP exceptions are `localhost`, `127.0.0.1` and `[::1]` for development.
+- **Named profiles** use Linux Secret Service via `/usr/bin/secret-tool`. A direct key prompt hides your input. For scripted login, pass `--with-token` and pipe exactly one key on stdin. Keys are never accepted as flags. If the credential store is unavailable, use the process pair. There is no plaintext fallback.
+- **Selection** uses `--profile`, then `QUACKBACK_PROFILE`, then the active profile. Unset both process credentials before using a profile. The client rejects a partial pair, conflicting sources, redirects and profile retargeting. For another host, log into a new profile.
+- **Local state** lives in `$XDG_CONFIG_HOME/quackback` or `~/.config/quackback`. Profile metadata and undo references are private files. `auth list` uses the name and hosting mode saved at login. A legacy profile may show unknown hosting. Run `auth status` for the current workspace. Logout removes local access. Revoke the actual key in Quackback if needed.
+
+```sh
+quackback doctor --url https://feedback.example.com
+quackback auth login --url https://feedback.example.com --profile work
+quackback auth status --profile work
+quackback auth list
+quackback auth switch work
+quackback doctor --json
+```
+
+`doctor --url` checks only the public API, with no key or profile selected. `auth status` checks the selected credential. A compatible server supplies a workspace ID, the effective actor, key kind, scopes and capabilities at `GET /api/v1/me`. Older servers can return HTTP 404 or 406 for this endpoint. In that case, `doctor` and `auth status` report `configured` with `meta.verified: false`. Use process credentials for compatible reads. Profiles and changes require verified identity. A saved profile checks its workspace ID before each read command, including when an existing host starts serving a different workspace.
+
+Use `doctor` with a profile or process credential pair to see browser policy, available imports, workspace export authority, billing access and unavailable plan features. A public `doctor --url` check reads the API specification and login compatibility without authenticating. Older installations may support a scoped key but lack browser approval. If a credential is rejected, use the workspace's API key settings to check whether it was revoked or expired.
+
+### Setting up a self-hosted workspace
+
+For an unclaimed **self-hosted** installation, inspect the proposed first administrator offline with the following command.
+
+```sh
+quackback workspace setup --url https://feedback.example.org \
+  --workspace-name Acme --admin-name "Parker Lee" --admin-email parker@example.org \
+  --out owner.key --dry-run
+```
+
+Removing `--dry-run` starts setup with the operator token. A public discovery request checks whether this origin offers operator setup before sending the token. A legacy 404 or 406 on discovery falls back to the selected server’s setup endpoint. The server enforces the one-time claim. Cloud setup stays in the dashboard. The CLI asks for it privately or reads it from stdin with `--with-token`. Setup can promote an existing verified account and sign out its sessions. Protect the owner workspace key in `owner.key`, replace it with a narrowly scoped key and revoke the setup key after provisioning.

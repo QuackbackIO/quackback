@@ -1,3 +1,5 @@
+import { setupCommand } from './api/setup'
+import { authCommands } from './api/identity'
 import type { Command } from 'commander'
 import { guide, sourceGuide } from './import/catalog'
 import { inspectCommand } from './import/inspect'
@@ -12,6 +14,8 @@ import {
 
 export function commands(root: Command): Spec[] {
   const specs: Spec[] = [
+    ...authCommands(),
+    setupCommand,
     {
       path: 'guide',
       args: '[topic] [source]',
