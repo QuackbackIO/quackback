@@ -164,6 +164,7 @@ const outageCases = [
   'close dispatched before retry',
   'corrected',
   'corrected down',
+  'same close again',
   'correction during escalation',
   'correction during reply',
   'correction during reopen',
@@ -205,7 +206,27 @@ async function afterOutage(
     if (reclosed) {
       await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
       await waitForChange(chat, 'closed')
+      const nextClose = (await conversationRow(chat)).resolved_at as Date
+      expect(nextClose.getTime()).toBeGreaterThan((first.resolved_at as Date).getTime())
     }
+  }
+  if (timing === 'same close again') {
+    // A retry is not a new resolution. Compare the database timestamps
+    // directly so even a loss of sub-millisecond precision is caught.
+    const snapshot = async () => {
+      const [current] = await sql`SELECT resolved_at::text AS resolved,
+        (SELECT count(*)::int FROM events WHERE entity_id=${chat}
+          AND type='conversation.status_changed') AS changes,
+        (SELECT count(*)::int FROM conversation_messages WHERE conversation_id=${String(first.id)}
+          AND metadata#>>'{systemEvent,kind}'='chat_ended') AS notices
+        FROM conversations WHERE id=${String(first.id)}`
+      return current
+    }
+    const original = await snapshot()
+    expect(original.resolved).toBeTruthy()
+    await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+    expect.soft(await snapshot()).toEqual(original)
+    expect.soft((await conversationRow(chat)).resolved_at).toEqual(first.resolved_at)
   }
   if (timing === 'corrected' || timing === 'corrected down') {
     await correct(timing === 'corrected' ? 5 : 2)
