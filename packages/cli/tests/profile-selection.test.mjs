@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { mock, sandbox } from './helpers.mjs'
+import { id } from './operation-inputs.mjs'
+
+const store = { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href }
+const input = 'qb_SYNTHETIC_LOGIN\n'
+const terminal = { ...store, TEST_LOGIN_TERMINAL: 'yes' }
+
+async function workspace(t, name, hosting) {
+  const data = {
+    workspaceName: name,
+    workspaceId: id('workspace').slice(0, -1) + (hosting === 'cloud' ? '1' : '2'),
+    principalId: id('principal'),
+    scopePrincipalId: null,
+    keyKind: 'personal',
+    scopes: ['read:feedback'],
+    capabilities: {},
+    deployment: {
+      protocol: 1,
+      hosting,
+      browserLogin: true,
+      billing: hosting === 'cloud',
+      canUpgrade: false,
+      canManageBilling: false,
+      entitlements: {},
+    },
+  }
+  const server = await mock(t, ({ url, headers }, send) => {
+    assert.equal(url.pathname, '/api/v1/me')
+    assert.equal(headers.authorization, 'Bearer qb_SYNTHETIC_LOGIN')
+    send({ data })
+  })
+  return { ...server, login: ['auth', 'login', '--profile', name, '--url', server.origin] }
+}
+
+if (process.platform === 'linux') {
+  test('a saved default, shell override and one-command choice match actual requests', async (t) => {
+    const { cli } = await sandbox(t)
+    const prod = await workspace(t, 'production', 'cloud')
+    const stage = await workspace(t, 'staging', 'self-hosted')
+    const env = { ...store, QUACKBACK_PROFILE: 'production' }
+    const first = await cli([...prod.login, '--with-token'], { input, env: store })
+    assert.equal(first.meta.savedDefault, 'production')
+    const login = await cli([...stage.login, '--with-token', '--human'], { input, env })
+    assert.match(login.stdout, /Saved default profile staging.*Self-hosted/)
+    assert.match(login.stdout, /QUACKBACK_PROFILE selects production/)
+    await cli(['auth', 'switch', 'production'])
+    const args = ['auth', 'switch', 'staging']
+    const switched = await cli(args, { env })
+    assert.equal(switched.meta.savedDefault, 'staging')
+    assert.equal(switched.meta.effectiveProfile, 'production')
+    assert.equal(switched.meta.selectionSource, 'QUACKBACK_PROFILE')
+    assert.match(
+      switched.meta.note,
+      /QUACKBACK_PROFILE selects production.*unset QUACKBACK_PROFILE/
+    )
+    const human = await cli([...args, '--human'], { env })
+    assert.ok(human.stdout.includes(switched.meta.note))
+    assert.ok(human.stdout.includes(stage.origin))
+    const list = await cli(['auth', 'list'], { env })
+    assert.deepEqual(list.meta, switched.meta)
+    assert.equal(list.data.find((p) => p.active).name, 'staging')
+    const text = await cli(['auth', 'list', '--human'], { env })
+    assert.match(text.stdout, /default/i)
+    assert.ok(text.stdout.includes(list.meta.note))
+    const flag = ['--profile', 'staging']
+    const once = await cli(['auth', 'list', ...flag], { env })
+    assert.equal(once.meta.selectionSource, '--profile')
+    assert.equal(once.meta.effectiveProfile, 'staging')
+    assert.equal(prod.calls.length, 1)
+    assert.equal(stage.calls.length, 1)
+    const status = ['auth', 'status']
+    assert.equal((await cli(status, { env })).data.origin, prod.origin)
+    assert.equal((await cli([...status, ...flag], { env })).data.origin, stage.origin)
+    assert.equal((await cli(status, { env: store })).data.origin, stage.origin)
+    assert.equal(prod.calls.length, 2)
+    assert.equal(stage.calls.length, 3)
+  })
+
+  test('a duplicate name stops direct login before the key prompt and verification', async (t) => {
+    const { cli } = await sandbox(t)
+    const { login, calls } = await workspace(t, 'work', 'self-hosted')
+    await cli([...login, '--with-token'], { env: store, input })
+    const first = await cli([...login, '--human'], { env: terminal, code: 1 })
+    assert.match(first.stderr, /profile_exists.*auth switch work/)
+    assert.doesNotMatch(first.stderr, /API key \(hidden\)/)
+    const next = await cli([...login, '--with-token'], { env: store, code: 1 })
+    assert.equal(next.error.code, 'profile_exists')
+    assert.equal(calls.length, 1)
+  })
+}
+
+test('a missing keychain stops direct login before prompting or sending a key', async (t) => {
+  const { cli } = await sandbox(t)
+  const { login, calls } = await workspace(t, 'work', 'self-hosted')
+  const missing = { ...store, TEST_MISSING_STORE: 'yes' }
+  const text = await cli([...login, '--human'], { env: { ...terminal, ...missing }, code: 3 })
+  assert.match(text.stderr, /keychain_unavailable/)
+  assert.doesNotMatch(text.stderr, /API key \(hidden\)/)
+  const result = await cli([...login, '--with-token'], { env: missing, code: 3, input })
+  assert.match(result.error.hint, /QUACKBACK_URL and QUACKBACK_API_KEY/)
+  if (process.platform !== 'linux') assert.doesNotMatch(result.error.hint, /secret-tool/)
+  assert.equal(calls.length, 0)
+})
+
+test('offline selection reports unmatched names and conflicting credentials without echoing them', async (t) => {
+  const { cli } = await sandbox(t)
+  const env = { QUACKBACK_PROFILE: 'unsaved-private' }
+  const miss = await cli(['auth', 'list'], { env })
+  assert.equal(miss.meta.effectiveProfile, null)
+  assert.match(miss.meta.note, /does not match a saved profile/)
+  const firstLogin =
+    process.platform === 'linux' ? /quackback auth login/ : /QUACKBACK_URL and QUACKBACK_API_KEY/
+  const human = await cli(['auth', 'list', '--human'], { env })
+  const flag = await cli(['auth', 'list', '--profile', 'unsaved-private'])
+  for (const note of [miss.meta.note, flag.meta.note, human.stdout]) {
+    assert.match(note, firstLogin)
+    assert.doesNotMatch(note, /with a saved name|unsaved-private/)
+  }
+  const conflict = await cli(['auth', 'list'], {
+    env: { ...env, QUACKBACK_URL: 'https://private.test', QUACKBACK_API_KEY: input.trim() },
+  })
+  assert.equal(conflict.meta.selectionSource, 'conflict')
+  assert.match(conflict.meta.note, /unset QUACKBACK_PROFILE/)
+  assert.doesNotMatch(JSON.stringify([miss, conflict]), /unsaved-private|private.test|qb_SYNTHETIC/)
+})

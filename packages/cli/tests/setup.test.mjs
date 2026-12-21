@@ -2,6 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile, stat, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
+import { execFile } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { sandbox, mock } from './helpers.mjs'
 
 const operator = 'operator-secret-' + 'x'.repeat(40)
@@ -39,6 +42,8 @@ test('setup requires a distinct operator token, explicit approval, private exclu
     call.url.pathname === '/api/cli' ? send(info) : send({ data }, 201)
   )
   const preview = await cli([...args(origin), '--dry-run'], { env })
+  const schema = await cli(['commands', 'workspace', 'setup'])
+  assert.ok(schema.data.output.fields.includes('next'))
   assert.equal(preview.meta.sent, false)
   await cli([...args(origin), '--with-token'], { input: operator, code: 3 })
   await cli([...args(origin), ...flags], { input: owner, env, code: 2 })
@@ -54,6 +59,10 @@ test('setup requires a distinct operator token, explicit approval, private exclu
   assert.equal(calls.length, 0)
   const result = await cli([...args(origin), ...flags], { input: operator + '\n', env })
   assert.equal(result.data.workspaceId, data.workspace.id)
+  if (process.platform === 'linux') {
+    assert.match(result.data.next, /login --url .*--with-token < 'first.key'/)
+    assert.match(result.meta.note, /default profile.*unset QUACKBACK_URL and QUACKBACK_API_KEY/)
+  } else assert.match(result.data.next, /QUACKBACK_URL.*QUACKBACK_API_KEY/)
   assert.ok(![operator, owner].some((secret) => JSON.stringify(result).includes(secret)))
   assert.equal(calls.length, 2)
   assert.equal(calls[0].url.pathname, '/api/cli')
@@ -95,6 +104,57 @@ test('a managed or incompatible server never receives the operator token or admi
     await assert.rejects(stat(join(cwd, 'first.key')), { code: 'ENOENT' })
   }
 })
+
+if (process.platform === 'linux')
+  test('the printed setup command reads the owner file and signs in to the same origin', async (t) => {
+    const { cli, cwd } = await sandbox(t)
+    const { origin, calls } = await mock(t, ({ url, headers }, send) => {
+      if (url.pathname === '/api/cli') return send(info)
+      if (url.pathname === '/api/v1/setup') return send({ data }, 201)
+      assert.equal(url.pathname, '/api/v1/me')
+      assert.equal(headers.authorization, 'Bearer ' + owner)
+      send({
+        data: {
+          workspaceId: data.workspace.id,
+          principalId: data.admin.principalId,
+          scopePrincipalId: null,
+          keyKind: 'workspace',
+          scopes: ['read:feedback'],
+          capabilities: {},
+        },
+      })
+    })
+    const file = "Ava's $owner file.key"
+    const { stdout } = await cli([...args(origin, file).slice(0, -1), '--human', ...flags], {
+      input: operator,
+    })
+    assert.ok(stdout.includes(data.apiKey.id))
+    assert.ok(!stdout.includes(owner) && !stdout.includes(operator))
+    const command = stdout.split('\n').find((s) => s.startsWith('quackback auth login '))
+    assert.ok(command?.includes(origin))
+    // Limit this synthetic shell to the CLI under test, with a stub keychain.
+    const result = await promisify(execFile)(
+      '/bin/sh',
+      ['-c', 'quackback() { exec "$NODE" "$CLI" "$@" --json; }\n' + command],
+      {
+        cwd,
+        env: {
+          HOME: cwd,
+          PATH: '',
+          NODE: process.execPath,
+          CLI:
+            process.env.QB_TEST_BINARY ||
+            fileURLToPath(new URL('../dist/quackback.js', import.meta.url)),
+          NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href,
+        },
+      }
+    )
+    const login = JSON.parse(result.stdout)
+    assert.equal(login.data.workspaceId, data.workspace.id)
+    assert.equal(login.data.profile, 'owner')
+    assert.equal(login.data.origin, origin)
+    assert.equal(calls.length, 3)
+  })
 
 test('setup does not follow redirects or retry an uncertain creation. Rejected responses leave no key file', async (t) => {
   const { cli, cwd } = await sandbox(t)

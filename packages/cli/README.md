@@ -65,7 +65,8 @@ Use a personal key from `/settings/api-keys` if enabled. An administrator can cr
 
 - **Process credentials** work without a keychain. Supply `QUACKBACK_URL` and `QUACKBACK_API_KEY` together through your environment or secret manager. The URL is the workspace origin, for example `https://feedback.example.com`. Omit `/api/v1`. The only HTTP exceptions are `localhost`, `127.0.0.1` and `[::1]` for development.
 - **Named profiles** use Linux Secret Service via `/usr/bin/secret-tool`. A direct key prompt hides your input. For scripted login, pass `--with-token` and pipe exactly one key on stdin. Keys are never accepted as flags. If the credential store is unavailable, use the process pair. There is no plaintext fallback.
-- **Selection** uses `--profile`, then `QUACKBACK_PROFILE`, then the active profile. Unset both process credentials before using a profile. The client rejects a partial pair, conflicting sources, redirects and profile retargeting. For another host, log into a new profile.
+- **Selection** uses `--profile`, then `QUACKBACK_PROFILE`, then the saved default. `auth login` and `auth switch` change the saved default. Run `unset QUACKBACK_PROFILE` to remove a shell override. Unset both process credentials before using a profile. The client rejects a partial pair, conflicting sources, redirects and profile retargeting. For another host, log into a new profile.
+- **Checking the target** with `auth list --json` is offline. `data[].active` still marks the saved default. Check `meta.savedDefault`, `meta.effectiveProfile`, `meta.selectionSource` and any `meta.note` for the selection with your current flags and environment. Login and switch report the selection for the next command without flags. Run `auth status` to verify access.
 - **Local state** lives in `$XDG_CONFIG_HOME/quackback` or `~/.config/quackback`. Profile metadata and undo references are private files. `auth list` uses the name and hosting mode saved at login. A legacy profile may show unknown hosting. Run `auth status` for the current workspace. Logout removes local access. Revoke the actual key in Quackback if needed.
 
 ```sh
@@ -122,7 +123,9 @@ quackback workspace setup --url https://feedback.example.org \
   --out owner.key --dry-run
 ```
 
-Removing `--dry-run` starts setup with the operator token. A public discovery request checks whether this origin offers operator setup before sending the token. A legacy 404 or 406 on discovery falls back to the selected server’s setup endpoint. The server enforces the one-time claim. Cloud setup stays in the dashboard. The CLI asks for it privately or reads it from stdin with `--with-token`. Setup can promote an existing verified account and sign out its sessions. Protect the owner workspace key in `owner.key`, replace it with a narrowly scoped key and revoke the setup key after provisioning.
+Removing `--dry-run` starts setup with the operator token. A public discovery request checks whether this origin offers operator setup before sending the token. A legacy 404 or 406 on discovery falls back to the selected server’s setup endpoint. The server enforces the one-time claim. Cloud setup stays in the dashboard. The CLI asks for the token privately or reads it from stdin with `--with-token`. Setup can promote an existing verified account and sign out its sessions.
+
+After setup, the CLI prints the key ID and the next step (`data.next` in JSON). On Linux it can show a shell command that reads the owner key from the file and saves a default profile. Choose an unused profile name and unset the environment credentials first. Protect the owner workspace key in `owner.key`, replace it with a narrowly scoped key and revoke the setup key after provisioning.
 
 ## Find and read records
 
