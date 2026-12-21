@@ -49,7 +49,7 @@ const query: Flags[number] = [
   'Query fields in a JSON object, @file or - for stdin',
 ]
 const all: Flags = [
-  ['--all', 'Read all cursor pages up to the page and memory limits'],
+  ['--all', 'Read all pages up to the page and memory limits'],
   ['--max-pages <n>', 'Page budget with --all, 1 to 1000 (default 100)'],
 ]
 const stdin = 'One JSON object with --data - or --query -, or file contents with --file -'
@@ -96,7 +96,7 @@ function requestFlags(ep: Endpoint) {
     )
   }
   if (ep.template.endsWith('/assign')) options.push(['--unassign', 'Remove the current assignment'])
-  if (ep.pagination === 'cursor') options.push(...all)
+  if (ep.pagination !== 'none') options.push(...all)
   if (ep.privateFields?.length) options.push(secret)
   if (ep.template.endsWith('/transcript')) options.push(outOption)
   else if (ep.effect === 'read' && ep.fields.length) options.push(...filters)
