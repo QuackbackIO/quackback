@@ -9,7 +9,7 @@
  * an email surfaces.
  */
 import type { CollectEvent } from '@/lib/server/events/outbox-dispatch'
-import type { ConversationId, SlaPolicyId } from '@quackback/ids'
+import type { ConversationId, EvtId, SlaPolicyId } from '@quackback/ids'
 import type { Conversation, ConversationMessage, Transaction } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
 import type { ConversationAuthorInput } from './conversation.types'
@@ -173,7 +173,7 @@ export async function recordVisitorEvents(
         await safe('visitor.events.release', () => hold.release())
       }
     : undefined
-  return { release, deferred }
+  return { release, deferred, messageEventId }
 }
 
 export async function emitConversationCreated(
@@ -328,7 +328,8 @@ export async function emitConversationPriorityChanged(
 export async function emitConversationCsatSubmitted(
   actor: Actor,
   conversation: Conversation,
-  tx?: Transaction
+  tx?: Transaction,
+  messageEventId?: EvtId
 ): Promise<void> {
   // Only emit for an actually-submitted rating; never fabricate a 0/no-timestamp event.
   if (conversation.csatRating == null || conversation.csatSubmittedAt == null) return
@@ -342,7 +343,8 @@ export async function emitConversationCsatSubmitted(
       // comment-first request from delivering the same text on both topics.
       null,
       csatSubmittedAt.toISOString(),
-      tx
+      tx,
+      messageEventId
     )
   if (tx) return write()
   await safe('conversation.csat_submitted', write)

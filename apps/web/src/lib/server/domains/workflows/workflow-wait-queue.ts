@@ -76,6 +76,9 @@ export interface WaitCursor {
   autoTranslate?: boolean
   /** The opening message can reach dispatch after this run has already parked. */
   fromConversationCreated?: boolean
+  /** A rating accepted before its message job ran. Only that message
+   * belongs to the earlier question, even after another park. */
+  ratingMessageEventId?: string
   /** An automated AI handoff must not assign a chat after it closes. */
   fromAssistantHandoff?: boolean
   /** Last message event visible to a manual start. Keep the bigint exact in JSON. */

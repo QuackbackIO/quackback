@@ -15,6 +15,7 @@ const env = supportEnv()
 /** Dedicated local production server. Only ever signal our own child. */
 export class RecoveryApp {
   private child?: ChildProcess
+  private replicaPort?: number
   private readonly manualWorkflowSweep: boolean
   private readonly baseline = isolatedSettingsBaseline()
 
@@ -47,6 +48,28 @@ export class RecoveryApp {
   }
 
   private cleanup = () => this.child?.kill('SIGKILL')
+
+  /** Run a second real consumer against this test's database. A single
+   * process takes only one workflow dispatch job at a time. */
+  async withReplica(request: APIRequestContext, exercise: () => Promise<void>) {
+    this.checkRunning()
+    const probe = createServer()
+    probe.listen(0, '127.0.0.1')
+    await once(probe, 'listening')
+    const address = probe.address()
+    await new Promise<void>((done) => probe.close(() => done()))
+    if (!address || typeof address === 'string') throw new Error('Missing replica port')
+    const replica = new RecoveryApp({ manualWorkflowSweep: this.manualWorkflowSweep })
+    replica.replicaPort = address.port
+    process.on('exit', replica.cleanup)
+    try {
+      await replica.start(request)
+      await exercise()
+    } finally {
+      process.off('exit', replica.cleanup)
+      if (replica.child) await replica.crash()
+    }
+  }
 
   async start(
     request: APIRequestContext,
@@ -89,6 +112,7 @@ export class RecoveryApp {
           PATH: process.env.PATH,
           HOME: process.env.HOME,
           ...env.app,
+          ...(this.replicaPort ? { PORT: String(this.replicaPort) } : {}),
           ...(paused.length ? { QUACKBACK_DISABLED_JOBS: paused.join(',') } : {}),
           JOB_REAP_INTERVAL_MS: '500',
           JOB_POLL_INTERVAL_MS: '100',
@@ -106,10 +130,15 @@ export class RecoveryApp {
           // A browser journey can outlast the health probe’s keep-alive.
           // Never reuse that idle socket for a non-idempotent sweep request.
           const ready = await request
-            .get('/api/health/ready', {
-              timeout: 2_000,
-              headers: { Connection: 'close' },
-            })
+            .get(
+              this.replicaPort
+                ? `http://acme.localhost:${this.replicaPort}/api/health/ready`
+                : '/api/health/ready',
+              {
+                timeout: 2_000,
+                headers: { Connection: 'close' },
+              }
+            )
             .catch(() => null)
           return ready?.status()
         },

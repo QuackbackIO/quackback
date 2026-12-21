@@ -1209,15 +1209,21 @@ export async function resumeWorkflowRun(
   if (previous.reminderReview === 'held' || previous.reminderReview === 'verify_trigger')
     return null
   let acceptedRating: number | undefined
+  let ratingMessageEventId: string | undefined
   if (opts?.claimEvent === 'block_engaged' && opts.blockAnswer?.kind === 'csat') {
     // The survey link and an in-thread reply may both deliver this answer.
     // A separately queued follow-up already owns it, even if this event's
     // earlier lookup still saw the unanswered wait.
     if (previous.ratingOnFile != null || previous.blockKind !== 'csat' || !waiting.conversationId)
       return null
-    const saved = opts.ratingSubmittedAt
-      ? { rating: opts.blockAnswer.rating, submittedAt: opts.ratingSubmittedAt }
-      : await savedRating(db, waiting.conversationId)
+    const saved = await savedRating(
+      db,
+      waiting.conversationId,
+      opts.ratingSubmittedAt
+        ? { rating: opts.blockAnswer.rating, submittedAt: opts.ratingSubmittedAt }
+        : undefined
+    )
+    ratingMessageEventId = saved?.messageEventId
     if (saved && ratingWindow(previous, saved.submittedAt) !== 'accepted') return null
     if (!saved && previous.watchesRating) {
       // This wait shares a survey, so its block ID cannot identify the
@@ -1292,6 +1298,7 @@ export async function resumeWorkflowRun(
               }
             : {}),
           ...(acceptedRating != null ? { ratingOnFile: acceptedRating } : {}),
+          ...(ratingMessageEventId ? { ratingMessageEventId } : {}),
           resumedAt: new Date().toISOString(),
           ...(typeof prepared === 'string'
             ? {}
@@ -1421,6 +1428,11 @@ export async function interruptWaitingRuns(
     filters.push(sql`${workflowRuns.cursor}->>'fromConversationCreated' IS DISTINCT FROM 'true'`)
   }
   if (opts?.visitorEventId) {
+    // The score or expiry job may already have consumed this exact answer.
+    // Check the current row so a concurrent claim cannot be interrupted.
+    filters.push(
+      sql`${workflowRuns.cursor}->>'ratingMessageEventId' IS DISTINCT FROM ${opts.visitorEventId}`
+    )
     // Protect only the manual runs that already saw this message. A
     // missing event or an older cursor keeps the usual interruption rule.
     filters.push(sql`NOT EXISTS (
