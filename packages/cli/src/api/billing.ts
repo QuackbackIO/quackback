@@ -749,6 +749,16 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
   }
 }
 
+function approvalGuidance(action: Action): string {
+  if (action === 'downgrade')
+    return ' A scheduled downgrade starts at the next renewal. Scheduling creates no charge or credit. Check the start date in the review (data.terms.effectiveAt in JSON). Without a start date, approval may charge your saved payment method immediately or require checkout.'
+  if (action === 'resume')
+    return ' Check the renewal date and recurring price before you approve automatic renewal.'
+  return chargeActions.includes(action)
+    ? ' Approval may charge your saved payment method immediately or require checkout.'
+    : ''
+}
+
 const showUrl: ['--show-url', string] = [
   '--show-url',
   'Print a private checkout or portal link once. By default, the CLI saves the link in the billing folder under your Quackback configuration directory and prints the file path.',
@@ -795,11 +805,7 @@ export function billingCommands(): Spec[] {
       description:
         actions[action] +
         '. Use --dry-run to preview or --out to save a review. Neither option changes your subscription. Without either option, the CLI asks for approval in a terminal. In CI, with --json, with --no-input or with a pipe, it exits with code 3 and makes no change.' +
-        (action === 'resume'
-          ? ' Check the renewal date and recurring price before you approve automatic renewal.'
-          : chargeActions.includes(action)
-            ? ' Approval may charge your saved payment method immediately or require checkout.'
-            : ''),
+        approvalGuidance(action),
       effect: 'write',
       permission,
       scope: 'write:billing',
