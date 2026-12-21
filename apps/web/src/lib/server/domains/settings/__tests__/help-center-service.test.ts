@@ -9,7 +9,6 @@
  * - getWorkspaceSettings() includes helpCenterConfig
  */
 
-import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // --- Cache mocks ---
@@ -131,8 +130,6 @@ const {
   getHelpCenterMainLanguage,
   updateHelpCenterConfig,
   getWorkspaceSettings,
-  enableHelpCenterLocale,
-  disableHelpCenterLocale,
   updateHelpCenterLocaleChrome,
 } = await import('../settings.service')
 const { DEFAULT_HELP_CENTER_CONFIG, DEFAULT_HELP_CENTER_SEO_CONFIG } =
@@ -326,144 +323,6 @@ describe('getWorkspaceSettings includes helpCenterConfig', () => {
 // ============================================================================
 // Locales (domains/languages §2)
 // ============================================================================
-
-describe('enableHelpCenterLocale', () => {
-  it('rejects an empty homepage title', async () => {
-    mockFindFirst.mockResolvedValue(makeSettingsRow({ helpCenterConfig: null }))
-
-    await expect(
-      enableHelpCenterLocale({
-        locale: 'de',
-        chrome: { homepageTitle: '   ', homepageDescription: '', searchPlaceholder: '' },
-      })
-    ).rejects.toThrow(/title/i)
-    expect(mockUpdate).not.toHaveBeenCalled()
-  })
-
-  it('rejects enabling the default locale', async () => {
-    mockFindFirst.mockResolvedValue(makeSettingsRow({ helpCenterConfig: null }))
-
-    await expect(
-      enableHelpCenterLocale({
-        locale: 'en',
-        chrome: { homepageTitle: 'Hi', homepageDescription: '', searchPlaceholder: '' },
-      })
-    ).rejects.toThrow(/default/i)
-  })
-
-  it('adds the locale to additional and stores its chrome', async () => {
-    mockFindFirst.mockResolvedValue(makeSettingsRow({ helpCenterConfig: null }))
-
-    const result = await enableHelpCenterLocale({
-      locale: 'de',
-      chrome: {
-        homepageTitle: 'Wie können wir helfen?',
-        homepageDescription: '',
-        searchPlaceholder: '',
-      },
-    })
-
-    expect(result.additional).toEqual(['de'])
-    expect(result.chrome.de.homepageTitle).toBe('Wie können wir helfen?')
-  })
-
-  it('is idempotent when re-enabling an already-enabled locale', async () => {
-    const stored = JSON.stringify({
-      locales: { default: 'en', additional: ['de'], chrome: { de: { homepageTitle: 'Old' } } },
-    })
-    mockFindFirst.mockResolvedValue(makeSettingsRow({ helpCenterConfig: stored }))
-
-    const result = await enableHelpCenterLocale({
-      locale: 'de',
-      chrome: { homepageTitle: 'New title', homepageDescription: '', searchPlaceholder: '' },
-    })
-
-    expect(result.additional).toEqual(['de'])
-    expect(result.chrome.de.homepageTitle).toBe('New title')
-  })
-})
-
-describe('enableHelpCenterLocale plan cap', () => {
-  const chrome = { homepageTitle: 'Hallo', homepageDescription: '', searchPlaceholder: '' }
-  const withLocales = (additional: string[]) =>
-    JSON.stringify({
-      locales: { default: 'en', additional, chrome: {} },
-    })
-
-  beforeEach(() => {
-    localeLimit.cap = null
-  })
-
-  it('takes the locale slot lock before it reads the language count', async () => {
-    localeLimit.cap = 2
-    mockFindFirst.mockResolvedValue(makeSettingsRow({ helpCenterConfig: null }))
-
-    await enableHelpCenterLocale({ locale: 'de', chrome })
-
-    expect(mockExecute).toHaveBeenCalledOnce()
-    expect(mockExecute.mock.invocationCallOrder[0]).toBeLessThan(
-      mockFindFirst.mock.invocationCallOrder[0]
-    )
-  })
-
-  it('refuses a new locale when the default is the only language the plan allows', async () => {
-    localeLimit.cap = 1
-    mockFindFirst.mockResolvedValue(makeSettingsRow({ helpCenterConfig: null }))
-
-    await expect(enableHelpCenterLocale({ locale: 'de', chrome })).rejects.toBeInstanceOf(
-      TierLimitError
-    )
-    expect(mockUpdate).not.toHaveBeenCalled()
-  })
-
-  it('counts the default language and allows a new locale below the cap', async () => {
-    localeLimit.cap = 2
-    mockFindFirst.mockResolvedValue(makeSettingsRow({ helpCenterConfig: null }))
-
-    const result = await enableHelpCenterLocale({ locale: 'de', chrome })
-    expect(result.additional).toEqual(['de'])
-  })
-
-  it('refuses a language past the cap once the plan is full', async () => {
-    localeLimit.cap = 3
-    mockFindFirst.mockResolvedValue(
-      makeSettingsRow({ helpCenterConfig: withLocales(['fr', 'de']) })
-    )
-
-    await expect(enableHelpCenterLocale({ locale: 'es', chrome })).rejects.toBeInstanceOf(
-      TierLimitError
-    )
-    expect(mockUpdate).not.toHaveBeenCalled()
-  })
-
-  it('does not refuse re-enabling a locale that is already on', async () => {
-    localeLimit.cap = 3
-    mockFindFirst.mockResolvedValue(
-      makeSettingsRow({ helpCenterConfig: withLocales(['fr', 'de']) })
-    )
-
-    const result = await enableHelpCenterLocale({ locale: 'fr', chrome })
-    expect(result.additional).toEqual(['fr', 'de'])
-  })
-})
-
-describe('disableHelpCenterLocale', () => {
-  it('removes the locale from additional, keeping chrome around', async () => {
-    const stored = JSON.stringify({
-      locales: {
-        default: 'en',
-        additional: ['de', 'fr'],
-        chrome: { de: { homepageTitle: 'Hallo' }, fr: { homepageTitle: 'Bonjour' } },
-      },
-    })
-    mockFindFirst.mockResolvedValue(makeSettingsRow({ helpCenterConfig: stored }))
-
-    const result = await disableHelpCenterLocale('de')
-
-    expect(result.additional).toEqual(['fr'])
-    expect(result.chrome.de.homepageTitle).toBe('Hallo')
-  })
-})
 
 describe('updateHelpCenterLocaleChrome', () => {
   it('rejects a locale that is not enabled', async () => {

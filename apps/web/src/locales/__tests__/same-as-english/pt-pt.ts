@@ -1,6 +1,7 @@
 // The English European Portuguese keeps as written: product words and loanwords its
 // interface uses, technical names, and examples.
 export const PT_PT: readonly string[] = [
+  'item',
   'Feedback',
   'Changelog',
   'Tickets',

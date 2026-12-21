@@ -1,6 +1,6 @@
 /**
  * Assistant usage events — append-only, one row per teammate interaction with
- * an AI surface (Quinn Copilot outcome loop): an answer/transform/summary
+ * an AI surface (Copilot outcome loop): an answer/transform/summary
  * inserted into the composer (metadata.destination says whether it landed as
  * a customer-facing reply or an internal note), or an explicit thumbs up/down
  * on an answer.

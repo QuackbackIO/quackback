@@ -1,3 +1,8 @@
+import {
+  IntegrationSection,
+  IntegrationFooter,
+} from '@/components/admin/settings/integrations/integration-section'
+import { automaticCreationLabel } from '@/components/admin/settings/integrations/provider-words'
 import { useState, useEffect, useCallback } from 'react'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
@@ -20,10 +25,7 @@ import { TicketStatusSyncConfig } from '@/components/admin/settings/integrations
 import { fetchExternalStatusesFn } from '@/lib/server/functions/external-statuses'
 import { fetchGitLabProjectsFn, type GitLabProject } from '@/integrations/gitlab/server/functions'
 import { useIntl, type MessageDescriptor } from 'react-intl'
-import {
-  FEEDBACK_CREATED_LABEL,
-  PROVIDER_WORDS,
-} from '@/components/admin/settings/integrations/provider-words'
+import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
 import { errorText } from '@/lib/client/error-text'
 
 interface EventMapping {
@@ -54,7 +56,6 @@ const WORDS = {
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: FEEDBACK_CREATED_LABEL,
     description: WORDS.eventDescription,
   },
 ]
@@ -134,95 +135,114 @@ export function GitLabConfig({
   const saving = updateMutation.isPending
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
+    <div className="space-y-4">
+      <IntegrationSection
+        area="destination"
+        summary={
+          projects.find((p) => String(p.id) === selectedProject)?.name ||
+          intl.formatMessage(PROVIDER_WORDS.selectProject)
+        }
+      >
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="project-select">{intl.formatMessage(WORDS.project)}</Label>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={fetchProjects}
+              disabled={loadingProjects}
+              className="h-8 gap-1.5 text-xs"
+            >
+              <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingProjects ? 'animate-spin' : ''}`} />
+              {intl.formatMessage(PROVIDER_WORDS.refresh)}
+            </Button>
+          </div>
+          {projectError ? (
+            <p className="text-sm text-destructive">{projectError}</p>
+          ) : (
+            <Select
+              value={selectedProject}
+              onValueChange={handleProjectChange}
+              disabled={loadingProjects || saving || !integrationEnabled}
+            >
+              <SelectTrigger id="project-select" className="w-full">
+                {loadingProjects ? (
+                  <div className="flex items-center gap-2">
+                    <ArrowPathIcon className="h-4 w-4 animate-spin" />
+                    <span>{intl.formatMessage(PROVIDER_WORDS.loadingProjects)}</span>
+                  </div>
+                ) : (
+                  <SelectValue placeholder={intl.formatMessage(PROVIDER_WORDS.selectProject)} />
+                )}
+              </SelectTrigger>
+              <SelectContent>
+                {projects.map((project) => (
+                  <SelectItem key={project.id} value={String(project.id)}>
+                    {project.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
+        </div>
+      </IntegrationSection>
+      <IntegrationSection area="feedback" summary={automaticCreationLabel(intl, 'gitlab')}>
+        <div className="space-y-3">
+          <Label className="text-base font-medium">
+            {intl.formatMessage(PROVIDER_WORDS.events)}
           </Label>
           <p className="text-xs text-muted-foreground">
-            {intl.formatMessage(PROVIDER_WORDS.pauseSynchronization, { name: 'GitLab' })}
+            {intl.formatMessage(PROVIDER_WORDS.chooseProviderEvents, { name: 'GitLab' })}
           </p>
-        </div>
-        <Switch
-          id="enabled-toggle"
-          checked={integrationEnabled}
-          onCheckedChange={handleEnabledChange}
-          disabled={saving}
-        />
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="project-select">{intl.formatMessage(WORDS.project)}</Label>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={fetchProjects}
-            disabled={loadingProjects}
-            className="h-8 gap-1.5 text-xs"
-          >
-            <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingProjects ? 'animate-spin' : ''}`} />
-            {intl.formatMessage(PROVIDER_WORDS.refresh)}
-          </Button>
-        </div>
-        {projectError ? (
-          <p className="text-sm text-destructive">{projectError}</p>
-        ) : (
-          <Select
-            value={selectedProject}
-            onValueChange={handleProjectChange}
-            disabled={loadingProjects || saving || !integrationEnabled}
-          >
-            <SelectTrigger id="project-select" className="w-full">
-              {loadingProjects ? (
-                <div className="flex items-center gap-2">
-                  <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>{intl.formatMessage(PROVIDER_WORDS.loadingProjects)}</span>
+          <div className="space-y-3 pt-2">
+            {EVENT_CONFIG.map((event) => (
+              <div
+                key={event.id}
+                className="flex items-center justify-between rounded-lg border border-border/50 p-3"
+              >
+                <div>
+                  <div className="font-medium text-sm">
+                    {automaticCreationLabel(intl, 'gitlab')}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {intl.formatMessage(event.description)}
+                  </div>
                 </div>
-              ) : (
-                <SelectValue placeholder={intl.formatMessage(PROVIDER_WORDS.selectProject)} />
-              )}
-            </SelectTrigger>
-            <SelectContent>
-              {projects.map((project) => (
-                <SelectItem key={project.id} value={String(project.id)}>
-                  {project.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
-      </div>
-
-      <div className="space-y-3">
-        <Label className="text-base font-medium">{intl.formatMessage(PROVIDER_WORDS.events)}</Label>
-        <p className="text-xs text-muted-foreground">
-          {intl.formatMessage(PROVIDER_WORDS.chooseProviderEvents, { name: 'GitLab' })}
-        </p>
-        <div className="space-y-3 pt-2">
-          {EVENT_CONFIG.map((event) => (
-            <div
-              key={event.id}
-              className="flex items-center justify-between rounded-lg border border-border/50 p-3"
-            >
-              <div>
-                <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
-                <div className="text-xs text-muted-foreground">
-                  {intl.formatMessage(event.description)}
-                </div>
+                <Switch
+                  aria-label={automaticCreationLabel(intl, 'gitlab')}
+                  checked={eventSettings[event.id] ?? false}
+                  onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
+                  disabled={saving || !integrationEnabled}
+                />
               </div>
-              <Switch
-                checked={eventSettings[event.id] ?? false}
-                onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
-                disabled={saving || !integrationEnabled}
-              />
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
-      </div>
 
+        <StatusSyncConfig
+          integrationId={integrationId}
+          integrationType="gitlab"
+          config={initialConfig}
+          enabled={integrationEnabled}
+          externalStatuses={externalStatuses}
+          isManual
+        />
+
+        <OnDeleteConfig
+          integrationId={integrationId}
+          integrationType="gitlab"
+          config={initialConfig}
+          enabled={integrationEnabled}
+        />
+      </IntegrationSection>
+      <TicketStatusSyncConfig
+        integrationType="gitlab"
+        integrationId={integrationId}
+        config={initialConfig}
+        enabled={integrationEnabled}
+        externalStatuses={externalStatuses}
+      />
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
@@ -235,29 +255,24 @@ export function GitLabConfig({
           {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
-
-      <StatusSyncConfig
-        integrationId={integrationId}
-        integrationType="gitlab"
-        config={initialConfig}
-        enabled={integrationEnabled}
-        externalStatuses={externalStatuses}
-        isManual
-      />
-
-      <TicketStatusSyncConfig
-        integrationId={integrationId}
-        config={initialConfig}
-        enabled={integrationEnabled}
-        externalStatuses={externalStatuses}
-      />
-
-      <OnDeleteConfig
-        integrationId={integrationId}
-        integrationType="gitlab"
-        config={initialConfig}
-        enabled={integrationEnabled}
-      />
+      <IntegrationFooter>
+        <div className="flex items-center justify-between">
+          <div>
+            <Label htmlFor="enabled-toggle" className="text-base font-medium">
+              {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              {intl.formatMessage(PROVIDER_WORDS.pauseSynchronization, { name: 'GitLab' })}
+            </p>
+          </div>
+          <Switch
+            id="enabled-toggle"
+            checked={integrationEnabled}
+            onCheckedChange={handleEnabledChange}
+            disabled={saving}
+          />
+        </div>
+      </IntegrationFooter>
     </div>
   )
 }

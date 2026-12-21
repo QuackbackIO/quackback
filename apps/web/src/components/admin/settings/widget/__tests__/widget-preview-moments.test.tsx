@@ -152,6 +152,26 @@ describe('preview follows what is being edited', () => {
     expect(lastCall(handle.setUnread)).toEqual([1, 0])
   })
 
+  it('signs the reply card with the Messenger team name, else the workspace name', async () => {
+    renderPage({ messenger: { replyAlerts: 'preview', teamName: 'Support Crew' } })
+    fireEvent.click(await screen.findByRole('radio', { name: 'Full message' }))
+    await waitFor(() =>
+      expect(lastCall(handle.setReplyPreview)?.[0]).toMatchObject({
+        strings: { header: 'Alex from Support Crew' },
+      })
+    )
+  })
+
+  it('falls back to the workspace name when no team name is set', async () => {
+    renderPage({ messenger: { replyAlerts: 'preview' } })
+    fireEvent.click(await screen.findByRole('radio', { name: 'Full message' }))
+    await waitFor(() =>
+      expect(lastCall(handle.setReplyPreview)?.[0]).toMatchObject({
+        strings: { header: 'Alex from Acme' },
+      })
+    )
+  })
+
   it('shows a dot for updates as a dot, and the sample card for updates as a card', async () => {
     renderPage({ changelog: { announceOnLauncher: false } })
     fireEvent.click(screen.getByRole('radio', { name: 'Dot' }))

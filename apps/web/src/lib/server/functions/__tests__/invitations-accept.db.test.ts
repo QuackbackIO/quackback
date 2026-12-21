@@ -206,7 +206,7 @@ describe.skipIf(!fixture.available)('acceptInvitationFn seat backstop', () => {
     expect(await assignedRoles(inviteeId)).toContain(roleId)
   })
 
-  it('refuses accept when members already fill the purchased cap and leaves the invite pending', async () => {
+  it('refuses accept when members already fill the seat cap and leaves the invite pending', async () => {
     const before = await countSeatUsage()
     const inviterId = await seedMember(`inviter-${suffix()}@acme.test`)
     await projectMaxTeamSeats(before.members + 1)

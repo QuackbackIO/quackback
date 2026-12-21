@@ -17,6 +17,7 @@ import {
   hasCapabilityGrant,
   parseScopeList,
   rewriteMcpAuthorizeRequest,
+  shapeMcpAuthorizeParams,
 } from '../mcp-consent-scopes'
 
 describe('ACCESS_DOMAINS', () => {
@@ -125,15 +126,163 @@ describe('expandAuthorizeScopes', () => {
   })
 })
 
+describe('shapeMcpAuthorizeParams', () => {
+  const CATALOGUE = MCP_AS_SCOPES.join(' ')
+  const CHALLENGE = API_KEY_SCOPES.join(' ')
+
+  function shape(input: Record<string, string>) {
+    const params = new URLSearchParams(input)
+    shapeMcpAuthorizeParams(params)
+    return {
+      scope: params.get('scope'),
+      prompt: params.get('prompt'),
+      requested: params.get(CLIENT_REQUESTED_SCOPE_PARAM),
+    }
+  }
+
+  it('sends a request on with its own scope when no page is certain', () => {
+    expect(shape({ scope: 'read:feedback' })).toEqual({
+      scope: 'read:feedback',
+      prompt: null,
+      requested: 'read:feedback',
+    })
+    expect(shape({ scope: `${CHALLENGE} offline_access` })).toEqual({
+      scope: `offline_access ${CHALLENGE}`,
+      prompt: null,
+      requested: `offline_access ${CHALLENGE}`,
+    })
+    expect(shape({ scope: CATALOGUE }).prompt).toBeNull()
+  })
+
+  it('keeps other prompt values on a request it does not widen', () => {
+    expect(shape({ scope: 'read:feedback', prompt: 'login' })).toMatchObject({
+      scope: 'read:feedback',
+      prompt: 'login',
+    })
+  })
+
+  it('adds the read a named write brings, and nothing else', () => {
+    expect(shape({ scope: 'read:feedback write:article write:changelog' }).scope).toBe(
+      'read:feedback write:changelog read:article write:article'
+    )
+  })
+
+  it('drops scopes the server does not know', () => {
+    expect(shape({ scope: 'read:feedback mcp claudeai' })).toMatchObject({
+      scope: 'read:feedback',
+      requested: 'read:feedback',
+    })
+  })
+
+  it('offers the catalogue, with the page forced, when the client asks for the page', () => {
+    expect(shape({ scope: 'read:feedback', prompt: 'consent' })).toEqual({
+      scope: CATALOGUE,
+      prompt: 'consent',
+      requested: 'read:feedback',
+    })
+    expect(shape({ scope: 'read:feedback', prompt: 'login consent' }).prompt).toBe('login consent')
+  })
+
+  it('forces the page for a plain connect that stops short of every capability', () => {
+    const plain = [
+      '',
+      'openid profile email offline_access',
+      'read:feedback read:article read:chat',
+    ]
+    for (const scope of plain) {
+      expect(shape({ scope }), scope).toMatchObject({ scope: CATALOGUE, prompt: 'consent' })
+    }
+    expect(shape({}), 'no scope param').toEqual({
+      scope: CATALOGUE,
+      prompt: 'consent',
+      requested: '',
+    })
+    expect(shape({ scope: 'mcp' }), 'only unknown scopes').toMatchObject({
+      scope: CATALOGUE,
+      prompt: 'consent',
+      requested: '',
+    })
+    expect(shape({ scope: '', prompt: 'login' }).prompt).toBe('login consent')
+  })
+
+  it('never widens a silent request', () => {
+    expect(shape({ scope: 'read:feedback', prompt: 'none' })).toEqual({
+      scope: 'read:feedback',
+      prompt: 'none',
+      requested: 'read:feedback',
+    })
+    expect(shape({ scope: 'read:feedback read:article read:chat', prompt: 'none' }).scope).toBe(
+      'read:feedback read:article read:chat'
+    )
+    // Better Auth refuses `none` beside another value; it is not rewritten into one that passes.
+    expect(shape({ scope: 'read:feedback', prompt: 'none consent' })).toMatchObject({
+      scope: 'read:feedback',
+      prompt: 'none consent',
+    })
+  })
+
+  it('gives a silent request that names no capability the reads', () => {
+    const reads = `openid profile email ${MCP_FIRST_CONNECT_SCOPES.join(' ')}`
+    expect(shape({ prompt: 'none' }).scope).toBe(reads)
+    expect(shape({ scope: 'mcp', prompt: 'none' }).scope).toBe(reads)
+    expect(shape({ scope: 'openid offline_access', prompt: 'none' }).scope).toBe(
+      `openid profile email offline_access ${MCP_FIRST_CONNECT_SCOPES.join(' ')}`
+    )
+  })
+
+  it('never leaves a request without a scope', () => {
+    for (const prompt of [undefined, 'none', 'login', 'consent']) {
+      for (const scope of [undefined, '', ' ', 'mcp']) {
+        const input: Record<string, string> = {}
+        if (prompt !== undefined) input.prompt = prompt
+        if (scope !== undefined) input.scope = scope
+        expect(shape(input).scope, JSON.stringify(input)).toBeTruthy()
+      }
+    }
+  })
+
+  it('offers the catalogue only with the page forced, unless the client asked for it all', () => {
+    const scopes = ['', 'read:feedback', 'write:chat', CHALLENGE, 'openid', 'offline_access mcp']
+    for (const prompt of [undefined, 'none', 'login', 'consent']) {
+      for (const scope of scopes) {
+        const input: Record<string, string> = { scope }
+        if (prompt !== undefined) input.prompt = prompt
+        const out = shape(input)
+        if (out.scope === CATALOGUE) expect(out.prompt, JSON.stringify(input)).toContain('consent')
+      }
+    }
+  })
+
+  it('takes the first of a repeated scope or prompt and writes each once', () => {
+    const params = new URLSearchParams('scope=read:feedback&prompt=none')
+    params.append('scope', CATALOGUE)
+    params.append('prompt', 'consent')
+    shapeMcpAuthorizeParams(params)
+    expect(params.getAll('scope')).toEqual(['read:feedback'])
+    expect(params.getAll('prompt')).toEqual(['none'])
+  })
+
+  it('ignores a qb_requested_scope the client sent', () => {
+    for (const scope of ['read:feedback', CATALOGUE]) {
+      const params = new URLSearchParams({ scope, qb_requested_scope: 'write:chat' })
+      params.append(CLIENT_REQUESTED_SCOPE_PARAM, 'write:feedback')
+      shapeMcpAuthorizeParams(params)
+      expect(params.getAll(CLIENT_REQUESTED_SCOPE_PARAM)).toEqual([scope])
+    }
+  })
+})
+
 describe('rewriteMcpAuthorizeRequest', () => {
-  it('expands authorize scope and preserves what the client sent', () => {
-    const request = rewriteMcpAuthorizeRequest(
-      new Request(
-        'http://localhost:3008/api/auth/oauth2/authorize?client_id=c&scope=read:feedback+read:article+read:chat'
-      )
+  const AUTHORIZE = 'http://localhost:3008/api/auth/oauth2/authorize'
+
+  it('shapes the query of a GET', async () => {
+    const request = await rewriteMcpAuthorizeRequest(
+      new Request(`${AUTHORIZE}?client_id=c&scope=read:feedback+read:article+read:chat`)
     )
     const url = new URL(request.url)
+    expect(url.searchParams.get('client_id')).toBe('c')
     expect(url.searchParams.get('scope')?.split(' ')).toEqual([...MCP_AS_SCOPES])
+    expect(url.searchParams.get('prompt')).toBe('consent')
     expect(parseScopeList(url.searchParams.get(CLIENT_REQUESTED_SCOPE_PARAM))).toEqual([
       'read:feedback',
       'read:article',
@@ -141,25 +290,44 @@ describe('rewriteMcpAuthorizeRequest', () => {
     ])
   })
 
-  it('does not rewrite a request whose scope is already the catalogue', () => {
-    const once = rewriteMcpAuthorizeRequest(
-      new Request('http://localhost:3008/api/auth/oauth2/authorize?scope=read:feedback')
+  it('shapes the form body of a POST, which is where its parameters are read from', async () => {
+    const request = await rewriteMcpAuthorizeRequest(
+      new Request(`${AUTHORIZE}?scope=write:chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded; charset=utf-8' },
+        body: 'client_id=c&prompt=none',
+      })
     )
-    const twice = rewriteMcpAuthorizeRequest(once)
-    expect(twice.url).toBe(once.url)
+    expect(request.method).toBe('POST')
+    const body = new URLSearchParams(await request.text())
+    expect(body.get('client_id')).toBe('c')
+    expect(body.get('prompt')).toBe('none')
+    expect(body.get('scope')).toBe(`openid profile email ${MCP_FIRST_CONNECT_SCOPES.join(' ')}`)
   })
 
-  it('ignores a client-supplied qb_requested_scope when scope is not the catalogue', () => {
-    const request = rewriteMcpAuthorizeRequest(
-      new Request(
-        'http://localhost:3008/api/auth/oauth2/authorize?scope=read:feedback&qb_requested_scope=write:chat+write:feedback'
+  it('hands on an empty form for a POST in any other encoding', async () => {
+    for (const init of [
+      { headers: { 'content-type': 'application/json' }, body: '{"client_id":"c"}' },
+      { headers: { 'content-type': 'text/plain' }, body: 'client_id=c' },
+      {},
+    ]) {
+      const request = await rewriteMcpAuthorizeRequest(
+        new Request(`${AUTHORIZE}?client_id=c`, { method: 'POST', ...init })
       )
-    )
-    const url = new URL(request.url)
-    expect(parseScopeList(url.searchParams.get(CLIENT_REQUESTED_SCOPE_PARAM))).toEqual([
-      'read:feedback',
-    ])
-    expect(url.searchParams.get('scope')?.split(' ')).toEqual([...MCP_AS_SCOPES])
+      expect(request.headers.get('content-type')).toBe('application/x-www-form-urlencoded')
+      expect(await request.text()).toBe('')
+    }
+  })
+
+  it('leaves every other request alone', async () => {
+    for (const path of [
+      '/api/auth/oauth2/token',
+      '/api/auth/oauth2/consent',
+      '/api/auth/get-session',
+    ]) {
+      const request = new Request(`http://localhost:3008${path}?scope=read:feedback`)
+      expect(await rewriteMcpAuthorizeRequest(request)).toBe(request)
+    }
   })
 })
 

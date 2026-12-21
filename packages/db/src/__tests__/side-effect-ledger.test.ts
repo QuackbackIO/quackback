@@ -164,6 +164,7 @@ describe('registry entries', () => {
     const byKey = new Map(SIDE_EFFECT_LEDGER.map((e) => [ledgerColumnKey(e.column), e]))
     expect(byKey.get('changelog_entries.notified_at')?.policy).toBe('settle')
     expect(byKey.get('changelog_entries.published_at')?.policy).toBe('preserve')
+    expect(byKey.get('changelog_releases.published_at')?.policy).toBe('preserve')
   })
 
   // Deliberately not "every policy is used by a real column". Which policy a

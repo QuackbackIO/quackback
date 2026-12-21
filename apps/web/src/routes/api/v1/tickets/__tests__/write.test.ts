@@ -30,6 +30,7 @@ vi.mock('@/lib/server/domains/tickets/ticket-message.service', () => ({
 // Markdown → sanitized doc derivation used by -validation's markdownToSanitizedJson.
 vi.mock('@/lib/server/markdown-tiptap', () => ({
   markdownToTiptapJson: (md: string) => ({ doc: md }),
+  noteMarkdownToTiptapJson: (md: string) => ({ doc: md }),
   contentJsonToMarkdown: (_json: unknown, content: string) => content,
 }))
 vi.mock('@/lib/server/sanitize-tiptap', () => ({
@@ -314,7 +315,10 @@ describe('POST /api/v1/tickets/:id/assign', () => {
 
   it('refuses a non-teammate with the INVALID_ASSIGNEE code', async () => {
     mockAssign.mockRejectedValue(
-      new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
+      new ValidationError(
+        'INVALID_ASSIGNEE',
+        'Choose an active team member who can view assigned tickets'
+      )
     )
     const res = await post(AssignRoute)({
       request: jsonReq(`https://x.test/api/v1/tickets/${TICKET_ID}/assign`, {
@@ -324,7 +328,10 @@ describe('POST /api/v1/tickets/:id/assign', () => {
     })
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({
-      error: { code: 'INVALID_ASSIGNEE', message: 'Can only assign to a team member' },
+      error: {
+        code: 'INVALID_ASSIGNEE',
+        message: 'Choose an active team member who can view assigned tickets',
+      },
     })
   })
 })

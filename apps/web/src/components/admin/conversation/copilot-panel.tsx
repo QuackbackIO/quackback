@@ -56,9 +56,6 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
@@ -77,12 +74,12 @@ import { useCopilotTransform } from '@/lib/client/hooks/use-copilot-transform'
 import { GENERIC_ERROR } from '@/lib/client/utils/http-error'
 import { cn } from '@/lib/shared/utils'
 import type { FeatureFlags } from '@/lib/shared/types/settings'
+import { TranslateToMenu } from './translate-to-menu'
 import {
   type CopilotAnswerType,
   type CopilotCitation,
   type CopilotFinalPayload,
   type CopilotProposedAction,
-  TRANSLATE_LANGUAGES,
   type TransformKind,
 } from '@/lib/shared/assistant/copilot-contract'
 import {
@@ -834,24 +831,7 @@ function CopilotTurnView({
                           </DropdownMenuItem>
                         ))}
                         <DropdownMenuSeparator />
-                        <DropdownMenuSub>
-                          <DropdownMenuSubTrigger>
-                            {intl.formatMessage({
-                              id: 'admin.inbox.copilotPanel.translateTo',
-                              defaultMessage: 'Translate to',
-                            })}
-                          </DropdownMenuSubTrigger>
-                          <DropdownMenuSubContent>
-                            {TRANSLATE_LANGUAGES.map((lang) => (
-                              <DropdownMenuItem
-                                key={lang.value}
-                                onClick={() => onRewrite('translate', lang.value)}
-                              >
-                                {lang.label}
-                              </DropdownMenuItem>
-                            ))}
-                          </DropdownMenuSubContent>
-                        </DropdownMenuSub>
+                        <TranslateToMenu onPick={(language) => onRewrite('translate', language)} />
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </>

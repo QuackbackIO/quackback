@@ -2,7 +2,7 @@
  * Changelog entries' other languages for the REST API and MCP: the same
  * service functions as the editor, with Markdown in and out.
  */
-import type { ChangelogId } from '@quackback/ids'
+import type { ChangelogId, PrincipalId } from '@quackback/ids'
 import { ValidationError } from '@/lib/shared/errors'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
@@ -15,7 +15,9 @@ import {
   type TiptapContent,
 } from '@/lib/server/db'
 import { NotFoundError } from '@/lib/shared/errors'
+import { getSupportedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import {
+  changelogOffersLanguage,
   deleteChangelogTranslation,
   getChangelogSource,
   getChangelogTranslation,
@@ -139,14 +141,20 @@ export async function readChangelogTranslation(
 export async function writeChangelogTranslation(
   id: ChangelogId,
   locale: string,
-  input: { title: string; content: string; status?: 'draft' | 'published' }
+  input: { title: string; content: string; status?: 'draft' | 'published' },
+  /** Who is writing, for the uploads the body may show. */
+  writerPrincipalId?: PrincipalId
 ): Promise<ChangelogTranslationDetail> {
-  const row = await upsertChangelogTranslation(id, {
-    locale,
-    title: input.title,
-    content: input.content,
-    status: input.status,
-  })
+  const row = await upsertChangelogTranslation(
+    id,
+    {
+      locale,
+      title: input.title,
+      content: input.content,
+      status: input.status,
+    },
+    writerPrincipalId
+  )
   return detailOf(row, await revisionOf(id))
 }
 
@@ -201,8 +209,8 @@ export interface ChangelogInLanguage {
 }
 
 /**
- * Entries in one language: each one's published version in `locale`, else its
- * own text. Without `locale`, each in its own language. One query for the
+ * Entries in one language: each one's published version in `locale` while
+ * readers are offered that language, else its own text. Without `locale`, each in its own language. One query for the
  * whole page.
  */
 export async function changelogEntriesInLanguage<
@@ -217,7 +225,11 @@ export async function changelogEntriesInLanguage<
   const result = new Map<ChangelogId, ChangelogInLanguage>()
   const wanted = locale ? entries.filter((e) => e.locale !== locale).map((e) => e.id) : []
   const versions = new Map<ChangelogId, ChangelogTranslation>()
-  if (locale && wanted.length > 0) {
+  if (
+    locale &&
+    wanted.length > 0 &&
+    changelogOffersLanguage(await getSupportedLanguages(), locale)
+  ) {
     const rows = await db.query.changelogEntryTranslations.findMany({
       where: (t, { and, eq: eqOp, inArray: inArrayOp }) =>
         and(

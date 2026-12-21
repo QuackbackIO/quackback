@@ -17,10 +17,11 @@ import {
   writeChangelogTranslation,
 } from '@/lib/server/domains/changelog/changelog-translation-api'
 import type { ChangelogId } from '@quackback/ids'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 const putBody = z.object({
   title: z.string().trim().min(1).max(200),
-  content: z.string().min(1),
+  content: z.string().min(1).max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG),
   status: z.enum(['draft', 'published']).optional(),
 })
 
@@ -46,7 +47,7 @@ export const Route = createFileRoute('/api/v1/changelog/$entryId/translations/$l
 
       PUT: async ({ request, params }) => {
         try {
-          await withApiKeyAuth(request, { permission: PERMISSIONS.CHANGELOG_MANAGE })
+          const auth = await withApiKeyAuth(request, { permission: PERMISSIONS.CHANGELOG_MANAGE })
           const entryId = entryOf(params.entryId)
           const locale = parseChangelogLocale(params.locale)
           const parsed = putBody.safeParse(await readJsonBody(request))
@@ -55,7 +56,9 @@ export const Route = createFileRoute('/api/v1/changelog/$entryId/translations/$l
               errors: parsed.error.flatten().fieldErrors,
             })
           }
-          return successResponse(await writeChangelogTranslation(entryId, locale, parsed.data))
+          return successResponse(
+            await writeChangelogTranslation(entryId, locale, parsed.data, auth.principalId)
+          )
         } catch (error) {
           return handleDomainError(error)
         }

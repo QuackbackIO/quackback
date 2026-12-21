@@ -127,7 +127,8 @@ export function evaluatePostGuard(facts: PostGuardFacts): PostGuardResult {
  * stamp is only set by an Up, which closes the downtime, and a check type
  * with no fresh check never gains one. The sweep tells the team once and
  * stops retrying them, so a monitor Down since it was set up does not keep
- * its workspace awake. A person can still Post, Snooze or dismiss it.
+ * its workspace awake. A person can still Post or dismiss it; with no
+ * posting time to move, Snooze is refused.
  */
 export const LASTING_BLOCK_REASONS: readonly StatusPostBlockedReason[] = [
   'never_up',

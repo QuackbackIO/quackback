@@ -1,6 +1,6 @@
 /**
  * Automatic translation upkeep in the article editor (area LANG-HCU): with
- * "Translate automatically" on, saving the English article brings an AI
+ * the articles switch on, saving the English article brings an AI
  * update waiting beside a live Spanish translation and an AI draft for a
  * missing Arabic one, while readers keep the live text until a person
  * publishes; a discarded update does not come back with the daily catch-up;
@@ -108,7 +108,7 @@ test.describe('automatic translation upkeep', { tag: '@isolated' }, () => {
           const page = await asPerson('admin')
           const bar = await openArticleEditor(page, article.id)
           await expect(bar.getByRole('tab')).toHaveText([
-            'EnglishMain',
+            'EnglishDefault',
             'EspañolPublished',
             'العربيةNot translated',
           ])
@@ -157,7 +157,7 @@ test.describe('automatic translation upkeep', { tag: '@isolated' }, () => {
 
           const { bar: bar2, tab: es } = await openLanguage(page, article.id, /Español/)
           await expect(bar2.getByRole('tab')).toHaveText([
-            'EnglishMain',
+            'EnglishDefault',
             'EspañolNeeds update',
             'العربيةDraft',
           ])

@@ -73,7 +73,7 @@ export async function sharePost(
 
 /**
  * Agent shares (embeds) a support ticket into the conversation — the live card
- * the customer sees when Quinn opens a customer ticket from their chat. Same
+ * the customer sees when Quackback AI opens a customer ticket from their chat. Same
  * embed-only agent message as {@link sharePost}; the ticket embed resolver
  * viewer-scopes the card so it renders for the ticket's requester (and the
  * team) but degrades to "unavailable" for anyone else.

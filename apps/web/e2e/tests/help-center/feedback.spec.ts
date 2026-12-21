@@ -2,7 +2,7 @@
  * Article feedback on the public help center: helpful and unhelpful votes,
  * reasons, signed-in vote changes and signed-out de-duplication.
  *
- * Journeys: HC-F-01, HC-F-02, HC-F-03, HC-F-04, HC-F-05.
+ * Journeys: HC-F-01, HC-F-02, HC-F-03, HC-F-04, HC-F-05, HC-F-06.
  */
 import type { Page } from '@playwright/test'
 import { generateId } from '@quackback/ids'
@@ -177,5 +177,53 @@ test(
     await page.waitForTimeout(1_000)
     const c = await counts(article)
     expect((c.helpful as number) + (c.notHelpful as number)).toBe(1)
+  }
+)
+
+test(
+  'HC-F-06 a sibling article starts with its own vote and reason',
+  { tag: '@core' },
+  async ({ page, marker, playwright }) => {
+    const hc = await hcApi(playwright)
+    const category = await hcCategory(hc, `Feedback ${marker}`)
+    const first = await hcArticle(hc, {
+      categoryId: category.id,
+      title: `First ${marker}`,
+      publish: true,
+    })
+    const second = await hcArticle(hc, {
+      categoryId: category.id,
+      title: `Second ${marker}`,
+      publish: true,
+    })
+    await page.goto(articlePath(first))
+    await vote(page, 'No')
+    const reason = page.getByPlaceholder('Optional, but it tells us what to fix.')
+    await reason.fill(`Draft for the first article ${marker}`)
+
+    // A full page load would reset the form even if client navigation leaked the vote.
+    const started = await page.evaluate(() => performance.timeOrigin)
+    await page
+      .getByRole('link', { name: /^(Previous|Next) / })
+      .filter({ hasText: second.title })
+      .click()
+    await expect(page.getByRole('heading', { level: 1, name: second.title })).toBeVisible()
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(started)
+    await expect(reason).toBeHidden()
+
+    await vote(page, 'No')
+    await expect(reason).toHaveValue('')
+    const message = `Missing steps in the second article ${marker}`
+    await reason.fill(message)
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(
+      page.getByText('Thanks. That goes to whoever maintains this article.')
+    ).toBeVisible()
+    expect(await feedbackRows(first)).toEqual([
+      expect.objectContaining({ helpful: false, reason: null }),
+    ])
+    expect(await feedbackRows(second)).toEqual([
+      expect.objectContaining({ helpful: false, reason: message }),
+    ])
   }
 )

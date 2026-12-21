@@ -8,6 +8,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { isTypeId } from '@quackback/ids'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { canChangePlan } from '@/lib/shared/billing/can-change-plan'
 import { requireAuth } from './auth-helpers'
 
 // Server-only helpers are imported inside each handler: anything this module
@@ -30,16 +31,13 @@ async function planWithMonitors(): Promise<string | null> {
  * upgrade from here.
  */
 export const listStatusMonitorHealthFn = createServerFn({ method: 'GET' }).handler(async () => {
-  await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+  const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
   const { listMonitorHealth } = await import('@/lib/server/domains/status/status.monitor-health')
   const list = await listMonitorHealth()
   if (list.limits.maxMonitors !== 0) return { ...list, upgrade: null }
   const { getCloudConfig } = await import('@/lib/server/domains/settings/cloud/cloud.service')
-  const { canUpgrade, canManageBilling } = await getCloudConfig()
-  return {
-    ...list,
-    upgrade: { planName: await planWithMonitors(), canUpgrade: canUpgrade && canManageBilling },
-  }
+  const canUpgrade = canChangePlan(await getCloudConfig(), auth.permissions)
+  return { ...list, upgrade: { planName: await planWithMonitors(), canUpgrade } }
 })
 
 /** One checked monitor's page: uptime, the hourly response series and its downtimes. */

@@ -307,7 +307,7 @@ export async function sendFromComposer(
 
 /** Switch the inbox composer to Note mode. */
 export async function switchComposerToNote(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Reply', exact: true }).click()
+  await page.getByRole('button', { name: /^Reply(?: to .+)?$/ }).click()
   await page.getByRole('menuitemradio', { name: 'Note' }).click()
 }
 

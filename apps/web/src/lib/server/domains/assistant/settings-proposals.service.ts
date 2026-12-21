@@ -31,7 +31,7 @@ import {
   settingsPatchSchemas,
   settingsProposalSchema,
   selectSettingsChanges,
-  type MessengerEffect,
+  type SettingsEffect,
   type SettingsArea,
   type SettingsChange,
   type SettingsChangeInput,
@@ -42,21 +42,38 @@ import {
   updateBrandingConfig,
   updateWorkspaceName,
 } from '@/lib/server/domains/settings/settings.media'
-import { updateFeatureFlags } from '@/lib/server/domains/settings/settings.service'
+import {
+  updateHelpCenterConfig,
+  updateFeatureFlags,
+} from '@/lib/server/domains/settings/settings.service'
 import { updateWidgetConfig } from '@/lib/server/domains/settings/settings.widget'
 import { updateOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
+import {
+  updateDefaultSlaPolicySettings,
+  validateDefaultPolicy,
+} from '@/lib/server/domains/settings/settings.sla-default'
+import { updateEmailAutoAck } from '@/lib/server/domains/settings/settings.email-auto-ack'
+import { updateConversationRouting } from '@/lib/server/domains/settings/settings.conversation-routing'
+import {
+  updateWorkflowAbandonedAutoCloseSettings,
+  updateWorkflowCloseSpamSettings,
+} from '@/lib/server/domains/settings/settings.workflows'
+import {
+  updateStatusSettings,
+  validateStatusSegments,
+} from '@/lib/server/domains/settings/settings.status'
 import { updateChangelogSettings } from '@/lib/server/domains/settings/settings.changelog'
 import { writeLanguagesArea } from '@/lib/server/domains/settings/settings.languages-area'
-import { LANGUAGES_HELP_CENTER_FIELDS } from '@/lib/shared/languages-settings'
+import { switchesForFirstLanguage } from '@/lib/server/domains/settings/supported-languages.write'
 import {
   deepMerge,
   parseJsonOrNull,
-  parseWidgetConfig,
   requireSettings,
-  type SettingsRecord,
 } from '@/lib/server/domains/settings/settings.helpers'
-import { resolveFeatureFlags } from '@/lib/server/domains/settings/settings.types'
+
 import { getS3Object, getPublicUrlOrNull } from '@/lib/server/storage/s3'
+import { activationEffects } from './settings-proposals.effects'
+export { messengerEffects } from './settings-proposals.effects'
 
 export type { SettingsChangeInput, SettingsProposal }
 export async function prepareSettingsChanges(
@@ -69,10 +86,14 @@ export async function prepareSettingsChanges(
   const row = await requireSettings(executor)
   const changes = new Map<string, SettingsChange>()
   for (const input of inputs) {
-    const { area, patch } = settingsChangeInputSchema.parse(input)
+    const { area, patch: asked } = settingsChangeInputSchema.parse(input)
     await requireAreaPermission(actor, area, executor)
+    if (area === 'default_sla') await validateDefaultPolicy(asked.policyId, executor)
+    if (area === 'status') await validateStatusSegments(asked.allowedSegmentIds, executor)
     if (area === 'portal') assertWorkspaceNameWritable(row)
     const before = areaValues(row, area)
+    const patch =
+      area === 'languages' ? { ...switchesForFirstLanguage(row, asked), ...asked } : asked
     for (const entry of leaves(patch)) {
       const previous = at(before, entry.path) ?? null
       const id = `${area}.${entry.path.join('.')}`
@@ -80,6 +101,7 @@ export async function prepareSettingsChanges(
         changes.delete(id)
         continue
       }
+      const effects = activationEffects(row, id, entry.value === true)
       changes.set(id, {
         id,
         area,
@@ -87,39 +109,19 @@ export async function prepareSettingsChanges(
         before: previous,
         after: entry.value,
         settingsHref: AREAS[area].href,
-        ...(id === MESSENGER_SWITCH
-          ? { effects: messengerEffects(row, entry.value === true) }
-          : {}),
+        ...(effects ? { effects } : {}),
       })
     }
   }
   if (changes.size === 0)
     throw new ValidationError('SETTINGS_ALREADY_MATCH', 'These settings already match.')
-  // A preview asks for what applying asks for.
-  if ([...changes.values()].some((c) => isHelpCenterLanguagesChange(c)))
-    await requireAreaPermission(actor, 'languages', executor, PERMISSIONS.HELP_CENTER_MANAGE)
   return settingsProposalSchema.parse({
     kind: 'settings',
     version: 1,
     changes: [...changes.values()],
   })
 }
-
-const MESSENGER_SWITCH = 'messenger.enabled'
-const MAIN_LANGUAGE = 'languages.mainLanguage'
-
-/**
- * Messenger is live when Support is on, the widget is on and its Messages tab
- * is shown. Turning it off flips only the Messages tab, as the Messenger
- * page's own switch does; turning it on also turns on what it needs.
- */
-function messengerEffects(row: SettingsRecord, enabled: boolean): MessengerEffect[] {
-  if (!enabled) return ['messengerTab']
-  const effects: MessengerEffect[] = ['messengerTab']
-  if (!parseWidgetConfig(row.widgetConfig).enabled) effects.push('widget')
-  if (!resolveFeatureFlags(row.featureFlags).supportInbox) effects.push('supportInbox')
-  return effects
-}
+const DEFAULT_LANGUAGE = 'languages.defaultLanguage'
 
 /**
  * The stored theme without the colours kept as picked for those a patch
@@ -146,7 +148,8 @@ async function writeArea(
   tx: Transaction,
   area: SettingsArea,
   patch: Record<string, unknown>,
-  effects: ReadonlySet<MessengerEffect>
+  effects: ReadonlySet<SettingsEffect>,
+  unchanged: Record<string, unknown>
 ) {
   const options = { executor: tx }
   switch (area) {
@@ -205,17 +208,40 @@ async function writeArea(
         options
       )
       break
+    case 'routing':
+      await updateConversationRouting(
+        { ...settingsPatchSchemas.routing.parse(patch), strategy: 'auto_assign_active' },
+        options
+      )
+      break
+    case 'email_ack':
+      await updateEmailAutoAck(settingsPatchSchemas.email_ack.parse(patch), options)
+      break
+    case 'auto_close':
+      await updateWorkflowAbandonedAutoCloseSettings(
+        settingsPatchSchemas.auto_close.parse(patch),
+        options
+      )
+      break
+    case 'close_spam':
+      await updateWorkflowCloseSpamSettings(settingsPatchSchemas.close_spam.parse(patch), options)
+      break
+    case 'default_sla':
+      await updateDefaultSlaPolicySettings(settingsPatchSchemas.default_sla.parse(patch), options)
+      break
+    case 'status':
+      await updateStatusSettings(settingsPatchSchemas.status.parse(patch), options)
+      break
     case 'changelog':
       await updateChangelogSettings(settingsPatchSchemas.changelog.parse(patch), options)
       break
+    case 'help_center':
+      await updateHelpCenterConfig(settingsPatchSchemas.help_center.parse(patch), options)
+      break
     case 'languages':
-      await writeLanguagesArea(tx, settingsPatchSchemas.languages.parse(patch))
+      await writeLanguagesArea(tx, settingsPatchSchemas.languages.parse({ ...unchanged, ...patch }))
       break
   }
-}
-/** A languages change to a field the help center page owns. */
-function isHelpCenterLanguagesChange(change: Pick<SettingsChange, 'area' | 'path'>): boolean {
-  return change.area === 'languages' && LANGUAGES_HELP_CENTER_FIELDS.has(change.path[0]!)
 }
 /** The permissions a caller needs to make, or undo, one change. */
 async function requireChangePermissions(
@@ -231,14 +257,14 @@ async function requireChangePermissions(
       ? PERMISSIONS.SETTINGS_MANAGE
       : AREAS[change.area].permission
   )
-  if (isHelpCenterLanguagesChange(change))
-    await requireAreaPermission(actor, change.area, tx, PERMISSIONS.HELP_CENTER_MANAGE)
 }
 export async function applySettingsChangesInTransaction(
   tx: Transaction,
   actor: Actor,
   input: SettingsProposal,
-  selectedChangeIds: string[]
+  selectedChangeIds: string[],
+  /** Fields sent with the value they hold: a translation kept off as a language is added. */
+  unchanged: Record<string, unknown> = {}
 ): Promise<SettingsApplyReceipt> {
   const proposal = settingsProposalSchema.parse(input)
   const selected = selectSettingsChanges(proposal, selectedChangeIds)
@@ -250,8 +276,7 @@ export async function applySettingsChangesInTransaction(
     if (change.area === 'portal') assertWorkspaceNameWritable(before)
     if (
       !equal(at(areaValues(before, change.area), change.path) ?? null, change.before) ||
-      (change.id === MESSENGER_SWITCH &&
-        !equal(messengerEffects(before, change.after === true), change.effects ?? null))
+      !equal(activationEffects(before, change.id, change.after === true), change.effects)
     )
       throw new ValidationError('SETTINGS_CHANGED', 'These settings changed. Ask Copilot again.')
     const patch = patches.get(change.area) ?? {}
@@ -277,15 +302,15 @@ export async function applySettingsChangesInTransaction(
       })
     else settingsPatchSchemas[area].parse(patch)
   }
-  for (const [area, patch] of patches) await writeArea(tx, area, patch, effects)
+  for (const [area, patch] of patches) await writeArea(tx, area, patch, effects, unchanged)
   const after = await requireSettings(tx)
   return {
     kind: 'settings',
     version: 1,
     changes: selected,
-    // A new main language moves help center content, which restoring the
+    // A new default language moves help center content, which restoring the
     // settings columns cannot move back: that change is made again instead.
-    storageEffects: selected.some((change) => change.id === MAIN_LANGUAGE)
+    storageEffects: selected.some((change) => change.id === DEFAULT_LANGUAGE)
       ? []
       : settingsStorageEffects(before, after),
     appliedAt: new Date().toISOString(),

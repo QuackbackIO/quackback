@@ -78,8 +78,12 @@ test(
 
     const ui = await asPerson('admin')
     await openAdmin(ui, '/admin/status?view=subscribers')
+    // The header badge counts each kind; this test made one of each.
     for (const label of ['Active', 'Unsubscribed']) {
-      await expect(ui.getByText(label, { exact: true }).first()).toBeVisible()
+      const count = ui.getByText(new RegExp(`^${label} [\\d,]+$`))
+      await expect(count).toBeVisible()
+      const n = Number((await count.textContent())!.replace(/\D/g, ''))
+      expect(n, label).toBeGreaterThanOrEqual(1)
     }
     const annRow = ui.locator('[data-subscriber-row]', { hasText: ann.email })
     await searchList(ui, marker, annRow, 'Search subscribers…')

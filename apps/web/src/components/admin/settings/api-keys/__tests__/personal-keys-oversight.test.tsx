@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, within, waitFor } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
@@ -67,7 +67,7 @@ describe('PersonalKeysOversight', () => {
     expect(within(row).getByText('Feb 4, 2027')).toBeInTheDocument()
     expect(within(row).getByText('Never')).toBeInTheDocument()
     const legacy = screen.getByRole('row', { name: /Docs import/ })
-    expect(within(legacy).getByText('Full access (legacy)')).toBeInTheDocument()
+    expect(within(legacy).getByText('Legacy key (standard scopes only)')).toBeInTheDocument()
     expect(within(legacy).getByText('No expiry')).toBeInTheDocument()
   })
 
@@ -81,6 +81,11 @@ describe('PersonalKeysOversight', () => {
     renderIt([key()])
     expect(screen.queryByRole('button', { name: /Rotate/ })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Revoke Inbox triage script' }))
+    // The first click loads the dialog bundle. Wait for that import before
+    // starting the assertion so a cold transform does not consume its timeout.
+    await act(async () => {
+      await import('../key-dialogs')
+    })
     expect(await screen.findByText('Revoking Inbox triage script')).toBeInTheDocument()
   })
 

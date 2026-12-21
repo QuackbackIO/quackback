@@ -45,27 +45,23 @@ export async function runHelpCenterTranslateResume(_job: ClaimedJob): Promise<vo
       WHERE queue = ${HELP_CENTER_TRANSLATE_QUEUE}
         AND status = 'pending'
         AND payload->>'paused' = 'true'
-      RETURNING payload->>'articleId' AS article_id, payload->>'locale' AS locale,
-        payload->'guard' AS guard
+      RETURNING payload
     `)
-    const parked = getExecuteRows<{
-      article_id: string
-      locale: string
-      guard: Record<string, unknown> | null
-    }>(result)
+    const parked = getExecuteRows<{ payload: Record<string, unknown> }>(result)
     if (parked.length === 0) return 0
 
-    const unique = new Map(parked.map((r) => [`${r.article_id}:${r.locale}`, r]))
+    // Each is queued again as it was, with the guard that still refuses to
+    // replace a manual change.
+    const unique = new Map(
+      parked.map(({ payload: { paused: _, ...payload } }) => [
+        `${payload.type}:${payload.articleId ?? payload.changelogId}:${payload.locale}`,
+        payload,
+      ])
+    )
     await enqueueJobs(
-      [...unique.values()].map((r) => ({
+      [...unique.values()].map((payload) => ({
         queue: HELP_CENTER_TRANSLATE_QUEUE,
-        payload: {
-          type: 'translate-article',
-          articleId: r.article_id,
-          locale: r.locale,
-          // The released job still refuses to replace a manual change.
-          ...(r.guard ? { guard: r.guard } : {}),
-        },
+        payload,
         maxAttempts: TRANSLATE_JOB_ATTEMPTS,
       })),
       { executor: tx }

@@ -37,6 +37,12 @@ if grep -q '^SECRET_KEY=$' .env 2>/dev/null; then
   echo "[start] Generated SECRET_KEY"
 fi
 
+# `bun run test` uses TEST_DATABASE_URL and no other database.
+if ! grep -q '^TEST_DATABASE_URL=.' .env 2>/dev/null; then
+  printf '\nTEST_DATABASE_URL=%s\n' "$DB_URL_TEST" >> .env
+  echo "[start] Added TEST_DATABASE_URL to .env"
+fi
+
 echo "[start] Starting datastores (postgres, minio, dragonfly, mailpit)..."
 docker compose up -d --wait postgres minio minio-init dragonfly mailpit
 

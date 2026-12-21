@@ -19,8 +19,8 @@ import {
 } from '@/lib/server/policy/status'
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import {
-  overallUptime,
   overallUptimeRanges,
+  weightedUptime,
   type StatusUptimeRange,
 } from '@/lib/shared/status-uptime'
 import { badgeStateOf, type StatusBadgeInput } from './status.badge'
@@ -42,7 +42,10 @@ export interface PublicStatusSummaryComponent {
 
 export interface PublicStatusSummary {
   status: StatusComponentStatus
-  /** The mean of the shown services' uptime over each range. */
+  /**
+   * The mean of the shown services' uptime over each range, leaving out
+   * services with under a day of measured history unless all are that new.
+   */
   uptime: UptimeRanges
   components: PublicStatusSummaryComponent[]
   /** Open incidents and maintenance in progress. */
@@ -116,7 +119,8 @@ async function anonymousComponents(id?: StatusComponentId) {
 /**
  * The badge an anonymous visitor's page would give: the whole page's
  * status, or one monitor's when `monitorId` names one they can see, with the
- * uptime over `range` when asked (and the monitor shows its uptime). A
+ * uptime over `range` when asked (and the monitor shows its uptime). The
+ * whole page's uptime weights each service by the time measured in `range`. A
  * monitor they cannot see, or that does not exist, is Unknown, exactly as if
  * the page were closed. The caller has passed the anonymous page gate.
  */
@@ -137,7 +141,7 @@ export async function getStatusBadge(
     return {
       label: 'status',
       state: badgeStateOf(status),
-      uptimePct: range ? overallUptime(series, range) : null,
+      uptimePct: range ? weightedUptime(series, range) : null,
     }
   }
 

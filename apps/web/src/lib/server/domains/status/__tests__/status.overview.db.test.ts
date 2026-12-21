@@ -9,6 +9,7 @@ import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixt
 import {
   principal,
   statusComponents,
+  statusGroupDrafts,
   statusIncidents,
   statusMonitorDowntimes,
   statusMonitorState,
@@ -100,14 +101,16 @@ describe.skipIf(!fixture.available)('overview monitors (real Postgres)', () => {
     await state(up, 'up', ago(600))
     await state(down, 'down', ago(5))
     await state(paused, 'up', ago(600))
-    await downtime(down, { state: 'posted', postAt: null })
+    const startedAt = ago(9)
+    await downtime(down, { state: 'posted', postAt: null, startedAt })
 
     const { monitors } = await getOverviewMonitors(await listUngroupedStatusComponents())
     const byId = new Map(monitors.map((x) => [x.id, x]))
     expect(byId.get(up)).toMatchObject({ state: 'up', rootCause: null })
     expect(byId.get(down)).toMatchObject({
       state: 'down',
-      since: expect.any(String),
+      // From the downtime's start, the clock the decision card shows.
+      since: startedAt.toISOString(),
       rootCause: 'HTTP 503',
     })
     expect(byId.get(paused)).toMatchObject({ state: 'paused' })
@@ -173,6 +176,54 @@ describe.skipIf(!fixture.available)('overview monitors (real Postgres)', () => {
 
     const { decisions } = await getOverviewMonitors(await listUngroupedStatusComponents())
     expect(decisions).toEqual([])
+  })
+
+  it('carries why the post guard holds a decision back', async () => {
+    const held = await component({ name: 'Held' })
+    const waiting = await component({ name: 'Waiting', firstUpAt: ago(60) })
+    await downtime(held, { postBlockedReason: 'never_up' })
+    await downtime(waiting, { startedAt: ago(3) })
+
+    const { decisions } = await getOverviewMonitors(await listUngroupedStatusComponents())
+    expect(decisions.map((d) => [d.name, d.postBlockedReason])).toEqual([
+      ['Held', 'never_up'],
+      ['Waiting', null],
+    ])
+  })
+
+  it('holds a decision for a person before its deadline when it cannot post by itself', async () => {
+    const neverUp = await component({ name: 'Never Up' })
+    await downtime(neverUp)
+    const [draft] = await testDb
+      .insert(statusGroupDrafts)
+      .values({ postAt: new Date(Date.now() + 5 * MINUTE) })
+      .returning({ id: statusGroupDrafts.id })
+    for (const name of ['Web', 'Api']) {
+      const id = await component({ name })
+      await downtime(id, { groupDraftId: draft.id, postAt: null, startedAt: ago(2) })
+    }
+
+    const { decisions } = await getOverviewMonitors(await listUngroupedStatusComponents())
+    expect(decisions.map((d) => [d.name, d.postBlockedReason])).toEqual([
+      ['Never Up', 'never_up'],
+      ['Web', 'never_up'],
+    ])
+  })
+
+  it('carries a group draft’s hold for the one decision its monitors share', async () => {
+    const [draft] = await testDb
+      .insert(statusGroupDrafts)
+      .values({ postBlockedReason: 'never_up', postAt: new Date(Date.now() + 5 * MINUTE) })
+      .returning({ id: statusGroupDrafts.id })
+    // A group member's own row carries neither: the draft holds both for the group.
+    for (const name of ['Web', 'Api']) {
+      const id = await component({ name })
+      await downtime(id, { groupDraftId: draft.id, postAt: null })
+    }
+
+    const { decisions } = await getOverviewMonitors(await listUngroupedStatusComponents())
+    expect(decisions).toHaveLength(1)
+    expect(decisions[0]).toMatchObject({ postBlockedReason: 'never_up' })
   })
 
   it('previews a reopen when Post would reopen the resolved incident', async () => {

@@ -32,6 +32,7 @@ import { errorText } from '@/lib/client/error-text'
 
 interface CreateArticleDialogProps {
   /** Controlled open state. When provided, the built-in trigger button is hidden. */
+  initialTitle?: string
   open?: boolean
   onOpenChange?: (open: boolean) => void
   /**
@@ -42,6 +43,7 @@ interface CreateArticleDialogProps {
 }
 
 export function CreateArticleDialog({
+  initialTitle = '',
   open: openProp,
   onOpenChange,
   onPublished,
@@ -70,7 +72,7 @@ export function CreateArticleDialog({
     resolver: standardSchemaResolver(createArticleSchema),
     defaultValues: {
       categoryId: '',
-      title: '',
+      title: initialTitle,
       content: '',
     },
   })

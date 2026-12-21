@@ -125,3 +125,30 @@ describe('updateWidgetConfigFn audit', () => {
     )
   })
 })
+
+describe('Widget settings authority', () => {
+  it.each([
+    { messenger: { assistant: { respond: true } } },
+    {
+      messenger: {
+        officeHours: {
+          enabled: true,
+          timezone: 'UTC',
+          days: Array(7).fill({ enabled: true, start: '00:00', end: '01:00' }),
+        },
+      },
+    },
+    { messenger: { routing: { enabled: true } } },
+    { requireTokenExpiry: false },
+    { home: { heroImageKey: 'another/key' } },
+    ...[
+      'javascript:alert(1)',
+      'data:text/plain,example',
+      'https://user:secret@example.test',
+      'http://',
+    ].map((url) => ({ home: { cards: [{ id: 'link-1', type: 'link', url }] } })),
+  ])('refuses privileged or unsafe fields before saving (%#)', async (input) => {
+    await expect(updateWidgetConfigFn({ data: input as never })).rejects.toThrow()
+    expect(state.updateWidgetConfig).not.toHaveBeenCalled()
+  })
+})

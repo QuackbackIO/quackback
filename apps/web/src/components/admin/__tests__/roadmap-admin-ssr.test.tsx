@@ -64,7 +64,7 @@ describe('RoadmapAdmin on the server', () => {
     expect(html).toContain('Planned')
   })
 
-  it('offers to create the first roadmap when there is none, without a paragraph', () => {
+  it('offers to create the first roadmap with an explanation when there is none', () => {
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
     client.setQueryData(adminQueries.boards().queryKey, [])
     client.setQueryData(adminQueries.tags().queryKey, [])
@@ -75,6 +75,6 @@ describe('RoadmapAdmin on the server', () => {
 
     expect(html).toContain('No roadmaps yet')
     expect(html).toContain('Create a roadmap')
-    expect(html).not.toMatch(/<p[\s>]/)
+    expect(html).toContain('Group customer requests')
   })
 })

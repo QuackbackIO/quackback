@@ -22,6 +22,7 @@
  *    and not the reverse).
  */
 import { db, and, inArray, isNotNull, sql, conversations } from '@/lib/server/db'
+import { SLA_CLOCKS } from './sla-clock-fields'
 import { notTestConversation } from '@/lib/server/test-data'
 import type { ConversationId, SlaPolicyId } from '@quackback/ids'
 import type { EventConversationRef } from '@/lib/server/events/types'
@@ -30,53 +31,6 @@ import { commitStamp, insertClockEvent, type SlaApplied, type StampExecutor } fr
 // Upper bound on conversations handled per sweep run; anything beyond waits a
 // minute for the next tick (the SQL filter keeps re-finding them).
 const SWEEP_BATCH_LIMIT = 500
-
-// The three SLA clocks every sweep pass reads, as ONE stamp-field descriptor
-// table (support platform §4.6) — merged from what were two nearly-identical
-// tables (a SWEEP_CLOCKS for this per-minute reporting sweep, a separate
-// TIMER_TRIGGER_CLOCKS for the two 5-minute workflow-trigger sweeps further
-// below): `breachedField` here is the SAME stamp field both former tables
-// independently named (SWEEP_CLOCKS' `markerField` / TIMER_TRIGGER_CLOCKS'
-// `breachNotedField`) — `*BreachedAt`, set the moment this sweep (or the lazy
-// evaluator) first notes the breach. `warningMarkerField`/`breachMarkerField`
-// are the SEPARATE, independent workflow-trigger fire-once markers — see
-// sweepSlaBreachTriggers' doc below for why they're never the same field as
-// `breachedField`. `reportKind` is the sla_events `kind` THIS sweep logs;
-// `clock` is the public clock name the workflow-trigger sweeps' dispatched
-// event payload uses (a different vocabulary — 'first_response_breached' vs
-// 'first_response' — so both names are kept, not just one). The next_response
-// row's markers are PER-CYCLE: rearmNextResponse clears them (and the settle
-// outcome) on every customer message, so each fresh cycle can breach/warn/
-// trigger once of its own.
-const SLA_CLOCKS = [
-  {
-    reportKind: 'first_response_breached',
-    clock: 'first_response',
-    dueField: 'firstResponseDueAt',
-    settledField: 'firstResponseAt',
-    breachedField: 'firstResponseBreachedAt',
-    warningMarkerField: 'firstResponseWarningFiredAt',
-    breachMarkerField: 'firstResponseBreachTriggerFiredAt',
-  },
-  {
-    reportKind: 'next_response_breached',
-    clock: 'next_response',
-    dueField: 'nextResponseDueAt',
-    settledField: 'nextResponseAt',
-    breachedField: 'nextResponseBreachedAt',
-    warningMarkerField: 'nextResponseWarningFiredAt',
-    breachMarkerField: 'nextResponseBreachTriggerFiredAt',
-  },
-  {
-    reportKind: 'resolution_breached',
-    clock: 'resolution',
-    dueField: 'timeToCloseDueAt',
-    settledField: 'resolvedAt',
-    breachedField: 'resolutionBreachedAt',
-    warningMarkerField: 'resolutionWarningFiredAt',
-    breachMarkerField: 'resolutionBreachTriggerFiredAt',
-  },
-] as const
 
 type SlaClock = (typeof SLA_CLOCKS)[number]
 
@@ -304,35 +258,9 @@ export async function sweepOverdueSlaBreaches(
 }
 
 // ---------------------------------------------------------------------------
-// Timer-driven workflow triggers (support platform §4.6): sla.approaching_breach
-// / sla.breached. Both are scanned from workflow-sweep.ts's 5-minute tick (NOT
-// the per-minute sla-breach-sweep-queue above, which exists purely for
-// sla_events reporting and is otherwise unrelated) and dispatch through the
-// STANDARD multi-workflow fan-out (dispatchWorkflowTrigger, via
-// dispatchSlaApproachingBreach/dispatchSlaBreached -> processEvent), unlike
-// the conversation.customer_unresponsive / teammate_unresponsive pair in
-// event-trigger.ts, which routes to one pre-selected workflow instead.
-//
-// Why the difference: that pair's fire-once dedupe is a BullMQ jobId keyed by
-// (workflowId, conversationId, silence-start), so scanning "per live workflow,
-// with that workflow's own threshold" costs nothing extra — each workflow
-// naturally gets its own independent firing. SLA's fire-once dedupe is a
-// CAS-guarded marker stamped on `sla_applied` (below), which — per the task
-// spec — is scoped per (conversation, clock), not per workflow: there is only
-// ONE `firstResponseWarningFiredAt` slot per SLA application, not one per
-// live workflow. So when more than one live workflow subscribes to
-// sla.approaching_breach with DIFFERENT `breachLeadMinutes`, there is no way
-// to fire each independently off a single scalar marker — workflow-sweep.ts
-// resolves this by scanning at the WIDEST (maximum) configured lead across
-// every live workflow of that trigger type, claims the ONE marker at that
-// moment, and dispatches to every live workflow together. A workflow
-// configured with a NARROWER lead than the winning one is notified earlier
-// than it asked for. This is a deliberate, documented v1 simplification
-// (per-workflow independent SLA warning timing is deferred) rather than a
-// bug: expanding the marker to a per-workflow map is the natural follow-up if
-// multiple SLA-trigger workflows with different leads turns out to matter in
-// practice.
-// ---------------------------------------------------------------------------
+// The five-minute scan claims one marker per clock. The event starts
+// public notifications and lets the workflow dispatcher schedule any
+// shorter leads. A delayed workflow never needs a second public event.
 
 /** How far back the breach trigger looks. The sla.breached event (and its
  *  email and webhook) fires on every workspace, listening workflow or not, so

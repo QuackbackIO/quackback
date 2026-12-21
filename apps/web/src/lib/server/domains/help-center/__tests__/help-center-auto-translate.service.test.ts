@@ -121,7 +121,6 @@ describe('buildTranslationPrompt', () => {
       description: null,
       content: '# Refunds\n\nHow to request one.',
       locale: 'de',
-      protectedTerms: [],
     })
     expect(system).toContain('"de"')
     expect(system).toContain('"title"')
@@ -134,7 +133,7 @@ describe('buildTranslationPrompt', () => {
       description: null,
       content: 'Contact Quackback support.',
       locale: 'de',
-      protectedTerms: ['Quackback', 'API'],
+      glossary: { protectedTerms: ['Quackback', 'API'], fixedTranslations: [] },
     })
     expect(system).toContain('Quackback, API')
     expect(system).toMatch(/never translate/i)
@@ -146,8 +145,10 @@ describe('buildTranslationPrompt', () => {
       description: null,
       content: 'Open a board.',
       locale: 'de',
-      protectedTerms: [],
-      fixedTranslations: [{ term: 'board', translation: 'Board' }],
+      glossary: {
+        protectedTerms: [],
+        fixedTranslations: [{ term: 'board', translation: 'Board' }],
+      },
     })
     expect(system).toContain('- board -> Board')
   })
@@ -158,7 +159,6 @@ describe('buildTranslationPrompt', () => {
       description: null,
       content: 'x',
       locale: 'de',
-      protectedTerms: [],
     })
     expect(system).not.toMatch(/never translate/i)
   })
@@ -169,7 +169,6 @@ describe('buildTranslationPrompt', () => {
       description: 'How to get one',
       content: 'Body text',
       locale: 'fr',
-      protectedTerms: [],
     })
     const parsed = JSON.parse(user)
     expect(parsed).toEqual({

@@ -2,7 +2,7 @@
  * The reads beside an open conversation in the agent inbox that the
  * conversation request can load with the thread: the linked customer ticket
  * and the stage labels its status control shows, the contact card with its company, block state and other conversations,
- * Quinn's activity, and the composer's macro, workflow and assignee pickers
+ * Quackback AI's activity, and the composer's macro, workflow and assignee pickers
  * with the agent's own language preference.
  *
  * Each keeps its own query on the client, refreshed on its own by the

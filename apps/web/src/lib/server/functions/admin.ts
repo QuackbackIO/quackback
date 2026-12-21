@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { ValidationError } from '@/lib/shared/errors'
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
@@ -9,7 +9,7 @@ import type { TiptapContent } from '@/lib/shared/schemas/posts'
 import { requireAuth } from './auth-helpers'
 import { getSession } from '@/lib/server/auth/session'
 import { getSettings } from './workspace'
-import { db, invitation, principal, eq, and, gt } from '@/lib/server/db'
+import { db, principal, eq } from '@/lib/server/db'
 import {
   findHumanAdmin,
   findSetupClaimant,
@@ -27,6 +27,12 @@ import {
   updateMemberRole,
   removeTeamMember,
 } from '@/lib/server/domains/principals/principal.service'
+import {
+  createSegmentSchema,
+  updateSegmentSchema,
+  fetchSegmentAttributeValuesSchema,
+} from '@/lib/shared/schemas/segment-input'
+export { segmentConditionSchema, createSegmentSchema } from '@/lib/shared/schemas/segment-input'
 import { listPortalUsers, removePortalUser } from '@/lib/server/domains/users/user.service'
 import { getPortalUserDetail } from '@/lib/server/domains/users/user.detail'
 import type { PortalUserDetail } from '@/lib/server/domains/users/user.types'
@@ -42,19 +48,8 @@ import {
   evaluateDynamicSegment,
   evaluateAllDynamicSegments,
 } from '@/lib/server/domains/segments/segment.evaluation'
-import {
-  upsertSegmentEvaluationSchedule,
-  removeSegmentEvaluationSchedule,
-} from '@/lib/server/events/segment-scheduler'
+import { syncSegmentSchedule } from '@/lib/server/domains/segments/segment-schedule'
 import type { CreateSegmentInput, UpdateSegmentInput } from '@/lib/server/domains/segments'
-import { sendInvitationEmail } from '@quackback/email'
-import { getBaseUrl } from '@/lib/server/config'
-import {
-  INVITATION_EXPIRY_MS,
-  generateInvitationMagicLink,
-  appendInviteMagicLinkToken,
-  removeInviteMagicLinkToken,
-} from './invitation-magic-link'
 import { logger } from '@/lib/server/logger'
 
 /**
@@ -96,6 +91,7 @@ const customAttrFilterSchema = z.object({
 })
 
 const listPortalUsersSchema = z.object({
+  countOnly: z.boolean().optional(),
   search: z.string().optional(),
   verified: z.boolean().optional(),
   dateFrom: z.string().optional(),
@@ -302,6 +298,18 @@ export const forceSignOutUserFn = createServerFn({ method: 'POST' })
   })
 
 /**
+ * How many open conversations and tickets a teammate owns, for the Remove
+ * teammate dialog: once removed, they show as unassigned.
+ */
+export const fetchOpenWorkOwnedByFn = createServerFn({ method: 'GET' })
+  .validator(principalIdSchema)
+  .handler(async ({ data }) => {
+    await requireAuth({ permission: PERMISSIONS.MEMBER_MANAGE })
+    const { countOpenWorkOwnedBy } = await import('@/lib/server/domains/principals/open-work')
+    return { count: await countOpenWorkOwnedBy(data.principalId as PrincipalId) }
+  })
+
+/**
  * Remove a team member (converts to portal user, admin only)
  */
 export const removeTeamMemberFn = createServerFn({ method: 'POST' })
@@ -404,9 +412,14 @@ export const setLaunchTaskResolutionFn = createServerFn({ method: 'POST' })
  */
 export const fetchIntegrationsList = createServerFn({ method: 'GET' }).handler(async () => {
   log.debug('fetch integrations list')
-  await requireAuth({ permission: PERMISSIONS.INTEGRATION_VIEW })
+  const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_VIEW })
+  const canManage = auth.permissions.includes(PERMISSIONS.INTEGRATION_MANAGE)
+  const { directorySummary } = await import('@/lib/server/integrations/directory')
 
-  const results = await db.query.integrations.findMany()
+  const results = await db.query.integrations.findMany({
+    columns: { id: true, integrationType: true, status: true, config: true, connectedAt: true },
+    with: { eventMappings: { columns: { eventType: true, actionConfig: true, enabled: true } } },
+  })
   log.debug({ count: results.length }, 'fetch integrations list')
   return results.map((i) => ({
     id: i.id,
@@ -414,6 +427,7 @@ export const fetchIntegrationsList = createServerFn({ method: 'GET' }).handler(a
     status: i.status,
     workspaceName: (i.config as Record<string, unknown>)?.workspaceName as string | undefined,
     connectedAt: i.connectedAt,
+    summary: canManage ? directorySummary(i) : undefined,
   }))
 })
 
@@ -432,10 +446,8 @@ export const fetchIntegrationByType = createServerFn({ method: 'GET' })
   .validator(z.object({ type: z.string() }))
   .handler(async ({ data }) => {
     log.debug({ type: data.type }, 'fetch integration by type')
-    // integration.manage (admin-only), not integration.view: this returns the
-    // raw integration.config, which holds live OAuth/bot tokens. A Manager-tier
-    // read permission must never see those.
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const { dashboardConfig } = await import('@/lib/server/integrations/dashboard-config')
 
     const { integrations } = await import('@/lib/server/db')
     const { getIntegration } = await import('@/lib/server/integrations')
@@ -529,13 +541,19 @@ export const fetchIntegrationByType = createServerFn({ method: 'GET' })
         id: integration.id,
         status: integration.status,
         workspaceName: integrationConfig.workspaceName as string | undefined,
-        config: integration.config as Record<string, string | number | boolean | null>,
+        config: dashboardConfig(
+          integrationConfig,
+          auth.permissions,
+          definition?.webhookRegistration === 'manual'
+        ),
         eventMappings: integration.eventMappings.map((m) => ({
           id: m.id,
           eventType: m.eventType,
           enabled: m.enabled,
         })),
-        notificationChannels,
+        notificationChannels: notificationChannels.filter(
+          (item) => typeof item.channelId === 'string' && !item.channelId.includes('://')
+        ),
         // Sync outcomes belong to the current installation; connection errors
         // remain independent of successful or failed deliveries.
         health: {
@@ -692,25 +710,29 @@ export const listPortalUsersFn = createServerFn({ method: 'GET' })
   .validator(listPortalUsersSchema)
   .handler(async ({ data }) => {
     log.debug('list portal users')
-    await requireAuth({ permission: PERMISSIONS.PEOPLE_VIEW })
+    const viewer = await requireAuth({ permission: PERMISSIONS.PEOPLE_VIEW })
 
-    const result = await listPortalUsers({
-      search: data.search,
-      verified: data.verified,
-      dateFrom: data.dateFrom ? new Date(data.dateFrom) : undefined,
-      dateTo: data.dateTo ? new Date(data.dateTo) : undefined,
-      emailDomain: data.emailDomain,
-      postCount: data.postCount,
-      voteCount: data.voteCount,
-      commentCount: data.commentCount,
-      customAttrs: data.customAttrs,
-      sort: data.sort,
-      page: data.page,
-      limit: data.limit,
-      segmentIds: data.segmentIds as SegmentId[] | undefined,
-      tagIds: data.tagIds as UserTagId[] | undefined,
-      lifecycle: data.lifecycle,
-    })
+    const result = await listPortalUsers(
+      {
+        search: data.search,
+        verified: data.verified,
+        dateFrom: data.dateFrom ? new Date(data.dateFrom) : undefined,
+        dateTo: data.dateTo ? new Date(data.dateTo) : undefined,
+        emailDomain: data.emailDomain,
+        postCount: data.postCount,
+        voteCount: data.voteCount,
+        commentCount: data.commentCount,
+        customAttrs: data.customAttrs,
+        sort: data.sort,
+        page: data.page,
+        limit: data.limit,
+        segmentIds: data.segmentIds as SegmentId[] | undefined,
+        tagIds: data.tagIds as UserTagId[] | undefined,
+        lifecycle: data.lifecycle,
+      },
+      viewer.permissions,
+      { countOnly: data.countOnly }
+    )
 
     log.debug({ count: result.items.length }, 'list portal users')
     // Serialize Date fields for client
@@ -747,11 +769,12 @@ export const getPortalUserFn = createServerFn({ method: 'GET' })
   .validator(portalUserByIdSchema)
   .handler(async ({ data }) => {
     log.debug({ principal_id: data.principalId }, 'get portal user')
-    await requireAuth({ permission: PERMISSIONS.PEOPLE_VIEW })
+    const viewer = await requireAuth({ permission: PERMISSIONS.PEOPLE_VIEW })
 
     // Teammates stay visible after they join the team from this page.
     const result = await getPortalUserDetail(data.principalId as PrincipalId, {
       includeTeammates: true,
+      permissions: viewer.permissions,
     })
 
     if (!result) {
@@ -982,58 +1005,9 @@ export const cancelInvitationFn = createServerFn({ method: 'POST' })
     log.info({ invitation_id: data.invitationId }, 'cancel invitation')
     await requireAuth({ permission: PERMISSIONS.MEMBER_MANAGE })
 
-    const invitationId = data.invitationId as InviteId
-
-    const invitationRecord = await db.query.invitation.findFirst({
-      where: and(
-        eq(invitation.id, invitationId),
-        eq(invitation.status, 'pending'),
-        eq(invitation.kind, 'team')
-      ),
-    })
-
-    if (!invitationRecord) {
-      throw new NotFoundError('INVITATION_NOT_FOUND', 'Invitation not found')
-    }
-
-    // TOCTOU pin: status='pending' in the WHERE so a concurrent
-    // accept (Better Auth's magic-link verify) isn't silently
-    // overwritten to 'canceled'. Mirrors the portal-side cancel in
-    // functions/portal-invites.ts:256 which had this pin from day
-    // one. `.returning()` lets us treat zero rows as "lost the race"
-    // so the response doesn't lie about success.
-    const cancelled = await db
-      .update(invitation)
-      .set({ status: 'canceled' })
-      .where(
-        and(
-          eq(invitation.id, invitationId),
-          eq(invitation.kind, 'team'),
-          eq(invitation.status, 'pending')
-        )
-      )
-      .returning({ id: invitation.id, magicLinkTokens: invitation.magicLinkTokens })
-
-    if (cancelled.length === 0) {
-      throw new ConflictError(
-        'INVITATION_NOT_PENDING',
-        'Invitation is no longer pending — refresh and try again'
-      )
-    }
-    // A pending team invite holds a seat.
-    const { invalidatePlanLimits } =
-      await import('@/lib/server/domains/plan-limits/plan-limits.cache')
-    await invalidatePlanLimits()
-
-    // Invalidate every link this invite ever minted, so a cancelled invite
-    // can't sign anyone in. Revoking the full set (returned atomically by the
-    // status flip) closes the resend/copy/worker-restart windows where a
-    // single rotating pointer could leave a token live but untracked.
-    const { revokeMagicLinkTokens } = await import('@/lib/server/auth/magic-link-mint')
-    await revokeMagicLinkTokens(cancelled[0].magicLinkTokens)
-
-    log.info({ invitation_id: invitationId }, 'invitation canceled')
-    return { invitationId }
+    const { cancelTeamInvitation } =
+      await import('@/lib/server/domains/principals/team-invitation-lifecycle')
+    return cancelTeamInvitation(data.invitationId as InviteId)
   })
 
 /**
@@ -1045,93 +1019,14 @@ export const resendInvitationFn = createServerFn({ method: 'POST' })
     log.info({ invitation_id: data.invitationId }, 'resend invitation')
     const auth = await requireAuth({ permission: PERMISSIONS.MEMBER_MANAGE })
 
-    const invitationId = data.invitationId as InviteId
-
-    const invitationRecord = await db.query.invitation.findFirst({
-      where: and(
-        eq(invitation.id, invitationId),
-        eq(invitation.status, 'pending'),
-        eq(invitation.kind, 'team')
-      ),
-    })
-
-    if (!invitationRecord) {
-      throw new NotFoundError('INVITATION_NOT_FOUND', 'Invitation not found')
-    }
-
-    // Claim-then-send ordering — see resendPortalInviteFn for the
-    // full rationale. Mint the magic link AFTER the UPDATE succeeds
-    // so a concurrent accept/cancel during the SMTP window can't
-    // leak a live link for a row the server now considers terminal.
-    // The UPDATE WHERE pins both status='pending' AND expiresAt > now()
-    // so neither a terminal-state flip nor an expiry that landed
-    // between SELECT and UPDATE can be silently extended.
-    const resendNow = new Date()
-    const freshExpiresAt = new Date(resendNow.getTime() + INVITATION_EXPIRY_MS)
-    const updated = await db
-      .update(invitation)
-      .set({ lastSentAt: resendNow, expiresAt: freshExpiresAt })
-      .where(
-        and(
-          eq(invitation.id, invitationId),
-          eq(invitation.kind, 'team'),
-          eq(invitation.status, 'pending'),
-          gt(invitation.expiresAt, resendNow)
-        )
-      )
-      .returning({ id: invitation.id })
-
-    if (updated.length === 0) {
-      throw new ConflictError(
-        'INVITATION_NOT_PENDING',
-        'Invitation is no longer pending — refresh and try again'
-      )
-    }
-
-    // Generate a new magic link and add it to the invite's token set. Prior
-    // tokens are left intact (resend is additive, not destructive) — both the
-    // old and new links work until the invite is accepted, cancelled, or
-    // expires. The token is recorded the moment it's minted, so even if the
-    // send below fails or the worker restarts, cancellation still revokes it.
-    const portalUrl = getBaseUrl()
-    const callbackURL = `/complete-signup/${invitationId}`
-    const minted = await generateInvitationMagicLink(invitationRecord.email, callbackURL, portalUrl)
-    const { url: inviteLink, token: magicLinkToken } = minted
-
-    const { revokeMagicLinkToken } = await import('@/lib/server/auth/magic-link-mint')
-    if (!(await appendInviteMagicLinkToken(invitationId, magicLinkToken))) {
-      await revokeMagicLinkToken(magicLinkToken) // invite no longer pending; drop it
-      throw new ConflictError(
-        'INVITATION_NOT_PENDING',
-        'Invitation is no longer pending — refresh and try again'
-      )
-    }
-
-    let result: Awaited<ReturnType<typeof sendInvitationEmail>>
-    try {
-      const { sealedRecipient } = await import('@/lib/server/email/recipient')
-      result = await sendInvitationEmail({
-        to: sealedRecipient(minted),
-        invitedByName: auth.user.name,
-        inviteeName: invitationRecord.name || undefined,
-        workspaceName: auth.settings.name,
-        inviteLink,
-        copy: await (
-          await import('@/lib/server/domains/onboarding/onboarding-email-copy')
-        ).invitationCopyInMainLanguage(auth.user.name, invitationRecord.name, auth.settings.name),
-      })
-    } catch (sendError) {
-      // The new link never went out — drop it from the set and revoke it.
-      await removeInviteMagicLinkToken(invitationId, magicLinkToken)
-      throw sendError
-    }
-
-    log.info({ invitation_id: invitationId, sent: result.sent }, 'invitation resent')
-    return {
-      invitationId,
-      emailSent: result.sent,
-      inviteLink: !result.sent ? inviteLink : undefined,
-    }
+    const { resendTeamInvitation } =
+      await import('@/lib/server/domains/principals/team-invitation-lifecycle')
+    const { teamGranterFromAuth } = await import('@/lib/server/domains/principals/team-invitation')
+    return resendTeamInvitation(
+      data.invitationId as InviteId,
+      teamGranterFromAuth(auth),
+      auth.settings.name
+    )
   })
 
 // ============================================
@@ -1140,96 +1035,6 @@ export const resendInvitationFn = createServerFn({ method: 'POST' })
 
 const segmentByIdSchema = z.object({
   segmentId: z.string(),
-})
-
-// Shared condition schema used by both create and update
-export const segmentConditionSchema = z.object({
-  attribute: z.enum([
-    'email',
-    'email_verified',
-    'created_at_days_ago',
-    'post_count',
-    'vote_count',
-    'comment_count',
-    'metadata_key',
-    'name',
-    'locale',
-    'country',
-    'last_active_days_ago',
-    'signup_source',
-    'principal_type',
-    // Company predicates (§K3), resolved through principal.company_id.
-    'company_plan',
-    'company_mrr',
-    'company_size',
-    'company_industry',
-    'company_attr',
-  ]),
-  operator: z.enum([
-    'eq',
-    'neq',
-    'lt',
-    'lte',
-    'gt',
-    'gte',
-    'contains',
-    'starts_with',
-    'ends_with',
-    'in',
-    'is_set',
-    'is_not_set',
-  ]),
-  // value is optional for presence operators (is_set / is_not_set)
-  value: z
-    .union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number()]))])
-    .optional(),
-  metadataKey: z.string().optional(),
-})
-
-const segmentRulesSchema = z.object({
-  match: z.enum(['all', 'any']),
-  conditions: z.array(segmentConditionSchema),
-})
-
-// The pattern is checked against the scheduler's own cron parser in the
-// segment service, which keeps that parser out of the client bundle.
-const evaluationScheduleSchema = z.object({
-  enabled: z.boolean(),
-  pattern: z.string().min(1),
-})
-
-const userAttributeDefinitionSchema = z.object({
-  key: z.string().min(1),
-  label: z.string().min(1),
-  type: z.enum(['string', 'number', 'boolean', 'date', 'currency']),
-  currencyCode: z
-    .enum(['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'CHF', 'CNY', 'INR', 'BRL'])
-    .optional(),
-})
-
-const weightConfigSchema = z.object({
-  attribute: userAttributeDefinitionSchema,
-  aggregation: z.enum(['sum', 'average', 'count', 'median']),
-})
-
-export const createSegmentSchema = z.object({
-  name: z.string().min(1),
-  description: z.string().optional(),
-  type: z.enum(['manual', 'dynamic']),
-  color: z.string().optional(),
-  rules: segmentRulesSchema.optional(),
-  evaluationSchedule: evaluationScheduleSchema.optional(),
-  weightConfig: weightConfigSchema.optional(),
-})
-
-const updateSegmentSchema = z.object({
-  segmentId: z.string(),
-  name: z.string().min(1).optional(),
-  description: z.string().nullable().optional(),
-  color: z.string().optional(),
-  rules: segmentRulesSchema.nullable().optional(),
-  evaluationSchedule: evaluationScheduleSchema.nullable().optional(),
-  weightConfig: weightConfigSchema.nullable().optional(),
 })
 
 const assignUsersSchema = z.object({
@@ -1244,12 +1049,6 @@ const assignUsersSchema = z.object({
  * SearchableInput in the segment edit dialog so admins see what
  * values are actually present in their workspace as they type.
  */
-const fetchSegmentAttributeValuesSchema = z.object({
-  attribute: z.enum(['country', 'locale', 'name', 'email', 'signup_source']),
-  query: z.string().max(200).default(''),
-  limit: z.number().int().min(1).max(50).default(20),
-})
-
 export const fetchSegmentAttributeValuesFn = createServerFn({ method: 'GET' })
   .validator(fetchSegmentAttributeValuesSchema)
   .handler(async ({ data }) => {
@@ -1281,16 +1080,15 @@ export const createSegmentFn = createServerFn({ method: 'POST' })
   .validator(createSegmentSchema)
   .handler(async ({ data }) => {
     log.info({ name: data.name }, 'create segment')
-    await requireAuth({ permission: PERMISSIONS.SEGMENT_MANAGE })
-    const segment = await createSegment(data as CreateSegmentInput)
+    const auth = await requireAuth({ permission: PERMISSIONS.SEGMENT_MANAGE })
+    const { actorFromAuth } = await import('@/lib/server/audit/log')
+    const segment = await createSegment(
+      data as CreateSegmentInput,
+      actorFromAuth(auth),
+      getRequestHeaders()
+    )
 
-    // Set up auto-evaluation schedule if configured
-    if (segment.type === 'dynamic' && segment.evaluationSchedule?.enabled) {
-      await upsertSegmentEvaluationSchedule(
-        segment.id as SegmentId,
-        segment.evaluationSchedule
-      ).catch((err) => log.error({ err }, 'failed to set up evaluation schedule'))
-    }
+    if (segment.evaluationSchedule?.enabled) await syncSegmentSchedule(segment)
 
     log.info({ segment_id: segment.id }, 'segment created')
     return {
@@ -1307,23 +1105,17 @@ export const updateSegmentFn = createServerFn({ method: 'POST' })
   .validator(updateSegmentSchema)
   .handler(async ({ data }) => {
     log.info({ segment_id: data.segmentId }, 'update segment')
-    await requireAuth({ permission: PERMISSIONS.SEGMENT_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.SEGMENT_MANAGE })
+    const { actorFromAuth } = await import('@/lib/server/audit/log')
     const { segmentId, ...updates } = data
-    const segment = await updateSegment(segmentId as SegmentId, updates as UpdateSegmentInput)
+    const segment = await updateSegment(
+      segmentId as SegmentId,
+      updates as UpdateSegmentInput,
+      actorFromAuth(auth),
+      getRequestHeaders()
+    )
 
-    // Update evaluation schedule
-    if (updates.evaluationSchedule !== undefined) {
-      if (segment.evaluationSchedule?.enabled) {
-        await upsertSegmentEvaluationSchedule(
-          segmentId as SegmentId,
-          segment.evaluationSchedule
-        ).catch((err) => log.error({ err }, 'failed to update evaluation schedule'))
-      } else {
-        await removeSegmentEvaluationSchedule(segmentId as SegmentId).catch((err) =>
-          log.error({ err }, 'failed to remove evaluation schedule')
-        )
-      }
-    }
+    if (updates.evaluationSchedule !== undefined) await syncSegmentSchedule(segment)
 
     log.info({ segment_id: segment.id }, 'segment updated')
     return {
@@ -1340,9 +1132,10 @@ export const deleteSegmentFn = createServerFn({ method: 'POST' })
   .validator(segmentByIdSchema)
   .handler(async ({ data }) => {
     log.info({ segment_id: data.segmentId }, 'delete segment')
-    await requireAuth({ permission: PERMISSIONS.SEGMENT_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.SEGMENT_MANAGE })
+    const { actorFromAuth } = await import('@/lib/server/audit/log')
 
-    await deleteSegment(data.segmentId as SegmentId)
+    await deleteSegment(data.segmentId as SegmentId, actorFromAuth(auth), getRequestHeaders())
     log.info({ segment_id: data.segmentId }, 'segment deleted')
     return { segmentId: data.segmentId }
   })

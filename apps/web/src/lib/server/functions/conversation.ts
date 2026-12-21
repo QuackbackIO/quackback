@@ -1,3 +1,7 @@
+import {
+  bulkUpdateConversationsSchema,
+  permissionForBulkAction,
+} from '@/lib/shared/schemas/inbox-bulk'
 /**
  * Server functions for the support inbox: the messenger widget channel plus agent-side inbox operations.
  *
@@ -9,7 +13,7 @@
  */
 import { z } from 'zod'
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
-import { isValidTypeId } from '@quackback/ids'
+import { InvalidTypeIdError, isValidTypeId } from '@quackback/ids'
 import type {
   ConversationId,
   ConversationMessageId,
@@ -20,7 +24,6 @@ import type {
   SegmentId,
   CompanyId,
   TeamId,
-  MacroId,
 } from '@quackback/ids'
 import {
   MAX_CONVERSATION_MESSAGE_LENGTH,
@@ -48,6 +51,7 @@ import {
 import { officeHoursSnapshot } from '@/lib/shared/office-hours'
 import type { ConversationPresence } from '@/lib/shared/conversation/presence'
 import { realEmail } from '@/lib/shared/anonymous-email'
+import { resolveWidgetAssistant } from '@/lib/shared/widget/assistant-presence'
 import { inboxChannelFilterSchema } from '@/lib/shared/channels/inbox-filter'
 import { AGENT_CONVERSATION_PANELS } from '@/lib/shared/conversation/agent-panels'
 import {
@@ -65,16 +69,15 @@ import {
   type AuthContext,
 } from './auth-helpers'
 import { isAccessDeniedError } from './auth-errors'
+import { sameLanguage } from '@/lib/shared/content-language'
+import { isTranslatable } from '@/lib/shared/conversation/translation'
 import { isTeamMember } from '@/lib/shared/roles'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { RequesterTicketDTO, ConversationTicketSummary } from '@/lib/server/domains/tickets'
 import { AI_INBOX_BUCKETS } from '@/lib/server/domains/assistant/assistant.involvement'
 import { ConflictError, ForbiddenError, NotFoundError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
-import {
-  assertConversationVisible,
-  visibleConversationIds,
-} from '@/lib/server/domains/conversation/conversation-visibility'
+import { assertConversationVisible } from '@/lib/server/domains/conversation/conversation-visibility'
 import { requireVisibleConversation } from './conversation-access'
 
 const log = logger.child({ component: 'conversation' })
@@ -128,14 +131,14 @@ const listConversationsSchema = z.object({
   companyId: z.string().optional(),
   // 'mentions' = only conversations whose internal notes @-mention the
   // requesting agent (the principal is resolved server-side from auth).
-  // 'quinn' = only conversations Quinn engaged (see the `ai` bucket).
+  // 'quinn' = only conversations Quackback AI engaged (see the `ai` bucket).
   // 'spam' = the Spam view: only spam-ended conversations (every other scope
   // excludes them).
   // 'created_by_me' = only conversations the requesting agent started (their
   // first message is agent-authored by them).
   // 'test' = only test conversations.
   view: z.enum(['all', 'mentions', 'quinn', 'spam', 'created_by_me', 'test']).optional(),
-  // Quinn-inbox sub-filter by involvement outcome; omitted = any Quinn-engaged.
+  // Quackback AI inbox sub-filter by involvement outcome; omitted = any AI-engaged.
   ai: z.enum(['resolved', 'escalated', 'pending']).optional(),
   before: z.string().optional(),
   // Custom-attribute view rules (§C2.7): each ANDs a jsonb predicate against
@@ -173,6 +176,9 @@ const agentSendSchema = z.object({
   // teammate picks after a translated send is blocked (TRANSLATION_FAILED).
   // Bypasses translation entirely for this one send.
   skipTranslation: z.boolean().optional(),
+  // The composer's id for this send, repeated when it sends the same draft
+  // again after a failure, so a reply that was stored is not stored twice.
+  attemptId: z.uuid().optional(),
 })
 
 const translateConversationMessagesSchema = z.object({
@@ -462,11 +468,27 @@ export const runGetMyConversation = createServerOnlyFn(async function runGetMyCo
   const { widgetTranslationFor } = await import('@/lib/shared/widget/translations')
   const { assistantConfigSchema, DEFAULT_ASSISTANT_CONFIG } =
     await import('@/lib/shared/assistant/config')
-  const [enabled, messengerConfig, appSettings, widgetConfig] = await Promise.all([
+  const { assistantLiveness } = await import('@/lib/server/domains/assistant/assistant-liveness')
+  const messengerConfigRead = getMessengerConfig()
+  // The same verdict that decides whether a turn runs, so the thread never
+  // fronts with an AI that will not answer. A failed check fronts the team.
+  // It runs alongside the other reads, and may reuse an allowance answer from
+  // the last few seconds: every widget open reads it, and the turn re-checks.
+  const assistantLiveRead = messengerConfigRead
+    .then((messenger) => assistantLiveness(messenger, { reuseRecentAllowance: true }))
+    .then(
+      (liveness) => liveness === 'live',
+      (err: unknown) => {
+        log.warn({ err }, 'assistant liveness check failed; the team fronts the thread')
+        return false
+      }
+    )
+  const [enabled, messengerConfig, appSettings, widgetConfig, assistantLive] = await Promise.all([
     isConversationsEnabledFor(ctx?.principal.id),
-    getMessengerConfig(),
+    messengerConfigRead,
     getSettings(),
     getWidgetConfig(),
+    assistantLiveRead,
   ])
   // Per-locale copy override for this visitor's language (base copy is the
   // fallback).
@@ -491,14 +513,9 @@ export const runGetMyConversation = createServerOnlyFn(async function runGetMyCo
     // reply-time caption word their expectation from it.
     replyTime: resolveReplyTime(messengerConfig.replyTime),
     // AI-assistant display identity: fronts new conversations (greeting
-    // author + thread header) when enabled. Identity only — replies still
-    // come from the team until the integrated agent lands.
-    assistant: messengerConfig.assistant?.enabled
-      ? {
-          name: assistantIdentity.name,
-          avatarUrl: assistantIdentity.avatarUrl,
-        }
-      : null,
+    // author + thread header) only while the agent answers; otherwise the
+    // team fronts them.
+    assistant: resolveWidgetAssistant(assistantLive, assistantIdentity),
     // Whether we already have a contact email for this visitor.
     visitorHasEmail: false,
     // Whether an offline reply could actually reach this visitor by email —
@@ -566,7 +583,14 @@ export const runGetMyConversation = createServerOnlyFn(async function runGetMyCo
 
   // A specific thread (history row / ?c= deep link) or the active one (default).
   const active = target
-    ? await getConversationForVisitor(target as ConversationId, ctx.principal.id)
+    ? await getConversationForVisitor(target as ConversationId, ctx.principal.id).catch(
+        (error: unknown) => {
+          // A truncated link has the same greeting as an unknown id. A real
+          // read failure must still block sending until the retry succeeds.
+          if (error instanceof InvalidTypeIdError) return { conversation: null, isReadOnly: false }
+          throw error
+        }
+      )
     : await getActiveConversationForVisitor(ctx.principal.id)
   const conversation = active.conversation
   // Anonymous visitors carry a synthetic placeholder email — it must not count
@@ -772,6 +796,7 @@ export const runGetReplyPreview = createServerOnlyFn(async function runGetReplyP
   const { loadAuthors, getSupportTeamName } =
     await import('@/lib/server/domains/principals/principal-display')
   const { contentPreview } = await import('@/lib/shared/utils/string')
+  const { mentionDirectivesToText } = await import('@/lib/server/markdown-tiptap')
   const [authors, teamName] = await Promise.all([
     // The card's replies share the newest one's author.
     loadAuthors(
@@ -786,9 +811,13 @@ export const runGetReplyPreview = createServerOnlyFn(async function runGetReplyP
     const name = author?.displayName && author.displayName !== teamName ? author.displayName : null
     return { name, avatarUrl: name ? (author?.avatarUrl ?? null) : null }
   }
-  const textOf = (m: { content: string; cited: boolean }, max: number) =>
+  const textOf = (m: { content: string; cited: boolean }, max: number) => {
+    // The host page sees this text too, so a teammate mention reads as @Label,
+    // never the directive holding the principal id.
+    const content = mentionDirectivesToText(m.content)
     // An assistant reply's [n] source markers mean nothing without the list.
-    capText(contentPreview(m.cited ? m.content.replace(/\s?\[\d+\]/g, '') : m.content), max)
+    return capText(contentPreview(m.cited ? content.replace(/\s?\[\d+\]/g, '') : content), max)
+  }
 
   // The card credits every bubble to one author, so it keeps only the newest
   // author's latest run of replies.
@@ -893,38 +922,8 @@ export const exportConversationTranscriptFn = createServerFn({ method: 'GET' })
     }
     const conversationId = data.conversationId as ConversationId
     const actor = await policyActorFromAuth(ctx)
-    const conversation = await assertConversationVisible(conversationId, actor)
-    const { listMessages } = await import('@/lib/server/domains/conversation/conversation.query')
-
-    // Assemble the full history oldest-first. Each page (before-cursor) is a
-    // block older than the last, so prepend it. Bounded loop — even a very
-    // long thread is only a handful of 100-message pages.
-    const all: Awaited<ReturnType<typeof listMessages>>['messages'] = []
-    let before: string | undefined
-    for (let i = 0; i < 500; i++) {
-      const page = await listMessages(conversationId, {
-        includeInternal: true,
-        limit: 100,
-        before,
-      })
-      all.unshift(...page.messages)
-      if (!page.hasMore || !page.nextCursor) break
-      before = page.nextCursor
-    }
-
-    const { renderConversationTranscript } =
-      await import('@/lib/server/domains/conversation/conversation.transcript')
-    const content = renderConversationTranscript(
-      {
-        id: conversationId,
-        subject: conversation.subject,
-        status: conversation.status,
-        channel: conversation.channel,
-        createdAt: conversation.createdAt,
-      },
-      all
-    )
-    return { filename: `conversation-${conversationId}.md`, content, mimeType: 'text/markdown' }
+    const { conversationTranscript } = await import('@/lib/server/messages/transcript')
+    return conversationTranscript(conversationId, actor, true)
   })
 
 /** Mark a conversation read up to now for the caller's side. */
@@ -1118,7 +1117,7 @@ export const listConversationsFn = createServerFn({ method: 'GET' })
         // Spam view: the only scope that lists spam-ended conversations.
         spamOnly: data.view === 'spam',
         testOnly: data.view === 'test',
-        // Quinn view: a chosen bucket narrows to its statuses; none = any Quinn
+        // Quackback AI view: a chosen bucket narrows to its statuses; none = any Quackback AI
         // involvement (every bucket).
         assistantStatuses:
           data.view === 'quinn'
@@ -1146,7 +1145,7 @@ export const listConversationsFn = createServerFn({ method: 'GET' })
     return { ...page, searchSnippets }
   })
 
-/** Conversation counts per Quinn-inbox bucket (Resolved / Escalated / Pending),
+/** Conversation counts per Quackback AI inbox bucket (Resolved / Escalated / Pending),
  *  for the inbox nav badges. */
 export const fetchAssistantInboxCountsFn = createServerFn({ method: 'GET' }).handler(async () => {
   await requireAuth({ permission: PERMISSIONS.CONVERSATION_VIEW })
@@ -1155,8 +1154,8 @@ export const fetchAssistantInboxCountsFn = createServerFn({ method: 'GET' }).han
   return countAssistantInboxBuckets()
 })
 
-/** Quinn's activity on one conversation for the agent details panel: outcome,
- *  KB sources cited, escalation reason, CSAT. Null when Quinn never engaged. */
+/** Quackback AI's activity on one conversation for the agent details panel: outcome,
+ *  KB sources cited, escalation reason, CSAT. Null when Quackback AI never engaged. */
 export const getConversationAssistantActivityFn = createServerFn({ method: 'GET' })
   .validator(z.object({ conversationId: z.string() }))
   .handler(async ({ data }): Promise<ConversationAssistantActivity | null> => {
@@ -1237,7 +1236,7 @@ export const getConversationFn = createServerFn({ method: 'GET' })
         )
       )
     const requestedPanels = data.before ? undefined : data.panels
-    const [dto, page, panels] = await Promise.all([
+    const [dto, page, panels, replyFrom] = await Promise.all([
       conversationToDTO(conversation, 'agent'),
       // Agents see internal notes inline. CONVERGENCE PHASE 0: a linked
       // customer ticket's legacy ticket-parented rows render inline too —
@@ -1257,6 +1256,17 @@ export const getConversationFn = createServerFn({ method: 'GET' })
             })
           )
         : undefined,
+      !data.before && conversation.channel === 'email' && conversation.inboundAddress
+        ? import('@/lib/server/domains/channel-accounts/sender-resolver')
+            .then((m) => m.previewConversationReply(conversation.id))
+            .catch((err) => {
+              log.warn(
+                { err, conversationId: conversation.id },
+                'Could not preview the email reply sender'
+              )
+              return null
+            })
+        : undefined,
     ])
     // Upgrade to AgentConversationMessageDTO[] by attaching the agent-only reaction +
     // flag + post-suggestion + pending-action + translated-from fields. This
@@ -1270,7 +1280,26 @@ export const getConversationFn = createServerFn({ method: 'GET' })
       page.pendingActionPointers,
       page.translatedFromPointers
     )
-    return { conversation: dto, messages, hasMore: page.hasMore, panels }
+    const { translationModelFor } = await import('@/lib/server/domains/ai/translate-call')
+    // Whether the detection started above can still tell the customer's language.
+    const awaitsLanguage =
+      !dto.translation?.detectedCustomerLanguage &&
+      !dto.isTest &&
+      messages.some((m) => m.senderType === 'visitor' && !!m.content) &&
+      translationModelFor('inboxTranslation') !== null
+    // Keep mail routing metadata out of the visitor DTO, lists and broadcasts.
+    const email =
+      !dto.isTest && conversation.inboundAddress && replyFrom !== undefined
+        ? { receivedAt: conversation.inboundAddress, replyFrom }
+        : undefined
+    return {
+      conversation: dto,
+      messages,
+      hasMore: page.hasMore,
+      panels,
+      awaitsLanguage,
+      ...(email ? { email } : {}),
+    }
   })
 
 /** Agent reply. */
@@ -1286,6 +1315,27 @@ export const sendAgentMessageFn = createServerFn({ method: 'POST' })
     )
     const { sendAgentMessage } =
       await import('@/lib/server/domains/conversation/conversation.service')
+    const agent = {
+      principalId: ctx.principal.id,
+      displayName: ctx.user.name,
+      avatarUrl: ctx.user.image,
+    }
+    // Keyed on what the teammate typed, and answered before translation: a
+    // retry of a stored reply must not pay for, or fail on, a second one.
+    let receiptKey: string | undefined
+    if (data.attemptId) {
+      const { replyReceiptKey } = await import('@/lib/server/domains/conversation/reply-receipt')
+      receiptKey = replyReceiptKey(ctx.principal.id, {
+        attemptId: data.attemptId,
+        threadId: data.conversationId,
+        content: data.content,
+        attachments: data.attachments,
+      })
+      const { findSentAgentReply } =
+        await import('@/lib/server/domains/conversation/conversation.service')
+      const sent = await findSentAgentReply(receiptKey, agent)
+      if (sent) return sent
+    }
 
     let content = data.content
     let contentJson = (data.contentJson ?? null) as
@@ -1308,7 +1358,7 @@ export const sendAgentMessageFn = createServerFn({ method: 'POST' })
         content,
         contentJson,
         teammateUserId: ctx.user.id,
-        context: translationContextOf(conversation),
+        context: await translationContextOf(conversation),
       })
       content = resolved.content
       contentJson = resolved.contentJson
@@ -1318,15 +1368,12 @@ export const sendAgentMessageFn = createServerFn({ method: 'POST' })
     return await sendAgentMessage(
       data.conversationId as ConversationId,
       content,
-      {
-        principalId: ctx.principal.id,
-        displayName: ctx.user.name,
-        avatarUrl: ctx.user.image,
-      },
+      agent,
       actor,
       data.attachments as ConversationAttachment[] | undefined,
       contentJson,
-      translatedFrom ? { translatedFrom } : undefined
+      translatedFrom ? { translatedFrom } : undefined,
+      ...(receiptKey ? ([{ receiptKey }] as const) : [])
     )
   })
 
@@ -1391,9 +1438,26 @@ const convertSchema = z.object({
   content: z.string().max(10000).optional(),
   asUpvoteOfPostId: z.string().optional(),
   sourceMessageContent: z.string().max(10000).optional(),
+  // Checked against the conversation's files and the cap by the service, which
+  // answers with a refusal the dialog can word.
+  fileIds: z.array(z.string()).max(50).optional(),
 })
 
-/** Create a feedback post from a conversation (create new, or upvote existing). */
+/** The files a post made from this conversation may take, for the dialog's ticks. */
+export const listConversationFilesForPostFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ conversationId: z.string() }))
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.POST_CREATE })
+    const actor = await policyActorFromAuth(ctx)
+    const { postableConversationFiles } =
+      await import('@/lib/server/domains/conversation/conversation.convert')
+    return await postableConversationFiles(data.conversationId as ConversationId, actor)
+  })
+
+/**
+ * Create a feedback post from a conversation (create new, or upvote existing).
+ * A file it may not take comes back as a refusal value.
+ */
 export const createPostFromConversationFn = createServerFn({ method: 'POST' })
   .validator(convertSchema)
   .handler(async ({ data }) => {
@@ -1401,17 +1465,21 @@ export const createPostFromConversationFn = createServerFn({ method: 'POST' })
     const actor = await policyActorFromAuth(ctx)
     const { createPostFromConversation } =
       await import('@/lib/server/domains/conversation/conversation.convert')
+    const { withAttachmentRefusals } = await import('@/lib/server/domains/files/files.refusal')
     const agent = agentFromCtx(ctx)
-    return await createPostFromConversation(
-      {
-        conversationId: data.conversationId as ConversationId,
-        boardId: data.boardId as BoardId,
-        title: data.title,
-        content: data.content,
-        asUpvoteOfPostId: data.asUpvoteOfPostId as PostId | undefined,
-        sourceMessageContent: data.sourceMessageContent,
-      },
-      { agentActor: actor, agentPrincipalId: ctx.principal.id, agent }
+    return await withAttachmentRefusals(() =>
+      createPostFromConversation(
+        {
+          conversationId: data.conversationId as ConversationId,
+          boardId: data.boardId as BoardId,
+          title: data.title,
+          content: data.content,
+          asUpvoteOfPostId: data.asUpvoteOfPostId as PostId | undefined,
+          sourceMessageContent: data.sourceMessageContent,
+          fileIds: data.fileIds,
+        },
+        { agentActor: actor, agentPrincipalId: ctx.principal.id, agent }
+      )
     )
   })
 
@@ -1600,61 +1668,6 @@ export const markConversationUnreadFromMessageFn = createServerFn({ method: 'POS
 // ── Bulk inbox actions ─────────────────────────────────────────────────────
 
 /**
- * One inbox bulk action, discriminated on `type`. Each variant maps 1:1 onto the
- * single-conversation service op its non-bulk fn calls, so a bulk apply is
- * exactly N individual applies (identical realtime publish + webhook + triage-wake).
- */
-const bulkConversationActionSchema = z.discriminatedUnion('type', [
-  // assignTo: 'me' = the acting agent, a principal id, or null to unassign.
-  z.object({ type: z.literal('assign'), assignTo: z.string().nullable() }),
-  z.object({ type: z.literal('assign_team'), teamId: z.string().nullable() }),
-  z.object({
-    type: z.literal('priority'),
-    priority: z.enum(['none', 'low', 'medium', 'high', 'urgent']),
-  }),
-  // until: ISO wake time, or null = snooze until the customer next replies.
-  z.object({ type: z.literal('snooze'), until: z.string().datetime().nullable() }),
-  // Add an EXISTING label to each conversation. Minting taxonomy needs
-  // conversation.manage_tags and stays on the single-conversation add fn, so a
-  // batch can only apply a label that already exists.
-  z.object({ type: z.literal('tag'), tagId: z.string() }),
-  z.object({ type: z.literal('close') }),
-  z.object({ type: z.literal('reopen') }),
-  // Spam-view actions: restore returns a spam-ended thread to the open queue;
-  // delete_forever hard-deletes it (spam-ended only — the service enforces).
-  z.object({ type: z.literal('restore_spam') }),
-  z.object({ type: z.literal('delete_forever') }),
-  // Reply with a macro: the body is rendered against each conversation's own
-  // visitor context and posted as an agent reply, then the macro's bundled
-  // actions run (mirrors applyMacroFn's render + apply, sent immediately).
-  z.object({ type: z.literal('macro'), macroId: z.string() }),
-])
-
-type BulkConversationAction = z.infer<typeof bulkConversationActionSchema>
-
-const bulkUpdateConversationsSchema = z.object({
-  // Cap the batch so a single call can't fan out unbounded writes/publishes.
-  conversationIds: z.array(z.string()).min(1).max(200),
-  action: bulkConversationActionSchema,
-})
-
-/** Gate a bulk action on the SAME permission its single-conversation fn uses:
- *  (re)assignment mirrors assignConversationFn/assignConversationTeamFn
- *  (conversation.assign); labelling mirrors addConversationTagFn
- *  (conversation.set_tags); a macro reply mirrors applyMacroFn
- *  (conversation.reply); status/priority/snooze mirror the set-status fns. */
-function permissionForBulkAction(type: BulkConversationAction['type']) {
-  if (type === 'assign' || type === 'assign_team') return PERMISSIONS.CONVERSATION_ASSIGN
-  if (type === 'tag') return PERMISSIONS.CONVERSATION_SET_TAGS
-  if (type === 'macro') return PERMISSIONS.CONVERSATION_REPLY
-  // A permanent delete is destructive — gated on conversation.manage, the
-  // catalogue's delete permission, not on the status permission a restore
-  // legitimately rides.
-  if (type === 'delete_forever') return PERMISSIONS.CONVERSATION_MANAGE
-  return PERMISSIONS.CONVERSATION_SET_STATUS
-}
-
-/**
  * Apply one inbox action to many conversations in a single call (support platform
  * §4.6: assign, priority, snooze, tag, close). The required permission depends on the
  * action (assign vs status), so the gate is bare and the per-action permission is
@@ -1671,117 +1684,13 @@ export const bulkUpdateConversationsFn = createServerFn({ method: 'POST' })
     const ctx = await requireAuth()
     assertPermission(ctx, permissionForBulkAction(data.action.type))
     const actor = await policyActorFromAuth(ctx)
-    const {
-      assignConversation,
-      assignTeam,
-      setConversationPriority,
-      setConversationStatus,
-      snoozeConversation,
-      sendAgentMessage,
-      restoreConversationFromSpam,
-      deleteConversationPermanently,
-    } = await import('@/lib/server/domains/conversation/conversation.service')
-    const { assertRequiredAttributesForClose } =
-      await import('@/lib/server/domains/conversation-attributes/close-guard')
-    const { attachTag } = await import('@/lib/server/domains/conversation/conversation-tag.service')
-
-    // Resolve the action into a single per-conversation op once, up front — the
-    // acting agent, snooze wake-time, and assignee are computed a single time,
-    // not per conversation.
-    const action = data.action
-    // A macro is fetched once for the whole batch and shared through one
-    // promise: every item awaits the same fetch, and a missing/deleted macro
-    // rejects each item with the same reason through the per-item catch below.
-    const macroPromise =
-      action.type === 'macro'
-        ? import('@/lib/server/domains/macros').then(({ getMacro }) =>
-            getMacro(action.macroId as MacroId)
-          )
-        : null
-    const apply: (id: ConversationId) => Promise<unknown> = (() => {
-      switch (action.type) {
-        case 'assign': {
-          const assignTo: PrincipalId | null =
-            action.assignTo === 'me'
-              ? ctx.principal.id
-              : ((action.assignTo as PrincipalId | null) ?? null)
-          return (id) => assignConversation(id, assignTo, actor)
-        }
-        case 'assign_team':
-          return (id) => assignTeam(id, (action.teamId as TeamId | null) ?? null, actor)
-        case 'priority':
-          return (id) => setConversationPriority(id, action.priority, actor)
-        case 'snooze': {
-          const until = action.until ? new Date(action.until) : null
-          return (id) => snoozeConversation(id, until, actor)
-        }
-        case 'tag': {
-          // attachTag is idempotent (onConflictDoNothing), so a conversation
-          // that already carries the label succeeds rather than failing.
-          const tagId = action.tagId as ConversationTagId
-          return (id) => attachTag(id, tagId)
-        }
-        case 'macro':
-          // Render the body against each conversation's OWN visitor context,
-          // post it as an agent reply, then run the bundled actions — the same
-          // render + apply as the single-conversation applyMacroFn, sent
-          // immediately instead of staged into a composer.
-          return async (id) => {
-            const macro = await macroPromise
-            if (!macro) throw new NotFoundError('MACRO_NOT_FOUND', 'Macro not found')
-            const { buildMacroContext, renderMacro, applyMacroActions } =
-              await import('@/lib/server/domains/macros')
-            const body = renderMacro(macro.body, await buildMacroContext(id))
-            await sendAgentMessage(
-              id,
-              body,
-              {
-                principalId: ctx.principal.id,
-                displayName: ctx.user.name,
-                avatarUrl: ctx.user.image,
-              },
-              actor
-            )
-            await applyMacroActions(id, macro.actions, actor)
-          }
-        case 'close':
-          // Teammate bulk close honors required-to-close per conversation;
-          // a blocked thread lands in `failed` without aborting the batch.
-          return async (id) => {
-            await assertRequiredAttributesForClose(id)
-            return setConversationStatus(id, 'closed', actor)
-          }
-        case 'reopen':
-          return (id) => setConversationStatus(id, 'open', actor)
-        case 'restore_spam':
-          return (id) => restoreConversationFromSpam(id, actor)
-        case 'delete_forever':
-          return (id) => deleteConversationPermanently(id, actor)
-      }
-    })()
-
-    // Every id is checked once, up front, for every action: a hidden id fails
-    // exactly as a missing one does and its action never runs. Each write
-    // still checks its own item.
-    const visible = await visibleConversationIds(data.conversationIds, actor)
-    const succeeded: string[] = []
-    const failed: { id: string; reason: string }[] = []
-    for (const rawId of data.conversationIds) {
-      if (!visible.has(rawId as ConversationId)) {
-        failed.push({ id: rawId, reason: 'Conversation not found' })
-        continue
-      }
-      try {
-        await apply(rawId as ConversationId)
-        succeeded.push(rawId)
-      } catch (error) {
-        failed.push({
-          id: rawId,
-          reason: error instanceof Error ? error.message : 'Unknown error',
-        })
-      }
-    }
-    return { succeeded, failed }
+    const { updateConversations } = await import('@/lib/server/messages/conversation-bulk')
+    return updateConversations(data, actor, {
+      principalId: ctx.principal.id,
+      filingId: ctx.principal.id,
+      displayName: ctx.user.name,
+      avatarUrl: ctx.user.image,
+    })
   })
 
 // ── Conversation participants (group threads, §4.8) ────────────────────────
@@ -1920,9 +1829,14 @@ export const translateConversationMessagesFn = createServerFn({ method: 'GET' })
       inArray: inArrayOp,
     } = await import('@/lib/server/db')
 
-    const { readPreferredLanguage } = await import('./teammate-preferences')
-    const targetLocale = (await readPreferredLanguage(ctx.user.id)) ?? 'en'
+    const { readTeammateLanguage } = await import('./teammate-preferences')
+    const targetLocale = await readTeammateLanguage(ctx.user.id)
+    // Translated automatically, for a teammate who reads the customer's language.
+    if (!conversation.translationEnabled && sameLanguage(targetLocale, context.customerLocale)) {
+      return { translations: {}, overAllowance: false }
+    }
 
+    const readAt = new Date()
     const messages = await appDb
       .select({
         id: messagesTable.id,
@@ -1931,31 +1845,37 @@ export const translateConversationMessagesFn = createServerFn({ method: 'GET' })
         isInternal: messagesTable.isInternal,
         senderType: messagesTable.senderType,
         contentJson: messagesTable.contentJson,
+        editedAt: messagesTable.editedAt,
+        deletedAt: messagesTable.deletedAt,
       })
       .from(messagesTable)
       .where(inArrayOp(messagesTable.id, data.messageIds as ConversationMessageId[]))
 
     const results: Record<string, { content: string; sourceLocale: string | null }> = {}
-    for (const message of messages) {
+    const translate = async (message: (typeof messages)[number]): Promise<void> => {
       // Defense in depth: the client already only ever requests eligible
-      // ids (visitor-sent, non-internal, plain-text — see
-      // use-inbox-translation.ts's visitorMessageIds filter), but this is
+      // ids (see use-inbox-translation.ts's visitorMessageIds), but this is
       // the trust boundary — never translate on a client's say-so alone.
       // Skip (not error) anything ineligible so one bad id in a batch
       // doesn't fail the whole request; a message outside the caller's
       // authorized conversation is skipped the same way.
-      if (message.conversationId !== conversation.id) continue
-      if (message.isInternal || message.senderType !== 'visitor' || message.contentJson) continue
+      if (message.conversationId !== conversation.id) return
+      if (message.isInternal || message.senderType !== 'visitor' || message.deletedAt) return
+      if (!isTranslatable(message)) return
       try {
-        const { content } = await translateIncomingMessage(message, targetLocale)
+        const { content } = await translateIncomingMessage(message, targetLocale, readAt)
         results[message.id] = { content, sourceLocale: context.customerLocale }
       } catch (err) {
         if (err instanceof TranslationUnavailableError) {
           log.warn({ err, message_id: message.id }, 'inbox translation unavailable for message')
-          continue
+          return
         }
         throw err
       }
+    }
+    // A few at a time: a thread opened for the first time has many to translate.
+    for (let i = 0; i < messages.length; i += 5) {
+      await Promise.all(messages.slice(i, i + 5).map(translate))
     }
     // Past the AI allowance translation keeps running (and counting); the
     // flag drives a one-line notice for the teammate.

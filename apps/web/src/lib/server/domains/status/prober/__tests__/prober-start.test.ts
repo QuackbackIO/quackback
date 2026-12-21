@@ -75,7 +75,14 @@ vi.mock('../prober-verify', () => ({
   },
 }))
 
-import { POOLED_FULL_RELOAD_MS, proberSourceId, startProber, stopProber, verifyInProcess } from '..'
+import {
+  POOLED_FULL_RELOAD_MS,
+  proberSourceId,
+  proberStatus,
+  startProber,
+  stopProber,
+  verifyInProcess,
+} from '..'
 
 describe('starting the prober', () => {
   afterEach(async () => {
@@ -112,14 +119,29 @@ describe('starting the prober', () => {
     expect(state.leaseOptions).toEqual([])
   })
 
-  it('starts nothing in a pooled process when the registry tables are missing', async () => {
-    state.pooled = true
-    state.missing = ['cp_monitor_prober_shards']
-    startProber()
-    await settle()
-    expect(state.runtimes).toHaveLength(0)
-    expect(state.logged).toHaveLength(1)
-    expect(state.logged[0]![0]).toBe('error')
+  it('starts nothing while the registry tables are missing, says so every minute, and starts once they appear', async () => {
+    vi.useFakeTimers()
+    try {
+      state.pooled = true
+      state.missing = ['cp_monitor_fleet_prober_shards']
+      startProber()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(state.runtimes).toHaveLength(0)
+      expect(state.logged).toEqual([['error', expect.stringContaining('lacks the prober tables')]])
+      expect(proberStatus()).toBe('refused')
+
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(state.runtimes).toHaveLength(0)
+      expect(state.logged.map(([level]) => level)).toEqual(['error', 'error'])
+
+      state.missing = []
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(state.runtimes).toHaveLength(1)
+      expect(state.runtimes[0].start).toHaveBeenCalledTimes(1)
+      expect(proberStatus()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('starts nothing when stopped while it checks the registry', async () => {

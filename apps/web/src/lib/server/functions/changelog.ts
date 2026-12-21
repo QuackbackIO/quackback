@@ -64,9 +64,12 @@ export const createChangelogFn = createServerFn({ method: 'POST' })
 
     const entry = await createChangelog(
       {
+        ...(data.attemptId && { attemptId: data.attemptId }),
         title: data.title,
         content: data.content,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : null,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+          : null,
         linkedPostIds: (data.linkedPostIds ?? []) as PostId[],
         categoryIds: data.categoryIds as ChangelogCategoryId[] | undefined,
         publishState: data.publishState as PublishState,
@@ -105,9 +108,12 @@ export const updateChangelogFn = createServerFn({ method: 'POST' })
     const entry = await updateChangelog(
       data.id as ChangelogId,
       {
+        expectedNotify: data.expectedNotify,
         title: data.title,
         content: data.content,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : undefined,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+          : undefined,
         linkedPostIds: data.linkedPostIds as PostId[] | undefined,
         categoryIds: data.categoryIds as ChangelogCategoryId[] | undefined,
         publishState: data.publishState as PublishState | undefined,
@@ -180,6 +186,7 @@ export const listChangelogsFn = createServerFn({ method: 'GET' })
 
     const result = await listChangelogs({
       status: data.status,
+      filterText: data.filterText,
       cursor: data.cursor,
       limit: data.limit,
       sort: data.sort,

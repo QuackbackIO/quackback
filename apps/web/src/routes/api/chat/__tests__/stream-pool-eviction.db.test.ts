@@ -20,8 +20,7 @@ import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const env = vi.hoisted(() => {
-  const url =
-    process.env.DATABASE_URL || 'postgresql://postgres:password@localhost:5432/quackback_test'
+  const url = process.env.DATABASE_URL!
   const parsed = new URL(url)
   const password = decodeURIComponent(parsed.password)
   parsed.password = ''

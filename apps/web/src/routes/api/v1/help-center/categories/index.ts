@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
+import { PositionSchema } from '@/lib/shared/schemas/taxonomy'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import { helpCenterApiAccess } from '@/lib/server/domains/help-center/help-center-api-access'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -23,25 +24,31 @@ const createCategoryBody = z.object({
   slug: z.string().max(200).optional(),
   description: z.string().max(2000).optional(),
   isPublic: z.boolean().optional(),
-  position: z.number().int().min(0).optional(),
+  position: PositionSchema.optional(),
+  segmentIds: z.array(z.string()).max(50).optional(),
   parentId: z.string().nullable().optional(),
   icon: z.string().max(50).nullable().optional(),
 })
 
-function formatCategory(cat: {
-  id: string
-  slug: string
-  name: string
-  description: string | null
-  icon: string | null
-  parentId: string | null
-  isPublic: boolean
-  position: number
-  createdAt: Date
-  updatedAt: Date
-}) {
+function formatCategory(
+  cat: {
+    id: string
+    slug: string
+    name: string
+    description: string | null
+    icon: string | null
+    parentId: string | null
+    isPublic: boolean
+    position: number
+    segmentIds?: string[]
+    createdAt: Date
+    updatedAt: Date
+  },
+  manages = false
+) {
   return {
     id: cat.id,
+    ...(manages ? { segmentIds: cat.segmentIds ?? [] } : {}),
     slug: cat.slug,
     name: cat.name,
     description: cat.description,
@@ -69,7 +76,7 @@ export const Route = createFileRoute('/api/v1/help-center/categories/')({
           const categories = manages ? await listCategories() : await listPublicCategories()
           return successResponse(
             categories.map((cat) => ({
-              ...formatCategory(cat),
+              ...formatCategory(cat, manages),
               articleCount: cat.articleCount,
             }))
           )
@@ -94,7 +101,7 @@ export const Route = createFileRoute('/api/v1/help-center/categories/')({
           }
 
           const category = await createCategory(parsed.data)
-          return createdResponse(formatCategory(category))
+          return createdResponse(formatCategory(category, true))
         } catch (error) {
           return handleDomainError(error)
         }

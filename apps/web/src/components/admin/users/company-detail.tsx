@@ -514,7 +514,10 @@ function CompanyAttributesPanel({
 
   const defs = definitions ?? []
   const definedKeys = new Set(defs.map((d) => d.key))
-  const extraEntries = Object.entries(values).filter(([key]) => !definedKeys.has(key))
+  // Retain the sync provenance on save, but don't list it as customer data.
+  const extraEntries = Object.entries(values).filter(
+    ([key]) => key !== '_fieldSources' && !definedKeys.has(key)
+  )
 
   if (defs.length === 0 && extraEntries.length === 0) return null
 

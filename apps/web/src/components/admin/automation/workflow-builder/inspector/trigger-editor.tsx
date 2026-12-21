@@ -3,7 +3,8 @@
  * it fires for, and the workflow's class (customer-facing/exclusive vs.
  * background/parallel — support platform §4.6's dispatcher split).
  */
-import { CheckIcon } from '@heroicons/react/24/outline'
+import { CheckIcon, ChevronDownIcon, AdjustmentsHorizontalIcon } from '@heroicons/react/24/outline'
+import { useId } from 'react'
 import { useIntl, type MessageDescriptor } from 'react-intl'
 import { isStatusTriggerType } from '@/lib/shared/workflow-trigger-types'
 import { StatusTriggerFields, statusTriggerLabel } from './status-steps'
@@ -18,9 +19,13 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import type { TriggerSettingsDraft } from '../use-workflow-builder'
-import { TranslateMessagesField } from './translate-messages-field'
 import { ClampedIntInput, Field, MinutesField, setDroppableSetting } from './shared'
 import { RuleGroupBuilder } from './rule-group-builder'
+import { editorMessages as M } from '../editor-messages'
+import { CARD_MESSAGES } from '../step-content'
+import { Input } from '@/components/ui/input'
+import { useEntityLabels } from '../entities'
+import { conditionSummary, AUTHORABLE_TRIGGER_MESSAGES } from '../../workflow-graph'
 import { TRIGGER_EDITOR_MESSAGES as T } from './messages'
 import {
   DEFAULT_BREACH_LEAD_MINUTES,
@@ -75,12 +80,13 @@ export function TriggerEditor({
   onChangeClass: (v: WorkflowClassValue) => void
 }) {
   const intl = useIntl()
+  const labels = useEntityLabels()
   const t = (message: MessageDescriptor) => intl.formatMessage(message)
   const isStatusTrigger = isStatusTriggerType(triggerType)
   // A status workflow runs in the background: nothing to hold exclusively.
   const changeTriggerType = (next: string) => {
     onChangeTriggerType(next)
-    if (isStatusTriggerType(next) && workflowClass !== 'background') onChangeClass('background')
+    // The draft reducer keeps status workflows in the background.
   }
   const toggleChannel = (value: string, checked: boolean) => {
     const channels = checked
@@ -176,12 +182,48 @@ export function TriggerEditor({
     )
 
   const triggerHint = TRIGGER_DESCRIPTION_MESSAGES[triggerType as (typeof TRIGGER_TYPES)[number]]
+  const continueOnFailure = triggerSettings.onActionFailure === 'continue'
+  const failureHint = useId()
+  const failureSetting = (
+    <Field label={t(T.onActionFailure)}>
+      <Select
+        value={continueOnFailure ? 'continue' : 'stop'}
+        onValueChange={(value) =>
+          setDroppableSetting(
+            triggerSettings,
+            onChangeTriggerSettings,
+            'onActionFailure',
+            value,
+            value === 'stop'
+          )
+        }
+      >
+        <SelectTrigger
+          size="sm"
+          className="w-full"
+          aria-label={t(T.onActionFailure)}
+          aria-describedby={continueOnFailure ? failureHint : undefined}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="stop">{t(T.stopOnFailure)}</SelectItem>
+          <SelectItem value="continue">{t(T.continueOnFailure)}</SelectItem>
+        </SelectContent>
+      </Select>
+      {continueOnFailure && (
+        <p id={failureHint} className="mt-1 text-[11px] text-muted-foreground">
+          {t(T.uncertainOutcome)}
+        </p>
+      )}
+    </Field>
+  )
 
   return (
     <div className="space-y-4">
-      <Field label={t(T.whenThisHappens)}>
+      <Field label={t(M.when)}>
         <Select value={triggerType} onValueChange={changeTriggerType}>
-          <SelectTrigger size="sm" className="w-full">
+          <SelectTrigger aria-label={t(M.when)} className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -197,6 +239,9 @@ export function TriggerEditor({
                   {intl.formatMessage(TRIGGER_MESSAGES[t])}
                 </SelectItem>
               ))}
+              <SelectItem value="page.visited">
+                {t(AUTHORABLE_TRIGGER_MESSAGES['page.visited'])}
+              </SelectItem>
             </SelectGroup>
             <SelectGroup>
               <SelectLabel>
@@ -228,7 +273,7 @@ export function TriggerEditor({
         />
       )}
 
-      {!isStatusTrigger && renderConversationFields()}
+      {isStatusTrigger ? failureSetting : renderConversationFields()}
     </div>
   )
 
@@ -279,82 +324,104 @@ export function TriggerEditor({
           </Field>
         )}
 
-        <Field label={t(T.channels)}>
-          <div className="space-y-1.5">
-            {TRIGGER_CHANNELS.map((channel) => {
-              const checked = triggerSettings.channels.includes(channel.value)
-              return (
-                <label
-                  key={channel.value}
-                  className={cn(
-                    'flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs',
-                    checked ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={(e) => toggleChannel(channel.value, e.target.checked)}
-                    className="size-3.5 accent-primary"
-                  />
-                  {CONDITION_OPTION_MESSAGES[`conversation.channel:${channel.value}`]
-                    ? t(CONDITION_OPTION_MESSAGES[`conversation.channel:${channel.value}`]!)
-                    : channel.label}
-                </label>
-              )
-            })}
-          </div>
-          <p className="mt-1 text-[11px] text-muted-foreground">{t(T.channelsHint)}</p>
+        {triggerType === 'page.visited' && (
+          <Field label={t(T.onlyRunFor)}>
+            <Input
+              aria-label={t(T.onlyRunFor)}
+              placeholder="/docs/*"
+              maxLength={500}
+              value={typeof triggerSettings.pagePath === 'string' ? triggerSettings.pagePath : ''}
+              onChange={(e) =>
+                setDroppableSetting(
+                  triggerSettings,
+                  onChangeTriggerSettings,
+                  'pagePath',
+                  e.target.value,
+                  !e.target.value
+                )
+              }
+            />
+          </Field>
+        )}
+        <div className="border-t pt-4 text-xs text-muted-foreground">{t(M.only)}</div>
+        <Field label={t(M.ch)}>
+          <details className="wf-disclosure">
+            <summary>
+              <span>
+                {triggerSettings.channels
+                  .map((value) => {
+                    const option = CONDITION_OPTION_MESSAGES[`conversation.channel:${value}`]
+                    return option
+                      ? t(option)
+                      : (TRIGGER_CHANNELS.find((c) => c.value === value)?.label ?? value)
+                  })
+                  .join(', ') || t(CARD_MESSAGES.allChannels)}
+              </span>
+              <ChevronDownIcon className="size-4" />
+            </summary>
+            <div className="mt-2 space-y-1.5">
+              {TRIGGER_CHANNELS.map((channel) => {
+                const checked = triggerSettings.channels.includes(channel.value)
+                return (
+                  <label
+                    key={channel.value}
+                    className={cn(
+                      'flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs',
+                      checked ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => toggleChannel(channel.value, e.target.checked)}
+                      className="size-3.5 accent-primary"
+                    />
+                    {CONDITION_OPTION_MESSAGES[`conversation.channel:${channel.value}`]
+                      ? t(CONDITION_OPTION_MESSAGES[`conversation.channel:${channel.value}`]!)
+                      : channel.label}
+                  </label>
+                )
+              })}
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">{t(T.channelsHint)}</p>
+          </details>
         </Field>
 
-        <Field label={t(T.frequencyCap)}>
-          <Select
-            value={frequencyCap.type}
-            onValueChange={(v) => setFrequencyCapType(v as FrequencyCapType)}
-          >
-            <SelectTrigger size="sm" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {FREQUENCY_CAP_TYPES.map((t) => (
-                <SelectItem key={t} value={t}>
-                  {intl.formatMessage(FREQUENCY_CAP_MESSAGES[t])}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {frequencyCap.type === 'once_per_days' && (
-            <div className="mt-1.5 flex items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">{t(T.every)}</span>
-              <ClampedIntInput
-                value={frequencyCap.days}
-                min={1}
-                max={MAX_FREQUENCY_CAP_DAYS}
-                onCommit={setFrequencyCapDays}
-                className="h-8 w-20 text-sm"
+        <Field label={t(T.audience)}>
+          <details className="wf-disclosure" open={!!triggerSettings.audience}>
+            <summary>
+              <span>
+                {triggerSettings.audience
+                  ? conditionSummary(
+                      intl,
+                      audience,
+                      labels.attributes,
+                      labels.teams,
+                      labels.personAttributes,
+                      labels.companyAttributes,
+                      labels.ticketTypes
+                    )
+                  : t(M.everyone)}
+              </span>
+              <ChevronDownIcon className="size-4" />
+            </summary>
+            <div className="mt-3">
+              <RuleGroupBuilder
+                subject={t(T.onlyRunFor)}
+                condition={audience}
+                onChange={setAudience}
+                advancedFallback={t(T.audienceAdvanced)}
               />
-              <span className="text-xs text-muted-foreground">{t(T.days)}</span>
+              <p className="mt-1 text-[11px] text-muted-foreground">{t(T.audienceHint)}</p>
+              {audienceWarning && (
+                <p className="mt-1 text-[11px] text-warning">{audienceWarning}</p>
+              )}
             </div>
-          )}
-          {frequencyCap.type === 'n_total' && (
-            <div className="mt-1.5 flex items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">{t(T.atMost)}</span>
-              <ClampedIntInput
-                value={frequencyCap.count}
-                min={1}
-                max={MAX_FREQUENCY_CAP_COUNT}
-                onCommit={setFrequencyCapCount}
-                className="h-8 w-20 text-sm"
-              />
-              <span className="text-xs text-muted-foreground">{t(T.times)}</span>
-            </div>
-          )}
-          <p className="mt-1 text-[11px] text-muted-foreground">{t(T.frequencyCapHint)}</p>
+          </details>
         </Field>
-
         <Field label={t(T.sendWindow)}>
           <Select value={sendWindow} onValueChange={(v) => setSendWindow(v as SendWindow)}>
-            <SelectTrigger size="sm" className="w-full">
+            <SelectTrigger className="w-full" aria-label={t(T.sendWindow)}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -367,49 +434,110 @@ export function TriggerEditor({
           </Select>
           <p className="mt-1 text-[11px] text-muted-foreground">{t(T.sendWindowHint)}</p>
         </Field>
-
-        <Field label={t(T.audience)}>
-          <RuleGroupBuilder
-            subject={t(T.onlyRunFor)}
-            condition={audience}
-            onChange={setAudience}
-            advancedFallback={t(T.audienceAdvanced)}
-          />
-          <p className="mt-1 text-[11px] text-muted-foreground">{t(T.audienceHint)}</p>
-          {audienceWarning && <p className="mt-1 text-[11px] text-warning">{audienceWarning}</p>}
-        </Field>
-
-        <TranslateMessagesField
-          triggerSettings={triggerSettings}
-          onChangeTriggerSettings={onChangeTriggerSettings}
-        />
-
-        <Field label={t(T.workflowClass)}>
-          <div className="space-y-1.5">
-            {WORKFLOW_CLASSES.map((c) => {
-              const selected = workflowClass === c.value
-              return (
-                <button
-                  key={c.value}
-                  type="button"
-                  onClick={() => onChangeClass(c.value)}
-                  className={cn(
-                    'relative w-full rounded-md border px-2.5 py-2 text-start transition-colors',
-                    selected ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'
-                  )}
-                >
-                  <div className="text-xs font-medium">
-                    {t(WORKFLOW_CLASS_MESSAGES[c.value].label)}
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-muted-foreground">
-                    {t(WORKFLOW_CLASS_MESSAGES[c.value].description)}
-                  </div>
-                  {selected && <CheckIcon className="absolute top-2 end-2 size-3.5 text-primary" />}
-                </button>
-              )
-            })}
+        <details
+          className="wf-disclosure wf-advanced"
+          open={
+            continueOnFailure ||
+            frequencyCap.type !== 'unlimited' ||
+            sendWindow !== 'any' ||
+            workflowClass === 'customer_facing'
+          }
+        >
+          <summary>
+            <AdjustmentsHorizontalIcon className="size-4" />
+            <strong>{t(M.advanced)}</strong>
+            <span className="text-xs text-muted-foreground">{t(M.advancedHint)}</span>
+            <ChevronDownIcon className="size-4" />
+          </summary>
+          <div className="mt-4 space-y-4">
+            <Field label={t(T.frequencyCap)}>
+              <Select
+                value={frequencyCap.type}
+                onValueChange={(v) => setFrequencyCapType(v as FrequencyCapType)}
+              >
+                <SelectTrigger size="sm" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {FREQUENCY_CAP_TYPES.map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {intl.formatMessage(FREQUENCY_CAP_MESSAGES[t])}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {frequencyCap.type === 'once_per_days' && (
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  <span className="text-xs text-muted-foreground">{t(T.every)}</span>
+                  <ClampedIntInput
+                    value={frequencyCap.days}
+                    min={1}
+                    max={MAX_FREQUENCY_CAP_DAYS}
+                    onCommit={setFrequencyCapDays}
+                    className="h-8 w-20 text-sm"
+                  />
+                  <span className="text-xs text-muted-foreground">{t(T.days)}</span>
+                </div>
+              )}
+              {frequencyCap.type === 'n_total' && (
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  <span className="text-xs text-muted-foreground">{t(T.atMost)}</span>
+                  <ClampedIntInput
+                    value={frequencyCap.count}
+                    min={1}
+                    max={MAX_FREQUENCY_CAP_COUNT}
+                    onCommit={setFrequencyCapCount}
+                    className="h-8 w-20 text-sm"
+                  />
+                  <span className="text-xs text-muted-foreground">{t(T.times)}</span>
+                </div>
+              )}
+              <p className="mt-1 text-[11px] text-muted-foreground">{t(T.frequencyCapHint)}</p>
+            </Field>
+            {failureSetting}
+            <Field label={t(M.type)}>
+              <button
+                type="button"
+                aria-pressed={triggerSettings.automaticClass === true}
+                className="mb-1.5 flex w-full items-center justify-between rounded-md border p-2.5 text-xs font-medium aria-pressed:border-primary"
+                onClick={() =>
+                  onChangeTriggerSettings({ ...triggerSettings, automaticClass: true })
+                }
+              >
+                {t(M.automatic)}
+                {triggerSettings.automaticClass === true && (
+                  <span>{t(WORKFLOW_CLASS_MESSAGES[workflowClass].label)}</span>
+                )}
+              </button>
+              <div className="space-y-1.5">
+                {WORKFLOW_CLASSES.map((c) => {
+                  const selected = triggerSettings.automaticClass !== true && workflowClass === c
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => onChangeClass(c)}
+                      className={cn(
+                        'relative w-full rounded-md border px-2.5 py-2 text-start transition-colors',
+                        selected ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'
+                      )}
+                    >
+                      <div className="text-xs font-medium">
+                        {t(WORKFLOW_CLASS_MESSAGES[c].label)}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-muted-foreground">
+                        {t(WORKFLOW_CLASS_MESSAGES[c].description)}
+                      </div>
+                      {selected && (
+                        <CheckIcon className="absolute top-2 end-2 size-3.5 text-primary" />
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            </Field>
           </div>
-        </Field>
+        </details>
       </>
     )
   }

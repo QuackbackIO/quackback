@@ -12,6 +12,7 @@ import {
   boards,
   tickets,
   ticketExternalLinks,
+  workflowRuns,
 } from '@/lib/server/db'
 import type {
   IntegrationId,
@@ -20,7 +21,11 @@ import type {
   PostCommentId,
   ChangelogId,
   WorkflowId,
+  WorkflowRunId,
 } from '@quackback/ids'
+import { monitorRecovered } from '@/lib/server/domains/status/status.monitor-recovery'
+import { logRunEvent } from '@/lib/server/domains/workflows/workflow-run-events'
+import { incidentChangeKey } from '@/lib/server/events/status-change'
 import type { HookJobData } from '@/lib/server/events/hook-job'
 import { getIntegration } from '../index'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
@@ -29,7 +34,14 @@ import { getBaseUrl } from '@/lib/server/config'
 import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { getIntegrationAuth } from '../token-refresh'
 import { installationIdentity, syncDestination, syncHash, syncOperationKey } from './identity'
-import { queueSyncOperation, markSyncDispatched, type SyncTransaction } from './ledger'
+import { linkColumns } from '../tracker-items'
+import type { RemotePresentation } from '../types'
+import {
+  queueSyncOperation,
+  markSyncDispatched,
+  readSyncPayload,
+  type SyncTransaction,
+} from './ledger'
 import type { SyncClaim, SyncOutcome } from './types'
 import { withSyncTransport } from './transport'
 import { canDispatchSync } from './eligibility'
@@ -79,6 +91,8 @@ export function hookSource(data: HookJobData) {
  * live and still hold that step for the same integration and channel.
  */
 export interface WorkflowChatAuthority {
+  /** Optional for already queued alerts. Only used to identify their history. */
+  runId?: WorkflowRunId
   workflowId: string
   nodeId: string
 }
@@ -88,7 +102,7 @@ export async function queueHookSync(
   data: HookJobData & { authority?: WorkflowChatAuthority },
   executor?: JobSqlExecutor,
   requestedBy?: string
-): Promise<{ id: string; state: string } | null> {
+): Promise<{ id: string; state: string; duplicate?: true } | null> {
   if (!executor) {
     return db.transaction((tx) => queueHookSync(data, tx, requestedBy))
   }
@@ -113,12 +127,35 @@ export async function queueHookSync(
   const destination = syncDestination(data.target, row?.config ?? {}, getIntegration(data.hookType))
   const source = hookSource(data)
   const kind = data.event.type === 'post.created' ? 'create' : 'notify'
+  // A labelled issue already owns its reference. Still fan out to every
+  // other configured destination, including notifications and webhooks.
+  if (
+    kind === 'create' &&
+    source.sourceType === 'post' &&
+    ['jira', 'linear'].includes(data.hookType) &&
+    getExecuteRows(
+      await executor.execute(
+        sql`SELECT 1 FROM post_external_links WHERE ${eq(postExternalLinks.integrationId, integrationId as IntegrationId)} AND ${eq(postExternalLinks.postId, source.sourceId as PostId)} AND origin='reference' LIMIT 1`
+      )
+    ).length
+  )
+    return null
+  const change = incidentChangeKey(data.event)
+  const identity = { installation, kind, ...source, destination }
+  if (change) {
+    // Older workers used the envelope ID. Reuse an existing intent for
+    // this event across an upgrade, including an uncertain delivery.
+    const earlierKey = syncOperationKey({ ...identity, revision: data.event.id })
+    const [prior] = getExecuteRows<{ id: string; state: string }>(
+      await executor.execute(sql`
+      SELECT id, state FROM integration_sync_operations WHERE operation_key=${earlierKey}
+    `)
+    )
+    if (prior) return { ...prior, duplicate: true }
+  }
   const operationKey = syncOperationKey({
-    installation,
-    kind,
-    ...source,
-    destination,
-    ...(kind === 'create' ? {} : { revision: data.event.id }),
+    ...identity,
+    ...(kind === 'create' ? {} : { revision: change ?? data.event.id }),
   })
   return queueSyncOperation(
     {
@@ -179,6 +216,44 @@ export async function workflowChatStepAllows(
   })
 }
 
+// The workflow can finish while its chat delivery is still in the queue.
+// Serialize the last check with recovery, then release the lock before HTTP.
+async function claimWorkflowAlert(
+  claim: SyncClaim,
+  event: HookJobData['event'],
+  authority: WorkflowChatAuthority
+): Promise<SyncOutcome | null> {
+  const result = await db.transaction(async (tx) => {
+    if (await monitorRecovered(tx, event)) return 'recovered' as const
+    return markSyncDispatched(claim, tx)
+  })
+  if (result !== 'recovered') return result ? null : { state: 'cancelled' }
+  // A previous attempt may already have reached the provider.
+  if (claim.operation.dispatchedAt) return { state: 'uncertain', errorCode: 'outcome_unknown' }
+  const runId = authority.runId
+  if (!runId) return { state: 'superseded' }
+  return {
+    state: 'superseded',
+    onSuperseded: async (tx) => {
+      // Run retention may have removed the originating history.
+      const [run] = await tx
+        .select({ workflowId: workflowRuns.workflowId })
+        .from(workflowRuns)
+        .where(eq(workflowRuns.id, runId))
+        .for('key share')
+      if (run?.workflowId === authority.workflowId) {
+        await logRunEvent(
+          runId,
+          run.workflowId,
+          null,
+          'status_skipped:monitor_recovered:post_to_chat',
+          tx
+        )
+      }
+    },
+  }
+}
+
 export async function executeHookSync(
   claim: SyncClaim,
   payload: Record<string, unknown>,
@@ -216,20 +291,21 @@ export async function executeHookSync(
       })
     : null
   const channel = (target as { channelId?: unknown } | null)?.channelId
+  const mappingMatches = mappings.some((m) => {
+    const action = m.actionConfig as Record<string, unknown> | null
+    const filters = m.filters as { boardIds?: string[] } | null
+    return (
+      (action?.channelId || config.channelId) === channel &&
+      (!filters?.boardIds?.length ||
+        !isBoardScopedEvent(event.type) ||
+        (!!post && filters.boardIds.includes(post.boardId)))
+    )
+  })
   // A workflow's chat step, or a channel mapping (the two share one delivery
   // when both name this channel), is the authority to send.
   if (
-    !(authority && (await workflowChatStepAllows(authority, integration.id, channel))) &&
-    !mappings.some((m) => {
-      const action = m.actionConfig as Record<string, unknown> | null
-      const filters = m.filters as { boardIds?: string[] } | null
-      return (
-        (action?.channelId || config.channelId) === channel &&
-        (!filters?.boardIds?.length ||
-          !isBoardScopedEvent(event.type) ||
-          (!!post && filters.boardIds.includes(post.boardId)))
-      )
-    })
+    !mappingMatches &&
+    !(authority && (await workflowChatStepAllows(authority, integration.id, channel)))
   )
     return { state: 'cancelled', errorCode: 'installation_changed' }
   // Re-read mutable content instead of re-exposing a removed snapshot.
@@ -296,7 +372,12 @@ export async function executeHookSync(
     return { state: 'failed', errorCode: 'provider_failed' }
   if (!(await canDispatchSync(claim.operation, integration, post?.updatedAt)))
     return { state: 'cancelled', errorCode: 'source_unavailable' }
-  if (!(await markSyncDispatched(claim))) return { state: 'cancelled' }
+  // Only a workflow-only delivery skips a recovered Down: a channel mapping
+  // that names this channel still sends its notice.
+  if (authority && !mappingMatches && (event.type as string) === 'status.monitor_down') {
+    const skipped = await claimWorkflowAlert(claim, event, authority)
+    if (skipped) return skipped
+  } else if (!(await markSyncDispatched(claim))) return { state: 'cancelled' }
   return withSyncTransport(async () => {
     const result = await hook.run(
       event,
@@ -333,6 +414,11 @@ export async function persistSyncLink(
   if (op.kind !== 'create' || !getIntegration(op.provider)?.linkedItems) return
   const remoteUrl = typeof result.externalUrl === 'string' ? result.externalUrl : null
   const displayId = typeof result.externalDisplayId === 'string' ? result.externalDisplayId : null
+  // Read the requested title from the encrypted intent. The sync receipt only retains identifiers.
+  const payload = op.payload ? readSyncPayload(op) : null
+  const presentation = result as RemotePresentation
+  const title =
+    presentation.title ?? (typeof payload?.data.title === 'string' ? payload.data.title : undefined)
   if (op.sourceType === 'post') {
     // A missing/deleted source is not a successful association. Keep remote evidence for review.
     const post = await tx.query.posts.findFirst({ where: eq(posts.id, op.sourceId as PostId) })
@@ -347,7 +433,9 @@ export async function persistSyncLink(
         syncScope: `${op.installation}:${op.destinationKey}`,
         externalDisplayId: displayId,
         externalUrl: remoteUrl,
-        origin: 'event',
+        origin: payload?.executor === 'post-create' ? 'push' : 'event',
+        createdByPrincipalId: op.requestedBy,
+        ...linkColumns({ ...presentation, title: title ?? post.title }),
       })
       .onConflictDoNothing()
   } else if (op.sourceType === 'ticket' && op.kind === 'create') {
@@ -366,6 +454,8 @@ export async function persistSyncLink(
         externalUrl: remoteUrl,
         syncScope: `${op.installation}:${op.destinationKey}`,
         origin: 'push',
+        createdByPrincipalId: op.requestedBy,
+        ...linkColumns({ ...presentation, title: title ?? ticket.title }),
       })
       .onConflictDoNothing()
       .returning()

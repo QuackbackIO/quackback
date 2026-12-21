@@ -11,12 +11,13 @@
     "./client": "./src/client.ts",
     "./schema": "./src/schema/index.ts",
     "./schema/statuses": "./src/schema/statuses.ts",
-    "./migrate": "./src/migrate-runtime.ts",
+    "./migrate": "./src/upgrade.ts",
     "./queries/public": "./src/queries/public.ts",
     "./types": "./src/types.ts",
     "./drizzle/*": "./drizzle/*",
     "./schema-version": "./src/schema-version.ts",
     "./schema-ops": "./src/schema-ops.ts",
+    "./upgrade-state": "./src/upgrade-state.ts",
     "./email/personal-email-domains": "./src/email/personal-email-domains.ts"
   },
   "scripts": {

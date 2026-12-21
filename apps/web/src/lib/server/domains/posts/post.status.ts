@@ -4,7 +4,7 @@
  * Handles status change operations for posts.
  */
 
-import { db, posts, boards, postStatuses, eq } from '@/lib/server/db'
+import { db, posts, boards, postStatuses, eq, type Transaction } from '@/lib/server/db'
 import { type PostId, type PostStatusId, type UserId, type PrincipalId } from '@quackback/ids'
 import { dispatchPostStatusChanged, buildEventActor } from '@/lib/server/events/dispatch'
 import { ConflictError, ForbiddenError, NotFoundError } from '@/lib/shared/errors'
@@ -27,6 +27,8 @@ import {
  * own comment, and the status email and bell carry it.
  */
 export interface StatusChangeCommentInput {
+  /** Apply accompanying edits inside the comment transaction and return the new title. */
+  writeFields?: (tx: Transaction) => Promise<string>
   /** Markdown, as a comment's content is. */
   content: string
   contentJson?: TiptapContent | null
@@ -303,7 +305,7 @@ async function changeStatusWithComment(
     { postId, content: comment.content, contentJson: comment.contentJson, statusId },
     comment.author,
     comment.actor,
-    { statusChange: { notifySubscribers } }
+    { statusChange: { notifySubscribers }, writeFields: comment.writeFields }
   )
   const updatedPost = await db.query.posts.findFirst({ where: eq(posts.id, postId) })
   if (!updatedPost) {

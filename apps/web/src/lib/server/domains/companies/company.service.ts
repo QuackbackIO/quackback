@@ -15,7 +15,6 @@ import {
   and,
   asc,
   inArray,
-  isNull,
   sql,
   companies,
   principal,
@@ -26,6 +25,9 @@ import {
   tickets,
 } from '@/lib/server/db'
 import { toUuid, type PrincipalId, type SegmentId, type UserTagId } from '@quackback/ids'
+import type { Actor } from '@/lib/server/policy/types'
+import { conversationFilter } from '@/lib/server/policy/conversations'
+import { ticketFilter } from '@/lib/server/policy/tickets'
 import { emitBestEffort } from '@/lib/server/events/emit'
 import { companyCreated, companyDeleted } from '@/lib/server/events/catalogue'
 import { NotFoundError, ValidationError, ConflictError } from '@/lib/shared/errors'
@@ -33,7 +35,10 @@ import { isUniqueViolation } from '@/lib/server/utils'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
 import { logger } from '@/lib/server/logger'
-import { reevaluateSegmentsForPerson } from '@/lib/server/domains/segments/segment-person-change'
+import {
+  reevaluateSegmentsForEveryone,
+  reevaluateSegmentsForPerson,
+} from '@/lib/server/domains/segments/segment-person-change'
 import { notTestConversation, notTestTicket, notTestPrincipal } from '@/lib/server/test-data'
 import type {
   Company,
@@ -109,7 +114,11 @@ export async function createCompany(input: CreateCompanyInput): Promise<Company>
   }
 }
 
-export async function updateCompany(id: CompanyId, input: UpdateCompanyInput): Promise<Company> {
+export async function updateCompany(
+  id: CompanyId,
+  input: UpdateCompanyInput,
+  executor: typeof db | import('@/lib/server/db').Transaction = db
+): Promise<Company> {
   const updateData: Partial<typeof companies.$inferInsert> = {}
   if (input.name !== undefined) {
     const name = input.name.trim()
@@ -118,6 +127,7 @@ export async function updateCompany(id: CompanyId, input: UpdateCompanyInput): P
   }
   if (input.domain !== undefined) updateData.domain = nullableTrim(input.domain)
   if (input.externalId !== undefined) updateData.externalId = nullableTrim(input.externalId)
+  if (input.source === 'api') updateData.source = 'api'
   if (input.plan !== undefined) updateData.plan = nullableTrim(input.plan)
   if (input.mrrCents !== undefined) updateData.mrrCents = input.mrrCents
   if (input.size !== undefined) updateData.size = nullableTrim(input.size)
@@ -131,7 +141,11 @@ export async function updateCompany(id: CompanyId, input: UpdateCompanyInput): P
 
   log.info({ company_id: id }, 'update company')
   try {
-    const [row] = await db.update(companies).set(updateData).where(eq(companies.id, id)).returning()
+    const [row] = await executor
+      .update(companies)
+      .set(updateData)
+      .where(eq(companies.id, id))
+      .returning()
     if (!row) {
       throw new NotFoundError('COMPANY_NOT_FOUND', `Company with ID ${id} not found`)
     }
@@ -145,6 +159,11 @@ export async function updateCompany(id: CompanyId, input: UpdateCompanyInput): P
 export async function deleteCompany(id: CompanyId): Promise<void> {
   log.info({ company_id: id }, 'delete company')
   // FK is ON DELETE SET NULL, so people are detached rather than orphaned.
+  const [member] = await db
+    .select({ id: principal.id })
+    .from(principal)
+    .where(eq(principal.companyId, id))
+    .limit(1)
   const rows = await db
     .delete(companies)
     .where(eq(companies.id, id))
@@ -152,6 +171,9 @@ export async function deleteCompany(id: CompanyId): Promise<void> {
   if (rows.length === 0) {
     throw new NotFoundError('COMPANY_NOT_FOUND', `Company with ID ${id} not found`)
   }
+  // Every member lost their company link, which company rules read. A
+  // company nobody belonged to changes nobody.
+  if (member) await reevaluateSegmentsForEveryone(['company'], 'company_delete')
   // WO-6c: audit-relevant company deletion event.
   void emitBestEffort(companyDeleted, {
     payload: { companyId: id },
@@ -435,18 +457,25 @@ export async function listMembers(companyId: CompanyId): Promise<CompanyMember[]
 }
 
 /** Activity rollup counts: member conversations + tickets linked to the company. */
-export async function getActivityCounts(companyId: CompanyId): Promise<CompanyActivityCounts> {
+export async function getActivityCounts(
+  companyId: CompanyId,
+  actor: Actor
+): Promise<CompanyActivityCounts> {
   const [conv] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(conversations)
     .innerJoin(principal, eq(principal.id, conversations.visitorPrincipalId))
-    .where(and(eq(principal.companyId, companyId), notTestConversation(conversations.id)))
+    .where(
+      and(
+        eq(principal.companyId, companyId),
+        conversationFilter(actor),
+        notTestConversation(conversations.id)
+      )
+    )
   const [tick] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(tickets)
-    .where(
-      and(eq(tickets.companyId, companyId), isNull(tickets.deletedAt), notTestTicket(tickets.id))
-    )
+    .where(and(eq(tickets.companyId, companyId), ticketFilter(actor), notTestTicket(tickets.id)))
   return { conversations: conv?.count ?? 0, tickets: tick?.count ?? 0 }
 }
 

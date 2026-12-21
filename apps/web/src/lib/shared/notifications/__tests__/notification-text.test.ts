@@ -3,6 +3,7 @@ import { createIntl } from 'react-intl'
 import type { SerializedNotification } from '@/lib/client/hooks/use-notifications-queries'
 import pl from '@/locales/pl.json'
 import { notificationText } from '../notification-text'
+import { notificationTextParams } from '../text-params'
 
 const en = createIntl({ locale: 'en', defaultLocale: 'en' })
 const polish = createIntl({ locale: 'pl', defaultLocale: 'en', messages: pl })
@@ -76,6 +77,46 @@ describe('notificationText', () => {
       title: 'Cannot log in is now Resolved',
       body: 'Open the ticket to see the latest update.',
     })
+  })
+
+  it('words a close with no public stage with the reader\'s own "Closed"', () => {
+    const n = notification({
+      type: 'ticket_status_changed',
+      title: 'Cannot log in is now Closed',
+      params: {
+        ticketTitle: 'Cannot log in',
+        stageLabel: 'Closed',
+        previousStageLabel: 'Received',
+        closedGeneric: true,
+      },
+    })
+    const closed = pl['portal.tickets.stage.closed']
+    const worded = notificationText(n, polish)
+    expect(worded.title).toContain(closed)
+    expect(worded.body).toContain(closed)
+    expect(worded.title).not.toContain('Closed')
+    expect(worded.body).not.toContain('Closed')
+    expect(notificationText(n, en).title).toBe('Cannot log in is now Closed')
+  })
+
+  it('carries the close flag from a stored row to the bell, and only a true one', () => {
+    const metadata = {
+      ticketTitle: 'Cannot log in',
+      stageLabel: 'Closed',
+      previousStageLabel: 'Received',
+      closedGeneric: true,
+    }
+    const n = notification({
+      type: 'ticket_status_changed',
+      title: 'Cannot log in is now Closed',
+      params: notificationTextParams(metadata),
+    })
+    expect(notificationText(n, polish).title).toContain(pl['portal.tickets.stage.closed'])
+    expect(notificationText(n, polish).title).not.toContain('Closed')
+    expect(notificationTextParams({ ...metadata, closedGeneric: 'true' })).not.toHaveProperty(
+      'closedGeneric'
+    )
+    expect(notificationTextParams({ stageLabel: 'Closed' })).not.toHaveProperty('closedGeneric')
   })
 
   it('keeps the stored text when a value it needs was never recorded', () => {

@@ -3,7 +3,7 @@ import type { StatusComponentAdmin } from '@/lib/client/queries/status'
 import {
   chosenLocations,
   effectiveQuorum,
-  initialCheckSources,
+  effectiveCheckSources,
   locationsOffered,
   majorityOf,
   toggleLocation,
@@ -24,10 +24,14 @@ describe('where a monitor is checked from', () => {
   })
 
   it('defaults to every location, or the first the plan allows', () => {
-    expect(initialCheckSources(null, ALL, null)).toBeNull()
-    expect(initialCheckSources(null, ALL, 3)).toBeNull()
-    expect(initialCheckSources(null, ALL, 2)).toEqual(['builtin', 'us-va'])
-    expect(initialCheckSources(['sg'], ALL, 2)).toEqual(['sg'])
+    expect(effectiveCheckSources(null, ALL, null)).toBeNull()
+    expect(effectiveCheckSources(null, ALL, 3)).toBeNull()
+    expect(effectiveCheckSources(null, ALL, 2)).toEqual(['builtin', 'us-va'])
+    expect(effectiveCheckSources(['sg'], ALL, 2)).toEqual(['sg'])
+    expect(effectiveCheckSources(['gone', 'sg', 'builtin', 'us-va'], ALL, 2)).toEqual([
+      'sg',
+      'builtin',
+    ])
   })
 
   it('reads every location checked again as every location, and keeps the last one', () => {

@@ -1,6 +1,6 @@
 import { errorText } from '@/lib/client/error-text'
 import { FormattedMessage, useIntl } from 'react-intl'
-import { useState, useCallback, lazy, Suspense } from 'react'
+import { useState, useCallback, useRef, lazy, Suspense } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { ModalFooter } from '@/components/shared/modal-footer'
 import { useForm, Controller } from 'react-hook-form'
@@ -12,7 +12,13 @@ import { useSimilarPosts } from '@/lib/client/hooks/use-similar-posts'
 import { usePostMediaUpload } from '@/lib/client/hooks/use-image-upload'
 import { DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { FolderIcon, TagIcon, UserIcon } from '@heroicons/react/24/outline'
-import { LazyRichTextEditor } from '@/components/ui/lazy-rich-text-editor'
+import {
+  LazyRichTextEditor,
+  AttachFilesButton,
+  AttachFilesField,
+  LazyAgentOwnerAttachmentsField,
+  useAttachFiles,
+} from '@/components/ui/lazy-rich-text-editor'
 import { Skeleton } from '@/components/ui/skeleton'
 // Defer framer-motion via the public similar-posts-card lazy boundary so the
 // admin/feedback bundle no longer pulls framer-motion into the SSR bundle.
@@ -38,6 +44,7 @@ import type { EditorDocument } from '@/components/ui/rich-text-editor'
 import type { Board, PostTag, PostStatusEntity } from '@/lib/shared/db-types'
 import type { CurrentUser } from '@/lib/shared/types/inbox'
 import { Form } from '@/components/ui/form'
+import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 
 interface CreatePostDialogContentProps {
   boards: Board[]
@@ -68,7 +75,15 @@ export function CreatePostDialogContent({
   const [contentJson, setContentJson] = useState<JSONContent | null>(null)
 
   const { upload: uploadMedia } = usePostMediaUpload()
-  const [authorPrincipalId, setAuthorPrincipalId] = useState(currentUser.principalId)
+  const [authorChoice, setAuthorChoice] = useState({ principalId: currentUser.principalId })
+  const authorPrincipalId = authorChoice.principalId
+  const chooseAuthor = (principalId: string, source: 'select' | 'create') => {
+    // A pending creation keeps the callback from when it started. Even
+    // reselecting the same author is a new choice that should win.
+    setAuthorChoice((latest) =>
+      source === 'create' && latest !== authorChoice ? latest : { principalId }
+    )
+  }
   const createPostMutation = useCreatePost()
   const createUserMutation = useCreatePortalUser()
   const updateUserMutation = useUpdatePortalUser()
@@ -109,7 +124,14 @@ export function CreatePostDialogContent({
     [form]
   )
 
+  const attach = useAttachFiles()
+  const [mediaPending, setMediaPending] = useState(false)
+
+  // The shortcut can submit again before the button reflects the pending save.
+  const creating = useRef(false)
   const handleSubmit = form.handleSubmit((data) => {
+    if (creating.current || attach.holdSubmit || mediaPending) return
+    creating.current = true
     createPostMutation.mutate(
       {
         title: data.title,
@@ -120,11 +142,16 @@ export function CreatePostDialogContent({
         // No details written means no document: the post carries its title alone.
         ...(contentJson ? { contentJson } : {}),
         authorPrincipalId,
+        ...(attach.attachments?.length ? { attachments: attach.attachments } : {}),
       } as CreatePostInput & { authorPrincipalId?: string },
       {
         onSuccess: () => {
           setOpen(false)
           onPostCreated?.()
+        },
+        onError: (err) => {
+          creating.current = false
+          attach.setRefusal(attachmentRefusalCodeOf(err))
         },
       }
     )
@@ -162,7 +189,7 @@ export function CreatePostDialogContent({
             {/* Left column: Title + Content */}
             <div className="flex-1 min-w-0 flex flex-col">
               <div className="px-4 sm:px-6 py-4 space-y-2 flex-1">
-                {createPostMutation.isError && (
+                {createPostMutation.isError && !attach.refusal && (
                   <FormError
                     message={errorText(
                       createPostMutation.error,
@@ -199,6 +226,7 @@ export function CreatePostDialogContent({
                           }
                         >
                           <LazyRichTextEditor
+                            parentHandlesModEnter
                             value={contentJson || ''}
                             onDocumentChange={handleContentChange}
                             placeholder={intl.formatMessage({
@@ -224,6 +252,7 @@ export function CreatePostDialogContent({
                             }}
                             onImageUpload={uploadMedia}
                             onVideoUpload={uploadMedia}
+                            onMediaPendingChange={setMediaPending}
                           />
                         </Suspense>
                       </FormControl>
@@ -231,6 +260,8 @@ export function CreatePostDialogContent({
                     </FormItem>
                   )}
                 />
+                <AttachFilesField control={attach} Field={LazyAgentOwnerAttachmentsField} />
+                <AttachFilesButton control={attach} disabled={createPostMutation.isPending} />
               </div>
 
               {/* Similar posts card */}
@@ -261,7 +292,7 @@ export function CreatePostDialogContent({
                   </div>
                   <AuthorSelector
                     value={authorPrincipalId}
-                    onChange={setAuthorPrincipalId}
+                    onChange={chooseAuthor}
                     fallbackName={currentUser.name}
                     onCreateUser={handleCreateUser}
                     onEditUser={handleEditUser}
@@ -429,7 +460,7 @@ export function CreatePostDialogContent({
             <div className="flex flex-wrap items-center gap-3">
               <AuthorSelector
                 value={authorPrincipalId}
-                onChange={setAuthorPrincipalId}
+                onChange={chooseAuthor}
                 fallbackName={currentUser.name}
                 onCreateUser={handleCreateUser}
                 onEditUser={handleEditUser}
@@ -572,6 +603,7 @@ export function CreatePostDialogContent({
                   })
             }
             isPending={createPostMutation.isPending}
+            submitDisabled={attach.holdSubmit || mediaPending}
             hintAction={intl.formatMessage({
               id: 'admin.feedback.createPost.hintToCreate',
               defaultMessage: 'to create',

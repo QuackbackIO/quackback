@@ -150,7 +150,15 @@ export const ComposerAiActions = memo(function ComposerAiActions({
   }
 
   const visibleProposal = proposal?.mode === activeMode ? proposal : null
+  const currentText = useSyncExternalStore(
+    subscribeDraft,
+    () => (visibleProposal ? getDraftText(activeMode) : ''),
+    () => ''
+  )
   const visibleUndo = undo?.mode === activeMode ? undo : null
+  const improveLabel = intl.formatMessage(
+    transforming ? COMPOSER_WORDS.improving : COMPOSER_WORDS.improve
+  )
 
   return (
     <>
@@ -159,6 +167,34 @@ export const ComposerAiActions = memo(function ComposerAiActions({
           role="status"
           className="order-first mb-1 flex w-full flex-wrap items-center gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5 py-2 text-[13px]"
         >
+          <div className="w-full grid gap-2 sm:grid-cols-2">
+            {[
+              [
+                intl.formatMessage({
+                  id: 'admin.inbox.rewrite.current',
+                  defaultMessage: 'Current',
+                }),
+                currentText,
+              ],
+              [
+                intl.formatMessage({
+                  id: 'admin.inbox.rewrite.proposal',
+                  defaultMessage: 'Improved',
+                }),
+                visibleProposal.result,
+              ],
+            ].map(([label, text]) => (
+              <div key={label} className="min-w-0 rounded-md bg-background p-2">
+                <b>{label}</b>
+                <p dir="auto" className="max-h-28 overflow-auto whitespace-pre-wrap break-words">
+                  <ChangedWords
+                    text={text}
+                    other={text === currentText ? visibleProposal.result : currentText}
+                  />
+                </p>
+              </div>
+            ))}
+          </div>
           <span className="min-w-48 flex-1 text-muted-foreground">
             {intl.formatMessage(
               {
@@ -222,13 +258,14 @@ export const ComposerAiActions = memo(function ComposerAiActions({
             variant="ghost"
             size="sm"
             disabled={transforming || !hasDraftText}
+            className="@max-[21rem]/note-tools:gap-0.5 @max-[21rem]/note-tools:px-1.5 @max-[18rem]/reply-tools:gap-0.5 @max-[18rem]/reply-tools:px-1.5"
             title={
               !hasDraftText
                 ? intl.formatMessage({
                     id: 'admin.inbox.composerAiActions.writeDraftFirst',
                     defaultMessage: 'Write a draft first',
                   })
-                : undefined
+                : improveLabel
             }
           >
             {transforming ? (
@@ -236,7 +273,9 @@ export const ComposerAiActions = memo(function ComposerAiActions({
             ) : (
               <SparklesIcon className="size-4" />
             )}
-            {intl.formatMessage(transforming ? COMPOSER_WORDS.improving : COMPOSER_WORDS.improve)}
+            <span className="@max-[21rem]/note-tools:sr-only @max-[18rem]/reply-tools:sr-only">
+              {improveLabel}
+            </span>
             {!transforming && <ChevronDownIcon className="size-3.5" />}
           </Button>
         </DropdownMenuTrigger>
@@ -257,3 +296,27 @@ export const ComposerAiActions = memo(function ComposerAiActions({
     </>
   )
 })
+
+// Mark the region between the shared opening and closing words without
+// tokenising or sending the draft to another service.
+function ChangedWords({ text, other }: { text: string; other: string }) {
+  const words = text.split(/(\s+)/)
+  const reference = other.split(/(\s+)/)
+  const limit = Math.min(words.length, reference.length)
+  let start = 0
+  while (start < limit && words[start] === reference[start]) start++
+  let end = 0
+  while (end < limit - start && words.at(-1 - end) === reference.at(-1 - end)) end++
+  const stop = words.length - end
+  return (
+    <>
+      {words.slice(0, start).join('')}
+      {start < stop && (
+        <mark className="rounded-sm bg-primary/20 text-foreground">
+          {words.slice(start, stop).join('')}
+        </mark>
+      )}
+      {words.slice(stop).join('')}
+    </>
+  )
+}

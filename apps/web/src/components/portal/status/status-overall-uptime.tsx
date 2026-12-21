@@ -2,6 +2,7 @@ import { useIntl } from 'react-intl'
 import { cn } from '@/lib/shared/utils'
 import {
   overallUptime,
+  type StatusUptimeInput,
   type StatusUptimeRange as RangeKey,
   type StatusUptimeRangesData,
 } from '@/lib/shared/status-uptime'
@@ -15,15 +16,15 @@ const DAY_RANGES: Array<{ key: Exclude<RangeKey, 'h24'>; days: number }> = [
 ]
 
 /**
- * One quiet line closing the page: the overall uptime, the mean of the shown
- * services' uptime, over the last 24 hours and 7, 30 and 90 days. On a phone
- * it shortens to the longest range alone. Nothing renders without a measure.
+ * One quiet line closing the page: the overall uptime (`overallUptime`) over
+ * the last 24 hours and 7, 30 and 90 days. On a phone it shortens to the
+ * longest range alone. Nothing renders without a measure.
  */
 export function StatusOverallUptime({
   series,
   className,
 }: {
-  series: Array<{ uptime: StatusUptimeRangesData }>
+  series: ReadonlyArray<StatusUptimeInput>
   className?: string
 }) {
   const intl = useIntl()

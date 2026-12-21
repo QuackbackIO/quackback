@@ -258,6 +258,27 @@ describe('create_post MCP tool', () => {
     expect(input.tagIds).toBeUndefined()
   })
 
+  it('passes fileIds through as the files the post carries, attached by the caller', async () => {
+    await collect(teamAuth).get('create_post')!({ ...args, fileIds: ['file_1', 'file_2'] })
+    const [input, , options] = mockCreatePost.mock.calls[0]
+    expect(input.attachments).toEqual([{ fileId: 'file_1' }, { fileId: 'file_2' }])
+    // A teammate may attach any staged file; the sender is the caller.
+    expect(options.attachmentSender).toEqual({
+      principalId: 'principal_james',
+      canAttachAnyFile: true,
+    })
+  })
+
+  it('a portal user attaches only their own uploads, and no fileIds means no attachments', async () => {
+    await collect(portalAuth).get('create_post')!({ ...args, fileIds: ['file_1'] })
+    expect(mockCreatePost.mock.calls[0][2].attachmentSender).toEqual({
+      principalId: 'principal_carl',
+      canAttachAnyFile: false,
+    })
+    await collect(portalAuth).get('create_post')!(args)
+    expect(mockCreatePost.mock.calls[1][0].attachments).toBeUndefined()
+  })
+
   it("passes a teammate's status and tags through", async () => {
     const result = await collect(teamAuth).get('create_post')!(args)
     expect(result.isError).not.toBe(true)

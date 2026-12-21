@@ -22,7 +22,7 @@ test(
       const seen = await monitorTarget.requests(m.key)
       expect(seen[0]).toMatchObject({ secure: true, method: 'GET' })
       expect(seen[0].userAgent).toContain('QuackbackMonitor/1.0')
-      // Two seconds apart, not the 30-second production floor.
+      // Two seconds apart, not the 60-second production floor.
       const before = seen.length
       await expect
         .poll(async () => (await monitorTarget.requests(m.key)).length, { timeout: 10_000 })

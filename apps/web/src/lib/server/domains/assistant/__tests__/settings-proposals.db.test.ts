@@ -433,7 +433,13 @@ describe.skipIf(!fixture.available)('settings proposal adapters (real Postgres)'
     const proposal = await prepareSettingsChanges(actor, [
       { area: 'messenger', patch: { enabled: true } },
     ])
-    expect(proposal.changes[0]!.effects).toEqual(['messengerTab', 'widget', 'supportInbox'])
+    expect(proposal.changes[0]!.effects).toEqual([
+      'messengerTab',
+      'widget',
+      'supportInbox',
+      'messengerEnabled',
+      'portalSupport',
+    ])
     const receipt = await applySettingsChangesInTransaction(tx(), actor, proposal, [
       'messenger.enabled',
     ])

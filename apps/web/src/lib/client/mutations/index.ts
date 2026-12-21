@@ -59,7 +59,7 @@ export {
 export {
   useEnableStatusSync,
   useDisableStatusSync,
-  useUpdateStatusMappings,
+  useUpdateStatusRules,
   useUpdateTicketStatusMappings,
 } from './status-sync'
 
@@ -79,14 +79,6 @@ export {
   useDeleteRoadmap,
   useReorderRoadmaps,
 } from './roadmaps'
-
-// Notification mutations
-export {
-  useMarkNotificationAsRead,
-  useMarkAllNotificationsAsRead,
-  useArchiveNotification,
-  useArchiveAllReadNotifications,
-} from './notifications'
 
 // User mutations
 export {

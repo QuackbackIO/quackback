@@ -581,6 +581,30 @@ const FILTER_EVENT_TYPES: FilterEventOption[] = [
   {
     group: 'portal',
     label: {
+      id: 'admin.settings.workspace.auditLogPage.event.segmentCreated',
+      defaultMessage: 'Segment created',
+    },
+    value: 'segment.created',
+  },
+  {
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.segmentUpdated',
+      defaultMessage: 'Segment updated',
+    },
+    value: 'segment.updated',
+  },
+  {
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.segmentDeleted',
+      defaultMessage: 'Segment deleted',
+    },
+    value: 'segment.deleted',
+  },
+  {
+    group: 'portal',
+    label: {
       id: 'admin.settings.workspace.auditLogPage.event.portalAccessDenied',
       defaultMessage: 'Access denied',
     },
@@ -1110,6 +1134,30 @@ const ACTOR_TYPE_WORDS: Partial<Record<string, MessageDescriptor>> = defineMessa
   },
 })
 
+/**
+ * The actor's role under their name: the role they held by name (an assigned
+ * or custom role, or a workspace key's role) when the row recorded one, else
+ * the tier older rows carry.
+ */
+export function actorRoleLabel(
+  row: Pick<AuditEventRow, 'actorRole' | 'actorRoleName'>,
+  intl: Pick<IntlShape, 'formatMessage'>
+): string | null {
+  if (row.actorRoleName) return row.actorRoleName
+  if (!row.actorRole) return null
+  return intl.formatMessage(
+    {
+      id: 'admin.settings.workspace.auditLogPage.actorRole',
+      defaultMessage:
+        '{role, select, admin {Admin} member {Member} user {Portal user} other {{raw}}}',
+    },
+    {
+      role: row.actorRole,
+      raw: row.actorRole.charAt(0).toUpperCase() + row.actorRole.slice(1),
+    }
+  )
+}
+
 function ActorCell({ row }: { row: AuditEventRow }) {
   const intl = useIntl()
   // Anonymous + service principals don't have an email, fall back to
@@ -1126,24 +1174,18 @@ function ActorCell({ row }: { row: AuditEventRow }) {
         <FormattedMessage id="admin.settings.workspace.auditLogPage.none" defaultMessage="None" />
       </span>
     )
-  const role = row.actorRole
-    ? intl.formatMessage(
-        {
-          id: 'admin.settings.workspace.auditLogPage.actorRole',
-          defaultMessage:
-            '{role, select, admin {Admin} member {Member} user {Portal user} other {{raw}}}',
-        },
-        {
-          role: row.actorRole,
-          raw: row.actorRole.charAt(0).toUpperCase() + row.actorRole.slice(1),
-        }
-      )
-    : null
-  const subtitle = [role, row.authMethod].filter(Boolean).join(' · ')
+  const role = actorRoleLabel(row, intl)
   return (
     <div className="flex flex-col">
       <span className="truncate">{primary}</span>
-      {subtitle ? <span className="text-xs text-muted-foreground">{subtitle}</span> : null}
+      {role || row.authMethod ? (
+        <span className="text-xs text-muted-foreground">
+          {/* A custom role's name is the workspace's own text, in any script. */}
+          {role ? <span dir="auto">{role}</span> : null}
+          {role && row.authMethod ? ' · ' : null}
+          {row.authMethod}
+        </span>
+      ) : null}
       <ViaLine row={row} />
     </div>
   )

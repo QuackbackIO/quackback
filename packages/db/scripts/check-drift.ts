@@ -24,7 +24,7 @@ import { drizzle } from 'drizzle-orm/postgres-js'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import postgres from 'postgres'
 import * as schema from '../src/schema'
-import { runMigrations } from '../src/migrate-runtime'
+import { upgradeDatabase } from '../src/upgrade'
 
 /**
  * drizzle-kit 0.31's programmatic pushSchema has two blockers for this use
@@ -244,13 +244,13 @@ const EXEMPTIONS: { reason: string; pattern: RegExp; optional?: boolean }[] = [
     reason:
       'hnsw vector_cosine_ops partial index is not faithfully round-tripped by drizzle-kit; drop half of the spurious pair',
     pattern:
-      /^DROP INDEX "(posts|kb_articles|feedback_signals|feedback_suggestions|assistant_snippets|assistant_documents|assistant_knowledge_chunks_document|assistant_knowledge_chunks_web_source|conversation_summaries|ticket_summaries|changelog)_embedding_hnsw_idx"/,
+      /^DROP INDEX "(posts|kb_articles|feedback_signals|feedback_suggestions|assistant_snippets|assistant_documents|assistant_knowledge_chunks_document|assistant_knowledge_chunks_web_source|native_passage_(?:article|post|changelog)|conversation_summaries|ticket_summaries|changelog)_embedding_hnsw_idx"/,
   },
   {
     reason:
       'hnsw vector_cosine_ops partial index is not faithfully round-tripped by drizzle-kit; create half of the spurious pair',
     pattern:
-      /^CREATE INDEX "(posts|kb_articles|feedback_signals|feedback_suggestions|assistant_snippets|assistant_documents|assistant_knowledge_chunks_document|assistant_knowledge_chunks_web_source|conversation_summaries|ticket_summaries|changelog)_embedding_hnsw_idx" ON "\w+" USING hnsw /,
+      /^CREATE INDEX "(posts|kb_articles|feedback_signals|feedback_suggestions|assistant_snippets|assistant_documents|assistant_knowledge_chunks_document|assistant_knowledge_chunks_web_source|native_passage_(?:article|post|changelog)|conversation_summaries|ticket_summaries|changelog)_embedding_hnsw_idx" ON "\w+" USING hnsw /,
   },
   {
     // Word-search GIN indexes over the two large tables (assistant knowledge
@@ -442,7 +442,7 @@ async function main(): Promise<number> {
     // exist only through it (no migration builds them), and every booted
     // database has run it. The post-condition sweep is off: it is verified
     // separately by schema operations.
-    await runMigrations(scratchUrl(), { verify: false })
+    await upgradeDatabase(scratchUrl(), { verify: false })
 
     console.log('Diffing live schema against the Drizzle TS schema...')
     // pushSchema reads `.rows` off execute() results, but the postgres-js

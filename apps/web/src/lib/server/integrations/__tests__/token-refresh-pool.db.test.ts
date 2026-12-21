@@ -5,12 +5,9 @@ import { it, expect, vi, afterAll } from 'vitest'
 // oxlint-disable-next-line no-restricted-imports
 import { createDb } from '@quackback/db/client'
 
-// CI owns its disposable DATABASE_URL; local runs must opt in explicitly.
-const testUrl = vi.hoisted(
-  () =>
-    process.env.TEST_DATABASE_URL ??
-    (process.env.CI === 'true' ? process.env.DATABASE_URL : undefined)
-)
+// The vitest config sets the workers' DATABASE_URL to the test database
+// (TEST_DATABASE_URL), or to a closed port when none was chosen.
+const testUrl = vi.hoisted(() => process.env.DATABASE_URL!)
 
 const refresh = vi.hoisted(() =>
   vi.fn(async () => ({ accessToken: 'fresh', refreshToken: 'rotated', expiresIn: 3600 }))
@@ -29,7 +26,7 @@ vi.mock('@/lib/server/db', async (original) => {
   const { createDb } = await import('@quackback/db/client')
   return {
     ...actual,
-    db: createDb(testUrl ?? 'postgres://localhost/unused_test_pool', {
+    db: createDb(testUrl, {
       max: 1,
       prepare: false,
     }),
@@ -42,7 +39,7 @@ import { db, integrations, eq, sql } from '@/lib/server/db'
 import { encryptSecrets } from '../encryption'
 import { getValidAccessToken } from '../token-refresh'
 
-const observer = createDb(testUrl ?? 'postgres://localhost/unused_test_pool', {
+const observer = createDb(testUrl, {
   max: 1,
   prepare: false,
 })
@@ -53,38 +50,35 @@ afterAll(async () => {
     ).$client.end({ timeout: 1 })
 })
 
-it.skipIf(!testUrl)(
-  'refreshes concurrent callers using one pool connection and rotates only once',
-  async () => {
-    const [row] = await db
-      .insert(integrations)
-      .values({
-        integrationType: `pool-test-${randomUUID()}`,
-        status: 'active',
-        secrets: encryptSecrets({ accessToken: 'expired', refreshToken: 'refresh' }),
-        config: { tokenExpiresAt: '2000-01-01T00:00:00.000Z' },
-      })
-      .returning()
-    const [backend] = await db.execute(sql`SELECT pg_backend_pid() AS pid`)
-    const attempt = Promise.all([getValidAccessToken(row.id), getValidAccessToken(row.id)])
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let result: string[] | 'stalled' = 'stalled'
-    try {
-      result = await Promise.race([
-        attempt,
-        new Promise<'stalled'>((resolve) => {
-          timer = setTimeout(() => resolve('stalled'), 3000)
-        }),
-      ])
-    } finally {
-      clearTimeout(timer)
-      if (result === 'stalled') {
-        await observer.execute(sql`SELECT pg_terminate_backend(${backend.pid})`)
-        await attempt.catch(() => undefined)
-      }
-      await observer.delete(integrations).where(eq(integrations.id, row.id))
+it('refreshes concurrent callers using one pool connection and rotates only once', async () => {
+  const [row] = await db
+    .insert(integrations)
+    .values({
+      integrationType: `pool-test-${randomUUID()}`,
+      status: 'active',
+      secrets: encryptSecrets({ accessToken: 'expired', refreshToken: 'refresh' }),
+      config: { tokenExpiresAt: '2000-01-01T00:00:00.000Z' },
+    })
+    .returning()
+  const [backend] = await db.execute(sql`SELECT pg_backend_pid() AS pid`)
+  const attempt = Promise.all([getValidAccessToken(row.id), getValidAccessToken(row.id)])
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let result: string[] | 'stalled' = 'stalled'
+  try {
+    result = await Promise.race([
+      attempt,
+      new Promise<'stalled'>((resolve) => {
+        timer = setTimeout(() => resolve('stalled'), 3000)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+    if (result === 'stalled') {
+      await observer.execute(sql`SELECT pg_terminate_backend(${backend.pid})`)
+      await attempt.catch(() => undefined)
     }
-    expect(result).toEqual(['fresh', 'fresh'])
-    expect(refresh).toHaveBeenCalledTimes(1)
+    await observer.delete(integrations).where(eq(integrations.id, row.id))
   }
-)
+  expect(result).toEqual(['fresh', 'fresh'])
+  expect(refresh).toHaveBeenCalledTimes(1)
+})

@@ -34,16 +34,24 @@ describe('NotPostedActions', () => {
   })
 
   it('names who Post emails, and says Post when nobody would be', () => {
-    renderIn(<NotPostedActions incident={{ id: 'status_downtime_1', subscriberCount: 1284 }} />)
+    renderIn(
+      <NotPostedActions
+        incident={{ id: 'status_downtime_1', subscriberCount: 1284, postBlockedReason: null }}
+      />
+    )
     expect(screen.getByRole('button', { name: 'Post and email 1,284' })).toBeTruthy()
     cleanup()
-    renderIn(<NotPostedActions incident={{ id: 'status_downtime_1', subscriberCount: 0 }} />)
+    renderIn(
+      <NotPostedActions
+        incident={{ id: 'status_downtime_1', subscriberCount: 0, postBlockedReason: null }}
+      />
+    )
     expect(screen.getByRole('button', { name: 'Post' })).toBeTruthy()
     cleanup()
     // Notify off on the incident page.
     renderIn(
       <NotPostedActions
-        incident={{ id: 'status_downtime_1', subscriberCount: 12 }}
+        incident={{ id: 'status_downtime_1', subscriberCount: 12, postBlockedReason: null }}
         notify={false}
       />
     )
@@ -55,7 +63,7 @@ describe('NotPostedActions', () => {
     const onPosted = vi.fn()
     renderIn(
       <NotPostedActions
-        incident={{ id: 'status_downtime_1', subscriberCount: 3 }}
+        incident={{ id: 'status_downtime_1', subscriberCount: 3, postBlockedReason: null }}
         onPosted={onPosted}
       />
     )
@@ -70,7 +78,11 @@ describe('NotPostedActions', () => {
 
   it('suggests a Snooze about 30 minutes ahead on the quarter hour, and sends that time', async () => {
     mutateAsync.mockResolvedValue({ ok: true })
-    renderIn(<NotPostedActions incident={{ id: 'status_downtime_1', subscriberCount: 0 }} />)
+    renderIn(
+      <NotPostedActions
+        incident={{ id: 'status_downtime_1', subscriberCount: 0, postBlockedReason: null }}
+      />
+    )
     const suggested = new Date(2026, 11, 2, 10, 15)
     const button = screen.getByRole('button', { name: `Snooze until ${time(suggested)}` })
     fireEvent.click(button)
@@ -82,9 +94,54 @@ describe('NotPostedActions', () => {
     })
   })
 
+  it('leaves Snooze out for one that does not post by itself, and keeps it for one that will', () => {
+    for (const reason of ['never_up', 'not_verifiable', 'config_changed', 'hidden'] as const) {
+      renderIn(
+        <NotPostedActions
+          incident={{ id: 'status_downtime_1', subscriberCount: 0, postBlockedReason: reason }}
+        />
+      )
+      expect(screen.queryAllByRole('button', { name: /snooze/i })).toEqual([])
+      expect(screen.getByRole('button', { name: 'Post' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Not an outage' })).toBeTruthy()
+      cleanup()
+    }
+    for (const reason of [null, 'not_checked', 'source_unavailable', 'maintenance'] as const) {
+      renderIn(
+        <NotPostedActions
+          incident={{ id: 'status_downtime_1', subscriberCount: 0, postBlockedReason: reason }}
+        />
+      )
+      expect(screen.queryAllByRole('button', { name: /snooze/i })).toHaveLength(2)
+      cleanup()
+    }
+  })
+
+  it('says why a stale Snooze was refused for one that does not post by itself', async () => {
+    mutateAsync.mockResolvedValue({
+      ok: false,
+      code: 'HELD',
+      reason: 'never_up',
+      message: 'Held',
+    })
+    renderIn(
+      <NotPostedActions
+        incident={{ id: 'status_downtime_1', subscriberCount: 0, postBlockedReason: null }}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /^Snooze until \d/ }))
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'It does not post by itself, so there is nothing to snooze.'
+    )
+  })
+
   it('dismisses as Not an outage', async () => {
     mutateAsync.mockResolvedValue({ ok: true })
-    renderIn(<NotPostedActions incident={{ id: 'status_downtime_1', subscriberCount: 0 }} />)
+    renderIn(
+      <NotPostedActions
+        incident={{ id: 'status_downtime_1', subscriberCount: 0, postBlockedReason: null }}
+      />
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Not an outage' }))
     await waitFor(() =>
       expect(mutateAsync).toHaveBeenCalledWith({ action: 'dismiss', id: 'status_downtime_1' })
@@ -99,7 +156,11 @@ describe('NotPostedActions', () => {
       postedAt: postedAt.toISOString(),
       message: 'Already posted',
     })
-    renderIn(<NotPostedActions incident={{ id: 'status_downtime_1', subscriberCount: 0 }} />)
+    renderIn(
+      <NotPostedActions
+        incident={{ id: 'status_downtime_1', subscriberCount: 0, postBlockedReason: null }}
+      />
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Not an outage' }))
     expect((await screen.findByRole('alert')).textContent).toBe(
       `Already posted at ${time(postedAt)}.`
@@ -110,7 +171,7 @@ describe('NotPostedActions', () => {
     const beforeAct = vi.fn().mockResolvedValue(false)
     renderIn(
       <NotPostedActions
-        incident={{ id: 'status_downtime_1', subscriberCount: 0 }}
+        incident={{ id: 'status_downtime_1', subscriberCount: 0, postBlockedReason: null }}
         beforeAct={beforeAct}
       />
     )

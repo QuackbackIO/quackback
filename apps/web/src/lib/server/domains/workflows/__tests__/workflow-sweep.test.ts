@@ -7,6 +7,7 @@
  * scheduleWorkflowResume; workflowWaitJobId stays real so tests can rebuild the
  * job id a scheduled call would have used. Runs inside the fixture rollback.
  */
+import { silenceSkipReason } from '../workflow-silence'
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import { createId, type PrincipalId, type UserId, type ConversationId } from '@quackback/ids'
 
@@ -21,7 +22,7 @@ import {
   principal,
   eq,
 } from '@/lib/server/db'
-import type { WorkflowGraph } from '../graph'
+import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -244,6 +245,7 @@ async function setConversationSilence(
 
 beforeEach(() => {
   getWorkflowWaitJob.mockReset()
+  removeWorkflowWaitJob.mockClear()
   scheduleWorkflowResume.mockClear()
   setConversationStatus.mockClear()
   setConversationStatus.mockResolvedValue({})
@@ -460,6 +462,55 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
   })
 
   describe('sweepOrphanedWaitingRuns', () => {
+    it('leaves a newer park intact when a worker advances during the queue lookup', async () => {
+      const conversationId = await seedConversation()
+      const wf = await seedWorkflow()
+      const [run] = await testDb
+        .insert(workflowRuns)
+        .values({
+          workflowId: wf.id,
+          conversationId,
+          state: 'waiting',
+          cursor: { resumeNodeId: 'first', waitSeq: 1, waitSeconds: 0 },
+        })
+        .returning()
+      const next = { waitKind: 'timer', resumeNodeId: 'second', waitSeq: 2, waitSeconds: 3600 }
+      getWorkflowWaitJob.mockImplementationOnce(async () => {
+        await testDb.update(workflowRuns).set({ cursor: next }).where(eq(workflowRuns.id, run.id))
+        return { status: 'succeeded', terminal: true }
+      })
+
+      expect(await sweepOrphanedWaitingRuns(new Date())).toBe(0)
+      expect(getWorkflowWaitJob).toHaveBeenCalledOnce()
+      expect(removeWorkflowWaitJob).not.toHaveBeenCalled()
+      expect(scheduleWorkflowResume).not.toHaveBeenCalled()
+      const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+      expect(after.cursor).toEqual(next)
+    })
+
+    it('rolls back a legacy cursor upgrade if the replacement timer cannot be queued', async () => {
+      const conversationId = await seedConversation()
+      const wf = await seedWorkflow()
+      const cursor = { resumeNodeId: 'first', waitSeconds: 0 }
+      const [run] = await testDb
+        .insert(workflowRuns)
+        .values({
+          workflowId: wf.id,
+          conversationId,
+          state: 'waiting',
+          cursor,
+        })
+        .returning()
+      getWorkflowWaitJob.mockResolvedValue(null)
+      scheduleWorkflowResume.mockRejectedValueOnce(new Error('queue unavailable'))
+
+      await expect(sweepOrphanedWaitingRuns(new Date())).rejects.toThrow('queue unavailable')
+      const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+      expect(after.cursor).toEqual(cursor)
+      expect(await sweepOrphanedWaitingRuns(new Date())).toBe(1)
+      expect(getWorkflowWaitJob).toHaveBeenLastCalledWith(workflowWaitJobId(run.id, null))
+    })
+
     it('reschedules a waiting run whose durable timer is missing, clamping an already-elapsed wait to zero', async () => {
       getWorkflowWaitJob.mockResolvedValue(undefined) // no job in the queue: orphaned
       const conversationId = await seedConversation()
@@ -491,6 +542,7 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       // looks up this exact job and its fire-time basis starts at the reschedule.
       const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
       expect(after.cursor).toEqual({
+        waitKind: 'timer',
         resumeNodeId: 'a2',
         waitSeconds: 0,
         waitSeq: 2,
@@ -504,7 +556,7 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       expect(events.map((e) => e.kind)).toEqual(['swept_rescheduled'])
     })
 
-    it('keeps a translating run translating when it reschedules its wait', async () => {
+    it('preserves the original message checks, origin and translation when repairing a wait', async () => {
       getWorkflowWaitJob.mockResolvedValue(undefined)
       const conversationId = await seedConversation()
       const wf = await seedWorkflow()
@@ -515,6 +567,8 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
         waitSeq: 2,
         waitStartedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
         autoTranslate: true,
+        fromConversationCreated: true,
+        messageFacts: [true, false],
       }
       const [run] = await testDb
         .insert(workflowRuns)
@@ -524,7 +578,61 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       expect(await sweepOrphanedWaitingRuns(new Date())).toBe(1)
 
       const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
-      expect(after.cursor).toMatchObject({ waitSeq: 2, autoTranslate: true })
+      expect(after.cursor).toMatchObject({
+        waitSeq: 2,
+        autoTranslate: true,
+        fromConversationCreated: true,
+        messageFacts: [true, false],
+      })
+    })
+
+    it('keeps the finished steps when it reschedules a wait, so the resume cannot repeat them', async () => {
+      getWorkflowWaitJob.mockResolvedValue(undefined)
+      const conversationId = await seedConversation()
+      const wf = await seedWorkflow()
+      const cursor = {
+        waitKind: 'timer',
+        resumeNodeId: 'a2',
+        visitedNodeIds: ['t1', 'a1', 'w1'],
+        waitSeconds: 60,
+        waitSeq: 2,
+        waitStartedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+      }
+      const [run] = await testDb
+        .insert(workflowRuns)
+        .values({ workflowId: wf.id, conversationId, state: 'waiting', cursor })
+        .returning()
+
+      expect(await sweepOrphanedWaitingRuns(new Date())).toBe(1)
+
+      const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+      expect(after.cursor).toMatchObject({
+        resumeNodeId: 'a2',
+        visitedNodeIds: ['t1', 'a1', 'w1'],
+        waitSeq: 2,
+      })
+    })
+
+    it('adds no step history to a legacy cursor that never had one', async () => {
+      getWorkflowWaitJob.mockResolvedValue(undefined)
+      const conversationId = await seedConversation()
+      const wf = await seedWorkflow()
+      const cursor = {
+        waitKind: 'timer',
+        resumeNodeId: 'a2',
+        waitSeconds: 60,
+        waitSeq: 2,
+        waitStartedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+      }
+      const [run] = await testDb
+        .insert(workflowRuns)
+        .values({ workflowId: wf.id, conversationId, state: 'waiting', cursor })
+        .returning()
+
+      expect(await sweepOrphanedWaitingRuns(new Date())).toBe(1)
+
+      const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+      expect(after.cursor).not.toHaveProperty('visitedNodeIds')
     })
 
     it('leaves a waiting run whose durable timer job still exists untouched', async () => {
@@ -814,6 +922,25 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
         .returning()
       return run
     }
+
+    it('does not close a new question if an answer arrived during expiry checks', async () => {
+      const conversationId = await seedConversation()
+      const run = await seedExpiredRun(conversationId)
+      const next = expiredInputCursor({
+        waitSeq: 2,
+        blockMessageId: 'conversation_message_block2',
+        expiresAt: null,
+      })
+      getWorkflowAbandonedAutoCloseSettings.mockImplementationOnce(async () => {
+        await testDb.update(workflowRuns).set({ cursor: next }).where(eq(workflowRuns.id, run.id))
+        return { enabled: true, waitMinutes: 5, keepIfEmailCaptured: true }
+      })
+
+      expect(await sweepExpiredInputWaits(new Date())).toBe(0)
+      expect(setConversationStatus).not.toHaveBeenCalled()
+      const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+      expect(after).toMatchObject({ state: 'waiting', cursor: next })
+    })
 
     it('settles an expired never-engaged, no-email run to interrupted, logs swept_expired, and closes the conversation', async () => {
       const conversationId = await seedConversation()
@@ -1192,6 +1319,43 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       )
     })
 
+    it('checks eligibility and the precise original silence before charging a run', async () => {
+      const wf = await seedLiveTimerWorkflow('conversation.customer_unresponsive', {
+        inactivityMinutes: 60,
+      })
+      const id = await seedConversation()
+      const silence = new Date(Date.now() - 61 * 60_000)
+      const check = (sinceAt = silence.toISOString()) =>
+        testDb.transaction((tx) => silenceSkipReason(tx, wf, id, sinceAt))
+      const quiet = { waitingSince: null, lastMessageAt: silence }
+      for (const status of ['closed', 'snoozed'] as const) {
+        await setConversationSilence(id, { ...quiet, status })
+        expect(await check()).toBe('conversation_inactive')
+      }
+      await setConversationSilence(id, quiet)
+      expect(await check('not a date')).toBe('silence_ended')
+      expect(await check(new Date(silence.getTime() - 1).toISOString())).toBe('silence_ended')
+      expect(await check()).toBeNull()
+
+      // An author extended the threshold while an earlier job was queued.
+      const early = new Date(Date.now() - 30 * 60_000)
+      await setConversationSilence(id, { ...quiet, lastMessageAt: early })
+      expect(await check(early.toISOString())).toBe('silence_not_due')
+
+      // A dispatch backlog well past the sweep's look-back must not drop a
+      // close or reminder whose silence is still unbroken.
+      const late = new Date(Date.now() - 6 * 60 * 60_000)
+      await setConversationSilence(id, { ...quiet, lastMessageAt: late })
+      expect(await check(late.toISOString())).toBeNull()
+      const waiting = await seedLiveTimerWorkflow('conversation.teammate_unresponsive', {
+        inactivityMinutes: 60,
+      })
+      await setConversationSilence(id, { waitingSince: late, lastMessageAt: late })
+      expect(
+        await testDb.transaction((tx) => silenceSkipReason(tx, waiting, id, late.toISOString()))
+      ).toBeNull()
+    })
+
     it('does not fire before the threshold is reached', async () => {
       await seedLiveTimerWorkflow('conversation.teammate_unresponsive', { inactivityMinutes: 60 })
       const conversationId = await seedConversation()
@@ -1502,7 +1666,7 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
   describe('sweepWorkflowRuns', () => {
     it('runs every pass without throwing when there is nothing to sweep', async () => {
       getWorkflowWaitJob.mockResolvedValue(undefined)
-      await expect(sweepWorkflowRuns()).resolves.toBeUndefined()
+      await expect(sweepWorkflowRuns()).resolves.toEqual({ queued: 0, deferred: 0, expired: 0 })
     })
   })
 })

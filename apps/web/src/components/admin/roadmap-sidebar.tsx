@@ -42,6 +42,7 @@ import {
 import { useAdminSegments } from '@/lib/client/hooks/use-segments-queries'
 import { RoadmapBuilderForm, type RoadmapBuilderValue } from './roadmap-builder-form'
 import { toastError } from '@/lib/client/error-notice'
+import { OwnDirection } from '@/components/ui/own-direction'
 
 interface RoadmapSidebarProps {
   selectedRoadmapId: string | null
@@ -211,8 +212,8 @@ export function RoadmapSidebar({
                         selectedRoadmapId === roadmap.id ? 'text-primary' : ''
                       )}
                     />
-                    <span dir="auto" className="flex-1 truncate">
-                      {roadmap.name}
+                    <span className="min-w-0 flex-1 truncate">
+                      <OwnDirection>{roadmap.name}</OwnDirection>
                     </span>
                     {roadmap.visibility !== 'public' && (
                       <LockClosedIcon className="h-3 w-3 text-muted-foreground/60 shrink-0" />

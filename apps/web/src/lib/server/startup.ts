@@ -12,6 +12,12 @@ import {
 } from './process-role'
 import { config } from './config'
 import { logUnusedRedisUrl } from './unused-env'
+import {
+  armFirstFloorCheck,
+  floorCheckArmed,
+  markShuttingDown,
+  startAfterFloorCheck,
+} from './upgrade/startup-gate'
 
 const log = logger.child({ component: 'startup' })
 
@@ -27,7 +33,9 @@ let _shutdownWired = false
  * Ingest liveness stops stamping next, so a process on its way out stops
  * vouching for heartbeat pings. The job-wake publisher stops after it, so a
  * transition the prober commits while settling still wakes the worker. Then the job worker
- * drains: a job left mid-flight is not lost (its lease lapses and the reaper
+ * drains (and the instance lease is given up after everything else, so the
+ * process stays visible to an upgrade for as long as it can still run a
+ * query): a job left mid-flight is not lost (its lease lapses and the reaper
  * adjudicates it, which for a no-retry job means terminal rather than a
  * second run), but draining avoids abandoning work seconds from finishing.
  * The conversation pub/sub subscriber is a separate long-lived socket and
@@ -54,6 +62,13 @@ export function shutdownSteps(): Array<{ name: string; run: () => Promise<void> 
         ),
     },
     {
+      name: 'fleet-state-check',
+      run: () =>
+        import('./domains/status/status.fleet-state-check').then(({ stopFleetStateChecks }) =>
+          stopFleetStateChecks()
+        ),
+    },
+    {
       name: 'job-wake-publisher',
       run: () => import('./jobs/wake').then(({ stopJobWakePublisher }) => stopJobWakePublisher()),
     },
@@ -62,8 +77,22 @@ export function shutdownSteps(): Array<{ name: string; run: () => Promise<void> 
       run: () => import('./jobs/worker').then(({ stopJobWorker }) => stopJobWorker()),
     },
     {
+      // After the job worker, which reads the directory while it drains.
+      name: 'fleet-directory',
+      run: () => import('./workspaces/directory').then(({ stopDirectory }) => stopDirectory()),
+    },
+    {
       name: 'pubsub',
       run: () => import('./realtime/pubsub').then(({ closeSubscriber }) => closeSubscriber()),
+    },
+    {
+      name: 'instance-lease',
+      // Only a process that took a lease has one to give up. A pooled replica
+      // and a remote prober (no database at all) never load the module.
+      run: () =>
+        floorCheckArmed()
+          ? import('./upgrade/instance-lease').then(({ stopInstanceLease }) => stopInstanceLease())
+          : Promise.resolve(),
     },
   ]
 }
@@ -82,6 +111,7 @@ function wireGracefulShutdown(): void {
   const shutdown = (signal: string) => {
     if (inProgress) return
     inProgress = true
+    markShuttingDown()
     log.info({ signal }, 'shutdown signal received, draining queues')
 
     // Hard timeout: if any close hangs, force-exit. The deadline starts
@@ -121,18 +151,41 @@ function wireGracefulShutdown(): void {
  * that no longer exists would otherwise report a green history forever while
  * sweeping nothing, which is the one failure mode a cron service really has.
  */
-async function runCronJobAndExit(name: string): Promise<never> {
-  const { isFleetCronJobName, runFleetCronJob, FLEET_CRON_JOBS } =
-    await import('@/lib/server/cron/fleet-jobs')
-  if (!isFleetCronJobName(name)) {
-    log.error(
-      { job: name, known: Object.keys(FLEET_CRON_JOBS) },
-      'QUACKBACK_CRON_JOB names no known job'
-    )
-    process.exit(1)
+export async function runCronJobAndExit(
+  name: string,
+  exit: (code: number) => never = (code) => process.exit(code)
+): Promise<never> {
+  let ok = false
+  try {
+    const { isFleetCronJobName, runFleetCronJob, FLEET_CRON_JOBS } =
+      await import('@/lib/server/cron/fleet-jobs')
+    if (isFleetCronJobName(name)) {
+      ok = await runFleetCronJob(name)
+    } else {
+      log.error(
+        { job: name, known: Object.keys(FLEET_CRON_JOBS) },
+        'QUACKBACK_CRON_JOB names no known job'
+      )
+    }
+  } catch (err) {
+    log.error({ err, job: name }, 'cron job failed')
   }
-  const ok = await runFleetCronJob(name)
-  process.exit(ok ? 0 : 1)
+  // A one-shot job took a lease for its floor check like any other process on
+  // a single-database install. Give it up on every way out, or the row would
+  // go on vouching for a process that has exited until the lease expires.
+  await releaseInstanceLeaseBeforeExit()
+  return exit(ok ? 0 : 1)
+}
+
+/** Never throws: a lease that could not be released expires on its own. */
+async function releaseInstanceLeaseBeforeExit(): Promise<void> {
+  if (!floorCheckArmed()) return
+  try {
+    const { stopInstanceLease } = await import('./upgrade/instance-lease')
+    await stopInstanceLease()
+  } catch (err) {
+    log.debug({ err }, 'could not release the instance lease')
+  }
 }
 
 let emailSettingsInstalled: Promise<void> | null = null
@@ -206,14 +259,49 @@ export function logStartupBanner(): void {
       .catch((err) => log.debug({ err }, 'first boot star line skipped'))
   }
 
+  // This process's lease on the database and its app-floor check: a build older
+  // than the database allows exits here rather than serving. Single-database
+  // installs only; a pooled replica checks the floor per workspace at pool
+  // checkout and takes no lease (see upgrade/instance-lease.ts for why).
+  //
+  // `floorChecked` resolves when the first check has an answer. The heavy
+  // writers start after it: a one-shot cron job, the startup backfills, the job
+  // worker and the sweeps. A build the database refuses exits before any of
+  // them runs. The small starters below it (config validation, the wake
+  // publisher, liveness stamps, the prober, the config-file watcher, the setup
+  // token) do not wait: they start within the one round trip the check takes.
+  // It never rejects, and a check that could not reach the database still
+  // resolves: only a verdict stops a server.
+  const floorChecked: Promise<void> = config.isPooledTenancy
+    ? Promise.resolve()
+    : import('./upgrade/instance-lease')
+        .then(({ startInstanceLease }) => startInstanceLease())
+        .catch((err) => log.error({ err }, 'failed to start the instance lease'))
+  // Armed here, in the same turn, and not by the lease module once it has
+  // loaded: that load takes a moment (the database client and the schema come
+  // with it), and a request arriving meanwhile must already wait.
+  if (!config.isPooledTenancy) armFirstFloorCheck(floorChecked)
+
   // One-shot override: run a named fleet job and exit. The live fleet does
   // not use this — hourly and daily sweeps run on the always-on worker — but
   // a container that should do one pass and stop still needs a way to say so.
   // Start none of the long-lived work below, or the process would never exit.
   const cronJob = process.env.QUACKBACK_CRON_JOB?.trim()
   if (cronJob) {
-    void runCronJobAndExit(cronJob)
+    // After the floor check, like every other writer below: a one-shot job on
+    // a build the database refuses must not run either.
+    void startAfterFloorCheck(floorChecked, () => runCronJobAndExit(cronJob))
     return
+  }
+
+  // A pooled process with a fleet id serves from its fleet directory, pulled
+  // every 30 seconds (workspaces/directory.ts); readiness waits for the first
+  // pull. Without a fleet id this starts nothing. A one-shot job above does not
+  // need it: its listing reads the registry, narrowed to the fleet.
+  if (config.isPooledTenancy) {
+    import('@/lib/server/workspaces/directory')
+      .then(({ startDirectory }) => startDirectory())
+      .catch((err) => log.error({ err }, 'failed to start the fleet directory'))
   }
 
   // Surface a mail domain that names no domain, for the same reason as the AI
@@ -283,17 +371,22 @@ export function logStartupBanner(): void {
     // Backfills over hot tables and background indexes are jobs. Startup only
     // enqueues them, after the one-time backfills above have committed, and
     // each job's schedule pass enqueues for a workspace that slept through it.
-    Promise.all([
-      import('@/lib/server/auth/backfill-custom-oidc-provider'),
-      import('@/lib/server/backfills/upgrade-done'),
-      import('@/lib/server/workspaces/fleet'),
-    ])
-      .then(([{ runStartupBackfills }, { enqueueUpgradeWork }, { runFleetPass }]) =>
-        runFleetPass('sweep', async () => {
+    startAfterFloorCheck(floorChecked, () =>
+      Promise.all([
+        import('@/lib/server/auth/backfill-custom-oidc-provider'),
+        import('@/lib/server/backfills/upgrade-done'),
+        import('@/lib/server/workspaces/fleet'),
+      ])
+    )
+      .then((loaded) => {
+        // Shutdown began during the floor check: start nothing.
+        if (!loaded) return
+        const [{ runStartupBackfills }, { enqueueUpgradeWork }, { runFleetPass }] = loaded
+        return runFleetPass('sweep', async () => {
           await runStartupBackfills()
           await enqueueUpgradeWork()
         })
-      )
+      })
       .catch((err) => log.error({ err }, 'failed to run startup backfills'))
   }
 
@@ -342,6 +435,15 @@ export function logStartupBanner(): void {
     .then(({ startJobWakePublisher }) => startJobWakePublisher())
     .catch((err) => log.error({ err }, 'failed to start job-wake publisher'))
 
+  // With a fleet id, uptime state is kept per fleet in tables the registry
+  // migration creates; every pooled process looks for them each minute so
+  // readiness reports a missing one (a no-op without a fleet id).
+  if (config.isPooledTenancy) {
+    import('./domains/status/status.fleet-state-check')
+      .then(({ startFleetStateChecks }) => startFleetStateChecks())
+      .catch((err) => log.error({ err }, 'failed to start the per-fleet uptime table check'))
+  }
+
   // Processes that serve user traffic accept heartbeat pings, and stamp that
   // they do, so a miss during our own outage is held rather than confirmed.
   const role = getProcessRole()
@@ -365,7 +467,7 @@ export function logStartupBanner(): void {
   }
 
   if (shouldRunWorkers()) {
-    startBackgroundProcessing()
+    void startAfterFloorCheck(floorChecked, () => startBackgroundProcessing())
   } else if (getProcessRole() === 'prober') {
     log.info(
       'QUACKBACK_ROLE=prober runs monitor checks only; jobs, sweeps and event delivery ' +

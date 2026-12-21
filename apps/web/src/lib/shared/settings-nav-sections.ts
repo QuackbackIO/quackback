@@ -246,6 +246,7 @@ export function buildNavSections(
       labelId: 'admin.shell.settingsNav.section.workspace',
       items: [
         navPage('/admin/settings/general'),
+        navPage('/admin/settings/languages'),
         {
           ...navPage('/admin/settings/domains'),
           // Adding a domain is the setup on the page itself; custom domains are on Portal.

@@ -18,6 +18,7 @@ import { Resend } from 'resend'
 import { createLogger } from '@quackback/logger'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from './i18n'
 import { isSyntheticAnonEmail } from './anon'
+import { fitReferences } from './message-id'
 import { namedAddress } from './named-address'
 import {
   applyDisplayName,
@@ -66,6 +67,7 @@ import {
   type StatusChangeComment,
 } from './templates/status-change'
 import { NewCommentEmail, NEW_COMMENT_MESSAGES } from './templates/new-comment'
+import type { EmailFileLink } from './templates/file-links'
 import { ConversationMessageEmail } from './templates/conversation-message'
 import { ConversationReplyEmail } from './templates/conversation-reply'
 import {
@@ -317,13 +319,23 @@ function getSmtpTransporter(): Transporter {
     const port = parseInt(getEnv('EMAIL_SMTP_PORT') || '587', 10)
     const secure = getEnv('EMAIL_SMTP_SECURE') === 'true'
     log.info({ host, port, secure }, 'initializing smtp transporter')
+    // Concurrent inbox alerts share one bounded set of connections. The pool
+    // keeps its own requeue: it only moves a message to another connection
+    // when a reused one closed before a byte of the message was sent, so it
+    // cannot send twice, and no caller retries that failure.
     smtpTransporter = nodemailer.createTransport({
+      pool: true,
+      maxConnections: 5,
+      idleTimeout: 5_000,
       host,
       port,
       secure,
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
-      socketTimeout: 15_000,
+      // The relay may already have delivered the message while we wait for
+      // its final 250 reply. A short timeout here makes the job send it again.
+      // Allow a minute of inactivity while keeping connection setup bounded.
+      socketTimeout: 60_000,
       auth:
         getEnv('EMAIL_SMTP_USER') || getEnv('EMAIL_SMTP_PASS')
           ? {
@@ -453,7 +465,8 @@ function buildThreadingHeaders(options: ThreadingOptions): Record<string, string
   if (options.messageId) headers['Message-ID'] = angleId(options.messageId)
   if (options.inReplyTo) headers['In-Reply-To'] = angleId(options.inReplyTo)
   if (options.references && options.references.length > 0) {
-    headers['References'] = options.references.map(angleId).join(' ')
+    const references = fitReferences(options.references.map(angleId).join(' '))
+    if (references) headers['References'] = references
   }
   return headers
 }
@@ -769,14 +782,8 @@ async function dispatch(
       ...ledgerFields(options),
     })
   } catch (error) {
-    // Reset transporter on connection errors so next attempt creates a fresh connection
-    if (
-      error instanceof Error &&
-      'code' in error &&
-      (error as { code: string }).code === 'ETIMEDOUT'
-    ) {
-      smtpTransporter = null
-    }
+    // The pool discards a failed connection. Replacing the whole pool on
+    // timeout would bypass the limit while existing sends are still queued.
     log.error({ err: error, provider: 'smtp' }, 'email send failed')
     recordOutboundLog({
       direction: 'outbound',
@@ -1583,6 +1590,8 @@ interface SendNewCommentParams {
   logoUrl?: string
   /** The reader wrote the post. Absent or false: they follow it, and are not told "your feedback". */
   isPostAuthor?: boolean
+  /** The comment's files, by their stable links (never a storage link). */
+  attachments?: readonly EmailFileLink[]
   /** Send from the workspace's address for this kind of email, once verified.
    *  Absent = the platform default (EMAIL_FROM). */
   from?: SendingIdentity
@@ -1605,6 +1614,7 @@ export async function sendNewCommentEmail(params: SendNewCommentParams): Promise
     preferencesUrl,
     logoUrl,
     isPostAuthor = false,
+    attachments,
     from,
     fromDisplayName,
     i18n = ENGLISH_EMAIL,
@@ -1625,6 +1635,7 @@ export async function sendNewCommentEmail(params: SendNewCommentParams): Promise
       preferencesUrl,
       logoUrl,
       isPostAuthor,
+      attachments,
     }),
     extraHeaders: listUnsubscribeHeaders(unsubscribeUrl),
     from,
@@ -1675,7 +1686,10 @@ interface SendConversationMessageEmailParams {
    * agent correspondence; messenger keeps the notification card.
    */
   channel?: string
-  /** Stored `conversations.subject`; when set, visitor-facing mail uses `Re:`. */
+  /**
+   * Stored `conversations.subject`; when set, replies to a visitor use `Re:` and the
+   * first message of an agent-started conversation uses it as is.
+   */
   conversationSubject?: string | null
   /** Team-alert copy: first visitor message vs a follow-up. */
   isFirstMessage?: boolean
@@ -1898,7 +1912,8 @@ export interface SendTicketEventEmailParams {
   /** Reply author display name (kind 'reply'). */
   authorName?: string
   /** Stage labels (kind 'status_resolved'). */
-  statusChange?: { previousLabel: string | null; newLabel: string }
+  /** `newLabel` null is a close that has no public stage; the email words it. */
+  statusChange?: { previousLabel: string | null; newLabel: string | null }
   /** B22: kind 'status_resolved' — a null-publicStage close ("Won't do",
    *  "Duplicate") renders generic "was closed" copy instead of "was resolved",
    *  so the internal status name never reaches the customer. */
@@ -1958,6 +1973,7 @@ const TICKET_MESSAGES = defineEmailMessages({
     defaultMessage: '{name} replied to {ticket} "{title}":',
   },
   theTeam: { id: 'email.ticket.theTeam', defaultMessage: 'The team' },
+  closedLabel: { id: 'portal.tickets.stage.closed', defaultMessage: 'Closed' },
   closedSubject: {
     id: 'email.ticket.closedSubject',
     defaultMessage: 'Your ticket {ticket} was closed',
@@ -2252,7 +2268,12 @@ export async function sendTicketEventEmail(
       intro: copy.intro,
       messageBody: params.messageBody,
       authorName: params.authorName,
-      statusChange: params.statusChange,
+      statusChange: params.statusChange && {
+        previousLabel: params.statusChange.previousLabel,
+        newLabel:
+          params.statusChange.newLabel ??
+          (params.i18n ?? ENGLISH_EMAIL).t(TICKET_MESSAGES.closedLabel),
+      },
       factLine: copy.factLine,
       note: copy.note,
       ctaUrl: params.ctaUrl,
@@ -2293,6 +2314,8 @@ export interface SendPostMentionEmailArgs {
   unsubscribeUrl?: string
   preferencesUrl?: string
   logoUrl?: string
+  /** The files of the post or comment, by their stable links (never a storage link). */
+  attachments?: readonly EmailFileLink[]
   /** Send from the workspace's address for this kind of email, once verified.
    *  Absent = the platform default (EMAIL_FROM). */
   from?: SendingIdentity
@@ -2313,6 +2336,7 @@ export async function sendPostMentionEmail(args: SendPostMentionEmailArgs): Prom
     unsubscribeUrl,
     preferencesUrl,
     logoUrl,
+    attachments,
     from,
     fromDisplayName,
     i18n = ENGLISH_EMAIL,
@@ -2334,6 +2358,7 @@ export async function sendPostMentionEmail(args: SendPostMentionEmailArgs): Prom
       unsubscribeUrl,
       preferencesUrl,
       logoUrl,
+      attachments,
     }),
     extraHeaders: listUnsubscribeHeaders(unsubscribeUrl),
     from,
@@ -2409,6 +2434,8 @@ export interface SendNoteMentionEmailArgs {
   preview: string
   /** Admin inbox deep link. */
   conversationUrl: string
+  /** The note is on a ticket's own thread. */
+  onTicket?: boolean
   workspaceName: string
   preferencesUrl?: string
   logoUrl?: string
@@ -2422,13 +2449,14 @@ export interface SendNoteMentionEmailArgs {
   i18n?: EmailLocale
 }
 
-/** Alert a teammate @-mentioned in an internal note on a conversation. */
+/** Alert a teammate @-mentioned in an internal note on a conversation or a ticket. */
 export async function sendNoteMentionEmail(args: SendNoteMentionEmailArgs): Promise<EmailResult> {
   const {
     to,
     authorName,
     preview,
     conversationUrl,
+    onTicket,
     workspaceName,
     preferencesUrl,
     logoUrl,
@@ -2448,6 +2476,7 @@ export async function sendNoteMentionEmail(args: SendNoteMentionEmailArgs): Prom
       authorName,
       preview,
       conversationUrl,
+      onTicket,
       workspaceName,
       preferencesUrl,
       logoUrl,
@@ -2694,7 +2723,8 @@ interface SendStatusIncidentUpdateParams {
   statusLabel: string
   body: string
   affectedComponents: Array<{ name: string; status: string }>
-  incidentUrl: string
+  /** The incident's page; null when the status page no longer shows it. */
+  incidentUrl: string | null
   unsubscribeUrl: string
   preferencesUrl?: string
   logoUrl?: string
@@ -2822,6 +2852,7 @@ export { SignupNotAllowedEmail } from './templates/signup-not-allowed'
 export { StatusChangeEmail } from './templates/status-change'
 export { NewCommentEmail } from './templates/new-comment'
 export { PostMentionEmail } from './templates/post-mention'
+export { FileLinks, MAX_EMAIL_FILE_LINKS, type EmailFileLink } from './templates/file-links'
 export { ChangelogPublishedEmail } from './templates/changelog-published'
 export { PasswordResetEmail } from './templates/password-reset'
 export { RecoveryCodeUsedEmail } from './templates/recovery-code-used'

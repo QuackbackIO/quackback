@@ -4,6 +4,7 @@ import { typography, colors } from './shared-styles'
 import { withLineBreaks } from './line-breaks'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
 import { AccentColumn, BrandButton } from './brand'
+import { FileLinks, type EmailFileLink } from './file-links'
 
 export const STATUS_CHANGE_MESSAGES = defineEmailMessages({
   headlineAuthor: {
@@ -55,6 +56,8 @@ interface StatusChangeEmailProps {
 export interface StatusChangeComment {
   authorName: string
   text: string
+  /** The comment's files, linked by their stable links. */
+  attachments?: readonly EmailFileLink[]
 }
 
 function capitalizeStatus(status: string): string {
@@ -111,9 +114,10 @@ export function StatusChangeEmail({
         <strong>{formattedNewStatus}</strong>
       </Text>
 
-      {/* The team's comment on the change, when there is one. Row/Column, not
-          border-left, for Outlook. The text is plain, so it renders as text. */}
-      {comment?.text.trim() ? (
+      {/* The team's comment on the change, when there is one: its text, its
+          files, or both. Row/Column, not border-left, for Outlook. The text is
+          plain, so it renders as text. */}
+      {comment && (comment.text.trim() || comment.attachments?.length) ? (
         <Row style={{ marginBottom: '24px' }}>
           <AccentColumn />
           <Column style={{ paddingLeft: '16px' }}>
@@ -127,9 +131,12 @@ export function StatusChangeEmail({
             >
               {t(M.commentBy, { name: comment.authorName })}
             </Text>
-            <Text style={{ ...typography.text, marginTop: '0', marginBottom: '0' }}>
-              {withLineBreaks(comment.text.trim())}
-            </Text>
+            {comment.text.trim() ? (
+              <Text style={{ ...typography.text, marginTop: '0', marginBottom: '0' }}>
+                {withLineBreaks(comment.text.trim())}
+              </Text>
+            ) : null}
+            <FileLinks files={comment.attachments} i18n={i18n} />
           </Column>
         </Row>
       ) : null}

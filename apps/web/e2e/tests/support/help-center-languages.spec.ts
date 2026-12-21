@@ -14,7 +14,7 @@ import { generateId, toUuid } from '@quackback/ids'
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
-import { clickUntilVisible } from '../../support/tickets'
+import { chooseDefaultLanguage, languageRow } from '../../support/languages'
 import { ISOLATED } from '../../support/automation'
 import { withSettings } from '../../support/isolated-settings'
 
@@ -314,40 +314,22 @@ test.describe('help center in another language', () => {
         },
         async () => {
           const admin = await asPerson('admin')
-          const switchTo = async (option: RegExp, action: string) => {
-            await admin.goto('/admin/settings/general')
-            // The page is server rendered: a click before hydration opens nothing.
-            await clickUntilVisible(
-              admin.locator('#main-language'),
-              admin.getByRole('option', { name: option })
-            )
-            await admin.getByRole('option', { name: option }).click()
-            const dialog = admin.getByRole('alertdialog')
+          const switchTo = async (option: RegExp, name: string) => {
+            const dialog = await chooseDefaultLanguage(admin, option)
             await expect(dialog.getByTestId('main-language-confirm')).toContainText(
               /have a (German|English) version, which becomes their main text/,
               { timeout: 20_000 }
             )
-            await snap(admin, `general-main-language-confirm-${action}`)
-            await dialog.getByRole('button', { name: action }).click()
+            await snap(admin, `default-language-confirm-${name}`)
+            await dialog.getByRole('button', { name: 'Change default' }).click()
             await expect(dialog).toBeHidden({ timeout: 20_000 })
           }
 
           try {
-            await switchTo(/^German \(Deutsch\)$/, 'Switch to German')
+            await switchTo(/German/, 'german')
             expect(await mainLanguage()).toContain('"mainLanguage":"de"')
-            await expect(admin.locator('#main-language')).toHaveText('German (Deutsch)')
-            await expect(admin.getByText(/for everyone/)).toHaveCount(0)
-            await snap(admin, 'general-language-card-german')
-
-            // The help center's languages name German as the main language.
-            await admin.goto('/admin/settings/help-center?tab=domains-languages')
-            const mainRow = admin.getByTestId('hc-main-language')
-            await expect(mainRow).toContainText('German')
-            await expect(mainRow.getByRole('link', { name: 'Change in General' })).toHaveAttribute(
-              'href',
-              '/admin/settings/general'
-            )
-            await snap(admin, 'help-center-languages-main-row')
+            await expect(languageRow(admin, 'Deutsch')).toContainText('Default')
+            await snap(admin, 'languages-page-german')
 
             const context = await browser.newContext({
               locale: 'en-US',
@@ -382,7 +364,7 @@ test.describe('help center in another language', () => {
             }
           } finally {
             // Back to English through the same screen: the swap reverses.
-            await switchTo(/^English$/, 'Switch to English')
+            await switchTo(/English/, 'english')
             expect(await mainLanguage()).toContain('"mainLanguage":"en"')
             const [row] =
               await sql`SELECT locale, title FROM kb_articles WHERE id = ${translatedUuid}`

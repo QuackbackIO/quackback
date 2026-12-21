@@ -508,6 +508,51 @@ describe('notificationHook — ticket.status_changed', () => {
     ])
   })
 
+  it('records closedGeneric in the metadata so the bell can word the close in the reader language', async () => {
+    const target: NotificationTarget = { principalIds: ['principal_requester' as never] }
+    const config = {
+      ticketId: 'ticket_1',
+      title: 'Cannot log in',
+      stageLabel: 'Closed',
+      previousStageLabel: 'Received',
+      closedGeneric: true,
+    }
+
+    await notificationHook.run(makeEvent(), target, config)
+    const batch = batchSpy.mock.calls[0][0] as Array<Record<string, unknown>>
+    expect(batch[0]).toMatchObject({
+      title: 'Cannot log in is now Closed',
+      metadata: { stageLabel: 'Closed', closedGeneric: true },
+    })
+  })
+
+  it('records closedGeneric beside the audience on every row of a current outbox event', async () => {
+    const target: NotificationTarget = {
+      principalIds: ['principal_requester' as never, 'principal_watcher' as never],
+    }
+    const config = {
+      ticketId: 'ticket_1',
+      title: 'Cannot log in',
+      stageLabel: 'Closed',
+      previousStageLabel: 'Received',
+      closedGeneric: true,
+      requesterPrincipalId: 'principal_requester',
+    }
+
+    await notificationHook.run(makeEvent(), target, config)
+    const batch = batchSpy.mock.calls[0][0] as Array<Record<string, unknown>>
+    expect(batch.map((row) => [row.principalId, row.metadata])).toEqual([
+      [
+        'principal_requester',
+        expect.objectContaining({ stageLabel: 'Closed', closedGeneric: true, audience: 'portal' }),
+      ],
+      [
+        'principal_watcher',
+        expect.objectContaining({ stageLabel: 'Closed', closedGeneric: true, audience: 'admin' }),
+      ],
+    ])
+  })
+
   it('falls back to a generic body when there was no prior stage', async () => {
     const target: NotificationTarget = { principalIds: ['principal_requester' as never] }
     const config = {
@@ -933,6 +978,30 @@ describe('notificationHook — conversation.note_mentioned', () => {
         principalId: 'principal_two',
         type: 'chat_mention',
         title: 'Jane mentioned you in a conversation',
+      }),
+    ])
+  })
+
+  it('words and links a mention in a ticket note as the ticket', async () => {
+    const target: NotificationTarget = { principalIds: ['principal_one' as never] }
+    const config = {
+      ticketId: 'ticket_1',
+      conversationMessageId: 'conversation_msg_1',
+      authorName: 'Jane',
+      preview: 'please take a look',
+    }
+    const event = makeEvent()
+    event.data = { ...event.data, conversationId: undefined, ticketId: 'ticket_1' } as never
+
+    const result = await notificationHook.run(event, target, config)
+    expect(result.success).toBe(true)
+    expect(batchSpy).toHaveBeenCalledWith([
+      expect.objectContaining({
+        principalId: 'principal_one',
+        type: 'chat_mention',
+        title: 'Jane mentioned you on a ticket',
+        body: 'please take a look',
+        metadata: { ticketId: 'ticket_1', actorName: 'Jane' },
       }),
     ])
   })

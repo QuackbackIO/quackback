@@ -4,6 +4,7 @@
  * Mutation hooks for comment creation and reactions.
  */
 
+import { throwIfAttachmentRefusal } from '@/lib/shared/files/attachment-refusal'
 import { useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { createCommentFn, addReactionFn, removeReactionFn } from '@/lib/server/functions/comments'
 import { inboxKeys } from '@/lib/client/hooks/use-inbox-query'
@@ -167,15 +168,17 @@ export function useAddComment() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ postId, content, parentId, isPrivate }: AddCommentInput) =>
-      createCommentFn({
-        data: {
-          postId: postId as PostId,
-          content: content.trim(),
-          parentId: (parentId || undefined) as PostCommentId | undefined,
-          isPrivate,
-        },
-      }),
+    mutationFn: async ({ postId, content, parentId, isPrivate }: AddCommentInput) =>
+      throwIfAttachmentRefusal(
+        await createCommentFn({
+          data: {
+            postId: postId as PostId,
+            content: content.trim(),
+            parentId: (parentId || undefined) as PostCommentId | undefined,
+            isPrivate,
+          },
+        })
+      ),
     onMutate: async ({ postId, content, parentId, authorName, principalId, isPrivate }) => {
       const typedPostId = postId as PostId
       await queryClient.cancelQueries({ queryKey: inboxKeys.detail(typedPostId) })
@@ -199,6 +202,7 @@ export function useAddComment() {
         updatedAt: null,
         deletedAt: null,
         deletedByPrincipalId: null,
+        attachments: [],
         replies: [],
         reactions: [],
       }
@@ -236,7 +240,9 @@ export function useAddComment() {
     },
     onSuccess: (data, { postId, content, parentId }) => {
       const typedPostId = postId as PostId
-      const serverComment = data as { comment: { id: PostCommentId; createdAt: Date } }
+      const serverComment = data as {
+        comment: { id: PostCommentId; createdAt: Date; attachments?: unknown }
+      }
 
       queryClient.setQueryData<PostDetails>(inboxKeys.detail(typedPostId), (old) => {
         if (!old) return old

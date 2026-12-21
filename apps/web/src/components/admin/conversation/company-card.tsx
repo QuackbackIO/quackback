@@ -1,3 +1,4 @@
+import { CustomerSection, visibleAttributes } from '@/components/admin/inbox/customer-fields'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { memo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -40,6 +41,14 @@ export const CompanyCard = memo(function CompanyCard({
     enabled: canView && enabled && !!principalId,
   })
 
+  const { data: definitions = [] } = useQuery({
+    queryKey: ['admin', 'companyAttributes'],
+    queryFn: async () =>
+      (await import('@/lib/server/functions/company-attributes')).listCompanyAttributesFn(),
+    enabled:
+      canView && enabled && !!company && Object.keys(company.customAttributes ?? {}).length > 0,
+    staleTime: 60_000,
+  })
   if (!canView) return null
 
   if (isPending) return null
@@ -99,82 +108,71 @@ export const CompanyCard = memo(function CompanyCard({
         })
       : null
 
+  const rows = [
+    {
+      label: intl.formatMessage({
+        id: 'admin.shell.authorSelector.namePlaceholder',
+        defaultMessage: 'Name',
+      }),
+      value: (
+        <Link
+          to="/admin/users"
+          search={{ lifecycle: 'companies', company: company.id }}
+          className="hover:underline"
+        >
+          {company.name}
+        </Link>
+      ),
+    },
+    {
+      label: intl.formatMessage({ id: 'admin.inbox.companyCard.plan', defaultMessage: 'Plan' }),
+      value: company.plan,
+    },
+    {
+      label: intl.formatMessage({ id: 'admin.inbox.companyCard.mrr', defaultMessage: 'MRR' }),
+      value: mrr,
+    },
+    {
+      label: intl.formatMessage({ id: 'admin.inbox.companyCard.size', defaultMessage: 'Size' }),
+      value: company.size,
+    },
+    {
+      label: intl.formatMessage({
+        id: 'admin.inbox.companyCard.industry',
+        defaultMessage: 'Industry',
+      }),
+      value: company.industry,
+    },
+    {
+      label: intl.formatMessage({
+        id: 'admin.inbox.companyCard.website',
+        defaultMessage: 'Website',
+      }),
+      value: company.website,
+    },
+    ...visibleAttributes(company.customAttributes ?? {}, definitions),
+  ].filter((row) => !!row.value)
   return (
-    <div className="space-y-2 border-t border-border/30 pt-4">
-      <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-        <BuildingOffice2Icon className="h-4 w-4" />
-        <span>
-          {intl.formatMessage({
-            id: 'admin.inbox.companyCard.company',
-            defaultMessage: 'Company',
-          })}
-        </span>
-      </div>
-      <Link
-        to="/admin/users"
-        search={{ lifecycle: 'companies', company: company.id }}
-        className="block truncate text-sm font-medium text-foreground hover:underline"
-      >
-        {company.name}
-      </Link>
-      <div className="space-y-1 text-xs">
-        {company.plan && (
-          <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">
-              {intl.formatMessage({ id: 'admin.inbox.companyCard.plan', defaultMessage: 'Plan' })}
-            </span>
-            <span className="font-medium text-foreground">{company.plan}</span>
-          </div>
-        )}
-        {mrr && (
-          <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">
-              {intl.formatMessage({ id: 'admin.inbox.companyCard.mrr', defaultMessage: 'MRR' })}
-            </span>
-            <span className="font-medium text-foreground">{mrr}/mo</span>
-          </div>
-        )}
-        {company.size && (
-          <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">
-              {intl.formatMessage({ id: 'admin.inbox.companyCard.size', defaultMessage: 'Size' })}
-            </span>
-            <span className="font-medium text-foreground">{company.size}</span>
-          </div>
-        )}
-        {company.industry && (
-          <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">
-              {intl.formatMessage({
-                id: 'admin.inbox.companyCard.industry',
-                defaultMessage: 'Industry',
-              })}
-            </span>
-            <span className="font-medium text-foreground">{company.industry}</span>
-          </div>
-        )}
-        {company.website && (
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground">
-              {intl.formatMessage({
-                id: 'admin.inbox.companyCard.website',
-                defaultMessage: 'Website',
-              })}
-            </span>
-            <span className="min-w-0 truncate font-medium text-foreground">{company.website}</span>
-          </div>
-        )}
-      </div>
-      <Link
-        to="/admin/inbox"
-        search={{ company: company.id }}
-        className="block text-xs font-medium text-primary hover:underline"
-      >
-        {intl.formatMessage({
-          id: 'admin.inbox.companyCard.viewConversations',
-          defaultMessage: 'View conversations →',
+    <div className="border-t border-border/30 pt-3">
+      <CustomerSection
+        key={company.id}
+        title={intl.formatMessage({
+          id: 'admin.inbox.companyCard.company',
+          defaultMessage: 'Company',
         })}
-      </Link>
+        rows={rows}
+      >
+        <Link
+          to="/admin/inbox"
+          search={{ company: company.id }}
+          className="block text-xs text-muted-foreground hover:underline"
+        >
+          {intl.formatMessage({
+            id: 'admin.inbox.companyCard.viewConversations',
+            defaultMessage: 'View conversations →',
+          })}
+        </Link>
+      </CustomerSection>
     </div>
   )
 })

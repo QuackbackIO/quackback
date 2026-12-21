@@ -29,7 +29,8 @@ import {
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { conversationFilter } from '../conversations'
 import { canViewTicket, ticketFilter } from '../tickets'
-import { rowInScope } from '../row-scope'
+import { apiAllowsResource, rowInScope } from '../row-scope'
+import { currentOwnerSql } from '../current-owner'
 import { teamIdsForPrincipal } from '@/lib/server/domains/teams'
 import { ANONYMOUS_ACTOR, type Actor } from '../types'
 
@@ -81,6 +82,8 @@ async function seedPrincipal(role: 'member' | 'user' = 'member'): Promise<Princi
 async function seedWorld() {
   const agentA = await seedPrincipal()
   const agentB = await seedPrincipal()
+  // Removed from the team: still stored as an owner, no longer owns anything.
+  const former = await seedPrincipal('user')
   const visitor = await seedPrincipal('user')
   const [teamX, teamY, teamZ] = [0, 1, 2].map(() => createId('team') as TeamId)
   await testDb.insert(teams).values([
@@ -101,6 +104,8 @@ async function seedWorld() {
     teamY: { assignee: null, team: teamY },
     selfB: { assignee: agentB, team: null },
     unassigned: { assignee: null, team: null },
+    formerNoTeam: { assignee: former, team: null },
+    formerTeamX: { assignee: former, team: teamX },
   } as const
 
   const conversationIds = {} as Record<keyof typeof shapes, ConversationId>
@@ -157,6 +162,48 @@ async function actorsFor(world: World): Promise<Array<[string, Actor]>> {
       buildActor({ principalId: createId('principal') as PrincipalId, principalType: 'service' }),
     ],
     [
+      'workspace key without a chat scope',
+      buildActor({
+        principalId: createId('principal'),
+        principalType: 'service',
+        apiKeyScopes: ['read:feedback'],
+        permissions: new Set([
+          ...both,
+          PERMISSIONS.CONVERSATION_VIEW_ALL,
+          PERMISSIONS.TICKET_VIEW_ALL,
+        ]),
+      }),
+    ],
+    [
+      'workspace key with chat scope and ticket access only',
+      buildActor({
+        principalId: createId('principal'),
+        principalType: 'service',
+        apiKeyScopes: ['read:chat'],
+        permissions: new Set([PERMISSIONS.TICKET_VIEW]),
+      }),
+    ],
+    [
+      'personal key of A with a chat scope',
+      buildActor({
+        principalId: createId('principal'),
+        principalType: 'service',
+        scopePrincipalId: world.agentA,
+        apiKeyScopes: ['read:chat'],
+        permissions: new Set(both),
+      }),
+    ],
+    [
+      'personal key of A with a feedback scope',
+      buildActor({
+        principalId: createId('principal'),
+        principalType: 'service',
+        scopePrincipalId: world.agentA,
+        apiKeyScopes: ['read:feedback'],
+        permissions: new Set(both),
+      }),
+    ],
+    [
       'personal key of A',
       buildActor({
         principalId: createId('principal') as PrincipalId,
@@ -183,6 +230,30 @@ async function actorsFor(world: World): Promise<Array<[string, Actor]>> {
   ]
 }
 
+it.each(['ticket', 'conversation'] as const)(
+  'an API actor needs the %s view grant as well as chat scope',
+  (resource) => {
+    const actor = buildActor({
+      principalId: createId('principal'),
+      principalType: 'service',
+      apiKeyScopes: ['read:chat'],
+      permissions: new Set(
+        resource === 'ticket' ? [PERMISSIONS.TICKET_VIEW_ALL] : [PERMISSIONS.CONVERSATION_VIEW_ALL]
+      ),
+    })
+    expect(apiAllowsResource(actor, resource)).toBe(false)
+    const permission =
+      resource === 'ticket' ? PERMISSIONS.TICKET_VIEW : PERMISSIONS.CONVERSATION_VIEW
+    expect(apiAllowsResource({ ...actor, permissions: new Set([permission]) }, resource)).toBe(true)
+    expect(
+      apiAllowsResource(
+        { ...actor, permissions: new Set([permission]), apiKeyScopes: ['read:feedback'] },
+        resource
+      )
+    ).toBe(false)
+  }
+)
+
 describe.skipIf(!fixture.available)('rowInScope agrees with the SQL filters (real DB)', () => {
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
@@ -205,9 +276,11 @@ describe.skipIf(!fixture.available)('rowInScope agrees with the SQL filters (rea
         .where(and(inArray(conversations.id, allIds), conversationFilter(actor)))
       const sqlVisible = new Set(admitted.map((r) => r.id))
       for (const [label, id] of Object.entries(world.conversationIds)) {
+        // The owner as the inbox reads it (readInboxItemScope, the
+        // conversation DTO): a removed teammate is none.
         const [row] = await testDb
           .select({
-            assigneePrincipalId: conversations.assignedAgentPrincipalId,
+            assigneePrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
             teamId: conversations.assignedTeamId,
           })
           .from(conversations)

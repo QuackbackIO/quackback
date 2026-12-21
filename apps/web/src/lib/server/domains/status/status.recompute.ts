@@ -201,6 +201,7 @@ export async function recompute(
     componentId,
     status,
     source: cause.source,
+    recomputed: true,
     incidentId: cause.incidentId ?? null,
   })
   if (ANNOUNCED_SOURCES.has(cause.source) && component.visibility !== 'hidden') {

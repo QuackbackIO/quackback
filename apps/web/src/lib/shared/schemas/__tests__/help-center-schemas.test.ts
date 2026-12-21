@@ -1,13 +1,44 @@
 import { describe, it, expect } from 'vitest'
 import {
-  updateHelpCenterConfigSchema,
-  updateHelpCenterSeoSchema,
   createCategorySchema,
   updateCategorySchema,
   createArticleSchema,
   updateArticleSchema,
-  helpCenterHeaderLinkUrl,
+  upsertArticleTranslationSchema,
 } from '../help-center'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '../../markdown-length'
+import {
+  helpCenterHeaderLinkUrl,
+  updateHelpCenterConfigSchema,
+  updateHelpCenterSeoSchema,
+} from '../help-center-settings'
+
+describe('how long an article may be', () => {
+  const longest = 'a'.repeat(MAX_MARKDOWN_LENGTH)
+  const article = { categoryId: 'category_1', title: 'Title' }
+  const translation = { articleId: 'article_1', locale: 'de', title: 'Titel' }
+
+  it('takes an article, an edit and a translation as long as the limit', () => {
+    expect(createArticleSchema.safeParse({ ...article, content: longest }).success).toBe(true)
+    expect(updateArticleSchema.safeParse({ id: 'article_1', content: longest }).success).toBe(true)
+    expect(
+      upsertArticleTranslationSchema.safeParse({ ...translation, content: longest }).success
+    ).toBe(true)
+  })
+
+  it('refuses one character more, and says how long it may be', () => {
+    const tooLong = `${longest}a`
+    for (const parsed of [
+      createArticleSchema.safeParse({ ...article, content: tooLong }),
+      updateArticleSchema.safeParse({ id: 'article_1', content: tooLong }),
+      upsertArticleTranslationSchema.safeParse({ ...translation, content: tooLong }),
+    ]) {
+      expect(parsed.success).toBe(false)
+      expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([MARKDOWN_TOO_LONG])
+    }
+    expect(MARKDOWN_TOO_LONG).toBe('Content must be 200,000 characters or fewer')
+  })
+})
 
 describe('blank names on update', () => {
   it('refuses a whitespace-only article title', () => {

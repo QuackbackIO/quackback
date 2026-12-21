@@ -18,6 +18,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
+import { INT4_MAX } from '@/lib/shared/schemas/taxonomy'
 import { errorResponses } from './errors'
 
 // Status schema
@@ -49,6 +50,7 @@ const CreateStatusSchema = z
       .number()
       .int()
       .min(0)
+      .max(INT4_MAX)
       .optional()
       .meta({ description: 'Display order within category' }),
     showOnRoadmap: z

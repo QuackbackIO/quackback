@@ -1,3 +1,4 @@
+import type { AttachFrom } from '@/components/public/comment-form'
 import { useMemo } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
@@ -59,6 +60,8 @@ interface AuthCommentsSectionProps {
   /** ID of the comment currently being restored */
   restoringCommentId?: PostCommentId | null
   onImageUpload?: (file: File) => Promise<string>
+  /** Where files upload: the admin app's team endpoint, or the portal's. */
+  attachFrom?: AttachFrom
   canModerate?: boolean
 }
 
@@ -92,6 +95,7 @@ export function AuthCommentsSection({
   onRestoreComment,
   restoringCommentId,
   onImageUpload,
+  attachFrom,
   canModerate = false,
 }: AuthCommentsSectionProps) {
   const router = useRouter()
@@ -193,6 +197,11 @@ export function AuthCommentsSection({
       onRestoreComment={onRestoreComment}
       restoringCommentId={restoringCommentId}
       onImageUpload={onImageUpload}
+      // On the portal only a signed-in person attaches files, never an
+      // anonymous visitor; the admin app is always signed in.
+      attachFrom={
+        attachFrom === 'agent' || session?.user?.principalType === 'user' ? attachFrom : undefined
+      }
       canModerate={canModerate}
     />
   )

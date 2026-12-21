@@ -203,7 +203,9 @@ export async function createRole(marker: string, permissions: readonly string[])
  * assignee and the last message preview.
  */
 export function inboxRow(page: Page, conv: Pick<SeededConv, 'subject'>): Locator {
-  return page.getByRole('button', { name: new RegExp(`Visitor ${escapeRegExp(conv.subject)}`) })
+  return page
+    .locator('div.group')
+    .getByRole('button', { name: new RegExp(`Visitor ${escapeRegExp(conv.subject)}`) })
 }
 
 /** Click a conversation's row and wait for its thread to show. */

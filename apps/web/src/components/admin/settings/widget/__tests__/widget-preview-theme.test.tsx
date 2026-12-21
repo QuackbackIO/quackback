@@ -58,6 +58,7 @@ function renderColumn(themeMode?: string) {
         replay={0}
         replyAlerts="preview"
         updates="dot"
+        teamName="Acme"
       />
     </IntlProvider>
   )

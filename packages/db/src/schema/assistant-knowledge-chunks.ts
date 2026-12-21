@@ -1,5 +1,5 @@
 /**
- * Knowledge chunks: the passages Quinn retrieves from uploaded documents and
+ * Knowledge chunks: the passages Quackback AI retrieves from uploaded documents and
  * crawled web pages. Each parent row is split into ordered passages of about
  * 1,500 characters (`assistant/knowledge-chunker.ts` in the web app), each
  * with its nearest heading and its own embedding, so retrieval returns the

@@ -19,6 +19,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
   AssignValidationErrorSchema,
+  NOTE_MENTION_DESCRIPTION,
 } from './common'
 import { TICKET_TYPES, TICKET_PRIORITIES, TicketSchema, TicketMessageSchema } from './tickets'
 import { errorResponses } from './errors'
@@ -131,7 +132,20 @@ registerPath('/tickets', {
       content: { 'application/json': { schema: asSchema(CreateTicketBodySchema) } },
     },
     responses: {
-      ...errorResponses(404),
+      ...errorResponses(),
+      404: {
+        description:
+          'An unknown or archived ticket type returns TICKET_TYPE_NOT_FOUND. Other missing resources return NOT_FOUND.',
+        content: {
+          'application/json': {
+            schema: NotFoundErrorSchema.extend({
+              error: NotFoundErrorSchema.shape.error.extend({
+                code: z.enum(['NOT_FOUND', 'TICKET_TYPE_NOT_FOUND']),
+              }),
+            }),
+          },
+        },
+      },
       201: {
         description: 'Ticket created',
         content: {
@@ -139,7 +153,7 @@ registerPath('/tickets', {
         },
       },
       400: {
-        description: 'Validation error, or the assignee is not a teammate',
+        description: 'Validation error, or the assignee cannot receive this assignment',
         content: { 'application/json': { schema: AssignValidationErrorSchema } },
       },
       401: {
@@ -180,7 +194,9 @@ registerPath('/tickets/{ticketId}/note', {
   post: {
     tags: ['Tickets'],
     summary: 'Add an internal note to a ticket',
-    description: 'Add an agent-only internal note (never visible to the requester).',
+    description:
+      'Add an agent-only internal note (never visible to the requester). ' +
+      NOTE_MENTION_DESCRIPTION,
     parameters: [ticketIdParam],
     requestBody: {
       required: true,
@@ -229,7 +245,7 @@ registerPath('/tickets/{ticketId}/assign', {
     tags: ['Tickets'],
     summary: 'Assign a ticket',
     description:
-      'Assign a ticket to a teammate and/or a team. Pass null to clear a side. An assignee who is not a teammate is refused with 400 INVALID_ASSIGNEE.',
+      'Assign a ticket to a teammate and/or a team. Pass null to clear a side. Choose an active teammate who can view assigned tickets. Other assignees are refused with 400 INVALID_ASSIGNEE.',
     parameters: [ticketIdParam],
     requestBody: {
       required: true,
@@ -244,7 +260,7 @@ registerPath('/tickets/{ticketId}/assign', {
       },
       ...writeErrorResponses,
       400: {
-        description: 'Validation error, or the assignee is not a teammate',
+        description: 'Validation error, or the assignee cannot receive this assignment',
         content: { 'application/json': { schema: AssignValidationErrorSchema } },
       },
     },

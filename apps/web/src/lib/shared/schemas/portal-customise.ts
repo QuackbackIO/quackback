@@ -3,7 +3,7 @@ import { variableMap } from '@/lib/shared/theme/base'
 import { CARD_STYLES } from '@/lib/shared/theme/types'
 import { BUTTON_SHAPES, customCssSchema, customFontSchema } from '@/lib/shared/schemas/settings'
 import { updatePortalConfigSchema } from '@/lib/shared/schemas/portal-config'
-import { updateHelpCenterConfigSchema } from '@/lib/shared/schemas/help-center'
+import { updateHelpCenterConfigSchema } from '@/lib/shared/schemas/help-center-settings'
 import type {
   BrandingConfig,
   HeaderDisplayMode,

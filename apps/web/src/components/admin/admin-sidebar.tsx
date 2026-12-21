@@ -1,5 +1,5 @@
 import { LaunchPlanDock, LaunchPlanInHelp } from '@/components/onboarding/launch-plan-dock'
-import { openHelpLauncher } from '@/components/shared/cloud-quackback-widget'
+import { openHelpLauncher, useHelpUnread } from '@/components/shared/cloud-quackback-widget'
 import { PlanNoticeQuiet } from '@/components/admin/plan-notice-banner'
 import type { PlanLimitsPage } from '@/lib/server/domains/plan-limits/plan-limits.page'
 import type { PlanLimitsNotice } from '@/lib/server/domains/plan-limits/plan-limits.notice'
@@ -332,6 +332,26 @@ function MobileNavLink({
   )
 }
 
+/**
+ * The dot on Help: a new release, or a reply from our support not yet read
+ * (the corner launcher, which would show it, is hidden on most pages). It
+ * reads the unread count itself so only it renders again when that changes.
+ */
+function HelpDot({ newRelease }: { newRelease: boolean }) {
+  const unreadReplies = useHelpUnread() > 0
+  if (!newRelease && !unreadReplies) return null
+  return (
+    <>
+      <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
+      {unreadReplies ? (
+        <span className="sr-only">
+          <FormattedMessage id="admin.help.unreadReplies" defaultMessage="New reply from support" />
+        </span>
+      ) : null}
+    </>
+  )
+}
+
 export function AdminSidebar({
   initialUserData,
   latestVersion,
@@ -535,9 +555,7 @@ export function AdminSidebar({
                     <span className="min-w-0 flex-1 truncate text-start">
                       {intl.formatMessage({ id: 'admin.help.label', defaultMessage: 'Help' })}
                     </span>
-                    {latestVersion && (
-                      <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
-                    )}
+                    <HelpDot newRelease={!!latestVersion} />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" side="right" sideOffset={8} className="w-52">

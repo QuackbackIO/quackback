@@ -25,13 +25,23 @@ export function isStoredAssetPath(pathname: string): boolean {
  * workspace boundary. `..` and undecodable escapes are refused the same way
  * the storage route refuses them.
  */
+/**
+ * A decoded object key, or null when it can't name one object for certain:
+ * empty, climbing (`..`), or with an empty path segment. `//files/x` would
+ * otherwise name `/files/x`, a key under no prefix the read rules know, which
+ * escapes the pipeline's expiring links.
+ */
+export function safeStorageKey(key: string): string | null {
+  if (!key || key.includes('..') || key.startsWith('/') || key.includes('//')) return null
+  return key
+}
+
 export function storedAssetKeyFromSrc(src: string): string | null {
   if (!src) return null
   try {
     const parsed = new URL(src, 'https://placeholder.invalid')
     if (!isStoredAssetPath(parsed.pathname)) return null
-    const key = decodeURIComponent(parsed.pathname.slice('/api/storage/'.length))
-    return key && !key.includes('..') ? key : null
+    return safeStorageKey(decodeURIComponent(parsed.pathname.slice('/api/storage/'.length)))
   } catch {
     return null
   }

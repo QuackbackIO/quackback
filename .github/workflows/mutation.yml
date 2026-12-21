@@ -27,9 +27,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # The mutated files' tests need no database. A closed port makes any
-      # test that reaches for one fail fast.
-      TEST_DATABASE_URL: postgresql://postgres:password@localhost:1/none
+      # The mutated files' tests need no database, so TEST_DATABASE_URL is
+      # left unset. The vitest config then points the workers at a closed
+      # port, and any test that reaches for a database fails fast.
       BETTER_AUTH_SECRET: test-secret-for-ci-only-must-be-at-least-32-characters
       BASE_URL: http://localhost:3000
     steps:

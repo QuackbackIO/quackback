@@ -12,23 +12,20 @@ import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ChangelogId } from '@quackback/ids'
 
-const { calls, mutate, saveVersion, canManage, sidebarProps, barProps, versionProps } = vi.hoisted(
-  () => {
-    const calls: string[] = []
-    return {
-      calls,
-      mutate: vi.fn(() => calls.push('save-entry')),
-      saveVersion: vi.fn(async () => {
-        calls.push('save-version')
-        return true
-      }),
-      canManage: { current: true },
-      sidebarProps: { current: null as null | Record<string, unknown> },
-      barProps: { current: null as null | Record<string, unknown> },
-      versionProps: { current: null as null | Record<string, unknown> },
-    }
+const { calls, mutate, saveVersion, canManage, sidebarProps, versionProps } = vi.hoisted(() => {
+  const calls: string[] = []
+  return {
+    calls,
+    mutate: vi.fn(() => calls.push('save-entry')),
+    saveVersion: vi.fn(async () => {
+      calls.push('save-version')
+      return true
+    }),
+    canManage: { current: true },
+    sidebarProps: { current: null as null | Record<string, unknown> },
+    versionProps: { current: null as null | Record<string, unknown> },
   }
-)
+})
 
 vi.mock('@/lib/client/mutations/changelog', () => ({
   useUpdateChangelog: () => ({ mutate, isPending: false, isError: false }),
@@ -62,9 +59,6 @@ vi.mock('@/lib/server/functions/changelog-translations', () => ({
     aiAvailable: false,
   }),
 }))
-vi.mock('@/lib/client/hooks/use-permission', () => ({
-  usePermission: () => canManage.current,
-}))
 vi.mock('../use-workspace-announces', () => ({ useWorkspaceLauncherUpdates: () => null }))
 vi.mock('../changelog-form-fields', () => ({ ChangelogFormFields: () => null }))
 vi.mock('../changelog-email-audience', () => ({ ChangelogEmailAudience: () => null }))
@@ -77,15 +71,10 @@ vi.mock('../changelog-metadata-sidebar', () => ({
     return null
   },
 }))
-vi.mock('../changelog-language-bar', () => ({
-  ChangelogLanguageBar: (props: { onSelect: (l: string) => void }) => {
-    barProps.current = props
-    return (
-      <button type="button" onClick={() => props.onSelect('de')}>
-        Deutsch
-      </button>
-    )
-  },
+vi.mock('@tanstack/react-router', () => ({ Link: () => null }))
+vi.mock('@/lib/client/hooks/use-permission', () => ({
+  usePermission: () => canManage.current,
+  useCanOpenSettingsPage: () => true,
 }))
 vi.mock('../changelog-version-editor', () => ({
   changelogVersionKeys: { languages: (id: string) => ['changelog', 'languages', id] },
@@ -122,7 +111,7 @@ function renderModal() {
 }
 
 async function openGerman() {
-  fireEvent.click(await screen.findByRole('button', { name: 'Deutsch' }))
+  fireEvent.click(await screen.findByRole('tab', { name: /Deutsch/ }))
   await screen.findByText('German version')
 }
 
@@ -130,7 +119,7 @@ afterEach(() => {
   calls.length = 0
   vi.clearAllMocks()
   canManage.current = true
-  sidebarProps.current = barProps.current = versionProps.current = null
+  sidebarProps.current = versionProps.current = null
   document.body.innerHTML = ''
 })
 
@@ -140,6 +129,12 @@ describe('ChangelogModalContent with languages', () => {
     await openGerman()
     fireEvent.click(screen.getByRole('button', { name: 'Update and publish' }))
     await waitFor(() => expect(calls).toEqual(['save-version', 'save-entry']))
+  })
+
+  it('names the open language as the tab of what is shown', async () => {
+    renderModal()
+    await openGerman()
+    expect(screen.getByRole('tabpanel', { name: /Deutsch/ })).toHaveTextContent('German version')
   })
 
   it("does not save the entry when the language's edits fail to save", async () => {
@@ -158,7 +153,6 @@ describe('ChangelogModalContent with languages', () => {
     canManage.current = false
     renderModal()
     await openGerman()
-    expect(barProps.current).toMatchObject({ canManage: false })
     expect(versionProps.current).toMatchObject({ canEdit: false })
     await waitFor(() => expect(sidebarProps.current).not.toBeNull())
     expect(sidebarProps.current?.emailAudience).toBeUndefined()

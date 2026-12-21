@@ -318,6 +318,15 @@ it('names the first subscriber outside the team', async () => {
   })
 })
 
+it('leaves out a personal email provider, which is no company', async () => {
+  const dev = await person('user', 'Dev', `dev-${createId('user')}@gmail.com`)
+  await testDb.insert(statusSubscriptions).values({ principalId: dev, source: 'self_serve' })
+  expect(await firstWinSummary(state(['status_page']))).toMatchObject({
+    name: 'Dev',
+    domain: null,
+  })
+})
+
 it('never names a subscriber the team added, only one who subscribed themselves', async () => {
   const ana = await person('user', 'Ana', `ana-${createId('user')}@northwind.example`)
   const bo = await person('user', 'Bo', `bo-${createId('user')}@contoso.example`)

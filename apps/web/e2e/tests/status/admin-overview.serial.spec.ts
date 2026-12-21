@@ -2,7 +2,7 @@
  * Status admin overview against the whole workspace's service state: runs in
  * the product-serial project, with no other test running.
  *
- * Journeys: STA-A-57, STA-A-63.
+ * Journeys: STA-A-56, STA-A-57, STA-A-63.
  *
  * The top-level status test hides every other live service from visitors for
  * its duration and puts their visibility back afterwards. Other specs leave
@@ -10,13 +10,86 @@
  * monitors keep recomputing those statuses in the background, so a status
  * forced to operational would not hold; visibility is only ever set by a
  * person. A Not posted incident turns the whole Overview into its decision
- * view, so that test runs here too.
+ * view. Check both versions here so another test cannot replace the usual
+ * incident and maintenance cards partway through the assertions.
  */
 import { test, expect } from '../../support/fixtures'
 import { personApi } from '../../support/server-fns'
 import { supportDb } from '../../support/db'
 import { supportEnv } from '../../support/env'
-import { createSegment, createService, must, openAdmin, publicSnapshot } from '../../product/status'
+import {
+  createIncident,
+  createSegment,
+  createService,
+  deleteMadeIncidents,
+  must,
+  openAdmin,
+  postUpdate,
+  publicSnapshot,
+  scheduleWindow,
+} from '../../product/status'
+
+test(
+  'STA-A-56 the overview reflects the live state',
+  { tag: '@nightly' },
+  async ({ asPerson, playwright, marker }) => {
+    test.setTimeout(60_000)
+    const admin = await personApi(playwright, 'admin')
+    try {
+      const svc = await createService(admin, `${marker} Overview`)
+      const inc = await createIncident(admin, {
+        title: `${marker} open one`,
+        services: [[svc.id, 'partial_outage']],
+      })
+      const running = await scheduleWindow(admin, {
+        title: `${marker} running`,
+        services: [[svc.id, 'under_maintenance']],
+      })
+      await postUpdate(admin, running.id, 'in_progress', 'started')
+      const upcoming = await scheduleWindow(admin, {
+        title: `${marker} upcoming`,
+        services: [[svc.id, 'under_maintenance']],
+        startMin: 2,
+        endMin: 30,
+      })
+
+      const after = await must<{
+        activeIncidents: { id: string }[]
+        liveMaintenance: { id: string }[]
+        upcomingMaintenance: { id: string }[]
+      }>(admin, 'getStatusOverviewAdminFn', undefined, { method: 'GET' })
+      expect(after.activeIncidents.map((i) => i.id)).toContain(inc.id)
+      expect(after.liveMaintenance.map((i) => i.id)).toContain(running.id)
+      expect(after.upcomingMaintenance.map((i) => i.id)).toContain(upcoming.id)
+
+      const ui = await asPerson('contributor')
+      await openAdmin(ui, '/admin/status?view=overview')
+      // The Visitors card: what visitors currently see, and the public page.
+      await expect(ui.getByText('Visitors currently see').first()).toBeVisible()
+      await expect(ui.getByRole('link', { name: /View public page/ })).toHaveAttribute(
+        'href',
+        '/status'
+      )
+      for (const [card, title] of [
+        ['Open incidents', `${marker} open one`],
+        ['Maintenance in progress', `${marker} running`],
+        ['Upcoming maintenance', `${marker} upcoming`],
+      ] as const) {
+        await expect(ui.getByRole('heading', { name: card }), card).toBeVisible()
+        await expect(ui.getByText(title).first(), title).toBeVisible()
+      }
+      const upcomingRow = ui
+        .locator('div', { has: ui.getByRole('button', { name: `${marker} upcoming` }) })
+        .filter({ has: ui.getByRole('button', { name: 'Start now' }) })
+        .last()
+      await expect(upcomingRow.getByRole('button', { name: 'Start now' })).toBeVisible()
+    } finally {
+      // The scheduled window would otherwise start during a later test.
+      await deleteMadeIncidents(admin)
+      await admin.dispose()
+    }
+  }
+)
 
 test(
   'STA-A-57 the overview banner shows what visitors see, not gated services',

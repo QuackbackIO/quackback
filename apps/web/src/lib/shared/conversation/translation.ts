@@ -8,6 +8,8 @@
  * send error without a dedicated error-code channel.
  */
 
+import type { TiptapContent } from '@/lib/shared/db-types'
+
 /** The server-side TranslationUnavailableError's message (verbatim). */
 export const TRANSLATION_UNAVAILABLE_MESSAGE = 'Translation is unavailable right now.'
 
@@ -43,6 +45,24 @@ export function isTranslationRichContentMessage(message: string | null | undefin
  *  column `null` and free to retry on the next thread open. */
 export const UNDETERMINED_LANGUAGE = 'und'
 
+/** What a translation's plain text has no room for. Images are not among them:
+ *  a message's inline images show as attachments, under its text. */
+const EMBEDS = new Set(['quackbackEmbed', 'youtube', 'video'])
+
+function hasEmbed(node: TiptapContent): boolean {
+  return EMBEDS.has(node.type) || (node.content ?? []).some(hasEmbed)
+}
+
+/** Whether a customer's message can be shown translated: it has words, and
+ *  nothing embedded among them. */
+export function isTranslatable(message: {
+  content: string
+  contentJson?: TiptapContent | null
+}): boolean {
+  if (!/\p{L}/u.test(message.content)) return false
+  return !message.contentJson || !hasEmbed(message.contentJson)
+}
+
 /**
  * Per-message translation display, shared between the client hook that
  * resolves it (use-inbox-translation.ts) and the bubble that renders it
@@ -55,8 +75,10 @@ export interface MessageTranslationDisplay {
    *  the direction; the bubble only appends the "Show original"/"Show
    *  translation" action. */
   label: string
-  translatedContent: string
-  originalContent: string
+  /** The translation, or null when the message itself is the translation. */
+  translatedContent: string | null
+  /** The original, or null when the message itself is the original. */
+  originalContent: string | null
   showingOriginal: boolean
   onToggleOriginal: () => void
 }

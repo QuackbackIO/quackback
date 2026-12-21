@@ -6,7 +6,16 @@ import { SETTINGS_AREA_META } from '@/lib/shared/settings-registry'
 import { ForbiddenError, ValidationError } from '@/lib/shared/errors'
 import { settingsAreaSchema, type SettingsArea } from '@/lib/shared/assistant/settings-proposals'
 import { resolveOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
+import { resolveDefaultSlaPolicy } from '@/lib/server/domains/settings/settings.sla-default'
+import { resolveEmailAutoAck } from '@/lib/server/domains/settings/settings.email-auto-ack'
+import { resolveConversationRouting } from '@/lib/server/domains/settings/settings.conversation-routing'
+import {
+  resolveWorkflowAbandonedAutoClose,
+  resolveWorkflowCloseSpam,
+} from '@/lib/server/domains/settings/settings.workflows'
+import { resolveStatusSettings } from '@/lib/server/domains/settings/settings.status'
 import { resolveChangelogSettings } from '@/lib/server/domains/settings/settings.changelog'
+import { parseHelpCenterConfig } from '../settings/settings.languages'
 import { languagesAreaValues } from '@/lib/server/domains/settings/settings.languages-area'
 import {
   parseJsonOrNull,
@@ -110,6 +119,7 @@ export function areaValues(row: SettingsRecord, area: SettingsArea): Record<stri
     case 'modules': {
       const flags = resolveFeatureFlags(row.featureFlags)
       return {
+        changelog: flags.changelog,
         supportInbox: flags.supportInbox,
         supportTickets: flags.supportTickets,
         helpCenter: flags.helpCenter,
@@ -118,12 +128,54 @@ export function areaValues(row: SettingsRecord, area: SettingsArea): Record<stri
     }
     case 'office_hours':
       return { ...resolveOfficeHoursSchedule(row.metadata, row.widgetConfig) }
+    case 'routing':
+      return { enabled: resolveConversationRouting(row.metadata, row.widgetConfig).enabled }
+    case 'email_ack':
+      return { ...resolveEmailAutoAck(row.metadata) }
+    case 'auto_close':
+      return { ...resolveWorkflowAbandonedAutoClose(row.metadata) }
+    case 'close_spam':
+      return { ...resolveWorkflowCloseSpam(row.metadata) }
+    case 'default_sla':
+      return { ...resolveDefaultSlaPolicy(row.metadata) }
+    case 'status': {
+      const {
+        audience,
+        allowedSegmentIds,
+        emailsDisabled,
+        pageDescription,
+        messengerBanner,
+        autoPostEmailsPerDay,
+      } = resolveStatusSettings(row.metadata)
+      return {
+        audience,
+        allowedSegmentIds,
+        emailsDisabled,
+        pageDescription,
+        messengerBanner,
+        autoPostEmailsPerDay,
+      }
+    }
     case 'changelog': {
       const config = resolveChangelogSettings(row.metadata)
       return {
         audience: config.audience,
         autoSubscribe: config.autoSubscribe,
         emailsDisabled: config.emailsDisabled,
+      }
+    }
+    case 'help_center': {
+      const {
+        homepageTitle,
+        homepageDescription,
+        headerLinks,
+        seo: { metaDescription, structuredDataEnabled, indexable },
+      } = parseHelpCenterConfig(row)
+      return {
+        homepageTitle,
+        homepageDescription,
+        headerLinks,
+        seo: { metaDescription, structuredDataEnabled, indexable },
       }
     }
     case 'languages':

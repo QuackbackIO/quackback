@@ -18,14 +18,26 @@
  *   - email links in place of an identity provider — enabled + secret saved
  *     but tier off (`effectiveSignInMethods`), with email delivery wired.
  *
- * Each check is read-then-write (no lock across the check and the mutation), so
- * two *simultaneous* admin requests each disabling a *different* one of the last
- * two methods could both pass and reach zero. The window is sub-millisecond and
- * the actors are admins; `/auth/recovery` is the documented break-glass, so this
- * is accepted rather than serialized behind an advisory lock.
+ * The one-off checks above read, then the caller writes, with no lock between
+ * them, so they only refuse early. The rule itself is judged again by every
+ * write that can take a method away, inside that write's transaction and
+ * under the settings row lock, on the stored config, identity providers and
+ * saved credentials as that transaction reads them (no cache):
+ *   - an auth-config save passes a {@link signInMethodGuard} to
+ *     `updateAuthConfig`;
+ *   - removing a social provider's credentials deletes them and turns the
+ *     provider off in one transaction, judged by the same guard;
+ *   - removing, disabling, or clearing the secret of an identity provider
+ *     runs an {@link identityProviderRemovalGuard} after its write.
+ * Each takes the settings row lock after touching its own row, the order the
+ * credential and identity-provider writes already take them in. Whichever of
+ * two such writes gets the lock second sees the other's committed change, so
+ * two writes cannot together reach a state each would be refused alone.
+ * `/auth/recovery` remains the documented break-glass.
  */
 
 import type { IdentityProviderId } from '@quackback/ids'
+import type { Transaction } from '@/lib/server/db'
 import type { IdentityProvider } from '@/lib/server/domains/settings/identity-providers.service'
 import { effectiveSignInMethods, isSignInMethodEnabled } from '@/lib/shared/signin-methods'
 
@@ -147,7 +159,7 @@ async function gatherWorkingMethodInputs(
     isSsoLive(),
   ])
 
-  const socials = AUTH_PROVIDERS.filter((p) => p.type !== 'generic-oauth')
+  const socials = socialProviders(AUTH_PROVIDERS)
   return {
     tierEnabled: ssoLive,
     providers: providers.map((p) => ({ id: p.id, enabled: p.enabled, configured: p.configured })),
@@ -157,6 +169,58 @@ async function gatherWorkingMethodInputs(
     configuredSocialIds: new Set(
       socials.filter((p) => configuredTypes.has(p.credentialType)).map((p) => p.id)
     ),
+  }
+}
+
+type SocialProvider = { id: string; credentialType: string }
+
+function socialProviders<T extends SocialProvider & { type?: string }>(all: readonly T[]): T[] {
+  return all.filter((p) => p.type !== 'generic-oauth')
+}
+
+/**
+ * The identity providers and saved sign-in credentials as `tx` reads them.
+ * Straight from the tables, past every cache, so a write holding the settings
+ * row lock sees what every other such write committed before it got the lock.
+ * Sign-in (`auth_*`) credentials are always stored in the database, whatever
+ * source serves the integration credentials.
+ */
+async function readSignInRows(
+  tx: Transaction,
+  socials: readonly SocialProvider[]
+): Promise<{
+  rows: {
+    providers: Array<WorkingMethodInputs['providers'][number] & { registrationId: string }>
+    configuredSocialIds: WorkingMethodInputs['configuredSocialIds']
+  }
+  credentialTypes: Set<string>
+}> {
+  const { identityProvider, integrationPlatformCredentials } = await import('@/lib/server/db')
+  const { AUTH_CREDENTIAL_PREFIX } = await import('@/lib/server/auth/auth-providers')
+  const credentialRows = await tx
+    .select({ type: integrationPlatformCredentials.integrationType })
+    .from(integrationPlatformCredentials)
+  const credentialTypes = new Set(credentialRows.map((r) => r.type))
+  const providerRows = await tx
+    .select({
+      id: identityProvider.id,
+      registrationId: identityProvider.registrationId,
+      enabled: identityProvider.enabled,
+    })
+    .from(identityProvider)
+  return {
+    rows: {
+      providers: providerRows.map((p) => ({
+        id: p.id,
+        registrationId: p.registrationId,
+        enabled: p.enabled,
+        configured: credentialTypes.has(`${AUTH_CREDENTIAL_PREFIX}${p.registrationId}`),
+      })),
+      configuredSocialIds: new Set(
+        socials.filter((p) => credentialTypes.has(p.credentialType)).map((p) => p.id)
+      ),
+    },
+    credentialTypes,
   }
 }
 
@@ -200,7 +264,13 @@ export async function wouldLeaveNoWorkingSignInMethod(
 export async function evaluateProposedSignInMethods(
   proposedOauth: Record<string, boolean | undefined>
 ): Promise<{ leavesNoMethod: boolean; leavesSsoOnly: boolean }> {
-  const inputs = await gatherWorkingMethodInputs(proposedOauth)
+  return judgeSignInMethods(await gatherWorkingMethodInputs(proposedOauth))
+}
+
+function judgeSignInMethods(inputs: WorkingMethodInputs): {
+  leavesNoMethod: boolean
+  leavesSsoOnly: boolean
+} {
   return {
     leavesNoMethod: !hasAnyWorkingSignInMethod(inputs),
     // Judged as if single sign-on were live. With it off, email links stand in
@@ -208,6 +278,132 @@ export async function evaluateProposedSignInMethods(
     // workspace becomes the moment it is live again, so reaching SSO-only
     // must still demand break-glass.
     leavesSsoOnly: isSsoOnlySignIn({ ...inputs, tierEnabled: true }),
+  }
+}
+
+/**
+ * The sign-in method rules for a write that changes `authConfig.oauth`.
+ * Everything but the proposed `oauth` map is read once, up front. Called
+ * without a transaction, the check judges that snapshot. Called with the
+ * write's transaction once it holds the settings row lock, it reads the
+ * identity providers and saved credentials again through it, never through
+ * the shared pool (where it could wait on itself). Throws when no working
+ * method is left, or when the config is SSO-only and no break-glass recovery
+ * code exists.
+ */
+export type SignInMethodGuard = (
+  proposedOauth: Record<string, boolean | undefined>,
+  lockedTx?: Transaction
+) => Promise<void>
+
+export async function signInMethodGuard(
+  /** What the write does, for the refusal's wording: switch methods off, or
+   *  remove a provider's credentials. */
+  action: 'disable' | 'removeCredentials' = 'disable'
+): Promise<SignInMethodGuard> {
+  const { AUTH_PROVIDERS } = await import('@/lib/server/auth/auth-providers')
+  const socials = socialProviders(AUTH_PROVIDERS)
+  const inputs = await gatherWorkingMethodInputs({})
+  const { ConflictError } = await import('@/lib/shared/errors')
+  // Only a working identity provider can make a config SSO-only, so the
+  // break-glass precondition is asked only when one exists, and its refusal
+  // kept for a config that turns out SSO-only.
+  let noBreakGlass: unknown = null
+  if (inputs.providers.some((p) => p.enabled && p.configured)) {
+    await assertBreakGlassAvailable().catch((error: unknown) => {
+      noBreakGlass = error
+    })
+  }
+  return async (proposedOauth, lockedTx) => {
+    const stored = lockedTx ? (await readSignInRows(lockedTx, socials)).rows : {}
+    const { leavesNoMethod, leavesSsoOnly } = judgeSignInMethods({
+      ...inputs,
+      ...stored,
+      oauth: proposedOauth,
+    })
+    if (leavesNoMethod) {
+      throw new ConflictError(
+        'LAST_SIGN_IN_METHOD',
+        action === 'removeCredentials'
+          ? 'Removing these credentials would remove the last working sign-in method. Turn on another method first.'
+          : 'Cannot disable the last enabled sign-in method. Enable another method first.'
+      )
+    }
+    // Second route to an SSO-only workspace. Per-domain enforcement already
+    // demands a break-glass recovery code; disabling password + magic link
+    // reaches the same end state, so it must demand the same thing.
+    if (leavesSsoOnly && noBreakGlass) throw noBreakGlass
+  }
+}
+
+/**
+ * The keep-one-method rule for a write that removes or disables an identity
+ * provider, or clears its secret. Call it inside that write's transaction,
+ * after the write and after the write has updated the settings row: it locks
+ * that row (a no-op once held) and reads the stored sign-in config, the
+ * identity providers and the saved credentials through the transaction.
+ * `target` is the provider as it stood before the write; a field left out is
+ * taken as the transaction reads it. Without an `id`, the provider is found by
+ * its `registrationId` through the transaction, and there is nothing to judge
+ * when none is there. Throws `LAST_SIGN_IN_METHOD` when the provider was the
+ * workspace's only working sign-in method, rolling the write back.
+ */
+export type IdentityProviderRemovalGuard = (
+  lockedTx: Transaction,
+  target: { id?: string; registrationId: string; enabled?: boolean; configured?: boolean }
+) => Promise<void>
+
+export async function identityProviderRemovalGuard(
+  action: 'remove' | 'disable'
+): Promise<IdentityProviderRemovalGuard> {
+  const { AUTH_PROVIDERS, AUTH_CREDENTIAL_PREFIX } =
+    await import('@/lib/server/auth/auth-providers')
+  const { ConflictError } = await import('@/lib/shared/errors')
+  const socials = socialProviders(AUTH_PROVIDERS)
+  const inputs = await gatherWorkingMethodInputs({})
+  return async (lockedTx, target) => {
+    const { settings } = await import('@/lib/server/db')
+    const [row] = await lockedTx
+      .select({ authConfig: settings.authConfig })
+      .from(settings)
+      .limit(1)
+      .for('update')
+    const { rows, credentialTypes } = await readSignInRows(lockedTx, socials)
+    const id =
+      target.id ?? rows.providers.find((p) => p.registrationId === target.registrationId)?.id
+    if (!id) return
+    const now = rows.providers.find((p) => p.id === id)
+    const before = {
+      id,
+      enabled: target.enabled ?? now?.enabled ?? false,
+      configured:
+        target.configured ??
+        credentialTypes.has(`${AUTH_CREDENTIAL_PREFIX}${target.registrationId}`),
+    }
+    const onlyMethod = isOnlyWorkingSignInMethod({
+      ...inputs,
+      ...rows,
+      oauth: storedOauth(row?.authConfig ?? null),
+      providers: [...rows.providers.filter((p) => p.id !== id), before],
+      targetIdpId: id,
+    })
+    if (onlyMethod) {
+      throw new ConflictError(
+        'LAST_SIGN_IN_METHOD',
+        `Cannot ${action} the only enabled sign-in method. Enable another method first.`
+      )
+    }
+  }
+}
+
+function storedOauth(authConfig: string | null): Record<string, boolean | undefined> {
+  if (!authConfig) return {}
+  try {
+    const parsed = JSON.parse(authConfig) as { oauth?: unknown } | null
+    const oauth = parsed?.oauth
+    return oauth && typeof oauth === 'object' ? (oauth as Record<string, boolean | undefined>) : {}
+  } catch {
+    return {}
   }
 }
 

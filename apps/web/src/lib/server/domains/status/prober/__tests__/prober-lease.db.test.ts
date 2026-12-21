@@ -8,6 +8,7 @@
  * copies in a schema of this suite's own, dropped at the end. Events are
  * stubbed: the copy has no outbox.
  */
+import { testDatabaseUnusable } from '@/lib/server/__tests__/test-database'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 import { drizzle } from 'drizzle-orm/postgres-js'
@@ -96,8 +97,9 @@ try {
     connection: { search_path: schema, application_name: `${schema}_h` },
   })
   available = true
-} catch {
-  // Unit-only runs without Postgres skip this integration proof.
+} catch (error) {
+  // A test database that cannot be used fails this file. It never skips.
+  throw testDatabaseUnusable(error)
 }
 
 const db = pool ? drizzle(pool) : null

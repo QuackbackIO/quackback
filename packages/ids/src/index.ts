@@ -39,6 +39,7 @@ export {
   fromUuid,
   parseTypeId,
   getTypeIdPrefix,
+  InvalidTypeIdError,
   // Validation
   isValidTypeId,
   isTypeId,

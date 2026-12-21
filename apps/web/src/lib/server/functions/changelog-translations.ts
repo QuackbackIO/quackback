@@ -7,19 +7,20 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { changelogIdSchema } from '@quackback/ids/zod'
-import type { ChangelogId } from '@quackback/ids'
+import type { ChangelogId, PrincipalId } from '@quackback/ids'
 import { requireAuth } from './auth-helpers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import type { TiptapContent } from '@/lib/shared/db-types'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 const locale = z.enum(SUPPORTED_LOCALES)
 const versionKey = z.object({ entryId: changelogIdSchema, locale })
 
 export const saveChangelogTranslationSchema = versionKey.extend({
   title: z.string().min(1).max(200),
-  content: z.string().max(100_000).optional(),
+  content: z.string().max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG).optional(),
   contentJson: z.unknown().optional(),
   status: z.enum(['draft', 'published']).optional(),
 })
@@ -90,18 +91,22 @@ export const getChangelogTranslationFn = createServerFn({ method: 'GET' })
 export const saveChangelogTranslationFn = createServerFn({ method: 'POST' })
   .validator(saveChangelogTranslationSchema)
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.CHANGELOG_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.CHANGELOG_MANAGE })
     const { upsertChangelogTranslation } =
       await import('@/lib/server/domains/changelog/changelog-translations.service')
-    const row = await upsertChangelogTranslation(data.entryId as ChangelogId, {
-      locale: data.locale,
-      title: data.title,
-      content: data.content,
-      contentJson: data.contentJson
-        ? sanitizeTiptapContent(data.contentJson as TiptapContent)
-        : null,
-      status: data.status,
-    })
+    const row = await upsertChangelogTranslation(
+      data.entryId as ChangelogId,
+      {
+        locale: data.locale,
+        title: data.title,
+        content: data.content,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson as TiptapContent, { keepPipelineMedia: true })
+          : null,
+        status: data.status,
+      },
+      auth.principal.id as PrincipalId
+    )
     return forClient(row)
   })
 

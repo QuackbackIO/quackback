@@ -166,3 +166,16 @@ export function DeferredRichTextEditor({
     </Suspense>
   )
 }
+
+// A composer's file picker (paperclip, input, lazy tray) is reached through
+// this module, so it rides in the editor loader's chunk: every composer that
+// attaches files loads that chunk already, and the picker adds no request.
+export {
+  AttachFilesButton,
+  AttachFilesField,
+  LazyAgentOwnerAttachmentsField,
+  LazyPortalOwnerAttachmentsField,
+  lazyTray,
+  useAttachFiles,
+  type AttachFiles,
+} from '@/components/shared/files/attach-files-control'

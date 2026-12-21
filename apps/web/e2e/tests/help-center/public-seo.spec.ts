@@ -42,7 +42,7 @@ test(
     const res = await request.get('/hc/sitemap.xml')
     expect(res.status()).toBe(200)
     expect(res.headers()['content-type']).toContain('application/xml')
-    expect(res.headers()['cache-control']).toBe('public, max-age=3600')
+    expect(res.headers()['cache-control']).toBe('private, max-age=3600')
     expect(res.headers()['vary']).toMatch(/Host/i)
     const xml = await res.text()
     const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname)

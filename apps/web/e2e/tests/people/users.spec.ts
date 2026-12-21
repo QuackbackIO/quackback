@@ -7,7 +7,7 @@
  * PPL-U-36, PPL-U-41, PPL-U-42 (smoke), PPL-U-43, PPL-U-75
  */
 import type { APIRequestContext } from '@playwright/test'
-import { fromUuid, generateId } from '@quackback/ids'
+import { fromUuid, generateId, isTypeId } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
 import { emailLogFor, waitForEmailLog } from '../../support/mailpit'
@@ -94,13 +94,15 @@ test.describe('directory search and leads', () => {
       const poster = await seedLead(marker)
       const commenter = await seedLead(marker)
       const idle = await seedLead(marker)
-      await seedLeadActivity(voter.principalUuid, { vote: post.id })
+      const voteId = await seedLeadActivity(voter.principalUuid, { vote: post.id })
       await seedLeadActivity(poster.principalUuid, {
         post: { boardId: board.id, title: `Lead idea ${marker}` },
       })
-      await seedLeadActivity(commenter.principalUuid, {
+      const commentId = await seedLeadActivity(commenter.principalUuid, {
         comment: { postId: post.id, content: `Lead ${marker}` },
       })
+      expect(isTypeId(voteId, 'post_vote')).toBe(true)
+      expect(isTypeId(commentId, 'post_comment')).toBe(true)
       // A session alone does not make a lead.
       await (await leadContext(browser, idle)).close()
 
@@ -287,11 +289,17 @@ test.describe('blocking', () => {
       expect(res.status(), await res.text()).toBe(200)
       await rest.dispose()
 
-      await waitForEmailLog(other.email, { direction: 'outbound' }, 30_000)
+      await waitForEmailLog(
+        other.email,
+        { direction: 'outbound', email_type: 'StatusChangeEmail', status: 'sent' },
+        30_000
+      )
       // The blocked person's delivery runs in the same fan-out; give it a
       // moment more before reading its absence.
       await new Promise((r) => setTimeout(r, 3_000))
-      expect(await emailLogFor(blocked.email)).toEqual([])
+      // The setup comment may already have notified the author before the block.
+      const deliveries = await emailLogFor(blocked.email)
+      expect(deliveries.filter((row) => row.email_type === 'StatusChangeEmail')).toEqual([])
     }
   )
 })

@@ -1,8 +1,8 @@
 /**
- * Quinn messenger wiring: the out-of-band trigger gate and the escalation
+ * Quackback AI messenger wiring: the out-of-band trigger gate and the escalation
  * dispatch. The model client is fully mocked (the assistant domain is replaced),
  * so no live runtime is exercised — these assert the conversation-side wiring:
- * when Quinn runs, and how offer vs hand-off persist.
+ * when Quackback AI runs, and how offer vs hand-off persist.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConversationId } from '@quackback/ids'
@@ -265,7 +265,7 @@ const V2_IDENTITY: DeliveredFields['identity'] = {
 // Durable trace fixtures contain only bounded config metadata and tool names/outcomes,
 // never prompts, customer text, tool arguments, or tool results.
 const PRIVACY_SAFE_TRACE: DeliveredFields['trace'] = {
-  promptVersion: 'support-agent-v7',
+  promptVersion: 'support-agent-v8',
   configRevision: 12,
   role: 'customer_support',
   tone: 'balanced',
@@ -372,6 +372,18 @@ describe('runAssistantTurnForConversation gate', () => {
     expect(assistantMock.runAssistantTurn).not.toHaveBeenCalled()
   })
 
+  it('skips the turn when the agent is off but replying', async () => {
+    // Switched off with replies left on, as an older settings card saved it.
+    // The widget fronts the team then, so the agent must not answer either.
+    getMessengerConfig.mockResolvedValue({ assistant: { enabled: false, respond: true } })
+    assistantMock.runAssistantTurn.mockResolvedValue(answered({}))
+    expect(await previewAssistantTurnForConversation(CONV)).toBe('declined')
+    await runAssistantTurnForConversation(CONV)
+    expect(assistantMock.loadConversationThread).not.toHaveBeenCalled()
+    expect(assistantMock.runAssistantTurn).not.toHaveBeenCalled()
+    expect(insertedMessages).toHaveLength(0)
+  })
+
   it('does not run when the AI client is not configured', async () => {
     assistantMock.isAssistantConfigured.mockReturnValue(false)
     await runAssistantTurnForConversation(CONV)
@@ -405,7 +417,7 @@ describe('runAssistantTurnForConversation gate', () => {
   it('stays silent after a handoff even before the first teammate reply', async () => {
     // The customer writes again after "Connecting you to the team" but before
     // a human replies: the message-based silence rule cannot see the handoff,
-    // so the involvement state must mute Quinn.
+    // so the involvement state must mute Quackback AI.
     assistantMock.getLatestInvolvement.mockResolvedValue(involvementRow('handed_off'))
 
     await runAssistantTurnForConversation(CONV)
@@ -437,7 +449,7 @@ describe('runAssistantTurnForConversation gate', () => {
       new TierLimitError({ limit: 'aiTokensPerMonth', message: 'over budget' })
     )
     await expect(runAssistantTurnForConversation(CONV)).resolves.toBeUndefined()
-    expect(getMessengerConfig).not.toHaveBeenCalled()
+    expect(assistantMock.loadConversationThread).not.toHaveBeenCalled()
     expect(assistantMock.runAssistantTurn).not.toHaveBeenCalled()
     expect(insertedMessages).toHaveLength(0)
   })
@@ -977,7 +989,7 @@ describe('runAssistantTurnForConversation activity snapshot (Redis mirror)', () 
     await expect(runAssistantTurnForConversation(CONV)).resolves.toBeUndefined()
 
     // The only persisted message is the visitor-visible transition marker from
-    // executeAssistantHandoff — never a server-authored Quinn reply.
+    // executeAssistantHandoff — never a server-authored Quackback AI reply.
     expect(insertedMessages).toHaveLength(1)
     expect(insertedMessages[0].content).toBe('Connecting you to the team')
     expect(assistantMock.recordHandoff).toHaveBeenCalledWith(

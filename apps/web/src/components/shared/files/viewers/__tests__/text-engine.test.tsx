@@ -127,7 +127,7 @@ function renderText(text: string, options: TextOptions = {}) {
       family = 'text',
       truncated = false,
       compact = false,
-      locale = 'en-US',
+      locale = 'en',
       messages = {},
     }: TextOptions
   ) => {

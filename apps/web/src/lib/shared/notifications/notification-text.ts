@@ -197,13 +197,20 @@ export function notificationText(
       }
     case 'ticket_status_changed': {
       if (!p.ticketTitle || !p.stageLabel) return stored
+      // A close with no public stage has no workspace label: use the reader's "Closed".
+      const stage = p.closedGeneric
+        ? intl.formatMessage({
+            id: 'portal.tickets.stage.closed',
+            defaultMessage: 'Closed',
+          })
+        : p.stageLabel
       return {
         title: intl.formatMessage(
           {
             id: 'portal.notifications.text.ticketStatusChanged.title',
             defaultMessage: '{title} is now {stage}',
           },
-          { title: p.ticketTitle, stage: p.stageLabel }
+          { title: p.ticketTitle, stage }
         ),
         body: p.previousStageLabel
           ? intl.formatMessage(
@@ -211,7 +218,7 @@ export function notificationText(
                 id: 'portal.notifications.text.ticketStatusChanged.body',
                 defaultMessage: 'Moved from {from} to {to}',
               },
-              { from: p.previousStageLabel, to: p.stageLabel }
+              { from: p.previousStageLabel, to: stage }
             )
           : intl.formatMessage({
               id: 'portal.notifications.text.ticketStatusChanged.bodyGeneric',

@@ -12,7 +12,7 @@ vi.mock('@/lib/server/storage/s3', () => ({
   getPublicUrlOrNull: vi.fn(),
 }))
 import type { ConversationMessage } from '@/lib/server/db'
-import { toMessageDTO } from '../message-core'
+import { preview, toMessageDTO } from '../message-core'
 
 function message(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
   return {
@@ -139,5 +139,45 @@ describe('toMessageDTO — block/blockReply projection', () => {
     )
     expect(dto.isAssistant).toBe(true)
     expect(dto.block).toEqual(blockPayload)
+  })
+})
+
+describe('preview: a teammate mention', () => {
+  const ID = 'principal_01m98exay6e8h9qgfsgckp2crm'
+
+  it('reads as @Label, never the directive or its principal id', () => {
+    expect(preview(`Thanks [@ id="${ID}" label="Quinn Johnson"], on it`)).toBe(
+      'Thanks @Quinn Johnson, on it'
+    )
+  })
+
+  it('keeps no part of a directive the length limit would cut through', () => {
+    const out = preview(`${'a'.repeat(100)} [@ id="${ID}" label="Quinn Johnson"] and more`)
+    expect(out).not.toContain('principal_')
+    expect(out).not.toContain('[@')
+    expect(out).toContain('@Quinn Johnson')
+  })
+
+  it('keeps the id out when a typed, unterminated directive comes first', () => {
+    const out = preview(`Probe \\[@ id="x" label="foo and [@ id="${ID}" label="Quinn Johnson"] ok`)
+    expect(out).not.toContain('principal_')
+    expect(out).toContain('@Quinn Johnson')
+  })
+
+  it.each([
+    ['Sam [@ Ops', 'Sam [@ Ops'],
+    ['A [@ id="x', 'A [@ id="x'],
+    ['of 601 characters holding a quote', `${'a'.repeat(300)}"${'b'.repeat(300)}`],
+  ])('keeps the principal id out for the name %s', (_name, label) => {
+    const out = preview(`Thanks [@ id="${ID}" label="${label}"], on it`)
+    expect(out).toMatch(/^Thanks @/)
+    expect(out).not.toContain('principal_')
+    expect(out).not.toContain('[@ id="')
+  })
+
+  it('stays fast on a 200k-character crafted email body', () => {
+    const started = performance.now()
+    preview(`[@ id="x" label="${'" a="'.repeat(40_000)}`)
+    expect(performance.now() - started).toBeLessThan(500)
   })
 })

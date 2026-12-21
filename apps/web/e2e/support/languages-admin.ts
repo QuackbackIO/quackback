@@ -85,6 +85,7 @@ export const LOCALIZED_ADMIN_PATHS = [
   '/admin/help-center',
   '/admin/status',
   '/admin/settings/general',
+  '/admin/settings/languages',
   '/admin/settings/domains',
   '/admin/settings/members',
   '/admin/settings/billing',

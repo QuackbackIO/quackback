@@ -8,6 +8,7 @@ import { billingQueries } from '@/lib/client/queries/billing'
 import { parseCheckoutSearch, type CheckoutSearch } from '@/lib/shared/billing/checkout-path'
 import type { BillingCatalogue } from '@/lib/server/control-plane/client'
 import { useBillingEnabled } from '@/lib/client/hooks/use-root-context'
+import { useCanChangePlan } from '@/lib/client/hooks/use-permission'
 import { adminPageHead } from '@/lib/client/admin-head'
 import { seedAdminAreas } from '@/lib/shared/i18n'
 
@@ -31,6 +32,7 @@ export const Route = createFileRoute('/admin/settings/billing_/checkout')({
 function CheckoutPage() {
   const intl = useIntl()
   const billingEnabled = useBillingEnabled()
+  const canChangePlan = useCanChangePlan()
   const search = Route.useSearch()
   const navigate = Route.useNavigate()
   const { data: overview } = useSuspenseQuery(billingQueries.overview())
@@ -91,6 +93,7 @@ function CheckoutPage() {
           overview={overview}
           catalogue={catalogueData}
           selection={selection}
+          canChangePlan={canChangePlan}
           onChange={(next) =>
             navigate({
               search: (previous) => {

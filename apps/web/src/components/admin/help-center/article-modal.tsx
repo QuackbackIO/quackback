@@ -1,6 +1,6 @@
 import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import { M } from './article-modal-messages'
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useId, useRef } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useQuery } from '@tanstack/react-query'
@@ -19,6 +19,7 @@ import {
   HelpCenterMetadataSidebar,
   HelpCenterMetadataSidebarContent,
 } from './help-center-metadata-sidebar'
+import { languagePanel } from '@/components/admin/language-tabs'
 import { ArticleLanguageBar, languageName } from './article-language-bar'
 import { ArticleTranslationPane } from './article-translation-pane'
 import { articleLanguagesKey } from './article-language-actions'
@@ -97,6 +98,7 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
     queryFn: () => getArticleLanguagesFn({ data: { articleId } }),
   })
   const languages = languagesQuery.data
+  const tabsId = useId()
   const selectLanguage = useCallback((locale: string) => {
     setActiveLocale(locale)
     setVisited((v) => (v.includes(locale) ? v : [...v, locale]))
@@ -254,18 +256,23 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
       />
       {languages && languages.languages.length > 0 ? (
         <ArticleLanguageBar
+          id={tabsId}
+          active={active}
+          onSelect={selectLanguage}
           ownLocale={ownLocale}
           isMain={ownLocale === languages.mainLocale}
           entries={languages.languages.map((l) => ({
             locale: l.locale,
             state: languageDotState(l),
           }))}
-          active={active}
-          onSelect={selectLanguage}
         />
       ) : null}
     </>
   )
+  const panel = (locale: string) => ({
+    ...(languages?.languages.length ? languagePanel(tabsId, locale) : {}),
+    className: cn('flex min-h-0 flex-1 flex-col', active !== locale && 'hidden'),
+  })
   const audience =
     segmentIds.length === 0
       ? intl.formatMessage(M.everyone)
@@ -276,15 +283,14 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className={cn('flex min-h-0 flex-1 flex-col', active !== ownLocale && 'hidden')}>
+      {header}
+      <div {...panel(ownLocale)}>
         <Form {...form}>
           <form
             onSubmit={handleSubmit}
             onKeyDown={handleOwnKeyDown}
             className="flex h-full flex-col"
           >
-            {header}
-
             <div className="flex min-h-0 flex-1">
               <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 <HelpCenterFormFields
@@ -340,10 +346,7 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
               const entry = languages.languages.find((l) => l.locale === locale)
               if (!entry) return null
               return (
-                <div
-                  key={locale}
-                  className={cn('flex min-h-0 flex-1 flex-col', active !== locale && 'hidden')}
-                >
+                <div key={locale} {...panel(locale)}>
                   <ArticleTranslationPane
                     articleId={articleId}
                     ownLocale={ownLocale}
@@ -360,7 +363,6 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
                       authorName: article.author?.name,
                       audience,
                     }}
-                    header={header}
                     onClose={onClose}
                     onDirtyChange={(dirty) => setTranslationDirty(locale, dirty)}
                   />

@@ -32,8 +32,8 @@ import { NotFoundError } from '@/lib/shared/errors'
 import { getWorkflow } from './workflow.service'
 import { resolveConditionContext } from './condition.context'
 import { audienceAllows } from './dispatcher.guards'
-import { evaluateCondition, type ConditionContext } from './condition.evaluator'
-import type { WorkflowGraph, WorkflowNode } from './graph'
+import { evaluateCondition, type ConditionContext } from '@/lib/shared/workflows/condition.evaluator'
+import type { WorkflowGraph, WorkflowNode } from '@/lib/shared/workflows/graph'
 
 /** Read the stored graph defensively — a malformed/empty shape just
  *  contributes no nodes rather than throwing. Duplicated locally (not
@@ -69,7 +69,7 @@ function humanizeType(type: string): string {
 
 /** One trace row's shape. `outcome`: 'planned' = the walk passed through (or
  *  will act) here and continues; 'parked' = this is where a real run would
- *  stop and wait (a timer, an interactive block, or Quinn); 'end' = the walk
+ *  stop and wait (a timer, an interactive block, or Quackback AI); 'end' = the walk
  *  terminates here (an unmatched condition/branch, or simply no successor). */
 export interface WorkflowPreviewTraceEntry {
   nodeId: string

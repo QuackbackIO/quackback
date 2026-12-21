@@ -41,6 +41,11 @@ import {
 import { createMcpServer } from './server'
 import { createMcpTransport } from './transport'
 import { MCP_MAX_REQUEST_BYTES, MCP_UPLOAD_MAX_BYTES } from './tools/files'
+import {
+  MCP_MAX_REQUEST_ELEMENTS,
+  MCP_MAX_TOOL_INPUT_ELEMENTS,
+  exceedsElementLimit,
+} from './input-limits'
 import { contentLengthExceeds, readBodyWithLimit } from '@/lib/server/utils/read-body'
 import { formatBytes } from '@/lib/shared/files/file-types'
 import { readOAuthPrincipal } from './oauth-principal'
@@ -226,9 +231,7 @@ export async function resolveAuthContext(request: Request): Promise<McpAuthConte
       })
     }
 
-    // A key's MCP scopes are its stored scopes; keys created before scope
-    // selection existed store NULL and keep full authority (deliberate
-    // back-compat — the same rule the REST permission gates apply).
+    // Only shared grants apply to MCP tools. Personal billing consent is REST-only.
     const keyScopes = effectiveScopes(authResult.apiKey.scopes)
 
     // Changes made over MCP with a key are attributed to the key and to the
@@ -335,7 +338,7 @@ function oauthScopeStepUp(body: unknown, auth: McpAuthContext, modern: boolean):
   const calls = Array.isArray(body) ? body : [body]
   const missing = new Set<string>()
   for (const call of calls) {
-    for (const scope of requiredScopesForMcpRpc(call)) {
+    for (const scope of requiredScopesForMcpRpc(call, auth.scopes)) {
       if (!hasApiScope(auth.scopes, scope)) missing.add(scope)
     }
   }
@@ -381,6 +384,11 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
   // shares this one capped read.
   const body = await readBody(request)
   if (!body) return requestTooLarge()
+  // Small enough in bytes can still be far more items than any request needs.
+  // Like the byte cap, this is settled before anything walks the body.
+  if (exceedsElementLimit(body.json, MCP_MAX_REQUEST_ELEMENTS)) {
+    return tooManyElements(rpcIdOf(body.rpc))
+  }
 
   const startedAt = Date.now()
   const summary = summarizeMcpRequest(body.request, body.json)
@@ -396,6 +404,16 @@ function requestTooLarge(): Response {
   return jsonRpcError(
     413,
     `Request is too large (max ${formatBytes(MCP_MAX_REQUEST_BYTES)}). upload_file accepts files up to ${formatBytes(MCP_UPLOAD_MAX_BYTES)}; upload larger files with the REST API (POST /api/v1/files).`
+  )
+}
+
+/** 413 for a body within the byte cap that holds more items than a request may. */
+function tooManyElements(id: RpcId): Response {
+  const count = (n: number) => n.toLocaleString('en-US')
+  return jsonRpcError(
+    413,
+    `Request has too many items: at most ${count(MCP_MAX_REQUEST_ELEMENTS)} array elements and object keys in one request, and ${count(MCP_MAX_TOOL_INPUT_ELEMENTS)} in the arguments of one tool call. Send them over several requests.`,
+    id
   )
 }
 

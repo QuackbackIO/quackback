@@ -102,6 +102,7 @@ import {
   type InboxNavItem,
   type InboxSearch,
 } from '@/lib/client/conversation/inbox-scope'
+import { catchUpLanguage } from '@/lib/client/conversation/catch-up-language'
 import { reconcileCachedThread } from '@/lib/client/conversation/reconcile-cached-thread'
 import { applyConversationReadToLists } from '@/lib/client/conversation/inbox-read'
 import { itemRefId } from '@/lib/client/conversation/inbox-cache'
@@ -198,7 +199,7 @@ function validateInboxSearch(search: Record<string, unknown>): InboxSearch {
     // ticket_type id is accepted (a junk value is dropped, never reaching
     // the uuid-backed ticket query).
     ttype: coerceTicketTypeId(typeof search.ttype === 'string' ? search.ttype : undefined),
-    // Quinn-view sub-filter by involvement outcome; only the canonical buckets.
+    // Quackback AI view sub-filter by involvement outcome; only the canonical buckets.
     ai:
       search.ai === 'resolved' || search.ai === 'escalated' || search.ai === 'pending'
         ? search.ai
@@ -842,6 +843,7 @@ function InboxPage() {
     // first open would double the inbox's load cost.
     onCatchUp: (reason) => {
       if (reason === 'reconnect') refreshInboxAfterReconnect()
+      else if (activeConversationId) catchUpLanguage(queryClient, activeConversationId)
     },
     onEvent: (evt) => {
       // Scope events name no thread to patch. A removed item leaves every list
@@ -970,7 +972,7 @@ function InboxPage() {
     channel: urlChannel,
   })
 
-  // Quinn-view sub-filter counts (only fetched while that view is open).
+  // Quackback AI view sub-filter counts (only fetched while that view is open).
   const isQuinnView = nav.kind === 'view' && nav.view === 'quinn'
   const isTestView = nav.kind === 'view' && nav.view === 'test'
   const { data: assistantCounts } = useQuery({
@@ -1700,7 +1702,7 @@ function InboxPage() {
     onOpenHelp: () => setHelpOpen(true),
   })
 
-  // The list header's slot: the Quinn view's outcome sub-filter chips
+  // The list header's slot: the Quackback AI view's outcome sub-filter chips
   // (Resolved/Escalated/Pending). Memoized so opening an item leaves the
   // (memoized) list header as it was.
   const listHeaderSlot = useMemo(
@@ -1774,6 +1776,7 @@ function InboxPage() {
           scopeLabel={scopeLabel}
           showRefinements={showRefinements}
           headerSlot={listHeaderSlot}
+          onMove={hasSelection ? undefined : moveSelection}
           companyFilter={companyFilter}
           searchInput={searchInput}
           onSearchInput={setSearchInput}
@@ -1797,7 +1800,9 @@ function InboxPage() {
 
       {/* Thread / detail pane. Both kinds render the unified thread, which
           mounts the one unified `InboxDetailPanel` internally (§2.7, M5). */}
-      <div className={cn('min-w-0 flex-1', !selectedRef && 'hidden md:block')}>
+      <div
+        className={cn('min-w-0 flex-1', !selectedRef && 'hidden md:block md:max-xl:short:hidden')}
+      >
         {selectedRef?.kind === 'ticket' ? (
           <AgentConversationThread
             key={selectedRef.id}

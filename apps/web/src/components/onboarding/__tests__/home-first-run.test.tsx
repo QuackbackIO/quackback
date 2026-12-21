@@ -313,9 +313,9 @@ describe('Home changing in place', () => {
     copy.focus()
     fireEvent.click(copy)
     await waitFor(() =>
-      expect(document.activeElement?.textContent).toBe('A customer creates a post')
+      expect(document.activeElement?.textContent).toBe('A customer posts or votes')
     )
-    expect(politeText()).toBe('Share your board link done. Next: A customer creates a post')
+    expect(politeText()).toBe('Share your board link done. Next: A customer posts or votes')
   })
 
   it('moves focus to the next step when focus landed in the plan before Home was listening', async () => {
@@ -341,7 +341,7 @@ describe('Home changing in place', () => {
     expect(document.activeElement).toBe(copy)
     fireEvent.click(copy)
     await waitFor(() =>
-      expect(document.activeElement?.textContent).toBe('A customer creates a post')
+      expect(document.activeElement?.textContent).toBe('A customer posts or votes')
     )
   })
 
@@ -352,9 +352,11 @@ describe('Home changing in place', () => {
     ;(await screen.findByRole('button', { name: 'Copy board link' })).focus()
     hoisted.status = feedback({ firstWins: { feedback: WON } })
     await client.invalidateQueries({ queryKey: ['admin', 'onboarding'] })
-    const win = await screen.findByRole('heading', { name: 'Your first customer is here' })
+    const win = await screen.findByRole('heading', {
+      name: 'Your feedback board has its first post or vote',
+    })
     await waitFor(() => expect(document.activeElement).toBe(win))
-    expect(politeText()).toBe('Your first customer is here')
+    expect(politeText()).toBe('Your feedback board has its first post or vote')
   })
 
   it('refreshes Home’s counts when a first customer arrives, so they need no reload', async () => {
@@ -397,7 +399,9 @@ describe('Home changing in place', () => {
     expect(document.activeElement).toBe(document.body)
     hoisted.status = feedback({ firstWins: { feedback: WON } })
     await client.invalidateQueries({ queryKey: ['admin', 'onboarding'] })
-    const win = await screen.findByRole('heading', { name: 'Your first customer is here' })
+    const win = await screen.findByRole('heading', {
+      name: 'Your feedback board has its first post or vote',
+    })
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(document.activeElement).not.toBe(win)
     expect(document.activeElement).toBe(document.body)

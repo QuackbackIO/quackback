@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { BillingProjection } from '../billing-projection'
 import { ENTITLEMENT_KEYS, PLAN_CATALOGUE, type EntitlementKey } from '../cloud.types'
 import { resolveCloudConfig } from '../cloud.service'
+import { shouldShowPoweredBy } from '../powered-by'
 import { ENTITLEMENT_TIER_FEATURES, resolveEffectiveTierLimits } from '../../tier-limits.service'
 import { OSS_TIER_LIMITS } from '../../tier-limits.types'
 
@@ -82,8 +83,9 @@ describe('the Free plan after a lapse', () => {
     }
   })
 
-  it('reads every Free grant as entitled on both paths, and every other entitlement as off', () => {
-    for (const entitlement of ENTITLEMENT_KEYS) {
+  it('reads every Free grant as entitled on both paths, and every other plan entitlement as off', () => {
+    // Branding removal is bought on its own, so a lapse does not end it (below).
+    for (const entitlement of ENTITLEMENT_KEYS.filter((key) => key !== 'hideBranding')) {
       const free = FREE_GRANTS.includes(entitlement)
       const after = readings(entitlement, AFTER)
       expect(after.entitled, entitlement).toBe(free)
@@ -103,6 +105,19 @@ describe('the Free plan after a lapse', () => {
   it('reads the projection itself before the window ends', () => {
     for (const entitlement of Object.keys(ENTITLEMENT_TIER_FEATURES) as EntitlementKey[]) {
       expect(readings(entitlement, BEFORE), entitlement).toEqual({ entitled: true, feature: true })
+    }
+  })
+
+  it('keeps purchased branding removal when a trial or grant ends', () => {
+    for (const bought of [true, false]) {
+      const projection = {
+        ...PROJECTION,
+        entitlements: { ...PROJECTION.entitlements, hideBranding: bought },
+      }
+      for (const at of [BEFORE, AFTER]) {
+        const cloud = resolveCloudConfig({ enabled: true, projection }, at)
+        expect(shouldShowPoweredBy(cloud), `bought ${bought}, ${at.toISOString()}`).toBe(!bought)
+      }
     }
   })
 })

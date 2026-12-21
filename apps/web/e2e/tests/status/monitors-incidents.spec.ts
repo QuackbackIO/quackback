@@ -395,14 +395,28 @@ test(
     const downtime = await waitForOpenDowntime(m.id)
 
     await waitForMail({ to: people.people.admin.email, subject: `Down: ${m.friendlyName} (` })
-    expect(await runEscalation(request, downtime.id, downtime.postAt!)).toBe('blocked')
-    expect((await downtimeRow(downtime.id)).state).toBe('not_posted')
 
+    // Before its deadline it already waits for a person: no posting time is
+    // promised, Snooze is not offered, and one sent anyway is refused.
+    const held = 'Down since it was set up; check its settings. It will not post by itself.'
     const ui = await asPerson('admin')
     await openAdmin(ui, `/admin/status/incidents/${downtime.id}`)
-    await expect(
-      ui.getByText('Down since it was set up; check the URL. It will not post by itself.')
-    ).toBeVisible()
+    await expect(ui.getByText(held)).toBeVisible()
+    await expect(ui.getByText(/^Posts in /)).toHaveCount(0)
+    await expect(ui.getByText('Posts itself if nobody acts')).toHaveCount(0)
+    await expect(ui.getByRole('button', { name: /^Snooze until / })).toHaveCount(0)
+    await expect(ui.getByRole('button', { name: /^Post( and email [\d,]+)?$/ })).toBeVisible()
+    const snoozed = await callServerFn(admin, 'snoozeStatusDowntimeFn', {
+      id: downtime.id,
+      until: new Date(Date.now() + 30 * 60_000).toISOString(),
+    })
+    expect(snoozed.data).toMatchObject({ ok: false, code: 'HELD', reason: 'never_up' })
+    expect((await downtimeRow(downtime.id)).snoozed_until).toBeNull()
+
+    expect(await runEscalation(request, downtime.id, downtime.postAt!)).toBe('blocked')
+    expect((await downtimeRow(downtime.id)).state).toBe('not_posted')
+    await ui.reload()
+    await expect(ui.getByText(held)).toBeVisible()
     expect(
       (await publicSnapshot(admin)).activeIncidents.some((i) => i.title.includes(marker))
     ).toBe(false)

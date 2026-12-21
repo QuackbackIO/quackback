@@ -194,12 +194,21 @@ export const createPublicPostSchema = z.object({
   content: z.string().max(10000).optional().default(''),
   contentJson: tiptapContentSchema.optional(),
   metadata: postMetadataSchema.optional(),
+  /** One logical draft, including retries after a lost response. */
+  attemptId: z.uuid().optional(),
   customFields: z.record(z.string(), z.unknown()).optional(),
+  /** Files to attach, by id. The service enforces the cap and who may attach. */
+  attachments: z
+    .array(z.object({ fileId: z.string() }))
+    .max(50)
+    .optional(),
 })
 export type CreatePublicPostInput = z.infer<typeof createPublicPostSchema>
 
 export const toggleVoteSchema = z.object({
   postId: z.string(),
+  // The widget sends the choice the visitor made. Existing clients still toggle.
+  desiredVoted: z.boolean().optional(),
 })
 export type ToggleVoteInput = z.infer<typeof toggleVoteSchema>
 

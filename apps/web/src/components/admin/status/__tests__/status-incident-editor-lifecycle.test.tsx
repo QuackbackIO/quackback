@@ -54,14 +54,23 @@ const mockDelete = vi.fn()
 const mockToastError = vi.fn()
 
 let wide = true
+let suggestedUpdates: Record<string, string> | undefined
+const mockRefetch = vi.fn()
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-query')>()),
   useQuery: (opts: { queryKey: string[] }) => {
     if (opts.queryKey.includes('choices')) return { data: choices, isLoading: false }
     if (opts.queryKey.includes('templates')) return { data: [] }
-    if (opts.queryKey.includes('report') || opts.queryKey.includes('links'))
-      return { data: undefined }
-    return { data: detail, isLoading: false, isError: false, isFetching: false, refetch: vi.fn() }
+    if (opts.queryKey.includes('report'))
+      return { data: suggestedUpdates && { downtimes: [], authorNames: {}, suggestedUpdates } }
+    if (opts.queryKey.includes('links')) return { data: undefined }
+    return {
+      data: detail,
+      isLoading: false,
+      isError: false,
+      isFetching: false,
+      refetch: mockRefetch,
+    }
   },
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }))
@@ -114,6 +123,8 @@ function renderEditor() {
 beforeEach(() => {
   access = { canPublish: true, canManage: true }
   wide = true
+  suggestedUpdates = undefined
+  mockRefetch.mockReset()
   detail = incident()
   mockUpdate.mockReset()
   mockPost.mockReset()
@@ -140,6 +151,142 @@ describe('incident editor, the publish email', () => {
     expect(screen.getAllByText('Published · subscribers not emailed').length).toBeGreaterThan(0)
     expect(screen.queryByText(/emailed ~/)).toBeNull()
     expect(screen.queryByText('Published')).toBeNull()
+  })
+  it('gives the number the send recorded, without the "~"', () => {
+    detail = incident({ notifiedRecipientCount: 5, notifiedSubscriberCount: null })
+    renderEditor()
+
+    expect(screen.getAllByText('Published · emailed 5 subscribers').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/~/)).toBeNull()
+  })
+
+  it('says nobody was emailed when the send chose nobody', () => {
+    detail = incident({ notifiedRecipientCount: 0, notifiedSubscriberCount: null })
+    renderEditor()
+
+    expect(screen.getAllByText('Published · no subscribers emailed').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Published')).toBeNull()
+  })
+})
+
+describe('incident editor, the status an update posts as', () => {
+  const box = () => screen.getByPlaceholderText<HTMLTextAreaElement>(/What's the latest\?/)
+  const pick = (name: string) => fireEvent.click(screen.getByRole('radio', { name }))
+  const type = (value: string) => fireEvent.change(box(), { target: { value } })
+
+  beforeEach(() => {
+    mockPost.mockResolvedValue(detail)
+    suggestedUpdates = { identified: 'Cause found.', resolved: 'All fixed.' }
+  })
+
+  it('starts on the current status, so an update alone changes nothing', async () => {
+    renderEditor()
+    expect(screen.getByRole('radio', { name: 'Investigating' })).toBeChecked()
+    type('Still looking.')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Post update' })))
+    expect(mockPost.mock.calls[0][0]).toMatchObject({
+      status: 'investigating',
+      body: 'Still looking.',
+    })
+  })
+
+  it('goes straight from the first status to the last, with the message filled in', async () => {
+    renderEditor()
+    pick('Resolved')
+    expect(box()).toHaveValue('All fixed.')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Resolve incident' })))
+    expect(mockPost.mock.calls[0][0]).toMatchObject({ status: 'resolved', body: 'All fixed.' })
+    expect(box()).toHaveValue('')
+  })
+
+  it('swaps the message with the status, and empties it back on the current one', () => {
+    renderEditor()
+    pick('Resolved')
+    pick('Identified')
+    expect(box()).toHaveValue('Cause found.')
+    pick('Monitoring')
+    expect(box()).toHaveValue('')
+    pick('Resolved')
+    pick('Investigating')
+    expect(box()).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Post update' })).toBeDisabled()
+  })
+
+  it('never replaces words someone wrote', () => {
+    renderEditor()
+    type('My own words.')
+    pick('Resolved')
+    expect(box()).toHaveValue('My own words.')
+    pick('Investigating')
+    expect(box()).toHaveValue('My own words.')
+  })
+
+  it('keeps the status as it is now, not as the page loaded it', async () => {
+    mockRefetch.mockResolvedValue({ data: { ...detail, status: 'resolved' } })
+    renderEditor()
+    type('One more note.')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Post update' })))
+    expect(mockPost.mock.calls[0][0]).toMatchObject({ status: 'resolved' })
+  })
+
+  it('follows the incident when it moves on while nothing is picked', () => {
+    const view = renderEditor()
+    detail = incident({ status: 'monitoring' })
+    view.rerender(
+      <IntlProvider locale="en" defaultLocale="en" onError={() => {}}>
+        <IncidentReport incidentId={INCIDENT_ID} />
+      </IntlProvider>
+    )
+    expect(screen.getByRole('radio', { name: 'Monitoring' })).toBeChecked()
+  })
+
+  it('does not post on a status it could not read', async () => {
+    // React Query keeps the old copy when a refetch fails.
+    mockRefetch.mockResolvedValue({ data: detail, isError: true })
+    renderEditor()
+    type('One more note.')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Post update' })))
+    expect(mockPost).not.toHaveBeenCalled()
+    expect(mockToastError).toHaveBeenCalled()
+    expect(box()).toHaveValue('One more note.')
+  })
+
+  it('lets go of a picked status the incident reached on its own', () => {
+    const view = renderEditor()
+    const rerender = () =>
+      view.rerender(
+        <IntlProvider locale="en" defaultLocale="en" onError={() => {}}>
+          <IncidentReport incidentId={INCIDENT_ID} />
+        </IntlProvider>
+      )
+    pick('Identified')
+    detail = incident({ status: 'identified' })
+    rerender()
+    expect(box()).toHaveValue('')
+    // Moving on again takes the picker along, instead of holding the old pick.
+    detail = incident({ status: 'resolved' })
+    rerender()
+    expect(screen.getByRole('radio', { name: 'Resolved' })).toBeChecked()
+  })
+
+  it('shows Posting from the click, and keeps words typed meanwhile', async () => {
+    let answer!: () => void
+    mockPost.mockImplementation(() => new Promise((resolve) => (answer = () => resolve(detail))))
+    renderEditor()
+    type('First.')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Post update' })))
+    expect(screen.getByRole('button', { name: 'Posting…' })).toBeDisabled()
+    type('Second.')
+    await act(async () => answer())
+    expect(box()).toHaveValue('Second.')
+  })
+
+  it('names the services it restores, only on the status that restores them', () => {
+    renderEditor()
+    const restore = 'Restore API to operational'
+    expect(screen.queryByRole('checkbox', { name: restore })).toBeNull()
+    pick('Resolved')
+    expect(screen.getByRole('checkbox', { name: restore })).toBeChecked()
   })
 })
 
@@ -172,7 +319,7 @@ describe('incident editor, notifying subscribers of an update', () => {
   it('starts off for an update that does not resolve, and sends that', async () => {
     renderEditor()
     expect(notify()).not.toBeChecked()
-    await act(async () => postAs('Identified', 'Post update & mark as Identified'))
+    await act(async () => postAs('Identified', 'Set to Identified'))
     expect(sentNotify()).toBe(false)
   })
 
@@ -180,7 +327,7 @@ describe('incident editor, notifying subscribers of an update', () => {
     renderEditor()
     fireEvent.click(screen.getByRole('radio', { name: /Resolved/ }))
     expect(notify()).toBeChecked()
-    await act(async () => postAs('Resolved', 'Post update & resolve'))
+    await act(async () => postAs('Resolved', 'Resolve incident'))
     expect(sentNotify()).toBe(true)
   })
 
@@ -189,7 +336,7 @@ describe('incident editor, notifying subscribers of an update', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Resolved/ }))
     clickInLabel(notify())
     expect(notify()).not.toBeChecked()
-    await act(async () => postAs('Resolved', 'Post update & resolve'))
+    await act(async () => postAs('Resolved', 'Resolve incident'))
     expect(sentNotify()).toBe(false)
   })
 
@@ -215,6 +362,30 @@ describe('incident editor, notifying subscribers of an update', () => {
     })
     renderEditor()
     expect(screen.getAllByText('Emailed subscribers')).toHaveLength(1)
+  })
+
+  it('gives the number each emailed update reached once the send recorded it', () => {
+    const emailed = (id: string, count: number | null) => ({
+      id,
+      status: 'monitoring',
+      body: 'Watching.',
+      notifiedAt: '2026-10-10T09:00:00.000Z',
+      notifiedRecipientCount: count,
+      createdAt: `2026-10-10T09:0${id.slice(-1)}:00.000Z`,
+    })
+    detail = incident({
+      updates: [
+        ...incident().updates,
+        emailed('status_incident_update_2', 3),
+        emailed('status_incident_update_3', 1),
+        emailed('status_incident_update_4', 0),
+      ],
+    })
+    renderEditor()
+    expect(screen.getAllByText('Emailed 3 subscribers')).toHaveLength(1)
+    expect(screen.getAllByText('Emailed 1 subscriber')).toHaveLength(1)
+    expect(screen.getAllByText('No subscribers emailed')).toHaveLength(1)
+    expect(screen.queryByText('Emailed subscribers')).toBeNull()
   })
 })
 
@@ -272,14 +443,15 @@ describe('incident editor, posting with a sidebar edit still pending', () => {
   type Save = { title: string; autoComplete: boolean }
 
   function editTitle(value: string) {
-    fireEvent.change(screen.getAllByDisplayValue(/^Database upgrade/)[0], { target: { value } })
+    fireEvent.click(screen.getByRole('button', { name: 'Edit title' }))
+    fireEvent.change(screen.getByDisplayValue(/^Database upgrade/), { target: { value } })
   }
   function reopenAsVerifying() {
     fireEvent.click(screen.getByRole('radio', { name: /Verifying/ }))
     fireEvent.change(screen.getByPlaceholderText(/What's the latest\?/), {
       target: { value: 'Still checking replicas.' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Post update & reopen as Verifying' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen as Verifying' }))
   }
 
   it('saves the edit before posting, so it never lands on top of the reopen', async () => {
@@ -389,7 +561,7 @@ describe('incident editor, posting with a sidebar edit still pending', () => {
         await vi.advanceTimersByTimeAsync(0)
       })
       // The end moved by hand while the post is still on its way.
-      const endField = screen.getByText('Scheduled end').parentElement as HTMLElement
+      const endField = screen.getByText('End').parentElement as HTMLElement
       fireEvent.click(within(endField).getByRole('button'))
       const times = document.querySelectorAll<HTMLInputElement>('input[type="time"]')
       fireEvent.change(times[times.length - 1], { target: { value: '11:00' } })
@@ -403,8 +575,8 @@ describe('incident editor, posting with a sidebar edit still pending', () => {
 
       const field = (label: string) =>
         (screen.getByText(label).parentElement as HTMLElement).textContent ?? ''
-      expect(field('Scheduled end')).toContain('11:00')
-      expect(field('Scheduled start')).toContain('07:30')
+      expect(field('End')).toContain('11:00')
+      expect(field('Start')).toContain('07:30')
       expect(mockUpdate).toHaveBeenCalledTimes(1)
       const save = mockUpdate.mock.calls[0][0] as {
         scheduledStartAt: Date
@@ -424,7 +596,7 @@ describe('incident page, updated on the page', () => {
   it('has the update box on the page, and no Add update or Comments tab', () => {
     renderEditor()
     expect(screen.getByPlaceholderText(/What's the latest\?/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Post update & mark as Identified' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Post update' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Add update' })).toBeNull()
     expect(screen.queryByRole('tab', { name: 'Comments' })).toBeNull()
   })
@@ -497,16 +669,72 @@ describe('incident page, the details in one place', () => {
 
   it('shows them in the column when there is room, with no Details button', () => {
     renderEditor()
-    expect(titles()).toHaveLength(1)
+    expect(screen.getByRole('heading', { name: 'Affected services' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Details' })).toBeNull()
+    // The title is renamed in the header.
+    expect(titles()).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit title' }))
+    expect(titles()).toHaveLength(1)
   })
 
   it('below that, mounts them only in the sheet the Details button opens', () => {
     wide = false
     renderEditor()
     expect(titles()).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: 'Edit title' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Affected services' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Details' }))
+    expect(screen.getByRole('heading', { name: 'Affected services' })).toBeInTheDocument()
     expect(titles()).toHaveLength(1)
+  })
+})
+
+describe('incident page, renaming in the header', () => {
+  const heading = () => screen.getByRole('heading', { level: 1 })
+  const edit = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Edit title' }))
+    return screen.getByRole('textbox', { name: 'Title' })
+  }
+
+  it('keeps the new title on Enter and gives focus back to the pencil', () => {
+    renderEditor()
+    const field = edit()
+    fireEvent.change(field, { target: { value: 'Slow API' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(heading()).toHaveTextContent('Slow API')
+    expect(screen.getByRole('button', { name: 'Edit title' })).toHaveFocus()
+  })
+
+  it('puts the old title back on Escape', () => {
+    renderEditor()
+    const field = edit()
+    fireEvent.change(field, { target: { value: 'Slow API' } })
+    fireEvent.keyDown(field, { key: 'Escape' })
+    expect(heading()).toHaveTextContent('Elevated errors')
+  })
+
+  it('shows the saved title again when the new one was not saved', async () => {
+    vi.useFakeTimers()
+    mockUpdate.mockRejectedValue(new Error('nope'))
+    renderEditor()
+    const field = edit()
+    fireEvent.change(field, { target: { value: 'Slow API' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+    expect(heading()).toHaveTextContent('Elevated errors')
+  })
+
+  it("follows a teammate's rename", () => {
+    const view = renderEditor()
+    detail = incident({ title: 'API outage' })
+    view.rerender(
+      <IntlProvider locale="en" defaultLocale="en" onError={() => {}}>
+        <IncidentReport incidentId={INCIDENT_ID} />
+      </IntlProvider>
+    )
+    expect(heading()).toHaveTextContent('API outage')
   })
 })
 

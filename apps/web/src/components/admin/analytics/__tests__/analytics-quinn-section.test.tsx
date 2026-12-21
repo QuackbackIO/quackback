@@ -1,7 +1,7 @@
 import { renderInEnglish } from '@/test/english-intl'
 // @vitest-environment happy-dom
 /**
- * The Quinn section reads its headline figures, outcome bar, actions and
+ * The Quackback AI section reads its headline figures, outcome bar, actions and
  * Copilot rows from the same server results, over the one range the page's
  * period names.
  */

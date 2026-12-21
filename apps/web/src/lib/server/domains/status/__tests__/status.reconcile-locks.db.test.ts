@@ -19,6 +19,7 @@
  * suite's own (with the foreign keys the copy doesn't carry over added back),
  * which no other suite reads and which is dropped at the end.
  */
+import { testDatabaseUnusable } from '@/lib/server/__tests__/test-database'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 import { drizzle } from 'drizzle-orm/postgres-js'
@@ -109,8 +110,9 @@ try {
   })
   globalDb.db = drizzle(reorderPool)
   available = true
-} catch {
-  // Local/unit-only runs without Postgres skip this integration proof.
+} catch (error) {
+  // A test database that cannot be used fails this file. It never skips.
+  throw testDatabaseUnusable(error)
 }
 
 const db = pool ? drizzle(pool) : null

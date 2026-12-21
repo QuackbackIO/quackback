@@ -12,12 +12,24 @@
  */
 
 import { customType } from 'drizzle-orm/pg-core'
-import { generateId, fromUuid, toUuid, isUuid } from './core'
+import { generateId, fromUuid, toUuid, isUuid, InvalidTypeIdError } from './core'
 import type { IdPrefix } from './prefixes'
 import type { TypeId } from './types'
 
 /** UUID regex pattern (with or without dashes) for Better Auth compatibility */
 const UUID_PATTERN = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i
+
+/**
+ * The UUID a TypeID is stored as. A value that is not a TypeID fails with one
+ * typed error, so a caller can tell a malformed ID from any other failure.
+ */
+function toStoredUuid(value: string): string {
+  try {
+    return toUuid(value)
+  } catch (error) {
+    throw new InvalidTypeIdError(error)
+  }
+}
 
 /**
  * Custom Drizzle column type for TypeID
@@ -49,7 +61,7 @@ export function typeIdColumn<P extends IdPrefix>(prefix: P) {
         return value
       }
       // Convert TypeID to UUID for database storage
-      return toUuid(value)
+      return toStoredUuid(value)
     },
     fromDriver(value: unknown): TypeId<P> {
       // Convert UUID from database to TypeID
@@ -88,7 +100,7 @@ export function typeIdColumnNullable<P extends IdPrefix>(prefix: P) {
       if (UUID_PATTERN.test(value)) {
         return value
       }
-      return toUuid(value)
+      return toStoredUuid(value)
     },
     fromDriver(value: unknown): TypeId<P> | null {
       if (value === null || value === undefined) return null
@@ -154,7 +166,7 @@ export function typeIdTextColumn<P extends IdPrefix>(prefix: P) {
       return 'text'
     },
     toDriver(value: TypeId<P>): string {
-      return isUuid(value) ? value : toUuid(value)
+      return isUuid(value) ? value : toStoredUuid(value)
     },
     fromDriver(value: unknown): TypeId<P> {
       if (typeof value !== 'string') {

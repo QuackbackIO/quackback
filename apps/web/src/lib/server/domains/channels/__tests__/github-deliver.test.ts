@@ -43,7 +43,8 @@ vi.mock('@/lib/server/integrations/encryption', () => ({
   decryptSecrets: () => ({ accessToken: 'tok' }),
 }))
 
-vi.mock('@/lib/server/markdown-tiptap', () => ({
+vi.mock('@/lib/server/markdown-tiptap', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/markdown-tiptap')>()),
   contentJsonToMarkdown: (_json: unknown, content: string) => content,
 }))
 
@@ -135,6 +136,19 @@ describe('github adapter delivery', () => {
       externalId: '444',
       error: undefined,
     })
+  })
+
+  it('writes a teammate mention as @Label in the public comment, never its principal id', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ id: 446 }) })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await deliverGitHubAgentMessage({
+      ...agentCtx(conversationId, 'msg-mention'),
+      content: 'Asking [@ id="principal_01m98exjfee01v75hhe8j245hj" label="Ben Agent"] now',
+    })
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string)
+    expect(body.body).toBe('Asking @Ben Agent now')
   })
 
   it('PATCHes the GitHub issue closed on lifecycle close, without commenting', async () => {
@@ -295,6 +309,17 @@ describe('github adapter delivery', () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain('/repos/acme/api/issues/comments/444')
     expect(fetchMock.mock.calls[0][1].method).toBe('PATCH')
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ body: 'fixed the typo' })
+  })
+
+  it('an edited comment also writes a teammate mention as @Label', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, text: async () => '' })
+    vi.stubGlobal('fetch', fetchMock)
+    await updateGitHubIssueComment(
+      conversationId,
+      '444',
+      'Asking [@ id="principal_01m98exjfee01v75hhe8j245hj" label="Ben Agent"] now'
+    )
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ body: 'Asking @Ben Agent now' })
   })
 
   it('DELETEs a GitHub issue comment', async () => {

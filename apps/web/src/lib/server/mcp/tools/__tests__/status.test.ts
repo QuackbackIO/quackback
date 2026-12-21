@@ -320,6 +320,22 @@ describe('acting on incidents', () => {
     expect(text(result)).toContain('(code: BLOCKED)')
   })
 
+  it('names the hold and its reason when a Snooze is refused as HELD', async () => {
+    status.snoozeDowntime.mockResolvedValue({
+      ok: false,
+      code: 'HELD',
+      reason: 'never_up',
+      message: 'This incident does not post by itself, so there is nothing to snooze.',
+    })
+    const result = await tools([PUBLISH]).get('snooze_status_incident')!({
+      downtime_id: DOWNTIME,
+      until: '2026-12-01T10:00:00Z',
+    })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('nothing to snooze. Reason: never_up')
+    expect(text(result)).toContain('(code: HELD)')
+  })
+
   it('add_status_incident_update posts the update as the caller', async () => {
     status.postIncidentUpdate.mockResolvedValue({
       id: INCIDENT,

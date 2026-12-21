@@ -19,7 +19,7 @@ import { postStatuses } from './statuses'
 import { postExternalLinks } from './external-links'
 import { principal } from './auth'
 import { MODERATION_STATES } from '../types'
-import type { CustomFieldValues, TiptapContent } from '../types'
+import type { ConversationAttachment, CustomFieldValues, TiptapContent } from '../types'
 
 // Custom tsvector type for full-text search
 const tsvector = customType<{ data: string }>({
@@ -47,6 +47,8 @@ export const posts = pgTable(
     content: text('content').notNull(),
     // Rich content stored as TipTap JSON (optional, for rich text support)
     contentJson: jsonb('content_json').$type<TiptapContent>(),
+    // What the post shows for each attached file; null when there are none.
+    attachments: jsonb('attachments').$type<ConversationAttachment[]>(),
     // Principal-scoped identity - every post has an author
     principalId: typeIdColumn('principal')('principal_id')
       .notNull()
@@ -273,6 +275,8 @@ export const postComments = pgTable(
       .references(() => principal.id, { onDelete: 'restrict' }),
     content: text('content').notNull(),
     contentJson: jsonb('content_json').$type<TiptapContent>(),
+    // What the comment shows for each attached file; null when there are none.
+    attachments: jsonb('attachments').$type<ConversationAttachment[]>(),
     isTeamMember: boolean('is_team_member').default(false).notNull(),
     isPrivate: boolean('is_private').default(false).notNull(),
     // Status change tracking: records which status transition occurred with this comment

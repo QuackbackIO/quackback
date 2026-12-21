@@ -94,8 +94,9 @@ test(
     expect(cssValue(button, 'border-radius')).toBe('8px')
     const invite = fallbackLinkStyle(mail.HTML)
     expect(cssValue(invite, 'color')).toBe(DEFAULT_LOOK.link)
-    // No logo and no brand: the default logo, not the workspace name.
-    expect(mail.HTML).toContain(`src="${DEFAULT_LOOK.logo}"`)
+    // No logo: the workspace name, as in a branded workspace, not the default logo.
+    expect(mail.HTML).not.toContain(DEFAULT_LOOK.logo)
+    expect(mail.HTML).toMatch(new RegExp(`<p[^>]*font-weight:700[^>]*>${WORKSPACE}</p>`))
   }
 )
 

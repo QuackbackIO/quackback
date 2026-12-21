@@ -17,6 +17,7 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 vi.mock('@/lib/server/functions/settings', () => ({
   updateAuthConfigFn: vi.fn(),
+  fetchAuthConfigFn: vi.fn(),
   updatePortalConfigFn: vi.fn(),
 }))
 vi.mock('@/components/admin/settings/security/identity-providers/provider-list', () => ({
@@ -40,10 +41,10 @@ describe('sign-in save failures', () => {
     )
     const qc = new QueryClient({ mutationCache: createAutosaveMutationCache() })
     qc.setQueryData(['settings', 'identityProviders'], [])
+    qc.setQueryData(['settings', 'authConfig'], teamAuth)
     renderInEnglish(
       <QueryClientProvider client={qc}>
         <SignInProvidersTab
-          initialTeamAuthConfig={teamAuth}
           credentialStatus={{ _emailConfigured: true }}
           customOidcProviderTier={false}
         />

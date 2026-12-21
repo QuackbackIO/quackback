@@ -33,7 +33,7 @@ import { ValidationError } from '@/lib/shared/errors'
 import type { PermissionKey } from '@/lib/shared/permissions'
 import type { Role } from '@/lib/shared/roles'
 import type { AuthContext } from '@/lib/server/functions/auth-helpers'
-import { assertCanGrantTeamRole } from '@/lib/server/domains/roles/role.grants'
+import { assertCanGrantTeamRole, assertPresetGrant } from '@/lib/server/domains/roles/role.grants'
 import { mapWithConcurrency } from '@/lib/server/utils/concurrency'
 
 /** Links minted at once; each mint writes a verification row. */
@@ -171,6 +171,7 @@ export async function assertInviteGrant(
     roleName = target.name
   }
   assertCanGrantTeamRole(role, granter.role)
+  if (!roleId) assertPresetGrant(role, granter.permissions)
   return roleName
 }
 

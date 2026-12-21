@@ -1,9 +1,10 @@
 /**
  * The three things a person can do to an ongoing Not posted incident: Post
  * (one click, no confirm, no undo; the label names who gets emailed), Snooze
- * until a time (a suggestion about 30 minutes ahead, or a picked time), and
- * Not an outage (with Undo in the toast). A refusal from the server shows
- * inline under the buttons, with the time when it already posted.
+ * until a time (a suggestion about 30 minutes ahead, or a picked time; not
+ * offered for one that does not post by itself), and Not an outage (with
+ * Undo in the toast). A refusal from the server shows inline under the
+ * buttons, with the time when it already posted.
  *
  * Also the actions on one that is over: Post as past incident, or Undo
  * dismissal for one dismissed as Not an outage.
@@ -17,6 +18,7 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
 import { cn } from '@/lib/shared/utils'
+import { canSnoozeHold } from '@/lib/shared/status-monitor-alert'
 import { toastError } from '@/lib/client/error-notice'
 import {
   useStatusDowntimeAction,
@@ -24,7 +26,14 @@ import {
   type StatusDowntimeActionResult,
 } from '@/lib/client/mutations/status'
 import { failedLine } from '../monitors/monitor-labels'
-import { TIME, notAnOutageLabel, postLabel, refusalLine, snoozeLabel } from './incident-labels'
+import {
+  TIME,
+  notAnOutageLabel,
+  postLabel,
+  refusalLine,
+  snoozeLabel,
+  type Blocked,
+} from './incident-labels'
 import {
   canPostAsPast,
   nextOccurrence,
@@ -38,6 +47,8 @@ interface ActionTarget {
   id: string
   /** How many people a Post would email. */
   subscriberCount: number
+  /** Why the guard holds it back; Snooze is left out when it does not post by itself. */
+  postBlockedReason: Blocked | null
 }
 
 /** Run a downtime action; a refusal is kept to show inline. */
@@ -156,18 +167,20 @@ export function NotPostedActions({
       <Button size="sm" onClick={() => void post()} disabled={pending}>
         {postLabel(intl, notify ? incident.subscriberCount : 0)}
       </Button>
-      <div className="flex items-center">
-        <Button
-          size="sm"
-          variant="outline"
-          className="rounded-e-none"
-          onClick={() => void snooze(suggestion)}
-          disabled={pending}
-        >
-          {snoozeLabel(intl, formatDate, suggestion)}
-        </Button>
-        <SnoozePicker now={now} disabled={pending} onPick={(until) => void snooze(until)} />
-      </div>
+      {canSnoozeHold(incident.postBlockedReason) && (
+        <div className="flex items-center">
+          <Button
+            size="sm"
+            variant="outline"
+            className="rounded-e-none"
+            onClick={() => void snooze(suggestion)}
+            disabled={pending}
+          >
+            {snoozeLabel(intl, formatDate, suggestion)}
+          </Button>
+          <SnoozePicker now={now} disabled={pending} onPick={(until) => void snooze(until)} />
+        </div>
+      )}
       <Button size="sm" variant="ghost" onClick={() => void dismiss()} disabled={pending}>
         {notAnOutageLabel(intl)}
       </Button>

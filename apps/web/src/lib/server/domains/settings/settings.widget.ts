@@ -1,3 +1,4 @@
+import { widgetReview } from './widget-review'
 import { randomBytes } from 'crypto'
 import { db, and, eq, lte, or, isNull, sql, settings, type Transaction } from '@/lib/server/db'
 import {
@@ -16,7 +17,7 @@ import type {
   MessengerConfig,
 } from './settings.types'
 import { DEFAULT_MESSENGER_CONFIG, resolveFeatureFlags } from './settings.types'
-import { NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import type { AssistantConfigAuditActor } from './settings.assistant'
 import { storeFirstWidgetSecret } from './widget-token-expiry'
 import { recordAuditEventInTransaction } from '@/lib/server/audit/log'
@@ -29,7 +30,7 @@ import { isWidgetMessengerEnabled } from '@/lib/shared/support-surfaces'
 
 import { logSettingsReadError } from './settings-log'
 import { externalWidgetOriginHostname, isLoopbackHostname } from './widget-origin'
-import { configChanges } from './config-changes'
+import { recordWidgetConfigChange } from './widget-config-audit'
 import { readStoredWidgetSecret } from './widget-secret-encryption'
 
 export { externalWidgetOriginHostname, isLoopbackHostname }
@@ -166,12 +167,20 @@ export async function getWidgetConfig(
 /** With `auditActor`, the changed values are audited in the same transaction. */
 export async function updateWidgetConfig(
   input: UpdateWidgetConfigInput,
-  options: SettingsWriteOptions & { auditActor?: AssistantConfigAuditActor } = {}
+  options: SettingsWriteOptions & {
+    expectedRevision?: string
+    auditActor?: AssistantConfigAuditActor
+  } = {}
 ): Promise<WidgetConfig> {
   log.info('update widget config')
   try {
     // Merged into the stored config under the row lock: overlapping saves both land.
     return await writeLockedSettings(options, async (tx, org) => {
+      if (options.expectedRevision && options.expectedRevision !== widgetReview(org).revision)
+        throw new ConflictError(
+          'STALE_REVIEW',
+          'The widget or its languages changed. Read its current settings and try again.'
+        )
       const incoming = { ...input } as Partial<WidgetConfig>
       if (incoming.messenger && 'routing' in incoming.messenger) {
         const { routing: _routing, ...messenger } = incoming.messenger
@@ -190,7 +199,8 @@ export async function updateWidgetConfig(
         await recordWidgetConfigChange(
           tx as Transaction,
           org.id,
-          configChanges(stored, updated, 'widget'),
+          stored,
+          updated,
           options.auditActor
         )
       }
@@ -200,23 +210,6 @@ export async function updateWidgetConfig(
     log.error({ err: error }, 'update widget config failed')
     wrapDbError('update widget config', error)
   }
-}
-
-async function recordWidgetConfigChange(
-  tx: Transaction,
-  settingsId: string,
-  transitions: ReturnType<typeof configChanges>,
-  actor: AssistantConfigAuditActor
-): Promise<void> {
-  if (transitions.length === 0) return
-  const { headers, ...auditActor } = actor
-  await recordAuditEventInTransaction(tx, {
-    event: 'widget.config.changed',
-    actor: auditActor,
-    headers,
-    target: { type: 'settings', id: settingsId },
-    metadata: { changedPaths: transitions.map((change) => change.path), transitions },
-  })
 }
 
 export type WidgetActivationMode = 'messenger' | 'feedback'
@@ -255,7 +248,8 @@ export function widgetActivationConfig(
 /** Update only the web-widget deployment flags; behavior config is never touched. */
 export async function updateWidgetAssistantDeployment(
   input: { enabled: boolean; respond: boolean },
-  actor: AssistantConfigAuditActor
+  actor: AssistantConfigAuditActor,
+  expected?: { enabled: boolean; respond: boolean }
 ): Promise<{ enabled: boolean; respond: boolean }> {
   const result = await db.transaction(async (tx) => {
     const [row] = await tx
@@ -267,6 +261,16 @@ export async function updateWidgetAssistantDeployment(
 
     const config = parseWidgetConfig(row.widgetConfig)
     const current = config.messenger?.assistant ?? {}
+    if (
+      expected &&
+      ((current.enabled ?? true) !== expected.enabled ||
+        (current.respond ?? true) !== expected.respond)
+    ) {
+      throw new ConflictError(
+        'CONFLICT',
+        'The widget deployment changed. Read the current deployment and try again.'
+      )
+    }
     const messenger = {
       ...(config.messenger ?? DEFAULT_MESSENGER_CONFIG),
       assistant: { enabled: input.enabled, respond: input.respond },

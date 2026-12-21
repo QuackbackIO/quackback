@@ -14,6 +14,7 @@ import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { type PostId, type PrincipalId, type UserId } from '@quackback/ids'
 import { dispatchPostCreated, buildEventActor } from '@/lib/server/events/dispatch'
+import { ownerAttachmentsForApi } from '@/lib/server/domains/files/files.links'
 import { extractMentions, extractMentionExcerpts } from './extract-mentions'
 import { syncPostMentions } from './sync-post-mentions'
 import { buildPostUrl } from '@/lib/server/integrations/message-utils'
@@ -22,7 +23,10 @@ import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'post-announce' })
 
-type PostSnapshot = Pick<Post, 'id' | 'title' | 'content' | 'boardId' | 'contentJson' | 'voteCount'>
+type PostSnapshot = Pick<
+  Post,
+  'id' | 'title' | 'content' | 'boardId' | 'contentJson' | 'voteCount' | 'attachments'
+>
 type AuthorSnapshot = {
   principalId: PrincipalId
   userId?: UserId
@@ -78,6 +82,7 @@ export async function announcePublishedPost(
       boardId: postRow.boardId,
       contentJson: postRow.contentJson,
       voteCount: postRow.voteCount,
+      attachments: postRow.attachments,
     }
     board = { slug: boardRow.slug, name: boardRow.name }
     author = {
@@ -100,6 +105,7 @@ export async function announcePublishedPost(
       authorEmail: realEmail(author.email) ?? undefined,
       authorName: actorName,
       voteCount: post.voteCount,
+      attachments: ownerAttachmentsForApi({ postId: post.id }, post.attachments),
     })
   }
 

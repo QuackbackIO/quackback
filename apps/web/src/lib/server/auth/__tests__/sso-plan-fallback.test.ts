@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   ssoInPlan: false,
   providers: [] as IdentityProvider[],
   configuredTypes: new Set<string>(),
+  recoveryCodes: true,
 }))
 
 // Whether single sign-on is live comes from plan limits.
@@ -43,8 +44,13 @@ vi.mock('@/lib/server/domains/settings/settings.service', () => ({
 
 vi.mock('@quackback/email', () => ({ isEmailConfigured: () => true }))
 
+vi.mock('@/lib/server/auth/recovery-codes-status', () => ({
+  hasActiveRecoveryCodes: async () => state.recoveryCodes,
+}))
+
 const { isAuthMethodAllowed, isHardBound } = await import('../auth-restrictions')
-const { evaluateProposedSignInMethods } = await import('../sign-in-method-availability')
+const { evaluateProposedSignInMethods, signInMethodGuard } =
+  await import('../sign-in-method-availability')
 const { getRegisteredOidcProviderIds } = await import('../registered-providers')
 
 function provider(over: Partial<IdentityProvider> = {}): IdentityProvider {
@@ -68,6 +74,7 @@ beforeEach(() => {
   state.ssoInPlan = false
   state.providers = [provider()]
   state.configuredTypes = new Set(['auth_sso'])
+  state.recoveryCodes = true
   mockGetWorkspaceSettings.mockReset()
 })
 
@@ -175,5 +182,36 @@ describe('saving sign-in methods while single sign-on is not in the plan', () =>
   it('is not SSO-only when no provider is set up', async () => {
     state.providers = [provider({ enabled: false })]
     expect((await evaluateProposedSignInMethods({ ...ssoOnlyOauth })).leavesSsoOnly).toBe(false)
+  })
+})
+
+describe('the sign-in methods guard a save runs again under its lock', () => {
+  it('refuses an SSO-only config when no recovery code exists', async () => {
+    state.recoveryCodes = false
+    const guard = await signInMethodGuard()
+    await expect(guard({ ...ssoOnlyOauth })).rejects.toThrow(/recovery_codes_required/)
+    await expect(guard({ password: true, magicLink: false })).resolves.toBeUndefined()
+  })
+
+  it('lets an SSO-only config through when a recovery code exists', async () => {
+    const guard = await signInMethodGuard()
+    await expect(guard({ ...ssoOnlyOauth })).resolves.toBeUndefined()
+  })
+
+  it('refuses a config that leaves no way in', async () => {
+    state.providers = []
+    const guard = await signInMethodGuard()
+    await expect(guard({ ...ssoOnlyOauth })).rejects.toThrow(/last enabled sign-in method/)
+  })
+
+  it('words the refusal of a credentials removal as a removal', async () => {
+    state.providers = []
+    const guard = await signInMethodGuard('removeCredentials')
+    await expect(guard({ ...ssoOnlyOauth })).rejects.toMatchObject({
+      code: 'LAST_SIGN_IN_METHOD',
+      message: expect.stringMatching(
+        /^Removing these credentials would remove the last working sign-in method\./
+      ),
+    })
   })
 })

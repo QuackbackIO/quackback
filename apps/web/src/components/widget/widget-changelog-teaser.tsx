@@ -6,7 +6,7 @@ import { widgetChangelogListQuery } from './widget-changelog-query'
 import { useWidgetAuth } from './widget-auth-provider'
 import { contentLangProps } from '@/lib/shared/i18n'
 
-/** The entry's date, e.g. "Oct 1, 2026", in the reader's zone once hydrated. */
+/** Stored calendar overrides use UTC. Only publication times follow the reader's zone. */
 const ENTRY_DATE: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }
 
 interface WidgetChangelogTeaserProps {
@@ -47,16 +47,16 @@ export function WidgetChangelogTeaser({ onOpenEntry, onSeeAll }: WidgetChangelog
       <button
         type="button"
         onClick={() => onOpenEntry(latest.id)}
-        className="w-full rounded-xl px-2 py-2 text-start transition-colors hover:bg-accent"
+        className="relative w-full overflow-hidden rounded-xl bg-primary/5 p-3 pe-6 text-start transition-colors hover:bg-accent after:absolute after:end-0 after:top-0 after:size-5 after:bg-primary/60 after:[clip-path:polygon(0_0,100%_0,100%_100%)] rtl:after:-scale-x-100"
       >
         <LocalDate
           date={latest.publishedAt}
-          options={ENTRY_DATE}
+          options={latest.dateOnly ? { ...ENTRY_DATE, timeZone: 'UTC' } : ENTRY_DATE}
           className="text-[11px] font-medium text-muted-foreground/60 uppercase tracking-wide"
         />
         {/* The language only: direction stays with the page and the written-text rules. */}
         <div lang={contentLangProps(latest.locale).lang}>
-          <h3 className="mt-0.5 text-sm font-semibold text-foreground line-clamp-1 leading-snug">
+          <h3 className="mt-0.5 text-sm font-semibold text-foreground line-clamp-2 leading-snug">
             {latest.title}
           </h3>
           <p className="mt-0.5 text-xs text-muted-foreground/70 line-clamp-2 leading-relaxed">

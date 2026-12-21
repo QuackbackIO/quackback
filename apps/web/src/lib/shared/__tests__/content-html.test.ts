@@ -7,7 +7,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import type { JSONContent } from '@tiptap/core'
-import { generateContentHTML } from '../content-html'
+import { EMAIL_TEXT_LANGUAGE, generateContentHTML } from '../content-html'
 
 describe('generateContentHTML', () => {
   it('preserves an ordered list start while refusing invalid attribute values', () => {
@@ -145,6 +145,27 @@ describe('generateContentHTML', () => {
     expect(html).toContain('<pre')
     expect(html).toContain('class="language-ts"')
     expect(html).toContain('const x = 1 &lt; 2')
+  })
+
+  it('renders the text of a long email as text that wraps, and code as code', () => {
+    const block = (language: string) =>
+      generateContentHTML({
+        type: 'doc',
+        content: [
+          {
+            type: 'codeBlock',
+            attrs: { language },
+            content: [{ type: 'text', text: 'a <b>\n\nc' }],
+          },
+        ],
+      })
+    expect(block(EMAIL_TEXT_LANGUAGE)).toBe(
+      '<pre class="not-prose rounded-lg bg-muted p-4 overflow-x-auto whitespace-pre-wrap font-sans">' +
+        '<code class="language-email-text font-sans">a &lt;b&gt;\n\nc</code></pre>'
+    )
+    expect(block('plaintext')).toBe(
+      '<pre class="not-prose rounded-lg bg-muted p-4 overflow-x-auto"><code class="language-plaintext">a &lt;b&gt;\n\nc</code></pre>'
+    )
   })
 
   it('renders an image node with a sanitized src', () => {

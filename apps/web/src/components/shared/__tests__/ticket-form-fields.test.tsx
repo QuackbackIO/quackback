@@ -23,7 +23,7 @@ function field(key: string, label: string, type: TicketFormFieldType): TicketFor
 describe('TicketFormFields', () => {
   it('links each field label to its control', () => {
     render(
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <TicketFormFields
           fields={[
             field('order_number', 'Order number', 'text'),
@@ -48,7 +48,7 @@ describe('TicketFormFields', () => {
   it('names required fields without the asterisk and marks them required', () => {
     const required = (f: TicketFormField): TicketFormField => ({ ...f, required: true })
     render(
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <TicketFormFields
           fields={[
             required(field('order_number', 'Order number', 'text')),
@@ -70,7 +70,7 @@ describe('TicketFormFields', () => {
 
   it('describes a field with its suggestion state instead of naming it', () => {
     render(
-      <IntlProvider locale="en-US" messages={{}}>
+      <IntlProvider locale="en" messages={{}}>
         <TicketFormFields
           fields={[field('order_number', 'Order number', 'text'), field('notes', 'Notes', 'text')]}
           values={{ order_number: 'A-1' }}

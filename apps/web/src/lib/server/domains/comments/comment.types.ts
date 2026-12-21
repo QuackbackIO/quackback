@@ -5,6 +5,8 @@
 import type { PostId, PostCommentId, BoardId, PrincipalId, PostStatusId } from '@quackback/ids'
 import type { CommentStatusChange } from '@/lib/shared'
 import type { TiptapContent } from '@/lib/shared/db-types'
+import type { ConversationAttachment as StoredAttachment } from '@/lib/server/db'
+import type { ConversationAttachment as ClientAttachment } from '@/lib/shared/conversation/types'
 
 /**
  * Input for creating a new comment
@@ -23,6 +25,11 @@ export interface CreateCommentInput {
   isPrivate?: boolean
   /** Override creation timestamp (admin-only, for imports) */
   createdAt?: Date
+  /**
+   * Files the comment carries, by the id their upload returned
+   * (`files.attach.ts`). At most 10.
+   */
+  attachments?: ReadonlyArray<{ fileId: string }>
 }
 
 /**
@@ -48,6 +55,8 @@ export interface CreateCommentResult {
     createdAt: Date
     statusChangeFromId: PostStatusId | null
     statusChangeToId: PostStatusId | null
+    /** As stored: a client gets them through `commentForClient` or the API shape. */
+    attachments: StoredAttachment[] | null
   }
   post: {
     id: PostId
@@ -84,6 +93,8 @@ export interface CommentThread {
   createdAt: Date
   avatarUrl?: string | null
   statusChange?: CommentStatusChange | null
+  /** The comment's files, each read through its stable link. */
+  attachments: ClientAttachment[]
   replies: CommentThread[]
   reactions: CommentReactionCount[]
 }

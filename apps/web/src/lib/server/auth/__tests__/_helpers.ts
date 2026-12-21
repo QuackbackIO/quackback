@@ -10,10 +10,11 @@
  * fully-typed objects so we never need `as unknown as` at the call
  * sites.
  */
-import type {
-  AuthConfig,
-  WorkspaceSettings,
-  VerifiedDomain,
+import {
+  DEFAULT_LANGUAGE_CONFIG,
+  type AuthConfig,
+  type WorkspaceSettings,
+  type VerifiedDomain,
 } from '@/lib/server/domains/settings/settings.types'
 
 type SsoOidc = NonNullable<AuthConfig['ssoOidc']>
@@ -78,7 +79,7 @@ export function makeWorkspace(overrides: Partial<WorkspaceSettings> = {}): Works
     brandingConfig: {} as WorkspaceSettings['brandingConfig'],
     developerConfig: {} as WorkspaceSettings['developerConfig'],
     helpCenterConfig: {} as WorkspaceSettings['helpCenterConfig'],
-    languageConfig: { mainLanguage: 'en', translatePosts: false, changelogLanguages: [] },
+    languageConfig: DEFAULT_LANGUAGE_CONFIG,
     statusConfig: {} as WorkspaceSettings['statusConfig'],
     customCss: '',
     publicAuthConfig: { oauth: {}, openSignup: false },

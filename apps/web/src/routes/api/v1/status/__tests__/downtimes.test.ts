@@ -30,6 +30,7 @@ vi.mock('@/lib/server/domains/status', () => ({
 
 import { downtimeActionHandler, listDowntimesHandler } from '../-downtime-handlers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { DowntimeRefusalSchema } from '@/lib/server/domains/api/schemas/status-downtimes'
 
 const DOWNTIME = 'status_downtime_01h455vb4pex5vsknk084sn02q'
 const MONITOR = 'status_component_01h455vb4pex5vsknk084sn02q'
@@ -152,13 +153,40 @@ describe('person actions on a downtime', () => {
     })
     const res = await downtimeActionHandler(req('POST'), DOWNTIME, 'post')
     expect(res.status).toBe(409)
-    expect(await res.json()).toEqual({
+    const body = await res.json()
+    expect(body).toEqual({
       error: {
         code: 'BLOCKED',
         message: 'Not posted: the monitor has not been up once.',
         details: { reason: 'never_up', postAt: '2026-12-01T10:00:00.000Z' },
       },
     })
+    // The documented refusal describes it, details and all.
+    expect(DowntimeRefusalSchema.parse(body)).toEqual(body)
+  })
+
+  it('answers a Snooze on one that does not post by itself as a 409 HELD naming the reason', async () => {
+    domain.snooze.mockResolvedValue({
+      ok: false,
+      code: 'HELD',
+      reason: 'never_up',
+      message: 'This incident does not post by itself, so there is nothing to snooze.',
+    })
+    const res = await downtimeActionHandler(
+      req('POST', { until: '2026-12-01T10:00:00Z' }),
+      DOWNTIME,
+      'snooze'
+    )
+    expect(res.status).toBe(409)
+    const body = await res.json()
+    expect(body).toEqual({
+      error: {
+        code: 'HELD',
+        message: 'This incident does not post by itself, so there is nothing to snooze.',
+        details: { reason: 'never_up' },
+      },
+    })
+    expect(DowntimeRefusalSchema.parse(body)).toEqual(body)
   })
 
   it('refuses an id that is not a downtime', async () => {

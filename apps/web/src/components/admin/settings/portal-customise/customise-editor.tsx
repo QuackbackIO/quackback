@@ -1,3 +1,4 @@
+import { summariseChange } from './change-summary'
 import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PortalIcon } from '@/lib/shared/schemas/portal-customise'
@@ -181,6 +182,17 @@ export function CustomiseEditor({
   const { draft, baseline, update } = editor
   // The look the preview shows: the draft, or Before or Live to compare with.
   const { shown, view } = editor
+  const comparison = useMemo(
+    () =>
+      view === 'live' || !editor.canLive
+        ? undefined
+        : summariseChange(
+            intl,
+            view === 'before' && editor.previous ? editor.previous : baseline,
+            draft
+          ).lines[0]?.text,
+    [intl, view, editor.canLive, editor.previous, baseline, draft]
+  )
   // The parts of the preview to outline after a change.
   const { flash, flashNow, quietly } = useChangeFlash(draft)
 
@@ -842,7 +854,7 @@ export function CustomiseEditor({
                 overlay={
                   <>
                     <ImportOverlay state={brandImport.state} />
-                    <CompareLabel view={view} />
+                    <CompareLabel view={view} detail={comparison} />
                   </>
                 }
                 className="min-w-0 flex-1"

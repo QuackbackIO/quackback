@@ -17,10 +17,7 @@ const validation = readFileSync(
   .map((s) => s.trim())
   .filter(Boolean)
 it('replays without changing data or constraints and enforces private run dedupe', async () => {
-  const db = createDb(
-    process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test',
-    { max: 1 }
-  )
+  const db = createDb(process.env.DATABASE_URL!, { max: 1 })
   const rollback = new Error('owned migration fixture rollback')
   try {
     await db.transaction(async (tx) => {

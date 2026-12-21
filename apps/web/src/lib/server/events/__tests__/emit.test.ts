@@ -12,8 +12,7 @@ import { z } from 'zod'
 vi.mock('@/lib/server/db', async (importOriginal) => {
   // oxlint-disable-next-line no-restricted-imports -- sanctioned test fixture, same as db-test-fixture.ts
   const { createDb } = await import('@quackback/db/client')
-  const url =
-    process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
+  const url = process.env.DATABASE_URL!
   return {
     ...(await importOriginal<typeof import('@/lib/server/db')>()),
     db: createDb(url, { max: 5, prepare: false }),
@@ -28,7 +27,7 @@ vi.mock('@/lib/server/workspaces/workspace-context', async (importOriginal) => (
 import { db, events, auditLog, eq, and, sql } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { createId } from '@quackback/ids'
-import { emit, inherit } from '../emit'
+import { emit, inherit, EventDeliveryHold } from '../emit'
 import type { EventDefinition } from '../catalogue/define'
 import type { DomainEvent } from '../envelope'
 
@@ -63,8 +62,7 @@ const plainDef: EventDefinition<{ postId: string }> = {
 
 describe('emit()', () => {
   beforeAll(async () => {
-    const url =
-      process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
+    const url = process.env.DATABASE_URL!
     const admin = postgres(url, { max: 1, onnotice: () => {} })
     try {
       await admin.unsafe(
@@ -232,6 +230,41 @@ describe('emit()', () => {
       WHERE queue IN ('event-reactions', 'event-summaries')
         AND payload->>'eventId' IN (${reactedId}, ${plainId})
     `)
+  })
+
+  it('holds all deliveries until setup finishes and leaves retries alone', async () => {
+    const until = new Date(Date.now() + 60_000)
+    const hold = new EventDeliveryHold(until)
+    const entityId = createId('post')
+    const id = await db.transaction((tx) =>
+      emit(
+        tx,
+        { ...plainDef, type: 'message.created' },
+        {
+          entityId,
+          actor: { type: 'user' },
+          payload: { postId: entityId },
+          hold,
+        }
+      )
+    )
+    const jobs = async () =>
+      getExecuteRows<{ queue: string; ready: boolean }>(
+        await db.execute(sql`
+      SELECT queue, run_at<=now() AS ready FROM job_queue
+      WHERE payload->>'eventId'=${id} ORDER BY queue
+    `)
+      )
+    const held = await jobs()
+    expect(held).toContainEqual({ queue: 'event-dispatch', ready: false })
+    expect(held).toContainEqual({ queue: 'event-reactions', ready: false })
+    await hold.release()
+    expect(await jobs()).toEqual(held.map(({ queue }) => ({ queue, ready: true })))
+
+    await db.execute(sql`UPDATE job_queue SET attempts=1,run_at=now()+interval '10 minutes'
+      WHERE payload->>'eventId'=${id} AND queue='event-dispatch'`)
+    await hold.release()
+    expect(await jobs()).toContainEqual({ queue: 'event-dispatch', ready: false })
   })
 
   it('rejects a payload that fails the catalogue zod schema', async () => {

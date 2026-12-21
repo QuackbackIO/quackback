@@ -248,6 +248,9 @@ describe('viewer strings', () => {
     for (const seeded of [widget, portal, adminSeedMessages(all)]) {
       expect(Object.keys(seeded).filter(isViewerMessage)).toEqual([])
       expect(seeded['files.download']).toBe(all['files.download'])
+      expect(seeded['files.previewFailed']).toBe('Diese Datei kann nicht angezeigt werden')
+      expect(seeded['files.tray.retry']).toBe('Erneut versuchen')
+      expect(seeded['ui.close']).toBe('Schließen')
     }
     expect(viewer['files.viewer.close']).toBe('Schließen')
     expect(Object.keys(viewer).length).toBeGreaterThan(0)
@@ -453,7 +456,7 @@ describe('launch plan strings', () => {
     const [all, launch] = await Promise.all([loadMessages('de'), loadLaunchMessages('de')])
     const seeded = adminSeedMessages(all)
     expect(Object.keys(seeded).filter(isLaunchMessage)).toEqual([])
-    expect(seeded['onboarding.win.generic']).toBeUndefined()
+    expect(seeded['onboarding.win.title.feedback']).toBeUndefined()
     expect(seeded['onboarding.home.greeting']).toBeUndefined()
     // The sidebar dock and the tour's end card render on every page.
     for (const key of [
@@ -464,7 +467,8 @@ describe('launch plan strings', () => {
     ]) {
       expect(seeded[key]).toBe(all[key])
     }
-    expect(launch['onboarding.win.generic']).toBe(all['onboarding.win.generic'])
+    expect(all['onboarding.win.title.feedback']).toBeDefined()
+    expect(launch['onboarding.win.title.feedback']).toBe(all['onboarding.win.title.feedback'])
     expect(Object.keys(launch).length).toBeGreaterThan(60)
     // The board task's New board dialog rides along.
     expect(launch['admin.settings.channels.createBoard.title']).toBe(

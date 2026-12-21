@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
 import type { PrincipalId, UserId } from '@quackback/ids'
 
 const mockCacheDel = vi.fn()
@@ -75,12 +76,15 @@ describe('updateMemberRole', () => {
       role: 'admin',
     })
 
-    await updateMemberRole(TARGET, 'member', ACTING, null, undefined, { granterRole: 'admin' })
+    await updateMemberRole(TARGET, 'member', ACTING, null, undefined, {
+      granterRole: 'admin',
+      granterPermissions: ALL_PERMISSIONS,
+    })
 
     expect(mockCacheDel).toHaveBeenCalledWith(`principal:user:${TARGET_USER}`)
   })
 
-  it('does not call cacheDel when the target principal has no userId', async () => {
+  it('cannot change or remove a service principal via the team roster', async () => {
     // Service principals (API keys) have userId=null; nothing to invalidate.
     mockFindFirst.mockResolvedValue({
       id: TARGET,
@@ -89,7 +93,15 @@ describe('updateMemberRole', () => {
       role: 'admin',
     })
 
-    await updateMemberRole(TARGET, 'member', ACTING, null, undefined, { granterRole: 'admin' })
+    await expect(
+      updateMemberRole(TARGET, 'member', ACTING, null, undefined, {
+        granterRole: 'admin',
+        granterPermissions: ALL_PERMISSIONS,
+      })
+    ).rejects.toMatchObject({ code: 'MEMBER_NOT_FOUND' })
+    await expect(
+      removeTeamMember(TARGET, ACTING, null, undefined, { granterRole: 'admin' })
+    ).rejects.toMatchObject({ code: 'MEMBER_NOT_FOUND' })
 
     expect(mockCacheDel).not.toHaveBeenCalled()
   })

@@ -1,0 +1,617 @@
+import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
+import { createHash } from 'node:crypto'
+import { readFile, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import { mock, sandbox } from './helpers.mjs'
+
+const suffix = '01h455vb4pex5vsknk084sn02q'
+const planId = 'import_run_' + suffix
+const boardId = 'board_' + suffix
+const identity = {
+  workspaceId: 'workspace_' + suffix,
+  principalId: 'principal_' + suffix,
+  scopePrincipalId: null,
+  keyKind: 'workspace',
+  scopes: ['read:feedback', 'write:settings', 'write:feedback'],
+  capabilities: { importPosts: true, importDrafts: true },
+}
+const plan = ['import', 'plan', 'export', '--map', 'map.json', '--out', 'plan.json']
+const apply = ['import', 'apply', 'plan.json']
+const verify = ['import', 'verify', planId]
+const status = ['import', 'status', planId]
+const post =
+  'id,title,author_email,votes,extra\n001,Requested feature,private@example.org,3,secret-cell\n'
+const mapping = {
+  version: 1,
+  columns: { extra: 'ignore' },
+  source: 'csv:acme',
+  targetBoardId: boardId,
+  visibility: 'private',
+  votes: 'counts_only',
+}
+
+test('the CLI compatibility table names registered database migrations', async () => {
+  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8')
+  const directory = new URL('../../db/drizzle/', import.meta.url)
+  const { entries } = JSON.parse(await readFile(new URL('meta/_journal.json', directory), 'utf8'))
+  const migrations = [...readme.matchAll(/migration `(\d{4}_[a-z0-9_]+)`/g)]
+  for (const name of ['reviewed_imports', 'changelog_releases']) {
+    assert.ok(
+      migrations.some(([, tag]) => tag.slice(5) === name),
+      'Missing ' + name
+    )
+  }
+  for (const [, tag] of migrations) {
+    assert.ok(
+      entries.some((entry) => entry.tag === tag),
+      'Unknown migration ' + tag
+    )
+    assert.ok((await stat(new URL(tag + '.sql', directory))).isFile())
+  }
+})
+
+async function setup(t) {
+  const files = await sandbox(t)
+  await files.file('export/posts.csv', post)
+  await files.file('map.json', JSON.stringify(mapping))
+  const state = { mode: 'ok', writes: 0, summary: null, selected: null }
+  const api = await mock(t, ({ method, url, body }, send, res) => {
+    const route = url.pathname.slice('/api/v1/'.length)
+    if (route === 'me') {
+      if (state.mode === 'different')
+        return send({ data: { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) } })
+      if (state.mode === 'limited')
+        return send({ data: { ...identity, capabilities: { importPosts: false } } })
+      return send({ data: identity })
+    }
+    if (route === 'imports/plans' && method === 'POST') {
+      if (state.mode === 'lostPreview') return res.destroy()
+      if (state.mode === 'redirectPreview') return send({}, 307, { Location: '/elsewhere' })
+      if (state.mode === 'invalidPreview') return send({ unexpected: true })
+      if (state.mode === 'failedPreview') return send({ error: { code: 'PREVIEW_FAILURE' } }, 503)
+      state.selected = body
+      state.summary = {
+        planId,
+        snapshot: 'a'.repeat(64),
+        workspaceId:
+          state.mode === 'wrongPreviewWorkspace' ? 'workspace_' + '0'.repeat(26) : body.workspaceId,
+        sourceDigest: body.sourceDigest,
+        mappingDigest: body.mappingDigest,
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        kind: body.kind,
+        excluded: body.excluded,
+        ...(body.kind === 'post'
+          ? { historicalVotes: body.records.reduce((n, r) => n + r.voteCount, 0) }
+          : {}),
+        ...(state.mode === 'extra' ? { private: 'do not store' } : {}),
+        totals: { rows: body.records.length, create: body.records.length, unchanged: 0 },
+        destination:
+          body.kind === 'post'
+            ? {
+                id: boardId,
+                name: 'Feature requests',
+                visibility: 'private',
+                revision: 'b'.repeat(64),
+              }
+            : {
+                id: body.categoryId,
+                name: 'Documentation',
+                visibility: 'draft',
+                authorId: body.authorId,
+                locale: 'en',
+                revision: 'b'.repeat(64),
+              },
+      }
+      return send({ data: state.summary })
+    }
+    if (route === 'imports/plans/' + planId)
+      return send({
+        data:
+          state.mode === 'stale' ? { ...state.summary, snapshot: 'b'.repeat(64) } : state.summary,
+      })
+    const done = { runId: state.runId ?? planId, status: 'completed', summary: state.summary }
+    if (route === 'imports/runs' && method === 'POST') {
+      state.writes++
+      if (state.mode === 'lost') return res.destroy()
+      if (state.mode === 'bad')
+        return send({ data: { ...done, summary: { ...state.summary, snapshot: 'c'.repeat(64) } } })
+      if (state.mode === 'changed') return send({ error: { code: 'STALE_IMPORT' } }, 412)
+      return send({ data: done })
+    }
+    if (route === 'imports/runs/' + planId) {
+      if (state.mode === 'pending') return send({ data: { runId: planId, status: 'running' } })
+      if (state.mode === 'failed')
+        return send({ data: { runId: planId, status: 'failed', private: 'DO NOT ECHO' } })
+      return send({ data: done })
+    }
+    if (route === 'imports/runs/' + planId + '/report') {
+      const item = {
+        record: 1,
+        historicalVotes: state.mode === 'votes' ? 4 : 3,
+        sourceKey: 'c'.repeat(64),
+        action: 'created',
+        targetId: 'post_' + suffix,
+        match: 'matched',
+      }
+      const records =
+        state.mode === 'missing'
+          ? []
+          : state.mode === 'duplicate'
+            ? [item, { ...item, record: 2 }]
+            : state.mode === 'edited'
+              ? [{ ...item, match: 'changed' }]
+              : [item]
+      if (state.second) records.push(state.second)
+      return send({ data: { ...done, records, complete: true, matched: records.length } })
+    }
+    return send({}, 404)
+  })
+  return { ...files, ...api, state }
+}
+
+test('preview validates the selection before sending anything and requires explicit exclusions', async (t) => {
+  const { cli, file, cwd, calls, env, state } = await setup(t)
+  for (const [patch, code] of [
+    [{ source: 'csv:replace-me' }, 2],
+    [{ targetBoardId: 'no' }, 2],
+    [{ votes: 'individual' }, 1],
+    [{ columns: {} }, 1],
+  ]) {
+    await file('map.json', JSON.stringify({ ...mapping, ...patch }))
+    await cli(plan, { env, code })
+  }
+  await file('map.json', JSON.stringify(mapping))
+  await file('export/comments.csv', 'id,post_id,body\n123,001,not-selected\n')
+  assert.equal((await cli(plan, { env, code: 1 })).error.code, 'unsupported_selection')
+  assert.equal(calls.length, 0)
+  const scan = await cli(['import', 'inspect', 'export', '--map', 'map.json', '--posts-only'], {
+    env,
+  })
+  assert.equal(scan.meta.planning.status, 'ready')
+  assert.equal(scan.data.inventory.comments, 1)
+  assert.equal(calls.length, 0)
+  const result = await cli([...plan, '--posts-only', '--exit-code'], { env, code: 10 })
+  assert.deepEqual(
+    calls.map((c) => c.method),
+    ['GET', 'POST']
+  )
+  assert.deepEqual(result.data.excluded, {
+    authorEmails: 1,
+    columns: 1,
+    relatedRecords: 1,
+    tables: 1,
+    voteTotals: 0,
+  })
+  assert.equal(result.meta.applied, false)
+  const body = state.selected
+  assert.equal(body.records[0].title, 'Requested feature')
+  assert.equal(body.records[0].authorName, 'Imported author')
+  assert.equal(body.records[0].voteCount, 3)
+  assert.match(body.records[0].id, /^[a-f0-9]{64}$/)
+  assert.doesNotMatch(
+    JSON.stringify(body),
+    /private@example|not-selected|csv:acme|secret-cell|qb_TEST/
+  )
+  const path = join(cwd, 'plan.json')
+  assert.doesNotMatch(
+    await readFile(path, 'utf8'),
+    /Requested feature|private@example|not-selected|csv:acme|secret-cell|qb_TEST/
+  )
+  if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600)
+  assert.equal((await cli(plan, { env, code: 1 })).error.code, 'file_exists')
+  assert.equal(calls.length, 2)
+})
+
+test('a malformed preview cannot inject arbitrary content into the saved reference', async (t) => {
+  const { cli, env, state } = await setup(t)
+  state.mode = 'extra'
+  const error = await cli(plan, { env, code: 1 })
+  assert.equal(error.error.code, 'invalid_response')
+  assert.doesNotMatch(JSON.stringify(error), /do not store/)
+  state.mode = 'ok'
+  assert.equal((await cli(plan, { env })).data.historicalVotes, 3)
+})
+
+test('restricted records, missing source IDs and unsupported assets cannot be staged', async (t) => {
+  const { file, cli, env, calls } = await setup(t)
+  await file('map.json', JSON.stringify({ ...mapping, columns: { is_private: 'ignore' } }))
+  await file('export/posts.csv', 'id,title,author_name,is_private\n1,Title,Author,true')
+  await cli(plan, { env, code: 1 })
+  await file('export/posts.csv', 'id,title,author_name,is_private\n,Title,Author,false')
+  await cli(plan, { env, code: 1 })
+  await file('docs/index.md', '# Guide\n![Photo](https://example.org/photo.png)')
+  await file(
+    'map.json',
+    JSON.stringify({
+      version: 1,
+      columns: {},
+      source: 'md:docs',
+      targetCategoryId: 'kb_category_' + suffix,
+      authorId: identity.principalId,
+    })
+  )
+  await cli(['import', 'plan', 'docs', '--map', 'map.json', '--out', 'plan.json'], { env, code: 1 })
+  assert.equal(calls.length, 0)
+})
+
+test('documents follow Mintlify order and include only selected bodies and link targets', async (t) => {
+  const { file, cli, env, state } = await setup(t)
+  await file(
+    'docs/docs.json',
+    JSON.stringify({
+      name: 'Secret project name',
+      navigation: { groups: [{ group: 'Docs', pages: ['z', 'a'] }] },
+    })
+  )
+  await file('docs/a.md', '# A\n[Back](z)')
+  await file('docs/z.md', '# Z\n[Next](a.md)')
+  await file('docs/.env', 'SECRET=never-sent')
+  await file(
+    'map.json',
+    JSON.stringify({
+      version: 1,
+      columns: {},
+      source: 'docs:example',
+      targetCategoryId: 'kb_category_' + suffix,
+      authorId: identity.principalId,
+    })
+  )
+  const r = await cli(['import', 'plan', 'docs', '--map', 'map.json', '--out', 'plan.json'], {
+    env,
+  })
+  assert.equal(r.data.destination.visibility, 'draft')
+  const { records } = state.selected
+  assert.deepEqual(
+    records.map((row) => row.title),
+    ['Z', 'A']
+  )
+  assert.equal(records[0].links[0].target, records[1].id)
+  assert.equal(records[1].links[0].target, records[0].id)
+  assert.doesNotMatch(JSON.stringify(state.selected), /never-sent|Secret project name|docs:example/)
+})
+
+test('a limited credential, changed workspace and different snapshot fail closed', async (t) => {
+  const { cli, env, state, calls } = await setup(t)
+  state.mode = 'limited'
+  assert.equal((await cli(plan, { env, code: 1 })).error.code, 'import_unavailable')
+  assert.equal(calls.length, 1)
+  state.mode = 'ok'
+  await cli(plan, { env })
+  assert.equal((await cli(apply, { env, code: 3 })).error.code, 'confirmation_required')
+  for (const [mode, code] of [
+    ['different', 'wrong_workspace'],
+    ['stale', 'stale_plan'],
+  ]) {
+    state.mode = mode
+    assert.equal((await cli([...apply, '--yes'], { env, code: 1 })).error.code, code)
+  }
+  assert.equal(state.writes, 0)
+  state.mode = 'changed'
+  assert.equal((await cli([...apply, '--yes'], { env, code: 1 })).error.code, 'stale_plan')
+  assert.equal(state.writes, 1)
+})
+
+test('a lost or inconsistent acknowledgement returns the preassigned run ID without retrying', async (t) => {
+  const { cli, env, state, calls } = await setup(t)
+  await cli(plan, { env })
+  for (const mode of ['lost', 'bad']) {
+    state.mode = mode
+    const unknown = await cli([...apply, '--yes'], { env, code: 12 })
+    assert.equal(unknown.data.runId, planId)
+    assert.equal(unknown.error.code, 'outcome_unknown')
+    assert.equal(unknown.error.retryable, false)
+    assert.match(unknown.error.hint, /import status/)
+    assert.deepEqual(calls.at(-1).body, { planId, snapshot: state.summary.snapshot })
+  }
+  assert.equal(state.writes, 2)
+  state.mode = 'pending'
+  assert.equal((await cli([...status, '--wait', '0'], { env, code: 13 })).meta.complete, false)
+  state.mode = 'failed'
+  assert.doesNotMatch(JSON.stringify(await cli(status, { env, code: 1 })), /DO NOT ECHO/)
+  state.mode = 'ok'
+  assert.equal((await cli(status, { env })).data.status, 'completed')
+  assert.equal(state.writes, 2)
+})
+
+test('verification independently reconciles selected counts, identities and matches', async (t) => {
+  const { cli, env, cwd, state } = await setup(t)
+  await cli(plan, { env })
+  for (const mode of ['missing', 'duplicate', 'edited', 'votes']) {
+    state.mode = mode
+    const name = mode + '.json'
+    const check = await cli([...verify, '--report', name], { env, code: 11 })
+    assert.equal(check.error.code, 'incomplete_transfer')
+    assert.equal(check.meta.complete, false)
+    assert.deepEqual(JSON.parse(await readFile(join(cwd, name))), check)
+  }
+  state.mode = 'ok'
+  assert.equal((await cli(verify, { env })).meta.complete, true)
+})
+
+test('a plan, run status and verification report must identify the selected workspace and run', async (t) => {
+  const { cli, env, state, cwd } = await setup(t)
+  state.mode = 'wrongPreviewWorkspace'
+  const bad = await cli(plan, { env, code: 1 })
+  assert.equal(bad.error.code, 'invalid_response')
+  await assert.rejects(readFile(join(cwd, 'plan.json')), { code: 'ENOENT' })
+  state.mode = 'ok'
+  await cli(plan, { env })
+  state.summary.workspaceId = 'workspace_' + '0'.repeat(26)
+  for (const args of [status, verify])
+    assert.equal((await cli(args, { env, code: 1 })).error.code, 'invalid_response')
+  state.summary.workspaceId = identity.workspaceId
+  state.runId = 'import_run_' + '0'.repeat(26)
+  for (const args of [status, verify])
+    assert.equal((await cli(args, { env, code: 1 })).error.code, 'invalid_response')
+  assert.equal(state.writes, 0)
+})
+
+test('verification checks each side of the source to destination mapping independently', async (t) => {
+  const { cli, env, state } = await setup(t)
+  await cli(plan, { env })
+  // Only one created row, even when the report claims another unchanged row.
+  state.summary.totals = { rows: 2, create: 1, unchanged: 1 }
+  async function incomplete() {
+    const result = await cli(verify, { env, code: 11 })
+    assert.equal(result.error.code, 'incomplete_transfer')
+    assert.equal(result.meta.complete, false)
+  }
+  await incomplete()
+  const second = {
+    record: 2,
+    sourceKey: 'e'.repeat(64),
+    targetId: 'post_' + '0'.repeat(26),
+    action: 'unchanged',
+    historicalVotes: 0,
+    match: 'matched',
+  }
+  state.second = { ...second, sourceKey: 'c'.repeat(64) }
+  await incomplete()
+  state.second = { ...second, targetId: 'post_' + suffix }
+  await incomplete()
+  state.second = second
+  const valid = await cli(verify, { env })
+  assert.equal(valid.meta.complete, true)
+  assert.equal(valid.meta.matched, 2)
+  assert.equal(state.writes, 0)
+})
+
+test('website discovery is explicit, rejects unsafe roots locally, and requires its own capability', async (t) => {
+  const { cli, env, file, calls } = await setup(t)
+  const root = 'https://docs.example.org'
+  const args = ['--map', 'site.json', '--out', 'plan.json']
+  await file(
+    'site.json',
+    JSON.stringify({
+      version: 1,
+      columns: {},
+      source: 'docs:example',
+      targetCategoryId: 'kb_category_' + suffix,
+      authorId: identity.principalId,
+    })
+  )
+  for (const site of [
+    'http://localhost:3333',
+    'https://127.0.0.1',
+    'https://user:pass@host.com',
+    root + '?secret=hello',
+    root + '/#link',
+    root + '/./a',
+    root + '/%2e%2e',
+    root + ':9000/docs',
+  ]) {
+    const error = await cli(['import', 'plan', site, '--from', 'website', ...args], {
+      env,
+      code: 2,
+    })
+    assert.doesNotMatch(JSON.stringify(error), /secret=hello|user:pass/)
+  }
+  await cli(['import', 'plan', root, ...args], { env, code: 2 })
+  await cli(['import', 'plan', root, '--from', 'canny', ...args], { env, code: 2 })
+  await cli(['import', 'plan', root, '--from', 'website', ...args, '--report', './plan.json'], {
+    env,
+    code: 2,
+  })
+  assert.equal(calls.length, 0)
+  const result = await cli(['import', 'plan', root, '--from', 'mintlify', ...args], {
+    env,
+    code: 1,
+  })
+  assert.equal(result.error.code, 'import_unavailable')
+  assert.deepEqual(
+    calls.map((c) => c.url.pathname),
+    ['/api/v1/me']
+  )
+  const guide = await cli(['guide', 'import', 'website'])
+  assert.equal(guide.data.support, 'plan')
+  assert.equal(guide.data.website, true)
+  assert.equal(guide.data.transfer, 'draft_articles')
+})
+
+test('a website inventory is kept separate from the redacted reference and a partial discovery cannot produce a plan', async (t) => {
+  const { cli, file, cwd } = await sandbox(t)
+  const root = 'https://docs.example.org/guides/'
+  await file(
+    'site.json',
+    JSON.stringify({
+      version: 1,
+      columns: {},
+      source: 'site:example',
+      targetCategoryId: 'kb_category_' + suffix,
+      authorId: identity.principalId,
+    })
+  )
+  let mode = 'incomplete'
+  const { env, calls } = await mock(t, ({ url, body }, send) => {
+    if (url.pathname === '/api/v1/me')
+      return send({ data: { ...identity, capabilities: { importWebsite: true } } })
+    if (url.pathname !== '/api/v1/imports/websites') return send({}, 404)
+    const discovery = {
+      root,
+      adapter: 'website',
+      complete: false,
+      reason: mode === 'limit' ? 'page_limit' : 'incomplete_pages',
+      sitemap: 'missing',
+      urlsInSitemap: 0,
+      urlsInNavigation: 0,
+      outsideScope: 0,
+      duplicates: 0,
+      pages: [{ path: '/guides/', status: 'blocked' }],
+    }
+    if (mode === 'incomplete' || mode === 'limit')
+      return send({ data: { discovery, review: null } })
+    const review = {
+      planId,
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      workspaceId: identity.workspaceId,
+      snapshot: 'a'.repeat(64),
+      sourceDigest: 'b'.repeat(64),
+      mappingDigest: body.mappingDigest,
+      kind: 'article',
+      totals: { rows: 1, create: 1, unchanged: 0 },
+      excluded: { authorEmails: 0, tables: 0, columns: 0, relatedRecords: 0, voteTotals: 0 },
+      destination: {
+        id: body.categoryId,
+        name: 'Articles',
+        visibility: 'draft',
+        revision: 'c'.repeat(64),
+        authorId: body.authorId,
+        locale: 'en',
+      },
+    }
+    const inventory = {
+      ...discovery,
+      complete: true,
+      reason: null,
+      contentDigest: 'd'.repeat(64),
+      pages: [
+        {
+          path: mode === 'other' ? '/guides-other' : '/guides/',
+          status: 'draft',
+          sourceKey: 'f'.repeat(64),
+        },
+      ],
+    }
+    review.sourceDigest = createHash('sha256').update(JSON.stringify(inventory)).digest('hex')
+    return send({ data: { review, discovery: inventory } })
+  })
+  const args = [
+    'import',
+    'plan',
+    root,
+    '--from',
+    'website',
+    '--map',
+    'site.json',
+    '--out',
+    'plan.json',
+  ]
+  const incomplete = await cli([...args, '--report', 'issues.json'], { env, code: 11 })
+  assert.equal(incomplete.meta.planWritten, false)
+  assert.equal(incomplete.error.code, 'incomplete_discovery')
+  assert.equal(JSON.parse(await readFile(join(cwd, 'issues.json'))).data.pages[0].status, 'blocked')
+  mode = 'limit'
+  const limited = await cli(args, { env, code: 11 })
+  assert.match(limited.error.hint, /25 paths/)
+  assert.match(limited.error.hint, /Markdown/)
+  assert.equal(limited.meta.planWritten, false)
+  mode = 'other'
+  assert.equal((await cli(args, { env, code: 1 })).error.code, 'invalid_response')
+  mode = 'ok'
+  const preview = await cli([...args, '--report', 'map-urls.json', '--exit-code'], {
+    env,
+    code: 10,
+  })
+  assert.equal(preview.meta.applied, false)
+  assert.equal(preview.meta.discovery.complete, true)
+  const artifact = await readFile(join(cwd, 'plan.json'), 'utf8')
+  assert.doesNotMatch(artifact, /docs\.example|guides|site:example|qb_TEST/)
+  assert.equal(JSON.parse(await readFile(join(cwd, 'map-urls.json'))).meta.planId, planId)
+  const request = calls.at(-1)
+  assert.equal(request.body.root, root)
+  assert.doesNotMatch(JSON.stringify(request.body), /site:example|qb_TEST/)
+})
+
+test('an interrupted preview cannot imply applied posts or trigger a write retry', async (t) => {
+  const { cli, state, calls, env } = await setup(t)
+  for (const mode of ['lostPreview', 'invalidPreview', 'failedPreview', 'redirectPreview']) {
+    state.mode = mode
+    const result = await cli(plan, { env, code: 1 })
+    assert.equal(result.error.code, 'preview_unconfirmed')
+    assert.match(result.error.message, /No records were applied/)
+    assert.equal(result.error.retryable, true)
+  }
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 4)
+  assert.ok(!calls.some((call) => call.url.pathname === '/elsewhere'))
+  assert.equal(state.writes, 0)
+})
+
+test('a wait budget includes the identity round trip', async (t) => {
+  const { cli } = await sandbox(t)
+  const { env, calls } = await mock(t, (_, send) =>
+    setTimeout(() => send({ data: identity }), 1250)
+  )
+  const waiting = await cli([...status, '--wait', '1'], { env, code: 1 })
+  assert.equal(waiting.error.code, 'timeout')
+  assert.equal(calls.length, 1)
+})
+
+test('a visibility conflict or duplicate mapping key refuses a plan before authentication', async (t) => {
+  const { file, cli, env, calls } = await setup(t)
+  const columns = { 'Is Public': 'ignore', visibility: 'ignore' }
+  const options = { ...mapping, visibility: 'public', columns }
+  const records = 'id,title,author_name,visibility,Is Public\n1,Test,Author,public,'
+  await file('export/posts.csv', records + 'false')
+  await file('map.json', JSON.stringify(options))
+  const blocked = await cli(plan, { env, code: 1 })
+  assert.equal(blocked.error.code, 'unsupported_selection')
+  assert.match(blocked.error.message, /unrestricted posts/)
+  await file('export/posts.csv', records + 'true')
+  await file('map.json', '{"visibility":"private",' + JSON.stringify(options).slice(1))
+  const invalid = await cli(plan, { env, code: 2 })
+  assert.equal(invalid.error.code, 'invalid_file')
+  assert.match(invalid.error.message, /Duplicate JSON/)
+  assert.equal(calls.length, 0)
+})
+
+test('ReadMe category order, implied index and sibling page links survive staging', async (t) => {
+  const { file, cli, env, state } = await setup(t)
+  await file('docs/_order.yaml', '- Zed\n- Alpha')
+  await file('docs/Alpha/_order.yaml', '- first')
+  await file('docs/Alpha/first.md', '# Last\n\n[Home](../Zed/home.md)')
+  await file('docs/Zed/_order.yaml', '- home\n- examples\n- closing')
+  await file('docs/Zed/home.md', '# Home\n\n[Samples](examples/)')
+  await file('docs/Zed/examples/_order.yaml', '- b\n- a')
+  await file('docs/Zed/examples/index.md', '# Examples')
+  await file('docs/Zed/examples/a.md', '# A')
+  await file('docs/Zed/examples/b.md', '# B')
+  await file('docs/Zed/closing.md', '# Closing')
+  await file(
+    'map.json',
+    JSON.stringify({
+      version: 1,
+      columns: {},
+      source: 'readme:one',
+      targetCategoryId: 'kb_category_' + suffix,
+      authorId: identity.principalId,
+    })
+  )
+  const args = ['import', 'plan', 'docs', '--map', 'map.json', '--out', 'first.json']
+  await cli(args, { env })
+  const { records } = state.selected
+  assert.deepEqual(
+    records.map((r) => r.title),
+    ['Home', 'Examples', 'B', 'A', 'Closing', 'Last']
+  )
+  assert.equal(records[0].links[0].target, records[1].id)
+  assert.equal(records.at(-1).links[0].target, records[0].id)
+  await file('docs/_order.yaml', '- Alpha\n- Zed')
+  await cli([...args.slice(0, -1), 'second.json'], { env })
+  const next = state.selected.records
+  assert.deepEqual(
+    next.map((r) => r.title),
+    ['Last', 'Home', 'Examples', 'B', 'A', 'Closing']
+  )
+  assert.deepEqual(next.map((r) => r.id).sort(), records.map((r) => r.id).sort())
+})

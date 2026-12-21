@@ -182,7 +182,7 @@ describe.skipIf(!fixture.available)('importStatusMonitors (real Postgres)', () =
     expect(errors[6]).toEqual(['A keyword monitor needs a keyword.'])
     expect(errors[7][0]).toMatch('host:port')
     expect(errors[8].length).toBeGreaterThan(0)
-    expect(errors[9][0]).toMatch('at least 30 seconds')
+    expect(errors[9][0]).toMatch('at least 60 seconds')
     expect(errors[10]).toEqual(['A manual monitor has no URL.'])
     expect(errors[11]).toEqual(['Visibility must be everyone or hidden.'])
     expect(await monitors()).toEqual([])

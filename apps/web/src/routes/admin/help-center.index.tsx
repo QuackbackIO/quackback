@@ -23,6 +23,8 @@ export const Route = createFileRoute('/admin/help-center/')({
                 status: search.status,
                 search: search.search,
                 sort: search.sort ?? 'newest',
+                languages: search.languages,
+                language: search.language,
               })
             )
             .catch(() => undefined)

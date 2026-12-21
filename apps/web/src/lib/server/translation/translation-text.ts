@@ -20,6 +20,7 @@
 import type { JSONContent } from '@tiptap/core'
 import type { TiptapContent } from '@/lib/server/db'
 import { markdownToTiptapJson, tiptapJsonToMarkdown } from '@/lib/server/markdown-tiptap'
+import { writesTooLarge } from '@/lib/server/markdown-budget'
 
 /** Node types the Markdown round trip keeps; anything else is lifted out whole. */
 const MARKDOWN_NODE_TYPES = new Set([
@@ -59,12 +60,21 @@ export interface PreparedTranslationText {
   nodes: Map<string, JSONContent>
 }
 
+/** What to lift out of a body: the nodes markdown cannot hold, those and tables, or every block. */
+type Lift = 'rich' | 'tables' | 'blocks'
+
 function liftRichNodes(
   node: JSONContent,
   nodes: Map<string, JSONContent>,
-  inTextblock: boolean
+  inTextblock: boolean,
+  lift: Lift,
+  depth = 0
 ): JSONContent {
-  if (node.type && !MARKDOWN_NODE_TYPES.has(node.type)) {
+  const lifts =
+    !MARKDOWN_NODE_TYPES.has(node.type ?? '') ||
+    (lift !== 'rich' && node.type === 'table') ||
+    (lift === 'blocks' && depth === 1)
+  if (node.type && lifts) {
     const t = token('N', nodes.size)
     nodes.set(t, node)
     const text: JSONContent = { type: 'text', text: t }
@@ -72,7 +82,10 @@ function liftRichNodes(
   }
   if (!node.content) return node
   const textblock = TEXTBLOCK_TYPES.has(node.type ?? '')
-  return { ...node, content: node.content.map((c) => liftRichNodes(c, nodes, textblock)) }
+  return {
+    ...node,
+    content: node.content.map((c) => liftRichNodes(c, nodes, textblock, lift, depth + 1)),
+  }
 }
 
 /** Swap code, link and image targets and placeholders in Markdown for tokens. */
@@ -109,8 +122,18 @@ export function unmaskMarkdown(markdown: string, tokens: Map<string, string>): s
 
 /** The body as Markdown for the model, with everything that must not change hidden. */
 export function prepareTranslationText(body: TiptapContent): PreparedTranslationText {
-  const nodes = new Map<string, JSONContent>()
-  const lifted = liftRichNodes(body as JSONContent, nodes, false)
+  // Markdown pads every table row to the widest cell of each column, and
+  // starts every line with the marks of each quote and list level it is in.
+  // A body that would be written at many times its size has its tables
+  // carried through whole, untranslated, like the nodes markdown cannot hold;
+  // if that is not enough, every block is.
+  let nodes = new Map<string, JSONContent>()
+  let lifted = liftRichNodes(body as JSONContent, nodes, false, 'rich')
+  for (const lift of ['tables', 'blocks'] as const) {
+    if (!writesTooLarge(lifted)) break
+    nodes = new Map()
+    lifted = liftRichNodes(body as JSONContent, nodes, false, lift)
+  }
   const tokens = new Map<string, string>()
   const markdown = maskMarkdown(tiptapJsonToMarkdown(lifted), tokens)
   return { markdown, tokens, nodes }

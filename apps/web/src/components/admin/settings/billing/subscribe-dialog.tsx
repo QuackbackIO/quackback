@@ -124,7 +124,6 @@ export function SubscribeDialog(props: {
             <input type="hidden" name="action" value="checkout" />
             <input type="hidden" name="planId" value={props.plan.id} />
             <input type="hidden" name="billingPeriod" value={period} />
-            <input type="hidden" name="quantity" value="1" />
             <Button type="submit">
               <FormattedMessage
                 id="admin.settings.workspace.subscribeDialog.continueToCheckout"

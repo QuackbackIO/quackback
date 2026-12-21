@@ -149,6 +149,19 @@ export class RetryAfterError extends Error {
 }
 
 /**
+ * A retry that is the job working as designed: what it needs is busy and will
+ * be free shortly. The runner logs such an attempt at debug with no stack, and
+ * running out of attempts as one warn line, so `job.retrying` and `job.failed`
+ * stay the failures someone should look at.
+ */
+export class WaitingRetryError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'WaitingRetryError'
+  }
+}
+
+/**
  * A failure the handler knows a retry cannot fix — the reference's
  * `UnrecoverableError`. Fails the job terminally on the spot, whatever attempts
  * remain.
@@ -177,6 +190,9 @@ export function isTerminalJobError(err: unknown): boolean {
 /** Defaults chosen to match what the BullMQ workers used. */
 export const DEFAULT_LEASE_MS = 60_000
 export const DEFAULT_RETRY_BACKOFF_MS = 5_000
+/** The events queue lease. A webhook send claim older than this belongs to a
+ * worker that lost the job, so the next attempt may resend it. */
+export const EVENTS_LEASE_MS = DEFAULT_LEASE_MS
 /** BullMQ's own default `concurrency`. */
 export const DEFAULT_CONCURRENCY = 1
 
@@ -589,7 +605,9 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     // a custom retry curve, bulk enqueue with deterministic dedupe keys,
     // cancelable delayed jobs, and a permanent-failure side effect.
     name: 'events',
-    concurrency: 5,
+    // Five general slots plus one reserved for forwarding work to workflow-dispatch.
+    concurrency: 6,
+    leaseMs: EVENTS_LEASE_MS,
     maxAttempts: HOOK_RETRY_ATTEMPTS,
     backoffMs: (attemptsMade, random) => hookRetryDelayMs(attemptsMade, random),
     retentionMs: DAY_MS,
@@ -634,6 +652,15 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       import('@/lib/server/integrations/sync/retention-queue').then(
         (m) => m.pruneIntegrationSyncHistory
       ),
+  },
+  {
+    name: 'customer-field-sync',
+    cron: '* * * * *',
+    maxAttempts: 3,
+    handler: () =>
+      import('@/lib/server/integrations/customer-field-queue').then((m) => m.queueDueCustomers),
+    cronEnabled: () =>
+      import('@/lib/server/integrations/customer-field-queue').then((m) => m.isCustomerSyncDue()),
   },
   {
     // Jira expires a status-sync webhook 30 days after it was last extended.
@@ -796,22 +823,52 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
-    // Daily: queues again the help center translations still behind their
-    // article (a failed AI call, a paused allowance), spacing out the retries
-    // of failed ones. Inert unless automatic translation is on and an AI model
-    // is set up.
+    // Daily, for articles and changelog entries: queues again the help center
+    // translations still behind their article (a failed AI call, a paused
+    // allowance), spacing out the retries of failed ones, and the changelog
+    // drafts that failed lately. Inert unless automatic translation is on and
+    // an AI model is set up.
     name: 'help-center-translate-catch-up',
     cron: '40 3 * * *',
     maxAttempts: 1,
     cronEnabled: () =>
       import('@/lib/server/domains/help-center/help-center-translation-upkeep').then((m) =>
-        m.automaticTranslationOn()
+        m.isCatchUpOn()
       ),
     handler: () =>
       import('@/lib/server/domains/help-center/help-center-translation-upkeep').then(
-        (m) => async () => {
-          await m.runTranslationCatchUp()
-        }
+        (m) => m.runDailyCatchUp
+      ),
+  },
+  {
+    // Names the language of every feedback post that has none, on this
+    // server and without a model call, when post translation is turned on
+    // and after an import (domains/posts/post-language.jobs.ts).
+    // One walk at a time per process: it reads every unnamed post.
+    name: 'post-language-backfill',
+    concurrency: 1,
+    fleetConcurrency: 1,
+    maxAttempts: 3,
+    retryBackoffMs: 30_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 14 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/posts/post-language.jobs').then(
+        (m) => m.runPostLanguageBackfill
+      ),
+  },
+  {
+    // Names one feedback post's language after it is created or its words
+    // are edited, while post translation is on. No model call.
+    name: 'post-language-name',
+    concurrency: 1,
+    maxAttempts: 3,
+    retryBackoffMs: 30_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 14 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/posts/post-language-name-queue').then(
+        (m) => m.runPostLanguageName
       ),
   },
   {
@@ -848,6 +905,32 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     handler: () =>
       import('@/lib/server/domains/assistant/document-upload-sweep').then(
         (m) => m.runDocumentUploadSweep
+      ),
+  },
+  {
+    name: 'assistant-native-split',
+    cron: '* * * * *',
+    concurrency: 1,
+    maxAttempts: 3,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    cronEnabled: () =>
+      import('@/lib/server/domains/assistant/native-passages').then((m) => m.hasPendingPassages()),
+    handler: () =>
+      import('@/lib/server/domains/assistant/native-passages').then((m) => m.splitPendingPassages),
+  },
+  {
+    name: 'assistant-native-embed',
+    concurrency: 1,
+    fleetConcurrency: 2,
+    maxAttempts: 3,
+    retryBackoffMs: 30_000,
+    leaseMs: 120_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/assistant/native-passage-embed').then(
+        (m) => m.embedNativePassages
       ),
   },
   {
@@ -944,6 +1027,34 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Provider latency must not block the serial workflow dispatcher. Do
+    // not repeat an unconfirmed model request after losing a worker.
+    name: 'workflow-assistant-turn',
+    concurrency: 4,
+    maxAttempts: 3,
+    retryBackoffMs: 1_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-assistant-worker').then(
+        (m) => m.runAssistantTurn
+      ),
+  },
+  {
+    // Only workers that understand separate warning windows should claim
+    // these timers. Older dispatch workers would start every subscriber.
+    name: 'workflow-sla-warning',
+    concurrency: 1,
+    maxAttempts: 3,
+    retryBackoffMs: 1_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-sla-warning-queue').then(
+        (m) => m.runWorkflowSlaWarning
+      ),
+  },
+  {
     // Was `{workflow-wait}`. Delayed by construction: the row's `run_at` is the
     // wait's fire time, so a parked run costs one row rather than a live timer.
     name: 'workflow-wait',
@@ -954,6 +1065,18 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     failedRetentionMs: 7 * DAY_MS,
     handler: () =>
       import('@/lib/server/domains/workflows/workflow-wait-queue').then((m) => m.runWorkflowWait),
+  },
+  {
+    // Only workers that understand a score saved with a wait claim this queue.
+    name: 'workflow-rating',
+    maxAttempts: 3,
+    retryBackoffMs: 5_000,
+    retentionMs: 7 * DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-rating-queue').then(
+        (m) => m.runWorkflowRating
+      ),
   },
   {
     // Was `{import}`. One attempt, deliberately: a retry re-runs the whole
@@ -1076,10 +1199,17 @@ export function parseDisabledJobs(
 }
 
 function disabledJobs(): { paused: ReadonlySet<string>; unknown: string[] } {
-  return parseDisabledJobs(
-    process.env[DISABLED_JOBS_ENV],
-    jobDefinitions().map((d) => d.name)
-  )
+  const known = jobDefinitions().map((d) => d.name)
+  const result = parseDisabledJobs(process.env[DISABLED_JOBS_ENV], known)
+  // Respect existing operator pauses when work moves to a dedicated queue.
+  const extra = []
+  if (result.paused.has('workflow-dispatch'))
+    extra.push('workflow-sla-warning', 'workflow-assistant-turn')
+  if (result.paused.has('workflow-wait')) extra.push('workflow-rating')
+  if (!extra.length) return result
+  const paused = new Set(result.paused)
+  for (const name of extra) if (known.includes(name)) paused.add(name)
+  return { ...result, paused }
 }
 
 /** The definitions the job worker may claim and schedule: every one not paused. */

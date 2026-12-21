@@ -11,11 +11,9 @@ import type {
   SubscriptionLevel,
   UnsubscribeTokenProblem,
 } from '@/lib/server/domains/subscriptions/subscription.service'
-import { db, postVotes, eq, and, inArray } from '@/lib/server/db'
-import { relatedPostIdsSubquery } from '@/lib/server/domains/posts/post.merge-ids'
 import { isUnsubscribeToken } from '@/lib/shared/unsubscribe-token'
 import { logger } from '@/lib/server/logger'
-import { ForbiddenError, ValidationError } from '@/lib/shared/errors'
+import { ForbiddenError } from '@/lib/shared/errors'
 
 const log = logger.child({ component: 'subscriptions' })
 
@@ -151,39 +149,8 @@ export const adminUpdateVoterSubscriptionFn = createServerFn({ method: 'POST' })
     )
     await requireAuth({ permission: PERMISSIONS.POST_VOTE_ON_BEHALF })
 
-    const targetPrincipalId = data.principalId as PrincipalId
-    const targetPostId = data.postId as PostId
-
-    const { unsubscribeFromPost, subscribeToPost, updateSubscriptionLevel } =
-      await import('@/lib/server/domains/subscriptions/subscription.service')
-
-    // Verify the principal has a vote on this thread (canonical or a
-    // merged source). Subscription writes go to the vote's post so a
-    // source-only voter is not rejected as "does not have a vote".
-    const [vote] = await db
-      .select({ id: postVotes.id, postId: postVotes.postId })
-      .from(postVotes)
-      .where(
-        and(
-          inArray(postVotes.postId, relatedPostIdsSubquery(targetPostId)),
-          eq(postVotes.principalId, targetPrincipalId)
-        )
-      )
-      .limit(1)
-    if (!vote) {
-      throw new ValidationError('NOT_A_VOTER', 'Principal does not have a vote on this post')
-    }
-    const votePostId = vote.postId
-    if (data.level === 'none') {
-      await unsubscribeFromPost(targetPrincipalId, votePostId)
-    } else {
-      // Pass level directly to avoid intermediate over-subscribed state
-      await subscribeToPost(targetPrincipalId, votePostId, 'manual', {
-        level: data.level as SubscriptionLevel,
-      })
-      await updateSubscriptionLevel(targetPrincipalId, votePostId, data.level as SubscriptionLevel)
-    }
-
+    const { setVoterLevel } = await import('@/lib/server/domains/subscriptions/voter-level')
+    await setVoterLevel(data.principalId as PrincipalId, data.postId as PostId, data.level)
     log.info({ post_id: data.postId }, 'voter subscription updated')
     return { postId: data.postId, principalId: data.principalId, level: data.level }
   })

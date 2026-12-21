@@ -1,5 +1,5 @@
 /**
- * Content-audience classification for anything Quinn can retrieve and cite.
+ * Content-audience classification for anything Quackback AI can retrieve and cite.
  *
  * `AssistantSurface` (widget/email/workflow_step/copilot) is the ONLY signal
  * that distinguishes a customer-facing turn from a teammate-facing one —

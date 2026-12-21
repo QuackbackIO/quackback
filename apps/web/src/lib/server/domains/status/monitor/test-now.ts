@@ -40,7 +40,8 @@ export type TestNowResponse =
 export async function runTestNow(
   input: MonitorTestInput,
   principalId: string,
-  monitorId?: StatusComponentId
+  monitorId?: StatusComponentId,
+  retainedSecretHeaders?: string[]
 ): Promise<TestNowResponse> {
   if (!(await canUseCheckedMonitors())) return { ok: false, code: 'NOT_AVAILABLE' }
 
@@ -66,12 +67,16 @@ export async function runTestNow(
     }
   }
 
-  return { ok: true, result: await runMonitorProbe(await probeFor(input, monitorId)) }
+  return {
+    ok: true,
+    result: await runMonitorProbe(await probeFor(input, monitorId, retainedSecretHeaders)),
+  }
 }
 
 async function probeFor(
   input: MonitorTestInput,
-  monitorId: StatusComponentId | undefined
+  monitorId: StatusComponentId | undefined,
+  retainedSecretHeaders: string[] | undefined
 ): Promise<MonitorProbe> {
   switch (input.type) {
     case 'port': {
@@ -84,18 +89,26 @@ async function probeFor(
     }
     default: {
       const { type: _type, ...request } = input
-      return { type: 'http', request: await withStoredSecrets(request, monitorId) }
+      return {
+        type: 'http',
+        request: await withStoredSecrets(request, monitorId, retainedSecretHeaders),
+      }
     }
   }
 }
 
 async function withStoredSecrets(
   request: ProbeRequest,
-  monitorId: StatusComponentId | undefined
+  monitorId: StatusComponentId | undefined,
+  retainedSecretHeaders: string[] | undefined
 ): Promise<ProbeRequest> {
   if (!monitorId) return request
   const sent = new Set((request.headers ?? []).map((h) => h.name.toLowerCase()))
+  // A draft can only narrow the set returned by the same-origin lookup.
+  const retained =
+    retainedSecretHeaders && new Set(retainedSecretHeaders.map((name) => name.toLowerCase()))
   const stored = (await findStatusMonitorSecrets(monitorId, request.url))
+    .filter((h) => !retained || retained.has(h.name.toLowerCase()))
     .filter((h) => !sent.has(h.name.toLowerCase()))
     .map((h) => ({ ...h, secret: true }))
   return { ...request, headers: [...(request.headers ?? []), ...stored] }

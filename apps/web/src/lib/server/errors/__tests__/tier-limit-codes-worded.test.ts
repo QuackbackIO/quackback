@@ -124,7 +124,7 @@ describe('tier-limit refusals', () => {
       message: 'Some other English',
     })
     expect(describeError(overTheWire(refused), 'x', team, germanWords()).title).toBe(
-      'Du hast das Limit deines Tarifs für Hilfe-Center-Sprachen erreicht (3). Upgrade deinen Tarif für mehr.'
+      'Du hast das Limit deines Tarifs für Sprachen erreicht (3). Upgrade deinen Tarif für mehr.'
     )
   })
 

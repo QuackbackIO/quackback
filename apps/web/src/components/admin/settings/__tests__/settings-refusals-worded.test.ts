@@ -15,6 +15,7 @@ import ar from '@/locales/ar.json'
 import { describeError, ENGLISH_NOTICE_WORDS } from '@/lib/shared/describe-error'
 import { ERROR_CODE_MESSAGES, ERROR_CODE_VALUE_NAMES } from '@/lib/shared/error-code-messages'
 import {
+  ConflictError,
   ForbiddenError,
   ServiceUnavailableError,
   ValidationError,
@@ -62,7 +63,12 @@ const SOURCES: Record<string, string[]> = {
   // removed, a policy in use) return as values the page words.
   supportHours: [
     'lib/server/functions/sla.ts',
+    'lib/server/domains/sla/sla-management.ts',
     'lib/server/domains/settings/settings.office-hours.ts',
+  ],
+  workflows: [
+    'lib/server/domains/workflows/workflow.service.ts',
+    'lib/server/domains/workflows/workflow-management.ts',
   ],
   // Settings > Macros. Moderation and the status page settings save through
   // the autosave toast, and clearing the incident history is worded on the
@@ -85,6 +91,9 @@ const SOURCES: Record<string, string[]> = {
     'lib/server/functions/integration-sync.ts',
     'lib/server/functions/segment-integration.ts',
     'lib/server/functions/status-sync.ts',
+    'lib/server/integrations/status-sync.ts',
+    'lib/server/integrations/management.ts',
+    'lib/server/integrations/direct-connection.ts',
     'lib/server/functions/platform-credentials.ts',
     'lib/server/functions/external-statuses.ts',
     'lib/server/integrations/destination.ts',
@@ -245,6 +254,31 @@ describe('the settings pages’ refusals', () => {
     )
   })
 
+  it.each([german, arabic])(
+    'explains a refused workflow reorder in the teammate language',
+    (intl) => {
+      const messages = wordsIn(intl)
+      const error = new ValidationError('WORKFLOW_CLASS_MISMATCH', 'Server fallback')
+      const result = describeError(overTheWire(error), 'x', team, messages)
+      expect(result.title).toBe(intl.messages['admin.shell.errorNotice.code.workflowGroupChanged'])
+      expect(result.title).not.toBe('Server fallback')
+    }
+  )
+
+  it.each([german, arabic])(
+    'keeps the builder explanation separate from the conversation preview prompt',
+    (intl) => {
+      const messages = wordsIn(intl)
+      const reason = 'A status workflow runs in the background.'
+      const builder = new ValidationError('WORKFLOW_SUBJECT_MISMATCH', reason)
+      const preview = new ValidationError('WORKFLOW_CONVERSATION_REQUIRED', 'Server fallback')
+      expect(describeError(overTheWire(builder), 'x', team, messages).title).toBe(reason)
+      expect(describeError(overTheWire(preview), 'x', team, messages).title).toBe(
+        intl.messages['admin.shell.errorNotice.code.workflowSubject']
+      )
+    }
+  )
+
   it('read in German with the values the server sent', () => {
     const limit = withRefusalValues(
       new ValidationError('WEBHOOK_LIMIT_REACHED', 'Maximum of 25 webhooks allowed per workspace'),
@@ -269,6 +303,16 @@ describe('the settings pages’ refusals', () => {
     )
     expect(describeError(overTheWire(inUse), 'x', team, germanWords()).title).toBe(
       'Dieser Tag wird von diesen Automatisierungen verwendet: "Route VIPs". Passe sie zuerst an.'
+    )
+  })
+
+  it("read in German with the boards' own names when a segment is in use", () => {
+    const inUse = withRefusalValues(
+      new ConflictError('SEGMENT_IN_USE', 'This segment controls access to these boards: "Acme".'),
+      { names: '"Acme"' }
+    )
+    expect(describeError(overTheWire(inUse), 'x', team, germanWords()).title).toBe(
+      'Dieses Segment steuert den Zugriff auf diese Boards: "Acme". Entferne es zuerst aus diesen Boards.'
     )
   })
 

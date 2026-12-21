@@ -170,6 +170,12 @@ export const SIDE_EFFECT_LEDGER: readonly LedgerRegistration[] = [
       'The once-per-pause claim for an in-app notice, not an outbound send. It comes back together with sending_status on the same row, and the hourly reconcile re-reads the live status from the provider: a pause still in force keeps its claim, and a resume re-arms it. Settling it could swallow the notice for a pause that began after the backup. Reclassify if it ever gates an email.',
   },
   {
+    column: schema.changelogReleases.publishedAt,
+    policy: 'preserve',
+    reason:
+      'A repeat publication with the same release key returns this original timestamp. The key hash prevents a duplicate release and the entry notification claim handles delivery. Changing the time would rewrite the receipt returned to the caller.',
+  },
+  {
     column: schema.changelogEntries.publishedAt,
     policy: 'preserve',
     reason:

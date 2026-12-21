@@ -86,7 +86,7 @@ const SHARE_LABEL: Record<ShareKind, MessageDescriptor> = {
 const WAITING: Record<ShareKind | 'support', MessageDescriptor> = {
   feedback: {
     id: 'email.onboarding.nudge.waiting.feedback',
-    defaultMessage: 'Nobody outside your team has posted yet.',
+    defaultMessage: 'Nobody outside your team has posted or voted yet.',
   },
   helpCenter: {
     id: 'email.onboarding.nudge.waiting.helpCenter',

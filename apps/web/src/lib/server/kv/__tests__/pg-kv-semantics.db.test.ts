@@ -24,6 +24,9 @@ import {
   kvDel,
   kvSetNx,
   kvGetOrCreate,
+  kvSetMemberPut,
+  kvSetMembers,
+  kvSetMemberRemove,
   incrementRateBucket,
   incrementRateBuckets,
   rateBucketRetryAfter,
@@ -146,6 +149,29 @@ describe('get-or-create', () => {
     expect(first).toBe('one')
     await expire(key)
     expect(await withRealWorkspace(T, () => kvGetOrCreate(key, 'two', 60))).toBe('two')
+  })
+})
+
+describe('set members', () => {
+  it('a member written twice is one member, renewed, and the latest to expire reads first', async () => {
+    const key = uniqueKey('set')
+    await withRealWorkspace(T, () => kvSetMemberPut(key, 'a', 60))
+    await withRealWorkspace(T, () => kvSetMemberPut(key, 'b', 120))
+    await withRealWorkspace(T, () => kvSetMemberPut(key, 'a', 600))
+    expect(await withRealWorkspace(T, () => kvSetMembers(key))).toEqual(['a', 'b'])
+  })
+
+  it('an expired member is not read, and a removed one is gone', async () => {
+    const key = uniqueKey('set')
+    await withRealWorkspace(T, () => kvSetMemberPut(key, 'a', 60))
+    await withRealWorkspace(T, () => kvSetMemberPut(key, 'b', 60))
+    await testSql()`
+      UPDATE kv_set_member SET expires_at = now() - interval '1 second'
+      WHERE workspace_key = ${T} AND set_key = ${key} AND member = 'a'
+    `
+    expect(await withRealWorkspace(T, () => kvSetMembers(key))).toEqual(['b'])
+    await withRealWorkspace(T, () => kvSetMemberRemove(key, 'b'))
+    expect(await withRealWorkspace(T, () => kvSetMembers(key))).toEqual([])
   })
 })
 

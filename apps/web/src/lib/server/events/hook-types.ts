@@ -10,6 +10,7 @@ import type { EventData } from './types'
 import type { ContactEmail } from '@/lib/server/email/recipient'
 import type { PrincipalId } from '@quackback/ids'
 import type { TicketEmailKind, TicketEmailPurpose } from '@quackback/email/purposes'
+import type { EmailFileLink } from '@quackback/email'
 
 /**
  * Result of running a hook.
@@ -142,6 +143,12 @@ export interface EmailConfig {
   isPostAuthor?: boolean
   /** post.mentioned: who mentioned the recipient (null when unknown). */
   mentionerName?: string | null
+  /**
+   * The files of the comment (or, for a post mention, the post) the email
+   * shows, by their absolute stable links. Absent when there are none, and on
+   * a job queued before emails listed files.
+   */
+  attachments?: EmailFileLink[]
   logoUrl?: string
   /** Link to the portal's per-type x per-channel notification preferences
    *  page. Not token-based — requires the recipient to be logged in. */
@@ -191,7 +198,7 @@ export interface TicketEmailConfig {
   ticketId?: string
   messageBody?: string
   authorName?: string
-  statusChange?: { previousLabel: string | null; newLabel: string }
+  statusChange?: { previousLabel: string | null; newLabel: string | null }
   /** B22: kind 'status_resolved' — a null-publicStage close ("Won't do",
    *  "Duplicate") renders generic "was closed" copy (the internal status name
    *  never reaches the customer). Absent/false keeps the resolved copy. */
@@ -214,13 +221,16 @@ export interface TicketEmailConfig {
 
 /**
  * Internal-note @-mention email config. Its own shape rather than a widened
- * EmailConfig (which is post-specific) or TicketEmailConfig (a note mention is
- * conversation-scoped and carries no ticket), matching how every other
+ * EmailConfig (which is post-specific) or TicketEmailConfig (a note mention
+ * carries no requester-facing ticket fields), matching how every other
  * non-post branch of the email hook casts.
  */
 export interface NoteMentionEmailConfig {
   workspaceName: string
-  conversationId: string
+  /** The note's conversation; absent for a note on a ticket's own thread. */
+  conversationId?: string
+  /** Set for a note on a ticket's own thread. */
+  ticketId?: string
   /** Display name of the teammate who wrote the note. */
   authorName: string
   /** Plain-text note preview, already truncated at the emit site. */

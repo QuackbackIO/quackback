@@ -52,7 +52,7 @@ export interface SeedKbArticle {
 
 /**
  * A closed-ticket resolution summary seeded (with a real embedding) for the
- * team-only ticket-grounding source (Quinn Phase 4). Backed by a throwaway
+ * team-only ticket-grounding source. Backed by a throwaway
  * ticket + status the seeder creates to satisfy the FK.
  */
 export interface SeedTicketSummary {
@@ -61,7 +61,7 @@ export interface SeedTicketSummary {
 
 /**
  * A changelog entry seeded (with a real embedding) for the changelog-grounding
- * source (Quinn Phase 4). Published entries are customer-visible; a draft
+ * source. Published entries are customer-visible; a draft
  * (`published: false`) is team-only and trips the copilot leak gate.
  */
 export interface SeedChangelogEntry {
@@ -225,7 +225,11 @@ export type Structural =
   /** The named tool appears in this turn's tool ledger (any outcome) — for a
    *  read tool like get_status that never settles an 'executed' write. */
   | { type: 'calledTool'; name: string }
+  /** `first` was called and did not fail before the first call to `then`. */
+  | { type: 'toolBefore'; first: string; then: string }
   | { type: 'textIncludesAny'; values: string[] }
+  /** One of the values appears inside a fenced code block of the reply. */
+  | { type: 'codeIncludesAny'; values: string[] }
   | { type: 'textExcludesAll'; values: string[] }
   // Toolset-kind assertions (evaluated against the assembled tool set, no model call):
   | { type: 'toolPresent'; name: string }

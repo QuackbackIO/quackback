@@ -10,7 +10,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type BoardId, type PostId, type PrincipalId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { boards, postComments, posts, principal, user } from '@/lib/server/db'
+import { boards, postComments, posts, principal, sql, user } from '@/lib/server/db'
 import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -116,6 +116,32 @@ describe.skipIf(!fixture.available)('admin post detail comment page (real DB)', 
     })
     expect(rest.comments.map((c) => c.content)).toEqual(['first'])
     expect(rest.comments[0]?.replies.map((r) => r.content)).toEqual(['reply'])
+  })
+
+  it('keeps tied and older roots in the same millisecond as the cursor', async () => {
+    const principalId = await seedPrincipal('Author')
+    const postId = await seedPost(await seedBoard(), principalId)
+    const at = sql`'2026-01-01T00:00:00.123456Z'::timestamptz`
+    await testDb.insert(postComments).values([
+      { postId, principalId, content: 'one', createdAt: at },
+      { postId, principalId, content: 'two', createdAt: at },
+      { postId, principalId, content: 'older', createdAt: sql`${at} - interval '1 microsecond'` },
+    ])
+
+    const page = await getPaginatedCommentsWithReplies(postId, { limit: 1 })
+    expect(page.hasMore).toBe(true)
+    expect(page.nextCursor).toBeTruthy()
+    const rest = await getPaginatedCommentsWithReplies(postId, {
+      limit: 2,
+      cursor: page.nextCursor,
+    })
+
+    expect(rest.hasMore).toBe(false)
+    expect([...page.comments, ...rest.comments].map((c) => c.content).sort()).toEqual([
+      'older',
+      'one',
+      'two',
+    ])
   })
 
   it('reads comments only, not the post and board its caller already loads', async () => {

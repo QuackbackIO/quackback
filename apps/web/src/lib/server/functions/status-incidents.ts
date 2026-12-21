@@ -69,7 +69,13 @@ export const getStatusIncidentReportFn = createServerFn({ method: 'GET' })
     const { findStatusIncidentById } = await import('@/lib/server/domains/status/status.service')
     const incident = await findStatusIncidentById(data.id)
     if (!incident) return null
-    return (await incidentAdmin()).getIncidentReportContext(incident, {
-      canManage: auth.permissions.includes(PERMISSIONS.STATUS_PAGE_MANAGE),
-    })
+    const { suggestedUpdates } = await import('@/lib/server/domains/status/status.update-words')
+    const [context, suggested] = await Promise.all([
+      (await incidentAdmin()).getIncidentReportContext(incident, {
+        canManage: auth.permissions.includes(PERMISSIONS.STATUS_PAGE_MANAGE),
+      }),
+      suggestedUpdates(),
+    ])
+    // With the messages the page suggests for each status.
+    return { ...context, suggestedUpdates: suggested }
   })

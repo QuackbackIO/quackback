@@ -8,7 +8,12 @@
  * subscribe/unsubscribe, admin CSV import, and status lookups for the
  * People-directory per-user toggle.
  */
-import { db, eq, sql, changelogSubscriptions, principal, user } from '@/lib/server/db'
+import { db, eq, and, inArray, isNull, changelogSubscriptions } from '@/lib/server/db'
+import {
+  matchSubscribers,
+  normalizedAddresses,
+  subscriberCounts,
+} from '@/lib/server/subscriber-import'
 import type { PrincipalId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
 import { getChangelogSettings } from '@/lib/server/domains/settings/settings.changelog'
@@ -115,39 +120,30 @@ export async function getChangelogSubscriptionStatus(
 export async function importChangelogSubscribersFromEmails(
   emails: string[]
 ): Promise<ChangelogCsvImportResult> {
-  const normalized = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))]
-  if (normalized.length === 0) {
-    return { imported: 0, skipped: 0, optedOut: 0, total: 0 }
-  }
-
-  let imported = 0
-  let optedOut = 0
-  for (const email of normalized) {
-    const matchedPrincipal = await db
-      .select({ principalId: principal.id })
-      .from(user)
-      .innerJoin(principal, eq(principal.userId, user.id))
-      .where(sql`lower(${user.email}) = ${email}`)
-      .limit(1)
-
-    const row = matchedPrincipal[0]
-    if (!row) continue
-
-    // A spreadsheet never overrides a person's own opt-out: insert only when
-    // there is no row, and leave an existing one (subscribed or not) alone.
-    await db
-      .insert(changelogSubscriptions)
-      .values({ principalId: row.principalId, source: 'csv_import' })
-      .onConflictDoNothing({ target: changelogSubscriptions.principalId })
-    const status = await getChangelogSubscriptionStatus(row.principalId)
-    if (status.subscribed) imported++
-    else optedOut++
-  }
-
-  return {
-    imported,
-    skipped: normalized.length - imported - optedOut,
-    optedOut,
-    total: normalized.length,
-  }
+  const normalized = normalizedAddresses(emails)
+  if (normalized.length === 0) return subscriberCounts(0, 0, 0)
+  return db.transaction(async (tx) => {
+    const { matched, eligible } = await matchSubscribers(tx, normalized, 'changelog')
+    if (!matched.length) return subscriberCounts(normalized.length, 0, 0)
+    // Never reset an unsubscribe or change an existing subscription source.
+    if (eligible.length) {
+      await tx
+        .insert(changelogSubscriptions)
+        .values(eligible.map(({ principalId }) => ({ principalId, source: 'csv_import' as const })))
+        .onConflictDoNothing({ target: changelogSubscriptions.principalId })
+    }
+    const active = await tx
+      .select({ id: changelogSubscriptions.id })
+      .from(changelogSubscriptions)
+      .where(
+        and(
+          inArray(
+            changelogSubscriptions.principalId,
+            matched.map((row) => row.principalId)
+          ),
+          isNull(changelogSubscriptions.unsubscribedAt)
+        )
+      )
+    return subscriberCounts(normalized.length, matched.length, active.length)
+  })
 }

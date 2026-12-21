@@ -99,7 +99,7 @@ it('keeps the primary goal when private feedback is secondary and keeps public f
     feedbackPrivate: true,
   }
   expect(buildLaunchTasks(helpStatus).find((task) => task.id === 'first-win')?.title).toBe(
-    'A customer finds it helpful'
+    'A customer finds an article helpful'
   )
   expect(launchOutcome(helpStatus)).toBe('help_center')
 })

@@ -46,6 +46,7 @@ import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixt
 import {
   conversations,
   conversationMessages,
+  eq,
   principal,
   ticketConversations,
   tickets,
@@ -255,6 +256,34 @@ describe.skipIf(!fixture.available)('pair-thread union loader (real DB, rolled b
     expect(teamGrounding.messages).toHaveLength(4)
   })
 
+  it('checks strict message anchors for the parent, audience and deletion before paging a pair', async () => {
+    const next = seedClock()
+    const author = await seedPrincipal()
+    const ticketId = await seedTicket()
+    const conversationId = await seedConversation()
+    await linkPair(ticketId, conversationId)
+    const first = await post({ ticketId }, 'First', { at: next(), author })
+    const note = await post({ conversationId }, 'Team note', { at: next(), author, internal: true })
+    const last = await post({ conversationId }, 'Last', { at: next(), author })
+    const elsewhere = await post({ ticketId: await seedTicket() }, 'Unrelated', {
+      at: next(),
+      author,
+    })
+    const read = (before: ConversationMessageId, strictCursor = true, includeInternal = false) =>
+      listPairThreadMessages(ticketId, { includeInternal, before, strictCursor })
+    expect((await read(last)).messages.map((m) => m.id)).toEqual([first])
+    expect((await read(note, true, true)).messages.map((m) => m.id)).toEqual([first])
+    for (const before of [note, elsewhere]) {
+      await expect(read(before)).rejects.toMatchObject({ code: 'INVALID_CURSOR' })
+    }
+    await testDb
+      .update(conversationMessages)
+      .set({ deletedAt: new Date() })
+      .where(eq(conversationMessages.id, last))
+    await expect(read(last)).rejects.toMatchObject({ code: 'INVALID_CURSOR' })
+    expect((await read(last, false)).messages.map((m) => m.id)).toEqual([first])
+  })
+
   it('keyset-paginates the merged thread with a single message-id cursor', async () => {
     const next = seedClock()
     const author = await seedPrincipal()
@@ -371,7 +400,7 @@ describe.skipIf(!fixture.available)('pair-thread union loader (real DB, rolled b
       const conversationId = await seedConversation()
       await linkPair(ticketId, conversationId)
 
-      // Quinn-authored rows on each parent + a human row for contrast. The
+      // AI-authored rows on each parent + a human row for contrast. The
       // assistant flag must resolve identically whichever parent the row
       // hangs off (the conversation view's `listMessages` rule).
       const q1 = await post({ ticketId }, 'quinn on the legacy parent', {

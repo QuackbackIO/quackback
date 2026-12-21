@@ -41,6 +41,7 @@ import {
 test.describe.configure({ timeout: 60_000 })
 
 const LIST_ITEM_KEYS = [
+  'attachments',
   'authorName',
   'boardId',
   'boardName',
@@ -209,6 +210,7 @@ test.describe('REST posts: create', () => {
         })
         const { data } = await expectJson(res, 201)
         expect(Object.keys(data).sort()).toEqual([
+          'attachments',
           'authorName',
           'boardId',
           'content',
@@ -1053,7 +1055,7 @@ test.describe('REST posts: nightly', () => {
   )
 
   test(
-    'API-R-003 malformed list filters are dropped, not refused',
+    'API-R-003 rejects malformed IDs and sort orders while preserving valid filters on an unreadable date',
     { tag: '@nightly' },
     async ({ playwright, baseURL, people, marker }) => {
       const admin = await keyApi(playwright, baseURL, {
@@ -1071,16 +1073,22 @@ test.describe('REST posts: nightly', () => {
         (await expectJson(await api.get(`/api/v1/posts?${q}`), 200)).data.map(
           (p: { id: string }) => p.id
         )
-      // An invalid board id is dropped: the newest posts of the whole workspace.
-      expect(await ids(`boardId=invalid&limit=100&search=${word}`)).toEqual(
-        expect.arrayContaining([tagged.id, plain.id])
-      )
-      expect(await ids(`boardId=${board.id}&tagIds=junk,${tag.id}`)).toEqual([tagged.id])
-      // An unknown sort is not refused; which order it takes is unspecified.
-      expect((await ids(`boardId=${board.id}&sort=banana`)).sort()).toEqual(
-        [plain.id, tagged.id].sort()
-      )
-      expect(await ids(`boardId=${board.id}&dateFrom=notadate`)).toEqual([plain.id, tagged.id])
+      expect(await ids(`boardId=${board.id}&search=${word}`)).toEqual([plain.id, tagged.id])
+      expect(await ids(`boardId=${board.id}&tagIds=${tag.id}`)).toEqual([tagged.id])
+      // Preserve the documented REST date fallback. A bad bound does not cancel the other filters.
+      expect(await ids(`boardId=${board.id}&tagIds=${tag.id}&dateFrom=notadate`)).toEqual([
+        tagged.id,
+      ])
+      expect(await ids(`boardId=${board.id}&dateTo=notadate&dateFrom=2099-01-01`)).toEqual([])
+      for (const [filter, code] of [
+        [`boardId=invalid&limit=100&search=${word}`, 'VALIDATION_ERROR'],
+        [`boardId=${board.id}&tagIds=junk,${tag.id}`, 'VALIDATION_ERROR'],
+        [`boardId=${board.id}&sort=banana`, 'BAD_REQUEST'],
+      ]) {
+        const reply = await expectJson(await api.get(`/api/v1/posts?${filter}`), 400)
+        expect(reply.error.code).toBe(code)
+        expect(reply.data).toBeUndefined()
+      }
       await api.dispose()
     }
   )
@@ -1394,6 +1402,7 @@ test.describe('REST posts: nightly', () => {
           200
         )
         expect(Object.keys(data).sort()).toEqual([
+          'attachments',
           'boardId',
           'content',
           'contentJson',
@@ -1617,26 +1626,26 @@ test.describe('REST posts: nightly', () => {
       await expectError(
         await merge(a.id, a.id),
         400,
-        'VALIDATION_ERROR',
+        'INVALID_MERGE',
         'A post cannot be merged into itself'
       )
       await expectJson(await merge(b.id, a.id), 200)
       await expectError(
         await merge(b.id, c.id),
         409,
-        'CONFLICT',
+        'ALREADY_MERGED',
         'This post is already merged into another post. Unmerge it first.'
       )
       await expectError(
         await merge(c.id, b.id),
         400,
-        'VALIDATION_ERROR',
+        'INVALID_MERGE_TARGET',
         'Cannot merge into a post that is itself merged. Choose the canonical post instead.'
       )
       await expectError(
         await merge(a.id, c.id),
         409,
-        'CONFLICT',
+        'INVALID_MERGE_TARGET',
         'A canonical post with merged children cannot itself be merged.'
       )
       await expectError(await merge(d.id, generateId('post')), 404, 'NOT_FOUND', 'Post not found')

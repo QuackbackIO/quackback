@@ -4,6 +4,7 @@
  * of a published version. Counted by the server from the send's own
  * recipient chain, for the targeting as it stands in the editor.
  */
+import { Children } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import type { ChangelogId, SegmentId } from '@quackback/ids'
@@ -49,6 +50,26 @@ export function ChangelogEmailAudience({
           { language: languageName(l.locale), count: l.count, own }
         )
   )
+  // Keep the locale's list separators in the accessible text while each
+  // language gets its own visual row.
+  const rows = parts.map((part, i) => {
+    const lang = data.languages[i]!
+    return (
+      <span className="flex items-center gap-2" key={lang.locale}>
+        <span className="w-16 shrink-0 rounded bg-muted h-1.5" aria-hidden="true">
+          <span
+            className={
+              lang.hasVersion
+                ? 'block h-full rounded bg-primary'
+                : 'block h-full rounded bg-warning'
+            }
+            style={{ width: `${(100 * lang.count) / data.total}%` }}
+          />
+        </span>
+        {part}
+      </span>
+    )
+  })
   return (
     <p className="text-xs text-muted-foreground" data-testid="changelog-email-audience">
       <FormattedMessage
@@ -56,7 +77,13 @@ export function ChangelogEmailAudience({
         defaultMessage="{count, plural, one {Email to # subscriber:} other {Email to # subscribers:}} {languages}"
         values={{
           count: data.total,
-          languages: intl.formatList(parts, { type: 'unit', style: 'short' }),
+          languages: (
+            <span className="mt-1 grid gap-1">
+              {Children.map(intl.formatList(rows, { type: 'unit', style: 'short' }), (part) =>
+                typeof part === 'string' ? <span className="sr-only">{part}</span> : part
+              )}
+            </span>
+          ),
         }}
       />
     </p>
