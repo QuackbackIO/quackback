@@ -6473,7 +6473,7 @@
   "admin.settings.workspace.freeDowngradeDialog.renewalUnavailable": "Не можемо да потврдимо датум обнове. Проверите пакет у одељку Наплата и покушајте поново.",
   "admin.settings.workspace.freeDowngradeDialog.renewalDate": "Задржавате тренутни пакет до {date}. Од тада важе нова цена и нова ограничења. Заказивањем промене ништа се не наплаћује нити се додаје кредит.",
   "admin.settings.workspace.freeDowngradeDialog.replacesSchedule": "Ово замењује заказани прелазак на нижи пакет.",
-  "admin.settings.workspace.billing.error.previousChange": "Prethodna promena plana je još na čekanju. Obratite se podršci pre promene plana.",
+  "admin.settings.workspace.billing.error.previousChange": "Претходна промена пакета је још на чекању. Обратите се подршци пре промене пакета.",
   "admin.settings.workspace.billing.error.keepPeriod": "Додатак се обнавља засебно. За прелазак на нижи пакет изаберите тренутни обрачунски период.",
   "admin.settings.workspace.billing.error.notOnAddon": "Уклањање брендирања није укључено за овај радни простор.",
   "admin.settings.workspace.billing.error.unavailable": "Та радња наплате тренутно није доступна.",

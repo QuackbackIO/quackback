@@ -9,7 +9,9 @@ import { CheckoutBuilder, type CheckoutSelection } from '../checkout-builder'
 
 vi.mock('../free-downgrade-dialog', () => ({
   FreeDowngradeDialog: () => <p>downgrade dialog</p>,
-  PlanDowngradeDialog: () => <p>downgrade dialog</p>,
+  PlanDowngradeDialog: ({ checkout }: { checkout: unknown }) => (
+    <p data-checkout={JSON.stringify(checkout)}>downgrade dialog</p>
+  ),
 }))
 
 const catalogue: BillingCatalogue = {
@@ -213,6 +215,20 @@ describe('CheckoutBuilder', () => {
     expect(checkoutForm()).toBeNull()
     expect(within(summary).getByRole('button', { name: 'Downgrade to Pro' })).toBeInTheDocument()
   })
+
+  it.each([
+    { period: 'annual', branding: true, planCents: 34800, brandingCents: 59000 },
+    { period: 'monthly', branding: false, planCents: 3700, brandingCents: null },
+  ] as const)(
+    'passes the selected $period prices to the confirmation',
+    async ({ period, branding, planCents, brandingCents }) => {
+      renderBuilder(proOverview, { plan: 'pro', period, branding })
+      fireEvent.click(screen.getByRole('button', { name: 'Downgrade to Pro' }))
+      const dialog = await screen.findByText('downgrade dialog')
+      expect(JSON.parse(dialog.dataset.checkout!)).toEqual({ period, planCents, brandingCents })
+      expect(checkoutForm()).toBeNull()
+    }
+  )
 
   it('asks for a plan when none is selected', () => {
     renderBuilder(freeOverview, { plan: null })

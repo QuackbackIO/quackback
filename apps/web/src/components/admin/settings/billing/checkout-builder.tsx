@@ -632,7 +632,7 @@ function OrderSummary(props: {
           <SummaryAction
             plan={plan}
             period={period}
-            branding={props.branding != null}
+            brandingCents={props.branding != null ? addOnCents : null}
             brandingOnly={brandingOnly}
             action={props.action}
             canAct={canAct}
@@ -770,7 +770,7 @@ function ResumeSummary(props: { plan: CataloguePlan; period: BillingPeriod }) {
 function SummaryAction(props: {
   plan: CataloguePlan | null
   period: BillingPeriod
-  branding: boolean
+  brandingCents: number | null
   brandingOnly: boolean
   action: BillingPlanAction | null
   canAct: boolean
@@ -834,7 +834,8 @@ function SummaryAction(props: {
         planName={plan.name}
         planId={action.planId}
         period={props.period}
-        branding={props.branding}
+        planCents={checkoutSummary(plan, props.period).totalCents}
+        brandingCents={props.brandingCents}
       />
     )
   }
@@ -854,7 +855,9 @@ function SummaryAction(props: {
         <input type="hidden" name="action" value="checkout" />
         <input type="hidden" name="planId" value={plan.id} />
         <input type="hidden" name="billingPeriod" value={props.period} />
-        {props.branding ? <input type="hidden" name="brandingRemoval" value="true" /> : null}
+        {props.brandingCents !== null ? (
+          <input type="hidden" name="brandingRemoval" value="true" />
+        ) : null}
         <Button type="submit" className="w-full">
           <FormattedMessage
             id="admin.settings.workspace.checkoutBuilder.continueToPayment4"
@@ -873,7 +876,8 @@ function PaidDowngradeAction(props: {
   planName: string
   planId: string
   period: BillingPeriod
-  branding: boolean
+  planCents: number
+  brandingCents: number | null
 }) {
   const [open, setOpen] = useState(false)
   return (
@@ -894,7 +898,8 @@ function PaidDowngradeAction(props: {
             planName={props.planName}
             checkout={{
               period: props.period,
-              branding: props.branding,
+              planCents: props.planCents,
+              brandingCents: props.brandingCents,
             }}
           />
         </Suspense>

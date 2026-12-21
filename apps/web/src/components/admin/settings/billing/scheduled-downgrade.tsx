@@ -4,8 +4,8 @@ import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
 import type { BillingCatalogue } from '@/lib/server/control-plane/client'
-import { formatUsd } from '@/lib/shared/format-usd'
-import { priceUnit } from './billing-words'
+import { checkoutSummary } from '@/lib/shared/billing/checkout-path'
+import { DowngradePrice } from './downgrade-price'
 
 export function ScheduledDowngradeNotice(props: {
   catalogue: BillingCatalogue
@@ -21,7 +21,6 @@ export function ScheduledDowngradeNotice(props: {
   if (!pending) return null
   const target = catalogue.plans.find((plan) => plan.id === pending.planId)
   const annual = pending.billingPeriod === 'annual'
-  const unit = priceUnit(intl, annual ? 'year' : 'mo')
   const date =
     format(pending.effectiveAt, { year: 'numeric', month: 'short', day: 'numeric' }) ||
     pending.effectiveAt
@@ -44,32 +43,17 @@ export function ScheduledDowngradeNotice(props: {
           />
         </p>
         {target ? (
-          <p className="text-muted-foreground">
-            <FormattedMessage
-              id="admin.settings.workspace.billingSettings.scheduledPrice"
-              defaultMessage="Plan price {price}/{unit} before taxes and credits."
-              values={{
-                price: formatUsd(annual ? target.priceYearlyCents : target.priceMonthlyCents, 2),
-                unit,
-              }}
-            />
-            {pending.brandingRemoval ? (
-              <span className="block">
-                <FormattedMessage
-                  id="admin.settings.workspace.checkoutBuilder.removeBranding"
-                  defaultMessage="Remove Quackback branding"
-                />
-                {' · '}
-                {formatUsd(
-                  annual
-                    ? catalogue.brandingRemoval.annualCents
-                    : catalogue.brandingRemoval.monthlyCents,
-                  2
-                )}
-                /{unit}
-              </span>
-            ) : null}
-          </p>
+          <DowngradePrice
+            period={pending.billingPeriod}
+            planCents={checkoutSummary(target, pending.billingPeriod).totalCents}
+            brandingCents={
+              pending.brandingRemoval
+                ? annual
+                  ? catalogue.brandingRemoval.annualCents
+                  : catalogue.brandingRemoval.monthlyCents
+                : null
+            }
+          />
         ) : null}
         <p className="text-muted-foreground">
           <FormattedMessage

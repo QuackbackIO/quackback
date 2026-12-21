@@ -57,7 +57,7 @@ describe('FreeDowngradeDialog', () => {
         onOpenChange={vi.fn()}
         planId="pro"
         planName="Pro"
-        checkout={{ period: 'monthly', branding: true }}
+        checkout={{ period: 'monthly', planCents: 3700, brandingCents: 5900 }}
       />
     )
   }
@@ -79,7 +79,7 @@ describe('FreeDowngradeDialog', () => {
         onOpenChange={vi.fn()}
         planId="pro"
         planName="Pro"
-        checkout={{ period: 'monthly' }}
+        checkout={{ period: 'monthly', planCents: 3700, brandingCents: null }}
       />
     )
     expect(await screen.findByText(/Choose your current billing period/)).toBeInTheDocument()
@@ -115,6 +115,10 @@ describe('FreeDowngradeDialog', () => {
     expect(await screen.findByText(/You keep your current plan until/)).toHaveTextContent(
       'April 18, 2031'
     )
+    expect(screen.getByText(/Plan price/)).toHaveTextContent(
+      'Plan price $37.00/mo before taxes and credits.'
+    )
+    expect(screen.getByText(/Remove Quackback branding/)).toHaveTextContent('$59.00/mo')
     expect(screen.getByText(/This replaces/)).toBeInTheDocument()
     const form = document.querySelector<HTMLInputElement>('input[name="intent"]')!.form!
     expect(Object.fromEntries(new FormData(form))).toEqual({

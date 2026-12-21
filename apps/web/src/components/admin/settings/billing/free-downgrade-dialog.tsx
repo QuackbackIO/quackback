@@ -2,7 +2,7 @@ import { FormattedMessage, useIntl } from 'react-intl'
 import { useEffect, useState } from 'react'
 import { fetchDowngradePreviewFn } from '@/lib/client/queries/billing'
 import type { DowngradeApproval } from '@/lib/shared/billing/paid-downgrade'
-import { checkoutPath, isPaidPlanId, type BillingPeriod } from '@/lib/shared/billing/checkout-path'
+import { checkoutPath, isPaidPlanId } from '@/lib/shared/billing/checkout-path'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -24,19 +24,15 @@ import {
   lostFeatureText,
   removeActionText,
 } from '@/components/admin/settings/billing/billing-words'
+import { DowngradePrice, type DowngradePrices } from './downgrade-price'
 import { PlanLimitIssues, type PlanLimitRow } from './plan-limit-issues'
-
-export type PlanDowngradeCheckout = {
-  period: BillingPeriod
-  branding?: boolean
-}
 
 export function PlanDowngradeDialog(props: {
   open: boolean
   onOpenChange: (open: boolean) => void
   planId: string
   planName: string
-  checkout?: PlanDowngradeCheckout
+  checkout?: DowngradePrices
   /** The way out: Cancel, or back to the plans after an ended trial. */
   cancelLabel?: string
 }) {
@@ -156,6 +152,10 @@ export function PlanDowngradeDialog(props: {
           </p>
         ) : null}
 
+        {props.checkout && approval && !loading && !error ? (
+          <DowngradePrice {...props.checkout} />
+        ) : null}
+
         {loading ? (
           <p className="text-sm text-muted-foreground">
             <FormattedMessage
@@ -270,7 +270,7 @@ export function PlanDowngradeDialog(props: {
               {approval?.revision ? (
                 <input type="hidden" name="revision" value={approval.revision} />
               ) : null}
-              <Button type="submit" variant="destructive">
+              <Button type="submit" variant="destructive" className="w-full">
                 {confirmLabel}
               </Button>
             </form>
@@ -290,10 +290,12 @@ export function PlanDowngradeDialog(props: {
                   ) : null}
                 </>
               ) : null}
-              {props.checkout.branding ? (
+              {props.checkout.brandingCents !== null ? (
                 <input type="hidden" name="brandingRemoval" value="true" />
               ) : null}
-              <Button type="submit">{confirmLabel}</Button>
+              <Button type="submit" className="w-full">
+                {confirmLabel}
+              </Button>
             </form>
           ) : isPaidPlanId(props.planId) ? (
             <Button type="button" asChild>
