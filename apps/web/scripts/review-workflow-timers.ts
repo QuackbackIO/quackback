@@ -50,7 +50,8 @@ async function review(db: postgres.Sql, args: string[]) {
     const candidates = await tx`
       SELECT r.id, r.cursor #>> '{checkpoint,token}' AS token,
         r.cursor->>'resumedAt' AS claimed_at, j.job_id, j.payload->>'runId' AS target,
-        j.locked_until > now() AS leased, j.run_at = ${heldUntil}::timestamptz AS held,
+        j.locked_until, j.locked_until > now() AS leased, j.run_at = ${heldUntil}::timestamptz AS held,
+        w.id AS workflow_id, w.updated_at AS workflow_updated_at,
         w.status AS workflow, c.id AS chat, c.status,
         greatest(c.last_message_at, c.updated_at) > (r.cursor->>'resumedAt')::timestamptz AS changed
       FROM workflow_runs r JOIN job_queue j ON j.id = (r.cursor #>> '{checkpoint,jobId}')::bigint
@@ -72,11 +73,20 @@ async function review(db: postgres.Sql, args: string[]) {
         ${resolving ? tx`AND j.job_id=${key!}` : tx``}
         ${action === 'list' ? tx`` : tx`FOR UPDATE OF r,j,w,c`}`
     if (action === 'list') {
-      for (const { id, chat, target: _target, ...facts } of candidates) {
+      for (const {
+        id,
+        chat,
+        workflow_id,
+        workflow_updated_at,
+        target: _target,
+        ...facts
+      } of candidates) {
         console.log(
           JSON.stringify({
             ...facts,
             run: fromUuid('workflow_run', id),
+            workflowId: fromUuid('workflow', workflow_id),
+            workflowUpdatedAt: workflow_updated_at,
             conversation: fromUuid('conversation', chat),
           })
         )

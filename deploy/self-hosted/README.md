@@ -443,38 +443,74 @@ docker run --rm \
 
 ## Upgrading
 
-### Review older workflow timer claims
+### Check timer claims on December 19 development builds
 
-If your last worker included [timer recovery](https://github.com/QuackbackIO/quackback/pull/2015)
-but not [atomic Pause](https://github.com/QuackbackIO/quackback/pull/2107),
-a crash during Pause could leave a plan that looks authorised. Workers from
-before timer recovery have no plan to replay. Workers with the Pause fix
-already record the decision. Neither needs this hold procedure.
+No tagged release or `latest` image shipped the ambiguous Pause decision.
+This only applies if your last worker was a `main` image or source build
+from [e32f0e1c5e](https://github.com/QuackbackIO/quackback/commit/e32f0e1c5e)
+(19 December 2026, 00:14 UTC) up to but excluding
+[c2e8989dbd](https://github.com/QuackbackIO/quackback/commit/c2e8989dbd)
+(20 December, 00:00 UTC). Check the image revision, since the `main`
+tag moves. For the bundled stack, before replacing the app, run
 
-1. Drain requests, stop **all** old web and worker processes and take a
-   database backup. Record the UTC cutover time before migrations and
-   before starting any new worker. From a separate checkout of the new
-   source with dependencies installed, point
-   `DATABASE_URL` at one workspace. Repeat for each workspace.
-2. Unheld timers can retry immediately on restart. Run
-   `bun --no-env-file apps/web/scripts/review-workflow-timers.ts list`.
-   This reads the outstanding claims. Check the conversation and the
-   workflow against your incident record. If a claim overlaps a possible
-   Pause and you cannot establish permission, wait for the old lease to
-   expire and run the script with `hold <claim-token> <cutover-UTC>`. Use
-   an ISO timestamp ending in `Z`. A timestamp alone cannot identify a
-   worker version. Never move the cutoff forward on a later deploy.
-3. Run `list` again and record the held job IDs. Continue with the upgrade below.
-   A held job keeps its run active, so it can block a new customer-facing
-   workflow in that chat. Resolve holds promptly.
-4. With writers stopped, run `list` and check each held conversation again.
-   Use `stop <job-ID>` if the timer was refused, the chat changed or the
-   evidence is inconclusive. Stop the held job even if a reply has
-   already interrupted its run. The job fails without sending and the stale
-   run sweep settles any abandoned claim. Only use `release <job-ID>` if
-   you verified the original permission and the action is still wanted.
-   It makes that saved plan eligible to run again. Restart workers and
-   check the conversation and run history.
+```sh
+docker image inspect "$(docker inspect quackback-app -f '{{.Image}}')" \
+  -f '{{index .Config.Labels "org.opencontainers.image.revision"}}'
+```
+
+A crash in that window could leave an identical job for a timer that was
+allowed to run and one that was refused during Pause. Unheld jobs retry
+automatically. For affected builds, **complete the review before the
+normal upgrade or restart**.
+
+1. Drain requests and stop all web and worker processes. Leave PostgreSQL
+   running. Back up the database and record the cutover time in UTC.
+   For the bundled stack, from the directory with your Compose file and
+   `.env`, run
+
+   ```sh
+   docker compose -f docker-compose.prod.yml stop app
+   docker compose -f docker-compose.prod.yml exec -T postgres \
+     sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > before-timer-review.dump
+   cutover=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+   ```
+
+2. From a separate checkout of the new source with Bun and dependencies
+   installed, build the review command. Copy the resulting file into your
+   Compose directory.
+
+   ```sh
+   bun build apps/web/scripts/review-workflow-timers.ts --target=bun --outfile review-timers.mjs
+   ```
+
+3. Back in the Compose directory, run the bundle on the private database
+   network. This overrides the app entrypoint, so no migrations, web server
+   or workers start. For an external database, set `DATABASE_URL` for one
+   workspace and use `bun --no-env-file review-timers.mjs list` instead.
+   Repeat for each workspace.
+
+   ```sh
+   review_workflow_timers() {
+     docker compose -f docker-compose.prod.yml run --rm --no-deps -T \
+       --entrypoint bun app --no-env-file run - "$@" < review-timers.mjs
+   }
+   review_workflow_timers list
+   ```
+
+4. Compare each workflow ID, last edit, claim and conversation against
+   your Pause and incident records. An edit time alone cannot establish
+   permission. If a claim might have overlapped Pause, wait until its
+   `locked_until` passes. The lease lasts 60 seconds from the last renewal.
+   Run `review_workflow_timers hold <claim-token> "$cutover"` with the
+   original cutover, then `review_workflow_timers list` again.
+5. Resolve holds **while workers remain stopped**. Record job IDs and your
+   decisions separately. A hold has no expiry or run history entry and
+   can occupy the chat. Run `review_workflow_timers stop <job-ID>` if
+   permission is unclear, the chat changed, or an interruption already
+   ended the run. Only use `review_workflow_timers release <job-ID>` for
+   a verified, still wanted plan. Check that `list` shows no held jobs.
+   Continue with the normal upgrade below, then check the conversations
+   and run history. The stale run sweep settles abandoned claims.
 
 ### Docker Compose
 

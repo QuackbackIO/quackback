@@ -383,7 +383,14 @@ for (const outcome of ['no checkpoint', 'release', 'stop', 'customer reply'] as 
         if (previousWebRoot) expect(claim.token).toBeNull()
         else await sql`UPDATE workflow_runs SET cursor=cursor - 'checkpoint' WHERE id=${run.id}`
       } else {
-        expect(review()).toContain(claim.token)
+        const inventory = review()
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line))
+        const candidate = inventory.find((row) => row.token === claim.token)
+        expect(candidate).toMatchObject({ workflowId: id, conversation: chat, leased: true })
+        expect(Number.isFinite(Date.parse(candidate.workflowUpdatedAt))).toBe(true)
+        expect(Number.isFinite(Date.parse(candidate.locked_until))).toBe(true)
         expect(() => review('hold', claim.token, before)).toThrow(/Active lease/)
       }
       await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute' WHERE job_id=${jobId}`
