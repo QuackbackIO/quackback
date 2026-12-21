@@ -4901,6 +4901,8 @@
   "admin.automation.runs.event.completed": "مکمل",
   "admin.automation.runs.event.cycleStopped": "مرحلہ دہرانے سے پہلے رک گیا",
   "admin.automation.runs.event.interrupted": "رک گیا",
+  "admin.automation.runs.event.ratingSuperseded": "فالو اپ روک دیا گیا · ریٹنگ یا گفتگو تبدیل ہو گئی",
+  "admin.automation.runs.event.ratingJobUnavailable": "ریٹنگ محفوظ ہو گئی · فالو اپ کا کام دستیاب نہیں",
   "admin.automation.runs.event.sweptStale": "صاف کیا گیا (پرانا)",
   "admin.automation.runs.event.sweptRescheduled": "صاف کیا گیا (دوبارہ شیڈول)",
   "admin.automation.runs.event.sweptExpired": "میعاد ختم (کسٹمر نے کبھی جواب نہیں دیا)",

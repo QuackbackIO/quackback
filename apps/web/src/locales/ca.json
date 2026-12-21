@@ -4904,6 +4904,8 @@
   "admin.automation.runs.event.completed": "Completada",
   "admin.automation.runs.event.cycleStopped": "S’ha aturat abans de repetir un pas",
   "admin.automation.runs.event.interrupted": "Interrompuda",
+  "admin.automation.runs.event.ratingSuperseded": "S’ha aturat el seguiment · La valoració o la conversa ha canviat",
+  "admin.automation.runs.event.ratingJobUnavailable": "S’ha desat la valoració · La tasca de seguiment no està disponible",
   "admin.automation.runs.event.sweptStale": "Netejada (obsoleta)",
   "admin.automation.runs.event.sweptRescheduled": "Netejada (reprogramada)",
   "admin.automation.runs.event.sweptExpired": "Caducada (el client no ha respost mai)",

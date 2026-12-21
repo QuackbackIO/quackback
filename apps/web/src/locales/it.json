@@ -4904,6 +4904,8 @@
   "admin.automation.runs.event.completed": "Completata",
   "admin.automation.runs.event.cycleStopped": "Interrotto prima di ripetere un passaggio",
   "admin.automation.runs.event.interrupted": "Interrotta",
+  "admin.automation.runs.event.ratingSuperseded": "Follow-up interrotto · Valutazione o conversazione modificata",
+  "admin.automation.runs.event.ratingJobUnavailable": "Valutazione salvata · Attività di follow-up non disponibile",
   "admin.automation.runs.event.sweptStale": "Ripulita (inattiva)",
   "admin.automation.runs.event.sweptRescheduled": "Ripulita (riprogrammata)",
   "admin.automation.runs.event.sweptExpired": "Scaduta (il cliente non ha mai risposto)",

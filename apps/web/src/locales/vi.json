@@ -4901,6 +4901,8 @@
   "admin.automation.runs.event.completed": "Đã hoàn thành",
   "admin.automation.runs.event.cycleStopped": "Đã dừng trước khi lặp lại một bước",
   "admin.automation.runs.event.interrupted": "Bị gián đoạn",
+  "admin.automation.runs.event.ratingSuperseded": "Đã dừng bước tiếp theo · Đánh giá hoặc cuộc trò chuyện đã thay đổi",
+  "admin.automation.runs.event.ratingJobUnavailable": "Đã lưu đánh giá · Tác vụ cho bước tiếp theo không khả dụng",
   "admin.automation.runs.event.sweptStale": "Đã dọn (quá cũ)",
   "admin.automation.runs.event.sweptRescheduled": "Đã dọn (lên lịch lại)",
   "admin.automation.runs.event.sweptExpired": "Hết hạn (khách hàng không trả lời)",

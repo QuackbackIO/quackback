@@ -4904,6 +4904,8 @@
   "admin.automation.runs.event.completed": "Završeno",
   "admin.automation.runs.event.cycleStopped": "Zaustavljeno prije ponavljanja koraka",
   "admin.automation.runs.event.interrupted": "Prekinuto",
+  "admin.automation.runs.event.ratingSuperseded": "Naknadna radnja je zaustavljena · Ocjena ili razgovor su promijenjeni",
+  "admin.automation.runs.event.ratingJobUnavailable": "Ocjena je sačuvana · Zadatak za naknadnu radnju nije dostupan",
   "admin.automation.runs.event.sweptStale": "Očišćeno (zastarjelo)",
   "admin.automation.runs.event.sweptRescheduled": "Očišćeno (ponovo zakazano)",
   "admin.automation.runs.event.sweptExpired": "Isteklo (klijent nije odgovorio)",

@@ -4901,6 +4901,8 @@
   "admin.automation.runs.event.completed": "Kumpleto",
   "admin.automation.runs.event.cycleStopped": "Huminto bago maulit ang isang hakbang",
   "admin.automation.runs.event.interrupted": "Naantala",
+  "admin.automation.runs.event.ratingSuperseded": "Itinigil ang follow-up · Nagbago ang rating o pag-uusap",
+  "admin.automation.runs.event.ratingJobUnavailable": "Na-save ang rating · Hindi available ang gawain para sa follow-up",
   "admin.automation.runs.event.sweptStale": "Nilinis (luma na)",
   "admin.automation.runs.event.sweptRescheduled": "Nilinis (na-reschedule)",
   "admin.automation.runs.event.sweptExpired": "Nag-expire (hindi sumagot ang customer)",

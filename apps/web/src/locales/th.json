@@ -4987,6 +4987,8 @@
   "admin.automation.runs.event.completed": "เสร็จสิ้น",
   "admin.automation.runs.event.cycleStopped": "หยุดก่อนทำขั้นตอนซ้ำ",
   "admin.automation.runs.event.interrupted": "ถูกขัดจังหวะ",
+  "admin.automation.runs.event.ratingSuperseded": "หยุดการติดตามผลแล้ว · คะแนนหรือการสนทนามีการเปลี่ยนแปลง",
+  "admin.automation.runs.event.ratingJobUnavailable": "บันทึกคะแนนแล้ว · งานติดตามผลไม่พร้อมใช้งาน",
   "admin.automation.runs.event.sweptStale": "ล้างแล้ว (ค้างนาน)",
   "admin.automation.runs.event.sweptRescheduled": "ล้างแล้ว (กำหนดเวลาใหม่)",
   "admin.automation.runs.event.sweptExpired": "หมดเวลา (ลูกค้าไม่เคยตอบ)",

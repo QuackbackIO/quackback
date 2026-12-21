@@ -4904,6 +4904,8 @@
   "admin.automation.runs.event.completed": "Gennemført",
   "admin.automation.runs.event.cycleStopped": "Stoppede før gentagelse af et trin",
   "admin.automation.runs.event.interrupted": "Afbrudt",
+  "admin.automation.runs.event.ratingSuperseded": "Opfølgning stoppet · Bedømmelsen eller samtalen er ændret",
+  "admin.automation.runs.event.ratingJobUnavailable": "Bedømmelse gemt · Opfølgningsjobbet er ikke tilgængeligt",
   "admin.automation.runs.event.sweptStale": "Ryddet op (forældet)",
   "admin.automation.runs.event.sweptRescheduled": "Ryddet op (planlagt igen)",
   "admin.automation.runs.event.sweptExpired": "Udløbet (kunden svarede aldrig)",

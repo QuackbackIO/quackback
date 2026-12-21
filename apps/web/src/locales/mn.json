@@ -4904,6 +4904,8 @@
   "admin.automation.runs.event.completed": "Дууссан",
   "admin.automation.runs.event.cycleStopped": "Алхам давтахаас өмнө зогссон",
   "admin.automation.runs.event.interrupted": "Тасалдсан",
+  "admin.automation.runs.event.ratingSuperseded": "Дараагийн үйлдлийг зогсоосон · Үнэлгээ эсвэл харилцан яриа өөрчлөгдсөн",
+  "admin.automation.runs.event.ratingJobUnavailable": "Үнэлгээг хадгалсан · Дараагийн үйлдлийн даалгавар боломжгүй байсан",
   "admin.automation.runs.event.sweptStale": "Цэвэрлэсэн (хуучирсан)",
   "admin.automation.runs.event.sweptRescheduled": "Цэвэрлэсэн (дахин товлосон)",
   "admin.automation.runs.event.sweptExpired": "Хугацаа дууссан (үйлчлүүлэгч хариулаагүй)",
