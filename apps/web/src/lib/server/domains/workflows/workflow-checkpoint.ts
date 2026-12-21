@@ -157,6 +157,12 @@ export function ownsJob(job: Pick<ClaimedJob, 'id' | 'leaseToken'>) {
   return sql`exists (select 1 from job_queue where id = ${job.id} and status = 'running' and lease_token = ${job.leaseToken})`
 }
 
+/** A held reminder belongs to the operator even after the worker's job
+ * finishes. Neither a redelivery nor a sweep may consume its next step. */
+export function noReminderHold() {
+  return sql`coalesce(${workflowRuns.cursor}->>'reminderReview','') NOT IN ('held','verify_trigger')`
+}
+
 /** Only the new lease of the original job can take over its own unfinished
  * segment. A later wait, a different dispatch or a terminal state wins. */
 export async function reclaimCheckpoint(
@@ -172,6 +178,7 @@ export async function reclaimCheckpoint(
       and(
         eq(workflowRuns.id, runId),
         eq(workflowRuns.state, 'running'),
+        noReminderHold(),
         sql`${workflowRuns.cursor} #>> '{checkpoint,jobId}' = ${job.id}`,
         ownsJob(job)
       )

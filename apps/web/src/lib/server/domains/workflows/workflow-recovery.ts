@@ -1,15 +1,22 @@
-import { db, type Workflow, type WorkflowRun } from '@/lib/server/db'
+import { and, db, workflowRuns, type Workflow, type WorkflowRun } from '@/lib/server/db'
 import type { EventData } from '@/lib/server/events/types'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import { getWorkflow } from './workflow.service'
-import { checkpoint, reclaimCheckpoint, settleRunning } from './workflow-checkpoint'
+import {
+  checkpoint,
+  ownsJob,
+  reclaimCheckpoint,
+  runningClaim,
+  settleRunning,
+} from './workflow-checkpoint'
 import { recoverConversationRun } from './workflow.engine'
 import { interruptWithReason } from './workflow-failure'
 import { DispatchProgress } from './workflow-dispatch-progress'
 import { logRunEvent } from './workflow-run-events'
 import { slaWarningSkipReason } from '@/lib/server/domains/sla/sla-warning-clock'
-import { silenceSkipReason } from './workflow-silence'
+import { needsReminderReview, silenceSkipReason } from './workflow-silence'
+import { readCursor, WORKFLOW_WAIT_QUEUE } from './workflow-wait-queue'
 import { statusEventToWorkflowTrigger } from './status-trigger'
 import { continueStatusRun, resolveStatusFacts } from './status-dispatcher'
 
@@ -50,6 +57,34 @@ async function retireStaleStart(
   })
 }
 
+// Recovery continues the plan saved at claim time, bypassing normal wait
+// preparation. An older worker may already have claimed a reminder without
+// its reply count. Preserve the exact plan and position until reviewed.
+async function holdOlderReminder(job: ClaimedJob, run: WorkflowRun, workflow: Workflow) {
+  if (job.queue !== WORKFLOW_WAIT_QUEUE) return false
+  const cursor = readCursor(run)
+  if (!cursor.resumedAt || (cursor.waitKind ?? 'timer') !== 'timer') return false
+  const review = await needsReminderReview(run, workflow, cursor)
+  if (!review) return false
+  await db.transaction(async (tx) => {
+    const [held] = await tx
+      .update(workflowRuns)
+      .set({ cursor: { ...run.cursor, reminderReview: review } })
+      .where(and(runningClaim(run), ownsJob(job)))
+      .returning({ id: workflowRuns.id })
+    if (held) {
+      await logRunEvent(
+        run.id,
+        run.workflowId,
+        run.subjectPrincipalId,
+        'reminder_review_required',
+        tx
+      )
+    }
+  })
+  return true
+}
+
 /** Acknowledgement loss is common. Only take over an unfinished segment
  * bound to this particular job. For old jobs with no receipt, do nothing. */
 export async function recoverJobRun(
@@ -68,6 +103,7 @@ export async function recoverJobRun(
   const workflow = await getWorkflow(run.workflowId)
   if (workflow?.status === 'live' && !(await isFeaturePaused('workflows'))) {
     if (run.conversationId) {
+      if (await holdOlderReminder(job, run, workflow)) return true
       if (await retireStaleStart(job, run, workflow, event)) return true
       await recoverConversationRun(run, workflow, progress)
       return true

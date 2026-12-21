@@ -642,8 +642,8 @@ reminder waiting without a count of public replies. On expiry the new
 worker holds these timers for review. This also protects an older wait
 that lost the count during a repair. A timer with ambiguous trigger
 history can appear here even if the workflow now has a different trigger.
-This check covers waiting timers. A worker crash after claiming a timer
-can leave a running step that needs separate review before restart.
+It also checks an older worker's saved plan when its timer is retried
+after a crash. A step with an unknown external outcome stays stopped.
 
 Check for holds after upgrading and again as older timers fall due. From
 the new checkout with dependencies installed and `DATABASE_URL` set for
@@ -680,7 +680,14 @@ reply interrupts it or you resolve it. A hold never releases automatically.
    of the wait, such as a contemporaneous transcript or audit snapshot.
    Today's total and timestamps cannot prove silence. A later commit can
    have an earlier timestamp.
-2. With writers stopped, run `list` again. For each remaining hold use the
+2. For `claimed: true`, check the earlier worker's actions and the
+   original permission too, before choosing whether to release.
+   Release requeues the original job with its saved position and plan.
+   If the job is missing or no longer eligible, release fails without
+   changing the hold. Stop the run if you cannot recover the job. Review
+   promptly because finished jobs normally expire after seven days
+   (`JOB_RETENTION_MS`).
+3. With writers stopped, run `list` again. For each remaining hold use the
    same command with `stop <hold>` to end the run without sending or closing,
    or `release <hold> <original-count>` **only** after verifying the chat
    has stayed quiet and the follow-up is still wanted. Count the visitor
@@ -690,9 +697,9 @@ reply interrupts it or you resolve it. A hold never releases automatically.
    `release-ordinary <hold>` **only** if an independent record proves
    the original timer was unrelated to inactivity. The current workflow
    alone is insufficient. This bypasses the reply count check.
-3. Restart and check the run history. The next timer sweep schedules the
-   released step. The worker checks for new replies before closing. If
-   release is refused, check the transcript again and stop the reminder.
+4. Restart and check run history. A parked timer is scheduled on the
+   next sweep. A released plan can resume immediately. The worker checks
+   for new replies before sending a reminder or closing.
 
 Never run an older worker on a database with held reminders. It cannot
 recognise a hold. Rollback requires restoring the backup from before

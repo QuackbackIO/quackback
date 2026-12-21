@@ -35,7 +35,7 @@ import { mapWithConcurrency } from '@/lib/server/utils'
 import { logger } from '@/lib/server/logger'
 import { kvGetOrCreate } from '@/lib/server/kv/pg-kv'
 import { recoverJobRun } from './workflow-recovery'
-import { checkpoint, settleRunning } from './workflow-checkpoint'
+import { checkpoint, noReminderHold, settleRunning } from './workflow-checkpoint'
 import { sweepSilences, type SilenceCounts } from './workflow-silence-sweep'
 import { pinnedRunValues } from './workflow-values'
 import { logRunEvent } from './workflow-run-events'
@@ -113,6 +113,7 @@ export async function sweepStaleRunningRuns(now: Date): Promise<number> {
       and(
         eq(workflowRuns.state, 'running'),
         lt(workflowRuns.startedAt, threshold),
+        noReminderHold(),
         // After an outage the sweep may run before the lease reaper. Only
         // terminal or missing jobs have abandoned their recoverable action.
         sql`NOT EXISTS (
@@ -192,14 +193,7 @@ export async function sweepOrphanedWaitingRuns(now: Date): Promise<number> {
   const candidates = await db
     .select()
     .from(workflowRuns)
-    .where(
-      and(
-        eq(workflowRuns.state, 'waiting'),
-        due,
-        isTimerWait,
-        sql`coalesce(${workflowRuns.cursor}->>'reminderReview','') NOT IN ('held','verify_trigger')`
-      )
-    )
+    .where(and(eq(workflowRuns.state, 'waiting'), due, isTimerWait, noReminderHold()))
     .orderBy(asc(workflowRuns.startedAt))
     .limit(SWEEP_BATCH_SIZE)
 

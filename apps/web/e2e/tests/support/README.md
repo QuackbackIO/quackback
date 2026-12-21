@@ -122,6 +122,14 @@ E2E_REMINDER_LEGACY_WEB=/path/to/legacy/apps/web \
 bun run test:e2e:workflows workflow-reminder-upgrade.recovery
 ```
 
+To stop a worker after it has claimed the reminder, use the build at
+`a18e659096`. An earlier worker without checkpoints cannot resume that plan.
+
+```sh
+E2E_TIMER_CHECKPOINT_WEB=/path/to/checkpoint/apps/web \
+bun run test:e2e:workflows workflow-reminder-upgrade.recovery --grep 'claimed then|claimed and pruned'
+```
+
 ## Writing a test
 
 ```ts

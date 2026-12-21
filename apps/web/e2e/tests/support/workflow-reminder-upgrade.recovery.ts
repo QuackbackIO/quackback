@@ -85,13 +85,14 @@ function heldReminder(chat: string) {
   return matches[0]
 }
 
-for (const history of ['current', 'pruned'] as const) {
+for (const history of ['current', 'pruned', 'claimed and pruned'] as const) {
   test(`an ordinary timer survives an upgrade with ${history} history`, async ({
     page,
     request,
     marker,
   }) => {
-    const previousWebRoot = previousReminderWorker()
+    const claimed = history === 'claimed and pruned'
+    const previousWebRoot = previousReminderWorker(claimed)
     await app.start(request, { previousWebRoot })
     const workflow: WorkflowSpec = {
       name: marker,
@@ -108,25 +109,31 @@ for (const history of ['current', 'pruned'] as const) {
       const run = await waitForRun(chat, id, 'waiting')
       await expect.poll(() => waitJobsOf(run.id)).toMatchObject([{ status: 'pending' }])
       const sql = supportDb()
-      await app.crash()
+      if (claimed) {
+        const [timer] = await waitJobsOf(run.id)
+        await crashAtClaim(app, run.id, id, timer.dedupe_key, null)
+        await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
+          WHERE dedupe_key=${timer.dedupe_key} AND status='running'`
+      } else await app.crash()
       if (previousWebRoot) expect(run.cursor).not.toHaveProperty('reminderReview')
       else await sql`UPDATE workflow_runs SET cursor=cursor-'reminderReview' WHERE id=${run.id}`
-      if (history === 'pruned') {
+      if (history !== 'current') {
         await sql`UPDATE workflows SET updated_at=clock_timestamp() WHERE id=${run.workflow_id}`
         await sql`DELETE FROM workflow_versions WHERE workflow_id=${run.workflow_id}`
         // Ordinary timers, unlike reminders, may act on a closed chat.
         await sql`UPDATE conversations SET status='closed' WHERE id=${toUuid(chat as ConversationId)}`
       }
       await app.start(request)
-      expect(await fireWaitJobsNow(run.id)).toBe(1)
+      if (!claimed) expect(await fireWaitJobsNow(run.id)).toBe(1)
       await expect
         .poll(async () => (await waitJobsOf(run.id))[0]?.status, { timeout: 15000 })
         .toBe('succeeded')
-      if (history === 'pruned') {
+      if (history !== 'current') {
         expect((await conversationRow(chat)).priority).not.toBe('high')
         await app.crash()
         const row = heldReminder(chat)
         expect(row.verifyTrigger).toBe(true)
+        expect(row.claimed).toBe(claimed)
         reviewReminder('release-ordinary', row.hold)
         await app.start(request)
         await runSweep(request, 'workflow-sweep', { asOf: minutesFromNow(90) })
@@ -433,10 +440,13 @@ async function checkClaimedReminder({
   expect.soft(await notices()).toHaveLength(0)
   expect(await runEventKinds(run.id)).toContain('reminder_review_required')
   // Neither stale-run cleanup nor a second delivery can consume the plan.
-  const retry = await sql`UPDATE job_queue SET status='pending', finished_at=NULL, run_at=now()
-    WHERE job_id=${jobId} AND status='succeeded' AND attempts=2`
-  expect(retry.count).toBe(1)
-  await delivered()
+  const redeliver = scenario !== 'claimed then quiet'
+  if (redeliver) {
+    const retry = await sql`UPDATE job_queue SET status='pending', finished_at=NULL, run_at=now()
+      WHERE job_id=${jobId} AND status='succeeded' AND attempts=2`
+    expect(retry.count).toBe(1)
+    await delivered()
+  }
   await runSweep(request, 'workflow-sweep', { asOf: minutesFromNow(6000) })
   expect(await readPlan()).toMatchObject({ ...claim, review: 'held' })
   expect(
@@ -460,7 +470,7 @@ async function checkClaimedReminder({
   reviewReminder('release', hold, String(original))
   expect(await readPlan()).toEqual({ ...claim, count: String(original) })
   const [ready] = await sql`SELECT attempts,status FROM job_queue WHERE job_id=${jobId}`
-  expect(ready).toMatchObject({ status: 'pending', attempts: 2 })
+  expect(ready).toMatchObject({ status: 'pending', attempts: redeliver ? 2 : 1 })
   if (late) {
     await app.start(request, { pauseDispatch: true, pauseWaits: true })
     await widgetSend(page, 'The refund never arrived.')
