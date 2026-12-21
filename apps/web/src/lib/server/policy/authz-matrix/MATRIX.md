@@ -980,7 +980,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 397 surfaces
+### Public REST API (`withApiKeyAuth`) — 416 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1043,8 +1043,10 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/boards/$boardId.ts`::DELETE | board.manage |
 | `routes/api/v1/boards/index.ts`::GET | post.view_private |
 | `routes/api/v1/boards/index.ts`::POST | board.manage |
+| `routes/api/v1/changelog/$entryId.audience.ts`::GET | changelog.manage |
 | `routes/api/v1/changelog/$entryId.translations.$locale.ai-draft.ts`::POST | changelog.manage |
 | `routes/api/v1/changelog/$entryId.translations.$locale.mark-current.ts`::POST | changelog.manage |
+| `routes/api/v1/changelog/$entryId.translations.$locale.status.ts`::POST | changelog.manage |
 | `routes/api/v1/changelog/$entryId.translations.$locale.ts`::GET | changelog.view_draft |
 | `routes/api/v1/changelog/$entryId.translations.$locale.ts`::PUT | changelog.manage |
 | `routes/api/v1/changelog/$entryId.translations.$locale.ts`::DELETE | changelog.manage |
@@ -1054,7 +1056,15 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/changelog/$entryId.ts`::DELETE | changelog.manage |
 | `routes/api/v1/changelog/index.ts`::GET | changelog.view_draft |
 | `routes/api/v1/changelog/index.ts`::POST | changelog.manage |
+| `routes/api/v1/changelog/labels/$releaseLabelId.ts`::PATCH | changelog.manage |
+| `routes/api/v1/changelog/labels/$releaseLabelId.ts`::DELETE | changelog.manage |
+| `routes/api/v1/changelog/labels/index.ts`::GET | changelog.view_draft |
+| `routes/api/v1/changelog/labels/index.ts`::POST | changelog.manage |
+| `routes/api/v1/changelog/labels/order.ts`::PUT | changelog.manage |
+| `routes/api/v1/changelog/releases.ts`::POST | changelog.manage |
+| `routes/api/v1/changelog/shipped.ts`::GET | changelog.manage + post.view_private |
 | `routes/api/v1/changelog/subscribers.import.ts`::POST | changelog.manage |
+| `routes/api/v1/changelog/top.ts`::GET | changelog.view_draft |
 | `routes/api/v1/comments/$commentId.ts`::GET | post.view_private |
 | `routes/api/v1/comments/$commentId.ts`::PATCH | comment.edit |
 | `routes/api/v1/comments/$commentId.ts`::DELETE | comment.edit |
@@ -1098,20 +1108,29 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/exports/index.ts`::GET | read:exports + settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage |
 | `routes/api/v1/exports/index.ts`::POST | write:exports + settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage |
 | `routes/api/v1/files/index.ts`::POST | DYNAMIC (conversation.reply | ticket.create | post.create | post.edit | comment.moderate | comment.edit) |
+| `routes/api/v1/help-center/articles/$articleId.feedback-reasons.ts`::GET | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.feedback.ts`::POST | DYNAMIC (help_center.manage) |
+| `routes/api/v1/help-center/articles/$articleId.restore.ts`::POST | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.ai-draft.ts`::POST | help_center.manage |
+| `routes/api/v1/help-center/articles/$articleId.translations.$locale.changes.ts`::GET | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.discard-update.ts`::POST | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.mark-current.ts`::POST | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.publish-update.ts`::POST | help_center.manage |
+| `routes/api/v1/help-center/articles/$articleId.translations.$locale.status.ts`::POST | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.ts`::PUT | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.ts`::DELETE | help_center.manage |
+| `routes/api/v1/help-center/articles/$articleId.translations.ts`::GET | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.ts`::GET | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/articles/$articleId.ts`::PATCH | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.ts`::DELETE | help_center.manage |
 | `routes/api/v1/help-center/articles/index.ts`::GET | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/articles/index.ts`::POST | help_center.manage |
+| `routes/api/v1/help-center/articles/performance.ts`::GET | help_center.manage |
+| `routes/api/v1/help-center/articles/search-terms.ts`::GET | help_center.manage |
+| `routes/api/v1/help-center/categories/$categoryId.restore.ts`::POST | help_center.manage |
 | `routes/api/v1/help-center/categories/$categoryId.translations.$locale.ts`::PUT | help_center.manage |
 | `routes/api/v1/help-center/categories/$categoryId.translations.$locale.ts`::DELETE | help_center.manage |
+| `routes/api/v1/help-center/categories/$categoryId.translations.ts`::GET | help_center.manage |
 | `routes/api/v1/help-center/categories/$categoryId.ts`::GET | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/categories/$categoryId.ts`::PATCH | help_center.manage |
 | `routes/api/v1/help-center/categories/$categoryId.ts`::DELETE | help_center.manage |
@@ -1489,7 +1508,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-286 of 1516 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+286 of 1535 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 

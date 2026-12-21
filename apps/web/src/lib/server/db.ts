@@ -335,6 +335,7 @@ export {
   exportRunsRelations,
   // Schema tables - changelog
   changelogEntries,
+  changelogReleases,
   changelogEntriesRelations,
   changelogEntryPosts,
   changelogEntryPostsRelations,

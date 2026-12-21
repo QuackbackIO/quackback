@@ -7,9 +7,8 @@
  * API-R-111, API-R-112, API-R-113, API-R-114, API-R-115, API-R-116,
  * API-R-117, API-R-118, API-K-26.
  *
- * Not here: API-R-119 (labels, after #802) and API-R-120 (featuredImageUrl and
- * displayDate on create, after #812) are not in this build; API-R-121 (the
- * module switch) and API-R-112's emails are owner questions.
+ * The targeting test also exercises label selection and the image and display date
+ * fields (API-R-119 and API-R-120).
  *
  * Every entry title carries the test's marker, and lists are read by marker,
  * never by count: other tests publish entries too.
@@ -46,14 +45,17 @@ test.describe.configure({ timeout: 60_000 })
 
 const ENTRY_KEYS = [
   'announceOnLauncher',
+  'categoryIds',
   'content',
   'createdAt',
   'displayDate',
+  'featuredImageUrl',
   'fellBack',
   'id',
   'language',
   'linkedPosts',
   'publishedAt',
+  'segmentIds',
   'title',
   'translations',
   'updatedAt',
@@ -829,28 +831,89 @@ test.describe('REST changelog: scopes and permissions', () => {
   )
 
   test(
-    'API-R-118 the UI-only targeting, label, image and notify fields are dropped without an error',
+    'API-R-118 API-R-119 API-R-120 persists targeting, label, image, date and notification settings',
     { tag: '@nightly' },
     async ({ playwright, baseURL, people, marker }) => {
-      // Whether a REST publish should honour notify:false is an owner question
-      // (see API-R-112), so the entry stays a draft and nobody is mailed.
       const { api } = await adminApi(playwright, baseURL, people)
+      const segment = await expectJson(
+        await api.post('/api/v1/segments', { data: { name: `Readers ${marker}`, type: 'manual' } }),
+        201
+      )
+      const label = await expectJson(
+        await api.post('/api/v1/changelog/labels', { data: { name: `Tag ${marker.slice(-16)}` } }),
+        201
+      )
+      const details = {
+        segmentIds: [segment.data.id],
+        categoryIds: [label.data.id],
+        featuredImageUrl: 'https://cdn.example.com/hero.png',
+        displayDate: '2024-01-02T00:00:00.000Z',
+      }
+      const invalidTitle = `${marker} missing label`
+      const invalid = await expectJson(
+        await api.post('/api/v1/changelog', {
+          data: {
+            title: invalidTitle,
+            content: 'Extras',
+            categoryIds: [generateId('changelog_category')],
+          },
+        }),
+        400
+      )
+      expect(invalid.error.code).toBe('VALIDATION_ERROR')
+      expect(
+        await supportDb()`SELECT id FROM changelog_entries WHERE title=${invalidTitle}`
+      ).toHaveLength(0)
+      const draftTitle = `${marker} draft with display date`
+      const draft = await expectJson(
+        await api.post('/api/v1/changelog', {
+          data: { title: draftTitle, content: 'Extras', ...details },
+        }),
+        400
+      )
+      expect(draft.error).toMatchObject({
+        code: 'VALIDATION_ERROR',
+        message: 'Display date can only be set on published changelog entries',
+      })
+      expect(
+        await supportDb()`SELECT id FROM changelog_entries WHERE title=${draftTitle}`
+      ).toHaveLength(0)
       const entry = await createEntry(api, {
         title: `${marker} extra fields`,
         content: 'Extras',
+        publishedAt: inMinutes(-1),
         notify: false,
-        segmentIds: [generateId('segment')],
-        categoryIds: [generateId('changelog_category')],
-        featuredImageUrl: 'https://cdn.example.com/hero.png',
+        ...details,
       })
+      expect(entry).toMatchObject(details)
+      const saved = await expectJson(await api.get(`/api/v1/changelog/${entry.id}`), 200)
+      expect(saved.data).toMatchObject(details)
       expect(Object.keys(entry).sort()).toEqual(ENTRY_KEYS)
+      // Published entries are marked as handled even with notifications disabled.
+      await pollFor(
+        'silent release handled',
+        async () => (await changelogRow(entry.id))?.notified_at
+      )
       const [row] = await supportDb()<
-        { segment_ids: unknown; featured_image_url: string | null; labels: number }[]
-      >`SELECT segment_ids, featured_image_url,
+        {
+          segment_ids: unknown
+          featured_image_url: string | null
+          labels: number
+          notify_on_publish: boolean
+          notified_at: Date | null
+        }[]
+      >`SELECT segment_ids, featured_image_url, notify_on_publish,notified_at,
           (SELECT count(*)::int FROM changelog_entry_categories c
            WHERE c.changelog_entry_id = e.id) AS labels
         FROM changelog_entries e WHERE id = ${uuid(entry.id)}`
-      expect(row).toEqual({ segment_ids: [], featured_image_url: null, labels: 0 })
+      expect(row).toEqual({
+        segment_ids: details.segmentIds,
+        featured_image_url: details.featuredImageUrl,
+        labels: 1,
+        notify_on_publish: false,
+        notified_at: expect.any(Date),
+      })
+      expect(await eventRows(entry.id, 'changelog.published')).toHaveLength(0)
       await api.dispose()
     }
   )
