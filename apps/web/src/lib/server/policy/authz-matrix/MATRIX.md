@@ -980,7 +980,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 387 surfaces
+### Public REST API (`withApiKeyAuth`) — 397 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1182,6 +1182,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/members/seats.ts`::GET | SCOPED READ (read:access; member.view) |
 | `routes/api/v1/moderation/comments.$commentId.approve.ts`::POST | post.approve |
 | `routes/api/v1/moderation/comments.$commentId.reject.ts`::POST | post.approve |
+| `routes/api/v1/moderation/default.ts`::GET | SCOPED READ (read:feedback; settings.moderation) |
+| `routes/api/v1/moderation/default.ts`::PUT | settings.moderation |
 | `routes/api/v1/moderation/pending.ts`::GET | post.approve |
 | `routes/api/v1/moderation/posts.$postId.approve.ts`::POST | post.approve |
 | `routes/api/v1/moderation/posts.$postId.reject.ts`::POST | post.approve |
@@ -1193,6 +1195,14 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/notifications/preferences.ts`::PATCH | SCOPED WRITE (write:account) |
 | `routes/api/v1/notifications/read.ts`::POST | SCOPED WRITE (write:account) |
 | `routes/api/v1/notifications/unread.ts`::GET | SCOPED READ (read:account) |
+| `routes/api/v1/portal/access.ts`::GET | SCOPED READ (read:settings; settings.manage) + read:access |
+| `routes/api/v1/portal/access.ts`::PATCH | settings.manage + write:access |
+| `routes/api/v1/portal/appearance.ts`::GET | SCOPED READ (read:settings; settings.branding) |
+| `routes/api/v1/portal/appearance.ts`::PATCH | settings.branding |
+| `routes/api/v1/portal/invitations.$invitationId.resend.ts`::POST | settings.manage + write:access |
+| `routes/api/v1/portal/invitations.$invitationId.ts`::DELETE | settings.manage + write:access |
+| `routes/api/v1/portal/invitations.ts`::GET | SCOPED READ (read:settings; settings.manage) + read:access |
+| `routes/api/v1/portal/invitations.ts`::POST | settings.manage + write:access |
 | `routes/api/v1/posts/$postId.activity.ts`::GET | post.view_private |
 | `routes/api/v1/posts/$postId.comments.ts`::GET | post.view_private |
 | `routes/api/v1/posts/$postId.comments.ts`::POST | comment.moderate |
@@ -1479,7 +1489,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-286 of 1506 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+286 of 1516 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 

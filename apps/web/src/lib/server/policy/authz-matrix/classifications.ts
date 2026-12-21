@@ -421,6 +421,26 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     scope: 'write:account',
     why: 'A personal key only changes the changelog subscription of its own user.',
   },
+  'routes/api/v1/portal/access.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings + read:access and a live permission for portal access'
+  ),
+  'routes/api/v1/portal/appearance.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_BRANDING],
+    'Requires read:settings and a live permission for portal appearance'
+  ),
+  'routes/api/v1/moderation/default.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.SETTINGS_MODERATION],
+    'Requires read:feedback and a live permission for moderation default'
+  ),
+  'routes/api/v1/portal/invitations.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings + read:access and a live permission for portal-invitations list'
+  ),
   'routes/api/v1/assets/status.ts::GET': SCOPED_READ(
     'read:settings',
     [PERMISSIONS.SETTINGS_MANAGE],
