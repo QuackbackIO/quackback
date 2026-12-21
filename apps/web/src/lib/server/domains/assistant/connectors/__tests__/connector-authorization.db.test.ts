@@ -17,7 +17,13 @@ import {
   ConnectorOAuthRequiredError,
 } from '../connectors.service'
 import { deleteConnector, refreshConnector } from '../connectors.health'
-import { finishConnectorOAuth, startConnectorOAuth } from '../oauth-provider'
+import {
+  createConnectorOAuthProvider,
+  getValidConnectorAccessToken,
+  finishConnectorOAuth,
+  startConnectorOAuth,
+} from '../oauth-provider'
+import type { DiscoveredMcpTool } from '../mcp-client'
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
 
 vi.mock('@/lib/server/config', async (original) => {
@@ -55,7 +61,11 @@ vi.mock('@/lib/server/content/ssrf-guard', async (original) => ({
 
 // The two remote services are synthetic. The key, grant, signed state,
 // connector, permission checks and token writes use production code.
-const remote = vi.hoisted(() => ({ exchange: vi.fn(), discover: vi.fn(async () => []) }))
+const remote = vi.hoisted(() => ({
+  authorizationEndpoint: vi.fn(() => 'https://authorization.example.test/login'),
+  exchange: vi.fn<(code: string) => Promise<void>>(),
+  discover: vi.fn(async (): Promise<DiscoveredMcpTool[]> => []),
+}))
 vi.mock('../mcp-client', () => ({
   openConnectorSession: async () => ({ listTools: remote.discover, close: async () => {} }),
 }))
@@ -64,7 +74,7 @@ vi.mock('@modelcontextprotocol/sdk/client/auth.js', async (original) => ({
   auth: async (provider: OAuthClientProvider) => {
     const state = await provider.state!()
     await provider.saveCodeVerifier('synthetic-code-verifier')
-    const url = new URL('https://authorization.example.test/login')
+    const url = new URL(remote.authorizationEndpoint())
     url.searchParams.set('state', state)
     await provider.redirectToAuthorization(url)
   },
@@ -76,7 +86,7 @@ vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
       this.provider = options.authProvider
     }
     async finishAuth(code: string) {
-      remote.exchange(code)
+      await remote.exchange(code)
       await this.provider.saveTokens({ access_token: 'synthetic-token', token_type: 'Bearer' })
     }
   },
@@ -141,6 +151,146 @@ describe.skipIf(!fixture.available)(
       const after = await getConnector(row.id)
       expect(after?.secrets).toBeTruthy()
       expect(after?.secrets).not.toContain('synthetic-token')
+    })
+
+    it.each(['none', 'oauth'] as const)(
+      'refuses a bearer field when creating a connector in %s mode',
+      async (authMode) => {
+        await expect(
+          createConnector({
+            name: 'Books',
+            url: 'https://catalog.example.test/mcp',
+            authMode,
+            assignments,
+            bearerToken: 'synthetic-test-value',
+          })
+        ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+        expect(remote.discover).not.toHaveBeenCalled()
+      }
+    )
+    it.each(['https://catalog.example.test/mcp#books', 'https://reader@catalog.example.test/mcp'])(
+      'requires a connector endpoint without a fragment or user info (%s)',
+      async (url) => {
+        await expect(
+          createConnector({ name: 'Books', url, authMode: 'none', assignments })
+        ).rejects.toMatchObject({ code: 'CONNECTOR_URL_INVALID' })
+        expect(remote.discover).not.toHaveBeenCalled()
+      }
+    )
+    it('does not send the user to an HTTP consent page', async () => {
+      const { authorize } = await start()
+      remote.authorizationEndpoint.mockReturnValueOnce('http://authorization.example.test/login')
+      await expect(authorize()).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+      expect(remote.exchange).not.toHaveBeenCalled()
+    })
+    it('keeps a newer provider save when the URL, mode and assistants are unchanged', async () => {
+      const { row } = await start()
+      const prior = await getConnector(row.id)
+      const current = await getConnector(row.id)
+      const early = createConnectorOAuthProvider(prior!)
+      const late = createConnectorOAuthProvider(current!)
+      await early.saveTokens!({ access_token: 'current-synthetic-value', token_type: 'Bearer' })
+      await expect(
+        late.saveTokens!({ access_token: 'outdated-synthetic-value', token_type: 'Bearer' })
+      ).rejects.toMatchObject({ code: 'CONFLICT' })
+      const stored = await getConnector(row.id)
+      expect(stored?.secrets === prior?.secrets).toBe(true)
+      await expect(getValidConnectorAccessToken(stored!)).resolves.toBe('current-synthetic-value')
+      await expect(
+        getValidConnectorAccessToken({ ...stored!, authMode: 'none' })
+      ).resolves.toBeNull()
+      await expect(
+        getValidConnectorAccessToken({ ...stored!, authMode: 'bearer' })
+      ).resolves.toBeNull()
+    })
+    it('keeps provider errors out of the return URL', async () => {
+      const { row, authorize } = await start()
+      const finish = await authorize()
+      remote.exchange.mockRejectedValueOnce(new Error('private synthetic provider details'))
+      const result = await finish()
+      expect(result.status).toBe(302)
+      const location = new URL(result.headers.get('location')!)
+      expect(location.pathname).toBe('/admin/settings/ai/actions/' + row.id)
+      expect(location.search).toBe('?oauth=error')
+      expect(remote.discover).not.toHaveBeenCalled()
+    })
+    it('expires an unfinished approval after ten minutes', async () => {
+      const { authorize } = await start()
+      const finish = await authorize()
+      const afterExpiry = Date.now() + 601_000
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(afterExpiry)
+      try {
+        expect((await finish()).headers.get('location')).toContain('oauth=error')
+        expect(remote.exchange).not.toHaveBeenCalled()
+        expect(remote.discover).not.toHaveBeenCalled()
+      } finally {
+        clock.mockRestore()
+      }
+    })
+
+    it.each(['revoked', 'disconnected'])(
+      'does not overwrite the current connector when %s while waiting for the provider',
+      async (change) => {
+        const { row, authorize, apiKey } = await start()
+        const finish = await authorize()
+        const pending = await getConnector(row.id)
+        expect(pending?.secrets).toBeTruthy()
+        remote.exchange.mockImplementationOnce(async () => {
+          if (change === 'revoked') await revokeApiKey(apiKey.id)
+          else await updateConnector(row.id, { authMode: 'none' }, guard)
+        })
+        expect((await finish()).headers.get('location')).toContain('oauth=error')
+        expect(remote.exchange).toHaveBeenCalledTimes(1)
+        expect(remote.discover).not.toHaveBeenCalled()
+        const saved = await getConnector(row.id)
+        expect(saved?.authMode).toBe(change === 'revoked' ? 'oauth' : 'none')
+        expect(saved?.secrets === (change === 'revoked' ? pending?.secrets : null)).toBe(true)
+      }
+    )
+
+    it('validates the authentication mode and discards stale tools before the next refresh', async () => {
+      const { row, authorize } = await start()
+      const finish = await authorize()
+      remote.discover.mockResolvedValueOnce([
+        { name: 'lookup', annotations: { readOnlyHint: true }, inputSchema: { type: 'object' } },
+      ])
+      expect((await finish()).headers.get('location')).toContain('oauth=connected')
+      const connected = await getConnector(row.id)
+      expect(connected?.tools.map((t) => t.name)).toEqual(['lookup'])
+      expect(connected?.lastSyncedAt).toBeInstanceOf(Date)
+      await expect(
+        updateConnector(row.id, { bearerToken: 'synthetic-test-token' }, agent)
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+      await expect(
+        updateConnector(row.id, { clearBearerToken: true }, agent)
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+      await expect(updateConnector(row.id, { authMode: 'bearer' }, agent)).rejects.toMatchObject({
+        code: 'CONNECTOR_BEARER_REQUIRED',
+      })
+      expect((await getConnector(row.id))?.tools).toEqual(connected?.tools)
+      const changed = await updateConnector(
+        row.id,
+        { authMode: 'bearer', bearerToken: 'synthetic-test-token' },
+        agent
+      )
+      expect(changed).toMatchObject({
+        authMode: 'bearer',
+        tools: [],
+        lastSyncedAt: null,
+        status: 'error',
+        lastError: 'Refresh required',
+      })
+      expect(changed?.secrets).toBeTruthy()
+      await expect(getValidConnectorAccessToken(changed!)).resolves.toBe('synthetic-test-token')
+      await expect(
+        getValidConnectorAccessToken({ ...changed!, authMode: 'none' })
+      ).resolves.toBeNull()
+      await expect(
+        getValidConnectorAccessToken({ ...changed!, authMode: 'oauth' })
+      ).resolves.toBeNull()
+      const cleared = await updateConnector(row.id, { clearBearerToken: true }, agent)
+      expect(cleared?.secrets).toBeNull()
+      expect(remote.discover).toHaveBeenCalledTimes(1)
     })
 
     it.each([
