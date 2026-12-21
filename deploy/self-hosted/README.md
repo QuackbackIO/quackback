@@ -450,12 +450,13 @@ This only applies if your last worker was a `main` image or source build
 from [e32f0e1c5e](https://github.com/QuackbackIO/quackback/commit/e32f0e1c5e)
 (19 December 2026, 00:14 UTC) up to but excluding
 [c2e8989dbd](https://github.com/QuackbackIO/quackback/commit/c2e8989dbd)
-(20 December, 00:00 UTC). Use your deployment record or the source
+(20 December, 00:00 UTC). These are commit times. A pull or deploy
+time cannot identify the build. Use your deployment record or the source
 commit that built the worker. The `main` tag moves and the revision
 label on those images belongs to the Bun base image.
 
-If you ran development builds and cannot rule out this window, run the
-read-only `list` in steps 1 to 3 below before restarting. If it shows only
+If you cannot rule out an affected build, run the read-only `list`
+in steps 1 to 3 below before restarting. If it shows only
 `{"held":[]}` with no candidate rows, continue the normal upgrade.
 Otherwise review the listed claims. Resolve any listing error before restarting.
 
@@ -463,6 +464,14 @@ A crash in that window could leave an identical job for a timer that was
 allowed to run and one that was refused during Pause. Unheld jobs retry
 automatically. For affected builds, **complete the review before the
 normal upgrade or restart**.
+
+**Scaled deployments.** Use a maintenance window and suspend automatic
+restarts. Avoid a rolling upgrade. Stop every web, worker and combined
+(`all`) replica before backup. For the [split services](#docker-compose-example)
+use your Compose file with `stop web worker` in step 1 and
+`--entrypoint bun worker` in step 3. Keep the replicas stopped through
+review, then [run migrations once](#database-migrations-at-scale) before
+starting the new replicas.
 
 1. Drain requests and stop all web and worker processes. Leave PostgreSQL
    running. Back up the database and record the cutover time in UTC.
