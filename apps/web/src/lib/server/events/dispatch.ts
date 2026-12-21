@@ -804,13 +804,17 @@ export async function dispatchAssistantHandedOff(
 export async function dispatchAssistantResolved(
   actor: EventActor,
   conversationId: string,
-  outcome: string
+  outcome: string,
+  tx?: Transaction
 ): Promise<void> {
-  await dispatchEvent({
-    ...eventEnvelope(actor),
-    type: 'assistant.resolved',
-    data: { conversationId, outcome },
-  })
+  await dispatchConversationEvent(
+    {
+      ...eventEnvelope(actor),
+      type: 'assistant.resolved',
+      data: { conversationId, outcome },
+    },
+    tx
+  )
 }
 
 // ---------------------------------------------------------------------------

@@ -228,6 +228,23 @@ for (const phase of ['control', 'restart', 'write error']) {
         await expect
           .poll(involvement, { timeout: 20000 })
           .toMatchObject({ status: 'resolved_confirmed', rating: 5 })
+        // A worker may die after commit but before acknowledging its job.
+        // Deliver the same saved reaction again, then count actual effects.
+        if (phase === 'control') {
+          await waitForRun(chat, workflowId, 'done', 20000)
+          expect(
+            await sql`UPDATE job_queue SET status='pending', finished_at=NULL, run_at=now()
+            WHERE id=${reaction.id} AND status='succeeded' AND attempts=1 RETURNING id`
+          ).toHaveLength(1)
+          await pollFor(
+            'repeat confirmation to finish',
+            async () =>
+              (
+                await sql`SELECT id FROM job_queue WHERE id=${reaction.id} AND status='succeeded' AND attempts=2`
+              )[0],
+            { timeoutMs: 20000 }
+          )
+        }
         const outcomes =
           await sql`SELECT type FROM events WHERE type='assistant.resolved' AND payload->>'conversationId'=${chat}`
         expect.soft(outcomes).toHaveLength(1)

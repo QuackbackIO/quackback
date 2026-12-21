@@ -218,37 +218,37 @@ export async function recordOutcome(
   kind: 'confirmed' | 'assumed',
   exec: Executor = db
 ): Promise<AssistantInvolvement | null> {
-  const [row] = await exec
-    .update(assistantInvolvements)
-    .set({ status: outcomeStatus(kind), endedAt: new Date() })
-    .where(
-      and(
-        eq(assistantInvolvements.id, id),
-        // Only a non-terminal involvement can be resolved (at most one outcome).
-        eq(assistantInvolvements.status, 'active')
+  // A retry only transitions an active involvement. Store the event in the
+  // same transaction so a committed transition also guarantees its dispatch job.
+  return exec.transaction(async (tx) => {
+    const [row] = await tx
+      .update(assistantInvolvements)
+      .set({ status: outcomeStatus(kind), endedAt: new Date() })
+      .where(
+        and(
+          eq(assistantInvolvements.id, id),
+          // Only a non-terminal involvement can be resolved (at most one outcome).
+          eq(assistantInvolvements.status, 'active')
+        )
       )
+      .returning()
+    if (!row) return null
+    const { dispatchAssistantResolved, buildEventActor } =
+      await import('@/lib/server/events/dispatch')
+    const { ensureAssistantPrincipal } =
+      await import('@/lib/server/domains/assistant/assistant.principal')
+    const assistant = await ensureAssistantPrincipal(tx)
+    await dispatchAssistantResolved(
+      buildEventActor({
+        principalId: assistant.id,
+        displayName: assistant.displayName ?? undefined,
+      }),
+      row.conversationId,
+      row.status,
+      tx
     )
-    .returning()
-  if (row) {
-    try {
-      const { dispatchAssistantResolved, buildEventActor } =
-        await import('@/lib/server/events/dispatch')
-      const { ensureAssistantPrincipal } =
-        await import('@/lib/server/domains/assistant/assistant.principal')
-      const assistant = await ensureAssistantPrincipal()
-      await dispatchAssistantResolved(
-        buildEventActor({
-          principalId: assistant.id,
-          displayName: assistant.displayName ?? undefined,
-        }),
-        row.conversationId,
-        row.status
-      )
-    } catch (err) {
-      log.warn({ err, id }, 'assistant.resolved dispatch failed')
-    }
-  }
-  return row ?? null
+    return row
+  })
 }
 
 /**
@@ -263,7 +263,7 @@ const POSITIVE_CSAT_RATING = 4
  * (events/event-reactions.ts), which fires only on the first submission;
  * a later rating change does not re-run it. No-op without an active involvement, one
  * Quackback AI hasn't yet answered, or a rating below the positive threshold.
- * Best-effort: a failure never surfaces to the CSAT submission that raised it.
+ * Let failures reach the reaction worker for retry. The rating is already saved.
  *
  * The reaction can run late, so the rating is bound to the involvement it was
  * given about: the latest one opened at or before `submittedAt` (at most one
@@ -275,42 +275,38 @@ export async function confirmResolutionFromCsat(
   rating: number,
   submittedAt: Date
 ): Promise<void> {
-  try {
-    const [involvement] = await db
-      .select()
-      .from(assistantInvolvements)
-      .where(
-        and(
-          eq(assistantInvolvements.conversationId, conversationId),
-          lte(assistantInvolvements.createdAt, submittedAt)
-        )
+  const [involvement] = await db
+    .select()
+    .from(assistantInvolvements)
+    .where(
+      and(
+        eq(assistantInvolvements.conversationId, conversationId),
+        lte(assistantInvolvements.createdAt, submittedAt)
       )
-      .orderBy(desc(assistantInvolvements.createdAt))
-      .limit(1)
-    if (!involvement || involvement.status !== 'active') {
-      log.debug(
-        { conversation_id: conversationId, submitted_at: submittedAt.toISOString() },
-        'no active involvement from the time of the rating, skipped'
-      )
-      return
-    }
-    if (!involvement.lastAssistantAnswerAt) return
-    // The reaction runs from a queued event, so the customer may have changed
-    // the rating since. The rating on file is the one that counts.
-    const [current] = await db
-      .select({ rating: conversations.csatRating })
-      .from(conversations)
-      .where(eq(conversations.id, conversationId))
-      .limit(1)
-    const eligible = confirmedResolutionEligible({
-      gaveRealAnswer: true,
-      explicitAffirmation: (current?.rating ?? rating) >= POSITIVE_CSAT_RATING,
-    })
-    if (!eligible) return
-    await recordOutcome(involvement.id, 'confirmed')
-  } catch (err) {
-    log.warn({ err }, 'confirm resolution from csat failed')
+    )
+    .orderBy(desc(assistantInvolvements.createdAt))
+    .limit(1)
+  if (!involvement || involvement.status !== 'active') {
+    log.debug(
+      { conversation_id: conversationId, submitted_at: submittedAt.toISOString() },
+      'no active involvement from the time of the rating, skipped'
+    )
+    return
   }
+  if (!involvement.lastAssistantAnswerAt) return
+  // The reaction runs from a queued event, so the customer may have changed
+  // the rating since. The rating on file is the one that counts.
+  const [current] = await db
+    .select({ rating: conversations.csatRating })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .limit(1)
+  const eligible = confirmedResolutionEligible({
+    gaveRealAnswer: true,
+    explicitAffirmation: (current?.rating ?? rating) >= POSITIVE_CSAT_RATING,
+  })
+  if (!eligible) return
+  await recordOutcome(involvement.id, 'confirmed')
 }
 
 /**
