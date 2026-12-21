@@ -95,7 +95,7 @@ async function interrupt(
     await pollFor('the blocked write to stop', async () => {
       const [row] = await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
        AND pid=${writer.pid} AND ${lock.pid}=ANY(pg_blocking_pids(pid))`
-      return !row
+      return row ? undefined : true
     })
     expect
       .soft(await response, 'the server accepted a rating without its event or timeline entry')
@@ -185,7 +185,7 @@ for (const source of ['score', 'correction', 'comment'] as const) {
           expect
             .soft(notes.map((n) => n.score))
             .toEqual(source === 'score' ? ['2'] : source === 'comment' ? ['5', null] : ['5', '2'])
-          const transcript = await fnOk(
+          const transcript = await fnOk<{ messages: { content: string }[] }>(
             visitor,
             'listConversationMessagesFn',
             { conversationId: chat },
@@ -193,7 +193,7 @@ for (const source of ['score', 'correction', 'comment'] as const) {
           )
           for (const note of notes) {
             expect(note.is_internal).toBe(true)
-            expect(JSON.stringify(transcript)).not.toContain(note.content)
+            expect(transcript.messages.map((m) => m.content)).not.toContain(note.content)
           }
           const count = await countEvents(chat, type)
           expect.soft(count).toBe(1)
@@ -224,3 +224,107 @@ for (const source of ['score', 'correction', 'comment'] as const) {
     })
   }
 }
+
+test('a rating with its comment recovers both private notices in order', async ({
+  marker,
+  request,
+  playwright,
+  newTeammate,
+}) => {
+  const customer = await seedPerson(marker, 'customer')
+  const visitor = await apiAs(playwright, customer)
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  const sql = supportDb()
+  try {
+    await withWorkflows([followUp(marker, 'score')], async ([id]) => {
+      const { id: chat, uuid } = await startPortalConversation(visitor, customer, marker)
+      await finished(chat, 'message.created')
+      await sql`UPDATE conversations SET status='closed',resolved_at=now() WHERE id=${uuid}`
+      const input = { conversationId: chat, rating: 2, comment: 'Still missing my refund' }
+      const send = async () => {
+        const result = await callFn<{ ok: boolean }>(visitor, 'submitCsatFn', input)
+        return result.ok && result.data?.ok === true
+      }
+      await app.crash()
+      await app.start(request, { pauseEvents: true })
+      await interrupt(chat, 'score', send, true, true)
+      await app.start(request)
+      expect(await send()).toBe(true)
+      expect(await send()).toBe(true)
+      await finished(chat, 'conversation.csat_submitted')
+      expect(await countEvents(chat, 'conversation.csat_submitted')).toBe(1)
+      expect(await countEvents(chat, 'conversation.csat_comment_added')).toBe(1)
+      const transcript = async (api: typeof visitor) => {
+        const { messages } = await fnOk<{ messages: { content: string }[] }>(
+          api,
+          'listConversationMessagesFn',
+          { conversationId: chat },
+          { method: 'GET' }
+        )
+        return messages.map((message) => message.content)
+      }
+      const notices = (await transcript(admin)).filter(
+        (content) =>
+          content.startsWith('The customer rated') || content.startsWith('The customer commented')
+      )
+      expect
+        .soft(notices)
+        .toEqual([
+          expect.stringContaining('(2 out of 5)'),
+          'The customer commented: "Still missing my refund"',
+        ])
+      const publicMessages = await transcript(visitor)
+      expect(publicMessages.length).toBeGreaterThan(0)
+      for (const notice of notices) expect(publicMessages).not.toContain(notice)
+      expect(await runsFor(chat, id)).toMatchObject([{ state: 'done' }])
+    })
+  } finally {
+    await Promise.all([visitor.dispose(), admin.dispose()])
+  }
+})
+
+test('a rating held for the chat lock follows earlier team activity', async ({
+  marker,
+  playwright,
+}) => {
+  const customer = await seedPerson(marker, 'customer')
+  const visitor = await apiAs(playwright, customer)
+  const sql = supportDb()
+  try {
+    await withWorkflows([followUp(marker, 'score')], async ([id]) => {
+      const { id: chat, uuid } = await startPortalConversation(visitor, customer, marker)
+      await finished(chat, 'message.created')
+      await sql`UPDATE conversations SET status='closed', resolved_at=now() WHERE id=${uuid}`
+      let rating: Promise<boolean> | undefined
+      await sql.begin(async (tx) => {
+        await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
+        const [gate] =
+          await tx`SELECT pg_backend_pid() AS pid FROM conversations WHERE id=${uuid} FOR UPDATE`
+        rating = callFn(visitor, 'submitCsatFn', { conversationId: chat, rating: 5 })
+          .then((res) => res.ok)
+          .catch(() => false)
+        await pollFor('the rating waiting for its turn', async () => {
+          const [row] =
+            await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND
+          ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%csat_submitted_at%conversations%for update%'`
+          return row
+        })
+        // Keep the earlier writer in control of the chat until it adds its notice.
+        await tx`INSERT INTO conversation_messages(id, conversation_id, sender_type, content, is_internal, created_at)
+        VALUES(gen_random_uuid(), ${uuid}, 'system', 'Refund processed', true, clock_timestamp())`
+      })
+      expect(await rating).toBe(true)
+      await finished(chat, 'conversation.csat_submitted')
+      const rows = await sql`SELECT content FROM conversation_messages WHERE conversation_id=${uuid}
+      AND (content='Refund processed' OR metadata#>>'{systemEvent,kind}'='csat_submitted')
+      ORDER BY created_at,id`
+      expect(rows.map((row) => row.content)).toEqual([
+        'Refund processed',
+        expect.stringContaining('(5 out of 5)'),
+      ])
+      expect(await runsFor(chat, id)).toMatchObject([{ state: 'done' }])
+    })
+  } finally {
+    await visitor.dispose()
+  }
+})
