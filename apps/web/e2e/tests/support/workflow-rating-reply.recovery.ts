@@ -53,6 +53,26 @@ function rule(name: string, rating: number, reply: string | null, reopen: boolea
     })
   return w
 }
+// A disabled assistant selects its escalated path immediately.
+async function decline(
+  admin: Awaited<ReturnType<typeof apiAs>>,
+  survey: WorkflowSpec,
+  note = false
+) {
+  await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: false, respond: false })
+  const first = survey.graph.edges.find((edge) => edge.from === 'rate')!
+  survey.graph.nodes.push({ id: 'assistant', type: 'let_assistant_answer' })
+  survey.graph.edges.push({ from: 'assistant', to: first.to, branch: 'escalated' })
+  if (note) {
+    survey.graph.nodes.push({
+      id: 'review',
+      type: 'action',
+      action: { type: 'add_note', body: 'Check the refund' },
+    })
+    survey.graph.edges.push({ from: 'review', to: 'assistant' })
+  }
+  first.to = note ? 'review' : 'assistant'
+}
 async function openChat(
   visitor: Awaited<ReturnType<typeof apiAs>>,
   customer: Awaited<ReturnType<typeof seedPerson>>,
@@ -69,13 +89,16 @@ async function openChat(
   })
   return result
 }
-for (const [rating, reply, reopen] of [
+for (const [rating, reply, reopen, path] of [
   [5, 'Thanks for taking the time to rate this conversation.', false],
   [5, null, false],
   [2, 'Sorry we missed the mark. We will follow up.', true],
   [2, null, true],
+  [5, 'Thank you for rating this chat.', false, 'decline'],
+  [5, 'Thanks for letting us know.', false, 'note then decline'],
+  [2, 'Sorry to hear that. We will follow up.', true, 'decline'],
 ] as const) {
-  test(`a ${rating}-star rating ${reply ? 'with' : 'without'} a text reply ${reopen ? 'reopens once' : 'stays closed'}`, async ({
+  test(`a ${rating}-star rating ${reply ? 'with' : 'without'} a text reply ${reopen ? 'reopens once' : 'stays closed'}${path ? ' after ' + path : ''}`, async ({
     marker,
     playwright,
     newTeammate,
@@ -86,7 +109,9 @@ for (const [rating, reply, reopen] of [
     const admin = await who.api(playwright)
     const sql = supportDb()
     try {
-      await withWorkflows([rule(marker, rating, reply, reopen)], async ([id]) => {
+      const flow = rule(marker, rating, reply, reopen)
+      if (path) await decline(admin, flow, path === 'note then decline')
+      await withWorkflows([flow], async ([id]) => {
         const { id: chat } = await openChat(visitor, customer, marker)
         await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
         const survey = await waitForRun(chat, id, 'waiting', 20000)
@@ -114,52 +139,54 @@ for (const [rating, reply, reopen] of [
     }
   })
 }
-test('a score already on file preserves the close for immediate text only', async ({
-  marker,
-  playwright,
-  newTeammate,
-}) => {
-  const customer = await seedPerson(marker, 'customer')
-  const visitor = await apiAs(playwright, customer)
-  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
-  const thanks = 'Thanks for your rating.'
-  const later = 'Your replacement has arrived.'
-  try {
-    const follow = rule('Follow-up ' + marker, 5, thanks, false)
-    follow.triggerType = 'assistant.handed_off'
-    delete follow.triggerSettings
-    follow.graph.nodes.push(
-      { id: 'delay', type: 'wait', seconds: 3600 },
-      { id: 'update', type: 'message', body: doc(later) }
-    )
-    follow.graph.edges.push({ from: 'end', to: 'delay' }, { from: 'delay', to: 'update' })
-    await withWorkflows([rule(marker, 5, null, false), follow], async ([ask, watch]) => {
-      const { id: chat } = await openChat(visitor, customer, marker)
-      await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
-      await waitForRun(chat, ask, 'waiting', 20000)
-      const closed = await conversationRow(chat)
-      await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 5 })
-      await waitForRun(chat, ask, 'done', 20000)
-      await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: watch })
-      const parked = await waitForRun(chat, watch, 'waiting')
-      expect(parked.cursor.resumeNodeId).toBe('update')
-      expect((await messagesOf(chat)).filter((m) => m.content.includes(thanks))).toHaveLength(1)
-      expect
-        .soft(await conversationRow(chat))
-        .toMatchObject({ status: 'closed', resolved_at: closed.resolved_at })
-      expect(await fireWaitJobsNow(parked.id)).toBe(1)
-      await waitForRun(chat, watch, 'done', 20000)
-      expect((await messagesOf(chat)).filter((m) => m.content.includes(later))).toHaveLength(1)
-      expect(await conversationRow(chat)).toMatchObject({ status: 'open', resolved_at: null })
-    })
-  } finally {
-    await visitor.dispose()
-    await admin.dispose()
-  }
-})
+for (const declined of [false, true])
+  test(
+    'a score already on file preserves the close for immediate text only' +
+      (declined ? ' after a decline' : ''),
+    async ({ marker, playwright, newTeammate }) => {
+      const customer = await seedPerson(marker, 'customer')
+      const visitor = await apiAs(playwright, customer)
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const thanks = 'Thanks for your rating.'
+      const later = 'Your replacement has arrived.'
+      try {
+        const follow = rule('Follow-up ' + marker, 5, thanks, false)
+        if (declined) await decline(admin, follow)
+        follow.triggerType = 'assistant.handed_off'
+        delete follow.triggerSettings
+        follow.graph.nodes.push(
+          { id: 'delay', type: 'wait', seconds: 3600 },
+          { id: 'update', type: 'message', body: doc(later) }
+        )
+        follow.graph.edges.push({ from: 'end', to: 'delay' }, { from: 'delay', to: 'update' })
+        await withWorkflows([rule(marker, 5, null, false), follow], async ([ask, watch]) => {
+          const { id: chat } = await openChat(visitor, customer, marker)
+          await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+          await waitForRun(chat, ask, 'waiting', 20000)
+          const closed = await conversationRow(chat)
+          await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 5 })
+          await waitForRun(chat, ask, 'done', 20000)
+          await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: watch })
+          const parked = await waitForRun(chat, watch, 'waiting')
+          expect(parked.cursor.resumeNodeId).toBe('update')
+          expect((await messagesOf(chat)).filter((m) => m.content.includes(thanks))).toHaveLength(1)
+          expect
+            .soft(await conversationRow(chat))
+            .toMatchObject({ status: 'closed', resolved_at: closed.resolved_at })
+          expect(await fireWaitJobsNow(parked.id)).toBe(1)
+          await waitForRun(chat, watch, 'done', 20000)
+          expect((await messagesOf(chat)).filter((m) => m.content.includes(later))).toHaveLength(1)
+          expect(await conversationRow(chat)).toMatchObject({ status: 'open', resolved_at: null })
+        })
+      } finally {
+        await visitor.dispose()
+        await admin.dispose()
+      }
+    }
+  )
 
-for (const step of [0, 1] as const)
-  test(`a retry preserves the close for both messages after ${step} rating steps`, async ({
+for (const step of [0, 1, 'decline'] as const)
+  test(`a retry preserves the close for both messages after ${step === 'decline' ? 'a decline' : step + ' rating steps'}`, async ({
     marker,
     playwright,
     newTeammate,
@@ -173,6 +200,7 @@ for (const step of [0, 1] as const)
       const thanks = 'Thanks for letting us know.'
       const update = 'Your feedback helps us improve.'
       const survey = rule(marker, 5, thanks, false)
+      if (step === 'decline') await decline(admin, survey)
       survey.graph.nodes.push({ id: 'follow', type: 'message', body: doc(update) })
       survey.graph.edges.push({ from: 'end', to: 'follow' })
       await withWorkflows([survey], async ([id]) => {
@@ -248,7 +276,8 @@ for (const step of [0, 1] as const)
                   await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
             AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%conversations%'
             AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=${parked.id} AND state='running'
-              AND cursor#>>'{checkpoint,jobId}'=${job} AND cursor#>>'{checkpoint,next}'='1')`
+              AND cursor#>>'{checkpoint,jobId}'=${job} AND cursor#>>'{checkpoint,next}'=${step === 'decline' ? '0' : '1'}
+              AND (${step !== 'decline'} OR cursor#>>'{checkpoint,plan,actions,0,type}'='send_block'))`
                 return row
               },
               { timeoutMs: 20000 }
@@ -260,7 +289,10 @@ for (const step of [0, 1] as const)
           {
             id: parked.id,
             state: 'running',
-            cursor: { ratingOnFile: 5, checkpoint: { jobId: job, next: step } },
+            cursor: {
+              ratingOnFile: 5,
+              checkpoint: { jobId: job, next: step === 'decline' ? 0 : step },
+            },
           },
         ])
         const expired =
