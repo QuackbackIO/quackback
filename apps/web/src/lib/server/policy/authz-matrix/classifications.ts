@@ -331,6 +331,138 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     [PERMISSIONS.AUTH_MANAGE],
     'Requires read:access + read:settings and a live permission for identity oauth'
   ),
+  'routes/api/v1/ai/tools/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback and a live permission for ai tools'
+  ),
+  'routes/api/v1/ai/skills/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback and a live permission for skills list'
+  ),
+  'routes/api/v1/ai/skills/index.ts::POST': DYNAMIC_PERMISSION(AI_ANY_PERMISSIONS, AI_ITEM_RULE),
+  'routes/api/v1/ai/skills/$skillId.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback and a live permission for skills get'
+  ),
+  'routes/api/v1/ai/skills/$skillId.ts::PATCH': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/skills/$skillId.ts::DELETE': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/guidance/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback and a live permission for guidance list'
+  ),
+  'routes/api/v1/ai/guidance/index.ts::POST': DYNAMIC_PERMISSION(AI_ANY_PERMISSIONS, AI_ITEM_RULE),
+  'routes/api/v1/ai/guidance/stats.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback and a live permission for guidance stats'
+  ),
+  'routes/api/v1/ai/guidance/order.ts::PUT': DYNAMIC_PERMISSION(AI_ANY_PERMISSIONS, AI_ITEM_RULE),
+  'routes/api/v1/ai/guidance/$guidanceId.ts::PATCH': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/guidance/$guidanceId.ts::DELETE': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/websites/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback and a live permission for websites list'
+  ),
+  'routes/api/v1/ai/websites/index.ts::POST': DYNAMIC_PERMISSION(AI_ANY_PERMISSIONS, AI_ITEM_RULE),
+  'routes/api/v1/ai/websites/notices/dismiss.ts::POST': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    'An AI manager can dismiss shared website notices with write:feedback'
+  ),
+  'routes/api/v1/ai/websites/$websiteId.sync.ts::POST': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/websites/$websiteId.availability.ts::PUT': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/websites/$websiteId.ts::DELETE': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/pages/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback and a live permission for web-pages list'
+  ),
+  'routes/api/v1/ai/pages/$webPageId.enabled.ts::PUT': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/pages/$webPageId.availability.ts::PUT': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/pages/$webPageId.ts::DELETE': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/agent/index.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE],
+    'Requires read:settings + read:feedback and a live permission for agent get'
+  ),
+  'routes/api/v1/ai/copilot/index.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:settings + read:feedback and a live permission for copilot get'
+  ),
+  'routes/api/v1/ai/agent/deployment.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE],
+    'Requires read:settings + read:feedback and a live permission for agent deployment'
+  ),
+  'routes/api/v1/ai/connectors/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback + read:settings and a live permission for connectors list'
+  ),
+  'routes/api/v1/ai/connectors/index.ts::POST': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    'A personal key with write:access, write:settings and write:feedback and the AI permission of every assistant affected'
+  ),
+  'routes/api/v1/ai/connectors/$connectorId.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'Requires read:feedback + read:settings and a live permission for connectors get'
+  ),
+  'routes/api/v1/ai/connectors/$connectorId.ts::PATCH': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    'A personal key with write:access, write:settings and write:feedback and the AI permission of every assistant affected'
+  ),
+  'routes/api/v1/ai/connectors/$connectorId.ts::DELETE': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    'A personal key with write:access, write:settings and write:feedback and the AI permission of every assistant affected'
+  ),
+  'routes/api/v1/ai/connectors/$connectorId.token.ts::PUT': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    'A personal key with write:access, write:settings and write:feedback and the AI permission of every assistant affected'
+  ),
+  'routes/api/v1/ai/connectors/$connectorId.authorize.ts::POST': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    'A personal key with write:access, write:settings and write:feedback and the AI permission of every assistant affected'
+  ),
+  'routes/api/v1/ai/connectors/$connectorId.refresh.ts::POST': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    'A personal key with write:access, write:settings and write:feedback and the AI permission of every assistant affected'
+  ),
   'routes/api/v1/integration-sync/$operationId.ts::GET': SCOPED_READ(
     'read:feedback',
     [PERMISSIONS.INTEGRATION_MANAGE],

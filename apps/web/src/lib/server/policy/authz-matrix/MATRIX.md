@@ -980,7 +980,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 481 surfaces
+### Public REST API (`withApiKeyAuth`) — 517 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -990,17 +990,53 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/export.companies.ts`::GET | company.view |
 | `routes/api/export.ts`::GET | post.export |
 | `routes/api/export.users.ts`::handleExportUsers | people.view |
+| `routes/api/v1/ai/agent/deployment.ts`::GET | SCOPED READ (read:settings; ai.customer.manage) + read:feedback |
+| `routes/api/v1/ai/agent/deployment.ts`::PUT | ai.customer.manage + write:settings |
+| `routes/api/v1/ai/agent/index.ts`::GET | SCOPED READ (read:settings; ai.customer.manage) + read:feedback |
+| `routes/api/v1/ai/agent/index.ts`::PATCH | ai.customer.manage + write:settings |
+| `routes/api/v1/ai/connectors/$connectorId.authorize.ts`::POST | write:settings + write:access + DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/connectors/$connectorId.refresh.ts`::POST | write:settings + write:access + DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/connectors/$connectorId.token.ts`::PUT | write:settings + write:access + DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/connectors/$connectorId.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) + read:settings |
+| `routes/api/v1/ai/connectors/$connectorId.ts`::PATCH | write:settings + write:access + DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/connectors/$connectorId.ts`::DELETE | write:settings + write:access + DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/connectors/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) + read:settings |
+| `routes/api/v1/ai/connectors/index.ts`::POST | write:settings + write:access + DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/copilot/index.ts`::GET | SCOPED READ (read:settings; ai.teammate.manage) + read:feedback |
+| `routes/api/v1/ai/copilot/index.ts`::PATCH | ai.teammate.manage + write:settings |
 | `routes/api/v1/ai/documents/$documentId.file.ts`::PUT | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/documents/$documentId.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/documents/$documentId.ts`::PATCH | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/documents/$documentId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/documents/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/documents/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/guidance/$guidanceId.ts`::PATCH | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/guidance/$guidanceId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/guidance/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/guidance/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/guidance/order.ts`::PUT | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/guidance/stats.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/pages/$webPageId.availability.ts`::PUT | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/pages/$webPageId.enabled.ts`::PUT | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/pages/$webPageId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/pages/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/skills/$skillId.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/skills/$skillId.ts`::PATCH | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/skills/$skillId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/skills/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/skills/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/snippets/$snippetId.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/snippets/$snippetId.ts`::PATCH | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/snippets/$snippetId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/snippets/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/snippets/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/tools/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/websites/$websiteId.availability.ts`::PUT | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/websites/$websiteId.sync.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/websites/$websiteId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/websites/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/websites/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/websites/notices/dismiss.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/analytics/agent.ts`::GET | analytics.view + read:chat |
 | `routes/api/v1/analytics/attributes.ts`::GET | analytics.view + conversation.view + read:chat |
 | `routes/api/v1/analytics/copilot.ts`::GET | analytics.view + read:chat |
@@ -1573,7 +1609,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-286 of 1600 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+286 of 1636 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
