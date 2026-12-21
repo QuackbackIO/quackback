@@ -95,7 +95,8 @@ test('all import guides distinguish a transfer from an archive or an inventory',
     assert.equal(data.transfer, null)
     assert.equal(meta.next, null)
     assert.ok(data.guidance && human.includes(data.guidance), data.id)
-    assert.match(human, /Guide only\. The CLI cannot import this export/)
+    assert.match(human, /Guide only\. The CLI cannot import directly from this source\./)
+    if (data.id === 'changelog') assert.doesNotMatch(human, /connect to the service/)
     assert.ok(human.indexOf(data.guidance) < human.indexOf('Archive  '), data.id)
     assert.doesNotMatch(human, /mapped CSV, Markdown or HTML|quackback import (plan|apply)/)
     const rule = {

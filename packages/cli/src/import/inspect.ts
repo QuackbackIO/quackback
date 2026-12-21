@@ -12,7 +12,7 @@ import { Scan, type Mapping, type PlanningStatus } from './report'
 import { readTables, tabular, textFile } from './tables'
 import { readMapping, template } from './mapping'
 import { workspace } from './workspace'
-import { selectionBlocker, selection } from './prepare'
+import { selectionBlocker, selection, sourceHint } from './prepare'
 
 export async function inspect(source: string, opts: Options, map?: Mapping): Promise<Scan> {
   const override = localSource(source, opts.from)
@@ -184,8 +184,6 @@ function planning(
   if (feedback && map)
     return { status: 'needs_review', code: 'unsupported_selection', message: feedback }
   if (!map) {
-    const source =
-      'In the mapping file, replace the example source value. Use the same value for each import from this account.'
     const destination =
       scan.unit === 'articles'
         ? 'Run quackback categories list for targetCategoryId and quackback members list for authorId.'
@@ -194,7 +192,9 @@ function planning(
       status: 'needs_mapping',
       message:
         feedback ??
-        [opts.writeMap ? '' : writeMapHint(scan), source, destination].filter(Boolean).join(' '),
+        [opts.writeMap ? '' : writeMapHint(scan), sourceHint(scan), destination]
+          .filter(Boolean)
+          .join(' '),
     }
   }
   try {

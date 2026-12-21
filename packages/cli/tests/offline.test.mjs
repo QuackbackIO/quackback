@@ -176,7 +176,7 @@ test('mapping guidance names the actual documentation source and both lookup com
   assert.match(initial.meta.planning.message, /quackback categories list.*quackback members list/)
   assert.match(
     initial.meta.planning.message,
-    /In the mapping file, replace the example source value/
+    /In the mapping file, set source to a name such as markdown:acme/
   )
   const map = JSON.parse(await readFile(join(cwd, 'map.json'), 'utf8'))
   const check = async (expected) => {
@@ -202,7 +202,10 @@ test('detected columns still need a mapping file and repeat checks need unused o
   const first = await cli([...args, '--report', 'report.json'])
   assert.equal(first.meta.planning.status, 'needs_mapping')
   assert.match(first.meta.planning.message, /detected column mappings but did not save them/)
-  assert.match(first.meta.planning.message, /In the mapping file, replace the example source value/)
+  assert.match(
+    first.meta.planning.message,
+    /In the mapping file, set source to a name such as intermediate:acme.*different name for each source account.*repeat imports/
+  )
   assert.match(
     first.meta.planning.message,
     /quackback boards list for targetBoardId.*private visibility.*audience\.kind set to team/
@@ -214,6 +217,10 @@ test('detected columns still need a mapping file and repeat checks need unused o
   assert.match(first.meta.planning.message, /Omit --report/)
   const saved = await cli([...args, '--write-map', 'mapping.json'])
   assert.equal(saved.meta.mapWritten, true)
+  assert.match(saved.meta.planning.message, /intermediate:acme/)
+  await file('mapped.csv', 'source_id,title,author_name\none,First post,Jo\n')
+  const mapped = await cli([...inspect, 'mapped.csv'])
+  assert.match(mapped.meta.planning.message, /csv:acme/)
   assert.doesNotMatch(saved.meta.planning.message, /--write-map|--report|did not save/)
   await file('broken.csv', 'source_id,title,author_name\na,,Author\n')
   const blocked = await cli(

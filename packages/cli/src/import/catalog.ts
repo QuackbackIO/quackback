@@ -210,7 +210,7 @@ export function sourceGuide(selector: string | undefined, search?: string): Resu
       item.name + ' · ' + item.group,
       '',
       ...(item.support === 'guide' && guidance
-        ? ['Guide only. The CLI cannot import this export or connect to the service.', guidance, '']
+        ? ['Guide only. The CLI cannot import directly from this source.', guidance, '']
         : []),
       (item.support === 'guide' ? 'Archive  ' : 'Collect  ') + item.request,
       'Review   ' + item.check,

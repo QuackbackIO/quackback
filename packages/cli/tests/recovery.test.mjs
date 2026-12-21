@@ -144,7 +144,7 @@ test('a blocked row gives the same first fix in JSON and on stderr', async (t) =
   assert.equal(error.retryable, false)
   assert.equal(error.issueCode, 'missing_title')
   assert.match(error.hint, /row 2/i)
-  assert.match(error.hint, /Count the header as row 1. Skip empty rows/)
+  assert.match(error.hint, /The header is row 1\. Empty rows do not count/)
   assert.match(error.hint, /title/i)
   assert.equal(data.readiness.blocked, 1)
   assert.equal(meta.uploaded, false)
@@ -161,12 +161,12 @@ test('CSV row numbers count the header, skip blank records and keep multiline fi
   const { error } = await cli(['import', 'inspect', 'posts.csv'], { code: 1 })
   assert.match(
     error.hint,
-    /Check row 3.*Count the header as row 1.*Skip empty rows.*span several lines/
+    /Check row 3.*The header is row 1.*Empty rows do not count.*span several lines/
   )
   await file('posts.jsonl', '{"source_id":"b","title":"","content":"Text","author_name":"Sky"}\n')
   const json = await cli(['import', 'inspect', 'posts.jsonl'], { code: 1 })
   assert.match(json.error.hint, /Check row 1/)
-  assert.doesNotMatch(json.error.hint, /header|skip empty rows/)
+  assert.doesNotMatch(json.error.hint, /header|empty rows/i)
 })
 
 test('warnings cannot hide the reason the import failed', async (t) => {
