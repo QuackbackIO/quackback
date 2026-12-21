@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { join } from 'node:path'
+import { SETTINGS_AREA_META } from '@/lib/shared/settings-registry'
 import { cliAuthorityErrors } from './cli-authority'
 import { resolveSurfaces } from '../resolve'
 import { scanAllMcpTools, scanAllEntryPoints } from '../scan'
@@ -163,6 +164,33 @@ describe('wide logo writes', () => {
 describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
   it('keeps the CLI catalog aligned with the enforced scopes and permissions', () => {
     expect(cliAuthorityErrors(SRC_ROOT, surfaces, entryPoints)).toEqual([])
+  })
+
+  it('detects a weak scope, missing permissions and invented conditions in the CLI catalogue', () => {
+    const errors = cliAuthorityErrors(SRC_ROOT, surfaces, entryPoints, {
+      'PATCH /posts/{postId}': { scope: 'read:feedback', permission: 'post.view_private' },
+      'POST /posts': { scope: 'write:feedback', permission: 'post.create plus post.unknown' },
+      'POST /files': { scope: 'write:feedback + write:chat' },
+    })
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('PATCH /posts/{postId} expects scope write:feedback'),
+        expect.stringContaining('PATCH /posts/{postId} expects permission'),
+        expect.stringContaining('POST /posts expects permission'),
+        expect.stringContaining('POST /posts lists unknown permission post.unknown'),
+        expect.stringContaining('POST /files expects scope'),
+      ])
+    )
+  })
+
+  it('includes the permissions for every registered settings area in the API matrix', () => {
+    const settings = surfaces.filter((s) => s.file === 'routes/api/v1/settings/$area.ts')
+    expect(settings).toHaveLength(2)
+    const expected = new Set(Object.values(SETTINGS_AREA_META).map((area) => area.permission))
+    for (const { authz } of settings) {
+      expect(authz.type).toBe('dynamic_permission')
+      if (authz.type === 'dynamic_permission') expect(new Set(authz.permissions)).toEqual(expected)
+    }
   })
 
   it('a read-only scoped key is denied every write tool a full key passes', () => {
