@@ -28,7 +28,6 @@ import {
   mapSlackThread,
   replyBlocks,
   slackThreadKey,
-  formatSlackAnswer,
   toSlackMrkdwn,
   escapeSlack,
   SlackReplyStream,
@@ -660,8 +659,8 @@ async function handleSlackQuestion(input: {
       runtime.workspaceName,
       getBaseUrl()
     )
-    if (command)
-      await respondViaUrl(responseUrl, toSlackMrkdwn(formatSlackAnswer(result.text)), blocks)
+    // The slash command formatter already escapes mentions and other markup.
+    if (command) await respondViaUrl(responseUrl, toSlackMrkdwn(result.text.trim()), blocks)
     else if (replyStream) {
       await replyStream.finish({ finalText: result.text, blocks })
       stopped = true

@@ -876,6 +876,37 @@ describe('runAssistantTurn', () => {
     ).rejects.toThrow('requires the requesting actor')
     expect(mockChat).not.toHaveBeenCalled()
   })
+  it('leaves a replacement Slack answer for the final append after a validation retry', async () => {
+    const deltas: string[] = []
+    let attempts = 0
+    mockChat.mockImplementation(() =>
+      (async function* () {
+        yield* completeRun(
+          ++attempts === 1
+            ? { text: 'Initial words ', citations: 'missing' }
+            : { text: 'Corrected reply.', citations: [] }
+        )
+      })()
+    )
+    const result = await runAssistantTurn({
+      ...copilotQaInput,
+      role: 'workspace_assistant',
+      surface: 'slack',
+      actor: {
+        principalId: 'principal_member' as never,
+        principalType: 'user' as const,
+        role: 'member' as const,
+        permissions: new Set<never>(),
+        segmentIds: new Set<never>(),
+      },
+      messages: customerAsks('reset instructions'),
+      onTextDelta: (delta) => deltas.push(delta),
+    })
+    expect(attempts).toBe(2)
+    expect(result).toMatchObject({ text: 'Corrected reply.' })
+    expect(deltas.join('').trim()).toBe('Initial words')
+  })
+
   it('does not post an empty Slack reply when only a source remains', async () => {
     mockChat.mockImplementation(() =>
       (async function* () {
@@ -2939,8 +2970,40 @@ describe('relinkCitations', () => {
     )
   })
 
+  it('renumbers padded source markers in prose and drops missing sources', () => {
+    const text = 'Save [ 2 ]. Use rows[ 2 ] or `[ 2 ]`. Read [\n2] [ 3 ].\n\n[ 2 ]: /other'
+    expect(relinkCitations(text, [cite('a'), cite('b')], [final('b')])).toBe(
+      'Save [1]. Use rows[ 2 ] or `[ 2 ]`. Read [1].'
+    )
+    expect(relinkCitations(text, [], [])).toBe('Save. Use rows[ 2 ] or `[ 2 ]`. Read.')
+  })
+
+  it.each(['[2][]', '[2][ 2 ]', '[2][\n2]', '[ 2 ][2]'])(
+    'uses the visible source for a numeric reference %s',
+    (marker) => {
+      const text = 'Read ' + marker + '.\n\n[2]: /other'
+      expect(relinkCitations(text, [cite('a'), cite('b')], [final('b')])).toBe('Read [1].')
+      expect(relinkCitations(text, [], [])).toBe('Read.')
+    }
+  )
+
+  it('keeps both sources if adjacent markers refer to different articles', () => {
+    const text = 'Read [2][1] and [１].\n\n[1]: /a\n[2]: /b\n[１]: /other'
+    expect(relinkCitations(text, [cite('a'), cite('b')], [final('b'), final('a')])).toBe(
+      'Read [1][2] and [１].'
+    )
+  })
+
+  it('keeps other content inside quotes and lists when a definition disappears', () => {
+    const text = 'See [1].\n\n> [ 1 ]: /other\n> Keep the note.\n\n- [1]: /other\n- Next'
+    const answer = relinkCitations(text, [cite('a')], [final('a')])
+    expect(answer).toContain('> Keep the note.')
+    expect(answer).toContain('- Next')
+    expect(answer).not.toContain('/other')
+  })
+
   it('drops an adjacent reference line without treating an inline label or code as a footer', () => {
-    const text = 'Save [2].\n[2]: /help/save\n[2]: ./other'
+    const text = 'Save [2].\n[ 2]: /help/save\n[2]: ./other'
     expect(relinkCitations(text, [cite('a'), cite('b')], [final('b')])).toBe('Save [1].')
     const example = 'Label [2]: /path\n\n`[2]: /path`'
     expect(relinkCitations(example, [cite('a'), cite('b')], [final('b')])).toBe(

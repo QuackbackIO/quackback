@@ -236,6 +236,19 @@ describe('search', () => {
     expect(ctx().ledger.articleReferences.resolve([cite])).toEqual([cite])
   })
 
+  it('keeps the actual post ID for a follow-up support action', async () => {
+    const post = { type: 'post', id: 'post_1', title: 'Invoices', url: '/posts/post_1' }
+    mockPostsRetrieve.mockResolvedValue([
+      { ...post, sourceType: 'post', excerpt: 'Download invoices', score: 1, citation: post },
+    ])
+    const c = ctx({ knowledge: ALL_KNOWLEDGE, sourceTypes: ['post'] })
+    const search = await findTool(c, 'search')
+    expect(await search.execute({ query: 'invoices' }, toolCtx(c))).toMatchObject({
+      results: [{ id: 'post_1', kind: 'post' }],
+    })
+    expect(c.ledger.sources.has('post_1')).toBe(true)
+  })
+
   it('keeps the actual article ID in Copilot search results', async () => {
     mockRetrieve.mockResolvedValue([makeKbArticle('article_1')])
     const c = ctx({ role: 'copilot_qa', audience: 'team' })

@@ -95,6 +95,26 @@ describe('<AssistantAnswer> citations', () => {
     }
   )
 
+  it.each(['[ 1 ]', '[1][]', '[1][ 1 ]', '[1][\n1]', '[ 1 ][1]', '[[1]](/another)'])(
+    'uses the supplied source for %s in an earlier reply',
+    (marker) => {
+      const text = 'Reset ' + marker + '.\n\n[ 1 ]: /other'
+      const { rerender } = render(<AssistantAnswer text={text} citations={[]} />)
+      expect(screen.queryByRole('link')).toBeNull()
+      rerender(<AssistantAnswer text={text} citations={[publicCitation]} />)
+      expect(
+        screen.getByRole('link', { name: 'Source 1: Resetting your password' })
+      ).toHaveAttribute('href', publicCitation.url)
+    }
+  )
+
+  it('leaves non-ASCII source numbers as text without a link', () => {
+    const text = 'See [１], [١][] and [[１]](/other).\n\n[１]: /other\n[١]: /other'
+    const { container } = render(<AssistantAnswer text={text} citations={[publicCitation]} />)
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(container).toHaveTextContent('See [１], [١] and [１].')
+  })
+
   it('keeps a numbered definition used by an ordinary named link', () => {
     render(<AssistantAnswer text={'See [the guide][1].\n\n[1]: /guide'} citations={[]} />)
     expect(screen.getByRole('link', { name: 'the guide' })).toHaveAttribute('href', '/guide')

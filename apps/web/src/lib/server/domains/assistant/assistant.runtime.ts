@@ -1301,6 +1301,7 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
       configRevision: runtimeConfig.revision,
     })
 
+    let sendText = input.onTextDelta
     const outcome = await runSynthesis<never, AssistantToolContext>({
       model,
       systemPrompts,
@@ -1327,7 +1328,7 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
       // converted into a canned Quackback AI message.
       onFailure: 'throw',
       signal: input.signal,
-      onTextDelta: input.onTextDelta,
+      onTextDelta: input.onTextDelta && ((delta) => sendText?.(delta)),
       onActivity: input.onActivity,
       wireSink: input.wireSink,
       usageLogParams: {
@@ -1421,6 +1422,9 @@ ${runtimeConfig.config.agents.workspace.instructions}`)
         toolContext.ledger.proposedActions.push(...filed)
       },
       onRetry: (_attempt, error) => {
+        // Slack cannot replace an already streamed opening. Send the next
+        // attempt once, when the final text is available to the handler.
+        if (surface === 'slack') sendText = undefined
         if (
           error instanceof AssistantCompletionError &&
           !systemPrompts.includes(ASSISTANT_STRUCTURAL_REPAIR_PROMPT)

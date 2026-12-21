@@ -118,6 +118,11 @@ describe('Slack presentation', () => {
 
   it.each([
     ['Save [2].\n\n[ 2 ]: /other', 'Save [1].'],
+    ['Save [ 2 ].\n\n[ 2 ]: /other', 'Save [1].'],
+    ['Save [２].\n\n[２]: /other', 'Save [２].'],
+    ['Save\n\n- [2]: /other\n- more', 'Save\n\n\n- more'],
+    ['Save\n\n> [2]: /other', 'Save'],
+    ['Save\n\n1. [2]: /other', 'Save'],
     ['Save [2].', 'Save.'],
     ['Save [2]. Then reload [4].', 'Save [1]. Then reload [2].'],
     ['Save [the guide][2].\n\n[2]: /guide', 'Save [the guide][ref-1].\n\n[ref-1]: /guide'],
@@ -136,6 +141,21 @@ describe('Slack presentation', () => {
     expect(chunks.join('')).toBe('Save')
     await stream.finish({ finalText })
     expect(chunks.join('')).toBe(finalText + '<end>')
+  })
+
+  it('separates a corrected answer when a retry replaces an already sent opening', async () => {
+    const chunks: string[] = []
+    const stream = new SlackReplyStream({
+      async append({ markdown_text }) {
+        chunks.push(markdown_text)
+      },
+      async stop() {},
+    })
+    stream.push('Initial answer ')
+    stream.push('[ 2 ]')
+    stream.push('More draft text ')
+    await stream.finish({ finalText: 'Updated answer [1].' })
+    expect(chunks.join('')).toBe('Initial answer\n\nUpdated answer [1].')
   })
 
   it('keeps line breaks and escapes a mention split between chunks before a source', async () => {

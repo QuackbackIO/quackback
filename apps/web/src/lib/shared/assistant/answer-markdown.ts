@@ -6,10 +6,13 @@ import { CITATION_MARKER_RE } from './citation-markers'
 
 const parser = unified().use(remarkParse).use(remarkGfm)
 type Node = Root | RootContent
+// Reserve numeric Markdown labels in every script. Only ASCII numbers can
+// identify a supplied source. Other digits remain plain text.
+const numericLabel = /^\p{Nd}+$/u
 
 /** A list of source numbers by itself is not an answer. */
 export function hasAnswerText(text: string): boolean {
-  return !/^(?:\[\d+\]\s*)*$/.test(text.trim())
+  return !/^(?:\[\s*\d+\s*\]\s*)*$/.test(text.trim())
 }
 
 // Assistant source numbers belong to the supplied citations. A Markdown
@@ -20,7 +23,16 @@ export function normalizeSourceLinks(text: string): string {
   // Let the parser decide whether the normalized label is a source number.
   // Most answers only have prose markers or ordinary inline links. Avoid
   // parsing those twice. A visible "[" can also be escaped or an HTML entity.
-  if (!text.includes(']:') && !(text.includes('](') && /\[(?:\\?\[|&)/.test(text))) return text
+  const definitions = text.includes(']:')
+  const nested = /\[(?:\\?\[|&)/
+  if (!definitions && !(text.includes('](') && nested.test(text))) return text
+  const result = rewriteSourceLinks(text)
+  // A definition can make the inner [1] in [[1]](/other) a reference.
+  // Only after removing the definition can Markdown see the surrounding link.
+  return definitions && result !== text && nested.test(result) ? rewriteSourceLinks(result) : result
+}
+
+function rewriteSourceLinks(text: string): string {
   const edits: Array<{
     start: number
     end: number
@@ -42,17 +54,32 @@ export function normalizeSourceLinks(text: string): string {
       const [child] = node.children
       // A link whose entire visible label is "[1]" looks like a source.
       // Keep ordinary labels, including "Chapter [1]" and the digit in [1](url).
-      if (node.children.length === 1 && child?.type === 'text' && /^\[\d+\]$/.test(child.value)) {
+      if (
+        node.children.length === 1 &&
+        child?.type === 'text' &&
+        /^\[\s*\p{Nd}+\s*\]$/u.test(child.value)
+      ) {
         edits.push({ start, end, label: child.value })
         return
       }
     }
-    if (node.type === 'definition' && /^\d+$/.test(node.identifier)) {
+    if (node.type === 'definition' && numericLabel.test(node.identifier)) {
       edits.push({ start, end, definition: node.identifier, wrapper })
     } else if (node.type === 'linkReference' || node.type === 'imageReference') {
-      if (!/^\d+$/.test(node.identifier)) return
-      if (node.type === 'linkReference' && /^\[\d+\](?:\[\d+\])?$/.test(text.slice(start, end)))
-        return
+      if (!numericLabel.test(node.identifier)) return
+      if (node.type === 'linkReference' && node.children.length === 1) {
+        const child = node.children[0]
+        const number = child?.type === 'text' ? child.value.trim() : ''
+        if (numericLabel.test(number)) {
+          // Markdown can bind [1][], [1][ 1 ] and even [1][2] to a
+          // definition. Keep distinct adjacent sources in their original order.
+          if (node.referenceType !== 'shortcut') {
+            const next = number === node.identifier ? '' : '[' + node.identifier + ']'
+            edits.push({ start, end, label: '[' + number + ']' + next })
+          }
+          return
+        }
+      }
       let label = labels.get(node.identifier)
       if (!label) {
         while (inUse.has(String(next))) next++
@@ -101,7 +128,7 @@ export function normalizeSourceLinks(text: string): string {
 
 /** Only rewrite prose markers. Keep code, link text and destinations as written. */
 export function mapSourceMarkers(text: string, replace: (index: number) => string): string {
-  if (!/\[\d+\]/.test(text)) return text
+  if (!/\[\s*\d+\s*\]/.test(text)) return text
   let out = ''
   let cursor = 0
   function visit(node: Node) {

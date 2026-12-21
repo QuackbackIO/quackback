@@ -106,7 +106,7 @@ export class SlackReplyStream {
     this.pending += delta
     // Slack appends cannot be edited. Once a possible source appears, wait
     // for the runtime to filter and renumber the sources before sending more.
-    if (/\[\s*\d/.test(this.pending)) {
+    if (/\[\s*\p{Nd}/u.test(this.pending)) {
       this.pending = null
       return
     }
@@ -115,6 +115,10 @@ export class SlackReplyStream {
     const words = this.pending.trimStart()
     const chunk = takeSafeMarkdownPrefix(words).trimEnd()
     if (!chunk) return
+    // A definition on the next part of a quote or list may remove the
+    // entire item. Do not commit a lone prefix before seeing its content.
+    const lastLine = chunk.slice(chunk.lastIndexOf('\n') + 1).trimStart()
+    if (/^(?:>[ \t]*)*(?:[-+*]|\d{1,9}[.)])?$/.test(lastLine)) return
     const gap = this.pending.length - words.length
     const safe = (this.sent ? this.pending.slice(0, gap) : '') + formatSlackAnswer(chunk)
     this.pending = words.slice(chunk.length)
