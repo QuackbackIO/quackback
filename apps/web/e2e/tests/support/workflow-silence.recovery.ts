@@ -430,6 +430,8 @@ for (const reply of [
   'customer',
   'teammate',
   'during notice',
+  'repaired after reply',
+  'repaired while quiet',
   'earlier timestamp',
   'note',
   'none',
@@ -473,7 +475,11 @@ for (const reply of [
         expect((await messagesOf(chat)).filter((m) => m.content === reminder)).toHaveLength(1)
         await app.crash()
         await app.start(request, { pauseDispatch: true })
-        if (reply === 'customer' || reply === 'earlier timestamp') {
+        if (
+          reply === 'customer' ||
+          reply === 'earlier timestamp' ||
+          reply === 'repaired after reply'
+        ) {
           await widgetSend(page, 'I still need help. ' + marker)
           if (reply === 'earlier timestamp') {
             // PostgreSQL now() reflects transaction start. A later commit
@@ -489,11 +495,24 @@ for (const reply of [
         expect((await runsFor(chat, id))[0].state).toBe('waiting')
         if (reply === 'teammate' || reply === 'during notice') {
           await raceReply(admin, chat, run.id, reply === 'during notice')
+        } else if (reply === 'repaired after reply' || reply === 'repaired while quiet') {
+          // Force the real sweep to replace a missing, overdue timer after
+          // any reply has committed. Its dispatch is still on hold.
+          expect(run.cursor.silenceReplies).toBeGreaterThan(0)
+          const [job] = await waitJobsOf(run.id)
+          const lost = await sql`DELETE FROM job_queue WHERE queue='workflow-wait'
+            AND dedupe_key=${job.dedupe_key} AND status='pending' RETURNING id`
+          expect(lost).toHaveLength(1)
+          await sql`UPDATE workflow_runs
+            SET cursor=jsonb_set(cursor, '{waitStartedAt}', to_jsonb(now()-interval '3 days'))
+            WHERE id=${run.id}`
+          await runSweep(request, 'workflow-sweep')
+          expect(await runEventKinds(run.id)).toContain('swept_rescheduled')
         } else expect(await fireWaitJobsNow(run.id)).toBe(1)
         await expect
           .poll(async () => (await waitJobsOf(run.id))[0]?.status, { timeout: 15000 })
           .toBe('succeeded')
-        const quiet = reply === 'none' || reply === 'note'
+        const quiet = reply === 'none' || reply === 'note' || reply === 'repaired while quiet'
         const conversation = await conversationRow(chat)
         expect.soft(conversation.status).toBe(quiet ? 'closed' : 'open')
         expect

@@ -586,7 +586,7 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       })
     })
 
-    it('keeps the finished steps when it reschedules a wait, so the resume cannot repeat them', async () => {
+    it('keeps completed steps and the original reply count when rescheduling a wait', async () => {
       getWorkflowWaitJob.mockResolvedValue(undefined)
       const conversationId = await seedConversation()
       const wf = await seedWorkflow()
@@ -594,6 +594,7 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
         waitKind: 'timer',
         resumeNodeId: 'a2',
         visitedNodeIds: ['t1', 'a1', 'w1'],
+        silenceReplies: 0,
         waitSeconds: 60,
         waitSeq: 2,
         waitStartedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
@@ -609,6 +610,7 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       expect(after.cursor).toMatchObject({
         resumeNodeId: 'a2',
         visitedNodeIds: ['t1', 'a1', 'w1'],
+        silenceReplies: 0,
         waitSeq: 2,
       })
     })
@@ -633,6 +635,7 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
 
       const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
       expect(after.cursor).not.toHaveProperty('visitedNodeIds')
+      expect(after.cursor).not.toHaveProperty('silenceReplies')
     })
 
     it('leaves a waiting run whose durable timer job still exists untouched', async () => {
