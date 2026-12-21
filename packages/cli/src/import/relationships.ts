@@ -44,8 +44,8 @@ export function relations(scan: Scan, tables: Table[], posts: Set<string>) {
     scan.relatedTables++
     scan.relatedRecords += t.rows.length
     scan.count(kind, t.rows.length)
-    for (const { cells: c, n, malformed } of t.rows) {
-      const loc = { file: t.file, row: n }
+    for (const { cells: c, n, line, malformed } of t.rows) {
+      const loc = { file: t.file, row: n, line }
       if (malformed)
         scan.issue('error', 'malformed_row', 'Column count or value structure is invalid.', loc)
       if (kind === 'users') {

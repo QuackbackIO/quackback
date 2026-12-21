@@ -24,7 +24,7 @@
     "input": "Folder",
     "request": "A local folder or Git checkout with front matter and assets",
     "check": "Check links, assets, components and headings deeper than level three. MDX, build scripts and configuration are never executed.",
-    "references": ["https://www.mintlify.com/docs/migration"]
+    "references": []
   },
   {
     "id": "website",
@@ -32,8 +32,8 @@
     "name": "Public documentation website",
     "input": "URL",
     "request": "An authorized public HTTPS documentation root or path. Discovery checks /sitemap.xml at the site root.",
-    "check": "Start at server planning. Check the inventory, redirects and missing locales. Use a local Markdown export for sections over 25 paths.",
-    "references": ["https://www.mintlify.com/docs/migration"]
+    "check": "Start at server planning. Check the inventory, redirects and missing locales. For sections over 25 paths, use a local Markdown export. Run quackback guide import markdown.",
+    "references": []
   },
   {
     "id": "html",
@@ -87,7 +87,7 @@
     "input": "Files",
     "request": "DOCX, HTML or a text-bearing PDF plus any original assets",
     "check": "Drafts only. Flag OCR, tables, lost code formatting and unresolved attachments. Prefer the editable source.",
-    "references": ["https://www.mintlify.com/switch"]
+    "references": []
   },
   {
     "id": "openapi",
@@ -96,7 +96,7 @@
     "input": "Files",
     "request": "YAML or JSON specifications alongside narrative docs",
     "check": "Inventory operations and links. Preserve original specs and flag generated reference pages. Defer interactive rendering.",
-    "references": ["https://www.mintlify.com/library/mintlify-content-ownership"]
+    "references": []
   },
   {
     "id": "llms",
@@ -105,7 +105,7 @@
     "input": "Index",
     "request": "A saved Markdown index or a public link supplied by the owner",
     "check": "Use as a discovery hint. Reconcile canonical URLs, versions, assets and private pages independently.",
-    "references": ["https://www.mintlify.com/library/mintlify-agent-ready-docs"]
+    "references": []
   },
   {
     "id": "canny",
@@ -289,10 +289,7 @@
     "input": "Folder or URL",
     "request": "docs, sidebars, versions.json, versioned_docs, translations and static assets",
     "check": "Check the docs directory, version folders, static assets and generated navigation. JavaScript is never executed. Use static Markdown. For larger public sites see apps/web/scripts/docusaurus-export in the Quackback repository.",
-    "references": [
-      "https://docusaurus.io/docs/versioning",
-      "https://www.mintlify.com/docs/migration/docusaurus"
-    ]
+    "references": ["https://docusaurus.io/docs/versioning"]
   },
   {
     "id": "mintlify",
@@ -488,7 +485,7 @@
     "input": "Folder or URL",
     "request": "Selected source pages or the built HTML site with a URL inventory",
     "check": "Flag templating, dynamic shortcodes and multiple content roots. Keep only selected documentation pages.",
-    "references": ["https://www.mintlify.com/blog/mint-migrate"]
+    "references": []
   },
   {
     "id": "sphinx",
@@ -598,8 +595,8 @@
     "group": "Product work and community",
     "name": "Dovetail, EnjoyHQ and customer research archives",
     "input": "Template",
-    "request": "Selected observations with references and approved redactions",
-    "check": "Keep internal evidence private. Do not publish full interview notes or treat every quote as an independent request.",
+    "request": "Original research files under their existing access and retention rules",
+    "check": "Keep the original archive unchanged. Copy only approved observations into a separate CSV. Apply required redactions. Leave out private evidence and full interview notes. Do not count each quote as a separate request.",
     "references": []
   },
   {
@@ -636,7 +633,7 @@
     "group": "Customers and companies",
     "name": "Intercom, Zendesk, Help Scout, Crisp and Chatwoot contacts",
     "input": "Files",
-    "request": "Authorised contact and organisation exports shaped to the identity template",
+    "request": "Keep the original export. Use a copy with only the contact and company fields you have permission to use.",
     "check": "Keep leads separate from registered contacts. Review collisions across multiple source accounts.",
     "references": []
   },
@@ -655,7 +652,7 @@
     "name": "CHANGELOG.md and release notes",
     "input": "Files",
     "request": "Markdown with a section per release, original dates, versions and assets",
-    "check": "Check ambiguous headings, unreleased sections, duplicate versions and locale variants. Import as drafts.",
+    "check": "Check ambiguous headings, unreleased sections, duplicate versions and locale variants. Preserve draft status in the archive.",
     "references": []
   },
   {
@@ -691,7 +688,7 @@
     "name": "Canny and Featurebase changelogs",
     "input": "API",
     "request": "Authorised release records, linked feedback, categories, dates and original URLs",
-    "check": "Import separately from feedback. Preserve translations, audience restrictions and draft status. Flag absent post links.",
+    "check": "Keep releases separate from feedback. Preserve translations, audience restrictions and draft status. Flag missing post links.",
     "references": [
       "https://developers.canny.io/api-reference",
       "https://help.featurebase.app/api-reference/changelogs/list-changelogs"
@@ -720,8 +717,8 @@
     "group": "Support history",
     "name": "Zendesk Support",
     "input": "API",
-    "request": "Tickets, comments, private flags, attachment files and a final export cursor",
-    "check": "Verify all messages and author IDs. Check deleted or redacted content and reconcile the cutover interval.",
+    "request": "Tickets, comments, privacy flags and attachments. Save the final export cursor so you can continue from the same point.",
+    "check": "Verify messages and author IDs. Check deletions and redactions. Compare tickets created or updated between the last export and the switch.",
     "references": [
       "https://developer.zendesk.com/api-reference/ticketing/ticket-management/incremental_exports/",
       "https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_comments/"
@@ -755,7 +752,7 @@
     "name": "Help Scout Inbox",
     "input": "API",
     "request": "Mailbox conversations with complete threads and attachments",
-    "check": "Distinguish notes from replies. Check full thread bodies and original mailboxes before applying.",
+    "check": "Separate private notes from replies. Check that the archive contains full threads and original mailbox IDs.",
     "references": ["https://developer.helpscout.com/mailbox-api/endpoints/conversations/list/"]
   },
   {
@@ -800,7 +797,7 @@
     "name": "Jira Service Management, Zoho Desk, Dixa, Kustomer and custom help desks",
     "input": "Template",
     "request": "Normalised tickets, messages, attachments, identities and explicit visibility",
-    "check": "A flat list can be inventoried only. Defer writes until the same historical safeguards as named connectors are available.",
+    "check": "A flat list omits thread history. Check the archive for missing replies, attachments and private notes.",
     "references": [
       "https://support.atlassian.com/jira/kb/how-to-export-issues-from-jira-cloud-in-csv-format"
     ]

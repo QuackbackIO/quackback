@@ -94,12 +94,61 @@ async function billing(t) {
     assert.equal((await readFile(file, 'utf8')).includes(checkout), false)
     if (process.getuid) assert.equal((await stat(file)).mode & 0o777, 0o600)
   }
-  return { run, save, posts, review, receipt, response, file, me }
+  const preview = (args) => cli(['billing', ...args, '--dry-run', '--human'], { env })
+  return { run, save, posts, review, receipt, response, file, me, calls, preview }
 }
 
+test('billing help leads to prices and a preview without applying a change', async (t) => {
+  const { run, posts, calls } = await billing(t)
+  const missing = await run(['upgrade'], 2)
+  assert.match(missing.error.hint, /quackback billing plans/)
+  assert.deepEqual(missing.error.helpArgs, ['commands', 'billing', 'upgrade', '--json'])
+  const { data } = await run(['upgrade', '--help'])
+  assert.match(data.help, /quackback billing plans/)
+  assert.match(data.help, /Neither option changes your subscription/)
+  const help = data.help.replace(/\s+/g, ' ')
+  assert.match(help, /Without either option.*--json.*--no-input.*pipe.*code 3 and makes no change/)
+  assert.match(help, /--dry-run Create a server review\. It expires after 10 minutes\./)
+  assert.match(help, /asks for approval in a terminal.*may charge.*immediately or require checkout/)
+  assert.match(help, /saves the link in the billing folder.*prints the file path/)
+  assert.match(data.help, /quackback billing upgrade business --period monthly --dry-run/)
+  const resume = (await run(['resume', '--help'])).data.help.replace(/\s+/g, ' ')
+  assert.match(resume, /renewal date and recurring price/)
+  assert.doesNotMatch(resume, /charge your saved payment method immediately/)
+  assert.equal(calls.length, 0)
+  const preview = await run([...upgrade, '--dry-run'])
+  assert.equal(preview.meta.applied, false)
+  assert.deepEqual(
+    posts().map((p) => p.path),
+    ['/api/v1/billing/reviews']
+  )
+})
+
+test('a resume preview describes renewal while an upgrade still warns about a possible charge', async (t) => {
+  const { preview, posts, review } = await billing(t)
+  const upgradeReview = await preview(upgrade)
+  assert.match(upgradeReview.stdout, /may charge your saved payment method immediately/)
+  Object.assign(review.terms, {
+    currentPlan: 'pro',
+    currentPeriod: 'monthly',
+    currentStatus: 'active',
+    cancellationAt: new Date(Date.now() + 86400000).toISOString(),
+    selection: { action: 'resume' },
+  })
+  const { stdout } = await preview(['resume'])
+  assert.match(stdout, /renewal date and recurring price.*checkout.*automatic renewal/)
+  assert.match(stdout, /No billing change submitted/)
+  assert.doesNotMatch(stdout, /charge your saved payment method immediately|amount due now/)
+  assert.deepEqual(
+    posts().map((p) => p.path),
+    ['/api/v1/billing/reviews', '/api/v1/billing/reviews']
+  )
+})
+
 test('billing requires a review and explicit approval before submitting a change', async (t) => {
-  const { run, save, posts } = await billing(t)
+  const { run, save, posts, calls } = await billing(t)
   assert.equal((await run(upgrade, 3)).error.code, 'confirmation_required')
+  assert.equal(calls.length, 0)
   assert.deepEqual(posts(), [])
   await save()
   assert.equal((await run(apply, 3)).error.code, 'confirmation_required')

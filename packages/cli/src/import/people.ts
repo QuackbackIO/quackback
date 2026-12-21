@@ -28,8 +28,14 @@ export function people(scan: Scan, tables: Table[]) {
     companies = new Set<string>(),
     emails = new Set<string>()
   const pairs = new Set<string>()
-  const edges: Array<{ person: string; company: string; file: string; row: number; item: string }> =
-    []
+  const edges: Array<{
+    person: string
+    company: string
+    file: string
+    row: number
+    line?: number
+    item: string
+  }> = []
   for (const table of tables) {
     const kind = group(table.file) ?? (tables.length === 1 ? 'people' : null)
     if (!kind)
@@ -38,9 +44,9 @@ export function people(scan: Scan, tables: Table[]) {
         'Use people, companies and memberships filenames to distinguish directory tables.'
       )
     scan.count(kind, table.rows.length)
-    for (const { cells: c, n, malformed } of table.rows) {
+    for (const { cells: c, n, line, malformed } of table.rows) {
       const item = JSON.stringify([table.file, n])
-      const loc = { file: table.file, row: n }
+      const loc = { file: table.file, row: n, line }
       scan.item(item)
       if (malformed)
         scan.issue('error', 'malformed_row', 'The directory row is malformed.', loc, item)
@@ -89,13 +95,13 @@ export function people(scan: Scan, tables: Table[]) {
         scan.count('ignoredAccessFields', 1)
     }
   }
-  for (const { person, company, file, row, item } of edges) {
+  for (const { person, company, file, row, line, item } of edges) {
     if (!people.has(person) || !companies.has(company)) {
       scan.issue(
         'error',
         'orphan_membership',
         'Check both the person ID and the company ID against the supplied tables.',
-        { file, row },
+        { file, row, line },
         item
       )
       continue
@@ -106,7 +112,7 @@ export function people(scan: Scan, tables: Table[]) {
         'warning',
         'duplicate_membership',
         'A person is listed in this company more than once.',
-        { file, row },
+        { file, row, line },
         item
       )
     pairs.add(key)

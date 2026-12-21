@@ -432,11 +432,11 @@ test('website discovery is explicit, rejects unsafe roots locally, and requires 
 test('a website inventory is kept separate from the redacted reference and a partial discovery cannot produce a plan', async (t) => {
   const { cli, file, cwd } = await sandbox(t)
   const root = 'https://docs.example.org/guides/'
+  const { websitePlan } = (await cli(['guide', 'import', 'website'])).data
   await file(
-    'site.json',
+    'articles.json',
     JSON.stringify({
-      version: 1,
-      columns: {},
+      ...websitePlan.mapping,
       source: 'site:example',
       targetCategoryId: 'kb_category_' + suffix,
       authorId: identity.principalId,
@@ -503,7 +503,7 @@ test('a website inventory is kept separate from the redacted reference and a par
     '--from',
     'website',
     '--map',
-    'site.json',
+    'articles.json',
     '--out',
     'plan.json',
   ]
@@ -519,7 +519,9 @@ test('a website inventory is kept separate from the redacted reference and a par
   mode = 'other'
   assert.equal((await cli(args, { env, code: 1 })).error.code, 'invalid_response')
   mode = 'ok'
-  const preview = await cli([...args, '--report', 'map-urls.json', '--exit-code'], {
+  const example = websitePlan.example.replace('https://docs.example.org/', root).split(' ')
+  assert.equal(example.shift(), 'quackback')
+  const preview = await cli([...example, '--exit-code'], {
     env,
     code: 10,
   })
@@ -527,7 +529,7 @@ test('a website inventory is kept separate from the redacted reference and a par
   assert.equal(preview.meta.discovery.complete, true)
   const artifact = await readFile(join(cwd, 'plan.json'), 'utf8')
   assert.doesNotMatch(artifact, /docs\.example|guides|site:example|qb_TEST/)
-  assert.equal(JSON.parse(await readFile(join(cwd, 'map-urls.json'))).meta.planId, planId)
+  assert.equal(JSON.parse(await readFile(join(cwd, 'urls.json'))).meta.planId, planId)
   const request = calls.at(-1)
   assert.equal(request.body.root, root)
   assert.doesNotMatch(JSON.stringify(request.body), /site:example|qb_TEST/)

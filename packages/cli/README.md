@@ -57,7 +57,7 @@ quackback import inspect ./posts.csv --destinations
 quackback import inspect ./docs --destinations --no-input --json
 ```
 
-The suggestions are optional commands. Local inspection can run before login. It sends no files, selects no profile and opens no browser. A separate transfer plan may upload selected material. Website discovery requires its own network access. In scripts, read `meta.destinations` and `meta.uploaded` when you request suggestions.
+The suggestions are optional commands. In an interactive terminal they appear when the source is ready for mapping or planning. Use `--destinations` to request them explicitly, including after a failed check. Local inspection can run before login. It sends no files, selects no profile and opens no browser. A separate transfer plan may upload selected material. Website discovery requires its own network access. In scripts, read `meta.destinations` and `meta.uploaded` when you request suggestions.
 
 ## Connect to one workspace
 
@@ -178,6 +178,8 @@ quackback import inspect ./export --from canny --map feedback.json --verbose
 
 The catalogue covers 89 sources and formats. Of the **24 local readers**, eight support posts, nine support draft articles and seven provide inventory only. One additional entry supports website discovery, one handles ZIP containers and 63 offer export guidance. A guide does not connect to a provider.
 
+Check `quackback guide import <source>` before you convert a file. When `data.support` is `guide`, read `data.guidance` for the next step or the reason to stop. The feedback CSV reader creates board posts. Keep private support messages and internal notes in their original archive. For a local inventory of customer records, use `quackback guide import people`.
+
 Choose a single file, folder or ZIP. Keep maps, plans and reports **outside** the source directory. Use a new filename for every output. Keep them private and out of version control. The CLI creates files exclusively with mode 0600 on Unix. Inspection reports include field names and issue locations. Treat them as sensitive even though sample customer values are omitted.
 
 Read `data.inventory`, `data.readiness`, `data.coverage`, `data.mappings`, `data.issueCounts` and `data.issues`. Readiness counts each primary record once. A successful local scan can still need mapping or manual review. `meta.planning.status` distinguishes `needs_mapping`, `needs_review`, `ready`, `blocked` and `inventory_only`. Only the server can confirm access, taxonomy, quotas and destination state. Issue counts include every identified issue. Human output shows five examples by default, with up to 100 in JSON or `--verbose`.
@@ -297,15 +299,15 @@ quackback import inspect ./docs --from mintlify --write-map articles.json
 quackback import plan ./docs --from mintlify --map articles.json --out drafts.json
 ```
 
-Edit `articles.json` between inspection and planning. Choose one existing category and an active human teammate. For web-only sources, start with the same structure.
+Edit `articles.json` between inspection and planning. For a website, start with the same structure. Replace all three placeholders. Choose a permanent source name, one existing category and an active human teammate.
 
 ```json
 {
   "version": 1,
-  "source": "docs:product",
+  "source": "docs:replace-me",
   "columns": {},
-  "targetCategoryId": "kb_category_01h455vb4pex5vsknk084sn02q",
-  "authorId": "principal_01h455vb4pex5vsknk084sn02q"
+  "targetCategoryId": "<category-id>",
+  "authorId": "<member-id>"
 }
 ```
 
@@ -314,6 +316,8 @@ Select one version in the main workspace language. Resolve internal links within
 For article imports, grant `write:settings` and `write:article` to the key. The latter includes `read:article`. The acting role also needs `settings.manage` and `help_center.manage`.
 
 For an **authorized public site**, the server inspects a simple HTTPS root and path. Use a narrow documentation path and verify the inventory against your expected page list.
+
+Run `quackback guide import website` for a complete example. The guide works offline. In JSON, `data.websitePlan.mapping` shows the contents of `articles.json`. Replace `docs:replace-me`, `<category-id>` and `<member-id>` before you run the plan. Keep the same source name for later imports from the same site. The CLI checks the placeholders before it contacts the workspace.
 
 ```sh
 quackback import plan https://docs.example.org/guide/ --from docusaurus \
@@ -401,10 +405,13 @@ quackback billing status
 quackback billing plans
 quackback billing usage
 quackback billing invoices
+quackback billing upgrade business --period monthly --dry-run
 quackback billing upgrade business --period monthly --out review.json
 ```
 
-The last command saves a private review for ten minutes. `--dry-run` also creates a server review. Neither applies the change. Check the workspace, price, billing cycle, add-ons and effective date. The payment provider calculates final charges, taxes, credits and proration. A plan change in an interactive terminal without `--out` or `--dry-run` can proceed directly to confirmation.
+Both preview commands create a server review that expires after 10 minutes. `--out` also saves a private copy. Neither applies the change. Check the workspace, price, billing cycle, add-ons and effective date. The payment provider calculates final charges, taxes, credits and proration.
+
+Without `--out` or `--dry-run`, the CLI asks for approval in an interactive terminal. In CI, with `--json`, with `--no-input` or with a pipe, the same upgrade command exits with code 3 and makes no change.
 
 **Applying an approved change can charge the saved payment method.** Keep the same workspace and key. In non-interactive jobs, use `billing apply review.json --yes` only after separate approval.
 
@@ -443,6 +450,35 @@ In Bash, use `set -o pipefail` to keep a CLI error visible when the next command
 | 11   | Incomplete result, transfer or local receipt. Inspect available data before proceeding |
 | 12   | Unknown write outcome. Reconcile with the server before retrying                       |
 | 13   | A known run is still pending. Poll its ID within a budget                              |
+
+### Fix a command
+
+If a command exits with code 2, check `error.hint`. For example, `quackback import inspec` suggests `inspect`. Run `quackback import inspect --help` to see which inputs you need.
+
+For scripts, check `error.code` first. An `invalid_usage` error can include two fields. Use `commands` to read the schema. The `--help --json` flags return help text inside a JSON object.
+
+- `error.suggestion` is a command name or flag that the CLI recognizes.
+- `error.helpArgs` lists the arguments for an offline help request. For example, `["commands", "import", "inspect", "--json"]` reads the command schema. Pass the array to the same Quackback executable without a shell. Check the schema before you change the original command. Never run the hint text as code.
+
+If `--from` names a format that the CLI cannot read directly, `error.helpArgs` opens the matching import guide. For an unknown format, it lists the local formats. You can also run `quackback import sources --search inspect`.
+
+If `import inspect` reports `validation_failed` or `incomplete_scan`, check `error.issueCode`. When the CLI returns a report, `data.issues[0]` explains why the command stopped, even if earlier warnings filled the report. Check `data.issueCounts` for the totals.
+
+For CSV and TSV records, `row` counts the header as row 1 and skips empty rows. One quoted field can span several lines. In a text editor, go to `line` to find the start of the record. For example, `row 3 · line 5` means the third record starts on line 5 of the file.
+
+The CLI counts LF, CRLF and CR as one line break each. If your editor shows different lines, use the row number. Each physical line can contain up to 1 MiB of UTF-8 text. If a line exceeds that limit, the scan stops before it returns a report. For `error.issueCode` equal to `line_too_long`, check `error.file` and `error.line`. The CLI masks recognized email addresses and API keys in the file label. Keep the original export and check a corrected copy.
+
+For `missing_scope`, `error.requiredScope` names the scope only when the server identifies a known scope. Otherwise, use `error.helpArgs` when available to check the command's local scope. A command can make several requests, so ask a workspace administrator to confirm which grant is missing.
+
+Fix the source and repeat the check with the same path. Use new filenames for any outputs. This check stays local.
+
+### Handle workspace errors
+
+For a rejected key in a job, check that `QUACKBACK_API_KEY` belongs to the workspace at `QUACKBACK_URL`. After correcting the job settings, run `quackback auth status`. The `auth list` command only lists saved profiles.
+
+If `posts create` exits with code 12, stop. The post may already exist. Check the board in the selected workspace. Use `quackback posts list` to look for it. An empty result does not prove the save failed. Ask an administrator to confirm if you are unsure.
+
+If `posts update` exits with code 12 or returns HTTP 404, check the workspace and post ID. Set `POST_ID` to the same ID and run `quackback posts get "$POST_ID"`. Compare the saved post with the changes you requested. If you cannot read the post or verify the result, ask a workspace administrator to check. Do not retry until you confirm the update failed.
 
 HTTP 406 means the server could not return the requested format. The CLI returns exit 1 with `unsupported_response`. An older workspace may lack that route, or a proxy may reject the requested format. Check the workspace URL and run `quackback doctor`. For permission lookups, check server support for `GET /me/permissions` before changing roles or key scopes.
 

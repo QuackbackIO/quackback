@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { writeJson, writeNew } from '../files'
 import { confirm } from '../prompt'
-import { outOption, yesOption, type Spec } from '../registry'
+import { yesOption, type Spec } from '../registry'
 import { object, Problem, sanitize, table, usage, type Options, type Result } from '../result'
 import { protocolError, type Client } from './client'
 import { deploymentRestriction } from './hosting'
@@ -39,7 +39,9 @@ function select(action: Action, id: string | undefined, opts: Options): Selectio
     case 'switch':
     case 'downgrade':
       if (!plan(id))
-        usage('Choose pro, business or enterprise. For the free plan use billing cancel.')
+        usage(
+          'Choose pro, business or enterprise. Run quackback billing plans to compare plans and prices. For the free plan use billing cancel.'
+        )
       if (!period(opts.period)) usage('Choose --period monthly or --period annual explicitly.')
       return {
         action,
@@ -48,7 +50,10 @@ function select(action: Action, id: string | undefined, opts: Options): Selectio
         ...(opts.brandingRemoval ? { brandingRemoval: true } : {}),
       }
     case 'trial':
-      if (!plan(id)) usage('Choose pro, business or enterprise.')
+      if (!plan(id))
+        usage(
+          'Choose pro, business or enterprise. Run quackback billing plans to compare plans and prices.'
+        )
       return { action, planId: id }
     case 'portal':
       if (opts.flow !== 'card' && opts.flow !== 'details')
@@ -185,9 +190,11 @@ function summary(review: BillingReview, origin: string) {
     ...(t.impact?.issues ?? []).map((i) => 'Blocked  ' + sanitize(i.message)),
     ...(t.impact?.info ?? []).map((i) => 'Notice   ' + sanitize(i.message)),
     ...(t.impact?.featuresDisabled ?? []).map((f) => 'Lose     ' + sanitize(f)),
-    billedActions.includes(s.action) || s.action === 'branding'
-      ? 'Recurring list prices only. The provider calculates credits, tax and the amount due now.\nApplying may charge your saved payment method immediately or require hosted checkout.'
-      : '',
+    s.action === 'resume'
+      ? 'Check the renewal date and recurring price. You may need to complete checkout to restore automatic renewal.'
+      : billedActions.includes(s.action) || s.action === 'branding'
+        ? 'Recurring list prices only. The provider calculates credits, tax and the amount due now.\nApplying may charge your saved payment method immediately or require hosted checkout.'
+        : '',
     'Review   ' + review.reviewId + ' · ' + review.status,
     'Expires  ' + sanitize(review.expiresAt),
   ]
@@ -391,7 +398,7 @@ async function requestReview(selection: Selection, opts: Options): Promise<Resul
       !process.stderr.isTTY)
   )
     throw new Problem('confirmation_required', 'Review this change before applying it.', 3, {
-      hint: 'Add --out review.json, inspect the terms, then run quackback billing apply review.json --yes.',
+      hint: 'Use --dry-run to preview the change or --out review.json to save a review. Neither option changes your subscription.',
     })
   const { client, destination, me } = await connectBilling(opts, true)
   const restricted = deploymentRestriction('billing ' + selection.action, me.deployment, true)
@@ -592,7 +599,7 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
 
 const showUrl: ['--show-url', string] = [
   '--show-url',
-  'Print a private checkout or portal link once. Default saves to a private file.',
+  'Print a private checkout or portal link once. By default, the CLI saves the link in the billing folder under your Quackback configuration directory and prints the file path.',
 ]
 const withPlan = ['upgrade', 'switch', 'downgrade', 'trial']
 const withPeriod = ['upgrade', 'switch', 'downgrade', 'branding']
@@ -619,15 +626,28 @@ export function billingCommands(): Spec[] {
         'Required. Choose card for payment method or details for billing address',
       ])
     options.push(
-      ['--dry-run', 'Create a ten-minute server review without applying a change'],
-      outOption,
+      ['--dry-run', 'Create a server review. It expires after 10 minutes.'],
+      [
+        '--out <file>',
+        'Save the server review to a new private file. The review expires after 10 minutes.',
+      ],
       showUrl
     )
     const id = action === 'downgrade' ? 'pro' : 'business'
     specs.push({
       path: 'billing ' + action,
       args: withPlan.includes(action) ? '<plan>' : undefined,
-      description: actions[action] + '. Preview with --dry-run or save with --out.',
+      argumentHint: withPlan.includes(action)
+        ? 'Run quackback billing plans to compare plans and prices.'
+        : undefined,
+      description:
+        actions[action] +
+        '. Use --dry-run to preview or --out to save a review. Neither option changes your subscription. Without either option, the CLI asks for approval in a terminal. In CI, with --json, with --no-input or with a pipe, it exits with code 3 and makes no change.' +
+        (action === 'resume'
+          ? ' Check the renewal date and recurring price before you approve automatic renewal.'
+          : billedActions.includes(action) || action === 'branding'
+            ? ' Approval may charge your saved payment method immediately or require checkout.'
+            : ''),
       effect: 'write',
       permission,
       scope: 'write:billing',
@@ -639,7 +659,7 @@ export function billingCommands(): Spec[] {
         withPlan.includes(action) ? id : '',
         withPeriod.includes(action) ? '--period monthly' : '',
         action === 'portal' ? '--flow card' : '',
-        '--out review.json',
+        '--dry-run',
       ]
         .filter(Boolean)
         .join(' '),
