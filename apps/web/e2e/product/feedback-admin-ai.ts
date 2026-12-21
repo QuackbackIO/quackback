@@ -82,9 +82,17 @@ export async function importAndWait(
   return settledImportRun(api, runId)
 }
 
-/** Live (or every, with `withDeleted`) posts with this exact title. */
-export async function postsTitled(title: string): Promise<Record<string, unknown>[]> {
-  return supportDb()`SELECT * FROM posts WHERE title = ${title} ORDER BY created_at`
+type ImportedPostRow = Record<string, unknown> & {
+  id: string
+  board_id: string
+  status_id: string | null
+}
+
+/** All posts with this exact title, including soft-deleted ones. */
+export async function postsTitled(title: string) {
+  return supportDb()<
+    ImportedPostRow[]
+  >`SELECT * FROM posts WHERE title = ${title} ORDER BY created_at`
 }
 
 /** Tag names assigned to a post (live and deleted tags alike). */
