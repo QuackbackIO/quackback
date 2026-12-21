@@ -1,0 +1,222 @@
+/**
+ * The daily portal invitation limit.
+ *
+ * A workspace may cap the portal invitations it emails in any 24 hours
+ * (`portalInvitesPerDay`; null, the default, is unlimited). "Sent" is every
+ * portal invitation whose `last_sent_at` falls in the trailing 24 hours,
+ * whatever became of it since, so a resend counts and a cancel gives nothing
+ * back. An invitation over the limit is recorded as `held`: no link is minted
+ * and no email goes out. `releaseHeldPortalInvitations`
+ * (`portal-invite-release.ts`) sends the held ones, oldest first, as the limit
+ * allows.
+ *
+ * Every path that spends the allowance counts and writes inside one
+ * transaction that holds `lockInviteAllowance`, so two requests cannot both
+ * take the last place. Links are minted and mail is sent after that
+ * transaction commits, never under the lock.
+ */
+import type { InviteId, UserId } from '@quackback/ids'
+import { db, invitation, eq, and, gt, or, sql, type Transaction } from '@/lib/server/db'
+import { type AuditActor, recordAuditEvent } from '@/lib/server/audit/log'
+import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
+import { appendInviteMagicLinkToken } from '@/lib/server/functions/invitation-magic-link'
+import { logger } from '@/lib/server/logger'
+import { ConflictError } from '@/lib/shared/errors'
+import { safeEmail } from '@/lib/shared/utils/string'
+
+const log = logger.child({ component: 'portal-invites' })
+
+/** Portal invite lifetime — 30 days. */
+export const PORTAL_INVITE_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000
+
+/** The window "sent today" covers: the trailing 24 hours. */
+const INVITE_ALLOWANCE_WINDOW_MS = 24 * 60 * 60 * 1000
+
+/** An invitation that still has a claim on its address: sent and waiting, or held. */
+export const awaitingInvitee = () =>
+  or(eq(invitation.status, 'pending'), eq(invitation.status, 'held'))
+
+/** Serialises every count-then-write against the daily invitation limit. */
+export async function lockInviteAllowance(tx: Transaction): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('quackback:portal_invite_allowance'))`)
+}
+
+/** Portal invitations emailed in the 24 hours before `now`. */
+export async function invitesSentInLastDay(tx: Transaction, now: Date): Promise<number> {
+  const [row] = await tx
+    .select({ count: sql<number>`count(*)::int` })
+    .from(invitation)
+    .where(
+      and(
+        eq(invitation.kind, 'portal'),
+        gt(invitation.lastSentAt, new Date(now.getTime() - INVITE_ALLOWANCE_WINDOW_MS))
+      )
+    )
+  return row?.count ?? 0
+}
+
+/** Serialises invitations to one address, so two requests cannot both insert. */
+export async function lockInviteAddress(tx: Transaction, email: string): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${'portal-invitation:' + email},0))`
+  )
+}
+
+/** Refuses when a pending or held portal invitation already names this address. */
+export async function assertNoInviteAwaiting(tx: Transaction, email: string): Promise<void> {
+  const other = await tx.query.invitation.findFirst({
+    where: and(
+      sql`lower(${invitation.email}) = ${email}`,
+      eq(invitation.kind, 'portal'),
+      awaitingInvitee(),
+      gt(invitation.expiresAt, new Date())
+    ),
+  })
+  if (other) throw new ConflictError('INVITE_PENDING', 'A portal invitation is already pending.')
+}
+
+/** A minted invitation link, as `mintMagicLinkUrl` returns it. */
+type MintedLink = { url: string; token: string; sealedAddress: string }
+
+/**
+ * Give a new invitation its place in a workspace that has a daily limit: sent
+ * when the limit has room, held when it does not.
+ *
+ * With a limit, whether an invitation is sent or held is only known under the
+ * allowance lock, and a held invitation gets no link. So the row is written
+ * first, with an empty token set. A held invitation stops there, with a
+ * `portal.invite.held` audit event. For one that is sent, the link is minted
+ * after the transaction and recorded on the row, as a resend's is, and the
+ * caller sends the email.
+ */
+export async function placePortalInvite(args: {
+  inviteId: InviteId
+  email: string
+  message: string | undefined
+  batchId: string | undefined
+  inviterId: UserId
+  limit: number
+  actor: AuditActor
+  headers: Headers
+  mint: () => Promise<MintedLink>
+}): Promise<{ held: true } | { held: false; minted: MintedLink; expiresAt: Date }> {
+  const { inviteId, email, message, limit } = args
+  const place = await db.transaction(async (tx) => {
+    await lockInviteAllowance(tx)
+    await lockInviteAddress(tx, email)
+    await assertNoInviteAwaiting(tx, email)
+    const at = new Date()
+    const sent = await invitesSentInLastDay(tx, at)
+    const held = sent >= limit
+    const expiresAt = new Date(at.getTime() + PORTAL_INVITE_EXPIRY_MS)
+    await tx.insert(invitation).values({
+      id: inviteId,
+      email,
+      name: null,
+      role: null,
+      kind: 'portal',
+      status: held ? 'held' : 'pending',
+      expiresAt,
+      createdAt: at,
+      lastSentAt: held ? null : at,
+      heldMessage: held ? (message ?? null) : null,
+      inviterId: args.inviterId,
+      magicLinkTokens: [],
+    })
+    return { held, expiresAt, sent }
+  })
+
+  if (place.held) {
+    await recordAuditEvent({
+      event: 'portal.invite.held',
+      outcome: 'success',
+      actor: args.actor,
+      headers: args.headers,
+      target: { type: 'invitation', id: inviteId },
+      metadata: {
+        email,
+        expiresAt: place.expiresAt.toISOString(),
+        hasMessage: !!message,
+        sentInLastDay: place.sent,
+        limit,
+        ...(args.batchId ? { batchId: args.batchId } : {}),
+      },
+    })
+    log.info(
+      { invite_id: inviteId, email_masked: safeEmail(email) },
+      'portal invite held, daily limit reached'
+    )
+    return { held: true }
+  }
+
+  let minted: MintedLink
+  try {
+    minted = await args.mint()
+  } catch (error) {
+    // No link exists, so nothing was sent: the row goes and its place in
+    // the allowance with it.
+    await db
+      .delete(invitation)
+      .where(and(eq(invitation.id, inviteId), eq(invitation.status, 'pending')))
+    throw error
+  }
+  if (!(await appendInviteMagicLinkToken(inviteId, minted.token))) {
+    const { revokeMagicLinkToken } = await import('@/lib/server/auth/magic-link-mint')
+    await revokeMagicLinkToken(minted.token) // invite no longer pending; drop it
+    throw new ConflictError('INVITE_NOT_PENDING', 'Portal invitation is no longer pending.')
+  }
+  return { held: false, minted, expiresAt: place.expiresAt }
+}
+
+/**
+ * Claim a resend: stamp the pending, unexpired invitation as sent now and give
+ * it a full lifetime again. Returns the row, or nothing when the invitation
+ * stopped being pending or expired since the caller read it.
+ *
+ * With a daily limit the claim is made under the allowance lock, and refused
+ * once the limit is reached. A resend is refused rather than held: the invitee
+ * already has a working link.
+ */
+export async function claimPortalInviteResend(inviteId: InviteId, limit: number | null) {
+  const claim = (exec: Pick<typeof db, 'update'>, resendNow: Date) =>
+    exec
+      .update(invitation)
+      .set({
+        lastSentAt: resendNow,
+        expiresAt: new Date(resendNow.getTime() + PORTAL_INVITE_EXPIRY_MS),
+      })
+      .where(
+        and(
+          eq(invitation.id, inviteId),
+          eq(invitation.kind, 'portal'),
+          eq(invitation.status, 'pending'),
+          gt(invitation.expiresAt, resendNow)
+        )
+      )
+      .returning()
+  if (limit === null) return claim(db, new Date())
+
+  return db.transaction(async (tx) => {
+    await lockInviteAllowance(tx)
+    const resendNow = new Date()
+    const sent = await invitesSentInLastDay(tx, resendNow)
+    if (sent >= limit) {
+      throw new TierLimitError({
+        limit: 'portalInvitesPerDay',
+        code: 'PORTAL_INVITE_LIMIT',
+        current: sent,
+        max: limit,
+        message: "Today's invitation limit is reached. Try again later.",
+      })
+    }
+    return claim(tx, resendNow)
+  })
+}
+
+/** The refusal for an action that needs a sent invitation, asked of a held one. */
+export function heldInviteError(): ConflictError {
+  return new ConflictError(
+    'INVITE_HELD',
+    'This invitation is held and is sent automatically when the daily limit allows.'
+  )
+}

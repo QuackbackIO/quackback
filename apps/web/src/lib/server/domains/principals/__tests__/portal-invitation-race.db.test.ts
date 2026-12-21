@@ -4,10 +4,11 @@ import { createId } from '@quackback/ids'
 import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
 import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
 import { eq, invitation, user } from '@/lib/server/db'
+import { withPortalInviteRows } from './portal-invite-rows-lock'
 
 // Two concurrent transactions must see one another's committed invitations.
 // Use a dedicated pool and remove just this test's rows in finally.
-const pool = postgres(requireTestDatabaseUrl(), { max: 3, onnotice: () => {} })
+const pool = postgres(requireTestDatabaseUrl(), { max: 4, onnotice: () => {} })
 const database = createDbFromSql(pool)
 beforeEach(() => vi.resetAllMocks())
 afterAll(() => pool.end())
@@ -32,6 +33,9 @@ vi.doMock('@/lib/server/auth/magic-link-mint', () => ({
 }))
 vi.doMock('@/lib/server/email/recipient', () => ({ sealedRecipient: () => ({}) }))
 vi.doMock('@/lib/server/email/email-locale', () => ({ recipientEmailLocale: async () => 'en' }))
+vi.doMock('@/lib/server/domains/settings/tier-limits.service', () => ({
+  getTierLimits: async () => ({ portalInvitesPerDay: null }),
+}))
 
 it('sends one portal invitation when both requests pass the initial pending check', async () => {
   const { inviteCustomers } = await import('../portal-invitations')
@@ -55,7 +59,8 @@ it('sends one portal invitation when both requests pass the initial pending chec
     return { token, url: 'http://localhost/test', sealedAddress: 'example' }
   })
   await database.insert(user).values({ id, name: 'Inviter', email: `inviter-${id}@example.test` })
-  try {
+  // The invitation is committed, so hold the lock the limit tests count under.
+  const committed = async () => {
     const results = await Promise.all(
       [email, email.toUpperCase()].map((address) => inviteCustomers({ emails: [address] }, context))
     )
@@ -71,9 +76,17 @@ it('sends one portal invitation when both requests pass the initial pending chec
     const unused = tokens.filter((token) => !pending[0].magicLinkTokens.includes(token))
     expect(unused).toHaveLength(1)
     expect(revoke).toHaveBeenCalledExactlyOnceWith(unused[0])
+  }
+  try {
+    await withPortalInviteRows(pool, async () => {
+      try {
+        await committed()
+      } finally {
+        release()
+        await database.delete(invitation).where(eq(invitation.email, email))
+      }
+    })
   } finally {
-    release()
-    await database.delete(invitation).where(eq(invitation.email, email))
     await database.delete(user).where(eq(user.id, id))
   }
 })

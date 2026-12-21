@@ -137,6 +137,13 @@ vi.mock('@/lib/server/email/email-locale', () => ({
   recipientEmailLocale: hoisted.mockRecipientEmailLocale,
 }))
 
+// No daily invitation limit: the default, and what these tests cover. The
+// limit itself is tested against Postgres in
+// domains/principals/__tests__/portal-invitation-daily-limit.db.test.ts.
+vi.mock('@/lib/server/domains/settings/tier-limits.service', () => ({
+  getTierLimits: async () => ({ portalInvitesPerDay: null }),
+}))
+
 /** What the invitee's language resolves to in these tests. */
 const INVITEE_LOCALE = { locale: 'de' }
 

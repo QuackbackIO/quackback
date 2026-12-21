@@ -1123,6 +1123,27 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Sends the portal invitations held over the daily invitation limit, as
+    // the limit allows (principals/portal-invite-release.ts). Inert unless the
+    // workspace has a held invitation, which takes a limit to be set. It can
+    // run in every workspace and each run sends mail, so the fleet runs a few
+    // at a time and a retry waits out a mail provider's bad minute.
+    name: 'portal-invite-release',
+    cron: '*/15 * * * *',
+    concurrency: 1,
+    fleetConcurrency: 2,
+    maxAttempts: 3,
+    retryBackoffMs: 60_000,
+    cronEnabled: () =>
+      import('@/lib/server/domains/principals/portal-invite-release').then((m) =>
+        m.hasHeldPortalInvitations()
+      ),
+    handler: () =>
+      import('@/lib/server/domains/principals/portal-invite-release').then(
+        (m) => m.runPortalInviteRelease
+      ),
+  },
+  {
     // Monthly usage snapshot for hosted billing. Self-host without a hosted
     // URL is a successful no-op. Hourly cron is the catch-up writer: the
     // handler reports previousUtcMonth() of now (UTC), and a per-month dedupe
