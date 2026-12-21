@@ -76,25 +76,38 @@ export const fetchDowngradePreviewFn = createServerFn({ method: 'GET' })
     const planId = parseTargetPlanId(data.planId)
     if (!planId) throw new Error('invalid')
     const { getCloudConfig } = await import('@/lib/server/domains/settings/cloud/cloud.service')
-    if (!(await getCloudConfig()).enabled) throw new Error('unavailable')
+    const cloud = await getCloudConfig()
+    if (!cloud.enabled) throw new Error('unavailable')
     const { getBillingProjectionOverview } =
       await import('@/lib/server/domains/billing/projection-overview')
     const { loadDowngradePreview } = await import('@/lib/server/domains/billing/downgrade-preview')
-    const { fetchBillingCatalogue } = await import('@/lib/server/control-plane/client')
+    const { fetchBillingCatalogue, ControlPlaneUnavailableError } =
+      await import('@/lib/server/control-plane/client')
     const { downgradeApproval } = await import('@/lib/shared/billing/paid-downgrade')
-    const catalogue = await fetchBillingCatalogue()
+    const catalogue = await fetchBillingCatalogue().catch((error: unknown) => {
+      if (
+        planId === 'free' &&
+        cloud.plan === 'free' &&
+        error instanceof ControlPlaneUnavailableError
+      )
+        return null
+      throw error
+    })
     const [overview, used] = await Promise.all([
       getBillingProjectionOverview(catalogue),
       loadUsageCounts(),
     ])
+    // After a trial lapses the workspace is already on Free. Its local limits
+    // still apply. Any live subscription needs the current schedule to proceed.
+    if (!catalogue && !overview?.trialEnded) throw new ControlPlaneUnavailableError()
     const preview = await loadDowngradePreview({ planId, overview, used, catalogue })
     const approval =
-      planId === 'free' && !catalogue.scheduledDowngrade
+      planId === 'free' && !catalogue?.scheduledDowngrade
         ? null
         : overview
           ? downgradeApproval(overview, catalogue)
           : 'unavailable'
-    return { ...preview, approval, samePeriodOnly: catalogue.paidDowngradeSamePeriodOnly === true }
+    return { ...preview, approval, samePeriodOnly: catalogue?.paidDowngradeSamePeriodOnly === true }
   })
 
 /** @deprecated Use {@link fetchDowngradePreviewFn} with `planId: 'free'`. */
