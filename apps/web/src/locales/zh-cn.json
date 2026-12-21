@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "导出工作区数据",
   "admin.settings.workspace.workspaceDangerCard.workspace": "此工作区",
   "admin.settings.workspace.workspaceDangerCard.paid": "付费",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "请先支付未付账单",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name}有一笔未付账单。付清后，你就可以立即删除工作区。",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "在此期间，你的数据仍可导出。",
-  "admin.settings.workspace.workspaceDangerCard.close": "关闭",
-  "admin.settings.workspace.workspaceDangerCard.billing": "前往账单",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "删除{name}？",
   "admin.settings.workspace.workspaceDangerCard.keep": "保留工作区",
   "admin.settings.workspace.workspaceDangerCard.retry": "重试",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "取消套餐并删除",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "没有删除任何内容",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "{name}仍在线，没有任何变化，因为我们无法结束你的{plan}套餐。请重试，或联系支持。",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "{name}仍在线，因为我们无法确认你的{plan}套餐会结束。请重试，或联系支持。",
   "admin.settings.workspace.workspaceDangerCard.today": "今天",
   "admin.settings.workspace.workspaceDangerCard.offline": "对所有人下线",
   "admin.settings.workspace.workspaceDangerCard.services": "你的门户、小组件和 {host} 将停止工作。",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "付费套餐不会续订。将在当前计费周期结束时停止。",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} 天后",
   "admin.settings.workspace.workspaceDangerCard.permanent": "永久删除",
-  "admin.settings.workspace.workspaceDangerCard.restore": "在此之前，你可以从控制台恢复。"
+  "admin.settings.workspace.workspaceDangerCard.restore": "在此之前，你可以从控制台恢复。",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "你未付的账单仍需支付。剩余天数不予退款。"
 }

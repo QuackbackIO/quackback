@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Xuất dữ liệu không gian làm việc",
   "admin.settings.workspace.workspaceDangerCard.workspace": "không gian làm việc này",
   "admin.settings.workspace.workspaceDangerCard.paid": "trả phí",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Thanh toán hóa đơn đang mở trước",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "Có hóa đơn chưa thanh toán cho {name}. Khi hóa đơn được thanh toán, bạn có thể xóa không gian làm việc ngay.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Trong lúc này, bạn vẫn có thể xuất dữ liệu của mình.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Đóng",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Đến phần thanh toán",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Xóa {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Giữ không gian làm việc",
   "admin.settings.workspace.workspaceDangerCard.retry": "Thử lại",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Hủy gói và xóa",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Chưa xóa gì cả",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Chúng tôi không thể kết thúc gói {plan} của bạn, nên {name} vẫn hoạt động và không có gì thay đổi. Bạn có thể thử lại hoặc liên hệ bộ phận hỗ trợ.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Chúng tôi không thể xác nhận gói {plan} của bạn sẽ kết thúc, nên {name} vẫn hoạt động. Bạn có thể thử lại hoặc liên hệ bộ phận hỗ trợ.",
   "admin.settings.workspace.workspaceDangerCard.today": "Hôm nay",
   "admin.settings.workspace.workspaceDangerCard.offline": "Ngừng hoạt động với mọi người",
   "admin.settings.workspace.workspaceDangerCard.services": "Cổng thông tin, tiện ích và {host} sẽ ngừng hoạt động.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Gói trả phí sẽ không được gia hạn. Gói kết thúc vào cuối kỳ thanh toán hiện tại.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Sau {days} ngày",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Bị xóa vĩnh viễn",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Cho đến lúc đó, bạn có thể khôi phục từ bảng điều khiển."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Cho đến lúc đó, bạn có thể khôi phục từ bảng điều khiển.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Hóa đơn đang mở của bạn vẫn cần được thanh toán. Không hoàn tiền cho số ngày còn lại."
 }

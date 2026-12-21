@@ -2,16 +2,7 @@ import { FormattedMessage, useIntl } from 'react-intl'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogCancel,
-} from '@/components/ui/alert-dialog'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
@@ -41,7 +32,8 @@ export function WorkspaceDangerCard({
   const [typed, setTyped] = useState('')
 
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof previewWorkspaceDeletionFn>>>()
-  const [refusal, setRefusal] = useState<'open_invoice' | 'billing_stop_failed' | null>(null)
+  // Billing could not be stopped, so nothing was deleted: the dialog stays open to retry.
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     if (!wipeOpen || !cloudEnabled) return
@@ -80,17 +72,58 @@ export function WorkspaceDangerCard({
     return intl.formatDate(value, { dateStyle: 'medium', timeZone: 'UTC' })
   }
   const end = date(preview?.endsAt)
-  const blocked = preview?.openInvoice || refusal === 'open_invoice'
-  const failed = refusal === 'billing_stop_failed'
+  // A plan can outlast the restore window: a year paid up front, or a month
+  // that renewed the day before. The list stays in date order either way.
+  const endsAfterPurge = Boolean(
+    end && preview && Date.parse(preview.endsAt!) > Date.parse(preview.purgeAt)
+  )
+
+  const owed = preview?.openInvoice
+    ? intl.formatMessage({
+        id: 'admin.settings.workspace.workspaceDangerCard.invoiceDue',
+        defaultMessage: 'Your unpaid invoice is still due. No refund for the days left.',
+      })
+    : undefined
+  // Shown when the control plane did not answer too, so it says "any".
+  const planRow =
+    preview === undefined || preview?.paid === false ? null : end && preview?.planName ? (
+      <TimelineRow
+        date={end}
+        title={intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.workspaceDangerCard.ends',
+            defaultMessage: 'Your {plan} plan ends',
+          },
+          { plan }
+        )}
+        detail={
+          owed ??
+          intl.formatMessage({
+            id: 'admin.settings.workspace.workspaceDangerCard.charges',
+            defaultMessage:
+              'The end of your current billing period. No more charges, and no refund for the days left.',
+          })
+        }
+      />
+    ) : (
+      <TimelineRow
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.workspaceDangerCard.noRenew',
+          defaultMessage:
+            "Any paid plan won't renew. It stops at the end of the current billing period.",
+        })}
+        detail={owed}
+      />
+    )
 
   async function wipe() {
     setBusy(true)
-    setRefusal(null)
+    setFailed(false)
     setError(null)
     try {
       const result = await wipeCloudWorkspaceFn({ data: { confirm: 'wipe' } })
       if (result.wiped === false) {
-        setRefusal(result.reason)
+        setFailed(true)
         setBusy(false)
         return
       }
@@ -116,7 +149,7 @@ export function WorkspaceDangerCard({
     else {
       setTyped('')
       setPreview(undefined)
-      setRefusal(null)
+      setFailed(false)
     }
   }
 
@@ -162,222 +195,150 @@ export function WorkspaceDangerCard({
           {error}
         </p>
       ) : null}
-      {blocked ? (
-        <AlertDialog open={wipeOpen} onOpenChange={setOpen}>
-          <AlertDialogContent>
-            <AlertDialogHeader className="[overflow-wrap:anywhere]">
-              <AlertDialogTitle>
+      <ConfirmDialog
+        open={wipeOpen}
+        onOpenChange={setOpen}
+        title={intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.workspaceDangerCard.deleteNamed',
+            defaultMessage: 'Delete {name}?',
+          },
+          { name }
+        )}
+        cancelLabel={intl.formatMessage({
+          id: 'admin.settings.workspace.workspaceDangerCard.keep',
+          defaultMessage: 'Keep workspace',
+        })}
+        variant="destructive"
+        confirmLabel={
+          busy
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.workspaceDangerCard.deleting',
+                defaultMessage: 'Deleting…',
+              })
+            : failed
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.workspaceDangerCard.retry',
+                  defaultMessage: 'Try again',
+                })
+              : preview?.paid
+                ? intl.formatMessage({
+                    id: 'admin.settings.workspace.workspaceDangerCard.cancelPlan',
+                    defaultMessage: 'Cancel plan and delete workspace',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.settings.workspace.workspaceDangerCard.deleteWorkspaceButton',
+                    defaultMessage: 'Delete workspace',
+                  })
+        }
+        isPending={busy}
+        confirmDisabled={!confirmed || preview === undefined}
+        onConfirm={wipe}
+      >
+        <div className="space-y-3 [overflow-wrap:anywhere]">
+          {failed && (
+            <div role="alert" className="rounded-lg border border-destructive p-3 text-sm">
+              <strong>
                 {intl.formatMessage({
-                  id: 'admin.settings.workspace.workspaceDangerCard.invoiceTitle',
-                  defaultMessage: 'Pay your open invoice first',
+                  id: 'admin.settings.workspace.workspaceDangerCard.failureTitle',
+                  defaultMessage: 'Nothing was deleted',
                 })}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
+              </strong>
+              <p>
                 {intl.formatMessage(
                   {
-                    id: 'admin.settings.workspace.workspaceDangerCard.invoiceBody',
+                    id: 'admin.settings.workspace.workspaceDangerCard.failureBody',
                     defaultMessage:
-                      "{name} has an unpaid invoice. Once it's paid you can delete the workspace straight away.",
+                      "We couldn't confirm that your {plan} plan will end, so {name} is still live. Try again, or contact support.",
                   },
-                  { name }
-                )}{' '}
-                {intl.formatMessage({
-                  id: 'admin.settings.workspace.workspaceDangerCard.exportable',
-                  defaultMessage: 'Your data stays exportable in the meantime.',
-                })}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>
-                {intl.formatMessage({
-                  id: 'admin.settings.workspace.workspaceDangerCard.close',
-                  defaultMessage: 'Close',
-                })}
-              </AlertDialogCancel>
-              <Link
-                to="/admin/settings/billing"
-                search={{ checkout: undefined, billing_error: undefined }}
-                className={buttonVariants()}
-              >
-                {intl.formatMessage({
-                  id: 'admin.settings.workspace.workspaceDangerCard.billing',
-                  defaultMessage: 'Go to billing',
-                })}
-              </Link>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      ) : (
-        <ConfirmDialog
-          open={wipeOpen}
-          onOpenChange={setOpen}
-          title={intl.formatMessage(
-            {
-              id: 'admin.settings.workspace.workspaceDangerCard.deleteNamed',
-              defaultMessage: 'Delete {name}?',
-            },
-            { name }
-          )}
-          cancelLabel={intl.formatMessage({
-            id: 'admin.settings.workspace.workspaceDangerCard.keep',
-            defaultMessage: 'Keep workspace',
-          })}
-          variant="destructive"
-          confirmLabel={
-            busy
-              ? intl.formatMessage({
-                  id: 'admin.settings.workspace.workspaceDangerCard.deleting',
-                  defaultMessage: 'Deleting…',
-                })
-              : failed
-                ? intl.formatMessage({
-                    id: 'admin.settings.workspace.workspaceDangerCard.retry',
-                    defaultMessage: 'Try again',
-                  })
-                : preview?.paid
-                  ? intl.formatMessage({
-                      id: 'admin.settings.workspace.workspaceDangerCard.cancelPlan',
-                      defaultMessage: 'Cancel plan and delete workspace',
-                    })
-                  : intl.formatMessage({
-                      id: 'admin.settings.workspace.workspaceDangerCard.deleteWorkspaceButton',
-                      defaultMessage: 'Delete workspace',
-                    })
-          }
-          isPending={busy}
-          confirmDisabled={!confirmed || preview === undefined}
-          onConfirm={wipe}
-        >
-          <div className="space-y-3 [overflow-wrap:anywhere]">
-            {failed && (
-              <div role="alert" className="rounded-lg border border-destructive p-3 text-sm">
-                <strong>
-                  {intl.formatMessage({
-                    id: 'admin.settings.workspace.workspaceDangerCard.failureTitle',
-                    defaultMessage: 'Nothing was deleted',
-                  })}
-                </strong>
-                <p>
-                  {intl.formatMessage(
-                    {
-                      id: 'admin.settings.workspace.workspaceDangerCard.failureBody',
-                      defaultMessage:
-                        "We couldn't end your {plan} plan, so {name} is still live and nothing has changed. Try again, or contact support.",
-                    },
-                    { plan, name }
-                  )}
-                </p>
-              </div>
-            )}
-            <ol className="divide-y rounded-lg border text-sm" aria-busy={preview === undefined}>
-              <TimelineRow
-                date={intl.formatMessage({
-                  id: 'admin.settings.workspace.workspaceDangerCard.today',
-                  defaultMessage: 'Today',
-                })}
-                title={intl.formatMessage({
-                  id: 'admin.settings.workspace.workspaceDangerCard.offline',
-                  defaultMessage: 'Goes offline for everyone',
-                })}
-                detail={intl.formatMessage(
-                  {
-                    id: 'admin.settings.workspace.workspaceDangerCard.services',
-                    defaultMessage: 'Your portal, widget and {host} stop working.',
-                  },
-                  { host }
+                  { plan, name }
                 )}
-              />
-              {preview !== undefined &&
-                preview?.paid !== false &&
-                (end && preview?.planName ? (
-                  <TimelineRow
-                    date={end}
-                    title={intl.formatMessage(
-                      {
-                        id: 'admin.settings.workspace.workspaceDangerCard.ends',
-                        defaultMessage: 'Your {plan} plan ends',
-                      },
-                      { plan }
-                    )}
-                    detail={intl.formatMessage({
-                      id: 'admin.settings.workspace.workspaceDangerCard.charges',
-                      defaultMessage:
-                        'The end of your current billing period. No more charges, and no refund for the days left.',
-                    })}
-                  />
-                ) : (
-                  <TimelineRow
-                    title={intl.formatMessage({
-                      id: 'admin.settings.workspace.workspaceDangerCard.noRenew',
-                      defaultMessage:
-                        "Your paid plan won't renew. It stops at the end of the current billing period.",
-                    })}
-                  />
-                ))}
-              <TimelineRow
-                date={
-                  date(preview?.purgeAt) ??
-                  intl.formatMessage(
-                    {
-                      id: 'admin.settings.workspace.workspaceDangerCard.grace',
-                      defaultMessage: 'In {days} days',
-                    },
-                    { days: RESTORE_WINDOW_DAYS }
-                  )
-                }
-                title={intl.formatMessage({
-                  id: 'admin.settings.workspace.workspaceDangerCard.permanent',
-                  defaultMessage: 'Permanently deleted',
-                })}
-                detail={intl.formatMessage({
-                  id: 'admin.settings.workspace.workspaceDangerCard.restore',
-                  defaultMessage: 'Until then you can restore it from your dashboard.',
-                })}
-              />
-            </ol>
-            <p className="text-sm text-muted-foreground">
+              </p>
+            </div>
+          )}
+          <ol className="divide-y rounded-lg border text-sm" aria-busy={preview === undefined}>
+            <TimelineRow
+              date={intl.formatMessage({
+                id: 'admin.settings.workspace.workspaceDangerCard.today',
+                defaultMessage: 'Today',
+              })}
+              title={intl.formatMessage({
+                id: 'admin.settings.workspace.workspaceDangerCard.offline',
+                defaultMessage: 'Goes offline for everyone',
+              })}
+              detail={intl.formatMessage(
+                {
+                  id: 'admin.settings.workspace.workspaceDangerCard.services',
+                  defaultMessage: 'Your portal, widget and {host} stop working.',
+                },
+                { host }
+              )}
+            />
+            {!endsAfterPurge && planRow}
+            <TimelineRow
+              date={
+                date(preview?.purgeAt) ??
+                intl.formatMessage(
+                  {
+                    id: 'admin.settings.workspace.workspaceDangerCard.grace',
+                    defaultMessage: 'In {days} days',
+                  },
+                  { days: RESTORE_WINDOW_DAYS }
+                )
+              }
+              title={intl.formatMessage({
+                id: 'admin.settings.workspace.workspaceDangerCard.permanent',
+                defaultMessage: 'Permanently deleted',
+              })}
+              detail={intl.formatMessage({
+                id: 'admin.settings.workspace.workspaceDangerCard.restore',
+                defaultMessage: 'Until then you can restore it from your dashboard.',
+              })}
+            />
+            {endsAfterPurge && planRow}
+          </ol>
+          <p className="text-sm text-muted-foreground">
+            <FormattedMessage
+              id="admin.settings.workspace.workspaceDangerCard.needACopy"
+              defaultMessage="Need a copy first? <link>Export your data</link> before you delete."
+              values={{
+                link: (chunks: ReactNode[]) => (
+                  <Link
+                    to="/admin/settings/imports"
+                    className="font-medium text-foreground underline decoration-foreground/30 underline-offset-2"
+                  >
+                    {chunks}
+                  </Link>
+                ),
+              }}
+            />
+          </p>
+          <label className="block space-y-1.5 text-sm">
+            <span>
               <FormattedMessage
-                id="admin.settings.workspace.workspaceDangerCard.needACopy"
-                defaultMessage="Need a copy first? <link>Export your data</link> before you delete."
+                id="admin.settings.workspace.workspaceDangerCard.typeWordToConfirm"
+                defaultMessage="Type <b>{word}</b> to confirm"
                 values={{
-                  link: (chunks: ReactNode[]) => (
-                    <Link
-                      to="/admin/settings/imports"
-                      className="font-medium text-foreground underline decoration-foreground/30 underline-offset-2"
-                    >
-                      {chunks}
-                    </Link>
-                  ),
+                  word: expected,
+                  b: (chunks: ReactNode[]) => <span className="font-semibold">{chunks}</span>,
                 }}
               />
-            </p>
-            <label className="block space-y-1.5 text-sm">
-              <span>
-                <FormattedMessage
-                  id="admin.settings.workspace.workspaceDangerCard.typeWordToConfirm"
-                  defaultMessage="Type <b>{word}</b> to confirm"
-                  values={{
-                    word: expected,
-                    b: (chunks: ReactNode[]) => <span className="font-semibold">{chunks}</span>,
-                  }}
-                />
-              </span>
-              <Input
-                value={typed}
-                onChange={(event) => setTyped(event.target.value)}
-                autoComplete="off"
-                aria-label={intl.formatMessage(
-                  {
-                    id: 'admin.settings.workspace.workspaceDangerCard.typeToConfirm',
-                    defaultMessage: 'Type {word} to confirm',
-                  },
-                  { word: expected }
-                )}
-              />
-            </label>
-          </div>
-        </ConfirmDialog>
-      )}
+            </span>
+            <Input
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              autoComplete="off"
+              aria-label={intl.formatMessage(
+                {
+                  id: 'admin.settings.workspace.workspaceDangerCard.typeToConfirm',
+                  defaultMessage: 'Type {word} to confirm',
+                },
+                { word: expected }
+              )}
+            />
+          </label>
+        </div>
+      </ConfirmDialog>
     </SettingsCard>
   )
 }

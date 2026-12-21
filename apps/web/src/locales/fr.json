@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Exporter les données de l'espace",
   "admin.settings.workspace.workspaceDangerCard.workspace": "cet espace",
   "admin.settings.workspace.workspaceDangerCard.paid": "payante",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Réglez d'abord votre facture en attente",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "Une facture reste impayée pour {name}. Une fois réglée, vous pourrez supprimer l'espace immédiatement.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "En attendant, vos données restent exportables.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Fermer",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Aller à la facturation",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Supprimer {name} ?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Conserver",
   "admin.settings.workspace.workspaceDangerCard.retry": "Réessayer",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Annuler l'offre et supprimer l'espace",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Rien n'a été supprimé",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Nous n'avons pas pu mettre fin à votre offre {plan}, donc {name} reste en ligne et rien n'a changé. Réessayez ou contactez le support.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Nous n'avons pas pu confirmer que votre offre {plan} prendra fin, donc {name} reste en ligne. Réessayez ou contactez le support.",
   "admin.settings.workspace.workspaceDangerCard.today": "Aujourd'hui",
   "admin.settings.workspace.workspaceDangerCard.offline": "Passe hors ligne pour tout le monde",
   "admin.settings.workspace.workspaceDangerCard.services": "Votre portail, votre widget et {host} cessent de fonctionner.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Une offre payante ne sera pas renouvelée. Elle s'arrête à la fin de la période de facturation en cours.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Dans {days} jours",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Supprimé définitivement",
-  "admin.settings.workspace.workspaceDangerCard.restore": "D'ici là, vous pouvez le restaurer depuis votre tableau de bord."
+  "admin.settings.workspace.workspaceDangerCard.restore": "D'ici là, vous pouvez le restaurer depuis votre tableau de bord.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Votre facture impayée doit encore être réglée. Aucun remboursement pour les jours restants."
 }

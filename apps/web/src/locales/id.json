@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Ekspor data ruang kerja",
   "admin.settings.workspace.workspaceDangerCard.workspace": "ruang kerja ini",
   "admin.settings.workspace.workspaceDangerCard.paid": "berbayar",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Bayar dulu faktur yang belum lunas",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "Ada faktur yang belum dibayar untuk {name}. Setelah dibayar, Anda bisa langsung menghapus ruang kerja.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Sementara itu, data Anda tetap bisa diekspor.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Tutup",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Buka tagihan",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Hapus {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Pertahankan",
   "admin.settings.workspace.workspaceDangerCard.retry": "Coba lagi",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Batalkan paket dan hapus",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Tidak ada yang dihapus",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Kami tidak bisa menghentikan paket {plan} Anda, jadi {name} masih aktif dan tidak ada yang berubah. Coba lagi, atau hubungi dukungan.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Kami tidak bisa memastikan paket {plan} Anda akan berakhir, jadi {name} masih aktif. Coba lagi, atau hubungi dukungan.",
   "admin.settings.workspace.workspaceDangerCard.today": "Hari ini",
   "admin.settings.workspace.workspaceDangerCard.offline": "Offline untuk semua orang",
   "admin.settings.workspace.workspaceDangerCard.services": "Portal, widget, dan {host} Anda berhenti berfungsi.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Paket berbayar tidak akan diperpanjang. Paket berhenti pada akhir periode tagihan saat ini.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Dalam {days} hari",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Dihapus permanen",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Sampai saat itu, Anda bisa memulihkannya dari dasbor."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Sampai saat itu, Anda bisa memulihkannya dari dasbor.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Faktur Anda yang belum dibayar tetap harus dilunasi. Tidak ada pengembalian dana untuk hari yang tersisa."
 }

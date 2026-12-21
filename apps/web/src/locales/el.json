@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Εξαγωγή δεδομένων χώρου εργασίας",
   "admin.settings.workspace.workspaceDangerCard.workspace": "αυτός ο χώρος εργασίας",
   "admin.settings.workspace.workspaceDangerCard.paid": "επί πληρωμή",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Εξοφλήστε πρώτα το εκκρεμές τιμολόγιό σας",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name} έχει ανεξόφλητο τιμολόγιο. Μόλις εξοφληθεί, μπορείτε να διαγράψετε αμέσως τον χώρο εργασίας.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Τα δεδομένα σας παραμένουν διαθέσιμα για εξαγωγή μέχρι τότε.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Κλείσιμο",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Μετάβαση στη χρέωση",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Να διαγραφεί {name};",
   "admin.settings.workspace.workspaceDangerCard.keep": "Διατήρηση",
   "admin.settings.workspace.workspaceDangerCard.retry": "Νέα προσπάθεια",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Ακύρωση προγράμματος και διαγραφή",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Δεν διαγράφηκε τίποτα",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Δεν ήταν δυνατός ο τερματισμός του {plan} προγράμματός σας, οπότε {name} εξακολουθεί να λειτουργεί και δεν έχει αλλάξει τίποτα. Δοκιμάστε ξανά ή επικοινωνήστε με την υποστήριξη.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Δεν ήταν δυνατή η επιβεβαίωση ότι το {plan} πρόγραμμά σας θα λήξει, οπότε {name} εξακολουθεί να λειτουργεί. Δοκιμάστε ξανά ή επικοινωνήστε με την υποστήριξη.",
   "admin.settings.workspace.workspaceDangerCard.today": "Σήμερα",
   "admin.settings.workspace.workspaceDangerCard.offline": "Τίθεται εκτός λειτουργίας για όλους",
   "admin.settings.workspace.workspaceDangerCard.services": "Η πύλη σας, το widget σας και ο τομέας {host} σταματούν να λειτουργούν.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Ένα επί πληρωμή πρόγραμμα δεν θα ανανεωθεί. Λήγει στο τέλος της τρέχουσας περιόδου χρέωσης.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Σε {days} ημέρες",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Διαγράφεται οριστικά",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Μέχρι τότε μπορείτε να τον επαναφέρετε από τον πίνακα εργαλείων σας."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Μέχρι τότε μπορείτε να τον επαναφέρετε από τον πίνακα εργαλείων σας.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Το ανεξόφλητο τιμολόγιό σας πρέπει ακόμη να εξοφληθεί. Δεν γίνεται επιστροφή για τις υπόλοιπες ημέρες."
 }

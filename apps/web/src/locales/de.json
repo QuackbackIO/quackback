@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Workspace-Daten exportieren",
   "admin.settings.workspace.workspaceDangerCard.workspace": "Workspace",
   "admin.settings.workspace.workspaceDangerCard.paid": "bezahlten",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Bezahle zuerst deine offene Rechnung",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name} hat eine offene Rechnung. Sobald sie bezahlt ist, kannst du den Workspace sofort löschen.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Deine Daten bleiben in der Zwischenzeit exportierbar.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Schließen",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Zur Abrechnung",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "{name} löschen?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Workspace behalten",
   "admin.settings.workspace.workspaceDangerCard.retry": "Erneut versuchen",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Tarif kündigen und löschen",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Nichts wurde gelöscht",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Wir konnten deinen {plan} Tarif nicht beenden, daher ist {name} weiterhin aktiv und nichts hat sich geändert. Versuch es noch einmal oder kontaktiere den Support.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Wir konnten nicht bestätigen, dass dein {plan} Tarif endet, daher ist {name} weiterhin aktiv. Versuch es noch einmal oder kontaktiere den Support.",
   "admin.settings.workspace.workspaceDangerCard.today": "Heute",
   "admin.settings.workspace.workspaceDangerCard.offline": "Geht für alle offline",
   "admin.settings.workspace.workspaceDangerCard.services": "Dein Portal, dein Widget und {host} funktionieren nicht mehr.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Ein bezahlter Tarif verlängert sich nicht. Er endet mit dem aktuellen Abrechnungszeitraum.",
   "admin.settings.workspace.workspaceDangerCard.grace": "In {days} Tagen",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Endgültig gelöscht",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Bis dahin kannst du den Workspace über dein Dashboard wiederherstellen."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Bis dahin kannst du den Workspace über dein Dashboard wiederherstellen.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Deine offene Rechnung ist noch fällig. Keine Erstattung für die restlichen Tage."
 }

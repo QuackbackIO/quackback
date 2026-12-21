@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Ish maydoni maʼlumotlarini eksport qilish",
   "admin.settings.workspace.workspaceDangerCard.workspace": "Bu ish maydoni",
   "admin.settings.workspace.workspaceDangerCard.paid": "pullik",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Avval ochiq hisob-fakturani toʻlang",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name} uchun toʻlanmagan hisob-faktura bor. Hisob-faktura toʻlanganidan keyin ish maydonini darhol oʻchirishingiz mumkin.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Shu orada maʼlumotlaringizni eksport qilish mumkin boʻlib qoladi.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Yopish",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Toʻlovlarga oʻtish",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "{name} oʻchirilsinmi?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Ish maydonini saqlash",
   "admin.settings.workspace.workspaceDangerCard.retry": "Qayta urinish",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Tarifni bekor qilib oʻchirish",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Hech narsa oʻchirilmadi",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "{name} hali ham faol va hech narsa oʻzgarmadi, chunki {plan} tarifingizni yakunlab boʻlmadi. Qayta urinib koʻring yoki qoʻllab-quvvatlash xizmatiga murojaat qiling.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "{name} hali ham faol, chunki {plan} tarifingizning tugashini tasdiqlab boʻlmadi. Qayta urinib koʻring yoki qoʻllab-quvvatlash xizmatiga murojaat qiling.",
   "admin.settings.workspace.workspaceDangerCard.today": "Bugun",
   "admin.settings.workspace.workspaceDangerCard.offline": "Hamma uchun ishlamay qoladi",
   "admin.settings.workspace.workspaceDangerCard.services": "Portalingiz, vidjetingiz va {host} ishlamay qoladi.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Pullik tarif yangilanmaydi. U joriy toʻlov davri oxirida tugaydi.",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} kundan keyin",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Butunlay oʻchiriladi",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Shu vaqtgacha uni Quackback hisobingizdan tiklashingiz mumkin."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Shu vaqtgacha uni Quackback hisobingizdan tiklashingiz mumkin.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Ochiq hisob-fakturangiz hali ham toʻlanishi kerak. Qolgan kunlar uchun pul qaytarilmaydi."
 }

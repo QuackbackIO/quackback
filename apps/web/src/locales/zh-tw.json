@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "匯出工作區資料",
   "admin.settings.workspace.workspaceDangerCard.workspace": "此工作區",
   "admin.settings.workspace.workspaceDangerCard.paid": "付費",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "請先支付未付帳單",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name}有一筆未付帳單。付清後，你就可以立即刪除工作區。",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "在此期間，你的資料仍可匯出。",
-  "admin.settings.workspace.workspaceDangerCard.close": "關閉",
-  "admin.settings.workspace.workspaceDangerCard.billing": "前往帳單",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "刪除{name}？",
   "admin.settings.workspace.workspaceDangerCard.keep": "保留工作區",
   "admin.settings.workspace.workspaceDangerCard.retry": "重試",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "取消方案並刪除",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "沒有刪除任何內容",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "{name}仍在線上，沒有任何變更，因為我們無法結束你的{plan}方案。請重試，或聯絡支援。",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "{name}仍在線上，因為我們無法確認你的{plan}方案會結束。請重試，或聯絡支援。",
   "admin.settings.workspace.workspaceDangerCard.today": "今天",
   "admin.settings.workspace.workspaceDangerCard.offline": "對所有人下線",
   "admin.settings.workspace.workspaceDangerCard.services": "你的入口網站、小工具和 {host} 將停止運作。",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "付費方案不會續訂。將在目前計費期間結束時停止。",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} 天後",
   "admin.settings.workspace.workspaceDangerCard.permanent": "永久刪除",
-  "admin.settings.workspace.workspaceDangerCard.restore": "在此之前，你可以從主控台還原。"
+  "admin.settings.workspace.workspaceDangerCard.restore": "在此之前，你可以從主控台還原。",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "你未付的帳單仍需支付。剩餘天數不予退款。"
 }

@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Exportar los datos del espacio",
   "admin.settings.workspace.workspaceDangerCard.workspace": "este espacio",
   "admin.settings.workspace.workspaceDangerCard.paid": "de pago",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Paga primero tu factura pendiente",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "Hay una factura sin pagar en {name}. Cuando esté pagada, podrás eliminar el espacio de inmediato.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Mientras tanto, tus datos se pueden exportar.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Cerrar",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Ir a facturación",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "¿Eliminar {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Conservar",
   "admin.settings.workspace.workspaceDangerCard.retry": "Reintentar",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Cancelar plan y eliminar espacio",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "No se eliminó nada",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "No pudimos terminar tu plan {plan}, así que {name} sigue activo y no ha cambiado nada. Inténtalo de nuevo o contacta con soporte.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "No pudimos confirmar que tu plan {plan} vaya a terminar, así que {name} sigue activo. Inténtalo de nuevo o contacta con soporte.",
   "admin.settings.workspace.workspaceDangerCard.today": "Hoy",
   "admin.settings.workspace.workspaceDangerCard.offline": "Queda sin conexión para todos",
   "admin.settings.workspace.workspaceDangerCard.services": "Tu portal, tu widget y {host} dejan de funcionar.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Un plan de pago no se renovará. Termina al final del periodo de facturación actual.",
   "admin.settings.workspace.workspaceDangerCard.grace": "En {days} días",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Eliminado para siempre",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Hasta entonces puedes restaurarlo desde tu panel."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Hasta entonces puedes restaurarlo desde tu panel.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Tu factura sin pagar sigue pendiente de pago. No hay reembolso de los días que quedan."
 }

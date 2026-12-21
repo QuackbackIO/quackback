@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Exportovat data pracovního prostoru",
   "admin.settings.workspace.workspaceDangerCard.workspace": "pracovní prostor",
   "admin.settings.workspace.workspaceDangerCard.paid": "placený",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Nejdřív zaplaťte otevřenou fakturu",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "Pro {name} je neuhrazená faktura. Jakmile ji zaplatíte, můžete smazat pracovní prostor hned.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Vaše data se mezitím dají exportovat.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Zavřít",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Přejít na fakturaci",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Smazat {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Ponechat",
   "admin.settings.workspace.workspaceDangerCard.retry": "Zkusit znovu",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Zrušit tarif a smazat",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Nic nebylo smazáno",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Nepodařilo se nám ukončit váš {plan} tarif, takže {name} je stále v provozu a nic se nezměnilo. Zkuste to znovu, nebo kontaktujte podporu.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Nepodařilo se nám potvrdit, že váš {plan} tarif skončí, takže {name} je stále v provozu. Zkuste to znovu, nebo kontaktujte podporu.",
   "admin.settings.workspace.workspaceDangerCard.today": "Dnes",
   "admin.settings.workspace.workspaceDangerCard.offline": "Pro všechny přestane být online",
   "admin.settings.workspace.workspaceDangerCard.services": "Váš portál, widget a {host} přestanou fungovat.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Placený tarif se neobnoví. Skončí na konci aktuálního fakturačního období.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Za {days} dní",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Trvale smazán",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Do té doby můžete pracovní prostor obnovit z ovládacího panelu."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Do té doby můžete pracovní prostor obnovit z ovládacího panelu.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Vaše neuhrazená faktura je stále splatná. Za zbývající dny se peníze nevrací."
 }

@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Eksportuj dane obszaru roboczego",
   "admin.settings.workspace.workspaceDangerCard.workspace": "ten obszar roboczy",
   "admin.settings.workspace.workspaceDangerCard.paid": "płatny",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Najpierw opłać otwartą fakturę",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "Za {name} jest nieopłacona faktura. Gdy ją opłacisz, od razu możesz usunąć obszar roboczy.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Do tego czasu twoje dane pozostaną dostępne do eksportu.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Zamknij",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Przejdź do rozliczeń",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Usunąć {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Zachowaj obszar roboczy",
   "admin.settings.workspace.workspaceDangerCard.retry": "Spróbuj ponownie",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Anuluj plan i usuń obszar roboczy",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Nic nie zostało usunięte",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Nie udało się zakończyć twojego planu ({plan}), więc {name} nadal działa i nic się nie zmieniło. Spróbuj ponownie albo skontaktuj się z pomocą techniczną.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Nie udało się potwierdzić, że twój plan ({plan}) zostanie zakończony, więc {name} nadal działa. Spróbuj ponownie albo skontaktuj się z pomocą techniczną.",
   "admin.settings.workspace.workspaceDangerCard.today": "Dzisiaj",
   "admin.settings.workspace.workspaceDangerCard.offline": "Przestaje działać dla wszystkich",
   "admin.settings.workspace.workspaceDangerCard.services": "Twój portal, widżet i {host} przestaną działać.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Płatny plan się nie odnowi. Zakończy się z końcem obecnego okresu rozliczeniowego.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Za {days} dni",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Trwale usunięty",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Do tego czasu możesz go przywrócić z panelu Quackback."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Do tego czasu możesz go przywrócić z panelu Quackback.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Twoja nieopłacona faktura nadal wymaga zapłaty. Za pozostałe dni zwrot nie przysługuje."
 }

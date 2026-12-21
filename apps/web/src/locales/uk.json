@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Експорт даних робочого простору",
   "admin.settings.workspace.workspaceDangerCard.workspace": "цей робочий простір",
   "admin.settings.workspace.workspaceDangerCard.paid": "платний",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Спочатку сплатіть відкритий рахунок",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "За {name} є неоплачений рахунок. Щойно його буде сплачено, ви зможете одразу видалити робочий простір.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Тим часом ваші дані залишаться доступними для експорту.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Закрити",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Перейти до оплати",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Видалити {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Зберегти робочий простір",
   "admin.settings.workspace.workspaceDangerCard.retry": "Спробувати знову",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Скасувати тариф і видалити",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Нічого не видалено",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Ми не змогли завершити ваш {plan} тариф, тож {name} досі працює, і нічого не змінилося. Спробуйте ще раз або зверніться до підтримки.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Ми не змогли підтвердити, що ваш {plan} тариф буде завершено, тож {name} досі працює. Спробуйте ще раз або зверніться до підтримки.",
   "admin.settings.workspace.workspaceDangerCard.today": "Сьогодні",
   "admin.settings.workspace.workspaceDangerCard.offline": "Вимкнеться для всіх",
   "admin.settings.workspace.workspaceDangerCard.services": "Ваш портал, віджет і {host} перестануть працювати.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Платний тариф не подовжиться. Він завершиться в кінці поточного періоду оплати.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Через {days} дн.",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Видалено назавжди",
-  "admin.settings.workspace.workspaceDangerCard.restore": "До того часу його можна відновити з панелі Quackback."
+  "admin.settings.workspace.workspaceDangerCard.restore": "До того часу його можна відновити з панелі Quackback.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Ваш відкритий рахунок досі потрібно сплатити. Кошти за решту днів не повертаються."
 }

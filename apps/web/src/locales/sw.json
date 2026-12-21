@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Hamisha data ya eneo la kazi",
   "admin.settings.workspace.workspaceDangerCard.workspace": "eneo hili la kazi",
   "admin.settings.workspace.workspaceDangerCard.paid": "wa kulipia",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Lipa kwanza ankara yako iliyo wazi",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "Kuna ankara ambayo haijalipwa kwenye {name}. Ankara ikilipwa, unaweza kufuta eneo la kazi mara moja.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Wakati huo, unaweza bado kuhamisha data yako.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Funga",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Nenda kwenye malipo",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Ufute {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Bakiza eneo la kazi",
   "admin.settings.workspace.workspaceDangerCard.retry": "Jaribu tena",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Ghairi mpango na ufute eneo la kazi",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Hakuna kilichofutwa",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Hatukuweza kukomesha mpango wako {plan}, kwa hivyo huduma kwa {name} bado inaendelea na hakuna kilichobadilika. Jaribu tena au wasiliana na msaada.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Hatukuweza kuthibitisha kwamba mpango wako {plan} utakomeshwa, kwa hivyo huduma kwa {name} bado inaendelea. Jaribu tena au wasiliana na msaada.",
   "admin.settings.workspace.workspaceDangerCard.today": "Leo",
   "admin.settings.workspace.workspaceDangerCard.offline": "Litaacha kupatikana kwa kila mtu",
   "admin.settings.workspace.workspaceDangerCard.services": "Lango lako, wijeti na {host} vitaacha kufanya kazi.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Mpango wa kulipia hautahuishwa. Utaisha mwishoni mwa kipindi cha sasa cha malipo.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Baada ya siku {days}",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Litafutwa kabisa",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Hadi wakati huo, unaweza kulirejesha kutoka dashibodi yako."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Hadi wakati huo, unaweza kulirejesha kutoka dashibodi yako.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Ankara yako ambayo haijalipwa bado inapaswa kulipwa. Hakuna marejesho kwa siku zilizobaki."
 }

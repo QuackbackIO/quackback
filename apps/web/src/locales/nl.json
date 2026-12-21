@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Werkruimtegegevens exporteren",
   "admin.settings.workspace.workspaceDangerCard.workspace": "deze werkruimte",
   "admin.settings.workspace.workspaceDangerCard.paid": "betaald",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Betaal eerst je openstaande factuur",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "Er staat een openstaande factuur op {name}. Zodra die is betaald, kun je de werkruimte meteen verwijderen.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Je gegevens blijven ondertussen exporteerbaar.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Sluiten",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Ga naar facturering",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Verwijder {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Werkruimte behouden",
   "admin.settings.workspace.workspaceDangerCard.retry": "Opnieuw proberen",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Abonnement opzeggen en werkruimte verwijderen",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Er is niets verwijderd",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "We konden je abonnement ({plan}) niet beëindigen, dus {name} is nog steeds actief en er is niets veranderd. Probeer het opnieuw of neem contact op met support.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "We konden niet bevestigen dat je abonnement ({plan}) wordt beëindigd, dus {name} is nog steeds actief. Probeer het opnieuw of neem contact op met support.",
   "admin.settings.workspace.workspaceDangerCard.today": "Vandaag",
   "admin.settings.workspace.workspaceDangerCard.offline": "Gaat voor iedereen offline",
   "admin.settings.workspace.workspaceDangerCard.services": "Je portaal, widget en {host} werken niet meer.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Een betaald abonnement wordt niet verlengd. Het stopt aan het einde van de huidige factureringsperiode.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Over {days} dagen",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Definitief verwijderd",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Tot die tijd kun je hem herstellen via je Quackback-dashboard."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Tot die tijd kun je hem herstellen via je Quackback-dashboard.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Je onbetaalde factuur moet nog steeds worden betaald. Voor de resterende dagen krijg je geen terugbetaling."
 }

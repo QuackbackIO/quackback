@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "워크스페이스 데이터 내보내기",
   "admin.settings.workspace.workspaceDangerCard.workspace": "이 워크스페이스",
   "admin.settings.workspace.workspaceDangerCard.paid": "유료",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "먼저 미결제 청구서를 결제해 주세요",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name}에는 결제되지 않은 청구서가 있어요. 결제를 마치면 바로 워크스페이스를 삭제할 수 있어요.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "그동안에도 데이터는 계속 내보낼 수 있어요.",
-  "admin.settings.workspace.workspaceDangerCard.close": "닫기",
-  "admin.settings.workspace.workspaceDangerCard.billing": "결제로 이동",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "{name} 삭제할까요?",
   "admin.settings.workspace.workspaceDangerCard.keep": "유지하기",
   "admin.settings.workspace.workspaceDangerCard.retry": "다시 시도",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "요금제 해지 후 삭제",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "아무것도 삭제되지 않았어요",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "{plan} 요금제를 해지하지 못해서 {name} 운영은 여전히 계속되고 아무것도 바뀌지 않았어요. 다시 시도하거나 고객 지원팀에 문의해 주세요.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "{plan} 요금제가 해지될지 확인하지 못해서 {name} 운영은 여전히 계속되고 있어요. 다시 시도하거나 고객 지원팀에 문의해 주세요.",
   "admin.settings.workspace.workspaceDangerCard.today": "오늘",
   "admin.settings.workspace.workspaceDangerCard.offline": "모두에게 오프라인이 돼요",
   "admin.settings.workspace.workspaceDangerCard.services": "포털과 위젯, 그리고 {host}의 작동이 멈춰요.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "유료 요금제는 갱신되지 않아요. 현재 결제 주기가 끝나면 종료돼요.",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days}일 후",
   "admin.settings.workspace.workspaceDangerCard.permanent": "영구적으로 삭제돼요",
-  "admin.settings.workspace.workspaceDangerCard.restore": "그전까지는 대시보드에서 복원할 수 있어요."
+  "admin.settings.workspace.workspaceDangerCard.restore": "그전까지는 대시보드에서 복원할 수 있어요.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "결제하지 않은 청구서는 여전히 결제해야 해요. 남은 기간에 대한 환불은 없어요."
 }

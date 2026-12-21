@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Exportar dados do espaço de trabalho",
   "admin.settings.workspace.workspaceDangerCard.workspace": "este espaço de trabalho",
   "admin.settings.workspace.workspaceDangerCard.paid": "pago",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Pague primeiro a fatura em aberto",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "Existe uma fatura em aberto para {name}. Assim que estiver paga, pode eliminar o espaço de trabalho de imediato.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Entretanto, os seus dados continuam disponíveis para exportação.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Fechar",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Ir para faturação",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Eliminar {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Manter espaço de trabalho",
   "admin.settings.workspace.workspaceDangerCard.retry": "Tentar novamente",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Cancelar plano e eliminar espaço de trabalho",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Nada foi eliminado",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Não foi possível terminar o seu plano {plan}, por isso {name} continua ativo e nada foi alterado. Tente novamente ou contacte o suporte.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Não foi possível confirmar que o seu plano {plan} vai terminar, por isso {name} continua ativo. Tente novamente ou contacte o suporte.",
   "admin.settings.workspace.workspaceDangerCard.today": "Hoje",
   "admin.settings.workspace.workspaceDangerCard.offline": "Fica offline para todos",
   "admin.settings.workspace.workspaceDangerCard.services": "O seu portal, widget e {host} deixam de funcionar.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Um plano pago não será renovado. Termina no fim do período de faturação atual.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Dentro de {days} dias",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Eliminado permanentemente",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Até lá, pode restaurá-lo a partir do seu painel do Quackback."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Até lá, pode restaurá-lo a partir do seu painel do Quackback.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "A sua fatura em aberto ainda tem de ser paga. Não há reembolso dos dias que restam."
 }

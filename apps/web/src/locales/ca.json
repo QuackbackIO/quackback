@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Exporta les dades de l’espai de treball",
   "admin.settings.workspace.workspaceDangerCard.workspace": "l’espai de treball",
   "admin.settings.workspace.workspaceDangerCard.paid": "de pagament",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Paga primer la factura oberta",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "Hi ha una factura pendent per a {name}. Quan la paguis, pots suprimir l’espai de treball de seguida.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Mentrestant, les teves dades es poden exportar.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Tanca",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Vés a facturació",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Vols suprimir {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Mantén l’espai",
   "admin.settings.workspace.workspaceDangerCard.retry": "Torna-ho a provar",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Cancel·la el pla i suprimeix",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "No s’ha suprimit res",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "No hem pogut acabar el teu pla {plan}, així que {name} continua funcionant i no ha canviat res. Torna-ho a provar o contacta amb el suport.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "No hem pogut confirmar que el teu pla {plan} acabarà, així que {name} continua funcionant. Torna-ho a provar o contacta amb el suport.",
   "admin.settings.workspace.workspaceDangerCard.today": "Avui",
   "admin.settings.workspace.workspaceDangerCard.offline": "Queda fora de línia per a tothom",
   "admin.settings.workspace.workspaceDangerCard.services": "El portal, el widget i {host} deixaran de funcionar.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Un pla de pagament no es renovarà. Acaba al final del període de facturació actual.",
   "admin.settings.workspace.workspaceDangerCard.grace": "D’aquí a {days} dies",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Suprimit per sempre",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Fins llavors, pots restaurar l’espai de treball des del quadre de comandament."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Fins llavors, pots restaurar l’espai de treball des del quadre de comandament.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "La teva factura pendent encara s’ha de pagar. No es retornaran els dies que queden."
 }

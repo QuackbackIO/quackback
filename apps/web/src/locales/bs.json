@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Izvoz podataka radnog prostora",
   "admin.settings.workspace.workspaceDangerCard.workspace": "radni prostor",
   "admin.settings.workspace.workspaceDangerCard.paid": "plaćeni",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Prvo platite otvorenu fakturu",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "Za {name} postoji neplaćena faktura. Kada je platite, možete odmah izbrisati radni prostor.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Vaši podaci u međuvremenu ostaju dostupni za izvoz.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Zatvori",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Idi na naplatu",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Izbrisati {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Zadrži radni prostor",
   "admin.settings.workspace.workspaceDangerCard.retry": "Pokušaj ponovo",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Otkaži paket i izbriši",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Ništa nije izbrisano",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Nismo uspjeli okončati vaš {plan} paket, pa {name} i dalje radi i ništa se nije promijenilo. Pokušajte ponovo ili kontaktirajte podršku.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Nismo uspjeli potvrditi da će vaš {plan} paket biti okončan, pa {name} i dalje radi. Pokušajte ponovo ili kontaktirajte podršku.",
   "admin.settings.workspace.workspaceDangerCard.today": "Danas",
   "admin.settings.workspace.workspaceDangerCard.offline": "Postaje nedostupan svima",
   "admin.settings.workspace.workspaceDangerCard.services": "Vaš portal, widget i {host} prestaju raditi.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Plaćeni paket se neće obnoviti. Prestaje na kraju tekućeg perioda naplate.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Za {days} dana",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Trajno izbrisan",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Do tada možete vratiti radni prostor s kontrolne ploče."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Do tada možete vratiti radni prostor s kontrolne ploče.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Vaša neplaćena faktura i dalje mora biti plaćena. Nema povrata za preostale dane."
 }

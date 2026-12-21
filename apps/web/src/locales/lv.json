@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Eksportēt darbvietas datus",
   "admin.settings.workspace.workspaceDangerCard.workspace": "šo darbvietu",
   "admin.settings.workspace.workspaceDangerCard.paid": "maksas",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Vispirms samaksājiet neapmaksāto rēķinu",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "Par {name} ir neapmaksāts rēķins. Kad rēķins būs samaksāts, varēsiet uzreiz dzēst darbvietu.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Tikmēr jūsu dati paliek pieejami eksportēšanai.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Aizvērt",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Uz norēķiniem",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Dzēst {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Paturēt darbvietu",
   "admin.settings.workspace.workspaceDangerCard.retry": "Mēģināt vēlreiz",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Atcelt plānu un dzēst darbvietu",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Nekas netika izdzēsts",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Neizdevās izbeigt jūsu {plan} plānu. Nekas nav mainījies, un mēs turpinām uzturēt {name}. Mēģiniet vēlreiz vai sazinieties ar atbalstu.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Neizdevās apstiprināt, ka jūsu {plan} plāns tiks izbeigts, tāpēc mēs turpinām uzturēt {name}. Mēģiniet vēlreiz vai sazinieties ar atbalstu.",
   "admin.settings.workspace.workspaceDangerCard.today": "Šodien",
   "admin.settings.workspace.workspaceDangerCard.offline": "Visiem vairs nav pieejama",
   "admin.settings.workspace.workspaceDangerCard.services": "Jūsu portāls, logrīks un {host} pārstās darboties.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Maksas plāns netiks atjaunots. Tas beidzas pašreizējā norēķinu perioda beigās.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Pēc {days} dienām",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Neatgriezeniski dzēsta",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Līdz tam to varat atjaunot no sava Quackback paneļa."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Līdz tam to varat atjaunot no sava Quackback paneļa.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Jūsu neapmaksātais rēķins joprojām ir jāapmaksā. Par atlikušajām dienām naudas atmaksa netiek veikta."
 }

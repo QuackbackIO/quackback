@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Exportați datele spațiului de lucru",
   "admin.settings.workspace.workspaceDangerCard.workspace": "acest spațiu de lucru",
   "admin.settings.workspace.workspaceDangerCard.paid": "plătit",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Achitați mai întâi factura restantă",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name} are o factură neachitată. Odată ce este achitată, puteți șterge spațiul de lucru imediat.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Datele dvs. pot fi exportate între timp.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Închideți",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Mergeți la facturare",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Ștergeți {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Păstrați spațiul de lucru",
   "admin.settings.workspace.workspaceDangerCard.retry": "Încercați din nou",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Anulați abonamentul și ștergeți spațiul de lucru",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Nu s-a șters nimic",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Nu am putut încheia abonamentul dvs. {plan}, așa că {name} funcționează în continuare și nimic nu s-a schimbat. Încercați din nou sau contactați asistența.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Nu am putut confirma că abonamentul dvs. {plan} se va încheia, așa că {name} funcționează în continuare. Încercați din nou sau contactați asistența.",
   "admin.settings.workspace.workspaceDangerCard.today": "Astăzi",
   "admin.settings.workspace.workspaceDangerCard.offline": "Devine indisponibil pentru toată lumea",
   "admin.settings.workspace.workspaceDangerCard.services": "Portalul, widgetul și {host} nu mai funcționează.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Un abonament plătit nu se va reînnoi. Se încheie la sfârșitul perioadei de facturare curente.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Peste {days} de zile",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Ștergere definitivă",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Până atunci îl puteți restaura din tabloul de bord."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Până atunci îl puteți restaura din tabloul de bord.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Factura dvs. neachitată trebuie achitată în continuare. Nu se rambursează zilele rămase."
 }

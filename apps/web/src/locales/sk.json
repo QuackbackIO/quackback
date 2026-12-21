@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Exportovať údaje pracovného priestoru",
   "admin.settings.workspace.workspaceDangerCard.workspace": "tento pracovný priestor",
   "admin.settings.workspace.workspaceDangerCard.paid": "platený",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Najprv uhraďte otvorenú faktúru",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name} má neuhradenú faktúru. Keď ju uhradíte, môžete pracovný priestor hneď odstrániť.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Medzitým si môžete exportovať svoje údaje.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Zavrieť",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Prejsť na fakturáciu",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Odstrániť {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Ponechať pracovný priestor",
   "admin.settings.workspace.workspaceDangerCard.retry": "Skúsiť znova",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Zrušiť plán a odstrániť pracovný priestor",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Nič sa neodstránilo",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Nepodarilo sa nám ukončiť váš {plan} plán, takže {name} stále funguje a nič sa nezmenilo. Skúste to znova alebo kontaktujte podporu.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Nepodarilo sa nám potvrdiť, že váš {plan} plán sa skončí, takže {name} stále funguje. Skúste to znova alebo kontaktujte podporu.",
   "admin.settings.workspace.workspaceDangerCard.today": "Dnes",
   "admin.settings.workspace.workspaceDangerCard.offline": "Pre všetkých prestane fungovať",
   "admin.settings.workspace.workspaceDangerCard.services": "Váš portál, widget a {host} prestanú fungovať.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Platený plán sa neobnoví. Skončí na konci aktuálneho fakturačného obdobia.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Za {days} dní",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Natrvalo odstránené",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Dovtedy ho môžete obnoviť vo svojom prehľade."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Dovtedy ho môžete obnoviť vo svojom prehľade.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Vaša nezaplatená faktúra sa musí ešte uhradiť. Za zvyšné dni sa nevracia náhrada."
 }

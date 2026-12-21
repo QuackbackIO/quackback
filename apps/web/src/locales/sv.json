@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Exportera arbetsytans data",
   "admin.settings.workspace.workspaceDangerCard.workspace": "den här arbetsytan",
   "admin.settings.workspace.workspaceDangerCard.paid": "betalda",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Betala din öppna faktura först",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name} har en obetald faktura. När den är betald kan du ta bort arbetsytan direkt.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Under tiden går dina data fortfarande att exportera.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Stäng",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Gå till fakturering",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Ta bort {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Behåll arbetsytan",
   "admin.settings.workspace.workspaceDangerCard.retry": "Försök igen",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Avsluta abonnemang och ta bort arbetsytan",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Inget togs bort",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Vi kunde inte avsluta ditt {plan} abonnemang, så {name} fungerar fortfarande och inget har ändrats. Försök igen eller kontakta supporten.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Vi kunde inte bekräfta att ditt {plan} abonnemang kommer att avslutas, så {name} fungerar fortfarande. Försök igen eller kontakta supporten.",
   "admin.settings.workspace.workspaceDangerCard.today": "Idag",
   "admin.settings.workspace.workspaceDangerCard.offline": "Går offline för alla",
   "admin.settings.workspace.workspaceDangerCard.services": "Din portal, widget och {host} slutar fungera.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Ett betalt abonnemang förnyas inte. Det upphör vid slutet av den nuvarande faktureringsperioden.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Om {days} dagar",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Raderas permanent",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Tills dess kan du återställa den från din instrumentpanel."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Tills dess kan du återställa den från din instrumentpanel.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Din obetalda faktura måste fortfarande betalas. Ingen återbetalning för dagarna kvar."
 }

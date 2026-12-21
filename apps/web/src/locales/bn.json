@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "ওয়ার্কস্পেসের ডেটা এক্সপোর্ট করুন",
   "admin.settings.workspace.workspaceDangerCard.workspace": "ওয়ার্কস্পেস",
   "admin.settings.workspace.workspaceDangerCard.paid": "পেইড",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "আগে খোলা ইনভয়েসটি পরিশোধ করুন",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name}-এ একটি অপরিশোধিত ইনভয়েস আছে। পরিশোধ হলেই আপনি ওয়ার্কস্পেসটি এখনই মুছতে পারবেন।",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "ইতিমধ্যে আপনার ডেটা এক্সপোর্ট করা যাবে।",
-  "admin.settings.workspace.workspaceDangerCard.close": "বন্ধ করুন",
-  "admin.settings.workspace.workspaceDangerCard.billing": "বিলিংয়ে যান",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "{name} মুছবেন?",
   "admin.settings.workspace.workspaceDangerCard.keep": "ওয়ার্কস্পেস রাখুন",
   "admin.settings.workspace.workspaceDangerCard.retry": "আবার চেষ্টা করুন",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "প্ল্যান বাতিল করে মুছুন",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "কিছুই মোছা হয়নি",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "আমরা আপনার {plan} প্ল্যান শেষ করতে পারিনি, তাই {name} এখনও চালু আছে এবং কিছুই বদলায়নি। আবার চেষ্টা করুন, অথবা সাপোর্টে যোগাযোগ করুন।",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "আমরা নিশ্চিত করতে পারিনি যে আপনার {plan} প্ল্যান শেষ হবে, তাই {name} এখনও চালু আছে। আবার চেষ্টা করুন, অথবা সাপোর্টে যোগাযোগ করুন।",
   "admin.settings.workspace.workspaceDangerCard.today": "আজ",
   "admin.settings.workspace.workspaceDangerCard.offline": "সবার জন্য অফলাইন হয়ে যাবে",
   "admin.settings.workspace.workspaceDangerCard.services": "আপনার পোর্টাল, উইজেট ও {host} কাজ করা বন্ধ করবে।",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "পেইড প্ল্যান নবায়ন হবে না। বর্তমান বিলিং সময়কালের শেষে এটি বন্ধ হবে।",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} দিন পরে",
   "admin.settings.workspace.workspaceDangerCard.permanent": "স্থায়ীভাবে মুছে যাবে",
-  "admin.settings.workspace.workspaceDangerCard.restore": "ততদিন আপনি ড্যাশবোর্ড থেকে এটি ফিরিয়ে আনতে পারবেন।"
+  "admin.settings.workspace.workspaceDangerCard.restore": "ততদিন আপনি ড্যাশবোর্ড থেকে এটি ফিরিয়ে আনতে পারবেন।",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "আপনার অপরিশোধিত ইনভয়েসটি এখনও পরিশোধ করতে হবে। বাকি দিনের জন্য ফেরত দেওয়া হবে না।"
 }

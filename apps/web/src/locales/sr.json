@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Извоз података радног простора",
   "admin.settings.workspace.workspaceDangerCard.workspace": "овај радни простор",
   "admin.settings.workspace.workspaceDangerCard.paid": "плаћени",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Прво платите отворени рачун",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name} има неплаћен рачун. Када га платите, можете одмах да обришете радни простор.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "У међувремену можете да извезете своје податке.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Затвори",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Идите на наплату",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Обрисати {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Задржи радни простор",
   "admin.settings.workspace.workspaceDangerCard.retry": "Покушајте поново",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Откажи пакет и обриши радни простор",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Ништа није обрисано",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Нисмо могли да окончамо ваш {plan} пакет, па {name} и даље ради и ништа се није променило. Покушајте поново или контактирајте подршку.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Нисмо могли да потврдимо да ће ваш {plan} пакет бити окончан, па {name} и даље ради. Покушајте поново или контактирајте подршку.",
   "admin.settings.workspace.workspaceDangerCard.today": "Данас",
   "admin.settings.workspace.workspaceDangerCard.offline": "Постаје недоступан за све",
   "admin.settings.workspace.workspaceDangerCard.services": "Ваш портал, виџет и {host} престају да раде.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Плаћени пакет се неће обновити. Престаје на крају текућег обрачунског периода.",
   "admin.settings.workspace.workspaceDangerCard.grace": "За {days} дана",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Трајно обрисан",
-  "admin.settings.workspace.workspaceDangerCard.restore": "До тада га можете вратити са контролног панела."
+  "admin.settings.workspace.workspaceDangerCard.restore": "До тада га можете вратити са контролног панела.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Ваш неплаћени рачун и даље треба да се плати. Нема повраћаја за преостале дане."
 }

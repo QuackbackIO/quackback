@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "برون‌بری داده‌های فضای کاری",
   "admin.settings.workspace.workspaceDangerCard.workspace": "این فضای کاری",
   "admin.settings.workspace.workspaceDangerCard.paid": "پولی",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "ابتدا فاکتور باز خود را پرداخت کنید",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name} فاکتور پرداخت‌نشده دارد. پس از پرداخت، می‌توانید فضای کاری را فوراً حذف کنید.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "تا آن زمان، امکان خروجی گرفتن از داده‌های شما وجود دارد.",
-  "admin.settings.workspace.workspaceDangerCard.close": "بستن",
-  "admin.settings.workspace.workspaceDangerCard.billing": "رفتن به صورتحساب",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "{name} حذف شود؟",
   "admin.settings.workspace.workspaceDangerCard.keep": "نگه‌داشتن",
   "admin.settings.workspace.workspaceDangerCard.retry": "تلاش دوباره",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "لغو پلن و حذف فضای کاری",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "چیزی حذف نشد",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "نتوانستیم پلن {plan} شما را لغو کنیم، پس {name} هنوز فعال است و چیزی تغییر نکرده است. دوباره امتحان کنید یا با پشتیبانی تماس بگیرید.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "نتوانستیم تأیید کنیم که پلن {plan} شما پایان می‌یابد، پس {name} هنوز فعال است. دوباره امتحان کنید یا با پشتیبانی تماس بگیرید.",
   "admin.settings.workspace.workspaceDangerCard.today": "امروز",
   "admin.settings.workspace.workspaceDangerCard.offline": "برای همه از دسترس خارج می‌شود",
   "admin.settings.workspace.workspaceDangerCard.services": "پورتال، ویجت و {host} شما از کار می‌افتند.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "پلن پولی تمدید نمی‌شود. در پایان دوره صورتحساب فعلی متوقف می‌شود.",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} روز دیگر",
   "admin.settings.workspace.workspaceDangerCard.permanent": "برای همیشه حذف می‌شود",
-  "admin.settings.workspace.workspaceDangerCard.restore": "تا آن زمان می‌توانید آن را از داشبورد خود بازیابی کنید."
+  "admin.settings.workspace.workspaceDangerCard.restore": "تا آن زمان می‌توانید آن را از داشبورد خود بازیابی کنید.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "فاکتور پرداخت‌نشده شما هنوز باید پرداخت شود. برای روزهای باقی‌مانده بازپرداختی وجود ندارد."
 }

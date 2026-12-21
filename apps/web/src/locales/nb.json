@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Eksporter data fra arbeidsområdet",
   "admin.settings.workspace.workspaceDangerCard.workspace": "dette arbeidsområdet",
   "admin.settings.workspace.workspaceDangerCard.paid": "betalt",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Betal den utestående fakturaen først",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "Det er en ubetalt faktura for {name}. Når den er betalt, kan du slette arbeidsområdet med en gang.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Dataene dine kan fortsatt eksporteres i mellomtiden.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Lukk",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Gå til fakturering",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Slett {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Behold arbeidsområdet",
   "admin.settings.workspace.workspaceDangerCard.retry": "Prøv igjen",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Avslutt planen og slett arbeidsområdet",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Ingenting ble slettet",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Vi kunne ikke avslutte planen din ({plan}), så {name} er fortsatt i drift, og ingenting er endret. Prøv igjen, eller kontakt support.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Vi kunne ikke bekrefte at planen din ({plan}) avsluttes, så {name} er fortsatt i drift. Prøv igjen, eller kontakt support.",
   "admin.settings.workspace.workspaceDangerCard.today": "I dag",
   "admin.settings.workspace.workspaceDangerCard.offline": "Går offline for alle",
   "admin.settings.workspace.workspaceDangerCard.services": "Portalen, widgeten og {host} slutter å fungere.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "En betalt plan fornyes ikke. Den avsluttes ved slutten av den gjeldende faktureringsperioden.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Om {days} dager",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Slettet for godt",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Frem til da kan du gjenopprette det fra Quackback-dashbordet ditt."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Frem til da kan du gjenopprette det fra Quackback-dashbordet ditt.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Den ubetalte fakturaen din må fortsatt betales. Det gis ingen refusjon for de gjenværende dagene."
 }

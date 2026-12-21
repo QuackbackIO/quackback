@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Çalışma alanı verilerini dışa aktar",
   "admin.settings.workspace.workspaceDangerCard.workspace": "Bu çalışma alanı",
   "admin.settings.workspace.workspaceDangerCard.paid": "ücretli",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Önce açık faturanızı ödeyin",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name} için ödenmemiş bir fatura var. Fatura ödendiğinde çalışma alanını hemen silebilirsiniz.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Bu arada verileriniz dışa aktarılabilir kalır.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Kapat",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Faturalandırmaya git",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "{name} silinsin mi?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Çalışma alanını koru",
   "admin.settings.workspace.workspaceDangerCard.retry": "Tekrar dene",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Planı iptal et ve sil",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Hiçbir şey silinmedi",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "{name} hâlâ açık ve hiçbir şey değişmedi, çünkü {plan} planınız sonlandırılamadı. Tekrar deneyin ya da destekle iletişime geçin.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "{name} hâlâ açık, çünkü {plan} planınızın sonlandırılacağı doğrulanamadı. Tekrar deneyin ya da destekle iletişime geçin.",
   "admin.settings.workspace.workspaceDangerCard.today": "Bugün",
   "admin.settings.workspace.workspaceDangerCard.offline": "Herkes için çevrimdışı olur",
   "admin.settings.workspace.workspaceDangerCard.services": "Portalınız, widget'ınız ve {host} çalışmayı durdurur.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Ücretli plan yenilenmez. Mevcut faturalandırma döneminin sonunda sona erer.",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} gün sonra",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Kalıcı olarak silinir",
-  "admin.settings.workspace.workspaceDangerCard.restore": "O zamana kadar gösterge panelinizden geri yükleyebilirsiniz."
+  "admin.settings.workspace.workspaceDangerCard.restore": "O zamana kadar gösterge panelinizden geri yükleyebilirsiniz.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Açık faturanız hâlâ ödenmelidir. Kalan günler için iade yapılmaz."
 }

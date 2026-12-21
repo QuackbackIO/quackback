@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Vie työtilan tiedot",
   "admin.settings.workspace.workspaceDangerCard.workspace": "tämä työtila",
   "admin.settings.workspace.workspaceDangerCard.paid": "maksullista",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Maksa avoin lasku ensin",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name}: lasku on maksamatta. Kun lasku on maksettu, voit poistaa työtilan heti.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Tietojasi voi siihen asti yhä viedä ulos.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Sulje",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Siirry laskutukseen",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Poistetaanko {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Säilytä",
   "admin.settings.workspace.workspaceDangerCard.retry": "Yritä uudelleen",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Peru paketti ja poista työtila",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Mitään ei poistettu",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Emme onnistuneet lopettamaan {plan} pakettiasi, joten {name} on yhä käytössä eikä mitään ole muuttunut. Yritä uudelleen tai ota yhteyttä tukeen.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Emme onnistuneet vahvistamaan, että {plan} pakettisi päättyy, joten {name} on yhä käytössä. Yritä uudelleen tai ota yhteyttä tukeen.",
   "admin.settings.workspace.workspaceDangerCard.today": "Tänään",
   "admin.settings.workspace.workspaceDangerCard.offline": "Poistuu käytöstä kaikilta",
   "admin.settings.workspace.workspaceDangerCard.services": "Portaalisi, widgetisi ja {host} lakkaavat toimimasta.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Maksullista pakettia ei uusita. Se päättyy nykyisen laskutusjakson lopussa.",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} päivän kuluttua",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Poistetaan pysyvästi",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Siihen asti voit palauttaa sen Quackbackin koontinäkymästä."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Siihen asti voit palauttaa sen Quackbackin koontinäkymästä.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Maksamaton laskusi on yhä maksettava. Käyttämättömistä päivistä ei palauteta rahaa."
 }

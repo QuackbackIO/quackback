@@ -49,10 +49,7 @@ export const wipeCloudWorkspaceFn = createServerFn({ method: 'POST' })
       await wipeCloudWorkspace()
     } catch (error) {
       if (error instanceof ControlPlaneUnavailableError) {
-        if (
-          error.status === 409 &&
-          (error.message === 'billing_stop_failed' || error.message === 'open_invoice')
-        ) {
+        if (error.status === 409 && error.message === 'billing_stop_failed') {
           return { wiped: false, reason: error.message } as const
         }
         if (error.message.includes('already_deleted')) {

@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Ekspordi tööruumi andmed",
   "admin.settings.workspace.workspaceDangerCard.workspace": "see tööruum",
   "admin.settings.workspace.workspaceDangerCard.paid": "tasulist",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Tasu esmalt oma tasumata arve",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name}: tasumata arve. Kui arve on tasutud, saad tööruumi kohe kustutada.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Seni saad oma andmed eksportida.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Sulge",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Mine arveldusse",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Kas kustutada {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Säilita",
   "admin.settings.workspace.workspaceDangerCard.retry": "Proovi uuesti",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Tühista pakett ja kustuta tööruum",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Midagi ei kustutatud",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Ei õnnestunud lõpetada sinu {plan} paketti, nii et {name} on endiselt aktiivne ja midagi pole muutunud. Proovi uuesti või võta ühendust toega.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Ei õnnestunud kinnitada, et sinu {plan} pakett lõpeb, nii et {name} on endiselt aktiivne. Proovi uuesti või võta ühendust toega.",
   "admin.settings.workspace.workspaceDangerCard.today": "Täna",
   "admin.settings.workspace.workspaceDangerCard.offline": "Läheb kõigi jaoks võrgust välja",
   "admin.settings.workspace.workspaceDangerCard.services": "Sinu portaal, vidin ja {host} lakkavad töötamast.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Tasuline pakett ei uuene. See lõpeb praeguse arveldusperioodi lõpus.",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} päeva pärast",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Kustutatakse jäädavalt",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Seni saad selle taastada Quackbacki töölaualt."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Seni saad selle taastada Quackbacki töölaualt.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Sinu tasumata arve tuleb endiselt tasuda. Kasutamata päevade eest raha ei tagastata."
 }

@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Ажлын орчны өгөгдлийг экспортлох",
   "admin.settings.workspace.workspaceDangerCard.workspace": "энэ ажлын орчин",
   "admin.settings.workspace.workspaceDangerCard.paid": "төлбөртэй",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Эхлээд нээлттэй нэхэмжлэхээ төлнө үү",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "Төлөгдөөгүй нэхэмжлэх {name} дээр байна. Нэхэмжлэхээ төлсний дараа ажлын орчныг шууд устгаж болно.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Тэр хүртэл таны өгөгдлийг экспортлох боломжтой хэвээр байна.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Хаах",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Төлбөр тооцоо руу очих",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "{name} устгах уу?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Ажлын орчныг хадгалах",
   "admin.settings.workspace.workspaceDangerCard.retry": "Дахин оролдох",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Багцаа цуцлаад ажлын орчныг устгах",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Юу ч устгагдаагүй",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Таны {plan} багцыг дуусгах боломжгүй байна, тиймээс {name} одоо ч идэвхтэй бөгөөд юу ч өөрчлөгдөөгүй. Дахин оролдох эсвэл дэмжлэгийн багтай холбогдоно уу.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Таны {plan} багц дуусах эсэхийг баталгаажуулж чадсангүй, тиймээс {name} одоо ч идэвхтэй байна. Дахин оролдох эсвэл дэмжлэгийн багтай холбогдоно уу.",
   "admin.settings.workspace.workspaceDangerCard.today": "Өнөөдөр",
   "admin.settings.workspace.workspaceDangerCard.offline": "Бүх хүнд хандах боломжгүй болно",
   "admin.settings.workspace.workspaceDangerCard.services": "Таны портал, виджет болон {host} ажиллахаа болино.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Төлбөртэй багц сунгагдахгүй. Энэ нь одоогийн төлбөрийн хугацаа дуусахад зогсоно.",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} хоногийн дараа",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Бүрмөсөн устгагдсан",
-  "admin.settings.workspace.workspaceDangerCard.restore": "Тэр хүртэл та үүнийг хянах самбараасаа сэргээж болно."
+  "admin.settings.workspace.workspaceDangerCard.restore": "Тэр хүртэл та үүнийг хянах самбараасаа сэргээж болно.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Таны төлөгдөөгүй нэхэмжлэхийг одоо ч төлөх шаардлагатай. Үлдсэн өдрүүдийн мөнгө буцаалт хийгдэхгүй."
 }

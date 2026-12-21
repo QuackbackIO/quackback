@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "ייצוא נתוני סביבת העבודה",
   "admin.settings.workspace.workspaceDangerCard.workspace": "סביבת העבודה הזו",
   "admin.settings.workspace.workspaceDangerCard.paid": "בתשלום",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "שלמו קודם את החשבונית הפתוחה",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "החשבונית של {name} טרם שולמה. אחרי שתשלמו, אפשר למחוק את סביבת העבודה מיד.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "עד אז אפשר עדיין לייצא את הנתונים שלכם.",
-  "admin.settings.workspace.workspaceDangerCard.close": "סגירה",
-  "admin.settings.workspace.workspaceDangerCard.billing": "מעבר לחיוב",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "למחוק את {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "השארת סביבת העבודה",
   "admin.settings.workspace.workspaceDangerCard.retry": "ניסיון נוסף",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "ביטול התוכנית ומחיקת סביבת העבודה",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "לא נמחק דבר",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "לא הצלחנו לסיים את התוכנית {plan} שלכם, לכן {name} עדיין באוויר ולא השתנה דבר. נסו שוב, או פנו לתמיכה.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "לא הצלחנו לוודא שהתוכנית {plan} שלכם תסתיים, לכן {name} עדיין באוויר. נסו שוב, או פנו לתמיכה.",
   "admin.settings.workspace.workspaceDangerCard.today": "היום",
   "admin.settings.workspace.workspaceDangerCard.offline": "יורדת מהאוויר לכולם",
   "admin.settings.workspace.workspaceDangerCard.services": "הפורטל, הווידג׳ט ו-{host} שלכם מפסיקים לעבוד.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "תוכנית בתשלום לא תתחדש. היא מסתיימת בסוף תקופת החיוב הנוכחית.",
   "admin.settings.workspace.workspaceDangerCard.grace": "בעוד {days} ימים",
   "admin.settings.workspace.workspaceDangerCard.permanent": "נמחקת לצמיתות",
-  "admin.settings.workspace.workspaceDangerCard.restore": "עד אז אפשר לשחזר אותה מלוח הבקרה שלכם."
+  "admin.settings.workspace.workspaceDangerCard.restore": "עד אז אפשר לשחזר אותה מלוח הבקרה שלכם.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "החשבונית שלכם שטרם שולמה עדיין ממתינה לתשלום. לא יינתן החזר כספי על הימים שנותרו."
 }

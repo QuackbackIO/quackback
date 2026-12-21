@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "ส่งออกข้อมูลเวิร์กสเปซ",
   "admin.settings.workspace.workspaceDangerCard.workspace": "เวิร์กสเปซนี้",
   "admin.settings.workspace.workspaceDangerCard.paid": "แบบชำระเงิน",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "ชำระใบแจ้งหนี้ที่ค้างอยู่ก่อน",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name} มีใบแจ้งหนี้ที่ยังไม่ได้ชำระ เมื่อชำระแล้ว คุณลบเวิร์กสเปซได้ทันที",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "ระหว่างนี้ คุณยังส่งออกข้อมูลได้",
-  "admin.settings.workspace.workspaceDangerCard.close": "ปิด",
-  "admin.settings.workspace.workspaceDangerCard.billing": "ไปที่การเรียกเก็บเงิน",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "ลบ {name} ไหม?",
   "admin.settings.workspace.workspaceDangerCard.keep": "เก็บเวิร์กสเปซไว้",
   "admin.settings.workspace.workspaceDangerCard.retry": "ลองอีกครั้ง",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "ยกเลิกแพ็กเกจและลบเวิร์กสเปซ",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "ยังไม่มีอะไรถูกลบ",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "เราไม่สามารถยุติแพ็กเกจ {plan} ของคุณได้ {name} จึงยังใช้งานได้อยู่และไม่มีอะไรเปลี่ยนแปลง ลองอีกครั้งหรือติดต่อฝ่ายสนับสนุน",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "เราไม่สามารถยืนยันได้ว่าแพ็กเกจ {plan} ของคุณจะถูกยุติ {name} จึงยังใช้งานได้อยู่ ลองอีกครั้งหรือติดต่อฝ่ายสนับสนุน",
   "admin.settings.workspace.workspaceDangerCard.today": "วันนี้",
   "admin.settings.workspace.workspaceDangerCard.offline": "ออฟไลน์สำหรับทุกคน",
   "admin.settings.workspace.workspaceDangerCard.services": "พอร์ทัล วิดเจ็ต และ {host} จะหยุดทำงาน",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "แพ็กเกจแบบชำระเงินจะไม่ต่ออายุ และจะสิ้นสุดเมื่อครบรอบการเรียกเก็บเงินปัจจุบัน",
   "admin.settings.workspace.workspaceDangerCard.grace": "อีก {days} วัน",
   "admin.settings.workspace.workspaceDangerCard.permanent": "ลบถาวร",
-  "admin.settings.workspace.workspaceDangerCard.restore": "ก่อนถึงตอนนั้น คุณกู้คืนได้จากแดชบอร์ดของคุณ"
+  "admin.settings.workspace.workspaceDangerCard.restore": "ก่อนถึงตอนนั้น คุณกู้คืนได้จากแดชบอร์ดของคุณ",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "ใบแจ้งหนี้ที่ค้างอยู่ของคุณยังต้องชำระ จะไม่คืนเงินสำหรับวันที่เหลือ"
 }

@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "Экспорт данных пространства",
   "admin.settings.workspace.workspaceDangerCard.workspace": "это пространство",
   "admin.settings.workspace.workspaceDangerCard.paid": "платный",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "Сначала оплатите счёт",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name} имеет неоплаченный счёт. Как только счёт будет оплачен, вы сможете сразу удалить пространство.",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "Тем временем ваши данные можно экспортировать.",
-  "admin.settings.workspace.workspaceDangerCard.close": "Закрыть",
-  "admin.settings.workspace.workspaceDangerCard.billing": "Перейти к оплате",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "Удалить {name}?",
   "admin.settings.workspace.workspaceDangerCard.keep": "Оставить пространство",
   "admin.settings.workspace.workspaceDangerCard.retry": "Попробовать снова",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "Отменить тариф и удалить пространство",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "Ничего не удалено",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "Нам не удалось завершить ваш {plan} тариф, поэтому {name} по-прежнему работает и ничего не изменилось. Попробуйте ещё раз или свяжитесь с поддержкой.",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "Нам не удалось подтвердить, что ваш {plan} тариф будет завершён, поэтому {name} по-прежнему работает. Попробуйте ещё раз или свяжитесь с поддержкой.",
   "admin.settings.workspace.workspaceDangerCard.today": "Сегодня",
   "admin.settings.workspace.workspaceDangerCard.offline": "Станет недоступно для всех",
   "admin.settings.workspace.workspaceDangerCard.services": "Портал, виджет и {host} перестанут работать.",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "Платный тариф не продлится. Он закончится в конце текущего периода оплаты.",
   "admin.settings.workspace.workspaceDangerCard.grace": "Через {days} дн.",
   "admin.settings.workspace.workspaceDangerCard.permanent": "Удаляется навсегда",
-  "admin.settings.workspace.workspaceDangerCard.restore": "До этого его можно восстановить из панели."
+  "admin.settings.workspace.workspaceDangerCard.restore": "До этого его можно восстановить из панели.",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "Ваш неоплаченный счёт всё ещё нужно оплатить. Деньги за оставшиеся дни не возвращаются."
 }

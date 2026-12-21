@@ -11828,17 +11828,12 @@
   "admin.settings.developers.scope.exports": "ورک اسپیس کا ڈیٹا ایکسپورٹ کریں",
   "admin.settings.workspace.workspaceDangerCard.workspace": "اس ورک اسپیس",
   "admin.settings.workspace.workspaceDangerCard.paid": "ادا شدہ",
-  "admin.settings.workspace.workspaceDangerCard.invoiceTitle": "پہلے کھلی انوائس ادا کریں",
-  "admin.settings.workspace.workspaceDangerCard.invoiceBody": "{name} پر ایک غیر ادا شدہ انوائس ہے۔ انوائس ادا ہوتے ہی آپ ورک اسپیس فوراً حذف کر سکتے ہیں۔",
-  "admin.settings.workspace.workspaceDangerCard.exportable": "آپ کا ڈیٹا اس دوران ایکسپورٹ کے لیے دستیاب رہے گا۔",
-  "admin.settings.workspace.workspaceDangerCard.close": "بند کریں",
-  "admin.settings.workspace.workspaceDangerCard.billing": "بلنگ پر جائیں",
   "admin.settings.workspace.workspaceDangerCard.deleteNamed": "{name} کو حذف کریں؟",
   "admin.settings.workspace.workspaceDangerCard.keep": "ورک اسپیس رکھیں",
   "admin.settings.workspace.workspaceDangerCard.retry": "دوبارہ کوشش کریں",
   "admin.settings.workspace.workspaceDangerCard.cancelPlan": "پلان منسوخ کریں اور حذف کریں",
   "admin.settings.workspace.workspaceDangerCard.failureTitle": "کچھ حذف نہیں ہوا",
-  "admin.settings.workspace.workspaceDangerCard.failureBody": "آپ کا {plan} پلان ختم نہیں ہو سکا، اس لیے {name} میں کچھ نہیں بدلا اور یہ اب بھی فعال ہے۔ دوبارہ کوشش کریں، یا سپورٹ سے رابطہ کریں۔",
+  "admin.settings.workspace.workspaceDangerCard.failureBody": "آپ کا {plan} پلان ختم ہونے کی تصدیق نہیں ہو سکی، اس لیے {name} اب بھی فعال ہے۔ دوبارہ کوشش کریں، یا سپورٹ سے رابطہ کریں۔",
   "admin.settings.workspace.workspaceDangerCard.today": "آج",
   "admin.settings.workspace.workspaceDangerCard.offline": "سب کے لیے آف لائن ہو جائے گی",
   "admin.settings.workspace.workspaceDangerCard.services": "آپ کا پورٹل، ویجیٹ اور {host} کام کرنا بند کر دیں گے۔",
@@ -11847,5 +11842,6 @@
   "admin.settings.workspace.workspaceDangerCard.noRenew": "ادا شدہ پلان کی تجدید نہیں ہو گی۔ یہ موجودہ بلنگ کی مدت کے اختتام پر ختم ہو جائے گا۔",
   "admin.settings.workspace.workspaceDangerCard.grace": "{days} دن بعد",
   "admin.settings.workspace.workspaceDangerCard.permanent": "مستقل طور پر حذف ہو جائے گی",
-  "admin.settings.workspace.workspaceDangerCard.restore": "تب تک آپ اسے اپنے ڈیش بورڈ سے بحال کر سکتے ہیں۔"
+  "admin.settings.workspace.workspaceDangerCard.restore": "تب تک آپ اسے اپنے ڈیش بورڈ سے بحال کر سکتے ہیں۔",
+  "admin.settings.workspace.workspaceDangerCard.invoiceDue": "آپ کی کھلی انوائس ابھی ادا کرنی ہے۔ باقی دنوں کی رقم واپس نہیں ہو گی۔"
 }
