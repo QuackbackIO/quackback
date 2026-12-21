@@ -16,7 +16,13 @@ import {
 import { pollFor, supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
-import { apiAs, fnOk, seedPerson, startPortalConversation } from '../../support/sla-csat'
+import {
+  apiAs,
+  fnOk,
+  mintCsatToken,
+  seedPerson,
+  startPortalConversation,
+} from '../../support/sla-csat'
 import { runSweep } from '../../support/sweeps'
 import { sink } from '../../support/webhook-sink-client'
 
@@ -82,7 +88,8 @@ async function rateDuringSave(
   run: string,
   marker: string,
   answer: () => Promise<void>,
-  crash: boolean
+  crash: boolean,
+  rating: number
 ) {
   const sql = supportDb()
   const gate = await sql.reserve()
@@ -117,13 +124,35 @@ async function rateDuringSave(
       const [parked] = await saved
       await app.crash()
       expect(parked.state).toBe('waiting')
-      expect(parked.cursor.ratingOnFile).toBe(2)
+      expect(parked.cursor.ratingOnFile).toBe(rating)
       return parked.cursor.waitSeq as number
     })
   } finally {
     await gate`ROLLBACK`
     gate.release()
   }
+}
+
+// Stop only after the event relay has handed the change to the paused
+// workflow queue. Otherwise a crash can leave the relay on its own lease.
+async function waitForChange(
+  chat: string,
+  change: 'open' | 'closed' | 'correction',
+  status: 'pending' | 'succeeded' = 'pending'
+) {
+  const type = change === 'correction' ? 'conversation.csat_changed' : 'conversation.status_changed'
+  await pollFor(
+    `${change} to be ${status}`,
+    async () => {
+      const [row] = await supportDb()`SELECT 1 FROM job_queue
+      WHERE queue='workflow-dispatch' AND status=${status}
+        AND payload#>>'{event,type}'=${type}
+        AND payload#>>'{event,data,conversation,id}'=${chat}
+        AND (${change === 'correction'} OR payload#>>'{event,data,newStatus}'=${change})`
+      return row
+    },
+    { timeoutMs: 20000 }
+  )
 }
 
 const followUpText = 'Sorry the refund is still outstanding.'
@@ -134,6 +163,7 @@ const outageCases = [
   'closed again',
   'close dispatched before retry',
   'corrected',
+  'corrected down',
   'correction during escalation',
   'correction during reply',
   'correction during reopen',
@@ -150,7 +180,8 @@ async function afterOutage(
   admin: APIRequestContext,
   chat: string,
   workflow: string,
-  run: string
+  run: string,
+  correct: (rating: number) => Promise<void>
 ) {
   const sql = supportDb()
   const id = fromUuid('workflow_run', run)
@@ -169,12 +200,15 @@ async function afterOutage(
   const reclosed = timing === 'closed again' || timing === 'close dispatched before retry'
   if (timing === 'reopened' || reclosed) {
     await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'open' })
-    if (reclosed)
+    await waitForChange(chat, 'open')
+    if (reclosed) {
       await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+      await waitForChange(chat, 'closed')
+    }
   }
-  if (timing === 'corrected') {
-    // A correction leaves the first submission time on the conversation.
-    await sql`UPDATE conversations SET csat_rating=5 WHERE id=${String(first.id)}`
+  if (timing === 'corrected' || timing === 'corrected down') {
+    await correct(timing === 'corrected' ? 5 : 2)
+    await waitForChange(chat, 'correction')
     expect((await conversationRow(chat)).csat_submitted_at).toEqual(first.csat_submitted_at)
   }
   const kinds = await runEventKinds(run)
@@ -221,6 +255,7 @@ async function afterOutage(
     if (timing === 'close dispatched before retry') {
       await app.start(request, { pauseWaits: true, pauseRatings: true })
       await waitForRun(chat, workflow, 'interrupted')
+      await waitForChange(chat, 'closed', 'succeeded')
       await app.crash()
     }
     await app.start(request, { pauseDispatch: timing === 'closed again' })
@@ -238,7 +273,7 @@ async function afterOutage(
     expect(await runEventKinds(run)).toEqual([...kinds, 'block_sent', 'waiting'])
     return
   }
-  const corrected = timing === 'corrected' || concurrent
+  const corrected = timing === 'corrected' || timing === 'corrected down' || concurrent
   if (timing === 'correction during reply')
     expect.soft((await messagesOf(chat)).filter((m) => m.content === followUpText)).toHaveLength(0)
   const stale = corrected || reclosed || timing === 'reopened'
@@ -246,10 +281,16 @@ async function afterOutage(
   const reason =
     timing === 'exhausted' ? 'rating_job_unavailable' : stale ? 'rating_superseded' : 'completed'
   const current = await conversationRow(chat)
-  expect.soft(current.csat_rating).toBe(corrected ? 5 : 2)
+  expect.soft(current.csat_rating).toBe(corrected && timing !== 'corrected down' ? 5 : 2)
   expect.soft(current.status).toBe(timing === 'reopened' ? 'open' : 'closed')
   expect.soft(current.priority).toBe(skip ? first.priority : 'urgent')
-  if (timing === 'closed again') await app.crash()
+  if (timing === 'closed again') {
+    await app.crash()
+    await app.start(request)
+    await waitForChange(chat, 'closed', 'succeeded')
+  }
+  if (timing === 'corrected' || timing === 'corrected down')
+    await dispatched(chat, 'conversation.csat_changed')
   expect.soft(await runEventKinds(run)).toEqual([...kinds, reason])
   expect(await runsFor(chat, workflow)).toMatchObject([
     { id: run, state: skip ? 'interrupted' : 'done' },
@@ -308,8 +349,9 @@ for (const timing of [
         const start = (workflowId: string) =>
           fnOk<{ state: string }>(admin, 'runWorkflowManuallyFn', { conversationId, workflowId })
         const comment = 'I still need help with my order.'
+        const initial = timing === 'corrected down' ? 5 : 2
         const answer = async () => {
-          await fnOk(visitor, 'submitCsatFn', { conversationId, rating: 2, comment })
+          await fnOk(visitor, 'submitCsatFn', { conversationId, rating: initial, comment })
           await dispatched(conversationId, 'conversation.csat_submitted')
         }
 
@@ -335,7 +377,7 @@ for (const timing of [
           await sink.waitForDeliveries(marker)
           const run = await waitForRun(conversationId, watch, 'running')
           const restart = timing !== 'during'
-          const waitSeq = await rateDuringSave(run.id, marker, answer, restart)
+          const waitSeq = await rateDuringSave(run.id, marker, answer, restart, initial)
           const result = await pending
           if (restart) {
             expect(await runEventKinds(run.id)).toEqual([
@@ -357,7 +399,22 @@ for (const timing of [
                 AND payload->>'runId'=${runId}`
             const outage = outageCases.find((item) => item === timing)
             if (outage) {
-              await afterOutage(outage, request, admin, conversationId, watch, run.id)
+              await afterOutage(
+                outage,
+                request,
+                admin,
+                conversationId,
+                watch,
+                run.id,
+                async (rating) => {
+                  // Use the same save as the public rating page, with no email sent.
+                  const result = await fnOk(visitor, 'recordCsatViaTokenFn', {
+                    token: mintCsatToken(conversationId, customer.principalId),
+                    rating,
+                  })
+                  expect(result).toMatchObject({ success: true })
+                }
+              )
               expect(await sink.waitForDeliveries(marker)).toHaveLength(1)
               return
             }

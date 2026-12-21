@@ -379,12 +379,12 @@ async function expiredInputCandidates(now: Date) {
  * Abandoned-journey auto-close (support platform, abandoned-journey
  * auto-close spec): sweep every 'waiting' run parked at an interactive
  * block's input wait (workflow-wait-queue.ts's InputWaitCursor) whose stamped
- * `expiresAt` has passed. `expiresAt` is null unless the workspace enabled
- * the setting at park time (see workflow.engine.ts's applyPlanAndSettle), so
- * this pass naturally examines nothing when the feature is off — no separate
- * enabled-check needed here.
+ * `expiresAt` has passed. An accepted rating is never abandonment. Check
+ * its exact job even when auto-close is off, leaving pending and running
+ * jobs alone. A missing or terminal job interrupts with a reason and never
+ * closes the chat.
  *
- * Two steps per expired run, in this order:
+ * Two steps per unanswered expired run, in this order:
  *
  *  1. Guarded settle to 'interrupted' (guarded on state='waiting', mirroring
  *     sweepStaleRunningRuns's guard on 'running' — the analogous race: a
