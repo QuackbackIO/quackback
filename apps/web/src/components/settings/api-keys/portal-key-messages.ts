@@ -8,6 +8,7 @@ import type { KeyDialogMessages } from '@/components/admin/settings/api-keys/key
 import type { DomainAccessWords } from '@/components/domain-access-picker'
 import {
   ACCESS_DOMAINS,
+  includesAuthoredMessageAccess,
   domainAccessLevels,
   type AccessDomainId,
   type ApiKeyScope,
@@ -99,6 +100,11 @@ export const PORTAL_KEY_MESSAGES: KeyDialogMessages = defineMessages({
     id: 'portal.settings.apiKeys.saveFailed',
     defaultMessage: 'The change could not be saved.',
   },
+})
+
+export const authoredMessageNotice = defineMessage({
+  id: 'portal.settings.apiKeys.scope.authoredMessages',
+  defaultMessage: 'This key can edit or delete messages sent by its owner.',
 })
 
 export const accountLabel = defineMessage({
@@ -261,7 +267,10 @@ export function summarizeScopes(
     parts.push(
       intl.formatMessage(levelMessage[access], { domain: intl.formatMessage(accessLabel) })
     )
-  return parts.join(', ')
+  const summary = parts.join(', ')
+  return includesAuthoredMessageAccess(scopes)
+    ? [summary, intl.formatMessage(authoredMessageNotice)].join(' · ')
+    : summary
 }
 
 /** Whether a key has passed its expiry: it no longer works and can only be revoked. */

@@ -244,6 +244,12 @@ export function toggleDomainLevel(
   return chip
 }
 
+// Acting on a message as its author requires both explicit grants. A write
+// grant for the inbox alone does not cover the key owner's messages.
+export function includesAuthoredMessageAccess(scopes: readonly ApiKeyScope[]) {
+  return scopes.includes('write:chat') && scopes.includes('write:account')
+}
+
 /** One-line list summary. Null scopes = pre-scope-selection key. */
 export function summarizeDomainAccess(
   scopes: readonly ApiKeyScope[] | null | undefined,
@@ -277,7 +283,10 @@ export function summarizeDomainAccess(
   else if (scopes.includes('read:access')) parts.push('Members, roles and API keys (read)')
   if (scopes.includes('write:exports')) parts.push('Export workspace data (read and write)')
   else if (scopes.includes('read:exports')) parts.push('Export workspace data (read)')
-  return parts.join(', ')
+  const summary = parts.join(', ')
+  return includesAuthoredMessageAccess(scopes)
+    ? summary + '. This key can edit or delete messages sent by its owner.'
+    : summary
 }
 
 /**

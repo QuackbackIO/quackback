@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "סגירת השיחה",
   "admin.inbox.macroAction.setAttribute": "הגדרת מאפיין",
   "portal.settings.apiKeys.scope.account": "פרופיל / התראות",
+  "portal.settings.apiKeys.scope.authoredMessages": "מפתח זה מאפשר לערוך או למחוק הודעות ששלחו בעלי המפתח.",
   "portal.settings.apiKeys.scope.access": "חברים · תפקידים · מפתחות API · התחברות",
   "portal.settings.apiKeys.scope.exports": "ייצוא נתוני סביבת העבודה",
+  "admin.settings.developers.scope.authoredMessages": "מפתח זה מאפשר לערוך או למחוק הודעות ששלחו בעלי המפתח.",
   "admin.settings.developers.scope.account": "פרופיל / התראות",
   "admin.settings.developers.scope.access": "חברים · תפקידים · מפתחות API · התחברות",
   "admin.settings.developers.scope.exports": "ייצוא נתוני סביבת העבודה"

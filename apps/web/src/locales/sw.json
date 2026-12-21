@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Funga mazungumzo",
   "admin.inbox.macroAction.setAttribute": "Weka sifa",
   "portal.settings.apiKeys.scope.account": "Wasifu / Arifa",
+  "portal.settings.apiKeys.scope.authoredMessages": "Ufunguo huu unaweza kutumiwa kuhariri au kufuta ujumbe uliotumwa na mmiliki wake.",
   "portal.settings.apiKeys.scope.access": "Wanachama · Majukumu · Funguo za API · Kuingia",
   "portal.settings.apiKeys.scope.exports": "Hamisha data ya eneo la kazi",
+  "admin.settings.developers.scope.authoredMessages": "Ufunguo huu unaweza kutumiwa kuhariri au kufuta ujumbe uliotumwa na mmiliki wake.",
   "admin.settings.developers.scope.account": "Wasifu / Arifa",
   "admin.settings.developers.scope.access": "Wanachama · Majukumu · Funguo za API · Kuingia",
   "admin.settings.developers.scope.exports": "Hamisha data ya eneo la kazi"

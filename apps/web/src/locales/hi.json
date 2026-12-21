@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "बातचीत बंद करें",
   "admin.inbox.macroAction.setAttribute": "एट्रिब्यूट सेट करें",
   "portal.settings.apiKeys.scope.account": "प्रोफ़ाइल / सूचनाएं",
+  "portal.settings.apiKeys.scope.authoredMessages": "इस कुंजी से इसके मालिक के भेजे गए संदेशों को संपादित किया या हटाया जा सकता है।",
   "portal.settings.apiKeys.scope.access": "सदस्य · भूमिकाएं · API कुंजियां · साइन इन",
   "portal.settings.apiKeys.scope.exports": "वर्कस्पेस का डेटा एक्सपोर्ट करें",
+  "admin.settings.developers.scope.authoredMessages": "इस कुंजी से इसके मालिक के भेजे गए संदेशों को संपादित किया या हटाया जा सकता है।",
   "admin.settings.developers.scope.account": "प्रोफ़ाइल / सूचनाएं",
   "admin.settings.developers.scope.access": "सदस्य · भूमिकाएं · API कुंजियां · साइन इन",
   "admin.settings.developers.scope.exports": "वर्कस्पेस का डेटा एक्सपोर्ट करें"

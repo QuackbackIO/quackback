@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Sulje keskustelu",
   "admin.inbox.macroAction.setAttribute": "Aseta määrite",
   "portal.settings.apiKeys.scope.account": "Profiili / Ilmoitukset",
+  "portal.settings.apiKeys.scope.authoredMessages": "Tällä avaimella voi muokata tai poistaa avaimen omistajan lähettämiä viestejä.",
   "portal.settings.apiKeys.scope.access": "Jäsenet · Roolit · API-avaimet · Kirjautuminen",
   "portal.settings.apiKeys.scope.exports": "Vie työtilan tiedot",
+  "admin.settings.developers.scope.authoredMessages": "Tällä avaimella voi muokata tai poistaa avaimen omistajan lähettämiä viestejä.",
   "admin.settings.developers.scope.account": "Profiili / Ilmoitukset",
   "admin.settings.developers.scope.access": "Jäsenet · Roolit · API-avaimet · Kirjautuminen",
   "admin.settings.developers.scope.exports": "Vie työtilan tiedot"

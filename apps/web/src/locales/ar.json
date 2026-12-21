@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "إغلاق المحادثة",
   "admin.inbox.macroAction.setAttribute": "تعيين سمة",
   "portal.settings.apiKeys.scope.account": "الملف الشخصي / إشعارات البريد الإلكتروني",
+  "portal.settings.apiKeys.scope.authoredMessages": "يمكن لهذا المفتاح تعديل الرسائل التي أرسلها مالكه أو حذفها.",
   "portal.settings.apiKeys.scope.access": "الأعضاء · الأدوار · مفاتيح API · تسجيل الدخول",
   "portal.settings.apiKeys.scope.exports": "تصدير بيانات مساحة العمل",
+  "admin.settings.developers.scope.authoredMessages": "يمكن لهذا المفتاح تعديل الرسائل التي أرسلها مالكه أو حذفها.",
   "admin.settings.developers.scope.account": "الملف الشخصي / إشعارات البريد الإلكتروني",
   "admin.settings.developers.scope.access": "الأعضاء · الأدوار · مفاتيح API · تسجيل الدخول",
   "admin.settings.developers.scope.exports": "تصدير بيانات مساحة العمل"

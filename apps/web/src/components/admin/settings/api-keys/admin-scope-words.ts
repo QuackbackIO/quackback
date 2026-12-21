@@ -7,6 +7,7 @@ import { defineMessage, defineMessages, type IntlShape } from 'react-intl'
 import type { DomainAccessWords } from '@/components/domain-access-picker'
 import {
   ACCESS_DOMAINS,
+  includesAuthoredMessageAccess,
   domainAccessLevels,
   type AccessDomainId,
   type ApiKeyScope,
@@ -42,6 +43,10 @@ const scope = defineMessages({
   readWrite: { id: 'apiKeys.scopes.readWrite', defaultMessage: 'Read and write' },
   write: { id: 'admin.settings.developers.scope.write', defaultMessage: 'Write' },
   highImpact: { id: 'apiKeys.highImpact', defaultMessage: 'High impact' },
+  authoredMessages: {
+    id: 'admin.settings.developers.scope.authoredMessages',
+    defaultMessage: 'This key can edit or delete messages sent by its owner.',
+  },
   account: {
     id: 'admin.settings.developers.scope.account',
     defaultMessage: 'Profile and notifications',
@@ -160,5 +165,8 @@ export function summarizeKeyAccess(
         intl.formatMessage(summaryLevel[level], { domain: intl.formatMessage(scope[key]) })
       )
   }
-  return parts.join(', ')
+  const summary = parts.join(', ')
+  return includesAuthoredMessageAccess(scopes)
+    ? [summary, intl.formatMessage(scope.authoredMessages)].join(' · ')
+    : summary
 }

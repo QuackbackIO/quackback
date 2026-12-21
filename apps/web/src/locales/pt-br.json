@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Fechar conversa",
   "admin.inbox.macroAction.setAttribute": "Definir atributo",
   "portal.settings.apiKeys.scope.account": "Perfil / Notificações por email",
+  "portal.settings.apiKeys.scope.authoredMessages": "Esta chave permite editar ou excluir mensagens enviadas por seu proprietário.",
   "portal.settings.apiKeys.scope.access": "Membros · Funções · Chaves de API · Login",
   "portal.settings.apiKeys.scope.exports": "Exportar dados do espaço",
+  "admin.settings.developers.scope.authoredMessages": "Esta chave permite editar ou excluir mensagens enviadas por seu proprietário.",
   "admin.settings.developers.scope.account": "Perfil / Notificações por email",
   "admin.settings.developers.scope.access": "Membros · Funções · Chaves de API · Login",
   "admin.settings.developers.scope.exports": "Exportar dados do espaço"

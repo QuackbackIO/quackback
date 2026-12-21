@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Uždaryti pokalbį",
   "admin.inbox.macroAction.setAttribute": "Nustatyti atributą",
   "portal.settings.apiKeys.scope.account": "Profilis / Pranešimai",
+  "portal.settings.apiKeys.scope.authoredMessages": "Šiuo raktu galima redaguoti arba ištrinti rakto savininko išsiųstus pranešimus.",
   "portal.settings.apiKeys.scope.access": "Nariai · Vaidmenys · API raktai · Prisijungimas",
   "portal.settings.apiKeys.scope.exports": "Eksportuoti darbo srities duomenis",
+  "admin.settings.developers.scope.authoredMessages": "Šiuo raktu galima redaguoti arba ištrinti rakto savininko išsiųstus pranešimus.",
   "admin.settings.developers.scope.account": "Profilis / Pranešimai",
   "admin.settings.developers.scope.access": "Nariai · Vaidmenys · API raktai · Prisijungimas",
   "admin.settings.developers.scope.exports": "Eksportuoti darbo srities duomenis"

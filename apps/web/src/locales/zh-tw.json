@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "關閉對話",
   "admin.inbox.macroAction.setAttribute": "設定屬性",
   "portal.settings.apiKeys.scope.account": "個人資料 / 電子郵件通知",
+  "portal.settings.apiKeys.scope.authoredMessages": "此金鑰可用於編輯或刪除金鑰擁有者傳送的訊息。",
   "portal.settings.apiKeys.scope.access": "成員 · 角色 · API 金鑰 · 登入",
   "portal.settings.apiKeys.scope.exports": "匯出工作區資料",
+  "admin.settings.developers.scope.authoredMessages": "此金鑰可用於編輯或刪除金鑰擁有者傳送的訊息。",
   "admin.settings.developers.scope.account": "個人資料 / 電子郵件通知",
   "admin.settings.developers.scope.access": "成員 · 角色 · API 金鑰 · 登入",
   "admin.settings.developers.scope.exports": "匯出工作區資料"

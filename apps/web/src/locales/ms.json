@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Tutup perbualan",
   "admin.inbox.macroAction.setAttribute": "Tetapkan atribut",
   "portal.settings.apiKeys.scope.account": "Profil / Pemberitahuan",
+  "portal.settings.apiKeys.scope.authoredMessages": "Kunci ini boleh digunakan untuk mengedit atau memadam mesej yang dihantar oleh pemiliknya.",
   "portal.settings.apiKeys.scope.access": "Ahli · Peranan · Kunci API · Log masuk",
   "portal.settings.apiKeys.scope.exports": "Eksport data ruang kerja",
+  "admin.settings.developers.scope.authoredMessages": "Kunci ini boleh digunakan untuk mengedit atau memadam mesej yang dihantar oleh pemiliknya.",
   "admin.settings.developers.scope.account": "Profil / Pemberitahuan",
   "admin.settings.developers.scope.access": "Ahli · Peranan · Kunci API · Log masuk",
   "admin.settings.developers.scope.exports": "Eksport data ruang kerja"

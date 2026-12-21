@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Stäng konversationen",
   "admin.inbox.macroAction.setAttribute": "Ange attribut",
   "portal.settings.apiKeys.scope.account": "Profil / Aviseringar",
+  "portal.settings.apiKeys.scope.authoredMessages": "Med den här nyckeln går det att redigera eller radera meddelanden som nyckelns ägare har skickat.",
   "portal.settings.apiKeys.scope.access": "Medlemmar · Roller · API-nycklar · Inloggning",
   "portal.settings.apiKeys.scope.exports": "Exportera arbetsytans data",
+  "admin.settings.developers.scope.authoredMessages": "Med den här nyckeln går det att redigera eller radera meddelanden som nyckelns ägare har skickat.",
   "admin.settings.developers.scope.account": "Profil / Aviseringar",
   "admin.settings.developers.scope.access": "Medlemmar · Roller · API-nycklar · Inloggning",
   "admin.settings.developers.scope.exports": "Exportera arbetsytans data"

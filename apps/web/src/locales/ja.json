@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "会話をクローズ",
   "admin.inbox.macroAction.setAttribute": "属性を設定",
   "portal.settings.apiKeys.scope.account": "プロフィール / 通知",
+  "portal.settings.apiKeys.scope.authoredMessages": "このキーを使うと、キーの所有者が送信したメッセージを編集または削除できます。",
   "portal.settings.apiKeys.scope.access": "メンバー · ロール · APIキー · ログイン",
   "portal.settings.apiKeys.scope.exports": "ワークスペースのデータをエクスポート",
+  "admin.settings.developers.scope.authoredMessages": "このキーを使うと、キーの所有者が送信したメッセージを編集または削除できます。",
   "admin.settings.developers.scope.account": "プロフィール / 通知",
   "admin.settings.developers.scope.access": "メンバー · ロール · APIキー · ログイン",
   "admin.settings.developers.scope.exports": "ワークスペースのデータをエクスポート"

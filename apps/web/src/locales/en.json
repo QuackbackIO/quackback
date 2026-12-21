@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Close conversation",
   "admin.inbox.macroAction.setAttribute": "Set attribute",
   "portal.settings.apiKeys.scope.account": "Profile and notifications",
+  "portal.settings.apiKeys.scope.authoredMessages": "This key can edit or delete messages sent by its owner.",
   "portal.settings.apiKeys.scope.access": "Members · Roles · API keys · Sign-in",
   "portal.settings.apiKeys.scope.exports": "Export workspace data",
+  "admin.settings.developers.scope.authoredMessages": "This key can edit or delete messages sent by its owner.",
   "admin.settings.developers.scope.account": "Profile and notifications",
   "admin.settings.developers.scope.access": "Members · Roles · API keys · Sign-in",
   "admin.settings.developers.scope.exports": "Export workspace data"

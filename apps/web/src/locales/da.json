@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Luk samtale",
   "admin.inbox.macroAction.setAttribute": "Angiv attribut",
   "portal.settings.apiKeys.scope.account": "Profil / Notifikationer",
+  "portal.settings.apiKeys.scope.authoredMessages": "Denne nøgle kan redigere eller slette beskeder, som nøglens ejer har sendt.",
   "portal.settings.apiKeys.scope.access": "Medlemmer · Roller · API-nøgler · Login",
   "portal.settings.apiKeys.scope.exports": "Eksporter data fra arbejdsområdet",
+  "admin.settings.developers.scope.authoredMessages": "Denne nøgle kan redigere eller slette beskeder, som nøglens ejer har sendt.",
   "admin.settings.developers.scope.account": "Profil / Notifikationer",
   "admin.settings.developers.scope.access": "Medlemmer · Roller · API-nøgler · Login",
   "admin.settings.developers.scope.exports": "Eksporter data fra arbejdsområdet"

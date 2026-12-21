@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Đóng cuộc trò chuyện",
   "admin.inbox.macroAction.setAttribute": "Đặt thuộc tính",
   "portal.settings.apiKeys.scope.account": "Hồ sơ / Thông báo",
+  "portal.settings.apiKeys.scope.authoredMessages": "Khóa này cho phép chỉnh sửa hoặc xóa tin nhắn do chủ sở hữu khóa gửi.",
   "portal.settings.apiKeys.scope.access": "Thành viên · Vai trò · Khóa API · Đăng nhập",
   "portal.settings.apiKeys.scope.exports": "Xuất dữ liệu không gian làm việc",
+  "admin.settings.developers.scope.authoredMessages": "Khóa này cho phép chỉnh sửa hoặc xóa tin nhắn do chủ sở hữu khóa gửi.",
   "admin.settings.developers.scope.account": "Hồ sơ / Thông báo",
   "admin.settings.developers.scope.access": "Thành viên · Vai trò · Khóa API · Đăng nhập",
   "admin.settings.developers.scope.exports": "Xuất dữ liệu không gian làm việc"

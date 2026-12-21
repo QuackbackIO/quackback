@@ -11810,8 +11810,10 @@
   "admin.inbox.macroAction.close": "Închideți conversația",
   "admin.inbox.macroAction.setAttribute": "Setați un atribut",
   "portal.settings.apiKeys.scope.account": "Profil / Notificări",
+  "portal.settings.apiKeys.scope.authoredMessages": "Această cheie permite editarea sau ștergerea mesajelor trimise de proprietarul ei.",
   "portal.settings.apiKeys.scope.access": "Membri · Roluri · Chei API · Conectare",
   "portal.settings.apiKeys.scope.exports": "Exportați datele spațiului de lucru",
+  "admin.settings.developers.scope.authoredMessages": "Această cheie permite editarea sau ștergerea mesajelor trimise de proprietarul ei.",
   "admin.settings.developers.scope.account": "Profil / Notificări",
   "admin.settings.developers.scope.access": "Membri · Roluri · Chei API · Conectare",
   "admin.settings.developers.scope.exports": "Exportați datele spațiului de lucru"
