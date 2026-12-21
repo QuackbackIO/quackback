@@ -1,4 +1,4 @@
-import type { Root, RootContent } from 'mdast'
+import type { PhrasingContent, Root, RootContent } from 'mdast'
 import { unified } from 'unified'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
@@ -9,6 +9,22 @@ type Node = Root | RootContent
 // Reserve numeric Markdown labels in every script. Only ASCII numbers can
 // identify a supplied source. Other digits remain plain text.
 const numericLabel = /^\p{Nd}+$/u
+
+// Read only the visible words in a link label. Formatting can surround a
+// source number, but an image or embedded HTML is not a number.
+function labelText(nodes: PhrasingContent[]): string | undefined {
+  let text = ''
+  for (const node of nodes) {
+    if (node.type === 'text' || node.type === 'inlineCode') text += node.value
+    else if (node.type === 'break') text += ' '
+    else if (node.type === 'emphasis' || node.type === 'strong' || node.type === 'delete') {
+      const inner = labelText(node.children)
+      if (inner == null) return
+      text += inner
+    } else return
+  }
+  return text
+}
 
 /** A list of source numbers by itself is not an answer. */
 export function hasAnswerText(text: string): boolean {
@@ -24,7 +40,7 @@ export function normalizeSourceLinks(text: string): string {
   // Most answers only have prose markers or ordinary inline links. Avoid
   // parsing those twice. A visible "[" can also be escaped or an HTML entity.
   const definitions = text.includes(']:')
-  const nested = /\[(?:\\?\[|&)/
+  const nested = /\[[\s*_~`]*(?:\\?\[|&)/
   if (!definitions && !(text.includes('](') && nested.test(text))) return text
   const result = rewriteSourceLinks(text)
   // A definition can make the inner [1] in [[1]](/other) a reference.
@@ -51,15 +67,25 @@ function rewriteSourceLinks(text: string): string {
     const end = node.position?.end.offset
     if (start == null || end == null) return
     if (node.type === 'link' || node.type === 'linkReference') {
-      const [child] = node.children
+      const label = labelText(node.children)?.trim()
       // A link whose entire visible label is "[1]" looks like a source.
       // Keep ordinary labels, including "Chapter [1]" and the digit in [1](url).
+      if (label && /^\[\s*\p{Nd}+\s*\]$/u.test(label)) {
+        edits.push({ start, end, label })
+        return
+      }
       if (
-        node.children.length === 1 &&
-        child?.type === 'text' &&
-        /^\[\s*\p{Nd}+\s*\]$/u.test(child.value)
+        node.type === 'linkReference' &&
+        numericLabel.test(node.identifier) &&
+        label &&
+        numericLabel.test(label)
       ) {
-        edits.push({ start, end, label: child.value })
+        // Markdown binds [1][], [*1*][1] and even [1][2] to a definition.
+        // Keep distinct adjacent sources in their original order.
+        if (node.referenceType !== 'shortcut') {
+          const second = label === node.identifier ? '' : '[' + node.identifier + ']'
+          edits.push({ start, end, label: '[' + label + ']' + second })
+        }
         return
       }
     }
@@ -67,19 +93,6 @@ function rewriteSourceLinks(text: string): string {
       edits.push({ start, end, definition: node.identifier, wrapper })
     } else if (node.type === 'linkReference' || node.type === 'imageReference') {
       if (!numericLabel.test(node.identifier)) return
-      if (node.type === 'linkReference' && node.children.length === 1) {
-        const child = node.children[0]
-        const number = child?.type === 'text' ? child.value.trim() : ''
-        if (numericLabel.test(number)) {
-          // Markdown can bind [1][], [1][ 1 ] and even [1][2] to a
-          // definition. Keep distinct adjacent sources in their original order.
-          if (node.referenceType !== 'shortcut') {
-            const next = number === node.identifier ? '' : '[' + node.identifier + ']'
-            edits.push({ start, end, label: '[' + number + ']' + next })
-          }
-          return
-        }
-      }
       let label = labels.get(node.identifier)
       if (!label) {
         while (inUse.has(String(next))) next++

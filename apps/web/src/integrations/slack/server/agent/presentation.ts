@@ -106,7 +106,8 @@ export class SlackReplyStream {
     this.pending += delta
     // Slack appends cannot be edited. Once a possible source appears, wait
     // for the runtime to filter and renumber the sources before sending more.
-    if (/\[\s*\p{Nd}/u.test(this.pending)) {
+    // Markdown may also encode the opening bracket as an entity or escape it.
+    if (/\[[\s*_~`]*(?:\p{Nd}|&|\\?\[)/u.test(this.pending)) {
       this.pending = null
       return
     }

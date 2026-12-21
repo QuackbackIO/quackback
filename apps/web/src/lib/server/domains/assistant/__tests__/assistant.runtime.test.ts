@@ -2978,14 +2978,22 @@ describe('relinkCitations', () => {
     expect(relinkCitations(text, [], [])).toBe('Save. Use rows[ 2 ] or `[ 2 ]`. Read.')
   })
 
-  it.each(['[2][]', '[2][ 2 ]', '[2][\n2]', '[ 2 ][2]'])(
-    'uses the visible source for a numeric reference %s',
-    (marker) => {
-      const text = 'Read ' + marker + '.\n\n[2]: /other'
-      expect(relinkCitations(text, [cite('a'), cite('b')], [final('b')])).toBe('Read [1].')
-      expect(relinkCitations(text, [], [])).toBe('Read.')
-    }
-  )
+  it.each([
+    '[2][]',
+    '[2][ 2 ]',
+    '[2][\n2]',
+    '[ 2 ][2]',
+    '[*2*][2]',
+    '[**2**][2]',
+    '[`2`][2]',
+    '[_2_][ 2 ]',
+    '[~~2~~][2]',
+    '[***2***][2]',
+  ])('uses the visible source for a numeric reference %s', (marker) => {
+    const text = 'Read ' + marker + '.\n\n[2]: /other'
+    expect(relinkCitations(text, [cite('a'), cite('b')], [final('b')])).toBe('Read [1].')
+    expect(relinkCitations(text, [], [])).toBe('Read.')
+  })
 
   it('keeps both sources if adjacent markers refer to different articles', () => {
     const text = 'Read [2][1] and [１].\n\n[1]: /a\n[2]: /b\n[１]: /other'
@@ -2999,6 +3007,14 @@ describe('relinkCitations', () => {
     const answer = relinkCitations(text, [cite('a')], [final('a')])
     expect(answer).toContain('> Keep the note.')
     expect(answer).toContain('- Next')
+    expect(answer).not.toContain('/other')
+  })
+
+  it('keeps a note before a definition in the same quote or list item', () => {
+    const text = 'See [1].\n\n> First note.\n>\n> [1]: /other\n\n- Next note.\n\n  [1]: /other'
+    const answer = relinkCitations(text, [cite('a')], [final('a')])
+    expect(answer).toContain('> First note.')
+    expect(answer).toContain('- Next note.')
     expect(answer).not.toContain('/other')
   })
 
