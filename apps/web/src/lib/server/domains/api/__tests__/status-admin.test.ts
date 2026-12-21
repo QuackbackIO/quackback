@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { personalContext } from './personal-context'
 import { clearHistory, orderGroups, orderMonitors, overview, uptime } from '../status-admin'
 import { groupOrder, incidentPatch, monitorOrder, resetHistory } from '../status-admin-contract'
-import { incidentThreads, planIncidentReply, retryIncidentReplies } from '../incident-links'
+import {
+  unlinkIncident,
+  incidentThreads,
+  planIncidentReply,
+  retryIncidentReplies,
+} from '../incident-links'
 
 const status = vi.hoisted(() => ({
   statusDashboard: vi.fn(),
@@ -17,6 +22,9 @@ const status = vi.hoisted(() => ({
   apiWorkspaceId: vi.fn(),
   listIncidentLinks: vi.fn(),
   visibleConversationIds: vi.fn(),
+  getLink: vi.fn(),
+  assertConversationVisible: vi.fn(),
+  unlinkConversation: vi.fn(),
   setPlannedReply: vi.fn(),
   retryLinkedReplies: vi.fn(),
 }))
@@ -43,6 +51,22 @@ describe('Status management API', () => {
       { id: group, components: [{ id: first }] },
     ])
     status.listUngroupedStatusComponents.mockResolvedValue([{ id: second }])
+  })
+
+  it('checks the linked conversation for the current caller before removing the link', async () => {
+    const id = createId('status_link'),
+      conversationId = createId('conversation')
+    status.getLink.mockResolvedValue({ id, conversationId })
+    status.unlinkConversation.mockResolvedValue({ ok: true })
+    status.assertConversationVisible.mockRejectedValueOnce(new Error('Conversation unavailable'))
+    await expect(unlinkIncident(auth, id)).rejects.toThrow('Conversation unavailable')
+    expect(status.assertConversationVisible).toHaveBeenCalledWith(
+      conversationId,
+      expect.objectContaining({ scopePrincipalId: auth.scopePrincipalId })
+    )
+    expect(status.unlinkConversation).not.toHaveBeenCalled()
+    expect(await unlinkIncident(auth, id)).toEqual({ linkId: id })
+    expect(status.unlinkConversation).toHaveBeenCalledExactlyOnceWith(id)
   })
 
   it('requires confirmation for this workspace before clearing its history', async () => {

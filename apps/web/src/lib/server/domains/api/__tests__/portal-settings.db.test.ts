@@ -1,15 +1,28 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId } from '@quackback/ids'
 import { testDb, createDbTestFixture } from '@/lib/server/__tests__/db-test-fixture'
-import { user, invitation } from '@/lib/server/db'
+import { user, invitation, settings } from '@/lib/server/db'
 import { PERMISSIONS as P } from '@/lib/shared/permissions'
 import { personalContext } from './personal-context'
-import { portalInvites, appearance, publish, getPortalAccess, setPortalAccess } from '../portal'
+import {
+  invite,
+  cancelInvite,
+  resendInvite,
+  portalInvites,
+  appearance,
+  publish,
+  getPortalAccess,
+  setPortalAccess,
+} from '../portal'
 import { accessPolicy } from '../portal-contract'
 
 const calls = vi.hoisted(() => ({
   publishPortalCustomisation: vi.fn(),
   portalAppearance: vi.fn(),
+  profileRow: vi.fn(),
+  inviteCustomers: vi.fn(),
+  cancelPortalInvitation: vi.fn(),
+  resendPortalInvitation: vi.fn(),
   updatePortalConfig: vi.fn(),
   getPortalConfig: vi.fn(),
   writeLockedSettings: vi.fn(),
@@ -27,8 +40,8 @@ vi.mock('@/lib/server/domains/settings/settings.helpers', () => ({
   parsePortalConfig: (raw: unknown) => raw,
   readSettingsRow: async () => ({}),
 }))
-vi.mock('@/lib/server/domains/principals/portal-invitations', () => ({}))
-vi.mock('../account', () => ({}))
+vi.mock('@/lib/server/domains/principals/portal-invitations', () => calls)
+vi.mock('../account', () => calls)
 vi.mock('@/lib/server/config', async (original) => ({
   ...(await original<typeof import('@/lib/server/config')>()),
   getBaseUrl: () => 'https://workspace.example.test',
@@ -41,6 +54,64 @@ describe.skipIf(!fixture.available)('portal invitation pages', () => {
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+  it('uses the key owner and workspace for portal invites and omits private delivery details', async () => {
+    const auth = personalContext(['write:settings', 'write:access'], P.SETTINGS_MANAGE)
+    const userId = createId('user'),
+      id = createId('invite')
+    const headers = new Headers()
+    await testDb.insert(settings).values({
+      id: createId('workspace'),
+      name: 'Example',
+      slug: 'example',
+      createdAt: new Date(),
+    })
+    calls.profileRow.mockResolvedValue({ userId })
+    const emails = ['sent@example.test', 'pending@example.test', 'unknown@example.test']
+    const sent = { email: emails[0], ok: true, inviteId: id, emailSent: true }
+    calls.inviteCustomers.mockResolvedValue({
+      results: [
+        sent,
+        { email: emails[1], ok: false, code: 'INVITE_PENDING', error: 'internal detail' },
+        { email: emails[2], ok: false, error: 'diagnostic' },
+      ],
+    })
+    const data = { emails, message: 'Join our portal' }
+    expect(await invite(auth, data, headers)).toEqual({
+      results: [
+        sent,
+        { email: emails[1], ok: false, code: 'INVITE_PENDING' },
+        { email: emails[2], ok: false, code: 'DELIVERY_UNKNOWN' },
+      ],
+    })
+    const ctx = {
+      auth: { user: { id: userId }, settings: { name: 'Example' } },
+      headers,
+      actor: expect.objectContaining({ authMethod: 'api_key' }),
+    }
+    expect(calls.inviteCustomers).toHaveBeenCalledExactlyOnceWith(data, ctx)
+    calls.resendPortalInvitation.mockResolvedValue({
+      inviteId: id,
+      emailSent: false,
+      inviteLink: 'https://portal.example.test/accept',
+    })
+    expect(await resendInvite(auth, id, headers)).toEqual({ inviteId: id, emailSent: false })
+    expect(calls.resendPortalInvitation).toHaveBeenCalledExactlyOnceWith(id, ctx)
+    calls.cancelPortalInvitation.mockResolvedValue({ inviteId: id, status: 'canceled' })
+    expect(await cancelInvite(auth, id, headers)).toEqual({ inviteId: id, status: 'canceled' })
+    expect(calls.cancelPortalInvitation).toHaveBeenCalledExactlyOnceWith(id, ctx)
+    expect(calls.profileRow).toHaveBeenCalledTimes(3)
+    expect(calls.profileRow).toHaveBeenCalledWith(auth)
+  })
+  it('refuses an ID from another resource before handing it to portal invitation delivery', async () => {
+    const auth = personalContext(['write:settings', 'write:access'], P.SETTINGS_MANAGE)
+    for (const action of [cancelInvite, resendInvite])
+      await expect(action(auth, createId('user'), new Headers())).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+      })
+    expect(calls.cancelPortalInvitation).not.toHaveBeenCalled()
+    expect(calls.resendPortalInvitation).not.toHaveBeenCalled()
+    expect(calls.profileRow).not.toHaveBeenCalled()
+  })
   it('refuses a portal policy naming a segment missing at the locked read', async () => {
     const config = { access: { visibility: 'private' }, features: { allowAnonymous: false } }
     calls.getPortalConfig.mockResolvedValueOnce(config)
