@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, copyFile, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, copyFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
@@ -27,22 +27,37 @@ async function npm(cwd, ...args) {
     args.unshift(join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'))
   return (await execute(cmd, args, { cwd, env })).stdout
 }
-try {
-  await mkdir(client)
-  const results = JSON.parse(await npm(root, 'pack', '--pack-destination', tmp, '--json'))
+const files = ['package.json', ...pkg.files].sort()
+const archiveMode = (file) => (file === pkg.bin.quackback ? 0o755 : 0o644)
+async function packFrom(directory, ...args) {
+  const results = JSON.parse(await npm(directory, 'pack', '--json', ...args))
   assert.equal(results.length, 1)
   const [pack] = results
   assert.equal(pack.name, pkg.name)
   assert.equal(pack.version, pkg.version)
   assert.equal(pack.filename, 'quackback-cli-' + pkg.version + '.tgz')
+  assert.deepEqual(pack.files.map((file) => file.path).sort(), files)
+  return pack
+}
+try {
+  await mkdir(client)
+  // Check what npm would include from the real checkout before staging it.
+  // A checkout created with umask 077 otherwise changes the archive digest.
+  await packFrom(root, '--dry-run')
+  const stage = join(tmp, 'package')
+  for (const file of files) {
+    const dest = join(stage, file)
+    await mkdir(dirname(dest), { recursive: true })
+    await copyFile(join(root, file), dest)
+    await chmod(dest, archiveMode(file))
+  }
+  const pack = await packFrom(stage, '--pack-destination', tmp)
+  if (process.platform !== 'win32')
+    for (const { path, mode } of pack.files) assert.equal(mode, archiveMode(path), path)
   for (const file of ['README.md', 'examples/ci/read-feedback.yml']) {
     const text = await readFile(join(root, file), 'utf8')
     assert.ok(text.includes(pack.filename), file + ' must use the current tarball filename')
   }
-  assert.deepEqual(
-    pack.files.map((file) => file.path).sort(),
-    ['package.json', ...pkg.files].sort()
-  )
   const tarball = join(tmp, pack.filename)
   await npm(client, 'install', '--prefix', client, tarball)
   const installed = join(client, 'node_modules', pkg.name)
