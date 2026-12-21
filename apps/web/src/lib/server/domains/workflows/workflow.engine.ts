@@ -79,6 +79,7 @@ import {
   beginAction,
   checkpoint,
   continuePlan,
+  ratingFollowUpOf,
   finishAction,
   holdsClaim,
   runningClaim,
@@ -584,7 +585,7 @@ async function runPlanAndSettle(
   ctx: ConditionContext,
   effects: EffectState,
   blocks?: ResolvedBlockDeps,
-  pendingRatingFollowUp = checkpoint(run)?.pendingRatingFollowUp === true
+  ratingFollowUp = ratingFollowUpOf(run)
 ): Promise<WorkflowRun | null> {
   const actor = workflowActor()
   // Set only when a send_block action posts a message — the one block kind
@@ -612,7 +613,7 @@ async function runPlanAndSettle(
   // turn is a path selection, so the fallback can still be the first
   // follow-up. A prior action such as an explicit Reopen ends this check.
   const ratingIndex = plan.actions.findIndex((step) => step.type === 'record_csat')
-  const firstFollowUp = pendingRatingFollowUp ? 0 : ratingIndex >= 0 ? ratingIndex + 1 : -1
+  const firstFollowUp = ratingFollowUp === 'first' ? 0 : ratingIndex >= 0 ? ratingIndex + 1 : -1
   if (first < plan.actions.length) {
     const resolvedBlockDeps =
       blocks ?? (await prepareBlocks(plan, workflow, conversationId, autoTranslate))
@@ -732,7 +733,9 @@ async function runPlanAndSettle(
             : actor
         const agentWinner = effects.order?.winners.agent
         const result = await applyAction(action, {
-          ...(ratingIndex >= 0 && index > ratingIndex ? { afterRating: true } : {}),
+          ...(ratingFollowUp || (ratingIndex >= 0 && index > ratingIndex)
+            ? { afterRating: true }
+            : {}),
           ...(owners
             ? {
                 assignment: {
@@ -908,8 +911,16 @@ async function runPlanAndSettle(
     plan.resumeNodeId
   ) {
     const next = walkPinned(run, { ...ctx, assistantOutcome: 'escalated' }, plan, workflow.graph)
-    const pending = prior.ratingOnFile != null && firstFollowUp === plan.actions.length - 1
-    if (!(await continuePlan(run, next, pending))) return currentRun(run.id)
+    // A declined turn selects a path without waiting for a new message.
+    // Only the first action rechecks the score, but all immediate text
+    // leaves the conversation status to an explicit Reopen.
+    const followUp =
+      ratingIndex < 0 && !ratingFollowUp
+        ? null
+        : firstFollowUp === plan.actions.length - 1
+          ? 'first'
+          : 'later'
+    if (!(await continuePlan(run, next, followUp))) return currentRun(run.id)
     return runPlanAndSettle(
       run,
       workflow,
@@ -922,7 +933,7 @@ async function runPlanAndSettle(
       },
       effects,
       undefined,
-      pending
+      followUp
     )
   }
 
