@@ -351,6 +351,16 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     [PERMISSIONS.INTEGRATION_MANAGE],
     'Requires read:feedback + read:settings + read:access and a live permission for integrations credentials'
   ),
+  'routes/api/v1/integrations/issue-search.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.INTEGRATION_MANAGE],
+    'Requires read:feedback + read:settings + read:access and a live permission for integrations search-issues'
+  ),
+  'routes/api/v1/integrations/issue-statuses.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.INTEGRATION_MANAGE],
+    'Requires read:feedback + read:settings + read:access and a live permission for integrations issue-statuses'
+  ),
   'routes/api/v1/integrations/$integrationId.status-sync.ts::GET': SCOPED_READ(
     'read:feedback',
     [PERMISSIONS.INTEGRATION_MANAGE],

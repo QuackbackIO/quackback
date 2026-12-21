@@ -1,7 +1,7 @@
 import { db, eq, integrations } from '@/lib/server/db'
 import { getIntegration } from './index'
 import { withIntegrationReadAuth } from './token-refresh'
-import type { ExternalStatusItem, RemoteItemMatch } from './types'
+import type { ExternalStatusItem } from './types'
 
 async function lookup<T>(
   provider: string,
@@ -18,8 +18,4 @@ async function lookup<T>(
 export async function externalStatuses(provider: string): Promise<ExternalStatusItem[]> {
   const read = getIntegration(provider)?.listExternalStatuses
   return read ? lookup(provider, read) : []
-}
-export async function searchIssues(provider: string, query: string): Promise<RemoteItemMatch[]> {
-  const search = getIntegration(provider)?.externalLinks?.search
-  return search ? lookup(provider, (auth) => search({ ...auth, query })) : []
 }
