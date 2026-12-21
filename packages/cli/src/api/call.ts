@@ -17,6 +17,7 @@ import {
 import { protocolError, uncertain, type Client, type Reply } from './client'
 import { subscriberImport, type Endpoint } from './catalog'
 import { connectForRead } from './identity'
+import { thread } from './thread'
 import { prepareInputs } from './inputs'
 import { target } from './plans'
 import { configDir, privateDirectory } from './profiles'
@@ -505,7 +506,8 @@ export async function call(
   path: string,
   opts: Options,
   named = true,
-  defaults?: RecordData
+  defaults?: RecordData,
+  selectedTarget?: Awaited<ReturnType<typeof target>>
 ): Promise<Result> {
   if (ep.dedicated)
     usage(
@@ -573,7 +575,8 @@ export async function call(
       drafts: ep.key === 'GET /help-center/articles' && query.status === 'draft',
     })
   else {
-    const verified = await target(opts)
+    // Keep the lookup and the confirmed write on the same verified client.
+    const verified = selectedTarget ?? (await target(opts))
     client = verified.client
     workspaceId = verified.destination.workspaceId
     // Older handlers can silently strip new request fields. Do not turn an
@@ -799,6 +802,17 @@ export async function call(
   return {
     ...result,
     get human() {
+      if (
+        !fields &&
+        Array.isArray(data) &&
+        data.length &&
+        (ep.key === 'GET /tickets/{ticketId}/messages' ||
+          ep.key === 'GET /conversations/{conversationId}/messages')
+      ) {
+        const page = result.error ? null : cursorPage({ data, meta: info })
+        const key = ep.key === 'GET /tickets/{ticketId}/messages' ? 'before' : 'cursor'
+        return thread(data, key, page?.cursor, named)
+      }
       return [humanRecords(data, fields), ...notes].join('\n')
     },
   }

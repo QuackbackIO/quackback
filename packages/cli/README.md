@@ -352,6 +352,20 @@ quackback docs apply sync.json
 
 The server can replace a managed draft that is still unpublished and unchanged since import. Replacement preserves the article URL. A local edit or publication needs separate review. Missing source files do not delete articles. This workflow never publishes, and feedback migration remains create-only.
 
+## Read a support thread and choose a ticket status
+
+```sh
+quackback tickets messages "$TICKET_ID" --include-internal true --all --human
+quackback conversations messages "$CONVERSATION_ID" --all --human
+quackback tickets statuses
+quackback tickets resolve "$TICKET_ID" --dry-run
+quackback tickets status "$TICKET_ID" --status "$TICKET_STATUS_ID" --dry-run
+```
+
+Internal notes and internal events are excluded by default. Keep output from `--include-internal true` private. The default human view shows the sender, message time, ID and full text. Choose `--fields` for a table or `--json` for structured data. Threads are shown oldest first. To load earlier messages, use `--before` for tickets and `--cursor` for conversations.
+
+`tickets resolve` looks for one closed status with the slug `resolved`. `tickets reopen` looks for one default open status. A dry run shows the selection rule offline. Without `--dry-run`, the terminal prompt shows the selected name and ID. If the workspace has no unique match, use `tickets statuses` and select an explicit ID with `tickets status`.
+
 ## Review a setting or publish a release
 
 ```sh
