@@ -34,13 +34,10 @@ export const transferWorkspaceOwnershipFn = createServerFn({ method: 'POST' })
     if (!(await cloudBillingOn())) {
       throw new Error('Cloud workspace actions are not available')
     }
-    const { fetchWorkspaceOwnerEmail, transferWorkspaceOwnership } =
-      await import('@/lib/server/control-plane/client')
-    const owner = await fetchWorkspaceOwnerEmail()
-    const me = auth.user.email?.trim().toLowerCase()
-    if (!me || !owner || me !== owner.trim().toLowerCase()) {
-      throw new ForbiddenError('OWNER_REQUIRED', 'Only the owner can transfer this workspace')
-    }
+    const { requireVerifiedOwner } =
+      await import('@/lib/server/domains/settings/cloud/owner-access')
+    await requireVerifiedOwner(auth)
+    const { transferWorkspaceOwnership } = await import('@/lib/server/control-plane/client')
     const toEmail = data.toEmail.trim().toLowerCase()
     try {
       await transferWorkspaceOwnership(toEmail)
@@ -70,12 +67,19 @@ export const leaveCloudWorkspaceFn = createServerFn({ method: 'POST' })
     if (!(await cloudBillingOn())) {
       throw new Error('Cloud workspace actions are not available')
     }
-    const email = auth.user.email?.trim().toLowerCase()
-    if (!email) throw new ValidationError('EMAIL_REQUIRED', 'You need an email to leave')
+    const { verifiedTeamEmail } = await import('@/lib/server/domains/settings/cloud/owner-access')
+    const email = await verifiedTeamEmail(auth)
+    if (!email)
+      throw new ValidationError(
+        'EMAIL_REQUIRED',
+        'You need a teammate account with a verified email to leave.'
+      )
     const { fetchWorkspaceOwnerEmail, leaveCloudWorkspace } =
       await import('@/lib/server/control-plane/client')
     const owner = await fetchWorkspaceOwnerEmail()
-    if (owner && email === owner.trim().toLowerCase()) {
+    if (!owner?.trim())
+      throw new ConflictError('OWNER_UNAVAILABLE', 'Workspace ownership could not be confirmed.')
+    if (email === owner.trim().toLowerCase()) {
       throw new ForbiddenError(
         'OWNER_CANNOT_LEAVE',
         'The owner cannot leave. Transfer the workspace first.'
