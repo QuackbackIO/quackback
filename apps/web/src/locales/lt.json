@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Išvalyta (pasenusi)",
   "admin.automation.runs.event.sweptRescheduled": "Išvalyta (perplanuota)",
   "admin.automation.runs.event.sweptExpired": "Baigėsi laikas (klientas neatsakė)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Įvertinimas išsaugotas po termino · Tolesni veiksmai praleisti",
   "admin.automation.runs.event.blockSent": "Blokas išsiųstas",
   "admin.automation.runs.event.blockEngaged": "Klientas sureagavo",
   "admin.automation.runs.event.blockSkipped": "Įvertinimo neprašyta",

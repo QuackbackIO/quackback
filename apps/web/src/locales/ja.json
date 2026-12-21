@@ -4906,6 +4906,7 @@
   "admin.automation.runs.event.sweptStale": "整理済み（古い実行）",
   "admin.automation.runs.event.sweptRescheduled": "整理済み（再スケジュール）",
   "admin.automation.runs.event.sweptExpired": "期限切れ（顧客の回答なし）",
+  "admin.automation.runs.event.ratingAfterDeadline": "期限後に評価を保存しました · フォローアップをスキップ",
   "admin.automation.runs.event.blockSent": "ブロックを送信しました",
   "admin.automation.runs.event.blockEngaged": "顧客が反応しました",
   "admin.automation.runs.event.blockSkipped": "評価を依頼しませんでした",

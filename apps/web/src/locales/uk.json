@@ -4992,6 +4992,7 @@
   "admin.automation.runs.event.sweptStale": "Очищено (застаріло)",
   "admin.automation.runs.event.sweptRescheduled": "Очищено (перенесено)",
   "admin.automation.runs.event.sweptExpired": "Минув термін (клієнт так і не відповів)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Оцінку збережено після завершення терміну · Подальшу дію пропущено",
   "admin.automation.runs.event.blockSent": "Блок надіслано",
   "admin.automation.runs.event.blockEngaged": "Клієнт відреагував",
   "admin.automation.runs.event.blockSkipped": "Оцінку не запитано",

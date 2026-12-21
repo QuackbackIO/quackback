@@ -88,7 +88,7 @@ import {
 } from './workflow-checkpoint'
 import { AUTOMATION_PERMISSIONS } from './workflow-actor-permissions'
 import { ensureAssistantPrincipal } from '@/lib/server/domains/assistant/assistant.principal'
-import { scheduleRatingResume } from './workflow-rating-queue'
+import { captureArrivingRating, ratingWindow, savedRating } from './workflow-rating'
 import {
   scheduleWorkflowResume,
   readCursor,
@@ -502,40 +502,11 @@ function parkRun(run: WorkflowRun, cursor: WaitCursor, deferAssistant = false) {
     if (cursor.waitKind === 'timer') {
       await scheduleWorkflowResume(run.id, cursor.waitSeconds, cursor.waitSeq, tx)
     } else if (readCursor(waiting).watchesRating && waiting.conversationId) {
-      return captureArrivingRating(tx, waiting, waiting.conversationId)
+      const picked = await captureArrivingRating(tx, waiting, waiting.conversationId, 'park')
+      if (typeof picked !== 'string') return picked
     }
     return waiting
   })
-}
-
-/**
- * A survey from the same close may be answered before this wait is visible.
- * Serialize the last check with recordCsat's row update. Either its event
- * will see the committed wait, or this transaction owns the follow-up.
- */
-async function captureArrivingRating(
-  tx: Transaction,
-  waiting: WorkflowRun,
-  conversationId: ConversationId
-) {
-  const [row] = await tx
-    .select({ rating: conversations.csatRating })
-    .from(conversations)
-    .where(eq(conversations.id, conversationId))
-    .for('share')
-  if (row?.rating == null) return waiting
-
-  // The wait update already holds this run's row lock. Keep only the score
-  // needed to choose a branch. The comment stays on the conversation.
-  const cursor = { ...readCursor(waiting), ratingOnFile: row.rating }
-  const [engaged] = await tx
-    .update(workflowRuns)
-    .set({ cursor })
-    .where(eq(workflowRuns.id, waiting.id))
-    .returning()
-  await logRunEvent(waiting.id, waiting.workflowId, waiting.subjectPrincipalId, 'block_engaged', tx)
-  await scheduleRatingResume(waiting.id, cursor.waitSeq ?? 0, tx)
-  return engaged
 }
 
 /** Publish completion only if this worker still owns the run. */
@@ -667,8 +638,20 @@ async function runPlanAndSettle(
           })
           .from(conversations)
           .where(and(eq(conversations.id, conversationId), conversationFilter(actor)))
-        if (!current || !ratingMatches(current, rating, prior.expiresAt))
-          return interruptWithReason(run, 'rating_superseded')
+        // A crash can leave a committed reply awaiting its separate score
+        // write. Only record_csat can repair it, and only on the same close.
+        const missingScore =
+          action.type === 'record_csat' &&
+          current?.status === 'closed' &&
+          current.csatRating == null &&
+          !current.csatSubmittedAt &&
+          prior.waitStartedAt &&
+          (!current.resolvedAt || current.resolvedAt.getTime() <= Date.parse(prior.waitStartedAt))
+        if (!current || (!missingScore && !ratingMatches(current, rating, prior.expiresAt))) {
+          const late =
+            current?.csatSubmittedAt && ratingWindow(prior, current.csatSubmittedAt) === 'late'
+          return interruptWithReason(run, late ? 'rating_after_deadline' : 'rating_superseded')
+        }
         beforeWrite = (chat) => {
           if (!ratingMatches(chat, rating, prior.expiresAt)) throw new RatingSuperseded()
         }
@@ -1057,7 +1040,7 @@ async function continueWithRating(
  * conversation.csat_submitted event (event-trigger.ts).
  *
  * A step that did not ask (watchesRating, the closing message asked this close)
- * takes any rating. A step that asked takes a rating given after it asked, so a
+ * takes a rating saved for this wait. A step that asked takes a rating given after it asked, so a
  * rating from its own rating email's link answers it; an in-thread answer to
  * its block resumes it from the reply too, and the claim lets only one win.
  * Returns the resumed run, or null when nothing was waiting for a rating.
@@ -1077,11 +1060,8 @@ export async function resumeRunWaitingOnRating(
   if (cursor.waitKind !== 'input' || cursor.blockKind !== 'csat') return null
   // The wait job queued with that score owns the follow-up.
   if (cursor.ratingOnFile != null) return null
-  if (!cursor.watchesRating) {
-    const askedAt = cursor.waitStartedAt ? new Date(cursor.waitStartedAt).getTime() : NaN
-    if (!(rating.submittedAt.getTime() >= askedAt)) return null
-  }
   return resumeWorkflowRun(run.id, {
+    ratingSubmittedAt: rating.submittedAt,
     blockAnswer: {
       kind: 'csat',
       rating: rating.rating,
@@ -1196,6 +1176,8 @@ export async function resumeWorkflowRun(
     assistantOutcome?: AssistantOutcome
     /** null matches only a legacy wait with no sequence. */
     expectedWaitSeq?: number | null
+    ratingSubmittedAt?: Date
+    ratingReplyCreatedAt?: string
     progress?: DispatchProgress
     timerJob?: Pick<ClaimedJob, 'id' | 'leaseToken'>
     /** Record the cause of the resume in the same transaction as the claim. */
@@ -1226,6 +1208,33 @@ export async function resumeWorkflowRun(
   const previous = readCursor(waiting)
   if (previous.reminderReview === 'held' || previous.reminderReview === 'verify_trigger')
     return null
+  let acceptedRating: number | undefined
+  if (opts?.claimEvent === 'block_engaged' && opts.blockAnswer?.kind === 'csat') {
+    // The survey link and an in-thread reply may both deliver this answer.
+    // A separately queued follow-up already owns it, even if this event's
+    // earlier lookup still saw the unanswered wait.
+    if (previous.ratingOnFile != null || previous.blockKind !== 'csat' || !waiting.conversationId)
+      return null
+    const saved = opts.ratingSubmittedAt
+      ? { rating: opts.blockAnswer.rating, submittedAt: opts.ratingSubmittedAt }
+      : await savedRating(db, waiting.conversationId)
+    if (saved && ratingWindow(previous, saved.submittedAt) !== 'accepted') return null
+    if (!saved && previous.watchesRating) {
+      // This wait shares a survey, so its block ID cannot identify the
+      // close. Do not repair a message that predates the current close.
+      const [chat] = await db
+        .select({ resolvedAt: conversations.resolvedAt })
+        .from(conversations)
+        .where(eq(conversations.id, waiting.conversationId))
+      const repliedAt = Date.parse(opts.ratingReplyCreatedAt ?? '')
+      if (!chat?.resolvedAt || !(repliedAt >= chat.resolvedAt.getTime())) return null
+    }
+    // A server-confirmed in-thread answer is durable before the survey
+    // write. If that write was lost, its existing record_csat action can
+    // still save the answer. Check the actual save before following up.
+    acceptedRating = saved?.rating ?? opts.blockAnswer.rating
+    opts = { ...opts, blockAnswer: { ...opts.blockAnswer, rating: acceptedRating } }
+  }
   const prepared = await prepareResume(waiting, opts)
   if (prepared === 'held' || prepared === 'verify_trigger') {
     // Consume this timer once. A sweep must not rearm it until a reviewer
@@ -1282,6 +1291,7 @@ export async function resumeWorkflowRun(
                 ),
               }
             : {}),
+          ...(acceptedRating != null ? { ratingOnFile: acceptedRating } : {}),
           resumedAt: new Date().toISOString(),
           ...(typeof prepared === 'string'
             ? {}

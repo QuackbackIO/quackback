@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Почистено (остаряло)",
   "admin.automation.runs.event.sweptRescheduled": "Почистено (пренасрочено)",
   "admin.automation.runs.event.sweptExpired": "Изтекло (клиентът не отговори)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Оценката е запазена след крайния срок · Последващото действие е пропуснато",
   "admin.automation.runs.event.blockSent": "Блокът е изпратен",
   "admin.automation.runs.event.blockEngaged": "Клиентът взаимодейства",
   "admin.automation.runs.event.blockSkipped": "Не е поискана оценка",

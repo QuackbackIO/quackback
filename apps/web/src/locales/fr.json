@@ -4992,6 +4992,7 @@
   "admin.automation.runs.event.sweptStale": "Nettoyée (périmée)",
   "admin.automation.runs.event.sweptRescheduled": "Nettoyée (reprogrammée)",
   "admin.automation.runs.event.sweptExpired": "Expirée (le client n'a jamais répondu)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Note enregistrée après la date limite · Suivi ignoré",
   "admin.automation.runs.event.blockSent": "Bloc envoyé",
   "admin.automation.runs.event.blockEngaged": "Le client a interagi",
   "admin.automation.runs.event.blockSkipped": "Note non demandée",

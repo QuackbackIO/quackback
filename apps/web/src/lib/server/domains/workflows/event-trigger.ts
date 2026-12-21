@@ -385,13 +385,19 @@ async function tryResumeInputWait(
   if (!run) return null
 
   const cursor = readCursor(run)
-  if (cursor.waitKind !== 'input' || !cursor.blockMessageId) return null
+  if (cursor.waitKind !== 'input' || (!cursor.blockMessageId && !cursor.watchesRating)) return null
 
   const blockReply = await readMessageBlockReply(event.data.message.id as ConversationMessageId)
-  if (!blockReply || blockReply.inReplyToMessageId !== cursor.blockMessageId) return null
+  if (!blockReply) return null
+  // A rule can wait on the survey another rule already posted for this
+  // close. The reply is an answer, even when the message job beats the
+  // rating event. The engine checks the stored time against the exact wait.
+  const watching = cursor.watchesRating && cursor.blockKind === 'csat' && blockReply.kind === 'csat'
+  if (!watching && blockReply.inReplyToMessageId !== cursor.blockMessageId) return null
 
   const resumed = await resumeWorkflowRun(run.id, {
     blockAnswer: toBlockAnswer(blockReply),
+    ...(watching ? { ratingReplyCreatedAt: event.data.message.createdAt } : {}),
     claimEvent: 'block_engaged',
     expectedWaitSeq: cursor.waitSeq,
     progress,

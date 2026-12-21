@@ -4906,6 +4906,7 @@
   "admin.automation.runs.event.sweptStale": "পরিষ্কার করা হয়েছে (পুরোনো)",
   "admin.automation.runs.event.sweptRescheduled": "পরিষ্কার করা হয়েছে (পুনর্নির্ধারিত)",
   "admin.automation.runs.event.sweptExpired": "মেয়াদ শেষ (গ্রাহক কখনও উত্তর দেননি)",
+  "admin.automation.runs.event.ratingAfterDeadline": "সময়সীমার পরে রেটিং সংরক্ষিত হয়েছে · ফলো-আপ এড়িয়ে যাওয়া হয়েছে",
   "admin.automation.runs.event.blockSent": "ব্লক পাঠানো হয়েছে",
   "admin.automation.runs.event.blockEngaged": "গ্রাহক সাড়া দিয়েছেন",
   "admin.automation.runs.event.blockSkipped": "রেটিং চাওয়া হয়নি",

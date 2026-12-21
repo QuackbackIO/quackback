@@ -4992,6 +4992,7 @@
   "admin.automation.runs.event.sweptStale": "Bereinigt (veraltet)",
   "admin.automation.runs.event.sweptRescheduled": "Bereinigt (neu geplant)",
   "admin.automation.runs.event.sweptExpired": "Abgelaufen (Kunde hat nie geantwortet)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Bewertung nach Ablauf der Frist gespeichert · Folgeaktion übersprungen",
   "admin.automation.runs.event.blockSent": "Block gesendet",
   "admin.automation.runs.event.blockEngaged": "Kunde hat reagiert",
   "admin.automation.runs.event.blockSkipped": "Keine Bewertung angefragt",

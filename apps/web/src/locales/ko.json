@@ -4906,6 +4906,7 @@
   "admin.automation.runs.event.sweptStale": "정리됨 (오래됨)",
   "admin.automation.runs.event.sweptRescheduled": "정리됨 (일정 재조정)",
   "admin.automation.runs.event.sweptExpired": "만료됨 (고객이 답하지 않음)",
+  "admin.automation.runs.event.ratingAfterDeadline": "기한 후 평가 저장됨 · 후속 작업을 건너뛰었어요",
   "admin.automation.runs.event.blockSent": "블록 전송됨",
   "admin.automation.runs.event.blockEngaged": "고객 참여함",
   "admin.automation.runs.event.blockSkipped": "평가 요청 안 함",

@@ -4992,6 +4992,7 @@
   "admin.automation.runs.event.sweptStale": "ล้างแล้ว (ค้างนาน)",
   "admin.automation.runs.event.sweptRescheduled": "ล้างแล้ว (กำหนดเวลาใหม่)",
   "admin.automation.runs.event.sweptExpired": "หมดเวลา (ลูกค้าไม่เคยตอบ)",
+  "admin.automation.runs.event.ratingAfterDeadline": "บันทึกคะแนนหลังพ้นกำหนดเวลาแล้ว · ข้ามการติดตามผล",
   "admin.automation.runs.event.blockSent": "ส่งบล็อกแล้ว",
   "admin.automation.runs.event.blockEngaged": "ลูกค้ามีการตอบสนอง",
   "admin.automation.runs.event.blockSkipped": "ไม่ได้ขอคะแนน",

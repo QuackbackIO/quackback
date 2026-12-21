@@ -4992,6 +4992,7 @@
   "admin.automation.runs.event.sweptStale": "已清理（過期）",
   "admin.automation.runs.event.sweptRescheduled": "已清理（已重新排程）",
   "admin.automation.runs.event.sweptExpired": "已過期（客戶始終未回覆）",
+  "admin.automation.runs.event.ratingAfterDeadline": "評分於截止時間後儲存 · 已略過後續流程",
   "admin.automation.runs.event.blockSent": "已傳送區塊",
   "admin.automation.runs.event.blockEngaged": "客戶已互動",
   "admin.automation.runs.event.blockSkipped": "未請求評分",

@@ -1644,9 +1644,16 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
         })
       ).toBeNull()
 
+      // The link handler persists the score before it emits the event.
+      // The follow-up rechecks that row before it can affect the chat.
+      const submittedAt = new Date()
+      await testDb
+        .update(conversations)
+        .set({ csatRating: 5, csatSubmittedAt: submittedAt })
+        .where(eq(conversations.id, conversationId))
       const resumed = await resumeRunWaitingOnRating(conversationId, {
         rating: 5,
-        submittedAt: new Date(Date.now() + 1_000),
+        submittedAt,
       })
       expect(resumed?.state).toBe('done')
       expect(applyAction.mock.calls.map((c) => c[0])).toEqual([

@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Ripulita (inattiva)",
   "admin.automation.runs.event.sweptRescheduled": "Ripulita (riprogrammata)",
   "admin.automation.runs.event.sweptExpired": "Scaduta (il cliente non ha mai risposto)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Valutazione salvata dopo la scadenza · Follow-up saltato",
   "admin.automation.runs.event.blockSent": "Blocco inviato",
   "admin.automation.runs.event.blockEngaged": "Il cliente ha interagito",
   "admin.automation.runs.event.blockSkipped": "Valutazione non richiesta",

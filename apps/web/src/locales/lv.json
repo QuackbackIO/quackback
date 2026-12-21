@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Notīrīts (novecojis)",
   "admin.automation.runs.event.sweptRescheduled": "Notīrīts (pārplānots)",
   "admin.automation.runs.event.sweptExpired": "Beidzies (klients neatbildēja)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Vērtējums saglabāts pēc termiņa · Turpmākā darbība izlaista",
   "admin.automation.runs.event.blockSent": "Bloks nosūtīts",
   "admin.automation.runs.event.blockEngaged": "Klients iesaistījās",
   "admin.automation.runs.event.blockSkipped": "Vērtējums netika lūgts",

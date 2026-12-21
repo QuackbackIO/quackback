@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Očišćeno (zastarjelo)",
   "admin.automation.runs.event.sweptRescheduled": "Očišćeno (ponovno zakazano)",
   "admin.automation.runs.event.sweptExpired": "Isteklo (klijent nije odgovorio)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Ocjena spremljena nakon roka · Daljnja radnja preskočena",
   "admin.automation.runs.event.blockSent": "Blok je poslan",
   "admin.automation.runs.event.blockEngaged": "Klijent je reagirao",
   "admin.automation.runs.event.blockSkipped": "Ocjena nije zatražena",

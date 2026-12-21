@@ -93,6 +93,9 @@ describe('humanizeRunEventKind', () => {
     expect(humanizeRunEventKind(ENGLISH, 'rating_superseded')).toBe(
       'Follow-up stopped · Rating or conversation changed'
     )
+    expect(humanizeRunEventKind(ENGLISH, 'rating_after_deadline')).toBe(
+      'Rating saved after the deadline · Follow-up skipped'
+    )
     expect(humanizeRunEventKind(ENGLISH, 'rating_job_unavailable')).toBe(
       'Rating saved · Follow-up job unavailable'
     )

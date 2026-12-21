@@ -5032,6 +5032,7 @@
   "admin.automation.runs.event.sweptStale": "Swept (stale)",
   "admin.automation.runs.event.sweptRescheduled": "Swept (rescheduled)",
   "admin.automation.runs.event.sweptExpired": "Expired (customer never answered)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Rating saved after the deadline · Follow-up skipped",
   "admin.automation.runs.event.blockSent": "Block sent",
   "admin.automation.runs.event.blockEngaged": "Customer engaged",
   "admin.automation.runs.event.blockSkipped": "Rating not asked",

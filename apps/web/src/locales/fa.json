@@ -4906,6 +4906,7 @@
   "admin.automation.runs.event.sweptStale": "پاک‌سازی شد (کهنه)",
   "admin.automation.runs.event.sweptRescheduled": "پاک‌سازی شد (زمان‌بندی دوباره)",
   "admin.automation.runs.event.sweptExpired": "منقضی شد (مشتری هرگز پاسخ نداد)",
+  "admin.automation.runs.event.ratingAfterDeadline": "امتیاز پس از مهلت ذخیره شد · از پیگیری صرف‌نظر شد",
   "admin.automation.runs.event.blockSent": "بلوک ارسال شد",
   "admin.automation.runs.event.blockEngaged": "تعامل مشتری",
   "admin.automation.runs.event.blockSkipped": "امتیاز درخواست نشد",

@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Цэвэрлэсэн (хуучирсан)",
   "admin.automation.runs.event.sweptRescheduled": "Цэвэрлэсэн (дахин товлосон)",
   "admin.automation.runs.event.sweptExpired": "Хугацаа дууссан (үйлчлүүлэгч хариулаагүй)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Үнэлгээг хугацаа дууссаны дараа хадгалсан · Дараагийн үйлдлийг алгассан",
   "admin.automation.runs.event.blockSent": "Блок илгээсэн",
   "admin.automation.runs.event.blockEngaged": "Үйлчлүүлэгч оролцсон",
   "admin.automation.runs.event.blockSkipped": "Үнэлгээ асуугаагүй",

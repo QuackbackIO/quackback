@@ -4906,6 +4906,7 @@
   "admin.automation.runs.event.sweptStale": "साफ़ किया गया (पुराना)",
   "admin.automation.runs.event.sweptRescheduled": "साफ़ किया गया (फिर से शेड्यूल हुआ)",
   "admin.automation.runs.event.sweptExpired": "समय खत्म (ग्राहक ने कभी जवाब नहीं दिया)",
+  "admin.automation.runs.event.ratingAfterDeadline": "समय सीमा के बाद रेटिंग सहेजी गई · फ़ॉलो-अप छोड़ा गया",
   "admin.automation.runs.event.blockSent": "ब्लॉक भेजा गया",
   "admin.automation.runs.event.blockEngaged": "ग्राहक ने जवाब दिया",
   "admin.automation.runs.event.blockSkipped": "रेटिंग नहीं मांगी गई",

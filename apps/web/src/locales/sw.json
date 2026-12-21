@@ -4909,6 +4909,7 @@
   "admin.automation.runs.event.sweptStale": "Imesafishwa (imepitwa na wakati)",
   "admin.automation.runs.event.sweptRescheduled": "Imesafishwa (imepangwa upya)",
   "admin.automation.runs.event.sweptExpired": "Imeisha muda (mteja hakujibu kamwe)",
+  "admin.automation.runs.event.ratingAfterDeadline": "Ukadiriaji ulihifadhiwa baada ya muda wa mwisho · Ufuatiliaji ulirukwa",
   "admin.automation.runs.event.blockSent": "Kipengele kimetumwa",
   "admin.automation.runs.event.blockEngaged": "Mteja ameshiriki",
   "admin.automation.runs.event.blockSkipped": "Ukadiriaji haukuombwa",

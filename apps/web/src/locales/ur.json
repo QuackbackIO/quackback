@@ -4906,6 +4906,7 @@
   "admin.automation.runs.event.sweptStale": "صاف کیا گیا (پرانا)",
   "admin.automation.runs.event.sweptRescheduled": "صاف کیا گیا (دوبارہ شیڈول)",
   "admin.automation.runs.event.sweptExpired": "میعاد ختم (کسٹمر نے کبھی جواب نہیں دیا)",
+  "admin.automation.runs.event.ratingAfterDeadline": "ریٹنگ آخری وقت کے بعد محفوظ ہوئی · فالو اپ چھوڑ دیا گیا",
   "admin.automation.runs.event.blockSent": "بلاک بھیج دیا گیا",
   "admin.automation.runs.event.blockEngaged": "کسٹمر نے حصہ لیا",
   "admin.automation.runs.event.blockSkipped": "ریٹنگ نہیں مانگی گئی",
