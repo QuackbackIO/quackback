@@ -1,14 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId } from '@quackback/ids'
 import { PERMISSIONS, PERMISSION_CATALOGUE } from '@/lib/shared/permissions'
-import { Route } from '@/routes/api/v1/me'
+import { WORKSPACE_EXPORT_PERMISSIONS } from '@/lib/shared/workspace-export-access'
+import { storedCloud } from '../../settings/cloud/__tests__/cloud-fixture'
 import { Route as PermissionRoute } from '@/routes/api/v1/me.permissions'
+import { Route } from '@/routes/api/v1/me'
 
-const { verify, resolve, workspace } = vi.hoisted(() => ({
+const { verify, resolve, workspace, provisioned } = vi.hoisted(() => ({
   verify: vi.fn(),
   resolve: vi.fn(),
   workspace: vi.fn(),
+  provisioned: vi.fn(async () => false),
 }))
+vi.mock('@/lib/server/workspaces/provenance', () => ({ isProvisionedWorkspace: provisioned }))
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: () => (options: unknown) => ({ options }),
 }))
@@ -61,7 +65,17 @@ describe('GET /me', () => {
     vi.clearAllMocks()
     verify.mockResolvedValue(key)
     resolve.mockResolvedValue(authority)
-    workspace.mockResolvedValue({ id: workspaceId })
+    workspace.mockResolvedValue({ id: workspaceId, name: 'Local example' })
+  })
+
+  it('recognizes a provisioned workspace before its first billing projection', async () => {
+    provisioned.mockResolvedValueOnce(true)
+    const body = await (await get()).json()
+    expect(body.data.deployment).toMatchObject({
+      hosting: 'cloud',
+      billing: false,
+      canUpgrade: false,
+    })
   })
 
   it('returns only the identity and scope-limited authority of a personal key', async () => {
@@ -71,6 +85,15 @@ describe('GET /me', () => {
     const body = await response.json()
     expect(body.data).toMatchObject({
       workspaceId,
+      workspaceName: 'Local example',
+      deployment: {
+        protocol: 1,
+        hosting: 'self-hosted',
+        browserLogin: true,
+        billing: false,
+        canUpgrade: false,
+        canManageBilling: false,
+      },
       principalId,
       scopePrincipalId: owner,
       keyKind: 'personal',
@@ -84,7 +107,130 @@ describe('GET /me', () => {
       },
     })
     expect(JSON.stringify(body)).not.toMatch(/qb_test|qb_hidden|Private key name|api_key_/)
-    expect(workspace).toHaveBeenCalledWith({ columns: { id: true } })
+    expect(workspace).toHaveBeenCalledWith({
+      columns: { id: true, name: true, developerConfig: true, cloud: true },
+    })
+  })
+
+  it('keeps Cloud identity independent of billing and reports the personal key policy', async () => {
+    workspace.mockResolvedValueOnce({
+      id: workspaceId,
+      name: 'Dedicated',
+      cloud: { enabled: true },
+      developerConfig: JSON.stringify({ personalApiKeysEnabled: false }),
+    })
+    const body = await (await get()).json()
+    expect(body.data).toMatchObject({
+      workspaceName: 'Dedicated',
+      deployment: {
+        hosting: 'cloud',
+        billing: false,
+        browserLogin: false,
+        canUpgrade: false,
+        canManageBilling: false,
+      },
+    })
+  })
+
+  it('intersects each migration and management capability with its role and scopes', async () => {
+    const p = PERMISSIONS
+    for (const [capabilities, scopes, permissions] of [
+      [
+        ['importPosts'],
+        ['write:settings', 'write:feedback'],
+        [p.SETTINGS_MANAGE, p.POST_VIEW_PRIVATE, p.POST_CREATE, p.POST_SET_AUTHOR],
+      ],
+      [
+        ['importDrafts', 'importWebsite'],
+        ['write:settings', 'write:article'],
+        [p.SETTINGS_MANAGE, p.HELP_CENTER_MANAGE],
+      ],
+      [['ticketRead'], ['read:chat'], [p.TICKET_VIEW]],
+      [['changelogRead'], ['read:feedback'], [p.CHANGELOG_VIEW_DRAFT]],
+      [['messengerChange'], ['write:settings'], [p.SETTINGS_MANAGE]],
+      [['articleTargeting', 'articleManage'], ['write:article'], [p.HELP_CENTER_MANAGE]],
+      [['changelogDelivery', 'changelogPublish'], ['write:changelog'], [p.CHANGELOG_MANAGE]],
+      [['workflowRevisions'], ['write:chat', 'write:settings'], [p.WORKFLOW_MANAGE]],
+      [['inboundAddresses'], ['write:chat', 'write:access'], [p.CHANNEL_ACCOUNT_MANAGE]],
+      [['exportCreate', 'exportRead'], ['write:exports'], WORKSPACE_EXPORT_PERMISSIONS],
+    ] as const) {
+      const check = async (
+        grants: readonly string[],
+        roles: readonly string[],
+        expected: boolean
+      ) => {
+        verify.mockResolvedValueOnce({ ...key, scopes: grants })
+        resolve.mockResolvedValueOnce({ ...authority, permissions: new Set(roles) })
+        const result = await get()
+        expect(result.status).toBe(200)
+        const { data } = await result.json()
+        for (const name of capabilities) expect(data.capabilities[name], name).toBe(expected)
+      }
+      await check(scopes, permissions, true)
+      for (const scope of scopes) {
+        await check(
+          ['read:settings', ...scopes.filter((item) => item !== scope)],
+          permissions,
+          false
+        )
+      }
+      for (const permission of permissions) {
+        await check(
+          scopes,
+          permissions.filter((item) => item !== permission),
+          false
+        )
+      }
+    }
+  })
+
+  it('distinguishes a personal read-only export grant from legacy or workspace keys', async () => {
+    resolve.mockResolvedValue({ ...authority, permissions: new Set(WORKSPACE_EXPORT_PERMISSIONS) })
+    for (const [kind, scopes, read] of [
+      ['personal', ['read:exports'], true],
+      ['workspace', ['write:exports'], false],
+      ['personal', null, false],
+    ] as const) {
+      verify.mockResolvedValueOnce({ ...key, kind, scopes })
+      const { data } = await (await get()).json()
+      expect(data.capabilities).toMatchObject({ exportRead: read, exportCreate: false })
+    }
+  })
+
+  it('reports only effective plan and billing actions without returning the stored projection', async () => {
+    const cloud = storedCloud('free')
+    const canManage = {
+      ...cloud,
+      projection: { ...cloud.projection, canManageBilling: true, canUpgrade: false },
+    }
+    resolve.mockResolvedValue({ ...authority, permissions: new Set([PERMISSIONS.BILLING_MANAGE]) })
+    for (const [stored, scope, upgrade, manage] of [
+      [cloud, 'read:billing', false, false],
+      [cloud, 'write:billing', true, false],
+      [canManage, 'read:billing', false, false],
+      [canManage, 'write:billing', false, true],
+    ] as const) {
+      workspace.mockResolvedValueOnce({
+        id: workspaceId,
+        name: 'Hosted',
+        cloud: stored,
+        developerConfig: null,
+      })
+      verify.mockResolvedValueOnce({ ...key, scopes: [scope] })
+      const { data } = await (await get()).json()
+      expect(data.deployment).toMatchObject({
+        hosting: 'cloud',
+        billing: true,
+        canUpgrade: upgrade,
+        canManageBilling: manage,
+        entitlements: {
+          apiAccess: stored.projection.entitlements.apiAccess,
+          workflows: stored.projection.entitlements.workflows,
+        },
+      })
+      expect(data.deployment).not.toHaveProperty('projection')
+      expect(data.workspaceName).toBe('Hosted')
+    }
   })
 
   it('documents every capability flag it returns', async () => {
@@ -93,6 +239,9 @@ describe('GET /me', () => {
     const spec = generateOpenAPISpec() as unknown as {
       paths: Record<string, { get: { responses: Record<string, unknown> } }>
     }
+    expect(Object.keys(spec.paths['/me'].get.responses)).toEqual(
+      expect.arrayContaining(['200', '401', '403', '404', '429'])
+    )
     const documented = (
       spec.paths['/me'].get.responses['200'] as {
         content: {

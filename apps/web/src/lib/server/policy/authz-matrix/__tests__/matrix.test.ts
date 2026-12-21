@@ -433,24 +433,24 @@ describe('OAuth scope enforcement (same model as scoped keys)', () => {
 })
 
 describe('inline secondary gates', () => {
-  it.each([['personal-api-keys', 'createMyApiKeyFn']])(
-    'keeps %s restricted to teammates at the dashboard boundary',
-    (file, handler) => {
-      const gates = surfaces.filter(
-        (s) =>
-          s.file === 'lib/server/functions/' + file + '.ts' &&
-          s.surface === handler &&
-          s.authz.type === 'role_gate'
-      )
-      expect(gates).toHaveLength(1)
-      const gate = gates[0]!
-      expect(evaluate(byId('admin'), gate)).toBe('allow')
-      expect(evaluate(byId('member'), gate)).toBe('allow')
-      expect(evaluate(byId('portal_user'), gate)).toBe('deny')
-      expect(evaluate(byId('verified_widget'), gate)).toBe('deny')
-      expect(evaluate(byId('full_api_key'), gate)).toBe('n/a')
-    }
-  )
+  it.each([
+    ['personal-api-keys', 'createMyApiKeyFn'],
+    ['cli-login', 'approveCliLoginFn'],
+  ])('keeps %s restricted to teammates at the dashboard boundary', (file, handler) => {
+    const gates = surfaces.filter(
+      (s) =>
+        s.file === 'lib/server/functions/' + file + '.ts' &&
+        s.surface === handler &&
+        s.authz.type === 'role_gate'
+    )
+    expect(gates).toHaveLength(1)
+    const gate = gates[0]!
+    expect(evaluate(byId('admin'), gate)).toBe('allow')
+    expect(evaluate(byId('member'), gate)).toBe('allow')
+    expect(evaluate(byId('portal_user'), gate)).toBe('deny')
+    expect(evaluate(byId('verified_widget'), gate)).toBe('deny')
+    expect(evaluate(byId('full_api_key'), gate)).toBe('n/a')
+  })
 
   const stream = surfaces.find((s) => s.channel === 'sse' && s.authz.type === 'role_gate')
   const onboarding = surfaces.find((s) => s.authz.type === 'role_gate' && s.authz.bar === 'admin')
