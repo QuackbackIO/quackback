@@ -716,101 +716,114 @@ async function finishReply(jobId: string, chat: string) {
   expect(released.count).toBe(1)
 }
 
-test('a crash after the in-chat answer but before recording the score still resumes once', async ({
-  marker,
-  request,
-  playwright,
-  newTeammate,
-}) => {
-  const customer = await seedPerson(marker, 'customer')
-  const visitor = await apiAs(playwright, customer)
-  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
-  const sql = supportDb()
-  try {
-    await withWorkflows([survey(marker, false)], async ([id]) => {
-      const { id: chat, uuid } = await startPortalConversation(visitor, customer, marker)
-      await dispatched(chat, 'message.created')
-      await sql`UPDATE conversations SET status='closed',resolved_at=now() WHERE id=${uuid}`
-      await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
-      const run = await waitForRun(chat, id, 'waiting')
-      const kinds = await runEventKinds(run.id)
-      const block = String(run.cursor.blockMessageId)
+for (const recovery of ['before expiry', 'after expiry'] as const)
+  test(`a crash after the in-chat answer but before recording the score (${recovery})`, async ({
+    marker,
+    request,
+    playwright,
+    newTeammate,
+  }) => {
+    const customer = await seedPerson(marker, 'customer')
+    const visitor = await apiAs(playwright, customer)
+    const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+    const sql = supportDb()
+    try {
+      await withWorkflows([survey(marker, false)], async ([id]) => {
+        const { id: chat, uuid } = await startPortalConversation(visitor, customer, marker)
+        await dispatched(chat, 'message.created')
+        await sql`UPDATE conversations SET status='closed',resolved_at=now() WHERE id=${uuid}`
+        await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+        const run = await waitForRun(chat, id, 'waiting')
+        const kinds = await runEventKinds(run.id)
+        const block = String(run.cursor.blockMessageId)
 
-      // The message owns the chat lock up to its outbox commit. Line
-      // up a second writer so the separate rating call cannot commit.
-      const gate = await sql.reserve()
-      try {
-        await gate`BEGIN`
-        await gate`SET LOCAL lock_timeout='10s'`
-        await gate`SET LOCAL idle_in_transaction_session_timeout='30s'`
-        await gate`LOCK TABLE events IN SHARE MODE`
-        const [first] = await gate`SELECT pg_backend_pid() AS pid`
-        const response = callFn(visitor, 'sendConversationMessageFn', {
-          conversationId: chat,
-          content: 'Bad',
-          blockReply: { kind: 'csat', inReplyToMessageId: block, rating: 2 },
-        }).catch(() => null)
-        const writer = await pollFor('the answer to reach its outbox', async () => {
-          const [waiter] =
-            await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+        // The message owns the chat lock up to its outbox commit. Line
+        // up a second writer so the separate rating call cannot commit.
+        const gate = await sql.reserve()
+        try {
+          await gate`BEGIN`
+          await gate`SET LOCAL lock_timeout='10s'`
+          await gate`SET LOCAL idle_in_transaction_session_timeout='30s'`
+          await gate`LOCK TABLE events IN SHARE MODE`
+          const [first] = await gate`SELECT pg_backend_pid() AS pid`
+          const response = callFn(visitor, 'sendConversationMessageFn', {
+            conversationId: chat,
+            content: 'Bad',
+            blockReply: { kind: 'csat', inReplyToMessageId: block, rating: 2 },
+          }).catch(() => null)
+          const writer = await pollFor('the answer to reach its outbox', async () => {
+            const [waiter] =
+              await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
             AND ${first.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%insert%events%'`
-          return waiter
-        })
-        await sql.begin(async (tx) => {
-          await tx`SET LOCAL lock_timeout='15s'`
-          await tx`SET LOCAL idle_in_transaction_session_timeout='30s'`
-          const [second] = await tx`SELECT pg_backend_pid() AS pid`
-          const locked =
-            tx`SELECT csat_rating FROM conversations WHERE id=${uuid} FOR NO KEY UPDATE`.execute()
-          await pollFor('the chat lock to queue behind the message', async () => {
-            const [row] =
-              await gate`SELECT 1 WHERE ${writer.pid}=ANY(pg_blocking_pids(${second.pid}))`
-            return row
+            return waiter
           })
-          await gate`COMMIT`
-          const [before] = await locked
-          expect(before.csat_rating).toBeNull()
-          await pollFor('the separate score write to start', async () => {
-            const [row] = await gate`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+          await sql.begin(async (tx) => {
+            await tx`SET LOCAL lock_timeout='15s'`
+            await tx`SET LOCAL idle_in_transaction_session_timeout='30s'`
+            const [second] = await tx`SELECT pg_backend_pid() AS pid`
+            const locked =
+              tx`SELECT csat_rating FROM conversations WHERE id=${uuid} FOR NO KEY UPDATE`.execute()
+            await pollFor('the chat lock to queue behind the message', async () => {
+              const [row] =
+                await gate`SELECT 1 WHERE ${writer.pid}=ANY(pg_blocking_pids(${second.pid}))`
+              return row
+            })
+            await gate`COMMIT`
+            const [before] = await locked
+            expect(before.csat_rating).toBeNull()
+            await pollFor('the separate score write to start', async () => {
+              const [row] =
+                await gate`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
               AND ${second.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%csat_submitted_at%for update%'`
-            return row
+              return row
+            })
+            await app.crash()
+            await response
           })
-          await app.crash()
-          await response
-        })
-      } finally {
-        await gate`ROLLBACK`
-        gate.release()
-      }
-      expect((await conversationRow(chat)).csat_rating).toBeNull()
-      const queued =
-        await sql`UPDATE job_queue j SET run_at=now() FROM events e WHERE j.queue='event-dispatch'
+        } finally {
+          await gate`ROLLBACK`
+          gate.release()
+        }
+        expect((await conversationRow(chat)).csat_rating).toBeNull()
+        const late = recovery === 'after expiry'
+        if (late) {
+          const [answer] = await sql`SELECT created_at FROM conversation_messages
+            WHERE conversation_id=${uuid} AND metadata#>>'{blockReply,kind}'='csat'`
+          const cutoff = new Date(answer.created_at.getTime() - 1).toISOString()
+          await sql`UPDATE workflow_runs SET cursor=jsonb_set(cursor,'{expiresAt}',to_jsonb(${cutoff}::text))
+          WHERE id=${run.id} AND state='waiting'`
+        }
+        const queued =
+          await sql`UPDATE job_queue j SET run_at=now() FROM events e WHERE j.queue='event-dispatch'
         AND j.payload->>'eventId'=e.event_id AND e.entity_id=${chat} AND e.type='message.created'
         AND e.payload#>>'{message,blockReplyKind}'='csat' AND j.status='pending' AND j.attempts=0`
-      expect(queued.count).toBe(1)
-      await app.start(request)
-      await pollFor(
-        'the held answer to be processed',
-        async () => {
-          const [job] =
-            await sql`SELECT 1 FROM job_queue WHERE queue='workflow-dispatch' AND status='succeeded'
+        expect(queued.count).toBe(1)
+        await app.start(request)
+        await pollFor(
+          'the held answer to be processed',
+          async () => {
+            const [job] =
+              await sql`SELECT 1 FROM job_queue WHERE queue='workflow-dispatch' AND status='succeeded'
           AND payload#>>'{event,type}'='message.created'
           AND payload#>>'{event,data,message,conversationId}'=${chat}
           AND payload#>>'{event,data,message,blockReplyKind}'='csat'`
-          return job
-        },
-        { timeoutMs: 20000 }
-      )
-      expect
-        .soft(await conversationRow(chat))
-        .toMatchObject({ csat_rating: 2, status: 'closed', priority: 'urgent' })
-      expect.soft(await runEventKinds(run.id)).toEqual([...kinds, 'block_engaged', 'completed'])
-      expect(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'done' }])
-      await dispatched(chat, 'conversation.csat_submitted')
-      expect(await runEventKinds(run.id)).toEqual([...kinds, 'block_engaged', 'completed'])
-    })
-  } finally {
-    await visitor.dispose()
-    await admin.dispose()
-  }
-})
+            return job
+          },
+          { timeoutMs: 20000 }
+        )
+        expect
+          .soft(await conversationRow(chat))
+          .toMatchObject({ csat_rating: 2, status: 'closed', priority: late ? 'none' : 'urgent' })
+        const expected = [...kinds, 'block_engaged', late ? 'rating_after_deadline' : 'completed']
+        expect.soft(await runEventKinds(run.id)).toEqual(expected)
+        expect(await runsFor(chat, id)).toMatchObject([
+          { id: run.id, state: late ? 'interrupted' : 'done' },
+        ])
+        await dispatched(chat, 'conversation.csat_submitted')
+        expect(await runEventKinds(run.id)).toEqual(expected)
+      })
+    } finally {
+      await visitor.dispose()
+      await admin.dispose()
+    }
+  })
