@@ -1409,7 +1409,12 @@ export async function setConversationStatus(
       .set({
         status,
         snoozedUntil: null,
-        resolvedAt: resolvedAtForStatus(status, now),
+        // A repeated Close is the same resolution. Leave the stored time
+        // untouched, including its precision and any legacy null.
+        resolvedAt:
+          status === 'closed' && previous === 'closed'
+            ? undefined
+            : resolvedAtForStatus(status, now),
         updatedAt: now,
         // Reopening (or snoozing) a thread in Spam takes it out of Spam, the
         // same way Restore does. Closing it again leaves the marker alone.
