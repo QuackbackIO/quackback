@@ -532,6 +532,7 @@ const deadlineCases = [
   'in chat',
   'earlier block',
   'corrected',
+  'corrected down',
   'reopened',
 ] as const
 type DeadlineAnswer = (typeof deadlineCases)[number]
@@ -541,7 +542,8 @@ function inChat(source: DeadlineAnswer) {
 }
 
 for (const source of deadlineCases) {
-  const superseded = source === 'corrected' || source === 'reopened'
+  const changesScore = source === 'corrected' || source === 'corrected down'
+  const superseded = changesScore || source === 'reopened'
   for (const order of ['sweep first', 'event first'] as const) {
     for (const offset of superseded ? [0] : [-1, 0, 1]) {
       test(`rating saved ${offset}ms from the deadline (${source}, ${order})`, async ({
@@ -595,9 +597,15 @@ for (const source of deadlineCases) {
               await supportDb()`UPDATE workflow_runs SET cursor=jsonb_set(cursor,'{expiresAt}',to_jsonb(${cutoff}::text))
                 WHERE id=${run.id} AND state='waiting'`
             expect(parked.count).toBe(1)
-            if (source === 'corrected') {
-              // A correction keeps the first, server-assigned submission time.
-              await supportDb()`UPDATE conversations SET csat_rating=5 WHERE id=${uuid}`
+            if (changesScore) {
+              // Use the public correction handler so the original event and
+              // the current score intentionally disagree. No mail is sent.
+              const result = await fnOk(visitor, 'recordCsatViaTokenFn', {
+                token: mintCsatToken(chat, customer.principalId),
+                rating: source === 'corrected' ? 5 : 2,
+              })
+              expect(result).toMatchObject({ success: true })
+              await waitForChange(chat, 'correction')
             }
             if (source === 'reopened')
               await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'open' })
@@ -661,10 +669,11 @@ async function saveRating(
       blockReply: { kind: 'csat', inReplyToMessageId: block, rating: 2 },
     })
   } else {
-    await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 2 })
+    const rating = source === 'corrected down' ? 5 : 2
+    await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating })
     await fnOk(visitor, 'submitCsatFn', {
       conversationId: chat,
-      rating: 2,
+      rating,
       comment: 'The refund is still missing.',
     })
   }
