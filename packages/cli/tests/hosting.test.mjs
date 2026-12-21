@@ -44,6 +44,38 @@ const self = {
   entitlements: {},
 }
 const spec = { openapi: '3.1.0', info: { version: '1' }, paths: {} }
+
+test('post updates need post.view_private in addition to field permissions', async (t) => {
+  const { cli } = await sandbox(t)
+  let canRead = false
+  const { env, calls } = await mock(t, ({ url }, send) => {
+    if (url.pathname === '/api/v1/me') return send({ data: { ...me, scopes: ['write:feedback'] } })
+    if (url.pathname === '/api/v1/me/permissions')
+      return send({
+        data: [
+          { permission: 'post.edit', permissionHeld: true, scopeHeld: true, allowed: true },
+          {
+            permission: 'post.view_private',
+            permissionHeld: canRead,
+            scopeHeld: true,
+            allowed: canRead,
+          },
+        ],
+      })
+    send({ error: { code: 'UNEXPECTED' } }, 404)
+  })
+  const args = ['access', 'explain', 'posts', 'update']
+  const missing = await cli(args, { env, code: 3 })
+  assert.equal(missing.data.status, 'denied')
+  assert.deepEqual(missing.data.permissions, [{ requirement: 'post.view_private', held: false }])
+  canRead = true
+  const available = await cli(args, { env })
+  assert.equal(available.data.status, 'conditional')
+  assert.match(available.data.permission, /post\.edit/)
+  assert.deepEqual(available.data.permissions, [{ requirement: 'post.view_private', held: true }])
+  assert.ok(calls.every((c) => c.method === 'GET'))
+})
+
 function basic(t, state) {
   return mock(t, ({ url }, send) => {
     switch (url.pathname) {

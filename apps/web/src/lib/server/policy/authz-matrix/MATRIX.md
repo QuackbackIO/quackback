@@ -1400,8 +1400,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/segments/attributes/values.ts`::GET | segment.view + people.view |
 | `routes/api/v1/segments/index.ts`::GET | segment.view |
 | `routes/api/v1/segments/index.ts`::POST | segment.manage |
-| `routes/api/v1/settings/$area.ts`::GET | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
-| `routes/api/v1/settings/$area.ts`::PATCH | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
+| `routes/api/v1/settings/$area.ts`::GET | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage | status_page.manage | routing.manage | channel_account.manage | workflow.manage | sla.manage | help_center.manage) |
+| `routes/api/v1/settings/$area.ts`::PATCH | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage | status_page.manage | routing.manage | channel_account.manage | workflow.manage | sla.manage | help_center.manage) |
 | `routes/api/v1/settings/email/addresses.$addressId.send-test.ts`::POST | settings.manage + write:access + write:account |
 | `routes/api/v1/settings/email/addresses.$addressId.ts`::PATCH | settings.manage + write:access |
 | `routes/api/v1/settings/email/addresses.$addressId.ts`::DELETE | settings.manage + write:access |
@@ -1424,8 +1424,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/settings/email/switches.ts`::GET | DYNAMIC (settings.manage | board.manage | settings.moderation | channel_account.manage | changelog.manage | status_page.manage) |
 | `routes/api/v1/settings/email/test.ts`::POST | write:account + DYNAMIC (settings.manage | board.manage | settings.moderation | channel_account.manage | changelog.manage | status_page.manage) |
 | `routes/api/v1/settings/email/trust.ts`::PUT | channel_account.manage + write:access |
-| `routes/api/v1/settings/index.ts`::GET | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
-| `routes/api/v1/settings/receipts.$receiptId.undo.ts`::POST | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
+| `routes/api/v1/settings/index.ts`::GET | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage | status_page.manage | routing.manage | channel_account.manage | workflow.manage | sla.manage | help_center.manage) |
+| `routes/api/v1/settings/receipts.$receiptId.undo.ts`::POST | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage | status_page.manage | routing.manage | channel_account.manage | workflow.manage | sla.manage | help_center.manage) |
 | `routes/api/v1/sla-policies/$policyId.restore.ts`::POST | sla.manage |
 | `routes/api/v1/sla-policies/$policyId.ts`::GET | SCOPED READ (read:chat; sla.manage) |
 | `routes/api/v1/sla-policies/$policyId.ts`::PATCH | sla.manage |

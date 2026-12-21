@@ -31,7 +31,7 @@
   "PATCH /posts/{postId}": {
     "effect": "write",
     "scope": "write:feedback",
-    "permission": "Depends on changed fields (post.edit | post.set_status | post.set_tags | post.set_owner)",
+    "permission": "post.view_private plus the permission for each changed field (post.edit | post.set_status | post.set_tags | post.set_owner)",
     "pagination": "none",
     "command": "posts update"
   },
@@ -1323,7 +1323,7 @@
   "POST /settings/receipts/{receiptId}/undo": {
     "effect": "write",
     "scope": "write:settings",
-    "permission": "settings.manage | settings.branding | office_hours.manage | changelog.manage | status_page.manage | routing.manage | channel_account.manage | workflow.manage | sla.manage",
+    "permission": "settings.manage | settings.branding | office_hours.manage | changelog.manage | status_page.manage | routing.manage | channel_account.manage | workflow.manage | sla.manage | help_center.manage",
     "pagination": "none",
     "dedicated": "settings undo"
   },
