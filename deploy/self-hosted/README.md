@@ -450,13 +450,14 @@ This only applies if your last worker was a `main` image or source build
 from [e32f0e1c5e](https://github.com/QuackbackIO/quackback/commit/e32f0e1c5e)
 (19 December 2026, 00:14 UTC) up to but excluding
 [c2e8989dbd](https://github.com/QuackbackIO/quackback/commit/c2e8989dbd)
-(20 December, 00:00 UTC). Check the image revision, since the `main`
-tag moves. For the bundled stack, before replacing the app, run
+(20 December, 00:00 UTC). Use your deployment record or the source
+commit that built the worker. The `main` tag moves and the revision
+label on those images belongs to the Bun base image.
 
-```sh
-docker image inspect "$(docker inspect quackback-app -f '{{.Image}}')" \
-  -f '{{index .Config.Labels "org.opencontainers.image.revision"}}'
-```
+If you ran development builds and cannot rule out this window, run the
+read-only `list` in steps 1 to 3 below before restarting. If it shows only
+`{"held":[]}` with no candidate rows, continue the normal upgrade.
+Otherwise review the listed claims. Resolve any listing error before restarting.
 
 A crash in that window could leave an identical job for a timer that was
 allowed to run and one that was refused during Pause. Unheld jobs retry
@@ -465,8 +466,9 @@ normal upgrade or restart**.
 
 1. Drain requests and stop all web and worker processes. Leave PostgreSQL
    running. Back up the database and record the cutover time in UTC.
-   For the bundled stack, from the directory with your Compose file and
-   `.env`, run
+   Keep the same shell for steps 1, 3, 4 and 5 so the original cutover
+   time and function remain available. For the bundled stack, from the
+   directory with your Compose file and `.env`, run
 
    ```sh
    docker compose -f docker-compose.prod.yml stop app
