@@ -26,7 +26,7 @@ import { safeEmail } from '@/lib/shared/utils/string'
 
 const log = logger.child({ component: 'portal-invites' })
 
-/** Portal invite lifetime — 30 days. */
+/** Portal invite lifetime: 30 days. */
 export const PORTAL_INVITE_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000
 
 /** The window "sent today" covers: the trailing 24 hours. */

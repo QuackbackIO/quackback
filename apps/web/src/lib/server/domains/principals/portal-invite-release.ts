@@ -166,7 +166,7 @@ export async function releaseHeldPortalInvitations(): Promise<{
     } catch (err) {
       failed += 1
       failedInARow += 1
-      // The link never went out — drop it from the set and revoke it.
+      // The link never went out: drop it from the set and revoke it.
       if (token) await removeInviteMagicLinkToken(row.id, token)
       await hold(row)
       log.warn(

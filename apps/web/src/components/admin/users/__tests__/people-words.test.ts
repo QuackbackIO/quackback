@@ -106,7 +106,7 @@ describe('invitation words', () => {
         { email: 'a@example.com', ok: true, inviteId: 'invite_a', emailSent: true },
         { email: 'b@example.com', ok: true, inviteId: 'invite_b', emailSent: false, held: true },
         { email: 'c@example.com', ok: false, error: 'Already invited', code: 'INVITE_PENDING' },
-        // Recorded, the email not confirmed: it still counts as sent, as before.
+        // Recorded, the email not confirmed: it counts as sent.
         { email: 'd@example.com', ok: true, inviteId: 'invite_d', emailSent: false },
       ])
     ).toEqual({
