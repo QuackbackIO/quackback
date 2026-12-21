@@ -27,6 +27,7 @@ import {
   heldInviteError,
   lockInviteAddress,
   placePortalInvite,
+  sendOrGiveBack,
 } from './portal-invite-limit'
 
 const log = logger.child({ component: 'portal-invites' })
@@ -133,7 +134,9 @@ async function sendOnePortalInvite({
 
   let minted: Awaited<ReturnType<typeof mintPortalInviteMagicLink>>
   let expiresAt: Date
+  let sentAt: Date
   if (limit === null) {
+    sentAt = now
     expiresAt = new Date(now.getTime() + PORTAL_INVITE_EXPIRY_MS)
 
     // Mint before the insert so the row records its token in its token set
@@ -182,8 +185,7 @@ async function sendOnePortalInvite({
       mint: () => mintPortalInviteMagicLink(email, inviteId, portalUrl),
     })
     if (placed.held) return { inviteId, emailSent: false, held: true }
-    minted = placed.minted
-    expiresAt = placed.expiresAt
+    ;({ minted, expiresAt, sentAt } = placed)
   }
   const inviteLink = minted.url
 
@@ -192,13 +194,17 @@ async function sendOnePortalInvite({
   // The invitee has no account yet and the request is the inviter's, so the
   // invitation is in the language visitors get: never the inviter's browser.
   const { recipientEmailLocale } = await import('@/lib/server/email/email-locale')
-  const delivery = await sendPortalInviteEmail({
-    to: sealedRecipient(minted),
-    i18n: await recipientEmailLocale({ email }),
-    workspaceName: auth.settings.name,
-    inviteLink,
-    personalMessage: message,
-  })
+  // If the email fails, the invitation stays pending with its link, to be
+  // resent, copied or canceled, and gives back its place in the daily limit.
+  const delivery = await sendOrGiveBack(inviteId as InviteId, sentAt, async () =>
+    sendPortalInviteEmail({
+      to: sealedRecipient(minted),
+      i18n: await recipientEmailLocale({ email }),
+      workspaceName: auth.settings.name,
+      inviteLink,
+      personalMessage: message,
+    })
+  )
 
   await recordAuditEvent({
     event: 'portal.invite.sent',

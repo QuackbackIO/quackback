@@ -91,6 +91,21 @@ export async function forgetInviteSend(
     .where(and(eq(portalInviteSends.invitationId, inviteId), eq(portalInviteSends.sentAt, sentAt)))
 }
 
+/** Run the send recorded at `sentAt`, taking the record back when it throws. */
+export async function sendOrGiveBack<T>(
+  inviteId: InviteId,
+  sentAt: Date,
+  send: () => Promise<T>
+): Promise<T> {
+  try {
+    return await send()
+  } catch (error) {
+    // The send's own error is the one to report.
+    await forgetInviteSend(db, inviteId, sentAt).catch(() => {})
+    throw error
+  }
+}
+
 /** Drop recorded sends too old to count against the limit. */
 export async function pruneInviteSends(now: Date): Promise<void> {
   await db
@@ -142,7 +157,7 @@ export async function placePortalInvite(args: {
   actor: AuditActor
   headers: Headers
   mint: () => Promise<MintedLink>
-}): Promise<{ held: true } | { held: false; minted: MintedLink; expiresAt: Date }> {
+}): Promise<{ held: true } | { held: false; minted: MintedLink; expiresAt: Date; sentAt: Date }> {
   const { inviteId, email, message, limit } = args
   const place = await db.transaction(async (tx) => {
     await lockInviteAllowance(tx)
@@ -217,9 +232,10 @@ export async function placePortalInvite(args: {
   if (!(await appendInviteMagicLinkToken(inviteId, minted.token))) {
     const { revokeMagicLinkToken } = await import('@/lib/server/auth/magic-link-mint')
     await revokeMagicLinkToken(minted.token) // invite no longer pending; drop it
+    await forgetInviteSend(db, inviteId, place.at) // and no email went out
     throw new ConflictError('INVITE_NOT_PENDING', 'Portal invitation is no longer pending.')
   }
-  return { held: false, minted, expiresAt: place.expiresAt }
+  return { held: false, minted, expiresAt: place.expiresAt, sentAt: place.at }
 }
 
 /**

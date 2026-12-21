@@ -316,6 +316,47 @@ describe.skipIf(!fixture.available)('the daily portal invitation limit', () => {
       const retried = await inviteCustomers({ emails: ['a@acme.example'] }, context())
       expect(retried.results).toMatchObject([{ ok: true, emailSent: true }])
     })
+
+    it('gives the place back when the email fails, and leaves the invitation to be resent', async () => {
+      hoisted.limit = 1
+      hoisted.delivery.mockRejectedValueOnce(new Error('provider'))
+
+      const failed = await inviteCustomers({ emails: ['a@acme.example'] }, context())
+      expect(failed.results).toMatchObject([{ ok: false }])
+      const { id, status, magicLinkTokens } = await rowOf('a@acme.example')
+      expect(status).toBe('pending')
+      expect(magicLinkTokens).toEqual(['link-token-1'])
+      expect(await sendsOf(id as InviteId)).toHaveLength(0)
+
+      await expect(resendPortalInvitation(id as InviteId, context())).resolves.toMatchObject({
+        emailSent: true,
+      })
+      const next = await inviteCustomers({ emails: ['b@acme.example'] }, context())
+      expect(next.results).toMatchObject([{ ok: true, held: true }])
+    })
+
+    it('records no send for a failed email when no limit is set', async () => {
+      hoisted.delivery.mockRejectedValueOnce(new Error('provider'))
+      await inviteCustomers({ emails: ['a@acme.example'] }, context())
+      const { id } = await rowOf('a@acme.example')
+      expect(await sendsOf(id as InviteId)).toHaveLength(0)
+    })
+
+    it('gives the place back when the invitation is canceled before its email', async () => {
+      hoisted.limit = 1
+      hoisted.mint.mockImplementationOnce(async () => {
+        await testDb
+          .update(invitation)
+          .set({ status: 'canceled' })
+          .where(eq(invitation.email, 'a@acme.example'))
+        return { token: 'late', url: 'https://acme.example/link/late', sealedAddress: 'sealed' }
+      })
+      const { results } = await inviteCustomers({ emails: ['a@acme.example'] }, context())
+      expect(results).toMatchObject([{ ok: false, code: 'INVITE_NOT_PENDING' }])
+      expect(hoisted.revoke).toHaveBeenCalledWith('late')
+      const { id } = await rowOf('a@acme.example')
+      expect(await sendsOf(id as InviteId)).toHaveLength(0)
+    })
   })
 
   describe('resending', () => {
