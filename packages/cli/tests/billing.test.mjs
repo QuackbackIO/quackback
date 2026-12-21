@@ -486,6 +486,21 @@ test('billing help leads to prices and a preview without applying a change', asy
   )
 })
 
+test('downgrade help and command metadata explain when approval can charge immediately', async (t) => {
+  const { cli } = await sandbox(t)
+  const { stdout } = await cli(['billing', 'downgrade', '--help'])
+  const { data } = await cli(['commands', 'billing', 'downgrade', '--json'])
+  for (const text of [stdout.replace(/\s+/g, ' '), data.description]) {
+    assert.match(text, /scheduled downgrade starts at the next renewal/)
+    assert.match(text, /Scheduling creates no charge or credit/)
+    assert.match(text, /start date.*data\.terms\.effectiveAt/)
+    assert.match(
+      text,
+      /Without a start date, approval may charge .* immediately or require checkout/
+    )
+  }
+})
+
 test('a resume preview describes renewal while an upgrade still warns about a possible charge', async (t) => {
   const { preview, posts, review } = await billing(t)
   const upgradeReview = await preview(upgrade)
