@@ -76,12 +76,15 @@ describe.skipIf(!fixture.available)('workspace settings through the API', () => 
     })
   })
   it('returns editable settings and requires a new review after a concurrent change', async () => {
-    const { revision, value } = await getWidget()
+    const review = await getWidget()
+    expect(Object.keys(review).sort()).toEqual(['languages', 'revision', 'value'])
+    const { revision, value } = review
     expect(revision).toMatch(/^[a-f0-9]{64}$/)
     expect(value).toMatchObject({ enabled: true, messenger: { welcomeMessage: 'Welcome' } })
     expect(value).not.toHaveProperty('unknownField')
     expect(value.messenger).not.toHaveProperty('assistant')
     const changed = await changeWidget({ revision, enabled: false })
+    expect(Object.keys(changed).sort()).toEqual(['languages', 'revision', 'value'])
     expect(changed.revision).not.toBe(revision)
     expect(changed.value.enabled).toBe(false)
     await expect(changeWidget({ revision, enabled: true })).rejects.toMatchObject({
