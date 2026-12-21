@@ -83,8 +83,9 @@ export async function recordInviteSend(
 export async function forgetInviteSend(
   executor: Database | Transaction,
   inviteId: InviteId,
-  sentAt: Date
+  sentAt: Date | null
 ): Promise<void> {
+  if (!sentAt) return
   await executor
     .delete(portalInviteSends)
     .where(and(eq(portalInviteSends.invitationId, inviteId), eq(portalInviteSends.sentAt, sentAt)))

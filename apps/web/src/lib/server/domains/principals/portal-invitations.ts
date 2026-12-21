@@ -399,10 +399,7 @@ export async function resendPortalInvitation(
 
   // The claim recorded a send. A resend that fails before its email goes out
   // takes that record back, so it does not use up a place in the daily limit.
-  const claimedAt = updated[0].lastSentAt
-  const giveBackPlace = async () => {
-    if (claimedAt) await forgetInviteSend(db, inviteId, claimedAt)
-  }
+  const giveBackPlace = () => forgetInviteSend(db, inviteId, updated[0].lastSentAt)
 
   const portalUrl = getBaseUrl()
   let minted: Awaited<ReturnType<typeof mintPortalInviteMagicLink>>
