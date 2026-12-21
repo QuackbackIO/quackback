@@ -2601,8 +2601,8 @@ export async function recordCsat(
   // without awaiting it, so a racing comment POST must serialize behind this
   // SELECT ... FOR UPDATE instead of both seeing a null rating and each emitting
   // conversation.csat_submitted.
-  const { updated, isFirstSubmission, commentJustAdded, previousRating, commentChanged } =
-    await db.transaction(async (tx) => {
+  const { updated, isFirstSubmission, previousRating, commentChanged } = await db.transaction(
+    async (tx) => {
       const [prev] = await tx
         .select({
           status: conversations.status,
@@ -2638,27 +2638,27 @@ export async function recordCsat(
         })
         .where(eq(conversations.id, conversationId))
         .returning()
-      // Each public webhook fires on the single call that completes its meaning:
-      // csat_submitted on the first submission (the rating is banked instantly),
-      // csat_comment_added when a comment first lands. Deciding from the locked
-      // prev state keeps each event to once per survey under concurrent POSTs.
+      // A retry sees the committed score or comment and cannot infer
+      // which event is missing. Queue it under the same lock as the write.
+      const previousRating = prev?.csatRating ?? null
+      if (previousRating === null) await emitConversationCsatSubmitted(actor, row, tx)
+      else if (previousRating !== next)
+        await emitConversationCsatChanged(actor, row, previousRating, tx)
+      if (trimmedComment !== undefined && prev?.csatComment == null)
+        await emitConversationCsatCommentAdded(actor, row, tx)
       return {
         updated: row,
-        isFirstSubmission: prev?.csatRating == null,
-        commentJustAdded: trimmedComment !== undefined && prev?.csatComment == null,
-        previousRating: prev?.csatRating ?? null,
+        isFirstSubmission: previousRating === null,
+        previousRating,
         commentChanged: trimmedComment !== undefined && trimmedComment !== prev?.csatComment,
       }
-    })
+    }
+  )
 
   // Surface the rating to the agent inbox live (agent-only fields stripped for
   // the visitor). This fires on every call so a follow-up comment still lands.
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
-  // Emit after the transaction commits so a rolled-back write never webhooks.
-  // A change to a rating on file raises csat_changed below.
-  if (isFirstSubmission) void emitConversationCsatSubmitted(actor, updated)
-  if (commentJustAdded) void emitConversationCsatCommentAdded(actor, updated)
 
   // The rating is team-visible signal the visitor already knows they gave, so
   // the thread marker is internal-only and only posts once per survey.
@@ -2671,7 +2671,6 @@ export async function recordCsat(
       { internal: true }
     )
   } else if (previousRating !== null && previousRating !== stored) {
-    void emitConversationCsatChanged(actor, updated, previousRating)
     await emitSystemMessage(
       conversationId,
       `The customer changed their rating from ${csatWord(previousRating)} to ${csatWord(stored)} (${stored} out of 5)`,
