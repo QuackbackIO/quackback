@@ -1,6 +1,6 @@
 # Review a static Docusaurus site
 
-This repository tool prepares Markdown for review and later import into Quackback. Use it for an authorized **public, static Docusaurus** section with one sitemap. Private sites need an authorized source export. The tool never sends credentials or opens a Quackback workspace.
+This repository tool prepares Markdown for the [Quackback CLI](../../../../packages/cli/README.md). Use it for an authorized **public, static Docusaurus** section with one sitemap when the regular 25-path website plan is too small. Private sites need an authorized source export. The tool never sends credentials or opens a Quackback workspace.
 
 ## Check without saving
 
@@ -38,6 +38,18 @@ Read `export/review.json` privately. It includes paths, titles, link destination
 - The editor cannot combine inline code with other formatting. Linked code keeps the link and loses code styling. Other combinations keep code and lose emphasis. `simplifiedInlineCode` counts affected spans in the summary and per article in `review.json`. Check these articles before importing. The exporter skips an article if rewriting it changes the text, block structure or remaining visible formatting.
 
 Use **only** `export/articles` as input. Keep the manifest, mapping and reports outside that directory. Keep filenames and the mapping's permanent source name stable for replay. Each filename derives from the source path. A page move can look like a new page.
+
+```sh
+quackback import inspect ./export/articles --from markdown --write-map ./articles.json
+# Set source, authorId and targetCategoryId in articles.json.
+quackback import inspect ./export/articles --from markdown --map ./articles.json
+quackback import plan ./export/articles --from markdown --map ./articles.json --out ./plan.json
+# After review and only for an authorized write
+quackback import apply ./plan.json
+quackback import verify "$RUN_ID" --report ./verification.json
+```
+
+Use the run ID returned by apply. The CLI creates **drafts**. Check code, tables, link targets, media and your publication audience before publishing separately. The plan is limited to 500 articles, 4 MiB of request data and 200,000 characters per article. Select smaller self-contained sections when needed. Linked pages must be in the same batch or retain an explicit original URL. A failed check should be investigated before any additional writes.
 
 ## What is verified
 

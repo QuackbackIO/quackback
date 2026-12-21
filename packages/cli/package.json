@@ -1,7 +1,7 @@
 {
   "name": "@quackback/cli",
   "version": "0.1.0-preview.23",
-  "description": "Inspect Quackback migrations offline from a terminal, script or agent.",
+  "description": "Inspect migrations offline and work with Quackback from a terminal, script or agent.",
   "type": "module",
   "private": true,
   "license": "AGPL-3.0-only",
@@ -15,15 +15,18 @@
     "dist/quackback.js",
     "dist/LICENSE",
     "dist/THIRD_PARTY_NOTICES.txt",
+    "examples/ci/read-feedback.yml",
     "examples/docs/docs.json",
     "examples/docs/welcome.md",
     "examples/docs/filters.md",
     "examples/feedback/posts.csv",
+    "examples/welcome.json",
     "README.md"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
     "prepack": "node scripts/build.mjs",
+    "pack:check": "node scripts/build.mjs && node scripts/pack.mjs",
     "start": "node dist/quackback.js",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/build.mjs && node --test tests/*.test.mjs"

@@ -4,6 +4,7 @@ import { operationCommands } from './api/operations'
 import { exportCommands } from './api/exports'
 import { billingCommands } from './api/billing'
 import { publishCommand } from './api/publish'
+import { transferCommands } from './import/transfer'
 import { settingsCommands } from './api/settings'
 import { authCommands } from './api/identity'
 import { readCommands } from './api/read'
@@ -80,6 +81,7 @@ export function commands(root: Command): Spec[] {
       example: 'quackback import inspect ./export --write-map mapping.json',
       run: ([source], opts) => inspectCommand(source!, opts),
     },
+    ...transferCommands(),
   ]
   specs.push(explainAccess(specs), accessibleCommands(specs))
   specs.unshift(discovery(specs, root))
