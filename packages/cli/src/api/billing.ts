@@ -641,9 +641,11 @@ export function billingCommands(): Spec[] {
       description:
         actions[action] +
         '. Use --dry-run to preview or --out to save a review. Neither option changes your subscription. Without either option, the CLI asks for approval in a terminal. In CI, with --json, with --no-input or with a pipe, it exits with code 3 and makes no change.' +
-        (billedActions.includes(action) || action === 'branding'
-          ? ' Approval may charge your saved payment method immediately or require checkout.'
-          : ''),
+        (action === 'resume'
+          ? ' Check the renewal date and recurring price before you approve automatic renewal.'
+          : billedActions.includes(action) || action === 'branding'
+            ? ' Approval may charge your saved payment method immediately or require checkout.'
+            : ''),
       effect: 'write',
       permission,
       scope: 'write:billing',

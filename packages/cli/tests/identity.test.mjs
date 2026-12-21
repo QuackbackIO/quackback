@@ -293,7 +293,10 @@ test('named profiles switch and log out locally without storing API keys or reta
   if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600)
   await storage.forget()
   assert.equal(vault.size, 1)
-  await assert.rejects(storage.client(), { code: 'credentials_required' })
+  await assert.rejects(storage.client(), {
+    code: 'credentials_required',
+    message: /quackback auth list.*--profile/,
+  })
   assert.equal((await storage.client('b')).origin, 'https://second.example')
   await storage.forget('b')
   assert.equal(vault.size, 0)

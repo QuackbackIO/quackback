@@ -17,7 +17,7 @@ before(async (t) => {
   await build({
     stdin: {
       contents:
-        "export { Command } from 'commander'; export {commands} from './commands'; export {install} from './registry'; export {catalog,inputs,pathNames} from './api/catalog'; export { operation } from './api/contract';",
+        "export { Command } from 'commander'; export {commands} from './commands'; export {install} from './registry'; export {catalog,inputs,pathNames} from './api/catalog'; export { operation, listForDetail } from './api/contract';",
       resolveDir: dirname(fileURLToPath(new URL('../src/index.ts', import.meta.url))),
       loader: 'ts',
     },
@@ -61,6 +61,23 @@ async function invoke(args) {
   return result
 }
 
+test('every suggested list is an available read with no required argument', () => {
+  const suggested = new Set()
+  for (const entry of registry.catalog.values()) {
+    const list = registry.listForDetail(entry)
+    if (!list) continue
+    const spec = specs.find((s) => s.path === list)
+    assert.equal(spec?.effect, 'read', list)
+    assert.ok(!spec.args, list)
+    assert.equal(entry.method, 'GET')
+    suggested.add(list)
+  }
+  for (const name of ['articles', 'posts', 'boards', 'tickets', 'members'])
+    assert.ok(suggested.has(name + ' list'), name)
+  assert.equal(registry.listForDetail({ effect: 'read', command: 'private get' }), undefined)
+  assert.equal(registry.listForDetail({ effect: 'write', command: 'posts get' }), undefined)
+})
+
 test('all import guides distinguish a transfer from an archive or an inventory', async () => {
   const all = await invoke(['import', 'sources'])
   const tested = {}
@@ -68,6 +85,7 @@ test('all import guides distinguish a transfer from an archive or an inventory',
     const { data, human, meta } = await invoke(['guide', 'import', entry.id])
     assert.equal(meta.offline, true)
     assert.equal(data.id, entry.id)
+    if (entry.id !== 'mintlify') assert.doesNotMatch(human, /mintlify\.com/i, entry.id)
     if (data.support !== 'guide') continue
     assert.equal(data.transfer, null)
     assert.equal(meta.next, null)

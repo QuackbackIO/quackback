@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { permissionNames } from './wire.generated'
-import { checkOperation } from './contract'
+import { checkOperation, listForDetail } from './contract'
 import { planLimitProblem } from './plan-limit'
 import pkg from '../../package.json'
 import { object, Problem, usage, type RecordData } from '../result'
@@ -323,7 +323,8 @@ function serverError(
   headers: Headers,
   path: string,
   source: KeySource,
-  key?: string
+  key?: string,
+  policy?: ReturnType<typeof checkOperation>
 ) {
   const error = object(body) && object(body.error) ? body.error : {}
   const safe = (raw: unknown) =>
@@ -418,6 +419,12 @@ function serverError(
   } else if (status === 404) {
     code = 'not_found'
     message = 'The resource is unavailable, hidden or unsupported on this instance.'
+    const list = listForDetail(policy)
+    hint = list
+      ? `Run quackback ${list} in the same workspace to check the ID and your access.`
+      : path === '/openapi/json'
+        ? 'Check the workspace URL. Ask the operator to check access to /api/v1/openapi/json.'
+        : 'Check the workspace URL and your access. Run quackback doctor to check API compatibility.'
   } else if (status === 406) {
     // A server without this route may offer only its HTML fallback. A proxy
     // can also reject the requested format, so avoid inferring an access denial.
@@ -429,7 +436,12 @@ function serverError(
         : 'Run quackback doctor to check compatibility. Older servers may lack this API route.'
   } else if (status === 409) {
     code = 'conflict'
-    message = 'The requested change conflicts with current workspace data. Review a fresh plan.'
+    message = 'The requested change conflicts with current workspace data.'
+    hint = path.startsWith('/imports/')
+      ? 'Check the import status and review a new plan before applying changes.'
+      : path.startsWith('/billing/')
+        ? 'Run quackback billing status. Check the current subscription before you create a new review.'
+        : 'Check the current record in the same workspace. Resolve the conflict before you try again.'
   } else if (status === 410) {
     code = 'expired'
     message = 'This plan or receipt has expired. Review a fresh plan.'
@@ -453,6 +465,9 @@ function serverError(
   } else if (status >= 500) {
     code = 'server_error'
     message = 'The workspace could not complete the request.'
+    hint = requestId
+      ? 'Try again later. If the error continues, share the request ID from the JSON error with your workspace administrator.'
+      : 'Try again later. If the error continues, ask your workspace administrator to check the server.'
   }
   if (path === '/me/permissions' && (status === 404 || status === 406)) {
     hint = 'Run quackback doctor and check that this workspace supports GET /me/permissions.'
@@ -710,7 +725,8 @@ export class Client {
           response.headers,
           path,
           this.#keySource,
-          this.#key
+          this.#key,
+          policy
         )
         if (stage && (response.status >= 500 || response.status === 408))
           throw previewUnknown(error.details)

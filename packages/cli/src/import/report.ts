@@ -225,6 +225,10 @@ export class Scan {
       : first?.line
         ? `Check line ${first.line}. `
         : ''
+    const rowNote =
+      first?.row && /\.[ct]sv$/i.test(first.file ?? '')
+        ? ' Count the header as row 1. Skip empty rows.'
+        : ''
     return {
       data: this.data(),
       meta: { complete: this.complete, uploaded: false, offline: true },
@@ -237,7 +241,7 @@ export class Scan {
                 ? `Fix ${this.errors} ${this.errors === 1 ? 'error' : 'errors'} before you plan the import.`
                 : 'The CLI could not check the entire source.',
               issueCode: first.code,
-              hint: location + first.message,
+              hint: location + first.message + rowNote,
               retryable: false,
             }
           : undefined,

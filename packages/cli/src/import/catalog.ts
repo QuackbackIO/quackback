@@ -126,7 +126,7 @@ function websiteExample(adapter: string) {
       authorId: 'principal_01h455vb4pex5vsknk084sn02q',
     },
     setup:
-      'Save the mapping as articles.json. Replace docs:product with a unique, permanent source name. Replace targetCategoryId with an ID from quackback categories list. Replace authorId with a human teammate ID from quackback members list.',
+      'Save the mapping as articles.json. Keep the field names. Replace docs:product with a unique, permanent source name. Set the targetCategoryId value to an ID from quackback categories list. Set the authorId value to a human teammate ID from quackback members list.',
     example:
       'quackback import plan https://docs.example.org/ --from ' +
       adapter +

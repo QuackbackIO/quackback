@@ -32,7 +32,7 @@
     "name": "Public documentation website",
     "input": "URL",
     "request": "An authorized public HTTPS documentation root or path. Discovery checks /sitemap.xml at the site root.",
-    "check": "Start at server planning. Check the inventory, redirects and missing locales. Use a local Markdown export for sections over 25 paths.",
+    "check": "Start at server planning. Check the inventory, redirects and missing locales. For sections over 25 paths, use a local Markdown export. Run quackback guide import markdown.",
     "references": []
   },
   {
@@ -87,7 +87,7 @@
     "input": "Files",
     "request": "DOCX, HTML or a text-bearing PDF plus any original assets",
     "check": "Drafts only. Flag OCR, tables, lost code formatting and unresolved attachments. Prefer the editable source.",
-    "references": ["https://www.mintlify.com/switch"]
+    "references": []
   },
   {
     "id": "openapi",
@@ -96,7 +96,7 @@
     "input": "Files",
     "request": "YAML or JSON specifications alongside narrative docs",
     "check": "Inventory operations and links. Preserve original specs and flag generated reference pages. Defer interactive rendering.",
-    "references": ["https://www.mintlify.com/library/mintlify-content-ownership"]
+    "references": []
   },
   {
     "id": "llms",
@@ -105,7 +105,7 @@
     "input": "Index",
     "request": "A saved Markdown index or a public link supplied by the owner",
     "check": "Use as a discovery hint. Reconcile canonical URLs, versions, assets and private pages independently.",
-    "references": ["https://www.mintlify.com/library/mintlify-agent-ready-docs"]
+    "references": []
   },
   {
     "id": "canny",
@@ -485,7 +485,7 @@
     "input": "Folder or URL",
     "request": "Selected source pages or the built HTML site with a URL inventory",
     "check": "Flag templating, dynamic shortcodes and multiple content roots. Keep only selected documentation pages.",
-    "references": ["https://www.mintlify.com/blog/mint-migrate"]
+    "references": []
   },
   {
     "id": "sphinx",

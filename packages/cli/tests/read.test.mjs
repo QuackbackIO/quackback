@@ -587,6 +587,34 @@ test('transport preserves safe codes, hides secrets, and distinguishes protocol 
   assert.match(unavailable.error.hint, /workspace URL.*network/)
 })
 
+test('lookup, conflict and server errors give a next step for the actual request', async (t) => {
+  const { cli } = await sandbox(t)
+  let status = 404
+  const { env } = await mock(t, (_, send) =>
+    send({ error: { message: 'private server message', requestId: 'req-1' } }, status, {
+      'Retry-After': '0',
+    })
+  )
+  for (const [name, id] of [
+    ['posts', first.id],
+    ['articles', 'article_' + suffix],
+  ]) {
+    const { error } = await cli([name, 'get', id], { env, code: 1 })
+    assert.equal(error.code, 'not_found')
+    assert.ok(error.hint.includes('quackback ' + name + ' list in the same workspace'))
+    assert.doesNotMatch(JSON.stringify(error), /private server message|qb_TEST/)
+  }
+  status = 409
+  const conflict = await cli(list, { env, code: 1 })
+  assert.match(conflict.error.hint, /current record.*same workspace/)
+  assert.doesNotMatch(JSON.stringify(conflict.error), /plan|review|private server message/)
+  status = 503
+  const failure = await cli(list, { env, code: 1 })
+  assert.equal(failure.error.code, 'server_error')
+  assert.equal(failure.error.requestId, 'req-1')
+  assert.match(failure.error.hint, /Try again later.*request ID/)
+})
+
 test('provider conflicts give safe, specific next steps without retrying', async (t) => {
   const { cli } = await sandbox(t)
   const { env, calls } = await mock(t, ({ url }, send) =>

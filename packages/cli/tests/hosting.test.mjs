@@ -190,7 +190,8 @@ test('compatibility hints keep missing resources and denied access distinct', as
   assert.match(absent.hint, /GET \/me\/permissions/)
   const board = await run('boards', 'list')
   assert.equal(board.code, 'not_found')
-  assert.equal(board.hint, undefined)
+  assert.match(board.hint, /workspace URL.*quackback doctor/)
+  assert.doesNotMatch(board.hint, /GET \/me\/permissions|boards list/)
   status = 403
   const denied = await run('access', 'permissions')
   assert.equal(denied.code, 'forbidden')

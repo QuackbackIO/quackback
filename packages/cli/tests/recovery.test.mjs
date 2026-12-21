@@ -110,9 +110,16 @@ test('unknown commands keep the last valid group without quoting user input', as
     assert.ok(group.data.length > 1)
     assert.ok(group.data.every((x) => x.path[0] === 'import'))
   }
-  const { error } = await cli(['private-value'], { code: 2 })
-  assert.deepEqual(error.helpArgs, ['--help', '--json'])
-  assert.match((await cli(error.helpArgs)).data.help, /Usage/)
+  for (const args of [
+    ['private-value'],
+    ['help', 'private-value'],
+    ['help', '--unknown'],
+    ['help', 'help', 'private-value'],
+  ]) {
+    const { error } = await cli(args, { code: 2 })
+    assert.deepEqual(error.helpArgs, ['--help', '--json'])
+    assert.match((await cli(error.helpArgs)).data.help, /Usage/)
+  }
 })
 
 test('human usage errors show what the command takes and where to get help', async (t) => {
@@ -137,11 +144,26 @@ test('a blocked row gives the same first fix in JSON and on stderr', async (t) =
   assert.equal(error.retryable, false)
   assert.equal(error.issueCode, 'missing_title')
   assert.match(error.hint, /row 2/i)
+  assert.match(error.hint, /Count the header as row 1\. Skip empty rows/)
   assert.match(error.hint, /title/i)
   assert.equal(data.readiness.blocked, 1)
   assert.equal(meta.uploaded, false)
   const { stderr } = await cli([...args, '--human'], { code: 1 })
   assert.ok(stderr.includes(error.hint))
+})
+
+test('CSV row numbers count the header, skip blank records and keep multiline fields together', async (t) => {
+  const { cli, file } = await sandbox(t)
+  await file(
+    'posts.csv',
+    'source_id,title,content,author_name\n\na,Title,"one\ntwo",Avery\nb,,Text,Sky\n'
+  )
+  const { error } = await cli(['import', 'inspect', 'posts.csv'], { code: 1 })
+  assert.match(error.hint, /Check row 3.*header as row 1.*Skip empty rows/)
+  await file('posts.jsonl', '{"source_id":"b","title":"","content":"Text","author_name":"Sky"}\n')
+  const json = await cli(['import', 'inspect', 'posts.jsonl'], { code: 1 })
+  assert.match(json.error.hint, /Check row 1/)
+  assert.doesNotMatch(json.error.hint, /header|Skip empty rows/)
 })
 
 test('warnings cannot hide the reason the import failed', async (t) => {
@@ -185,6 +207,7 @@ test('an unsupported local format leads to the right offline guide or format lis
     const { error } = await cli(args, { code: 2 })
     assert.equal(error.code, 'invalid_usage')
     assert.deepEqual(error.helpArgs, ['guide', 'import', id, '--json'])
+    if (id === 'zip') assert.match(error.message, /Leave out --from zip/)
     assert.equal((await cli(error.helpArgs)).data.id, id)
     const { stderr } = await cli([...args, '--human'], { code: 2 })
     assert.ok(stderr.includes('quackback guide import ' + id))
@@ -230,6 +253,11 @@ test('pasted URLs and --from website lead to the same offline guide', async (t) 
     assert.equal(meta.offline, true)
     assert.match(data.websitePlan.setup, /quackback categories list.*quackback members list/)
     assert.ok(data.websitePlan.setup.includes('Replace ' + data.websitePlan.mapping.source))
+    assert.match(
+      data.websitePlan.setup,
+      /Keep the field names.*targetCategoryId value.*authorId value/
+    )
+    if (source === 'website') assert.match(stdout, /quackback guide import markdown/)
     assert.match(data.websitePlan.files, /quackback import apply --help/)
     assert.doesNotMatch(stdout, /mintlify\.com\/docs\/migration/)
     assert.ok(stdout.includes(JSON.stringify(data.websitePlan.mapping, null, 2)))
