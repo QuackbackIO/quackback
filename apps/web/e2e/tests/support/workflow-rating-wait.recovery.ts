@@ -132,6 +132,7 @@ const outageCases = [
   'expired on old queue',
   'reopened',
   'closed again',
+  'close dispatched before retry',
   'corrected',
   'correction during escalation',
   'correction during reply',
@@ -164,10 +165,11 @@ async function afterOutage(
       locked_by=NULL,lease_token=NULL,locked_until=NULL WHERE queue='workflow-rating' AND payload->>'runId'=${id}`
     expect(jobs.count).toBe(1)
   }
-  await app.start(request, { pauseWaits: true, pauseDispatch: true })
-  if (timing === 'reopened' || timing === 'closed again') {
+  await app.start(request, { pauseWaits: true, pauseRatings: true, pauseDispatch: true })
+  const reclosed = timing === 'closed again' || timing === 'close dispatched before retry'
+  if (timing === 'reopened' || reclosed) {
     await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'open' })
-    if (timing === 'closed again')
+    if (reclosed)
       await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
   }
   if (timing === 'corrected') {
@@ -214,7 +216,14 @@ async function afterOutage(
       )
     })
   } else {
-    await app.start(request)
+    // Exercise both winners. The same close must have one explanation
+    // whether the interrupt or the queued follow-up sees it first.
+    if (timing === 'close dispatched before retry') {
+      await app.start(request, { pauseWaits: true, pauseRatings: true })
+      await waitForRun(chat, workflow, 'interrupted')
+      await app.crash()
+    }
+    await app.start(request, { pauseDispatch: timing === 'closed again' })
   }
   const finished = timing === 'exhausted' ? 'failed' : 'succeeded'
   await expect
@@ -232,7 +241,7 @@ async function afterOutage(
   const corrected = timing === 'corrected' || concurrent
   if (timing === 'correction during reply')
     expect.soft((await messagesOf(chat)).filter((m) => m.content === followUpText)).toHaveLength(0)
-  const stale = corrected || timing === 'closed again' || timing === 'reopened'
+  const stale = corrected || reclosed || timing === 'reopened'
   const skip = stale || timing === 'exhausted'
   const reason =
     timing === 'exhausted' ? 'rating_job_unavailable' : stale ? 'rating_superseded' : 'completed'
@@ -240,6 +249,7 @@ async function afterOutage(
   expect.soft(current.csat_rating).toBe(corrected ? 5 : 2)
   expect.soft(current.status).toBe(timing === 'reopened' ? 'open' : 'closed')
   expect.soft(current.priority).toBe(skip ? first.priority : 'urgent')
+  if (timing === 'closed again') await app.crash()
   expect.soft(await runEventKinds(run)).toEqual([...kinds, reason])
   expect(await runsFor(chat, workflow)).toMatchObject([
     { id: run, state: skip ? 'interrupted' : 'done' },
