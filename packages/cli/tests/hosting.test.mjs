@@ -399,7 +399,9 @@ test('subscription checks distinguish operator grants, available plan changes an
     env,
     code: 1,
   })
-  assert.equal(readOnly.error.code, 'billing_access_required')
+  assert.equal(readOnly.error.code, 'billing_unavailable')
+  assert.match(readOnly.error.message, /Cloud billing is unavailable/)
+  assert.doesNotMatch(JSON.stringify(readOnly), /billing\.manage|personal key/)
   assert.ok(
     calls.every(
       (c) => c.method === 'GET' && ['/api/v1/me', '/api/v1/me/permissions'].includes(c.url.pathname)

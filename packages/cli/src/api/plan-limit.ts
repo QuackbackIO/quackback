@@ -110,7 +110,7 @@ export function planLimitProblem(body: unknown, requestId?: string) {
       max,
       current,
       retryable: false,
-      hint: 'Check quackback billing status or ask a billing administrator to review the plan.',
+      hint: 'Check quackback billing usage or ask a billing administrator to review the plan.',
     },
     402
   )

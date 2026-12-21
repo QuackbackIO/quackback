@@ -397,7 +397,7 @@ test('plan limits name the resource and usage without retrying the request', asy
   assert.equal(error.requestId, 'req-cap')
   assert.equal(error.retryable, false)
   assert.match(error.message, /board limit of 1.+usage is 4/)
-  assert.match(error.hint, /quackback billing status/)
+  assert.match(error.hint, /quackback billing usage/)
   assert.doesNotMatch(JSON.stringify(error), /server text/)
 })
 

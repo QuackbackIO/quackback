@@ -1,6 +1,6 @@
 import test from 'node:test'
 import { strict as assert } from 'node:assert'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { mock, sandbox } from './helpers.mjs'
 
@@ -128,6 +128,9 @@ async function billing(t) {
   }
   const preview = (args) => cli(['billing', ...args, '--dry-run', '--human'], { env })
   return {
+    cli,
+    env,
+    cwd,
     run,
     save,
     posts,
@@ -263,6 +266,66 @@ for (const [code, next] of [
     assert.equal(posts().length, 2)
   })
 }
+
+test('a review separates unsubmitted, expired and declined outcomes from a pending change', async (t) => {
+  const { run, human, review, posts } = await billing(t)
+  const args = ['review', reviewId]
+  const open = await run(args)
+  assert.match(
+    open.meta.note,
+    /no submission recorded.*billing apply.*original review file.*wait for expiry/i
+  )
+  assert.ok((await human(args)).includes(open.meta.note))
+  review.expiresAt = '2000-01-01T00:00:00Z'
+  const expired = await run(args)
+  assert.match(expired.meta.note, /no submission recorded.*expired.*this device.*billing status/i)
+  const text = await human(args)
+  assert.ok(text.includes(expired.meta.note))
+  assert.doesNotMatch(text, /billing apply|Applying may charge/)
+  review.status = 'declined'
+  const declined = await run(args)
+  assert.match(declined.meta.note, /declined.*billing status.*new review/)
+  assert.ok((await human(args)).includes(declined.meta.note))
+  review.status = 'pending'
+  assert.match((await run(args)).meta.note, /Do not repeat/)
+  assert.deepEqual(posts(), [])
+})
+
+test('cancellation and trial previews explain missing dates and charges before approval', async (t) => {
+  const { run, preview, review, posts } = await billing(t)
+  Object.assign(review.terms, {
+    selection: { action: 'trial', planId: 'pro' },
+    trialDays: 14,
+    planCents: null,
+    billingPeriod: null,
+  })
+  const trial = await run(['trial', 'pro', '--dry-run'])
+  assert.match(trial.meta.note, /which plan follows the trial.*whether you will be charged/)
+  assert.ok((await preview(['trial', 'pro'])).stdout.includes(trial.meta.note))
+  assert.ok((await run(['review', reviewId])).meta.note.includes(trial.meta.note))
+  Object.assign(review.terms, {
+    selection: { action: 'cancel' },
+    currentPlan: 'pro',
+    currentStatus: 'active',
+    currentPeriod: 'monthly',
+    billingPeriod: null,
+    renewalAt: '2031-04-04T00:00:00Z',
+    planId: 'free',
+    planCents: 0,
+    trialDays: null,
+    impact: { planId: 'free', issues: [], info: [], featuresDisabled: [] },
+  })
+  const cancel = await run(['cancel', '--out', 'cancel.json'])
+  assert.match(cancel.meta.note, /when access to the current plan ends.*before you approve/)
+  const text = (await preview(['cancel'])).stdout
+  assert.ok(text.includes(cancel.meta.note))
+  assert.doesNotMatch(text, /Starts|keep your current plan until renewal/)
+  review.terms.impact.issues.push({ message: 'Too many boards' })
+  const blocked = await run(['cancel', '--dry-run'])
+  assert.equal(blocked.meta.blocked, true)
+  assert.match(blocked.meta.note, /Resolve the plan limits/)
+  assert.ok(posts().every((p) => p.path === '/api/v1/billing/reviews'))
+})
 
 test('a refused trial gives setup and eligibility checks without blaming a card provider', async (t) => {
   const { run, response, review, posts } = await billing(t)
@@ -532,6 +595,73 @@ test('billing requires a review and explicit approval before submitting a change
   assert.equal(posts().length, 1)
 })
 
+test('a failed private link save keeps the review ID without printing a link or retrying', async (t) => {
+  const { cli, env, cwd, save, posts } = await billing(t)
+  await save()
+  const config = join(cwd, 'config', 'quackback')
+  await mkdir(config, { recursive: true, mode: 0o700 })
+  await writeFile(join(config, 'billing'), 'occupied')
+  const { stdout, stderr } = await cli(['billing', ...apply, '--yes', '--human'], { env, code: 11 })
+  assert.ok(stdout.includes(reviewId))
+  assert.match(stdout, /checkout required/)
+  assert.ok(stderr.includes('quackback billing review ' + reviewId))
+  assert.match(stderr, /link_not_saved/)
+  assert.doesNotMatch(stdout + stderr, /checkout.example|Open this private link/)
+  assert.equal(posts().filter((p) => p.path.endsWith('/changes')).length, 1)
+})
+
+test('billing availability comes first and Cloud receipts survive missing subscription data', async (t) => {
+  const { run, me, calls, review, save, human, posts } = await billing(t)
+  await save()
+  const start = calls.length
+  me.deployment.hosting = 'self-hosted'
+  me.deployment.billing = false
+  for (const grants of [true, false]) {
+    me.capabilities.billingRead = grants
+    me.capabilities.billingManage = grants
+    for (const args of [
+      ['status'],
+      [...upgrade, '--dry-run'],
+      ['review', reviewId],
+      [...apply, '--yes'],
+    ]) {
+      const { error } = await run(args, 1)
+      assert.equal(error.code, 'billing_unavailable')
+      assert.doesNotMatch(JSON.stringify(error), /billing\.manage|personal key/)
+    }
+  }
+  me.deployment.hosting = 'cloud'
+  const held = await run([...apply, '--yes'], 1)
+  assert.ok(held.error.hint.includes('quackback billing review ' + reviewId))
+  assert.equal((await run(['status'], 1)).error.code, 'billing_unavailable')
+  assert.equal((await run(['review', reviewId], 1)).error.code, 'billing_access_required')
+  assert.ok(calls.slice(start).every((c) => c.url.pathname === '/api/v1/me'))
+  me.capabilities.billingManage = true
+  for (const [status, fact] of [
+    ['reviewed', /no submission recorded/],
+    ['declined', /request was declined/],
+    ['checkout_required', /same after payment/],
+    ['pending', /pending.*Do not repeat/],
+    ['unknown', /unknown.*Do not repeat/],
+    ['scheduled', /scheduled this change/],
+    ['updated', /changed.*Payment may still be due/],
+  ]) {
+    review.status = status
+    const { meta } = await run(['review', reviewId])
+    assert.match(meta.note, fact)
+    assert.match(meta.note, /billing data is unavailable.*Wait for it to return/)
+    if (!['pending', 'unknown'].includes(status)) assert.doesNotMatch(meta.note, /Do not repeat/)
+    const text = await human(['review', reviewId])
+    assert.ok(text.includes(meta.note))
+    assert.doesNotMatch(text, /billing apply|Applying may charge/)
+  }
+  assert.equal(posts().length, 1)
+  delete me.deployment
+  assert.equal((await run(['status'], 1)).error.code, 'billing_access_required')
+  me.capabilities.billingRead = true
+  assert.equal((await run(['status'])).data.plan, 'pro')
+})
+
 test('billing requires an authorized personal key and checks the review workspace', async (t) => {
   const { run, posts, review, me } = await billing(t)
   me.capabilities.billingManage = false
@@ -593,6 +723,11 @@ for (const show of [false, true]) {
       await save()
       const result = await run([...apply, '--yes', ...(show ? ['--show-url'] : [])])
       assert.equal(result.data.status, 'checkout_required')
+      assert.match(
+        result.meta.note,
+        /checkout link.*same after payment.*billing status.*billing invoices/
+      )
+      assert.ok(!result.meta.note.includes(checkout))
       assert.deepEqual(posts()[1], {
         path: '/api/v1/billing/changes',
         body: { workspaceId, reviewId, revision },
@@ -611,6 +746,10 @@ for (const show of [false, true]) {
       }
       review.status = 'checkout_required'
       const replay = await run([...apply, '--yes', '--show-url'])
+      assert.equal(replay.meta.note, result.meta.note)
+      const checked = await run(['review', reviewId])
+      assert.equal(checked.meta.note, result.meta.note)
+      assert.ok(!JSON.stringify(checked).includes(checkout))
       assert.deepEqual(replay.data, {
         workspaceId,
         reviewId,
