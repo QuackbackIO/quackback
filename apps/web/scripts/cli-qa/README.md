@@ -267,7 +267,7 @@ CLI_QA_BROWSER=firefox bunx playwright test -c playwright.cli.config.ts
 CLI_QA_BROWSER=webkit bunx playwright test -c playwright.cli.config.ts
 ```
 
-The [browser configuration](../../playwright.cli.config.ts) selects 25 transfer cases including a CSV download before scripts load, three CLI workflows and one setup step, with one worker and zero retries. Add `--project cli-ui` to run just setup and the three [packaged CLI checks](cli-product.pw.ts). Each installs the tarball offline and records its digest and the live browser version.
+The [browser configuration](../../playwright.cli.config.ts) selects 26 transfer cases including a CSV download before scripts load, three CLI workflows and one setup step, with one worker and zero retries. Add `--project cli-ui` to run just setup and the three [packaged CLI checks](cli-product.pw.ts). Each installs the tarball offline and records its digest and the live browser version.
 
 - The team can open a private post with its Unicode body and historical author. The post and both draft articles return 404 to a visitor and a signed-in customer. Admins see the API runs and creation counts in Settings.
 - The editor shows a draft's bold text, code block and rewritten link to the other draft. Saving a new title causes `import verify` to report one changed record and a new plan to refuse the overwrite.
@@ -393,11 +393,11 @@ uv run --offline --script "$qa/upstream.py" "$results/replay-check" \
 
 For the full comparison, set `reference_cache` to an absolute path outside the repository. Start with the three reviewed sample archives below. The script checks their byte digests against `LOCAL_ARCHIVES` before it downloads any missing supplier schemas, starter projects and reference pages. Keep the completed cache to reproduce the run offline. Each archive must be a public example from the indicated revision. Never put a workspace export in the cache.
 
-| Filename | Source revision | Sample directory |
-| --- | --- | --- |
-| `notion.zip` | `ac5b7965d4c67d4e17cbf494b4f22c8e97cd20d9` | `tests/fixtures/sample_export/` |
-| `notion-exports.zip` | `fa9444a188459f227b07ec121ad03d26bd6b301a` | `tests/notion/` |
-| `confluence.zip` | `e59e26b69f37eca2ac0025aade5d5313bc877681` | `test/assets/page1/` |
+| Filename             | Source revision                            | Sample directory                |
+| -------------------- | ------------------------------------------ | ------------------------------- |
+| `notion.zip`         | `ac5b7965d4c67d4e17cbf494b4f22c8e97cd20d9` | `tests/fixtures/sample_export/` |
+| `notion-exports.zip` | `fa9444a188459f227b07ec121ad03d26bd6b301a` | `tests/notion/`                 |
+| `confluence.zip`     | `e59e26b69f37eca2ac0025aade5d5313bc877681` | `test/assets/page1/`            |
 
 Check source updates before changing `upstream-lock.json`. Keep raw pages, source archives and generated evidence in the run directory or private cache.
 
