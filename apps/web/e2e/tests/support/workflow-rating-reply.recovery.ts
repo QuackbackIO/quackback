@@ -14,6 +14,7 @@ import {
 import { pollFor, supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
+import { sink } from '../../support/webhook-sink-client'
 import { apiAs, fnOk, seedPerson, startPortalConversation } from '../../support/sla-csat'
 
 const app = new RecoveryApp()
@@ -57,21 +58,24 @@ function rule(name: string, rating: number, reply: string | null, reopen: boolea
 async function decline(
   admin: Awaited<ReturnType<typeof apiAs>>,
   survey: WorkflowSpec,
-  note = false
+  firstStep?: 'note' | { webhook: string }
 ) {
   await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: false, respond: false })
   const first = survey.graph.edges.find((edge) => edge.from === 'rate')!
   survey.graph.nodes.push({ id: 'assistant', type: 'let_assistant_answer' })
   survey.graph.edges.push({ from: 'assistant', to: first.to, branch: 'escalated' })
-  if (note) {
+  if (firstStep) {
     survey.graph.nodes.push({
       id: 'review',
       type: 'action',
-      action: { type: 'add_note', body: 'Check the refund' },
+      action:
+        firstStep === 'note'
+          ? { type: 'add_note', body: 'Check the refund' }
+          : { type: 'send_webhook', url: firstStep.webhook },
     })
     survey.graph.edges.push({ from: 'review', to: 'assistant' })
   }
-  first.to = note ? 'review' : 'assistant'
+  first.to = firstStep ? 'review' : 'assistant'
 }
 async function openChat(
   visitor: Awaited<ReturnType<typeof apiAs>>,
@@ -110,7 +114,7 @@ for (const [rating, reply, reopen, path] of [
     const sql = supportDb()
     try {
       const flow = rule(marker, rating, reply, reopen)
-      if (path) await decline(admin, flow, path === 'note then decline')
+      if (path) await decline(admin, flow, path === 'note then decline' ? 'note' : undefined)
       await withWorkflows([flow], async ([id]) => {
         const { id: chat } = await openChat(visitor, customer, marker)
         await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
@@ -185,8 +189,8 @@ for (const declined of [false, true])
     }
   )
 
-for (const step of [0, 1, 'decline'] as const)
-  test(`a retry preserves the close for both messages after ${step === 'decline' ? 'a decline' : step + ' rating steps'}`, async ({
+for (const step of [0, 1, 'a decline', 'a webhook and decline'] as const)
+  test(`a retry preserves the close for both messages after ${typeof step === 'string' ? step : step + ' rating steps'}`, async ({
     marker,
     playwright,
     newTeammate,
@@ -200,7 +204,9 @@ for (const step of [0, 1, 'decline'] as const)
       const thanks = 'Thanks for letting us know.'
       const update = 'Your feedback helps us improve.'
       const survey = rule(marker, 5, thanks, false)
-      if (step === 'decline') await decline(admin, survey)
+      const declined = typeof step === 'string'
+      const sent = step === 'a webhook and decline'
+      if (declined) await decline(admin, survey, sent ? { webhook: sink.url(marker) } : undefined)
       survey.graph.nodes.push({ id: 'follow', type: 'message', body: doc(update) })
       survey.graph.edges.push({ from: 'end', to: 'follow' })
       await withWorkflows([survey], async ([id]) => {
@@ -276,8 +282,8 @@ for (const step of [0, 1, 'decline'] as const)
                   await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
             AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%conversations%'
             AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=${parked.id} AND state='running'
-              AND cursor#>>'{checkpoint,jobId}'=${job} AND cursor#>>'{checkpoint,next}'=${step === 'decline' ? '0' : '1'}
-              AND (${step !== 'decline'} OR cursor#>>'{checkpoint,plan,actions,0,type}'='send_block'))`
+              AND cursor#>>'{checkpoint,jobId}'=${job} AND cursor#>>'{checkpoint,next}'=${declined ? '0' : '1'}
+              AND (${!declined} OR cursor#>>'{checkpoint,plan,actions,0,type}'='send_block'))`
                 return row
               },
               { timeoutMs: 20000 }
@@ -291,7 +297,7 @@ for (const step of [0, 1, 'decline'] as const)
             state: 'running',
             cursor: {
               ratingOnFile: 5,
-              checkpoint: { jobId: job, next: step === 'decline' ? 0 : step },
+              checkpoint: { jobId: job, next: declined ? 0 : step },
             },
           },
         ])
@@ -303,6 +309,7 @@ for (const step of [0, 1, 'decline'] as const)
         expect((await runEventKinds(parked.id)).filter((k) => k === 'block_engaged')).toHaveLength(
           1
         )
+        if (sent) expect(await sink.deliveries(marker)).toHaveLength(1)
         const posted = await messagesOf(chat)
         for (const text of [thanks, update])
           expect(posted.filter((m) => m.content.includes(text))).toHaveLength(1)
