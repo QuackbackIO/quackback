@@ -462,7 +462,11 @@ For scripts, check `error.code` first. An `invalid_usage` error can include two 
 
 If `--from` names a format that the CLI cannot read directly, `error.helpArgs` opens the matching import guide. For an unknown format, it lists the local formats. You can also run `quackback import sources --search inspect`.
 
-If `import inspect` reports `validation_failed` or `incomplete_scan`, check `error.issueCode` and `data.issues[0]`. The first issue explains why the command stopped, even if earlier warnings filled the report. A CSV row counts one record, even if a quoted field spans several lines. The header is row 1. Empty rows do not count. Check `data.issueCounts` for the totals. Fix the source and repeat the check with the same path. Use new filenames for any outputs. This check stays local.
+If `import inspect` reports `validation_failed` or `incomplete_scan`, check `error.issueCode` and `data.issues[0]`. The first issue explains why the command stopped, even if earlier warnings filled the report. Check `data.issueCounts` for the totals.
+
+For CSV and TSV records, `row` counts the header as row 1 and skips empty rows. One quoted field can span several lines. In a text editor, go to `line` to find the start of the record. For example, `row 3 · line 5` means the third record starts on line 5 of the file.
+
+Fix the source and repeat the check with the same path. Use new filenames for any outputs. This check stays local.
 
 ### Handle workspace errors
 

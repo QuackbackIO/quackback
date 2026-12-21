@@ -7,6 +7,7 @@ import type { Input } from './input'
 export type Cells = Record<string, string>
 export interface Row {
   n: number
+  line?: number
   cells: Cells
   malformed: boolean
 }
@@ -74,6 +75,31 @@ function validate(headers: string[]): string[] {
   return keys
 }
 
+// Papa's cursor is just after a parsed record. Its span can start with
+// skipped empty records and can contain newlines inside quoted fields.
+// Walk each span once. Keep the physical line separate from the row number.
+function csvLines(text: string) {
+  let cursor = 0
+  let line = 1
+  return (end: number, separator: string) => {
+    // With skipEmptyLines, only an empty field (including "") is skipped.
+    while (cursor < end && separator) {
+      if (text.startsWith(separator, cursor)) cursor += separator.length
+      else if (text.startsWith('""' + separator, cursor)) cursor += 2 + separator.length
+      else break
+      line++
+    }
+    const first = line
+    for (; cursor < end; cursor++) {
+      if (text[cursor] === '\r') {
+        if (text[cursor + 1] === '\n') cursor++
+        line++
+      } else if (text[cursor] === '\n') line++
+    }
+    return first
+  }
+}
+
 function csv(file: string, text: string, budget: number, cost: TableBudget): Table {
   for (const line of textLines(text)) {
     if (line.length > 1024 * 1024)
@@ -87,11 +113,13 @@ function csv(file: string, text: string, budget: number, cost: TableBudget): Tab
   let headers: string[] = [],
     keys: string[] = [],
     n = 0
+  const startLine = csvLines(text)
   Papa.parse<string[]>(text, {
     delimiter: /\.tsv$/i.test(file) ? '\t' : '',
     delimitersToGuess: [',', '\t', ';', '|'],
     skipEmptyLines: true,
-    step({ data, errors }) {
+    step({ data, errors, meta }) {
+      const line = startLine(meta.cursor, meta.linebreak)
       n++
       if (n > budget + 1)
         throw new Problem(
@@ -110,7 +138,7 @@ function csv(file: string, text: string, budget: number, cost: TableBudget): Tab
         cost.use(Math.max(data.length, keys.length))
         const cells: Cells = Object.create(null)
         keys.forEach((key, i) => (cells[key] = data[i]?.trim() ?? ''))
-        rows.push({ n, cells, malformed: errors.length > 0 || data.length !== keys.length })
+        rows.push({ n, line, cells, malformed: errors.length > 0 || data.length !== keys.length })
       }
     },
   })

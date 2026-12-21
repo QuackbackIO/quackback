@@ -21,10 +21,11 @@ test('an interactive inspection keeps the source fix ahead of optional sign-in',
   await file('export/posts.csv', prefix + '2,,Body,Jo\n')
   for (const options of [tty, {}]) {
     const { stdout, stderr } = await cli(args, { ...options, code: 1 })
-    assert.match(stdout, /posts\.csv · row 3 · title/)
+    assert.match(stdout, /posts\.csv · row 3 · line 4 · title/)
     assert.match(tidy(stdout), /same source/)
     assert.doesNotMatch(stdout, /Optional destinations|auth login|quackback import inspect again/)
     assert.match(stderr, /Check row 3\. Add a title/)
+    assert.match(stderr, /In a text editor, go to line 4/)
   }
   const explicit = await cli([...args, '--destinations'], { ...tty, code: 1 })
   assert.match(explicit.stdout, /Optional destinations/)

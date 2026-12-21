@@ -70,8 +70,8 @@ export function feedback(scan: Scan, tables: Table[], map?: Mapping) {
     const get = columns(scan, t, map, used)
     if (!t.rows.length)
       scan.issue('error', 'empty_table', 'The table contains no data rows.', { file: t.file })
-    for (const { cells: row, n, malformed } of t.rows) {
-      const loc = { file: t.file, row: n }
+    for (const { cells: row, n, line, malformed } of t.rows) {
+      const loc = { file: t.file, row: n, line }
       const id = get(row, 'source_id')
       const title = get(row, 'title'),
         content = get(row, 'content')

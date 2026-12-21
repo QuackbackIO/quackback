@@ -39,10 +39,10 @@ function checkLinks(scan: Scan, key: string, table: Table, parents: ParentRows) 
 
   function check(field: string, targets: Set<string> | undefined, code: string, message: string) {
     if (!targets || !keys.includes(field)) return
-    for (const { n, cells } of rows) {
+    for (const { n, line, cells } of rows) {
       const value = cells[field]
       if (value && !targets.has(value)) {
-        scan.issue('warning', code, message, { file, row: n, field }, file)
+        scan.issue('warning', code, message, { file, row: n, line, field }, file)
       }
     }
   }

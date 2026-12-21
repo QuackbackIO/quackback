@@ -144,7 +144,8 @@ test('a blocked row gives the same first fix in JSON and on stderr', async (t) =
   assert.equal(error.retryable, false)
   assert.equal(error.issueCode, 'missing_title')
   assert.match(error.hint, /row 2/i)
-  assert.match(error.hint, /The header is row 1\. Empty rows do not count/)
+  assert.match(error.hint, /In a text editor, go to line 2/)
+  assert.equal(data.issues[0].line, 2)
   assert.match(error.hint, /title/i)
   assert.equal(data.readiness.blocked, 1)
   assert.equal(meta.uploaded, false)
@@ -158,15 +159,40 @@ test('CSV row numbers count the header, skip blank records and keep multiline fi
     'posts.csv',
     'source_id,title,content,author_name\n\na,Title,"one\ntwo",Avery\nb,,Text,Sky\n'
   )
-  const { error } = await cli(['import', 'inspect', 'posts.csv'], { code: 1 })
-  assert.match(
-    error.hint,
-    /Check row 3.*The header is row 1.*Empty rows do not count.*span several lines/
-  )
+  const { error, data } = await cli(['import', 'inspect', 'posts.csv'], { code: 1 })
+  assert.equal(data.issues[0].row, 3)
+  assert.equal(data.issues[0].line, 5)
+  assert.match(error.hint, /Check row 3.*In a text editor, go to line 5/)
   await file('posts.jsonl', '{"source_id":"b","title":"","content":"Text","author_name":"Sky"}\n')
   const json = await cli(['import', 'inspect', 'posts.jsonl'], { code: 1 })
   assert.match(json.error.hint, /Check row 1/)
-  assert.doesNotMatch(json.error.hint, /header|empty rows/i)
+  assert.doesNotMatch(json.error.hint, /text editor/i)
+  assert.equal(json.data.issues[0].line, undefined)
+})
+
+test('file lines count skipped records, escaped quotes and all supported line endings', async (t) => {
+  const { cli, file } = await sandbox(t)
+  for (const [ext, sep, eol] of [
+    ['csv', ',', '\r\n'],
+    ['tsv', '\t', '\n'],
+    ['csv', ',', '\r'],
+  ]) {
+    const source = 'posts.' + ext
+    const rows = [
+      '',
+      ['source_id', 'title', 'author_name'].join(sep),
+      '""',
+      ['one', '"a ""quoted""' + eol + 'title"', 'Jo'].join(sep),
+      '',
+      ['private-record-id', '', 'Private name'].join(sep),
+    ]
+    await file(source, rows.join(eol))
+    const { data, error } = await cli(['import', 'inspect', source], { code: 1 })
+    assert.equal(data.issues[0].row, 3)
+    assert.equal(data.issues[0].line, 7)
+    assert.match(error.hint, /Check row 3.*line 7/)
+    assert.doesNotMatch(JSON.stringify({ data, error }), /private-record-id|Private name/)
+  }
 })
 
 test('warnings cannot hide the reason the import failed', async (t) => {
@@ -182,6 +208,7 @@ test('warnings cannot hide the reason the import failed', async (t) => {
   assert.equal(data.issues[0].code, 'missing_title')
   assert.equal(error.issueCode, data.issues[0].code)
   assert.match(error.hint, /row 102/i)
+  assert.equal(data.issues[0].line, 102)
   const { stdout } = await cli([...args, '--human'], { code: 1 })
   assert.match(stdout, /row 102.*title/)
 })

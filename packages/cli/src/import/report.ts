@@ -206,7 +206,7 @@ export class Scan {
         const location = [
           i.file,
           i.row ? 'row ' + i.row : '',
-          i.line ? 'line ' + i.line : '',
+          i.line && i.line !== i.row ? 'line ' + i.line : '',
           i.field,
         ]
           .filter(Boolean)
@@ -225,10 +225,7 @@ export class Scan {
       : first?.line
         ? `Check line ${first.line}. `
         : ''
-    const rowNote =
-      first?.row && /\.[ct]sv$/i.test(first.file ?? '')
-        ? ' The header is row 1. Empty rows do not count. One row can span several lines.'
-        : ''
+    const rowNote = first?.row && first.line ? ` In a text editor, go to line ${first.line}.` : ''
     return {
       data: this.data(),
       meta: { complete: this.complete, uploaded: false, offline: true },
