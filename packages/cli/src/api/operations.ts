@@ -62,6 +62,15 @@ const argsFor = (ep: Endpoint) =>
     .join(' ')
 
 function describeInput(input: Input, ep: Endpoint) {
+  if (input.name === 'publishedAt') {
+    if (ep.key === 'PATCH /help-center/articles/{articleId}')
+      return 'Publish immediately with a current or past timestamp. Articles cannot be scheduled. Use null to unpublish.'
+    if (ep.key === 'POST /changelog' || ep.key === 'PATCH /changelog/{entryId}')
+      return (
+        'A future time schedules the release. A current or past time publishes it now. Choose --notify true or --notify false.' +
+        (ep.method === 'PATCH' ? ' Use null to unpublish.' : ' Omit to save a draft.')
+      )
+  }
   if (postStatusChange(ep)) {
     if (input.name === 'statusId')
       return (
