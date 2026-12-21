@@ -341,6 +341,71 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     [PERMISSIONS.INTEGRATION_MANAGE],
     'Requires read:feedback + read:chat + read:settings + read:access and a live permission for integrations status-sync'
   ),
+  'routes/api/v1/profile/index.ts::GET': SCOPED_READ(
+    'read:account',
+    [],
+    'Scope required for profile get before checking visibility of individual results'
+  ),
+  'routes/api/v1/profile/index.ts::PATCH': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
+  'routes/api/v1/notifications/preferences.ts::GET': SCOPED_READ(
+    'read:account',
+    [],
+    'Scope required for notifications preferences before checking visibility of individual results'
+  ),
+  'routes/api/v1/notifications/preferences.ts::PATCH': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
+  'routes/api/v1/notifications/index.ts::GET': SCOPED_READ(
+    'read:account',
+    [],
+    'Scope required for notifications list before checking visibility of individual results'
+  ),
+  'routes/api/v1/notifications/unread.ts::GET': SCOPED_READ(
+    'read:account',
+    [],
+    'Scope required for notifications unread before checking visibility of individual results'
+  ),
+  'routes/api/v1/notifications/$notificationId.read.ts::POST': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
+  'routes/api/v1/notifications/read.ts::POST': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
+  'routes/api/v1/notifications/$notificationId.archive.ts::POST': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
+  'routes/api/v1/notifications/archive.ts::POST': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
+  'routes/api/v1/assets/status.ts::GET': SCOPED_READ(
+    'read:settings',
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'Requires read:settings and a live permission for assets status'
+  ),
+  'routes/api/v1/profile/avatar.ts::POST': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
+  'routes/api/v1/profile/avatar.ts::DELETE': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:account',
+    why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
+  },
   'routes/api/v1/members/seats.ts::GET': SCOPED_READ(
     'read:access',
     [PERMISSIONS.MEMBER_VIEW],
