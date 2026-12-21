@@ -3,7 +3,7 @@ import postgres from 'postgres'
 import { createId, type UserId } from '@quackback/ids'
 import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
 import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
-import { and, eq, gt, inArray, invitation, sql, user } from '@/lib/server/db'
+import { eq, gt, inArray, invitation, portalInviteSends, sql, user } from '@/lib/server/db'
 import { OSS_TIER_LIMITS } from '@/lib/server/domains/settings/tier-limits.types'
 import { withPortalInviteRows } from './portal-invite-rows-lock'
 
@@ -62,14 +62,12 @@ beforeEach(() => {
 
 const DAY = 24 * 3_600_000
 
-/** Portal invitations the database already counts as sent in the last 24 hours. */
+/** Portal invitation emails the database already counts as sent in the last 24 hours. */
 async function sentToday(): Promise<number> {
   const [row] = await database
     .select({ count: sql<number>`count(*)::int` })
-    .from(invitation)
-    .where(
-      and(eq(invitation.kind, 'portal'), gt(invitation.lastSentAt, new Date(Date.now() - DAY)))
-    )
+    .from(portalInviteSends)
+    .where(gt(portalInviteSends.sentAt, new Date(Date.now() - DAY)))
   return row.count
 }
 
@@ -84,6 +82,11 @@ async function withInviter<T>(run: (inviterId: UserId, tag: string) => Promise<T
       try {
         return await run(inviterId, tag)
       } finally {
+        const own = database
+          .select({ id: invitation.id })
+          .from(invitation)
+          .where(eq(invitation.inviterId, inviterId))
+        await database.delete(portalInviteSends).where(inArray(portalInviteSends.invitationId, own))
         await database.delete(invitation).where(eq(invitation.inviterId, inviterId))
       }
     })

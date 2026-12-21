@@ -3,7 +3,7 @@ import postgres from 'postgres'
 import { createId } from '@quackback/ids'
 import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
 import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
-import { eq, invitation, user } from '@/lib/server/db'
+import { eq, inArray, invitation, portalInviteSends, user } from '@/lib/server/db'
 import { withPortalInviteRows } from './portal-invite-rows-lock'
 
 // Two concurrent transactions must see one another's committed invitations.
@@ -83,6 +83,11 @@ it('sends one portal invitation when both requests pass the initial pending chec
         await committed()
       } finally {
         release()
+        const own = database
+          .select({ id: invitation.id })
+          .from(invitation)
+          .where(eq(invitation.email, email))
+        await database.delete(portalInviteSends).where(inArray(portalInviteSends.invitationId, own))
         await database.delete(invitation).where(eq(invitation.email, email))
       }
     })

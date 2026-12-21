@@ -8,7 +8,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type InviteId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { asc, eq, invitation, settings, user } from '@/lib/server/db'
+import { asc, eq, invitation, portalInviteSends, settings, user } from '@/lib/server/db'
 import { OSS_TIER_LIMITS } from '@/lib/server/domains/settings/tier-limits.types'
 import { lockPortalInviteRowsInTransaction } from './portal-invite-rows-lock'
 
@@ -55,6 +55,7 @@ const { sweepExpiredPortalInvites } = await import('@/lib/server/audit/invite-sw
 const {
   releaseHeldPortalInvitations,
   hasHeldPortalInvitations,
+  portalInviteReleaseDue,
   runPortalInviteRelease,
   HELD_INVITES_REQUIRE_MIGRATION,
 } = await import('../portal-invite-release')
@@ -63,6 +64,7 @@ const { JOB_DEFINITIONS } = await import('@/lib/server/jobs/definitions')
 const fixture = await createDbTestFixture({
   probe: async (db) => {
     await db.select({ heldMessage: invitation.heldMessage }).from(invitation).limit(0)
+    await db.select().from(portalInviteSends).limit(0)
   },
 })
 
@@ -92,6 +94,10 @@ async function seedInvite(values: {
 }): Promise<InviteId> {
   const id = createId('invite') as InviteId
   const createdAt = values.createdAt ?? new Date()
+  const lastSentAt = values.lastSentAt === undefined ? createdAt : values.lastSentAt
+  // A sent invitation has its send on record, as the real paths leave it.
+  if (lastSentAt)
+    await testDb.insert(portalInviteSends).values({ invitationId: id, sentAt: lastSentAt })
   await testDb.insert(invitation).values({
     id,
     email: values.email,
@@ -100,7 +106,7 @@ async function seedInvite(values: {
     status: values.status ?? 'pending',
     createdAt,
     expiresAt: values.expiresAt ?? new Date(createdAt.getTime() + LIFETIME),
-    lastSentAt: values.lastSentAt === undefined ? createdAt : values.lastSentAt,
+    lastSentAt,
     heldMessage: values.heldMessage ?? null,
     magicLinkTokens: values.magicLinkTokens ?? [],
     inviterId,
@@ -115,6 +121,9 @@ async function rowOf(email: string) {
   const [row] = await testDb.select().from(invitation).where(eq(invitation.email, email))
   return row
 }
+
+const sendsOf = (id: InviteId) =>
+  testDb.select().from(portalInviteSends).where(eq(portalInviteSends.invitationId, id))
 
 const auditEvents = () => hoisted.audit.mock.calls.map(([event]) => event.event)
 
@@ -347,11 +356,70 @@ describe.skipIf(!fixture.available)('the daily portal invitation limit', () => {
       expect(hoisted.audit).not.toHaveBeenCalled()
     })
 
-    it('resends without counting when no limit is set', async () => {
+    it('resends when no limit is set, and still records the send', async () => {
       const id = await seedInvite({ email: 'today@acme.example' })
       await expect(resendPortalInvitation(id, context())).resolves.toMatchObject({
         emailSent: true,
       })
+      expect(await sendsOf(id)).toHaveLength(2)
+    })
+
+    it('gives a resend a place of its own, so a held invitation waits', async () => {
+      hoisted.limit = 2
+      const first = await inviteCustomers({ emails: ['a@acme.example'] }, context())
+      expect(first.results).toMatchObject([{ ok: true, emailSent: true }])
+      const { id } = await rowOf('a@acme.example')
+      await expect(resendPortalInvitation(id as InviteId, context())).resolves.toMatchObject({
+        emailSent: true,
+      })
+      await seedHeld('b@acme.example', new Date())
+      hoisted.delivery.mockClear()
+
+      expect(await releaseHeldPortalInvitations()).toEqual({ released: 0, failed: 0 })
+      expect(await rowOf('b@acme.example')).toMatchObject({ status: 'held', lastSentAt: null })
+      expect(hoisted.delivery).not.toHaveBeenCalled()
+      const next = await inviteCustomers({ emails: ['c@acme.example'] }, context())
+      expect(next.results).toMatchObject([{ ok: true, held: true }])
+    })
+
+    it('records two resends in one instant as two sends', async () => {
+      const id = await seedInvite({
+        email: 'a@acme.example',
+        createdAt: new Date(Date.now() - HOUR),
+      })
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+      try {
+        await resendPortalInvitation(id, context())
+        await resendPortalInvitation(id, context())
+      } finally {
+        vi.useRealTimers()
+      }
+      const sends = await sendsOf(id)
+      expect(sends).toHaveLength(3)
+      expect(new Set(sends.map((send) => send.sentAt.getTime())).size).toBe(3)
+    })
+
+    it('refuses a second resend of one invitation once the two fill the limit', async () => {
+      hoisted.limit = 2
+      await inviteCustomers({ emails: ['a@acme.example'] }, context())
+      const { id } = await rowOf('a@acme.example')
+      await resendPortalInvitation(id as InviteId, context())
+
+      await expect(resendPortalInvitation(id as InviteId, context())).rejects.toMatchObject({
+        code: 'PORTAL_INVITE_LIMIT',
+        current: 2,
+        max: 2,
+      })
+    })
+
+    it('counts what was sent before a limit was set', async () => {
+      await inviteCustomers({ emails: ['a@acme.example'] }, context())
+      const { id } = await rowOf('a@acme.example')
+      await resendPortalInvitation(id as InviteId, context())
+
+      hoisted.limit = 2
+      const { results } = await inviteCustomers({ emails: ['b@acme.example'] }, context())
+      expect(results).toMatchObject([{ ok: true, held: true }])
     })
 
     it('refuses to resend a held invitation', async () => {
@@ -525,11 +593,14 @@ describe.skipIf(!fixture.available)('the daily portal invitation limit', () => {
     it('leaves an invitation held when its email fails, and sends the others', async () => {
       const now = Date.now()
       const created = new Date(now - 2 * HOUR)
-      await seedHeld('fails@acme.example', created, 'Welcome')
+      hoisted.limit = 2
+      const failedId = await seedHeld('fails@acme.example', created, 'Welcome')
       await seedHeld('works@acme.example', new Date(now - HOUR))
       hoisted.delivery.mockRejectedValueOnce(new Error('provider unavailable'))
 
       expect(await releaseHeldPortalInvitations()).toEqual({ released: 1, failed: 1 })
+      // The send its release recorded is taken back with it.
+      expect(await sendsOf(failedId)).toHaveLength(0)
 
       expect(await rowOf('fails@acme.example')).toMatchObject({
         status: 'held',
@@ -636,6 +707,23 @@ describe.skipIf(!fixture.available)('the daily portal invitation limit', () => {
       expect(await hasHeldPortalInvitations()).toBe(false)
       await seedHeld('held@acme.example', new Date())
       expect(await hasHeldPortalInvitations()).toBe(true)
+      expect(await portalInviteReleaseDue()).toBe(true)
+    })
+
+    it('drops recorded sends too old to count each time the schedule is checked', async () => {
+      const old = await seedInvite({
+        email: 'old@acme.example',
+        createdAt: new Date(Date.now() - 3 * DAY),
+        lastSentAt: new Date(Date.now() - 25 * HOUR),
+      })
+      const recent = await seedInvite({
+        email: 'recent@acme.example',
+        lastSentAt: new Date(Date.now() - 23 * HOUR),
+      })
+
+      expect(await portalInviteReleaseDue()).toBe(false)
+      expect(await sendsOf(old)).toHaveLength(0)
+      expect(await sendsOf(recent)).toHaveLength(1)
     })
 
     it('sends what the limit allows when it runs', async () => {
@@ -654,7 +742,7 @@ describe.skipIf(!fixture.available)('the daily portal invitation limit', () => {
       expect(job!.fleetConcurrency).toBeLessThanOrEqual(4)
       expect(job!.retryBackoffMs).toBeGreaterThan(0)
       expect(await job!.handler()).toBe(runPortalInviteRelease)
-      expect(HELD_INVITES_REQUIRE_MIGRATION).toBe('0375_invitation_held_message')
+      expect(HELD_INVITES_REQUIRE_MIGRATION).toBe('0376_portal_invite_sends')
     })
   })
 })

@@ -23,14 +23,17 @@ import { safeEmail } from '@/lib/shared/utils/string'
 import {
   PORTAL_INVITE_EXPIRY_MS,
   invitesSentInLastDay,
+  recordInviteSend,
+  forgetInviteSend,
+  pruneInviteSends,
   lockInviteAllowance,
 } from './portal-invite-limit'
 import { mintPortalInviteMagicLink } from './portal-invitations'
 
 const log = logger.child({ component: 'portal-invites' })
 
-/** The migration that adds `invitation.held_message`, which a release reads. */
-export const HELD_INVITES_REQUIRE_MIGRATION = '0375_invitation_held_message'
+/** The migration that adds the send log, which every release writes to. */
+export const HELD_INVITES_REQUIRE_MIGRATION = '0376_portal_invite_sends'
 
 /** The most held invitations one release run sends. */
 const HELD_RELEASE_BATCH = 200
@@ -45,9 +48,9 @@ const HELD_RELEASE_MAX_FAILURES_IN_A_ROW = 3
  * One invitation at a time: mint its link, flip it, send it. The flip is one
  * transaction under the allowance lock that counts what was sent and, when
  * there is room, marks the row `pending` with `last_sent_at` set and the link
- * in its token set. So it counts against the limit from that moment, a second
- * run, here or in another process, cannot take the same row, and a cancel
- * revokes the link. Only the invitation being emailed has left `held`: a run
+ * in its token set, and records the send. So it counts against the limit from
+ * that moment, a second run, here or in another process, cannot take the same
+ * row, and a cancel revokes the link. Only the invitation being emailed has left `held`: a run
  * that stops part way leaves every invitation it did not reach held, for the
  * next run. An invitation whose email fails goes back to `held` exactly as it
  * was, giving its place back, and a later run sends it; one whose link cannot
@@ -145,6 +148,7 @@ export async function releaseHeldPortalInvitations(): Promise<{
             )
           )
           .returning({ expiresAt: invitation.expiresAt })
+        if (row) await recordInviteSend(tx, next.id, at)
         return { full: false as const, at, row }
       })
       .catch(async (err) => {
@@ -175,17 +179,21 @@ export async function releaseHeldPortalInvitations(): Promise<{
       await removeInviteMagicLinkToken(next.id, token)
       // Back to held, exactly as it was. Pinned to this run's flip, so an
       // invitation someone canceled or resent in the meantime is left alone.
-      await db
-        .update(invitation)
-        .set({ status: 'held', lastSentAt: null, expiresAt: next.expiresAt })
-        .where(
-          and(
-            eq(invitation.id, next.id),
-            eq(invitation.kind, 'portal'),
-            eq(invitation.status, 'pending'),
-            eq(invitation.lastSentAt, flip.at)
+      // The send this flip recorded goes with it either way: no email went out.
+      await db.transaction(async (tx) => {
+        await tx
+          .update(invitation)
+          .set({ status: 'held', lastSentAt: null, expiresAt: next.expiresAt })
+          .where(
+            and(
+              eq(invitation.id, next.id),
+              eq(invitation.kind, 'portal'),
+              eq(invitation.status, 'pending'),
+              eq(invitation.lastSentAt, flip.at)
+            )
           )
-        )
+        await forgetInviteSend(tx, next.id, flip.at)
+      })
       stillHeld(err)
       continue
     }
@@ -220,7 +228,7 @@ export async function releaseHeldPortalInvitations(): Promise<{
   return { released, failed }
 }
 
-/** Whether any portal invitation is held; false before this workspace has the column. */
+/** Whether any portal invitation is held; false before this workspace has migrated. */
 export async function hasHeldPortalInvitations(): Promise<boolean> {
   if (!(await migrationAppliedIn(db, HELD_INVITES_REQUIRE_MIGRATION))) return false
   const [held] = await db
@@ -231,9 +239,20 @@ export async function hasHeldPortalInvitations(): Promise<boolean> {
   return held !== undefined
 }
 
+/**
+ * The release job's schedule check: whether there is anything held to send.
+ * It runs on every tick in every workspace, held invitations or not, so it is
+ * also where recorded sends too old to count are dropped.
+ */
+export async function portalInviteReleaseDue(): Promise<boolean> {
+  if (!(await migrationAppliedIn(db, HELD_INVITES_REQUIRE_MIGRATION))) return false
+  await pruneInviteSends(new Date())
+  return hasHeldPortalInvitations()
+}
+
 export const runPortalInviteRelease: JobHandler = async () => {
   // A worker can roll before a workspace has migrated. Throwing leaves the
-  // run to the queue's retry rather than reading a column that is not there.
+  // run to the queue's retry rather than writing to a table that is not there.
   if (!(await migrationAppliedIn(db, HELD_INVITES_REQUIRE_MIGRATION))) {
     throw new Error(`portal-invite-release needs migration ${HELD_INVITES_REQUIRE_MIGRATION}`)
   }

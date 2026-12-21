@@ -17,6 +17,7 @@ import {
   jsonb,
   integer,
   foreignKey,
+  primaryKey,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 import { typeIdWithDefault, typeIdColumn, typeIdColumnNullable } from '@quackback/ids/drizzle'
@@ -1072,6 +1073,25 @@ export const invitation = pgTable(
     index('invitation_pending_expires_idx')
       .on(table.kind, table.expiresAt)
       .where(sql`status = 'pending'`),
+  ]
+)
+
+/**
+ * One row for every portal invitation email: the first send, each resend and
+ * each release of a held invitation. The daily invitation limit
+ * (`portalInvitesPerDay`) counts these rows, so a resend takes a place of its
+ * own. No foreign key: a send still counts after its invitation is gone. Rows
+ * older than the limit's window are pruned.
+ */
+export const portalInviteSends = pgTable(
+  'portal_invite_sends',
+  {
+    invitationId: typeIdColumn('invite')('invitation_id').notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ name: 'portal_invite_sends_pk', columns: [table.invitationId, table.sentAt] }),
+    index('portal_invite_sends_sent_at_idx').on(table.sentAt),
   ]
 )
 

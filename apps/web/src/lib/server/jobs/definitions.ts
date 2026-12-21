@@ -1136,7 +1136,7 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     retryBackoffMs: 60_000,
     cronEnabled: () =>
       import('@/lib/server/domains/principals/portal-invite-release').then((m) =>
-        m.hasHeldPortalInvitations()
+        m.portalInviteReleaseDue()
       ),
     handler: () =>
       import('@/lib/server/domains/principals/portal-invite-release').then(

@@ -462,6 +462,7 @@ describe('replayGateVerdict', () => {
       '0373_export_checksum',
       '0374_notification_target_id',
       '0375_invitation_held_message',
+      '0376_portal_invite_sends',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)

@@ -22,6 +22,7 @@ import {
   assertNoInviteAwaiting,
   awaitingInvitee,
   claimPortalInviteResend,
+  recordInviteSend,
   heldInviteError,
   lockInviteAddress,
   placePortalInvite,
@@ -159,6 +160,8 @@ async function sendOnePortalInvite({
           inviterId: auth.user.id as UserId,
           magicLinkTokens: [magicLinkToken],
         })
+        // Recorded without a limit too, so one that arrives later counts it.
+        await recordInviteSend(tx, inviteId as InviteId, now)
       })
     } catch (error) {
       const { revokeMagicLinkToken } = await import('@/lib/server/auth/magic-link-mint')

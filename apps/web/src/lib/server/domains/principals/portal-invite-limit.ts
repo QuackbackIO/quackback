@@ -2,11 +2,13 @@
  * The daily portal invitation limit.
  *
  * A workspace may cap the portal invitations it emails in any 24 hours
- * (`portalInvitesPerDay`; null, the default, is unlimited). "Sent" is every
- * portal invitation whose `last_sent_at` falls in the trailing 24 hours,
- * whatever became of it since, so a resend counts and a cancel gives nothing
- * back. An invitation over the limit is recorded as `held`: no link is minted
- * and no email goes out. `releaseHeldPortalInvitations`
+ * (`portalInvitesPerDay`; null, the default, is unlimited). Every email is a
+ * row in `portal_invite_sends`, and "sent" is the rows of the trailing 24
+ * hours: a first send, a resend and a release each take a place of their own,
+ * and a cancel gives nothing back. Sends are recorded with or without a
+ * limit, so a limit that arrives later counts what already went out. An
+ * invitation over the limit is recorded as `held`: no link is minted and no
+ * email goes out. `releaseHeldPortalInvitations`
  * (`portal-invite-release.ts`) sends the held ones, oldest first, as the limit
  * allows.
  *
@@ -19,7 +21,9 @@ import type { InviteId, UserId } from '@quackback/ids'
 import {
   db,
   invitation,
+  portalInviteSends,
   eq,
+  lt,
   and,
   gt,
   or,
@@ -58,14 +62,39 @@ export async function invitesSentInLastDay(
 ): Promise<number> {
   const [row] = await executor
     .select({ count: sql<number>`count(*)::int` })
-    .from(invitation)
-    .where(
-      and(
-        eq(invitation.kind, 'portal'),
-        gt(invitation.lastSentAt, new Date(now.getTime() - INVITE_ALLOWANCE_WINDOW_MS))
-      )
-    )
+    .from(portalInviteSends)
+    .where(gt(portalInviteSends.sentAt, new Date(now.getTime() - INVITE_ALLOWANCE_WINDOW_MS)))
   return row?.count ?? 0
+}
+
+/**
+ * Record one portal invitation email. Call it in the transaction that stamps
+ * the invitation as sent, so the two cannot disagree.
+ */
+export async function recordInviteSend(
+  executor: Database | Transaction,
+  inviteId: InviteId,
+  sentAt: Date
+): Promise<void> {
+  await executor.insert(portalInviteSends).values({ invitationId: inviteId, sentAt })
+}
+
+/** Take back a recorded send whose email never went out. */
+export async function forgetInviteSend(
+  executor: Database | Transaction,
+  inviteId: InviteId,
+  sentAt: Date
+): Promise<void> {
+  await executor
+    .delete(portalInviteSends)
+    .where(and(eq(portalInviteSends.invitationId, inviteId), eq(portalInviteSends.sentAt, sentAt)))
+}
+
+/** Drop recorded sends too old to count against the limit. */
+export async function pruneInviteSends(now: Date): Promise<void> {
+  await db
+    .delete(portalInviteSends)
+    .where(lt(portalInviteSends.sentAt, new Date(now.getTime() - INVITE_ALLOWANCE_WINDOW_MS)))
 }
 
 /** Serialises invitations to one address, so two requests cannot both insert. */
@@ -136,7 +165,8 @@ export async function placePortalInvite(args: {
       inviterId: args.inviterId,
       magicLinkTokens: [],
     })
-    return { held, expiresAt, sent }
+    if (!held) await recordInviteSend(tx, inviteId, at)
+    return { held, expiresAt, sent, at }
   })
 
   if (place.held) {
@@ -167,10 +197,20 @@ export async function placePortalInvite(args: {
     minted = await args.mint()
   } catch (error) {
     // No link exists, so nothing was sent: the row goes and its place in
-    // the allowance with it.
-    await db
-      .delete(invitation)
-      .where(and(eq(invitation.id, inviteId), eq(invitation.status, 'pending')))
+    // the allowance with it. Pinned to this send, so an invitation someone
+    // resent in the meantime stays, with the resend still counted.
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(invitation)
+        .where(
+          and(
+            eq(invitation.id, inviteId),
+            eq(invitation.status, 'pending'),
+            eq(invitation.lastSentAt, place.at)
+          )
+        )
+      await forgetInviteSend(tx, inviteId, place.at)
+    })
     throw error
   }
   if (!(await appendInviteMagicLinkToken(inviteId, minted.token))) {
@@ -183,19 +223,22 @@ export async function placePortalInvite(args: {
 
 /**
  * Claim a resend: stamp the pending, unexpired invitation as sent now and give
- * it a full lifetime again. Returns the row, or nothing when the invitation
- * stopped being pending or expired since the caller read it.
+ * it a full lifetime again, and record the send. Returns the row, or nothing
+ * when the invitation stopped being pending or expired since the caller read
+ * it.
  *
  * With a daily limit the claim is made under the allowance lock, and refused
  * once the limit is reached. A resend is refused rather than held: the invitee
  * already has a working link.
  */
 export async function claimPortalInviteResend(inviteId: InviteId, limit: number | null) {
-  const claim = (exec: Pick<typeof db, 'update'>, resendNow: Date) =>
-    exec
+  const claim = async (tx: Transaction, resendNow: Date) => {
+    const rows = await tx
       .update(invitation)
       .set({
-        lastSentAt: resendNow,
+        // Never the instant of this invitation's last send: two resends in
+        // one millisecond are two emails, and each needs a record of its own.
+        lastSentAt: sql`greatest(${resendNow.toISOString()}::timestamptz, ${invitation.lastSentAt} + interval '1 millisecond')`,
         expiresAt: new Date(resendNow.getTime() + PORTAL_INVITE_EXPIRY_MS),
       })
       .where(
@@ -207,7 +250,11 @@ export async function claimPortalInviteResend(inviteId: InviteId, limit: number 
         )
       )
       .returning()
-  if (limit === null) return claim(db, new Date())
+    const sentAt = rows[0]?.lastSentAt
+    if (sentAt) await recordInviteSend(tx, inviteId, sentAt)
+    return rows
+  }
+  if (limit === null) return db.transaction((tx) => claim(tx, new Date()))
 
   return db.transaction(async (tx) => {
     await lockInviteAllowance(tx)

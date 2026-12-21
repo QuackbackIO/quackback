@@ -2472,6 +2472,13 @@
       "when": 1791015000000,
       "tag": "0375_invitation_held_message",
       "breakpoints": true
+    },
+    {
+      "idx": 353,
+      "version": "7",
+      "when": 1791015001000,
+      "tag": "0376_portal_invite_sends",
+      "breakpoints": true
     }
   ]
 }
