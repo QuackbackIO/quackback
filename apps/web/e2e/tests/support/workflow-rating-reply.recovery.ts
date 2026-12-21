@@ -5,6 +5,7 @@ import {
   doc,
   fireWaitJobsNow,
   messagesOf,
+  runEventKinds,
   runsFor,
   waitForRun,
   withWorkflows,
@@ -157,77 +158,130 @@ test('a score already on file preserves the close for immediate text only', asyn
   }
 })
 
-test('a retry resumes after recording the rating and preserves the close for both messages', async ({
-  marker,
-  playwright,
-  newTeammate,
-  request,
-}) => {
-  const customer = await seedPerson(marker, 'customer')
-  const visitor = await apiAs(playwright, customer)
-  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
-  const sql = supportDb()
-  try {
-    const thanks = 'Thanks for letting us know.'
-    const update = 'Your feedback helps us improve.'
-    const survey = rule(marker, 5, thanks, false)
-    survey.graph.nodes.push({ id: 'follow', type: 'message', body: doc(update) })
-    survey.graph.edges.push({ from: 'end', to: 'follow' })
-    await withWorkflows([survey], async ([id]) => {
-      const { id: chat, uuid } = await openChat(visitor, customer, marker)
-      await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
-      const parked = await waitForRun(chat, id, 'waiting', 20000)
-      const closed = await conversationRow(chat)
-      await app.crash()
-      await app.start(request, { pauseDispatch: true })
-      await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 5 })
-      const job = await pollFor('rating dispatch', async () => {
-        const [row] =
-          await sql`SELECT id::text AS id FROM job_queue WHERE queue='workflow-dispatch' AND payload#>>'{event,type}'='conversation.csat_submitted'
+for (const step of [0, 1] as const)
+  test(`a retry preserves the close for both messages after ${step} rating steps`, async ({
+    marker,
+    playwright,
+    newTeammate,
+    request,
+  }) => {
+    const customer = await seedPerson(marker, 'customer')
+    const visitor = await apiAs(playwright, customer)
+    const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+    const sql = supportDb()
+    try {
+      const thanks = 'Thanks for letting us know.'
+      const update = 'Your feedback helps us improve.'
+      const survey = rule(marker, 5, thanks, false)
+      survey.graph.nodes.push({ id: 'follow', type: 'message', body: doc(update) })
+      survey.graph.edges.push({ from: 'end', to: 'follow' })
+      await withWorkflows([survey], async ([id]) => {
+        const { id: chat, uuid } = await openChat(visitor, customer, marker)
+        await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+        const parked = await waitForRun(chat, id, 'waiting', 20000)
+        const closed = await conversationRow(chat)
+        await app.crash()
+        await app.start(request, { pauseDispatch: true })
+        await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 5 })
+        const job = await pollFor('rating dispatch', async () => {
+          const [row] =
+            await sql`SELECT id::text AS id FROM job_queue WHERE queue='workflow-dispatch' AND payload#>>'{event,type}'='conversation.csat_submitted'
           AND payload#>>'{event,data,conversation,id}'=${chat}`
-        return row?.id as string | undefined
-      })
-      await app.crash()
-      // Stop between committing the rating step and saving the next message.
-      await sql.begin(async (tx) => {
-        const [lock] =
-          await tx`SELECT pg_backend_pid() AS pid FROM conversations WHERE id=${uuid} FOR NO KEY UPDATE`
-        await app.start(request)
-        await pollFor(
-          'first message to reach the locked chat',
-          async () => {
-            // The first follow-up now locks the chat to check relevance
-            // before inserting. Stop on that lock with the rating committed.
-            const [row] =
-              await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+          return row?.id as string | undefined
+        })
+        await app.crash()
+        if (step === 0) {
+          // After preparing the answer, stop before the first action can
+          // check the score. The committed claim must survive the crash.
+          const read = await sql.reserve()
+          try {
+            await sql.begin(async (tx) => {
+              await tx`SET LOCAL idle_in_transaction_session_timeout='60s'`
+              const [gate] = await tx`SELECT pg_backend_pid() AS pid FROM workflow_runs
+              WHERE id=${parked.id} AND state='waiting' FOR NO KEY UPDATE`
+              await app.start(request)
+              await pollFor(
+                'the rating claim',
+                async () => {
+                  const [r] =
+                    await read`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%update%workflow_runs%'`
+                  return r
+                },
+                { timeoutMs: 20000 }
+              )
+              await read`BEGIN`
+              await read`SET LOCAL lock_timeout='10s'`
+              await read`SET LOCAL idle_in_transaction_session_timeout='30s'`
+              await read`LOCK TABLE conversations IN ACCESS EXCLUSIVE MODE`
+            })
+            const [gate] = await read`SELECT pg_backend_pid() AS pid`
+            await pollFor(
+              'the first relevance check',
+              async () => {
+                const [r] =
+                  await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+              AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%csat_submitted_at%conversations%'
+              AND EXISTS(SELECT 1 FROM workflow_runs WHERE id=${parked.id} AND state='running'
+                AND cursor#>>'{checkpoint,jobId}'=${job} AND cursor#>>'{checkpoint,next}'='0')`
+                return r
+              },
+              { timeoutMs: 18000 }
+            )
+            await app.crash()
+          } finally {
+            await read`ROLLBACK`
+            read.release()
+          }
+        } else {
+          // Stop between committing the rating step and saving the next message.
+          await sql.begin(async (tx) => {
+            const [lock] =
+              await tx`SELECT pg_backend_pid() AS pid FROM conversations WHERE id=${uuid} FOR NO KEY UPDATE`
+            await app.start(request)
+            await pollFor(
+              'first message to reach the locked chat',
+              async () => {
+                // The first follow-up now locks the chat to check relevance
+                // before inserting. Stop on that lock with the rating committed.
+                const [row] =
+                  await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
             AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%conversations%'
             AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=${parked.id} AND state='running'
               AND cursor#>>'{checkpoint,jobId}'=${job} AND cursor#>>'{checkpoint,next}'='1')`
-            return row
+                return row
+              },
+              { timeoutMs: 20000 }
+            )
+            await app.crash()
+          })
+        }
+        expect(await runsFor(chat, id)).toMatchObject([
+          {
+            id: parked.id,
+            state: 'running',
+            cursor: { ratingOnFile: 5, checkpoint: { jobId: job, next: step } },
           },
-          { timeoutMs: 20000 }
+        ])
+        const expired =
+          await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute' WHERE id=${job} AND status='running' AND attempts=1 RETURNING id`
+        expect(expired).toHaveLength(1)
+        await app.start(request)
+        await waitForRun(chat, id, 'done', 20000)
+        expect((await runEventKinds(parked.id)).filter((k) => k === 'block_engaged')).toHaveLength(
+          1
         )
-        await app.crash()
+        const posted = await messagesOf(chat)
+        for (const text of [thanks, update])
+          expect(posted.filter((m) => m.content.includes(text))).toHaveLength(1)
+        expect(await conversationRow(chat)).toMatchObject({
+          csat_rating: 5,
+          status: 'closed',
+          resolved_at: closed.resolved_at,
+        })
       })
-      expect(await runsFor(chat, id)).toMatchObject([
-        { id: parked.id, state: 'running', cursor: { checkpoint: { jobId: job, next: 1 } } },
-      ])
-      const expired =
-        await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute' WHERE id=${job} AND status='running' AND attempts=1 RETURNING id`
-      expect(expired).toHaveLength(1)
-      await app.start(request)
-      await waitForRun(chat, id, 'done', 20000)
-      const posted = await messagesOf(chat)
-      for (const text of [thanks, update])
-        expect(posted.filter((m) => m.content.includes(text))).toHaveLength(1)
-      expect(await conversationRow(chat)).toMatchObject({
-        csat_rating: 5,
-        status: 'closed',
-        resolved_at: closed.resolved_at,
-      })
-    })
-  } finally {
-    await visitor.dispose()
-    await admin.dispose()
-  }
-})
+    } finally {
+      await visitor.dispose()
+      await admin.dispose()
+    }
+  })
