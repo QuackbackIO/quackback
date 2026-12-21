@@ -177,9 +177,11 @@ export function usePortalInvites(options: UsePortalInvitesOptions = {}) {
       // open with only the failed addresses in the textarea so retry sends
       // only those.
       if (failed.length === 0) {
+        // Close first: closing clears any earlier summary, so setting this
+        // one afterwards is what leaves it on screen.
+        handleDialogChange(false)
         setLastSentSummary({ sent, held })
         trackedSetTimeout(() => setLastSentSummary(null), 4000)
-        handleDialogChange(false)
       } else {
         setBatchResults({ sent, held, failed })
         setEmailsInput(failed.map((f) => f.email).join(', '))
