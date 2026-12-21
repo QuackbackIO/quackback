@@ -29,7 +29,10 @@ interface Checkpoint {
   inFlight?: WorkflowAction['type'] | null
   effectsStarted?: boolean
   assistantDeclined?: boolean
-  /** The assistant took no action. Its fallback is still the first rating follow-up. */
+  /** Immediate text stays in the rating turn even after its first action.
+   * A real wait starts a new checkpoint. */
+  ratingFollowUp?: 'first' | 'later' | null
+  /** A worker that only tracked the first step may have saved this flag. */
   pendingRatingFollowUp?: boolean
   parkedBlockSkipped?: boolean
 }
@@ -146,12 +149,21 @@ export function finishAction(
 }
 
 // A declined handoff or a rating already on file continues without a new job.
-export function continuePlan(run: WorkflowRun, plan: WalkResult, pendingRatingFollowUp = false) {
+export function ratingFollowUpOf(run: WorkflowRun) {
+  const saved = checkpoint(run)
+  return saved?.ratingFollowUp === undefined && saved?.pendingRatingFollowUp
+    ? 'first'
+    : (saved?.ratingFollowUp ?? null)
+}
+
+export function continuePlan(
+  run: WorkflowRun,
+  plan: WalkResult,
+  ratingFollowUp: Checkpoint['ratingFollowUp'] = null
+) {
   return advance(run, {
     plan,
-    ...(pendingRatingFollowUp || checkpoint(run)?.pendingRatingFollowUp
-      ? { pendingRatingFollowUp }
-      : {}),
+    ...(ratingFollowUp || ratingFollowUpOf(run) ? { ratingFollowUp } : {}),
     next: 0,
     assistantDeclined: false,
     parkedBlockSkipped: false,
