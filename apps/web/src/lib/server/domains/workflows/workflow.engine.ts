@@ -583,7 +583,8 @@ async function runPlanAndSettle(
   subjectPrincipalId: PrincipalId | null,
   ctx: ConditionContext,
   effects: EffectState,
-  blocks?: ResolvedBlockDeps
+  blocks?: ResolvedBlockDeps,
+  pendingRatingFollowUp = checkpoint(run)?.pendingRatingFollowUp === true
 ): Promise<WorkflowRun | null> {
   const actor = workflowActor()
   // Set only when a send_block action posts a message — the one block kind
@@ -607,10 +608,12 @@ async function runPlanAndSettle(
             throw new SilenceEnded()
         }
   const first = saved?.next ?? 0
+  // A retry may have already committed the rating step. A declined AI
+  // turn is a path selection, so the fallback can still be the first
+  // follow-up. A prior action such as an explicit Reopen ends this check.
+  const ratingIndex = plan.actions.findIndex((step) => step.type === 'record_csat')
+  const firstFollowUp = pendingRatingFollowUp ? 0 : ratingIndex >= 0 ? ratingIndex + 1 : -1
   if (first < plan.actions.length) {
-    // A retry can start after the score was committed. Use the whole
-    // segment, including completed steps. A later wait starts a new plan.
-    const ratingIndex = plan.actions.findIndex((step) => step.type === 'record_csat')
     const resolvedBlockDeps =
       blocks ?? (await prepareBlocks(plan, workflow, conversationId, autoTranslate))
     for (let index = first; index < plan.actions.length; index++) {
@@ -626,9 +629,7 @@ async function runPlanAndSettle(
       // Later actions can deliberately change the state of this chat.
       const rating = prior.ratingOnFile
       let beforeWrite: ((current: Conversation) => void) | undefined
-      // A declined assistant can continue with a different plan. Its first
-      // step must not mistake this workflow's own reopen for a new close.
-      if (rating != null && ratingIndex >= 0 && index <= ratingIndex + 1) {
+      if (rating != null && index <= firstFollowUp) {
         const [current] = await db
           .select({
             status: conversations.status,
@@ -907,7 +908,8 @@ async function runPlanAndSettle(
     plan.resumeNodeId
   ) {
     const next = walkPinned(run, { ...ctx, assistantOutcome: 'escalated' }, plan, workflow.graph)
-    if (!(await continuePlan(run, next))) return currentRun(run.id)
+    const pending = prior.ratingOnFile != null && firstFollowUp === plan.actions.length - 1
+    if (!(await continuePlan(run, next, pending))) return currentRun(run.id)
     return runPlanAndSettle(
       run,
       workflow,
@@ -918,7 +920,9 @@ async function runPlanAndSettle(
         ...ctx,
         assistantOutcome: 'escalated',
       },
-      effects
+      effects,
+      undefined,
+      pending
     )
   }
 

@@ -29,6 +29,8 @@ interface Checkpoint {
   inFlight?: WorkflowAction['type'] | null
   effectsStarted?: boolean
   assistantDeclined?: boolean
+  /** The assistant took no action. Its fallback is still the first rating follow-up. */
+  pendingRatingFollowUp?: boolean
   parkedBlockSkipped?: boolean
 }
 
@@ -144,9 +146,12 @@ export function finishAction(
 }
 
 // A declined handoff or a rating already on file continues without a new job.
-export function continuePlan(run: WorkflowRun, plan: WalkResult) {
+export function continuePlan(run: WorkflowRun, plan: WalkResult, pendingRatingFollowUp = false) {
   return advance(run, {
     plan,
+    ...(pendingRatingFollowUp || checkpoint(run)?.pendingRatingFollowUp
+      ? { pendingRatingFollowUp }
+      : {}),
     next: 0,
     assistantDeclined: false,
     parkedBlockSkipped: false,
