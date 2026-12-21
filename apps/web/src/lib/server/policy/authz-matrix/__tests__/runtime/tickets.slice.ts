@@ -24,6 +24,13 @@ export const TICKETS_SLICE: Slice = {
 const ticket = async (w: Workspace) => ({ ticketId: (await w.newTicket()).ticketId })
 const ticketParams = async (w: Workspace): Promise<RouteCall> => ({ params: await ticket(w) })
 
+const changePriority = async (w: Workspace): Promise<RouteCall> => ({
+  body: {
+    ticketIds: [(await w.newTicket()).ticketId],
+    action: { type: 'priority', priority: 'high' },
+  },
+})
+
 const FN = 'lib/server/functions/tickets.ts'
 const fn = (name: string, c: SliceCase): [string, SliceCase] => [`${FN}::${name}`, c]
 const route = (file: string, method: string, c: SliceCase): [string, SliceCase] => [
@@ -268,6 +275,45 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
     input: async (w): Promise<RouteCall> => ({
       ...(await ticketParams(w)),
       body: { priority: 'high' },
+    }),
+  }),
+  route('tickets/$ticketId.ts', 'DELETE', { input: ticketParams }),
+  route('tickets/$ticketId.attributes.ts', 'GET', { input: ticketParams, answersWithRows: true }),
+  route('tickets/$ticketId.attributes.ts', 'PATCH', {
+    input: async (w) => ({
+      params: await ticket(w),
+      body: { key: await w.newAttribute(), value: w.marker },
+    }),
+    answersWithRows: true,
+  }),
+  route('tickets/bulk.ts', 'POST', {
+    input: changePriority,
+    variants: {
+      [PERMISSIONS.TICKET_SET_STATUS]: changePriority,
+      [PERMISSIONS.TICKET_ASSIGN]: async (w) => ({
+        body: {
+          ticketIds: [(await w.newTicket()).ticketId],
+          action: { type: 'assign', assignTo: w.manager.principalId },
+        },
+      }),
+    },
+    answersWithRows: true,
+    whenRowsAreUnknown: (answer) =>
+      (answer as { data: { succeeded: unknown[] } }).data.succeeded.length === 0,
+  }),
+  route('tickets/$ticketId.links.ts', 'GET', { input: ticketParams, answersWithRows: true }),
+  ...['POST', 'DELETE'].map((method) =>
+    route('tickets/$ticketId.links.ts', method, {
+      input: async (w): Promise<RouteCall> => ({
+        params: await ticket(w),
+        body: { trackerTicketId: (await w.newTicket('tracker')).ticketId },
+      }),
+    })
+  ),
+  route('tickets/$ticketId.conversation.ts', 'POST', {
+    input: async (w): Promise<RouteCall> => ({
+      params: await ticket(w),
+      body: { conversationId: await w.newConversation() },
     }),
   }),
   route('ticket-statuses/index.ts', 'GET', { input: () => ({}) }),

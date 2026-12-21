@@ -126,6 +126,7 @@ export interface Workspace extends WorkspaceEntry {
   /** A new ticket of `portalUser`, with one message in its thread. */
   newTicket(type?: 'customer' | 'tracker'): Promise<PlantedTicket>
   /** A new status nothing uses. */
+  newAttribute(): Promise<string>
   newStatus(): Promise<TicketStatusId>
   /** A new messenger conversation of `portalUser`. */
   newConversation(): Promise<ConversationId>
@@ -271,6 +272,18 @@ export async function seedWorkspace(entry: WorkspaceEntry, marker: string): Prom
           return { ticketId: id, messageId: message.id, word }
         }),
 
+      newAttribute: () =>
+        entry.run(async () => {
+          const { createConversationAttribute } =
+            await import('@/lib/server/domains/conversation-attributes/conversation-attribute.service')
+          const attr = await createConversationAttribute({
+            key: 'test_field_' + next(),
+            label: 'Test field',
+            fieldType: 'text',
+          })
+          plantedIds.add(attr.id)
+          return attr.key
+        }),
       newStatus: () =>
         entry.run(async () => {
           const id = createId('ticket_status') as TicketStatusId

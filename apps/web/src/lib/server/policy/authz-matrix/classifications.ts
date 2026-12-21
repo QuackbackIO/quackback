@@ -177,6 +177,11 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     [PERMISSIONS.API_KEY_MANAGE],
     'Requires read:access and a live permission for keys get'
   ),
+  'routes/api/v1/conversation-tags/usage.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_MANAGE_TAGS],
+    'Requires read:chat and a live permission for labels usage'
+  ),
   'routes/api/v1/macros/index.ts::GET': SCOPED_READ(
     'read:chat',
     [PERMISSIONS.CONVERSATION_REPLY],
@@ -330,6 +335,16 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     'read:access',
     [PERMISSIONS.AUTH_MANAGE],
     'Requires read:access + read:settings and a live permission for identity oauth'
+  ),
+  'routes/api/v1/inbox/index.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.TICKET_VIEW],
+    'Requires read:chat and a live permission for inbox list'
+  ),
+  'routes/api/v1/inbox/counts.ts::GET': SCOPED_READ(
+    'read:chat',
+    [PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.TICKET_VIEW],
+    'Requires read:chat and a live permission for inbox counts'
   ),
   'routes/api/v1/ai/tools/index.ts::GET': SCOPED_READ(
     'read:feedback',
@@ -687,6 +702,22 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     'read:feedback',
     [PERMISSIONS.POST_SET_STATUS],
     'Requires read:feedback and a live permission for posts status-audience'
+  ),
+  'routes/api/v1/tickets/bulk.ts::POST': DYNAMIC_PERMISSION(
+    [PERMISSIONS.TICKET_ASSIGN, PERMISSIONS.TICKET_SET_STATUS],
+    'Requires write:chat, ticket visibility and the same action permissions as individual updates.',
+    [PERMISSIONS.TICKET_VIEW]
+  ),
+  'routes/api/v1/conversations/bulk.ts::POST': DYNAMIC_PERMISSION(
+    [
+      PERMISSIONS.CONVERSATION_ASSIGN,
+      PERMISSIONS.CONVERSATION_SET_STATUS,
+      PERMISSIONS.CONVERSATION_SET_TAGS,
+      PERMISSIONS.CONVERSATION_MANAGE,
+      PERMISSIONS.CONVERSATION_REPLY,
+    ],
+    'Requires write:chat, conversation visibility and the same action permissions as individual updates.',
+    [PERMISSIONS.CONVERSATION_VIEW]
   ),
   'routes/api/v1/members/seats.ts::GET': SCOPED_READ(
     'read:access',

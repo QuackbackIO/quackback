@@ -980,7 +980,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 517 surfaces
+### Public REST API (`withApiKeyAuth`) — 564 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1121,19 +1121,46 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/company-attributes/$companyAttributeId.ts`::DELETE | company.manage |
 | `routes/api/v1/company-attributes/index.ts`::GET | company.view |
 | `routes/api/v1/company-attributes/index.ts`::POST | company.manage |
+| `routes/api/v1/conversation-attributes/$supportAttributeId.archive.ts`::POST | conversation.manage |
+| `routes/api/v1/conversation-attributes/$supportAttributeId.restore.ts`::POST | conversation.manage |
+| `routes/api/v1/conversation-attributes/$supportAttributeId.ts`::PATCH | conversation.manage |
+| `routes/api/v1/conversation-attributes/counts.ts`::GET | conversation.view |
+| `routes/api/v1/conversation-attributes/draft.ts`::POST | conversation.manage |
+| `routes/api/v1/conversation-attributes/index.ts`::GET | conversation.view |
+| `routes/api/v1/conversation-attributes/index.ts`::POST | conversation.manage |
+| `routes/api/v1/conversation-attributes/preview.ts`::POST | conversation.manage |
+| `routes/api/v1/conversation-tags/$labelId.purge.ts`::DELETE | conversation.manage_tags |
+| `routes/api/v1/conversation-tags/$labelId.restore.ts`::POST | conversation.manage_tags |
+| `routes/api/v1/conversation-tags/$labelId.ts`::PATCH | conversation.manage_tags |
+| `routes/api/v1/conversation-tags/$labelId.ts`::DELETE | conversation.manage_tags |
+| `routes/api/v1/conversation-tags/index.ts`::GET | conversation.view |
+| `routes/api/v1/conversation-tags/index.ts`::POST | conversation.manage_tags |
+| `routes/api/v1/conversation-tags/usage.ts`::GET | SCOPED READ (read:chat; conversation.manage_tags) |
 | `routes/api/v1/conversations/$conversationId.assign.ts`::POST | conversation.assign |
+| `routes/api/v1/conversations/$conversationId.attributes.ts`::GET | conversation.view |
+| `routes/api/v1/conversations/$conversationId.attributes.ts`::PATCH | conversation.set_attributes + conversation.view |
+| `routes/api/v1/conversations/$conversationId.end.ts`::POST | conversation.set_status |
 | `routes/api/v1/conversations/$conversationId.incident.ts`::GET | SCOPED READ (read:feedback; status_page.publish) + conversation.view |
 | `routes/api/v1/conversations/$conversationId.incident.ts`::POST | status_page.publish + conversation.view + conversation.reply + write:account |
 | `routes/api/v1/conversations/$conversationId.messages.ts`::GET | conversation.view |
 | `routes/api/v1/conversations/$conversationId.note.ts`::POST | conversation.note |
+| `routes/api/v1/conversations/$conversationId.post-files.ts`::GET | conversation.view + post.create |
+| `routes/api/v1/conversations/$conversationId.posts.ts`::GET | conversation.view + post.view_private |
+| `routes/api/v1/conversations/$conversationId.posts.ts`::POST | post.create + post.set_author + conversation.reply + conversation.view |
 | `routes/api/v1/conversations/$conversationId.priority.ts`::POST | conversation.set_status |
 | `routes/api/v1/conversations/$conversationId.read.ts`::POST | conversation.set_status |
 | `routes/api/v1/conversations/$conversationId.reply.ts`::POST | conversation.reply |
+| `routes/api/v1/conversations/$conversationId.restore.ts`::POST | conversation.set_status |
+| `routes/api/v1/conversations/$conversationId.share-post.ts`::POST | conversation.reply + post.view_private |
 | `routes/api/v1/conversations/$conversationId.sla.ts`::DELETE | conversation.set_status |
+| `routes/api/v1/conversations/$conversationId.snooze.ts`::POST | conversation.set_status |
 | `routes/api/v1/conversations/$conversationId.status.ts`::POST | conversation.set_status |
+| `routes/api/v1/conversations/$conversationId.suggest-post.ts`::POST | conversation.note + post.view_private |
 | `routes/api/v1/conversations/$conversationId.tags.ts`::POST | conversation.set_tags |
 | `routes/api/v1/conversations/$conversationId.tags.ts`::DELETE | conversation.set_tags |
+| `routes/api/v1/conversations/$conversationId.track.ts`::POST | post.vote_on_behalf + post.view_private + conversation.reply + conversation.view |
 | `routes/api/v1/conversations/$conversationId.ts`::GET | conversation.view |
+| `routes/api/v1/conversations/bulk.ts`::POST | conversation.view + DYNAMIC (conversation.assign | conversation.set_status | conversation.set_tags | conversation.manage | conversation.reply) |
 | `routes/api/v1/conversations/index.ts`::GET | conversation.view |
 | `routes/api/v1/developers/index.ts`::GET | SCOPED READ (read:settings; settings.manage) |
 | `routes/api/v1/developers/index.ts`::PATCH | settings.manage + write:access |
@@ -1197,6 +1224,14 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/identity/providers/$identityProviderId.ts`::DELETE | auth.manage + write:settings |
 | `routes/api/v1/identity/providers/index.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
 | `routes/api/v1/identity/providers/index.ts`::PUT | auth.manage + write:settings |
+| `routes/api/v1/inbox-views/$inboxViewId.pin.ts`::PUT | conversation.view + write:chat |
+| `routes/api/v1/inbox-views/$inboxViewId.pin.ts`::DELETE | conversation.view + write:chat |
+| `routes/api/v1/inbox-views/$inboxViewId.ts`::PATCH | conversation.manage_views |
+| `routes/api/v1/inbox-views/$inboxViewId.ts`::DELETE | conversation.manage_views |
+| `routes/api/v1/inbox-views/index.ts`::GET | conversation.view |
+| `routes/api/v1/inbox-views/index.ts`::POST | conversation.manage_views |
+| `routes/api/v1/inbox/counts.ts`::GET | SCOPED READ (read:chat; conversation.view | ticket.view) |
+| `routes/api/v1/inbox/index.ts`::GET | SCOPED READ (read:chat; conversation.view | ticket.view) |
 | `routes/api/v1/integration-sync/$operationId.recover.ts`::POST | integration.manage + write:settings + write:access |
 | `routes/api/v1/integration-sync/$operationId.ts`::GET | SCOPED READ (read:feedback; integration.manage) + read:settings + read:access |
 | `routes/api/v1/integration-sync/$operationId.verify.ts`::POST | integration.manage + write:settings + write:access |
@@ -1274,11 +1309,15 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/portal/invitations.$invitationId.ts`::DELETE | settings.manage + write:access |
 | `routes/api/v1/portal/invitations.ts`::GET | SCOPED READ (read:settings; settings.manage) + read:access |
 | `routes/api/v1/portal/invitations.ts`::POST | settings.manage + write:access |
+| `routes/api/v1/post-views/$postViewId.ts`::DELETE | post.edit |
+| `routes/api/v1/post-views/index.ts`::GET | post.view_private |
+| `routes/api/v1/post-views/index.ts`::POST | post.edit |
 | `routes/api/v1/posts/$postId.activity.ts`::GET | post.view_private |
 | `routes/api/v1/posts/$postId.board.ts`::PUT | post.set_board |
 | `routes/api/v1/posts/$postId.comments-lock.ts`::PUT | post.edit |
 | `routes/api/v1/posts/$postId.comments.ts`::GET | post.view_private |
 | `routes/api/v1/posts/$postId.comments.ts`::POST | comment.moderate |
+| `routes/api/v1/posts/$postId.conversations.ts`::GET | conversation.view + post.view_private |
 | `routes/api/v1/posts/$postId.eta.ts`::PUT | post.set_eta |
 | `routes/api/v1/posts/$postId.issues.ts`::GET | post.view_private |
 | `routes/api/v1/posts/$postId.merge-preview.ts`::GET | post.view_private |
@@ -1431,18 +1470,26 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/teams/index.ts`::POST | team.manage |
 | `routes/api/v1/ticket-statuses/index.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/$ticketId.assign.ts`::POST | ticket.assign |
+| `routes/api/v1/tickets/$ticketId.attributes.ts`::GET | ticket.view |
+| `routes/api/v1/tickets/$ticketId.attributes.ts`::PATCH | ticket.set_status + ticket.view |
+| `routes/api/v1/tickets/$ticketId.conversation.ts`::POST | ticket.create + conversation.view + ticket.view |
 | `routes/api/v1/tickets/$ticketId.issue-operations.$operationId.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/$ticketId.issue-operations.ts`::POST | ticket.assign + ticket.view + write:account |
 | `routes/api/v1/tickets/$ticketId.issue-preview.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/$ticketId.issues.$issueLinkId.ts`::DELETE | ticket.assign + ticket.view |
 | `routes/api/v1/tickets/$ticketId.issues.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/$ticketId.issues.ts`::POST | ticket.assign + ticket.view |
+| `routes/api/v1/tickets/$ticketId.links.ts`::GET | ticket.view |
+| `routes/api/v1/tickets/$ticketId.links.ts`::POST | ticket.assign |
+| `routes/api/v1/tickets/$ticketId.links.ts`::DELETE | ticket.assign |
 | `routes/api/v1/tickets/$ticketId.messages.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/$ticketId.note.ts`::POST | ticket.note |
 | `routes/api/v1/tickets/$ticketId.priority.ts`::POST | ticket.set_status |
 | `routes/api/v1/tickets/$ticketId.reply.ts`::POST | ticket.reply |
 | `routes/api/v1/tickets/$ticketId.status.ts`::POST | ticket.set_status |
+| `routes/api/v1/tickets/$ticketId.ts`::DELETE | ticket.set_status + ticket.view |
 | `routes/api/v1/tickets/$ticketId.ts`::GET | ticket.view |
+| `routes/api/v1/tickets/bulk.ts`::POST | ticket.view + DYNAMIC (ticket.assign | ticket.set_status) |
 | `routes/api/v1/tickets/index.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/index.ts`::POST | ticket.create |
 | `routes/api/v1/user-attributes/$userAttributeId.ts`::PATCH | user_attribute.manage |
@@ -1609,7 +1656,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-286 of 1636 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+286 of 1683 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
