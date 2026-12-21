@@ -363,6 +363,16 @@ describe('API Responses', () => {
       expect((await response.json()).error.code).toBe('INVALID_CURSOR')
     })
 
+    it('does not return provider diagnostics when a test email cannot be sent', async () => {
+      const response = handleDomainError(
+        new ServiceUnavailableError('TEST_EMAIL_NOT_SENT', 'provider diagnostic')
+      )
+      expect(response.status).toBe(503)
+      const body = await response.json()
+      expect(body.error.message).toBe('Could not send the test email.')
+      expect(JSON.stringify(body)).not.toContain('provider diagnostic')
+    })
+
     describe('while the database is restarting', () => {
       const failedQuery = (cause: unknown) =>
         Object.assign(new Error('Failed query: select 1'), { name: 'DrizzleQueryError', cause })

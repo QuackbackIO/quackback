@@ -980,7 +980,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 605 surfaces
+### Public REST API (`withApiKeyAuth`) — 623 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1394,10 +1394,28 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/segments/index.ts`::POST | segment.manage |
 | `routes/api/v1/settings/$area.ts`::GET | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
 | `routes/api/v1/settings/$area.ts`::PATCH | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
+| `routes/api/v1/settings/email/addresses.$addressId.send-test.ts`::POST | settings.manage + write:access + write:account |
+| `routes/api/v1/settings/email/addresses.$addressId.ts`::PATCH | settings.manage + write:access |
+| `routes/api/v1/settings/email/addresses.$addressId.ts`::DELETE | settings.manage + write:access |
+| `routes/api/v1/settings/email/addresses.ts`::POST | settings.manage + write:access |
+| `routes/api/v1/settings/email/configuration.ts`::GET | SCOPED READ (read:settings; settings.manage | channel_account.manage) + read:access |
 | `routes/api/v1/settings/email/footer.ts`::GET | DYNAMIC (settings.manage) |
 | `routes/api/v1/settings/email/footer.ts`::PATCH | DYNAMIC (settings.manage) |
+| `routes/api/v1/settings/email/forwarding.ts`::PUT | channel_account.manage + write:access |
+| `routes/api/v1/settings/email/forwarding.ts`::DELETE | channel_account.manage + write:access |
+| `routes/api/v1/settings/email/log.ts`::GET | SCOPED READ (read:chat; channel_account.manage) |
+| `routes/api/v1/settings/email/preview.ts`::GET | SCOPED READ (read:settings; settings.manage | channel_account.manage | board.manage | changelog.manage | status_page.manage | settings.moderation) + read:account |
+| `routes/api/v1/settings/email/sender.ts`::GET | SCOPED READ (read:settings; settings.manage | board.manage | changelog.manage | status_page.manage) |
+| `routes/api/v1/settings/email/sender.ts`::PUT | settings.manage + write:access |
+| `routes/api/v1/settings/email/sending-domains.$sendingDomainId.ts`::DELETE | settings.manage + write:access |
+| `routes/api/v1/settings/email/sending-domains.$sendingDomainId.verify.ts`::POST | settings.manage + write:access |
+| `routes/api/v1/settings/email/spam-filter.ts`::GET | SCOPED READ (read:settings; settings.manage) + read:chat + read:access |
+| `routes/api/v1/settings/email/spam-filter.ts`::PUT | settings.manage + write:chat + write:access |
+| `routes/api/v1/settings/email/support-sender.ts`::PUT | channel_account.manage + write:access |
 | `routes/api/v1/settings/email/switches.$purposeId.ts`::PATCH | DYNAMIC (settings.manage | board.manage | settings.moderation | channel_account.manage | changelog.manage | status_page.manage) |
 | `routes/api/v1/settings/email/switches.ts`::GET | DYNAMIC (settings.manage | board.manage | settings.moderation | channel_account.manage | changelog.manage | status_page.manage) |
+| `routes/api/v1/settings/email/test.ts`::POST | write:account + DYNAMIC (settings.manage | board.manage | settings.moderation | channel_account.manage | changelog.manage | status_page.manage) |
+| `routes/api/v1/settings/email/trust.ts`::PUT | channel_account.manage + write:access |
 | `routes/api/v1/settings/index.ts`::GET | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
 | `routes/api/v1/settings/receipts.$receiptId.undo.ts`::POST | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
 | `routes/api/v1/sla-policies/$policyId.restore.ts`::POST | sla.manage |
@@ -1697,7 +1715,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-286 of 1724 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+286 of 1742 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
