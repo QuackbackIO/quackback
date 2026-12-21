@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Prioriteit instellen",
   "admin.inbox.macroAction.snooze": "Uitstellen",
   "admin.inbox.macroAction.close": "Gesprek sluiten",
-  "admin.inbox.macroAction.setAttribute": "Attribuut instellen"
+  "admin.inbox.macroAction.setAttribute": "Attribuut instellen",
+  "portal.settings.apiKeys.scope.account": "Profiel / Meldingen",
+  "portal.settings.apiKeys.scope.access": "Leden · Rollen · API-sleutels · Inloggen",
+  "portal.settings.apiKeys.scope.exports": "Werkruimtegegevens exporteren",
+  "admin.settings.developers.scope.account": "Profiel / Meldingen",
+  "admin.settings.developers.scope.access": "Leden · Rollen · API-sleutels · Inloggen",
+  "admin.settings.developers.scope.exports": "Werkruimtegegevens exporteren"
 }

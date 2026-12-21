@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Prioritás beállítása",
   "admin.inbox.macroAction.snooze": "Elhalasztás",
   "admin.inbox.macroAction.close": "Beszélgetés lezárása",
-  "admin.inbox.macroAction.setAttribute": "Attribútum beállítása"
+  "admin.inbox.macroAction.setAttribute": "Attribútum beállítása",
+  "portal.settings.apiKeys.scope.account": "Profil / Értesítések",
+  "portal.settings.apiKeys.scope.access": "Tagok · Szerepkörök · API-kulcsok · Bejelentkezés",
+  "portal.settings.apiKeys.scope.exports": "Munkaterület adatainak exportálása",
+  "admin.settings.developers.scope.account": "Profil / Értesítések",
+  "admin.settings.developers.scope.access": "Tagok · Szerepkörök · API-kulcsok · Bejelentkezés",
+  "admin.settings.developers.scope.exports": "Munkaterület adatainak exportálása"
 }

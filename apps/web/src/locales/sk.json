@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Nastaviť prioritu",
   "admin.inbox.macroAction.snooze": "Odložiť",
   "admin.inbox.macroAction.close": "Zatvoriť konverzáciu",
-  "admin.inbox.macroAction.setAttribute": "Nastaviť atribút"
+  "admin.inbox.macroAction.setAttribute": "Nastaviť atribút",
+  "portal.settings.apiKeys.scope.account": "Profil / Upozornenia",
+  "portal.settings.apiKeys.scope.access": "Členovia · Roly · Kľúče API · Prihlásenie",
+  "portal.settings.apiKeys.scope.exports": "Exportovať údaje pracovného priestoru",
+  "admin.settings.developers.scope.account": "Profil / Upozornenia",
+  "admin.settings.developers.scope.access": "Členovia · Roly · Kľúče API · Prihlásenie",
+  "admin.settings.developers.scope.exports": "Exportovať údaje pracovného priestoru"
 }

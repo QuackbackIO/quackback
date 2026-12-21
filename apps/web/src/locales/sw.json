@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Weka kipaumbele",
   "admin.inbox.macroAction.snooze": "Ahirisha",
   "admin.inbox.macroAction.close": "Funga mazungumzo",
-  "admin.inbox.macroAction.setAttribute": "Weka sifa"
+  "admin.inbox.macroAction.setAttribute": "Weka sifa",
+  "portal.settings.apiKeys.scope.account": "Wasifu / Arifa",
+  "portal.settings.apiKeys.scope.access": "Wanachama · Majukumu · Funguo za API · Kuingia",
+  "portal.settings.apiKeys.scope.exports": "Hamisha data ya eneo la kazi",
+  "admin.settings.developers.scope.account": "Wasifu / Arifa",
+  "admin.settings.developers.scope.access": "Wanachama · Majukumu · Funguo za API · Kuingia",
+  "admin.settings.developers.scope.exports": "Hamisha data ya eneo la kazi"
 }

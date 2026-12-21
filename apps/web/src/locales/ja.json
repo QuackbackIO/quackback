@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "優先度を設定",
   "admin.inbox.macroAction.snooze": "スヌーズ",
   "admin.inbox.macroAction.close": "会話をクローズ",
-  "admin.inbox.macroAction.setAttribute": "属性を設定"
+  "admin.inbox.macroAction.setAttribute": "属性を設定",
+  "portal.settings.apiKeys.scope.account": "プロフィール / 通知",
+  "portal.settings.apiKeys.scope.access": "メンバー · ロール · APIキー · ログイン",
+  "portal.settings.apiKeys.scope.exports": "ワークスペースのデータをエクスポート",
+  "admin.settings.developers.scope.account": "プロフィール / 通知",
+  "admin.settings.developers.scope.access": "メンバー · ロール · APIキー · ログイン",
+  "admin.settings.developers.scope.exports": "ワークスペースのデータをエクスポート"
 }

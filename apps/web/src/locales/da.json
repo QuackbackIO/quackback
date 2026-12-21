@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Angiv prioritet",
   "admin.inbox.macroAction.snooze": "Udsæt",
   "admin.inbox.macroAction.close": "Luk samtale",
-  "admin.inbox.macroAction.setAttribute": "Angiv attribut"
+  "admin.inbox.macroAction.setAttribute": "Angiv attribut",
+  "portal.settings.apiKeys.scope.account": "Profil / Notifikationer",
+  "portal.settings.apiKeys.scope.access": "Medlemmer · Roller · API-nøgler · Login",
+  "portal.settings.apiKeys.scope.exports": "Eksporter data fra arbejdsområdet",
+  "admin.settings.developers.scope.account": "Profil / Notifikationer",
+  "admin.settings.developers.scope.access": "Medlemmer · Roller · API-nøgler · Login",
+  "admin.settings.developers.scope.exports": "Eksporter data fra arbejdsområdet"
 }

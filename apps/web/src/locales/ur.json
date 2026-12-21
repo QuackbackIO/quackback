@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "ترجیح سیٹ کریں",
   "admin.inbox.macroAction.snooze": "مؤخر کریں",
   "admin.inbox.macroAction.close": "گفتگو بند کریں",
-  "admin.inbox.macroAction.setAttribute": "وصف مقرر کریں"
+  "admin.inbox.macroAction.setAttribute": "وصف مقرر کریں",
+  "portal.settings.apiKeys.scope.account": "پروفائل / اطلاعات",
+  "portal.settings.apiKeys.scope.access": "اراکین · کردار · API کلیدیں · سائن ان",
+  "portal.settings.apiKeys.scope.exports": "ورک اسپیس کا ڈیٹا ایکسپورٹ کریں",
+  "admin.settings.developers.scope.account": "پروفائل / اطلاعات",
+  "admin.settings.developers.scope.access": "اراکین · کردار · API کلیدیں · سائن ان",
+  "admin.settings.developers.scope.exports": "ورک اسپیس کا ڈیٹا ایکسپورٹ کریں"
 }

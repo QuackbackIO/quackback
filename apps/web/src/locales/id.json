@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Atur prioritas",
   "admin.inbox.macroAction.snooze": "Tunda",
   "admin.inbox.macroAction.close": "Tutup percakapan",
-  "admin.inbox.macroAction.setAttribute": "Atur atribut"
+  "admin.inbox.macroAction.setAttribute": "Atur atribut",
+  "portal.settings.apiKeys.scope.account": "Profil / Notifikasi",
+  "portal.settings.apiKeys.scope.access": "Anggota · Peran · Kunci API · Masuk",
+  "portal.settings.apiKeys.scope.exports": "Ekspor data ruang kerja",
+  "admin.settings.developers.scope.account": "Profil / Notifikasi",
+  "admin.settings.developers.scope.access": "Anggota · Peran · Kunci API · Masuk",
+  "admin.settings.developers.scope.exports": "Ekspor data ruang kerja"
 }

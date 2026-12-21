@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "ตั้งลำดับความสำคัญ",
   "admin.inbox.macroAction.snooze": "เลื่อนไว้ก่อน",
   "admin.inbox.macroAction.close": "ปิดการสนทนา",
-  "admin.inbox.macroAction.setAttribute": "ตั้งค่าแอตทริบิวต์"
+  "admin.inbox.macroAction.setAttribute": "ตั้งค่าแอตทริบิวต์",
+  "portal.settings.apiKeys.scope.account": "โปรไฟล์ / การแจ้งเตือน",
+  "portal.settings.apiKeys.scope.access": "สมาชิก · บทบาท · คีย์ API · การเข้าสู่ระบบ",
+  "portal.settings.apiKeys.scope.exports": "ส่งออกข้อมูลเวิร์กสเปซ",
+  "admin.settings.developers.scope.account": "โปรไฟล์ / การแจ้งเตือน",
+  "admin.settings.developers.scope.access": "สมาชิก · บทบาท · คีย์ API · การเข้าสู่ระบบ",
+  "admin.settings.developers.scope.exports": "ส่งออกข้อมูลเวิร์กสเปซ"
 }

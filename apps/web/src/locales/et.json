@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Määra prioriteet",
   "admin.inbox.macroAction.snooze": "Lükka edasi",
   "admin.inbox.macroAction.close": "Sulge vestlus",
-  "admin.inbox.macroAction.setAttribute": "Määra atribuut"
+  "admin.inbox.macroAction.setAttribute": "Määra atribuut",
+  "portal.settings.apiKeys.scope.account": "Profiil / Teavitused",
+  "portal.settings.apiKeys.scope.access": "Liikmed · Rollid · API-võtmed · Sisselogimine",
+  "portal.settings.apiKeys.scope.exports": "Ekspordi tööruumi andmed",
+  "admin.settings.developers.scope.account": "Profiil / Teavitused",
+  "admin.settings.developers.scope.access": "Liikmed · Rollid · API-võtmed · Sisselogimine",
+  "admin.settings.developers.scope.exports": "Ekspordi tööruumi andmed"
 }

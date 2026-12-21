@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Ustaw priorytet",
   "admin.inbox.macroAction.snooze": "Odłóż",
   "admin.inbox.macroAction.close": "Zamknij rozmowę",
-  "admin.inbox.macroAction.setAttribute": "Ustaw atrybut"
+  "admin.inbox.macroAction.setAttribute": "Ustaw atrybut",
+  "portal.settings.apiKeys.scope.account": "Profil / Powiadomienia",
+  "portal.settings.apiKeys.scope.access": "Członkowie · Role · Klucze API · Logowanie",
+  "portal.settings.apiKeys.scope.exports": "Eksportuj dane obszaru roboczego",
+  "admin.settings.developers.scope.account": "Profil / Powiadomienia",
+  "admin.settings.developers.scope.access": "Członkowie · Role · Klucze API · Logowanie",
+  "admin.settings.developers.scope.exports": "Eksportuj dane obszaru roboczego"
 }

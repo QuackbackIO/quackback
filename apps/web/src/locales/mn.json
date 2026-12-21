@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Ач холбогдол тохируулах",
   "admin.inbox.macroAction.snooze": "Хойшлуулах",
   "admin.inbox.macroAction.close": "Харилцан яриаг хаах",
-  "admin.inbox.macroAction.setAttribute": "Шинж чанар тохируулах"
+  "admin.inbox.macroAction.setAttribute": "Шинж чанар тохируулах",
+  "portal.settings.apiKeys.scope.account": "Профайл / Мэдэгдэл",
+  "portal.settings.apiKeys.scope.access": "Гишүүд · Үүргүүд · API түлхүүрүүд · Нэвтрэлт",
+  "portal.settings.apiKeys.scope.exports": "Ажлын орчны өгөгдлийг экспортлох",
+  "admin.settings.developers.scope.account": "Профайл / Мэдэгдэл",
+  "admin.settings.developers.scope.access": "Гишүүд · Үүргүүд · API түлхүүрүүд · Нэвтрэлт",
+  "admin.settings.developers.scope.exports": "Ажлын орчны өгөгдлийг экспортлох"
 }

@@ -11808,5 +11808,11 @@
   "admin.inbox.macroAction.setPriority": "Itakda ang priyoridad",
   "admin.inbox.macroAction.snooze": "I-snooze",
   "admin.inbox.macroAction.close": "Isara ang pag-uusap",
-  "admin.inbox.macroAction.setAttribute": "Itakda ang attribute"
+  "admin.inbox.macroAction.setAttribute": "Itakda ang attribute",
+  "portal.settings.apiKeys.scope.account": "Profile / Mga notification",
+  "portal.settings.apiKeys.scope.access": "Mga miyembro · Mga tungkulin · Mga API key · Pag-sign in",
+  "portal.settings.apiKeys.scope.exports": "I-export ang data ng workspace",
+  "admin.settings.developers.scope.account": "Profile / Mga notification",
+  "admin.settings.developers.scope.access": "Mga miyembro · Mga tungkulin · Mga API key · Pag-sign in",
+  "admin.settings.developers.scope.exports": "I-export ang data ng workspace"
 }
