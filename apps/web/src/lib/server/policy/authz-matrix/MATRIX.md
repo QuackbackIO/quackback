@@ -980,7 +980,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 437 surfaces
+### Public REST API (`withApiKeyAuth`) — 464 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1086,6 +1086,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/company-attributes/index.ts`::GET | company.view |
 | `routes/api/v1/company-attributes/index.ts`::POST | company.manage |
 | `routes/api/v1/conversations/$conversationId.assign.ts`::POST | conversation.assign |
+| `routes/api/v1/conversations/$conversationId.incident.ts`::GET | SCOPED READ (read:feedback; status_page.publish) + conversation.view |
+| `routes/api/v1/conversations/$conversationId.incident.ts`::POST | status_page.publish + conversation.view + conversation.reply + write:account |
 | `routes/api/v1/conversations/$conversationId.messages.ts`::GET | conversation.view |
 | `routes/api/v1/conversations/$conversationId.note.ts`::POST | conversation.note |
 | `routes/api/v1/conversations/$conversationId.priority.ts`::POST | conversation.set_status |
@@ -1322,10 +1324,31 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/status/-service-handlers.ts`::rotateWebhookUrlHandler | status_page.manage |
 | `routes/api/v1/status/-service-handlers.ts`::importMonitorsHandler | status_page.manage |
 | `routes/api/v1/status/-service-handlers.ts`::deleteStatusComponentHandler | status_page.manage |
+| `routes/api/v1/status/downtimes/$downtimeId.conversations.ts`::GET | SCOPED READ (read:feedback; status_page.publish) + conversation.view |
+| `routes/api/v1/status/downtimes/$downtimeId.draft.ts`::PATCH | status_page.publish |
+| `routes/api/v1/status/downtimes/$downtimeId.reply.ts`::PUT | status_page.publish + conversation.view + conversation.reply + conversation.view_all + write:account |
+| `routes/api/v1/status/downtimes/$downtimeId.retry-replies.ts`::POST | status_page.publish + conversation.view + conversation.reply + conversation.view_all + write:account |
+| `routes/api/v1/status/groups/$monitorGroupId.ts`::PATCH | status_page.manage |
+| `routes/api/v1/status/groups/$monitorGroupId.ts`::DELETE | status_page.manage |
+| `routes/api/v1/status/groups/index.ts`::GET | SCOPED READ (read:feedback; status_page.manage) |
+| `routes/api/v1/status/groups/index.ts`::POST | status_page.manage |
+| `routes/api/v1/status/groups/order.ts`::PUT | status_page.manage |
+| `routes/api/v1/status/history.clear.ts`::POST | status_page.manage + write:settings |
+| `routes/api/v1/status/incidents/$incidentId.conversations.ts`::GET | SCOPED READ (read:feedback; status_page.publish) + conversation.view |
+| `routes/api/v1/status/incidents/$incidentId.reply.ts`::PUT | status_page.publish + conversation.view + conversation.reply + conversation.view_all + write:account |
+| `routes/api/v1/status/incidents/$incidentId.retry-replies.ts`::POST | status_page.publish + conversation.view + conversation.reply + conversation.view_all + write:account |
+| `routes/api/v1/status/incidents/$incidentId.start.ts`::POST | status_page.publish |
+| `routes/api/v1/status/incidents/$incidentId.ts`::PATCH | status_page.publish |
+| `routes/api/v1/status/incidents/$incidentId.ts`::DELETE | status_page.publish |
 | `routes/api/v1/status/incidents/$incidentId.ts`::GET | SCOPED READ (read:feedback; status_page.publish | status_page.manage) |
 | `routes/api/v1/status/incidents/$incidentId.updates.ts`::POST | status_page.publish |
 | `routes/api/v1/status/incidents/index.ts`::GET | SCOPED READ (read:feedback; status_page.publish | status_page.manage) |
 | `routes/api/v1/status/incidents/index.ts`::POST | status_page.publish |
+| `routes/api/v1/status/incidents/linkable.ts`::GET | SCOPED READ (read:feedback; status_page.publish) |
+| `routes/api/v1/status/links/$incidentLinkId.ts`::DELETE | status_page.publish + conversation.view + conversation.reply + write:account |
+| `routes/api/v1/status/monitors/$monitorId.uptime.ts`::GET | SCOPED READ (read:feedback; status_page.manage) |
+| `routes/api/v1/status/monitors/order.ts`::PUT | status_page.manage |
+| `routes/api/v1/status/overview.ts`::GET | SCOPED READ (read:feedback; status_page.publish) |
 | `routes/api/v1/status/subscribers/$principalId.ts`::DELETE | status_page.manage |
 | `routes/api/v1/status/subscribers/counts.ts`::GET | SCOPED READ (read:feedback; status_page.manage) |
 | `routes/api/v1/status/subscribers/follows.ts`::GET | SCOPED READ (read:feedback; status_page.manage) |
@@ -1335,6 +1358,10 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/status/subscribers/pending.$subscriptionRequestId.ts`::DELETE | status_page.manage |
 | `routes/api/v1/status/subscribers/pending.ts`::GET | SCOPED READ (read:feedback; status_page.manage) |
 | `routes/api/v1/status/summary.ts`::GET | SCOPED READ (read:feedback) |
+| `routes/api/v1/status/templates/$incidentTemplateId.ts`::PATCH | status_page.manage |
+| `routes/api/v1/status/templates/$incidentTemplateId.ts`::DELETE | status_page.manage |
+| `routes/api/v1/status/templates/index.ts`::GET | SCOPED READ (read:feedback; status_page.publish) |
+| `routes/api/v1/status/templates/index.ts`::POST | status_page.manage |
 | `routes/api/v1/statuses/$statusId.ts`::GET | status.view |
 | `routes/api/v1/statuses/$statusId.ts`::PATCH | status.manage |
 | `routes/api/v1/statuses/$statusId.ts`::DELETE | status.manage |
@@ -1529,7 +1556,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-286 of 1556 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+286 of 1583 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
