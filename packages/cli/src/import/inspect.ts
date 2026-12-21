@@ -184,13 +184,17 @@ function planning(
   if (feedback && map)
     return { status: 'needs_review', code: 'unsupported_selection', message: feedback }
   if (!map) {
+    const source =
+      'In the mapping file, replace the example source value. Use the same value for each import from this account.'
     const destination =
       scan.unit === 'articles'
-        ? 'Set a permanent source name. Use quackback categories list for targetCategoryId and quackback members list for authorId.'
-        : 'Set a permanent source name. Use quackback boards list for targetBoardId and check the board visibility.'
+        ? 'Run quackback categories list for targetCategoryId and quackback members list for authorId.'
+        : 'Run quackback boards list for targetBoardId. For private visibility, choose a board with audience.kind set to team.'
     return {
       status: 'needs_mapping',
-      message: feedback ?? (opts.writeMap ? destination : writeMapHint(scan) + ' ' + destination),
+      message:
+        feedback ??
+        [opts.writeMap ? '' : writeMapHint(scan), source, destination].filter(Boolean).join(' '),
     }
   }
   try {

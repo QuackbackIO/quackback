@@ -633,7 +633,7 @@
     "group": "Customers and companies",
     "name": "Intercom, Zendesk, Help Scout, Crisp and Chatwoot contacts",
     "input": "Files",
-    "request": "Authorised contact and organisation exports shaped to the identity template",
+    "request": "Keep the original export. Use a copy with only the contact and company fields you have permission to use.",
     "check": "Keep leads separate from registered contacts. Review collisions across multiple source accounts.",
     "references": []
   },

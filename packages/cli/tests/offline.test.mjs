@@ -99,6 +99,9 @@ test('the full source catalogue separates local readers from guidance', async (t
     [8, 9, 7]
   )
   assert.equal(catalog.data.filter((c) => c.support === 'guide' && c.transfer === null).length, 63)
+  const contacts = await cli(['guide', 'import', 'contacts', '--human'])
+  assert.match(contacts.stdout, /quackback guide import people/)
+  assert.match(contacts.stdout, /Keep the original export. Use a copy/)
   const table = (await cli(['import', 'sources', '--human'])).stdout
   assert.match(table, /canny\s+inspect\s+posts\s/)
   assert.match(table, /mintlify\s+inspect\s+draft articles\s/)
@@ -171,6 +174,10 @@ test('mapping guidance names the actual documentation source and both lookup com
   const input = [...inspect, 'docs', '--from', 'markdown']
   const initial = await cli([...input, '--write-map', 'map.json'])
   assert.match(initial.meta.planning.message, /quackback categories list.*quackback members list/)
+  assert.match(
+    initial.meta.planning.message,
+    /In the mapping file, replace the example source value/
+  )
   const map = JSON.parse(await readFile(join(cwd, 'map.json'), 'utf8'))
   const check = async (expected) => {
     await file('current.json', JSON.stringify(map))
@@ -195,7 +202,11 @@ test('detected columns still need a mapping file and repeat checks need unused o
   const first = await cli([...args, '--report', 'report.json'])
   assert.equal(first.meta.planning.status, 'needs_mapping')
   assert.match(first.meta.planning.message, /detected column mappings but did not save them/)
-  assert.match(first.meta.planning.message, /quackback boards list for targetBoardId/)
+  assert.match(first.meta.planning.message, /In the mapping file, replace the example source value/)
+  assert.match(
+    first.meta.planning.message,
+    /quackback boards list for targetBoardId.*private visibility.*audience\.kind set to team/
+  )
   assert.match(
     first.meta.planning.message,
     /needs a mapping file.*--write-map mapping.json.*must not already exist/

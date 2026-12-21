@@ -276,6 +276,7 @@ test('lookup reads and cross-product lists restrict the shape, route and continu
       id: prefix + '_' + suffix,
       title: 'Terminal\u001b[31m injection\nmessage',
       name: 'Filtered',
+      ...(resource === 'boards' ? { audience: { kind: 'team' } } : {}),
       internal: 'surprise',
       content: 'secret',
     }
@@ -323,7 +324,12 @@ test('lookup reads and cross-product lists restrict the shape, route and continu
     hasMore: false,
     cursor: null,
   })
-  assert.equal((await cli(['boards', 'list'], { env })).data[0].id, board)
+  const [teamBoard] = (await cli(['boards', 'list'], { env })).data
+  assert.equal(teamBoard.id, board)
+  assert.equal(teamBoard.audience.kind, 'team')
+  const boardList = (await cli(['boards', 'list', '--human'], { env })).stdout
+  assert.ok(boardList.includes(board))
+  assert.match(boardList, /audience[\s\S]*"kind":"team"/)
   assert.equal((await cli(['categories', 'list'], { env })).data[0].name, 'Filtered')
   assert.equal((await cli(['api', 'get', '/roadmaps'], { env })).data[0].id, 'roadmap_' + suffix)
   const human = await cli(['changelog', 'list', '--published', 'false', '--human'], { env })
