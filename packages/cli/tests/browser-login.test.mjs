@@ -7,6 +7,16 @@ import { sandbox, mock } from './helpers.mjs'
 const suffix = '01h455vb4pex5vsknk084sn02q'
 const workspaceId = 'workspace_' + suffix
 const key = 'qb_SYNTHETIC_LOGIN'
+const approval = { status: 'approved', workspaceId, key }
+const deployment = (hosting) => ({
+  protocol: 1,
+  hosting,
+  browserLogin: true,
+  billing: false,
+  canUpgrade: false,
+  canManageBilling: false,
+  entitlements: {},
+})
 const deviceCode = 'D'.repeat(43)
 const start = { protocol: 1, deviceCode, userCode: 'ABCDE-FGHJK', interval: 1, expiresIn: 120 }
 const terminal = new URL('./login-terminal.mjs', import.meta.url).href
@@ -25,7 +35,8 @@ async function device(
       if (body?.action === 'exchange') {
         if (exchange === 410) return send({}, 410)
         if (exchange === 'pending' && calls.length === 3) return send({ status: 'pending' }, 202)
-        return send({ status: 'approved', workspaceId, key })
+        if (exchange?.body) return send(exchange.body, exchange.status ?? 200)
+        return send(approval)
       }
     }
     if (url.pathname === '/api/v1/me')
@@ -38,15 +49,7 @@ async function device(
           scopePrincipalId: 'principal_' + suffix,
           scopes: ['read:feedback'],
           capabilities: {},
-          deployment: {
-            protocol: 1,
-            hosting,
-            browserLogin: true,
-            billing: false,
-            canUpgrade: false,
-            canManageBilling: false,
-            entitlements: {},
-          },
+          deployment: deployment(hosting),
           ...identity,
         },
       })
@@ -157,6 +160,34 @@ if (process.platform !== 'linux') {
     assert.match((await login({ code: 3 })).stderr, /login_expired/)
     assert.equal(calls.length, 3)
   })
+  for (const [reason, exchange] of Object.entries({
+    'a denied exchange with a key': { body: { ...approval, status: 'denied' } },
+    'approval with a pending HTTP status': { body: approval, status: 202 },
+    'approval without a key': { body: { ...approval, key: undefined } },
+    'approval without a workspace': { body: { ...approval, workspaceId: undefined } },
+    'approval with a principal ID': { body: { ...approval, workspaceId: 'principal_' + suffix } },
+  })) {
+    test('browser login stops before verifying ' + reason, async (t) => {
+      const { login, calls } = await device(t, { exchange })
+      const { stderr } = await login({ code: 12 })
+      assert.match(stderr, /login_outcome_unknown/)
+      assert.match(stderr, /Revoke any unused CLI key/)
+      assert.equal(calls.length, 3)
+      assert.equal(calls.at(-1).body.action, 'exchange')
+    })
+  }
+  for (const [reason, reported, error] of [
+    ['a change in hosting', deployment('cloud'), /hosting_mismatch/],
+    ['missing deployment details', undefined, /invalid_response/],
+  ]) {
+    test('browser login rejects ' + reason + ' after approval', async (t) => {
+      const { login, calls } = await device(t, { identity: { deployment: reported } })
+      const { stderr } = await login({ code: 1 })
+      assert.match(stderr, error)
+      assert.match(stderr, /Revoke it/)
+      assert.equal(calls.at(-1).url.pathname, '/api/v1/me')
+    })
+  }
   for (const [reason, identity] of Object.entries({
     'workspace key': { keyKind: 'workspace', scopePrincipalId: null },
     'empty scopes': { scopes: [] },

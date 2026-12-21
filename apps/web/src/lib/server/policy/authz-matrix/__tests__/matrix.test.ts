@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { join } from 'node:path'
+import { EMAIL_SWITCH_READ_PERMISSIONS } from '@/lib/shared/email-switch-permissions'
 import { SETTINGS_AREA_META } from '@/lib/shared/settings-registry'
 import { cliAuthorityErrors } from './cli-authority'
 import { resolveSurfaces } from '../resolve'
@@ -171,6 +172,10 @@ describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
       'PATCH /posts/{postId}': { scope: 'read:feedback', permission: 'post.view_private' },
       'POST /posts': { scope: 'write:feedback', permission: 'post.create plus post.unknown' },
       'POST /files': { scope: 'write:feedback + write:chat' },
+      'GET /help-center/articles': {
+        permission: 'post.view_private for drafts and restricted content',
+      },
+      'POST /settings/email/test': { permission: 'settings.manage' },
     })
     expect(errors).toEqual(
       expect.arrayContaining([
@@ -179,18 +184,30 @@ describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
         expect.stringContaining('POST /posts expects permission'),
         expect.stringContaining('POST /posts lists unknown permission post.unknown'),
         expect.stringContaining('POST /files expects scope'),
+        expect.stringContaining('GET /help-center/articles expects permission help_center.manage'),
+        expect.stringContaining('POST /settings/email/test expects permission'),
       ])
     )
   })
 
-  it('includes the permissions for every registered settings area in the API matrix', () => {
-    const settings = surfaces.filter((s) => s.file === 'routes/api/v1/settings/$area.ts')
-    expect(settings).toHaveLength(2)
-    const expected = new Set(Object.values(SETTINGS_AREA_META).map((area) => area.permission))
-    for (const { authz } of settings) {
-      expect(authz.type).toBe('dynamic_permission')
-      if (authz.type === 'dynamic_permission') expect(new Set(authz.permissions)).toEqual(expected)
-    }
+  // The CLI describes these grants by area or purpose. Check the full set of
+  // possible permissions independently of that short description.
+  const areas = Object.values(SETTINGS_AREA_META).map((area) => area.permission)
+  it.each([
+    ['GET', 'index', areas],
+    ['GET', '$area', areas],
+    ['PATCH', '$area', areas],
+    ['POST', 'receipts.$receiptId.undo', areas],
+    ['GET', 'email/switches', EMAIL_SWITCH_READ_PERMISSIONS],
+    ['PATCH', 'email/switches.$purposeId', EMAIL_SWITCH_READ_PERMISSIONS],
+    ['POST', 'email/test', EMAIL_SWITCH_READ_PERMISSIONS],
+  ] as const)('checks the registered permissions for %s settings/%s', (method, file, expected) => {
+    const route = surfaces.find(
+      (s) => s.file === 'routes/api/v1/settings/' + file + '.ts' && s.surface === method
+    )
+    expect(route?.authz.type).toBe('dynamic_permission')
+    if (route?.authz.type === 'dynamic_permission')
+      expect(new Set(route.authz.permissions)).toEqual(new Set(expected))
   })
 
   it('a read-only scoped key is denied every write tool a full key passes', () => {
