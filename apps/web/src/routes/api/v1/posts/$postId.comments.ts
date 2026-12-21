@@ -1,3 +1,4 @@
+import { importAuthorship } from '@/lib/server/domains/api/authorship'
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
@@ -12,7 +13,7 @@ import {
 import { parseTypeId, parseOptionalTypeId } from '@/lib/server/domains/api/validation'
 import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import type { Role } from '@/lib/shared/roles'
-import type { PostId, PostCommentId, PrincipalId } from '@quackback/ids'
+import type { PostId, PostCommentId } from '@quackback/ids'
 import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { readJsonBody } from '@/lib/server/domains/api/request'
 import { ownerAttachmentsForApi } from '@/lib/server/domains/files/files.links'
@@ -99,15 +100,9 @@ export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
             'parent ID'
           )
 
-          // Admin-only override; mirrors the createdAt gate further down.
-          const overridePrincipalId =
-            auth.role === 'admin'
-              ? parseOptionalTypeId<PrincipalId>(
-                  parsed.data.authorPrincipalId,
-                  'principal',
-                  'authorPrincipalId'
-                )
-              : undefined
+          // Require the live field permissions as well as the existing
+          // admin-only override rule. A custom role can omit these grants.
+          const { overridePrincipalId, createdAt } = importAuthorship(auth, parsed.data)
           const targetPrincipalId = overridePrincipalId ?? auth.principalId
 
           const { createComment } = await import('@/lib/server/domains/comments/comment.service')
@@ -138,12 +133,6 @@ export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
               'authorPrincipalId may not reference a service principal'
             )
           }
-
-          // Only admins can set createdAt (for imports)
-          const createdAt =
-            parsed.data.createdAt && auth.role === 'admin'
-              ? new Date(parsed.data.createdAt)
-              : undefined
 
           // Build the policy actor from the API-key holder (the caller).
           // On override, the author differs from the caller — policy reflects

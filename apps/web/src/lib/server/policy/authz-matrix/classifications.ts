@@ -232,6 +232,21 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     [PERMISSIONS.CONVERSATION_REPLY],
     'Requires read:chat and a live permission for workflows runnable'
   ),
+  'routes/api/v1/comments/$commentId.reactions.ts::POST': {
+    intent: 'SCOPED_WRITE',
+    scope: 'write:feedback',
+    why: 'Only on comments the service actor can see. The domain checks post visibility, private notes and blocked access.',
+  },
+  'routes/api/v1/widget/install.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [],
+    'Scope required for widget install-status before checking visibility of individual results'
+  ),
+  'routes/api/v1/boards/$boardId.access.ts::GET': SCOPED_READ(
+    'read:access',
+    [PERMISSIONS.BOARD_MANAGE],
+    'Requires read:access and a live permission for boards access'
+  ),
   'routes/api/v1/exports/index.ts::GET': {
     intent: 'SCOPED_ALL',
     scope: 'read:exports',
@@ -456,6 +471,16 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     scope: 'write:account',
     why: 'Only the personal key owner can change their account. Bulk notification changes are limited to records this key can see.',
   },
+  'routes/api/v1/posts/owners.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.POST_SET_OWNER],
+    'Requires read:feedback and a live permission for posts owners'
+  ),
+  'routes/api/v1/posts/$postId.status-audience.ts::GET': SCOPED_READ(
+    'read:feedback',
+    [PERMISSIONS.POST_SET_STATUS],
+    'Requires read:feedback and a live permission for posts status-audience'
+  ),
   'routes/api/v1/members/seats.ts::GET': SCOPED_READ(
     'read:access',
     [PERMISSIONS.MEMBER_VIEW],
