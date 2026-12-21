@@ -1,5 +1,9 @@
 import { setupCommand } from './api/setup'
+import { accessibleCommands, explainAccess } from './api/access'
+import { operationCommands } from './api/operations'
+import { settingsCommands } from './api/settings'
 import { authCommands } from './api/identity'
+import { readCommands } from './api/read'
 import type { Command } from 'commander'
 import { guide, sourceGuide } from './import/catalog'
 import { inspectCommand } from './import/inspect'
@@ -16,6 +20,9 @@ export function commands(root: Command): Spec[] {
   const specs: Spec[] = [
     ...authCommands(),
     setupCommand,
+    ...readCommands(),
+    ...settingsCommands(),
+    ...operationCommands(),
     {
       path: 'guide',
       args: '[topic] [source]',
@@ -68,6 +75,7 @@ export function commands(root: Command): Spec[] {
       run: ([source], opts) => inspectCommand(source!, opts),
     },
   ]
+  specs.push(explainAccess(specs), accessibleCommands(specs))
   specs.unshift(discovery(specs, root))
   return specs
 }

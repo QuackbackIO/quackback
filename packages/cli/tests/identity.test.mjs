@@ -15,6 +15,27 @@ const identity = {
   scopes: ['read:settings', 'write:settings'],
   capabilities: { messengerChange: true },
 }
+const audit = 'audit_' + suffix
+const revision = 'a'.repeat(32)
+const nextRevision = 'b'.repeat(32)
+const patch = { welcomeMessage: 'Hello' }
+const changes = [{ path: ['welcomeMessage'], before: 'Welcome', after: 'Hello' }]
+
+test('settings plan, apply and undo advertise the area grants before login', async (t) => {
+  const { cli } = await sandbox(t)
+  const { data } = await cli(['commands', 'settings'])
+  for (const action of ['plan', 'apply', 'undo']) {
+    const command = data.find(({ path }) => path[1] === action)
+    for (const scope of ['settings', 'article', 'changelog', 'feedback', 'chat']) {
+      assert.ok(command.scope.includes('write:' + scope), action + ' ' + scope)
+    }
+  }
+  const docs = (await cli(['settings', 'describe', 'help_center'])).data
+  assert.deepEqual(docs.scopes, ['write:settings', 'write:article'])
+  assert.equal(docs.permission, 'help_center.manage')
+  const messenger = (await cli(['settings', 'describe', 'messenger'])).data
+  assert.deepEqual(messenger.scopes, ['write:settings'])
+})
 
 test('auth status and doctor distinguish a public spec from a verified key', async (t) => {
   const { cli } = await sandbox(t)
@@ -196,4 +217,188 @@ test('named profiles switch and log out locally without storing API keys or reta
   assert.equal((await storage.client('b')).origin, 'https://second.example')
   await storage.forget('b')
   assert.equal(vault.size, 0)
+})
+
+async function settings(t) {
+  const files = await sandbox(t)
+  await files.file('patch.json', JSON.stringify(patch))
+  const state = { mode: 'ok', workspace: identity.workspaceId, writes: 0 }
+  const api = await mock(t, ({ method, url, body }, send, res) => {
+    if (url.pathname === '/api/v1/me') {
+      if (state.mode === 'old') return send({}, 404)
+      return send({ data: { ...identity, workspaceId: state.workspace } })
+    }
+    const entry = {
+      id: 'messenger',
+      revision,
+      locked: [],
+      title: 'Messenger',
+      value: { welcomeMessage: 'Welcome' },
+    }
+    const tag = state.tag ?? '"' + revision + '"'
+    if (method === 'GET')
+      return send({ data: url.pathname === '/api/v1/settings' ? [entry] : entry }, 200, {
+        ETag: tag,
+      })
+    if (method === 'POST')
+      return send({ data: { id: audit, area: 'messenger', undone: true, undoneAt: '2026-12-10' } })
+    if (url.searchParams.has('dry_run')) {
+      if (state.mode === 'stale') return send({ error: { code: 'STALE' } }, 412)
+      if (state.mode === 'locked') return send({ error: { code: 'LOCKED' } }, 423)
+      const diff =
+        state.mode === 'noop'
+          ? []
+          : state.mode === 'altered'
+            ? [{ ...changes[0], before: 'Edited' }]
+            : state.mode === 'extra'
+              ? [...changes, { path: ['enabled'], before: false, after: true }]
+              : changes
+      return send(
+        { data: { status: 'dry_run', area: 'messenger', revision, changes: diff } },
+        200,
+        { ETag: tag }
+      )
+    }
+    state.writes++
+    if (state.mode === 'dropped') {
+      res.destroy()
+      return
+    }
+    if (state.mode === 'redirect') return send({}, 303, { Location: '/receipt' })
+    if (state.mode === 'error') return send({ error: { requestId: 'req-456' } }, 503)
+    if (state.mode === 'race') return send({ error: { code: 'STALE' } }, 412)
+    send({
+      data: {
+        status: 'applied',
+        receipt: {
+          id: audit,
+          area: 'messenger',
+          revision: nextRevision,
+          undoable: true,
+          changes,
+          before: {},
+          after: body,
+        },
+      },
+    })
+  })
+  return { ...files, ...api, state }
+}
+
+const plan = [
+  'settings',
+  'plan',
+  'messenger',
+  '--file',
+  'patch.json',
+  '--out',
+  'plan.json',
+  '--exit-code',
+]
+const apply = ['settings', 'apply', 'plan.json']
+const undo = ['settings', 'undo', audit]
+
+test('compressed previews accept the matching weak ETag and keep strong write preconditions', async (t) => {
+  const { cli, env, calls, state } = await settings(t)
+  const get = ['settings', 'get', 'messenger']
+  state.tag = 'W/"' + revision + '"'
+  assert.equal((await cli(get, { env })).data.revision, revision)
+  await cli(plan, { env, code: 10 })
+  for (const rejected of ['W/"' + nextRevision + '"', '"' + nextRevision + '"', revision, '*']) {
+    state.tag = rejected
+    assert.equal((await cli(get, { env, code: 1 })).error.code, 'invalid_response')
+    const result = await cli([...apply, '--yes'], { env, code: 1 })
+    assert.equal(result.error.code, 'unsupported_preview')
+    assert.equal(state.writes, 0)
+  }
+  state.tag = 'W/"' + revision + '"'
+  await cli([...apply, '--yes'], { env })
+  assert.equal(state.writes, 1)
+  for (const call of calls.slice(-2)) assert.equal(call.headers['if-match'], '"' + revision + '"')
+})
+
+test('welcome message plan, confirmed apply and trusted undo use the checked revision', async (t) => {
+  const { cli, cwd, env, calls, state } = await settings(t)
+  const areas = await cli(['settings', 'list'], { env })
+  assert.equal(areas.data[0].id, 'messenger')
+  const area = await cli(['settings', 'get', 'messenger'], { env })
+  assert.equal(area.data.revision, revision)
+  const preview = await cli(plan, { env, code: 10 })
+  assert.deepEqual(preview.data.changes, changes)
+  assert.equal(calls.at(-1).url.searchParams.get('dry_run'), 'true')
+  assert.equal(calls.at(-1).method, 'PATCH')
+  assert.equal(state.writes, 0)
+  assert.equal(preview.data.destination.workspaceId, identity.workspaceId)
+  const path = join(cwd, 'plan.json')
+  assert.doesNotMatch(await readFile(path, 'utf8'), /qb_TEST/)
+  if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600)
+  assert.equal((await cli(undo, { env, code: 1 })).error.code, 'unknown_receipt')
+  assert.equal((await cli(apply, { env, code: 3 })).error.code, 'confirmation_required')
+  assert.equal(state.writes, 0)
+  const result = await cli([...apply, '--yes'], { env })
+  assert.equal(result.data.receipt.id, audit)
+  assert.equal(result.meta.receiptSaved, true)
+  assert.equal(state.writes, 1)
+  const [check, commit] = calls.slice(-2)
+  assert.equal(check.headers['if-match'], '"' + revision + '"')
+  assert.equal(commit.headers['if-match'], check.headers['if-match'])
+  assert.deepEqual(commit.body, patch)
+  assert.equal(commit.url.search, '')
+  assert.equal(check.url.search, '?dry_run=true')
+  const restored = await cli([...undo, '--yes'], { env })
+  assert.equal(restored.data.undone, true)
+  assert.equal(calls.at(-1).method, 'POST')
+  assert.equal(calls.at(-1).url.pathname, '/api/v1/settings/receipts/' + audit + '/undo')
+})
+
+test('invalid switches and legacy servers are refused, a no-op requires no commit', async (t) => {
+  const { file, cli, env, state, calls } = await settings(t)
+  await file('patch.json', '{"enabled":"wrong"}')
+  assert.equal((await cli(plan, { env, code: 2 })).error.code, 'invalid_usage')
+  assert.equal(calls.length, 0)
+  await file('patch.json', JSON.stringify(patch))
+  state.mode = 'old'
+  assert.equal((await cli(plan, { env, code: 1 })).error.code, 'identity_unavailable')
+  state.mode = 'extra'
+  assert.equal((await cli(plan, { env, code: 1 })).error.code, 'unsupported_preview')
+  state.mode = 'noop'
+  assert.deepEqual((await cli(plan, { env })).data.changes, [])
+  assert.equal((await cli(apply, { env })).data.status, 'noop')
+  assert.equal(state.writes, 0)
+})
+
+test('stale previews, locks and different workspaces block submission', async (t) => {
+  const { cli, env, state } = await settings(t)
+  await cli(plan, { env, code: 10 })
+  const run = async () => cli([...apply, '--yes'], { env, code: 1 })
+  state.workspace = state.workspace.slice(0, -1) + 'r'
+  assert.equal((await run()).error.code, 'wrong_workspace')
+  state.workspace = identity.workspaceId
+  for (const [mode, error] of [
+    ['stale', 'stale_plan'],
+    ['altered', 'stale_plan'],
+    ['locked', 'locked'],
+  ]) {
+    state.mode = mode
+    assert.equal((await run()).error.code, error)
+  }
+  assert.equal(state.writes, 0)
+  state.mode = 'race'
+  assert.equal((await run()).error.code, 'stale_plan')
+  assert.equal(state.writes, 1)
+})
+
+test('a lost, redirected or failed mutation response never triggers a retry', async (t) => {
+  const { cli, env, state, calls } = await settings(t)
+  await cli(plan, { env, code: 10 })
+  for (const mode of ['dropped', 'redirect', 'error']) {
+    const prev = state.writes
+    state.mode = mode
+    const r = await cli([...apply, '--yes'], { env, code: 12 })
+    assert.equal(r.error.code, 'outcome_unknown')
+    assert.match(r.error.hint, /quackback settings get messenger/)
+    assert.equal(r.error.retryable, false)
+    assert.equal(state.writes, prev + 1)
+    assert.ok(!calls.some((call) => call.url.pathname === '/receipt'))
+  }
 })
