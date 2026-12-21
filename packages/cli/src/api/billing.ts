@@ -624,10 +624,10 @@ export function billingCommands(): Spec[] {
         'Required. Choose card for payment method or details for billing address',
       ])
     options.push(
-      ['--dry-run', 'Create a ten-minute server review without applying a change'],
+      ['--dry-run', 'Create a server review. It expires after 10 minutes.'],
       [
         '--out <file>',
-        'Create a ten-minute server review and save it to a new private file without applying a change',
+        'Save the server review to a new private file. The review expires after 10 minutes.',
       ],
       showUrl
     )
@@ -640,9 +640,9 @@ export function billingCommands(): Spec[] {
         : undefined,
       description:
         actions[action] +
-        '. Use --dry-run to preview or --out to save a review. Neither option changes your subscription.' +
+        '. Use --dry-run to preview or --out to save a review. Neither option changes your subscription. Without either option, the CLI asks for approval in a terminal. In CI, with --json, with --no-input or with a pipe, it exits with code 3 and makes no change.' +
         (billedActions.includes(action) || action === 'branding'
-          ? ' Without either option, the CLI asks for approval in a terminal. Approval may charge your saved payment method immediately or require checkout.'
+          ? ' Approval may charge your saved payment method immediately or require checkout.'
           : ''),
       effect: 'write',
       permission,

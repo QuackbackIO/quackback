@@ -106,6 +106,8 @@ test('billing help leads to prices and a preview without applying a change', asy
   assert.match(data.help, /quackback billing plans/)
   assert.match(data.help, /Neither option changes your subscription/)
   const help = data.help.replace(/\s+/g, ' ')
+  assert.match(help, /Without either option.*--json.*--no-input.*pipe.*code 3 and makes no change/)
+  assert.match(help, /server review.*expires after 10 minutes/)
   assert.match(help, /asks for approval in a terminal.*may charge.*immediately or require checkout/)
   assert.match(help, /saves the link in the billing folder.*prints the file path/)
   assert.match(data.help, /quackback billing upgrade business --period monthly --dry-run/)
@@ -119,8 +121,9 @@ test('billing help leads to prices and a preview without applying a change', asy
 })
 
 test('billing requires a review and explicit approval before submitting a change', async (t) => {
-  const { run, save, posts } = await billing(t)
+  const { run, save, posts, calls } = await billing(t)
   assert.equal((await run(upgrade, 3)).error.code, 'confirmation_required')
+  assert.equal(calls.length, 0)
   assert.deepEqual(posts(), [])
   await save()
   assert.equal((await run(apply, 3)).error.code, 'confirmation_required')

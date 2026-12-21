@@ -107,8 +107,15 @@ export async function inspect(source: string, opts: Options, map?: Mapping): Pro
   return scan
 }
 
-const writeMapHint =
-  'Planning needs a mapping file. Repeat this check with --write-map mapping.json. The file must not already exist.'
+function writeMapHint(scan: Scan) {
+  const columns = Object.keys(scan.mappings).length
+    ? 'The CLI detected column mappings but did not save them. '
+    : ''
+  return (
+    columns +
+    'Planning needs a mapping file. Repeat this check with --write-map mapping.json. The file must not already exist.'
+  )
+}
 
 function feedbackNext(scan: Scan, opts: Options, map?: Mapping) {
   if (scan.unit !== 'posts' || scan.exit === 11) return
@@ -131,7 +138,7 @@ function feedbackNext(scan: Scan, opts: Options, map?: Mapping) {
           : 'Map the original submitter to author_name or author_email.'
     )
   if (!steps.length) return
-  if (!opts.writeMap && !map) steps.unshift(writeMapHint)
+  if (!opts.writeMap && !map) steps.unshift(writeMapHint(scan))
   return steps.join(' ') + ' Check the same source again with --map and the edited file.'
 }
 
@@ -185,7 +192,7 @@ function planning(
           ? scan.unit === 'articles'
             ? 'Set a permanent source name. Use quackback categories list for targetCategoryId and quackback members list for authorId.'
             : 'Set a permanent source name. Use quackback boards list for targetBoardId and check the board visibility.'
-          : writeMapHint + ' Review the fields and destination before planning.'),
+          : writeMapHint(scan) + ' Review the fields and destination before planning.'),
     }
   try {
     selection(scan, map, opts)

@@ -226,11 +226,15 @@ test('pasted URLs and --from website lead to the same offline guide', async (t) 
     const { stdout } = await cli([...args, '--human'], { env })
     assert.equal(meta.offline, true)
     assert.match(data.websitePlan.setup, /quackback categories list.*quackback members list/)
+    assert.match(data.websitePlan.files, /quackback import apply --help/)
     assert.doesNotMatch(stdout, /mintlify\.com\/docs\/migration/)
     assert.ok(stdout.includes(JSON.stringify(data.websitePlan.mapping, null, 2)))
     assert.ok(stdout.includes(data.websitePlan.example))
     assert.ok(data.websitePlan.example.includes('--from ' + source + ' --map articles.json'))
   }
+  const help = ['import', 'apply', '--help']
+  assert.match((await cli(help, { env })).stdout, /quackback import apply/)
+  assert.match((await cli([...help, '--json'], { env })).data.help, /quackback import apply/)
   assert.equal(calls.length, 0)
 })
 

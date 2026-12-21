@@ -194,6 +194,7 @@ test('detected columns still need a mapping file and repeat checks need unused o
   const args = [...inspect, 'sample.csv']
   const first = await cli([...args, '--report', 'report.json'])
   assert.equal(first.meta.planning.status, 'needs_mapping')
+  assert.match(first.meta.planning.message, /detected column mappings but did not save them/)
   assert.match(
     first.meta.planning.message,
     /needs a mapping file.*--write-map mapping.json.*must not already exist/
@@ -201,7 +202,7 @@ test('detected columns still need a mapping file and repeat checks need unused o
   assert.match(first.meta.planning.message, /Omit --report/)
   const saved = await cli([...args, '--write-map', 'mapping.json'])
   assert.equal(saved.meta.mapWritten, true)
-  assert.doesNotMatch(saved.meta.planning.message, /--write-map|--report/)
+  assert.doesNotMatch(saved.meta.planning.message, /--write-map|--report|did not save/)
   await file('broken.csv', 'source_id,title,author_name\na,,Author\n')
   const blocked = await cli(
     [...inspect, 'broken.csv', '--report', 'issues.json', '--write-map', 'template.json'],

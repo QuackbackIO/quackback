@@ -409,7 +409,9 @@ quackback billing upgrade business --period monthly --dry-run
 quackback billing upgrade business --period monthly --out review.json
 ```
 
-The last command saves a private review for ten minutes. `--dry-run` also creates a server review. Neither applies the change. Check the workspace, price, billing cycle, add-ons and effective date. The payment provider calculates final charges, taxes, credits and proration. A plan change in an interactive terminal without `--out` or `--dry-run` can proceed directly to confirmation.
+Both preview commands create a server review that expires after 10 minutes. `--out` also saves a private copy. Neither applies the change. Check the workspace, price, billing cycle, add-ons and effective date. The payment provider calculates final charges, taxes, credits and proration.
+
+Without `--out` or `--dry-run`, the CLI asks for approval in an interactive terminal. In CI, with `--json`, with `--no-input` or with a pipe, the same upgrade command exits with code 3 and makes no change.
 
 **Applying an approved change can charge the saved payment method.** Keep the same workspace and key. In non-interactive jobs, use `billing apply review.json --yes` only after separate approval.
 

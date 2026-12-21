@@ -132,7 +132,7 @@ function websiteExample(adapter: string) {
       adapter +
       ' --map articles.json --report urls.json --out plan.json',
     files:
-      'urls.json contains the URL inventory. A successful plan also saves the private review in plan.json. Review both files before you apply the plan to create drafts.',
+      'urls.json contains the URL inventory. A successful plan also saves the private review in plan.json. Check both files. Run quackback import apply --help to see how to create drafts from the plan.',
   }
 }
 
