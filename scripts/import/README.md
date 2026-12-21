@@ -58,4 +58,7 @@ Posts match by board, normalized title and UTC creation day. Comments and notes 
 
 ```sh
 bun --no-env-file test ./scripts/import/core/api-importer.test.mjs
+bun run cli:test:workspaces --platforms legacy legacyvalidation legacypages
 ```
+
+The second command needs the [disposable local QA setup](../../apps/web/scripts/cli-qa/README.md). It checks real REST writes and replays, profile preservation, private replies, and pagination with a synthetic workspace.

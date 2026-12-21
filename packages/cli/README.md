@@ -454,6 +454,8 @@ A GET can try up to three times within one 15-second budget for temporary server
 
 ## Development and compatibility
 
+From the repository root, use `bun run cli:test:workspaces --list` to find a local scenario. The [workspace test guide](../../apps/web/scripts/cli-qa/README.md) covers the production build, disposable PostgreSQL databases, offline package installation and selected reruns.
+
 Run `bun run cli:test`, `bun run cli:contract` and `bun run --cwd packages/cli typecheck`. The reviewed method and path manifest determines which operations receive credentials. `scripts/pin-cli-api.mjs` generates the pinned wire types from a trusted release OpenAPI file, or from local schemas with `bun --no-env-file scripts/pin-cli-api.mjs --workspace`. Review any generated changes before distribution.
 
 | Component                     | Required version or feature                                                                                     |
