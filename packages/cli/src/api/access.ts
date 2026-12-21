@@ -219,7 +219,7 @@ export function accessibleCommands(specs: Spec[]): Spec {
     path: 'access commands',
     effect: 'read',
     description: 'List workspace commands by your current key and role, without running them',
-    keywords: 'rbac permissions capabilities grants eligible denied available',
+    keywords: 'rbac permissions capabilities grants eligible denied available what key',
     options: [
       ...filters,
       searchOption,

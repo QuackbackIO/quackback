@@ -126,6 +126,12 @@ Removing `--dry-run` starts setup with the operator token. A public discovery re
 
 ## Find and read records
 
+Use `quackback commands --search "switch workspace"` to find a command by task. Search works offline and shows up to five matches. Add a keyword to narrow the results. An exact command name comes first. To see all commands in a group, run `quackback commands posts`. In JSON, `meta.matches` gives the total number of search results.
+
+Search also checks output fields. For example, searching for `unreadCount` finds `inbox list`. To find unread items, use `inbox list --facet all --all` and filter the returned items by `unreadCount`. Use `--kind ticket` or `--kind conversation` to narrow the queue. A linked customer ticket can appear as its conversation. The `tickets unread` command changes the read state for the team.
+
+To check which integrations your workspace offers, use `integrations catalog`. The separate `access commands --search` filter looks for literal text in the live access report.
+
 ```sh
 quackback commands --search "top feature requests" --json
 quackback boards list
