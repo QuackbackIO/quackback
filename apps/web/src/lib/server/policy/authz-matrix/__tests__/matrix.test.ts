@@ -248,6 +248,29 @@ describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
     permissions.delete('conversation.view')
     expect(evaluate({ ...full, permissions }, preview)).toBe('deny')
   })
+  it('requires every permission for a cross-domain write', () => {
+    const conversion = surfaces.find(
+      (s) =>
+        s.surface === 'POST' && s.file === 'routes/api/v1/conversations/$conversationId.posts.ts'
+    )!
+    expect(conversion.authz).toEqual({
+      type: 'permission',
+      permission: 'post.create',
+      also: ['post.set_author', 'conversation.reply', 'conversation.view'],
+    })
+    const full = byId('full_api_key')
+    expect(evaluate(full, conversion)).toBe('allow')
+    for (const without of [
+      'post.create',
+      'post.set_author',
+      'conversation.reply',
+      'conversation.view',
+    ] as const) {
+      const permissions = new Set(full.permissions)
+      permissions.delete(without)
+      expect(evaluate({ ...full, permissions }, conversion)).toBe('deny')
+    }
+  })
 
   it('requires both grants on a personal key for board access while keeping MCP isolated', () => {
     const edit = surfaces.find(
