@@ -94,6 +94,8 @@ quackback access commands --status eligible --search tickets
 quackback access commands --status denied --fields command,missing,restriction --json
 ```
 
+Run `quackback access commands --status denied` to see why commands are unavailable. The text output shows missing grants and any known hosting or plan restriction. Add `--human` to keep that format in a pipe. Use `--fields` to choose columns. Run `quackback doctor` separately to check the connection.
+
 `access commands --json` reports missing grants in `missing` and any hosting or plan restriction in `restriction`. A value of `null` means the server reported no restriction that this CLI recognizes. For example, a self-hosted workspace has no Cloud subscription. A different key cannot enable billing there.
 
 When the server reports macro access, `quackback doctor` shows a disabled library and `quackback access explain macros create` can explain why. The grant covers listing and creating macros. Teammates with the necessary permissions can still edit or delete a known macro after a plan change. Older servers can omit the grant. The live request always decides access.
