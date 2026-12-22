@@ -1,7 +1,7 @@
 /** A second workflow can watch a survey already shown in the chat. Only
  * the visitor submits the rating, including when it beats the new wait. */
 import type { APIRequestContext } from '@playwright/test'
-import { fromUuid } from '@quackback/ids'
+import { fromUuid, toUuid, type ConversationId } from '@quackback/ids'
 import {
   conversationRow,
   messagesOf,
@@ -10,6 +10,7 @@ import {
   runsFor,
   waitForRun,
   waitJobsOf,
+  widgetStartConversation,
   withWorkflows,
   type WorkflowSpec,
 } from '../../support/automation'
@@ -1040,3 +1041,63 @@ for (const recovery of ['before expiry', 'at expiry', 'after expiry', 'sweep fir
       await admin.dispose()
     }
   })
+
+// A failed write must also leave a way to retry on the visitor's screen.
+test('the widget accepts one rating after its first send fails', async ({
+  page,
+  playwright,
+  marker,
+  newTeammate,
+}) => {
+  const sql = supportDb()
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  try {
+    await withWorkflows([survey(marker, false)], async ([id]) => {
+      const chat = await widgetStartConversation(page, marker)
+      const uuid = toUuid(chat as ConversationId)
+      await dispatched(chat, 'message.created')
+      await sql`UPDATE conversations SET status='closed',resolved_at=now() WHERE id=${uuid}`
+      await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+      const run = await waitForRun(chat, id, 'waiting')
+      const face = page.getByRole('button', { name: 'Bad', exact: true })
+      await expect(face).toBeVisible({ timeout: 20000 })
+      await sql.begin(async (tx) => {
+        await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
+        await tx`LOCK TABLE events IN SHARE MODE`
+        const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+        await face.click()
+        await pollFor(
+          'the failed rating send',
+          async () => {
+            const [stopped] = await sql`SELECT pg_cancel_backend(pid) AS ok FROM pg_stat_activity
+            WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+            AND query ILIKE '%insert%events%'`
+            return stopped?.ok || undefined
+          },
+          { timeoutMs: 20000 }
+        )
+      })
+      await expect(face).toBeEnabled({ timeout: 15000 })
+      expect((await conversationRow(chat)).csat_rating).toBeNull()
+      expect(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'waiting' }])
+      expect(
+        await sql`SELECT id FROM conversation_messages WHERE conversation_id=${uuid}
+        AND metadata#>>'{blockReply,kind}'='csat'`
+      ).toHaveLength(0)
+      await face.click()
+      await expect(page.getByText('Anything we could improve?')).toBeVisible({ timeout: 15000 })
+      await waitForRun(chat, id, 'done')
+      await dispatched(chat, 'conversation.csat_submitted')
+      expect((await conversationRow(chat)).csat_rating).toBe(2)
+      expect(
+        await sql`SELECT id FROM conversation_messages WHERE conversation_id=${uuid}
+        AND metadata#>>'{blockReply,kind}'='csat'`
+      ).toHaveLength(1)
+      expect(
+        await sql`SELECT id FROM events WHERE entity_id=${chat} AND type='conversation.csat_submitted'`
+      ).toHaveLength(1)
+    })
+  } finally {
+    await admin.dispose()
+  }
+})
