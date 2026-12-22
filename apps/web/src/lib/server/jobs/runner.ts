@@ -399,6 +399,8 @@ export interface JobPool {
   readonly inFlight: Map<string, number>
   /** The extra workflow slot is already counted in inFlight['events']. */
   workflowSlotInUse?: boolean
+  /** Last queue to take a slot in a full, capped poll. Local to this worker pool. */
+  lastQueueServed?: string
   /** Every running job's promise, so a caller can wait the pool out. */
   readonly active: Set<Promise<void>>
   /**
@@ -483,29 +485,31 @@ function queueSlots(pool: JobPool, def: JobDefinition) {
 }
 
 /**
- * The free slots each queue has right now, given the pool and the caps. A
+ * Candidate limits, not reservations against the overall worker cap. Empty
+ * queues cost no slots. The database caps the rows actually claimed. A
  * paused queue (`QUACKBACK_DISABLED_JOBS`) asks for none, so its rows stay
  * `pending` with no attempt spent.
  */
 export function claimSpecsFor(pool: JobPool, config: RunnerConfig): QueueClaimSpec[] {
-  let budget = Math.max(0, config.maxConcurrency - poolSize(pool))
+  const budget = config.maxConcurrency - poolSize(pool)
+  if (budget <= 0) return []
   const specs: QueueClaimSpec[] = []
-  let workflowSlot: QueueClaimSpec | undefined
-  for (const def of runnableJobDefinitions()) {
-    if (budget <= 0) break
+  // Rotate before excluding full queues. A job still running in the last
+  // queue should not send the cursor back to the beginning of the list.
+  const queues = runnableJobDefinitions()
+  const start = queues.findIndex((def) => def.name === pool.lastQueueServed) + 1
+  for (let i = 0; i < queues.length; i++) {
+    const def = queues[(start + i) % queues.length]!
     const slots = queueSlots(pool, def)
     const limit = Math.min(config.batchSize, budget, fleetFree(def))
     if (slots.workflowOnly && limit >= 1) {
-      workflowSlot = { queue: def.name, limit: 1, leaseMs: leaseMsFor(def), workflowOnly: true }
+      specs.push({ queue: def.name, limit: 1, leaseMs: leaseMsFor(def), workflowOnly: true })
       continue
     }
     const free = Math.min(slots.general, limit)
     if (free < 1) continue
     specs.push({ queue: def.name, limit: free, leaseMs: leaseMsFor(def) })
-    budget -= free
   }
-  // Keep the ordinary queues' place under a smaller operator-set budget.
-  if (workflowSlot && budget > 0) specs.push(workflowSlot)
   return specs
 }
 
@@ -535,15 +539,26 @@ export async function dispatchPass(opts: {
     const specs = claimSpecsFor(pool, opts.config)
     if (specs.length === 0) return { claimed: 0, saturated: true }
 
+    const free = opts.config.maxConcurrency - poolSize(pool)
+    const capped = specs.reduce((sum, spec) => sum + spec.limit, 0) > free
     for (const spec of specs) adjustFleet(spec.queue, spec.limit)
     let jobs: ClaimedJob[] = []
     try {
-      jobs = await claimJobs({ specs })
+      jobs = await claimJobs({ specs, totalLimit: capped ? free : undefined })
     } finally {
-      // The slots this claim asked for and did not fill, all of them if it threw.
+      // Return unfilled fleet reservations, all of them if the claim threw.
+      // Returned rows are ordered by id. Reconstruct the last turn from
+      // the largest count and the queue order, including a partial round.
+      const counts = new Map<string, number>()
+      for (const job of jobs) counts.set(job.queue, (counts.get(job.queue) ?? 0) + 1)
+      let round = 0
       for (const spec of specs) {
-        const filled = jobs.filter((job) => job.queue === spec.queue).length
+        const filled = counts.get(spec.queue) ?? 0
         adjustFleet(spec.queue, filled - spec.limit)
+        if (capped && jobs.length === free && filled > 0 && filled >= round) {
+          pool.lastQueueServed = spec.queue
+          round = filled
+        }
       }
     }
     const workflowOnly = specs.some((spec) => spec.workflowOnly)

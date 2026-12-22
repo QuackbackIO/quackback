@@ -12,6 +12,7 @@ Deploy Quackback on your own infrastructure with full control over your data.
 - [Reverse Proxy](#reverse-proxy)
 - [Scaling Out](#scaling-out)
 - [Upgrading](#upgrading)
+  - [Check pending jobs before upgrading](#check-pending-jobs-on-workers-with-a-concurrency-limit)
   - [Upgrading from 0.13](#upgrading-from-013)
 - [Troubleshooting](#troubleshooting)
 - [One-Click Deployments](#one-click-deployments)
@@ -475,6 +476,90 @@ already record the decision. Neither needs this hold procedure.
    you verified the original permission and the action is still wanted.
    It makes that saved plan eligible to run again. Restart workers and
    check the conversation and run history.
+
+### Check pending jobs on workers with a concurrency limit
+
+If you set `JOB_MAX_CONCURRENCY`, check each affected workspace database
+before upgrading. Earlier workers could leave jobs pending while idle when
+the limit was below the sum of all queue capacities. Workers using the
+default limit already had room to poll every queue.
+
+The updated poller shares available slots among queues with runnable work.
+Previously stranded jobs can start as soon as the new worker starts. This
+read-only query shows due work and running jobs, including expired leases
+that a worker may reclaim.
+
+```sql
+SELECT queue,
+       count(*) FILTER (WHERE status = 'pending') AS due,
+       min(run_at) FILTER (WHERE status = 'pending') AS oldest_due,
+       count(*) FILTER (WHERE status = 'running') AS running,
+       count(*) FILTER (WHERE status = 'running' AND locked_until < now()) AS expired
+FROM job_queue
+WHERE (status = 'pending' AND run_at <= now() AND attempts < max_attempts)
+   OR status = 'running'
+GROUP BY queue
+ORDER BY oldest_due;
+```
+
+List up to 50 overdue jobs, starting with the earliest `run_at`. The
+`overdue` column measures time since the scheduled attempt. A retry can
+make an old job look recent, so check `queued_at` too. Both queries omit
+pending jobs scheduled for the future. To list future jobs separately,
+change `run_at <= now()` to `run_at > now()` in the second query and
+replace `now() - run_at AS overdue` with `run_at`. Narrow the list by queue
+as needed. Fields that don't apply to a job are blank.
+
+```sql
+SELECT job_id, queue, created_at AS queued_at, now() - run_at AS overdue, attempts,
+       payload->>'hookType' AS hook,
+       payload->>'runId' AS run_id,
+       COALESCE(payload #>> '{event,type}',
+                (SELECT e.type FROM events e WHERE e.event_id = j.payload->>'eventId')) AS event_type,
+       COALESCE(payload->>'eventId', payload #>> '{event,id}') AS event_id,
+       payload #>> '{config,webhookId}' AS webhook_id
+FROM job_queue j
+WHERE status = 'pending' AND run_at <= now() AND attempts < max_attempts
+ORDER BY run_at, id
+LIMIT 50;
+```
+
+Use the job ID to check worker logs and the run ID to trace a workflow
+timer. An `event-dispatch` job carries only an event ID. The query looks up
+the type in `events` if that row still exists.
+
+Old email and webhook jobs can still send. For outgoing webhooks, compare
+the event ID with receiver receipts and review the subscription by webhook
+ID. An earlier attempt may have reached the receiver even if the job is pending.
+
+Review overdue work, especially customer notifications, workflow steps and
+outgoing webhooks. Stop workers gracefully and allow in-flight jobs to finish.
+Look for `job.worker_stopped` in the logs and repeat the first query. A hard stop
+can leave jobs marked running until a worker reclaims them.
+
+To hold a queue for investigation, add its name to `QUACKBACK_DISABLED_JOBS`
+on all processes that run jobs before the upgrade. This also pauses
+processing of new work in that queue. Keep existing paused queues in the
+list. Verify the pause in the startup log (`job paused`).
+
+Check related queues before choosing which ones to pause.
+
+- `event-dispatch` can queue more work on `events`. Pausing `events`
+  holds email and webhook deliveries as well as the workflow triggers
+  that pass through this queue.
+- Pausing `workflow-dispatch` also pauses `workflow-sla-warning` and
+  `workflow-assistant-turn`.
+- Pausing `workflow-wait` holds timers and also pauses `workflow-rating`.
+
+These pauses do not recall a request already sent.
+
+Pausing retains the jobs. Removing the name and restarting makes them
+eligible again. If a send is no longer appropriate or its outcome is
+unknown, keep the queue paused while you reconcile that job with the
+source record and receiver. There is no general operator command to
+discard a single delivery. Deleting queue rows can remove the retry
+record or cause a missing timer to be scheduled again. Once all pending
+work is safe to release, resume the queue and check for failures.
 
 ### Docker Compose
 

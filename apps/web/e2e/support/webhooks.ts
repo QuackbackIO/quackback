@@ -62,15 +62,19 @@ export async function hooksApi(
 export interface Hook {
   id: string
   secret: string
+  boardIds?: string[] | null
 }
 
 /** Create a webhook on the sink channel `channel` for `events`. */
 export async function subscribe(
   api: APIRequestContext,
   channel: string,
-  events: string[]
+  events: string[],
+  boardIds?: string[]
 ): Promise<Hook> {
-  const res = await api.post('/api/v1/webhooks', { data: { url: sink.url(channel), events } })
+  const res = await api.post('/api/v1/webhooks', {
+    data: { url: sink.url(channel), events, boardIds },
+  })
   expect(res.status(), await res.text()).toBe(201)
   const { data } = (await res.json()) as { data: Hook }
   return data

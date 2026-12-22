@@ -577,6 +577,13 @@ reference allowed (one `Worker` per queue at its own concurrency), so the
 default binds nothing. It exists because a pooled process runs one loop per
 workspace, and an operator sizing connections cares about the product.
 
+With a lower cap, an empty queue uses no capacity. Each poll considers all
+enabled queues with free slots, then shares the available space one job per
+queue at a time. A full poll rotates the starting queue for the next poll
+in that pool. A restart resets the order. A row skipped because the poll
+ran out of slots stays pending without using an attempt. An immediate start
+by job ID still needs capacity but does not participate in that rotation.
+
 **The events queue has five general slots and one for workflow hooks.**
 The five general slots keep their existing order. When all five are occupied,
 the next poll can use the extra slot to forward a workflow hook to

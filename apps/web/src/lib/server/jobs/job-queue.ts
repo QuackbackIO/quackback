@@ -623,6 +623,8 @@ export async function claimById(jobId: string, leaseMs: number): Promise<Claimed
 
 export interface ClaimJobsInput {
   specs: readonly QueueClaimSpec[]
+  /** A tighter worker-wide limit shared across the eligible queues. */
+  totalLimit?: number
 }
 
 /**
@@ -653,6 +655,7 @@ export async function claimJobs(input: ClaimJobsInput): Promise<ClaimedJob[]> {
     leaseClaimGroupedSql({
       table: TABLE,
       groupColumn: 'queue',
+      totalLimit: input.totalLimit,
       // Narrow just the reserved poll. Check the cheap eventHookJobId
       // before reading a potentially large payload, and verify its type.
       where: runnable.some((s) => s.queue === 'events' && s.workflowOnly)
