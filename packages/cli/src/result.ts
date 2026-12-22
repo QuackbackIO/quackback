@@ -187,12 +187,19 @@ function cell(value: string, limit: number, pad = false) {
   return text + ' '.repeat(Math.max(0, limit - used))
 }
 
-export function table(rows: RecordData[], columns: string[]): string {
+export function table(
+  rows: RecordData[],
+  fields: string[],
+  headings?: Record<string, string>
+): string {
   if (rows.length === 0) return 'No results.'
+  const columns = headings
+    ? fields.map((field) => (Object.hasOwn(headings, field) ? headings[field]! : field))
+    : fields
   const text = [
     columns,
     ...rows.map((row) =>
-      columns.map((col) => {
+      fields.map((col) => {
         const v = row[col]
         return sanitize(typeof v === 'object' && v !== null ? JSON.stringify(v) : v)
       })
@@ -207,11 +214,14 @@ export function table(rows: RecordData[], columns: string[]): string {
   const limit = terminalWidth()
   let excess = sizes.reduce((width, size) => width + size + 2, -2) - limit
   // Prefer one row per result when we can still show a useful label.
-  for (const column of ['title', 'name', 'content', 'description']) {
+  // On post lists leave room for the title before shortening it.
+  for (const column of ['board', 'title', 'name', 'content', 'description']) {
     if (excess <= 0) break
+    if (column === 'board' && !headings) continue
     const index = columns.indexOf(column)
     if (index < 0) continue
-    const shrink = Math.min(excess, Math.max(0, sizes[index]! - 16))
+    const minimum = column === 'board' ? Math.max(8, Math.floor(limit / 8)) : 16
+    const shrink = Math.min(excess, Math.max(0, sizes[index]! - minimum))
     sizes[index] = sizes[index]! - shrink
     excess -= shrink
   }

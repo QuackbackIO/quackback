@@ -17,23 +17,51 @@ export function selection(scan: Scan, map: Mapping, opts: Options) {
 
 // Report content problems before asking someone to edit a mapping that
 // could never pass plan. Keep the same checks in both paths.
-export function selectionBlocker(scan: Scan) {
+export function selectionBlockers(scan: Scan) {
+  const reasons: { code: string; message: string }[] = []
+  function add(code: string, message: string) {
+    reasons.push({ code, message })
+  }
   if (scan.unit === 'posts' && scan.counts.restricted_record)
-    return 'Select unrestricted posts only. Check moderation and visibility in the source. Ignoring a column cannot remove a restriction.'
-  if (scan.unit !== 'articles') return
+    add(
+      'restricted_record',
+      'Select unrestricted posts only. Check moderation and visibility in the source. Ignoring a column cannot remove a restriction.'
+    )
+  if (scan.unit !== 'articles') return reasons
   if (scan.counts.html_conversion)
-    return 'HTML can only be inspected. Convert the selected pages to Markdown before planning.'
+    add(
+      'html_conversion',
+      'HTML can only be inspected. Convert the selected pages to Markdown before planning.'
+    )
   if (scan.counts.excluded_tables)
-    return 'Select only the Markdown pages. Review database tables separately.'
+    add('excluded_tables', 'Select only the Markdown pages. Review database tables separately.')
   if (scan.inventory.imageReferences || scan.inventory.remoteAssets)
-    return 'Article images need an asset transfer. Select static pages without image references.'
+    add(
+      'article_images',
+      'Article images need an asset transfer. Select static pages without image references.'
+    )
   if (scan.inventory.unmappedLinks || scan.counts.ambiguous_link || scan.counts.missing_anchor)
-    return 'Resolve every internal link and heading before planning a documentation transfer.'
+    add(
+      'article_links',
+      'Resolve every internal link and heading before planning a documentation transfer.'
+    )
   if (scan.inventory.htmlBlocks || scan.inventory.components || scan.counts.dynamic_content)
-    return 'Select static Markdown without raw HTML, components or dynamic expressions.'
-  if (scan.inventory.versionFolders || scan.inventory.explicitLocales! > 1)
-    return 'Choose one documentation version and language at a time.'
-  return undefined
+    add(
+      'article_markup',
+      'Select static Markdown without raw HTML, components or dynamic expressions.'
+    )
+  if (
+    scan.inventory.versionFolders ||
+    scan.counts.mixed_locales ||
+    scan.inventory.explicitLocales! > 1
+  )
+    add('article_versions', 'Choose one documentation version and language at a time.')
+  if (scan.articles.length > 500)
+    add(
+      'article_count',
+      'Select at most 500 articles per plan. Keep linked pages together and use a consistent namespace across batches.'
+    )
+  return reasons
 }
 
 export function sourceHint(scan: Scan) {
@@ -41,8 +69,8 @@ export function sourceHint(scan: Scan) {
 }
 
 function prepareSelection(scan: Scan, map: Mapping, opts: Options) {
-  const reason = selectionBlocker(scan)
-  if (reason) block(reason)
+  const reasons = selectionBlockers(scan)
+  if (reasons.length) block(reasons.map(({ message }) => message).join(' '))
   if (map.source.endsWith(':replace-me') || map.source === 'replace-me') usage(sourceHint(scan))
   if (inventoryOnly.includes(scan.type)) block('This format supports inventory checks only.')
   const count = scan.posts.length || scan.articles.length
