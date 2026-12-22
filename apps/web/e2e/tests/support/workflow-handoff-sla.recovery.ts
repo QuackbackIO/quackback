@@ -536,3 +536,98 @@ test('a teammate reply committed during the policy write still counts', async ({
     await admin.dispose()
   }
 })
+
+// The reverse order of the lock test above. A message's timestamp belongs
+// to the transaction that sent it. It can become visible after the SLA.
+for (const later of ['teammate reply', 'customer question'] as const)
+  test(`handoff reaches the chat before a pending ${later}`, async ({
+    request,
+    playwright,
+    marker,
+    newTeammate,
+  }) => {
+    test.setTimeout(180_000)
+    const db = supportDb()
+    const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+    const visitor = await (await createCustomer(marker)).api(playwright)
+    try {
+      const policy = await setUp(admin, marker)
+      await withWorkflows([policyRule(policy.id)], async ([workflowId]) => {
+        const { conversationId } = await customerSays(visitor, 'Where is the refund? ' + marker)
+        const uuid = uuidOf(conversationId)
+        const job = await handoff(conversationId, 'pending')
+        await db`UPDATE job_queue SET run_at=now()+interval '1 hour' WHERE job_id=${job}`
+        await app.crash()
+        await app.start(request)
+        await pollFor(
+          'the first message to finish dispatch',
+          async () =>
+            (
+              await db`SELECT id FROM job_queue WHERE queue='workflow-dispatch' AND status='succeeded'
+        AND payload#>>'{event,type}'='message.created' AND payload#>>'{event,data,message,conversationId}'=${conversationId}`
+            )[0],
+          { timeoutMs: 30000 }
+        )
+        const question = later === 'customer question'
+        if (question) await fnOk(admin, 'sendAgentMessageFn', { conversationId, content: answer })
+        const content = question ? 'And the second charge?' : answer
+        const { sending, stamp } = await db.begin(async (tx) => {
+          await tx`SET LOCAL idle_in_transaction_session_timeout='90s'`
+          await tx`LOCK TABLE conversation_messages IN SHARE MODE`
+          const [owner] = await tx`SELECT pg_backend_pid() AS pid`
+          const sending = (
+            question
+              ? customerSays(visitor, content, conversationId)
+              : fnOk(admin, 'sendAgentMessageFn', { conversationId, content })
+          ).then(
+            () => ({ ok: true as const }),
+            (error) => ({ ok: false as const, error })
+          )
+          await pollFor(
+            'the message to reach the insert',
+            async () =>
+              (
+                await db`SELECT a.pid FROM pg_stat_activity a JOIN pg_locks l USING (pid)
+            WHERE a.datname=current_database() AND ${owner.pid}=ANY(pg_blocking_pids(a.pid))
+            AND l.relation='conversation_messages'::regclass AND l.mode='RowExclusiveLock' AND NOT l.granted
+            AND a.query ILIKE '%insert%conversation_messages%'`
+              )[0],
+            { timeoutMs: 20000 }
+          )
+          await db`UPDATE job_queue SET run_at=now() WHERE job_id=${job}`
+          expect(await handoff(conversationId, 'succeeded')).toBe(job)
+          await waitForRun(conversationId, workflowId, 'done')
+          const stamp = await slaStampOf(uuid)
+          expect(stamp?.policyId).toBe(policy.id)
+          expect(
+            await tx`SELECT id FROM conversation_messages WHERE conversation_id=${uuid} AND content=${content}`
+          ).toHaveLength(0)
+          return { sending, stamp }
+        })
+        const sent = await sending
+        if (!sent.ok) throw sent.error
+        const [row] =
+          await db`SELECT created_at FROM conversation_messages WHERE conversation_id=${uuid} AND content=${content}`
+        expect(new Date(row.created_at).getTime()).toBeLessThan(
+          Date.parse(String(stamp?.appliedAt))
+        )
+        await settleMessages(conversationId)
+        const result = await slaStampOf(uuid)
+        const [first] =
+          await db`SELECT created_at FROM conversation_messages WHERE conversation_id=${uuid} AND content=${answer}`
+        expect.soft(result?.firstResponseAt).toBe(new Date(first.created_at).toISOString())
+        if (question) await expectFollowUp(uuid)
+        else expect(result?.nextResponseDueAt ?? null).toBeNull()
+        await runSweep(request, 'sla-breach-sweep', { asOf: minutesFromNow(123) })
+        expect
+          .soft(await slaEventsFor({ conversationUuid: uuid }, 'first_response_breached'))
+          .toHaveLength(0)
+        expect
+          .soft(await slaEventsFor({ conversationUuid: uuid }, 'next_response_breached'))
+          .toHaveLength(question ? 1 : 0)
+      })
+    } finally {
+      await visitor.dispose()
+      await admin.dispose()
+    }
+  })
