@@ -576,3 +576,108 @@ for (const during of ['handoff', 'public reply', 'another answer', 'internal not
     }
   )
 }
+
+// This opening rule cannot match Messenger. Its presence sends ordinary
+// replies through the same durable queue without selecting the AI step.
+function automaticOnly(marker: string) {
+  const email = opening(marker, true)
+  email.triggerSettings = { channels: ['email'] }
+  return email
+}
+
+test('a public reply wins while an automatic answer is saving', async ({
+  page,
+  request,
+  marker,
+  playwright,
+  newTeammate,
+}) => {
+  const sql = supportDb()
+  const api = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  const content = 'I can check this with the accounts team.'
+  try {
+    await fakeAi.script({ marker: question(marker), reply: ordinary, holdAnswer: true })
+    await app.start(request)
+    await withWorkflows([automaticOnly(marker)], async ([id]) => {
+      const chat = await widgetStartConversation(page, question(marker))
+      await fakeAi.waitForHeldAnswer(question(marker))
+      await dispatched(chat, 2)
+      expect(await runsFor(chat, id)).toHaveLength(0)
+      const { sending } = await sql.begin(async (tx) => {
+        // The teammate holds the chat, but other sessions cannot see
+        // the message yet. Wait for the answer to reach that same row.
+        await tx`SET LOCAL idle_in_transaction_session_timeout='65s'`
+        await tx`LOCK TABLE events IN SHARE MODE`
+        const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+        const sending = fnOk(api, 'sendAgentMessageFn', { conversationId: chat, content }).then(
+          () => ({ ok: true as const }),
+          (error) => ({ ok: false as const, error })
+        )
+        const reply = await pollFor(
+          'the teammate to reach the event insert',
+          async () =>
+            (
+              await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+            AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%insert%events%'`
+            )[0],
+          { timeoutMs: 15000 }
+        )
+        expect(await answers(chat)).toEqual([])
+        await fakeAi.releaseAnswer(question(marker))
+        await pollFor(
+          'the automatic answer to reach the same chat',
+          async () =>
+            (
+              await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+          AND ${reply.pid}=ANY(pg_blocking_pids(pid))
+          AND (query ILIKE '%update%conversations%set%last_message_at%' OR query ILIKE '%from%conversations%for%update%')`
+            )[0],
+          { timeoutMs: 20000 }
+        )
+        return { sending }
+      })
+      const reply = await sending
+      if (!reply.ok) throw reply.error
+      await finishTurns(chat)
+      await expect(page.getByText(content, { exact: true })).toBeVisible({ timeout: 15000 })
+      expect.soft(await answers(chat)).toEqual([content])
+      expect.soft(await involvementStates(chat)).toEqual([])
+      await expect.soft(page.getByText(ordinary, { exact: true })).toHaveCount(0)
+      await page.goto('/widget?c=' + encodeURIComponent(chat))
+      await expect(page.getByText(content, { exact: true }).first()).toBeVisible({ timeout: 15000 })
+      await expect(page.getByText(ordinary, { exact: true })).toHaveCount(0)
+    })
+  } finally {
+    await api.dispose()
+  }
+})
+
+test('the newer question keeps its answer when the first request finishes first', async ({
+  page,
+  request,
+  marker,
+}) => {
+  const next = 'Can I add my company details? ' + marker
+  const current = 'Enter the company name on the invoice page.'
+  try {
+    await fakeAi.script({ marker: instructions(marker), reply: instructed, holdAnswer: true })
+    await app.start(request)
+    await withWorkflows([opening(marker, false)], async ([id]) => {
+      const chat = await widgetStartConversation(page, question(marker))
+      await fakeAi.waitForHeldAnswer(instructions(marker))
+      await fakeAi.script({ marker: next, reply: current, holdAnswer: true })
+      await widgetSend(page, next)
+      await fakeAi.waitForHeldAnswer(next)
+      await fakeAi.releaseAnswer(instructions(marker))
+      await expect(page.getByText(instructed, { exact: true })).toBeVisible({ timeout: 15000 })
+      await fakeAi.releaseAnswer(next)
+      await finishTurns(chat)
+      await expect(page.getByText(current, { exact: true })).toBeVisible({ timeout: 15000 })
+      expect(await answers(chat)).toEqual([instructed, current])
+      expect(await involvementStates(chat)).toEqual(['active'])
+      expect((await waitForRun(chat, id, 'waiting')).cursor.waitKind).toBe('assistant')
+    })
+  } finally {
+    await fakeAi.clear(next)
+  }
+})
