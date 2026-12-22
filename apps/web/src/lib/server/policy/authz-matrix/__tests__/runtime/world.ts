@@ -18,6 +18,7 @@ import type {
   PrincipalId,
   TeamId,
   TicketId,
+  TicketTypeId,
   TicketStatusId,
   UserId,
 } from '@quackback/ids'
@@ -25,6 +26,7 @@ import {
   db,
   eq,
   inArray,
+  isNull,
   conversationMessages,
   conversations,
   permissions,
@@ -41,7 +43,8 @@ import {
   user,
 } from '@/lib/server/db'
 import { ALL_PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
-import type { ApiKeyScope } from '@/lib/shared/api-key-scopes'
+import { API_KEY_SCOPES, type ApiKeyScope } from '@/lib/shared/api-key-scopes'
+import { OSS_TIER_LIMITS } from '@/lib/server/domains/settings/tier-limits.types'
 
 /** Who a call is made as. */
 export type Caller = { kind: 'signed-out' } | SessionCaller
@@ -97,6 +100,10 @@ export interface PlantedTicket {
 let serial = 0
 const next = () => (serial += 1)
 
+// An account action requires explicit delegation. A legacy owner key remains a
+// separate matrix case and never receives these grants implicitly.
+export const TICKET_SCOPES: readonly ApiKeyScope[] = [...API_KEY_SCOPES, 'write:account']
+
 export interface Workspace extends WorkspaceEntry {
   /** A string planted in this workspace's rows and nowhere else. */
   marker: string
@@ -122,11 +129,15 @@ export interface Workspace extends WorkspaceEntry {
   newTicket(type?: 'customer' | 'tracker'): Promise<PlantedTicket>
   /** A new status nothing uses. */
   newStatus(): Promise<TicketStatusId>
+  newAttribute(): Promise<string>
+  newWatchedTicket(): Promise<TicketId>
+  allStatuses(): Promise<TicketStatusId[]>
+  newType(archived?: boolean): Promise<TicketTypeId>
   /** A new messenger conversation of `portalUser`. */
   newConversation(): Promise<ConversationId>
   /** Make `ticketId` the customer ticket of `conversationId`. */
   pair(ticketId: TicketId, conversationId: ConversationId): Promise<void>
-  /** A personal API key that acts as `creator`. Null scopes hold every scope. */
+  /** A personal API key that acts as `creator`. Omit the scopes to issue a legacy key. */
   apiKeyFor(creator: SessionCaller, scopes?: readonly ApiKeyScope[]): Promise<string>
 }
 
@@ -169,7 +180,14 @@ export async function seedWorkspace(entry: WorkspaceEntry, marker: string): Prom
     const plantedIds = new Set<string>()
     const base = { marker, plantedIds }
 
-    await db.insert(settings).values({ name: 'Acme', slug: 'acme', createdAt: new Date() })
+    // These suites intentionally call every route multiple times within one minute.
+    // Give the synthetic workspace that capacity while keeping the real limiter active.
+    await db.insert(settings).values({
+      name: 'Acme',
+      slug: 'acme',
+      createdAt: new Date(),
+      tierLimits: JSON.stringify({ ...OSS_TIER_LIMITS, apiRequestsPerMinute: 1200 }),
+    })
     const { updateFeatureFlags } = await import('@/lib/server/domains/settings/settings.service')
     await updateFeatureFlags({ supportTickets: true })
 
@@ -259,6 +277,49 @@ export async function seedWorkspace(entry: WorkspaceEntry, marker: string): Prom
           return { ticketId: id, messageId: message.id, word }
         }),
 
+      allStatuses: () =>
+        entry.run(async () =>
+          (
+            await db
+              .select({ id: ticketStatuses.id })
+              .from(ticketStatuses)
+              .where(isNull(ticketStatuses.deletedAt))
+          ).map((r) => r.id as TicketStatusId)
+        ),
+      newType: (archived = false) =>
+        entry.run(async () => {
+          const id = createId('ticket_type') as TicketTypeId
+          await db.insert(ticketTypes).values({
+            id,
+            name: `Requested ${marker} ${next()}`,
+            slug: `request_${next()}`,
+            category: 'back_office',
+            deletedAt: archived ? new Date() : null,
+          })
+          plantedIds.add(id)
+          return id
+        }),
+      newWatchedTicket: async () => {
+        const { ticketId } = await ws.newTicket()
+        await entry.run(async () => {
+          const { subscribeToTicket } =
+            await import('@/lib/server/domains/tickets/ticket-subscription.service')
+          await subscribeToTicket(owner.principalId, ticketId, 'manual')
+        })
+        return ticketId
+      },
+      newAttribute: () =>
+        entry.run(async () => {
+          const { createConversationAttribute } =
+            await import('@/lib/server/domains/conversation-attributes/conversation-attribute.service')
+          const attr = await createConversationAttribute({
+            key: 'test_field_' + next(),
+            label: 'Test field',
+            fieldType: 'text',
+          })
+          plantedIds.add(attr.id)
+          return attr.key
+        }),
       newStatus: () =>
         entry.run(async () => {
           const id = createId('ticket_status') as TicketStatusId
@@ -292,7 +353,10 @@ export async function seedWorkspace(entry: WorkspaceEntry, marker: string): Prom
         entry.run(async () => {
           const { createApiKey } = await import('@/lib/server/domains/api-keys/api-key.service')
           const { plainTextKey } = await createApiKey(
-            { name: `key of ${creator.label} ${next()}`, scopes: scopes ? [...scopes] : undefined },
+            {
+              name: `key of ${creator.label} ${next()}`,
+              scopes: scopes ? [...scopes] : undefined,
+            },
             creator.principalId
           )
           return plainTextKey

@@ -271,6 +271,49 @@ describe('inbound route audit rows', () => {
     })
   })
 
+  it('retains the selected forwarding address through dashboard changes and audit events', async () => {
+    const previous = 'help@acme.example'
+    const forwardingTarget = 'support@acme.example'
+    const target = { type: 'channel_account', id: 'channel_account_2' }
+    mocks.setForwarding.mockResolvedValue(route)
+    mocks.clearForwarding.mockResolvedValue(route)
+
+    await call('createInboundRouteFn')({ data: { forwardingTarget: previous, previous: null } })
+    expect(mocks.setForwarding).toHaveBeenCalledWith({
+      owningTeamId: 'team_1',
+      previous: null,
+      forwardingTarget: previous,
+    })
+    await call('createInboundRouteFn')({ data: { forwardingTarget, previous } })
+    expect(mocks.setForwarding).toHaveBeenLastCalledWith({
+      owningTeamId: 'team_1',
+      previous,
+      forwardingTarget,
+    })
+    expect(mocks.record).toHaveBeenLastCalledWith(AUTH, {
+      event: 'email.inbound_forwarding.set',
+      target,
+      before: { forwardingTarget: previous },
+      after: { forwardingTarget },
+    })
+    await call('clearInboundForwardingFn')({ data: { address: forwardingTarget } })
+    expect(mocks.clearForwarding).toHaveBeenCalledWith('team_1', forwardingTarget)
+    expect(mocks.record).toHaveBeenLastCalledWith(AUTH, {
+      event: 'email.inbound_forwarding.cleared',
+      target,
+      before: { forwardingTarget },
+    })
+    expect(mocks.record).toHaveBeenCalledTimes(3)
+  })
+
+  it('leaves the audit trail unchanged when a selected address no longer exists', async () => {
+    mocks.clearForwarding.mockRejectedValueOnce(new Error('Already changed'))
+    await expect(
+      call('clearInboundForwardingFn')({ data: { address: 'old@acme.example' } })
+    ).rejects.toThrow('Already changed')
+    expect(mocks.record).not.toHaveBeenCalled()
+  })
+
   it('records forwarding being cleared, and nothing when there was none', async () => {
     mocks.clearForwarding.mockResolvedValueOnce(route).mockResolvedValueOnce(null)
     await call('clearInboundForwardingFn')()

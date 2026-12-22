@@ -71,7 +71,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
       return c
     }
     c.where = () => c
-    c.limit = async () => [conversationRow]
+    c.for = c.limit = async () => [conversationRow]
     // update(conversations).set({status,...}).where().returning() reflects the
     // requested status, matching the real UPDATE this mocks. update/insert on
     // any other table (e.g. the system-notice insert into conversationMessages)
@@ -84,6 +84,9 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
   return {
     ...(await importOriginal<typeof import('@/lib/server/db')>()),
     db: {
+      transaction<T>(run: (tx: unknown) => Promise<T>) {
+        return run(this)
+      },
       select: () => chain('select'),
       update: (t: { __name?: string }) => chain(t?.__name ?? 'conversations'),
       insert: (t: { __name?: string }) => chain(t?.__name ?? 'conversationMessages'),

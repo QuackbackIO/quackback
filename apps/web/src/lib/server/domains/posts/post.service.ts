@@ -45,6 +45,7 @@ import {
 } from '@/lib/server/events/dispatch'
 import { announcePublishedPost } from './post.announce'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { isPausedTeamSeat } from '../plan-limits/plan-limits.seats'
 import { isTeamMember } from '@/lib/shared/roles'
 import { recordAuditEvent } from '@/lib/server/audit/log'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
@@ -608,9 +609,15 @@ async function checkPostUpdate(id: PostId, input: UpdatePostInput) {
   if (input.ownerPrincipalId && input.ownerPrincipalId !== existingPost.ownerPrincipalId) {
     const owner = await db.query.principal.findFirst({
       where: eq(principalTable.id, input.ownerPrincipalId),
-      columns: { role: true },
+      columns: { id: true, type: true, role: true, blockedAt: true },
     })
-    if (!owner || !isTeamMember(owner.role)) {
+    if (
+      !owner ||
+      owner.type !== 'user' ||
+      !isTeamMember(owner.role) ||
+      owner.blockedAt ||
+      (await isPausedTeamSeat(owner))
+    ) {
       throw new ValidationError('INVALID_OWNER', 'A post owner must be a teammate')
     }
   }

@@ -744,7 +744,11 @@ describe.skipIf(!fixture.available)('the comment form status selector', () => {
       settings: { id: 'ws', slug: 'acme', name: 'Acme', logoKey: null },
       user: { id: tess.userId, name: tess.name, email: tess.email, image: null },
       principal: { id: tess.id, role: 'admin', type: 'user' },
-      permissions: [PERMISSIONS.POST_SET_STATUS, PERMISSIONS.POST_VIEW_PRIVATE],
+      permissions: [
+        PERMISSIONS.POST_SET_STATUS,
+        PERMISSIONS.POST_VIEW_PRIVATE,
+        PERMISSIONS.COMMENT_VIEW_PRIVATE,
+      ],
       scope: 'portal',
     } as unknown as AuthContext
   }

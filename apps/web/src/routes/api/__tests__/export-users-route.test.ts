@@ -22,6 +22,7 @@ vi.mock('@/lib/server/domains/settings/tier-limits.service', () => ({
   getTierLimits: hoisted.mockGetTierLimits,
 }))
 
+import { ForbiddenError } from '@/lib/shared/errors'
 import { handleExportUsers } from '../export.users'
 
 function makeRequest(query: string = ''): Request {
@@ -30,7 +31,10 @@ function makeRequest(query: string = ''): Request {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  hoisted.mockRequireAuth.mockResolvedValue({ settings: { slug: 'acme' } })
+  hoisted.mockRequireAuth.mockResolvedValue({
+    settings: { slug: 'acme' },
+    permissions: ['people.view', 'segment.view'],
+  })
   hoisted.mockGetTierLimits.mockResolvedValue({ features: { analyticsExports: true } })
   hoisted.mockListPortalUsers.mockResolvedValue({
     items: [
@@ -62,6 +66,23 @@ describe('GET /api/export/users', () => {
     const res = await handleExportUsers(makeRequest())
     expect(res.status).toBe(403)
     expect(hoisted.mockListPortalUsers).not.toHaveBeenCalled()
+  })
+
+  it('forwards a restricted set of permissions and refuses an unavailable filter', async () => {
+    hoisted.mockRequireAuth.mockResolvedValueOnce({
+      settings: { slug: 'acme' },
+      permissions: ['people.view'],
+    })
+    hoisted.mockListPortalUsers.mockRejectedValueOnce(
+      new ForbiddenError('SEGMENT_VIEW_REQUIRED', 'Requires segment.view')
+    )
+    const response = await handleExportUsers(makeRequest('?segmentIds=segment_1'))
+    expect(response.status).toBe(403)
+    expect(hoisted.mockListPortalUsers).toHaveBeenCalledWith(
+      expect.objectContaining({ segmentIds: ['segment_1'] }),
+      ['people.view']
+    )
+    expect(await response.text()).not.toContain('Alice')
   })
 
   it('refuses the CSV export on a plan without analytics exports', async () => {
@@ -97,7 +118,8 @@ describe('GET /api/export/users', () => {
         verified: true,
         lifecycle: 'leads',
         segmentIds: ['segment_1', 'segment_2'],
-      })
+      }),
+      ['people.view', 'segment.view']
     )
   })
 

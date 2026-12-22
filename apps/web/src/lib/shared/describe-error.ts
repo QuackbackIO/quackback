@@ -115,13 +115,19 @@ const RUNTIME_ERROR_NAMES = new Set(['TypeError', 'ReferenceError', 'RangeError'
 // How browsers word a request that never got an answer.
 const NO_ANSWER = /failed to fetch|networkerror|load failed|fetch failed|network request failed/i
 
-// How browsers word a page asking for a file an update has since replaced.
-const REPLACED_BY_UPDATE =
-  /dynamically imported module|importing a module script failed|unable to preload css/i
+// These are failed JavaScript imports. A fresh React.lazy handle can retry
+// them in place. Preload and stale build errors can still require a new page.
+export function isDynamicImportError(message: string): boolean {
+  return /dynamically imported module|importing a module script failed/i.test(message)
+}
 
 // A new document can pick up the current asset URLs if this build has gone away.
 export function isModuleLoadError(message: string): boolean {
-  return REPLACED_BY_UPDATE.test(message) || message === STALE_BUILD_MESSAGE
+  return (
+    isDynamicImportError(message) ||
+    /unable to preload css/i.test(message) ||
+    message === STALE_BUILD_MESSAGE
+  )
 }
 
 function messageOf(error: unknown): string {

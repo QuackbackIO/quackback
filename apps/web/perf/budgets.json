@@ -107,7 +107,7 @@
       "serverRequests": 3,
       "requests": 171,
       "jsRequests": 164,
-      "jsKB": 747.9,
+      "jsKB": 751,
       "htmlTransferKB": 13.1,
       "componentRenders": 295
     },
@@ -1009,7 +1009,7 @@
       "componentRenders": 240
     },
     "ui:admin-inbox-send-reply": {
-      "dbQueries": 39,
+      "dbQueries": 46,
       "serverRequests": 3,
       "requests": 3,
       "jsRequests": 0,

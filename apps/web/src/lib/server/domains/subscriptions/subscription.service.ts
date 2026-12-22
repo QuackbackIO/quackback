@@ -358,44 +358,22 @@ export async function updateNotificationPreferences(
   preferences: Partial<NotificationPreferencesData>
 ): Promise<NotificationPreferencesData> {
   log.debug({ principal_id: principalId }, 'update notification preferences')
-  const existing = await db.query.notificationPreferences.findFirst({
-    where: eq(notificationPreferences.principalId, principalId),
-  })
+  // Two first-time writers can arrive together. Preserve fields omitted by
+  // the later PATCH instead of racing an initial find/insert pair.
+  const [updated] = await db
+    .insert(notificationPreferences)
+    .values({ principalId, ...preferences })
+    .onConflictDoUpdate({
+      target: notificationPreferences.principalId,
+      set: { ...preferences, updatedAt: new Date() },
+    })
+    .returning()
 
-  if (existing) {
-    const [updated] = await db
-      .update(notificationPreferences)
-      .set({
-        ...preferences,
-        updatedAt: new Date(),
-      })
-      .where(eq(notificationPreferences.principalId, principalId))
-      .returning()
-
-    return {
-      emailStatusChange: updated.emailStatusChange,
-      emailNewComment: updated.emailNewComment,
-      emailMuted: updated.emailMuted,
-      matrix: updated.matrix ?? undefined,
-    }
-  } else {
-    const [created] = await db
-      .insert(notificationPreferences)
-      .values({
-        principalId,
-        emailStatusChange: preferences.emailStatusChange ?? true,
-        emailNewComment: preferences.emailNewComment ?? true,
-        emailMuted: preferences.emailMuted ?? false,
-        matrix: preferences.matrix,
-      })
-      .returning()
-
-    return {
-      emailStatusChange: created.emailStatusChange,
-      emailNewComment: created.emailNewComment,
-      emailMuted: created.emailMuted,
-      matrix: created.matrix ?? undefined,
-    }
+  return {
+    emailStatusChange: updated.emailStatusChange,
+    emailNewComment: updated.emailNewComment,
+    emailMuted: updated.emailMuted,
+    matrix: updated.matrix ?? undefined,
   }
 }
 

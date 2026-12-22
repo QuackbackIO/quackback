@@ -646,7 +646,7 @@ Example: unwatch_ticket({ ticketId: "ticket_01abc..." })`,
     name: 'add_ticket_watcher',
     title: 'Add ticket watcher',
     permissions: [PERMISSIONS.TICKET_ASSIGN],
-    description: `Add a teammate as a watcher of a ticket, so its notifications reach them; they are told who added them. The teammate must be able to see the ticket (INVALID_WATCHER for someone who is not a teammate, WATCHER_CANNOT_SEE_TICKET when the ticket is hidden from them). Returns the ticket's watchers.
+    description: `Add a teammate as a watcher of a ticket, so its notifications reach them; they are told who added them. They must be an active teammate who can see the ticket, else the call fails with INVALID_WATCHER. Returns the ticket's watchers.
 
 Example: add_ticket_watcher({ ticketId: "ticket_01abc...", principalId: "principal_01abc..." })`,
     schema: {

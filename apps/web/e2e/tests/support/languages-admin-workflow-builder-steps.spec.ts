@@ -2,7 +2,7 @@
  * The workflow builder's new steps in the teammate's language (area
  * LANG-ADMIN-WORKFLOW-BUILDER, steps): every message-like step, the reply
  * buttons, the rating request, the AI agent and a branch are inserted from the
- * palette, the way a teammate adds them, and the canvas, outline and each
+ * palette, the way a teammate adds them, and the canvas and each
  * step's inspector read in German and Arabic (right to left) and Simplified
  * Chinese. What a new step starts with counts most here: an empty message and
  * a new branch's path names are worded in the teammate's language. Reply
@@ -10,11 +10,12 @@
  *
  * In German the leftover scan only knows English that is in the catalogue, so
  * the German case also asks for the starting words by name. The top bar keeps
- * each pill on one line with unsaved changes and issues showing, and in each
- * sampled language every pill's text stays whole (LANG-ADMIN-WORKFLOW-BUILDER-4).
+ * its controls on one line with setup issues showing, and in each
+ * sampled language the actions stay readable (LANG-ADMIN-WORKFLOW-BUILDER-4).
  *
  * Set E2E_GALLERY_DIR to save a screenshot of each view.
  */
+import { waitForHydration } from '../../utils/helpers'
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { createWorkflow, deleteWorkflow, markerChain } from '../../support/automation'
@@ -47,6 +48,11 @@ const STEPS = [
   'admin.automation.builder.palette.branch',
 ] as const
 
+function finishSetup(page: Page, words: Record<string, string>) {
+  const label = words['admin.automation.builder.editor.finish'].replace('{count}', '').trim()
+  return page.getByRole('button', { name: label })
+}
+
 /**
  * The pills and labels of the top bar whose text a teammate cannot read whole:
  * text that wraps past one line, runs past the window, is cut short inside its
@@ -70,7 +76,8 @@ async function unreadableTopBarText(page: Page): Promise<string[]> {
         return own.left < start - 1 || own.right > end + 1
       })
       .map((el) => `past the bar: ${(el.textContent ?? '').trim() || el.tagName}`)
-    const cut = [...header.querySelectorAll('span, button')]
+    // Check every action. The hidden name mirror only sizes the input.
+    const cut = [...header.querySelectorAll('button, span:not([aria-hidden="true"])')]
       .filter((el) => (el.textContent ?? '').trim() && shown(el) && el.getClientRects().length)
       .filter((el) => {
         const own = el.getBoundingClientRect()
@@ -123,17 +130,13 @@ test.describe('the workflow builder new steps in the teammate language', () => {
         const palette = page.locator('div.flex-col').filter({ has: searchBox }).last()
         try {
           await openAdminIn(page, `/admin/settings/workflows/${id}`, locale)
-          await expect(
-            page.getByRole('button', { name: words['admin.automation.workflows.setLive'] })
-          ).toBeVisible({ timeout: 20_000 })
+          await waitForHydration(finishSetup(page, words))
 
           for (const key of STEPS) {
-            // The "+" under the last step can sit under the minimap once the
-            // flow grows, so it is pressed directly rather than by a pointer.
             await page
               .getByRole('button', { name: words['automation.builder.addStep'] })
               .last()
-              .dispatchEvent('click')
+              .click()
             await expect(searchBox).toBeVisible()
             await palette.getByRole('button').filter({ hasText: words[key] }).first().click()
             await expect(searchBox).toBeHidden()
@@ -141,30 +144,34 @@ test.describe('the workflow builder new steps in the teammate language', () => {
             await snap(page, `builder-steps-${locale}-${key.split('.').pop()}`)
           }
 
-          // An empty message and a new branch's paths are worded on the canvas,
-          // the outline and the branch inspector (selected after inserting it).
-          const empty = words['admin.automation.graph.block.emptyMessage']
-          await expect(page.getByText(empty).first()).toBeVisible()
-          for (const n of [1, 2]) {
-            const pathName = words['admin.automation.graph.branch.defaultName'].replace(
-              '{number}',
-              String(n)
-            )
-            await expect(page.getByText(pathName).first()).toBeVisible()
-          }
-          await expect(page.getByText('Empty message')).toHaveCount(0)
+          // Empty steps and the conditional and fallback paths should read
+          // in the teammate's language, including in the setup warning.
+          const message = page.locator('.wf-card').filter({
+            has: page.getByText(words['admin.automation.graph.block.message'], { exact: true }),
+          })
+          await expect(message).toContainText(words['admin.automation.graph.issue.writeMessage'])
+          const paths = page
+            .locator('.wf-lanes')
+            .filter({ has: page.locator('[data-otherwise="true"]') })
+            .last()
+            .locator(':scope > .wf-lane > .wf-path')
+          await expect(paths).toHaveCount(2)
+          await expect(paths.first()).toContainText(
+            words['admin.automation.workflows.editor.configure']
+          )
+          await expect(paths.last()).toContainText(
+            words['admin.automation.workflows.editor.otherwise']
+          )
+          await expect(page.getByText(/^(Empty message|Write the message)$/)).toHaveCount(0)
           await expect(page.getByText(/\bPath [12]\b/)).toHaveCount(0)
-
-          // The top bar, with unsaved changes and the new steps' issues.
-          await expect(
-            page.getByText(words['admin.automation.builder.topBar.unsaved'], { exact: true })
-          ).toBeVisible()
+          // An unconfigured ticket form lacks a required ID and cannot be stored yet.
+          await expect(page.locator('.wf-save-state')).toHaveText(
+            words['admin.automation.builder.topBar.unsaved']
+          )
           expect(await unreadableTopBarText(page), `${locale} top bar text off one line`).toEqual(
             []
           )
-          await expect(
-            page.getByRole('button', { name: words['admin.automation.workflows.setLive'] })
-          ).toBeInViewport({ ratio: 1 })
+          await expect(finishSetup(page, words)).toBeInViewport({ ratio: 1 })
           await snap(page, `builder-steps-${locale}-topbar`)
         } finally {
           deleteWorkflow(id)
@@ -175,19 +182,14 @@ test.describe('the workflow builder new steps in the teammate language', () => {
   }
 })
 
-/**
- * Window widths to check the top bar at. The bar sizes its words to its own
- * width in three steps; 1280, 1478 and 1738 are the narrowest windows for each
- * step beside the admin sidebar, and 1366, 1536 and 1638 are common widths
- * between them.
- */
+/** Narrow and wide workspace widths, including a typical laptop beside the sidebar. */
 const TOP_BAR_WIDTHS = [1280, 1366, 1478, 1536, 1638, 1738] as const
 
 test.describe('the builder top bar in the sampled languages', () => {
   for (const width of TOP_BAR_WIDTHS)
     for (const locale of SAMPLE_LOCALES) {
       test(
-        `LANG-ADMIN-WORKFLOW-BUILDER-4-${locale}-${width} the top bar's pills and buttons read whole at ${width}px with unsaved changes and issues`,
+        `LANG-ADMIN-WORKFLOW-BUILDER-4-${locale}-${width} the top bar's controls read whole at ${width}px with setup issues`,
         {
           tag:
             (locale === 'de' || locale === 'ru') && (width === 1280 || width === 1478)
@@ -210,15 +212,13 @@ test.describe('the builder top bar in the sampled languages', () => {
           })
           try {
             await openAdminIn(page, `/admin/settings/workflows/${id}`, locale)
-            const setLive = page.getByRole('button', {
-              name: words['admin.automation.workflows.setLive'],
-            })
-            await expect(setLive).toBeVisible({ timeout: 20_000 })
-            // An empty message step: unsaved changes and one issue.
+            const finish = finishSetup(page, words)
+            await waitForHydration(finish)
+            // An empty message step should be saved as a draft with a setup issue.
             await page
               .getByRole('button', { name: words['automation.builder.addStep'] })
               .last()
-              .dispatchEvent('click')
+              .click()
             const searchBox = page.getByRole('textbox', {
               name: words['admin.automation.builder.palette.search'],
             })
@@ -230,21 +230,28 @@ test.describe('the builder top bar in the sampled languages', () => {
               .first()
               .click()
             await expect(searchBox).toBeHidden()
-            await expect(
-              page.getByText(words['admin.automation.builder.topBar.unsaved'], { exact: true })
-            ).toBeVisible()
+            await expect(page.locator('.wf-save-state')).toHaveText(
+              words['admin.automation.builder.topBar.saved']
+            )
             const header = page.locator('header').filter({ has: page.locator('input[aria-label]') })
-            // The issues pill.
-            await expect(header.locator('button.text-warning')).toBeVisible()
-            const classPill = header.getByText(words['automation.workflows.customerFacing'], {
-              exact: false,
-            })
-            await expect(classPill.first()).toBeVisible()
-            expect(await unreadableTopBarText(page), `${locale} top bar text cut`).toEqual([])
-            await expect(setLive).toBeInViewport({ ratio: 1 })
             await expect(
-              header.getByRole('button', { name: words['admin.automation.builder.topBar.save'] })
+              header.getByText(words['admin.automation.workflows.draft'], { exact: true })
+            ).toBeVisible()
+            await expect(page.locator('.wf-canvas-foot')).toContainText(
+              words['automation.workflows.customerFacing']
+            )
+            expect(await unreadableTopBarText(page), `${locale} top bar text cut`).toEqual([])
+            await expect(finish).toBeInViewport({ ratio: 1 })
+            await expect(
+              header.getByRole('button', {
+                name: words['admin.automation.builder.editor.test'],
+                exact: true,
+              })
             ).toBeInViewport({ ratio: 1 })
+            await finish.click()
+            await expect(page.locator('.wf-issue')).toContainText(
+              words['admin.automation.builder.editor.fix']
+            )
             await snap(page, `builder-topbar-${locale}-${width}`)
           } finally {
             deleteWorkflow(id)

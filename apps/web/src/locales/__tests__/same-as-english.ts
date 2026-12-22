@@ -35,6 +35,8 @@ export const SAME_AS_ENGLISH_EVERYWHERE = [
   'PDF',
   'API',
   'CSV',
+  // Standard email header in the workflow sample.
+  'Cc',
   'Quackback AI',
   'jane@example.com',
   'you@example.com',

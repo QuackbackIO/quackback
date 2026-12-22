@@ -60,7 +60,7 @@ function renderList(comments: PublicCommentView[]) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en" messages={{}} onError={() => {}}>
-        <WidgetCommentList comments={comments} pinnedCommentId={null} />
+        <WidgetCommentList postId="post_1" comments={comments} pinnedCommentId={null} />
       </IntlProvider>
     </QueryClientProvider>
   )

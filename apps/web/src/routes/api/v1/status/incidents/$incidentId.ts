@@ -1,3 +1,6 @@
+import { incidentPatch } from '@/lib/server/domains/api/status-admin-contract'
+import { readBoundedJson } from '@/lib/server/domains/api/bounded-json'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import { createFileRoute } from '@tanstack/react-router'
 import { assertApiReadAccess, withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import { successResponse, handleDomainError } from '@/lib/server/domains/api/responses'
@@ -8,6 +11,26 @@ import type { StatusIncidentId } from '@quackback/ids'
 export const Route = createFileRoute('/api/v1/status/incidents/$incidentId')({
   server: {
     handlers: {
+      PATCH: async ({ request, params }) => {
+        try {
+          await withApiKeyAuth(request, { permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
+          const input = await readBoundedJson(request, incidentPatch, 256 * 1024)
+          const { editIncident } = await import('@/lib/server/domains/api/status-admin')
+          return successResponse(await editIncident(params.incidentId, input))
+        } catch (error) {
+          return handleDomainError(error)
+        }
+      },
+      DELETE: async ({ request, params }) => {
+        try {
+          await withApiKeyAuth(request, { permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
+          const { removeIncident } = await import('@/lib/server/domains/api/status-admin')
+          return successResponse(await removeIncident(params.incidentId))
+        } catch (error) {
+          return handleDomainError(error)
+        }
+      },
+
       /**
        * GET /api/v1/status/incidents/:incidentId
        * Full (admin/unfiltered) incident or maintenance-window detail,

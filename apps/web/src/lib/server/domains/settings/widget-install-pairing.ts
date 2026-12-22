@@ -6,7 +6,7 @@
  * a server-only host env var. Codes are hashed in kv_store, TTL ~15 minutes,
  * two uses so a single retry works.
  */
-import { createHash, randomBytes } from 'crypto'
+import { createHash, createHmac, randomBytes } from 'crypto'
 import { sql } from 'drizzle-orm'
 import { db } from '@/lib/server/db'
 import { kvSet } from '@/lib/server/kv/pg-kv'
@@ -17,7 +17,7 @@ import { CURRENT_WIDGET_SDK_VERSION, widgetSdkNeedsUpdate } from '@/lib/shared/w
 import { trimTrailingSlash } from '@/lib/shared/widget/install-prompt'
 import { toIsoStringOrNull } from '@/lib/shared/utils/date'
 import { logger } from '@/lib/server/logger'
-import { ensureWidgetSecret, updateWidgetConfig } from './settings.widget'
+import { ensureWidgetSecret, getWidgetSecret, updateWidgetConfig } from './settings.widget'
 import { parseWidgetConfig, requireSettingsCached, wrapDbError } from './settings.helpers'
 
 const log = logger.child({ component: 'widget-install-pairing' })
@@ -38,12 +38,20 @@ export function widgetInstallPairingKey(hash: string): string {
   return `widget:install-pairing:${hash}`
 }
 
+// Bind the retry allowance to this secret. A successful rotation must
+// retire even an unused code, including one redeemed during the rotation.
+function installBinding(code: string, secret: string) {
+  return createHmac('sha256', secret)
+    .update('widget-install:' + code.trim())
+    .digest('hex')
+}
+
 export async function mintWidgetInstallCode(): Promise<{ code: string }> {
-  await ensureWidgetSecret()
+  const secret = await ensureWidgetSecret()
   const code = generateWidgetInstallCode()
   await kvSet(
     widgetInstallPairingKey(hashWidgetInstallCode(code)),
-    { remaining: WIDGET_INSTALL_CODE_MAX_USES },
+    { remaining: WIDGET_INSTALL_CODE_MAX_USES, binding: installBinding(code, secret) },
     WIDGET_INSTALL_CODE_TTL_SECONDS
   )
   return { code }
@@ -51,6 +59,10 @@ export async function mintWidgetInstallCode(): Promise<{ code: string }> {
 
 /** Decrement remaining uses. True iff this caller consumed a live use. */
 export async function consumeWidgetInstallCode(code: string): Promise<boolean> {
+  return !!(await takeWidgetInstallCode(code))
+}
+
+async function takeWidgetInstallCode(code: string) {
   const key = widgetInstallPairingKey(hashWidgetInstallCode(code))
   const result = await db.execute(sql`
     UPDATE kv_store
@@ -59,9 +71,9 @@ export async function consumeWidgetInstallCode(code: string): Promise<boolean> {
       AND key = ${key}
       AND expires_at > now()
       AND COALESCE((value->>'remaining')::int, 0) > 0
-    RETURNING (value->>'remaining')::int AS remaining
+    RETURNING value->>'binding' AS binding
   `)
-  return getExecuteRows(result).length > 0
+  return getExecuteRows<{ binding: string | null }>(result)[0]
 }
 
 export interface WidgetInstallContext {
@@ -75,10 +87,11 @@ export interface WidgetInstallContext {
  * on Show on your website so the agent path does not need a second admin click.
  */
 export async function redeemWidgetInstallCode(code: string): Promise<WidgetInstallContext | null> {
-  const consumed = await consumeWidgetInstallCode(code)
-  if (!consumed) return null
+  const consumed = await takeWidgetInstallCode(code)
+  if (!consumed?.binding) return null
 
-  const signingSecret = await ensureWidgetSecret()
+  const signingSecret = await getWidgetSecret()
+  if (!signingSecret || consumed.binding !== installBinding(code, signingSecret)) return null
   await updateWidgetConfig({ enabled: true })
 
   const instanceUrl = trimTrailingSlash(getBaseUrl())

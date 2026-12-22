@@ -465,6 +465,10 @@ test.describe('MCP post write tools', () => {
                                         WHERE post_id = ${uuid(post.id)}`
       expect(tagRows.map((r) => r.tag_id)).toEqual([uuid(tag.id)])
 
+      // Tagging dispatches post.updated asynchronously. Observe both writes
+      // before checking that a request with no changes adds no further event.
+      await waitForEventType(post.id, 'post.created')
+      await waitForEventType(post.id, 'post.updated')
       const before = await eventTypes(post.id)
       const nothing = await mcpCall(key.api, 'triage_post', { postId: post.id })
       expect(nothing.isError, nothing.text).toBe(false)
@@ -856,7 +860,25 @@ test.describe('MCP comment tools', () => {
       const admin = await adminApi(playwright, baseURL, people)
       const board = await newBoard(admin, marker)
       const post = await newPost(admin, board.id, `${marker} notes`)
-      const mate = newTeammate(`${marker} noter`, ['post.view_private', 'member.view'])
+      const limited = newTeammate(`${marker} viewer`, ['post.view_private', 'member.view'])
+      const reader = await keyApi(playwright, baseURL, { creatorEmail: limited.email })
+      try {
+        expectToolError(
+          await mcpCall(reader.api, 'add_comment', {
+            postId: post.id,
+            content: `${marker} restricted`,
+            isPrivate: true,
+          }),
+          /Private comments require comment\.view_private \(code: PRIVATE_COMMENT_FORBIDDEN\)$/
+        )
+      } finally {
+        await reader.api.dispose()
+      }
+      const mate = newTeammate(`${marker} noter`, [
+        'post.view_private',
+        'member.view',
+        'comment.view_private',
+      ])
       const key = await keyApi(playwright, baseURL, { creatorEmail: mate.email })
       const before = Number((await postRow(post.id))?.comment_count)
 

@@ -109,10 +109,39 @@ describe('exportTicketTranscriptFn', () => {
     expect(hoisted.listTicketMessages).not.toHaveBeenCalled()
   })
 
+  it('rejects a missing final page instead of returning only the latest messages', async () => {
+    hoisted.listTicketMessages
+      .mockResolvedValueOnce({ messages: [message({})], hasMore: true })
+      .mockResolvedValueOnce({ messages: [], hasMore: false })
+
+    await expect(
+      exportTicketTranscriptFn({ data: { ticketId: 'ticket_1' } })
+    ).rejects.toMatchObject({
+      code: 'INVALID_CURSOR',
+    })
+  })
+
+  it('refuses a truncated export at the page limit and stops reading', async () => {
+    let page = 0
+    hoisted.listTicketMessages.mockImplementation(async () => ({
+      messages: [message({ id: 'message_' + ++page })],
+      hasMore: true,
+    }))
+    await expect(
+      exportTicketTranscriptFn({ data: { ticketId: 'ticket_1' } })
+    ).rejects.toMatchObject({
+      code: 'TRANSCRIPT_TOO_LARGE',
+    })
+    expect(page).toBe(500)
+  })
+
   it('pages oldest-first, deriving the cursor from the oldest message (no nextCursor)', async () => {
     hoisted.listTicketMessages
       .mockResolvedValueOnce({
-        messages: [message({ id: 'message_newer', content: 'newer' })],
+        messages: [
+          message({ id: 'message_middle', content: 'middle message' }),
+          message({ id: 'message_newer', content: 'newer' }),
+        ],
         hasMore: true,
       })
       .mockResolvedValueOnce({
@@ -124,12 +153,11 @@ describe('exportTicketTranscriptFn', () => {
       content: string
     }
     expect(hoisted.listTicketMessages).toHaveBeenCalledTimes(2)
-    // Second page walks back before the first page's (only, hence oldest) message.
     expect(hoisted.listTicketMessages).toHaveBeenNthCalledWith(
       2,
       'ticket_1',
-      expect.objectContaining({ before: 'message_newer' })
+      expect.objectContaining({ before: 'message_middle', strictCursor: true })
     )
-    expect(res.content.indexOf('older')).toBeLessThan(res.content.indexOf('newer'))
+    expect(res.content).toMatch(/older[\s\S]*middle message[\s\S]*newer/)
   })
 })

@@ -230,7 +230,17 @@ registerPath('/status/downtimes/{downtimeId}/snooze', {
         },
       },
     },
-    responses: { 200: { description: 'Snoozed' }, ...errors },
+    responses: {
+      200: {
+        description: 'Snoozed',
+        content: {
+          'application/json': {
+            schema: createItemResponseSchema(z.object({}), 'Confirmed downtime action'),
+          },
+        },
+      },
+      ...errors,
+    },
   },
 })
 
@@ -240,13 +250,33 @@ registerPath('/status/downtimes/{downtimeId}/dismiss', {
     summary: 'Mark a Not posted incident Not an outage',
     description: `Dismisses it: it never posts, and can't be posted as a past incident until the dismissal is undone. Dismissing twice is a no-op.${REQUIRES}`,
     parameters: downtimeParam,
-    responses: { 200: { description: 'Dismissed' }, ...errors },
+    responses: {
+      200: {
+        description: 'Dismissed',
+        content: {
+          'application/json': {
+            schema: createItemResponseSchema(z.object({}), 'Confirmed downtime action'),
+          },
+        },
+      },
+      ...errors,
+    },
   },
   delete: {
     tags: ['Status'],
     summary: 'Undo Not an outage',
     description: `Makes a dismissed incident Not posted again. An ongoing one waits at least 5 minutes before it can post with no person.${REQUIRES}`,
     parameters: downtimeParam,
-    responses: { 200: { description: 'Not posted again' }, ...errors },
+    responses: {
+      200: {
+        description: 'Not posted again',
+        content: {
+          'application/json': {
+            schema: createItemResponseSchema(z.object({}), 'Confirmed downtime action'),
+          },
+        },
+      },
+      ...errors,
+    },
   },
 })

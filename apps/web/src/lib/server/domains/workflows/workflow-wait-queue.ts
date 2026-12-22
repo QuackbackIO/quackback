@@ -15,14 +15,17 @@ import {
   enqueueJob,
   findJobByDedupeKey,
   type ClaimedJob,
+  type JobSqlExecutor,
 } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
-import type { WorkflowRun, WorkflowBlockKind } from '@/lib/server/db'
+import { db, eq, workflowRuns, type WorkflowRun, type WorkflowBlockKind } from '@/lib/server/db'
+import type { Owners } from './workflow-assignment'
 // Statically imported, not deferred: a call-time import inside a job loop would
 // execute this module's graph under whichever workspace reached it first. The
 // engine imports back into this module, so the two form a cycle — safe because
 // neither touches the other at module top level, only inside a function.
 import { resumeWorkflowRun } from './workflow.engine'
+import { recoverJobRun } from './workflow-recovery'
 
 const log = logger.child({ component: 'workflow-wait-queue' })
 
@@ -53,10 +56,14 @@ export type WaitKind = 'timer' | 'input' | 'assistant'
  * shape — every cursor-consuming call site keys off this field before
  * touching the fields that differ between the kinds. */
 export interface WaitCursor {
+  /** Compare a delayed assignment with the owner before the rule ran. */
+  owners?: Owners
   waitKind?: WaitKind
   resumeNodeId: string | null
   waitSeconds: number
   waitSeq: number
+  /** Completed steps in the run's pinned graph. Absent on legacy waits. */
+  visitedNodeIds?: string[]
   waitStartedAt: string
   /** When the wait worker claimed the run back to running — merged in at claim
    *  time, not written at park time. The sweeper prefers it over the wait's
@@ -67,6 +74,21 @@ export interface WaitCursor {
   /** Whether workflow messages were translated when the run started, copied
    *  then and carried through every park, so one run never changes it halfway. */
   autoTranslate?: boolean
+  /** The opening message can reach dispatch after this run has already parked. */
+  fromConversationCreated?: boolean
+  /** An automated AI handoff must not assign a chat after it closes. */
+  fromAssistantHandoff?: boolean
+  /** Last message event visible to a manual start. Keep the bigint exact in JSON. */
+  manualThroughEvent?: string
+  onActionFailure?: 'continue'
+  /** Original message comparisons. Old waits have no saved answers. */
+  messageFacts?: boolean[]
+  /** Only inactivity starts and subsequent timers carry this. A deliberate
+   * input or assistant hand-off starts a new turn. */
+  silenceReplies?: number
+  initialTeamAssignment?: boolean
+  /** Assignment revision before a possible handoff. Absent on older runs. */
+  teamVersion?: string
 }
 
 /**
@@ -102,6 +124,9 @@ export type InputWaitCursor = Omit<WaitCursor, 'waitKind' | 'resumeNodeId'> & {
    *  however it arrives, with no block of its own (`blockMessageId` is ''),
    *  then branches as if it had asked. See resumeRunWaitingOnRating. */
   watchesRating?: boolean
+  /** A rating that arrived while this wait was being saved. The same save
+   *  queued a wait job, which resumes the run with this score. */
+  ratingOnFile?: number
 }
 
 /** The superset every readCursor caller reads through: every WaitCursor field
@@ -140,10 +165,12 @@ export function workflowWaitJobId(runId: string, waitSeq: number | null | undefi
 export async function scheduleWorkflowResume(
   runId: string,
   waitSeconds: number,
-  waitSeq: number
+  waitSeq: number,
+  executor?: JobSqlExecutor
 ): Promise<void> {
   const delayMs = Math.max(0, waitSeconds) * 1000
   await enqueueJob({
+    executor,
     queue: WORKFLOW_WAIT_QUEUE,
     payload: { runId, waitSeq },
     dedupeKey: workflowWaitJobId(runId, waitSeq),
@@ -172,8 +199,11 @@ export async function getWorkflowWaitJob(dedupeKey: string): Promise<WorkflowWai
 }
 
 /** Free a dedupe key held by a terminal wait job, so a fresh one can be written. */
-export async function removeWorkflowWaitJob(dedupeKey: string): Promise<void> {
-  await cancelJob(WORKFLOW_WAIT_QUEUE, dedupeKey)
+export async function removeWorkflowWaitJob(
+  dedupeKey: string,
+  executor: JobSqlExecutor
+): Promise<void> {
+  await cancelJob(WORKFLOW_WAIT_QUEUE, dedupeKey, { executor, terminalOnly: true })
 }
 
 /** Resume one parked run. */
@@ -183,7 +213,21 @@ export async function runWorkflowWait(job: ClaimedJob): Promise<void> {
     log.error({ jobId: job.jobId }, 'workflow-wait job carried no run id')
     return
   }
-  await resumeWorkflowRun(runId as Parameters<typeof resumeWorkflowRun>[0], {
-    expectedWaitSeq: waitSeq as number,
+  const id = runId as WorkflowRun['id']
+  if (job.attempts > 1) {
+    if (await recoverJobRun(job, id)) return
+  }
+  // A rating saved before the queues were split can still be pending
+  // on workflow-wait. Read the saved score for either queue.
+  const [parked] = await db
+    .select({ cursor: workflowRuns.cursor })
+    .from(workflowRuns)
+    .where(eq(workflowRuns.id, id))
+  const rating = parked ? readCursor(parked).ratingOnFile : undefined
+  await resumeWorkflowRun(id, {
+    timerJob: job,
+    // A pre-sequence job can only belong to a pre-sequence cursor.
+    expectedWaitSeq: waitSeq ?? null,
+    ...(rating != null ? { blockAnswer: { kind: 'csat' as const, rating } } : {}),
   })
 }

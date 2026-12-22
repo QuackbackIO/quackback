@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { serviceActorFromApiAuth } from '@/lib/server/domains/api/service-actor'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import { successResponse, handleDomainError } from '@/lib/server/domains/api/responses'
-import { parseCursor, parseLimit } from '@/lib/server/domains/api/request'
+import { parseListCursor, parseLimit } from '@/lib/server/domains/api/request'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { serializeMessage } from './-serialize'
@@ -22,7 +22,7 @@ export const Route = createFileRoute('/api/v1/conversations/$conversationId/mess
           )
 
           const url = new URL(request.url)
-          const cursor = parseCursor(url)
+          const { cursor, strictCursor } = parseListCursor(url, 'conversation_msg', 'cursor')
           const limit = parseLimit(url, { fallback: 30 })
           const includeInternal = url.searchParams.get('includeInternal') === 'true'
 
@@ -39,6 +39,8 @@ export const Route = createFileRoute('/api/v1/conversations/$conversationId/mess
 
           const result = await listMessages(conversationId, {
             before: cursor,
+            strictCursor,
+            linkedTicketViewer: actor,
             limit,
             includeInternal,
             preferAccountName: true,

@@ -2,6 +2,7 @@ import { useIntl, FormattedMessage } from 'react-intl'
 import {
   inviteFailureText,
   inviteFormErrorText,
+  inviteHeldText,
   inviteSentText,
   type InviteFailure,
   type InviteFormError,
@@ -24,7 +25,7 @@ export interface InvitePeopleDialogProps {
   emailsInput: string
   messageInput: string
   emailError: InviteFormError | null
-  batchResults: null | { sent: number; failed: InviteFailure[] }
+  batchResults: null | { sent: number; held: number; failed: InviteFailure[] }
   sendBusy: boolean
   onEmailsChange: (value: string) => void
   onMessageChange: (value: string) => void
@@ -152,6 +153,7 @@ export function InvitePeopleDialog({
                   defaultMessage={'{sent} sent, {failed} failed.'}
                   values={{ sent: batchResults.sent, failed: batchResults.failed.length }}
                 />
+                {batchResults.held > 0 && <> {inviteHeldText(intl, batchResults.held)}</>}
               </p>
               <ul className="mt-1 list-disc ps-4 space-y-0.5">
                 {batchResults.failed.map((f) => (
@@ -195,12 +197,17 @@ export function InvitePeopleDialog({
   )
 }
 
-/** The brief notice after every address was invited. */
-export function InviteSentNotice({ sent }: { sent: number }) {
+/**
+ * The brief notice after every address was invited: how many invitations went
+ * out, and how many are held until the daily invitation limit allows.
+ */
+export function InviteSentNotice({ sent, held }: { sent: number; held: number }) {
   const intl = useIntl()
   return (
-    <p className="text-xs text-success" role="status">
-      {inviteSentText(intl, sent)}
+    <p className="text-xs" role="status">
+      {sent > 0 && <span className="text-success">{inviteSentText(intl, sent)}</span>}
+      {sent > 0 && held > 0 && ' '}
+      {held > 0 && <span className="text-muted-foreground">{inviteHeldText(intl, held)}</span>}
     </p>
   )
 }

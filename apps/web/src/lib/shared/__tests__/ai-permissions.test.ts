@@ -17,6 +17,12 @@ describe('AI permissions', () => {
 
   it('assigning to an agent needs that agent permission', () => {
     expect(aiPermissionsForAssignments(undefined)).toEqual([])
+    expect(aiPermissionsForAssignments({ workspace: true })).toEqual([
+      PERMISSIONS.AI_TEAMMATE_MANAGE,
+    ])
+    expect(aiPermissionsForAssignments({ copilot: true, workspace: true })).toEqual([
+      PERMISSIONS.AI_TEAMMATE_MANAGE,
+    ])
     expect(aiPermissionsForAssignments({ agent: false, copilot: false })).toEqual([])
     expect(aiPermissionsForAssignments({ agent: true })).toEqual([PERMISSIONS.AI_CUSTOMER_MANAGE])
     expect(aiPermissionsForAssignments({ agent: true, copilot: true })).toEqual([

@@ -173,7 +173,7 @@ registerPath('/conversations/{conversationId}/assign', {
     tags: ['Conversations'],
     summary: 'Assign a conversation',
     description:
-      'Assign to a teammate, or pass null to unassign. An assignee who is not a teammate is refused with 400 INVALID_ASSIGNEE.',
+      'Assign to a teammate, or pass null to unassign. Choose an active teammate who can view assigned conversations. Other assignees are refused with 400 INVALID_ASSIGNEE.',
     parameters: [conversationIdParam],
     requestBody: {
       required: true,
@@ -190,7 +190,7 @@ registerPath('/conversations/{conversationId}/assign', {
       },
       ...convWriteErrorResponses,
       400: {
-        description: 'Validation error, or the assignee is not a teammate',
+        description: 'Validation error, or the assignee cannot receive this assignment',
         content: { 'application/json': { schema: AssignValidationErrorSchema } },
       },
     },

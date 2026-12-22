@@ -219,6 +219,13 @@ async function writeComment(
     )
   }
 
+  if (isPrivate && !can(actor, PERMISSIONS.COMMENT_VIEW_PRIVATE)) {
+    if (parentIsPrivate) throw new NotFoundError('COMMENT_NOT_FOUND', 'Comment not found')
+    throw new ForbiddenError(
+      'PRIVATE_COMMENT_FORBIDDEN',
+      'Private comments require comment.view_private'
+    )
+  }
   // Determine if a status change should be applied
   // Only for team members, root-level comments, with a valid statusId
   // Re-picking the post's current status is no change: the comment posts as a

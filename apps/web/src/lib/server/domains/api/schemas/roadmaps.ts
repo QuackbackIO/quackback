@@ -412,6 +412,7 @@ registerPath('/roadmaps/{roadmapId}/columns', {
       403: {
         description:
           'The key lacks the read:feedback scope, or its creator lacks the post.view_private permission',
+        content: { 'application/json': { schema: ForbiddenErrorSchema } },
       },
       404: { description: 'Roadmap not found' },
     },
