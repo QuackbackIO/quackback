@@ -3,7 +3,7 @@
  * query paths.
  *
  * Comments are paginated by TOP-LEVEL (root) comment, keyset on
- * `(created_at, id)` ascending. Each returned root carries its full reply
+ * `(created_at, id)` descending. Each returned root carries its full reply
  * subtree — reply chains are shallow in practice, so bounding the number of
  * roots bounds the payload. The keyset cursor (createdAt + id) makes paging
  * deterministic across ties and stable under concurrent inserts.
@@ -18,7 +18,8 @@ export const WIDGET_COMMENT_PAGE_SIZE = 15
 
 /**
  * Encode a keyset cursor as `<createdAtISO>|<uuid>`. The pipe is safe because
- * neither an ISO timestamp nor a UUID contains one.
+ * neither the timestamp nor the comment ID contains one. Preserve timestamp
+ * strings verbatim so PostgreSQL microseconds survive a round trip.
  */
 export function encodeCommentCursor(createdAt: Date | string, id: string): string {
   const iso = typeof createdAt === 'string' ? createdAt : createdAt.toISOString()

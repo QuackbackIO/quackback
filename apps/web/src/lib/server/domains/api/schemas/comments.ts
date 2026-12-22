@@ -122,6 +122,14 @@ const CommentResponseSchema = z.object({
 const CreateCommentSchema = z
   .object({
     content: z.string().min(1).max(5000).meta({ description: 'Comment content' }),
+    authorPrincipalId: TypeIdSchema.optional().meta({
+      description: 'Original author. Requires an admin key with post.set_author.',
+    }),
+    createdAt: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .meta({ description: 'Original timestamp. Requires an admin key with post.set_author.' }),
     parentId: TypeIdSchema.optional()
       .nullable()
       .meta({ description: 'Parent comment ID for replies' }),

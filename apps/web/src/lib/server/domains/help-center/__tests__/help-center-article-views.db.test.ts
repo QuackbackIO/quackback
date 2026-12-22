@@ -47,6 +47,11 @@ import {
   getPublicArticleBySlug,
   recordArticleView,
 } from '../help-center.article.service'
+import {
+  CATEGORY_ARTICLES_CAP,
+  listPublicArticlesForCategory,
+  listPublicArticlesForCategories,
+} from '../help-center.article.query'
 import { localizeRelatedArticles } from '../help-center-locale.query'
 
 const fixture = await createDbTestFixture({
@@ -130,6 +135,41 @@ describe('article views', () => {
     const article = await seedArticle(await seedCategory())
     await recordArticleView(article.id)
     expect(await views(article.id)).toBe(1)
+  })
+
+  it('keeps the same article order after a view, including at the category cap', async () => {
+    const categoryId = await seedCategory()
+    const publishedAt = new Date(Date.now() - 60_000)
+    const articles = Array.from({ length: CATEGORY_ARTICLES_CAP + 1 }, (_, i) => {
+      const id = createId('kb_article') as KbArticleId
+      return {
+        id,
+        categoryId,
+        urlId: 1_000_000 + i,
+        slug: id,
+        title: `Step ${i}`,
+        content: 'Body',
+        principalId: author,
+        publishedAt,
+      }
+    })
+    // The heap order must not decide which tied article falls outside the cap.
+    await testDb.insert(helpCenterArticles).values([...articles].reverse())
+    const expected = articles.map((a) => a.id)
+
+    async function checkOrder() {
+      const list = await listPublicArticlesForCategory(categoryId)
+      const batch = await listPublicArticlesForCategories([categoryId])
+      expect(list.map((a) => a.id)).toEqual(expected)
+      expect(batch.get(categoryId)?.map((a) => a.id)).toEqual(
+        expected.slice(0, CATEGORY_ARTICLES_CAP)
+      )
+    }
+
+    await checkOrder()
+    await recordArticleView(articles[0].id)
+    expect(await views(articles[0].id)).toBe(1)
+    await checkOrder()
   })
 
   it('does not count a draft or an article in a private category', async () => {

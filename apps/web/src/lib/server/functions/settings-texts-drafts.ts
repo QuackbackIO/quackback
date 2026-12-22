@@ -3,20 +3,9 @@
  * one language, which the page puts in its form without saving.
  */
 import { createServerFn } from '@tanstack/react-start'
-import { z } from 'zod'
 import { requireAuth } from './auth-helpers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
-import { HELP_CENTER_TEXT_LIMITS, MESSENGER_TEXT_LIMITS } from '@/lib/shared/settings-texts'
-
-/** The texts to draft from, each within its own limit. */
-function draftSchema(limits: Readonly<Record<string, number>>) {
-  const fields = Object.entries(limits).map(([key, max]) => [key, z.string().max(max)])
-  return z.object({
-    language: z.enum(SUPPORTED_LOCALES),
-    texts: z.object(Object.fromEntries(fields) as Record<string, z.ZodString>).partial(),
-  })
-}
+import { helpDraft, messengerDraft } from '@/lib/shared/schemas/text-drafts'
 
 /** Drops the fields that were not sent. */
 function given(texts: Record<string, string | undefined>): Record<string, string> {
@@ -26,7 +15,7 @@ function given(texts: Record<string, string | undefined>): Record<string, string
 }
 
 export const draftHelpCenterTextsFn = createServerFn({ method: 'POST' })
-  .validator(draftSchema(HELP_CENTER_TEXT_LIMITS))
+  .validator(helpDraft)
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
     const { draftSettingsTexts } =
@@ -39,7 +28,7 @@ export const draftHelpCenterTextsFn = createServerFn({ method: 'POST' })
   })
 
 export const draftMessengerTextsFn = createServerFn({ method: 'POST' })
-  .validator(draftSchema(MESSENGER_TEXT_LIMITS))
+  .validator(messengerDraft)
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
     const { draftSettingsTexts } =

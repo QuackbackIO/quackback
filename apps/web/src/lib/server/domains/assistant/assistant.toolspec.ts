@@ -47,6 +47,7 @@ import {
   type AssistantKnowledgeSnapshot,
 } from './retrieval-sources'
 import { ASSISTANT_CITATION_TYPES, type AssistantCitationType } from './citation-types'
+import { ArticleReferences } from './article-references'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { TICKET_TYPES, CONVERSATION_PRIORITIES } from '@/lib/shared/db-types'
 import type { Actor } from '@/lib/server/policy/types'
@@ -140,6 +141,10 @@ export const ASSISTANT_INABILITY_REASONS = [
   'no_relevant_sources',
   'tool_unavailable',
   'insufficient_context',
+  // A request the active role's scope rule declines (today: the
+  // customer-support Agent, for a request unrelated to its workspace). Kept
+  // apart from no_relevant_sources so a decline never reads as a knowledge gap.
+  'out_of_scope',
 ] as const
 
 export type AssistantInabilityReason = (typeof ASSISTANT_INABILITY_REASONS)[number]
@@ -164,6 +169,7 @@ export type AssistantWriteToolPolicy = 'simulate' | 'execute' | 'propose'
 export interface AssistantToolLedger {
   /** Sources surfaced by search this run, keyed by id, for citation assembly. */
   sources: Map<string, AssistantCitation>
+  articleReferences: ArticleReferences
   /**
    * Tool names actually invoked this attempt, in call order. Completion
    * validation and durable tracing use this observed ledger instead of
@@ -198,6 +204,7 @@ export interface AssistantToolLedger {
 export function makeAssistantToolLedger(): AssistantToolLedger {
   return {
     sources: new Map<string, AssistantCitation>(),
+    articleReferences: new ArticleReferences(),
     toolCalls: [],
     toolOutcomes: [],
     handoffRequest: null,
@@ -617,7 +624,12 @@ async function executeSearchKnowledge(
   }
   return {
     results: items.map((item) => ({
-      id: item.id,
+      // Keep real entity IDs for tools that act on a result, such as voting
+      // on a post. Support uses the article ID only for citations.
+      id:
+        ctx.role === 'customer_support' && item.sourceType === 'article'
+          ? ctx.ledger.articleReferences.add(item.id)
+          : item.id,
       kind: item.sourceType,
       title: item.title,
       url: item.citation.url,
@@ -833,7 +845,9 @@ export const reportInabilityTool = toolDefinition({
   inputSchema: z.object({
     reason: z
       .enum(ASSISTANT_INABILITY_REASONS)
-      .describe('Why the request cannot be completed in this turn.'),
+      .describe(
+        'Why the request cannot be completed in this turn. Use out_of_scope only when your active role has a scope rule that tells you to decline the request.'
+      ),
   }),
   outputSchema: withGateEnvelope(reportInabilityOutputSchema),
 })
@@ -1064,7 +1078,7 @@ async function executeEndConversation(
   if (row?.status === 'closed') {
     return { closed: true, note: 'Conversation was already closed.' }
   }
-  await setConversationStatus(conversationId, 'closed', ctx.actor)
+  await setConversationStatus(conversationId, 'closed', ctx.actor, { assistantResolution: true })
   // AI attribute classification (AI-ATTRIBUTES-PARITY-SPEC.md Phase 1): one
   // of the "job done" moments. Flag-gated and non-blocking inside the
   // service itself; the extra catch here is defense in depth so a

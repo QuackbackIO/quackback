@@ -201,3 +201,21 @@ describe('parsePortalConfig', () => {
     ).toBe(false)
   })
 })
+
+describe('Stored portal policy', () => {
+  it.each([
+    '{',
+    '[]',
+    'true',
+    '"private"',
+    '{"access":"private"}',
+    '{"access":{"visibility":"closed"}}',
+    '{"access":{"widgetSignIn":"false"}}',
+  ])('refuses malformed saved settings (%#)', (raw) => {
+    expect(() => parsePortalConfig(raw)).toThrow(/unreadable/)
+  })
+  it('keeps the public default for an unconfigured portal', () => {
+    for (const raw of [null, '', '{}', 'null'])
+      expect(parsePortalConfig(raw).access?.visibility ?? 'public').toBe('public')
+  })
+})

@@ -52,6 +52,55 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
     expect((await getWorkflow(wf.id))?.id).toBe(wf.id)
   })
 
+  it('rejects delayed saves and stale status changes in the same draft or after publication', async () => {
+    const draft = await createWorkflow({
+      name: 'Route mail',
+      class: 'background',
+      triggerType: 'conversation.created',
+    })
+    const original = { status: draft.status, updatedAt: draft.updatedAt.toISOString() }
+    const edited = await updateWorkflow(draft.id, { name: 'Mail triage', revision: original })
+    await expect(
+      updateWorkflow(draft.id, { name: 'Old tab', revision: original })
+    ).rejects.toMatchObject({ code: 'REVISION_MISMATCH' })
+    await expect(setWorkflowStatus(draft.id, 'live', original)).rejects.toMatchObject({
+      code: 'REVISION_MISMATCH',
+    })
+    const current = { status: edited.status, updatedAt: edited.updatedAt.toISOString() }
+    const published = await setWorkflowStatus(draft.id, 'live', current)
+    await expect(
+      updateWorkflow(draft.id, { name: 'Delayed autosave', revision: current })
+    ).rejects.toMatchObject({ code: 'REVISION_MISMATCH' })
+    expect(await getWorkflow(draft.id)).toMatchObject({
+      status: 'live',
+      name: 'Mail triage',
+      updatedAt: published.updatedAt,
+    })
+  })
+
+  it('distinguishes an absent workflow from an unsatisfied revision', async () => {
+    const draft = await createWorkflow({
+      name: 'Deleted draft',
+      class: 'background',
+      triggerType: 'conversation.created',
+    })
+    const revision = { status: draft.status, updatedAt: draft.updatedAt.toISOString() }
+    await softDeleteWorkflow(draft.id)
+    await expect(updateWorkflow(draft.id, { name: 'Edited' })).rejects.toMatchObject({
+      code: 'WORKFLOW_NOT_FOUND',
+    })
+    await expect(setWorkflowStatus(draft.id, 'live')).rejects.toMatchObject({
+      code: 'WORKFLOW_NOT_FOUND',
+    })
+    await expect(updateWorkflow(draft.id, { name: 'Edited', revision })).rejects.toMatchObject({
+      code: 'REVISION_MISMATCH',
+    })
+    await expect(setWorkflowStatus(draft.id, 'paused', revision)).rejects.toMatchObject({
+      code: 'REVISION_MISMATCH',
+    })
+    expect(await getWorkflow(draft.id)).toBeNull()
+  })
+
   it('updates the graph + settings and transitions lifecycle', async () => {
     const wf = await createWorkflow({
       name: 'Greet',
@@ -152,6 +201,73 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
     // whatever this list returns first.
     await reorderWorkflows([third.id, first.id, second.id])
     expect(await order()).toEqual([third.id, first.id, second.id])
+  })
+
+  it.each(['customer_facing', 'background'] as const)(
+    'persists one %s drag group across different triggers',
+    async (group) => {
+      const a = await createWorkflow({
+        name: 'Start',
+        class: group,
+        triggerType: 'conversation.created',
+        sortOrder: 0,
+      })
+      const b = await createWorkflow({
+        name: 'Follow up',
+        class: group,
+        triggerType: 'conversation.customer_replied',
+        sortOrder: 1,
+      })
+      await reorderWorkflows([b.id, a.id])
+      expect((await getWorkflow(b.id))?.sortOrder).toBe(0)
+      expect((await getWorkflow(a.id))?.sortOrder).toBe(1)
+    }
+  )
+
+  it('rejects duplicate rows and rolls back mixed classes even when they have the same trigger', async () => {
+    const a = await createWorkflow({
+      name: 'A',
+      class: 'customer_facing',
+      triggerType: 'conversation.created',
+      sortOrder: 4,
+    })
+    const b = await createWorkflow({
+      name: 'B',
+      class: 'background',
+      triggerType: 'conversation.created',
+      sortOrder: 8,
+    })
+    await expect(reorderWorkflows([a.id, a.id])).rejects.toMatchObject({
+      code: 'DUPLICATE_WORKFLOW',
+    })
+    await expect(reorderWorkflows([b.id, a.id])).rejects.toMatchObject({
+      code: 'WORKFLOW_CLASS_MISMATCH',
+    })
+    expect((await getWorkflow(a.id))?.sortOrder).toBe(4)
+    expect((await getWorkflow(b.id))?.sortOrder).toBe(8)
+  })
+
+  it('rolls back the entire reorder when a row was removed and refuses a second delete', async () => {
+    const a = await createWorkflow({
+      name: 'A',
+      class: 'background',
+      triggerType: 'conversation.created',
+      sortOrder: 5,
+    })
+    const removed = await createWorkflow({
+      name: 'B',
+      class: 'background',
+      triggerType: 'conversation.created',
+      sortOrder: 3,
+    })
+    await softDeleteWorkflow(removed.id)
+    await expect(reorderWorkflows([a.id, removed.id])).rejects.toMatchObject({
+      code: 'WORKFLOW_NOT_FOUND',
+    })
+    expect((await getWorkflow(a.id))?.sortOrder).toBe(5)
+    await expect(softDeleteWorkflow(removed.id)).rejects.toMatchObject({
+      code: 'WORKFLOW_NOT_FOUND',
+    })
   })
 
   it('reorder leaves workflows outside the dragged group untouched', async () => {

@@ -16,6 +16,7 @@ import {
   type UserId,
 } from '@quackback/ids'
 import type { Actor } from '@/lib/server/policy/types'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
@@ -25,6 +26,8 @@ import {
   ticketConversations,
   ticketStatuses,
   user,
+  eq,
+  sql,
 } from '@/lib/server/db'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -47,6 +50,13 @@ const serviceActor: Actor = {
   role: null,
   principalType: 'service',
   segmentIds: new Set(),
+}
+
+/** A workspace API key that may read conversations but no tickets. */
+const conversationsOnlyKey: Actor = {
+  ...serviceActor,
+  permissions: new Set([PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.CONVERSATION_VIEW_ALL]),
+  apiKeyScopes: ['read:chat'],
 }
 
 const HOUR = 60 * 60 * 1000
@@ -180,5 +190,52 @@ describe.skipIf(!fixture.available)('conversation list: linked ticket due date',
     const c = await seedFixtures()
     const later = await ids({ sort: 'due', linkedTicketDue: 'due_soon' })
     expect(later).toEqual([c.soon])
+  })
+
+  it('tells a key without ticket access nothing about the linked due dates', async () => {
+    const c = await seedFixtures()
+    const list = async (filter: Parameters<typeof listConversationsForAgent>[0]) =>
+      (
+        await listConversationsForAgent(
+          { visitorPrincipalId: visitorId, ...filter },
+          conversationsOnlyKey
+        )
+      ).conversations.map((row) => row.id)
+    for (const linkedTicketDue of ['overdue', 'due_soon', 'none'] as const) {
+      expect(await list({ linkedTicketDue })).toEqual([])
+    }
+    // Every row reads as undated, so only the id decides the order.
+    expect(await list({ sort: 'due' })).toEqual(Object.values(c).sort())
+  })
+
+  it('advances a one-row due sort page with sub-millisecond due dates', async () => {
+    await seedVisitor()
+    const statusId = await seedStatus()
+    const base = '2030-01-15 09:00:00.123'
+    const expected: ConversationId[] = []
+    for (const micros of ['100', '456', '900']) {
+      const id = await seedConversation(statusId, { dueAt: new Date() })
+      const [link] = await testDb
+        .select({ ticketId: ticketConversations.ticketId })
+        .from(ticketConversations)
+        .where(eq(ticketConversations.conversationId, id))
+      await testDb
+        .update(tickets)
+        .set({ dueAt: sql`${`${base}${micros}+00`}::timestamptz` })
+        .where(eq(tickets.id, link.ticketId))
+      expected.push(id)
+    }
+    const paged: string[] = []
+    let before: string | undefined
+    for (let i = 0; i < 6; i++) {
+      const page = await listConversationsForAgent(
+        { visitorPrincipalId: visitorId, sort: 'due', limit: 1, before },
+        serviceActor
+      )
+      paged.push(...page.conversations.map((row) => row.id))
+      if (!page.hasMore) break
+      before = page.nextCursor ?? undefined
+    }
+    expect(paged).toEqual(expected)
   })
 })

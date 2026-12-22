@@ -8,9 +8,8 @@ interface RichTextContentProps {
   content: JSONContent
   className?: string
   /**
-   * Writes the content as HTML. A conversation message passes
-   * `generateEmailContentHTML`, which links the addresses in the preformatted
-   * text of an email; no other content holds such text.
+   * Writes the content as HTML. Conversations link addresses in email text.
+   * Help Center articles use the same anchors as their table of contents.
    */
   toHtml?: (content: JSONContent) => string
 }

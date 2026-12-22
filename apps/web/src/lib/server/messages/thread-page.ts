@@ -10,6 +10,7 @@ import {
   desc,
   sql,
 } from '@/lib/server/db'
+import { ValidationError } from '@/lib/shared/errors'
 import { customerVisibleMessageSql } from './customer-audience'
 
 type Parents =
@@ -23,10 +24,12 @@ export async function readThreadPage(
   { ticketId, conversationId }: Parents,
   {
     before,
+    strictCursor,
     includeInternal,
     limit,
   }: {
     before?: string
+    strictCursor?: boolean
     includeInternal: boolean
     /** Only internal grounding callers request the entire thread. */
     limit: number | null
@@ -39,17 +42,24 @@ export async function readThreadPage(
   if (!ticket && !conversation) throw new Error('Missing thread parent')
   let older: ReturnType<typeof sql> | undefined
   if (before && limit !== null) {
-    // Keep a deleted row usable as a position if it disappears between
-    // pages. Returned messages are always limited to live rows.
     const [cursor] = await db
       .select({ id: messages.id, at: sql<string>`${messages.createdAt}::text` })
       .from(messages)
       .where(
-        and(eq(messages.id, before as ConversationMessageId), or(ticket, conversation), audience)
+        and(
+          eq(messages.id, before as ConversationMessageId),
+          or(ticket, conversation),
+          strictCursor ? visible : audience
+        )
       )
       .limit(1)
     if (cursor) {
       older = sql`(${messages.createdAt}, ${messages.id}) < (${cursor.at}::timestamptz, ${sql.param(cursor.id, messages.id)})`
+    } else if (strictCursor) {
+      throw new ValidationError(
+        'INVALID_CURSOR',
+        'Message cursor unavailable. Restart the thread with the same filters.'
+      )
     }
   }
   const scan = (parent: ReturnType<typeof eq>) => {

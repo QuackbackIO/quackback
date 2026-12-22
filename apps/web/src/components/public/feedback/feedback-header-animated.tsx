@@ -130,6 +130,7 @@ export function FeedbackHeaderAnimated({
   const ensureAnonSession = useEnsureAnonSession()
   const richMediaEnabled = true
   const attach = useAttachFiles()
+  const [mediaPending, setMediaPending] = useState(false)
   const attemptId = useRef<string | undefined>(undefined)
 
   // Identified users post as themselves; anonymous posting is handled separately.
@@ -220,6 +221,9 @@ export function FeedbackHeaderAnimated({
   // editor writes them: a closing one is still on screen while it animates
   // out, and the next one opens empty.
   const detailsRef = useRef<EditorDocument | null>(null)
+  // Reopening during the exit animation can reuse the closing editor.
+  // Start a new document after a cancel or a successful post.
+  const [draftId, setDraftId] = useState(0)
   const expandedRef = useRef(expanded)
   expandedRef.current = expanded
   const handleContentChange = useCallback((document: EditorDocument) => {
@@ -227,7 +231,7 @@ export function FeedbackHeaderAnimated({
   }, [])
 
   async function handleSubmit() {
-    if (attach.holdSubmit) return
+    if (attach.holdSubmit || mediaPending) return
     setError('')
     attach.setRefusal(null)
     const typedTitle = title.get()
@@ -394,6 +398,7 @@ export function FeedbackHeaderAnimated({
     setSelectedBoardId(defaultBoardId || '')
     title.set('')
     detailsRef.current = null
+    setDraftId((id) => id + 1)
     attemptId.current = undefined
     setCustomFieldValues({})
     setError('')
@@ -509,7 +514,9 @@ export function FeedbackHeaderAnimated({
             >
               <Suspense fallback={<RichTextEditorPlaceholder minHeight="150px" />}>
                 <LazyRichTextEditor
+                  parentHandlesModEnter
                   value=""
+                  key={draftId}
                   onDocumentChange={handleContentChange}
                   placeholder={intl.formatMessage({
                     id: 'portal.feedback.header.detailsPlaceholder',
@@ -525,6 +532,7 @@ export function FeedbackHeaderAnimated({
                   }}
                   onImageUpload={canUploadMedia ? uploadMediaWithSession : undefined}
                   onVideoUpload={canUploadMedia ? uploadMediaWithSession : undefined}
+                  onMediaPendingChange={setMediaPending}
                   // Each paragraph reads in its own direction, like the title.
                   className="typed-field"
                 />
@@ -654,7 +662,7 @@ export function FeedbackHeaderAnimated({
                 <Button
                   size="sm"
                   onClick={handleSubmit}
-                  disabled={createPost.isPending || attach.holdSubmit || !canSubmit}
+                  disabled={createPost.isPending || attach.holdSubmit || mediaPending || !canSubmit}
                   title={
                     !canSubmit
                       ? noAccess

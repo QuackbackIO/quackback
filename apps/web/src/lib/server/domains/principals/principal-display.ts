@@ -329,8 +329,23 @@ export interface AuthorAudiences {
 export async function loadAuthorAudiences(
   ids: ReadonlyArray<PrincipalId | null | undefined>
 ): Promise<Map<PrincipalId, AuthorAudiences>> {
-  const map = new Map<PrincipalId, AuthorAudiences>()
+  return audiencesFor(await selectAuthorRows(ids))
+}
+
+/** One snapshot for a single reply. Never feed account names to a visitor. */
+export async function loadReplyProfiles(ids: ReadonlyArray<PrincipalId | null | undefined>) {
   const rows = await selectAuthorRows(ids)
+  const audiences = await audiencesFor(rows)
+  return {
+    audiences,
+    authors: new Map([...audiences].map(([id, view]) => [id, view.supportAuthor])),
+    removedTeammates: new Set(rows.filter(isRemovedTeammate).map((row) => row.id)),
+  }
+}
+
+async function audiencesFor(rows: AuthorRow[]): Promise<Map<PrincipalId, AuthorAudiences>> {
+  const map = new Map<PrincipalId, AuthorAudiences>()
+
   const teamName = await teamNameFor(rows)
   for (const row of rows) {
     const customer = customerAuthorFromRow(row, teamName)

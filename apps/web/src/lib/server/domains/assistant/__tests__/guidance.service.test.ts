@@ -178,6 +178,40 @@ describe.skipIf(!fixture.available)('guidance.service (real DB, rolled back)', (
     })
   })
 
+  it('keeps priorities intact when a reorder contains a duplicate, deleted or unmanaged rule', async () => {
+    const first = await createGuidanceRule({
+      name: 'First',
+      instruction: 'First body',
+      availability: AGENT,
+    })
+    const second = await createGuidanceRule({
+      name: 'Second',
+      instruction: 'Second body',
+      availability: COPILOT,
+    })
+    const removed = await createGuidanceRule({
+      name: 'Old',
+      instruction: 'Old body',
+      availability: AGENT,
+    })
+    await deleteGuidanceRule(removed.id)
+    const order = async () =>
+      (await listGuidanceRules()).map(({ id, priority }) => ({ id, priority }))
+    const before = await order()
+    for (const extra of [second.id, removed.id]) {
+      await expect(reorderGuidanceRules([second.id, first.id, extra])).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+      })
+      expect(await order()).toEqual(before)
+    }
+    await expect(
+      reorderGuidanceRules([second.id, first.id], (sides) => {
+        if (sides.agent) throw new Error('Agent permission required')
+      })
+    ).rejects.toThrow('Agent permission required')
+    expect(await order()).toEqual(before)
+  })
+
   it('reorders priorities and deletes rules', async () => {
     const a = await createGuidanceRule({ name: 'A', instruction: 'A body', availability: AGENT })
     const b = await createGuidanceRule({ name: 'B', instruction: 'B body', availability: AGENT })

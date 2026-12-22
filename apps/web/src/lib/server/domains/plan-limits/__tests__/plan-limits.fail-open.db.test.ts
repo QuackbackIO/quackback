@@ -56,6 +56,7 @@ import {
   isFeatureLive,
   isFeaturePaused,
   isSeatPaused,
+  readSeatPause,
   isSendingDomainActive,
   isStatusComponentVisible,
   openBoardIds,
@@ -115,6 +116,7 @@ describe.skipIf(!fixture.available)('plan limits helpers fail open (real DB)', (
     expect(await isFeatureLive('webhooks')).toBe(true)
     expect(await isFeaturePaused('webhooks')).toBe(false)
     expect(await isSeatPaused(createId('principal'))).toBe(false)
+    await expect(readSeatPause(createId('principal'))).rejects.toThrow()
     expect(await isStatusComponentVisible(createId('status_component'))).toBe(true)
     expect(await isSendingDomainActive(createId('sending_domain'))).toBe(true)
   })

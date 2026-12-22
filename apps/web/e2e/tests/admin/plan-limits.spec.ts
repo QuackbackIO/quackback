@@ -256,8 +256,10 @@ test('without plan billing, tier limits cap creation only', async ({ page, brows
   planLimits.lapse(caps)
   await openAdmin(page)
   await expect(banner(page)).toHaveAttribute('data-plan-limits-banner', 'grace')
-  const overdue = planLimits.overdue(TEAMMATE)
+  // Disable billing first. An admin read after the deadline would otherwise
+  // freeze the seat order before this test starts checking the stored state.
   planLimits.noPlanBilling(caps)
+  const overdue = planLimits.overdue(TEAMMATE)
 
   // The tier cap is in force: a new board is refused.
   await expect(async () => {

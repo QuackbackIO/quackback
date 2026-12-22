@@ -739,6 +739,54 @@ describe('seatHolderOrder', () => {
     ...over,
   })
 
+  it('remembers activity for one enforcement period without turning it into an admin choice', () => {
+    const members = [
+      member('owner', { isOwner: true, canManageBilling: true }),
+      member('a', { lastActiveAt: '2026-01-03T00:00:00.000Z' }),
+      member('b', { lastActiveAt: '2026-01-04T00:00:00.000Z' }),
+    ]
+    const base = inputs({
+      usage: { ...FITS, maxTeamSeats: 3 },
+      limits: { ...FREE_LIMITS, maxTeamSeats: 2 },
+      candidates: { members },
+    })
+    const start = computePlanLimits(base, new Date('2026-02-01T00:00:00Z')).nextState!
+    expect(start.seatActivityOrder).toBeNull()
+    const now = new Date(start.graceEndsAt)
+    const first = computePlanLimits({ ...base, stored: start }, now)
+    expect(first.changed).toBe(true)
+    expect(first.view.seatHolderIds).toEqual(['owner', 'b'])
+    const stored = parsePlanLimitsState(JSON.parse(JSON.stringify(first.nextState)))!
+    expect(stored.seatHolderIds).toBeUndefined()
+
+    const later = {
+      ...base,
+      stored,
+      candidates: { members: members.map((m) => ({ ...m, lastActiveAt: null })) },
+    }
+    expect(computePlanLimits(later, now)).toMatchObject({
+      changed: false,
+      view: { seatHolderIds: ['owner', 'b'] },
+    })
+    const choice = computePlanLimits({ ...later, stored: { ...stored, seatHolderIds: ['a'] } }, now)
+    expect(choice.view.seatHolderIds).toEqual(['owner', 'a'])
+    const changed = computePlanLimits(
+      { ...later, limits: { ...FREE_LIMITS, maxTeamSeats: 1 } },
+      now
+    )
+    expect(changed.nextState?.seatActivityOrder).toBeNull()
+    const nextPeriod = computePlanLimits(
+      { ...later, stored: changed.nextState, limits: { ...FREE_LIMITS, maxTeamSeats: 1 } },
+      new Date(changed.nextState!.graceEndsAt)
+    )
+    expect(nextPeriod.nextState?.seatActivityOrder).toEqual([])
+
+    const promoted = members.map((m) => (m.id === 'a' ? { ...m, canManageBilling: true } : m))
+    expect(
+      computePlanLimits({ ...later, candidates: { members: promoted } }, now).view.seatHolderIds
+    ).toEqual(['owner', 'a'])
+  })
+
   it('keeps the owner, then billing managers, then the most recently active', () => {
     const members = [
       member('m_idle'),

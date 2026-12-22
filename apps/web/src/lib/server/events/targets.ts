@@ -1535,9 +1535,7 @@ async function actorExcludedTicketWatchers(
     ? await getTicketAgentWatchersForEvent(ticketId)
     : await getTicketNotifiableWatchers(
         ticketId,
-        (opts?.requesterPrincipalId as PrincipalId | null | undefined) ?? null,
-        // The customers the ticket is shared with get its bells too.
-        { withParticipants: true }
+        (opts?.requesterPrincipalId as PrincipalId | null | undefined) ?? null
       )
   return watchers.filter((id) => id !== actorPrincipalId)
 }
@@ -2303,7 +2301,7 @@ export async function getTicketRepliedEmailTargets(
   const requester = emailableRequester as PrincipalId | null
   const { getTicketNotifiableWatchers } =
     await import('@/lib/server/domains/tickets/ticket-subscription.service')
-  const watchers = (await getTicketNotifiableWatchers(ticketId, requester)).filter(
+  const watchers = (await getTicketNotifiableWatchers(ticketId, requester, 'reply-email')).filter(
     (id) => id !== event.actor.principalId
   )
   if (watchers.length === 0) return []
@@ -2451,11 +2449,9 @@ export async function getTicketResolvedEmailTargets(
     await import('@/lib/server/domains/tickets/ticket-subscription.service')
   // B18: no unconditional requester add — the row decides (see the doc).
   const recipientIds = new Set<PrincipalId>(
-    (
-      await getTicketNotifiableWatchers(ticketId, emailableRequester as PrincipalId | null, {
-        withParticipants: true,
-      })
-    ).filter((id) => id !== event.actor.principalId)
+    (await getTicketNotifiableWatchers(ticketId, emailableRequester as PrincipalId | null)).filter(
+      (id) => id !== event.actor.principalId
+    )
   )
   if (recipientIds.size === 0) return []
 

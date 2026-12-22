@@ -1,5 +1,6 @@
 import { deferAutomaticReload } from '@/lib/client/server-fn-fetch'
 import { errorText } from '@/lib/client/error-text'
+import { isRevisionConflict } from '@/lib/client/autosave'
 import { CHANGELOG_SAVE_LABELS } from './changelog-status-labels'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useState, useCallback, useEffect, useId, useRef } from 'react'
@@ -11,6 +12,7 @@ import { standardSchemaResolver } from '@hookform/resolvers/standard-schema'
 import { Loader2 } from 'lucide-react'
 import { Cog6ToothIcon } from '@heroicons/react/24/solid'
 import { ModalHeader } from '@/components/shared/modal-header'
+import { FormError } from '@/components/shared/form-error'
 import { updateChangelogSchema } from '@/lib/shared/schemas/changelog'
 import type { TiptapContent } from '@/lib/shared/schemas/posts'
 import { useUpdateChangelog } from '@/lib/client/mutations/changelog'
@@ -49,10 +51,10 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
   const [contentJson, setContentJson] = useState<JSONContent | null>(null)
   const [linkedPostIds, setLinkedPostIds] = useState<PostId[]>([])
   const [categoryIds, setCategoryIds] = useState<ChangelogCategoryId[]>([])
-  const [notify, setNotify] = useState(true)
+  const [notifyChoice, setNotifyChoice] = useState<boolean>()
   const [segmentIds, setSegmentIds] = useState<SegmentId[]>([])
   const [segmentIdsTouched, setSegmentIdsTouched] = useState(false)
-  const [publishState, setPublishState] = useState<PublishState>({ type: 'draft' })
+  const [editedPublishState, setPublishState] = useState<PublishState>()
   const [displayDateOverride, setDisplayDateOverride] = useState<Date | undefined>(undefined)
   const [displayDateTouched, setDisplayDateTouched] = useState(false)
   const [featuredImageUrl, setFeaturedImageUrl] = useState<string | null>(null)
@@ -66,9 +68,23 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
   const updateChangelogMutation = useUpdateChangelog()
 
   // Fetch existing changelog data
-  const { data: entry, isLoading } = useQuery({
+  const {
+    data: entry,
+    isLoading,
+    refetch,
+  } = useQuery({
     ...changelogQueries.detail(entryId),
   })
+  const publishState =
+    editedPublishState ?? toPublishState(entry?.status ?? 'draft', entry?.publishedAt ?? null)
+  const notificationState = entry?.notificationClaimed
+    ? 'claimed'
+    : entry?.notifyOnPublish === null
+      ? 'review'
+      : undefined
+  const notify = entry?.notificationClaimed
+    ? entry.notifyOnPublish
+    : (notifyChoice ?? entry?.notifyOnPublish ?? null)
   // The entry's languages; the bar shows once the changelog offers any.
   const { data: languages } = useQuery({
     queryKey: changelogVersionKeys.languages(entryId),
@@ -116,7 +132,6 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
       setContentJson(entry.contentJson as JSONContent | null)
       setLinkedPostIds(entry.linkedPosts.map((p) => p.id))
       setCategoryIds(entry.categories.map((c) => c.id))
-      setPublishState(toPublishState(entry.status, entry.publishedAt))
       setDisplayDateOverride(entry.displayDate ? new Date(entry.displayDate) : undefined)
       setDisplayDateTouched(false)
       setFeaturedImageUrl(entry.featuredImageUrl)
@@ -166,6 +181,13 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
 
   const handleSubmit = form.handleSubmit(async (data) => {
     if (activeVersion && saveVersionEdits.current && !(await saveVersionEdits.current())) return
+    // A title-only edit must never reinstate a withdrawn schedule. Publishing,
+    // rescheduling or changing notifications requires a current decision.
+    const checkChoice =
+      !entry?.notificationClaimed &&
+      (notifyChoice !== undefined ||
+        editedPublishState?.type === 'published' ||
+        editedPublishState?.type === 'scheduled')
     const displayDatePayload = displayDateTouched
       ? displayDateOverride === undefined
         ? null
@@ -180,8 +202,10 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
         contentJson: contentJson as TiptapContent | null,
         linkedPostIds,
         categoryIds,
-        publishState,
-        notify,
+        publishState: editedPublishState,
+        // Never overwrite another editor's choice on an unrelated edit.
+        notify: notifyChoice,
+        expectedNotify: checkChoice ? entry?.notifyOnPublish : undefined,
         ...(displayDatePayload !== undefined && { displayDate: displayDatePayload }),
         // Only send when the admin changed it, so an untouched value isn't
         // round-tripped and a cleared one is (null clears).
@@ -197,6 +221,12 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
       {
         onSuccess: () => {
           onClose()
+        },
+        onError: (err) => {
+          if (isRevisionConflict(err)) {
+            setNotifyChoice(undefined)
+            void refetch()
+          }
         },
       }
     )
@@ -253,6 +283,19 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
           viewUrl={entry?.status === 'published' ? `/changelog/${entryId}` : null}
         />
 
+        {updateChangelogMutation.isError && (
+          <div role="alert" className="mx-4">
+            <FormError
+              message={errorText(
+                updateChangelogMutation.error,
+                intl.formatMessage({
+                  id: 'admin.changelog.modal.saveFailed',
+                  defaultMessage: "Couldn't save the entry",
+                })
+              )}
+            />
+          </div>
+        )}
         {/* Main content area - 2 column layout on desktop */}
         <div className="flex flex-1 min-h-0">
           {/* Left: Content editor */}
@@ -287,17 +330,6 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
                   form={form}
                   contentJson={contentJson}
                   onContentChange={handleContentChange}
-                  error={
-                    updateChangelogMutation.isError
-                      ? errorText(
-                          updateChangelogMutation.error,
-                          intl.formatMessage({
-                            id: 'admin.changelog.modal.saveFailed',
-                            defaultMessage: "Couldn't save the entry",
-                          })
-                        )
-                      : undefined
-                  }
                 />
               )}
             </div>
@@ -312,7 +344,8 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
             categoryIds={categoryIds}
             onCategoriesChange={setCategoryIds}
             notify={notify}
-            onNotifyChange={setNotify}
+            notificationState={notificationState}
+            onNotifyChange={setNotifyChoice}
             segmentIds={segmentIds}
             onSegmentIdsChange={handleSegmentIdsChange}
             authorName={entry?.author?.name}
@@ -352,7 +385,7 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
                   />
                 </SheetTitle>
               </SheetHeader>
-              <div className="py-4 overflow-y-auto">
+              <div className="p-4 overflow-y-auto">
                 <ChangelogMetadataSidebarContent
                   publishState={publishState}
                   onPublishStateChange={setPublishState}
@@ -361,7 +394,8 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
                   categoryIds={categoryIds}
                   onCategoriesChange={setCategoryIds}
                   notify={notify}
-                  onNotifyChange={setNotify}
+                  notificationState={notificationState}
+                  onNotifyChange={setNotifyChoice}
                   segmentIds={segmentIds}
                   onSegmentIdsChange={handleSegmentIdsChange}
                   authorName={entry?.author?.name}

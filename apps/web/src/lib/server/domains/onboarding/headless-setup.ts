@@ -103,6 +103,10 @@ export async function verifySetupToken(presented: string): Promise<SetupTokenChe
 export async function isAwaitingFirstAdmin(): Promise<boolean> {
   if (await findHumanAdmin(db)) return false
   if (!(await isOpenToBootstrapClaim(db))) return false
+  // A dedicated Cloud workspace can receive its deployment flag before
+  // its ownership stamp and signed billing projection arrive.
+  const row = await db.query.settings.findFirst({ columns: { cloud: true } })
+  if (row?.cloud?.enabled === true) return false
   return isSetupOpenToClaim(db)
 }
 

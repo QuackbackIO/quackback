@@ -77,7 +77,8 @@ export async function subscribe(
 }
 
 export async function unsubscribe(api: APIRequestContext, hook: Hook | undefined): Promise<void> {
-  if (hook) await api.delete(`/api/v1/webhooks/${hook.id}`)
+  // If cleanup loses the response, deleting the same test hook again is safe.
+  if (hook) await api.delete(`/api/v1/webhooks/${hook.id}`, { maxRetries: 1 })
 }
 
 /** Deliveries of `type` on `channel` whose body names `entityId`. */
