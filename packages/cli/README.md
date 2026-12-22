@@ -150,7 +150,20 @@ quackback api describe POST /posts
 quackback api get /roadmaps --dry-run
 ```
 
-`commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values. `api list` and `api describe` inspect the reviewed API catalogue offline. Generic `api get`, `post`, `patch`, `put` and `delete` calls use only listed methods and paths. Pass a resource path without `/api/v1`. Their `--dry-run` validates the request locally. Dedicated operations such as billing changes require the named command and its review flow.
+`commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values.
+
+Check `output.fields` for selectable fields. For lists that declare `output.defaultFields`, these defaults apply to both text and JSON. For `changelog list --locale`, use `output.defaultFieldsWithLocale`. These lists return the selection in `meta.fields`. A field can be absent because it was outside the selection or because the server omitted it.
+
+The default post table shortens the headings to `votes`, `comments` and `board`. Use `voteCount`, `commentCount` and `boardName` in `--fields` and JSON.
+
+```sh
+quackback commands posts list --json
+quackback posts list --fields id,title,statusId,voteCount --json
+quackback statuses list --fields id,name,slug --json
+quackback tickets list --fields id,reference,status,assigneePrincipalId --json
+```
+
+`api list` and `api describe` inspect the reviewed API catalogue offline. Generic `api get`, `post`, `patch`, `put` and `delete` calls use only listed methods and paths. Pass a resource path without `/api/v1`. Their `--dry-run` validates the request locally. Dedicated operations such as billing changes require the named command and its review flow.
 
 | Commands                                                               | Starting grants and limits                                                                                                                                                                                                                                     |
 | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

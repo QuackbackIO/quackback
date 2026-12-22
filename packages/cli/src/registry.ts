@@ -14,6 +14,8 @@ export interface Spec {
   scope?: string
   permission?: string
   fields?: string[]
+  defaultFields?: string[]
+  defaultFieldsWithLocale?: string[]
   stdin?: string
   operation?: string
   options?: OptionSpec[]
@@ -59,7 +61,15 @@ function describe(spec: Spec, root: Command) {
     globalFlags: root.options.map((o) => ({ flag: o.flags, description: o.description })),
     scope: spec.scope ?? null,
     permission: spec.permission ?? null,
-    output: { schemaVersion: 1, fields: spec.fields ?? [], untrustedContent: true },
+    output: {
+      schemaVersion: 1,
+      fields: spec.fields ?? [],
+      ...(spec.defaultFields ? { defaultFields: spec.defaultFields } : {}),
+      ...(spec.defaultFieldsWithLocale
+        ? { defaultFieldsWithLocale: spec.defaultFieldsWithLocale }
+        : {}),
+      untrustedContent: true,
+    },
     example: spec.example,
     exitCodes: exits,
   }

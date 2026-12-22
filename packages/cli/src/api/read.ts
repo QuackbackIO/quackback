@@ -368,13 +368,36 @@ function queryOf(r: Resource, opts: Options) {
   return query
 }
 
+function localizedColumns(r: Resource) {
+  return r.name === 'changelog' ? [...r.columns, 'language', 'fellBack'] : undefined
+}
+
+function listOptions(r: Resource): NonNullable<Spec['options']> {
+  const translated = localizedColumns(r)
+  const hint =
+    'Select fields separated by commas. The default fields are ' +
+    r.columns.join(', ') +
+    '.' +
+    (translated ? ' With --locale, the defaults also include language and fellBack.' : '') +
+    ' Run quackback commands ' +
+    r.name +
+    ' list to see all fields.'
+  return [
+    ...(r.extra ?? []),
+    ...(r.pagination === 'cursor' ? paging : []),
+    ['--fields <names>', hint],
+  ]
+}
+
+const postHeadings = { voteCount: 'votes', commentCount: 'comments', boardName: 'board' }
+
 async function list(r: Resource, opts: Options): Promise<Result> {
   if (opts.maxPages !== undefined && !opts.all) usage('--max-pages requires --all.')
   const maxPages = opts.all ? positive(opts.maxPages, 10, 100, 'max-pages') : 1
   const fields =
     opts.fields === undefined
       ? opts.locale
-        ? [...r.columns, 'language', 'fellBack']
+        ? (localizedColumns(r) ?? r.columns)
         : r.columns
       : select(r.listFields, opts.fields)!
   const query =
@@ -419,7 +442,8 @@ async function list(r: Resource, opts: Options): Promise<Result> {
         fields,
       },
       get human() {
-        return [table(rows, fields), ...notes].join('\n')
+        const headings = r.name === 'posts' && opts.fields === undefined ? postHeadings : undefined
+        return [table(rows, fields, headings), ...notes].join('\n')
       },
       error: error?.toJSON(),
       exit: error ? 11 : 0,
@@ -559,8 +583,10 @@ export function readCommands(): Spec[] {
       description: r.description,
       keywords: r.keywords,
       ...access,
-      options: [...(r.extra ?? []), ...(r.pagination === 'cursor' ? paging : []), ...filters],
+      options: listOptions(r),
       fields: r.listFields,
+      defaultFields: r.columns,
+      defaultFieldsWithLocale: localizedColumns(r),
       example: r.example ?? 'quackback ' + r.name + ' list --json',
       run: (_, opts) => list(r, opts),
     })
