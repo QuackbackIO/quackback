@@ -377,6 +377,19 @@ function checkRef(
 
 export function documents(scan: Scan) {
   scan.unit = 'articles'
+  inspectPages(scan)
+  // Report skipped output after content issues so it cannot hide the files
+  // that need repair in the first few examples.
+  for (const file of scan.input.skippedOutputs)
+    scan.issue(
+      'warning',
+      'skipped_output',
+      'This output path was skipped. If it contains articles, unpack any ZIP and select the folder directly.',
+      { file }
+    )
+}
+
+function inspectPages(scan: Scan) {
   const names = [...scan.input.files.keys()]
   const detected = detectDocs(names)
   if (scan.type === 'markdown' && detected !== 'markdown') scan.coverage.framework = detected

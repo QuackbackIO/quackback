@@ -4,7 +4,7 @@ import { writeJson } from '../files'
 import { helpExports, helpExport } from './help-exports'
 import { people, peopleTables } from './people'
 import { localSource, docSources, inventoryOnly } from './catalog'
-import { inventory } from './input'
+import { inventory, skippedOutputHint } from './input'
 import { detectDocs, documents, docsPattern } from './docs'
 import { detectFeedback } from './feedback-columns'
 import { feedback } from './feedback'
@@ -73,7 +73,9 @@ export async function inspect(source: string, opts: Options, map?: Mapping): Pro
   if (!tables.length)
     throw new Problem(
       'unknown_source',
-      'No supported documents or tabular exports found. Use quackback guide import.'
+      'No supported documents or tabular exports found. Use quackback guide import.',
+      1,
+      { hint: skippedOutputHint(input.skippedOutputs) }
     )
   const files = readTables(input, tables)
   if (override === 'people' || (!override && peopleTables(files))) {

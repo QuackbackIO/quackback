@@ -4,6 +4,7 @@ import { crc32, inflateRawSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
 import { decode, readFileBytes } from '../files'
 import { Problem } from '../result'
+import { safeImportLabel } from './report'
 
 const MB = 1024 * 1024
 const limits = { files: 10000, file: 16 * MB, total: 128 * MB, depth: 32 }
@@ -31,6 +32,7 @@ export interface Input {
   bytes: number
   fingerprint: string
   skipped: number
+  skippedOutputs: string[]
   archived: boolean
 }
 function incomplete(message: string): never {
@@ -48,7 +50,7 @@ function invalidZip(): never {
 // Read the central directory first so streaming ZIPs (including Quackback's
 // own exports) work. Never extract to the filesystem. Bound the inflated
 // size independently of the untrusted length fields and check every CRC.
-function readZip(data: Buffer, onFile: (name: string, content: Buffer) => void, expanded = 0) {
+function readZip(data: Buffer, onEntry: (name: string, content: Buffer) => void, expanded = 0) {
   let end = data.length - 22
   for (; end >= Math.max(0, data.length - 65557); end--) {
     if (
@@ -116,12 +118,8 @@ function readZip(data: Buffer, onFile: (name: string, content: Buffer) => void, 
     const buffer =
       method === 0 ? input : inflateRawSync(input, { maxOutputLength: Math.max(size, 1) })
     if (buffer.length !== size || crc32(buffer) !== crc) invalidZip()
-    if (path.endsWith('/')) {
-      if (size !== 0) invalidZip()
-      continue
-    }
-    if (type === 4) invalidZip()
-    onFile(path, buffer)
+    if (path.endsWith('/') ? size !== 0 : type === 4) invalidZip()
+    onEntry(path, buffer)
   }
   if (i !== end) invalidZip()
   return bytes
@@ -138,11 +136,22 @@ function separateParts(): never {
 
 export async function inventory(source: string): Promise<Input> {
   const raw = new Map<string, Buffer>()
+  const outputs = new Set<string>()
   let bytes = 0,
     skipped = 0,
     walked = 0
+  function skippedFolder(parts: string[], at: number) {
+    if (parts[at] !== 'build' && parts[at] !== 'dist') return
+    const folder = parts.slice(0, at + 1)
+    if (!folder.some((part) => part.startsWith('.'))) outputs.add(folder.join('/'))
+  }
   const add = (name: string, data: Buffer) => {
-    if (name.split('/').some(ignore)) {
+    const parts = name.split('/')
+    const ignored = parts.findIndex(ignore)
+    // A trailing slash denotes an explicit ZIP directory. It may be empty.
+    if (ignored >= 0 && ignored < parts.length - 1) skippedFolder(parts, ignored)
+    if (name.endsWith('/')) return
+    if (ignored >= 0) {
       skipped++
       return
     }
@@ -161,6 +170,10 @@ export async function inventory(source: string): Promise<Input> {
       for await (const child of await opendir(path)) {
         if (ignore(child.name)) {
           skipped++
+          if (child.isDirectory()) {
+            const parts = name ? [...name.split('/'), child.name] : [child.name]
+            skippedFolder(parts, parts.length - 1)
+          }
           continue
         }
         await visit(join(path, child.name), name ? name + '/' + child.name : child.name, depth + 1)
@@ -207,7 +220,11 @@ export async function inventory(source: string): Promise<Input> {
     incomplete('One or more selected files could not be read.')
   }
   if (!archived && [...raw.keys()].some((name) => notionPart.test(name))) separateParts()
-  if (!raw.size) throw new Problem('empty_source', 'No input files found.')
+  const skippedOutputs = [...outputs].sort().map(safeImportLabel)
+  if (!raw.size)
+    throw new Problem('empty_source', 'No input files found.', 1, {
+      hint: skippedOutputHint(skippedOutputs),
+    })
   const files = new Map<string, Buffer>()
   const hash = createHash('sha256')
   for (const key of [...raw.keys()].sort()) {
@@ -215,5 +232,15 @@ export async function inventory(source: string): Promise<Input> {
     hash.update(JSON.stringify([key, body.length])).update(body)
     files.set(key, body)
   }
-  return { files, bytes, skipped, archived, fingerprint: hash.digest('hex') }
+  return { files, bytes, skipped, skippedOutputs, archived, fingerprint: hash.digest('hex') }
+}
+
+export function skippedOutputHint(paths: string[]) {
+  if (!paths.length) return undefined
+  return (
+    'Skipped ' +
+    paths.slice(0, 3).join(', ') +
+    (paths.length > 3 ? ' and other output paths.' : '.') +
+    ' If a skipped folder contains articles, unpack any ZIP and select that folder directly.'
+  )
 }
