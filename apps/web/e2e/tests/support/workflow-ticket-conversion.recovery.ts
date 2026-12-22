@@ -38,9 +38,15 @@ async function ticketsFor(chat: string) {
     WHERE c.id=${chat} ORDER BY t.id`
 }
 
-for (const stage of ['clean run', 'before the link'] as const) {
-  const crash = stage === 'before the link'
-  const linked = !crash
+for (const stage of [
+  'clean run',
+  'before the link',
+  'during the notice',
+  'during the clock event',
+] as const) {
+  const crash = stage !== 'clean run'
+  const atClock = stage === 'during the clock event'
+  const linked = stage !== 'before the link'
   test(`convert a chat to a ticket (${stage})`, async ({
     request,
     playwright,
@@ -116,8 +122,15 @@ for (const stage of ['clean run', 'before the link'] as const) {
         if (crash) {
           await sql.begin(async (tx) => {
             await tx`SET LOCAL idle_in_transaction_session_timeout='90s'`
-            await tx`LOCK TABLE ticket_conversations IN SHARE MODE`
-            const insert = '%insert%ticket_conversations%'
+            // The notice and the ticket clock are separate writes on older workers.
+            if (atClock) await tx`LOCK TABLE sla_events IN SHARE MODE`
+            else if (linked) await tx`LOCK TABLE conversation_messages IN SHARE MODE`
+            else await tx`LOCK TABLE ticket_conversations IN SHARE MODE`
+            const insert = atClock
+              ? '%insert%sla_events%'
+              : linked
+                ? '%insert%conversation_messages%'
+                : '%insert%ticket_conversations%'
             const [gate] = await tx`SELECT pg_backend_pid() AS pid`
             await app.start(request)
             const write = await pollFor(
@@ -136,11 +149,11 @@ for (const stage of ['clean run', 'before the link'] as const) {
               WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid))`
             expect(writers.map((w) => w.pid)).toEqual([write.pid])
             const saved = await ticketsFor(uuid)
-            expect(saved).toMatchObject([{ type: 'customer', title, linked: null }])
+            expect(saved).toMatchObject([{ type: 'customer', title, linked: linked ? uuid : null }])
             const notices =
               await sql`SELECT id FROM conversation_messages WHERE conversation_id=${uuid}
               AND metadata#>>'{systemEvent,kind}'='ticket_created'`
-            expect(notices).toHaveLength(0)
+            expect(notices).toHaveLength(atClock ? 1 : 0)
             const appliedEvents =
               await sql`SELECT id FROM sla_events WHERE ticket_id=${saved[0].id} AND kind='applied'`
             expect(appliedEvents).toHaveLength(0)
@@ -158,7 +171,7 @@ for (const stage of ['clean run', 'before the link'] as const) {
                 )[0]
             )
           })
-          expect(await ticketsFor(uuid)).toMatchObject([{ linked: null }])
+          expect(await ticketsFor(uuid)).toMatchObject([{ linked: linked ? uuid : null }])
           const expired = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
             WHERE job_id=${job.job_id} AND status='running' AND attempts=1 RETURNING id`
           expect(expired).toHaveLength(1)
