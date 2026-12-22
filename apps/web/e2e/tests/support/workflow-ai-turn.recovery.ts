@@ -1,6 +1,14 @@
 /** A widget send emits two independent opening events. Let the worker
  * choose the workflow before starting a second, unprompted AI turn. */
+import { fromUuid } from '@quackback/ids'
 import type { APIRequestContext } from '@playwright/test'
+import {
+  createIncident,
+  createService,
+  deleteMadeIncidents,
+  postUpdate,
+} from '../../product/status'
+import { apiFor, createKey, expectJson } from '../../support/api-client'
 import {
   conversationRow,
   doc,
@@ -15,8 +23,10 @@ import {
   type WorkflowSpec,
 } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
-import { fakeAi } from '../../support/fake-ai-client'
+import { fakeAi, scriptAssistantOutcome } from '../../support/fake-ai-client'
+import { fnOk, uuidOf } from '../../support/sla-csat'
 import { expect, test } from '../../support/fixtures'
+import { seedMacro } from '../../support/inbox'
 import { patchSettings } from '../../support/isolated-settings'
 import { runSweep } from '../../support/sweeps'
 import { RecoveryApp } from '../../support/recovery-app'
@@ -464,3 +474,791 @@ test('an expired instruction cannot silence the next visitor question', async ({
     expect(await answeringRequests(marker)).toEqual(['automatic'])
   })
 })
+
+// The first model call has already left the worker when the next message
+// arrives. A check before making the request cannot catch this ordering.
+async function finishTurns(chat: string) {
+  const jobs = await pollFor(
+    'the assistant workers to finish',
+    async () => {
+      const rows = await supportDb()`SELECT status FROM job_queue
+      WHERE queue='workflow-assistant-turn' AND payload->>'conversationId'=${chat}`
+      return rows.length && rows.every((row) => ['succeeded', 'failed'].includes(row.status))
+        ? rows
+        : null
+    },
+    { timeoutMs: 25000 }
+  )
+  for (const job of jobs) expect(job.status).toBe('succeeded')
+}
+
+async function involvementStates(chat: string) {
+  const rows = await supportDb()`SELECT status FROM assistant_involvements
+    WHERE conversation_id=${uuidOf(chat)} ORDER BY created_at, id`
+  return rows.map((row) => row.status)
+}
+
+for (const during of ['handoff', 'public reply', 'another answer', 'internal note'] as const) {
+  test(
+    'an in-flight AI answer during ' + during,
+    async ({ page, marker, request, newTeammate, playwright }) => {
+      const api = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const ask = 'Please let a person handle this. ' + marker
+      const changed = 'Can I change the billing address instead? ' + marker
+      const followUp = 'Has anyone picked this up yet? ' + marker
+      const teammate = 'I will check your account now.'
+      const current = 'Go to Settings to update the address.'
+      const unwanted = 'I am still answering this automatically.'
+      try {
+        await fakeAi.script({
+          marker: instructions(marker),
+          json: { text: instructed, citations: [] },
+          holdAnswer: true,
+        })
+        await app.start(request)
+        const rule = opening(marker, false)
+        if (during === 'public reply') {
+          // Give the resolved branch an observable effect without sending
+          // another message to a customer already being helped.
+          rule.graph.nodes = rule.graph.nodes.map((node) =>
+            node.id === 'billing'
+              ? { id: node.id, type: 'action', action: { type: 'set_priority', priority: 'high' } }
+              : node
+          )
+        }
+        await withWorkflows([rule], async ([id]) => {
+          const chat = await widgetStartConversation(page, question(marker))
+          await fakeAi.waitForHeldAnswer(instructions(marker))
+          await dispatched(chat, 2)
+          expect((await waitForRun(chat, id, 'waiting')).cursor.waitKind).toBe('assistant')
+          expect(await involvementStates(chat)).toEqual([])
+
+          if (during === 'handoff') {
+            await scriptAssistantOutcome(ask, 'explicit_request')
+            await widgetSend(page, ask)
+            await dispatched(chat, 3)
+            await expect(page.getByText('Connecting you to the team', { exact: true })).toBeVisible(
+              { timeout: 15000 }
+            )
+            expect(await involvementStates(chat)).toEqual(['handed_off'])
+          } else if (during === 'another answer') {
+            await fakeAi.script({ marker: changed, json: { text: current, citations: [] } })
+            await widgetSend(page, changed)
+            await dispatched(chat, 3)
+            await expect(page.getByText(current, { exact: true })).toBeVisible({ timeout: 15000 })
+          } else {
+            const note = during === 'internal note'
+            await fnOk(api, note ? 'addConversationNoteFn' : 'sendAgentMessageFn', {
+              conversationId: chat,
+              content: teammate,
+            })
+            if (!note)
+              await expect(page.getByText(teammate, { exact: true })).toBeVisible({
+                timeout: 15000,
+              })
+            expect(await messagesOf(chat)).toContainEqual(
+              expect.objectContaining({ content: teammate, is_internal: note })
+            )
+          }
+          expect(await answers(chat)).not.toContain(instructed)
+          await fakeAi.releaseAnswer(instructions(marker))
+          await finishTurns(chat)
+          const delivered = await answers(chat)
+          if (during === 'internal note') {
+            expect(delivered).toEqual([instructed])
+            expect(await involvementStates(chat)).toEqual(['active'])
+            return
+          }
+          expect.soft(delivered).not.toContain(instructed)
+          expect.soft(delivered).not.toContain(ordinary)
+          if (during === 'another answer') {
+            expect.soft(delivered).toEqual([current])
+            expect(await involvementStates(chat)).toEqual(['active'])
+            return
+          }
+
+          // A late answer can also create a new active involvement or be
+          // mistaken for the latest handler on the next customer message.
+          const states = during === 'handoff' ? ['handed_off'] : []
+          expect.soft(await involvementStates(chat)).toEqual(states)
+          const ended = during === 'public reply' ? await waitForRun(chat, id, 'interrupted') : null
+          await fakeAi.script({ marker: followUp, json: { text: unwanted, citations: [] } })
+          await widgetSend(page, followUp)
+          await dispatched(chat, during === 'handoff' ? 4 : 3)
+          await finishTurns(chat)
+          expect.soft(await answers(chat)).not.toContain(unwanted)
+          expect(await involvementStates(chat)).toEqual(states)
+          if (ended) {
+            // The teammate took over. A later close must not run the
+            // assistant's resolved branch for this interrupted workflow.
+            await fnOk(api, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+            await pollFor(
+              'the worker to dispatch the close',
+              async () =>
+                (
+                  await supportDb()`SELECT 1 FROM job_queue WHERE queue='workflow-dispatch'
+              AND status='succeeded' AND payload#>>'{event,type}'='conversation.status_changed'
+              AND payload#>>'{event,data,conversation,id}'=${chat}
+              AND payload#>>'{event,data,newStatus}'='closed'`
+                )[0],
+              { timeoutMs: 25000 }
+            )
+            expect((await waitForRun(chat, id, 'interrupted')).id).toBe(ended.id)
+            expect(await conversationRow(chat)).toMatchObject({
+              status: 'closed',
+              priority: 'none',
+            })
+            expect(await answers(chat)).toEqual([teammate])
+          } else {
+            await waitForRun(chat, id, 'done')
+            expect(await answers(chat)).toContain('A teammate can help.')
+          }
+        })
+      } finally {
+        for (const key of [instructions(marker), ask, changed, followUp]) await fakeAi.clear(key)
+        await api.dispose()
+      }
+    }
+  )
+}
+
+// This opening rule cannot match Messenger. Its presence sends ordinary
+// replies through the same durable queue without selecting the AI step.
+function automaticOnly(marker: string) {
+  const email = opening(marker, true)
+  email.triggerSettings = { channels: ['email'] }
+  return email
+}
+
+test('a public reply wins while an automatic answer is saving', async ({
+  page,
+  request,
+  marker,
+  playwright,
+  newTeammate,
+}) => {
+  const sql = supportDb()
+  const api = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  const content = 'I can check this with the accounts team.'
+  try {
+    await fakeAi.script({ marker: question(marker), reply: ordinary, holdAnswer: true })
+    await app.start(request)
+    await withWorkflows([automaticOnly(marker)], async ([id]) => {
+      const chat = await widgetStartConversation(page, question(marker))
+      await fakeAi.waitForHeldAnswer(question(marker))
+      await dispatched(chat, 2)
+      expect(await runsFor(chat, id)).toHaveLength(0)
+      const { sending } = await sql.begin(async (tx) => {
+        // The teammate holds the chat, but other sessions cannot see
+        // the message yet. Wait for the answer to reach that same row.
+        await tx`SET LOCAL idle_in_transaction_session_timeout='65s'`
+        await tx`LOCK TABLE events IN SHARE MODE`
+        const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+        const sending = fnOk(api, 'sendAgentMessageFn', { conversationId: chat, content }).then(
+          () => ({ ok: true as const }),
+          (error) => ({ ok: false as const, error })
+        )
+        const reply = await pollFor(
+          'the teammate to reach the event insert',
+          async () =>
+            (
+              await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+            AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%insert%events%'`
+            )[0],
+          { timeoutMs: 15000 }
+        )
+        expect(await answers(chat)).toEqual([])
+        await fakeAi.releaseAnswer(question(marker))
+        await pollFor(
+          'the automatic answer to reach the same chat',
+          async () =>
+            (
+              await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+          AND ${reply.pid}=ANY(pg_blocking_pids(pid))
+          AND (query ILIKE '%update%conversations%set%last_message_at%' OR query ILIKE '%from%conversations%for%update%')`
+            )[0],
+          { timeoutMs: 20000 }
+        )
+        return { sending }
+      })
+      const reply = await sending
+      if (!reply.ok) throw reply.error
+      await finishTurns(chat)
+      await expect(page.getByText(content, { exact: true })).toBeVisible({ timeout: 15000 })
+      expect.soft(await answers(chat)).toEqual([content])
+      expect.soft(await involvementStates(chat)).toEqual([])
+      await expect.soft(page.getByText(ordinary, { exact: true })).toHaveCount(0)
+      await page.goto('/widget?c=' + encodeURIComponent(chat))
+      await expect(page.getByText(content, { exact: true }).first()).toBeVisible({ timeout: 15000 })
+      await expect(page.getByText(ordinary, { exact: true })).toHaveCount(0)
+    })
+  } finally {
+    await api.dispose()
+  }
+})
+
+test('the newer question keeps its answer when the first request finishes first', async ({
+  page,
+  request,
+  marker,
+}) => {
+  const next = 'Can I add my company details? ' + marker
+  const current = 'Enter the company name on the invoice page.'
+  try {
+    await fakeAi.script({ marker: instructions(marker), reply: instructed, holdAnswer: true })
+    await app.start(request)
+    await withWorkflows([opening(marker, false)], async ([id]) => {
+      const chat = await widgetStartConversation(page, question(marker))
+      await fakeAi.waitForHeldAnswer(instructions(marker))
+      await fakeAi.script({ marker: next, reply: current, holdAnswer: true })
+      await widgetSend(page, next)
+      await fakeAi.waitForHeldAnswer(next)
+      await fakeAi.releaseAnswer(instructions(marker))
+      await expect(page.getByText(instructed, { exact: true })).toBeVisible({ timeout: 15000 })
+      await fakeAi.releaseAnswer(next)
+      await finishTurns(chat)
+      await expect(page.getByText(current, { exact: true })).toBeVisible({ timeout: 15000 })
+      expect(await answers(chat)).toEqual([instructed, current])
+      expect(await involvementStates(chat)).toEqual(['active'])
+      expect((await waitForRun(chat, id, 'waiting')).cursor.waitKind).toBe('assistant')
+    })
+  } finally {
+    await fakeAi.clear(next)
+  }
+})
+
+for (const [order, kept] of [
+  [
+    [1, 2, 3],
+    [1, 2, 3],
+  ],
+  [[3, 2, 1], [3]],
+  [
+    [2, 1, 3],
+    [2, 3],
+  ],
+] as const) {
+  test(
+    'only a newer answer can supersede another answer · ' + order.join(' → '),
+    async ({ page, marker, request }) => {
+      const first = question(marker)
+      const second = 'Can I change the billing address? ' + marker
+      const third = 'How do I add a VAT number? ' + marker
+      const address = 'Open Billing settings and choose Edit.'
+      const vat = 'Enter your VAT number under Tax details.'
+      try {
+        await fakeAi.script({ marker: first, reply: ordinary, holdAnswer: true })
+        await app.start(request)
+        await withWorkflows([automaticOnly(marker)], async ([id]) => {
+          const chat = await widgetStartConversation(page, first)
+          await fakeAi.waitForHeldAnswer(first)
+          await fakeAi.script({ marker: second, reply: address, holdAnswer: true })
+          await widgetSend(page, second)
+          await fakeAi.waitForHeldAnswer(second)
+          const pending = () => supportDb()`SELECT job_id FROM job_queue WHERE
+        queue='workflow-assistant-turn' AND payload->>'conversationId'=${chat} AND status='running'`
+          const both = await pending()
+          expect(both).toHaveLength(2)
+          await fakeAi.script({ marker: third, reply: vat, holdAnswer: true })
+          await widgetSend(page, third)
+          await fakeAi.waitForHeldAnswer(third)
+          expect(await pending()).toHaveLength(3)
+          expect(await answers(chat)).toEqual([])
+          // All three requests have started. Wait for the worker to finish each
+          // job before releasing the next response, independent of client timing.
+          const prompts = { 1: first, 2: second, 3: third }
+          const replies = { 1: ordinary, 2: address, 3: vat }
+          for (const [i, turn] of order.entries()) {
+            await fakeAi.releaseAnswer(prompts[turn])
+            await expect.poll(async () => (await pending()).length, { timeout: 15000 }).toBe(2 - i)
+            if (turn === 3) {
+              const stillPending = await pending()
+              for (const row of stillPending)
+                expect(both.map((r) => r.job_id)).toContain(row.job_id)
+            }
+          }
+          await finishTurns(chat)
+          expect.soft(await answers(chat)).toEqual(kept.map((turn) => replies[turn]))
+          expect.soft(await involvementStates(chat)).toEqual(['active'])
+          expect(await runsFor(chat, id)).toHaveLength(0)
+          for (const turn of kept) {
+            await expect(page.getByText(replies[turn], { exact: true })).toBeVisible({
+              timeout: 15000,
+            })
+          }
+        })
+      } finally {
+        await fakeAi.clear(second)
+        await fakeAi.clear(third)
+      }
+    }
+  )
+}
+
+for (const winner of ['handoff', 'answer'] as const) {
+  test(
+    'a later ' + winner + ' wins during an ordinary AI response',
+    async ({ page, marker, request }) => {
+      const next =
+        winner === 'handoff'
+          ? 'I need a person. ' + marker
+          : 'Can I pay by bank transfer? ' + marker
+      const payment = 'You can pay by bank transfer on annual plans.'
+      try {
+        await fakeAi.script({ marker: question(marker), reply: ordinary, holdAnswer: true })
+        await app.start(request)
+        await withWorkflows([automaticOnly(marker)], async ([id]) => {
+          const chat = await widgetStartConversation(page, question(marker))
+          await fakeAi.waitForHeldAnswer(question(marker))
+          if (winner === 'handoff') await scriptAssistantOutcome(next, 'explicit_request')
+          else await fakeAi.script({ marker: next, reply: payment })
+          await widgetSend(page, next)
+          const line = winner === 'handoff' ? 'Connecting you to the team' : payment
+          await expect(page.getByText(line, { exact: true })).toBeVisible({ timeout: 15000 })
+          const before = await conversationRow(chat)
+          await fakeAi.releaseAnswer(question(marker))
+          await finishTurns(chat)
+          expect.soft(await answers(chat)).not.toContain(ordinary)
+          expect
+            .soft(await involvementStates(chat))
+            .toEqual([winner === 'handoff' ? 'handed_off' : 'active'])
+          expect(await runsFor(chat, id)).toHaveLength(0)
+          const after = await conversationRow(chat)
+          expect.soft(after.last_message_at).toEqual(before.last_message_at)
+          expect.soft(after.waiting_since).toEqual(before.waiting_since)
+          await expect(page.getByText(ordinary, { exact: true })).toHaveCount(0)
+          await page.goto('/widget?c=' + encodeURIComponent(chat))
+          await expect(page.getByText(line, { exact: true }).first()).toBeVisible({
+            timeout: 15000,
+          })
+          await expect(page.getByText(ordinary, { exact: true })).toHaveCount(0)
+        })
+      } finally {
+        await fakeAi.clear(next)
+      }
+    }
+  )
+}
+
+// A service can acknowledge a request without a teammate taking the chat.
+// The same distinction matters if the model chose to call in a person.
+for (const kind of ['workspace', 'personal', 'teammate', 'macro'] as const) {
+  const human = kind === 'teammate' || kind === 'macro'
+  const source = human ? (kind === 'macro' ? 'a bulk macro' : 'a teammate') : 'a ' + kind + ' key'
+  for (const outcome of ['answer', 'handoff'] as const) {
+    test(
+      'an in-flight ' + outcome + ' after a reply from ' + source,
+      async ({ page, request, baseURL, marker, playwright, newTeammate }) => {
+        const mate = await newTeammate({ roleKey: 'admin' })
+        const handoff = outcome === 'handoff'
+        const first = handoff ? 'Can a person help with my refund? ' + marker : question(marker)
+        const next = 'Do I have any account credit? ' + marker
+        const credit = 'Your account has no credit left.'
+        try {
+          if (handoff) await scriptAssistantOutcome(first, 'explicit_request', { holdAnswer: true })
+          else await fakeAi.script({ marker: first, reply: ordinary, holdAnswer: true })
+          await app.start(request)
+          await withWorkflows([automaticOnly(marker)], async () => {
+            const chat = await widgetStartConversation(page, first)
+            await fakeAi.waitForHeldAnswer(first)
+            await dispatched(chat, 2)
+            const content = human ? 'I will look up your invoice.' : 'We received your question.'
+            const client = human
+              ? await mate.api(playwright)
+              : await apiFor(playwright, baseURL, createKey({ creatorEmail: mate.email, kind }).key)
+            try {
+              if (kind === 'macro') {
+                const macro = await seedMacro('Invoices ' + marker, content)
+                await fnOk(client, 'bulkUpdateConversationsFn', {
+                  conversationIds: [chat],
+                  action: { type: 'macro', macroId: macro.id },
+                })
+              } else if (human)
+                await fnOk(client, 'sendAgentMessageFn', { conversationId: chat, content })
+              else
+                await expectJson(
+                  await client.post('/api/v1/conversations/' + chat + '/reply', {
+                    data: { content },
+                  }),
+                  201
+                )
+            } finally {
+              await client.dispose()
+            }
+            await fakeAi.releaseAnswer(first)
+            await finishTurns(chat)
+            const saved = await answers(chat)
+            expect(saved[0]).toBe(content)
+            if (human) {
+              expect(saved).toEqual([content])
+              expect(await involvementStates(chat)).toEqual([])
+              return
+            }
+            expect((await conversationRow(chat)).assigned_agent_principal_id).toBeNull()
+            if (handoff) {
+              expect(await involvementStates(chat)).toEqual(['handed_off'])
+              expect((await conversationRow(chat)).waiting_since).not.toBeNull()
+              const notices = (await messagesOf(chat)).filter(
+                (m) => m.sender_type === 'system' && m.content === 'Connecting you to the team'
+              )
+              expect(notices).toHaveLength(1)
+              return
+            }
+            expect(saved).toEqual([content, ordinary])
+            await fakeAi.script({ marker: next, reply: credit })
+            await widgetSend(page, next)
+            await expect(page.getByText(credit, { exact: true }).first()).toBeVisible({
+              timeout: 20000,
+            })
+            await finishTurns(chat)
+            expect(await answers(chat)).toEqual([content, ordinary, credit])
+          })
+        } finally {
+          await fakeAi.clear(first)
+          await fakeAi.clear(next)
+        }
+      }
+    )
+  }
+}
+
+for (const during of [
+  'shared post',
+  'retracted reply',
+  'post with a reply',
+  'PDF attachment',
+] as const) {
+  test(
+    'an in-flight answer after a ' + during,
+    async ({ page, request, playwright, baseURL, marker, newTeammate }) => {
+      const mate = await newTeammate({ roleKey: 'admin' })
+      const client = await mate.api(playwright)
+      try {
+        const first = question(marker)
+        await fakeAi.script({ marker: first, reply: ordinary, holdAnswer: true })
+        await app.start(request)
+        await withWorkflows([automaticOnly(marker)], async () => {
+          const conversationId = await widgetStartConversation(page, first)
+          await fakeAi.waitForHeldAnswer(first)
+          await dispatched(conversationId, 2)
+          if (during === 'retracted reply') {
+            const content = 'Sorry, wrong account.'
+            await fnOk(client, 'sendAgentMessageFn', { conversationId, content })
+            const own = (await messagesOf(conversationId)).find((m) => m.content === content)!
+            await fnOk(client, 'deleteConversationMessageFn', {
+              messageId: fromUuid('conversation_msg', own.id),
+            })
+          } else if (during === 'PDF attachment') {
+            const uploader = await apiFor(
+              playwright,
+              baseURL,
+              createKey({ creatorEmail: mate.email, kind: 'workspace' }).key
+            )
+            try {
+              await sendInvoice(conversationId, client, uploader, marker)
+            } finally {
+              await uploader.dispose()
+            }
+          } else {
+            const postId = await sharedPostId()
+            if (during === 'shared post')
+              await fnOk(client, 'sharePostFn', { conversationId, postId })
+            else {
+              const content = 'Here are the invoice details.'
+              await fnOk(client, 'sendAgentMessageFn', {
+                conversationId,
+                content,
+                contentJson: {
+                  type: 'doc',
+                  content: [
+                    { type: 'paragraph', content: [{ type: 'text', text: content }] },
+                    { type: 'quackbackEmbed', attrs: { kind: 'post', id: postId } },
+                  ],
+                },
+              })
+            }
+          }
+          await fakeAi.releaseAnswer(first)
+          await finishTurns(conversationId)
+          const answered = during === 'shared post' || during === 'retracted reply'
+          expect((await answers(conversationId)).includes(ordinary)).toBe(answered)
+          expect(await involvementStates(conversationId)).toEqual(answered ? ['active'] : [])
+        })
+      } finally {
+        await client.dispose()
+      }
+    }
+  )
+}
+
+async function sendInvoice(
+  chat: string,
+  agent: APIRequestContext,
+  uploader: APIRequestContext,
+  marker: string
+) {
+  const upload = await uploader.post('/api/v1/files?name=invoice.pdf', {
+    data: Buffer.from('%PDF-1.4\n% ' + marker + '\n%%EOF\n'),
+    headers: { 'content-type': 'application/pdf' },
+  })
+  expect(upload.ok(), await upload.text()).toBe(true)
+  const { data: file } = await upload.json()
+  await fnOk(agent, 'sendAgentMessageFn', {
+    conversationId: chat,
+    content: '',
+    attachments: [file],
+  })
+}
+
+// The text model ignores a teammate's document-only turn. It can still be in
+// the transcript when another customer question starts a fresh request.
+for (const replace of [false, true]) {
+  test(
+    'an earlier PDF is ' + (replace ? 'replaced' : 'removed') + ' during an answer',
+    async ({ page, request, playwright, baseURL, marker, newTeammate }) => {
+      const mate = await newTeammate({ roleKey: 'admin' })
+      const agent = await mate.api(playwright)
+      const next = 'How much credit will I have next month? ' + marker
+      const generated = 'Your account credit will carry over to next month.'
+      try {
+        await app.start(request)
+        await withWorkflows([automaticOnly(marker)], async () => {
+          const conversationId = await widgetStartConversation(page, question(marker))
+          await expect(page.getByText(ordinary, { exact: true }).first()).toBeVisible({
+            timeout: 20000,
+          })
+          await finishTurns(conversationId)
+          const uploader = await apiFor(
+            playwright,
+            baseURL,
+            createKey({ creatorEmail: mate.email, kind: 'workspace' }).key
+          )
+          try {
+            await sendInvoice(conversationId, agent, uploader, marker)
+          } finally {
+            await uploader.dispose()
+          }
+          const pdf = (await messagesOf(conversationId)).find(
+            (m) => m.sender_type === 'agent' && !m.is_internal && !m.content
+          )!
+          await fakeAi.script({ marker: next, reply: generated, holdAnswer: true })
+          await widgetSend(page, next)
+          await fakeAi.waitForHeldAnswer(next)
+          await dispatched(conversationId, 3)
+          await fnOk(agent, 'deleteConversationMessageFn', {
+            messageId: fromUuid('conversation_msg', pdf.id),
+          })
+          if (replace)
+            await fnOk(agent, 'sendAgentMessageFn', {
+              conversationId,
+              content: 'I will recalculate your balance.',
+            })
+          await fakeAi.releaseAnswer(next)
+          await finishTurns(conversationId)
+          expect((await answers(conversationId)).includes(generated)).toBe(!replace)
+        })
+      } finally {
+        await fakeAi.clear(next)
+        await agent.dispose()
+      }
+    }
+  )
+}
+
+for (const includeCard of [false, true]) {
+  test(
+    'an inline image stops the answer ' + (includeCard ? 'alongside a shared post' : 'on its own'),
+    async ({ page, request, playwright, marker, newTeammate }) => {
+      const client = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const src = 'https://receipts.example.invalid/invoice.png'
+      try {
+        await page.route(src, (route) =>
+          route.fulfill({
+            contentType: 'image/png',
+            body: Buffer.from(
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+              'base64'
+            ),
+          })
+        )
+        const first = question(marker)
+        await fakeAi.script({ marker: first, reply: ordinary, holdAnswer: true })
+        await app.start(request)
+        await withWorkflows([automaticOnly(marker)], async () => {
+          const conversationId = await widgetStartConversation(page, first)
+          await fakeAi.waitForHeldAnswer(first)
+          await dispatched(conversationId, 2)
+          const image = { type: 'image', attrs: { src } }
+          const card = includeCard
+            ? { type: 'quackbackEmbed', attrs: { kind: 'post', id: await sharedPostId() } }
+            : null
+          await fnOk(client, 'sendAgentMessageFn', {
+            conversationId,
+            content: '',
+            contentJson: { type: 'doc', content: card ? [card, image] : [image] },
+          })
+          const [row] = await supportDb()`SELECT content_json AS doc FROM conversation_messages
+           WHERE conversation_id=${uuidOf(conversationId)} AND sender_type='agent' AND NOT is_internal`
+          expect(row.doc).toMatchObject({ content: card ? [card, image] : [image] })
+          await fakeAi.releaseAnswer(first)
+          await finishTurns(conversationId)
+          expect(await answers(conversationId)).not.toContain(ordinary)
+          expect(await involvementStates(conversationId)).toEqual([])
+        })
+      } finally {
+        await client.dispose()
+      }
+    }
+  )
+}
+
+async function sharedPostId() {
+  const [post] =
+    await supportDb()`SELECT id FROM posts WHERE deleted_at IS NULL ORDER BY id LIMIT 1`
+  return fromUuid('post', post.id as string)
+}
+
+// Both broadcasts reach the chat under a teammate's name. A reply written
+// directly in the same chat or its paired ticket must still take over.
+async function sendIncidentUpdate(
+  admin: APIRequestContext,
+  conversationId: string,
+  marker: string,
+  notice: string,
+  reply?: string
+) {
+  const service = await createService(admin, 'Checkout ' + marker)
+  const { id: targetId } = await createIncident(admin, {
+    title: 'Payments delayed ' + marker,
+    body: 'We are checking a delay.',
+    services: [[service.id, 'partial_outage']],
+    notifySubscribers: false,
+  })
+  const link = await fnOk<{ ok: boolean; linkId: string }>(admin, 'linkConversationToIncidentFn', {
+    conversationId,
+    targetId,
+  })
+  expect(link.ok).toBe(true)
+  expect(await fnOk(admin, 'setLinkedReplyFn', { targetId, body: notice })).toMatchObject({
+    ok: true,
+  })
+  if (reply) await fnOk(admin, 'sendAgentMessageFn', { conversationId, content: reply })
+  await postUpdate(admin, targetId, 'resolved', notice, { notifySubscribers: false })
+
+  return { statusIncidentLinkId: link.linkId }
+}
+
+async function sendTrackerUpdate(
+  admin: APIRequestContext,
+  conversationId: string,
+  marker: string,
+  notice: string,
+  reply?: string
+) {
+  const ticket = await fnOk<{ id: string }>(admin, 'createTicketFn', {
+    type: 'customer',
+    title: 'Order ' + marker,
+    conversationId,
+  })
+  await fnOk(admin, 'linkTicketToConversationFn', { ticketId: ticket.id, conversationId })
+  const tracker = await fnOk<{ id: string }>(admin, 'createTicketFn', {
+    type: 'tracker',
+    title: 'Payment delays ' + marker,
+  })
+  await fnOk(admin, 'linkTicketToTrackerFn', { trackerTicketId: tracker.id, ticketId: ticket.id })
+  if (reply) await fnOk(admin, 'sendTicketMessageFn', { ticketId: ticket.id, content: reply })
+  await fnOk(admin, 'sendTicketMessageFn', {
+    ticketId: tracker.id,
+    content: notice,
+    replyAll: true,
+  })
+  return { repliedAllFromTicketId: tracker.id }
+}
+
+for (const [source, sendUpdate] of [
+  ['a planned incident update', sendIncidentUpdate],
+  ['a tracker reply to all', sendTrackerUpdate],
+] as const) {
+  for (const outcome of ['answer', 'handoff', 'teammate reply'] as const) {
+    test(
+      source + ' during an AI turn (' + outcome + ')',
+      async ({ page, request, playwright, marker, newTeammate }) => {
+        const mate = await newTeammate({ roleKey: 'admin' })
+        const admin = await mate.api(playwright)
+        const first =
+          outcome === 'handoff' ? 'Can a person help with my refund? ' + marker : question(marker)
+        const next = 'Do I still have a credit? ' + marker
+        const credit = 'Your account has no credit left.'
+        const notice = 'Card payments are working again.'
+        const reply = 'I will look up that invoice for you.'
+        try {
+          if (sendUpdate === sendIncidentUpdate)
+            await patchSettings({
+              feature_flags: { statusPage: true },
+              metadata: { 'statusSettings.enabled': true },
+            })
+          if (outcome === 'handoff')
+            await scriptAssistantOutcome(first, 'explicit_request', { holdAnswer: true })
+          else await fakeAi.script({ marker: first, reply: ordinary, holdAnswer: true })
+          await app.start(request)
+          await withWorkflows([automaticOnly(marker)], async () => {
+            const conversationId = await widgetStartConversation(page, first)
+            await fakeAi.waitForHeldAnswer(first)
+            await dispatched(conversationId, 2)
+            const metadata = await sendUpdate(
+              admin,
+              conversationId,
+              marker,
+              notice,
+              outcome === 'teammate reply' ? reply : undefined
+            )
+            await expect
+              .poll(
+                async () =>
+                  (await messagesOf(conversationId)).find((row) => row.content === notice),
+                { timeout: 20000 }
+              )
+              .toMatchObject({
+                principal_id: uuidOf(mate.principalId),
+                metadata,
+              })
+            await fakeAi.releaseAnswer(first)
+            await finishTurns(conversationId)
+            const saved = await answers(conversationId)
+            const row = await conversationRow(conversationId)
+            expect(row.assigned_agent_principal_id).toBe(uuidOf(mate.principalId))
+            if (outcome === 'teammate reply') {
+              expect(saved).toEqual([reply, notice])
+              expect(await involvementStates(conversationId)).toEqual([])
+            } else if (outcome === 'handoff') {
+              expect(saved).toEqual([notice, 'A teammate will pick this up ' + first])
+              expect(await involvementStates(conversationId)).toEqual(['handed_off'])
+              expect(row.waiting_since).not.toBeNull()
+              const notices = (await messagesOf(conversationId)).filter(
+                (m) => m.sender_type === 'system' && m.content === 'Connecting you to the team'
+              )
+              expect(notices).toHaveLength(1)
+            } else {
+              expect(saved).toEqual([notice, ordinary])
+              // Pairing puts future questions under the ticket workflow.
+              // Only ordinary chats should start another automatic turn.
+              if (sendUpdate === sendTrackerUpdate) return
+              await fakeAi.script({ marker: next, reply: credit })
+              await widgetSend(page, next)
+              await expect(page.getByText(credit, { exact: true }).first()).toBeVisible({
+                timeout: 20000,
+              })
+              await finishTurns(conversationId)
+              expect(await answers(conversationId)).toEqual([notice, ordinary, credit])
+            }
+          })
+        } finally {
+          if (sendUpdate === sendIncidentUpdate) await deleteMadeIncidents(admin)
+          await admin.dispose()
+          await fakeAi.clear(first)
+          await fakeAi.clear(next)
+        }
+      }
+    )
+  }
+}

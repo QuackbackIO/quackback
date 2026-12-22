@@ -48,6 +48,7 @@ import {
   runAssistantTurn,
   activityToStatus,
 } from '.'
+import { acceptTurn, readTurnState } from './assistant.turn-state'
 import { logger } from '@/lib/server/logger'
 import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
 
@@ -160,13 +161,11 @@ export async function runAssistantTurnForConversation(
     return
   }
 
-  // Overlap the principal find-or-create with the thread read: the raw read is
-  // principal-independent (only the pure mapping needs the id), so both run at
-  // once, then the map labels Quackback AI's own turns.
-  const [assistantPrincipalId, threadRows] = await Promise.all([
-    ensureAssistantPrincipalId(),
-    loadConversationThread(conversationId),
-  ])
+  // Capture ownership before loading the prompt. A public answer may
+  // arrive during that read, generation or the final database write.
+  const assistantPrincipalId = await ensureAssistantPrincipalId()
+  const initial = await readTurnState(conversationId, assistantPrincipalId)
+  const threadRows = await loadConversationThread(conversationId)
   // This is the one call site whose `messages` actually reaches the model
   // (streamed into runAssistantTurn below), so it is the one that pays for
   // the file-excerpt read — the eligibility probe and the failure floor only
@@ -364,15 +363,9 @@ export async function runAssistantTurnForConversation(
       latest?.status !== 'handed_off'
     const handsOff = result.escalation?.mode === 'handoff' || proposalHandoff
 
-    // A substantive answer or escalation engages Quackback AI and needs an
-    // involvement. A standalone inability reply does not open an involvement
-    // that could otherwise sit active forever with no answer clock.
-    const involvement =
-      active ??
-      (result.status === 'answered' || result.escalation || proposalHandoff
-        ? await openInvolvement({ conversationId, triggeredBy: 'first_touch' })
-        : null)
-
+    // Open an involvement only for a reply that will actually commit.
+    // A standalone inability reply still leaves the resolution clock alone.
+    let involvement = active
     const author: ConversationAuthorInput = {
       principalId: assistantPrincipalId,
       displayName: result.identity.name,
@@ -403,6 +396,29 @@ export async function runAssistantTurnForConversation(
         (call) => call.name === 'end_conversation' && call.outcome === 'executed'
       ),
       answer: true,
+      onInserted: async (tx, messageId) => {
+        // The message and preview are still private. The preview UPDATE
+        // serializes us with other senders, so a new statement sees the
+        // winner even if we waited on its uncommitted conversation row.
+        const current = await getLatestInvolvement(conversationId, tx)
+        const now = await readTurnState(conversationId, assistantPrincipalId, tx, messageId)
+        const outcome =
+          handsOff || result.proposedActions.length > 0
+            ? 'team'
+            : result.status === 'answered'
+              ? 'answer'
+              : 'unable'
+        if (!(await acceptTurn(tx, conversationId, initial, now, outcome))) {
+          throw new SupersededAnswer()
+        }
+        involvement = current?.status === 'active' ? current : null
+        if (
+          !involvement &&
+          (result.status === 'answered' || result.escalation || proposalHandoff)
+        ) {
+          involvement = await openInvolvement({ conversationId, triggeredBy: 'first_touch' }, tx)
+        }
+      },
     })
 
     if (result.escalation?.mode === 'handoff') {
@@ -454,6 +470,20 @@ export async function runAssistantTurnForConversation(
       })
     }
   } catch (err) {
+    // The insert and preview were rolled back together. Cancellation
+    // must never trigger another handoff through the failure floor.
+    if (err instanceof SupersededAnswer) {
+      if (streamed) {
+        publishTurnSignal({
+          kind: 'assistant_delta',
+          conversationId,
+          text: '',
+          at: new Date().toISOString(),
+        })
+        await turnSignals
+      }
+      return
+    }
     // An abort is a cancellation, not a failure, and must not escalate.
     if (err instanceof Error && err.name === 'AbortError') throw err
     // The leak guard gets its own log line: an internal-content near-miss is a
@@ -478,6 +508,8 @@ export async function runAssistantTurnForConversation(
     await endActivityTrace()
   }
 }
+
+class SupersededAnswer extends Error {}
 
 /** The defense-in-depth leak guard's own error type, so the failure floor can
  *  log it distinctly from an ordinary provider failure. */

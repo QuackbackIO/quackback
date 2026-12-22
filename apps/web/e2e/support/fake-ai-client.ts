@@ -33,7 +33,27 @@ export const fakeAi = {
     if (!res.ok) throw new Error(`fake AI script failed: ${res.status} ${await res.text()}`)
   },
 
-  /** Drop every rule for a marker. */
+  async waitForHeldAnswer(marker: string): Promise<void> {
+    await pollFor(
+      'the assistant request to reach the provider',
+      async () => {
+        const res = await fetch(url(`/__fake/held?marker=${encodeURIComponent(marker)}`))
+        if (!res.ok) throw new Error(`fake AI held answer failed: ${res.status}`)
+        return (await res.json()) === true ? true : null
+      },
+      { timeoutMs: 20000 }
+    )
+  },
+
+  /** Keep the same rule for the provider's final structured response. */
+  async releaseAnswer(marker: string): Promise<void> {
+    const res = await fetch(url(`/__fake/held?marker=${encodeURIComponent(marker)}`), {
+      method: 'POST',
+    })
+    if (!res.ok) throw new Error(`fake AI release failed: ${res.status}`)
+  },
+
+  /** Drop every rule for a marker and release any held answer. */
   async clear(marker: string): Promise<void> {
     await fetch(url(`/__fake/rules?marker=${encodeURIComponent(marker)}`), { method: 'DELETE' })
   },
@@ -69,7 +89,8 @@ export const fakeAi = {
 
 export async function scriptAssistantOutcome(
   marker: string,
-  reason: 'explicit_request' | 'resolved'
+  reason: 'explicit_request' | 'resolved',
+  options?: { holdAnswer?: boolean }
 ) {
   const resolve = reason === 'resolved'
   await fakeAi.script({
@@ -82,6 +103,7 @@ export async function scriptAssistantOutcome(
   await fakeAi.script({
     marker,
     times: 2,
+    holdAnswer: options?.holdAnswer,
     toolCalls: resolve
       ? [
           {

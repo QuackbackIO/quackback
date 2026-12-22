@@ -40,6 +40,22 @@ const assistantMock = vi.hoisted(() => ({
         : 'reviewing_conversation'
   ),
 }))
+// The worker tests exercise the aggregate against PostgreSQL. Here the
+// model and ownership changes are independently controllable.
+const getAnsweredThrough = vi.hoisted(() => vi.fn(async (): Promise<number | null> => null))
+const setAnsweredThrough = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('@/lib/server/kv/pg-kv', async (original) => ({
+  ...(await original<typeof import('@/lib/server/kv/pg-kv')>()),
+  kvGet: getAnsweredThrough,
+  kvSet: setAnsweredThrough,
+}))
+const stableTurn = vi.hoisted(() => ({ team: [] as string[], ai: 0, customer: 1, handoffs: 0 }))
+const readTurnState = vi.hoisted(() => vi.fn(async () => stableTurn))
+vi.mock('@/lib/server/domains/assistant/assistant.turn-state', async (original) => ({
+  ...(await original<typeof import('@/lib/server/domains/assistant/assistant.turn-state')>()),
+  readTurnState,
+}))
+
 const testCustomers = vi.hoisted(() => new Set<string>())
 const testConversations = vi.hoisted(() => new Set<string>())
 vi.mock('@/lib/server/test-data', () => ({
@@ -649,6 +665,31 @@ describe('runAssistantTurnForConversation hand-off on a filed proposal', () => {
     label: 'Refund order',
   }
 
+  it('routes a filed proposal once even if an ordinary AI answer saved first', async () => {
+    getAnsweredThrough.mockResolvedValueOnce(2)
+    readTurnState
+      .mockResolvedValueOnce(stableTurn)
+      .mockResolvedValueOnce({ ...stableTurn, customer: 2, ai: 1 })
+    assistantMock.getLatestInvolvement
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(involvementRow('active'))
+    assistantMock.runAssistantTurn.mockResolvedValue(answered({ proposedActions: [PROPOSAL] }))
+    await runAssistantTurnForConversation(CONV)
+    expect(setAnsweredThrough).toHaveBeenCalledWith(
+      'assistant:answered-through:' + CONV,
+      2,
+      expect.any(Number),
+      expect.objectContaining({ executor: expect.anything() })
+    )
+    expect(assistantMock.openInvolvement).not.toHaveBeenCalled()
+    expect(assistantMock.recordHandoff).toHaveBeenCalledTimes(1)
+    expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
+      'assistant_involvement_1',
+      'awaiting_confirmation'
+    )
+    expect(assistantMock.recordAssistantAnswer).not.toHaveBeenCalled()
+  })
+
   it('hands the conversation to the team when the turn filed a pending action', async () => {
     assistantMock.getLatestInvolvement.mockResolvedValue(involvementRow('active'))
     assistantMock.runAssistantTurn.mockResolvedValue(
@@ -698,10 +739,10 @@ describe('runAssistantTurnForConversation hand-off on a filed proposal', () => {
 
     await runAssistantTurnForConversation(CONV)
 
-    expect(assistantMock.openInvolvement).toHaveBeenCalledWith({
-      conversationId: CONV,
-      triggeredBy: 'first_touch',
-    })
+    expect(assistantMock.openInvolvement).toHaveBeenCalledWith(
+      { conversationId: CONV, triggeredBy: 'first_touch' },
+      expect.objectContaining({ insert: expect.any(Function) })
+    )
     expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
       'assistant_involvement_1',
       'awaiting_confirmation'
@@ -789,6 +830,30 @@ describe('runAssistantTurnForConversation preview retraction (invalidated attemp
     // the persisted, validated reply.
     expect(deltas.slice(retractionIndex + 1)).toEqual([])
   })
+
+  for (const reason of ['team', 'handoffs'] as const) {
+    it('clears the preview without a second handoff after a takeover by ' + reason, async () => {
+      // A teammate can delete an earlier reply while sending a replacement.
+      // The same number of visible replies can still mean a takeover.
+      readTurnState
+        .mockResolvedValueOnce({ ...stableTurn, team: ['earlier'] })
+        .mockResolvedValueOnce(
+          reason === 'team' ? { ...stableTurn, team: ['new'] } : { ...stableTurn, handoffs: 1 }
+        )
+      assistantMock.runAssistantTurn.mockImplementation(
+        async (input: { onTextDelta: (d: string) => void }) => {
+          input.onTextDelta('Let me check your payment.')
+          return answered({ text: 'Let me check your payment.' })
+        }
+      )
+      await runAssistantTurnForConversation(CONV)
+      const deltas = (await publishedEvents()).filter((e) => e.kind === 'assistant_delta')
+      expect(deltas.map((e) => e.text)).toEqual(['Let me check your payment.', ''])
+      expect(assistantMock.openInvolvement).not.toHaveBeenCalled()
+      expect(assistantMock.recordAssistantAnswer).not.toHaveBeenCalled()
+      expect(assistantMock.recordHandoff).not.toHaveBeenCalled()
+    })
+  }
 
   it('a clean single-attempt turn streams without any retraction frame', async () => {
     assistantMock.runAssistantTurn.mockImplementation(
