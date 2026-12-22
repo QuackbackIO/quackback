@@ -26,6 +26,7 @@ import { pollFor, supportDb } from '../../support/db'
 import { fakeAi, scriptAssistantOutcome } from '../../support/fake-ai-client'
 import { fnOk, uuidOf } from '../../support/sla-csat'
 import { expect, test } from '../../support/fixtures'
+import { seedMacro } from '../../support/inbox'
 import { patchSettings } from '../../support/isolated-settings'
 import { runSweep } from '../../support/sweeps'
 import { RecoveryApp } from '../../support/recovery-app'
@@ -841,15 +842,13 @@ for (const winner of ['handoff', 'answer'] as const) {
 
 // A service can acknowledge a request without a teammate taking the chat.
 // The same distinction matters if the model chose to call in a person.
-for (const kind of ['workspace', 'personal', 'teammate'] as const) {
+for (const kind of ['workspace', 'personal', 'teammate', 'macro'] as const) {
+  const human = kind === 'teammate' || kind === 'macro'
+  const source = human ? (kind === 'macro' ? 'a bulk macro' : 'a teammate') : 'a ' + kind + ' key'
   for (const outcome of ['answer', 'handoff'] as const) {
     test(
-      'an in-flight ' +
-        outcome +
-        ' after a reply from ' +
-        (kind === 'teammate' ? 'a teammate' : 'a ' + kind + ' key'),
+      'an in-flight ' + outcome + ' after a reply from ' + source,
       async ({ page, request, baseURL, marker, playwright, newTeammate }) => {
-        const human = kind === 'teammate'
         const mate = await newTeammate({ roleKey: 'admin' })
         const handoff = outcome === 'handoff'
         const first = handoff ? 'Can a person help with my refund? ' + marker : question(marker)
@@ -868,7 +867,14 @@ for (const kind of ['workspace', 'personal', 'teammate'] as const) {
               ? await mate.api(playwright)
               : await apiFor(playwright, baseURL, createKey({ creatorEmail: mate.email, kind }).key)
             try {
-              if (human) await fnOk(client, 'sendAgentMessageFn', { conversationId: chat, content })
+              if (kind === 'macro') {
+                const macro = await seedMacro('Invoices ' + marker, content)
+                await fnOk(client, 'bulkUpdateConversationsFn', {
+                  conversationIds: [chat],
+                  action: { type: 'macro', macroId: macro.id },
+                })
+              } else if (human)
+                await fnOk(client, 'sendAgentMessageFn', { conversationId: chat, content })
               else
                 await expectJson(
                   await client.post('/api/v1/conversations/' + chat + '/reply', {
@@ -1219,12 +1225,15 @@ for (const [source, sendUpdate] of [
             await fakeAi.releaseAnswer(first)
             await finishTurns(conversationId)
             const saved = await answers(conversationId)
+            const row = await conversationRow(conversationId)
+            expect(row.assigned_agent_principal_id).toBe(uuidOf(mate.principalId))
             if (outcome === 'teammate reply') {
               expect(saved).toEqual([reply, notice])
               expect(await involvementStates(conversationId)).toEqual([])
             } else if (outcome === 'handoff') {
+              expect(saved).toEqual([notice, 'A teammate will pick this up ' + first])
               expect(await involvementStates(conversationId)).toEqual(['handed_off'])
-              expect((await conversationRow(conversationId)).waiting_since).not.toBeNull()
+              expect(row.waiting_since).not.toBeNull()
               const notices = (await messagesOf(conversationId)).filter(
                 (m) => m.sender_type === 'system' && m.content === 'Connecting you to the team'
               )
