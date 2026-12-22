@@ -347,6 +347,7 @@ export function authCommands(): Spec[] {
   return [
     {
       path: 'auth login',
+      keywords: 'signin sign-in',
       effect: 'local-write',
       description:
         'Choose Cloud or self-hosted, verify access and save a named profile in the OS keychain',
@@ -363,6 +364,7 @@ export function authCommands(): Spec[] {
     },
     {
       path: 'auth status',
+      keywords: 'whoami who which account using logged where signed check',
       effect: 'read',
       description: 'Verify the selected credential and show current workspace authority',
       example: 'quackback auth status --json',
@@ -406,6 +408,7 @@ export function authCommands(): Spec[] {
     },
     {
       path: 'auth switch',
+      keywords: 'change workspace account profiles',
       effect: 'local-write',
       args: '<name>',
       description: 'Choose the default profile on this machine',
@@ -422,6 +425,7 @@ export function authCommands(): Spec[] {
     },
     {
       path: 'auth logout',
+      keywords: 'signout sign-out',
       effect: 'local-write',
       description: 'Remove a local credential and profile. The workspace key remains active',
       example: 'quackback auth logout --profile work',
@@ -436,6 +440,7 @@ export function authCommands(): Spec[] {
     },
     {
       path: 'doctor',
+      keywords: 'server health compatibility diagnose',
       effect: 'read',
       description: 'Check API connectivity and verify the selected credential separately',
       options: [['--url <origin>', 'Check only the public API at this origin']],
