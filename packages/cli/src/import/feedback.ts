@@ -3,6 +3,7 @@ import { type Mapping, type Post, Scan } from './report'
 import type { Cells, Table } from './tables'
 import { emailOk, family, relations, validDate } from './relationships'
 import { columns } from './feedback-columns'
+import { labelKey } from './mapping'
 
 function nonnegative(value: string) {
   return /^\d+$/.test(value) && Number(value) <= 2147483647
@@ -155,9 +156,14 @@ export function feedback(scan: Scan, tables: Table[], map?: Mapping) {
         if (nonnegative(votes)) scan.count('historicalVotes', Number(votes))
         else fail('invalid_votes', 'A vote count must be a nonnegative integer.', 'vote_count')
       }
+      let mappedStatus = status
       if (status) {
         scan.statuses.add(status)
-        if ((map?.statuses?.[status] ?? status).length > 160)
+        if (map?.statuses) {
+          const key = labelKey('status', status)
+          if (Object.hasOwn(map.statuses, key)) mappedStatus = map.statuses[key] || status
+        }
+        if (mappedStatus.length > 160)
           fail('invalid_status', 'A mapped status can have up to 160 characters.', 'status')
       }
       if (author && !author.includes('@') && author.length > 200)
@@ -246,11 +252,7 @@ export function feedback(scan: Scan, tables: Table[], map?: Mapping) {
       if (email) post.author_email = email
       if (author) post.author_name = author
       if (created) post.created_at = created
-      if (status)
-        post.status =
-          map?.statuses?.[status] && Object.hasOwn(map.statuses, status)
-            ? map.statuses[status]
-            : status
+      if (mappedStatus) post.status = mappedStatus
       if (board) post.board = board
       if (tags) post.tags = tags
       if (votes && nonnegative(votes) && map?.votes !== 'none') post.vote_count = Number(votes)
@@ -261,7 +263,7 @@ export function feedback(scan: Scan, tables: Table[], map?: Mapping) {
     scan.issue(
       'error',
       'unknown_column',
-      'A column named in the mapping was not found in the supplied post files.'
+      'A mapped column was not found. If a heading changed or moved, generate a new template with --write-map and review your choices.'
     )
   scan.count('boards', scan.boards.size)
   scan.count('statuses', scan.statuses.size)
@@ -273,11 +275,23 @@ export function feedback(scan: Scan, tables: Table[], map?: Mapping) {
     scan.coverage.selection = 'confirm filters and visible columns'
   if (scan.type === 'featurebase') scan.coverage.requesterCounts = 'separate from votes'
   relations(scan, tables, ids)
+  if (map?.votes === 'none' && scan.inventory.historicalVotes)
+    scan.issue(
+      'warning',
+      'excluded_vote_totals',
+      'The mapping excludes post vote totals. To include them, set votes to counts_only and check the source again.'
+    )
   if (scan.inventory.votes && countColumn)
     scan.issue(
       'warning',
       'mixed_vote_sources',
-      'Named votes and totals are both present. Never add them together.'
+      'Named votes and totals are both present. Never add them together. Use --posts-only to exclude related tables. Only the post totals can transfer.'
+    )
+  else if (scan.inventory.votes)
+    scan.issue(
+      'warning',
+      'named_votes',
+      'Named votes cannot transfer. Use --posts-only to exclude related tables. The CLI does not turn voter rows into totals.'
     )
   if (map?.votes === 'individual' && !scan.inventory.votes)
     scan.issue(

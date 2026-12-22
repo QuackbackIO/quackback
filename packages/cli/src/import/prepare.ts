@@ -1,7 +1,7 @@
 import { inventoryOnly } from './catalog'
 import { digest } from '../files'
 import { Problem, usage, type Options } from '../result'
-import { destinationId } from './mapping'
+import { destinationId, labelKey } from './mapping'
 import type { Mapping, Scan } from './report'
 
 function block(message: string): never {
@@ -115,14 +115,15 @@ function prepareSelection(scan: Scan, map: Mapping, opts: Options) {
     block('The mapping requests vote totals but no vote count column was supplied.')
   if (scan.inventory.historicalVotes !== undefined && !map.votes)
     usage('Set votes to counts_only or none in the mapping.')
-  if (scan.boards.size > 1 && !map.boards)
-    block('Select one source board or explicitly map each board to the chosen destination.')
-  for (const board of scan.boards)
-    if (
-      (scan.boards.size > 1 || (map.boards && Object.keys(map.boards).length)) &&
-      (!map.boards || !Object.hasOwn(map.boards, board) || map.boards[board] !== boardId)
-    )
-      block('Select one source board or map each board name to the chosen destination ID.')
+  if (scan.boards.size > 1 || (map.boards && Object.keys(map.boards).length)) {
+    for (const board of scan.boards) {
+      const key = labelKey('board', board)
+      if (!map.boards || !Object.hasOwn(map.boards, key) || map.boards[key] !== boardId)
+        block(
+          'Select one source board or map each board name to the chosen destination ID. Use import inspect with --write-map and --include-labels to list the source boards in a private file.'
+        )
+    }
+  }
   const records = scan.posts.map((row) => {
     const id = digest(row.source_id!)
     const authorName =
