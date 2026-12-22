@@ -5,11 +5,21 @@ import { unique, importPlan, uuid } from './common.mjs'
 
 export async function bulk({ cli, check, boardId, read, file, sql }) {
   const requests = (length) =>
-    Array.from({ length }, (_, i) =>
-      [i, 'Request ' + i, 'Company ' + i, 'Person ' + i, i % 4, '2024-03-01T00:00:00Z'].join(',')
-    )
+    Array.from({ length }, (_, i) => {
+      // Two new posts by the same author in batch two, and a third in batch three.
+      const author = [502, 1001].includes(i) ? 501 : i
+      return [
+        i,
+        'Request ' + i,
+        'Company ' + i,
+        'Person ' + author,
+        'person-' + author + '@example.test',
+        i % 4,
+        '2024-03-01T00:00:00Z',
+      ].join(',')
+    })
   const rows = requests(501)
-  const header = 'source_id,title,content,author_name,vote_count,created_at'
+  const header = 'source_id,title,content,author_name,author_email,vote_count,created_at'
   await file('requests.csv', [header, ...rows].join('\n'))
   const inspect = ['import', 'inspect', 'requests.csv']
   await cli([...inspect, '--write-map', 'template.json'], { key: null })
@@ -100,6 +110,19 @@ export async function bulk({ cli, check, boardId, read, file, sql }) {
         assert.equal(row.title, 'Request ' + index)
         assert.equal(row.vote_count, index % 4)
       }
+      const authors = await sql`
+        select p.title, a.id, a.user_id, a.type, a.display_name
+        from posts p join principal a on a.id = p.principal_id
+        where p.title in ('Request 501', 'Request 502', 'Request 1001')`
+      assert.equal(authors.length, 3)
+      for (const author of authors) {
+        assert.equal(author.display_name, 'Person 501')
+        assert.equal(author.type, 'anonymous')
+        assert.equal(author.user_id, null)
+      }
+      const authorId = (n) => authors.find((r) => r.title === 'Request ' + n).id
+      assert.equal(authorId(501), authorId(502))
+      assert.notEqual(authorId(501), authorId(1001))
       const changed = requests(1201)
       changed[500] = changed[500].replace('Request 500', 'Changed request')
       await file('requests.csv', [header, ...changed].join('\n'))

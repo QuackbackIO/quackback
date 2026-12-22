@@ -335,6 +335,8 @@ quackback import verify "$RUN_ID" --report verified-1.json
 
 Verify each batch before staging the next one with a new filename. When the server identifies a rejected post, `import plan` uses its position in the full export for `error.record`. Apply errors and verification reports count from 1 within each plan. The plan counts omitted author emails and vote totals within its batch. The same ignored columns and excluded related tables appear on every plan. Count those exclusions once across the export.
 
+Each batch creates its own records for historical authors. If the same person wrote posts in two batches, the posts can show the same name with separate author records. Importing the posts does not link those records to a login or send invitations.
+
 Keep the files and mapping unchanged. If they change, inspect again and reconcile the completed runs before continuing. Each batch has a separate review and commit. If a later batch fails or reaches the workspace post limit, earlier imports stay in place. This option applies only to local feedback exports. For documentation, keep linked pages together under the same project root.
 
 ## Stage documentation drafts
