@@ -1,4 +1,4 @@
-/** Slow deliveries for one chat must not hold another visitor's workflow. */
+/** Slow webhook deliveries must leave room for an unrelated visitor when a slot is free. */
 import { toUuid, type WebhookId } from '@quackback/ids'
 import {
   doc,
@@ -13,7 +13,6 @@ import {
 import { supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
-import { fnOk } from '../../support/sla-csat'
 import {
   CLIENT_IP_HEADER,
   clientIpFor,
@@ -28,7 +27,7 @@ const app = new RecoveryApp({ manualWorkflowSweep: true })
 test.beforeEach(() => app.setup())
 test.afterEach(() => app.teardown())
 
-const kind = 'conversation.status_changed'
+const kind = 'post.created'
 
 function menu(marker: string): WorkflowSpec {
   return {
@@ -60,12 +59,12 @@ function menu(marker: string): WorkflowSpec {
   }
 }
 
-async function waitingForStats(chat: string) {
+async function waitingForStats(post: string) {
   const [row] = await supportDb()`SELECT count(*)::int AS held FROM job_queue j
     JOIN hook_deliveries d ON d.job_id = j.dedupe_key
     WHERE j.queue = 'events' AND j.status = 'running' AND d.outcome = 'completed'
     AND j.payload->>'hookType' = 'webhook'
-    AND j.payload#>>'{event,data,conversation,id}' = ${chat}`
+    AND j.payload#>>'{event,data,post,id}' = ${post}`
   return row.held
 }
 
@@ -95,11 +94,11 @@ async function timing(chat: string, releasedAt?: string) {
   return rows[0]
 }
 
-async function confirmedWebhooks(chat: string) {
+async function confirmedWebhooks(post: string) {
   const [row] = await supportDb()`SELECT count(*)::int AS done FROM job_queue
     WHERE queue='events' AND status='succeeded' AND attempts=1
     AND payload->>'hookType'='webhook'
-    AND payload#>>'{event,data,conversation,id}'=${chat}`
+    AND payload#>>'{event,data,post,id}'=${post}`
   return row.done
 }
 
@@ -154,10 +153,9 @@ for (const example of [4, 5, 6, 'capped'] as const) {
     capped
       ? 'an unrelated visitor gets a working menu when one of five occupied slots is released'
       : 'an unrelated visitor gets a working menu with ' + count + ' slow webhooks',
-    async ({ baseURL, browser, page, request, marker, playwright, newTeammate }) => {
+    async ({ baseURL, page, request, marker, playwright, newTeammate }) => {
       await app.start(request, { maxJobs: capped ? 5 : undefined, defaultPolling: count === 5 })
       const person = await newTeammate({ roleKey: 'admin' })
-      const admin = await person.api(playwright)
       const api = await playwright.request.newContext({
         baseURL,
         extraHTTPHeaders: {
@@ -166,26 +164,42 @@ for (const example of [4, 5, 6, 'capped'] as const) {
           connection: 'close',
         },
       })
-      const guest = await browser.newPage({ baseURL })
+      let boardId: string | undefined
       const capacity = Math.min(count, 5)
       const hooks: (Awaited<ReturnType<typeof subscribe>> & {
         channel: string
       })[] = []
       try {
-        const first = await widgetStartConversation(page, 'Earlier request ' + marker.slice(-12))
+        // The earlier chat used to load the widget before the locks.
+        // Keep cold server startup out of the capacity check. The visitor
+        // still opens Messenger and sends while the deliveries are held.
+        expect((await request.get('/widget')).status()).toBe(200)
+
+        // A status event left by a previous crash can be dispatched
+        // after these hooks subscribe. Give each case a fresh board so
+        // only its own post can fill a slot on a locked destination.
+        const board = await api.post('/api/v1/boards', {
+          data: { name: 'Orders ' + marker.slice(-14) },
+        })
+        expect(board.status(), await board.text()).toBe(201)
+        boardId = (await board.json()).data.id as string
+        expect(boardId).toMatch(/^board_/)
+
         for (let i = 0; i < count; i++) {
           const channel = marker + '-' + i
-          hooks.push({ ...(await subscribe(api, channel, [kind])), channel })
+          const hook = await subscribe(api, channel, [kind], [boardId])
+          hooks.push({ ...hook, channel })
+          expect(hook.boardIds).toEqual([boardId])
         }
         await withWorkflows([menu(marker)], async ([id]) => {
           const sql = supportDb()
-          const button = guest.getByRole('button', {
+          const button = page.getByRole('button', {
             name: 'Orders',
             exact: true,
           })
           // Keep the real webhook jobs busy just after the receiver responds.
           // Only their statistics writes wait. No HTTP timeout or fake worker.
-          await sql.begin(async (tx) => {
+          const postId = await sql.begin(async (tx) => {
             await tx`SET LOCAL idle_in_transaction_session_timeout = '120s'`
             const ids = hooks.map((h) => toUuid(h.id as WebhookId))
             const locked = await tx`SELECT id FROM webhooks
@@ -198,22 +212,35 @@ for (const example of [4, 5, 6, 'capped'] as const) {
               const fifth = await tx`SELECT id FROM webhooks WHERE id=${ids[4]} FOR NO KEY UPDATE`
               expect(fifth).toHaveLength(1)
             }
-            await fnOk(admin, 'setConversationStatusFn', {
-              conversationId: first,
-              status: 'closed',
+            const created = await api.post('/api/v1/posts', {
+              data: {
+                boardId,
+                title: 'Order tracking ' + marker,
+                content: 'Please show the status of an order.',
+              },
             })
-            await expect.poll(() => waitingForStats(first), { timeout: 15000 }).toBe(capacity)
-            const visitor = await widgetStartConversation(guest, marker)
+            expect(created.status(), await created.text()).toBe(201)
+            const { data: post } = await created.json()
+            expect(post.boardId).toBe(boardId)
+            const sourceId = post.id as string
+            expect(sourceId).toMatch(/^post_/)
+            await expect.poll(() => waitingForStats(sourceId), { timeout: 15000 }).toBe(capacity)
+            const visitor = await widgetStartConversation(page, marker)
             let releasedAt: string | undefined
             if (capped) {
               // The visitor's event must actually be queued with no slot available.
               // Give the real worker a full normal poll interval to claim it.
+              // Unexpired leases from a crashed process do not use this pool.
               await expect
                 .poll(
                   async () => {
                     const rows = await sql`SELECT j.status,j.attempts,
                   j.run_at + interval '1 second' <= clock_timestamp() AS ready,
-                  (SELECT count(*)::int FROM job_queue WHERE status='running') AS running
+                  (SELECT count(*)::int FROM job_queue
+                   WHERE status='running' AND locked_by=(
+                     SELECT locked_by FROM job_queue WHERE queue='events' AND status='running'
+                     AND payload->>'hookType'='webhook' AND payload#>>'{event,data,post,id}'=${sourceId}
+                     LIMIT 1)) AS running
                   FROM events e JOIN job_queue j ON j.queue='event-dispatch' AND j.payload->>'eventId'=e.event_id
                   WHERE e.entity_id=${visitor} AND e.type='message.created'
                   AND e.payload#>>'{message,senderType}'='visitor'`
@@ -222,7 +249,7 @@ for (const example of [4, 5, 6, 'capped'] as const) {
                   { timeout: 6000 }
                 )
                 .toEqual([{ status: 'pending', attempts: 0, ready: true, running: 5 }])
-              expect(await waitingForStats(first)).toBe(5)
+              expect(await waitingForStats(sourceId)).toBe(5)
               const [release] = await tx`SELECT clock_timestamp()::text AS at`
               releasedAt = release.at
               await tx`ROLLBACK TO SAVEPOINT last_delivery`
@@ -250,28 +277,41 @@ for (const example of [4, 5, 6, 'capped'] as const) {
             expect(visible).toBeLessThanOrEqual(12000)
             await button.click()
             await waitForRun(visitor, id, 'done', 15000)
-            await expect(guest.getByText('Order support', { exact: true })).toBeVisible({
+            await expect(page.getByText('Order support', { exact: true })).toBeVisible({
               timeout: 12000,
             })
             expect(await runsFor(visitor, id)).toHaveLength(1)
-            expect(await waitingForStats(first)).toBe(capped ? 4 : capacity)
+            expect(await waitingForStats(sourceId)).toBe(capped ? 4 : capacity)
             if (count > capacity) {
               const pending = await sql`SELECT job_id, attempts FROM job_queue
                 WHERE queue='events' AND status='pending' AND payload->>'hookType'='webhook'
-                AND payload#>>'{event,data,conversation,id}'=${first}`
+                AND payload#>>'{event,data,post,id}'=${sourceId}`
               expect(pending).toMatchObject([{ attempts: 0 }])
             }
+            return sourceId
           })
-          await expect.poll(() => confirmedWebhooks(first), { timeout: 15000 }).toBe(count)
+          await expect.poll(() => confirmedWebhooks(postId), { timeout: 15000 }).toBe(count)
           for (const h of hooks) {
-            const received = await deliveriesOf(h.channel, kind, first)
+            const received = await deliveriesOf(h.channel, kind, postId)
             expect(received).toHaveLength(1)
             expectSigned(received[0], h.secret)
           }
         })
       } finally {
-        for (const hook of hooks) await unsubscribe(api, hook)
-        await Promise.all([guest.close(), admin.dispose(), api.dispose()])
+        try {
+          const removed = await Promise.allSettled(hooks.map((hook) => unsubscribe(api, hook)))
+          for (const result of removed) if (result.status === 'rejected') throw result.reason
+          if (boardId) {
+            // Deleting the only board would remove the subscription's filter.
+            const active = await supportDb()`SELECT id FROM webhooks
+              WHERE deleted_at IS NULL AND ${boardId}=ANY(board_ids)`
+            expect(active).toHaveLength(0)
+            const response = await api.delete('/api/v1/boards/' + boardId)
+            expect(response.status()).toBe(204)
+          }
+        } finally {
+          await api.dispose()
+        }
       }
     }
   )
