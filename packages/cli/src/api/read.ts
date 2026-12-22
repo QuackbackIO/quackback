@@ -436,7 +436,7 @@ async function list(r: Resource, opts: Options): Promise<Result> {
       data: rows,
       meta: {
         ...client.destination,
-        complete: !error,
+        complete: !error && !limited && hasMore !== true,
         pagination,
         visibility: 'accessible',
         fields,

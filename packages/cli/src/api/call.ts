@@ -20,6 +20,7 @@ import { connectForRead } from './identity'
 import { prepareInputs } from './inputs'
 import { target } from './plans'
 import { configDir, privateDirectory } from './profiles'
+import { roadmapPages, offsetHint } from './roadmap-pages'
 
 type RequestInput = Awaited<ReturnType<typeof prepareInputs>>
 const promptFor = (
@@ -357,8 +358,8 @@ async function request(
   opts: Options
 ) {
   const { query, body } = input
-  if (ep.pagination !== 'cursor') {
-    if (opts.all || opts.maxPages !== undefined) usage('This operation has no cursor pagination.')
+  if (ep.pagination === 'offset') return roadmapPages(client, path, query, opts)
+  if (ep.pagination === 'none') {
     const result = await client.request(path, { method: ep.method, body, query })
     if (!shape(ep, result.data))
       throw ep.effect === 'read' ? protocolError() : uncertain(path, ep.method)
@@ -520,8 +521,8 @@ export async function call(
   if (opts.dryRun && (opts.yes || opts.showSecrets))
     usage('Use --dry-run alone without approval or private output.')
   if (ep.effect === 'read' && opts.yes) usage('This operation requires no confirmation.')
-  if ((opts.all || opts.maxPages !== undefined) && ep.pagination !== 'cursor')
-    usage('Use --all only with a cursor-paginated list.')
+  if ((opts.all || opts.maxPages !== undefined) && ep.pagination === 'none')
+    usage('Use --all only with a paginated list.')
   const fields = selectedFields(ep, opts)
   const input = await prepareInputs(ep, opts, named, defaults)
   const { query, body } = input
@@ -797,6 +798,13 @@ export async function call(
     ...(workspaceId ? { workspaceId } : {}),
     operation: ep.key,
   }
+  if (ep.pagination === 'offset' && result.error?.retryable && object(result.meta.pagination)) {
+    const offset = result.meta.pagination.nextOffset
+    if (typeof offset === 'number')
+      result.error.hint = [result.error.hint, offsetHint(offset, named, true)]
+        .filter(Boolean)
+        .join(' ')
+  }
   const data = result.data
   const info = result.meta
   const notes = [
@@ -807,7 +815,9 @@ export async function call(
       ? 'Private fields omitted. Use --show-secrets only in a private terminal.'
       : '',
     info.complete === false && object(info.pagination) && info.pagination.hasMore && !result.error
-      ? 'More results are available. Run with --all or use a cursor.'
+      ? ep.pagination === 'offset'
+        ? 'More results are available. ' + offsetHint(info.pagination.nextOffset, named)
+        : 'More results are available. Run with --all or use a cursor.'
       : '',
     ep.result === 'empty' ? 'Confirmed ' + ep.method + ' ' + path : '',
   ].filter(Boolean)
