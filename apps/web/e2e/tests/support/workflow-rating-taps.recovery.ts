@@ -1,7 +1,10 @@
 /** A lost response and a second tab must not turn a one-time survey into
  * a second message or undo the close. Use the real visitor and queue. */
 import {
+  conversationRow,
   doc,
+  messagesOf,
+  widgetStartConversation,
   runEventKinds,
   runsFor,
   waitForRun,
@@ -58,6 +61,7 @@ for (const scenario of [
   'two scores',
   'score corrected',
   'typed face',
+  'extra text',
   'reopened',
   'closed reply policy',
   'other customer',
@@ -166,6 +170,27 @@ for (const scenario of [
             await outsider.dispose()
           }
         }
+        if (scenario === 'score corrected') {
+          // A comment sent after a lost response carries the original
+          // face, even when a link has since changed the score.
+          const comment = 'Thanks for checking.'
+          await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 2, comment })
+          expect(
+            (await sql`SELECT csat_comment FROM conversations WHERE id=${uuid}`)[0].csat_comment
+          ).toBe(comment)
+        }
+        if (scenario === 'extra text') {
+          const content = 'Can you look again?'
+          const next = await fnOk<{
+            message: { id: string; content: string; blockReply: unknown }
+          }>(visitor, 'sendConversationMessageFn', {
+            conversationId: chat,
+            content,
+            blockReply: { kind: 'csat', inReplyToMessageId: block, rating: 2 },
+          })
+          expect(next.message).toMatchObject({ content, blockReply: null })
+          expect(next.message.id).not.toBe(answers[0].data.message.id)
+        }
         const typed = scenario === 'typed face' || scenario === 'reopened'
         if (typed)
           await fnOk(visitor, 'sendConversationMessageFn', {
@@ -173,20 +198,23 @@ for (const scenario of [
             content: scenario === 'reopened' ? 'I still need help.' : CSAT_FACES[1],
           })
         if (scenario === 'reopened') answers.push(await tap(2))
+        const sentText = typed || scenario === 'extra text'
         const [row] =
           await sql`SELECT csat_rating,status,priority FROM conversations WHERE id=${uuid}`
         expect.soft(row).toMatchObject({
           csat_rating: scenario === 'score corrected' ? 5 : 2,
-          status: typed ? 'open' : 'closed',
+          status: sentText ? 'open' : 'closed',
           priority: 'urgent',
         })
         const visitorReplies =
           await sql`SELECT metadata#>>'{blockReply,rating}' AS rating FROM conversation_messages
           WHERE conversation_id=${uuid} AND sender_type='visitor' AND content<>${marker} ORDER BY created_at,id`
-        expect.soft(visitorReplies.map((v) => v.rating)).toEqual(typed ? ['2', null] : ['2'])
+        expect.soft(visitorReplies.map((v) => v.rating)).toEqual(sentText ? ['2', null] : ['2'])
         const events = await sql`SELECT type FROM events WHERE entity_id=${chat}
           AND (type='conversation.csat_submitted' OR (type='message.created' AND payload#>>'{message,senderType}'='visitor'))`
-        expect.soft(events.filter((e) => e.type === 'message.created')).toHaveLength(typed ? 3 : 2)
+        expect
+          .soft(events.filter((e) => e.type === 'message.created'))
+          .toHaveLength(sentText ? 3 : 2)
         expect.soft(events.filter((e) => e.type === 'conversation.csat_submitted')).toHaveLength(1)
         expect.soft(answers.every((a) => a.ok)).toBe(true)
         expect
@@ -202,3 +230,73 @@ for (const scenario of [
       await admin.dispose()
     }
   })
+
+// Leave one real tap in transit while another tab records the answer.
+// Both tabs should show the saved face and support the optional comment.
+test('the second widget tab shows the first saved rating', async ({
+  page,
+  playwright,
+  newTeammate,
+  marker,
+}) => {
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  const second = await page.context().newPage()
+  try {
+    await withWorkflows([survey], async ([workflowId]) => {
+      const chat = await widgetStartConversation(page, marker)
+      await second.goto('/widget')
+      await second.getByRole('button', { name: 'Messages', exact: true }).click()
+      await second.getByText(marker).first().click()
+      await expect(second.getByText(marker, { exact: true }).last()).toBeVisible({ timeout: 15000 })
+      await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+      await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId })
+      const run = await waitForRun(chat, workflowId, 'waiting')
+      const great = second.getByRole('button', { name: 'Great', exact: true })
+      const bad = page.getByRole('button', { name: 'Bad', exact: true })
+      for (const face of [bad, great]) await expect(face).toBeVisible({ timeout: 20000 })
+      let release!: () => void
+      const pending = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      let delayed = false
+      await second.route('**/_serverFn/**', async (route) => {
+        const data = route.request().postData()
+        if (data?.includes('blockReply') && data.includes(String(run.cursor.blockMessageId))) {
+          delayed = true
+          await pending
+        }
+        await route.continue()
+      })
+      try {
+        await great.click()
+        await expect.poll(() => delayed).toBe(true)
+        await bad.click()
+        await waitForRun(chat, workflowId, 'done')
+        expect((await conversationRow(chat)).csat_rating).toBe(2)
+      } finally {
+        release()
+      }
+      const comment = second.getByRole('textbox', { name: 'Add a comment (optional)' })
+      await expect(comment).toBeVisible({ timeout: 15000 })
+      for (const tab of [page, second]) {
+        await expect.soft(tab.getByText(CSAT_FACES[1], { exact: true })).toHaveCount(1)
+        await expect.soft(tab.getByText(CSAT_FACES[4], { exact: true })).toHaveCount(0)
+      }
+      await comment.fill('Please check the second charge.')
+      await second.getByRole('button', { name: 'Send feedback' }).click()
+      await expect
+        .poll(() => conversationRow(chat), { timeout: 15000 })
+        .toMatchObject({
+          csat_rating: 2,
+          csat_comment: 'Please check the second charge.',
+          status: 'closed',
+        })
+      const replies = (await messagesOf(chat)).filter((m) => m.sender_type === 'visitor')
+      expect(replies.map((m) => m.content)).toEqual([marker, CSAT_FACES[1]])
+      expect(await runsFor(chat, workflowId)).toHaveLength(1)
+    })
+  } finally {
+    await second.close()
+    await admin.dispose()
+  }
+})
