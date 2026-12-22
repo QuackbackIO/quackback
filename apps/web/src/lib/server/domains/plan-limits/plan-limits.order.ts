@@ -6,6 +6,39 @@
  * default order.
  */
 
+export interface PlanLimitsChoices {
+  /** The admin's choice of the board that stays open. */
+  keptBoardId?: string
+  /** The admin's choice of who keeps a seat. */
+  seatHolderIds?: string[]
+  /** The admin's choice of status components that stay on the public page. */
+  visibleStatusComponentIds?: string[]
+  /** The admin's choice of sending domains that keep sending. */
+  sendingDomainIds?: string[]
+}
+
+// Carry only explicit admin choices into a new grace period. The activity
+// order belongs to the old period, even when the seat limit stays the same.
+export function adminChoicesOf(
+  raw: PlanLimitsChoices | Record<string, unknown> | null
+): PlanLimitsChoices {
+  if (!raw) return {}
+  const state: PlanLimitsChoices = {}
+  if (typeof raw.keptBoardId === 'string') state.keptBoardId = raw.keptBoardId
+  const seats = stringList(raw.seatHolderIds)
+  if (seats) state.seatHolderIds = seats
+  const components = stringList(raw.visibleStatusComponentIds)
+  if (components) state.visibleStatusComponentIds = components
+  const domains = stringList(raw.sendingDomainIds)
+  if (domains) state.sendingDomainIds = domains
+  return state
+}
+
+export function stringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  return value.filter((item): item is string => typeof item === 'string')
+}
+
 export interface BoardCandidate {
   id: string
   postCount: number
@@ -112,6 +145,14 @@ export function guaranteedSeatHolders(members: readonly MemberCandidate[]): stri
   return guaranteed.map((m) => m.id)
 }
 
+/** Retain only the relative order, without saving sign-in timestamps. */
+export function seatActivityOrder(members: readonly MemberCandidate[]): string[] {
+  return members
+    .filter((m) => m.lastActiveAt !== null)
+    .sort(byRecentActivity)
+    .map((m) => m.id)
+}
+
 /**
  * Members who keep a seat: the guaranteed ones, then the admin's choice, then
  * owners, billing managers and the most recently active, up to the cap.
@@ -119,13 +160,17 @@ export function guaranteedSeatHolders(members: readonly MemberCandidate[]): stri
 export function seatHolderOrder(
   members: readonly MemberCandidate[],
   cap: number,
-  chosen?: readonly string[]
+  chosen?: readonly string[],
+  activityOrder?: readonly string[]
 ): string[] {
   const guaranteed = guaranteedSeatHolders(members)
+  const rank = new Map(activityOrder?.map((id, index) => [id, index]))
+  const byActivity = (a: MemberCandidate, b: MemberCandidate) =>
+    (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size) || byRecentActivity(a, b)
   const defaults = [
     ...members.filter((m) => m.isOwner).sort((a, b) => byCreated(a, b) || byId(a, b)),
-    ...members.filter((m) => m.canManageBilling).sort(byRecentActivity),
-    ...members.filter((m) => !m.isOwner && !m.canManageBilling).sort(byRecentActivity),
+    ...members.filter((m) => m.canManageBilling).sort(byActivity),
+    ...members.filter((m) => !m.isOwner && !m.canManageBilling).sort(byActivity),
   ].map((m) => m.id)
   return keepFirst([...guaranteed, ...(chosen ?? [])], defaults, Math.max(cap, guaranteed.length))
 }

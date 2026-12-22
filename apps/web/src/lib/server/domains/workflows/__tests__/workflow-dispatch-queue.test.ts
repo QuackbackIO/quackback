@@ -23,7 +23,8 @@ import {
 } from '@/lib/server/jobs/__tests__/harness'
 import type { EventData } from '@/lib/server/events/types'
 
-vi.mock('@/lib/server/db', () => ({
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: new Proxy(
     {},
     {
@@ -40,7 +41,17 @@ vi.mock('@/lib/server/workspaces/workspace-context', () => ({
   getCurrentWorkspace: () => null,
 }))
 
+const { recoverJobRun } = vi.hoisted(() => ({ recoverJobRun: vi.fn() }))
+vi.mock('../workflow-recovery', () => ({ recoverJobRun }))
+
 const dispatched: EventData[] = []
+const routed: string[] = []
+vi.mock('../../conversation/conversation.service', () => ({
+  routeAfterWorkflows: async (id: string) => {
+    expect(dispatched).toHaveLength(1)
+    routed.push(id)
+  },
+}))
 vi.mock('../event-trigger', () => ({
   dispatchWorkflowsForEvent: async (event: EventData) => {
     dispatched.push(event)
@@ -53,6 +64,7 @@ import {
   runWorkflowDispatch,
   workflowDispatchDedupeKey,
 } from '../workflow-dispatch-queue'
+import { runWorkflowSlaWarning } from '../workflow-sla-warning-queue'
 import { claimJobs, completeJob, enqueueJob, type ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { concurrencyFor, findJobDefinition } from '@/lib/server/jobs/definitions'
 
@@ -172,6 +184,57 @@ describe('the ordering constraint', () => {
 })
 
 describe('runWorkflowDispatch', () => {
+  it('runs the routing fallback only after dispatching a deferred email', async () => {
+    for (const deferred of [false, true]) {
+      dispatched.length = 0
+      routed.length = 0
+      const event = makeEvent(`${RUN}-route-${deferred}`)
+      if (event.type !== 'conversation.created') throw new Error('unexpected event')
+      event.data.conversation.channel = 'email'
+      if (deferred) event.data.routeAfterWorkflows = true
+      await runWorkflowDispatch({ ...bareJob(), payload: { event } })
+      expect(dispatched).toEqual([event])
+      expect(routed).toEqual(deferred ? [event.data.conversation.id] : [])
+    }
+  })
+
+  it('recovers a prior wait and each unfinished run before dispatching the original event', async () => {
+    dispatched.length = 0
+    const event = makeEvent(`${RUN}-recover`)
+    const progress = { wait: 'reply', runs: ['welcome', 'route'] }
+    const job = { ...bareJob(), attempts: 2, payload: { event, progress } }
+    recoverJobRun.mockImplementation(async () => {
+      expect(dispatched).toEqual([])
+    })
+    await runWorkflowDispatch(job)
+    expect(recoverJobRun.mock.calls).toEqual([
+      [job, 'reply', event],
+      [job, 'welcome', event, expect.objectContaining({ previous: progress })],
+      [job, 'route', event, expect.objectContaining({ previous: progress })],
+    ])
+    expect(dispatched).toEqual([event])
+  })
+
+  it('refuses a delayed warning with no group or mixed leads before dispatching', async () => {
+    dispatched.length = 0
+    const event = { type: 'sla.approaching_breach' }
+    for (const warningLeads of [undefined, {}, { first: 5, second: 30 }]) {
+      await expect(
+        runWorkflowSlaWarning({
+          ...bareJob(),
+          queue: 'workflow-sla-warning',
+          payload: {
+            event,
+            originalDueAt: new Date().toISOString(),
+            leadMinutes: 5,
+            progress: { warningLeads },
+          },
+        })
+      ).rejects.toThrow('Invalid workflow SLA warning')
+    }
+    expect(dispatched).toHaveLength(0)
+  })
+
   it('dispatches the event the row carried', async () => {
     dispatched.length = 0
     const event = makeEvent(`${RUN}-run`)

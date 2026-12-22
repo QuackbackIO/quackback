@@ -35,7 +35,7 @@ describe('ConversationGalleryProvider', () => {
     ]
     const { result } = renderHook(() => useConversationGallery(), {
       wrapper: ({ children }) => (
-        <IntlProvider locale="en-US" messages={{}}>
+        <IntlProvider locale="en" messages={{}}>
           <ConversationGalleryProvider messages={messages}>{children}</ConversationGalleryProvider>
         </IntlProvider>
       ),
@@ -50,7 +50,7 @@ describe('ConversationGalleryProvider', () => {
     ]
     const { result } = renderHook(() => useConversationGallery(), {
       wrapper: ({ children }) => (
-        <IntlProvider locale="en-US" messages={{}}>
+        <IntlProvider locale="en" messages={{}}>
           <ConversationGalleryProvider messages={messages}>{children}</ConversationGalleryProvider>
         </IntlProvider>
       ),
@@ -68,7 +68,7 @@ describe('ConversationGalleryProvider', () => {
     ]
     const { result } = renderHook(() => useConversationGallery(), {
       wrapper: ({ children }) => (
-        <IntlProvider locale="en-US" messages={{}}>
+        <IntlProvider locale="en" messages={{}}>
           <ConversationGalleryProvider messages={messages}>{children}</ConversationGalleryProvider>
         </IntlProvider>
       ),
@@ -84,7 +84,7 @@ describe('ConversationGalleryProvider', () => {
     ]
     const { result } = renderHook(() => useConversationGallery(), {
       wrapper: ({ children }) => (
-        <IntlProvider locale="en-US" messages={{}}>
+        <IntlProvider locale="en" messages={{}}>
           <ConversationGalleryProvider messages={messages} includeInternal>
             {children}
           </ConversationGalleryProvider>
@@ -110,7 +110,7 @@ describe('ConversationGalleryProvider', () => {
     const messages: GalleryMessage[] = [msg({ id: 'm1', attachments: [unsafe, att('safe.pdf')] })]
     const { result } = renderHook(() => useConversationGallery(), {
       wrapper: ({ children }) => (
-        <IntlProvider locale="en-US" messages={{}}>
+        <IntlProvider locale="en" messages={{}}>
           <ConversationGalleryProvider messages={messages}>{children}</ConversationGalleryProvider>
         </IntlProvider>
       ),
@@ -142,7 +142,7 @@ describe('ConversationGalleryProvider', () => {
     ]
     const { result } = renderHook(() => useConversationGallery(), {
       wrapper: ({ children }) => (
-        <IntlProvider locale="en-US" messages={{}}>
+        <IntlProvider locale="en" messages={{}}>
           <ConversationGalleryProvider messages={messages}>{children}</ConversationGalleryProvider>
         </IntlProvider>
       ),
@@ -156,7 +156,7 @@ describe('ConversationGalleryProvider', () => {
     ]
     const { result } = renderHook(() => useConversationGallery(), {
       wrapper: ({ children }) => (
-        <IntlProvider locale="en-US" messages={{}}>
+        <IntlProvider locale="en" messages={{}}>
           <ConversationGalleryProvider messages={messages} includeInternal>
             {children}
           </ConversationGalleryProvider>

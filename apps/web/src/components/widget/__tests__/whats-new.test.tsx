@@ -24,7 +24,11 @@ const entry: WhatsNewEntry = {
 }
 
 it('sends the chosen day to the launcher and localises actual publish times', () => {
-  const intl = createIntl({ locale: 'en-US', timeZone: 'Pacific/Kiritimati' })
+  const intl = createIntl({
+    locale: 'en-US',
+    defaultLocale: 'en-US',
+    timeZone: 'Pacific/Kiritimati',
+  })
   const sameTime = { ...entry, publishedAt: '2026-11-15T12:00:00.000Z' }
   expect(buildWhatsNew(intl, 1, sameTime).entry.date).toBe('Nov 16, 2026')
   expect(buildWhatsNew(intl, 1, { ...sameTime, dateOnly: true }).entry.date).toBe('Nov 15, 2026')

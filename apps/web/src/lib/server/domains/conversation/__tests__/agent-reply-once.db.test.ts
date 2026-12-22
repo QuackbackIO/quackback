@@ -29,6 +29,7 @@ import * as kv from '@/lib/server/kv/pg-kv'
 const spies = vi.hoisted(() => ({
   notifyAgentReply: vi.fn(async () => {}),
   emitMessageCreated: vi.fn(),
+  emitConversationAssigned: vi.fn(),
   emitTicketReplied: vi.fn(async () => {}),
 }))
 
@@ -50,7 +51,7 @@ vi.mock('../conversation.webhooks', () => ({
   emitMessageNoteCreated: vi.fn(),
   emitMessageDeleted: vi.fn(),
   emitConversationStatusChanged: vi.fn(),
-  emitConversationAssigned: vi.fn(),
+  emitConversationAssigned: spies.emitConversationAssigned,
   emitConversationPriorityChanged: vi.fn(),
   emitConversationCsatSubmitted: vi.fn(),
   emitConversationCsatCommentAdded: vi.fn(),
@@ -189,6 +190,35 @@ describe('a reply sent again after its confirmation was lost', () => {
     expect(retry.conversation.id).toBe(conversationId)
     expect(retry.alreadySent).toBe(true)
     expect(first.alreadySent).toBeUndefined()
+  })
+
+  it('rolls back the reply and receipt if recording the assignment fails', async () => {
+    const conversationId = await newConversation()
+    const content = `On it ${suffix()}`
+    const attemptId = newAttempt()
+    spies.emitConversationAssigned.mockRejectedValueOnce(new Error('assignment unavailable'))
+
+    await expect(sendFromInbox(conversationId, content, attemptId)).rejects.toThrow(
+      'assignment unavailable'
+    )
+    expect(spies.emitMessageCreated).toHaveBeenCalledTimes(1)
+    expect(spies.notifyAgentReply).not.toHaveBeenCalled()
+    expect(await messagesWith(content)).toHaveLength(0)
+    const owner = async () => {
+      const [row] = await testDb
+        .select()
+        .from(conversations)
+        .where(eq(conversations.id, conversationId))
+      return row!.assignedAgentPrincipalId
+    }
+    expect(await owner()).toBeNull()
+
+    const sent = await sendFromInbox(conversationId, content, attemptId)
+    expect(sent.alreadySent).toBeUndefined()
+    expect(await owner()).toBe(teammate)
+    expect(spies.emitConversationAssigned).toHaveBeenCalledTimes(2)
+    expect(spies.notifyAgentReply).toHaveBeenCalledTimes(1)
+    expect(await messagesWith(content)).toHaveLength(1)
   })
 
   it('takes back the second insert when two sends of one attempt overlap', async () => {

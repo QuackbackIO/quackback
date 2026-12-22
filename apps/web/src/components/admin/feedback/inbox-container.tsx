@@ -3,6 +3,7 @@ import { useCallback, useMemo } from 'react'
 import { useQueryClient, useQueries } from '@tanstack/react-query'
 import { InboxLayout } from '@/components/admin/feedback/inbox-layout'
 import { InboxFiltersPanel } from '@/components/admin/feedback/inbox-filters'
+import { FeedbackLoadAlert } from '@/components/admin/feedback/feedback-load-error'
 import { FeedbackTableView } from '@/components/admin/feedback/table'
 import { CreatePostDialog } from '@/components/admin/feedback/create-post-dialog'
 import { ModerationPendingBanner } from '@/components/admin/feedback/moderation-pending-banner'
@@ -57,6 +58,9 @@ export function InboxContainer({
   const {
     data: postsData,
     isLoading,
+    isLoadingError,
+    error,
+    refetch,
     isFetchingNextPage: isLoadingMore,
     hasNextPage: hasMore,
     fetchNextPage,
@@ -161,6 +165,13 @@ export function InboxContainer({
         onFiltersChange={setFilters}
         hasMore={!!hasMore}
         isLoading={isLoading}
+        loadError={
+          // Keep the search and any open draft mounted. A failed background
+          // refresh or next page still has usable rows.
+          isLoadingError ? (
+            <FeedbackLoadAlert error={error} onRetry={() => void refetch()} />
+          ) : undefined
+        }
         isLoadingMore={isLoadingMore}
         onNavigateToPost={handleNavigateToPost}
         onLoadMore={handleLoadMore}

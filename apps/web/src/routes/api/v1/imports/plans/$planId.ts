@@ -1,0 +1,24 @@
+import { createFileRoute } from '@tanstack/react-router'
+import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
+import { successResponse } from '@/lib/server/domains/api/responses'
+import { reviewErrorResponse } from '@/lib/server/domains/api/review-response'
+import { PERMISSIONS } from '@/lib/shared/permissions'
+import type { ImportRunId } from '@quackback/ids'
+import { parseTypeId } from '@/lib/server/domains/api/validation'
+
+export const Route = createFileRoute('/api/v1/imports/plans/$planId')({
+  server: {
+    handlers: {
+      GET: async ({ request, params }) => {
+        try {
+          const auth = await withApiKeyAuth(request, { permission: PERMISSIONS.SETTINGS_MANAGE })
+          const input = parseTypeId<ImportRunId>(params.planId, 'import_run', 'import ID')
+          const { readReview } = await import('@/lib/server/domains/import/review-service')
+          return successResponse(await readReview(auth, input))
+        } catch (error) {
+          return reviewErrorResponse(error)
+        }
+      },
+    },
+  },
+})

@@ -7,34 +7,23 @@ import {
   trackerIdentity,
 } from '@/lib/server/integrations/manual-links'
 import { linkColumns } from '@/lib/server/integrations/tracker-items'
-import {
-  db,
-  eq,
-  and,
-  or,
-  asc,
-  ne,
-  isNull,
-  integrations,
-  conversationMessages,
-  ticketExternalLinks,
-} from '@/lib/server/db'
+import { db, eq, and, asc, integrations, ticketExternalLinks } from '@/lib/server/db'
 import type { TicketId, TicketExternalLinkId, IntegrationId } from '@quackback/ids'
 import { getIntegration } from '@/lib/server/integrations'
 import type { ParsedIssueRef } from '@/lib/server/integrations/types'
-import { getBaseUrl } from '@/lib/server/config'
-import { contentJsonToMarkdown, mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
-import { truncate } from '@/lib/shared/utils/string'
+
 import { can } from '@/lib/server/policy/authorize'
+import type { IssueApproval } from './issue-review'
 import type { Actor } from '@/lib/server/policy/types'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PermissionKey } from '@/lib/shared/permissions'
 import { ValidationError, ForbiddenError, ConflictError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
-import { assertTicketVisible, loadTicketOr404 } from './ticket.service'
+import { assertTicketVisible } from './ticket.service'
 import { emitTicketSystemMessage } from './ticket-message.service'
-import { resolvePairConversationId } from './pair-thread.service'
 import { noteUnlinked } from './ticket-external-links.unlink'
+
+export { buildTicketIssueData } from './ticket-issue-data'
 
 const log = logger.child({ component: 'ticket-external-links' })
 
@@ -292,7 +281,7 @@ export async function createIssueForTicket(
   ticketId: TicketId,
   integrationType: string,
   actor: Actor,
-  options?: { title?: string; scope?: string; destinationId?: string }
+  input?: IssueApproval | { title?: string; scope?: string; destinationId?: string }
 ): Promise<{ operationId: string; state: string }> {
   assertCan(actor, PERMISSIONS.TICKET_ASSIGN, 'create an issue for this ticket')
   await assertTicketVisible(ticketId, actor)
@@ -309,6 +298,8 @@ export async function createIssueForTicket(
       'NOT_CONFIGURED',
       `Connect the ${providerName(integrationType)} integration first`
     )
+  const approval = input && 'who' in input ? input : undefined
+  const options = input && !('who' in input) ? input : undefined
   // A tracker serving several destinations creates in the one asked for, or
   // in its default one (see `outboundTarget`).
   const target = await createTarget(integration, options?.scope, options?.destinationId)
@@ -334,6 +325,12 @@ export async function createIssueForTicket(
   const { queueSyncOperation } = await import('@/lib/server/integrations/sync/ledger')
 
   const { installation, destination } = trackerIdentity(integration, target)
+  if (approval) {
+    if (actor.scopePrincipalId !== approval.who.principalId)
+      throw new ForbiddenError('FORBIDDEN', 'Invalid approver')
+    const { checkIssueApproval } = await import('./issue-review')
+    await checkIssueApproval(ticketId, integration, approval, actor)
+  }
   const operation = await queueSyncOperation({
     operationKey: syncOperationKey({
       installation,
@@ -349,9 +346,12 @@ export async function createIssueForTicket(
     kind: 'create',
     sourceType: 'ticket',
     sourceId: ticketId,
-    requestedBy: actor.principalId,
+    requestedBy: approval?.who.principalId ?? actor.principalId,
     destination,
-    payload: { executor: 'ticket-create', data: { title: options?.title, target } },
+    payload: {
+      executor: 'ticket-create',
+      data: approval ? { approval, target } : { title: options?.title, target },
+    },
   })
   if (!operation)
     throw new ValidationError(
@@ -359,51 +359,6 @@ export async function createIssueForTicket(
       'This ticket predates integration sync. You can link an existing issue instead.'
     )
   return { operationId: operation.id, state: operation.state }
-}
-
-/** Read current customer-visible content at dispatch time, excluding removed messages and internal notes. */
-export async function buildTicketIssueData(ticketId: TicketId) {
-  const ticket = await loadTicketOr404(ticketId)
-  const pairConversationId = await resolvePairConversationId(ticketId)
-  const [firstMessage] = await db
-    .select({
-      content: conversationMessages.content,
-      contentJson: conversationMessages.contentJson,
-    })
-    .from(conversationMessages)
-    .where(
-      and(
-        pairConversationId
-          ? or(
-              eq(conversationMessages.ticketId, ticketId),
-              eq(conversationMessages.conversationId, pairConversationId)
-            )
-          : eq(conversationMessages.ticketId, ticketId),
-        ne(conversationMessages.senderType, 'system'),
-        eq(conversationMessages.isInternal, false),
-        isNull(conversationMessages.deletedAt)
-      )
-    )
-    .orderBy(asc(conversationMessages.createdAt), asc(conversationMessages.id))
-    .limit(1)
-  const narrative = firstMessage
-    ? truncate(
-        // The issue lives outside the product: a teammate mention reads as @Label.
-        mentionDirectivesToText(
-          contentJsonToMarkdown(firstMessage.contentJson, firstMessage.content)
-        ),
-        2000
-      )
-    : ''
-  const bodyMarkdown = [
-    narrative,
-    `---`,
-    `Created from Quackback ticket #${ticket.number}: ${getBaseUrl()}/admin/inbox?i=${ticketId}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n')
-
-  return { title: ticket.title, bodyMarkdown }
 }
 
 /**

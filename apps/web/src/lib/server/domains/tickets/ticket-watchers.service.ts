@@ -8,9 +8,11 @@
  *   see the ticket (`assertTicketVisible`), the same as reading it.
  * - Changing someone else's watch is `ticket.assign`, the established "manage
  *   this ticket's people" permission, on a ticket the caller can see.
- * - Only a teammate who can see the ticket can be added. A teammate scoped to
- *   their own and their teams' tickets would otherwise get bells for a ticket
- *   that opens as NotFound for them; customers follow their own tickets.
+ * - Only an active teammate who can see the ticket can be added
+ *   (`addManualTicketWatcher`). A teammate scoped to their own and their teams'
+ *   tickets would otherwise get bells for a ticket that opens as NotFound for
+ *   them; customers follow their own tickets.
+ * - A personal API key acts for its creator: its own watch is the creator's.
  *
  * Every hand-made change announces itself once, on a real change only:
  * `ticket.subscriber_added` / `ticket.subscriber_removed` (webhook, plus a bell
@@ -19,42 +21,47 @@
  * Automatic watches (requester, assignee, replier) stay quiet side effects of
  * the writes that make them, in ticket-subscription.service.ts.
  */
-import { db, eq, inArray, principal } from '@/lib/server/db'
+import { db, eq, principal } from '@/lib/server/db'
 import type { PrincipalId, TicketId } from '@quackback/ids'
 import { can } from '@/lib/server/policy/authorize'
-import type { Actor } from '@/lib/server/policy/types'
+import { rowScopePrincipalId, type Actor } from '@/lib/server/policy/types'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
-import { isTeamMember } from '@/lib/shared/roles'
-import { ForbiddenError, ValidationError } from '@/lib/shared/errors'
-import { listAssignableTeammates } from '@/lib/server/domains/teams'
+import { ForbiddenError } from '@/lib/shared/errors'
 import { assertTicketVisible } from './ticket.service'
 import {
+  addManualTicketWatcher,
   subscribeToTicket,
   unsubscribeFromTicket,
   listTicketWatchers,
   type TicketWatcher,
 } from './ticket-subscription.service'
-import { teammateTicketView } from './ticket-visibility'
 import { recordTicketActivity } from './ticket-activity.service'
 import { emitTicketSubscriberAdded, emitTicketSubscriberRemoved } from './ticket.webhooks'
-
-/** A teammate the watcher picker can offer, and whether they can see the ticket. */
-export interface TicketWatcherCandidate {
-  principalId: PrincipalId
-  name: string | null
-  email: string | null
-  avatarUrl: string | null
-  /** False for a teammate the ticket is hidden from: offered, but not addable. */
-  canView: boolean
-}
 
 function assertCan(actor: Actor, permission: PermissionKey, action: string): void {
   if (!can(actor, permission)) throw new ForbiddenError('FORBIDDEN', `You cannot ${action}`)
 }
 
-function requirePrincipal(actor: Actor): PrincipalId {
-  if (!actor.principalId) throw new ForbiddenError('FORBIDDEN', 'You must be signed in')
-  return actor.principalId
+/** The person whose own watch this is: a personal key's creator, else the actor. */
+function requirePerson(actor: Actor): PrincipalId {
+  const person = rowScopePrincipalId(actor)
+  if (!person) throw new ForbiddenError('FORBIDDEN', 'You must be signed in')
+  return person
+}
+
+/** Who to announce the change as. A change to your own watch is yours even
+ *  through a personal key, so it never bells you as if someone else made it. */
+function announcedBy(actor: Actor, subscriber: PrincipalId): Actor {
+  return rowScopePrincipalId(actor) === subscriber ? { ...actor, principalId: subscriber } : actor
+}
+
+async function displayNameOf(principalId: PrincipalId): Promise<string | null> {
+  const [row] = await db
+    .select({ displayName: principal.displayName })
+    .from(principal)
+    .where(eq(principal.id, principalId))
+    .limit(1)
+  return row?.displayName ?? null
 }
 
 /** The caller's gate for managing other people's watches on one ticket. */
@@ -79,10 +86,10 @@ export async function watchTicketForSelf(
   actor: Actor
 ): Promise<{ added: boolean }> {
   assertCan(actor, PERMISSIONS.TICKET_VIEW, 'watch this ticket')
-  const self = requirePrincipal(actor)
+  const self = requirePerson(actor)
   const ticket = await assertTicketVisible(ticketId, actor)
   const added = await subscribeToTicket(self, ticketId, 'manual')
-  if (added) void emitTicketSubscriberAdded(actor, ticket, self, 'manual')
+  if (added) void emitTicketSubscriberAdded(announcedBy(actor, self), ticket, self, 'manual')
   return { added }
 }
 
@@ -92,10 +99,10 @@ export async function unwatchTicketForSelf(
   actor: Actor
 ): Promise<{ removed: boolean }> {
   assertCan(actor, PERMISSIONS.TICKET_VIEW, 'unwatch this ticket')
-  const self = requirePrincipal(actor)
+  const self = requirePerson(actor)
   const ticket = await assertTicketVisible(ticketId, actor)
   const reason = await unsubscribeFromTicket(self, ticketId)
-  if (reason) void emitTicketSubscriberRemoved(actor, ticket, self, reason)
+  if (reason) void emitTicketSubscriberRemoved(announcedBy(actor, self), ticket, self, reason)
   return { removed: reason !== null }
 }
 
@@ -111,33 +118,21 @@ export async function addTicketWatcher(
 ): Promise<{ added: boolean }> {
   const ticket = await assertCanManageWatchers(ticketId, actor)
 
-  const [target] = await db
-    .select({ type: principal.type, role: principal.role, displayName: principal.displayName })
-    .from(principal)
-    .where(eq(principal.id, targetPrincipalId))
-    .limit(1)
-  if (!target || target.type !== 'user' || !isTeamMember(target.role)) {
-    throw new ValidationError('INVALID_WATCHER', 'Only teammates can be added as watchers')
-  }
-  const { visible } = await teammateTicketView(ticketId, [targetPrincipalId])
-  if (!visible.has(targetPrincipalId)) {
-    throw new ValidationError(
-      'WATCHER_CANNOT_SEE_TICKET',
-      'This teammate cannot see this ticket, so they cannot watch it'
-    )
-  }
-
-  const added = await subscribeToTicket(targetPrincipalId, ticketId, 'manual')
+  const added = await addManualTicketWatcher(targetPrincipalId, ticketId)
   if (added) {
-    if (targetPrincipalId !== actor.principalId) {
+    const by = announcedBy(actor, targetPrincipalId)
+    if (targetPrincipalId !== by.principalId) {
       recordTicketActivity({
         ticketId,
         principalId: actor.principalId,
         type: 'watcher.added',
-        metadata: { watcherPrincipalId: targetPrincipalId, watcherName: target.displayName },
+        metadata: {
+          watcherPrincipalId: targetPrincipalId,
+          watcherName: await displayNameOf(targetPrincipalId),
+        },
       })
     }
-    void emitTicketSubscriberAdded(actor, ticket, targetPrincipalId, 'manual')
+    void emitTicketSubscriberAdded(by, ticket, targetPrincipalId, 'manual')
   }
   return { added }
 }
@@ -155,57 +150,19 @@ export async function removeTicketWatcher(
   const ticket = await assertCanManageWatchers(ticketId, actor)
   const reason = await unsubscribeFromTicket(targetPrincipalId, ticketId)
   if (reason) {
-    if (targetPrincipalId !== actor.principalId) {
-      const [target] = await db
-        .select({ displayName: principal.displayName })
-        .from(principal)
-        .where(eq(principal.id, targetPrincipalId))
-        .limit(1)
+    const by = announcedBy(actor, targetPrincipalId)
+    if (targetPrincipalId !== by.principalId) {
       recordTicketActivity({
         ticketId,
         principalId: actor.principalId,
         type: 'watcher.removed',
         metadata: {
           watcherPrincipalId: targetPrincipalId,
-          watcherName: target?.displayName ?? null,
+          watcherName: await displayNameOf(targetPrincipalId),
         },
       })
     }
-    void emitTicketSubscriberRemoved(actor, ticket, targetPrincipalId, reason)
+    void emitTicketSubscriberRemoved(by, ticket, targetPrincipalId, reason)
   }
   return { removed: reason !== null }
-}
-
-/**
- * The teammates the watcher picker offers, each marked with whether the ticket
- * is visible to them, so the picker can show a scoped teammate as unavailable
- * rather than let the add fail.
- */
-export async function listTicketWatcherCandidates(
-  ticketId: TicketId,
-  actor: Actor
-): Promise<TicketWatcherCandidate[]> {
-  await assertCanManageWatchers(ticketId, actor)
-  const teammates = (await listAssignableTeammates()).map((t) => ({
-    ...t,
-    principalId: t.principalId as PrincipalId,
-  }))
-  const ids = teammates.map((t) => t.principalId)
-  const [{ visible }, avatars] = await Promise.all([
-    teammateTicketView(ticketId, ids),
-    ids.length === 0
-      ? Promise.resolve([])
-      : db
-          .select({ id: principal.id, avatarUrl: principal.avatarUrl })
-          .from(principal)
-          .where(inArray(principal.id, ids)),
-  ])
-  const avatarOf = new Map(avatars.map((a) => [a.id, a.avatarUrl]))
-  return teammates.map((t) => ({
-    principalId: t.principalId,
-    name: t.name,
-    email: t.email,
-    avatarUrl: avatarOf.get(t.principalId) ?? null,
-    canView: visible.has(t.principalId),
-  }))
 }

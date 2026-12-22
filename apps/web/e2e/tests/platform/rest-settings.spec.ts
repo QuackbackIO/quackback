@@ -23,13 +23,20 @@ import { adminApi, missingScope, roleKeyOf, uuid } from '../../product/api-rest-
 test.describe.configure({ timeout: 60_000 })
 
 const AREA_IDS = [
+  'auto_close',
   'branding',
   'changelog',
+  'close_spam',
+  'default_sla',
+  'email_ack',
+  'help_center',
   'languages',
   'messenger',
   'modules',
   'office_hours',
   'portal',
+  'routing',
+  'status',
 ]
 const SETTINGS = ['read:settings', 'write:settings']
 

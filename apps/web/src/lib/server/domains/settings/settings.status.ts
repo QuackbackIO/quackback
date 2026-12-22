@@ -15,6 +15,17 @@ import {
   type StatusSettings,
   type UpdateStatusSettingsInput,
 } from '@/lib/shared/status-settings'
+import { isValidTypeId, type SegmentId } from '@quackback/ids'
+import {
+  and,
+  db,
+  inArray,
+  isNull,
+  segments,
+  type Database,
+  type Transaction,
+} from '@/lib/server/db'
+import { ValidationError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
 import {
   wrapDbError,
@@ -53,11 +64,31 @@ export async function getStatusSettings(): Promise<StatusSettings> {
   }
 }
 
+/** Empty lists are allowed. In segment mode an empty list keeps the page private. */
+export async function validateStatusSegments(
+  ids?: string[],
+  executor: Database | Transaction = db
+) {
+  if (!ids?.length) return
+  if (ids.length > 500 || ids.some((value) => !isValidTypeId(value, 'segment')))
+    throw new ValidationError('VALIDATION_ERROR', 'Choose up to 500 workspace segments.')
+  const found = await executor
+    .select({ id: segments.id })
+    .from(segments)
+    .where(and(inArray(segments.id, ids as SegmentId[]), isNull(segments.deletedAt)))
+  if (found.length !== ids.length)
+    throw new ValidationError(
+      'VALIDATION_ERROR',
+      'Choose distinct active segments from this workspace.'
+    )
+}
+
 export async function updateStatusSettings(
   input: UpdateStatusSettingsInput,
   options: SettingsWriteOptions = {}
 ): Promise<StatusSettings> {
-  log.info(input, 'update status settings')
+  await validateStatusSegments(input.allowedSegmentIds, options.executor)
+  log.info('update status settings')
   try {
     const validated = statusSettingsSchema.parse(input)
     return await writeMetadataKey(

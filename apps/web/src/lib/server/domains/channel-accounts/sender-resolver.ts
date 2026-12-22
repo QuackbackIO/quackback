@@ -14,8 +14,15 @@ import { db, and, eq, isNull, conversations, ticketConversations } from '@/lib/s
 import { platformInboxAddress } from '@/lib/server/domains/conversation/conversation.email-channel'
 import { currentMailSlug } from '@/lib/server/domains/conversation/conversation.mail-slug'
 import { getChannelAccount } from './channel-account.service'
-import { getEmailSenders, workspaceAddress, type EmailSenderSurface } from './email-senders'
+import { configuredRecipients } from './inbound-addresses'
 import {
+  getEmailSenders,
+  workspaceAddress,
+  type EmailSenderChoice,
+  type EmailSenderSurface,
+} from './email-senders'
+import {
+  isSendingIdentityPermitted,
   permittedSendingIdentity,
   sendingIdentityContext,
   withSendingDisplayName,
@@ -101,6 +108,23 @@ export async function resolveSender(input: {
   return (await resolve(input)).sender
 }
 
+/** The agent preview must never pin a thread sender or prevent opening a
+ * conversation when sending is temporarily unavailable. */
+export async function previewConversationReply(
+  conversationId: ConversationId
+): Promise<string | null> {
+  const { sesTenantPausedNotice } = await import('./ses-tenant-status')
+  const [paused, sender] = await Promise.all([
+    sesTenantPausedNotice(),
+    resolveSender({ conversationId, preview: true }),
+  ])
+  if (paused) return null
+  if (sender) return bareAddress(sender.from)
+  const { platformFromPreview } = await import('@quackback/email')
+  const fallback = platformFromPreview(null)
+  return fallback ? bareAddress(fallback) : null
+}
+
 /** A resolution with what {@link resolveConversationSender} needs to store it. */
 interface Resolution {
   sender: ResolvedSender | null
@@ -130,18 +154,21 @@ async function resolve(input: {
   const permitted = async (address: string | null | undefined) =>
     address ? permittedSendingIdentity(address, await ctx(), { quiet: input.preview }) : null
   let channelAccountId: ChannelAccountId | null = null
+  let inboundAddress: string | null = null
   let stored: Resolution['stored'] = null
 
   if (input.conversationId) {
     const [conv] = await db
       .select({
         channelAccountId: conversations.channelAccountId,
+        inboundAddress: conversations.inboundAddress,
         threadSenderAddress: conversations.threadSenderAddress,
       })
       .from(conversations)
       .where(eq(conversations.id, input.conversationId))
       .limit(1)
     channelAccountId = conv?.channelAccountId ?? null
+    inboundAddress = conv?.inboundAddress ?? null
     const address = conv?.threadSenderAddress ?? null
     if (address) {
       // Reused only while it is still one of the workspace's addresses, so
@@ -172,13 +199,23 @@ async function resolve(input: {
   // A front-door conversation in inbox mode, which may end on the platform
   // inbox address below.
   const frontDoor = inboxMode && channelAccountId !== null
+  let chosenRefused = false
   if (frontDoor && channelAccountId) {
     const account = await getChannelAccount(channelAccountId)
-    // A sending row carries its address in the column; an inbound route carries
-    // the address mail was forwarded from in its config. Either is "the address
-    // the customer wrote to" for the conversation bound to it.
-    const inboxAddress = account?.address ?? account?.config?.forwardingTarget ?? null
+    // Mail to a connected recipient is answered from that recipient. Mail
+    // that reached the inbox any other way (an alias, a Bcc, a mailing list,
+    // so it was recorded against the platform inbox) and a thread from before
+    // recipients were recorded are answered from the inbox's own forwarding
+    // address. The address the customer wrote to is never used unless it is
+    // one of this inbox's, and every candidate still passes the send guard.
+    const matched = inboundAddress
+      ? (await configuredRecipients(account)).find((address) => address === inboundAddress)
+      : undefined
+    const inboxAddress = matched ?? account?.address ?? account?.config?.forwardingTarget ?? null
     const from = await permitted(inboxAddress)
+    // A connected recipient awaiting verification should take over as soon
+    // as it is permitted. Do not pin the temporary fallback to the thread.
+    chosenRefused = !!matched && !from
     if (from && inboxAddress) {
       // A sending row already carries its name; a forwarded address takes the
       // name of the sending address it matches, if any.
@@ -191,10 +228,13 @@ async function resolve(input: {
   }
 
   // The address this surface chose: its own, or the one behind the inbox.
-  let chosenRefused = false
   if (choice?.account) {
     const from = await permitted(choice.account.address)
-    if (from) return answer({ from, source: 'surface', senderName: choice.account.senderName })
+    if (from)
+      return answer(
+        { from, source: 'surface', senderName: choice.account.senderName },
+        chosenRefused
+      )
     chosenRefused = true
   }
   const fallback = senders.get('default')
@@ -281,4 +321,51 @@ export async function resolveTicketSender(ticketId: TicketId): Promise<ResolvedS
     .limit(1)
   if (link) return resolveConversationSender(link.conversationId, 'support')
   return resolveSender({ surface: 'support' })
+}
+
+/** Preview the same candidates as the sender resolver for a NEW conversation,
+ * before it can have a sticky thread sender. No sender names, credentials,
+ * DNS records or account configuration are sent to the workflow builder. */
+export function previewInboundSenders(input: {
+  addresses: string[]
+  platformAddress: string | null
+  /** The inbox's own forwarding address, which answers mail that reached the
+   * platform inbox without naming a connected recipient. */
+  forwardingAddress: string | null
+  defaultFrom: string | null
+  choices: ReadonlyMap<EmailSenderSurface, EmailSenderChoice>
+  guard: SendingIdentityContext
+  paused: boolean
+}) {
+  const { addresses, platformAddress, choices, guard } = input
+  const support = choices.get('support')
+  const byAddress = support?.mode === 'inbox'
+  const fallback = choices.get('default')
+  const canSend = (address: string | null | undefined): address is string =>
+    !!address && isSendingIdentityPermitted(address, guard)
+  const alternatives = [
+    support?.account?.address,
+    (fallback?.mode === 'address' && fallback.account.address) || null,
+    byAddress ? platformAddress : null,
+  ]
+  const other =
+    alternatives.find(canSend) ?? (input.defaultFrom ? bareAddress(input.defaultFrom) : null)
+  const forwarding = input.forwardingAddress
+  return addresses.map((address) => {
+    const permitted = canSend(address)
+    const platform = address === platformAddress
+    return {
+      address,
+      platform,
+      permitted,
+      byAddress,
+      replyFrom: input.paused
+        ? null
+        : byAddress && permitted && !platform
+          ? address
+          : byAddress && platform && canSend(forwarding)
+            ? forwarding
+            : other,
+    }
+  })
 }

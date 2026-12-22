@@ -90,6 +90,7 @@ export const AUTH_PROVIDERS: AuthProviderDefinition[] = [
       ...baseCredentials('GitLab', 'https://gitlab.com/-/user_settings/applications'),
       {
         key: 'issuer',
+        url: true,
         label: 'Issuer URL',
         placeholder: 'https://gitlab.example.com (optional)',
         sensitive: false,

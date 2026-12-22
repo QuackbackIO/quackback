@@ -13,7 +13,7 @@ import type { ViewerFile } from '../types'
 
 function render(
   node: React.ReactNode,
-  intl: { locale: string; messages: Record<string, string> } = { locale: 'en-US', messages: {} }
+  intl: { locale: string; messages: Record<string, string> } = { locale: 'en', messages: {} }
 ) {
   return rtlRender(
     <IntlProvider locale={intl.locale} messages={intl.messages}>

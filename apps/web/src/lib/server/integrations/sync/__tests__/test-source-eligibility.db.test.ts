@@ -1,7 +1,9 @@
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createId, type PrincipalId } from '@quackback/ids'
+import { createId, type ConversationId, type PostId, type PrincipalId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  eq,
+  sql,
   user,
   principal,
   boards,
@@ -18,11 +20,22 @@ import {
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { Actor } from '@/lib/server/policy/types'
 import { installationIdentity } from '../identity'
-import { syncSourceForActor, validateSyncSource, canDispatchSync } from '../eligibility'
+import {
+  syncSourceForActor,
+  syncSourcesForActor,
+  validateSyncSource,
+  canDispatchSync,
+} from '../eligibility'
 
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+}))
+
+// The provider is connected to a channel. Its optional AI assistant is off.
+vi.mock('../availability', async (original) => ({
+  ...(await original<typeof import('../availability')>()),
+  readSlackAssistantEnabled: async () => false,
 }))
 
 const fixture = await createDbTestFixture()
@@ -246,7 +259,209 @@ it('blocks test ticket issue creation by requester and linked thread before arch
     await denied('ticket', id, 'archive')
   }
 })
+it('matches single-ticket visibility for a page of mixed sources and different viewers', async () => {
+  const page = [
+    ids.realTicket,
+    ids.identityTicket,
+    ids.linkedTicket,
+    ids.markedTicket,
+    ids.realTicket,
+    createId('ticket'),
+  ]
+  const inputs = page.map((sourceId) => ({ sourceType: 'ticket', sourceId }))
+  const visible = await syncSourcesForActor(inputs, actor)
+  const real = { id: ids.realTicket, title: 'Acme real request' }
+  const marked = { id: ids.markedTicket, title: 'Acme marked request' }
+  expect(visible).toEqual([real, null, null, marked, real, null])
+  const restricted: Actor = { ...actor, role: 'member', permissions: new Set() }
+  expect(await syncSourcesForActor(inputs, restricted)).toEqual(inputs.map(() => null))
+  expect(await syncSourcesForActor([], actor)).toEqual([])
+  for (const [index, input] of inputs.entries()) {
+    expect(await syncSourceForActor(input, actor)).toEqual(visible[index])
+  }
+})
+
+it('resolves a mixed page through its parents in order and filters test identities', async () => {
+  const inputs = [
+    ['post', ids.realPost],
+    ['comment', ids.identityComment],
+    ['ticket', ids.realTicket],
+    ['message', ids.realMessage],
+    ['post', ids.identityPost],
+    ['conversation', ids.realConversation],
+    ['comment', ids.realComment],
+    ['message', ids.identityMessage],
+    ['conversation', ids.identityConversation],
+    ['ticket', ids.linkedTicket],
+    ['user', ids.realUser],
+    ['user', ids.testUser],
+  ].map(([sourceType, sourceId]) => ({ sourceType, sourceId }))
+  const rows = await syncSourcesForActor(inputs, actor)
+  expect(rows.map((r) => r?.id ?? null)).toEqual([
+    ids.realPost,
+    null,
+    ids.realTicket,
+    ids.realConversation,
+    null,
+    ids.realConversation,
+    ids.realPost,
+    null,
+    null,
+    null,
+    ids.realUser,
+    null,
+  ])
+  for (const [index, input] of inputs.entries()) {
+    expect(await syncSourceForActor(input, actor)).toEqual(rows[index])
+  }
+})
+it('rechecks visibility on every page and keeps a deleted title out of archives', async () => {
+  const postId = ids.realPost as PostId
+  const conversationId = ids.realConversation as ConversationId
+  const [comment, removed, other] = await testDb
+    .insert(postComments)
+    .values([
+      { postId, principalId: ordinary, content: 'Private later' },
+      { postId, principalId: ordinary, content: 'Removed later' },
+      { postId: ids.identityPost as PostId, principalId: ordinary, content: 'Hidden parent' },
+    ])
+    .returning()
+  const [note, deletedMessage, hidden] = await testDb
+    .insert(conversationMessages)
+    .values([
+      { conversationId, principalId: owner, senderType: 'agent', content: 'Later internal' },
+      { conversationId, principalId: owner, senderType: 'agent', content: 'Later deleted' },
+      {
+        conversationId: ids.identityConversation as ConversationId,
+        principalId: owner,
+        senderType: 'agent',
+        content: 'Test thread',
+      },
+    ])
+    .returning()
+  const inputs = [
+    ...[comment, removed, other].map((c) => ({ sourceType: 'comment', sourceId: c.id })),
+    ...[note, deletedMessage, hidden].map((m) => ({ sourceType: 'message', sourceId: m.id })),
+  ]
+  const before = await syncSourcesForActor(inputs, actor)
+  expect(before.map((r) => r?.id ?? null)).toEqual([
+    postId,
+    postId,
+    null,
+    conversationId,
+    conversationId,
+    null,
+  ])
+  await testDb.update(postComments).set({ isPrivate: true }).where(eq(postComments.id, comment.id))
+  await testDb
+    .update(postComments)
+    .set({ deletedAt: new Date() })
+    .where(eq(postComments.id, removed.id))
+  await testDb
+    .update(conversationMessages)
+    .set({ isInternal: true })
+    .where(eq(conversationMessages.id, note.id))
+  await testDb
+    .update(conversationMessages)
+    .set({ deletedAt: new Date() })
+    .where(eq(conversationMessages.id, deletedMessage.id))
+  expect(await syncSourcesForActor(inputs, actor)).toEqual(inputs.map(() => null))
+
+  await testDb.update(posts).set({ deletedAt: new Date() }).where(eq(posts.id, postId))
+  const archived = await syncSourcesForActor(
+    [
+      { sourceType: 'post', sourceId: postId, kind: 'create' },
+      { sourceType: 'post', sourceId: postId, kind: 'archive' },
+      { sourceType: 'comment', sourceId: ids.realComment, kind: 'archive' },
+    ],
+    actor
+  )
+  expect(archived).toEqual([null, { id: postId, title: 'Deleted feedback' }, null])
+})
+
 it('blocks external sync of the test customer identity and permits a real user', async () => {
   await allowed('user', ids.realUser)
   await denied('user', ids.testUser)
+})
+
+it('keeps conversation and message titles within the current assignment', async () => {
+  const conversationId = ids.realConversation as ConversationId
+  const inputs = [
+    { sourceType: 'conversation', sourceId: conversationId },
+    { sourceType: 'message', sourceId: ids.realMessage },
+  ]
+  const limited: Actor = { ...actor, permissions: new Set([PERMISSIONS.CONVERSATION_VIEW]) }
+  await testDb
+    .update(conversations)
+    .set({ assignedAgentPrincipalId: owner })
+    .where(eq(conversations.id, conversationId))
+  expect((await syncSourcesForActor(inputs, limited)).map((s) => s?.id)).toEqual([
+    conversationId,
+    conversationId,
+  ])
+  // A former teammate counts as unassigned. Use an active teammate here.
+  await testDb.update(principal).set({ role: 'member' }).where(eq(principal.id, ordinary))
+  await testDb
+    .update(conversations)
+    .set({ assignedAgentPrincipalId: ordinary })
+    .where(eq(conversations.id, conversationId))
+  expect(await syncSourcesForActor(inputs, limited)).toEqual([null, null])
+  expect((await syncSourcesForActor(inputs, actor)).map((s) => s?.id)).toEqual([
+    conversationId,
+    conversationId,
+  ])
+})
+
+it('follows publication and board deletion for both post and comment sources', async () => {
+  const postId = ids.realPost as PostId
+  const inputs = [
+    { sourceType: 'post', sourceId: postId },
+    { sourceType: 'comment', sourceId: ids.realComment },
+  ]
+  const reader: Actor = { ...actor, permissions: new Set([PERMISSIONS.INTEGRATION_MANAGE]) }
+  const [post] = await testDb
+    .update(posts)
+    .set({ moderationState: 'published' })
+    .where(eq(posts.id, postId))
+    .returning()
+  expect((await syncSourcesForActor(inputs, reader)).map((s) => s?.id)).toEqual([postId, postId])
+  await testDb.update(posts).set({ moderationState: 'pending' }).where(eq(posts.id, postId))
+  expect(await syncSourcesForActor(inputs, reader)).toEqual([null, null])
+  expect((await syncSourcesForActor(inputs, actor)).map((s) => s?.id)).toEqual([postId, postId])
+  await testDb.update(boards).set({ deletedAt: new Date() }).where(eq(boards.id, post.boardId))
+  expect(await syncSourcesForActor(inputs, actor)).toEqual([null, null])
+})
+
+it('carries sub-millisecond timestamps and tied IDs across a sync-history page', async () => {
+  const { listSyncHistory } = await import('../history')
+  const rows = await testDb
+    .insert(integrationSyncOperations)
+    .values(
+      Array.from({ length: 28 }, (_, index) => ({
+        operationKey: crypto.randomUUID(),
+        integrationId: integration.id,
+        installation: installationIdentity(integration),
+        provider: 'slack',
+        direction: 'outbound' as const,
+        kind: 'create',
+        sourceType: 'post',
+        sourceId: ids.realPost,
+        requestedBy: owner,
+        destination: { channelId: 'ACME' },
+        destinationKey: 'ACME',
+        createdAt: sql`date_trunc('millisecond',now()) + ${index < 4 ? 2 : index} * interval '1 microsecond'`,
+      }))
+    )
+    .returning()
+  const query = { provider: 'slack', filter: 'all' } as const
+  const first = await listSyncHistory(query, actor)
+  expect(first.available).toBe(true)
+  expect(first.items).toHaveLength(25)
+  expect(first.nextCursor?.at).toMatch(/\.\d{3}002Z$/)
+  const second = await listSyncHistory({ ...query, cursor: first.nextCursor! }, actor)
+  expect(second.nextCursor).toBeNull()
+  expect(second.items).toHaveLength(3)
+  expect([...first.items, ...second.items].map((i) => i.id).sort()).toEqual(
+    rows.map((r) => r.id).sort()
+  )
 })

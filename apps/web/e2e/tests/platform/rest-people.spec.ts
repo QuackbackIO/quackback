@@ -50,8 +50,10 @@ const USER_KEYS = [
   'email',
   'emailVerified',
   'image',
+  'isLead',
   'joinedAt',
   'language',
+  'lastSeenAt',
   'name',
   'postCount',
   'principalId',
@@ -142,6 +144,7 @@ test.describe('REST portal users', () => {
       expect(Object.keys(alpha).sort()).toEqual(USER_KEYS)
       expect(alpha).toMatchObject({
         userId: a.userId,
+        isLead: false,
         name: `Alpha ${marker}`,
         email: `${marker}-a@customers.example`,
         emailVerified: true,
@@ -1070,14 +1073,15 @@ test.describe('REST teammates', () => {
   )
 
   test(
-    'API-R-158 change a teammate role: admin key promotes and is audited; ceilings refuse',
+    'API-R-158 the owner can promote a teammate and the grant ceiling still applies',
     { tag: '@core' },
-    async ({ playwright, baseURL, people, marker, newTeammate }) => {
+    async ({ playwright, baseURL, marker, newTeammate }) => {
       test.setTimeout(90_000)
+      const owner = await newTeammate({ roleKey: 'owner', principalRole: 'admin' })
       const admin = await keyApi(playwright, baseURL, {
-        creatorEmail: people.people.admin.email,
-        kind: 'workspace',
-        roleKey: 'owner',
+        creatorEmail: owner.email,
+        kind: 'personal',
+        scopes: ['write:access', 'write:billing', 'write:feedback'],
       })
       const mate = await newTeammate({ roleKey: 'manager' })
       const promoted = await expectJson(
@@ -1097,19 +1101,23 @@ test.describe('REST teammates', () => {
 
       // A member-role key holding member.manage.
       const roleName = `Member manager ${marker}`
-      customTeammate(roleName, ['member.view', 'member.manage'])
+      const manager = customTeammate(roleName, ['member.view', 'member.manage'])
       const managerKey = await keyApi(playwright, baseURL, {
-        creatorEmail: people.people.admin.email,
-        kind: 'workspace',
-        roleKey: customRoleKey(roleName),
+        creatorEmail: manager.email,
+        kind: 'personal',
+        scopes: ['write:access'],
       })
       const target = await newTeammate({ roleKey: 'manager' })
-      await expectForbidden(
+      const promotion = await expectJson(
         await managerKey.api.patch(`/api/v1/principals/${target.principalId}`, {
           data: { role: 'admin' },
         }),
-        'Only an admin can grant the Admin role'
+        403
       )
+      expect(promotion.error).toMatchObject({
+        code: 'GRANT_CEILING',
+        message: 'Only an admin can grant the Admin role',
+      })
       const above = await expectJson(
         await managerKey.api.patch(`/api/v1/principals/${target.principalId}`, {
           data: { role: 'member', roleId: await roleIdOf('contributor') },
@@ -1192,13 +1200,14 @@ test.describe('REST teammates', () => {
   )
 
   test(
-    'API-R-160 remove a teammate: audited, personal keys die; an admin needs an admin remover',
+    'API-R-160 removal revokes personal keys, creates an audit record and requires admin authority for admins',
     { tag: '@core' },
-    async ({ playwright, baseURL, people, marker, newTeammate }) => {
+    async ({ playwright, baseURL, marker, newTeammate }) => {
+      const owner = await newTeammate({ roleKey: 'owner', principalRole: 'admin' })
       const admin = await keyApi(playwright, baseURL, {
-        creatorEmail: people.people.admin.email,
-        kind: 'workspace',
-        roleKey: 'owner',
+        creatorEmail: owner.email,
+        kind: 'personal',
+        scopes: ['write:access'],
       })
       const mate = await newTeammate({ roleKey: 'manager' })
       const personal = createKey({ creatorEmail: mate.email })
@@ -1224,17 +1233,21 @@ test.describe('REST teammates', () => {
 
       // A member-role key with member.manage removes a member but not an admin.
       const roleName = `Remover ${marker}`
-      customTeammate(roleName, ['member.view', 'member.manage'])
+      const manager = customTeammate(roleName, ['member.view', 'member.manage'])
       const remover = await keyApi(playwright, baseURL, {
-        creatorEmail: people.people.admin.email,
-        kind: 'workspace',
-        roleKey: customRoleKey(roleName),
+        creatorEmail: manager.email,
+        kind: 'personal',
+        scopes: ['write:access'],
       })
       const otherAdmin = await newTeammate({ roleKey: 'admin' })
-      await expectForbidden(
+      const removal = await expectJson(
         await remover.api.delete(`/api/v1/principals/${otherAdmin.principalId}`),
-        'Only an admin can change or remove an admin'
+        403
       )
+      expect(removal.error).toMatchObject({
+        code: 'GRANT_CEILING',
+        message: 'Only an admin can change or remove an admin',
+      })
       expect(await principalRole(otherAdmin.principalId)).toBe('admin')
       const member = await newTeammate({ roleKey: 'manager' })
       expect((await remover.api.delete(`/api/v1/principals/${member.principalId}`)).status()).toBe(

@@ -130,6 +130,11 @@ export async function deleteMadeMonitors(api: APIRequestContext): Promise<void> 
       })
     }
     await callServerFn(api, 'deleteStatusComponentFn', { id })
+    // History includes unposted outages even after a monitor is soft-deleted.
+    // Keep this worker's synthetic names out of later incident history checks.
+    await supportDb()`DELETE FROM status_monitor_downtimes d USING status_components c
+      WHERE c.id = ${componentUuid(id)} AND c.deleted_at IS NOT NULL
+        AND d.component_id = c.id AND d.incident_id IS NULL`
     made.delete(id)
   }
 }

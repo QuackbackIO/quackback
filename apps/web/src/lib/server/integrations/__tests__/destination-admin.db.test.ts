@@ -45,7 +45,7 @@ import {
   eq,
 } from '@/lib/server/db'
 import { setDestinationEnabled, updateDestinationConfig } from '../destination-admin'
-import { outboundAllowed } from '../connection-destinations'
+import { findDestination, outboundAllowed } from '../connection-destinations'
 import { updateIntegrationFn } from '@/lib/server/functions/integrations'
 import { integrationResolver } from '@/lib/server/events/resolvers/integration.resolver'
 import { executeCascadeDelete } from '@/lib/server/domains/posts/post.cascade-delete'
@@ -142,6 +142,22 @@ describe.skipIf(!fixture.available)('integration destination management', () => 
     expect((await mappings(integration)).map((m) => [m.targetKey, m.enabled])).toEqual([
       ['default', false],
     ])
+  })
+
+  it('starts syncing a repository that is chosen as the default before anyone added it', async () => {
+    const { integration, repo } = await seedRepositories()
+    await updateIntegrationFn({
+      data: { id: integration.id, eventMappings: [{ eventType: 'post.created', enabled: true }] },
+    })
+
+    await updateIntegrationFn({ data: { id: integration.id, config: { channelId: 'acme/web' } } })
+
+    const web = await findDestination(integration.id, 'repo', { externalId: 'acme/web' })
+    expect(web).toMatchObject({ enabled: true })
+    // The former default repeats the feedback mapping now; the new one owns it.
+    expect((await mappings(integration)).map((m) => m.targetKey).sort()).toEqual(
+      ['default', repo['acme/app'].id, repo['acme/api'].id, repo['acme/docs'].id].sort()
+    )
   })
 
   it('routes new feedback to every sending repository and skips the rest', async () => {

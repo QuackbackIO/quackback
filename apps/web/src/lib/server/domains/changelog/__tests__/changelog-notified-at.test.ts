@@ -96,6 +96,7 @@ function baseEntry(overrides: Record<string, unknown> = {}) {
     principalId: null,
     publishedAt: new Date('2025-06-01T12:00:00Z'),
     displayDate: null,
+    notifyOnPublish: true,
     notifiedAt: null,
     createdAt: new Date('2025-06-01T10:00:00Z'),
     updatedAt: new Date('2025-06-01T10:00:00Z'),
@@ -117,17 +118,16 @@ beforeEach(() => {
 })
 
 describe('notifyChangelogPublished (atomic claim)', () => {
-  it('dispatches and returns true when the claim wins', async () => {
+  it('reports an announcement when the claim wins and dispatch succeeds', async () => {
     mockClaimResult = [baseEntry()]
     const { notifyChangelogPublished } = await import('../changelog.service')
     const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
 
     const result = await notifyChangelogPublished(ENTRY_ID, ACTOR)
 
-    expect(result).toBe(true)
+    expect(result).toBe('announced')
     expect(dispatchChangelogPublished).toHaveBeenCalledTimes(1)
-    // The payload is built from the claimed row, and rethrow is opted in so an
-    // enqueue failure reaches the release path.
+    // Dispatch uses the transaction that holds the first-publication claim.
     expect(dispatchChangelogPublished).toHaveBeenCalledWith(
       ACTOR,
       expect.objectContaining({
@@ -137,7 +137,7 @@ describe('notifyChangelogPublished (atomic claim)', () => {
         publishedAt: expect.any(Date),
         linkedPostCount: 0,
       }),
-      { rethrow: true }
+      (await import('@/lib/server/db')).db
     )
   })
 
@@ -201,32 +201,32 @@ describe('notifyChangelogPublished (atomic claim)', () => {
     expect(payload.contentHtml).toContain('https://cdn.example.com/b.png')
   })
 
-  it('does not dispatch and returns false when the claim matches nothing', async () => {
+  it('does not dispatch when the claim matches nothing', async () => {
     mockClaimResult = [] // already notified / not live
     const { notifyChangelogPublished } = await import('../changelog.service')
     const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
 
     const result = await notifyChangelogPublished(ENTRY_ID, ACTOR)
 
-    expect(result).toBe(false)
+    expect(result).toBeNull()
     expect(dispatchChangelogPublished).not.toHaveBeenCalled()
   })
 
-  it('claims the entry but skips dispatch when notify=false', async () => {
-    mockClaimResult = [baseEntry()]
+  it('uses the saved quiet choice even when recovery claims the entry first', async () => {
+    mockClaimResult = [baseEntry({ notifyOnPublish: false })]
     const { notifyChangelogPublished } = await import('../changelog.service')
     const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
 
-    const result = await notifyChangelogPublished(ENTRY_ID, ACTOR, false)
+    const result = await notifyChangelogPublished(ENTRY_ID, ACTOR)
 
-    expect(result).toBe(true)
+    expect(result).toBe('quiet')
     expect(dispatchChangelogPublished).not.toHaveBeenCalled()
     // Exactly one write: the claim. No release/no second write.
     expect(mockUpdateSet).toHaveBeenCalledTimes(1)
     expect(mockUpdateSet).toHaveBeenCalledWith({ notifiedAt: expect.any(Date) })
   })
 
-  it('releases the claim (notifiedAt back to null) when dispatch fails', async () => {
+  it('relies on rollback instead of separately clearing a failed claim', async () => {
     mockClaimResult = [baseEntry()]
     const { notifyChangelogPublished } = await import('../changelog.service')
     const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
@@ -234,16 +234,24 @@ describe('notifyChangelogPublished (atomic claim)', () => {
 
     const result = await notifyChangelogPublished(ENTRY_ID, ACTOR)
 
-    expect(result).toBe(false)
-    // Exactly two writes: the claim (a Date) then the release (null), in order,
-    // so the reconciler can retry the entry.
-    expect(mockUpdateSet).toHaveBeenCalledTimes(2)
-    expect(mockUpdateSet).toHaveBeenNthCalledWith(1, { notifiedAt: expect.any(Date) })
-    expect(mockUpdateSet).toHaveBeenNthCalledWith(2, { notifiedAt: null })
+    expect(result).toBeNull()
+    expect(mockUpdateSet).toHaveBeenCalledTimes(1)
+    expect(mockUpdateSet).toHaveBeenCalledWith({ notifiedAt: expect.any(Date) })
   })
 })
 
 describe('reconcileChangelogNotifications', () => {
+  it('claims a quiet release without counting it as announced', async () => {
+    mockDueRows = [{ id: ENTRY_ID, principalId: null }]
+    mockClaimResult = [baseEntry({ notifyOnPublish: false })]
+    const { reconcileChangelogNotifications } = await import('../changelog.service')
+    const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
+
+    expect(await reconcileChangelogNotifications()).toBe(0)
+    expect(mockUpdateSet).toHaveBeenCalledWith({ notifiedAt: expect.any(Date) })
+    expect(dispatchChangelogPublished).not.toHaveBeenCalled()
+  })
+
   it('notifies each due entry and returns the count', async () => {
     mockDueRows = [{ id: ENTRY_ID, principalId: null }]
     mockClaimResult = [baseEntry()]
@@ -507,7 +515,7 @@ describe('updateChangelog wiring', () => {
 
   it('claims without dispatching when notify=false (publish checkbox unchecked)', async () => {
     mockEntryFindFirst.mockResolvedValue(baseEntry({ publishedAt: null, notifiedAt: null }))
-    mockClaimResult = [baseEntry()]
+    mockClaimResult = [baseEntry({ notifyOnPublish: false })]
     const { updateChangelog } = await import('../changelog.service')
     const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
 

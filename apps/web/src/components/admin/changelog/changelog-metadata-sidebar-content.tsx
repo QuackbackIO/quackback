@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { CHANGELOG_STATUS_LABELS } from './changelog-status-labels'
+import { CHANGELOG_NOTIFICATION_LABELS, CHANGELOG_STATUS_LABELS } from './changelog-status-labels'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useId, useRef, useState } from 'react'
 import { LocalDate } from '@/components/ui/local-date'
@@ -31,6 +31,7 @@ import {
   type StatusOption,
 } from '@/components/shared/sidebar-primitives'
 import { ChangelogCategorySelect } from './changelog-category-select'
+import { ChangelogNotificationChoice } from './changelog-notification-choice'
 import { SegmentMultiSelect } from '@/components/admin/segments/segment-multi-select'
 import { listSegmentsFn } from '@/lib/server/functions/admin'
 import { changelogSettingsQueries } from '@/lib/client/queries/changelog'
@@ -38,13 +39,7 @@ import { useImageUpload } from '@/lib/client/hooks/use-image-upload'
 import { cn, tomorrowAt } from '@/lib/shared/utils'
 import type { PostId, ChangelogCategoryId, SegmentId } from '@quackback/ids'
 import type { PublishState } from '@/lib/shared/schemas/changelog'
-import {
-  TagIcon,
-  EnvelopeIcon,
-  PhotoIcon,
-  XMarkIcon,
-  SpeakerWaveIcon,
-} from '@heroicons/react/24/outline'
+import { TagIcon, PhotoIcon, XMarkIcon, SpeakerWaveIcon } from '@heroicons/react/24/outline'
 
 export interface ChangelogMetadataSidebarContentProps {
   publishState: PublishState
@@ -53,7 +48,8 @@ export interface ChangelogMetadataSidebarContentProps {
   onLinkedPostsChange: (postIds: PostId[]) => void
   categoryIds: ChangelogCategoryId[]
   onCategoriesChange: (categoryIds: ChangelogCategoryId[]) => void
-  notify: boolean
+  notify: boolean | null
+  notificationState?: 'review' | 'claimed'
   onNotifyChange: (notify: boolean) => void
   /** Publish-notification targeting; empty = notify every subscriber. */
   segmentIds?: SegmentId[]
@@ -104,6 +100,7 @@ export function ChangelogMetadataSidebarContent({
   categoryIds,
   onCategoriesChange,
   notify,
+  notificationState,
   onNotifyChange,
   segmentIds = [],
   onSegmentIdsChange = () => {},
@@ -143,11 +140,10 @@ export function ChangelogMetadataSidebarContent({
     }
   }
 
-  // Emails-disabled workspace kill switch — the "Send email to
-  // subscribers" checkbox is meaningless (and hidden) when nothing can send.
+  // Turning off workspace email leaves in-app notifications available.
   const { data: changelogSettings } = useQuery(changelogSettingsQueries.get())
   const emailsDisabled = changelogSettings?.emailsDisabled ?? false
-  const willSendEmail = publishState.type === 'published' || publishState.type === 'scheduled'
+  const canNotify = publishState.type !== 'draft' && notificationState !== 'claimed'
 
   // Segments for the publish-notification targeting picker.
   const segmentsQuery = useQuery({
@@ -157,13 +153,9 @@ export function ChangelogMetadataSidebarContent({
   })
   const segments = (segmentsQuery.data ?? []).map((s) => ({ id: s.id, name: s.name }))
 
-  // Default scheduled time to tomorrow at 9am
-  const [scheduledDateTime, setScheduledDateTime] = useState<Date>(() => {
-    if (publishState.type === 'scheduled') {
-      return publishState.publishAt
-    }
-    return tomorrowAt(9)
-  })
+  // Remember the time when switching away. While scheduled, always display
+  // the actual form value, including when the saved entry loads after mount.
+  const [lastSchedule, setLastSchedule] = useState(() => tomorrowAt(9))
 
   // The day the entry went out, in the viewer's zone once hydrated.
   const publishDay =
@@ -188,21 +180,20 @@ export function ChangelogMetadataSidebarContent({
 
   const handleStatusChange = (value: string) => {
     const type = value as 'draft' | 'scheduled' | 'published'
+    if (type === publishState.type) return
+    if (publishState.type === 'scheduled') setLastSchedule(publishState.publishAt)
     if (type === 'draft') {
       onPublishStateChange({ type: 'draft' })
     } else if (type === 'scheduled') {
-      onPublishStateChange({ type: 'scheduled', publishAt: new Date(scheduledDateTime) })
+      onPublishStateChange({ type: 'scheduled', publishAt: lastSchedule })
     } else {
       onPublishStateChange({ type: 'published' })
     }
   }
 
   const handleDateTimeChange = (date: Date | undefined) => {
-    if (date) {
-      setScheduledDateTime(date)
-      if (publishState.type === 'scheduled') {
-        onPublishStateChange({ type: 'scheduled', publishAt: date })
-      }
+    if (date && publishState.type === 'scheduled') {
+      onPublishStateChange({ type: 'scheduled', publishAt: date })
     }
   }
 
@@ -260,7 +251,7 @@ export function ChangelogMetadataSidebarContent({
             <FormattedMessage id="admin.changelog.sidebar.schedule" defaultMessage="Schedule" />
           </span>
           <DateTimePicker
-            value={scheduledDateTime}
+            value={publishState.publishAt}
             onChange={handleDateTimeChange}
             minDate={new Date()}
             className="h-7 text-xs"
@@ -302,25 +293,20 @@ export function ChangelogMetadataSidebarContent({
         </div>
       )}
 
-      {/* Send email to subscribers - shown whenever this save will publish or
-          schedule (both paths dispatch through notifyChangelogPublished).
-          Unchecked stamps notifiedAt without sending. */}
-      {willSendEmail && !emailsDisabled && (
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-2 text-sm text-muted-foreground">
-            <EnvelopeIcon className="h-4 w-4" />
-            <FormattedMessage
-              id="admin.changelog.sidebar.sendEmailToSubscribers"
-              defaultMessage="Send email to subscribers"
-            />
-          </span>
-          <Checkbox
-            checked={notify}
-            onCheckedChange={(checked) => onNotifyChange(checked === true)}
-          />
-        </div>
+      {canNotify && (
+        <ChangelogNotificationChoice
+          notify={notify}
+          review={notificationState === 'review'}
+          emailsDisabled={emailsDisabled}
+          onChange={onNotifyChange}
+        />
       )}
-      {willSendEmail && !emailsDisabled && notify && emailAudience}
+      {canNotify && !emailsDisabled && notify && emailAudience}
+      {notificationState === 'claimed' && notify === false && publishState.type === 'published' && (
+        <p className="text-sm text-muted-foreground">
+          <FormattedMessage {...CHANGELOG_NOTIFICATION_LABELS.quiet} />
+        </p>
+      )}
 
       {/* On the launcher: the entry's say in the widget's What's new card.
           Under Dot every entry only marks the launcher, so the row is
@@ -383,7 +369,7 @@ export function ChangelogMetadataSidebarContent({
 
       {/* Notify segments — restricts the publish fan-out (email + in-app) to
           members of the selected segments. Empty = every subscriber. */}
-      {willSendEmail && segments.length > 0 && (
+      {canNotify && notify && segments.length > 0 && (
         <div className="space-y-2">
           <SidebarRow
             icon={<UsersIcon className="h-4 w-4" />}

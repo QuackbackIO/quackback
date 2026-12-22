@@ -1,0 +1,466 @@
+/** A widget send emits two independent opening events. Let the worker
+ * choose the workflow before starting a second, unprompted AI turn. */
+import type { APIRequestContext } from '@playwright/test'
+import {
+  conversationRow,
+  doc,
+  markerChain,
+  messagesOf,
+  runsFor,
+  waitForRun,
+  widgetSend,
+  widgetStartConversation,
+  withWorkflows,
+  type Graph,
+  type WorkflowSpec,
+} from '../../support/automation'
+import { pollFor, supportDb } from '../../support/db'
+import { fakeAi } from '../../support/fake-ai-client'
+import { expect, test } from '../../support/fixtures'
+import { patchSettings } from '../../support/isolated-settings'
+import { runSweep } from '../../support/sweeps'
+import { RecoveryApp } from '../../support/recovery-app'
+
+const app = new RecoveryApp({ manualWorkflowSweep: true })
+const ordinary = 'Go to Billing and choose Invoices.'
+const instructed = 'In Finance, select Bulk export and choose a month.'
+const question = (marker: string) => 'Where do I download my invoices? Ref ' + marker
+const instructions = (marker: string) => 'Use the Finance export procedure for ' + marker
+
+test.beforeEach(async ({ marker }) => {
+  await app.setup()
+  await patchSettings({
+    widget_config: { 'messenger.assistant.enabled': true, 'messenger.assistant.respond': true },
+  })
+  // Only the answering request with the workflow instruction gets this answer.
+  await fakeAi.script({ marker: question(marker), reply: ordinary, delayMs: 250 })
+  await fakeAi.script({ marker: instructions(marker), reply: instructed, delayMs: 900 })
+})
+test.afterEach(async ({ marker }) => {
+  await app.teardown()
+  await fakeAi.clear(question(marker))
+  await fakeAi.clear(instructions(marker))
+})
+
+function routing(marker: string): WorkflowSpec {
+  return {
+    name: marker + ' routing',
+    class: 'background',
+    triggerType: 'message.created',
+    live: true,
+    graph: markerChain(marker, [
+      { id: 'priority', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+    ]),
+  }
+}
+
+function opening(marker: string, menu: boolean): WorkflowSpec {
+  const graph: Graph = {
+    nodes: [
+      { id: 'trigger', type: 'trigger' },
+      menu
+        ? {
+            id: 'first',
+            type: 'reply_buttons',
+            body: doc('How can we help?'),
+            allowTyping: false,
+            options: [
+              { key: 'billing', label: 'Billing' },
+              { key: 'sales', label: 'Sales' },
+            ],
+          }
+        : { id: 'first', type: 'let_assistant_answer', instructions: instructions(marker) },
+      { id: 'billing', type: 'message', body: doc('Billing support') },
+      { id: 'other', type: 'message', body: doc('A teammate can help.') },
+    ],
+    edges: [
+      { from: 'trigger', to: 'first' },
+      { from: 'first', to: 'billing', ...(menu ? { branch: 'billing' } : {}) },
+      { from: 'first', to: 'other', branch: menu ? 'sales' : 'escalated' },
+    ],
+  }
+  return {
+    name: marker + ' opening',
+    class: 'customer_facing',
+    triggerType: 'conversation.created',
+    triggerSettings: { channels: ['messenger'] },
+    graph,
+    live: true,
+  }
+}
+
+async function answers(chat: string) {
+  const messages = await messagesOf(chat)
+  return messages.filter((m) => m.sender_type === 'agent' && !m.is_internal).map((m) => m.content)
+}
+
+async function answeringRequests(marker: string) {
+  const requests = await fakeAi.requests({ contains: question(marker), endpoint: 'chat' })
+  // Classification also sees the question, but cannot call assistant tools.
+  return requests
+    .filter((r) => {
+      const tools = (r.body as { tools?: unknown }).tools
+      return r.stream && Array.isArray(tools) && tools.length
+    })
+    .map((r) => (r.text.includes(instructions(marker)) ? 'workflow' : 'automatic'))
+}
+
+// A restart after just conversation.created can leave the message hook
+// leased to the stopped worker. Wait for both hooks to hand off to
+// the paused dispatch queue before stopping the app.
+function queuedOpening(chat: string) {
+  const sql = supportDb()
+  return pollFor('both opening hooks to finish queuing', async () => {
+    const rows = await sql`SELECT d.job_id, d.payload#>>'{event,type}' AS type
+      FROM job_queue d JOIN job_queue h ON h.queue='events' AND h.status='succeeded'
+        AND h.payload->>'hookType'='workflow'
+        AND h.payload#>>'{event,id}'=d.payload#>>'{event,id}'
+      WHERE d.queue='workflow-dispatch' AND d.status='pending'
+        AND d.payload#>>'{event,data,conversation,id}'=${chat}
+        AND (d.payload#>>'{event,type}'='conversation.created' OR d.payload#>>'{event,data,isFirstMessage}'='true')`
+    return rows.length === 2 ? rows : null
+  })
+}
+
+async function dispatched(chat: string, count: number) {
+  await pollFor(
+    'visitor events to finish',
+    async () => {
+      const [row] = await supportDb()`SELECT count(*)::int AS n FROM job_queue
+      WHERE queue='workflow-dispatch' AND status='succeeded'
+        AND payload#>>'{event,data,conversation,id}'=${chat}
+        AND (payload#>>'{event,type}'='conversation.created'
+          OR payload#>>'{event,data,message,senderType}'='visitor')`
+      return row.n >= count ? true : null
+    },
+    { timeoutMs: 20000 }
+  )
+}
+
+test('the explicit AI step answers once with its instructions and routing still runs', async ({
+  page,
+  marker,
+  request,
+}) => {
+  await app.start(request)
+  await withWorkflows([opening(marker, false), routing(marker)], async ([id, background]) => {
+    const chat = await widgetStartConversation(page, question(marker))
+    await dispatched(chat, 2)
+    expect((await waitForRun(chat, id, 'waiting')).cursor.waitKind).toBe('assistant')
+    expect(await runsFor(chat, background)).toMatchObject([{ state: 'done' }])
+    expect((await conversationRow(chat)).priority).toBe('high')
+    await expect.poll(() => answers(chat), { timeout: 15000 }).toContain(instructed)
+    await expect(page.getByText(instructed, { exact: true })).toBeVisible()
+    expect.soft(await answers(chat)).toEqual([instructed])
+    expect(await answeringRequests(marker)).toEqual(['workflow'])
+
+    // This is a new turn. An assistant wait must not silence the conversation.
+    await widgetSend(page, 'Can you also explain the usual billing steps?')
+    await dispatched(chat, 3)
+    await expect.poll(() => answers(chat), { timeout: 15000 }).toEqual([instructed, ordinary])
+    expect(await answeringRequests(marker)).toEqual(['workflow', 'automatic'])
+  })
+})
+
+for (const first of ['conversation.created', 'message.created'] as const) {
+  test(
+    'a menu owns the opening and the answer across restart with ' + first + ' first',
+    async ({ page, marker, request }) => {
+      await app.start(request, { pauseDispatch: true })
+      await withWorkflows([opening(marker, true), routing(marker)], async ([id]) => {
+        const sql = supportDb()
+        const chat = await widgetStartConversation(page, question(marker))
+        const jobs = await queuedOpening(chat)
+        const last = jobs.find((j) => j.type !== first)!
+        await sql`UPDATE job_queue SET run_at=now()+interval '1 hour' WHERE job_id=${last.job_id}`
+        await app.crash()
+        await app.start(request)
+        await dispatched(chat, 1)
+        // In the reversed order a second visitor message can arrive while
+        // the opening workflow is still pending. It may still show a menu.
+        const rapid = first === 'message.created'
+        if (rapid) {
+          await widgetSend(page, 'These are for the whole team.')
+          await dispatched(chat, 2)
+        }
+        await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${last.job_id}`
+        const events = rapid ? 3 : 2
+        await dispatched(chat, events)
+        expect((await waitForRun(chat, id, 'waiting')).cursor.waitKind).toBe('input')
+        expect.soft(await answeringRequests(marker)).toEqual([])
+        await page.getByRole('button', { name: 'Billing', exact: true }).click()
+        await dispatched(chat, events + 1)
+        await waitForRun(chat, id, 'done')
+        expect(await answers(chat)).toEqual([
+          'How can we help?\n[Billing] [Sales]',
+          'Billing support',
+        ])
+        expect(await answeringRequests(marker)).toEqual([])
+
+        await widgetSend(page, 'And where do I download them?')
+        await dispatched(chat, events + 2)
+        await expect
+          .poll(async () => (await answers(chat)).at(-1), { timeout: 15000 })
+          .toBe(ordinary)
+        expect(await answeringRequests(marker)).toEqual(['automatic'])
+      })
+    }
+  )
+}
+
+for (const mode of ['without workflows', 'with background routing', 'with an email-only menu']) {
+  test('ordinary AI stays available ' + mode, async ({ page, marker, request }) => {
+    const holdRouting = mode === 'with background routing'
+    await app.start(request, { pauseDispatch: holdRouting })
+    const emailOnly = opening(marker, true)
+    emailOnly.triggerSettings = { channels: ['email'] }
+    const rules =
+      mode === 'without workflows'
+        ? []
+        : [mode === 'with background routing' ? routing(marker) : emailOnly]
+    await withWorkflows(rules, async () => {
+      const chat = await widgetStartConversation(page, question(marker))
+      await expect.poll(() => answers(chat), { timeout: 15000 }).toEqual([ordinary])
+      if (holdRouting) {
+        await queuedOpening(chat)
+        await app.crash()
+        await app.start(request)
+      }
+      if (rules.length) await dispatched(chat, 2)
+      if (holdRouting) expect((await conversationRow(chat)).priority).toBe('high')
+      expect(await answeringRequests(marker)).toEqual(['automatic'])
+    })
+  })
+}
+
+test('a worker restart between the AI decision and the model request keeps the instructions', async ({
+  page,
+  marker,
+  request,
+}) => {
+  await app.start(request, { pauseAssistantTurns: true })
+  await withWorkflows([opening(marker, false)], async ([id]) => {
+    const chat = await widgetStartConversation(page, question(marker))
+    await dispatched(chat, 2)
+    const run = await waitForRun(chat, id, 'waiting')
+    expect(run.cursor.waitKind).toBe('assistant')
+    expect(await answeringRequests(marker)).toEqual([])
+    expect(await answers(chat)).toEqual([])
+    await app.crash()
+    await app.start(request)
+    await expect.poll(() => answers(chat), { timeout: 15000 }).toEqual([instructed])
+    expect(await answeringRequests(marker)).toEqual(['workflow'])
+    expect(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'waiting' }])
+  })
+})
+
+test('a failed earlier dispatch cannot hold every later question', async ({
+  page,
+  marker,
+  request,
+}) => {
+  await app.start(request, { pauseDispatch: true })
+  const rule = opening(marker, true)
+  rule.triggerSettings = { channels: ['email'] }
+  await withWorkflows([rule], async () => {
+    const sql = supportDb()
+    const chat = await widgetStartConversation(page, question(marker))
+    const openingJobs = await queuedOpening(chat)
+    const job = openingJobs.find((j) => j.type === 'conversation.created')!
+    // A job the reaper permanently failed won't invoke its handler again.
+    await app.crash()
+    await sql`UPDATE job_queue SET status='failed',attempts=max_attempts,finished_at=now() WHERE job_id=${job.job_id}`
+    // The hook may also have died after enqueue but before acknowledging
+    // this exact child. Recreate a delayed hook retry deterministically.
+    const [parent] = await sql`UPDATE job_queue SET status='pending', attempts=0,
+      lease_token=NULL, locked_until=NULL, locked_by=NULL, finished_at=NULL, run_at=now()+interval '1 hour'
+      WHERE queue='events' AND payload->>'hookType'='workflow'
+        AND payload#>>'{event,id}'=(SELECT payload#>>'{event,id}' FROM job_queue WHERE job_id=${job.job_id})
+      RETURNING job_id`
+    expect(parent).toBeDefined()
+    await app.start(request)
+    await dispatched(chat, 1)
+    const again = 'I still need my invoices. ' + marker
+    const fresh = 'I can help you find those invoices.'
+    try {
+      await fakeAi.script({ marker: again, reply: fresh })
+      await widgetSend(page, again)
+      await dispatched(chat, 2)
+      await expect.poll(async () => (await answers(chat)).at(-1), { timeout: 15000 }).toBe(fresh)
+    } finally {
+      await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${parent.job_id}`
+      await fakeAi.clear(again)
+    }
+  })
+})
+
+test('an unstarted explicit turn carries instructions across a quick correction', async ({
+  page,
+  marker,
+  request,
+}) => {
+  await app.start(request, { pauseAssistantTurns: true })
+  await withWorkflows([opening(marker, false)], async ([id]) => {
+    const chat = await widgetStartConversation(page, question(marker))
+    await dispatched(chat, 2)
+    await waitForRun(chat, id, 'waiting')
+    await widgetSend(page, 'For last November, I mean.')
+    await dispatched(chat, 3)
+    expect(await answeringRequests(marker)).toEqual([])
+    await app.crash()
+    await app.start(request)
+    await expect.poll(() => answers(chat), { timeout: 15000 }).toEqual([instructed])
+    expect(await answeringRequests(marker)).toEqual(['workflow'])
+  })
+})
+
+// The automatic check and the explicit step can both have a lease when
+// the process dies. Follow the saved key even if the step handed off to a
+// later check while it waited for dispatch.
+async function recoverTurns(chat: string, request: APIRequestContext) {
+  const sql = supportDb()
+  const expired = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
+    WHERE queue='workflow-assistant-turn' AND payload->>'conversationId'=${chat}
+    AND status='running' RETURNING job_id, dedupe_key`
+  const [turn] = await sql`SELECT value->>'jobKey' AS current_key FROM kv_store
+    WHERE key=${'workflow:assistant-turn:' + chat}`
+  const steps = expired.filter((row) => row.dedupe_key === turn.current_key)
+  expect(steps).toHaveLength(1)
+  await app.start(request)
+  const jobs = await pollFor(
+    'all turn jobs to settle after restart',
+    async () => {
+      const rows = await sql`SELECT job_id, status, last_error FROM job_queue
+      WHERE queue='workflow-assistant-turn' AND payload->>'conversationId'=${chat}`
+      return rows.length && rows.every((row) => ['succeeded', 'failed'].includes(row.status))
+        ? rows
+        : null
+    },
+    { timeoutMs: 20000 }
+  )
+  for (const job of jobs) {
+    if (job.job_id !== steps[0].job_id) expect(job.status).toBe('succeeded')
+  }
+  const step = jobs.find((job) => job.job_id === steps[0].job_id)
+  if (!step) throw new Error('The explicit turn disappeared after the restart')
+  return step
+}
+
+test('a crash reading the pinned step can retry before calling the provider', async ({
+  page,
+  marker,
+  request,
+}) => {
+  await app.start(request, { pauseAssistantTurns: true })
+  await withWorkflows([opening(marker, false)], async ([id]) => {
+    const sql = supportDb()
+    const chat = await widgetStartConversation(page, question(marker))
+    await dispatched(chat, 2)
+    await waitForRun(chat, id, 'waiting')
+    await app.crash()
+    await sql.begin(async (tx) => {
+      await tx`LOCK TABLE workflow_runs IN ACCESS EXCLUSIVE MODE`
+      const [lock] = await tx`SELECT pg_backend_pid() AS pid`
+      await app.start(request)
+      await pollFor('the worker to claim this turn', async () => {
+        const [row] = await sql`SELECT job_id FROM job_queue WHERE queue='workflow-assistant-turn'
+          AND payload->>'conversationId'=${chat} AND status='running'
+          AND dedupe_key=(SELECT value->>'jobKey' FROM kv_store WHERE key=${'workflow:assistant-turn:' + chat})
+          AND EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+            AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%workflow_runs%')`
+        return row
+      })
+      await app.crash()
+    })
+    expect(await answeringRequests(marker)).toEqual([])
+    const result = await recoverTurns(chat, request)
+    expect(result.status).toBe('succeeded')
+    await expect.poll(() => answers(chat), { timeout: 20000 }).toEqual([instructed])
+    expect(await answeringRequests(marker)).toEqual(['workflow'])
+  })
+})
+
+test('a worker must not replay a model request already received by the provider', async ({
+  page,
+  marker,
+  request,
+}) => {
+  await fakeAi.clear(instructions(marker))
+  await fakeAi.script({ marker: instructions(marker), reply: instructed, delayMs: 5000 })
+  await app.start(request)
+  await withWorkflows([opening(marker, false)], async () => {
+    const chat = await widgetStartConversation(page, question(marker))
+    await expect.poll(() => answeringRequests(marker), { timeout: 15000 }).toEqual(['workflow'])
+    await app.crash()
+    const result = await recoverTurns(chat, request)
+    expect(result.status).toBe('failed')
+    expect(result.last_error).toContain('may already have started')
+    expect(await answers(chat)).toEqual([])
+    expect(await answeringRequests(marker)).toEqual(['workflow'])
+  })
+})
+
+test('dispatch can start its own answer after a long hook backlog', async ({
+  page,
+  marker,
+  request,
+}) => {
+  await app.start(request, { pauseHooks: true, pauseAssistantTurns: true })
+  await withWorkflows([opening(marker, false)], async ([id]) => {
+    const chat = await widgetStartConversation(page, question(marker))
+    const sql = supportDb()
+    // Isolate a backlog at the hook. Killing the upstream outbox writer
+    // would also require waiting for its separate lease to expire.
+    await pollFor('both hooks to be enqueued', async () => {
+      const [row] = await sql`SELECT count(*)::int AS n FROM job_queue
+        WHERE queue='events' AND status='pending' AND payload->>'hookType'='workflow'
+        AND payload#>>'{event,data,conversation,id}'=${chat}
+        AND payload#>>'{event,type}' IN ('conversation.created','message.created')`
+      return row.n === 2 ? true : null
+    })
+    await app.crash()
+    // Jump to the 37th readiness check without making CI wait six minutes.
+    const [poll] = await sql`UPDATE job_queue SET payload=jsonb_set(payload,'{checks}','36')
+      WHERE queue='workflow-assistant-turn' AND payload->>'conversationId'=${chat}
+        AND status='pending' RETURNING job_id`
+    expect(poll).toBeDefined()
+    await app.start(request, { pauseHooks: true })
+    await pollFor(
+      'the delayed check to settle',
+      async () => {
+        const [row] = await sql`SELECT status FROM job_queue WHERE job_id=${poll.job_id}
+        AND status IN ('succeeded','failed')`
+        return row
+      },
+      { timeoutMs: 16000 }
+    )
+    expect(await answeringRequests(marker)).toEqual([])
+    await app.crash()
+    await app.start(request)
+    const run = await waitForRun(chat, id, 'waiting')
+    expect(run.cursor.waitKind).toBe('assistant')
+    await expect.poll(() => answers(chat), { timeout: 12000 }).toEqual([instructed])
+    expect(await answeringRequests(marker)).toEqual(['workflow'])
+  })
+})
+
+test('an expired instruction cannot silence the next visitor question', async ({
+  page,
+  request,
+  marker,
+}) => {
+  await app.start(request, { pauseAssistantTurns: true })
+  await withWorkflows([opening(marker, false)], async ([id]) => {
+    const chat = await widgetStartConversation(page, question(marker))
+    await dispatched(chat, 2)
+    await waitForRun(chat, id, 'waiting')
+    await runSweep(request, 'workflow-sweep', { asOf: new Date(Date.now() + 60 * 60_000) })
+    await waitForRun(chat, id, 'done')
+    await widgetSend(page, 'Could you explain how I can export an invoice?')
+    await dispatched(chat, 3)
+    await app.crash()
+    await app.start(request)
+    await expect.poll(async () => (await answers(chat)).at(-1), { timeout: 12000 }).toBe(ordinary)
+    expect(await answeringRequests(marker)).toEqual(['automatic'])
+  })
+})
