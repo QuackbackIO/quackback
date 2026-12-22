@@ -74,16 +74,16 @@ export const githubIntegration: IntegrationDefinition = {
       // Status sync listens to every repository's hook; the inbox, assignee
       // sync and comments into tickets only to the hooks of repositories
       // that use them.
-      webhookWanted: async (config) =>
+      webhookWanted: async (config, executor) =>
         githubHookWanted(config, {
           statusSync: !!config.statusSyncEnabled,
-          inboxLive: !!(await getLiveGitHubConnectionAccount()),
+          inboxLive: !!(await getLiveGitHubConnectionAccount(executor)),
         }),
       // While the inbox is on, the first repository to arrive brings its
       // issues in, as the single repository always did; later ones start off.
-      initialConfig: async (integrationId) => {
-        if (!(await getLiveGitHubConnectionAccount())) return { inboundMode: 'off' }
-        const repositories = await listDestinations(integrationId, 'repo')
+      initialConfig: async (integrationId, executor) => {
+        if (!(await getLiveGitHubConnectionAccount(executor))) return { inboundMode: 'off' }
+        const repositories = await listDestinations(integrationId, 'repo', executor)
         return {
           inboundMode: repositories.some((r) => githubBringsIssuesIn(r.config))
             ? 'off'
@@ -117,12 +117,12 @@ export const githubIntegration: IntegrationDefinition = {
   externalLinks: { search: searchIssues },
   linkedItems: true,
   webhookRegistration: {
-    register: async ({ accessToken, config, callbackUrl, secret }) => {
+    register: async ({ accessToken, config, callbackUrl, secret, inboxEnabled: known }) => {
       const ownerRepo = config.channelId as string
       if (!ownerRepo)
         throw new ValidationError('INTEGRATION_TARGET_REQUIRED', 'No repository configured')
       const events = githubWebhookEvents(config, {
-        inboxLive: !!(await getLiveGitHubConnectionAccount()),
+        inboxLive: known ?? !!(await getLiveGitHubConnectionAccount()),
       })
       try {
         const result = await registerGitHubWebhook(
