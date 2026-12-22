@@ -1,0 +1,294 @@
+/** Hold dispatch while a person handles an AI handoff. The original SLA,
+ * its history and downstream actions must agree after the worker restarts. */
+import type { APIRequestContext } from '@playwright/test'
+import {
+  waitForRun,
+  fireWaitJobsNow,
+  runEventKinds,
+  runsFor,
+  withWorkflows,
+  type WorkflowSpec,
+} from '../../support/automation'
+import { pollFor, supportDb } from '../../support/db'
+import { fakeAi } from '../../support/fake-ai-client'
+import { expect, test } from '../../support/fixtures'
+import { RecoveryApp } from '../../support/recovery-app'
+import {
+  clearAllPresence,
+  conversationState,
+  createCustomer,
+  customerSays,
+} from '../../support/routing'
+import {
+  createSlaPolicy,
+  fnOk,
+  slaEventsFor,
+  slaStampOf,
+  uuidOf,
+  waitForStamp,
+} from '../../support/sla-csat'
+import { minutesFromNow, runSweep } from '../../support/sweeps'
+
+const app = new RecoveryApp({ manualWorkflowSweep: true })
+
+test.beforeEach(async ({ request, marker }) => {
+  await app.setup()
+  await clearAllPresence()
+  await app.start(request, { pauseDispatch: true })
+  await fakeAi.script({ marker, status: 400 })
+})
+test.afterEach(async ({ marker }) => {
+  try {
+    await fakeAi.clear(marker)
+  } finally {
+    await app.teardown()
+  }
+})
+
+async function setUp(api: APIRequestContext, marker: string) {
+  await fnOk(api, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
+  await fnOk(api, 'updateConversationRoutingFn', { enabled: false, strategy: 'auto_assign_active' })
+  return createSlaPolicy(api, {
+    name: 'Handoff ' + marker,
+    firstResponseTargetSecs: 7200,
+    nextResponseTargetSecs: 3600,
+    timeToCloseTargetSecs: 14400,
+  })
+}
+
+function policyRule(policyId: string): WorkflowSpec {
+  return {
+    name: 'Handoff response time',
+    live: true,
+    triggerType: 'assistant.handed_off',
+    class: 'background',
+    graph: {
+      nodes: [
+        { type: 'trigger', id: 'start' },
+        { type: 'action', id: 'clock', action: { type: 'apply_sla', policyId } },
+      ],
+      edges: [{ from: 'start', to: 'clock' }],
+    },
+  }
+}
+
+function handoff(chat: string, status: 'pending' | 'succeeded') {
+  return pollFor(
+    'handoff ' + status,
+    async () => {
+      const [job] =
+        await supportDb()`SELECT job_id FROM job_queue WHERE queue='workflow-dispatch' AND status=${status}
+    AND payload#>>'{event,type}'='assistant.handed_off'
+    AND payload#>>'{event,data,conversationId}'=${chat}`
+      return job ? (job.job_id as string) : null
+    },
+    { timeoutMs: 30000 }
+  )
+}
+
+const answer = 'You can download the receipt in Billing.'
+
+test('a delayed handoff keeps a closed chat’s previous deadlines and applies to an open chat', async ({
+  request,
+  playwright,
+  marker,
+  newTeammate,
+}) => {
+  test.setTimeout(150_000)
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  try {
+    const policy = await setUp(admin, marker)
+    const original = await createSlaPolicy(admin, {
+      name: 'Default ' + marker,
+      firstResponseTargetSecs: 3600,
+      timeToCloseTargetSecs: 7200,
+    })
+    await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: original.id })
+    await withWorkflows([policyRule(policy.id)], async ([workflowId]) => {
+      const chats = []
+      for (const state of ['open', 'answered', 'unanswered', 'reopened'] as const) {
+        const visitor = await (await createCustomer(marker)).api(playwright)
+        try {
+          const { conversationId } = await customerSays(
+            visitor,
+            'I need a receipt ' + state + ' ' + marker
+          )
+          const uuid = uuidOf(conversationId)
+          const event = await handoff(conversationId, 'pending')
+          await waitForStamp(uuid, 'original policy', (s) => s.policyId === original.id)
+          if (state === 'answered') {
+            await fnOk(admin, 'sendAgentMessageFn', { conversationId, content: answer })
+            await waitForStamp(uuid, 'reply recorded', (s) => !!s.firstResponseAt)
+          }
+          if (state !== 'open') {
+            await fnOk(admin, 'setConversationStatusFn', { conversationId, status: 'closed' })
+            await waitForStamp(uuid, 'close recorded', (s) => !!s.resolvedAt)
+          }
+          if (state === 'reopened')
+            await fnOk(admin, 'setConversationStatusFn', { conversationId, status: 'open' })
+          chats.push({
+            state,
+            conversationId,
+            uuid,
+            event,
+            before: await slaStampOf(uuid),
+            applications: await slaEventsFor({ conversationUuid: uuid }, 'applied'),
+          })
+        } finally {
+          await visitor.dispose()
+        }
+      }
+      await app.crash()
+      await app.start(request)
+      for (const { state, conversationId, uuid, event, before, applications } of chats) {
+        expect(await handoff(conversationId, 'succeeded')).toBe(event)
+        const run = await waitForRun(conversationId, workflowId, 'done')
+        const closed = state === 'answered' || state === 'unanswered'
+        expect
+          .soft((await conversationState(conversationId)).status)
+          .toBe(closed ? 'closed' : 'open')
+        const current = await slaStampOf(uuid)
+        if (closed) {
+          expect.soft(current, state).toEqual(before)
+          expect
+            .soft(await slaEventsFor({ conversationUuid: uuid }, 'applied'), state)
+            .toEqual(applications)
+          expect.soft(await runEventKinds(run.id)).toContain('sla_skipped:closed')
+        } else {
+          expect.soft(current?.policyId, state).toBe(policy.id)
+          expect.soft(await runEventKinds(run.id)).not.toContain('sla_skipped:closed')
+        }
+      }
+      // An unmet deadline already running before Close still counts. The
+      // closure itself must not breach, even if the sweep runs more than once.
+      const asOf = minutesFromNow(245)
+      await runSweep(request, 'sla-breach-sweep', { asOf })
+      await runSweep(request, 'sla-breach-sweep', { asOf })
+      for (const { state, uuid } of chats) {
+        const target = { conversationUuid: uuid }
+        expect
+          .soft(await slaEventsFor(target, 'first_response_breached'), state)
+          .toHaveLength(state === 'answered' ? 0 : 1)
+        expect
+          .soft(await slaEventsFor(target, 'resolution_breached'), state)
+          .toHaveLength(state === 'answered' || state === 'unanswered' ? 0 : 1)
+      }
+    })
+  } finally {
+    await admin.dispose()
+  }
+})
+
+test('a close committed while the worker is writing a deadline wins', async ({
+  request,
+  playwright,
+  marker,
+  newTeammate,
+}) => {
+  const db = supportDb()
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  const visitor = await (await createCustomer(marker)).api(playwright)
+  try {
+    const policy = await setUp(admin, marker)
+    await withWorkflows([policyRule(policy.id)], async ([workflowId]) => {
+      const { conversationId } = await customerSays(visitor, 'I cannot find my receipt. ' + marker)
+      const uuid = uuidOf(conversationId)
+      const job = await handoff(conversationId, 'pending')
+      await db`UPDATE job_queue SET run_at=now()+interval '1 hour' WHERE job_id=${job}`
+      await app.crash()
+      await app.start(request)
+      expect(await slaStampOf(uuid)).toBeNull()
+      // The worker can read an open chat until we commit. Let it attempt
+      // the write before releasing the row, with no sleep-based ordering.
+      await db.begin(async (tx) => {
+        await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
+        const [row] = await tx`UPDATE conversations SET status='closed'
+      WHERE id=${uuid} RETURNING pg_backend_pid() AS pid`
+        await db`UPDATE job_queue SET run_at=now() WHERE job_id=${job}`
+        await pollFor(
+          'the worker to reach the closing row',
+          async () => {
+            const [blocked] =
+              await db`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+      AND ${row.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%conversations%'`
+            return blocked
+          },
+          { timeoutMs: 20000 }
+        )
+      })
+      expect(await handoff(conversationId, 'succeeded')).toBe(job)
+      const [run] = await runsFor(conversationId, workflowId)
+      expect(run.state).toBe('done')
+      expect((await conversationState(conversationId)).status).toBe('closed')
+      expect.soft(await slaStampOf(uuid)).toBeNull()
+      expect.soft(await slaEventsFor({ conversationUuid: uuid }, 'applied')).toHaveLength(0)
+      expect(await runEventKinds(run.id)).toContain('sla_skipped:closed')
+    })
+  } finally {
+    await visitor.dispose()
+    await admin.dispose()
+  }
+})
+
+test('the handoff guard survives a wait but does not apply to an inbox start', async ({
+  request,
+  playwright,
+  marker,
+  newTeammate,
+}) => {
+  const db = supportDb()
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  const visitor = await (await createCustomer(marker)).api(playwright)
+  try {
+    const policy = await setUp(admin, marker)
+    const wf = policyRule(policy.id)
+    wf.class = 'customer_facing'
+    wf.graph.nodes.push({ id: 'later', type: 'wait', seconds: 3600 })
+    wf.graph.edges = [
+      { from: 'start', to: 'later' },
+      { from: 'later', to: 'clock' },
+    ]
+    await withWorkflows([wf], async ([workflowId]) => {
+      const { conversationId } = await customerSays(visitor, 'I need a receipt. ' + marker)
+      const uuid = uuidOf(conversationId)
+      const job = await handoff(conversationId, 'pending')
+      await fnOk(admin, 'setConversationStatusFn', { conversationId, status: 'closed' })
+      // Dispatch Close first. A close after the handoff parks would simply
+      // interrupt the wait and never exercise the resumed policy action.
+      const close = (status: 'pending' | 'succeeded') =>
+        pollFor(
+          'the close to be ' + status,
+          async () => {
+            const [row] =
+              await db`SELECT job_id FROM job_queue WHERE queue='workflow-dispatch' AND status=${status}
+      AND payload#>>'{event,type}'='conversation.status_changed'
+      AND payload#>>'{event,data,conversation,id}'=${conversationId}`
+            return row
+          },
+          { timeoutMs: 25000 }
+        )
+      await close('pending')
+      await app.crash()
+      await db`UPDATE job_queue SET run_at=now()+interval '1 hour' WHERE job_id=${job}`
+      await app.start(request)
+      await close('succeeded')
+      await db`UPDATE job_queue SET run_at=now() WHERE job_id=${job}`
+      await handoff(conversationId, 'succeeded')
+      const parked = await waitForRun(conversationId, workflowId, 'waiting')
+      expect(await fireWaitJobsNow(parked.id)).toBe(1)
+      await waitForRun(conversationId, workflowId, 'done')
+      expect.soft(await slaStampOf(uuid)).toBeNull()
+      expect.soft(await runEventKinds(parked.id)).toContain('sla_skipped:closed')
+
+      // A teammate can still start the rule from the inbox.
+      await fnOk(admin, 'updateWorkflowFn', { id: workflowId, graph: policyRule(policy.id).graph })
+      const started = await fnOk(admin, 'runWorkflowManuallyFn', { conversationId, workflowId })
+      expect(started).toMatchObject({ ok: true, state: 'done' })
+      expect((await slaStampOf(uuid))?.policyId).toBe(policy.id)
+      expect((await conversationState(conversationId)).status).toBe('closed')
+    })
+  } finally {
+    await visitor.dispose()
+    await admin.dispose()
+  }
+})
