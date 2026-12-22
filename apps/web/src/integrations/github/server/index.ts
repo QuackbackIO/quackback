@@ -74,8 +74,9 @@ export const githubIntegration: IntegrationDefinition = {
         }).includes('issue_comment'),
       // While the inbox is on, the first repository to arrive brings its
       // issues in, as the single repository always did; later ones start off.
-      initialConfig: async (integrationId, executor) => {
-        if (!(await getLiveGitHubConnectionAccount(executor))) return { inboundMode: 'off' }
+      initialConfig: async (integrationId, { executor, inboxEnabled } = {}) => {
+        if (!(inboxEnabled ?? !!(await getLiveGitHubConnectionAccount(executor))))
+          return { inboundMode: 'off' }
         const repositories = await listDestinations(integrationId, 'repo', executor)
         return {
           inboundMode: repositories.some((r) => githubBringsIssuesIn(r.config))
