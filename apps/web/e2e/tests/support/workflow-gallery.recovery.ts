@@ -125,77 +125,91 @@ async function issueRouting(marker: string) {
   return { template, graph, team, billing }
 }
 
-test('an incomplete live edit leaves the Billing handoff running on its saved path', async ({
-  request,
-  playwright,
-  newTeammate,
-  marker,
-}) => {
-  await clearAllPresence()
-  await app.start(request, { pauseDispatch: true })
-  const api = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
-  const visitor = await (await createCustomer(marker)).api(playwright)
-  await fakeAi.script({ marker, status: 400 })
-  try {
-    await fnOk(api, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
-    const { template, graph, team, billing } = await issueRouting(marker)
-    const draft = await fnOk<WorkflowDTO>(api, 'createWorkflowFn', { ...template.payload, graph })
+for (const missing of ['team', 'issue type'] as const) {
+  test(`clearing the ${missing} leaves the live Billing handoff running on its saved path`, async ({
+    request,
+    playwright,
+    newTeammate,
+    marker,
+  }) => {
+    await clearAllPresence()
+    await app.start(request, { pauseDispatch: true })
+    const api = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+    const visitor = await (await createCustomer(marker)).api(playwright)
+    await fakeAi.script({ marker, status: 400 })
     try {
-      expect(missingChoices(draft)).toBe(0)
-      const live = await fnOk<WorkflowDTO>(api, 'setWorkflowStatusFn', {
-        id: draft.id,
-        status: 'live',
-        revision: revision(draft),
-      })
-      const history = await versions(api, live.id)
-      const route = graph.nodes.find((n) => n.id === 'assign_billing')
-      if (route?.type !== 'action' || route.action.type !== 'assign_team')
-        throw new Error('Expected Billing assignment')
-      route.action.teamId = NEEDS_SETUP_TEAM
-      const edit = await callFn(api, 'updateWorkflowFn', {
-        id: live.id,
-        revision: revision(live),
-        graph,
-      })
-      expect.soft(edit.ok).toBe(false)
-      expect.soft((await readWorkflow(api, live.id)).updatedAt).toBe(live.updatedAt)
-      expect.soft(await versions(api, live.id)).toEqual(history)
+      await fnOk(api, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
+      const { template, graph, team, billing } = await issueRouting(marker)
+      const draft = await fnOk<WorkflowDTO>(api, 'createWorkflowFn', { ...template.payload, graph })
+      try {
+        expect(missingChoices(draft)).toBe(0)
+        const live = await fnOk<WorkflowDTO>(api, 'setWorkflowStatusFn', {
+          id: draft.id,
+          status: 'live',
+          revision: revision(draft),
+        })
+        const history = await versions(api, live.id)
+        if (missing === 'team') {
+          const route = graph.nodes.find((n) => n.id === 'assign_billing')
+          if (route?.type !== 'action' || route.action.type !== 'assign_team')
+            throw new Error('Expected Billing assignment')
+          route.action.teamId = NEEDS_SETUP_TEAM
+        } else {
+          // Every resource ID is valid. Only the select comparison is empty.
+          // If the edit sticks, the run finishes on the wrong path.
+          const branch = graph.nodes.find((n) => n.type === 'branch')!
+          const condition = branch.branches.find((p) => p.key === 'billing')!.condition
+          if (!('field' in condition)) throw new Error('Expected a Billing condition')
+          condition.value = ''
+        }
+        const edit = await callFn(api, 'updateWorkflowFn', {
+          id: live.id,
+          revision: revision(live),
+          graph,
+        })
+        expect.soft(edit.ok).toBe(false)
+        expect.soft((await readWorkflow(api, live.id)).updatedAt).toBe(live.updatedAt)
+        expect.soft(await versions(api, live.id)).toEqual(history)
 
-      // The visitor opened the chat while the provider was unavailable. Hold
-      // handoff dispatch until a teammate has classified the issue.
-      const { conversationId: chat } = await customerSays(visitor, 'Can I get a receipt? ' + marker)
-      await pollFor(
-        'queued handoff',
-        async () => {
-          const [row] = await supportDb()`SELECT job_id FROM job_queue
+        // The visitor opened the chat while the provider was unavailable. Hold
+        // handoff dispatch until a teammate has classified the issue.
+        const { conversationId: chat } = await customerSays(
+          visitor,
+          'Can I get a receipt? ' + marker
+        )
+        await pollFor(
+          'queued handoff',
+          async () => {
+            const [row] = await supportDb()`SELECT job_id FROM job_queue
           WHERE queue='workflow-dispatch' AND status='pending'
             AND payload#>>'{event,type}'='assistant.handed_off'
             AND payload#>>'{event,data,conversationId}'=${chat}`
-          return row
-        },
-        { timeoutMs: 30000 }
-      )
-      await fnOk(api, 'setConversationAttributeValueFn', {
-        conversationId: chat,
-        key: 'issue_type',
-        value: billing,
-      })
-      await app.crash()
-      await app.start(request)
-      const run = await waitForRun(chat, live.id, ['done', 'interrupted'])
-      expect.soft(run.state).toBe('done')
-      expect(await runsFor(chat, live.id)).toHaveLength(1)
-      expect.soft(await assignmentNotices(chat)).toHaveLength(1)
-      expect((await conversationState(chat)).assignedTeam).toBe(team.id)
+            return row
+          },
+          { timeoutMs: 30000 }
+        )
+        await fnOk(api, 'setConversationAttributeValueFn', {
+          conversationId: chat,
+          key: 'issue_type',
+          value: billing,
+        })
+        await app.crash()
+        await app.start(request)
+        const run = await waitForRun(chat, live.id, ['done', 'interrupted'])
+        expect.soft(run.state).toBe('done')
+        expect(await runsFor(chat, live.id)).toHaveLength(1)
+        expect.soft(await assignmentNotices(chat)).toHaveLength(1)
+        expect((await conversationState(chat)).assignedTeam).toBe(team.id)
+      } finally {
+        await fnOk(api, 'deleteWorkflowFn', { id: draft.id })
+      }
     } finally {
-      await fnOk(api, 'deleteWorkflowFn', { id: draft.id })
+      await fakeAi.clear(marker)
+      await visitor.dispose()
+      await api.dispose()
     }
-  } finally {
-    await fakeAi.clear(marker)
-    await visitor.dispose()
-    await api.dispose()
-  }
-})
+  })
+}
 
 test('an unfinished version can be restored while paused and completed before reactivation', async ({
   request,
