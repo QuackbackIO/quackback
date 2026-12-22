@@ -943,24 +943,12 @@ for (const during of [
               createKey({ creatorEmail: mate.email, kind: 'workspace' }).key
             )
             try {
-              const upload = await uploader.post('/api/v1/files?name=invoice.pdf', {
-                data: Buffer.from('%PDF-1.4\n% ' + marker + '\n%%EOF\n'),
-                headers: { 'content-type': 'application/pdf' },
-              })
-              expect(upload.ok(), await upload.text()).toBe(true)
-              const { data: file } = await upload.json()
-              await fnOk(client, 'sendAgentMessageFn', {
-                conversationId,
-                content: '',
-                attachments: [file],
-              })
+              await sendInvoice(conversationId, client, uploader, marker)
             } finally {
               await uploader.dispose()
             }
           } else {
-            const [post] =
-              await supportDb()`SELECT id FROM posts WHERE deleted_at IS NULL ORDER BY id LIMIT 1`
-            const postId = fromUuid('post', post.id as string)
+            const postId = await sharedPostId()
             if (during === 'shared post')
               await fnOk(client, 'sharePostFn', { conversationId, postId })
             else {
@@ -989,4 +977,131 @@ for (const during of [
       }
     }
   )
+}
+
+async function sendInvoice(
+  chat: string,
+  agent: APIRequestContext,
+  uploader: APIRequestContext,
+  marker: string
+) {
+  const upload = await uploader.post('/api/v1/files?name=invoice.pdf', {
+    data: Buffer.from('%PDF-1.4\n% ' + marker + '\n%%EOF\n'),
+    headers: { 'content-type': 'application/pdf' },
+  })
+  expect(upload.ok(), await upload.text()).toBe(true)
+  const { data: file } = await upload.json()
+  await fnOk(agent, 'sendAgentMessageFn', {
+    conversationId: chat,
+    content: '',
+    attachments: [file],
+  })
+}
+
+// The text model ignores a teammate's document-only turn. It can still be in
+// the transcript when another customer question starts a fresh request.
+for (const replace of [false, true]) {
+  test(
+    'an earlier PDF is ' + (replace ? 'replaced' : 'removed') + ' during an answer',
+    async ({ page, request, playwright, baseURL, marker, newTeammate }) => {
+      const mate = await newTeammate({ roleKey: 'admin' })
+      const agent = await mate.api(playwright)
+      const next = 'How much credit will I have next month? ' + marker
+      const generated = 'Your account credit will carry over to next month.'
+      try {
+        await app.start(request)
+        await withWorkflows([automaticOnly(marker)], async () => {
+          const conversationId = await widgetStartConversation(page, question(marker))
+          await expect(page.getByText(ordinary, { exact: true }).first()).toBeVisible({
+            timeout: 20000,
+          })
+          await finishTurns(conversationId)
+          const uploader = await apiFor(
+            playwright,
+            baseURL,
+            createKey({ creatorEmail: mate.email, kind: 'workspace' }).key
+          )
+          try {
+            await sendInvoice(conversationId, agent, uploader, marker)
+          } finally {
+            await uploader.dispose()
+          }
+          const pdf = (await messagesOf(conversationId)).find(
+            (m) => m.sender_type === 'agent' && !m.is_internal && !m.content
+          )!
+          await fakeAi.script({ marker: next, reply: generated, holdAnswer: true })
+          await widgetSend(page, next)
+          await fakeAi.waitForHeldAnswer(next)
+          await dispatched(conversationId, 3)
+          await fnOk(agent, 'deleteConversationMessageFn', {
+            messageId: fromUuid('conversation_msg', pdf.id),
+          })
+          if (replace)
+            await fnOk(agent, 'sendAgentMessageFn', {
+              conversationId,
+              content: 'I will recalculate your balance.',
+            })
+          await fakeAi.releaseAnswer(next)
+          await finishTurns(conversationId)
+          expect((await answers(conversationId)).includes(generated)).toBe(!replace)
+        })
+      } finally {
+        await fakeAi.clear(next)
+        await agent.dispose()
+      }
+    }
+  )
+}
+
+for (const includeCard of [false, true]) {
+  test(
+    'an inline image stops the answer ' + (includeCard ? 'alongside a shared post' : 'on its own'),
+    async ({ page, request, playwright, marker, newTeammate }) => {
+      const client = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const src = 'https://receipts.example.invalid/invoice.png'
+      try {
+        await page.route(src, (route) =>
+          route.fulfill({
+            contentType: 'image/png',
+            body: Buffer.from(
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+              'base64'
+            ),
+          })
+        )
+        const first = question(marker)
+        await fakeAi.script({ marker: first, reply: ordinary, holdAnswer: true })
+        await app.start(request)
+        await withWorkflows([automaticOnly(marker)], async () => {
+          const conversationId = await widgetStartConversation(page, first)
+          await fakeAi.waitForHeldAnswer(first)
+          await dispatched(conversationId, 2)
+          const image = { type: 'image', attrs: { src } }
+          const card = includeCard
+            ? { type: 'quackbackEmbed', attrs: { kind: 'post', id: await sharedPostId() } }
+            : null
+          await fnOk(client, 'sendAgentMessageFn', {
+            conversationId,
+            content: '',
+            contentJson: { type: 'doc', content: card ? [card, image] : [image] },
+          })
+          const [row] = await supportDb()`SELECT content_json AS doc FROM conversation_messages
+           WHERE conversation_id=${uuidOf(conversationId)} AND sender_type='agent' AND NOT is_internal`
+          expect(row.doc).toMatchObject({ content: card ? [card, image] : [image] })
+          await fakeAi.releaseAnswer(first)
+          await finishTurns(conversationId)
+          expect(await answers(conversationId)).not.toContain(ordinary)
+          expect(await involvementStates(conversationId)).toEqual([])
+        })
+      } finally {
+        await client.dispose()
+      }
+    }
+  )
+}
+
+async function sharedPostId() {
+  const [post] =
+    await supportDb()`SELECT id FROM posts WHERE deleted_at IS NULL ORDER BY id LIMIT 1`
+  return fromUuid('post', post.id as string)
 }
