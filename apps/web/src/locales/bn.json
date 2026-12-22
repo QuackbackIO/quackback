@@ -7510,6 +7510,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "আমন্ত্রণ",
   "admin.settings.workspace.addPeopleDialog.removeChip": "{name}-কে সরান",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "এই ব্যক্তি",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "আজ বাকি আমন্ত্রণ: {count, number}। কম জনকে যোগ করুন অথবা পরে আবার চেষ্টা করুন।",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "একবারে সর্বোচ্চ {max, number} জনকে যোগ করুন।",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "আপনি ইতিমধ্যে টিমে আছেন।",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} ইতিমধ্যে টিমে আছেন।",

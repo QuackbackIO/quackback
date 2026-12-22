@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "kutsu",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Eemalda {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "See inimene",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Tänaseid kutseid alles: {count, number}. Lisa vähem inimesi või proovi hiljem uuesti.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Lisa korraga kuni {max, number} inimest.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Sa oled juba meeskonnas.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} on juba meeskonnas.",

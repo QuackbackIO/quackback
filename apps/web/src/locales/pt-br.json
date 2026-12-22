@@ -7564,6 +7564,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "convite",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Remover {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Esta pessoa",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Convites restantes hoje: {count, number}. Adicione menos pessoas ou tente novamente mais tarde.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Adicione no máximo {max, number} pessoas de cada vez.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Você já faz parte da equipe.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} já faz parte da equipe.",

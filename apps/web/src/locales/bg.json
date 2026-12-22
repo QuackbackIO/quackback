@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "покана",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Премахване на {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Този човек",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Оставащи покани за днес: {count, number}. Добавете по-малко хора или опитайте отново по-късно.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Добавяйте най-много {max, number} души наведнъж.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Вече сте в екипа.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} вече е в екипа.",

@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "convida",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Treu {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Aquesta persona",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Invitacions que queden avui: {count, number}. Afegeix menys persones o torna-ho a provar més tard.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Afegeix com a màxim {max, number} persones alhora.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Ja ets a l’equip.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} ja és a l’equip.",

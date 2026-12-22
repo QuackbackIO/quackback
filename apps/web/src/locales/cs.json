@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "pozvat",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Odebrat {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Tato osoba",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Zbývající pozvánky na dnešek: {count, number}. Přidejte méně lidí nebo to zkuste později.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Najednou můžete přidat nejvýše {max, number} lidí.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "V týmu už jste.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} už je v týmu.",

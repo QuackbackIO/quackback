@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "позови",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Уклони {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Ова особа",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Преостало позивница за данас: {count, number}. Додајте мање особа или покушајте поново касније.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Додајте највише {max, number} особа одједном.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Већ сте у тиму.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} је већ у тиму.",

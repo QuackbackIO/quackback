@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "pakviesti",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Pašalinti: {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Šis asmuo",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Šiandien liko kvietimų: {count, number}. Pridėkite mažiau žmonių arba bandykite vėliau.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Vienu metu žmonių galima pridėti ne daugiau kaip {max, number}.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Jūs jau esate komandoje.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} jau yra komandoje.",

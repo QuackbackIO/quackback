@@ -7564,6 +7564,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "приглашение",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Удалить {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Этот человек",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Осталось приглашений на сегодня: {count, number}. Добавьте меньше человек или повторите попытку позже.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Добавляйте не больше {max, number} человек за раз.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Вы уже в команде.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} уже в команде.",

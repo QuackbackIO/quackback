@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "alika",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Ondoa {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Mtu huyu",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Mialiko iliyobaki leo: {count, number}. Ongeza watu wachache zaidi au jaribu tena baadaye.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Unaweza kuongeza hadi watu {max, number} kwa wakati mmoja.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Tayari uko kwenye timu.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} tayari yuko kwenye timu.",

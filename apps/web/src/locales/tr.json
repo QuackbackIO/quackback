@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "davet et",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Kaldır: {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Bu kişi",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Bugün kalan davet sayısı: {count, number}. Daha az kişi ekleyin veya daha sonra tekrar deneyin.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Bir seferde en fazla {max, number} kişi ekleyin.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Zaten ekiptesiniz.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} zaten ekipte.",

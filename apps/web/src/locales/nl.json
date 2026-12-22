@@ -7564,6 +7564,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "uitnodiging",
   "admin.settings.workspace.addPeopleDialog.removeChip": "{name} verwijderen",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Deze persoon",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Resterende uitnodigingen vandaag: {count, number}. Voeg minder personen toe of probeer het later opnieuw.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Voeg maximaal {max, number} personen tegelijk toe.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Je zit al in het team.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} zit al in het team.",

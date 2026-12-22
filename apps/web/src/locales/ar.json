@@ -7564,6 +7564,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "دعوة",
   "admin.settings.workspace.addPeopleDialog.removeChip": "إزالة {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "هذا الشخص",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "الدعوات المتبقية اليوم: {count, number}. أضف عددًا أقل من الأشخاص أو حاول مرة أخرى لاحقًا.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "أضف {max, number} شخصًا كحد أقصى في كل مرة.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "أنت في الفريق بالفعل.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} في الفريق بالفعل.",

@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "uzaicināt",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Noņemt {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Šī persona",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Šodien atlikušie uzaicinājumi: {count, number}. Pievienojiet mazāk personu vai mēģiniet vēlāk.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Vienlaikus pievienojiet ne vairāk kā {max, number} personas.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Jūs jau esat komandā.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} jau ir komandā.",

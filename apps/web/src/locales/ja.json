@@ -7510,6 +7510,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "招待",
   "admin.settings.workspace.addPeopleDialog.removeChip": "{name}を外す",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "このユーザー",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "本日の残りの招待数: {count, number}。追加する人数を減らすか、しばらくしてからもう一度お試しください。",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "一度に追加できるのは{max, number}人までです。",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "すでにチームに参加しています。",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who}はすでにチームに参加しています。",

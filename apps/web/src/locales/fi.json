@@ -7526,6 +7526,7 @@
   "admin.settings.workspace.addPeopleDialog.invite": "kutsu",
   "admin.settings.workspace.addPeopleDialog.removeChip": "Poista {name}",
   "admin.settings.workspace.addPeopleDialog.refusal.thisPerson": "Tämä henkilö",
+  "admin.settings.workspace.addPeopleDialog.refusal.invitesLeft": "Kutsuja jäljellä tänään: {count, number}. Lisää vähemmän henkilöitä tai yritä myöhemmin uudelleen.",
   "admin.settings.workspace.addPeopleDialog.refusal.tooMany": "Lisää enintään {max, number} henkilöä kerrallaan.",
   "admin.settings.workspace.addPeopleDialog.refusal.self": "Olet jo tiimissä.",
   "admin.settings.workspace.addPeopleDialog.refusal.member": "{who} on jo tiimissä.",
