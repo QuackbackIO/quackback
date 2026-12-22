@@ -1809,34 +1809,60 @@ export async function emitSystemMessage(
   systemEvent?: ConversationSystemEvent,
   opts?: { internal?: boolean; workflowName?: string }
 ): Promise<void> {
+  try {
+    const notice = await storeSystemMessage(db, conversationId, content, systemEvent, opts)
+    publishSystemMessage(conversationId, notice)
+  } catch (err) {
+    log.warn({ err }, 'emit system message failed')
+  }
+}
+
+type StoredSystemNotice = { message: ConversationMessage; internal: boolean }
+
+async function storeSystemMessage(
+  executor: Transaction | typeof db,
+  conversationId: ConversationId,
+  content: string,
+  systemEvent?: ConversationSystemEvent,
+  opts?: { internal?: boolean; workflowName?: string }
+): Promise<StoredSystemNotice> {
   const internal = opts?.internal === true
   const attributedEvent = systemEvent
     ? withWorkflowAttribution(systemEvent, opts?.workflowName)
     : systemEvent
+  const [message] = await executor
+    .insert(conversationMessages)
+    .values({
+      conversationId,
+      // Author-less: a system event isn't sent by a person.
+      principalId: null,
+      senderType: 'system',
+      content,
+      isInternal: internal,
+      // A rating transaction may have waited for an earlier writer. Use
+      // the notice insert time, not the start of that transaction.
+      ...(executor === db ? {} : { createdAt: sql`statement_timestamp()` }),
+      // The structured event lets clients localize the notice; `content` stays
+      // as the stored (English) fallback for legacy rows / unknown kinds.
+      metadata: attributedEvent ? { systemEvent: attributedEvent } : null,
+    })
+    .returning()
+  // Keep the requested audience with the notice through commit. A partial
+  // result from the insert must never widen a team-only broadcast.
+  return { message, internal }
+}
+
+function publishSystemMessage(
+  conversationId: ConversationId,
+  { message, internal }: StoredSystemNotice
+) {
   try {
-    const [message] = await db
-      .insert(conversationMessages)
-      .values({
-        conversationId,
-        // Author-less: a system event isn't sent by a person.
-        principalId: null,
-        senderType: 'system',
-        content,
-        isInternal: internal,
-        // The structured event lets clients localize the notice; `content` stays
-        // as the stored (English) fallback for legacy rows / unknown kinds.
-        metadata: attributedEvent ? { systemEvent: attributedEvent } : null,
-      })
-      .returning()
-    const messageDTO = toMessageDTO(message, null)
-    const event = { kind: 'message' as const, conversationId, message: messageDTO }
-    if (internal) {
-      publishAgentConversationEvent(event)
-    } else {
-      publishConversationEvent(conversationId, event)
-    }
+    const event = { kind: 'message' as const, conversationId, message: toMessageDTO(message, null) }
+    if (internal || message.isInternal) publishAgentConversationEvent(event)
+    else publishConversationEvent(conversationId, event)
   } catch (err) {
-    log.warn({ err }, 'emit system message failed')
+    // These notices are already committed. A disconnected inbox can reload them.
+    log.warn({ err }, 'publish system message failed')
   }
 }
 
@@ -2555,6 +2581,45 @@ function csatWord(rating: number): string {
   return CSAT_WORDS[rating - 1] ?? `${rating}`
 }
 
+// A retry sees the new score and cannot reconstruct the old one. Write
+// its private timeline entry while the previous value is still locked.
+async function storeCsatNotices(
+  tx: Transaction,
+  row: Conversation,
+  previousRating: number | null,
+  commentChanged: boolean
+): Promise<StoredSystemNotice[]> {
+  const notices: StoredSystemNotice[] = []
+  const rating = row.csatRating
+  if (rating !== null && rating !== previousRating) {
+    const content =
+      previousRating === null
+        ? `The customer rated this conversation ${csatWord(rating)} (${rating} out of 5)`
+        : `The customer changed their rating from ${csatWord(previousRating)} to ${csatWord(rating)} (${rating} out of 5)`
+    notices.push(
+      await storeSystemMessage(
+        tx,
+        row.id,
+        content,
+        { kind: 'csat_submitted', rating },
+        { internal: true }
+      )
+    )
+  }
+  if (commentChanged && row.csatComment) {
+    notices.push(
+      await storeSystemMessage(
+        tx,
+        row.id,
+        `The customer commented: "${row.csatComment}"`,
+        undefined,
+        { internal: true }
+      )
+    )
+  }
+  return notices
+}
+
 /** The code recordCsat refuses a rating with while the conversation is open. */
 export const CSAT_CONVERSATION_OPEN = 'CSAT_CONVERSATION_OPEN'
 
@@ -2605,83 +2670,66 @@ export async function recordCsat(
   // without awaiting it, so a racing comment POST must serialize behind this
   // SELECT ... FOR UPDATE instead of both seeing a null rating and each emitting
   // conversation.csat_submitted.
-  const { updated, isFirstSubmission, previousRating, commentChanged } = await db.transaction(
-    async (tx) => {
-      const [prev] = await tx
-        .select({
-          status: conversations.status,
-          csatRating: conversations.csatRating,
-          csatComment: conversations.csatComment,
-          csatSubmittedAt: conversations.csatSubmittedAt,
-        })
-        .from(conversations)
-        .where(eq(conversations.id, conversationId))
-        .for('update')
-      if (prev && prev.status !== 'closed') {
-        throw new ConflictError(
-          CSAT_CONVERSATION_OPEN,
-          'This conversation is still open. It can be rated once it is resolved.'
-        )
-      }
-      const next = nextCsatRating(prev?.csatRating ?? null, rating, {
-        replace: !!opts.allowChange && trimmedComment === undefined,
+  const { updated, previousRating, timelineMessages } = await db.transaction(async (tx) => {
+    const [prev] = await tx
+      .select({
+        status: conversations.status,
+        csatRating: conversations.csatRating,
+        csatComment: conversations.csatComment,
+        csatSubmittedAt: conversations.csatSubmittedAt,
       })
-      if (next === null) {
-        throw new ValidationError('VALIDATION_ERROR', 'Rate the conversation before commenting')
-      }
-      const [row] = await tx
-        .update(conversations)
-        .set({
-          // A survey's score and submission time are established by the first
-          // successful call. Follow-up/retried calls may add the optional comment
-          // but cannot make reporting diverge from the once-only submitted event.
-          csatRating: next,
-          ...(trimmedComment !== undefined ? { csatComment: trimmedComment } : {}),
-          csatSubmittedAt: prev?.csatSubmittedAt ?? new Date(),
-          updatedAt: new Date(),
-        })
-        .where(eq(conversations.id, conversationId))
-        .returning()
-      // A retry sees the committed score or comment and cannot infer
-      // which event is missing. Queue it under the same lock as the write.
-      const previousRating = prev?.csatRating ?? null
-      if (previousRating === null)
-        await emitConversationCsatSubmitted(actor, row, tx, opts.messageEventId)
-      else if (previousRating !== next)
-        await emitConversationCsatChanged(actor, row, previousRating, tx)
-      if (trimmedComment !== undefined && prev?.csatComment == null)
-        await emitConversationCsatCommentAdded(actor, row, tx)
-      return {
-        updated: row,
-        isFirstSubmission: previousRating === null,
-        previousRating,
-        commentChanged: trimmedComment !== undefined && trimmedComment !== prev?.csatComment,
-      }
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .for('update')
+    if (prev && prev.status !== 'closed') {
+      throw new ConflictError(
+        CSAT_CONVERSATION_OPEN,
+        'This conversation is still open. It can be rated once it is resolved.'
+      )
     }
-  )
+    const next = nextCsatRating(prev?.csatRating ?? null, rating, {
+      replace: !!opts.allowChange && trimmedComment === undefined,
+    })
+    if (next === null) {
+      throw new ValidationError('VALIDATION_ERROR', 'Rate the conversation before commenting')
+    }
+    const [row] = await tx
+      .update(conversations)
+      .set({
+        // A survey's score and submission time are established by the first
+        // successful call. Follow-up/retried calls may add the optional comment
+        // but cannot make reporting diverge from the once-only submitted event.
+        csatRating: next,
+        ...(trimmedComment !== undefined ? { csatComment: trimmedComment } : {}),
+        csatSubmittedAt: prev?.csatSubmittedAt ?? new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(conversations.id, conversationId))
+      .returning()
+    // A retry sees the committed score or comment and cannot infer
+    // which event is missing. Queue it under the same lock as the write.
+    const previousRating = prev?.csatRating ?? null
+    if (previousRating === null)
+      await emitConversationCsatSubmitted(actor, row, tx, opts.messageEventId)
+    else if (previousRating !== next)
+      await emitConversationCsatChanged(actor, row, previousRating, tx)
+    if (trimmedComment !== undefined && prev?.csatComment == null)
+      await emitConversationCsatCommentAdded(actor, row, tx)
+    const commentChanged = trimmedComment !== undefined && trimmedComment !== prev?.csatComment
+    const timelineMessages = await storeCsatNotices(tx, row, previousRating, commentChanged)
+    return { updated: row, previousRating, timelineMessages }
+  })
 
   // Surface the rating to the agent inbox live (agent-only fields stripped for
   // the visitor). This fires on every call so a follow-up comment still lands.
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
 
-  // The rating is team-visible signal the visitor already knows they gave, so
-  // the thread marker is internal-only and only posts once per survey.
+  // The inbox must never see a notice for a rolled-back rating.
+  for (const notice of timelineMessages) publishSystemMessage(conversationId, notice)
+
   const stored = updated.csatRating ?? 0
-  if (isFirstSubmission) {
-    await emitSystemMessage(
-      conversationId,
-      `The customer rated this conversation ${csatWord(stored)} (${stored} out of 5)`,
-      { kind: 'csat_submitted', rating: stored },
-      { internal: true }
-    )
-  } else if (previousRating !== null && previousRating !== stored) {
-    await emitSystemMessage(
-      conversationId,
-      `The customer changed their rating from ${csatWord(previousRating)} to ${csatWord(stored)} (${stored} out of 5)`,
-      { kind: 'csat_submitted', rating: stored },
-      { internal: true }
-    )
+  if (previousRating !== null && previousRating !== stored) {
     // A changed score follows the same outcome rule as a first one, so the AI
     // agent's resolution never stays confirmed by a rating since taken back.
     try {
@@ -2695,16 +2743,6 @@ export async function recordCsat(
     } catch (err) {
       log.warn({ err }, 'reconcile assistant resolution after csat change failed')
     }
-  }
-  // The comment is the useful part of a low score, so the team reads it in
-  // the thread rather than only in a webhook.
-  if (commentChanged && updated.csatComment) {
-    await emitSystemMessage(
-      conversationId,
-      `The customer commented: "${updated.csatComment}"`,
-      undefined,
-      { internal: true }
-    )
   }
 
   // Mirror the CSAT rating onto Quackback AI's involvement when it was the last handler
