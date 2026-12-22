@@ -91,14 +91,19 @@ export async function forgetInviteSend(
     .where(and(eq(portalInviteSends.invitationId, inviteId), eq(portalInviteSends.sentAt, sentAt)))
 }
 
-/** Run the send recorded at `sentAt`, taking the record back when it throws. */
-export async function sendOrGiveBack<T>(
+/**
+ * Run the send recorded at `sentAt`, taking the record back when no email went
+ * out: it threw, or email is switched off or has no provider.
+ */
+export async function sendOrGiveBack<T extends { sent: boolean }>(
   inviteId: InviteId,
   sentAt: Date,
   send: () => Promise<T>
 ): Promise<T> {
   try {
-    return await send()
+    const delivery = await send()
+    if (!delivery.sent) await forgetInviteSend(db, inviteId, sentAt).catch(() => {})
+    return delivery
   } catch (error) {
     // The send's own error is the one to report.
     await forgetInviteSend(db, inviteId, sentAt).catch(() => {})

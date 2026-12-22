@@ -403,9 +403,9 @@ export async function resendPortalInvitation(
     throw new ConflictError('INVITE_NOT_PENDING', 'Portal invitation is no longer pending.')
   }
 
-  // The claim recorded a send. A resend that fails, at any step before its
-  // email goes out, takes that record back, so it does not use up a place in
-  // the daily limit.
+  // The claim recorded a send. A resend that sends no email, at whichever step
+  // it stopped, takes that record back, so it does not use up a place in the
+  // daily limit.
   let inviteLink: string
   let result: Awaited<ReturnType<typeof sendPortalInviteEmail>>
   try {
@@ -441,6 +441,7 @@ export async function resendPortalInvitation(
       await removeInviteMagicLinkToken(inviteId, magicLinkToken)
       throw sendError
     }
+    if (!result.sent) await forgetInviteSend(db, inviteId, updated[0].lastSentAt).catch(() => {})
   } catch (resendError) {
     await forgetInviteSend(db, inviteId, updated[0].lastSentAt).catch(() => {})
     throw resendError

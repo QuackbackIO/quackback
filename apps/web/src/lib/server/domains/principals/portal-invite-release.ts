@@ -198,9 +198,12 @@ export async function releaseHeldPortalInvitations(): Promise<{
       continue
     }
     failedInARow = 0
-    released += 1
+    if (delivery.sent) released += 1
+    // Email is off or has no provider: the invitation now has a link to copy,
+    // as a first send would leave it, but no email used a place in the limit.
+    else await forgetInviteSend(db, next.id, flip.at)
 
-    // Sent: the stored message has done its work.
+    // No longer held: the stored message has done its work.
     await db.update(invitation).set({ heldMessage: null }).where(eq(invitation.id, next.id))
     await recordAuditEvent({
       event: 'portal.invite.sent',
@@ -212,6 +215,7 @@ export async function releaseHeldPortalInvitations(): Promise<{
         expiresAt: flip.row.expiresAt.toISOString(),
         hasMessage: !!message,
         released: true,
+        ...(delivery.sent ? {} : { emailSent: false }),
       },
     }).catch((err) =>
       log.warn(
@@ -221,7 +225,7 @@ export async function releaseHeldPortalInvitations(): Promise<{
     )
     log.info(
       { invite_id: next.id, email_masked: safeEmail(next.email), email_sent: delivery.sent },
-      'held portal invite sent'
+      delivery.sent ? 'held portal invite sent' : 'held portal invite released without an email'
     )
   }
 

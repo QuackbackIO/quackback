@@ -342,6 +342,18 @@ describe.skipIf(!fixture.available)('the daily portal invitation limit', () => {
       expect(await sendsOf(id as InviteId)).toHaveLength(0)
     })
 
+    it('uses no place for a first send or a resend while email is off', async () => {
+      hoisted.limit = 1
+      hoisted.delivery.mockResolvedValue({ sent: false, reason: 'workspace_off' })
+      await inviteCustomers({ emails: ['a@acme.example'] }, context())
+      const id = (await rowOf('a@acme.example')).id as InviteId
+      expect(await sendsOf(id)).toHaveLength(0)
+      await expect(resendPortalInvitation(id, context())).resolves.toMatchObject({
+        emailSent: false,
+      })
+      expect(await sendsOf(id)).toHaveLength(0)
+    })
+
     it('gives the place back when the invitation is canceled before its email', async () => {
       hoisted.limit = 1
       hoisted.mint.mockImplementationOnce(async () => {
@@ -704,10 +716,10 @@ describe.skipIf(!fixture.available)('the daily portal invitation limit', () => {
     })
 
     it('releases an invitation whose email is not delivered, as a first send does', async () => {
-      await seedHeld('held@acme.example', new Date(Date.now() - HOUR), 'Welcome')
+      const id = await seedHeld('held@acme.example', new Date(Date.now() - HOUR), 'Welcome')
       hoisted.delivery.mockResolvedValue({ sent: false, reason: 'no_provider' })
 
-      expect(await releaseHeldPortalInvitations()).toEqual({ released: 1, failed: 0 })
+      expect(await releaseHeldPortalInvitations()).toEqual({ released: 0, failed: 0 })
 
       // Pending with its link on the row, so the link can be copied.
       expect(await rowOf('held@acme.example')).toMatchObject({
@@ -715,7 +727,11 @@ describe.skipIf(!fixture.available)('the daily portal invitation limit', () => {
         magicLinkTokens: ['link-token-1'],
       })
       expect(hoisted.revoke).not.toHaveBeenCalled()
-      expect(auditEvents()).toEqual(['portal.invite.sent'])
+      // No email went out: it uses no place, and the audit entry says so.
+      expect(await sendsOf(id)).toHaveLength(0)
+      expect(hoisted.audit.mock.calls.map(([event]) => event)).toMatchObject([
+        { event: 'portal.invite.sent', metadata: { released: true, emailSent: false } },
+      ])
     })
 
     it('leaves an invitation held when its link cannot be minted, and sends the others', async () => {
