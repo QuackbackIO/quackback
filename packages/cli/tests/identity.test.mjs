@@ -556,6 +556,118 @@ const plan = [
 const apply = ['settings', 'apply', 'plan.json']
 const undo = ['settings', 'undo', audit]
 
+const supportNotice = /Support will also open in the portal.*AI agent/
+const audienceNotice = /available to its configured audience/
+for (const [name, area, diff, notices] of [
+  [
+    'portal support and public modules',
+    'modules',
+    [
+      {
+        path: ['supportInbox'],
+        before: false,
+        after: true,
+        effects: ['widget', 'messengerTab', 'messengerEnabled', 'portalSupport'],
+      },
+      { path: ['helpCenter'], before: false, after: true, effects: ['helpTab'] },
+      { path: ['statusPage'], before: false, after: true, effects: ['statusEnabled'] },
+    ],
+    [supportNotice, audienceNotice],
+  ],
+  [
+    'messenger activation',
+    'messenger',
+    [
+      {
+        path: ['enabled'],
+        before: false,
+        after: true,
+        effects: ['messengerTab', 'widget', 'supportInbox', 'messengerEnabled', 'portalSupport'],
+      },
+    ],
+    [supportNotice],
+  ],
+  [
+    'the default language',
+    'languages',
+    [{ path: ['defaultLanguage'], before: 'en', after: 'de' }],
+    [/replace main articles with their translations/],
+  ],
+  [
+    'status page access',
+    'status',
+    [
+      { path: ['audience'], before: 'segments', after: 'public' },
+      { path: ['allowedSegmentIds'], before: ['team-a'], after: [] },
+    ],
+    [/who can read the status page/],
+  ],
+  [
+    'changelog access',
+    'changelog',
+    [{ path: ['audience'], before: 'authenticated', after: 'public' }],
+    [/who can read the changelog/],
+  ],
+  [
+    'help center indexing',
+    'help_center',
+    [{ path: ['seo', 'indexable'], before: false, after: true }],
+    [/Search engines can index/],
+  ],
+  ['disabling a module', 'modules', [{ path: ['helpCenter'], before: true, after: false }], []],
+  [
+    'messenger without opening portal support',
+    'messenger',
+    [{ path: ['enabled'], before: false, after: true, effects: ['messengerTab'] }],
+    [],
+  ],
+]) {
+  test('settings warnings match the preview for ' + name, async (t) => {
+    const { cli } = await sandbox(t)
+    const { env, calls } = await mock(t, ({ url }, send) => {
+      if (url.pathname === '/api/v1/me') return send({ data: identity })
+      if (!url.searchParams.has('dry_run'))
+        return send({
+          data: {
+            status: 'applied',
+            receipt: { id: audit, area, revision: nextRevision, undoable: false, changes: diff },
+          },
+        })
+      send({ data: { status: 'dry_run', area, revision, changes: diff } }, 200, {
+        ETag: '"' + revision + '"',
+      })
+    })
+    const input = JSON.stringify(
+      Object.fromEntries(
+        diff.map(({ path, after }) => [path[0], path.length === 1 ? after : { [path[1]]: after }])
+      )
+    )
+    const args = ['settings', 'plan', area, '--data', '-', '--out', 'plan.json']
+    const preview = await cli([...args, '--json'], { env, input })
+    const refused = await cli([...apply, '--json'], { env, code: 3 })
+    assert.equal(refused.error.code, 'confirmation_required')
+    assert.doesNotMatch(
+      JSON.stringify(refused.error),
+      /"en"|"de"|"team-a"|"public"|"before"|"after"|"changes"/
+    )
+    const warnings = preview.meta.warnings ?? []
+    assert.equal(warnings.length, notices.length)
+    assert.deepEqual(refused.error.warnings ?? [], warnings)
+    notices.forEach((notice, i) => assert.match(warnings[i], notice))
+    const { stdout } = await cli([...args.slice(0, -1), 'text.json', '--human'], { env, input })
+    const { stderr } = await cli([...apply, '--human', '--no-input'], { env, code: 3 })
+    for (const warning of warnings) {
+      assert.equal(stdout.split(warning).length, 2)
+      assert.equal(stderr.split(warning).length, 2)
+    }
+    const attempts = calls.filter((c) => c.method === 'PATCH')
+    assert.equal(attempts.length, 4)
+    for (const attempt of attempts) assert.equal(attempt.url.search, '?dry_run=true')
+    const applied = await cli([...apply, '--human', '--yes'], { env })
+    for (const warning of warnings) assert.equal(applied.stdout.split(warning).length, 2)
+  })
+}
+
 test('compressed previews accept the matching weak ETag and keep strong write preconditions', async (t) => {
   const { cli, env, calls, state } = await settings(t)
   const get = ['settings', 'get', 'messenger']
@@ -583,6 +695,7 @@ test('welcome message plan, confirmed apply and trusted undo use the checked rev
   assert.equal(area.data.revision, revision)
   const preview = await cli(plan, { env, code: 10 })
   assert.deepEqual(preview.data.changes, changes)
+  assert.equal(preview.meta.warnings, undefined)
   assert.equal(calls.at(-1).url.searchParams.get('dry_run'), 'true')
   assert.equal(calls.at(-1).method, 'PATCH')
   assert.equal(state.writes, 0)
@@ -591,7 +704,10 @@ test('welcome message plan, confirmed apply and trusted undo use the checked rev
   assert.doesNotMatch(await readFile(path, 'utf8'), /qb_TEST/)
   if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600)
   assert.equal((await cli(undo, { env, code: 1 })).error.code, 'unknown_receipt')
-  assert.equal((await cli(apply, { env, code: 3 })).error.code, 'confirmation_required')
+  const refused = await cli(apply, { env, code: 3 })
+  assert.equal(refused.error.code, 'confirmation_required')
+  assert.equal(refused.error.warnings, undefined)
+  assert.doesNotMatch(JSON.stringify(refused.error), /Welcome|Hello/)
   assert.equal(state.writes, 0)
   const result = await cli([...apply, '--yes'], { env })
   assert.equal(result.data.receipt.id, audit)
