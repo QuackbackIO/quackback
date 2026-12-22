@@ -29,8 +29,12 @@ export function parseCSV<T>(filePath: string, schema: z.ZodSchema<T>): ParseResu
   const data: T[] = []
   const errors: Array<{ row: number; message: string }> = []
 
+  // Papa Parse makes duplicate names unique. Accepting the renamed columns
+  // would silently drop values when the schema strips unexpected fields.
+  if (parseResult.meta.renamedHeaders && Object.keys(parseResult.meta.renamedHeaders).length)
+    errors.push({ row: 1, message: 'Duplicate header after normalization.' })
   for (const error of parseResult.errors) {
-    errors.push({ row: error.row ?? 0, message: error.message })
+    errors.push({ row: error.row == null ? 1 : error.row + 2, message: error.message })
   }
 
   for (let i = 0; i < parseResult.data.length; i++) {

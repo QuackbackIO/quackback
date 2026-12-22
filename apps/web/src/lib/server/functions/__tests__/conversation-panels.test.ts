@@ -146,6 +146,9 @@ describe('loadAgentConversationPanels', () => {
       caller()
     )
 
+    expect(mocks.getPortalUserDetail).toHaveBeenCalledWith(VISITOR, {
+      permissions: ALL_PERMISSIONS,
+    })
     expect(panels).toEqual({
       ticketLink: LINK,
       linkedTicket: { id: TICKET, title: 'Broken' },

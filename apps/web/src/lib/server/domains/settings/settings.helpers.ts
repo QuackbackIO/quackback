@@ -2,6 +2,7 @@
  * Internal shared helpers for settings sub-modules.
  * NOT part of the public API — import from settings.service instead.
  */
+import { z } from 'zod'
 import { db, eq, settings, type Database, type Transaction } from '@/lib/server/db'
 import { cacheDel, CACHE_KEYS } from '@/lib/server/cache'
 import { DomainException, InternalError, NotFoundError } from '@/lib/shared/errors'
@@ -356,8 +357,24 @@ export function resolveWelcomeCard(
  *
  * @internal
  */
+const savedPortalSchema = z.looseObject({
+  access: z
+    .looseObject({
+      visibility: z.enum(['public', 'private']).optional(),
+      allowedDomains: z.array(z.string()).optional(),
+      allowedSegmentIds: z.array(z.string()).optional(),
+      widgetSignIn: z.boolean().optional(),
+    })
+    .optional(),
+})
 export function parsePortalConfig(json: string | null): PortalConfig {
-  const parsed = parseStoredConfig(json, DEFAULT_PORTAL_CONFIG, LEGACY_PORTAL_CONFIG)
+  // A missing setting has a public default. A damaged policy does not:
+  // never silently replace private access with the default on a bad read
+  // or on an unrelated settings write.
+  const stored = storedJsonIsBlank(json) ? null : parseJsonOrNull<Partial<PortalConfig>>(json)
+  if (!storedJsonIsBlank(json) && !savedPortalSchema.safeParse(stored).success)
+    throw new InternalError('INVALID_PORTAL_CONFIG', 'The stored portal policy is unreadable.')
+  const parsed = stored ? deepMerge(LEGACY_PORTAL_CONFIG, stored) : DEFAULT_PORTAL_CONFIG
   return {
     ...parsed,
     // The anonymous switch reads the way the server gates it: on only when

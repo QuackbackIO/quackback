@@ -8,7 +8,7 @@ import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
-import { FileViewerContext } from '@/components/shared/files/file-viewer-context'
+import { FileViewerContext } from '@/components/shared/files/use-file-viewer'
 import type { ViewerFile } from '@/components/shared/files/types'
 
 const links = vi.hoisted(() => vi.fn())

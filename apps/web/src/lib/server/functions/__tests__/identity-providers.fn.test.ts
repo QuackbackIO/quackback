@@ -45,10 +45,15 @@ const hoisted = vi.hoisted(() => ({
   upsertIdentityProvider: vi.fn(),
   saveIdentityProviderClaimMapping: vi.fn(),
   listProviderAdmins: vi.fn(),
+  remove: vi.fn(),
 }))
 
 vi.mock('@/lib/server/domains/settings/identity-provider-accounts', () => ({
   listProviderAdmins: hoisted.listProviderAdmins,
+}))
+
+vi.mock('@/lib/server/domains/settings/settings.service', () => ({
+  removeVerifiedDomain: hoisted.remove,
 }))
 
 vi.mock('@/lib/server/domains/roles/role.rule-grants', () => ({
@@ -109,6 +114,15 @@ if (typeof upsertIdentityProvider !== 'function') {
     `upsertIdentityProviderFn not at index ${UPSERT_INDEX} — found ${handlers.length} handlers`
   )
 }
+
+it('passes the signed-in actor and headers to the audited sign-in domain removal', async () => {
+  await handlers[1]({ data: { id: 'domain_local' } })
+  expect(hoisted.requireAuth).toHaveBeenCalledWith({ permission: 'auth.manage' })
+  expect(hoisted.remove).toHaveBeenCalledWith('domain_local', {
+    actor: expect.objectContaining({ userId: 'user_admin1', role: 'admin' }),
+    headers: expect.any(Headers),
+  })
+})
 
 describe('upsertIdentityProviderFn', () => {
   it('rejects a non-admin (requireAuth throws) and never persists', async () => {

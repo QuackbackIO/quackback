@@ -14,6 +14,7 @@
  *
  * Set E2E_GALLERY_DIR to save a screenshot of each page and state.
  */
+import { supportEnv } from '../../support/env'
 import { test, expect } from '../../support/fixtures'
 import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
@@ -73,7 +74,10 @@ test.describe('support channel settings in the teammate language', () => {
         const words = catalogue(locale)
         const workspace = await workspaceName()
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
+        const senderAddress = supportEnv().app.EMAIL_FROM
         const allow = [
+          // A configured sender includes its display name as well as the address.
+          ...(senderAddress ? [senderAddress] : []),
           workspace,
           mate.name,
           mate.email,

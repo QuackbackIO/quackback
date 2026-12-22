@@ -14,7 +14,7 @@ vi.mock('@/lib/client/queries/billing', () => ({
   billingQueries: { all: ['billing'] },
 }))
 
-const { FreeDowngradeDialog } = await import('../free-downgrade-dialog')
+const { FreeDowngradeDialog, PlanDowngradeDialog } = await import('../free-downgrade-dialog')
 
 const OVER_LIMITS = {
   planName: 'Free',
@@ -49,6 +49,96 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('FreeDowngradeDialog', () => {
+  function renderPaid(approval: object | 'unavailable') {
+    hoisted.preview.mockResolvedValue({ ...OVER_LIMITS, issues: [], planName: 'Pro', approval })
+    renderInEnglish(
+      <PlanDowngradeDialog
+        open
+        onOpenChange={vi.fn()}
+        planId="pro"
+        planName="Pro"
+        checkout={{ period: 'monthly', planCents: 3700, brandingCents: 5900 }}
+      />
+    )
+  }
+  it('explains how to avoid resetting an add-on before the user confirms', async () => {
+    hoisted.preview.mockResolvedValue({
+      ...OVER_LIMITS,
+      issues: [],
+      samePeriodOnly: true,
+      approval: {
+        planId: 'business',
+        billingPeriod: 'annual',
+        revision: null,
+        effectiveAt: '2031-04-18T12:00:00.000Z',
+      },
+    })
+    renderInEnglish(
+      <PlanDowngradeDialog
+        open
+        onOpenChange={vi.fn()}
+        planId="pro"
+        planName="Pro"
+        checkout={{ period: 'monthly', planCents: 3700, brandingCents: null }}
+      />
+    )
+    expect(await screen.findByText(/Choose your current billing period/)).toBeInTheDocument()
+    expect(document.querySelector('form')).toBeNull()
+  })
+
+  it('warns when Free replaces a paid change and posts only the reviewed revision', async () => {
+    const revision = '48ec6861-9c03-44ae-8c0c-b9d857a86a87'
+    hoisted.preview.mockResolvedValue({
+      ...OVER_LIMITS,
+      issues: [],
+      approval: {
+        planId: 'business',
+        billingPeriod: 'monthly',
+        revision,
+        effectiveAt: '2031-04-18T12:00:00.000Z',
+      },
+    })
+    renderDialog()
+    expect(await screen.findByText(/This replaces/)).toBeInTheDocument()
+    const form = document.querySelector<HTMLInputElement>('input[name="revision"]')!.form!
+    expect(Object.fromEntries(new FormData(form))).toEqual({
+      action: 'downgrade',
+      planId: 'free',
+      revision,
+    })
+  })
+
+  it('shows and posts the renewal date and the revision this change replaces', async () => {
+    const revision = '48ec6861-9c03-44ae-8c0c-b9d857a86a87'
+    const effectiveAt = '2031-04-18T12:00:00.000Z'
+    renderPaid({ planId: 'enterprise', billingPeriod: 'annual', revision, effectiveAt })
+    expect(await screen.findByText(/You keep your current plan until/)).toHaveTextContent(
+      'April 18, 2031'
+    )
+    expect(screen.getByText(/Plan price/)).toHaveTextContent(
+      'Plan price $37.00/mo before taxes and credits.'
+    )
+    expect(screen.getByText(/Remove Quackback branding/)).toHaveTextContent('$59.00/mo')
+    expect(screen.getByText(/This replaces/)).toBeInTheDocument()
+    const form = document.querySelector<HTMLInputElement>('input[name="intent"]')!.form!
+    expect(Object.fromEntries(new FormData(form))).toEqual({
+      action: 'checkout',
+      planId: 'pro',
+      billingPeriod: 'monthly',
+      brandingRemoval: 'true',
+      intent: 'downgrade',
+      fromPlan: 'enterprise',
+      fromPeriod: 'annual',
+      revision,
+      endsAt: effectiveAt,
+    })
+  })
+  it('offers no payment form without a required renewal date', async () => {
+    renderPaid('unavailable')
+    expect(await screen.findByText(/Could not confirm the renewal date/)).toBeInTheDocument()
+    expect(document.querySelector('form[action="/api/billing/session"]')).toBeNull()
+  })
+
   it('only reads the preview: a look is not a choice, and closing just closes', async () => {
     hoisted.preview.mockResolvedValue(OVER_LIMITS)
     const onOpenChange = renderDialog()

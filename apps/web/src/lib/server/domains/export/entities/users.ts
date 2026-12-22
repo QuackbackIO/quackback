@@ -7,26 +7,47 @@
  * into 'leads' mid-page, and only returns a short page when both lifecycles
  * are exhausted (which is what tells the orchestrator to stop).
  */
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import { listPortalUsers } from '@/lib/server/domains/users/user.service'
 import type { PortalUserListItem } from '@/lib/server/domains/users'
 import { escapeCSV } from '@/lib/server/utils/csv'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import type { EntityExporter } from '../types'
 
+// This is the full workspace archive. Its people counts must include the
+// same pending feedback and internal notes as posts.csv and comments.csv.
+// The filtered CSV route passes the viewer's actual permissions instead.
+const archivePermissions = [
+  PERMISSIONS.SEGMENT_VIEW,
+  PERMISSIONS.POST_VIEW_PRIVATE,
+  PERMISSIONS.COMMENT_VIEW_PRIVATE,
+  PERMISSIONS.COMMENT_MODERATE,
+]
+
 export function createUsersExporter(): EntityExporter<PortalUserListItem> {
   let phase: 'users' | 'leads' | 'done' = 'users'
-  let page = 1
+  // The first leads request can be shorter than the next one. Page numbers
+  // would multiply by the *new* limit and skip the remaining leads between.
+  let phaseOffset = 0
 
   async function fetchPage(_offset: number, limit: number): Promise<PortalUserListItem[]> {
     const out: PortalUserListItem[] = []
     while (out.length < limit && phase !== 'done') {
-      const res = await listPortalUsers({ lifecycle: phase, page, limit: limit - out.length })
+      const res = await listPortalUsers(
+        {
+          lifecycle: phase,
+          offset: phaseOffset,
+          limit: limit - out.length,
+        },
+        archivePermissions
+      )
       out.push(...res.items)
       if (res.hasMore) {
-        page++
+        if (!res.items.length) throw new Error('People export could not advance')
+        phaseOffset += res.items.length
       } else if (phase === 'users') {
         phase = 'leads'
-        page = 1
+        phaseOffset = 0
       } else {
         phase = 'done'
       }

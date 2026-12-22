@@ -3,9 +3,10 @@
  * edit modal (status, labels, linked posts, notify options), delete, and who
  * may open the page.
  *
- * Journeys: CHG-A-01, CHG-A-02, CHG-A-04, CHG-A-12, CHG-A-13, CHG-A-14,
+ * Journeys: CHG-A-01, CHG-A-01b, CHG-A-02, CHG-A-02d, CHG-A-04, CHG-A-12, CHG-A-13, CHG-A-14,
  * CHG-A-16, CHG-A-18, CHG-A-21, CHG-A-24, CHG-A-28, CHG-A-29,
  * CHG-A-36, CHG-A-39, CHG-A-41, CHG-A-42.
+ * Stale builds during a save: CHG-A-02c, CHG-A-12b.
  *
  * Entries carry the test's marker in their titles and are soft-deleted
  * afterwards; announcements are checked only on the test's own subscribers.
@@ -13,9 +14,10 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { fromUuid, toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
+import { ISOLATED } from '../../support/automation'
 import { supportDb } from '../../support/db'
 import { waitForMail } from '../../support/mailpit'
-import { callServerFn, personApi } from '../../support/server-fns'
+import { callServerFn, personApi, serverFnId } from '../../support/server-fns'
 import { sink } from '../../support/webhook-sink-client'
 import { hooksApi, subscribe as hook, unsubscribe } from '../../support/webhooks'
 import { createTeammate } from '../../support/teammates'
@@ -72,11 +74,8 @@ async function setStatus(page: Page, scope: Locator, from: string, to: string): 
   ).toBeVisible()
 }
 
-/** The "Send email to subscribers" checkbox (it has no label of its own). */
 function notifyBox(dialog: Locator): Locator {
-  return dialog
-    .locator('div:has(> span:text-is("Send email to subscribers"))')
-    .getByRole('checkbox')
+  return dialog.getByRole('checkbox', { name: 'Notify subscribers', exact: true })
 }
 
 /** The entry created through the UI, by its unique title. */
@@ -118,7 +117,7 @@ test(
     const title = `${marker} launched`
     await fill(dialog, title, `${marker} the launch notes`)
     await setStatus(admin, dialog, 'Draft', 'Published')
-    await expect(dialog.getByText('Send email to subscribers')).toBeVisible()
+    await expect(notifyBox(dialog)).toBeChecked()
     await dialog.getByRole('button', { name: 'Publish now', exact: true }).click()
     await expect(dialog).toBeHidden()
     const { id, row } = await entryByTitle(title)
@@ -193,7 +192,7 @@ test(
     ).toBeVisible()
     await expect(listRow(admin, scheduled.title)).toContainText('Scheduled for')
     await expect(
-      listRow(admin, published.title).getByText('Published', { exact: true })
+      listRow(admin, published.title).getByText('Published quietly', { exact: true })
     ).toBeVisible()
     await expect(listRow(admin, published.title)).toContainText(`${published.title} body text.`)
 
@@ -208,14 +207,58 @@ test(
     await expect(listRow(admin, scheduled.title)).toBeVisible()
     await expect(listRow(admin, published.title)).toHaveCount(0)
 
-    // ?sort=oldest is written by the sort control and orders by creation.
-    await admin.goto('/admin/changelog?sort=oldest')
+    // Limit both sorts to this test’s three entries. Older rows from other
+    // runs can otherwise fill the entire first page when sorting oldest first.
+    const search = encodeURIComponent(marker)
     const rows = admin.locator('div.group').filter({ hasText: marker })
+    await admin.goto(`/admin/changelog?sort=oldest&search=${search}`)
     await expect(rows).toHaveCount(3)
     await expect(rows.nth(0)).toContainText(draft.title)
+    await expect(rows.nth(1)).toContainText(scheduled.title)
     await expect(rows.nth(2)).toContainText(published.title)
-    await admin.goto('/admin/changelog?sort=newest')
+    await admin.goto(`/admin/changelog?sort=newest&search=${search}`)
+    await expect(rows).toHaveCount(3)
     await expect(rows.nth(0)).toContainText(published.title)
+    await expect(rows.nth(1)).toContainText(scheduled.title)
+    await expect(rows.nth(2)).toContainText(draft.title)
+  }
+)
+
+test(
+  'CHG-A-01b search finds an older literal match on the first page',
+  { tag: ['@nightly', '@isolated'] },
+  async ({ asPerson, playwright, marker }) => {
+    // Filling a whole page can displace another worker's new draft.
+    test.skip(!ISOLATED, 'fills the admin list’s first page in the product-isolated job')
+    const api = await personApi(playwright, 'admin')
+    const title = `${marker} archive`
+    const term = `${marker}-50%_x`
+    try {
+      await createEntry(api, { title, content: `Update ${term} today` })
+      // Fill the first page with non-matches, including a wildcard lookalike.
+      for (let i = 0; i < 20; i++) {
+        await createEntry(api, { title: `${marker}-50aax ${i}` })
+      }
+    } finally {
+      await api.dispose()
+    }
+    const admin = await asPerson('admin')
+    const requests: string[] = []
+    const id = serverFnId('listChangelogsFn')
+    admin.on('request', (request) => {
+      if (request.url().includes(id)) requests.push(request.url())
+    })
+    await admin.goto(`/admin/changelog?status=draft&search=${encodeURIComponent(term)}`)
+    await expect(listRow(admin, title)).toBeVisible()
+    await expect(admin.getByText(`${marker}-50aax 1`, { exact: true })).toHaveCount(0)
+    expect(requests).toHaveLength(1)
+    const input = admin.getByPlaceholder('Search entries…')
+    await input.fill(`${marker}-absent`)
+    await expect(admin.getByText('No changelog entries match your search')).toBeVisible()
+    await input.fill(term.toUpperCase())
+    await expect(listRow(admin, title)).toBeVisible()
+    await admin.reload()
+    await expect(listRow(admin, title)).toBeVisible()
   }
 )
 
@@ -240,6 +283,101 @@ test(
     expect(await announcementEvents(id)).toBe(0)
     await page.goto(`/changelog/${id}`)
     await expect(page.getByText('Changelog entry not found')).toBeVisible()
+  }
+)
+
+test(
+  'CHG-A-02d overlapping saves and a retry after a lost response make one entry',
+  { tag: '@nightly' },
+  async ({ asPerson, marker }) => {
+    const admin = await asPerson('admin')
+    const dialog = await openCreate(admin)
+    const title = marker + ' saved once'
+    const body = marker + ' first attempt'
+    await fill(dialog, title, body)
+    const save = dialog.getByRole('button', { name: 'Save draft', exact: true })
+    let saves = 0
+    await admin.route('**/_serverFn/**', async (route) => {
+      if (!route.request().postData()?.includes(marker) || saves++) return route.continue()
+      // Two identical requests reached the server and the browser saw neither response.
+      const replies = await Promise.all([route.fetch(), route.fetch()])
+      expect(replies.map((res) => res.status())).toEqual([200, 200])
+      await route.abort('failed')
+    })
+
+    await Promise.all([
+      admin.waitForEvent(
+        'requestfailed',
+        (request) => request.url().includes('/_serverFn/') && !!request.postData()?.includes(marker)
+      ),
+      save.click(),
+    ])
+    await expect(save).toBeEnabled()
+    await expect(dialog.locator('[contenteditable="true"]')).toContainText(body)
+    await save.click()
+    await expect(dialog).toBeHidden()
+    expect(saves).toBe(2)
+    await admin.reload()
+    const rows = await supportDb()`SELECT id, content FROM changelog_entries WHERE title = ${title}`
+    for (const row of rows) trackEntry(fromUuid('changelog', row.id))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.content).toContain(body)
+    await expect(listRow(admin, title)).toHaveCount(1)
+  }
+)
+
+async function retryAfterUpdate(admin: Page, dialog: Locator, marker: string) {
+  const title = marker + ' stale build'
+  const body = marker + ' still writing'
+  await fill(dialog, title, body)
+  const save = dialog.getByRole('button', { name: 'Save draft', exact: true })
+  let saves = 0
+  await admin.route('**/_serverFn/**', async (route) => {
+    if (!route.request().postData()?.includes(marker) || saves++) return route.continue()
+    return route.fulfill({
+      status: 409,
+      headers: { 'x-stale-build': '1', 'cache-control': 'no-store' },
+      body: 'This page is out of date. Reload the page to continue.',
+    })
+  })
+
+  await save.click()
+  await expect(dialog.getByText(/Quackback was updated/)).toBeVisible()
+  await expect(dialog.getByPlaceholder("What's new?")).toHaveValue(title)
+  await expect(dialog.locator('[contenteditable="true"]')).toContainText(body)
+  // The next request reaches a server that recognizes this build again.
+  await save.click()
+  await expect(dialog).toBeHidden()
+  expect(saves).toBe(2)
+  return { title, body }
+}
+
+test(
+  'CHG-A-02c an update during Save leaves a new entry in the editor',
+  { tag: '@nightly' },
+  async ({ asPerson, marker }) => {
+    const admin = await asPerson('admin')
+    const { title, body } = await retryAfterUpdate(admin, await openCreate(admin), marker)
+    const { row } = await entryByTitle(title)
+    expect(row.content).toContain(body)
+  }
+)
+
+test(
+  'CHG-A-12b an update during Save keeps edits to an existing entry',
+  { tag: '@nightly' },
+  async ({ asPerson, playwright, marker }) => {
+    const api = await personApi(playwright, 'admin')
+    const entry = await createEntry(api, { title: marker + ' original' })
+    await api.dispose()
+    const admin = await asPerson('admin')
+    await admin.goto('/admin/changelog?entry=' + entry.id)
+    const dialog = admin.getByRole('dialog').filter({ has: admin.getByPlaceholder("What's new?") })
+    await expect(dialog.getByPlaceholder("What's new?")).toHaveValue(entry.title)
+    const { title, body } = await retryAfterUpdate(admin, dialog, marker)
+    const saved = await entryRow(entry.id)
+    expect(saved.title).toBe(title)
+    expect(saved.content).toContain(body)
   }
 )
 
@@ -330,6 +468,43 @@ test(
 )
 
 test(
+  'CHG-A-16b a committed deletion disappears when its response is lost',
+  { tag: '@nightly' },
+  async ({ asPerson, playwright, marker }) => {
+    const api = await personApi(playwright, 'admin')
+    const entry = await createEntry(api, { title: marker + ' targeted', state: 'draft' })
+    const sibling = await createEntry(api, { title: marker + ' untouched', state: 'draft' })
+    await api.dispose()
+    const admin = await asPerson('admin')
+    await admin.goto('/admin/changelog')
+    const row = listRow(admin, entry.title)
+    await row.hover()
+    await row.getByRole('button').last().click()
+    await admin.getByRole('menuitem', { name: 'Delete' }).click()
+    const dialog = admin.getByRole('alertdialog', { name: 'Delete changelog entry?' })
+    await expect(dialog).toBeVisible()
+    let attempts = 0
+    const deleteId = serverFnId('deleteChangelogFn')
+    await admin.route(
+      (url) => url.pathname.endsWith('/' + deleteId),
+      async (route) => {
+        expect(route.request().postData()).toContain(entry.id)
+        attempts++
+        const response = await route.fetch({ maxRetries: 0 })
+        expect(response.status()).toBe(200)
+        await route.abort('failed')
+      }
+    )
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect.poll(async () => (await entryRow(entry.id)).deleted_at).not.toBeNull()
+    expect((await entryRow(sibling.id)).deleted_at).toBeNull()
+    await expect(row).toHaveCount(0)
+    await expect(listRow(admin, sibling.title)).toBeVisible()
+    expect(attempts).toBe(1)
+  }
+)
+
+test(
   'CHG-A-18 a display date is what the portal shows; the admin row says "Showing as"',
   { tag: '@core' },
   async ({ asPerson, page, playwright, marker }) => {
@@ -374,9 +549,11 @@ test(
     await expect(dialog.getByText(post.title).first()).toBeVisible()
     await setStatus(admin, dialog, 'Draft', 'Published')
     await notifyBox(dialog).click()
+    await expect(notifyBox(dialog)).not.toBeChecked()
     await dialog.getByRole('button', { name: 'Publish now', exact: true }).click()
     await expect(dialog).toBeHidden()
     const { id } = await entryByTitle(title)
+    await expect(listRow(admin, title).getByText('Published quietly')).toBeVisible()
     const [link] = await supportDb()`SELECT post_id FROM changelog_entry_posts
       WHERE changelog_entry_id = ${toUuid(id as `changelog_${string}`)}`
     expect(fromUuid('post', link.post_id as string)).toBe(post.id)
@@ -418,18 +595,122 @@ test(
 )
 
 test(
-  'CHG-A-28 the "Send email to subscribers" box shows for published and scheduled, not for drafts',
+  'CHG-A-28 reopening and editing a quiet schedule preserves the notification choice',
+  { tag: '@core' },
+  async ({ asPerson, playwright, marker }) => {
+    const api = await personApi(playwright, 'admin')
+    const publishAt = new Date(Date.now() + 3_600_000).toISOString()
+    const entry = await createEntry(api, {
+      title: `${marker} quiet schedule`,
+      state: { type: 'scheduled', publishAt },
+      notify: false,
+    })
+    const admin = await asPerson('admin')
+    await admin.goto(`/admin/changelog?entry=${entry.id}`)
+    const modal = admin.getByRole('dialog').filter({ has: admin.getByPlaceholder("What's new?") })
+    await expect(modal.getByPlaceholder("What's new?")).toHaveValue(entry.title)
+    await expect(notifyBox(modal)).toBeVisible()
+    await expect(notifyBox(modal)).not.toBeChecked()
+    await expect(modal.locator(`button time[datetime="${publishAt}"]`).first()).toBeVisible()
+    await modal.getByPlaceholder("What's new?").fill(`${marker} edited`)
+    await modal.getByRole('button', { name: 'Save schedule', exact: true }).click()
+    await expect(modal).toBeHidden()
+    expect(await entryRow(entry.id)).toMatchObject({
+      notify_on_publish: false,
+      published_at: new Date(publishAt),
+    })
+    await api.dispose()
+  }
+)
+
+test(
+  'CHG-A-08 editing the title cannot restore a schedule another editor withdrew',
+  { tag: '@core' },
+  async ({ asPerson, playwright, marker }) => {
+    const api = await personApi(playwright, 'admin')
+    const entry = await createEntry(api, {
+      title: `${marker} withdrawn`,
+      state: { type: 'scheduled', publishAt: new Date(Date.now() + 3_600_000).toISOString() },
+      notify: false,
+    })
+    const admin = await asPerson('admin')
+    await admin.goto(`/admin/changelog?entry=${entry.id}`)
+    const title = admin.getByPlaceholder("What's new?")
+    const modal = admin.getByRole('dialog').filter({ has: title })
+    await expect(title).toHaveValue(entry.title)
+    await title.fill(`${marker} edited`)
+    const withdrawn = await updateEntry(api, entry.id, {
+      publishState: { type: 'draft' },
+      notify: true,
+    })
+    expect(withdrawn.ok).toBe(true)
+    await expect(notifyBox(modal)).not.toBeChecked()
+    await modal.getByRole('button', { name: 'Save schedule', exact: true }).click()
+    await expect(modal).toBeHidden()
+    expect(await entryRow(entry.id)).toMatchObject({
+      title: `${marker} edited`,
+      published_at: null,
+      notify_on_publish: true,
+      notified_at: null,
+    })
+    await api.dispose()
+  }
+)
+
+test(
+  'CHG-A-08 publishing from a stale editor asks for review without losing the draft',
+  { tag: '@core' },
+  async ({ asPerson, playwright, marker }) => {
+    const api = await personApi(playwright, 'admin')
+    const publishAt = new Date(Date.now() + 3_600_000).toISOString()
+    const entry = await createEntry(api, {
+      title: `${marker} stale schedule`,
+      state: { type: 'scheduled', publishAt },
+      notify: false,
+    })
+    const admin = await asPerson('admin')
+    await admin.goto(`/admin/changelog?entry=${entry.id}`)
+    const title = admin.getByPlaceholder("What's new?")
+    const modal = admin.getByRole('dialog').filter({ has: title })
+    await expect(title).toHaveValue(entry.title)
+    await title.fill(`${marker} edited`)
+    // A second editor enables notifications while this one still sees quiet.
+    expect((await updateEntry(api, entry.id, { notify: true })).ok).toBe(true)
+    await setStatus(admin, modal, 'Scheduled', 'Published')
+    await expect(notifyBox(modal)).not.toBeChecked()
+    const publish = modal.getByRole('button', { name: 'Update and publish', exact: true })
+    await publish.click()
+    await expect(modal.getByRole('alert')).toContainText('Notification settings changed')
+    await expect(title).toHaveValue(`${marker} edited`)
+    await expect(notifyBox(modal)).toBeChecked()
+    expect(await entryRow(entry.id)).toMatchObject({
+      title: entry.title,
+      published_at: new Date(publishAt),
+      notified_at: null,
+    })
+    await notifyBox(modal).uncheck()
+    await publish.click()
+    await expect(modal).toBeHidden()
+    await expect.poll(async () => (await entryRow(entry.id)).notified_at).not.toBeNull()
+    expect((await entryRow(entry.id)).notify_on_publish).toBe(false)
+    expect(await announcementEvents(entry.id)).toBe(0)
+    await api.dispose()
+  }
+)
+
+test(
+  'CHG-A-28 the subscriber choice shows for published and scheduled, not for drafts',
   { tag: '@core' },
   async ({ asPerson, marker }) => {
     const admin = await asPerson('admin')
     const dialog = await openCreate(admin)
     await fill(dialog, `${marker} notify box`, 'body')
-    await expect(dialog.getByText('Send email to subscribers')).toHaveCount(0)
+    await expect(notifyBox(dialog)).toHaveCount(0)
     await setStatus(admin, dialog, 'Draft', 'Published')
-    await expect(dialog.getByText('Send email to subscribers')).toBeVisible()
+    await expect(notifyBox(dialog)).toHaveAccessibleDescription('Email · In-app')
     await expect(notifyBox(dialog)).toBeChecked()
     await setStatus(admin, dialog, 'Published', 'Scheduled')
-    await expect(dialog.getByText('Send email to subscribers')).toBeVisible()
+    await expect(notifyBox(dialog)).toBeVisible()
   }
 )
 

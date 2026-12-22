@@ -45,6 +45,7 @@ import {
   loadRowContext,
   prepareRows,
   resolveAuthors,
+  type ResolvedRow,
 } from './import-row-resolver'
 import {
   replaceImportedPosts,
@@ -230,17 +231,27 @@ export async function processBatch(
           ),
         })
       : []
-  const existingBySourceId = new Map(existingLinks.map((l) => [l.externalId, l.postId]))
+  const postBySourceId = new Map(existingLinks.map((l) => [l.externalId, l.postId]))
 
-  const toInsert = validRows.filter(
-    ({ row }) => !row.sourceId || !existingBySourceId.has(row.sourceId)
-  )
-  const toUpdate = validRows.filter(
-    ({ row }) => row.sourceId && existingBySourceId.has(row.sourceId)
-  )
+  // Reserve an ID on the first occurrence so repeats in the same batch
+  // use the same ordered replacements as repeats in a later batch.
+  const toInsert: ResolvedRow[] = []
+  const toUpdate: ResolvedRow[] = []
+  const newPostIds: PostId[] = []
+  for (const entry of validRows) {
+    const { sourceId } = entry.row
+    if (sourceId && postBySourceId.has(sourceId)) {
+      toUpdate.push(entry)
+      continue
+    }
+    const postId = createId('post')
+    toInsert.push(entry)
+    newPostIds.push(postId)
+    if (sourceId) postBySourceId.set(sourceId, postId)
+  }
 
   // A post already on a read-only board keeps its content and votes.
-  await refuseUpdatesOnClosedBoards(toUpdate, existingBySourceId, ctx, closed, result)
+  await refuseUpdatesOnClosedBoards(toUpdate, postBySourceId, ctx, closed, result)
 
   // Pre-generate IDs for all new tags (no interactive transaction)
   const tagsToCreateArray = Array.from(tagsToCreate)
@@ -254,9 +265,6 @@ export async function processBatch(
   for (const newTag of newTagsWithIds) {
     tagMap.set(newTag.name.toLowerCase(), { id: newTag.id })
   }
-
-  // Pre-generate IDs for genuinely new posts only.
-  const newPostIds = toInsert.map(() => createId('post'))
 
   // Real per-row voters (§I3): resolve each voter to a principal BEFORE the
   // flush below so their user+member rows land in the same batch insert.
@@ -375,7 +383,7 @@ export async function processBatch(
   // including a blank cell that should preserve an earlier explicit value.
   const updates = new Map<PostId, PostReplacement>()
   for (const { row } of toUpdate) {
-    const postId = existingBySourceId.get(row.sourceId!)!
+    const postId = postBySourceId.get(row.sourceId!)!
     if (updates.has(postId)) {
       await replaceImportedPosts(updates)
       updates.clear()

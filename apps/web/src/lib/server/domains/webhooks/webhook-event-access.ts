@@ -16,7 +16,7 @@
  * re-checked.
  */
 import { hasApiScope, viewPermissionsForCategory } from '@/lib/shared/api-key-scopes'
-import type { PermissionKey } from '@/lib/shared/permissions'
+import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { ForbiddenError, ValidationError, withRefusalValues } from '@/lib/shared/errors'
 import { getEventDefinition } from '@/lib/server/events/catalogue'
 import type { WebhookId } from '@quackback/ids'
@@ -48,14 +48,25 @@ export function assertCanSubscribeToEvents(
         { event }
       )
     }
-    const viewPermissions = viewPermissionsForCategory(definition.category)
-    if (viewPermissions.length > 0 && !viewPermissions.some((p) => held.has(p))) {
+    // A subscription delivers every row, including other teammates' notes.
+    // Assignment-limited readers cannot delegate a workspace-wide feed.
+    const wide =
+      definition.category === 'conversation'
+        ? [PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.CONVERSATION_VIEW_ALL]
+        : definition.category === 'support'
+          ? [PERMISSIONS.TICKET_VIEW, PERMISSIONS.TICKET_VIEW_ALL]
+          : null
+    const viewPermissions = wide ?? viewPermissionsForCategory(definition.category)
+    if (
+      viewPermissions.length > 0 &&
+      !(wide ? wide.every((p) => held.has(p)) : viewPermissions.some((p) => held.has(p)))
+    ) {
       throw withRefusalValues(
         new ForbiddenError(
           'WEBHOOK_EVENT_NOT_ALLOWED',
           `Subscribing to '${event}' requires the ${viewPermissions
             .map((p) => `'${p}'`)
-            .join(' or ')} permission`
+            .join(wide ? ' and ' : ' or ')} permission`
         ),
         { event }
       )
@@ -74,7 +85,7 @@ export async function assertCanUpdateWebhookEvents(
   webhookId: WebhookId,
   change: { url?: string; events?: readonly string[] },
   subscriber: WebhookSubscriber
-): Promise<void> {
+): Promise<{ url: string; events: string[] } | undefined> {
   if (change.events === undefined && change.url === undefined) return
   const { getWebhookById } = await import('./webhook.service')
   const current = await getWebhookById(webhookId)
@@ -82,4 +93,5 @@ export async function assertCanUpdateWebhookEvents(
   const repointed = change.url !== undefined && change.url !== current.url
   const toCheck = repointed ? events : events.filter((e) => !current.events.includes(e))
   assertCanSubscribeToEvents(toCheck, subscriber)
+  return { url: current.url, events: current.events }
 }

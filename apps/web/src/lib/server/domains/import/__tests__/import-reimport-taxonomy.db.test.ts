@@ -136,6 +136,33 @@ describe.skipIf(!fixture.available)('CSV import (real DB)', () => {
   })
 
   describe('re-import by source_id', () => {
+    it('creates one post for a new source ID and applies later rows in order', async () => {
+      const source = `same-file-${tag}`
+      const rows = [
+        { title: 'First', source_id: source, vote_count: '7' },
+        { title: 'Middle', source_id: source, vote_count: '3' },
+        { title: 'Last', source_id: source },
+      ]
+      const input = {
+        boardId,
+        initiatedByPrincipalId: importer,
+        totalRows: rows.length,
+        csvContent: csv(rows),
+      }
+      const preview = await previewImport(input)
+      expect.soft(preview.sample.map((row) => row.action)).toEqual(['create', 'update', 'update'])
+      expect.soft(preview.updatedCount).toBe(2)
+
+      const result = await run(rows)
+      expect.soft(result).toMatchObject({ imported: 1, updated: 2, errors: [] })
+      const saved = await testDb
+        .select({ title: posts.title, votes: posts.voteCount })
+        .from(posts)
+        .where(eq(posts.boardId, boardId))
+      expect(saved).toEqual([{ title: 'Last', votes: 3 }])
+      expect((await previewImport(input)).updatedCount).toBe(3)
+    })
+
     it('updates a batch in one statement and applies repeated source IDs in file order', async () => {
       const a = `repeat-a-${tag}`
       const b = `repeat-b-${tag}`

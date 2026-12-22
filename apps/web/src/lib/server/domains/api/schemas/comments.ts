@@ -30,6 +30,10 @@ const ReactionCountSchema = z.object({
   hasReacted: z
     .boolean()
     .meta({ description: 'Whether the authenticated user has reacted with this emoji' }),
+  reactors: z.array(z.string()).optional().meta({
+    description:
+      'A limited list of display labels, which can be anonymous. Use count for the total.',
+  }),
 })
 
 // Comment list item schema (GET /posts/:id/comments) - threaded with replies
@@ -118,6 +122,14 @@ const CommentResponseSchema = z.object({
 const CreateCommentSchema = z
   .object({
     content: z.string().min(1).max(5000).meta({ description: 'Comment content' }),
+    authorPrincipalId: TypeIdSchema.optional().meta({
+      description: 'Original author. Requires an admin key with post.set_author.',
+    }),
+    createdAt: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .meta({ description: 'Original timestamp. Requires an admin key with post.set_author.' }),
     parentId: TypeIdSchema.optional()
       .nullable()
       .meta({ description: 'Parent comment ID for replies' }),

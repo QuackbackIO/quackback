@@ -1,3 +1,7 @@
+import {
+  bulkUpdateConversationsSchema,
+  permissionForBulkAction,
+} from '@/lib/shared/schemas/inbox-bulk'
 /**
  * Server functions for the support inbox: the messenger widget channel plus agent-side inbox operations.
  *
@@ -9,7 +13,7 @@
  */
 import { z } from 'zod'
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
-import { isValidTypeId } from '@quackback/ids'
+import { InvalidTypeIdError, isValidTypeId } from '@quackback/ids'
 import type {
   ConversationId,
   ConversationMessageId,
@@ -20,7 +24,6 @@ import type {
   SegmentId,
   CompanyId,
   TeamId,
-  MacroId,
 } from '@quackback/ids'
 import {
   MAX_CONVERSATION_MESSAGE_LENGTH,
@@ -74,10 +77,7 @@ import type { RequesterTicketDTO, ConversationTicketSummary } from '@/lib/server
 import { AI_INBOX_BUCKETS } from '@/lib/server/domains/assistant/assistant.involvement'
 import { ConflictError, ForbiddenError, NotFoundError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
-import {
-  assertConversationVisible,
-  visibleConversationIds,
-} from '@/lib/server/domains/conversation/conversation-visibility'
+import { assertConversationVisible } from '@/lib/server/domains/conversation/conversation-visibility'
 import { requireVisibleConversation } from './conversation-access'
 
 const log = logger.child({ component: 'conversation' })
@@ -176,6 +176,9 @@ const agentSendSchema = z.object({
   // teammate picks after a translated send is blocked (TRANSLATION_FAILED).
   // Bypasses translation entirely for this one send.
   skipTranslation: z.boolean().optional(),
+  // The composer's id for this send, repeated when it sends the same draft
+  // again after a failure, so a reply that was stored is not stored twice.
+  attemptId: z.uuid().optional(),
 })
 
 const translateConversationMessagesSchema = z.object({
@@ -580,7 +583,14 @@ export const runGetMyConversation = createServerOnlyFn(async function runGetMyCo
 
   // A specific thread (history row / ?c= deep link) or the active one (default).
   const active = target
-    ? await getConversationForVisitor(target as ConversationId, ctx.principal.id)
+    ? await getConversationForVisitor(target as ConversationId, ctx.principal.id).catch(
+        (error: unknown) => {
+          // A truncated link has the same greeting as an unknown id. A real
+          // read failure must still block sending until the retry succeeds.
+          if (error instanceof InvalidTypeIdError) return { conversation: null, isReadOnly: false }
+          throw error
+        }
+      )
     : await getActiveConversationForVisitor(ctx.principal.id)
   const conversation = active.conversation
   // Anonymous visitors carry a synthetic placeholder email — it must not count
@@ -912,38 +922,8 @@ export const exportConversationTranscriptFn = createServerFn({ method: 'GET' })
     }
     const conversationId = data.conversationId as ConversationId
     const actor = await policyActorFromAuth(ctx)
-    const conversation = await assertConversationVisible(conversationId, actor)
-    const { listMessages } = await import('@/lib/server/domains/conversation/conversation.query')
-
-    // Assemble the full history oldest-first. Each page (before-cursor) is a
-    // block older than the last, so prepend it. Bounded loop — even a very
-    // long thread is only a handful of 100-message pages.
-    const all: Awaited<ReturnType<typeof listMessages>>['messages'] = []
-    let before: string | undefined
-    for (let i = 0; i < 500; i++) {
-      const page = await listMessages(conversationId, {
-        includeInternal: true,
-        limit: 100,
-        before,
-      })
-      all.unshift(...page.messages)
-      if (!page.hasMore || !page.nextCursor) break
-      before = page.nextCursor
-    }
-
-    const { renderConversationTranscript } =
-      await import('@/lib/server/domains/conversation/conversation.transcript')
-    const content = renderConversationTranscript(
-      {
-        id: conversationId,
-        subject: conversation.subject,
-        status: conversation.status,
-        channel: conversation.channel,
-        createdAt: conversation.createdAt,
-      },
-      all
-    )
-    return { filename: `conversation-${conversationId}.md`, content, mimeType: 'text/markdown' }
+    const { conversationTranscript } = await import('@/lib/server/messages/transcript')
+    return conversationTranscript(conversationId, actor, true)
   })
 
 /** Mark a conversation read up to now for the caller's side. */
@@ -1256,7 +1236,7 @@ export const getConversationFn = createServerFn({ method: 'GET' })
         )
       )
     const requestedPanels = data.before ? undefined : data.panels
-    const [dto, page, panels] = await Promise.all([
+    const [dto, page, panels, replyFrom] = await Promise.all([
       conversationToDTO(conversation, 'agent'),
       // Agents see internal notes inline. CONVERGENCE PHASE 0: a linked
       // customer ticket's legacy ticket-parented rows render inline too —
@@ -1275,6 +1255,17 @@ export const getConversationFn = createServerFn({ method: 'GET' })
               actor,
             })
           )
+        : undefined,
+      !data.before && conversation.channel === 'email' && conversation.inboundAddress
+        ? import('@/lib/server/domains/channel-accounts/sender-resolver')
+            .then((m) => m.previewConversationReply(conversation.id))
+            .catch((err) => {
+              log.warn(
+                { err, conversationId: conversation.id },
+                'Could not preview the email reply sender'
+              )
+              return null
+            })
         : undefined,
     ])
     // Upgrade to AgentConversationMessageDTO[] by attaching the agent-only reaction +
@@ -1296,7 +1287,19 @@ export const getConversationFn = createServerFn({ method: 'GET' })
       !dto.isTest &&
       messages.some((m) => m.senderType === 'visitor' && !!m.content) &&
       translationModelFor('inboxTranslation') !== null
-    return { conversation: dto, messages, hasMore: page.hasMore, panels, awaitsLanguage }
+    // Keep mail routing metadata out of the visitor DTO, lists and broadcasts.
+    const email =
+      !dto.isTest && conversation.inboundAddress && replyFrom !== undefined
+        ? { receivedAt: conversation.inboundAddress, replyFrom }
+        : undefined
+    return {
+      conversation: dto,
+      messages,
+      hasMore: page.hasMore,
+      panels,
+      awaitsLanguage,
+      ...(email ? { email } : {}),
+    }
   })
 
 /** Agent reply. */
@@ -1312,6 +1315,27 @@ export const sendAgentMessageFn = createServerFn({ method: 'POST' })
     )
     const { sendAgentMessage } =
       await import('@/lib/server/domains/conversation/conversation.service')
+    const agent = {
+      principalId: ctx.principal.id,
+      displayName: ctx.user.name,
+      avatarUrl: ctx.user.image,
+    }
+    // Keyed on what the teammate typed, and answered before translation: a
+    // retry of a stored reply must not pay for, or fail on, a second one.
+    let receiptKey: string | undefined
+    if (data.attemptId) {
+      const { replyReceiptKey } = await import('@/lib/server/domains/conversation/reply-receipt')
+      receiptKey = replyReceiptKey(ctx.principal.id, {
+        attemptId: data.attemptId,
+        threadId: data.conversationId,
+        content: data.content,
+        attachments: data.attachments,
+      })
+      const { findSentAgentReply } =
+        await import('@/lib/server/domains/conversation/conversation.service')
+      const sent = await findSentAgentReply(receiptKey, agent)
+      if (sent) return sent
+    }
 
     let content = data.content
     let contentJson = (data.contentJson ?? null) as
@@ -1344,15 +1368,12 @@ export const sendAgentMessageFn = createServerFn({ method: 'POST' })
     return await sendAgentMessage(
       data.conversationId as ConversationId,
       content,
-      {
-        principalId: ctx.principal.id,
-        displayName: ctx.user.name,
-        avatarUrl: ctx.user.image,
-      },
+      agent,
       actor,
       data.attachments as ConversationAttachment[] | undefined,
       contentJson,
-      translatedFrom ? { translatedFrom } : undefined
+      translatedFrom ? { translatedFrom } : undefined,
+      ...(receiptKey ? ([{ receiptKey }] as const) : [])
     )
   })
 
@@ -1647,61 +1668,6 @@ export const markConversationUnreadFromMessageFn = createServerFn({ method: 'POS
 // ── Bulk inbox actions ─────────────────────────────────────────────────────
 
 /**
- * One inbox bulk action, discriminated on `type`. Each variant maps 1:1 onto the
- * single-conversation service op its non-bulk fn calls, so a bulk apply is
- * exactly N individual applies (identical realtime publish + webhook + triage-wake).
- */
-const bulkConversationActionSchema = z.discriminatedUnion('type', [
-  // assignTo: 'me' = the acting agent, a principal id, or null to unassign.
-  z.object({ type: z.literal('assign'), assignTo: z.string().nullable() }),
-  z.object({ type: z.literal('assign_team'), teamId: z.string().nullable() }),
-  z.object({
-    type: z.literal('priority'),
-    priority: z.enum(['none', 'low', 'medium', 'high', 'urgent']),
-  }),
-  // until: ISO wake time, or null = snooze until the customer next replies.
-  z.object({ type: z.literal('snooze'), until: z.string().datetime().nullable() }),
-  // Add an EXISTING label to each conversation. Minting taxonomy needs
-  // conversation.manage_tags and stays on the single-conversation add fn, so a
-  // batch can only apply a label that already exists.
-  z.object({ type: z.literal('tag'), tagId: z.string() }),
-  z.object({ type: z.literal('close') }),
-  z.object({ type: z.literal('reopen') }),
-  // Spam-view actions: restore returns a spam-ended thread to the open queue;
-  // delete_forever hard-deletes it (spam-ended only — the service enforces).
-  z.object({ type: z.literal('restore_spam') }),
-  z.object({ type: z.literal('delete_forever') }),
-  // Reply with a macro: the body is rendered against each conversation's own
-  // visitor context and posted as an agent reply, then the macro's bundled
-  // actions run (mirrors applyMacroFn's render + apply, sent immediately).
-  z.object({ type: z.literal('macro'), macroId: z.string() }),
-])
-
-type BulkConversationAction = z.infer<typeof bulkConversationActionSchema>
-
-const bulkUpdateConversationsSchema = z.object({
-  // Cap the batch so a single call can't fan out unbounded writes/publishes.
-  conversationIds: z.array(z.string()).min(1).max(200),
-  action: bulkConversationActionSchema,
-})
-
-/** Gate a bulk action on the SAME permission its single-conversation fn uses:
- *  (re)assignment mirrors assignConversationFn/assignConversationTeamFn
- *  (conversation.assign); labelling mirrors addConversationTagFn
- *  (conversation.set_tags); a macro reply mirrors applyMacroFn
- *  (conversation.reply); status/priority/snooze mirror the set-status fns. */
-function permissionForBulkAction(type: BulkConversationAction['type']) {
-  if (type === 'assign' || type === 'assign_team') return PERMISSIONS.CONVERSATION_ASSIGN
-  if (type === 'tag') return PERMISSIONS.CONVERSATION_SET_TAGS
-  if (type === 'macro') return PERMISSIONS.CONVERSATION_REPLY
-  // A permanent delete is destructive — gated on conversation.manage, the
-  // catalogue's delete permission, not on the status permission a restore
-  // legitimately rides.
-  if (type === 'delete_forever') return PERMISSIONS.CONVERSATION_MANAGE
-  return PERMISSIONS.CONVERSATION_SET_STATUS
-}
-
-/**
  * Apply one inbox action to many conversations in a single call (support platform
  * §4.6: assign, priority, snooze, tag, close). The required permission depends on the
  * action (assign vs status), so the gate is bare and the per-action permission is
@@ -1718,117 +1684,13 @@ export const bulkUpdateConversationsFn = createServerFn({ method: 'POST' })
     const ctx = await requireAuth()
     assertPermission(ctx, permissionForBulkAction(data.action.type))
     const actor = await policyActorFromAuth(ctx)
-    const {
-      assignConversation,
-      assignTeam,
-      setConversationPriority,
-      setConversationStatus,
-      snoozeConversation,
-      sendAgentMessage,
-      restoreConversationFromSpam,
-      deleteConversationPermanently,
-    } = await import('@/lib/server/domains/conversation/conversation.service')
-    const { assertRequiredAttributesForClose } =
-      await import('@/lib/server/domains/conversation-attributes/close-guard')
-    const { attachTag } = await import('@/lib/server/domains/conversation/conversation-tag.service')
-
-    // Resolve the action into a single per-conversation op once, up front — the
-    // acting agent, snooze wake-time, and assignee are computed a single time,
-    // not per conversation.
-    const action = data.action
-    // A macro is fetched once for the whole batch and shared through one
-    // promise: every item awaits the same fetch, and a missing/deleted macro
-    // rejects each item with the same reason through the per-item catch below.
-    const macroPromise =
-      action.type === 'macro'
-        ? import('@/lib/server/domains/macros').then(({ getMacro }) =>
-            getMacro(action.macroId as MacroId)
-          )
-        : null
-    const apply: (id: ConversationId) => Promise<unknown> = (() => {
-      switch (action.type) {
-        case 'assign': {
-          const assignTo: PrincipalId | null =
-            action.assignTo === 'me'
-              ? ctx.principal.id
-              : ((action.assignTo as PrincipalId | null) ?? null)
-          return (id) => assignConversation(id, assignTo, actor)
-        }
-        case 'assign_team':
-          return (id) => assignTeam(id, (action.teamId as TeamId | null) ?? null, actor)
-        case 'priority':
-          return (id) => setConversationPriority(id, action.priority, actor)
-        case 'snooze': {
-          const until = action.until ? new Date(action.until) : null
-          return (id) => snoozeConversation(id, until, actor)
-        }
-        case 'tag': {
-          // attachTag is idempotent (onConflictDoNothing), so a conversation
-          // that already carries the label succeeds rather than failing.
-          const tagId = action.tagId as ConversationTagId
-          return (id) => attachTag(id, tagId)
-        }
-        case 'macro':
-          // Render the body against each conversation's OWN visitor context,
-          // post it as an agent reply, then run the bundled actions — the same
-          // render + apply as the single-conversation applyMacroFn, sent
-          // immediately instead of staged into a composer.
-          return async (id) => {
-            const macro = await macroPromise
-            if (!macro) throw new NotFoundError('MACRO_NOT_FOUND', 'Macro not found')
-            const { buildMacroContext, renderMacro, applyMacroActions } =
-              await import('@/lib/server/domains/macros')
-            const body = renderMacro(macro.body, await buildMacroContext(id))
-            await sendAgentMessage(
-              id,
-              body,
-              {
-                principalId: ctx.principal.id,
-                displayName: ctx.user.name,
-                avatarUrl: ctx.user.image,
-              },
-              actor
-            )
-            await applyMacroActions(id, macro.actions, actor)
-          }
-        case 'close':
-          // Teammate bulk close honors required-to-close per conversation;
-          // a blocked thread lands in `failed` without aborting the batch.
-          return async (id) => {
-            await assertRequiredAttributesForClose(id)
-            return setConversationStatus(id, 'closed', actor)
-          }
-        case 'reopen':
-          return (id) => setConversationStatus(id, 'open', actor)
-        case 'restore_spam':
-          return (id) => restoreConversationFromSpam(id, actor)
-        case 'delete_forever':
-          return (id) => deleteConversationPermanently(id, actor)
-      }
-    })()
-
-    // Every id is checked once, up front, for every action: a hidden id fails
-    // exactly as a missing one does and its action never runs. Each write
-    // still checks its own item.
-    const visible = await visibleConversationIds(data.conversationIds, actor)
-    const succeeded: string[] = []
-    const failed: { id: string; reason: string }[] = []
-    for (const rawId of data.conversationIds) {
-      if (!visible.has(rawId as ConversationId)) {
-        failed.push({ id: rawId, reason: 'Conversation not found' })
-        continue
-      }
-      try {
-        await apply(rawId as ConversationId)
-        succeeded.push(rawId)
-      } catch (error) {
-        failed.push({
-          id: rawId,
-          reason: error instanceof Error ? error.message : 'Unknown error',
-        })
-      }
-    }
-    return { succeeded, failed }
+    const { updateConversations } = await import('@/lib/server/messages/conversation-bulk')
+    return updateConversations(data, actor, {
+      principalId: ctx.principal.id,
+      filingId: ctx.principal.id,
+      displayName: ctx.user.name,
+      avatarUrl: ctx.user.image,
+    })
   })
 
 // ── Conversation participants (group threads, §4.8) ────────────────────────

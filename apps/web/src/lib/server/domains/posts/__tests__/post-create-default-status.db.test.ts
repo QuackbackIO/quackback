@@ -6,7 +6,8 @@
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createId, type BoardId, type PostStatusId, type PrincipalId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { boards, eq, postStatuses, principal, sql, user } from '@/lib/server/db'
+import { boards, eq, posts, postStatuses, principal, sql, user } from '@/lib/server/db'
+import * as subscriptions from '@/lib/server/domains/subscriptions/subscription.service'
 import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import { DEFAULT_PORTAL_CONFIG } from '@/lib/server/domains/settings/settings.types'
 
@@ -92,4 +93,19 @@ it('falls back to the open status when no status is marked default', async () =>
     skipDispatch: true,
   })
   expect(post.statusId).toBe(open)
+})
+
+it('rolls back the post if subscribing the author fails', async () => {
+  const error = new Error('Could not follow the post')
+  const subscribe = vi.spyOn(subscriptions, 'subscribeToPost').mockRejectedValueOnce(error)
+  try {
+    await expect(createPost({ boardId, title: 'Retry me' }, teamAuthor())).rejects.toBe(error)
+    const saved = await testDb
+      .select({ id: posts.id })
+      .from(posts)
+      .where(eq(posts.boardId, boardId))
+    expect(saved).toHaveLength(0)
+  } finally {
+    subscribe.mockRestore()
+  }
 })

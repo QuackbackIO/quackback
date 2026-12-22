@@ -28,7 +28,7 @@ export function GlossaryTermDialog({
   /** The other terms, which this one cannot repeat. */
   others: readonly string[]
   languages: readonly string[]
-  onSave: (term: GlossaryTerm) => Promise<void>
+  onSave: (term: GlossaryTerm) => Promise<'saved' | 'repeated' | 'missing'>
   onClose: () => void
 }) {
   const intl = useIntl()
@@ -37,21 +37,25 @@ export function GlossaryTermDialog({
   // Holds every language's translation, so one for a removed language stays.
   const [translations, setTranslations] = useState<Record<string, string>>(term?.translations ?? {})
   const [saving, setSaving] = useState(false)
+  // Keep the draft available to copy after the original is gone.
+  const [missing, setMissing] = useState(false)
   const word = text.trim()
-  const repeated = others.some((other) => other.toLowerCase() === word.toLowerCase())
+  const repeated = !missing && others.some((other) => other.toLowerCase() === word.toLowerCase())
+  const blocked = !word || repeated || missing || saving
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (!word || repeated || saving) return
+    if (blocked) return
     setSaving(true)
     const filled = Object.entries(translations)
       .map(([language, value]) => [language, value.trim()] as const)
       .filter(([, value]) => value)
     // A failed save shows the shared autosave toast; the dialog stays open.
-    await onSave({
+    const result = await onSave({
       term: word,
       translations: Object.fromEntries(filled) as GlossaryTerm['translations'],
     }).catch(() => undefined)
+    if (result === 'missing') setMissing(true)
     setSaving(false)
   }
 
@@ -85,6 +89,14 @@ export function GlossaryTermDialog({
               maxLength={MAX_LENGTH}
               aria-invalid={repeated || undefined}
             />
+            {missing && (
+              <p role="alert" className="text-xs text-destructive">
+                <FormattedMessage
+                  id="admin.settings.language.glossary.changed"
+                  defaultMessage="Something in this list has changed. Close this and try again."
+                />
+              </p>
+            )}
             {repeated && (
               <p role="alert" className="text-xs text-destructive">
                 <FormattedMessage
@@ -126,7 +138,7 @@ export function GlossaryTermDialog({
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               {intl.formatMessage({ id: 'common.cancel', defaultMessage: 'Cancel' })}
             </Button>
-            <Button type="submit" disabled={!word || repeated || saving}>
+            <Button type="submit" disabled={blocked}>
               {term ? (
                 <FormattedMessage
                   id="admin.settings.language.glossary.save"

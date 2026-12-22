@@ -2427,8 +2427,71 @@
     {
       "idx": 346,
       "version": "7",
-      "when": 1791010900000,
-      "tag": "0369_ticket_due_dates",
+      "when": 1791014400000,
+      "tag": "0369_inbound_email_addresses",
+      "breakpoints": true
+    },
+    {
+      "idx": 347,
+      "version": "7",
+      "when": 1791014500000,
+      "tag": "0370_changelog_notify_on_publish",
+      "breakpoints": true
+    },
+    {
+      "idx": 348,
+      "version": "7",
+      "when": 1791014600000,
+      "tag": "0371_reviewed_imports",
+      "breakpoints": true
+    },
+    {
+      "idx": 349,
+      "version": "7",
+      "when": 1791014700000,
+      "tag": "0372_changelog_releases",
+      "breakpoints": true
+    },
+    {
+      "idx": 350,
+      "version": "7",
+      "when": 1791014800000,
+      "tag": "0373_export_checksum",
+      "breakpoints": true
+    },
+    {
+      "idx": 351,
+      "version": "7",
+      "when": 1791014900000,
+      "tag": "0374_notification_target_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 352,
+      "version": "7",
+      "when": 1791015000000,
+      "tag": "0375_invitation_held_message",
+      "breakpoints": true
+    },
+    {
+      "idx": 353,
+      "version": "7",
+      "when": 1791015001000,
+      "tag": "0376_portal_invite_sends",
+      "breakpoints": true
+    },
+    {
+      "idx": 354,
+      "version": "7",
+      "when": 1791015002000,
+      "tag": "0377_team_invite_sends",
+      "breakpoints": true
+    },
+    {
+      "idx": 355,
+      "version": "7",
+      "when": 1791015102000,
+      "tag": "0378_ticket_due_dates",
       "breakpoints": true
     }
   ]

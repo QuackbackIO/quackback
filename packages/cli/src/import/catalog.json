@@ -1,0 +1,857 @@
+[
+  {
+    "id": "csv",
+    "group": "File formats and URLs",
+    "name": "Mapped CSV",
+    "input": "File",
+    "request": "One UTF-8 table or a folder of related tables",
+    "check": "Check headers, encoding, dates, duplicates and row counts. Use a stable source ID for each post. Changed records need manual review.",
+    "references": ["https://quackback.io/migration-service"]
+  },
+  {
+    "id": "intermediate",
+    "group": "File formats and URLs",
+    "name": "Quackback intermediate CSV",
+    "input": "Files",
+    "request": "Posts, comments, votes and notes from the existing Bun workflow",
+    "check": "Preserve comment IDs and parent IDs. Separate internal notes from public replies. Flag orphan relationships.",
+    "references": []
+  },
+  {
+    "id": "markdown",
+    "group": "File formats and URLs",
+    "name": "Markdown and MDX",
+    "input": "Folder",
+    "request": "A local folder or Git checkout with front matter and assets",
+    "check": "Check links, assets, components and headings deeper than level three. MDX, build scripts and configuration are never executed.",
+    "references": []
+  },
+  {
+    "id": "website",
+    "group": "File formats and URLs",
+    "name": "Public documentation website",
+    "input": "URL",
+    "request": "An authorized public HTTPS documentation root or path. Discovery checks /sitemap.xml at the site root.",
+    "check": "Start at server planning. Check the inventory, redirects and missing locales. For sections over 25 paths, use a local Markdown export. Run quackback guide import markdown.",
+    "references": []
+  },
+  {
+    "id": "html",
+    "group": "File formats and URLs",
+    "name": "HTML export",
+    "input": "Files",
+    "request": "Saved HTML pages, their assets and a path or URL index",
+    "check": "Remove navigation and scripts. Resolve relative URLs and report lost embeds. Preserve anchors where possible.",
+    "references": []
+  },
+  {
+    "id": "json",
+    "group": "File formats and URLs",
+    "name": "JSON and JSON Lines",
+    "input": "Files",
+    "request": "Documented Quackback records or an explicit mapping for .json and .jsonl",
+    "check": "Require entity type, schema version, source identity and relationship keys. Reject arbitrary unrecognised structures.",
+    "references": []
+  },
+  {
+    "id": "quackback",
+    "group": "File formats and URLs",
+    "name": "Quackback workspace ZIP",
+    "input": "Archive",
+    "request": "The original ZIP with manifest.json and versioned entity files",
+    "check": "Inventory only. Check for missing files and unknown versions. Compare user and lead counts with the original workspace before migrating.",
+    "references": []
+  },
+  {
+    "id": "zip",
+    "group": "File formats and URLs",
+    "name": "Provider ZIP",
+    "input": "Archive",
+    "request": "A recognised export package containing local files",
+    "check": "Treat ZIP as packaging. Check paths, compressed size, expanded size and contents before selecting a reader.",
+    "references": []
+  },
+  {
+    "id": "spreadsheet",
+    "group": "File formats and URLs",
+    "name": "TSV and Excel",
+    "input": "File",
+    "request": "A tab-separated file or selected .xlsx worksheets with column mappings",
+    "check": "Preserve leading zeros and dates. Skip macros and formulas. CSV export covers most early use cases.",
+    "references": []
+  },
+  {
+    "id": "documents",
+    "group": "File formats and URLs",
+    "name": "Word, Google Docs and PDF",
+    "input": "Files",
+    "request": "DOCX, HTML or a text-bearing PDF plus any original assets",
+    "check": "Drafts only. Flag OCR, tables, lost code formatting and unresolved attachments. Prefer the editable source.",
+    "references": []
+  },
+  {
+    "id": "openapi",
+    "group": "File formats and URLs",
+    "name": "OpenAPI and AsyncAPI",
+    "input": "Files",
+    "request": "YAML or JSON specifications alongside narrative docs",
+    "check": "Inventory operations and links. Preserve original specs and flag generated reference pages. Defer interactive rendering.",
+    "references": []
+  },
+  {
+    "id": "llms",
+    "group": "File formats and URLs",
+    "name": "llms.txt and llms-full.txt",
+    "input": "Index",
+    "request": "A saved Markdown index or a public link supplied by the owner",
+    "check": "Use as a discovery hint. Reconcile canonical URLs, versions, assets and private pages independently.",
+    "references": []
+  },
+  {
+    "id": "canny",
+    "group": "Feedback and roadmaps",
+    "name": "Canny · Classic",
+    "input": "Files",
+    "request": "Classic post CSV, optional voter exports and source board details",
+    "check": "Keep Post URL as a stable ID and Score (Total Votes) as a count. The comment count cannot reconstruct a thread. Check active filters.",
+    "references": ["https://help.canny.io/en/articles/3889198-exporting-feedback"]
+  },
+  {
+    "id": "canny-ideas",
+    "group": "Feedback and roadmaps",
+    "name": "Canny · Ideas",
+    "input": "Files",
+    "request": "Ideas view export with field selection, user and company detail where supplied",
+    "check": "The selected view controls the fields. Include a stable ID and submitter or supply them separately. Map both explicitly. Keep insight, user and company counts separate from votes.",
+    "references": ["https://help.canny.io/en/articles/3889198-exporting-feedback"]
+  },
+  {
+    "id": "featurebase",
+    "group": "Feedback and roadmaps",
+    "name": "Featurebase",
+    "input": "Files",
+    "request": "Workspace Requests CSV, requester exports and original issue links",
+    "check": "Check workspace scope. Upvote Count represents requesters. Post URL, Post Content and the author fields map to individual posts. Review custom fields and linked issues separately.",
+    "references": ["https://help.featurebase.app/en/articles/8012244-exporting-requests"]
+  },
+  {
+    "id": "uservoice",
+    "group": "Feedback and roadmaps",
+    "name": "UserVoice",
+    "input": "Files",
+    "request": "Ideas and Voters export with idea and user IDs, plus separate Comments export",
+    "check": "Use Idea ID and Idea Creator fields for posts. User ID identifies a supporter. Check repeated account rows, status, visibility and counts before staging. Keep comments separate.",
+    "references": [
+      "https://help.uservoice.com/hc/en-us/articles/360035474133-Understanding-the-Idea-Voters-Export",
+      "https://help.uservoice.com/hc/en-us/articles/360035474013-Export-Comments",
+      "https://help.uservoice.com/hc/en-us/articles/360035485693-Column-Definitions-for-Exports"
+    ]
+  },
+  {
+    "id": "productboard",
+    "group": "Feedback and roadmaps",
+    "name": "Productboard",
+    "input": "Files",
+    "request": "Feedback or notes export and a separate feature hierarchy CSV",
+    "check": "For notes, use uuid to identify each note and user_name or user_email for the author. The source_id can repeat. Review staff-only content and keep the feature hierarchy separate.",
+    "references": [
+      "https://support.productboard.com/hc/en-us/articles/360056354854-Exporting-your-feedback-into-a-CSV",
+      "https://support.productboard.com/hc/en-us/articles/12103229229587-Exporting-your-features-into-a-CSV"
+    ]
+  },
+  {
+    "id": "canny-api",
+    "group": "Feedback and roadmaps",
+    "name": "Canny · API",
+    "input": "API",
+    "request": "Read-only extract of posts, votes, users and companies for the agreed boards",
+    "check": "Use when CSV omits identities and relationships. Verify access and reconcile all pages against the selected boards.",
+    "references": ["https://developers.canny.io/api-reference"]
+  },
+  {
+    "id": "fider",
+    "group": "Feedback and roadmaps",
+    "name": "Fider",
+    "input": "API",
+    "request": "Post records from an authorised Fider instance",
+    "check": "Capture instance and post identifiers together. Report missing voter information and comment coverage.",
+    "references": ["https://docs.fider.io/api/posts/"]
+  },
+  {
+    "id": "nolt",
+    "group": "Feedback and roadmaps",
+    "name": "Nolt",
+    "input": "Files",
+    "request": "Board JSON or CSV captured by the owner",
+    "check": "Prefer the richest available format. Check for comments, custom fields, attachments and voter identities.",
+    "references": ["https://eu.nolt.io/help/export-apis"]
+  },
+  {
+    "id": "frill",
+    "group": "Feedback and roadmaps",
+    "name": "Frill",
+    "input": "API",
+    "request": "Ideas fetched for the selected board",
+    "check": "Preserve visibility, state and merged records. Confirm whether individual voters and comments are present.",
+    "references": ["https://developers.frill.co/api/reference/ideas"]
+  },
+  {
+    "id": "upvoty",
+    "group": "Feedback and roadmaps",
+    "name": "Upvoty",
+    "input": "Files",
+    "request": "Posts, voters, votes, comments and activity extracts",
+    "check": "Link by source identity. Treat activity as history. Do not replay events.",
+    "references": ["https://upvoty.com/features/data-exports"]
+  },
+  {
+    "id": "sleekplan",
+    "group": "Feedback and roadmaps",
+    "name": "Sleekplan",
+    "input": "Files",
+    "request": "Workspace CSV files for feedback, votes, comments, users and updates",
+    "check": "Keep the joins between records and inspect announcement visibility before creating changelog drafts.",
+    "references": ["https://hub.sleekplan.com/docs/help/export"]
+  },
+  {
+    "id": "featureos",
+    "group": "Feedback and roadmaps",
+    "name": "FeatureOS · Hellonext",
+    "input": "Files",
+    "request": "Feedback export from the selected boards",
+    "check": "Verify export permissions, selection and available relationships. Map private boards explicitly.",
+    "references": ["https://help.featureos.app/en/articles/export-posts-from-dashboard"]
+  },
+  {
+    "id": "feature-upvote",
+    "group": "Feedback and roadmaps",
+    "name": "Feature Upvote",
+    "input": "Files",
+    "request": "Suggestions, comments and vote CSVs",
+    "check": "Reconcile unique suggestions with their vote and comment files. Do not assume anonymous voters are known accounts.",
+    "references": [
+      "https://help.featureupvote.com/using-your-feedback-board-as-a-moderator/exporting-suggestions/"
+    ]
+  },
+  {
+    "id": "aha",
+    "group": "Feedback and roadmaps",
+    "name": "Aha! Ideas and Roadmaps",
+    "input": "Files",
+    "request": "Selected report exports, with idea IDs and links to planned work",
+    "check": "Inspect filters and hierarchy. Distinguish customer requests from internal initiatives and commitments.",
+    "references": [
+      "https://support.aha.io/aha-ideas/account/account-plans/back-up-aha-account~7444676595080610664"
+    ]
+  },
+  {
+    "id": "pendo",
+    "group": "Feedback and roadmaps",
+    "name": "Pendo Feedback",
+    "input": "Files",
+    "request": "Classic Feedback exports or a separately mapped Listen export",
+    "check": "Identify the product generation. Preserve demand and priority as separate values. Keep account metadata private.",
+    "references": [
+      "https://support.pendo.io/hc/en-us/articles/30727602314267-Export-data-from-classic-Feedback"
+    ]
+  },
+  {
+    "id": "boards",
+    "group": "Feedback and roadmaps",
+    "name": "SupaHub, FeedBear, ProductLift, FeatureMonkey and custom boards",
+    "input": "Template",
+    "request": "Map exported records into the common feedback CSV or JSON schema",
+    "check": "Require a sample and a repeatable ID before promising provider-specific coverage. Preserve lost fields in the report.",
+    "references": []
+  },
+  {
+    "id": "spreadsheets",
+    "group": "Feedback and roadmaps",
+    "name": "Google Sheets, Airtable and Excel",
+    "input": "Template",
+    "request": "One CSV per table with durable row keys and linked tables",
+    "check": "Check filtered views, formula outputs and relationships. Never use row number as identity.",
+    "references": ["https://quackback.io/migration-service"]
+  },
+  {
+    "id": "forms",
+    "group": "Feedback and roadmaps",
+    "name": "Google Forms, Typeform, Tally and SurveyMonkey",
+    "input": "Template",
+    "request": "Selected responses exported to a table, with a question map",
+    "check": "Treat free text as private evidence by default. Only publish a reviewed submission. Keep responses distinct from votes.",
+    "references": []
+  },
+  {
+    "id": "docusaurus",
+    "group": "Documentation and help centers",
+    "name": "Docusaurus",
+    "input": "Folder or URL",
+    "request": "docs, sidebars, versions.json, versioned_docs, translations and static assets",
+    "check": "Check the docs directory, version folders, static assets and generated navigation. JavaScript is never executed. Use static Markdown. For larger public sites see apps/web/scripts/docusaurus-export in the Quackback repository.",
+    "references": ["https://docusaurus.io/docs/versioning"]
+  },
+  {
+    "id": "mintlify",
+    "group": "Documentation and help centers",
+    "name": "Mintlify",
+    "input": "Folder or URL",
+    "request": "docs.json, MDX, snippets, assets, redirects and referenced OpenAPI files",
+    "check": "Compare the navigation with actual files. Keep hidden material private. Flag dynamic components and generated reference pages.",
+    "references": [
+      "https://www.mintlify.com/library/mintlify-content-ownership",
+      "https://mintlify.com/docs.json"
+    ]
+  },
+  {
+    "id": "gitbook",
+    "group": "Documentation and help centers",
+    "name": "GitBook",
+    "input": "Folder or URL",
+    "request": "One Git Sync space with .gitbook.yaml, its navigation file and images",
+    "check": "Check the mapped directory in gitbook-docs.yaml and the root and structure paths in .gitbook.yaml. Select one space. Render includes and template directives to static Markdown before planning.",
+    "references": ["https://gitbook.com/docs/docs-as-code/git-sync/content-configuration"]
+  },
+  {
+    "id": "readme",
+    "group": "Documentation and help centers",
+    "name": "ReadMe",
+    "input": "Folder or URL",
+    "request": "Selected branch, Markdown or MDX, _order.yaml files, API definitions and assets",
+    "check": "Select one version’s docs folder. Keep category folders, _order.yaml files and nested index.md pages. Review hidden pages, API references and custom components.",
+    "references": ["https://docs.readme.com/main/docs/documentation-structure"]
+  },
+  {
+    "id": "intercom",
+    "group": "Documentation and help centers",
+    "name": "Intercom Help Center",
+    "input": "API or URL",
+    "request": "Collections, articles, translated content, old links and access rules",
+    "check": "Check each locale separately. The default publication state does not determine the state of every translation.",
+    "references": [
+      "https://developers.intercom.com/docs/references/rest-api/api.intercom.io/articles"
+    ]
+  },
+  {
+    "id": "zendesk",
+    "group": "Documentation and help centers",
+    "name": "Zendesk Guide",
+    "input": "API or URL",
+    "request": "Categories, sections, articles, translations and media from each brand",
+    "check": "Reconcile restricted articles and locales with the supplied inventory. Preserve old URLs and map user segments before publication.",
+    "references": [
+      "https://developer.zendesk.com/api-reference/help_center/help-center-api/articles/",
+      "https://developer.zendesk.com/api-reference/help_center/help-center-api/translations/"
+    ]
+  },
+  {
+    "id": "helpscout",
+    "group": "Documentation and help centers",
+    "name": "Help Scout Docs",
+    "input": "API or URL",
+    "request": "Collections, categories, articles and supporting files",
+    "check": "Read the complete body for each listed article. Map collection visibility and public links. Keep inbox content separate.",
+    "references": ["https://developer.helpscout.com/docs-api/articles/list/"]
+  },
+  {
+    "id": "crisp",
+    "group": "Documentation and help centers",
+    "name": "Crisp Knowledge Base",
+    "input": "API or URL",
+    "request": "Article tree by locale, bodies, metadata, public URLs and previous article IDs",
+    "check": "Join metadata and content by tree_path and locale. Preserve legacy IDs. Review hidden and draft states separately from public URLs and access rules.",
+    "references": [
+      "https://help.crisp.chat/en/article/how-to-migrate-to-the-new-knowledge-base-api-1arno3l/",
+      "https://docs.crisp.chat/references/rest-api/v1/"
+    ]
+  },
+  {
+    "id": "notion",
+    "group": "Documentation and help centers",
+    "name": "Notion",
+    "input": "Archive",
+    "request": "Notion Markdown and CSV or HTML export, including subpages and files",
+    "check": "A single Notion ZIP part can be inspected as delivered. Combine multiple parts in one directory. Keep the page ID suffixes and review databases, embedded HTML, links and permissions.",
+    "references": ["https://www.notion.com/en-gb/help/export-your-content"]
+  },
+  {
+    "id": "confluence",
+    "group": "Documentation and help centers",
+    "name": "Confluence",
+    "input": "Archive",
+    "request": "Selected space HTML export and attachments",
+    "check": "Inspect HTML and attachments first. Convert reviewed pages to Markdown separately for draft transfer. Keep page IDs and check macros and inherited permissions.",
+    "references": [
+      "https://support.atlassian.com/confluence-cloud/docs/export-content-to-word-pdf-html-and-xml"
+    ]
+  },
+  {
+    "id": "freshdesk",
+    "group": "Documentation and help centers",
+    "name": "Freshdesk Solutions",
+    "input": "API or URL",
+    "request": "Solution categories, folders, articles, language versions and attachments",
+    "check": "Translate folder visibility before publishing. Keep solution articles separate from ticket messages.",
+    "references": ["https://developers.freshdesk.com/api/"]
+  },
+  {
+    "id": "chatwoot",
+    "group": "Documentation and help centers",
+    "name": "Chatwoot Help Center",
+    "input": "URL",
+    "request": "Public portal and selected categories, or an owner-provided article export",
+    "check": "Capture canonical URLs and locales. Verify that pages behind a login have been supplied separately.",
+    "references": ["https://app.chatwoot.com/hc/user-guide/en/categories/help-center"]
+  },
+  {
+    "id": "featurebase-help",
+    "group": "Documentation and help centers",
+    "name": "Featurebase Help Center",
+    "input": "URL",
+    "request": "Public help collection or a supplied article archive",
+    "check": "Identify private collections, missing images and article translations. Request data separately from feedback records.",
+    "references": ["https://help.featurebase.app/api-reference/help-centers/list-articles"]
+  },
+  {
+    "id": "document360",
+    "group": "Documentation and help centers",
+    "name": "Document360",
+    "input": "API or URL",
+    "request": "Selected project versions, categories, article content, assets and language variants",
+    "check": "Preserve version identities and resolve internal links. Never silently choose the latest draft.",
+    "references": ["https://apidocs.document360.com/v2-api/apidocs/get-article-by-version"]
+  },
+  {
+    "id": "fern",
+    "group": "Documentation and help centers",
+    "name": "Fern",
+    "input": "Folder",
+    "request": "docs.yml, MDX, page tree, assets and API descriptions",
+    "check": "Use static page paths from docs.yml. Export generated API or changelog sections separately. Convert components to static Markdown before planning.",
+    "references": [
+      "https://buildwithfern.com/learn/docs/getting-started/project-structure",
+      "https://schema.buildwithfern.dev/docs-yml.json"
+    ]
+  },
+  {
+    "id": "mkdocs",
+    "group": "Documentation and help centers",
+    "name": "MkDocs and Material for MkDocs",
+    "input": "Folder",
+    "request": "mkdocs.yml, docs_dir, navigation and assets",
+    "check": "Check the docs_dir, exclude_docs and draft_docs selections. Supply inherited settings as one static configuration. Export pages generated by plugins separately.",
+    "references": ["https://www.mkdocs.org/user-guide/configuration/"]
+  },
+  {
+    "id": "vitepress",
+    "group": "Documentation and help centers",
+    "name": "VitePress and VuePress",
+    "input": "Folder",
+    "request": "Markdown pages, public assets and a static navigation export",
+    "check": "Preserve route rewrites, language roots and index pages. Flag Vue components that need a static substitute.",
+    "references": ["https://vitepress.dev/guide/routing"]
+  },
+  {
+    "id": "starlight",
+    "group": "Documentation and help centers",
+    "name": "Astro Starlight",
+    "input": "Folder",
+    "request": "Documentation collection, front matter, images and static sidebar data",
+    "check": "Map source slugs and sidebar ordering. Flag interactive or generated pages.",
+    "references": ["https://starlight.astro.build/guides/pages/"]
+  },
+  {
+    "id": "wordpress",
+    "group": "Documentation and help centers",
+    "name": "WordPress",
+    "input": "Archive",
+    "request": "WXR XML with pages, categories and accessible media originals",
+    "check": "Map only selected articles. Check for missing attachment bytes, embeds, shortcodes and private pages.",
+    "references": ["https://wordpress.org/documentation/article/tools-export-screen/"]
+  },
+  {
+    "id": "mdx-frameworks",
+    "group": "Documentation and help centers",
+    "name": "Nextra, Fumadocs, Docsify, Docus and Slate",
+    "input": "Folder",
+    "request": "Markdown or MDX plus an explicit page list and any static navigation",
+    "check": "Use the common Markdown path. Ask for rendered HTML where routes or components are generated dynamically.",
+    "references": []
+  },
+  {
+    "id": "static-sites",
+    "group": "Documentation and help centers",
+    "name": "Jekyll, Hugo, Eleventy, Gatsby and other static sites",
+    "input": "Folder or URL",
+    "request": "Selected source pages or the built HTML site with a URL inventory",
+    "check": "Flag templating, dynamic shortcodes and multiple content roots. Keep only selected documentation pages.",
+    "references": []
+  },
+  {
+    "id": "sphinx",
+    "group": "Documentation and help centers",
+    "name": "Sphinx and Read the Docs",
+    "input": "Files",
+    "request": "Built HTML plus a list of canonical page URLs",
+    "check": "Detect generated navigation, duplicate versions and code references. Defer raw reStructuredText conversion.",
+    "references": []
+  },
+  {
+    "id": "wikis",
+    "group": "Documentation and help centers",
+    "name": "GitHub and GitLab wikis, Obsidian and other vaults",
+    "input": "Folder",
+    "request": "A local Markdown checkout or export with attachments",
+    "check": "Rewrite wiki links, aliases and relative paths. Exclude private scratch notes unless specifically selected.",
+    "references": [
+      "https://docs.github.com/en/communities/documenting-your-project-with-wikis/adding-or-editing-wiki-pages"
+    ]
+  },
+  {
+    "id": "knowledge-bases",
+    "group": "Documentation and help centers",
+    "name": "Slab, Guru, Slite, Outline, Tettra and HelpDocs",
+    "input": "Template",
+    "request": "Owner-selected Markdown, HTML or document exports",
+    "check": "Confirm revision history and visibility gaps. A custom live connector needs a representative source first.",
+    "references": []
+  },
+  {
+    "id": "cloud-documents",
+    "group": "Documentation and help centers",
+    "name": "Google Drive, Dropbox, OneDrive and SharePoint",
+    "input": "Files",
+    "request": "An authorised local folder of exported documents and a path list",
+    "check": "Handle file formats individually. Sharing permissions and external links do not transfer automatically.",
+    "references": []
+  },
+  {
+    "id": "github-issues",
+    "group": "Product work and community",
+    "name": "GitHub Issues",
+    "input": "API",
+    "request": "Repository issues, labels, comments, authors and linked records",
+    "check": "Exclude pull requests, bots and internal issue fields unless explicitly selected. Preserve repository plus issue number.",
+    "references": ["https://docs.github.com/en/rest/issues/issues"]
+  },
+  {
+    "id": "github-discussions",
+    "group": "Product work and community",
+    "name": "GitHub Discussions",
+    "input": "API",
+    "request": "Selected categories, discussions, replies, accepted answers and reactions",
+    "check": "Keep replies attached to the right thread. Preserve reactions in their original form. Do not count reactions as votes.",
+    "references": ["https://docs.github.com/en/graphql/reference/discussions"]
+  },
+  {
+    "id": "linear",
+    "group": "Product work and community",
+    "name": "Linear",
+    "input": "Files",
+    "request": "Selected teams or issues exported as CSV, plus source issue URLs",
+    "check": "Map states and teams. Keep the link to the development issue and protect private discussions.",
+    "references": ["https://linear.app/docs/exporting-data"]
+  },
+  {
+    "id": "jira",
+    "group": "Product work and community",
+    "name": "Jira and Jira Product Discovery",
+    "input": "Files",
+    "request": "Selected issues or ideas CSV with keys, status and hierarchy",
+    "check": "A Product Discovery insights count does not contain the underlying insights. Report these missing links separately.",
+    "references": [
+      "https://support.atlassian.com/jira-product-discovery/docs/export-jira-product-discovery-data-to-excel-and-gsheets/"
+    ]
+  },
+  {
+    "id": "trello",
+    "group": "Product work and community",
+    "name": "Trello",
+    "input": "Files",
+    "request": "Selected boards in JSON or CSV, lists, cards and supporting files",
+    "check": "Resolve archived cards, attachments and comments. Check board membership before exposing any content.",
+    "references": ["https://support.atlassian.com/trello/docs/exporting-data-from-trello"]
+  },
+  {
+    "id": "project-tools",
+    "group": "Product work and community",
+    "name": "Asana, ClickUp, Monday.com, Shortcut, GitLab Issues and Azure DevOps",
+    "input": "Template",
+    "request": "Selected work items mapped to CSV or JSON with original URLs",
+    "check": "Preserve parent links and release references. Keep backlog priorities distinct from customer demand.",
+    "references": []
+  },
+  {
+    "id": "community",
+    "group": "Product work and community",
+    "name": "Discourse, Slack, Discord, Teams and community forums",
+    "input": "Template",
+    "request": "Owner-approved public topics or explicitly selected threads with replies",
+    "check": "Preserve original audience and thread links. No blanket chat ingestion, private messages or inferred voting.",
+    "references": []
+  },
+  {
+    "id": "research",
+    "group": "Product work and community",
+    "name": "Dovetail, EnjoyHQ and customer research archives",
+    "input": "Template",
+    "request": "Original research files under their existing access and retention rules",
+    "check": "Keep the original archive unchanged. Copy only approved observations into a separate CSV. Apply required redactions. Leave out private evidence and full interview notes. Do not count each quote as a separate request.",
+    "references": []
+  },
+  {
+    "id": "people",
+    "group": "Customers and companies",
+    "name": "People and companies CSV",
+    "input": "Files",
+    "request": "Source user, lead and company IDs, display names, attributes and membership table",
+    "check": "Use as a mapping for feedback authors first. Keep ambiguous matches unresolved. Never merge solely by name or domain.",
+    "references": []
+  },
+  {
+    "id": "hubspot",
+    "group": "Customers and companies",
+    "name": "HubSpot",
+    "input": "Files",
+    "request": "Contact, company and association exports with original record IDs",
+    "check": "Check whether all associations are present. Limit fields to those needed by the approved migration.",
+    "references": ["https://knowledge.hubspot.com/import-and-export/export-records"]
+  },
+  {
+    "id": "salesforce",
+    "group": "Customers and companies",
+    "name": "Salesforce",
+    "input": "Files",
+    "request": "Selected account and contact CSVs, identifiers and relationship keys",
+    "check": "Map custom fields deliberately. Exclude internal sales history and billing details by default.",
+    "references": [
+      "https://help.salesforce.com/s/articleView?id=sf.admin_exportdata.htm&language=en_US&type=5"
+    ]
+  },
+  {
+    "id": "contacts",
+    "group": "Customers and companies",
+    "name": "Intercom, Zendesk, Help Scout, Crisp and Chatwoot contacts",
+    "input": "Files",
+    "request": "Keep the original export. Use a copy with only the contact and company fields you have permission to use.",
+    "check": "Keep leads separate from registered contacts. Review collisions across multiple source accounts.",
+    "references": []
+  },
+  {
+    "id": "customer-records",
+    "group": "Customers and companies",
+    "name": "Pipedrive, Attio, Segment and an application database",
+    "input": "Template",
+    "request": "A customer-prepared CSV or JSON Lines extract with scoped columns",
+    "check": "Use a read-only export. Do not accept database credentials, raw SQL dumps or credentials inside records.",
+    "references": []
+  },
+  {
+    "id": "changelog",
+    "group": "Changelog and release history",
+    "name": "CHANGELOG.md and release notes",
+    "input": "Files",
+    "request": "Markdown with a section per release, original dates, versions and assets",
+    "check": "Check ambiguous headings, unreleased sections, duplicate versions and locale variants. Preserve draft status in the archive.",
+    "references": []
+  },
+  {
+    "id": "feeds",
+    "group": "Changelog and release history",
+    "name": "RSS and Atom feeds",
+    "input": "File or URL",
+    "request": "Saved feed or authorised public URL, including older pages where available",
+    "check": "A feed may include only recent summaries. Check coverage, canonical URLs and GUID stability before counting releases.",
+    "references": ["https://headwayapp.co/headway-changelog/rss-feeds-32377"]
+  },
+  {
+    "id": "github-releases",
+    "group": "Changelog and release history",
+    "name": "GitHub Releases",
+    "input": "API",
+    "request": "Release records, repository IDs, tags, bodies and selected assets",
+    "check": "Preserve draft and prerelease flags. Use stable release identity and exclude generated source archives by default.",
+    "references": ["https://docs.github.com/en/rest/releases/releases"]
+  },
+  {
+    "id": "gitlab-releases",
+    "group": "Changelog and release history",
+    "name": "GitLab Releases",
+    "input": "API",
+    "request": "Project releases, tag names, timestamps and asset links",
+    "check": "Map project and tag together. Check whether private links will remain accessible after the move.",
+    "references": ["https://docs.gitlab.com/api/releases/"]
+  },
+  {
+    "id": "feedback-releases",
+    "group": "Changelog and release history",
+    "name": "Canny and Featurebase changelogs",
+    "input": "API",
+    "request": "Authorised release records, linked feedback, categories, dates and original URLs",
+    "check": "Keep releases separate from feedback. Preserve translations, audience restrictions and draft status. Flag missing post links.",
+    "references": [
+      "https://developers.canny.io/api-reference",
+      "https://help.featurebase.app/api-reference/changelogs/list-changelogs"
+    ]
+  },
+  {
+    "id": "announcekit",
+    "group": "Changelog and release history",
+    "name": "AnnounceKit",
+    "input": "API",
+    "request": "Selected posts captured via the GraphQL API with media references",
+    "check": "Review segmentation and translation coverage before publishing. Reconcile all result pages.",
+    "references": ["https://changelog.announcekit.app/knowledge-base/can-i-export-my-posts"]
+  },
+  {
+    "id": "announcements",
+    "group": "Changelog and release history",
+    "name": "Headway, Beamer, LaunchNotes and other changelogs",
+    "input": "Template",
+    "request": "A public feed, exported HTML or mapped release records supplied by the owner",
+    "check": "Report missing history, gated announcements, images and lost links. Keep subscriber lists out of this workflow.",
+    "references": ["https://headwayapp.co/headway-changelog/rss-feeds-32377"]
+  },
+  {
+    "id": "zendesk-support",
+    "group": "Support history",
+    "name": "Zendesk Support",
+    "input": "API",
+    "request": "Tickets, comments, privacy flags and attachments. Save the final export cursor so you can continue from the same point.",
+    "check": "Verify messages and author IDs. Check deletions and redactions. Compare tickets created or updated between the last export and the switch.",
+    "references": [
+      "https://developer.zendesk.com/api-reference/ticketing/ticket-management/incremental_exports/",
+      "https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_comments/"
+    ]
+  },
+  {
+    "id": "intercom-inbox",
+    "group": "Support history",
+    "name": "Intercom conversations and tickets",
+    "input": "API",
+    "request": "Full conversation parts, ticket models, contacts, teammate mappings and attachments",
+    "check": "Separate article content from support records. Check per-conversation limits and visibility on every part.",
+    "references": [
+      "https://developers.intercom.com/docs/references/rest-api/api.intercom.io/conversations"
+    ]
+  },
+  {
+    "id": "freshdesk-tickets",
+    "group": "Support history",
+    "name": "Freshdesk tickets",
+    "input": "Archive",
+    "request": "Account export or authorised extract including conversations and older records",
+    "check": "A ticket list export can omit both conversation history and archived tickets. Report missing scope explicitly.",
+    "references": [
+      "https://support.freshdesk.com/support/solutions/articles/225158-how-can-i-export-my-tickets-from-freshdesk-"
+    ]
+  },
+  {
+    "id": "helpscout-inbox",
+    "group": "Support history",
+    "name": "Help Scout Inbox",
+    "input": "API",
+    "request": "Mailbox conversations with complete threads and attachments",
+    "check": "Separate private notes from replies. Check that the archive contains full threads and original mailbox IDs.",
+    "references": ["https://developer.helpscout.com/mailbox-api/endpoints/conversations/list/"]
+  },
+  {
+    "id": "crisp-inbox",
+    "group": "Support history",
+    "name": "Crisp conversations",
+    "input": "API",
+    "request": "Conversation inventory and all messages per website and session",
+    "check": "Preserve session relationships. Verify private notes, attachments and page completeness separately.",
+    "references": ["https://docs.crisp.chat/references/rest-api/v1/index.html"]
+  },
+  {
+    "id": "chatwoot-inbox",
+    "group": "Support history",
+    "name": "Chatwoot conversations",
+    "input": "API",
+    "request": "Selected inboxes, conversations, message history, contacts and files",
+    "check": "Resolve contact aliases and private messages. Retain inbox boundaries and original timestamps.",
+    "references": ["https://developers.chatwoot.com/api-reference/messages/get-messages"]
+  },
+  {
+    "id": "front",
+    "group": "Support history",
+    "name": "Front",
+    "input": "API",
+    "request": "Conversation messages and a separate internal comment inventory",
+    "check": "Preserve participants and shared inbox boundaries. Never mix comments into a customer transcript.",
+    "references": ["https://dev.frontapp.com/reference/list-conversation-comments"]
+  },
+  {
+    "id": "gorgias",
+    "group": "Support history",
+    "name": "Gorgias",
+    "input": "API",
+    "request": "Tickets, messages, channels and internal visibility fields",
+    "check": "Keep commerce references as links. Prevent order or customer actions from being replayed.",
+    "references": ["https://developers.gorgias.com/reference/list-tickets"]
+  },
+  {
+    "id": "help-desks",
+    "group": "Support history",
+    "name": "Jira Service Management, Zoho Desk, Dixa, Kustomer and custom help desks",
+    "input": "Template",
+    "request": "Normalised tickets, messages, attachments, identities and explicit visibility",
+    "check": "A flat list omits thread history. Check the archive for missing replies, attachments and private notes.",
+    "references": [
+      "https://support.atlassian.com/jira/kb/how-to-export-issues-from-jira-cloud-in-csv-format"
+    ]
+  },
+  {
+    "id": "mail",
+    "group": "Support history",
+    "name": "EML, MBOX and shared email archives",
+    "input": "Files",
+    "request": "Selected conversations and attachments with message and reply IDs",
+    "check": "Only consider after thread matching and privacy review. Quoted history and forwarded mail can duplicate or expose content.",
+    "references": []
+  },
+  {
+    "id": "statuspage",
+    "group": "Status pages and incidents",
+    "name": "Atlassian Statuspage",
+    "input": "API",
+    "request": "Components, grouped services, incidents, updates and maintenance windows",
+    "check": "Verify time zones, impact and incident history. Exclude subscriptions, integrations and private delivery settings.",
+    "references": ["https://developer.statuspage.io/"]
+  },
+  {
+    "id": "instatus",
+    "group": "Status pages and incidents",
+    "name": "Instatus",
+    "input": "API",
+    "request": "Component inventory and historical incident updates from the selected pages",
+    "check": "Keep event order, timezone and affected-service links. Reconcile closed incidents before cutover.",
+    "references": [
+      "https://help.instatus.com/help/api/components",
+      "https://help.instatus.com/help/api/incident-updates"
+    ]
+  },
+  {
+    "id": "better-stack",
+    "group": "Status pages and incidents",
+    "name": "Better Stack",
+    "input": "API",
+    "request": "Selected status pages, resources and source IDs",
+    "check": "Map resources to components. Require separate evidence of history coverage and never activate checks automatically.",
+    "references": [
+      "https://betterstack.com/docs/uptime/api/list-existing-resources-of-a-status-page/"
+    ]
+  },
+  {
+    "id": "monitors",
+    "group": "Status pages and incidents",
+    "name": "Status.io, UptimeRobot, Pingdom, Uptime Kuma and custom status pages",
+    "input": "Template",
+    "request": "Owner-selected public history or a dated incident and component export",
+    "check": "Check whether the source truncates history. Separate incident records from monitor configuration and secrets.",
+    "references": [
+      "https://kb.status.io/planned-maintenance/display-limits-for-incidents-and-maintenances/"
+    ]
+  }
+]

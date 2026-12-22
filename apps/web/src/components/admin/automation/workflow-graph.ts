@@ -10,6 +10,7 @@
  * type-only, so every catalogue here is compile-pinned to the server's: adding
  * a field or action server-side fails the typecheck until the editor knows it.
  */
+import { workflowMessages as M } from './workflow-messages'
 import {
   MAX_FREQUENCY_CAP_COUNT,
   MAX_FREQUENCY_CAP_DAYS,
@@ -28,6 +29,7 @@ import {
   parseBreachLeadMinutes,
 } from '@/lib/server/domains/workflows/workflow.schemas'
 import type { IntlShape, MessageDescriptor } from 'react-intl'
+import { routingMessages as R } from './workflow-builder/routing-messages'
 import { listChannelDescriptors } from '@/lib/shared/channels'
 import type {
   FrequencyCap,
@@ -51,7 +53,7 @@ import type {
   PERSON_ATTRIBUTE_FIELD_PREFIX as ServerPersonAttributeFieldPrefix,
   COMPANY_ATTRIBUTE_FIELD_PREFIX as ServerCompanyAttributeFieldPrefix,
   CONDITION_FIELDS,
-} from '@/lib/server/domains/workflows/condition.evaluator'
+} from '@/lib/shared/workflows/condition.evaluator'
 
 export type { FrequencyCap } from '@/lib/server/domains/workflows/workflow.schemas'
 export type { SendWindow } from '@/lib/server/domains/workflows/workflow.schemas'
@@ -64,8 +66,8 @@ import {
   type StatusTriggerType,
 } from '@/lib/shared/workflow-trigger-types'
 
-export type { ConditionOperator } from '@/lib/server/domains/workflows/condition.evaluator'
-import type { ConditionOperator } from '@/lib/server/domains/workflows/condition.evaluator'
+export type { ConditionOperator } from '@/lib/shared/workflows/condition.evaluator'
+import type { ConditionOperator } from '@/lib/shared/workflows/condition.evaluator'
 import { CSAT_FACES, TICKET_STATUS_CATEGORIES } from '@/lib/shared/db-types'
 import type { TiptapContent, TicketStatusCategory } from '@/lib/shared/db-types'
 import { isEmptyTiptapDoc } from '@/lib/shared/utils/is-empty-tiptap-doc'
@@ -371,6 +373,7 @@ export const CONDITION_FIELD_MESSAGES: Record<StaticConditionField, MessageDescr
     id: 'admin.automation.graph.field.conversationStatus',
     defaultMessage: 'Conversation status',
   },
+  'conversation.inbound_address': R.received,
   'conversation.channel': {
     id: 'admin.automation.graph.field.conversationChannel',
     defaultMessage: 'Channel',
@@ -481,6 +484,10 @@ export const CONDITION_FIELD_META: Record<ConditionField, ConditionFieldMeta> = 
       label: CONDITION_OPTION_MESSAGES[`conversation.status:${value}`]!.defaultMessage as string,
     })),
   },
+  'conversation.inbound_address': {
+    label: CONDITION_FIELD_LABELS['conversation.inbound_address'],
+    kind: 'choice',
+  },
   'conversation.channel': {
     label: CONDITION_FIELD_LABELS['conversation.channel'],
     kind: 'choice',
@@ -572,6 +579,7 @@ export const CONDITION_FIELD_LIST = Object.keys(CONDITION_FIELD_META) as StaticC
 export const STATIC_CONDITION_FIELD_GROUP: Record<StaticConditionField, string> = {
   'conversation.status': 'Conversation',
   'conversation.channel': 'Conversation',
+  'conversation.inbound_address': 'Conversation',
   'conversation.priority': 'Conversation',
   'conversation.waiting_minutes': 'Conversation',
   'conversation.tags': 'Conversation',
@@ -1273,7 +1281,7 @@ export const MESSAGE_CARRYING_TRIGGER_TYPES: readonly TriggerType[] = [
 /** True when `condition` (a leaf or an all/any group, recursively) has any
  *  leaf on a `message.*` field — used by audienceUnreachableFieldWarning
  *  below. */
-function conditionReferencesMessageField(condition: GraphCondition | undefined): boolean {
+export function conditionReferencesMessageField(condition: GraphCondition | undefined): boolean {
   if (!condition) return false
   if ('field' in condition) return condition.field.startsWith('message.')
   const children = [...(condition.all ?? []), ...(condition.any ?? [])]
@@ -1312,26 +1320,25 @@ export function audienceUnreachableFieldWarning(
 }
 
 /** A stored trigger type's label in the page language; an unknown one shows as stored. */
-export function triggerText(intl: IntlShape, triggerType: string): string {
+export function triggerText(
+  intl: IntlShape,
+  triggerType: string,
+  settings?: Record<string, unknown>
+): string {
   const message = (AUTHORABLE_TRIGGER_MESSAGES as Record<string, MessageDescriptor | undefined>)[
     triggerType
   ]
-  return message ? intl.formatMessage(message) : triggerType
+  const label = message ? intl.formatMessage(message) : triggerType
+  if (settings && (UNRESPONSIVE_TRIGGER_TYPES as readonly string[]).includes(triggerType)) {
+    const minutes =
+      sanitizeInactivityMinutes(settings.inactivityMinutes) ?? DEFAULT_INACTIVITY_MINUTES
+    return [label, durationPhrase(intl, minutes * 60)].join(' · ')
+  }
+  return label
 }
 
-export const WORKFLOW_CLASSES = [
-  {
-    value: 'customer_facing',
-    label: 'Customer-facing',
-    description: 'Exclusive: only one customer-facing workflow runs per conversation.',
-  },
-  {
-    value: 'background',
-    label: 'Background',
-    description: 'Parallel: runs silently alongside other workflows.',
-  },
-] as const
-export type WorkflowClassValue = (typeof WORKFLOW_CLASSES)[number]['value']
+export const WORKFLOW_CLASSES = ['customer_facing', 'background'] as const
+export type WorkflowClassValue = (typeof WORKFLOW_CLASSES)[number]
 
 /** A workflow class's name, run mode and explanation, in the page language. */
 export const WORKFLOW_CLASS_MESSAGES: Record<
@@ -1603,6 +1610,7 @@ function isPriority(v: unknown): v is Priority {
 
 export interface BranchPath {
   key: string
+  otherwise?: true
   condition: GraphCondition
   steps: TreeStep[]
 }
@@ -1751,7 +1759,7 @@ export function createStep(
         kind,
         paths: [
           { key: branchPathName(intl, 1), condition: {}, steps: [] },
-          { key: branchPathName(intl, 2), condition: {}, steps: [] },
+          { key: intl.formatMessage(M.otherwise), otherwise: true, condition: {}, steps: [] },
         ],
       }
     case 'wait':
@@ -2023,6 +2031,15 @@ export function validateGraph(input: unknown): Result<WorkflowGraphJson> {
           }
           const err = validateCondition(br.condition, `${where} path "${br.key}"`)
           if (err) return fail(err)
+          if (
+            br.otherwise !== undefined &&
+            (br.otherwise !== true ||
+              b !== node.branches.length - 1 ||
+              !isRecord(br.condition) ||
+              Object.keys(br.condition).length !== 0)
+          ) {
+            return fail(`${where}: an Otherwise path must be last and have no conditions`)
+          }
           keys.add(br.key)
         }
         branchKeysByNodeId.set(node.id, keys)
@@ -2293,7 +2310,7 @@ export function graphToTree(graph: WorkflowGraphJson): Result<WorkflowTree> {
         for (const b of node.branches) {
           const sub = walkFrom(edgeByKey.get(b.key)?.to)
           if (!sub.ok) return sub
-          paths.push({ key: b.key, condition: b.condition, steps: sub.value })
+          paths.push({ ...b, steps: sub.value })
         }
         steps.push({ id: node.id, kind: 'branch', paths })
         return { ok: true, value: steps }
@@ -2520,7 +2537,7 @@ export function treeToGraph(tree: WorkflowTree): WorkflowGraphJson {
           nodes.push({
             id: step.id,
             type: 'branch',
-            branches: step.paths.map((p) => ({ key: p.key, condition: p.condition })),
+            branches: step.paths.map(({ steps: _steps, ...path }) => path),
           })
           for (const p of step.paths) emit(p.steps, step.id, p.key)
           break
@@ -3006,8 +3023,10 @@ export function snoozeUntilLabel(untilIso: string, labels: EntityLabels): string
 const shortId = (id: string): string => (id.length > 14 ? `${id.slice(0, 14)}…` : id)
 
 // Needs-setup placeholders summarize as "not chosen yet", not as a raw id.
-const named = (id: string, lookup: ReadonlyMap<string, string> | undefined, missing: string) =>
-  id && !isNeedsSetupRef(id) ? (lookup?.get(id) ?? shortId(id)) : missing
+const named = (id: string, lookup: ReadonlyMap<string, string> | undefined, missing: string) => {
+  if (!id || isNeedsSetupRef(id)) return missing
+  return lookup ? (lookup.get(id) ?? shortId(id)) : '…'
+}
 
 const ACTION_SUMMARY = {
   assignAgent: {
@@ -3580,6 +3599,7 @@ export function removeStepById(tree: WorkflowTree, id: string): WorkflowTree {
  *  schema-valid so they create cleanly, while reading as unset here so the list
  *  badge and the builder's issues chip demand setup before going live. */
 export const NEEDS_SETUP_PREFIX = 'needs-setup-'
+export const NEEDS_SETUP_TEAM = `${NEEDS_SETUP_PREFIX}team`
 
 /** True when the ref is a template placeholder rather than a real id. */
 export function isNeedsSetupRef(v: string | undefined): boolean {
@@ -3838,24 +3858,8 @@ export function actionIssue(action: GraphAction): MessageDescriptor | null {
   }
 }
 
-/** Every step id in the tree with an unresolved issue, mapped to its message.
- *  Amendment 3 (PHASE-C-BLOCK-CONTRACT.md): a standalone disable_composer (no
- *  adjacent reply_buttons/request_csat sibling in the same lane) is a runtime
- *  no-op, not a save-blocking error, but the gate still warns on it — the
- *  same soft-issue treatment every other entry in this map already gets
- *  (present in the count, but never a `blocking` structural failure).
- *
- *  `workflowClass` (Phase C, slice C-6): a parking-kind step (PARKING_BLOCK_
- *  KINDS — reply_buttons/collect_data/collect_reply/request_csat/
- *  let_assistant_answer/disable_composer) is flagged when the workflow isn't
- *  customer_facing, mirroring workflow.schemas.ts's classRestrictedNodeIssue
- *  (the server's save-time refusal) so the builder catches this before Set
- *  Live rather than only on a rejected save. This check wins over every other
- *  per-kind issue below for the same step — "wrong workflow entirely" is the
- *  more fundamental problem to fix first. Defaults to 'customer_facing' (the
- *  permissive case) so every existing call site/fixture that predates this
- *  parameter keeps behaving exactly as before. */
-function conditionNeedsSetup(condition: GraphCondition | undefined): boolean {
+/** Empty rules, including template placeholders, must be completed before activation. */
+export function conditionNeedsSetup(condition: GraphCondition | undefined): boolean {
   if (!condition) return true
   if ('field' in condition) {
     if (!condition.field) return true
@@ -3871,13 +3875,83 @@ function conditionNeedsSetup(condition: GraphCondition | undefined): boolean {
   return children.some(conditionNeedsSetup)
 }
 
-export function collectStepIssues(
+/** Only an explicit final fallback may omit its condition. Deleting a
+ * normal path's last rule never makes it a fallback. */
+export function pathNeedsSetup(path: BranchPath, index: number, paths: BranchPath[]): boolean {
+  return path.otherwise
+    ? index !== paths.length - 1 || Object.keys(path.condition).length > 0
+    : conditionNeedsSetup(path.condition)
+}
+
+export function referencesRecipient(c: GraphCondition | undefined): boolean {
+  if (!c) return false
+  if ('field' in c) return c.field === 'conversation.inbound_address'
+  return (c.all ?? []).some(referencesRecipient) || (c.any ?? []).some(referencesRecipient)
+}
+
+export function needsRecipients(steps: TreeStep[]): boolean {
+  return steps.some(
+    (step) =>
+      (step.kind === 'condition' && referencesRecipient(step.condition)) ||
+      (step.kind === 'branch' && step.paths.some((p) => referencesRecipient(p.condition))) ||
+      !!stepPaths(step)?.some((path) => needsRecipients(path.steps))
+  )
+}
+
+function disconnected(c: GraphCondition | undefined, addresses?: ReadonlySet<string>): boolean {
+  if (!c || !addresses) return false
+  if ('field' in c)
+    return (
+      c.field === 'conversation.inbound_address' &&
+      !VALUELESS_OPERATORS.has(c.op) &&
+      typeof c.value === 'string' &&
+      !!c.value &&
+      !addresses.has(c.value)
+    )
+  return [...(c.all ?? []), ...(c.any ?? [])].some((rule) => disconnected(rule, addresses))
+}
+
+/** Two literal equalities for the same recipient cannot both be reached.
+ * Conditions containing other fields are allowed to narrow a first match. */
+export function recipientIssue(
+  path: BranchPath,
+  index: number,
+  paths: BranchPath[],
+  addresses?: ReadonlySet<string>
+): MessageDescriptor | undefined {
+  const c = path.condition
+  if (disconnected(c, addresses)) return R.removed
+  if (
+    'field' in c &&
+    c.field === 'conversation.inbound_address' &&
+    c.op === 'eq' &&
+    c.value &&
+    paths
+      .slice(0, index)
+      .some(
+        (p) =>
+          'field' in p.condition &&
+          p.condition.field === c.field &&
+          p.condition.op === 'eq' &&
+          p.condition.value === c.value
+      )
+  )
+    return R.duplicate
+}
+
+/** One warning per node, plus a separate count of unresolved path conditions. */
+function inspectSetup(
   tree: WorkflowTree,
   workflowClass: WorkflowClassValue = 'customer_facing',
-  triggerSettings?: { audience?: GraphCondition }
-): Map<string, MessageDescriptor> {
+  triggerSettings?: { audience?: GraphCondition; addresses?: ReadonlySet<string> }
+) {
+  let branchOptions = 0
+  let incompleteBranches = 0
   const issues = new Map<string, MessageDescriptor>()
-  if (triggerSettings?.audience && conditionNeedsSetup(triggerSettings.audience)) {
+  const addresses = triggerSettings?.addresses
+  if (disconnected(triggerSettings?.audience, addresses)) {
+    issues.set('trigger-audience', R.removed)
+  } else if (triggerSettings?.audience && conditionNeedsSetup(triggerSettings.audience)) {
     issues.set('trigger-audience', STEP_ISSUE_MESSAGES.audience)
   }
   const walk = (steps: TreeStep[]) => {
@@ -3889,12 +3963,23 @@ export function collectStepIssues(
         const message = actionIssue(step.action)
         if (message) issues.set(step.id, message)
       } else if (step.kind === 'condition') {
-        if (conditionNeedsSetup(step.condition)) {
+        if (disconnected(step.condition, addresses)) {
+          issues.set(step.id, R.removed)
+        } else if (conditionNeedsSetup(step.condition)) {
           issues.set(step.id, STEP_ISSUE_MESSAGES.conditionValue)
         }
       } else if (step.kind === 'branch') {
-        if (step.paths.some((path) => conditionNeedsSetup(path.condition))) {
-          issues.set(step.id, STEP_ISSUE_MESSAGES.branchValue)
+        const pathIssues = step.paths.map((path, i, paths) =>
+          recipientIssue(path, i, paths, addresses)
+        )
+        const missing = step.paths.length
+          ? step.paths.filter((path, i, paths) => pathNeedsSetup(path, i, paths) || pathIssues[i])
+              .length
+          : 1
+        if (missing) {
+          branchOptions += missing
+          incompleteBranches++
+          issues.set(step.id, pathIssues.find(Boolean) ?? STEP_ISSUE_MESSAGES.branchValue)
         }
       } else if (step.kind === 'disable_composer') {
         const adjacent = (s: TreeStep | undefined) => !!s && INTERRUPT_RELEVANT_KINDS.has(s.kind)
@@ -3910,44 +3995,27 @@ export function collectStepIssues(
     }
   }
   walk(tree.steps)
-  return issues
+  // Each unfinished condition is a separate thing to fix, even when the
+  // canvas shows just one warning on their shared branch card.
+  return { issues, branchOptions, other: issues.size - incompleteBranches }
 }
 
-/** List-badge counts: empty branch paths are counted individually so two
- *  unset options read as "2 branch options", not one node-sized issue. */
-export function countSetupIssues(
-  tree: WorkflowTree,
-  workflowClass: WorkflowClassValue = 'customer_facing',
-  triggerSettings?: { audience?: GraphCondition }
-): { branchOptions: number; other: number } {
-  let branchOptions = 0
-  let other = 0
-  if (triggerSettings?.audience && conditionNeedsSetup(triggerSettings.audience)) {
-    other += 1
-  }
-  const walk = (steps: TreeStep[]) => {
-    for (let i = 0; i < steps.length; i++) {
-      const step = steps[i]!
-      if (workflowClass !== 'customer_facing' && PARKING_BLOCK_KINDS.has(step.kind)) {
-        other += 1
-      } else if (step.kind === 'action') {
-        if (actionIssue(step.action)) other += 1
-      } else if (step.kind === 'condition') {
-        if (conditionNeedsSetup(step.condition)) other += 1
-      } else if (step.kind === 'branch') {
-        branchOptions += step.paths.filter((path) => conditionNeedsSetup(path.condition)).length
-      } else if (step.kind === 'disable_composer') {
-        const adjacent = (s: TreeStep | undefined) => !!s && INTERRUPT_RELEVANT_KINDS.has(s.kind)
-        if (!adjacent(steps[i - 1]) && !adjacent(steps[i + 1])) other += 1
-      } else if (blockStepIssue(step)) {
-        other += 1
-      }
-      const paths = stepPaths(step)
-      if (paths) for (const p of paths) walk(p.steps)
-    }
-  }
-  walk(tree.steps)
+export function collectStepIssues(...args: Parameters<typeof inspectSetup>) {
+  return inspectSetup(...args).issues
+}
+
+export function countSetupIssues(...args: Parameters<typeof inspectSetup>) {
+  const { branchOptions, other } = inspectSetup(...args)
   return { branchOptions, other }
+}
+
+/** A condition alone (or an empty split) can never do any work. */
+export function hasWorkflowActions(steps: TreeStep[]): boolean {
+  return steps.some((step) =>
+    step.kind === 'branch'
+      ? step.paths.some((p) => hasWorkflowActions(p.steps))
+      : step.kind !== 'condition' && step.kind !== 'wait'
+  )
 }
 
 export interface DraftIssues {
@@ -3968,19 +4036,31 @@ export interface DraftIssues {
  */
 export function draftIssues(
   draft: GraphDraft,
-  workflowClass: WorkflowClassValue = 'customer_facing'
+  workflowClass: WorkflowClassValue = 'customer_facing',
+  triggerSettings?: { audience?: GraphCondition; addresses?: ReadonlySet<string> }
 ): DraftIssues {
   if (draft.mode === 'json') {
     const parsed = parseWorkflowGraphText(draft.text)
     if (!parsed.ok) return { count: 1, ids: new Set(), firstId: null, blocking: parsed.error }
     const classIssue = classRestrictedNodeIssue(parsed.value, workflowClass)
     if (classIssue) return { count: 1, ids: new Set(), firstId: null, blocking: classIssue }
+    // Switching view must not bypass incomplete template and audience checks.
+    const tree = graphToTree(parsed.value)
+    if (tree.ok) {
+      if (!hasWorkflowActions(tree.value.steps))
+        return { count: 1, ids: new Set(), firstId: null, blocking: null }
+      return draftIssues({ mode: 'visual', tree: tree.value }, workflowClass, triggerSettings)
+    }
     return { count: 0, ids: new Set(), firstId: null, blocking: null }
   }
-  const stepIssues = collectStepIssues(draft.tree, workflowClass)
+  const {
+    issues: stepIssues,
+    branchOptions,
+    other,
+  } = inspectSetup(draft.tree, workflowClass, triggerSettings)
   const ids = new Set(stepIssues.keys())
   const [firstId = null] = ids
-  return { count: ids.size, ids, firstId, blocking: null }
+  return { count: branchOptions + other, ids, firstId, blocking: null }
 }
 
 // ---------------------------------------------------------------------------
@@ -3997,7 +4077,7 @@ export type OutlineEntry =
 
 export const PATH_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
-function stepLabel(intl: IntlShape, step: TreeStep, labels: EntityLabels): string {
+export function stepLabel(intl: IntlShape, step: TreeStep, labels: EntityLabels): string {
   switch (step.kind) {
     case 'action':
       return actionSummary(intl, step.action, labels)
@@ -4103,16 +4183,32 @@ export function deriveOutline(
       const paths = stepPaths(step)
       if (paths) {
         paths.forEach((p, i) => {
-          const letter = PATH_LETTERS[i] ?? String(i + 1)
+          const path = step.kind === 'branch' ? step.paths[i] : undefined
+          const letter = path ? intl.formatNumber(i + 1) : (PATH_LETTERS[i] ?? String(i + 1))
+          const name = path
+            ? conditionNeedsSetup(path.condition)
+              ? intl.formatMessage(M.configure)
+              : conditionSummary(
+                  intl,
+                  path.condition,
+                  labels.attributes,
+                  labels.teams,
+                  labels.personAttributes,
+                  labels.companyAttributes,
+                  labels.ticketTypes
+                )
+            : pathLabel(intl, step, p)
           entries.push({
             kind: 'path-header',
-            label: intl.formatMessage(
-              {
-                id: 'admin.automation.graph.path.header',
-                defaultMessage: 'Path {letter} · {name}',
-              },
-              { letter, name: pathLabel(intl, step, p) }
-            ),
+            label: path?.otherwise
+              ? intl.formatMessage(M.otherwise)
+              : intl.formatMessage(
+                  {
+                    id: 'admin.automation.graph.path.header',
+                    defaultMessage: 'Path {letter} · {name}',
+                  },
+                  { letter, name }
+                ),
             depth: depth + 1,
           })
           walk(p.steps, depth + 1)
@@ -4159,9 +4255,17 @@ export function describeInsertionContext(
   const branch = findStepById(tree, lastHop.branchId)?.step
   const paths = branch ? (stepPaths(branch) ?? []) : []
   const pathIndex = paths.findIndex((p) => p.key === lastHop.pathKey)
-  const letter = PATH_LETTERS[pathIndex] ?? String(pathIndex + 1)
+  const letter =
+    branch?.kind === 'branch'
+      ? intl.formatNumber(pathIndex + 1)
+      : (PATH_LETTERS[pathIndex] ?? String(pathIndex + 1))
   const path = paths[pathIndex]
-  const name = path && branch ? pathLabel(intl, branch, path) : lastHop.pathKey
+  const name =
+    branch?.kind === 'branch' && branch.paths[pathIndex]?.otherwise
+      ? intl.formatMessage(M.otherwise)
+      : path && branch
+        ? pathLabel(intl, branch, path)
+        : lastHop.pathKey
   return intl.formatMessage(
     appending
       ? {

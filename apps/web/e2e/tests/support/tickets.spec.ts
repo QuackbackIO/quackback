@@ -712,7 +712,10 @@ test.describe('tickets: more status, assignment and priority', () => {
       const bad = await assign({ assigneePrincipalId: people.people.customer.principalId })
       expect(bad.status()).toBe(400)
       expect(await bad.json()).toEqual({
-        error: { code: 'INVALID_ASSIGNEE', message: 'Can only assign to a team member' },
+        error: {
+          code: 'INVALID_ASSIGNEE',
+          message: 'Choose an active team member who can view assigned tickets',
+        },
       })
     }
   )
@@ -1225,28 +1228,19 @@ test.describe('tickets: the inbox list', () => {
       await expect(listRows(admin, marker)).toHaveCount(3, { timeout: 20_000 })
       const bar = bulkBar(admin)
 
-      await selectRows(
-        admin,
-        picked.map((t) => t.title)
-      )
+      await selectRows(admin, picked)
       await bar.getByRole('button', { name: 'Assign' }).click()
       await admin.getByRole('menuitem', { name: 'Ben Agent' }).click()
       await expect(admin.getByText('Assigned 2 items')).toBeVisible({ timeout: 15_000 })
 
       await expect(bar).toHaveCount(0)
-      await selectRows(
-        admin,
-        picked.map((t) => t.title)
-      )
+      await selectRows(admin, picked)
       await bar.getByRole('button', { name: 'Priority' }).click()
       await admin.getByRole('menuitem', { name: 'High' }).click()
       await expect(admin.getByText('Updated 2 items')).toBeVisible({ timeout: 15_000 })
 
       await expect(bar).toHaveCount(0)
-      await selectRows(
-        admin,
-        picked.map((t) => t.title)
-      )
+      await selectRows(admin, picked)
       await bar.getByRole('button', { name: 'Close', exact: true }).click()
       await expect(admin.getByText('Closed 2 items')).toBeVisible({ timeout: 15_000 })
 

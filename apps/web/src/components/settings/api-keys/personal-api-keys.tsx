@@ -4,6 +4,8 @@ import { lazy, Suspense, useState } from 'react'
 import { defineMessage, defineMessages, useIntl, type MessageValue } from 'react-intl'
 import { PortalPageHeader } from '@/components/public/portal-page-header'
 import { KeyGlyph } from '@/components/settings/settings-nav'
+import { AreaMessages } from '@/components/shared/area-messages'
+import { Button } from '@/components/ui/button'
 import { NewButton } from '@/components/shared/new-button'
 import { RowIcon, SettingsList, SettingsListRow } from '@/components/admin/settings/settings-list'
 import { LocalDate } from '@/components/ui/local-date'
@@ -14,7 +16,12 @@ import {
   rotateMyApiKeyFn,
 } from '@/lib/server/functions/personal-api-keys'
 import { Badge } from '@/components/ui/badge'
-import { isKeyExpired, PORTAL_KEY_MESSAGES, summarizeScopes } from './portal-key-messages'
+import {
+  CLI_CLIENT_NAME,
+  isKeyExpired,
+  PORTAL_KEY_MESSAGES,
+  summarizeScopes,
+} from './portal-key-messages'
 import type { ApiKey } from '@/lib/shared/types'
 
 // Each dialog loads when first opened.
@@ -85,10 +92,25 @@ const revoke = (id: ApiKey['id']) => revokeMyApiKeyFn({ data: { id } })
 const rename = (id: ApiKey['id'], name: string) => renameMyApiKeyFn({ data: { id, name } })
 
 /** /settings/api-keys: the signed-in teammate's own personal keys. */
-export function PersonalApiKeys({ apiKeys, canCreate }: { apiKeys: ApiKey[]; canCreate: boolean }) {
+export function PersonalApiKeys({
+  connectCli = false,
+  apiKeys,
+  canCreate,
+  canGrantBilling = false,
+  canGrantExports = false,
+  accessGrant = null,
+}: {
+  connectCli?: boolean
+  apiKeys: ApiKey[]
+  canCreate: boolean
+  canGrantBilling?: boolean
+  canGrantExports?: boolean
+  accessGrant?: 'read' | 'readWrite' | null
+}) {
   const intl = useIntl()
-  const [createOpen, setCreateOpen] = useState(false)
-  const [createOpened, setCreateOpened] = useState(false)
+  const [fromCli, setFromCli] = useState(connectCli && canCreate)
+  const [createOpen, setCreateOpen] = useState(connectCli && canCreate)
+  const [createOpened, setCreateOpened] = useState(connectCli && canCreate)
   const [revealOpen, setRevealOpen] = useState(false)
   const [revealed, setRevealed] = useState<{ name: string; value: string } | null>(null)
   const [selected, setSelected] = useState<ApiKey | null>(null)
@@ -128,16 +150,33 @@ export function PersonalApiKeys({ apiKeys, canCreate }: { apiKeys: ApiKey[]; can
         title={intl.formatMessage(m.title)}
         description={intl.formatMessage(m.actsAsYou)}
         action={
-          <NewButton
-            noun="key"
-            disabled={!canCreate}
-            onClick={() => {
-              setCreateOpened(true)
-              setCreateOpen(true)
-            }}
-          >
-            {intl.formatMessage(m.newKey)}
-          </NewButton>
+          <div className="flex flex-wrap items-center gap-2">
+            {canCreate && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setFromCli(true)
+                  setCreateOpened(true)
+                  setCreateOpen(true)
+                }}
+              >
+                {CLI_CLIENT_NAME}
+              </Button>
+            )}
+            <NewButton
+              noun="key"
+              disabled={!canCreate}
+              onClick={() => {
+                setFromCli(false)
+                setCreateOpened(true)
+                setCreateOpen(true)
+              }}
+            >
+              {intl.formatMessage(m.newKey)}
+            </NewButton>
+          </div>
         }
         animate
       />
@@ -195,11 +234,28 @@ export function PersonalApiKeys({ apiKeys, canCreate }: { apiKeys: ApiKey[]; can
 
       {createOpened && (
         <Suspense fallback={null}>
-          <CreatePersonalKeyDialog
-            open={createOpen}
-            onOpenChange={setCreateOpen}
-            onKeyCreated={reveal}
-          />
+          {fromCli ? (
+            <AreaMessages area="deviceSignIn">
+              <CreatePersonalKeyDialog
+                cli
+                canGrantBilling={canGrantBilling}
+                canGrantExports={canGrantExports}
+                accessGrant={accessGrant}
+                open={createOpen}
+                onOpenChange={setCreateOpen}
+                onKeyCreated={reveal}
+              />
+            </AreaMessages>
+          ) : (
+            <CreatePersonalKeyDialog
+              canGrantBilling={canGrantBilling}
+              canGrantExports={canGrantExports}
+              accessGrant={accessGrant}
+              open={createOpen}
+              onOpenChange={setCreateOpen}
+              onKeyCreated={reveal}
+            />
+          )}
         </Suspense>
       )}
 

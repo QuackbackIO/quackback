@@ -10,7 +10,9 @@ import { emit } from '@/lib/server/events/emit'
 import { apiKeyCreated, apiKeyDeleted, apiKeyUpdated } from '@/lib/server/events/catalogue'
 import type { PrincipalId } from '@quackback/ids'
 import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
-import { isAdmin } from '@/lib/shared/roles'
+import { isAdmin, isTeamMember, type Role } from '@/lib/shared/roles'
+import { canExportWorkspace } from '@/lib/shared/workspace-export-access'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import { createServicePrincipal } from '@/lib/server/domains/principals/principal.service'
 import {
@@ -20,6 +22,8 @@ import {
 } from '@/lib/server/domains/principals/principal.factory'
 import {
   API_KEY_SCOPES,
+  PERSONAL_KEY_SCOPES,
+  accessGrantLevel,
   EMPTY_SCOPES_MESSAGE,
   expandWriteGrants,
   parseApiKeyScopes,
@@ -101,7 +105,7 @@ function toApiKey(row: ApiKeyRow): ApiKey {
 /**
  * Validate + normalize the scopes for a new key. A workspace key always names
  * its scopes. A personal key created without any is stored NULL, the
- * full-authority form that keys from before scope selection carry. A provided
+ * legacy form with the original shared grants. A provided
  * list must be non-empty and drawn from the vocabulary; write implies the
  * sibling read, then the set is stored in vocabulary order.
  */
@@ -115,7 +119,8 @@ function normalizeScopesInput(
     }
     return null
   }
-  const unknown = scopes.filter((s) => !API_KEY_SCOPES.includes(s))
+  const allowed: readonly string[] = kind === 'personal' ? PERSONAL_KEY_SCOPES : API_KEY_SCOPES
+  const unknown = scopes.filter((s) => !allowed.includes(s))
   if (unknown.length > 0) {
     throw new ValidationError('VALIDATION_ERROR', `Unknown API key scope(s): ${unknown.join(', ')}`)
   }
@@ -200,8 +205,38 @@ export async function createApiKey(
   // Look up creator's role for the service principal
   const creator = await db.query.principal.findFirst({
     where: eq(principal.id, createdById),
-    columns: { role: true },
+    columns: { role: true, type: true, blockedAt: true },
   })
+  let permissionsAtIssue: string[] | undefined
+  if (kind === 'personal') {
+    const { permissionsForPrincipal } = await import('@/lib/server/policy/permissions')
+    if (
+      !creator ||
+      creator.type !== 'user' ||
+      creator.blockedAt !== null ||
+      !isTeamMember(creator.role)
+    )
+      throw new ForbiddenError('FORBIDDEN', 'An active teammate is required')
+    const held = await permissionsForPrincipal(createdById, creator.role as Role)
+    // A later promotion cannot delegate new powers to an existing token.
+    permissionsAtIssue = [...held].sort()
+    if (input.scopes?.some((s) => s.endsWith(':billing')) && !held.has(PERMISSIONS.BILLING_MANAGE))
+      throw new ForbiddenError('FORBIDDEN', 'Billing access requires billing.manage')
+    if (input.scopes?.some((s) => s.endsWith(':exports')) && !canExportWorkspace(held))
+      throw new ForbiddenError(
+        'FORBIDDEN',
+        'Workspace exports require access to every included data type'
+      )
+    const level = accessGrantLevel(held)
+    if (
+      (input.scopes?.includes('write:access') && level !== 'readWrite') ||
+      (input.scopes?.includes('read:access') && !level)
+    )
+      throw new ForbiddenError(
+        'FORBIDDEN',
+        'Access management requires the corresponding teammate permission'
+      )
+  }
   const role =
     workspaceRole?.legacyRole ??
     ((isAdmin(creator?.role) ? 'admin' : 'member') as 'admin' | 'member')
@@ -236,7 +271,13 @@ export async function createApiKey(
     // Update service principal with the actual apiKeyId
     await updatePrincipalFields(
       { principalId: servicePrincipal.id },
-      { serviceMetadata: { kind: 'api_key', apiKeyId: row.id } },
+      {
+        serviceMetadata: {
+          kind: 'api_key',
+          apiKeyId: row.id,
+          ...(permissionsAtIssue ? { issuedRole: role, permissionsAtIssue } : {}),
+        },
+      },
       { executor: tx }
     )
 

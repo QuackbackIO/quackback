@@ -7,7 +7,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
-import { VisitorMessageBubble } from '../message-bubble'
+import { VisitorMessageBubble } from '../visitor-message-bubble'
 
 afterEach(cleanup)
 

@@ -185,6 +185,13 @@ function partValues(
   return out as PortalCustomiseValues
 }
 
+/** Build the same per-part comparison values the editor uses. Only
+ * return parts a caller may read and change. */
+export function portalAppearance(row: SettingsRecord, allowed: ReadonlySet<PermissionKey>) {
+  const parts = PORTAL_CUSTOMISE_PARTS.filter((part) => allowed.has(PART_PERMISSION[part]))
+  return partValues(parts, storedParts(row))
+}
+
 /** Every font file a theme names: the text family's and the headings family's. */
 const fontKeysOf = (theme: BrandingConfig | null | undefined): string[] => [
   ...new Set(

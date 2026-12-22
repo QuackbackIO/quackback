@@ -1,0 +1,114 @@
+import test from 'node:test'
+import { strict as assert } from 'node:assert'
+import { chmod, stat, readFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { sandbox, mock } from './helpers.mjs'
+
+const suffix = '01h455vb4pex5vsknk084sn02q'
+const key = 'qb_' + 'ab'.repeat(24)
+const secret = 'issued-only-once'
+const webhook = {
+  id: 'webhook_' + suffix,
+  name: 'Example',
+  secret,
+  url: 'https://hooks.example.test/private',
+  lastError: 'private details',
+}
+
+async function workspace(t) {
+  const { cli, file } = await sandbox(t)
+  const { calls, origin } = await mock(t, ({ method, url }, send) => {
+    const path = method + ' ' + url.pathname
+    if (path === 'GET /api/v1/me')
+      return send({
+        data: {
+          workspaceId: 'workspace_' + suffix,
+          workspaceName: 'Example',
+          keyKind: 'personal',
+          principalId: 'principal_' + suffix,
+          scopePrincipalId: 'principal_' + suffix,
+          scopes: [
+            'read:feedback',
+            'write:feedback',
+            'read:access',
+            'write:access',
+            'read:settings',
+          ],
+          capabilities: {},
+        },
+      })
+    if (path === 'POST /api/v1/keys')
+      return send({ data: { id: 'api_key_' + suffix, name: 'Example', secret } }, 201)
+    if (path === 'GET /api/v1/webhooks') return send({ data: [webhook] })
+    if (path === 'GET /api/v1/posts')
+      return send({ error: { code: key, requestId: key, message: 'Invalid ' + key } }, 400)
+    send({ error: { code: 'UNEXPECTED' } }, 404)
+  })
+  const env = { QUACKBACK_URL: origin, QUACKBACK_API_KEY: key }
+  const run = (args, code = 0) => cli([...args, '--json'], { env, code })
+  return { run, calls, cli, file }
+}
+
+test('noninteractive tag deletion requires confirmation before sending DELETE', async (t) => {
+  const { run, calls } = await workspace(t)
+  const result = await run(['tags', 'delete', 'post_tag_' + suffix, '--no-input'], 3)
+  assert.equal(result.error.code, 'confirmation_required')
+  assert.ok(!calls.some((c) => c.method === 'DELETE'))
+})
+
+test('creating a key saves one-time credentials privately unless explicitly requested', async (t) => {
+  const { run } = await workspace(t)
+  const data = JSON.stringify({
+    name: 'Example',
+    roleId: 'role_' + suffix,
+    scopes: ['read:feedback'],
+  })
+  const create = ['keys', 'create', '--data', data, '--yes']
+  const result = await run(create)
+  assert.ok(!JSON.stringify(result).includes(secret))
+  const file = result.meta.secretFile
+  if (process.getuid) {
+    assert.equal((await stat(file)).mode & 0o777, 0o600)
+    assert.equal((await stat(dirname(file))).mode & 0o777, 0o700)
+  }
+  const saved = JSON.parse(await readFile(file, 'utf8'))
+  assert.deepEqual(saved.secrets, [{ id: result.data.id, secret }])
+  const visible = await run([...create, '--show-secrets'])
+  assert.equal(visible.data.secret, secret)
+  assert.equal(visible.meta.secretFile, undefined)
+})
+
+test('reading webhook details reports omitted private fields', async (t) => {
+  const { run } = await workspace(t)
+  const result = await run(['webhooks', 'list'])
+  assert.equal(result.meta.privateFieldsOmitted, true)
+  assert.deepEqual(result.data, [{ id: webhook.id, name: webhook.name }])
+  assert.doesNotMatch(
+    JSON.stringify(result),
+    /issued-only-once|private details|hooks\.example\.test/
+  )
+})
+
+test('server error fields cannot echo the supplied key', async (t) => {
+  const { run, calls } = await workspace(t)
+  const result = await run(['posts', 'list'], 1)
+  assert.equal(calls.at(-1).url.pathname, '/api/v1/posts')
+  assert.ok(!JSON.stringify(result).includes(key))
+})
+
+test(
+  'profile commands require a private configuration directory',
+  { skip: !process.getuid },
+  async (t) => {
+    const { cli, file, calls } = await workspace(t)
+    const state = await file(
+      'config/quackback/profiles.json',
+      JSON.stringify({ version: 1, active: null, profiles: [] })
+    )
+    await chmod(state, 0o600)
+    await chmod(dirname(state), 0o755)
+    const result = await cli(['auth', 'list', '--json'], { code: 1 })
+    assert.equal(result.error.code, 'unsafe_config')
+    assert.deepEqual(calls, [])
+  }
+)
