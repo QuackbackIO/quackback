@@ -14,6 +14,7 @@ import {
   conversations,
   and,
   eq,
+  inArray,
   lte,
   gt,
   lt,
@@ -161,7 +162,7 @@ export async function getLatestInvolvement(
     .select()
     .from(assistantInvolvements)
     .where(eq(assistantInvolvements.conversationId, conversationId))
-    .orderBy(desc(assistantInvolvements.createdAt))
+    .orderBy(desc(assistantInvolvements.createdAt), desc(assistantInvolvements.id))
     .limit(1)
   return row ?? null
 }
@@ -358,22 +359,26 @@ export async function reconcileResolutionAfterCsatChange(
 }
 
 /**
- * Revive any assumed-resolved involvement on a conversation back to active — the
- * customer came back needing help, so Quackback AI re-engages within the same
- * involvement rather than opening a new one. Returns the revived row, which the
- * turn orchestrator reuses AS the active involvement (skipping a second lookup),
- * or null when there was nothing to revive.
+ * Resume only the latest involvement if its resolution was assumed. A correction
+ * to an earlier survey can leave an older involvement in this state even after
+ * a handoff. Returning that row would bypass the orchestrator's handoff check.
  */
 export async function voidAssumedResolutionForConversation(
   conversationId: ConversationId,
   exec: Executor = db
 ): Promise<AssistantInvolvement | null> {
+  const latest = exec
+    .select({ id: assistantInvolvements.id })
+    .from(assistantInvolvements)
+    .where(eq(assistantInvolvements.conversationId, conversationId))
+    .orderBy(desc(assistantInvolvements.createdAt), desc(assistantInvolvements.id))
+    .limit(1)
   const [row] = await exec
     .update(assistantInvolvements)
     .set({ status: 'active', endedAt: null })
     .where(
       and(
-        eq(assistantInvolvements.conversationId, conversationId),
+        inArray(assistantInvolvements.id, latest),
         eq(assistantInvolvements.status, 'resolved_assumed')
       )
     )
