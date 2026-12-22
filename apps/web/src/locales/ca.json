@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Actualitza la llista i reordena un sol grup cada vegada.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Inclou cada flux de treball una sola vegada.",
   "admin.shell.errorNotice.code.workflowSubject": "Tria un flux de treball per a converses.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "Falta seleccionar una opció obligatòria en un dels passos.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "No s’ha trobat la versió",
   "admin.shell.errorNotice.code.revisionMismatch": "Aquest element ha canviat. Torna a carregar la pàgina abans d’editar-lo.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Només es permet en un flux de treball de cara al client. Una execució en segon pla aturada aquí no es podria reprendre mai",

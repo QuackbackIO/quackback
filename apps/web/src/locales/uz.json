@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Ro‘yxatni yangilang va bir vaqtda bitta guruh tartibini o‘zgartiring.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Har bir ish jarayonini faqat bir marta kiriting.",
   "admin.shell.errorNotice.code.workflowSubject": "Suhbatlar uchun ish jarayonini tanlang.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "Bosqichlardan birida majburiy variant tanlanmagan.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Versiya topilmadi",
   "admin.shell.errorNotice.code.revisionMismatch": "Bu element o‘zgardi. Tahrirlashdan oldin sahifani qayta yuklang.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Faqat mijozga koʻrinadigan ish jarayonida ruxsat etiladi. Fonda ishlovchi jarayon bu yerda toʻxtasa, hech qachon davom eta olmaydi",

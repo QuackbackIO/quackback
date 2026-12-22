@@ -3783,6 +3783,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "حدّث القائمة وأعد ترتيب مجموعة واحدة في كل مرة.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "أدرج كل سير عمل مرة واحدة فقط.",
   "admin.shell.errorNotice.code.workflowSubject": "اختر سير عمل للمحادثات.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "أحد الخيارات المطلوبة في إحدى الخطوات غير محدد.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "لم يتم العثور على الإصدار",
   "admin.shell.errorNotice.code.revisionMismatch": "تغيّر هذا العنصر. أعد تحميل الصفحة قبل التعديل.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "مسموح فقط في سير عمل موجّه للعملاء. تشغيل في الخلفية يتوقف هنا لن يُستأنف أبدًا",

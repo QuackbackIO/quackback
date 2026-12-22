@@ -26,6 +26,7 @@ import { EmptyState } from '@/components/shared/empty-state'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { MENU_LABEL } from '@/components/ui/menu'
 import { cn } from '@/lib/shared/utils'
+import { toastError } from '@/lib/client/error-notice'
 import { workflowKeys, workflowVersionsQuery } from '@/lib/client/queries/workflows'
 import { restoreWorkflowVersionFn, type WorkflowVersionDTO } from '@/lib/server/functions/workflows'
 import { triggerText } from '../workflow-graph'
@@ -130,8 +131,9 @@ export function VersionHistorySheet({
       setConfirmOpen(false)
       onOpenChange(false)
     },
-    onError: () =>
-      toast.error(
+    onError: (error) =>
+      toastError(
+        error,
         intl.formatMessage({
           id: 'admin.automation.builder.history.restoreFailed',
           defaultMessage: 'Could not restore this version. Try again.',

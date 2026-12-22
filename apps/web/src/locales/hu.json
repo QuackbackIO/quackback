@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Frissítsd a listát, és egyszerre csak egy csoport sorrendjét módosítsd.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Minden munkafolyamatot csak egyszer adj hozzá.",
   "admin.shell.errorNotice.code.workflowSubject": "Válassz beszélgetésekhez való munkafolyamatot.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "Az egyik lépésben még ki kell választani egy kötelező beállítást.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "A verzió nem található",
   "admin.shell.errorNotice.code.revisionMismatch": "Ez az elem megváltozott. Szerkesztés előtt töltsd újra az oldalt.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Csak ügyfeleknek szóló munkafolyamatban használható. Egy itt várakozó háttérfutás soha nem tudna folytatódni",

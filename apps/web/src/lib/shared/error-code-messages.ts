@@ -90,6 +90,10 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.workflowSubject',
     defaultMessage: 'Choose a workflow for conversations.',
   },
+  WORKFLOW_SETUP_REQUIRED: {
+    id: 'admin.shell.errorNotice.code.workflowSetupRequired',
+    defaultMessage: 'A step is missing a required selection.',
+  },
   WORKFLOW_VERSION_NOT_FOUND: {
     id: 'admin.shell.errorNotice.code.workflowVersionNotFound',
     defaultMessage: 'Version not found',

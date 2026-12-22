@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "सूची रीफ़्रेश करें और एक बार में एक समूह का क्रम बदलें।",
   "admin.shell.errorNotice.code.duplicateWorkflow": "हर वर्कफ़्लो को सिर्फ़ एक बार शामिल करें।",
   "admin.shell.errorNotice.code.workflowSubject": "बातचीत के लिए कोई वर्कफ़्लो चुनें।",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "किसी एक चरण में ज़रूरी विकल्प नहीं चुना गया है।",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "वर्शन नहीं मिला",
   "admin.shell.errorNotice.code.revisionMismatch": "यह आइटम बदल गया है। बदलाव करने से पहले पेज फिर से लोड करें।",
   "admin.shell.errorNotice.code.workflowClassRestricted": "सिर्फ़ ग्राहक से जुड़े वर्कफ़्लो में इसकी अनुमति है। यहां रुका बैकग्राउंड रन कभी आगे नहीं बढ़ पाएगा",
