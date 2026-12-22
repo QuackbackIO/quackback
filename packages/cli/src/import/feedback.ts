@@ -285,13 +285,13 @@ export function feedback(scan: Scan, tables: Table[], map?: Mapping) {
     scan.issue(
       'warning',
       'mixed_vote_sources',
-      'Named votes and totals are both present. Never add them together. Use --posts-only to exclude related tables. Only the post totals can transfer.'
+      'Named votes and totals are both present. Never add them together. Only the post totals can transfer. To exclude related tables, use --map with --posts-only.'
     )
   else if (scan.inventory.votes)
     scan.issue(
       'warning',
       'named_votes',
-      'Named votes cannot transfer. Use --posts-only to exclude related tables. The CLI does not turn voter rows into totals.'
+      'Named votes cannot transfer. The CLI does not turn voter rows into totals. To exclude related tables, use --map with --posts-only.'
     )
   if (map?.votes === 'individual' && !scan.inventory.votes)
     scan.issue(

@@ -14,7 +14,7 @@
     "name": "Quackback intermediate CSV",
     "input": "Files",
     "request": "A posts CSV with IDs, titles, bodies and author names or emails. Include separate comment, vote and note files for local checks.",
-    "check": "Keep comment and parent IDs. Separate internal notes from public replies. To exclude all related tables, add --posts-only to the plan command.",
+    "check": "Keep comment and parent IDs. Separate internal notes from public replies. To exclude all related tables, use --posts-only with both import inspect --map and import plan --map.",
     "references": []
   },
   {
