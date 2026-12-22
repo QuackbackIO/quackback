@@ -9,6 +9,7 @@
  * SPEC.md Phase 2): the assistant domain's cost gate for the mid-conversation
  * attribute re-check — see that function's doc.
  */
+import { assertTemplateReady } from './workflow-publication'
 import { markReactivation } from './workflow-pause'
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
 import { NotFoundError, ValidationError, PreconditionFailedError } from '@/lib/shared/errors'
@@ -197,6 +198,7 @@ export async function updateWorkflow(
     if (row.status === 'live' && (patch.graph || patch.triggerSettings || patch.triggerType)) {
       const { assertEmailRoutingReady } = await import('./email-routing')
       await assertEmailRoutingReady(row, tx)
+      if (patch.graph) await assertTemplateReady(row.graph, tx)
     }
 
     let versionWritten = false
@@ -237,6 +239,7 @@ export async function setWorkflowStatus(
     if (status === 'live') {
       const { assertEmailRoutingReady } = await import('./email-routing')
       await assertEmailRoutingReady(updated, tx)
+      if (previous?.status !== 'live') await assertTemplateReady(updated.graph, tx)
       if (previous?.status === 'paused') await markReactivation(tx, updated)
     }
     return updated

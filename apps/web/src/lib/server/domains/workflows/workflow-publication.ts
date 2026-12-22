@@ -1,0 +1,58 @@
+import { conversationAttributeDefinitions, eq, type Database, type Workflow } from '@/lib/server/db'
+import { ValidationError } from '@/lib/shared/errors'
+import {
+  NEEDS_SETUP_ATTRIBUTE,
+  NEEDS_SETUP_POLICY,
+  NEEDS_SETUP_TAG,
+  NEEDS_SETUP_TEAM,
+} from '@/lib/shared/workflows/template-references'
+import type { ValidatedWorkflowGraph } from './workflow.schemas'
+
+// Check only when making a graph live. Drafts and saved versions must keep
+// accepting unfinished templates, including ones saved before this check.
+export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Database, 'select'>) {
+  const nodes = (graph as Partial<ValidatedWorkflowGraph>)?.nodes
+  if (!Array.isArray(nodes)) return
+
+  let checkAttribute = false
+  for (const node of nodes) {
+    if (!node) continue
+    if (node.type === 'action' && node.action) {
+      const action = node.action
+      if (action.type === 'assign_team' && action.teamId === NEEDS_SETUP_TEAM) {
+        throw new ValidationError('WORKFLOW_SETUP_REQUIRED', 'Choose a team for each assignment.')
+      }
+      if (action.type === 'apply_sla' && action.policyId === NEEDS_SETUP_POLICY) {
+        throw new ValidationError(
+          'WORKFLOW_SETUP_REQUIRED',
+          'Choose an SLA policy for each deadline.'
+        )
+      }
+      if (
+        (action.type === 'add_tag' || action.type === 'remove_tag') &&
+        action.tagId === NEEDS_SETUP_TAG
+      ) {
+        throw new ValidationError('WORKFLOW_SETUP_REQUIRED', 'Choose a tag for each tag action.')
+      }
+    }
+    if (
+      (node.type === 'collect_data' || node.type === 'collect_reply') &&
+      node.attributeKey === NEEDS_SETUP_ATTRIBUTE
+    ) {
+      checkAttribute = true
+    }
+  }
+
+  // Attribute keys are free text. Even this exact key can belong to a real
+  // definition, including one that has since been archived.
+  if (checkAttribute) {
+    const [existing] = await tx
+      .select({ id: conversationAttributeDefinitions.id })
+      .from(conversationAttributeDefinitions)
+      .where(eq(conversationAttributeDefinitions.key, NEEDS_SETUP_ATTRIBUTE))
+      .limit(1)
+    if (!existing) {
+      throw new ValidationError('WORKFLOW_SETUP_REQUIRED', 'Choose where to save each answer.')
+    }
+  }
+}

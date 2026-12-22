@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 
 import { createDbTestFixture } from '@/lib/server/__tests__/db-test-fixture'
-import { workflows } from '@/lib/server/db'
+import { conversationAttributeDefinitions, db, eq, workflows } from '@/lib/server/db'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -39,6 +39,86 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  async function savedStep(node: Record<string, unknown>, status: 'draft' | 'live' = 'draft') {
+    const workflow = await createWorkflow({
+      name: 'Legacy workflow',
+      class: 'customer_facing',
+      triggerType: 'conversation.created',
+    })
+    await db
+      .update(workflows)
+      .set({
+        status,
+        graph: {
+          nodes: [
+            { id: 'start', type: 'trigger' },
+            { id: 'step', ...node },
+          ],
+          edges: [{ from: 'start', to: 'step' }],
+        },
+      })
+      .where(eq(workflows.id, workflow.id))
+    return workflow.id
+  }
+
+  it.each([
+    { type: 'assign_team', teamId: 'needs-setup-team' },
+    { type: 'apply_sla', policyId: 'needs-setup-sla-policy' },
+    { type: 'add_tag', tagId: 'needs-setup-tag' },
+    { type: 'remove_tag', tagId: 'needs-setup-tag' },
+  ])('requires a real choice for a saved $type action', async (action) => {
+    const id = await savedStep({ type: 'action', action })
+    await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
+      code: 'WORKFLOW_SETUP_REQUIRED',
+    })
+    expect((await getWorkflow(id))?.status).toBe('draft')
+  })
+
+  it.each(['collect_reply', 'collect_data'])(
+    'keeps real %s keys that resemble templates',
+    async (type) => {
+      const step = { type, body: { type: 'doc', content: [] }, fieldType: 'text', required: true }
+      const other = await savedStep({ ...step, attributeKey: 'needs-setup-own-field' })
+      await expect(setWorkflowStatus(other, 'live')).resolves.toMatchObject({ status: 'live' })
+      const key = 'needs-setup-attribute'
+      const id = await savedStep({ ...step, attributeKey: key })
+      await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
+        code: 'WORKFLOW_SETUP_REQUIRED',
+      })
+      await db
+        .insert(conversationAttributeDefinitions)
+        .values({ key, label: 'Address', fieldType: 'text' })
+      await setWorkflowStatus(id, 'live')
+      await setWorkflowStatus(id, 'paused')
+      await db
+        .update(conversationAttributeDefinitions)
+        .set({ archivedAt: new Date() })
+        .where(eq(conversationAttributeDefinitions.key, key))
+      await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live' })
+    }
+  )
+
+  it('keeps existing live graphs manageable until the next publication', async () => {
+    const id = await savedStep(
+      { type: 'action', action: { type: 'assign_team', teamId: 'needs-setup-team' } },
+      'live'
+    )
+    const original = await getWorkflow(id)
+    await setWorkflowStatus(id, 'live')
+    await updateWorkflow(id, { name: 'Needs attention', sortOrder: 2 })
+    expect(await getWorkflow(id)).toMatchObject({
+      status: 'live',
+      name: 'Needs attention',
+      sortOrder: 2,
+      graph: original?.graph,
+    })
+    await setWorkflowStatus(id, 'paused')
+    await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
+      code: 'WORKFLOW_SETUP_REQUIRED',
+    })
+    expect((await getWorkflow(id))?.status).toBe('paused')
+  })
 
   it('creates with graph/settings defaults and reads back', async () => {
     const wf = await createWorkflow({
