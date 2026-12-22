@@ -43,7 +43,7 @@ import {
   destinationSends,
   listDestinations,
   type IntegrationDestination,
-} from './destinations'
+} from './connection-destinations'
 import { linkTarget } from './sync/identity'
 import { queueTicketComment } from './sync/comments'
 import { planCommentChange, queueInboundComment } from './sync/inbound-comments'

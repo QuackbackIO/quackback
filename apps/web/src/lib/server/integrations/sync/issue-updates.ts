@@ -59,7 +59,7 @@ import {
 import { CONVERSATION_PRIORITIES } from '@/lib/shared/db-types'
 import { getIntegration } from '../index'
 import { getIntegrationAuth } from '../token-refresh'
-import { destinationSends } from '../destinations'
+import { destinationSends } from '../connection-destinations'
 import { externalUserForPrincipal } from '../user-mappings'
 import type { IntegrationDefinition, IssueUpdateChange } from '../types'
 import {

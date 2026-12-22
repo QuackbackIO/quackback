@@ -23,7 +23,7 @@ import {
   destinationReceives,
   listDestinations,
   type IntegrationDestination,
-} from '@/lib/server/integrations/destinations'
+} from '@/lib/server/integrations/connection-destinations'
 import { defaultTeamId } from './channel-account.service'
 import { logger } from '@/lib/server/logger'
 
@@ -286,7 +286,7 @@ export async function syncGitHubWebhookEvents(destinationId?: string): Promise<v
     registerDestinationWebhook,
     recordDestinationError,
     clearDestinationError,
-  } = await import('@/lib/server/integrations/destinations')
+  } = await import('@/lib/server/integrations/connection-destinations')
   const { patchGitHubWebhook } = await import('@/integrations/github/server/webhook-registration')
 
   await ensureDestinations(integration)

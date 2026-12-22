@@ -33,7 +33,7 @@ import {
   destinationTarget,
   findInboundDestination,
   type IntegrationDestination,
-} from '../destinations'
+} from '../connection-destinations'
 import type { InboundTicketReference } from '../inbound-types'
 import {
   installationIdentity,
