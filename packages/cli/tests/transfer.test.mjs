@@ -559,6 +559,39 @@ test('a wait budget includes the identity round trip', async (t) => {
   assert.equal(calls.length, 1)
 })
 
+test('private map references stay local and only post totals reach the review', async (t) => {
+  const { file, cli, env, state, cwd, calls } = await setup(t)
+  await file(
+    'export/posts.csv',
+    'id,title,author_name,votes,API key,status,board\n1,Example,Author,7,extra-cell,label@example.org,Team\n2,Second,Author,0,extra-cell,Pending,API key management'
+  )
+  await file('export/votes.csv', 'post_id,voter_id\n1,user-one\n1,user-two')
+  await cli(['import', 'inspect', 'export', '--write-map', 'draft.json', '--include-labels'], {
+    env,
+  })
+  const draft = JSON.parse(await readFile(join(cwd, 'draft.json')))
+  for (const key of Object.keys(draft.boards)) draft.boards[key] = boardId
+  for (const key of Object.keys(draft.statuses))
+    draft.statuses[key] = key === 'Pending' ? 'pending' : 'open'
+  await file('map.json', JSON.stringify({ ...draft, source: 'csv:team', targetBoardId: boardId }))
+  await cli(plan, { env, code: 1 })
+  assert.equal(calls.length, 0)
+  const result = await cli([...plan, '--posts-only'], { env })
+  assert.equal(result.data.historicalVotes, 7)
+  assert.equal(result.data.excluded.relatedRecords, 2)
+  assert.deepEqual(
+    state.selected.records.map(({ voteCount, status }) => [voteCount, status]),
+    [
+      [7, 'open'],
+      [0, 'pending'],
+    ]
+  )
+  assert.doesNotMatch(
+    JSON.stringify(state.selected),
+    /extra-cell|API key|label@example|user-one|user-two|@status|@column|@board|Team/
+  )
+})
+
 test('a visibility conflict or duplicate mapping key refuses a plan before authentication', async (t) => {
   const { file, cli, env, calls } = await setup(t)
   const columns = { 'Is Public': 'ignore', visibility: 'ignore' }

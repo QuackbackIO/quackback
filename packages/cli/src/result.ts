@@ -98,6 +98,7 @@ export interface Options {
   to?: string
   map?: string
   writeMap?: string
+  includeLabels?: boolean
   out?: string
   report?: string
   inventory?: string

@@ -219,10 +219,14 @@ export function planning(
 }
 
 export async function inspectCommand(source: string, opts: Options): Promise<Result> {
+  if (opts.includeLabels && !opts.writeMap)
+    usage('Use --include-labels with --write-map and a new private file.')
   if (opts.report && opts.writeMap && resolve(opts.report) === resolve(opts.writeMap))
     usage('Map and report need different output paths.')
   const map = await readMapping(opts.map)
   const scan = await inspect(source, opts, map)
+  if (opts.includeLabels && (scan.unit !== 'posts' || inventoryOnly.includes(scan.type)))
+    usage('Use --include-labels only with a feedback export.')
   if (opts.postsOnly && (scan.unit !== 'posts' || !map || inventoryOnly.includes(scan.type)))
     usage('Use --posts-only with a feedback mapping to check explicit exclusions.')
   const next = planning(scan, opts, map)
@@ -234,7 +238,13 @@ export async function inspectCommand(source: string, opts: Options): Promise<Res
   result.meta = { ...result.meta, planning: next }
   if (opts.writeMap) {
     if (inventoryOnly.includes(scan.type)) usage('This format supports inventory checks only.')
-    await writeJson(opts.writeMap, template(scan, map))
+    const mapping = template(scan, map, opts.includeLabels)
+    if (Buffer.byteLength(JSON.stringify(mapping, null, 2) + '\n') > 1024 * 1024)
+      throw new Problem(
+        'mapping_too_large',
+        'The mapping exceeds 1 MiB. Split the export or omit --include-labels.'
+      )
+    await writeJson(opts.writeMap, mapping)
     result.human += '\nMapping template saved.'
     result.meta = { ...result.meta, mapWritten: true }
   }
