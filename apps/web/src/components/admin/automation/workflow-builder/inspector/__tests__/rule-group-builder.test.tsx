@@ -49,7 +49,7 @@ const AI_ATTRIBUTE = {
 
 vi.mock('@/lib/client/queries/conversation-attributes', () => ({
   conversationAttributeQueries: {
-    live: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => [AI_ATTRIBUTE] }),
+    registry: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => [AI_ATTRIBUTE] }),
   },
 }))
 vi.mock('@/lib/client/hooks/use-user-attributes-queries', () => ({

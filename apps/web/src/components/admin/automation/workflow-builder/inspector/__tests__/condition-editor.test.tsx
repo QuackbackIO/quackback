@@ -87,7 +87,7 @@ vi.mock('@/lib/client/queries/inbox', () => ({
 }))
 vi.mock('@/lib/client/queries/conversation-attributes', () => ({
   conversationAttributeQueries: {
-    live: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => ATTRIBUTES }),
+    registry: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => ATTRIBUTES }),
   },
 }))
 
@@ -190,6 +190,31 @@ describe('ConditionEditor — conversation attribute fields', () => {
     const valueSelect = selects[2] as HTMLSelectElement
     expect(within(valueSelect).getByText('Free')).toBeInTheDocument()
     expect(within(valueSelect).getByText('Pro')).toBeInTheDocument()
+  })
+
+  it('waits for a deliberate choice when selecting the first handoff reason', async () => {
+    renderEditor()
+    fireEvent.click(await screen.findByText('Add rule'))
+    await within(fieldSelect()).findByText('Escalation reason')
+    fireEvent.change(fieldSelect(), {
+      target: { value: 'conversation.attr.assistant_escalation_reason' },
+    })
+    const choice = document.querySelectorAll('select')[2] as HTMLSelectElement
+    expect(choice.value).toBe(within(choice).getByText('None').getAttribute('value'))
+    fireEvent.change(choice, { target: { value: 'system_error' } })
+    expect(choice.value).toBe('system_error')
+    expect(within(choice).getByText('AI agent hit an error')).toHaveAttribute('value', choice.value)
+  })
+
+  it('keeps an older handoff comparison editable before the dropdown exists', async () => {
+    renderEditor({
+      field: 'conversation.attr.assistant_escalation_reason',
+      op: 'contains',
+      value: 'old note',
+    })
+    await within(fieldSelect()).findByText('Escalation reason')
+    expect(operatorSelect().value).toBe('contains')
+    expect(screen.getByPlaceholderText('Value')).toHaveValue('old note')
   })
 
   it('degrades an unresolved attribute key to a labeled row with a raw value input', async () => {

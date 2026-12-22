@@ -8,6 +8,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vites
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { conversationAttributeDefinitions, eq } from '@/lib/server/db'
+import { HANDOFF_REASON_LABELS } from '@/lib/shared/conversation/types'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -295,6 +296,24 @@ describe.skipIf(!fixture.available)(
       expect(restored.archivedAt).toBeNull()
       const listAgain = await listConversationAttributes()
       expect(listAgain.find((a) => a.id === created.id)).toBeDefined()
+    })
+
+    it('creates the same choices the workflow editor offers before the first handoff', async () => {
+      const key = 'assistant_escalation_reason'
+      await testDb
+        .delete(conversationAttributeDefinitions)
+        .where(eq(conversationAttributeDefinitions.key, key))
+      await ensureAssistantEscalationReasonAttribute()
+      const [field] = await testDb
+        .select()
+        .from(conversationAttributeDefinitions)
+        .where(eq(conversationAttributeDefinitions.key, key))
+      expect(field).toMatchObject({
+        label: 'Escalation reason',
+        fieldType: 'select',
+        aiDetect: false,
+        options: Object.entries(HANDOFF_REASON_LABELS).map(([id, label]) => ({ id, label })),
+      })
     })
 
     it('tops up a seeded escalation reason select with reasons added since it was seeded', async () => {

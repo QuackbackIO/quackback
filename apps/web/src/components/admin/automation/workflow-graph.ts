@@ -723,6 +723,8 @@ export interface AttributeFieldDef {
   options?: readonly { id: string; label: string }[]
   /** When true, this field is AI-populated. */
   aiDetect?: boolean
+  /** A built-in condition available before its writable field exists. */
+  conditionOnly?: true
 }
 
 /** The operators offered per attribute field type (v1: date stays valueless-only). */
@@ -772,6 +774,7 @@ export function toAttributeFieldDefs(
     fieldType: AttributeFieldType
     options?: readonly { id: string; label: string }[] | null
     aiDetect?: boolean
+    conditionOnly?: true
   }[]
 ): ReadonlyMap<string, AttributeFieldDef> {
   return new Map(
@@ -783,6 +786,7 @@ export function toAttributeFieldDefs(
         fieldType: d.fieldType,
         options: d.options ?? undefined,
         aiDetect: d.aiDetect,
+        ...(d.conditionOnly && { conditionOnly: true as const }),
       },
     ])
   )
@@ -3544,7 +3548,8 @@ function attributeLabel(
       defaultMessage: 'Choose an attribute…',
     })
   }
-  return attributes.get(key)?.label ?? key
+  const field = attributes.get(key)
+  return field && !field.conditionOnly ? field.label : key
 }
 
 export function collectDataSummary(

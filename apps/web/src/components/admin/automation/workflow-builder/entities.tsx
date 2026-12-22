@@ -25,6 +25,7 @@ import {
   type EntityLabels,
   type PersonCompanyAttributeFieldDef,
 } from '../workflow-graph'
+import { workflowAttributes, type ConditionAttribute } from './condition-attributes'
 
 export interface EntityOption {
   id: string
@@ -51,6 +52,7 @@ export interface WorkflowEntities {
   /** Live attribute definitions (full shape: the value editor needs field
    *  type + options, not just id/name). */
   attributes: ConversationAttributeItem[]
+  conditionAttributes: ConditionAttribute[]
   /** Live user/company attribute definitions, for the person.attr.* /
    *  company.attr.* condition field groups — same role as `attributes`
    *  above, one array per registry (they're independently keyed stores). */
@@ -97,16 +99,17 @@ export function WorkflowEntitiesProvider({ children }: { children: ReactNode }) 
   })
   const { data: ticketStatuses } = useQuery(ticketQueries.statuses())
   const { data: registryTicketTypes } = useQuery(ticketQueries.types())
-  const { data: attributes } = useQuery(conversationAttributeQueries.live())
+  const { data: registry, isSuccess } = useQuery(conversationAttributeQueries.registry())
   // Gated per their own domain's view permission (USER_ATTRIBUTE_VIEW /
   // COMPANY_VIEW respectively — see listUserAttributesFn/listCompanyAttributesFn),
-  // same as conversationAttributeQueries.live() above is gated CONVERSATION_VIEW:
+  // same as conversationAttributeQueries.registry() above is gated CONVERSATION_VIEW:
   // each attribute-field group stays behind the read gate its own registry
   // already uses everywhere else, so a builder viewer with no company/user-
   // attribute access simply sees that group stay empty rather than erroring.
   const { data: personAttributeDefs } = useUserAttributes()
   const { data: companyAttributeDefs } = useCompanyAttributes()
   const value = useMemo<WorkflowEntities>(() => {
+    const { attributes, conditionAttributes } = workflowAttributes(registry, isSuccess)
     const memberOptions = (members ?? []).map((m) => ({ id: m.id, name: m.name ?? 'Unnamed' }))
     const teamOptions = (teams ?? []).map((t) => ({ id: t.id, name: t.name }))
     const tagOptions = (tags ?? []).map((t) => ({ id: t.id, name: t.name }))
@@ -128,7 +131,8 @@ export function WorkflowEntitiesProvider({ children }: { children: ReactNode }) 
       slaPolicies: slaOptions,
       ticketStatuses: ticketStatusOptions,
       ticketTypes: ticketTypeOptions,
-      attributes: attributes ?? [],
+      attributes,
+      conditionAttributes,
       personAttributes: personAttributeDefs ?? [],
       companyAttributes: companyAttributeDefs ?? [],
       labels: {
@@ -138,7 +142,7 @@ export function WorkflowEntitiesProvider({ children }: { children: ReactNode }) 
         teams: loadingTeams || !teams ? undefined : toMap(teamOptions),
         tags: tags && toMap(tagOptions),
         slaPolicies: slaPolicies && toMap(slaOptions),
-        attributes: toAttributeFieldDefs(attributes ?? []),
+        attributes: toAttributeFieldDefs(conditionAttributes),
         personAttributes: toPersonCompanyAttributeFieldDefs(personAttributeDefs ?? []),
         companyAttributes: toPersonCompanyAttributeFieldDefs(companyAttributeDefs ?? []),
         ticketStatuses: ticketStatuses && toMap(ticketStatusOptions),
@@ -153,7 +157,8 @@ export function WorkflowEntitiesProvider({ children }: { children: ReactNode }) 
     slaPolicies,
     ticketStatuses,
     registryTicketTypes,
-    attributes,
+    registry,
+    isSuccess,
     personAttributeDefs,
     companyAttributeDefs,
   ])
