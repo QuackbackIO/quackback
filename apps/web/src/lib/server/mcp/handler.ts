@@ -231,9 +231,7 @@ export async function resolveAuthContext(request: Request): Promise<McpAuthConte
       })
     }
 
-    // A key's MCP scopes are its stored scopes; keys created before scope
-    // selection existed store NULL and keep full authority (deliberate
-    // back-compat — the same rule the REST permission gates apply).
+    // Only shared grants apply to MCP tools. Personal billing consent is REST-only.
     const keyScopes = effectiveScopes(authResult.apiKey.scopes)
 
     // Changes made over MCP with a key are attributed to the key and to the

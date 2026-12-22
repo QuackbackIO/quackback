@@ -75,6 +75,7 @@ import {
   RetryAfterError,
   WaitingRetryError,
   __setJobDefinitionsForTests,
+  findJobDefinition,
 } from '../definitions'
 import { slotKey } from '../cron'
 import { claimJobs, enqueueJob, reapExpiredLeases } from '../job-queue'
@@ -815,6 +816,82 @@ describe('the bounded pool', () => {
     await awaitPool(pool)
     expect(poolSize(pool)).toBe(0)
     expect((await rowsFor(q))[0].status).toBe('succeeded')
+  })
+
+  it('keeps five ordinary event slots and reserves at most one extra for workflow hooks', async () => {
+    const events = findJobDefinition('events')
+    if (!events) throw new Error('Missing events queue')
+    const pool = createJobPool()
+    const work = { pool, config: CONFIG, run: runJob }
+    const release = new Map<string, () => void>()
+    let stopping = false
+    const useEvents = (fleetConcurrency?: number) =>
+      __setJobDefinitionsForTests([
+        {
+          ...events,
+          fleetConcurrency,
+          handler:
+            async () =>
+            async ({ jobId }) => {
+              if (!stopping) await new Promise<void>((resolve) => release.set(jobId, resolve))
+            },
+        },
+      ])
+    const enqueue = (id: string, hookType: string) =>
+      enqueueJob({
+        queue: 'events',
+        dedupeKey: `event_${id}:${hookType}:target`,
+        payload: { hookType },
+      })
+    useEvents()
+    try {
+      const first = await enqueue('first', 'webhook')
+      for (let i = 1; i < 5; i++) await enqueue(String(i), 'webhook')
+      const sixth = await enqueue('sixth', 'webhook')
+      // A key alone must not let another delivery consume the reservation.
+      await enqueueJob({
+        queue: 'events',
+        dedupeKey: 'event_fake:workflow:target',
+        payload: { hookType: 'webhook' },
+      })
+      expect((await dispatchPass(work)).claimed).toBe(5)
+      await vi.waitFor(() => expect(release.size).toBe(5))
+      expect(await startJobsById({ ...work, jobIds: [sixth.jobId] })).toBe(0)
+      expect(claimSpecsFor(pool, { ...CONFIG, maxConcurrency: 5 })).toEqual([])
+      useEvents(5)
+      expect(claimSpecsFor(pool, CONFIG)).toEqual([])
+      expect(claimSpecsFor(createJobPool(), CONFIG)).toEqual([])
+      useEvents(6)
+      vi.stubEnv('QUACKBACK_DISABLED_JOBS', 'events')
+      expect(claimSpecsFor(pool, CONFIG)).toEqual([])
+      vi.unstubAllEnvs()
+
+      // An empty poll must give back the fleet reservation.
+      expect((await dispatchPass(work)).claimed).toBe(0)
+      expect(poolSize(pool)).toBe(5)
+      const one = await enqueue('one', 'workflow')
+      const two = await enqueue('two', 'workflow')
+      expect((await dispatchPass(work)).claimed).toBe(1)
+      await vi.waitFor(() => expect(release.has(one.jobId)).toBe(true))
+      expect(poolSize(pool)).toBe(6)
+      expect((await dispatchPass(work)).claimed).toBe(0)
+      // Settling an ordinary delivery first must free an ordinary slot.
+      release.get(first.jobId)!()
+      await vi.waitFor(() => expect(poolSize(pool)).toBe(5))
+      expect(await startJobsById({ ...work, jobIds: [sixth.jobId] })).toBe(1)
+      await vi.waitFor(() => expect(release.has(sixth.jobId)).toBe(true))
+      expect((await dispatchPass(work)).claimed).toBe(0)
+      release.get(one.jobId)!()
+      await vi.waitFor(() => expect(poolSize(pool)).toBe(5))
+      expect((await dispatchPass(work)).claimed).toBe(1)
+      await vi.waitFor(() => expect(release.has(two.jobId)).toBe(true))
+    } finally {
+      vi.unstubAllEnvs()
+      stopping = true
+      for (const resume of release.values()) resume()
+      await awaitPool(pool)
+      await cleanupQueues(['events'])
+    }
   })
 
   it('asks each queue only for its free slots, and stops asking at capacity', () => {

@@ -5,6 +5,7 @@
  */
 
 import { ownerAttachmentsForClient } from '@/lib/server/domains/files/files.links'
+import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
 import {
   db,
   posts,
@@ -235,7 +236,7 @@ const priorityScoreSql = sql<number>`
  * @returns Result containing inbox post list or an error
  */
 export async function listInboxPosts(
-  params: InboxPostListParams,
+  params: InboxPostListParams & CursorPolicy,
   actor?: Actor
 ): Promise<InboxPostListResult> {
   const { search, searchMode = 'all', cursor, limit = 20 } = params
@@ -254,6 +255,7 @@ export async function listInboxPosts(
       // three fractional digits and can skip rows or include the anchor again.
       extras: { cursorTime: sql<string>`${posts.createdAt}::text`.as('cursor_time') },
     })
+    checkCursorAnchor(cursorPost, params)
     if (cursorPost) {
       const cursorDate = cursorPost.cursorTime
       const cursorUuid = toUuid(cursorPost.id)

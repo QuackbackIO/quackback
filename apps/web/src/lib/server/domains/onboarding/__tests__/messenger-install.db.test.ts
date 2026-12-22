@@ -19,7 +19,12 @@ import {
   getMessengerInstallStatus,
   readyMessengerForInstall,
 } from '../messenger-install'
-import { observeExternalWidgetRequest } from '@/lib/server/domains/settings/settings.widget'
+import { widgetReview } from '@/lib/server/domains/settings/widget-review'
+import {
+  observeExternalWidgetRequest,
+  updateWidgetConfig,
+  updateWidgetAssistantDeployment,
+} from '@/lib/server/domains/settings/settings.widget'
 
 const fixture = await createDbTestFixture()
 
@@ -38,6 +43,7 @@ describe.skipIf(!fixture.available)('Messenger install status (real DB)', () => 
       slug: `acme-${createId('workspace')}`,
       createdAt: new Date(),
       widgetConfig: JSON.stringify({ enabled: false }),
+      featureFlags: JSON.stringify({ supportInbox: true }),
     })
   })
   afterEach(fixture.rollback)
@@ -62,6 +68,54 @@ describe.skipIf(!fixture.available)('Messenger install status (real DB)', () => 
     await readyMessengerForInstall()
     const [after] = await testDb.select({ widgetConfig: settings.widgetConfig }).from(settings)
     expect(after.widgetConfig).toBe(before.widgetConfig)
+  })
+
+  it('uses the visitor-facing gates, preserves existing deployment choices and never turns the module on indirectly', async () => {
+    const widget = {
+      enabled: true,
+      tabs: { messenger: false },
+      messenger: { enabled: true, assistant: { enabled: true, respond: false } },
+    }
+    await testDb.update(settings).set({ widgetConfig: JSON.stringify(widget) })
+    expect((await getMessengerInstallStatus()).enabled).toBe(false)
+    await readyMessengerForInstall()
+    expect((await getMessengerInstallStatus()).enabled).toBe(true)
+    const [before] = await testDb.select().from(settings)
+    expect(JSON.parse(before.widgetConfig!).messenger.assistant.respond).toBe(false)
+    await testDb.update(settings).set({ featureFlags: JSON.stringify({ supportInbox: false }) })
+    expect((await getMessengerInstallStatus()).enabled).toBe(false)
+    await expect(readyMessengerForInstall()).rejects.toMatchObject({ code: 'SUPPORT_DISABLED' })
+    const [after] = await testDb.select().from(settings)
+    expect(after.widgetConfig).toBe(before.widgetConfig)
+    expect(JSON.parse(after.featureFlags!).supportInbox).toBe(false)
+  })
+
+  it('rejects an edit reviewed before another widget save and accepts a fresh review', async () => {
+    const snapshot = async () => widgetReview((await testDb.select().from(settings))[0]).revision
+    const first = await snapshot()
+    await updateWidgetConfig({ position: 'bottom-left' }, { expectedRevision: first })
+    const current = await snapshot()
+    expect(current).not.toBe(first)
+    await expect(
+      updateWidgetConfig({ position: 'bottom-right' }, { expectedRevision: first })
+    ).rejects.toMatchObject({ code: 'STALE_REVIEW' })
+    expect(await snapshot()).toBe(current)
+    await updateWidgetConfig({ position: 'bottom-right' }, { expectedRevision: current })
+    expect(await snapshot()).not.toBe(current)
+  })
+
+  it('does not overwrite an assistant choice made after the install sheet opened', async () => {
+    const state = { enabled: true, respond: false }
+    const stored = JSON.stringify({ messenger: { assistant: state } })
+    await testDb.update(settings).set({ widgetConfig: stored })
+    await expect(
+      updateWidgetAssistantDeployment(
+        { enabled: false, respond: false },
+        {},
+        { enabled: true, respond: true }
+      )
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect((await testDb.select().from(settings))[0].widgetConfig).toBe(stored)
   })
 
   it('limits instruction emails per teammate and refuses customers', async () => {

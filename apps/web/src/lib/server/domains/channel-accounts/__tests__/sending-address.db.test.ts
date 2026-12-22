@@ -7,6 +7,7 @@
  * default address until that is live. A single-workspace server takes any
  * address, which still brings its domain when it can set one up.
  */
+import { reserveEmailFixture } from './email-fixture'
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import type { ChannelAccountId, TeamId, UserId } from '@quackback/ids'
 import type { SesDomainIdentity, SesIdentityCreation } from '@quackback/email/ses-identity'
@@ -197,6 +198,7 @@ async function liveAddresses(teamId: TeamId) {
 describe.skipIf(!fixture.available)('sending addresses (real DB, rolled back)', () => {
   beforeEach(async () => {
     await fixture.begin()
+    await reserveEmailFixture()
     for (const [k, v] of Object.entries(SES_ENV)) vi.stubEnv(k, v)
     vi.stubEnv('EMAIL_SMTP_HOST', '')
     vi.stubEnv('EMAIL_RESEND_API_KEY', '')

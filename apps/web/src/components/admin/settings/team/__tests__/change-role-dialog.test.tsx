@@ -18,6 +18,10 @@ const fns = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/server/functions/team-people', () => ({ changeTeamRoleFn: fns.changeTeamRoleFn }))
+import { ALL_PERMISSIONS, PERMISSIONS } from '@/lib/shared/permissions'
+let permissions = new Set(ALL_PERMISSIONS)
+vi.mock('@/lib/client/hooks/use-root-context', () => ({ usePermissions: () => permissions }))
+
 vi.mock('@/lib/client/queries/settings', () => ({
   settingsQueries: {
     roles: () => ({ queryKey: ['settings', 'roles'], queryFn: fns.listRolesFn }),
@@ -51,6 +55,7 @@ const ROLES = [
 ]
 
 beforeEach(() => {
+  permissions = new Set(ALL_PERMISSIONS)
   fns.listRolesFn.mockResolvedValue({ roles: ROLES })
   fns.changeTeamRoleFn.mockResolvedValue({ ok: true, role: 'member', roleId: 'role_editor' })
 })
@@ -139,14 +144,50 @@ describe('ChangeRoleDialog', () => {
     expect(within(custom).getAllByRole('option', { name: 'Editor' })).toHaveLength(1)
   })
 
-  it('keeps an Admin-tier role out of reach of someone who cannot grant Admin', () => {
+  it('keeps an Admin-tier role out of reach of someone who cannot grant Admin', async () => {
     renderDialog({
       current: { role: 'admin', roleId: 'role_admin', label: 'Admin' },
       canGrantAdmin: false,
     })
+    await screen.findByRole('option', { name: 'Editor' })
     expect(roleField()).toHaveValue('role_admin')
     expect(screen.getByRole('option', { name: 'Admin' })).toBeDisabled()
     expect(screen.getByRole('option', { name: /^Admin - / })).toBeDisabled()
+  })
+
+  it('requires the complete Admin grant even when the viewer has the admin tier', () => {
+    permissions.delete(PERMISSIONS.BILLING_MANAGE)
+    renderDialog()
+    expect(screen.getByRole('option', { name: /^Admin - / })).toBeDisabled()
+    expect(screen.getByRole('option', { name: /^Member - / })).not.toBeDisabled()
+  })
+
+  it('blocks ungrantable custom and system roles even on form submission', async () => {
+    permissions = new Set([PERMISSIONS.MEMBER_MANAGE, PERMISSIONS.POST_EDIT])
+    fns.listRolesFn.mockResolvedValue({
+      roles: ROLES.map((role) => ({
+        ...role,
+        permissionKeys:
+          role.id === 'role_editor'
+            ? [PERMISSIONS.BILLING_MANAGE]
+            : role.id === 'role_support_lead'
+              ? [PERMISSIONS.WORKFLOW_MANAGE]
+              : [],
+      })),
+    })
+    renderDialog({ canGrantAdmin: false })
+    expect(await screen.findByRole('option', { name: 'Editor' })).toBeDisabled()
+    expect(screen.getByRole('option', { name: /^Support lead -/ })).toBeDisabled()
+    for (const value of ['role_editor', 'role_support_lead', 'admin']) {
+      fireEvent.change(roleField(), { target: { value } })
+      expect(roleField()).toHaveValue(value)
+      expect(screen.getByRole('alert')).toHaveTextContent('You can only give a role')
+      expect(save()).toBeDisabled()
+      fireEvent.submit(roleField().form!)
+      expect(fns.changeTeamRoleFn).not.toHaveBeenCalled()
+    }
+    fireEvent.change(roleField(), { target: { value: 'member' } })
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('warns about Admin', () => {

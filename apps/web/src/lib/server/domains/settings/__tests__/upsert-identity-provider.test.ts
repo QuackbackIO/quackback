@@ -150,6 +150,8 @@ const IDP_GUARD = { allowE2eOidcFake: true }
 // ---------------------------------------------------------------------------
 
 const BASE_INPUT = {
+  // Grant policy is covered by identity-provider-role-grants.db.test.ts
+  checkRoleGrants: async () => ({ adminTierRoleIds: new Set<string>() }),
   registrationId: 'oidc_x',
   label: 'Acme IdP',
   clientId: 'client-abc',
@@ -553,6 +555,7 @@ describe('upsertIdentityProvider — enable requires OAuth endpoints (Fix 8)', (
 
   it('allows enabling a manual-endpoint provider (authorization + token, no discovery)', async () => {
     await upsertIdentityProvider({
+      autoProvisionRole: 'user',
       registrationId: 'oidc_x',
       label: 'Acme IdP',
       clientId: 'client-abc',
@@ -572,6 +575,7 @@ describe('upsertIdentityProvider — enable requires OAuth endpoints (Fix 8)', (
 
   it('does not gate a disabled provider with no endpoints', async () => {
     await upsertIdentityProvider({
+      autoProvisionRole: 'user',
       registrationId: 'oidc_x',
       label: 'Acme IdP',
       clientId: 'client-abc',

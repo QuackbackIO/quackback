@@ -4,6 +4,7 @@
  * first Up never do.
  */
 import { describe, expect, it } from 'vitest'
+import { incidentChangeKey } from '@/lib/server/events/status-change'
 import type { EventData } from '@/lib/server/events/types'
 import { statusEventToWorkflowTrigger } from '../status-trigger'
 import { eventToWorkflowTrigger } from '../event-trigger'
@@ -17,6 +18,40 @@ const event = (type: string, data: Record<string, unknown>) =>
     actor: { type: 'service' },
     data,
   }) as unknown as EventData
+
+describe('monitor delivery identity', () => {
+  it('recognises a replay of the same transition, including equivalent timestamps', () => {
+    const time = '2026-06-01T16:00:00Z'
+    const change = incidentChangeKey(
+      event('status.monitor_down', { downtimeId: 'dt_1', confirmedAt: time })
+    )
+    expect(change).toBeDefined()
+    expect(
+      incidentChangeKey(
+        event('status.monitor_down', {
+          downtimeId: 'dt_1',
+          confirmedAt: '2026-06-01T17:00:00+01:00',
+        })
+      )
+    ).toBe(change)
+    expect(
+      incidentChangeKey(event('status.monitor_up', { downtimeId: 'dt_1', endedAt: time }))
+    ).not.toBe(change)
+    expect(
+      incidentChangeKey(event('status.monitor_down', { downtimeId: 'dt_2', confirmedAt: time }))
+    ).not.toBe(change)
+  })
+
+  it('keeps the event identity without a downtime and a reliable transition time', () => {
+    expect(
+      incidentChangeKey(event('status.monitor_up', { endedAt: '2026-06-01T16:00:00Z' }))
+    ).toBeUndefined()
+    expect(incidentChangeKey(event('status.monitor_down', { downtimeId: 'dt_1' }))).toBeUndefined()
+    expect(
+      incidentChangeKey(event('status.monitor_up', { downtimeId: 'dt_1', endedAt: 'unknown' }))
+    ).toBeUndefined()
+  })
+})
 
 describe('statusEventToWorkflowTrigger', () => {
   it('maps a confirmed Down to "Monitor went down", with its monitor and downtime', () => {

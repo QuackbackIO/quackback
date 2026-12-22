@@ -4,6 +4,7 @@
  * values and a destination addressed by its delivery URL can hold tokens, so
  * a row keeps config keys and a URL's host only.
  */
+import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
 import { createId } from '@quackback/ids'
 import { changeCustomerFieldsFn } from '../customer-fields'
 import { customerFieldPermissions, fieldDefaults } from '@/lib/shared/customer-fields'
@@ -92,7 +93,7 @@ import {
 const AUTH = {
   user: { id: 'user_1', email: 'you@example.com' },
   principal: { id: 'principal_1', role: 'admin', type: 'user' },
-  permissions: [],
+  permissions: ALL_PERMISSIONS,
 }
 const STORED_TOKEN = 'STORED-ACCESS-TOKEN'
 const CONFIG_TOKEN = 'CONFIG-VALUE-TOKEN'
@@ -168,6 +169,7 @@ describe('integration audit rows', () => {
   it('cannot use generic settings to inject customer mappings or job state', async () => {
     await expect(
       updateIntegrationFn({
+        // @ts-expect-error Exercise a caller that bypasses the typed client.
         data: { id: 'integration_1', config: { fieldSync: { matchBy: 'email', fields: [] } } },
       })
     ).rejects.toThrow()
@@ -180,7 +182,7 @@ describe('integration audit rows', () => {
       data: {
         id: 'integration_1',
         enabled: false,
-        config: { webhookUrl: DELIVERY_URL, apiToken: CONFIG_TOKEN },
+        config: { channelId: CONFIG_TOKEN, teamId: 'one' },
       },
     })
 
@@ -192,7 +194,7 @@ describe('integration audit rows', () => {
         integrationType: 'slack',
         changed: ['config', 'enabled'],
         enabled: false,
-        configKeys: ['apiToken', 'webhookUrl'],
+        configKeys: ['channelId', 'teamId'],
       },
     })
     expect(recorded()).not.toContain(CONFIG_TOKEN)
@@ -200,6 +202,42 @@ describe('integration audit rows', () => {
     expect(recorded()).not.toContain(STORED_TOKEN)
   })
 
+  it('rejects provider secrets and delegated status fields in general dashboard updates', async () => {
+    for (const config of [
+      { webhookUrl: DELIVERY_URL },
+      { apiToken: CONFIG_TOKEN },
+      { statusSyncEnabled: true },
+      { statusMappings: {} },
+      { webhookSecret: CONFIG_TOKEN },
+    ]) {
+      await expect(updateIntegrationFn({ data: { id: row.id, config } as never })).rejects.toThrow()
+    }
+    expect(mocks.write).not.toHaveBeenCalled()
+  })
+  it('refuses to resume a paused connection or point it elsewhere without all ticket grants', async () => {
+    mocks.requireAuth.mockResolvedValue({ ...AUTH, permissions: ['integration.manage'] })
+    mocks.read.mockResolvedValue({ ...row, config: { statusSyncEnabled: true } })
+    await expect(updateIntegrationFn({ data: { id: row.id, enabled: true } })).rejects.toThrow(
+      'Status sync'
+    )
+    await expect(
+      updateIntegrationFn({ data: { id: row.id, config: { channelId: 'C1' } } })
+    ).rejects.toThrow('Status sync')
+    mocks.read.mockResolvedValue({
+      ...row,
+      eventMappings: [{ enabled: true, eventType: 'message.created', targetKey: 'C1' }],
+    })
+    await expect(
+      updateNotificationChannelFn({
+        data: {
+          integrationId: row.id,
+          channelId: 'C1',
+          events: [{ eventType: 'post.created', enabled: true }],
+        },
+      })
+    ).rejects.toThrow('permission')
+    expect(mocks.write).not.toHaveBeenCalled()
+  })
   it('records a disconnect with the integration type', async () => {
     await deleteIntegrationFn({ data: { id: 'integration_1' } })
 
@@ -233,6 +271,28 @@ describe('integration audit rows', () => {
 })
 
 describe('notification destination audit rows', () => {
+  it('checks the saved or requested event grants before adding or resuming deliveries', async () => {
+    mocks.requireAuth.mockResolvedValue({ ...AUTH, permissions: ['integration.manage'] })
+    mocks.read.mockResolvedValue({
+      ...row,
+      eventMappings: [{ enabled: true, eventType: 'message.created', targetKey: 'C1' }],
+    })
+    await expect(updateIntegrationFn({ data: { id: row.id, enabled: true } })).rejects.toThrow(
+      'permission'
+    )
+    await expect(
+      addNotificationChannelFn({
+        data: { integrationId: row.id, channelId: 'C1', events: ['post.created'] },
+      })
+    ).rejects.toThrow('permission')
+    await expect(
+      addNotificationChannelFn({
+        data: { integrationId: row.id, channelId: 'C2', events: ['message.created'] },
+      })
+    ).rejects.toThrow('permission')
+    expect(mocks.write).not.toHaveBeenCalled()
+    expect(mocks.record).not.toHaveBeenCalled()
+  })
   it('records an added destination with its events', async () => {
     await addNotificationChannelFn({
       data: { integrationId: 'integration_1', channelId: 'C012345', events: ['post.created'] },

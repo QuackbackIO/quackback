@@ -58,7 +58,6 @@ import {
   removeTicketWatcher,
   watchTicketForSelf,
   unwatchTicketForSelf,
-  listTicketWatcherCandidates,
   listWatchersOfTicket,
 } from '../ticket-watchers.service'
 import { getTicketNotifiableWatchers } from '../ticket-subscription.service'
@@ -201,7 +200,7 @@ describe.skipIf(!fixture.available)('ticket-watchers.service (real DB, rolled ba
     const scoped = await seedScopedTeammate('Sam Scoped')
 
     await expect(addTicketWatcher(ticketId, scoped, managerActor(lead))).rejects.toMatchObject({
-      code: 'WATCHER_CANNOT_SEE_TICKET',
+      code: 'INVALID_WATCHER',
     })
 
     await testDb.insert(teamMembers).values({ teamId, principalId: scoped })
@@ -265,15 +264,35 @@ describe.skipIf(!fixture.available)('ticket-watchers.service (real DB, rolled ba
     expect(emit.emitTicketSubscriberRemoved).not.toHaveBeenCalled()
   })
 
-  it('offers every teammate in the picker, marked with whether the ticket is visible to them', async () => {
+  it("through a personal key, a change to the creator's own watch is their own", async () => {
     const { ticketId } = await seedWorld()
-    const lead = await seedPerson('member', 'Lea Lead')
-    const scoped = await seedScopedTeammate('Sam Scoped')
+    const creator = await seedPerson('member', 'Kim Keyholder')
+    const mate = await seedPerson('member', 'Max Mate')
+    const key = await seedPerson('member', 'Key')
+    const viaKey: Actor = {
+      ...managerActor(key),
+      principalType: 'service',
+      scopePrincipalId: creator,
+    }
 
-    const candidates = await listTicketWatcherCandidates(ticketId, managerActor(lead))
-    const byId = new Map(candidates.map((c) => [c.principalId, c.canView]))
-    expect(byId.get(lead)).toBe(true)
-    expect(byId.get(scoped)).toBe(false)
+    // Watching, or adding yourself, watches as the creator and is announced as
+    // theirs, so they get no bell and the timeline stays quiet.
+    expect(await watchTicketForSelf(ticketId, viaKey)).toEqual({ added: true })
+    expect(await reasonOf(ticketId, creator)).toBe('manual')
+    expect(await reasonOf(ticketId, key)).toBeNull()
+    expect(await unwatchTicketForSelf(ticketId, viaKey)).toEqual({ removed: true })
+    expect(await addTicketWatcher(ticketId, creator, viaKey)).toEqual({ added: true })
+    for (const [actor] of emit.emitTicketSubscriberAdded.mock.calls) {
+      expect(actor.principalId).toBe(creator)
+    }
+    expect(activity.recordTicketActivity).not.toHaveBeenCalled()
+
+    // Someone else's watch stays attributed to the key.
+    expect(await addTicketWatcher(ticketId, mate, viaKey)).toEqual({ added: true })
+    expect(emit.emitTicketSubscriberAdded.mock.lastCall?.[0].principalId).toBe(key)
+    expect(activity.recordTicketActivity).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'watcher.added', principalId: key })
+    )
   })
 
   it('lists watchers with whether each is a teammate today', async () => {

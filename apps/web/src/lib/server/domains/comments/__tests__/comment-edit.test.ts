@@ -115,6 +115,15 @@ beforeEach(() => {
 // ── canEditComment ────────────────────────────────────────────────────────────
 
 describe('canEditComment', () => {
+  it('requires private-comment visibility even for an editor or moderator', async () => {
+    const { canEditComment, canDeleteComment } = await import('../comment.permissions')
+    const viewer = { ...adminActor, permissions: [] }
+    for (const check of [canEditComment, canDeleteComment]) {
+      mockFindFirst.mockResolvedValueOnce({ ...baseComment, isPrivate: true })
+      await expect(check(COMMENT_ID, viewer)).rejects.toMatchObject({ code: 'COMMENT_NOT_FOUND' })
+    }
+  })
+
   it('allows the author when no team member has replied', async () => {
     const { canEditComment } = await import('../comment.permissions')
     expect(await canEditComment(COMMENT_ID, authorActor)).toEqual({ allowed: true })

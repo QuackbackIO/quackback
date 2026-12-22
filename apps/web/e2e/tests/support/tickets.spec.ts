@@ -712,7 +712,10 @@ test.describe('tickets: more status, assignment and priority', () => {
       const bad = await assign({ assigneePrincipalId: people.people.customer.principalId })
       expect(bad.status()).toBe(400)
       expect(await bad.json()).toEqual({
-        error: { code: 'INVALID_ASSIGNEE', message: 'Can only assign to a team member' },
+        error: {
+          code: 'INVALID_ASSIGNEE',
+          message: 'Choose an active team member who can view assigned tickets',
+        },
       })
     }
   )

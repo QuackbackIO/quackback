@@ -11,7 +11,7 @@ import type { EntityExporter } from '../types'
 async function fetchPosts(offset: number, limit: number) {
   const page = await db.query.posts.findMany({
     where: isNull(posts.deletedAt),
-    orderBy: asc(posts.createdAt),
+    orderBy: [asc(posts.createdAt), asc(posts.id)],
     offset,
     limit,
     columns: {

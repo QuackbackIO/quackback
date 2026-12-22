@@ -1,64 +1,1167 @@
-/* React Flow chrome restyled to Quackback tokens: RF's own stylesheet
- * (imported alongside this one) ships default control/minimap styling that
- * doesn't know about our theme, so it's overridden here rather than via
- * Tailwind utility classes (RF renders these elements itself, outside our
- * component tree). Scoped to .qbwf-canvas so it never leaks to other pages. */
+/* The editor can be narrower than the viewport when the admin sidebar is
+   pinned. Size the toolbar, the inspector and the path layout independently. */
+.wf-editor,
+.wf-panel {
+  --wf-line: color-mix(in oklab, var(--border) 75%, var(--background));
+  --wf-wire: color-mix(in oklab, var(--foreground) 27%, var(--background));
+  --wf-selection: light-dark(#454bd4, #a8b1ff);
+  --wf-soft: color-mix(in oklab, var(--wf-selection) 8%, var(--card));
+  --wf-ink: var(--foreground);
+  --wf-lift: 0 1px 2px #00000009, 0 2px 5px #00000004;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.45;
 
-.qbwf-canvas {
-  /* Dots background + edge stroke: distinct from --border (which is a touch
-     lighter/darker) to match the approved design's canvas tokens exactly. */
-  --wf-dot: oklch(0.87 0 0);
-  --wf-wire: color-mix(in oklab, var(--foreground) 25%, transparent);
+  & button:not(:disabled),
+  & summary {
+    cursor: pointer;
+  }
+  & button:focus-visible,
+  & summary:focus-visible,
+  & a:focus-visible {
+    outline: 2px solid var(--wf-selection);
+    outline-offset: -2px;
+  }
+  & button:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+  & button svg {
+    flex-shrink: 0;
+  }
+  & small {
+    font-size: 12px;
+    color: var(--muted-foreground);
+    font-weight: 450;
+  }
 }
-
-.dark .qbwf-canvas {
-  --wf-dot: oklch(0.32 0 0);
-  --wf-wire: color-mix(in oklab, var(--foreground) 22%, transparent);
+.dark :is(.wf-editor, .wf-panel),
+.dark.wf-panel {
+  --wf-selection: #a8b1ff;
 }
-
-.qbwf-canvas .react-flow__controls {
-  box-shadow: 0 1px 3px oklch(0 0 0 / 0.25);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+.wf-editor {
+  height: 100%;
+  width: 100%;
   overflow: hidden;
+  container: wf-editor / inline-size;
 }
-
-.qbwf-canvas .react-flow__controls-button {
+.wf-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 20px;
+  padding: 12px 20px 12px 13px;
+  border-bottom: 1px solid var(--wf-line);
+  max-height: 42%;
+  overflow: auto;
+  flex: none;
+  scrollbar-width: thin;
+}
+.wf-name,
+.wf-tools,
+.wf-undo,
+.wf-canvas-foot,
+.wf-viewbar,
+.wf-issue,
+.wf-inline,
+.wf-team,
+.wf-inspector-foot,
+.wf-add-path,
+.wf-save-state button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 9px;
+}
+.wf-name {
+  & a {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    color: var(--muted-foreground);
+    &:hover {
+      background: var(--muted);
+    }
+  }
+  & .wf-name-field {
+    display: grid;
+    grid-template-columns: minmax(0, auto);
+    margin-inline-start: -6px;
+    min-width: 3rem;
+    max-width: 36rem;
+    font-size: 17px;
+    font-weight: 650;
+    letter-spacing: -0.03em;
+    /* Size to the saved title and grow only if the edit is longer. This
+       keeps the badge in place when replacing the entire name. */
+    &::before,
+    &::after,
+    & input {
+      grid-area: 1 / 1;
+      min-width: 0;
+      padding: 3px 7px;
+    }
+    &::before,
+    &::after {
+      white-space: pre;
+      visibility: hidden;
+      overflow: hidden;
+    }
+    &::before {
+      content: attr(aria-label);
+    }
+    &[data-editing]::after {
+      content: attr(data-editing);
+    }
+    & input {
+      width: 100%;
+      border-radius: 6px;
+      background: transparent;
+      text-overflow: ellipsis;
+      &:hover,
+      &:focus {
+        background: var(--muted);
+      }
+      &:focus {
+        text-overflow: clip;
+      }
+    }
+  }
+}
+.wf-tools {
+  grid-column: 2;
+  grid-row: 1;
+  gap: 8px;
+  & > button {
+    min-height: 32px;
+  }
+  & > button[aria-pressed='true'] {
+    color: var(--wf-selection);
+    background-color: var(--wf-soft);
+  }
+}
+.wf-divider {
+  height: 22px;
+  width: 1px;
+  margin-inline: 2px;
+  background: var(--wf-line);
+}
+.wf-undo {
+  gap: 1px;
+  color: var(--muted-foreground);
+}
+.wf-issue {
+  flex: none;
+  padding: 7px 20px;
+  color: var(--warning);
+  background: color-mix(in oklab, var(--warning) 7%, transparent);
+  font-size: 13px;
+  text-align: start;
+  & span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & strong {
+    margin-inline-start: auto;
+  }
+}
+.wf-workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.wf-canvas {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container: wf-canvas / inline-size;
+  background:
+    radial-gradient(
+        circle,
+        color-mix(in oklab, var(--foreground) 15%, transparent) 0.77px,
+        transparent 0.92px
+      )
+      center 7px/18px 18px,
+    color-mix(in oklab, var(--background) 98%, var(--foreground));
+}
+.wf-canvas-foot {
+  justify-content: space-between;
+  padding: 12px 20px 14px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  & button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 26px;
+  }
+  & button:hover {
+    color: var(--foreground);
+  }
+}
+.wf-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+.wf-viewbar {
+  padding: 15px 17px 5px;
+  gap: 10px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 500;
+  & > button,
+  & > div {
+    display: flex;
+    gap: 2px;
+    align-items: center;
+    height: 33px;
+    border: 1px solid var(--wf-line);
+    box-shadow: var(--wf-lift);
+    background: var(--card);
+    border-radius: 9px;
+    padding: 3px;
+  }
+  & > button {
+    width: 33px;
+    justify-content: center;
+  }
+  & > div button {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding-inline: 11px;
+    border-radius: 6px;
+  }
+  & .wf-zoom button {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
+  & button[aria-pressed='true'],
+  & button:hover:not(:disabled) {
+    background: var(--muted);
+    color: var(--foreground);
+  }
+}
+.wf-plane {
+  min-height: 0;
+  display: flex;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  outline-offset: -3px;
+  scrollbar-width: thin;
+}
+.wf-diagram,
+.wf-nested,
+.wf-fork,
+.wf-lanes {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.wf-diagram {
+  flex: none;
+  margin-block: auto;
+  padding: 36px 28px 64px;
+}
+.wf-card-wrap {
+  width: min(346px, 100%);
+  position: relative;
+  flex: none;
+  min-width: 0;
+}
+.wf-card,
+.wf-path {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  text-align: start;
+  width: 100%;
+  min-width: 0;
+  scroll-margin: 24px;
+  padding: 15px 16px;
   background: var(--card);
-  border-bottom: 1px solid var(--border);
-  width: 30px;
-  height: 28px;
+  position: relative;
+  overflow-wrap: anywhere;
+  border-radius: 14px;
+  box-shadow: var(--wf-lift);
+  border: 1px solid var(--wf-line);
+  & strong {
+    font-size: 14px;
+    font-weight: 595;
+    letter-spacing: -0.014em;
+  }
+  &:hover {
+    background: color-mix(in oklab, var(--card) 97%, var(--foreground));
+  }
+  &[aria-pressed='true'] {
+    border-color: var(--wf-selection);
+    box-shadow: 0 0 0 2px var(--wf-soft);
+  }
+  &[data-hit='true'] {
+    border-color: var(--success);
+  }
+  &.border-warning\/60 {
+    border-color: var(--warning);
+  }
 }
-
-.qbwf-canvas .react-flow__controls-button:hover {
-  background: var(--secondary);
+.wf-copy {
+  min-width: 4rem;
+  flex: 1;
+  display: grid;
+  gap: 2px;
 }
-
-.qbwf-canvas .react-flow__controls-button svg {
-  fill: var(--muted-foreground);
-}
-
-.qbwf-canvas .react-flow__minimap {
-  border: 1px solid var(--border);
+.wf-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
   border-radius: 10px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  &[data-tone='amber'] {
+    color: var(--warning);
+    background: color-mix(in oklab, #ffbf16 16%, var(--card));
+  }
+  &[data-tone='violet'],
+  &[data-tone='pink'] {
+    color: var(--wf-selection);
+    background: var(--wf-soft);
+  }
 }
-
-.qbwf-canvas .react-flow__node {
-  cursor: pointer;
+.wf-channel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 45%;
+  border-radius: 7px;
+  padding: 4px 8px;
+  background: var(--muted);
+  font-size: 12px;
+  & span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
-
-.qbwf-canvas .react-flow__attribution {
+.wf-filters {
+  width: 100%;
+  text-align: start;
+}
+.wf-remove {
+  position: absolute;
+  top: -9px;
+  inset-inline-end: -9px;
+  z-index: 1;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: var(--card);
+  display: grid;
+  place-items: center;
+  color: var(--muted-foreground);
+  border: 1px solid var(--wf-line);
+  box-shadow: var(--wf-lift);
+  &:hover {
+    color: var(--destructive);
+  }
+}
+@media (hover: hover) {
+  .wf-card-wrap:not(:focus-within, :hover) > .wf-remove {
+    opacity: 0;
+  }
+}
+.wf-connector {
+  flex: none;
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 56px;
+  &::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 50%;
+    width: 1.5px;
+    background: var(--wf-wire);
+  }
+  & button {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    min-width: 25px;
+    height: 25px;
+    border-radius: 999px;
+    box-shadow: var(--wf-lift);
+    font-size: 13px;
+    font-weight: 500;
+    &:hover,
+    &[aria-pressed='true'] {
+      border-color: var(--wf-selection);
+      color: var(--wf-selection);
+    }
+  }
+  &.wf-tail {
+    height: auto;
+    padding-top: 28px;
+    & button {
+      height: 34px;
+      border-radius: 9px;
+      padding-inline: 12px;
+    }
+  }
+}
+.wf-end {
+  margin-block: 14px;
+}
+.wf-fork {
+  max-width: 588px;
+  align-self: center;
+  flex: none;
+}
+.wf-fork > .wf-card-wrap {
+  width: 100%;
+}
+.wf-fork > .wf-card-wrap > .wf-card {
+  padding: 17px 20px;
+  border-radius: 14px 14px 0 0;
+  box-shadow: none;
+}
+.wf-lanes {
+  align-items: stretch;
+}
+.wf-lane {
+  border: 1px solid var(--wf-line);
+  border-top: 0;
+  background: var(--card);
+  min-width: 0;
+}
+.wf-path {
+  border: 0;
+  display: grid;
+  border-radius: 0;
+  box-shadow: none;
+  column-gap: 18px;
+  grid-template-columns: minmax(0, 1.7fr) 20px minmax(110px, 1fr) 16px;
+  min-height: 60px;
+  padding: 12px 21px;
+  & strong {
+    font-weight: 550;
+  }
+  &[aria-pressed='true'],
+  &[data-hit='true'] {
+    background: var(--wf-soft);
+    box-shadow: inset 3px 0 var(--wf-selection);
+    &:dir(rtl) {
+      box-shadow: inset -3px 0 var(--wf-selection);
+    }
+  }
+  &[data-hit='true'] {
+    --wf-selection: var(--success);
+    --wf-soft: color-mix(in oklab, var(--success) 8%, var(--card));
+  }
+  &[data-issue='true'] .wf-path-label {
+    color: var(--warning);
+  }
+  & .wf-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+}
+.wf-path-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  & small {
+    font-size: 13px;
+    min-width: 42px;
+  }
+}
+.wf-path:not(:has(.wf-team)) .wf-path-label {
+  grid-column: 1 / -2;
+}
+.wf-path-tail {
+  grid-column: -2;
+}
+.wf-down {
   display: none;
 }
-
-.qbwf-canvas .qbwf-edge-plus:hover {
-  border-color: var(--primary) !important;
-  color: var(--foreground) !important;
+.wf-next,
+.wf-down {
+  color: var(--muted-foreground);
+}
+.wf-nested {
+  padding: 0 16px 14px;
+  & > .wf-card-wrap {
+    width: 100%;
+  }
+  & .wf-card {
+    padding: 10px 12px;
+  }
+  & .wf-connector {
+    height: 35px;
+  }
+  & .wf-tail {
+    height: auto;
+    padding: 5px 0 0;
+  }
+  & .wf-tail::before {
+    display: none;
+  }
+  & .wf-tail button {
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+}
+.wf-split-foot {
+  display: flex;
+  width: 100%;
+  padding: 5px 12px;
+  border-radius: 0 0 14px 14px;
+  border: 1px solid var(--wf-line);
+  border-top: 0;
+  background: var(--card);
+}
+.wf-add-path,
+.wf-inline {
+  font-size: 13px;
+  font-weight: 530;
+  min-height: 35px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  &:hover {
+    background: var(--muted);
+  }
+}
+.wf-lanes:last-child > .wf-lane:last-child {
+  border-radius: 0 0 14px 14px;
+  overflow: clip;
+}
+.wf-flow {
+  min-width: max-content;
+  & > .wf-fork {
+    width: max-content;
+    max-width: none;
+    min-width: 346px;
+  }
+  & > .wf-fork > .wf-card-wrap {
+    width: 330px;
+  }
+  & > .wf-fork > .wf-card-wrap > .wf-card {
+    border-radius: 14px;
+    box-shadow: var(--wf-lift);
+  }
+  & > .wf-fork > .wf-lanes {
+    flex-direction: row;
+    padding-top: 54px;
+    gap: 18px;
+    justify-content: center;
+    position: relative;
+    &::before {
+      content: '';
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline-start: 50%;
+      height: 27px;
+      width: 1px;
+      background: var(--wf-wire);
+    }
+    & > .wf-lane {
+      width: 256px;
+      position: relative;
+      height: fit-content;
+      border-radius: 14px;
+      box-shadow: var(--wf-lift);
+      border: 1px solid var(--wf-line);
+      &:has(.wf-fork) {
+        width: 355px;
+      }
+      &::before,
+      &::after {
+        content: '';
+        position: absolute;
+        inset-inline-start: 50%;
+        background: var(--wf-wire);
+      }
+      &::before {
+        height: 27px;
+        top: -28px;
+        width: 1px;
+      }
+      &::after {
+        top: -28px;
+        height: 1px;
+        inset-inline-start: -11px;
+        inset-inline-end: -11px;
+      }
+      &:first-child:after {
+        inset-inline-start: 50%;
+      }
+      &:last-child:after {
+        inset-inline-end: 50%;
+      }
+      & > .wf-path {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        justify-content: center;
+        padding: 18px 13px;
+        border-radius: 13px;
+        & .wf-path-label {
+          display: flex;
+          flex-direction: column;
+          gap: 5px;
+          min-height: 44px;
+          justify-content: center;
+        }
+        & .wf-next {
+          display: none;
+        }
+        & .wf-down {
+          display: block;
+        }
+        & .wf-path-tail {
+          position: absolute;
+          inset-inline-end: 8px;
+          top: 8px;
+        }
+      }
+      & > .wf-nested {
+        border-top: 1px solid var(--wf-line);
+        padding-bottom: 7px;
+      }
+    }
+  }
+  & > .wf-fork > .wf-split-foot {
+    width: auto;
+    margin-block-start: 20px;
+    border: 1px solid var(--wf-line);
+    border-radius: 9px;
+    padding: 0 4px;
+    box-shadow: var(--wf-lift);
+  }
 }
 
-/* React Flow follows the page theme (it reads the .dark/.light class), and its
- * dark theme paints the pane #141414. Keep it transparent so the canvas shows
- * the wrapper's bg-muted/20 tint in both themes. */
-.qbwf-canvas .react-flow {
-  --xy-background-color: transparent;
+/* Shared detail panel. The narrow version is portalled into a focus-trapped sheet. */
+.wf-panel {
+  position: relative;
+  width: clamp(340px, 28%, 378px);
+  min-width: 0;
+  overflow: hidden;
+  border-inline-start: 1px solid var(--wf-line);
+  flex: none;
+  &.wf-sheet {
+    position: fixed;
+    min-height: 0;
+    height: 100dvh;
+    gap: 0;
+    max-width: 420px;
+    width: 100%;
+    border-radius: 0;
+    & > [data-slot='sheet-close'],
+    & > button:last-child {
+      z-index: 12;
+      top: 12px;
+      inset-inline-end: 14px;
+      padding: 8px;
+    }
+  }
+  & .wf-inspector-heading {
+    display: flex;
+    align-items: center;
+    min-height: 60px;
+    padding: 16px 21px;
+    padding-inline-end: 54px;
+    border-bottom: 1px solid var(--wf-line);
+    font-size: 15px;
+    font-weight: 620;
+    & > span:first-child {
+      display: none;
+    }
+    & h2 {
+      line-height: 1.3;
+    }
+    & h2 + div {
+      display: none;
+    }
+  }
+  & .wf-inspector-heading + div:not(.wf-test) {
+    padding: 21px;
+  }
+  & [data-slot='select-trigger'] {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  & [data-slot='select-value'] {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & input,
+  & textarea {
+    min-width: 0;
+    max-width: 100%;
+  }
+  & .wf-close {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    top: 14px;
+    inset-inline-end: 14px;
+    border-radius: 8px;
+    height: 32px;
+    width: 32px;
+    z-index: 11;
+    color: var(--muted-foreground);
+    &:hover {
+      background: var(--muted);
+      color: var(--foreground);
+    }
+  }
+}
+.wf-inspector-foot {
+  min-height: 62px;
+  padding: 12px 16px 12px 20px;
+  border-top: 1px solid var(--wf-line);
+  justify-content: space-between;
+  flex: none;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  flex-wrap: wrap;
+  & small {
+    font-size: 11.5px;
+  }
+  & button {
+    white-space: normal;
+    height: auto;
+    min-height: 32px;
+  }
+  & .wf-save-state {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    overflow-wrap: anywhere;
+  }
+  & .wf-save-state::before {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentcolor;
+    content: '';
+  }
+}
+.wf-path-editor {
+  & section {
+    display: grid;
+    gap: 10px;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+  }
+  & section + section {
+    border-top: 1px solid var(--wf-line);
+    margin-top: 20px;
+    padding-top: 20px;
+  }
+  & .wf-inline {
+    justify-self: start;
+    margin-inline-start: -8px;
+    text-align: start;
+  }
+  & [data-slot='select-trigger'][data-size='sm'] {
+    height: 38px;
+  }
+}
+.wf-disclosure {
+  & summary {
+    display: flex;
+    list-style: none;
+    gap: 9px;
+    align-items: center;
+    font-size: 13px;
+    padding: 8px 12px;
+    min-height: 38px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field, 9px);
+  }
+  & summary::-webkit-details-marker {
+    display: none;
+  }
+  & summary:hover {
+    background: var(--muted);
+  }
+  & summary span {
+    flex: 1;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  & summary svg {
+    flex: none;
+  }
+  &[open] > summary > svg:last-child {
+    transform: rotate(180deg);
+  }
+  &.wf-advanced {
+    padding-block: 15px;
+    border-block: 1px solid var(--wf-line);
+    & summary {
+      border: none;
+      padding-inline: 0;
+    }
+    & summary:hover {
+      background: transparent;
+    }
+  }
+}
+.wf-test {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  & > * {
+    flex: none;
+  }
+}
+.wf-receipt {
+  border: 1px solid var(--wf-line);
+  border-radius: 13px;
+  box-shadow: var(--wf-lift);
+  padding: 16px;
+  & strong {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--warning);
+    font-size: 14px;
+  }
+  & strong svg {
+    flex: none;
+  }
+  &[data-match='true'] strong {
+    color: var(--success);
+  }
+  &[data-match='true'][data-forwarded] strong {
+    color: var(--foreground);
+  }
+  & ol {
+    margin: 12px 0;
+    padding-inline-start: 7px;
+  }
+  & li {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    padding: 5px 0;
+    padding-inline-start: 19px;
+  }
+  & li:not(:last-child)::before {
+    position: absolute;
+    content: '';
+    inset-inline-start: 0;
+    top: 14px;
+    bottom: -14px;
+    width: 1px;
+    background: var(--border);
+  }
+  & li::after {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    border: 1px solid var(--muted-foreground);
+    background: var(--card);
+    position: absolute;
+    top: 11px;
+    inset-inline-start: -3px;
+  }
+  & button {
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+  & button:hover {
+    text-decoration: underline;
+  }
+}
+@container wf-editor (width < 810px) {
+  .wf-head {
+    padding: 9px 14px 10px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  .wf-tools {
+    grid-column: 1;
+    grid-row: 2;
+    flex-wrap: wrap;
+    margin-top: 3px;
+    & button {
+      height: auto;
+      white-space: normal;
+      max-width: 100%;
+    }
+  }
+  .wf-tools > button:first-of-type {
+    margin-inline-end: auto;
+  }
+  .wf-divider,
+  .wf-undo {
+    display: none;
+  }
+  .wf-name {
+    gap: 7px;
+    & .wf-name-field {
+      font-size: 16px;
+    }
+    & a {
+      margin-inline-start: -6px;
+    }
+  }
+  .wf-issue {
+    padding-inline: 12px;
+  }
+}
+/* Keep a three-way split in view on tablets and landscape phones.
+   Nested groups and longer flows retain their scrollable working area. */
+@container wf-canvas (580px <= width < 900px) {
+  .wf-flow
+    > .wf-fork
+    > .wf-lanes:has(> .wf-lane:nth-child(3):last-child)
+    > .wf-lane:not(:has(.wf-fork)) {
+    width: clamp(162px, calc((100cqw - 96px) / 3), 256px);
+  }
+}
+@container wf-canvas (width < 675px) {
+  .wf-diagram {
+    padding-inline: 12px;
+  }
+  .wf-path {
+    column-gap: 9px;
+    padding-inline: 13px;
+    grid-template-columns: minmax(0, 1.7fr) 16px minmax(0, 1fr) 15px;
+  }
+  .wf-path-label {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    & small {
+      font-size: 12px;
+    }
+  }
+  .wf-fork > .wf-card-wrap > .wf-card {
+    padding: 14px;
+  }
+  .wf-nested {
+    padding-inline: 9px;
+  }
+}
+@container wf-canvas (width < 580px) {
+  .wf-viewbar {
+    padding: 12px 12px 5px;
+    gap: 7px;
+  }
+  .wf-viewbar:not(:has([role='group'])),
+  .wf-viewbar .wf-zoom,
+  .wf-viewbar > button:last-child {
+    display: none;
+  }
+  .wf-canvas-foot {
+    padding: 6px 12px 10px;
+    flex-wrap: wrap;
+  }
+  .wf-diagram {
+    padding-block: 19px 28px;
+  }
+  .wf-card {
+    padding: 12px;
+    gap: 9px;
+  }
+  .wf-channel {
+    max-width: 35%;
+    padding-inline: 6px;
+  }
+  .wf-channel > svg {
+    display: none;
+  }
+  .wf-connector {
+    height: 48px;
+  }
+  .wf-connector button {
+    min-width: 31px;
+    height: 31px;
+  }
+  .wf-nested .wf-connector {
+    height: 39px;
+  }
+  .wf-path {
+    padding: 10px;
+    min-height: 62px;
+    column-gap: 7px;
+    & strong {
+      font-size: 13px;
+    }
+  }
+  .wf-team {
+    gap: 6px;
+  }
+  .wf-flow {
+    zoom: 1 !important;
+    min-width: 0;
+    & > .wf-fork {
+      width: 100%;
+      min-width: 0;
+    }
+    & > .wf-fork > .wf-card-wrap {
+      width: 100%;
+    }
+    & > .wf-fork > .wf-lanes {
+      flex-direction: column;
+      gap: 12px;
+      padding-top: 18px;
+      padding-inline-start: 15px;
+      &::before {
+        inset-inline-start: 6px;
+        height: auto;
+        inset-block: 9px 0;
+      }
+      & > .wf-lane,
+      & > .wf-lane:has(.wf-fork) {
+        width: 100%;
+        border-radius: 13px;
+        overflow: visible;
+        &::before {
+          top: 30px;
+          width: 10px;
+          height: 1px;
+          inset-inline-start: -10px;
+        }
+        &::after {
+          display: none;
+        }
+        & > .wf-path {
+          display: grid;
+          gap: 7px;
+          justify-content: stretch;
+          padding: 12px;
+          & .wf-path-label {
+            align-items: flex-start;
+            gap: 2px;
+          }
+          & .wf-next {
+            display: block;
+          }
+          & .wf-down {
+            display: none;
+          }
+          & .wf-path-tail {
+            position: static;
+          }
+        }
+      }
+    }
+  }
+}
+@container wf-canvas (width < 375px) {
+  .wf-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .wf-team .wf-icon {
+    display: none;
+  }
+  .wf-viewbar > div button {
+    padding-inline: 7px;
+  }
+  .wf-nested .wf-path {
+    display: flex;
+    gap: 4px;
+    & .wf-path-tail {
+      margin-inline-start: auto;
+    }
+  }
+  .wf-nested .wf-nested {
+    padding-inline: 4px;
+  }
+}
+@media (max-height: 550px) {
+  .wf-head {
+    padding-block: 4px;
+    max-height: 38%;
+  }
+  .wf-viewbar,
+  .wf-canvas-foot {
+    padding-block: 4px;
+  }
+  .wf-diagram {
+    padding-block: 8px;
+  }
+  .wf-panel .wf-inspector-heading {
+    min-height: 44px;
+    padding-block: 8px;
+  }
+  .wf-inspector-foot {
+    min-height: 41px;
+    padding-block: 4px;
+  }
+}
+/* Keep the same field controls in a touch drawer with room for a fingertip. */
+@media (pointer: coarse) {
+  .wf-panel [data-slot='select-trigger'],
+  .wf-panel input:not([type='checkbox']),
+  .wf-panel button {
+    min-height: 38px;
+  }
+  .wf-panel button:has(> svg:only-child) {
+    min-width: 36px;
+  }
+  .wf-panel .wf-inline {
+    min-height: 42px;
+  }
+}
+
+/* Keep the same field controls in a touch drawer with room for a fingertip. */
+@media (pointer: coarse) {
+  .wf-panel [data-slot='select-trigger'],
+  .wf-panel input:not([type='checkbox']),
+  .wf-panel button {
+    min-height: 38px;
+  }
+  .wf-panel button:has(> svg:only-child) {
+    min-width: 36px;
+  }
+  .wf-panel .wf-inline {
+    min-height: 42px;
+  }
 }

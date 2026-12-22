@@ -15,6 +15,8 @@ import {
   postExternalLinks,
   posts,
   sql,
+  type Database,
+  type Transaction,
 } from '@/lib/server/db'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service'
@@ -47,8 +49,8 @@ export async function assertImportWithinPlanLimits(
   const tagsToCreate = new Set<string>()
   const statusesToCreate = new Map<string, string>()
   const boardsToCreate = new Map<string, string>()
-  const sourceIds: string[] = []
-  let validCount = 0
+  const uniqueSourceIds = new Set<string>()
+  let withoutSourceId = 0
 
   for (let i = 0; i < rows.length; i += BATCH_SIZE) {
     const { validRows } = prepareRows(
@@ -60,8 +62,10 @@ export async function assertImportWithinPlanLimits(
       statusesToCreate,
       boardsToCreate
     )
-    validCount += validRows.length
-    for (const { row } of validRows) if (row.sourceId) sourceIds.push(row.sourceId)
+    for (const { row } of validRows) {
+      if (row.sourceId) uniqueSourceIds.add(row.sourceId)
+      else withoutSourceId++
+    }
   }
 
   if (limits.maxBoards !== null && boardsToCreate.size > 0) {
@@ -80,7 +84,9 @@ export async function assertImportWithinPlanLimits(
     }
   }
 
+  const validCount = withoutSourceId + uniqueSourceIds.size
   if (limits.maxPosts !== null && validCount > 0) {
+    const sourceIds = [...uniqueSourceIds]
     const linked =
       sourceIds.length > 0
         ? await db.query.postExternalLinks.findMany({
@@ -92,11 +98,7 @@ export async function assertImportWithinPlanLimits(
         : []
     const updating = new Set(linked.map((l) => l.externalId))
     const adding = validCount - sourceIds.filter((id) => updating.has(id)).length
-    const [row] = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(posts)
-      .where(and(isNull(posts.deletedAt), notTestPrincipal(posts.principalId)))
-    const current = row?.count ?? 0
+    const current = await countPostsForImport(db)
     if (adding > 0 && current + adding > limits.maxPosts) {
       throw new TierLimitError({
         limit: 'maxPosts',
@@ -106,4 +108,13 @@ export async function assertImportWithinPlanLimits(
       })
     }
   }
+}
+
+/** The same quota definition for the admin wizard and a reviewed import transaction. */
+export async function countPostsForImport(executor: Database | Transaction) {
+  const [row] = await executor
+    .select({ count: sql<number>`count(*)::int` })
+    .from(posts)
+    .where(and(isNull(posts.deletedAt), notTestPrincipal(posts.principalId)))
+  return row?.count ?? 0
 }

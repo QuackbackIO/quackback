@@ -275,7 +275,7 @@ export function CreateChangelogDialog({
                       />
                     </SheetTitle>
                   </SheetHeader>
-                  <div className="py-4 overflow-y-auto">
+                  <div className="p-4 overflow-y-auto">
                     <ChangelogMetadataSidebarContent
                       publishState={publishState}
                       onPublishStateChange={handlePublishStateChange}

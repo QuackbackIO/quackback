@@ -59,8 +59,7 @@ export const TRIGGER_EDITOR_MESSAGES = {
   warn: { id: 'admin.automation.builder.trigger.warn', defaultMessage: 'Warn' },
   leadTimeHint: {
     id: 'admin.automation.builder.trigger.leadTimeHint',
-    defaultMessage:
-      'With several live workflows on this trigger, the widest lead time governs, so all of them fire together at that earliest point.',
+    defaultMessage: 'Each workflow uses its own lead time.',
   },
   statusFilter: {
     id: 'admin.automation.builder.trigger.statusFilter',
@@ -79,6 +78,22 @@ export const TRIGGER_EDITOR_MESSAGES = {
   channelsHint: {
     id: 'admin.automation.builder.trigger.channelsHint',
     defaultMessage: 'No channels selected runs the workflow for every channel.',
+  },
+  onActionFailure: {
+    id: 'admin.automation.builder.trigger.onActionFailure',
+    defaultMessage: 'If an action fails',
+  },
+  stopOnFailure: {
+    id: 'admin.automation.builder.trigger.stopOnFailure',
+    defaultMessage: 'Stop',
+  },
+  continueOnFailure: {
+    id: 'admin.automation.builder.trigger.continueOnFailure',
+    defaultMessage: 'Continue',
+  },
+  uncertainOutcome: {
+    id: 'admin.automation.builder.trigger.uncertainOutcome',
+    defaultMessage: 'The workflow always stops if the outcome is unknown.',
   },
   frequencyCap: {
     id: 'admin.automation.builder.trigger.frequencyCap',

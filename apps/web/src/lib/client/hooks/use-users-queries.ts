@@ -158,7 +158,7 @@ export function totalUserCountOptions(lifecycle: 'users' | 'leads') {
     queryKey: [...usersKeys.totalCount(), lifecycle],
     queryFn: async () => {
       const result = (await listPortalUsersFn({
-        data: { sort: 'newest', page: 1, limit: 1, lifecycle },
+        data: { sort: 'newest', page: 1, limit: 1, lifecycle, countOnly: true },
       })) as PortalUserListResultView
       return result.total
     },

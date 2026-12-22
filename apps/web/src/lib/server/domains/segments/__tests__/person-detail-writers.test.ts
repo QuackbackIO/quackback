@@ -87,7 +87,8 @@ const LEDGER: Record<string, Entry> = {
     calls: 1,
     uncovered: [CONTACT_EMAIL],
   },
-  'lib/server/functions/user.ts': { writes: 3, covered: 1, calls: 1, uncovered: [AVATAR, AVATAR] },
+  'lib/server/domains/principals/own-profile.ts': { writes: 1, covered: 1, calls: 1 },
+  'lib/server/domains/principals/own-avatar.ts': exempt(AVATAR),
   'lib/server/integrations/user-sync-handler.ts': { writes: 1, covered: 1, calls: 1 },
   'routes/api/user/profile.ts': { writes: 2, covered: 1, calls: 1, uncovered: [AVATAR] },
   // The call follows the update it sends through the shared write in

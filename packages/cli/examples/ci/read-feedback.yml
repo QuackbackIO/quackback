@@ -1,0 +1,29 @@
+# Example only. Supply a reviewed preview tarball from a trusted build
+# in the working directory before running these steps on a Linux runner.
+# Set QUACKBACK_CLI_SHA256 from the trusted build and QUACKBACK_URL to
+# a workspace origin. Use a read-only key.
+steps:
+  - name: Install the pinned CLI artifact
+    env:
+      EXPECTED_SHA256: ${{ vars.QUACKBACK_CLI_SHA256 }}
+    shell: bash
+    run: |
+      set -eu
+      archive=quackback-cli-0.1.0-preview.23.tgz
+      [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+      printf '%s  %s\n' "$EXPECTED_SHA256" "$archive" | sha256sum --check --strict -
+      npm install --prefix "$RUNNER_TEMP/qb" --offline --ignore-scripts --no-audit --no-fund \
+        "./$archive"
+  - name: Get the most requested feedback
+    env:
+      QUACKBACK_URL: ${{ vars.QUACKBACK_URL }}
+      QUACKBACK_API_KEY: ${{ secrets.QUACKBACK_API_KEY }}
+    shell: bash
+    run: |
+      set -eu
+      umask 077
+      "$RUNNER_TEMP/qb/node_modules/.bin/quackback" posts list \
+        --sort votes --limit 3 --fields id,title,voteCount --no-input --json \
+        > "$RUNNER_TEMP/top-feedback.json"
+      jq -e '.schemaVersion == 1 and (.error == null) and (.data | type == "array")' \
+        "$RUNNER_TEMP/top-feedback.json" >/dev/null

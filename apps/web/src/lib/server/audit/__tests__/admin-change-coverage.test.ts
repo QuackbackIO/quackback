@@ -19,11 +19,17 @@ const INTEGRATIONS_DIR = join(SRC, 'integrations')
 
 /** Server function files in the audited areas, by file name. */
 const AREA_FILE =
-  /webhook|integration|credential|api-key|key-policy|domain|channel-account|connector/
+  /webhook|integration|credential|api-key|cli-login|key-policy|domain|channel-account|connector/
 
 type Expectation =
   /** The handler writes these events itself. */
-  | { events: readonly string[] }
+  | {
+      events: readonly string[]
+      loginAction?: 'saveLoginCredentials' | 'removeLoginCredentials'
+      emailAction?: string
+    }
+  /** A personal key is recorded at issuance, including after browser approval. */
+  | { personalKey: 'direct' | 'approval' }
   /** The handler connects through saveIntegration, which writes integration.connected. */
   | { connects: true }
   /** The handler changes no configuration in these areas; the reason says why. */
@@ -69,9 +75,11 @@ const EXPECTED: Record<string, Expectation> = {
   },
   'lib/server/functions/auth-provider-credentials.ts#saveAuthProviderCredentialsFn': {
     events: ['auth_provider.credentials.saved'],
+    loginAction: 'saveLoginCredentials',
   },
   'lib/server/functions/auth-provider-credentials.ts#deleteAuthProviderCredentialsFn': {
     events: ['auth_provider.credentials.deleted'],
+    loginAction: 'removeLoginCredentials',
   },
 
   'lib/server/functions/api-keys.ts#createApiKeyFn': { events: ['api_key.created'] },
@@ -79,7 +87,8 @@ const EXPECTED: Record<string, Expectation> = {
   'lib/server/functions/api-keys.ts#rotateApiKeyFn': { events: ['api_key.rotated'] },
   'lib/server/functions/api-keys.ts#revokeApiKeyFn': { events: ['api_key.revoked'] },
   'lib/server/functions/api-keys.ts#setWorkspaceKeyRoleFn': { events: ['api_key.role_changed'] },
-  'lib/server/functions/personal-api-keys.ts#createMyApiKeyFn': { events: ['api_key.created'] },
+  'lib/server/functions/personal-api-keys.ts#createMyApiKeyFn': { personalKey: 'direct' },
+  'lib/server/functions/cli-login.ts#approveCliLoginFn': { personalKey: 'approval' },
   'lib/server/functions/personal-api-keys.ts#renameMyApiKeyFn': { events: ['api_key.updated'] },
   'lib/server/functions/personal-api-keys.ts#rotateMyApiKeyFn': { events: ['api_key.rotated'] },
   'lib/server/functions/personal-api-keys.ts#revokeMyApiKeyFn': { events: ['api_key.revoked'] },
@@ -88,28 +97,39 @@ const EXPECTED: Record<string, Expectation> = {
   },
 
   'lib/server/functions/channel-accounts.ts#createInboundRouteFn': {
+    emailAction: 'createInboundRoute',
     events: ['email.inbound_forwarding.set'],
   },
   'lib/server/functions/channel-accounts.ts#clearInboundForwardingFn': {
+    emailAction: 'clearForwarding',
     events: ['email.inbound_forwarding.cleared'],
   },
   'lib/server/functions/channel-accounts.ts#updateInboundTrustFn': {
+    emailAction: 'setTrust',
     events: ['email.inbound_trust.changed'],
   },
   'lib/server/functions/channel-accounts.ts#createSendingAddressFn': {
+    emailAction: 'createSendingAddress',
     events: ['email.sending_address.added'],
   },
   'lib/server/functions/channel-accounts.ts#updateSendingAddressNameFn': {
+    emailAction: 'updateSendingAddressName',
     events: ['email.sending_address.renamed'],
   },
   'lib/server/functions/channel-accounts.ts#deleteChannelAccountFn': {
+    emailAction: 'removeAddress',
     events: ['email.sending_address.removed'],
   },
-  'lib/server/functions/channel-accounts.ts#setEmailSenderFn': { events: ['email.sender.changed'] },
+  'lib/server/functions/channel-accounts.ts#setEmailSenderFn': {
+    emailAction: 'setSenderChoice',
+    events: ['email.sender.changed'],
+  },
   'lib/server/functions/channel-accounts.ts#restartSendingDomainChecksFn': {
+    emailAction: 'restartDomainChecks',
     events: ['email.sending_domain.check_restarted'],
   },
   'lib/server/functions/channel-accounts.ts#deleteSendingDomainFn': {
+    emailAction: 'removeDomain',
     events: ['email.sending_domain.removed'],
   },
   'lib/server/functions/channel-accounts.ts#sendTestEmailFn': {
@@ -251,6 +271,7 @@ describe('audit coverage of admin configuration changes', () => {
       'lib/server/functions/auth-provider-credentials.ts',
       'lib/server/functions/api-keys.ts',
       'lib/server/functions/personal-api-keys.ts',
+      'lib/server/functions/cli-login.ts',
       'lib/server/functions/channel-accounts.ts',
       'lib/server/functions/domains.ts',
       'lib/server/functions/section-domains.ts',
@@ -283,13 +304,53 @@ describe('audit coverage of admin configuration changes', () => {
       expect(expectation.exempt.length).toBeGreaterThan(10)
       return
     }
+    if ('personalKey' in expectation) {
+      const domain = 'lib/server/domains/api-keys/'
+      // Approval alone only updates a pending grant. Both paths must call
+      // the same audited issuer with the authenticated actor.
+      if (expectation.personalKey === 'approval') {
+        expect(fn.body).toContain('@/' + domain + 'cli-login')
+        expect(fn.body).toContain('approveCliLogin(getRequest(), auth,')
+        const flow = readFileSync(join(SRC, domain + 'cli-login.ts'), 'utf8')
+        const exchange = flow.match(/^async function exchange\([^]*?^}/m)?.[0] ?? ''
+        expect(exchange).toContain('await approvingActor(grant)')
+        expect(exchange).toContain('await issuePersonalKey(auth, grant.options)')
+      } else {
+        expect(fn.body).toContain('@/' + domain + 'personal-key-issue')
+        expect(fn.body).toContain('issuePersonalKey(auth, data)')
+      }
+      const module = readFileSync(join(SRC, domain + 'personal-key-issue.ts'), 'utf8')
+      const issuer = module.match(/^export async function issuePersonalKey\([^]*?^}/m)?.[0] ?? ''
+      expect(issuer).toContain('await recordAdminChange(auth,')
+      expect(issuer).toContain("event: 'api_key.created'")
+      expect(issuer).toContain("target: { type: 'api_key', id: result.apiKey.id }")
+      expect(issuer).toContain('after: apiKeyAuditView(result.apiKey)')
+      return
+    }
     if ('connects' in expectation) {
       expect(fn.body).toContain('saveIntegration(')
       return
     }
     expect(fn.body).toMatch(/record(AdminChange|AuditEvent)\(/)
+    // Credential changes are shared by the dashboard and REST. Check
+    // both the delegation with the actor and that specific action's audit.
+    let audited = fn.body
+    const action = expectation.loginAction ?? expectation.emailAction
+    if (action) {
+      const modulePath = expectation.loginAction
+        ? 'lib/server/domains/settings/login-credentials'
+        : 'lib/server/domains/channel-accounts/management'
+      expect(fn.body).toContain(action + '(')
+      expect(fn.body).toContain('@/' + modulePath)
+      const shared = readFileSync(join(SRC, modulePath + '.ts'), 'utf8')
+      const start = shared.indexOf('export async function ' + action + '(')
+      expect(start).toBeGreaterThanOrEqual(0)
+      const end = shared.indexOf('export async function ', start + 1)
+      audited = shared.slice(start, end === -1 ? undefined : end)
+      expect(audited).toContain('await audit(')
+    }
     for (const event of expectation.events) {
-      expect(fn.body).toContain(`event: '${event}'`)
+      expect(audited).toContain(`event: '${event}'`)
     }
   })
 

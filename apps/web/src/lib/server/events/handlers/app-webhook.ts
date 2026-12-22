@@ -10,7 +10,7 @@ import { webhookSignatureHeaders } from '@/lib/server/domains/webhooks/signing'
 import type { HookHandler, HookResult, HookRunContext } from '../hook-types'
 import type { EventData } from '../types'
 import { safeFetch, SsrfError, TimeoutError } from '@/lib/server/content/ssrf-guard'
-import { isRetryableError } from '../hook-utils'
+import { isRetryableError, webhookEventData } from '../hook-utils'
 import {
   claimHookDelivery,
   completeHookDelivery,
@@ -80,7 +80,7 @@ export const appWebhookHook: HookHandler = {
       id: event.id,
       type: event.type,
       createdAt: event.timestamp,
-      data: event.data,
+      data: webhookEventData(event),
     })
 
     try {

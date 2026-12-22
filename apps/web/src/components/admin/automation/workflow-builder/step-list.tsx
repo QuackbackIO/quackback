@@ -1,503 +1,338 @@
-/**
- * Vertical step list for the workflow builder: a document of cards, one
- * lane visible at a fork, the rest behind tabs.
- */
-import { useEffect, useLayoutEffect, useMemo, useState, type ComponentType } from 'react'
-import { useIntl } from 'react-intl'
+import { Fragment, useState, type ReactNode } from 'react'
+import { useIntl, type MessageDescriptor } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import {
-  BoltIcon,
-  ClockIcon,
-  ExclamationTriangleIcon,
-  FunnelIcon,
-  PlusIcon,
-  ShareIcon,
-  XMarkIcon,
-} from '@heroicons/react/24/outline'
+  ArrowDown,
+  ArrowRight,
+  CheckCircle2,
+  ChevronRight,
+  CircleAlert,
+  Clock,
+  Filter,
+  GitFork,
+  Mail,
+  Plus,
+  Settings2,
+  Users,
+  X,
+  Zap,
+} from 'lucide-react'
 import { cn } from '@/lib/shared/utils'
-import { MENU_LABEL } from '@/components/ui/menu'
 import { settingsQueries } from '@/lib/client/queries/settings'
 import { assistantWaitMinutes } from '@/lib/shared/workflows/abandoned-auto-close'
+import type { WorkflowVisit } from '@/lib/shared/workflows/graph'
 import { useEntityLabels } from './entities'
-import {
-  ACTION_ICONS,
-  BLOCK_ICONS,
-  ConfirmDeleteDialog,
-  START_TAG,
-  STEP_TILE,
-} from './step-visuals'
-import { LaneTabs } from './lane-tabs'
-import {
-  lanesRevealingNode,
-  walkStepList,
-  type ForkLane,
-  type Insertion,
-  type StepListItem,
-} from './tree-walk'
-import type { ChipData, IconKey, StepNodeData } from './step-content'
+import { ACTION_ICONS, BLOCK_ICONS, ConfirmDeleteDialog } from './step-visuals'
+import { editorMessages as M } from './editor-messages'
+import { assignedTeam, describeSplit, type Split } from './paths'
+import { BRANCH_EDITOR_MESSAGES as B } from './inspector/messages'
+import { CARD_MESSAGES, named, type StepNodeData } from './step-content'
+import { walkStepList, type Insertion, type StepListInput, type StepListItem } from './tree-walk'
+import { pathNeedsSetup, type StepLocation } from '../workflow-graph'
 import type { BuilderSelection } from './types'
-import type {
-  FrequencyCap,
-  GraphCondition,
-  SendWindow,
-  StepLocation,
-  WorkflowTree,
-} from '../workflow-graph'
 
-const ICONS: Record<IconKey, ComponentType<{ className?: string }>> = {
-  trigger: BoltIcon,
-  condition: FunnelIcon,
-  branch: ShareIcon,
-  wait: ClockIcon,
+const ICONS = {
   ...ACTION_ICONS,
   ...BLOCK_ICONS,
+  trigger: Zap,
+  branch: GitFork,
+  condition: Filter,
+  wait: Clock,
 }
 
-function Chip({ chip }: { chip: ChipData }) {
-  return (
-    <span
-      className={cn(
-        'inline-flex items-center rounded-md px-2 text-xs font-medium',
-        chip.wrap
-          ? 'h-auto min-h-[22px] max-w-full whitespace-normal py-0.5 text-start'
-          : 'h-[22px] whitespace-nowrap',
-        chip.tone ? STEP_TILE : 'bg-muted text-muted-foreground'
-      )}
-    >
-      {chip.label}
-    </span>
-  )
+export interface StepListProps extends Omit<
+  StepListInput,
+  'intl' | 'labels' | 'selectedId' | 'assistantEscalateMinutes' | 'stepIssues'
+> {
+  selection: BuilderSelection
+  stepIssues: ReadonlyMap<string, MessageDescriptor | string>
+  onSelectNode: (id: string, pathKey?: string) => void
+  onSelectInsertion: (location: StepLocation, index: number) => void
+  onRemoveStep: (id: string) => void
+  onAddPath?: (step: Split) => void
+  trace?: WorkflowVisit[]
+  flow?: boolean
 }
 
-function sameInsertion(a: Insertion, b: Insertion): boolean {
-  if (a.index !== b.index || a.location.path.length !== b.location.path.length) return false
-  return a.location.path.every(
-    (hop, i) =>
-      hop.branchId === b.location.path[i]?.branchId && hop.pathKey === b.location.path[i]?.pathKey
-  )
-}
-
-function PlusConnector({
-  insertion,
-  selected,
-  onInsert,
-  label,
+function Indicator({
+  warn,
+  hit,
+  children,
 }: {
-  insertion: Insertion
-  selected: boolean
-  onInsert: (location: StepLocation, index: number) => void
-  label: string
+  warn?: boolean
+  hit?: boolean
+  children?: ReactNode
 }) {
+  if (warn) return <CircleAlert className="size-4 text-warning" />
+  if (hit) return <CheckCircle2 className="size-4 text-success" />
+  return children ?? <ChevronRight className="size-4 text-muted-foreground rtl:rotate-180" />
+}
+
+function Insert({
+  actions,
+  point,
+  end = false,
+}: {
+  actions: StepListProps
+  point: Insertion
+  end?: boolean
+}) {
+  const intl = useIntl()
+  const label = intl.formatMessage(
+    end ? { id: 'automation.builder.addStep', defaultMessage: 'Add step' } : M.insert
+  )
+  const sel = actions.selection
+  const selected =
+    sel?.kind === 'insert' &&
+    sel.index === point.index &&
+    JSON.stringify(sel.location) === JSON.stringify(point.location)
   return (
-    <div className="flex flex-col items-center">
-      <span className="h-3 w-px bg-border" />
+    <div className={cn('wf-connector', end && 'wf-tail')}>
       <button
         type="button"
         title={label}
         aria-label={label}
-        onClick={() => onInsert(insertion.location, insertion.index)}
-        className={cn(
-          'flex size-[22px] items-center justify-center rounded-full border-[1.5px] bg-card text-muted-foreground shadow-xs transition-colors hover:border-primary/60 hover:text-foreground',
-          selected ? 'border-ring text-foreground ring-2 ring-ring' : 'border-border'
-        )}
+        aria-pressed={selected}
+        onClick={() => actions.onSelectInsertion(point.location, point.index)}
       >
-        <PlusIcon className="size-2.5" />
+        <Plus size={15} />
+        {end && label}
       </button>
-      <span className="h-3 w-px bg-border" />
     </div>
   )
 }
 
-function LineConnector() {
-  return <div className="h-6 w-px bg-border" />
-}
-
-function StepCard({
+function Card({
+  actions,
   data,
-  startLabel,
-  deleteTitle,
-  deleteDescription,
-  onSelect,
-  onRemove,
+  title = data.title,
+  hint,
+  branch = false,
 }: {
+  actions: StepListProps
   data: StepNodeData
-  startLabel: string
-  deleteTitle: string
-  deleteDescription: string
-  onSelect: (id: string) => void
-  onRemove: (id: string) => void
+  title?: string
+  hint?: string
+  branch?: boolean
 }) {
   const intl = useIntl()
-  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [confirm, setConfirm] = useState(false)
   const Icon = ICONS[data.icon]
-
+  const trigger = data.icon === 'trigger'
+  const hit = actions.trace?.some((v) => v.nodeId === data.stepId)
+  const msg = actions.stepIssues.get(trigger ? 'trigger-audience' : data.stepId)
+  const issue = typeof msg === 'string' ? msg : msg && intl.formatMessage(msg)
+  const selected =
+    data.selected && !(actions.selection?.kind === 'node' && actions.selection.pathKey)
+  const detail =
+    issue ||
+    hint ||
+    [data.meta, ...(data.chips ?? []).map((c) => c.label)].filter(Boolean).join(' · ')
+  const channels = data.sections?.[0]?.chips.map((c) => c.label).join(', ')
+  const filters = data.sections
+    ?.slice(actions.triggerFrequencyCap ? 1 : 2)
+    .map((s) => s.chips.map((c) => c.label).join(', '))
+    .join(' · ')
+  const removeLabel = intl.formatMessage(
+    { id: 'admin.automation.builder.canvas.deleteStep', defaultMessage: 'Delete step “{name}”' },
+    { name: title }
+  )
   return (
-    <div className="group relative w-full max-w-[300px]">
+    <div className="wf-card-wrap">
       <button
-        type="button"
         data-step-id={data.stepId}
-        onClick={() => onSelect(data.stepId)}
-        className={cn(
-          'relative w-full cursor-pointer rounded-xl border bg-card text-start shadow-xs transition-shadow',
-          data.selected
-            ? 'border-transparent shadow-md ring-2 ring-ring'
-            : data.warn
-              ? 'border-warning/60'
-              : 'border-border hover:border-foreground/25'
-        )}
+        type="button"
+        className={cn('wf-card', issue && 'border-warning/60')}
+        aria-pressed={selected}
+        data-hit={!!hit}
+        onClick={() => actions.onSelectNode(data.stepId)}
       >
-        {data.startTag && (
-          <span
-            className={cn(
-              'absolute -top-[21px] start-3.5 rounded-t-md px-2.5 py-0.5 text-[11px] font-bold',
-              START_TAG
-            )}
-          >
-            {startLabel}
+        <span className="wf-icon" data-tone={data.tone}>
+          <Icon className="size-[18px]" />
+        </span>
+        <span className="wf-copy">
+          {trigger && <small>{data.eyebrow}</small>}
+          <strong>{title}</strong>
+          {detail && <small className={cn(issue && 'text-warning')}>{detail}</small>}
+        </span>
+        {trigger && actions.triggerChannels.length > 0 && (
+          <span className="wf-channel">
+            {actions.triggerChannels[0] === 'email' && <Mail size={14} />}
+            <span>{channels}</span>
           </span>
         )}
-        {data.warn && (
-          <ExclamationTriangleIcon className="absolute top-2.5 end-2.5 size-3.5 text-warning" />
-        )}
-        <div className="flex items-center gap-2.5 p-3">
-          <span
-            className={cn(
-              'flex size-[30px] shrink-0 items-center justify-center rounded-lg',
-              STEP_TILE
-            )}
-          >
-            <Icon className="size-4" />
-          </span>
-          <div className="min-w-0">
-            <div className={MENU_LABEL}>{data.eyebrow}</div>
-            <div className="mt-0.5 truncate text-sm font-semibold">{data.title}</div>
-          </div>
-        </div>
-        {(data.sections?.length || data.chips?.length || data.meta) && (
-          <div className="flex flex-col gap-2 border-t border-border/50 px-3 py-2.5">
-            {data.sections ? (
-              data.sections.map((section) => (
-                <div key={section.label} className="flex flex-col gap-1">
-                  <span className={MENU_LABEL}>{section.label}</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {section.chips.map((chip, i) => (
-                      <Chip key={i} chip={chip} />
-                    ))}
-                  </div>
-                </div>
-              ))
-            ) : (
-              <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                {data.chips?.map((chip, i) => (
-                  <Chip key={i} chip={chip} />
-                ))}
-                {data.meta && <span className="text-[11px]">{data.meta}</span>}
-              </div>
-            )}
-          </div>
-        )}
+        <Indicator warn={!!issue} hit={hit}>
+          {branch ? <Settings2 size={16} /> : null}
+        </Indicator>
+        {trigger && filters && <small className="wf-filters">{filters}</small>}
       </button>
-
       {data.deletable && (
         <button
           type="button"
-          aria-label={intl.formatMessage(
-            {
-              id: 'admin.automation.builder.canvas.deleteStep',
-              defaultMessage: 'Delete step “{name}”',
-            },
-            { name: data.title }
-          )}
-          onClick={() => (data.nestedCount ? setConfirmOpen(true) : onRemove(data.stepId))}
-          className="pointer-events-none absolute -top-1.5 -end-1.5 flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground opacity-0 shadow-xs transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:text-destructive focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="wf-remove"
+          aria-label={removeLabel}
+          title={removeLabel}
+          onClick={() => (data.nestedCount ? setConfirm(true) : actions.onRemoveStep(data.stepId))}
         >
-          <XMarkIcon className="size-3" />
+          <X size={14} />
         </button>
       )}
-      {!!data.nestedCount && (
+      {confirm && (
         <ConfirmDeleteDialog
-          open={confirmOpen}
-          onOpenChange={setConfirmOpen}
-          title={deleteTitle}
-          description={deleteDescription}
-          onConfirm={() => onRemove(data.stepId)}
+          open
+          onOpenChange={setConfirm}
+          title={intl.formatMessage({
+            id: 'automation.builder.deleteFork.title',
+            defaultMessage: 'Delete this step?',
+          })}
+          description={intl.formatMessage(
+            {
+              id: 'automation.builder.deleteFork.description',
+              defaultMessage:
+                'Its paths and their {count, plural, one {# step} other {# steps}} will be removed.',
+            },
+            { count: data.nestedCount ?? 0 }
+          )}
+          onConfirm={() => actions.onRemoveStep(data.stepId)}
         />
       )}
     </div>
   )
 }
 
-function StepListItems({
-  items,
-  laneKeys,
-  onChangeLane,
-  selection,
-  addStepLabel,
-  endLabel,
-  startLabel,
-  deleteTitle,
-  deleteDescription,
-  onSelect,
-  onInsert,
-  onRemove,
+function Fork({
+  actions,
+  item,
 }: {
-  items: StepListItem[]
-  laneKeys: Record<string, string>
-  onChangeLane: (forkId: string, key: string) => void
-  selection: BuilderSelection
-  addStepLabel: string
-  endLabel: string
-  startLabel: string
-  deleteTitle: string
-  deleteDescription: (count: number) => string
-  onSelect: (id: string) => void
-  onInsert: (location: StepLocation, index: number) => void
-  onRemove: (id: string) => void
-}) {
-  const insertSelected = (insertion: Insertion) =>
-    selection?.kind === 'insert' &&
-    sameInsertion(insertion, { location: selection.location, index: selection.index })
-
-  return (
-    <>
-      {items.map((item, i) => {
-        if (item.type === 'step') {
-          return (
-            <div key={item.id} className="flex w-full flex-col items-center">
-              <PlusConnector
-                insertion={item.insertionBefore}
-                selected={insertSelected(item.insertionBefore)}
-                onInsert={onInsert}
-                label={addStepLabel}
-              />
-              <StepCard
-                data={item.data}
-                startLabel={startLabel}
-                deleteTitle={deleteTitle}
-                deleteDescription={deleteDescription(item.data.nestedCount ?? 0)}
-                onSelect={onSelect}
-                onRemove={onRemove}
-              />
-            </div>
-          )
-        }
-        if (item.type === 'fork') {
-          const activeKey = laneKeys[item.id] ?? item.lanes[0]?.key ?? ''
-          const lane: ForkLane | undefined = item.lanes.find((l) => l.key === activeKey)
-          return (
-            <div key={item.id} className="flex w-full flex-col items-center">
-              <PlusConnector
-                insertion={item.insertionBefore}
-                selected={insertSelected(item.insertionBefore)}
-                onInsert={onInsert}
-                label={addStepLabel}
-              />
-              <StepCard
-                data={item.data}
-                startLabel={startLabel}
-                deleteTitle={deleteTitle}
-                deleteDescription={deleteDescription(item.data.nestedCount ?? 0)}
-                onSelect={onSelect}
-                onRemove={onRemove}
-              />
-              {item.lanes.length > 0 && (
-                <>
-                  <LineConnector />
-                  <LaneTabs
-                    lanes={item.lanes}
-                    activeKey={activeKey}
-                    onChange={(key) => onChangeLane(item.id, key)}
-                  />
-                  <LineConnector />
-                  {lane && (
-                    <StepListItems
-                      items={lane.items}
-                      laneKeys={laneKeys}
-                      onChangeLane={onChangeLane}
-                      selection={selection}
-                      addStepLabel={addStepLabel}
-                      endLabel={endLabel}
-                      startLabel={startLabel}
-                      deleteTitle={deleteTitle}
-                      deleteDescription={deleteDescription}
-                      onSelect={onSelect}
-                      onInsert={onInsert}
-                      onRemove={onRemove}
-                    />
-                  )}
-                </>
-              )}
-            </div>
-          )
-        }
-        if (item.type === 'add') {
-          return (
-            <div key={`add-${i}`} className="flex w-full max-w-[300px] flex-col items-center">
-              <LineConnector />
-              <button
-                type="button"
-                aria-label={addStepLabel}
-                onClick={() => onInsert(item.insertion.location, item.insertion.index)}
-                className={cn(
-                  'flex w-full items-center justify-center gap-1.5 rounded-[10px] border-[1.5px] border-dashed py-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground',
-                  insertSelected(item.insertion)
-                    ? 'border-ring text-foreground ring-2 ring-ring'
-                    : 'border-border'
-                )}
-              >
-                <PlusIcon className="size-3.5" /> {addStepLabel}
-              </button>
-            </div>
-          )
-        }
-        return (
-          <div key={`end-${i}`} className="flex flex-col items-center">
-            <LineConnector />
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
-              <span className="size-2 rounded-full bg-border" /> {endLabel}
-            </span>
-          </div>
-        )
-      })}
-    </>
-  )
-}
-
-export function StepList({
-  tree,
-  triggerLabel,
-  triggerChannels,
-  triggerFrequencyCap,
-  triggerAudience,
-  triggerSendWindow,
-  selection,
-  stepIssues,
-  onSelectNode,
-  onSelectInsertion,
-  onRemoveStep,
-}: {
-  tree: WorkflowTree
-  triggerLabel: string
-  triggerChannels: string[]
-  triggerFrequencyCap?: FrequencyCap
-  triggerAudience?: GraphCondition
-  triggerSendWindow?: SendWindow
-  selection: BuilderSelection
-  stepIssues: ReadonlyMap<string, string>
-  onSelectNode: (id: string) => void
-  onSelectInsertion: (location: StepLocation, index: number) => void
-  onRemoveStep: (id: string) => void
+  actions: StepListProps
+  item: Extract<StepListItem, { type: 'fork' }>
 }) {
   const intl = useIntl()
   const labels = useEntityLabels()
-  const autoClose = useQuery(settingsQueries.workflowAbandonedAutoClose())
-  const assistantEscalateMinutes = assistantWaitMinutes(autoClose.data)
-  const selectedId = selection?.kind === 'node' ? selection.id : null
-
-  const startLabel = intl.formatMessage({
-    id: 'automation.builder.start',
-    defaultMessage: 'Start',
-  })
-  const addStepLabel = intl.formatMessage({
-    id: 'automation.builder.addStep',
-    defaultMessage: 'Add step',
-  })
-  const endLabel = intl.formatMessage({
-    id: 'automation.builder.end',
-    defaultMessage: 'End',
-  })
-  const deleteTitle = intl.formatMessage({
-    id: 'automation.builder.deleteFork.title',
-    defaultMessage: 'Delete this step?',
-  })
-  const deleteDescription = (count: number) =>
-    intl.formatMessage(
-      {
-        id: 'automation.builder.deleteFork.description',
-        defaultMessage:
-          'Its paths and their {count, plural, one {# step} other {# steps}} will be removed.',
-      },
-      { count }
-    )
-
-  const stepDoc = useMemo(
-    () =>
-      walkStepList({
-        intl,
-        tree,
-        triggerLabel,
-        triggerChannels,
-        triggerFrequencyCap,
-        triggerAudience,
-        triggerSendWindow,
-        labels,
-        stepIssues,
-        selectedId,
-        assistantEscalateMinutes,
-      }),
-    [
-      intl,
-      tree,
-      triggerLabel,
-      triggerChannels,
-      triggerFrequencyCap,
-      triggerAudience,
-      triggerSendWindow,
-      labels,
-      stepIssues,
-      selectedId,
-      assistantEscalateMinutes,
-    ]
-  )
-
-  const [laneKeys, setLaneKeys] = useState<Record<string, string>>({})
-
-  useLayoutEffect(() => {
-    if (!selectedId) return
-    const reveal = lanesRevealingNode(stepDoc.items, selectedId)
-    if (Object.keys(reveal).length === 0) return
-    setLaneKeys((prev) => ({ ...prev, ...reveal }))
-  }, [selectedId, stepDoc.items])
-
-  useEffect(() => {
-    if (!selectedId) return
-    const el = globalThis.document.querySelector(`[data-step-id="${CSS.escape(selectedId)}"]`)
-    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  }, [selectedId, laneKeys, stepDoc.items])
-
+  const { selection, flow } = actions
+  const split = item.step.kind === 'branch' ? item.step : null
+  const description = split && describeSplit(intl, split, labels)
+  const visit = actions.trace?.find((v) => v.nodeId === item.id)
   return (
-    <div
-      role="region"
-      aria-label={intl.formatMessage({
-        id: 'admin.automation.builder.stepList.label',
-        defaultMessage: 'Workflow steps',
-      })}
-      className="flex min-h-0 flex-1 justify-center overflow-y-auto bg-background"
-    >
-      <div className="flex w-full max-w-xl flex-col items-center px-4 pt-10 pb-16">
-        <StepCard
-          data={stepDoc.trigger}
-          startLabel={startLabel}
-          deleteTitle={deleteTitle}
-          deleteDescription={deleteDescription(0)}
-          onSelect={onSelectNode}
-          onRemove={onRemoveStep}
-        />
-        <StepListItems
-          items={stepDoc.items}
-          laneKeys={laneKeys}
-          onChangeLane={(forkId, key) => setLaneKeys((prev) => ({ ...prev, [forkId]: key }))}
-          selection={selection}
-          addStepLabel={addStepLabel}
-          endLabel={endLabel}
-          startLabel={startLabel}
-          deleteTitle={deleteTitle}
-          deleteDescription={deleteDescription}
-          onSelect={onSelectNode}
-          onInsert={onSelectInsertion}
-          onRemove={onRemoveStep}
-        />
+    <section className="wf-fork">
+      <Card
+        actions={actions}
+        data={item.data}
+        title={description?.title}
+        hint={description?.hint}
+        branch={!!split}
+      />
+      <div className="wf-lanes">
+        {item.lanes.map((lane, i) => {
+          const path = split?.paths[i]
+          const first = path && assignedTeam(path)
+          const dest =
+            first && named(first.teamId, labels.teams, intl.formatMessage(CARD_MESSAGES.chooseTeam))
+          const issue =
+            (path && split && pathNeedsSetup(path, i, split.paths)) ||
+            (first && actions.stepIssues.has(first.id))
+          const hit = visit?.branchKey === lane.key
+          const selected =
+            selection?.kind === 'node' &&
+            ((selection.id === item.id && selection.pathKey === lane.key) ||
+              first?.id === selection.id)
+          const name = description?.paths[i] ?? lane.label
+          const steps = first ? lane.items.slice(1) : lane.items
+          const operator = flow
+            ? intl.formatMessage(M.path, { number: i + 1 })
+            : intl.formatMessage(i === 0 ? CARD_MESSAGES.if : M.elseIf)
+          return (
+            <div key={lane.key} className="wf-lane" data-otherwise={!!path?.otherwise}>
+              <button
+                type="button"
+                className="wf-path"
+                data-hit={!!hit}
+                aria-pressed={selected}
+                data-path-key={lane.key}
+                data-issue={!!issue}
+                data-step-id={first?.id}
+                onClick={() => actions.onSelectNode(item.id, path?.key)}
+              >
+                <span className="wf-path-label">
+                  {split && !path?.otherwise && <small>{operator}</small>}
+                  <strong>{name}</strong>
+                </span>
+                {dest && (
+                  <>
+                    <ArrowRight className="wf-next size-4 rtl:rotate-180" />
+                    <ArrowDown className="wf-down size-4" />
+                    <span className="wf-team">
+                      <span className="wf-icon" data-tone="violet">
+                        <Users size={15} />
+                      </span>
+                      <strong>{dest}</strong>
+                    </span>
+                  </>
+                )}
+                <span className="wf-path-tail">
+                  <Indicator warn={!!issue} hit={hit} />
+                </span>
+              </button>
+              {(!first || steps.length > 1 || flow || steps[0]?.type !== 'add') && (
+                <div className="wf-nested">
+                  <Lane items={steps} actions={actions} />
+                </div>
+              )}
+            </div>
+          )
+        })}
       </div>
-    </div>
+      {split && actions.onAddPath && (
+        <div className="wf-split-foot">
+          <button type="button" className="wf-add-path" onClick={() => actions.onAddPath?.(split)}>
+            <Plus size={15} />
+            {intl.formatMessage(B.addPath)}
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function Lane({ items, actions }: { items: StepListItem[]; actions: StepListProps }) {
+  const intl = useIntl()
+  return items.map((item) => {
+    if (item.type === 'end')
+      return (
+        <small key="end" className="wf-end">
+          {intl.formatMessage({ id: 'automation.builder.end', defaultMessage: 'End' })}
+        </small>
+      )
+    if (item.type === 'add')
+      return <Insert key="add" actions={actions} point={item.insertion} end />
+    return (
+      <Fragment key={'step-' + item.id}>
+        <Insert actions={actions} point={item.insertionBefore} />
+        {item.type === 'fork' ? (
+          <Fork actions={actions} item={item} />
+        ) : (
+          <Card actions={actions} data={item.data} />
+        )}
+      </Fragment>
+    )
+  })
+}
+
+export function StepList(props: StepListProps) {
+  const intl = useIntl()
+  const labels = useEntityLabels()
+  const autoClose = useQuery(settingsQueries.workflowAbandonedAutoClose())
+  const doc = walkStepList({
+    ...props,
+    intl,
+    labels,
+    selectedId: props.selection?.kind === 'node' ? props.selection.id : null,
+    assistantEscalateMinutes: assistantWaitMinutes(autoClose.data),
+  })
+  return (
+    <>
+      <Card data={doc.trigger} actions={props} />
+      <Lane items={doc.items} actions={props} />
+    </>
   )
 }

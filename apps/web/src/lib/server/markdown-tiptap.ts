@@ -195,7 +195,9 @@ function parseWithMentions(
   })
   source += markdown.slice(last)
   const placed = new Set<number>()
-  const doc = restoreMentions(markdownToTiptapJson(source), directives, markers, placed, false)
+  // Restore literal directives before a linked code span loses its code mark.
+  const parsed = parseMarkdown(source, RUNTIME_CLOCK)
+  const { doc } = prepareForEditor(restoreMentions(parsed, directives, markers, placed, false))
   const stranded = new Set<number>()
   directives.forEach((_directive, index) => {
     if (!asText.has(index) && !placed.has(index)) stranded.add(index)
@@ -369,6 +371,15 @@ export function deadlineMs(length: number): number {
 
 /** Use the supplied clock to check the parse deadline in tests and measurements. */
 export function markdownToTiptapJsonBy(markdown: string, clock: DeadlineClock): TiptapContent {
+  return prepareForEditor(parseMarkdown(markdown, clock)).doc
+}
+
+/** Include the number of inline code spans whose formatting needed review. */
+export function markdownToTiptapJsonWithReview(markdown: string) {
+  return prepareForEditor(parseMarkdown(markdown, RUNTIME_CLOCK))
+}
+
+function parseMarkdown(markdown: string, clock: DeadlineClock): TiptapContent {
   if (markdown.length > MAX_PARSED_MARKDOWN_LENGTH || !fitsParser(markdown)) {
     return markdownAsPlainDoc(markdown)
   }
@@ -399,35 +410,45 @@ export function markdownToTiptapJsonBy(markdown: string, clock: DeadlineClock): 
     }
     return markdownAsPlainDoc(markdown)
   }
-  // A fence cannot name a language that only the email conversion writes. Every
-  // parsed document is walked: the parser may unescape the info string (`email\-pre`
-  // ends as `email-pre`; `\email-pre` and `email&#45;pre` are kept as written), so
-  // the raw text is no guide to the language it ends with. The walk comes after the
-  // size check, so it only reads a document within the limit; the plain
-  // document writes no language at all.
   return exceedsStoredSize(doc, storedSizeLimit(markdown.length))
     ? markdownAsPlainDoc(markdown)
-    : withoutEmailLanguages(doc)
+    : doc
 }
 
 /**
- * `doc` with each code block in an email language made a code block in none.
- * The document is the parser's own, so it is changed in place, and without
- * recursion: its depth is whatever the parser's stack allowed.
+ * The Markdown manager can emit repeated marks and marks on inline code.
+ * ProseMirror rejects both when the editor opens the saved document. Keep
+ * links clickable, otherwise preserve code over emphasis. Walk the fresh
+ * parse in place without assuming a maximum nesting depth.
  */
-function withoutEmailLanguages<T extends JSONContent>(doc: T): T {
-  const pending: JSONContent[] = [doc]
+function prepareForEditor(doc: TiptapContent) {
+  const pending = [doc]
+  let simplifiedInlineCode = 0
   for (let node = pending.pop(); node; node = pending.pop()) {
     if (node.type === 'codeBlock') {
+      // Fence info strings may be unescaped by the parser. Only the email
+      // converter can assign these special languages.
       const language = node.attrs?.language
       if (language === EMAIL_PRE_LANGUAGE || language === EMAIL_TEXT_LANGUAGE) {
         node.attrs = { ...node.attrs, language: null }
       }
+    } else if (node.type === 'text' && node.marks && node.marks.length > 1) {
+      const marks = new Map(node.marks.map((mark) => [mark.type, mark]))
+      const code = marks.get('code')
+      if (code && marks.size > 1) {
+        simplifiedInlineCode++
+        if (marks.has('link')) marks.delete('code')
+        else {
+          node.marks = [code]
+          continue
+        }
+      }
+      if (marks.size !== node.marks.length) node.marks = [...marks.values()]
     } else if (Array.isArray(node.content)) {
       for (const child of node.content) pending.push(child)
     }
   }
-  return doc
+  return { doc, simplifiedInlineCode }
 }
 
 /** Too much recursion: a RangeError in most engines, an InternalError in Firefox. */

@@ -5,15 +5,9 @@
  */
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
-import { requireAuth } from './auth-helpers'
+import { assertPermission, policyActorFromAuth, requireAuth } from './auth-helpers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import {
-  slaAttainment,
-  slaAttainmentByPolicy,
-  slaBreachHeatmap,
-  slaTimeAfterMiss,
-} from '@/lib/server/domains/sla/sla-reporting'
-import { workflowEffectiveness } from '@/lib/server/domains/workflows/workflow-reporting'
+import { supportReport } from '@/lib/server/domains/analytics/support-report'
 import { attributeValueBreakdown } from '@/lib/server/domains/conversation-attributes/attribute-reporting'
 import { dateRangeSchema } from '@/lib/shared/schemas'
 
@@ -28,41 +22,25 @@ export const supportReportingFn = createServerFn({ method: 'GET' })
     await requireAuth({ permission: PERMISSIONS.ANALYTICS_VIEW })
     const from = new Date(data.from)
     const to = new Date(data.to)
-    const [sla, slaByPolicy, slaHeatmap, slaTimeAfterMissResult, workflows] = await Promise.all([
-      slaAttainment(from, to),
-      slaAttainmentByPolicy(from, to),
-      slaBreachHeatmap(from, to),
-      slaTimeAfterMiss(from, to),
-      workflowEffectiveness(from, to),
-    ])
-    return {
-      sla,
-      slaByPolicy,
-      slaHeatmap,
-      slaTimeAfterMiss: slaTimeAfterMissResult,
-      // workflowId is a plain string over the wire (JSON-safe).
-      workflows: workflows.map((w) => ({
-        workflowId: w.workflowId as string,
-        started: w.started,
-        completed: w.completed,
-        interrupted: w.interrupted,
-        waiting: w.waiting,
-      })),
-    }
+    return supportReport(from, to)
   })
 
 const attributeBreakdownSchema = dateRangeSchema.extend({
-  // Not checked against the live attribute registry here — an unknown/archived
-  // key just returns an all-unset breakdown, same as any other reporting read
-  // over an absent value.
+  // The report service checks for an active definition before reading values.
   key: z.string().trim().min(1).max(100),
 })
 
 /** Per-value conversation counts for one custom attribute over a date range
- *  (§C2.7 reporting segmentation). Read-only, gated on analytics.view. */
+ *  (§C2.7 reporting segmentation). Attribute values follow inbox visibility. */
 export const attributeBreakdownFn = createServerFn({ method: 'GET' })
   .validator(attributeBreakdownSchema)
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.ANALYTICS_VIEW })
-    return attributeValueBreakdown(data.key, new Date(data.from), new Date(data.to))
+    const auth = await requireAuth({ permission: PERMISSIONS.ANALYTICS_VIEW })
+    assertPermission(auth, PERMISSIONS.CONVERSATION_VIEW)
+    return attributeValueBreakdown(
+      data.key,
+      new Date(data.from),
+      new Date(data.to),
+      await policyActorFromAuth(auth)
+    )
   })

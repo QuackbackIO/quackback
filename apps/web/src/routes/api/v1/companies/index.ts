@@ -1,7 +1,13 @@
+import { newCompany } from '@/lib/server/domains/api/company-actions-contract'
+import { readBoundedJson } from '@/lib/server/domains/api/bounded-json'
 import { createFileRoute } from '@tanstack/react-router'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { successResponse, handleDomainError } from '@/lib/server/domains/api/responses'
+import {
+  successResponse,
+  handleDomainError,
+  createdResponse,
+} from '@/lib/server/domains/api/responses'
 import { parseLimit } from '@/lib/server/domains/api/request'
 import type { CompanyId } from '@quackback/ids'
 import { serializeCompany } from './-serialize'
@@ -9,6 +15,17 @@ import { serializeCompany } from './-serialize'
 export const Route = createFileRoute('/api/v1/companies/')({
   server: {
     handlers: {
+      POST: async ({ request }) => {
+        try {
+          await withApiKeyAuth(request, { permission: PERMISSIONS.COMPANY_MANAGE })
+          const input = await readBoundedJson(request, newCompany, 256 * 1024)
+          const { create } = await import('@/lib/server/domains/api/company-actions')
+          return createdResponse(await create(input))
+        } catch (error) {
+          return handleDomainError(error)
+        }
+      },
+
       /**
        * GET /api/v1/companies
        * List companies with their member counts, cursor-paginated

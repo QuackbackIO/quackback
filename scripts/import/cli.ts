@@ -6,7 +6,7 @@
  * the REST API — no direct database access needed.
  *
  * Usage:
- *   bun scripts/import/cli.ts intermediate --posts posts.csv --quackback-url URL --quackback-key KEY
+ *   bun scripts/import/cli.ts intermediate --posts posts.csv --board team --dry-run
  *
  * Run with --help for full options.
  */
@@ -16,10 +16,11 @@ import { existsSync } from 'fs'
 import { resolve } from 'path'
 
 // Load environment variables
-config({ path: resolve(__dirname, '../../.env'), override: false })
+config({ path: resolve(__dirname, '../../.env'), override: false, quiet: true })
 
 import { parseCSV } from './core/csv-parser'
 import { runApiImport } from './core/api-importer'
+import { workspaceOrigin } from './core/quackback-client'
 import {
   intermediatePostSchema,
   intermediateCommentSchema,
@@ -41,7 +42,7 @@ interface CliArgs {
   comments?: string
   votes?: string
   notes?: string
-  // Quackback API options (required)
+  // Required for writes
   quackbackUrl?: string
   quackbackKey?: string
 }
@@ -61,22 +62,20 @@ Commands:
   intermediate    Import from intermediate CSV format
   help            Show this help message
 
-Required Options:
+Required for writes:
   --quackback-url <url>   Quackback instance URL (or set QUACKBACK_URL env var)
   --quackback-key <key>   Quackback admin API key (or set QUACKBACK_API_KEY env var)
 
 Common Options:
-  --dry-run           Validate and show summary, don't insert data
+  --dry-run           Validate local input offline. Destination mappings are checked on import.
   --verbose           Show detailed progress
-  --incremental       Skip rows that already exist on the target instance.
-                      Dedup posts by normalised title + createdAt date,
-                      comments by normalised content + createdAt minute.
-                      Use when topping up an instance that has been imported
-                      before — votes and user identify are already idempotent.
+  --incremental       Requires created_at on posts, comments and notes.
+                      Matches posts by board, title and UTC day. Matches replies
+                      by post, parent, privacy, text and UTC minute.
 
 Intermediate Format Options:
-  --board <slug>        Target board slug
-  --posts <file>        Posts CSV file
+  --board <slug>        Fallback board when a row omits its board
+  --posts <file>        Posts CSV file (required)
   --comments <file>     Comments CSV file
   --votes <file>        Votes CSV file
   --notes <file>        Internal notes CSV file
@@ -88,14 +87,11 @@ Examples:
     --comments data/comments.csv \\
     --board features \\
     --quackback-url https://feedback.yourapp.com \\
-    --quackback-key qb_xxx
+    --incremental
 
-  # Dry run (validate without importing)
+  # Dry run without credentials
   bun scripts/import/cli.ts intermediate \\
-    --posts data/posts.csv \\
-    --quackback-url https://feedback.yourapp.com \\
-    --quackback-key qb_xxx \\
-    --dry-run --verbose
+    --posts data/posts.csv --board features --dry-run --verbose
 
 Environment Variables:
   QUACKBACK_URL         Quackback instance URL (alternative to --quackback-url)
@@ -123,9 +119,8 @@ function parseArgs(args: string[]): CliArgs {
     result.command = 'help'
     return result
   } else {
-    console.error(`Unknown command: ${cmd}`)
-    result.command = 'help'
-    return result
+    console.error('Unknown command. Use --help for usage.')
+    process.exit(1)
   }
 
   // Helper to get next arg value safely
@@ -138,10 +133,16 @@ function parseArgs(args: string[]): CliArgs {
     return value
   }
 
+  const seen = new Set<string>()
   // Parse remaining args
   for (let i = 1; i < args.length; i++) {
     const arg = args[i]
 
+    if (seen.has(arg)) {
+      console.error('Error: supply each option only once.')
+      process.exit(1)
+    }
+    seen.add(arg)
     switch (arg) {
       case '--board':
         result.board = getNextArg(i++, '--board')
@@ -179,9 +180,8 @@ function parseArgs(args: string[]): CliArgs {
         result.command = 'help'
         break
       default:
-        if (arg.startsWith('-')) {
-          console.error(`Unknown option: ${arg}`)
-        }
+        console.error('Unknown option or unexpected argument. Use --help for the list of options.')
+        process.exit(1)
     }
   }
 
@@ -201,7 +201,7 @@ function resolveQuackbackConfig(args: CliArgs): { url: string; key: string } {
     process.exit(1)
   }
 
-  return { url, key }
+  return { url: workspaceOrigin(url), key }
 }
 
 function validateFile(
@@ -227,17 +227,12 @@ function validateFile(
 }
 
 async function runIntermediateImport(args: CliArgs): Promise<void> {
-  const { url, key } = resolveQuackbackConfig(args)
-
-  const postsFile = validateFile(args.posts, 'posts', false)
+  const postsFile = validateFile(args.posts, 'posts', true)
   const commentsFile = validateFile(args.comments, 'comments', false)
   const votesFile = validateFile(args.votes, 'votes', false)
   const notesFile = validateFile(args.notes, 'notes', false)
 
-  if (!postsFile && !commentsFile && !votesFile && !notesFile) {
-    console.error('Error: At least one data file is required')
-    process.exit(1)
-  }
+  const { url, key } = args.dryRun ? { url: '', key: '' } : resolveQuackbackConfig(args)
 
   const data: IntermediateData = {
     posts: [],
@@ -248,6 +243,7 @@ async function runIntermediateImport(args: CliArgs): Promise<void> {
     changelogs: [],
   }
 
+  let validationErrors = 0
   // Helper to parse and log a file
   function parseFile<T>(
     file: string | undefined,
@@ -256,10 +252,11 @@ async function runIntermediateImport(args: CliArgs): Promise<void> {
   ): T[] {
     if (!file) return []
 
-    console.log(`📄 Parsing ${label} from: ${file}`)
+    console.log(`📄 Parsing ${label}`)
     const result = parseCSV(file, schema)
 
     if (result.errors.length > 0) {
+      validationErrors += result.errors.length
       console.warn(`   ⚠️  ${result.errors.length} validation errors`)
       if (args.verbose) {
         for (const err of result.errors.slice(0, 5)) {
@@ -287,6 +284,16 @@ async function runIntermediateImport(args: CliArgs): Promise<void> {
   data.votes = parseFile(votesFile, 'votes', intermediateVoteSchema)
   data.notes = parseFile(notesFile, 'notes', intermediateNoteSchema)
 
+  if (!validationErrors && !data.posts.length) {
+    console.error('No posts found. Include a header and at least one data row in --posts.')
+    process.exit(1)
+  }
+
+  if (validationErrors) {
+    console.error('Fix the CSV validation errors before importing. Use --verbose for row numbers.')
+    process.exit(1)
+  }
+
   // If a board was specified, set it on all posts that don't have one
   if (args.board) {
     for (const post of data.posts) {
@@ -298,7 +305,7 @@ async function runIntermediateImport(args: CliArgs): Promise<void> {
     console.log('\n⚠️  DRY RUN MODE - No data will be inserted\n')
   }
 
-  console.log(`\n🚀 Importing via Quackback API: ${url}`)
+  if (!args.dryRun) console.log(`\n🚀 Importing via Quackback API: ${url}`)
 
   try {
     const result = await runApiImport({
@@ -346,6 +353,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  console.error('Fatal error:', error)
+  console.error('Fatal error:', error instanceof Error ? error.message : String(error))
   process.exit(1)
 })
