@@ -14,7 +14,7 @@ import { requireAuth } from './auth-helpers'
 import { db, integrations, integrationDestinations, eq } from '@/lib/server/db'
 import type { IntegrationDestinationId } from '@quackback/ids'
 import type { DestinationItem } from '@/lib/server/integrations/types'
-import type { DestinationDirection } from '@/lib/server/integrations/destinations'
+import type { DestinationDirection } from '@/lib/server/integrations/connection-destinations'
 import type { DestinationTicketIssues } from '@/lib/server/integrations/destination-admin'
 import type {
   GitHubInboundMode,
@@ -143,7 +143,7 @@ export const listIntegrationDestinationsFn = createServerFn({ method: 'GET' })
     if (!integration) return []
 
     const { listDestinations, destinationDirection } =
-      await import('@/lib/server/integrations/destinations')
+      await import('@/lib/server/integrations/connection-destinations')
     const { githubInboundMode, githubTicketScope } =
       await import('@/lib/server/domains/channel-accounts/github-connection')
     const { listDestinationTicketIssues } =
@@ -207,7 +207,7 @@ export const reconnectIntegrationDestinationFn = createServerFn({ method: 'POST'
       )
 
     const { registerDestinationWebhook, clearDestinationError, recordDestinationError } =
-      await import('@/lib/server/integrations/destinations')
+      await import('@/lib/server/integrations/connection-destinations')
     try {
       await registerDestinationWebhook({ integration, destination, accessToken })
     } catch (error) {

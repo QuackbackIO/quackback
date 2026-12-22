@@ -48,7 +48,7 @@ import type { JobSqlExecutor } from '@/lib/server/jobs/job-queue'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { getIntegration } from '../index'
 import { getIntegrationAuth } from '../token-refresh'
-import { destinationSends } from '../destinations'
+import { destinationSends } from '../connection-destinations'
 import {
   installationIdentity,
   linkTarget,

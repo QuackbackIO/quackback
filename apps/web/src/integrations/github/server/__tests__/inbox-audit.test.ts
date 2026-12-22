@@ -55,7 +55,7 @@ vi.mock('@/lib/server/domains/channel-accounts/github-connection', () => ({
   githubInboxEnableDeniedReason: mocks.denied,
   optInDefaultGitHubRepository: mocks.optIn,
 }))
-vi.mock('@/lib/server/integrations/destinations', () => ({ ensureDestinations: vi.fn() }))
+vi.mock('@/lib/server/integrations/connection-destinations', () => ({ ensureDestinations: vi.fn() }))
 vi.mock('@/lib/server/integrations/destination-admin', () => ({
   updateDestinationConfig: mocks.updateConfig,
 }))

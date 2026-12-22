@@ -23,7 +23,7 @@ import type {
 } from '@quackback/ids'
 import type { HookJobData } from '@/lib/server/events/hook-job'
 import { getIntegration } from '../index'
-import { outboundAllowed } from '../destinations'
+import { outboundAllowed } from '../connection-destinations'
 import { isTicketIssueEvent } from '../ticket-issues'
 import {
   TICKET_COMMENT_HOOK,

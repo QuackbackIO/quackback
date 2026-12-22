@@ -5,7 +5,7 @@ import { contentJsonToMarkdown, mentionDirectivesToText } from '@/lib/server/mar
 import { lookupChannelThreadByConversation } from '@/lib/server/domains/conversation/conversation.inbound-resolve'
 import { persistChannelDelivery } from '@/lib/server/domains/conversation/conversation.channel-delivery'
 import { logger } from '@/lib/server/logger'
-import { destinationServes } from '@/lib/server/integrations/destinations'
+import { destinationServes } from '@/lib/server/integrations/connection-destinations'
 import { ConflictError } from '@/lib/shared/errors'
 import { parseGitHubThreadKey } from './github-thread'
 import type { AgentMessageDeliveryCtx, LifecycleDeliveryCtx, LifecycleKind } from './types'

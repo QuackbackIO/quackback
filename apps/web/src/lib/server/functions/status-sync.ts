@@ -125,7 +125,7 @@ export const enableStatusSyncFn = createServerFn({ method: 'POST' })
           'Reconnect the integration before enabling status sync'
         )
       const { ensureDestinations, registerDestinationWebhooks } =
-        await import('@/lib/server/integrations/destinations')
+        await import('@/lib/server/integrations/connection-destinations')
       await ensureDestinations(integration)
       const { registered, failures } = await registerDestinationWebhooks({
         integration,
@@ -281,7 +281,7 @@ export const disableStatusSyncFn = createServerFn({ method: 'POST' })
         unregisterDestinationWebhook,
         destinationConfig,
         ensureDestinations,
-      } = await import('@/lib/server/integrations/destinations')
+      } = await import('@/lib/server/integrations/connection-destinations')
       // A hook that stays must carry its own secret before the connection's
       // legacy one is cleared below.
       await ensureDestinations(integration)

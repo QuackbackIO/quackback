@@ -11,7 +11,7 @@ import {
   enabledDestinations,
   outboundAllowed,
   outboundTarget,
-} from './destinations'
+} from './connection-destinations'
 
 type Row = Pick<
   typeof integrations.$inferSelect,
