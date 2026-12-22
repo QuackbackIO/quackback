@@ -62,11 +62,19 @@ for (const timing of ['real time', 'one microsecond either side'] as const)
         if (timing === 'one microsecond either side') {
           // PostgreSQL orders these instants even though a JavaScript Date
           // cannot distinguish all of them. Leave the event itself unchanged.
-          await sql`UPDATE webhooks w SET created_at = e.occurred_at +
+          const offsets = await sql`UPDATE webhooks w SET created_at = e.occurred_at +
         CASE WHEN w.id=${toUuid(before.id as WebhookId)}
         THEN -interval '1 microsecond' ELSE interval '1 microsecond' END
         FROM events e WHERE e.event_id=${old.id} AND w.id IN
-        (${toUuid(before.id as WebhookId)},${toUuid(after.id as WebhookId)})`
+        (${toUuid(before.id as WebhookId)},${toUuid(after.id as WebhookId)})
+        RETURNING w.id, (EXTRACT(EPOCH FROM w.created_at - e.occurred_at) * 1000000)::int AS micros`
+          expect(offsets).toHaveLength(2)
+          expect(offsets).toEqual(
+            expect.arrayContaining([
+              { id: toUuid(before.id as WebhookId), micros: -1 },
+              { id: toUuid(after.id as WebhookId), micros: 1 },
+            ])
+          )
         }
         await app.crash()
         await app.start(request)
