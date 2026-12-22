@@ -294,7 +294,7 @@ export interface IntegrationDefinition {
      * (GitHub: repositories), each stored in `integration_destinations` with
      * its own webhook and signing secret. `webhookRegistration` then runs once
      * per destination with `config.channelId` naming it (see
-     * `destinations.ts`), and `inbound.destinationOf` routes deliveries.
+     * `connection-destinations.ts`), and `inbound.destinationOf` routes deliveries.
      */
     multiple?: {
       kind: string
@@ -335,7 +335,7 @@ export interface IntegrationDefinition {
        * a failure is the provider's to record.
        */
       onConfigChanged?: (
-        destination: import('./destinations').IntegrationDestination
+        destination: import('./connection-destinations').IntegrationDestination
       ) => Promise<void>
     }
   }

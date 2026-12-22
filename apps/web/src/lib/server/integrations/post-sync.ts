@@ -15,7 +15,7 @@ import {
   reviewDestination,
   linkTarget,
 } from './sync/identity'
-import { destinationChannelIds } from './destinations'
+import { destinationChannelIds } from './connection-destinations'
 
 export async function syncPostIntegrations(
   postId: PostId,
