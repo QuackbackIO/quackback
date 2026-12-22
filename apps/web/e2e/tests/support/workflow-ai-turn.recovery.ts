@@ -840,11 +840,22 @@ for (const winner of ['handoff', 'answer'] as const) {
   )
 }
 
+async function expectNoHandoff(chat: string) {
+  expect(await involvementStates(chat)).toEqual([])
+  const notices = (await messagesOf(chat)).filter((m) => m.sender_type === 'system')
+  expect(notices.map((m) => m.content)).not.toContain('Connecting you to the team')
+}
+
 // A service can acknowledge a request without a teammate taking the chat.
 // The same distinction matters if the model chose to call in a person.
-for (const kind of ['workspace', 'personal', 'teammate', 'macro'] as const) {
-  const human = kind === 'teammate' || kind === 'macro'
-  const source = human ? (kind === 'macro' ? 'a bulk macro' : 'a teammate') : 'a ' + kind + ' key'
+for (const [kind, source] of [
+  ['workspace', 'a workspace key'],
+  ['personal', 'a personal key'],
+  ['teammate', 'a teammate'],
+  ['macro', 'a bulk macro'],
+  ['ticket', 'a paired customer ticket'],
+] as const) {
+  const human = kind !== 'workspace' && kind !== 'personal'
   for (const outcome of ['answer', 'handoff'] as const) {
     test(
       'an in-flight ' + outcome + ' after a reply from ' + source,
@@ -873,6 +884,9 @@ for (const kind of ['workspace', 'personal', 'teammate', 'macro'] as const) {
                   conversationIds: [chat],
                   action: { type: 'macro', macroId: macro.id },
                 })
+              } else if (kind === 'ticket') {
+                const ticket = await linkCustomerTicket(client, chat, marker)
+                await fnOk(client, 'sendTicketMessageFn', { ticketId: ticket.id, content })
               } else if (human)
                 await fnOk(client, 'sendAgentMessageFn', { conversationId: chat, content })
               else
@@ -891,7 +905,7 @@ for (const kind of ['workspace', 'personal', 'teammate', 'macro'] as const) {
             expect(saved[0]).toBe(content)
             if (human) {
               expect(saved).toEqual([content])
-              expect(await involvementStates(chat)).toEqual([])
+              await expectNoHandoff(chat)
               return
             }
             expect((await conversationRow(chat)).assigned_agent_principal_id).toBeNull()
@@ -1118,6 +1132,20 @@ async function sharedPostId() {
   return fromUuid('post', post.id as string)
 }
 
+async function linkCustomerTicket(
+  admin: APIRequestContext,
+  conversationId: string,
+  marker: string
+) {
+  const ticket = await fnOk<{ id: string }>(admin, 'createTicketFn', {
+    type: 'customer',
+    title: 'Order ' + marker,
+    conversationId,
+  })
+  await fnOk(admin, 'linkTicketToConversationFn', { ticketId: ticket.id, conversationId })
+  return ticket
+}
+
 // Both broadcasts reach the chat under a teammate's name. A reply written
 // directly in the same chat or its paired ticket must still take over.
 async function sendIncidentUpdate(
@@ -1142,10 +1170,12 @@ async function sendIncidentUpdate(
   expect(await fnOk(admin, 'setLinkedReplyFn', { targetId, body: notice })).toMatchObject({
     ok: true,
   })
-  if (reply) await fnOk(admin, 'sendAgentMessageFn', { conversationId, content: reply })
+  const respond = (content: string) =>
+    fnOk(admin, 'sendAgentMessageFn', { conversationId, content })
+  if (reply) await respond(reply)
   await postUpdate(admin, targetId, 'resolved', notice, { notifySubscribers: false })
 
-  return { statusIncidentLinkId: link.linkId }
+  return { metadata: { statusIncidentLinkId: link.linkId }, respond }
 }
 
 async function sendTrackerUpdate(
@@ -1155,33 +1185,38 @@ async function sendTrackerUpdate(
   notice: string,
   reply?: string
 ) {
-  const ticket = await fnOk<{ id: string }>(admin, 'createTicketFn', {
-    type: 'customer',
-    title: 'Order ' + marker,
-    conversationId,
-  })
-  await fnOk(admin, 'linkTicketToConversationFn', { ticketId: ticket.id, conversationId })
+  const ticket = await linkCustomerTicket(admin, conversationId, marker)
   const tracker = await fnOk<{ id: string }>(admin, 'createTicketFn', {
     type: 'tracker',
     title: 'Payment delays ' + marker,
   })
   await fnOk(admin, 'linkTicketToTrackerFn', { trackerTicketId: tracker.id, ticketId: ticket.id })
-  if (reply) await fnOk(admin, 'sendTicketMessageFn', { ticketId: ticket.id, content: reply })
+  const respond = (content: string) =>
+    fnOk(admin, 'sendTicketMessageFn', { ticketId: ticket.id, content })
+  if (reply) await respond(reply)
   await fnOk(admin, 'sendTicketMessageFn', {
     ticketId: tracker.id,
     content: notice,
     replyAll: true,
   })
-  return { repliedAllFromTicketId: tracker.id }
+  return { metadata: { repliedAllFromTicketId: tracker.id }, respond }
 }
 
 for (const [source, sendUpdate] of [
   ['a planned incident update', sendIncidentUpdate],
   ['a tracker reply to all', sendTrackerUpdate],
 ] as const) {
-  for (const outcome of ['answer', 'handoff', 'teammate reply'] as const) {
+  for (const [outcome, order] of [
+    ['answer', 'none'],
+    ['handoff', 'none'],
+    ['answer', 'before'],
+    ['handoff', 'before'],
+    ['answer', 'after'],
+    ['handoff', 'after'],
+  ] as const) {
+    const title = order === 'none' ? outcome : outcome + ', direct reply ' + order
     test(
-      source + ' during an AI turn (' + outcome + ')',
+      source + ' during an AI turn (' + title + ')',
       async ({ page, request, playwright, marker, newTeammate }) => {
         const mate = await newTeammate({ roleKey: 'admin' })
         const admin = await mate.api(playwright)
@@ -1205,12 +1240,12 @@ for (const [source, sendUpdate] of [
             const conversationId = await widgetStartConversation(page, first)
             await fakeAi.waitForHeldAnswer(first)
             await dispatched(conversationId, 2)
-            const metadata = await sendUpdate(
+            const { metadata, respond } = await sendUpdate(
               admin,
               conversationId,
               marker,
               notice,
-              outcome === 'teammate reply' ? reply : undefined
+              order === 'before' ? reply : undefined
             )
             await expect
               .poll(
@@ -1222,14 +1257,17 @@ for (const [source, sendUpdate] of [
                 principal_id: uuidOf(mate.principalId),
                 metadata,
               })
+            // Wait for the announcement in the chat before sending a later
+            // reply through the same person's inbox or paired ticket.
+            if (order === 'after') await respond(reply)
             await fakeAi.releaseAnswer(first)
             await finishTurns(conversationId)
             const saved = await answers(conversationId)
             const row = await conversationRow(conversationId)
             expect(row.assigned_agent_principal_id).toBe(uuidOf(mate.principalId))
-            if (outcome === 'teammate reply') {
-              expect(saved).toEqual([reply, notice])
-              expect(await involvementStates(conversationId)).toEqual([])
+            if (order !== 'none') {
+              expect(saved).toEqual(order === 'before' ? [reply, notice] : [notice, reply])
+              await expectNoHandoff(conversationId)
             } else if (outcome === 'handoff') {
               expect(saved).toEqual([notice, 'A teammate will pick this up ' + first])
               expect(await involvementStates(conversationId)).toEqual(['handed_off'])
