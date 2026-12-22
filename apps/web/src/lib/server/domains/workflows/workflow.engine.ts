@@ -733,7 +733,6 @@ async function runPlanAndSettle(
         const agentWinner = effects.order?.winners.agent
         const result = await applyAction(action, {
           ...(ratingIndex >= 0 && index > ratingIndex ? { afterRating: true } : {}),
-          ...(prior.fromAssistantHandoff ? { fromAssistantHandoff: true } : {}),
           ...(owners
             ? {
                 assignment: {
@@ -748,6 +747,7 @@ async function runPlanAndSettle(
           runId: run.id,
           workflowId: workflow.id,
           workflowName: workflow.name,
+          ...(prior.fromAssistantHandoff ? { fromAssistantHandoff: true } : {}),
           ...(action.type === 'assign_team' && prior.teamVersion
             ? {
                 teamWatch: {
