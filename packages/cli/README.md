@@ -228,7 +228,7 @@ On a paginated list, `meta.complete` is true only when the CLI can confirm it re
 
 Missing or repeated cursors, repeated IDs or an exhausted page budget return partial results with exit 11. On older servers that omit ticket pagination, `mode: "limited"` and `hasMore: null` describe the first page. A request for `--all` returns that page with exit 11. A continuation on those servers fails without returning rows.
 
-Keep the same workspace, filters and sort when resuming. When a message thread reaches `--max-pages`, use the ID in the hint with `--before` for tickets or `--cursor` for conversations. Scripts can read `meta.pagination.cursor`.
+Keep the same workspace, filters and sort when resuming. When a message thread reaches `--max-pages` or a later request fails temporarily, follow the hint. Wait for any retry delay, then use `--before` for tickets or `--cursor` for conversations. Scripts can read `meta.pagination.cursor`. Restart the list if the cursor is invalid.
 
 The CLI sends `strictCursor=true` on continuations. On this server, `invalid_cursor` means the previous row is unavailable. If this happens after a successful page, the CLI keeps the earlier rows for inspection, clears the cursor and exits 11. Discard the old pages and restart. Earlier servers may restart silently or skip records with tied timestamps. If a promised page comes back empty during `--all`, the CLI keeps the earlier rows and exits 11. Lists are live and can change between pages, especially when sorting by votes.
 
