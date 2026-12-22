@@ -319,7 +319,8 @@ for (const previous of [true, false]) {
             })
             await messageJob(conversationId, content, 'succeeded')
             const state = previous ? 'interrupted' : 'done'
-            await waitForRun(conversationId, second, state)
+            const result = await waitForRun(conversationId, second, ['interrupted', 'done'])
+            expect(result.state).toBe(state)
             const messages = await messagesOf(conversationId)
             expect(
               messages.filter((m) => m.sender_type === 'visitor' && m.content === content)
