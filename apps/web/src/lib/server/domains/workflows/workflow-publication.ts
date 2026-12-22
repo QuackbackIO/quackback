@@ -1,6 +1,5 @@
 import {
   conversationAttributeDefinitions,
-  and,
   eq,
   inArray,
   type Database,
@@ -19,11 +18,11 @@ import {
 } from '@/lib/shared/workflows/condition.evaluator'
 import type { ValidatedWorkflowGraph } from './workflow.schemas'
 
-const templateSelects = new Set([
-  'issue_type',
-  'assistant_escalation_reason',
-  'urgency',
-  'sentiment',
+const templateSelects = new Map([
+  ['issue_type', 'Issue type'],
+  ['assistant_escalation_reason', 'Escalation reason'],
+  ['urgency', 'Urgency'],
+  ['sentiment', 'Sentiment'],
 ])
 
 // Check only when making a graph live. Drafts and saved versions must keep
@@ -34,14 +33,15 @@ export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Dat
 
   // Only a standalone blank choice is unambiguously unfinished. A group
   // may match another arm, and older graphs use {} for the default path.
-  const blank = new Set<string>()
+  const blank = new Map<string, string>()
   function checkChoice(condition: WorkflowCondition) {
     if (!condition || typeof condition !== 'object' || !('field' in condition)) return
     if (condition.op !== 'eq' || condition.value !== '' || typeof condition.field !== 'string')
       return
     if (!condition.field.startsWith(ATTRIBUTE_FIELD_PREFIX)) return
     const key = condition.field.slice(ATTRIBUTE_FIELD_PREFIX.length)
-    if (templateSelects.has(key)) blank.add(key)
+    const label = templateSelects.get(key)
+    if (label) blank.set(key, label)
   }
 
   let checkAttribute = false
@@ -79,15 +79,19 @@ export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Dat
 
   if (blank.size) {
     const attrs = conversationAttributeDefinitions
-    const [missing] = await tx
-      .select({ label: attrs.label })
+    // The handoff reason dropdown only exists after the first handoff.
+    // Treat a missing built-in as a dropdown, but respect a workspace that
+    // already uses the same key for another field type.
+    const definitions = await tx
+      .select({ key: attrs.key, label: attrs.label, fieldType: attrs.fieldType })
       .from(attrs)
-      .where(and(inArray(attrs.key, [...blank]), eq(attrs.fieldType, 'select')))
-      .limit(1)
-    if (missing) {
+      .where(inArray(attrs.key, [...blank.keys()]))
+    for (const [key, label] of blank) {
+      const field = definitions.find((row) => row.key === key)
+      if (field && field.fieldType !== 'select') continue
       throw new ValidationError(
         'WORKFLOW_SETUP_REQUIRED',
-        `Choose an option for ${missing.label} or use “is empty”.`
+        `Choose an option for ${field?.label ?? label} or use “is empty”.`
       )
     }
   }
