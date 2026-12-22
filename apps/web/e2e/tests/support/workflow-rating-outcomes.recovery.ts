@@ -1001,3 +1001,82 @@ test('AI rating reflects a correction during the confirmation write', async ({
     await sql`SELECT id FROM events WHERE type='assistant.resolved' AND entity_id=${chat}`
   expect(confirmed).toHaveLength(1)
 })
+
+// A workflow sends its prompt as the assistant, even when a teammate
+// handled the question. A prompt must not claim credit for that answer.
+const afterAnswer = test.extend({ holdAfterAnswer: false })
+async function teammateAnswer({ chat, admin }: Survey) {
+  const content = 'I checked the refund. It went back to the original card today.'
+  await fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content })
+  await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+  const reply = (await messagesOf(chat)).find((m) => m.content === content && !m.is_internal)
+  if (!reply) throw new Error('Expected the public teammate reply')
+  return fromUuid('conversation_msg', reply.id)
+}
+
+async function rateInChat({ chat, admin, visitor }: Survey, marker: string, rating: 2 | 5) {
+  const prompt: WorkflowSpec = {
+    name: 'Ask for a rating ' + marker,
+    class: 'customer_facing',
+    live: true,
+    triggerType: 'assistant.handed_off',
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        {
+          id: 'rate',
+          type: 'request_csat',
+          body: doc('How was your support?'),
+          allowTypingInterrupt: false,
+        },
+      ],
+      edges: [{ from: 'start', to: 'rate' }],
+    },
+  }
+  await withWorkflows([prompt], async ([id]) => {
+    await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+    const run = await waitForRun(chat, id, 'waiting')
+    expect(run.cursor.blockMessageId).toBeTruthy()
+    await fnOk(visitor, 'sendConversationMessageFn', {
+      conversationId: chat,
+      content: rating === 2 ? 'Bad' : 'Great',
+      blockReply: { kind: 'csat', inReplyToMessageId: String(run.cursor.blockMessageId), rating },
+    })
+    await ratingsSettled(chat)
+    await waitForRun(chat, id, 'done')
+  })
+}
+
+for (const last of [
+  'teammate',
+  'teammate after handoff',
+  'note',
+  'AI',
+  'deleted reply',
+  'link control',
+] as const) {
+  afterAnswer('a survey is not the last handler (' + last + ')', async ({ survey, marker }) => {
+    const { admin, chat, involvement } = survey
+    if (last === 'teammate after handoff') {
+      await askAgain(survey, marker, 'I need a person to check this.', '', true)
+      expect((await involvement())?.status).toBe('handed_off')
+    }
+    if (last === 'note') {
+      await fnOk(admin, 'addConversationNoteFn', {
+        conversationId: chat,
+        content: 'Check the receipt date.',
+      })
+    } else if (last !== 'AI') {
+      const messageId = await teammateAnswer(survey)
+      if (last === 'deleted reply') await fnOk(admin, 'deleteConversationMessageFn', { messageId })
+    }
+    expect((await involvement())?.rating).toBeNull()
+    if (last === 'link control') {
+      await changeScore(survey, 2)
+      await ratingsSettled(chat)
+    } else await rateInChat(survey, marker, 2)
+    expect((await conversationRow(chat)).csat_rating).toBe(2)
+    const aiWasLast = last === 'AI' || last === 'note' || last === 'deleted reply'
+    expect((await involvement())?.rating).toBe(aiWasLast ? 2 : null)
+  })
+}
