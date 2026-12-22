@@ -522,6 +522,55 @@ describe('applyVisitorThreadEvent', () => {
     expect(next.messages.map((m) => m.id)).toEqual(['m1'])
   })
 
+  it('remembers the prompt on deletion and ignores a late echo or send receipt', () => {
+    const block = {
+      v: 1 as const,
+      kind: 'csat' as const,
+      runId: 'run',
+      nodeId: 'survey',
+      waiting: true,
+      allowTypingInterrupt: false,
+      commentPrompt: 'Why?',
+    }
+    const prompt = baseMessage('survey1', { senderType: 'agent', block })
+    const other = baseMessage('survey2', { senderType: 'agent', block })
+    const answer = baseMessage('answer', {
+      senderType: 'visitor',
+      blockReply: { kind: 'csat', inReplyToMessageId: prompt.id, rating: 2 },
+    })
+    const prev = visitorCache({ messages: [prompt, answer, other] })
+    const after = applyVisitorThreadEvent(
+      prev,
+      { kind: 'message_deleted', messageId: answer.id, conversationId: CONV_ID },
+      CONV_ID
+    )!
+    expect(after.messages).toEqual([{ ...prompt, surveyAnswered: true }, other])
+    expect(
+      applyVisitorThreadEvent(
+        after,
+        { kind: 'message', message: answer, conversationId: CONV_ID },
+        CONV_ID
+      )
+    ).toBe(after)
+    expect(
+      appendSentVisitorMessage(after, {
+        message: answer,
+        conversation: conversation({ status: 'closed' }),
+      })
+    ).toBe(after)
+    const next = baseMessage('answer2', {
+      senderType: 'visitor',
+      blockReply: { kind: 'csat', inReplyToMessageId: other.id, rating: 3 },
+    })
+    expect(
+      applyVisitorThreadEvent(
+        after,
+        { kind: 'message', message: next, conversationId: CONV_ID },
+        CONV_ID
+      )?.messages.at(-1)
+    ).toEqual(next)
+  })
+
   it('takes status + csat from a conversation event for this thread only', () => {
     const prev = visitorCache()
     const next = applyVisitorThreadEvent(

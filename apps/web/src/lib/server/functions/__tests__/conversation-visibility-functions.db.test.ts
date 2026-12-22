@@ -234,6 +234,52 @@ describe('conversation server functions check visibility (real DB, rolled back)'
   afterEach(fixture.rollback)
   afterAll(fixture.close)
 
+  it('refreshes a deleted survey for the visitor even if they are a teammate', async () => {
+    const w = await seedWorld()
+    const c = await w.conversation(w.teamX)
+    const [prompt] = await testDb
+      .insert(conversationMessages)
+      .values({
+        conversationId: c.id,
+        senderType: 'agent',
+        principalId: w.teammate,
+        content: 'Rate the conversation',
+        metadata: {
+          block: {
+            v: 1,
+            runId: 'r',
+            nodeId: 'q',
+            waiting: true,
+            kind: 'csat',
+            allowTypingInterrupt: false,
+            commentPrompt: 'Why?',
+          },
+        },
+      })
+      .returning()
+    await testDb
+      .insert(conversationMessages)
+      .values({
+        conversationId: c.id,
+        principalId: w.visitor,
+        senderType: 'visitor',
+        content: 'Removed answer',
+        deletedAt: new Date(),
+        metadata: { blockReply: { kind: 'csat', inReplyToMessageId: prompt.id, rating: 3 } },
+      })
+    const read = () => listConversationMessagesFn({ data: { conversationId: c.id } })
+    expect((await read()).messages.find((m) => m.id === prompt.id)).not.toHaveProperty(
+      'surveyAnswered'
+    )
+    await testDb
+      .update(conversations)
+      .set({ visitorPrincipalId: w.teammate })
+      .where(eq(conversations.id, c.id))
+    const own = await read()
+    expect(own.messages.find((m) => m.id === prompt.id)?.surveyAnswered).toBe(true)
+    expect(JSON.stringify(own.messages)).not.toContain('Removed answer')
+  })
+
   /**
    * Each entry: the call, and the NotFound shape it answers for a hidden
    * conversation. Every one also succeeds on a visible conversation, and the

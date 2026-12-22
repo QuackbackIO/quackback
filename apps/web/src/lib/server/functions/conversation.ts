@@ -606,7 +606,7 @@ export const runGetMyConversation = createServerOnlyFn(async function runGetMyCo
 
   const [dto, page, linkedTicket] = await Promise.all([
     conversationToDTO(conversation, 'visitor'),
-    listMessages(conversation.id),
+    listMessages(conversation.id, { visitorSurveyState: true }),
     loadLinkedTicketForVisitor(conversation.id, ctx.principal.id),
   ])
   return {
@@ -873,6 +873,8 @@ export const runListConversationMessages = createServerOnlyFn(
       await listMessages(data.conversationId as ConversationId, {
         before: data.before,
         includeInternal: isTeam,
+        // A teammate can be a visitor in their own portal thread too.
+        visitorSurveyState: !isTeam || conversation.visitorPrincipalId === ctx.principal.id,
         linkedTicketViewer: isTeam ? actor : undefined,
       })
     // Team members get the agent-only reaction/flag/suggestion/pending-action
