@@ -1096,7 +1096,7 @@ export async function opmonitors({ check, cli, api, sql, workspaceId }) {
     await api('status/incidents/' + item.id, { status: 404 })
   })
   await check('Editing a not-yet-posted downtime leaves its posting deadline intact', async () => {
-    await sql`insert into status_monitor_downtimes(id,component_id,started_at,confirmed_at,post_at) select uuidv7(),id,now(),now(),now()+interval '20 minutes' from status_components where name='Platform'`
+    await sql`insert into status_monitor_downtimes(id,component_id,started_at,confirmed_at,post_at) select gen_random_uuid(),id,now(),now(),now()+interval '20 minutes' from status_components where name='Platform'`
     const [row] = await read('monitors', 'downtimes', monitor.id)
     await publish(
       'downtimes',
@@ -1232,7 +1232,7 @@ export async function oplinks({ check, cli, api, sql }) {
   await check(
     'An unposted downtime uses the same linking rules and cannot be retried before recovery',
     async () => {
-      await sql`insert into status_monitor_downtimes(id,component_id,started_at,confirmed_at,post_at) select uuidv7(),id,now(),now(),now()+interval '20 minutes' from status_components where name='System'`
+      await sql`insert into status_monitor_downtimes(id,component_id,started_at,confirmed_at,post_at) select gen_random_uuid(),id,now(),now(),now()+interval '20 minutes' from status_components where name='System'`
       const [d] = await read('incidents', 'linkable', '--query', 'System')
       assert.equal(d.posted, false)
       await write('conversations', 'link-incident', conv, '--target-id', d.id)

@@ -15,11 +15,12 @@ import {
   type Result,
 } from '../result'
 import { protocolError, uncertain, type Client, type Reply } from './client'
-import { subscriberImport, type Endpoint } from './catalog'
+import { postStatusChange, subscriberImport, type Endpoint } from './catalog'
 import { connectForRead } from './identity'
 import { prepareInputs } from './inputs'
 import { target } from './plans'
 import { configDir, privateDirectory } from './profiles'
+import { roadmapPages, offsetHint } from './roadmap-pages'
 
 type RequestInput = Awaited<ReturnType<typeof prepareInputs>>
 const promptFor = (
@@ -37,6 +38,14 @@ const promptFor = (
     // A prompt must be unambiguous about the scope of changes, even when
     // terminal output cannot safely contain their values (notes, tokens, etc.).
     if (fields.length) lines.push('Fields  ' + fields.join(', '))
+    if (postStatusChange(ep) && body.statusId) {
+      lines.push(
+        body.notifySubscribers
+          ? 'Followers can receive an email and a notification for each post.'
+          : 'Followers will not receive a status notification. Webhooks and integrations still receive the change.'
+      )
+      if (body.comment) lines.push('The comment will be posted on each selected post.')
+    }
     if (
       ep.template.endsWith('/updates') &&
       body.status === 'resolved' &&
@@ -357,9 +366,14 @@ async function request(
   opts: Options
 ) {
   const { query, body } = input
-  if (ep.pagination !== 'cursor') {
-    if (opts.all || opts.maxPages !== undefined) usage('This operation has no cursor pagination.')
-    const result = await client.request(path, { method: ep.method, body, query })
+  if (ep.pagination === 'offset') return roadmapPages(client, path, input, opts)
+  if (ep.pagination === 'none') {
+    const result = await client.request(path, {
+      method: ep.method,
+      body,
+      query,
+      validation: input.validation,
+    })
     if (!shape(ep, result.data))
       throw ep.effect === 'read' ? protocolError() : uncertain(path, ep.method)
     return { data: result.data, meta: result.meta ?? {} } as Result
@@ -394,9 +408,11 @@ async function request(
   for (;;) {
     let reply: Reply
     try {
-      if (query[resume] && ep.parameters.some((p) => p.name === 'strictCursor'))
+      if (query[resume] && ep.parameters.some((p) => p.name === 'strictCursor')) {
         query.strictCursor = 'true'
-      reply = await client.request(path, { query })
+        input.validation.labels.delete('strictCursor')
+      }
+      reply = await client.request(path, { query, validation: input.validation })
       if (
         !shape(ep, reply.data) ||
         !Array.isArray(reply.data) ||
@@ -461,6 +477,8 @@ async function request(
     if (pages >= max) return partial('Reached --max-pages. Continue with the last cursor.')
     seen.add(page.cursor)
     query[resume] = page.cursor
+    // This cursor came from the server, even if the first page used --cursor.
+    input.validation.labels.delete(resume)
   }
 }
 
@@ -520,8 +538,8 @@ export async function call(
   if (opts.dryRun && (opts.yes || opts.showSecrets))
     usage('Use --dry-run alone without approval or private output.')
   if (ep.effect === 'read' && opts.yes) usage('This operation requires no confirmation.')
-  if ((opts.all || opts.maxPages !== undefined) && ep.pagination !== 'cursor')
-    usage('Use --all only with a cursor-paginated list.')
+  if ((opts.all || opts.maxPages !== undefined) && ep.pagination === 'none')
+    usage('Use --all only with a paginated list.')
   const fields = selectedFields(ep, opts)
   const input = await prepareInputs(ep, opts, named, defaults)
   const { query, body } = input
@@ -535,6 +553,12 @@ export async function call(
     const data = {
       method: ep.method,
       path: '/api/v1' + path,
+      ...(postStatusChange(ep) && object(body) && body.statusId
+        ? {
+            records: Array.isArray(body.postIds) ? body.postIds.length : 1,
+            notifySubscribers: body.notifySubscribers,
+          }
+        : {}),
       ...((ep.command === 'tickets bulk' || ep.command === 'conversations bulk') &&
       object(body) &&
       object(body.action)
@@ -627,27 +651,41 @@ export async function call(
     await confirm(promptFor(ep, path, client.origin, workspaceId, keys, body), opts, client)
   }
   const result = await request(client, ep, path, input, opts)
-  if ((ep.command === 'tickets bulk' || ep.command === 'conversations bulk') && object(body)) {
+  const statusBatch = ep.key === 'POST /posts/bulk-status'
+  if (
+    (statusBatch || ep.command === 'tickets bulk' || ep.command === 'conversations bulk') &&
+    object(body)
+  ) {
     const { data } = result
     if (!object(data) || !Array.isArray(data.succeeded) || !Array.isArray(data.failed))
-      throw uncertain()
-    const expected = (body.ticketIds ?? body.conversationIds) as string[]
+      throw uncertain(path, ep.method)
+    const expected = (
+      statusBatch ? body.postIds : (body.ticketIds ?? body.conversationIds)
+    ) as string[]
     const returned = [...data.succeeded, ...data.failed.map((row) => (object(row) ? row.id : null))]
+    // Post status batches use only the two ID lists. Support batches also
+    // carry a required complete flag which must agree with their results.
+    const complete = data.failed.length === 0
     if (
-      data.complete !== (data.failed.length === 0) ||
+      ((!statusBatch || data.complete !== undefined) && data.complete !== complete) ||
       returned.length !== expected.length ||
       new Set(returned).size !== expected.length ||
       returned.some((id) => !expected.includes(id))
     )
-      throw uncertain()
-    result.meta = { ...result.meta, complete: data.complete }
+      throw uncertain(path, ep.method)
+    result.meta = { ...result.meta, complete }
     if (data.failed.length) {
       result.exit = 11
       result.error = {
         code: 'partial_result',
-        message: data.failed.some((row) => row.code === 'CHECK_REPLY')
-          ? 'Some replies or follow-up actions were not confirmed. Inspect each affected thread before sending again.'
-          : 'Review failed IDs before retrying individual changes. Successful changes were kept.',
+        message: statusBatch
+          ? data.failed.length +
+            ' of ' +
+            expected.length +
+            ' posts were not confirmed. Check the status and comments on each failed post before trying again. Do not repeat the batch.'
+          : data.failed.some((row) => row.code === 'CHECK_REPLY')
+            ? 'Some replies or follow-up actions were not confirmed. Inspect each affected thread before sending again.'
+            : 'Review failed IDs before retrying individual changes. Successful changes were kept.',
       }
     }
   }
@@ -686,18 +724,33 @@ export async function call(
   }
   if (ep.command?.startsWith('portal-invitations ') && object(result.data)) {
     const rows = Array.isArray(result.data.results) ? result.data.results : [result.data]
+    // A held invitation is already queued, including in a batch with failures.
+    const held = (row: unknown) => object(row) && row.held === true
+    const hasHeld = rows.some(held)
+    const heldNotice =
+      'The workspace has reached its daily invitation limit. Do not resend held invitations. They are sent automatically if the limit allows before they expire.'
     if (
       rows.some(
         (row) =>
           object(row) &&
-          (row.ok === false || row.emailSent === false || row.status === 'no_op_already_accepted')
+          (row.ok === false ||
+            (row.emailSent === false && !held(row)) ||
+            row.status === 'no_op_already_accepted')
       )
     ) {
       result.exit = 11
       result.error = {
         code: 'portal_invite_incomplete',
         message:
-          'Some portal invitations could not be confirmed. Check the results, mail settings and pending invitations before trying again.',
+          'Some portal invitations could not be confirmed. Check the results, mail settings and pending invitations before trying again.' +
+          (hasHeld ? ' ' + heldNotice : ''),
+      }
+      result.meta = { ...result.meta, complete: false }
+    } else if (hasHeld) {
+      result.exit = 11
+      result.error = {
+        code: 'portal_invite_held',
+        message: heldNotice,
       }
       result.meta = { ...result.meta, complete: false }
     }
@@ -782,6 +835,13 @@ export async function call(
     ...(workspaceId ? { workspaceId } : {}),
     operation: ep.key,
   }
+  if (ep.pagination === 'offset' && result.error?.retryable && object(result.meta.pagination)) {
+    const offset = result.meta.pagination.nextOffset
+    if (typeof offset === 'number')
+      result.error.hint = [result.error.hint, offsetHint(offset, named, true)]
+        .filter(Boolean)
+        .join(' ')
+  }
   const data = result.data
   const info = result.meta
   const notes = [
@@ -792,7 +852,9 @@ export async function call(
       ? 'Private fields omitted. Use --show-secrets only in a private terminal.'
       : '',
     info.complete === false && object(info.pagination) && info.pagination.hasMore && !result.error
-      ? 'More results are available. Run with --all or use a cursor.'
+      ? ep.pagination === 'offset'
+        ? 'More results are available. ' + offsetHint(info.pagination.nextOffset, named)
+        : 'More results are available. Run with --all or use a cursor.'
       : '',
     ep.result === 'empty' ? 'Confirmed ' + ep.method + ' ' + path : '',
   ].filter(Boolean)

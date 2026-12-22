@@ -183,7 +183,7 @@ const resources: Resource[] = [
     pagination: 'cursor',
     description: 'Search feedback and rank feature requests by votes or date',
     keywords:
-      'top feature requests most requested popular feedback search ideas demand highest voted',
+      'top feature requests most requested popular feedback search ideas demand highest voted export',
     columns: ['id', 'title', 'voteCount', 'commentCount', 'boardName'],
     listFields: [...commonPosts, 'ownerId'],
     detailFields: [
@@ -368,19 +368,41 @@ function queryOf(r: Resource, opts: Options) {
   return query
 }
 
+function localizedColumns(r: Resource) {
+  return r.name === 'changelog' ? [...r.columns, 'language', 'fellBack'] : undefined
+}
+
+function listOptions(r: Resource): NonNullable<Spec['options']> {
+  const translated = localizedColumns(r)
+  const hint =
+    'Select fields separated by commas. The default fields are ' +
+    r.columns.join(', ') +
+    '.' +
+    (translated ? ' With --locale, the defaults also include language and fellBack.' : '') +
+    ' Run quackback commands ' +
+    r.name +
+    ' list to see all fields.'
+  return [
+    ...(r.extra ?? []),
+    ...(r.pagination === 'cursor' ? paging : []),
+    ['--fields <names>', hint],
+  ]
+}
+
+const postHeadings = { voteCount: 'votes', commentCount: 'comments', boardName: 'board' }
+
 async function list(r: Resource, opts: Options): Promise<Result> {
   if (opts.maxPages !== undefined && !opts.all) usage('--max-pages requires --all.')
   const maxPages = opts.all ? positive(opts.maxPages, 10, 100, 'max-pages') : 1
   const fields =
     opts.fields === undefined
       ? opts.locale
-        ? [...r.columns, 'language', 'fellBack']
+        ? (localizedColumns(r) ?? r.columns)
         : r.columns
       : select(r.listFields, opts.fields)!
-  const query =
-    r.name === 'tickets'
-      ? (await prepareInputs(catalog.get('GET /tickets')!, opts, true)).query
-      : queryOf(r, opts)
+  const ticketInput =
+    r.name === 'tickets' ? await prepareInputs(catalog.get('GET /tickets')!, opts, true) : undefined
+  const query = ticketInput?.query ?? queryOf(r, opts)
   if (r.name === 'tickets') {
     query.limit = String(positive(opts.limit, 20, 100, 'limit'))
     if (opts.cursor !== undefined) query.cursor = requireId(opts.cursor, r.prefix, '--cursor')
@@ -413,13 +435,14 @@ async function list(r: Resource, opts: Options): Promise<Result> {
       data: rows,
       meta: {
         ...client.destination,
-        complete: !error,
+        complete: !error && !limited && hasMore !== true,
         pagination,
         visibility: 'accessible',
         fields,
       },
       get human() {
-        return [table(rows, fields), ...notes].join('\n')
+        const headings = r.name === 'posts' && opts.fields === undefined ? postHeadings : undefined
+        return [table(rows, fields, headings), ...notes].join('\n')
       },
       error: error?.toJSON(),
       exit: error ? 11 : 0,
@@ -431,6 +454,7 @@ async function list(r: Resource, opts: Options): Promise<Result> {
     try {
       reply = await client.request(r.path, {
         query: query.cursor ? { ...query, strictCursor: 'true' } : query,
+        validation: ticketInput?.validation,
       })
       if (!Array.isArray(reply.data) || reply.data.some((v) => !object(v) || !isId(v.id, r.prefix)))
         throw protocolError()
@@ -534,6 +558,7 @@ async function list(r: Resource, opts: Options): Promise<Result> {
       return partial('The page budget was reached. Continue with --cursor or narrow the filters.')
     seen.add(cursor)
     query.cursor = cursor
+    ticketInput?.validation.labels.delete('cursor')
   }
 }
 
@@ -559,8 +584,10 @@ export function readCommands(): Spec[] {
       description: r.description,
       keywords: r.keywords,
       ...access,
-      options: [...(r.extra ?? []), ...(r.pagination === 'cursor' ? paging : []), ...filters],
+      options: listOptions(r),
       fields: r.listFields,
+      defaultFields: r.columns,
+      defaultFieldsWithLocale: localizedColumns(r),
       example: r.example ?? 'quackback ' + r.name + ' list --json',
       run: (_, opts) => list(r, opts),
     })
