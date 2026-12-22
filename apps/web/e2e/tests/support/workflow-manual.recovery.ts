@@ -300,7 +300,9 @@ for (const previous of [true, false]) {
               return waiting.cursor.blockMessageId
             }
             const old = await ask(first)
-            await customerSays(visitor, 'Actually, I have an order question.', conversationId)
+            const change = 'Actually, I have an order question.'
+            await customerSays(visitor, change, conversationId)
+            await messageJob(conversationId, change, 'succeeded')
             await waitForRun(conversationId, first, 'interrupted')
             const current = await ask(second)
             expect(current).not.toBe(old)
@@ -316,14 +318,14 @@ for (const previous of [true, false]) {
               blockReply,
             })
             await messageJob(conversationId, content, 'succeeded')
+            const state = previous ? 'interrupted' : 'done'
+            await waitForRun(conversationId, second, state)
             const messages = await messagesOf(conversationId)
             expect(
               messages.filter((m) => m.sender_type === 'visitor' && m.content === content)
             ).toMatchObject([{ metadata: { blockReply } }])
             expect(await runsFor(conversationId, first)).toMatchObject([{ state: 'interrupted' }])
-            expect(await runsFor(conversationId, second)).toMatchObject([
-              { state: previous ? 'interrupted' : 'done' },
-            ])
+            expect(await runsFor(conversationId, second)).toMatchObject([{ state }])
             expect(messages.filter((m) => m.content === 'Billing support')).toHaveLength(0)
             expect(messages.filter((m) => m.content === 'Order support')).toHaveLength(
               previous ? 0 : 1

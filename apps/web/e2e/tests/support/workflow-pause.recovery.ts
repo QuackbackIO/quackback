@@ -169,6 +169,27 @@ test.describe('pause and edit', () => {
   }
 })
 
+test('a quiet timer first checked after reactivation can finish once', async ({
+  page,
+  marker,
+  request,
+}) => {
+  await withWorkflows([delayed(marker, close)], async ([id]) => {
+    const chat = await widgetStartConversation(page, marker)
+    const run = await parked(chat, id)
+    await app.crash()
+    setWorkflowStatus(id, 'paused')
+    expect(await fireWaitJobsNow(run.id)).toBe(1)
+    expect(await waitJobsOf(run.id)).toMatchObject([{ status: 'pending' }])
+    setWorkflowStatus(id, 'live')
+    await app.start(request)
+    await delivered(run.id)
+    expect((await conversationRow(chat)).status).toBe('closed')
+    expect(await transcript(chat)).toEqual([marker, 'Conversation ended'])
+    expect(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'done' }])
+  })
+})
+
 test('a reply sent while paused stops the old timer even when its dispatch lags', async ({
   page,
   marker,

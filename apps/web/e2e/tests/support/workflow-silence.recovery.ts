@@ -166,6 +166,33 @@ for (const late of [5, 20]) {
   })
 }
 
+test('a customer silence can still close the chat after a 20-minute dispatch backlog', async ({
+  page,
+  request,
+  browser,
+  newTeammate,
+  marker,
+}) => {
+  const minutes = 12000
+  const late = 20
+  const inbox = await (await newTeammate({ roleKey: 'admin' })).newPage(browser)
+  await withWorkflows([rule(marker, 'customer', minutes)], async ([id]) => {
+    const chat = await widgetStartConversation(page, marker)
+    await setScopeAttribute(chat, key, marker)
+    await teammateReply(inbox, chat, 'Is it working now?')
+    const changed = await supportDb()`UPDATE conversations
+      SET last_message_at = ${minutesFromNow(-minutes - late - 1)}
+      WHERE id = ${toUuid(chat as ConversationId)} AND waiting_since IS NULL RETURNING id`
+    expect(changed).toHaveLength(1)
+    await runSweep(request, 'workflow-sweep', { asOf: minutesFromNow(-late) })
+    const job = await queued(id, chat)
+    const receipt = await release(request, job)
+    expect(receipt.skipped).toBeNull()
+    expect((await conversationRow(chat)).status).toBe('closed')
+    expect(await runsFor(chat, id)).toMatchObject([{ state: 'done' }])
+  })
+})
+
 test('two silence sweeps can reach the 201st chat without repeating the first 200', async ({
   page,
   request,
