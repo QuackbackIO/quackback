@@ -9,7 +9,7 @@ import {
   withWorkflows,
   type WorkflowSpec,
 } from '../../support/automation'
-import { pollFor, supportDb } from '../../support/db'
+import { supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
 import { fnOk } from '../../support/sla-csat'
@@ -69,20 +69,92 @@ async function waitingForStats(chat: string) {
 }
 
 async function visitorHandoff(chat: string) {
-  const [row] = await supportDb()`SELECT j.job_id, j.status, j.attempts, d.status AS dispatch
+  const rows = await supportDb()`SELECT j.job_id, j.status, j.attempts, d.status AS dispatch
     FROM job_queue j LEFT JOIN job_queue d ON d.queue = 'workflow-dispatch'
     AND d.payload#>>'{event,id}' = j.payload#>>'{event,id}'
     WHERE j.queue='events' AND j.payload->>'hookType' = 'workflow'
     AND j.payload#>>'{event,data,message,conversationId}' = ${chat}
     AND j.payload#>>'{event,data,message,senderType}' = 'visitor'`
-  return row
+  expect(rows.length).toBeLessThanOrEqual(1)
+  return rows[0]
 }
 
-for (const count of [4, 5, 6]) {
+async function timing(chat: string, releasedAt?: string) {
+  const rows = await supportDb()`SELECT
+    ceil(extract(epoch from (statement_timestamp() - src.run_at)) * 1000)::int AS menu_ready_ms,
+    ceil(extract(epoch from (statement_timestamp() - ${releasedAt ?? null}::timestamptz)) * 1000)::int AS menu_release_ms,
+    ceil(extract(epoch from (dispatch.finished_at - src.run_at)) * 1000)::int AS from_ready_ms,
+    ceil(extract(epoch from (dispatch.finished_at - ${releasedAt ?? null}::timestamptz)) * 1000)::int AS from_release_ms,
+    src.attempts AS event_attempts, dispatch.attempts AS dispatch_attempts
+    FROM events e
+    JOIN job_queue src ON src.queue='event-dispatch' AND src.payload->>'eventId'=e.event_id
+    JOIN job_queue dispatch ON dispatch.queue='workflow-dispatch' AND dispatch.payload#>>'{event,id}'=e.event_id
+    WHERE e.entity_id=${chat} AND e.type='message.created' AND e.payload#>>'{message,senderType}'='visitor'`
+  expect(rows).toHaveLength(1)
+  return rows[0]
+}
+
+async function confirmedWebhooks(chat: string) {
+  const [row] = await supportDb()`SELECT count(*)::int AS done FROM job_queue
+    WHERE queue='events' AND status='succeeded' AND attempts=1
+    AND payload->>'hookType'='webhook'
+    AND payload#>>'{event,data,conversation,id}'=${chat}`
+  return row.done
+}
+
+// No hooks subscribed. An idle pool must be able to find work even in
+// queues declared after the first five potential slots.
+for (const maxJobs of [undefined, 5]) {
+  test(`an idle worker serves a menu with ${maxJobs ?? 'default'} total slots`, async ({
+    page,
+    request,
+    marker,
+  }) => {
+    await app.start(request, { maxJobs, defaultPolling: true })
+    await withWorkflows([menu(marker)], async ([id]) => {
+      const visitor = await widgetStartConversation(page, marker)
+      const orders = page.getByRole('button', { name: 'Orders', exact: true })
+      try {
+        await expect(orders).toBeVisible({ timeout: 12000 })
+      } finally {
+        const [source] = await supportDb()`SELECT j.status, j.attempts,
+          floor(extract(epoch from (statement_timestamp()-j.run_at))*1000)::int AS elapsed_ms,
+          (SELECT count(*)::int FROM job_queue WHERE status='running') AS running
+          FROM events e JOIN job_queue j ON j.queue='event-dispatch' AND j.payload->>'eventId'=e.event_id
+          WHERE e.entity_id=${visitor} AND e.type='message.created'
+          AND e.payload#>>'{message,senderType}'='visitor'`
+        test
+          .info()
+          .annotations.push({
+            type: 'opening event',
+            description: JSON.stringify({ maxJobs: maxJobs ?? 'default', source }),
+          })
+      }
+      await expect
+        .poll(() => visitorHandoff(visitor))
+        .toMatchObject({ status: 'succeeded', attempts: 1, dispatch: 'succeeded' })
+      const measured = await timing(visitor)
+      expect(measured.event_attempts).toBe(1)
+      expect(measured.dispatch_attempts).toBe(1)
+      expect(measured.from_ready_ms).toBeGreaterThanOrEqual(0)
+      expect(measured.from_ready_ms).toBeLessThanOrEqual(12000)
+      await orders.click()
+      await waitForRun(visitor, id, 'done', 15000)
+      await expect(page.getByText('Order support', { exact: true })).toBeVisible({ timeout: 12000 })
+      expect(await runsFor(visitor, id)).toHaveLength(1)
+    })
+  })
+}
+
+for (const example of [4, 5, 6, 'capped'] as const) {
+  const capped = example === 'capped'
+  const count = capped ? 5 : example
   test(
-    'an unrelated visitor gets a working menu with ' + count + ' slow webhooks',
+    capped
+      ? 'an unrelated visitor gets a working menu when one of five occupied slots is released'
+      : 'an unrelated visitor gets a working menu with ' + count + ' slow webhooks',
     async ({ baseURL, browser, page, request, marker, playwright, newTeammate }) => {
-      await app.start(request)
+      await app.start(request, { maxJobs: capped ? 5 : undefined, defaultPolling: count === 5 })
       const person = await newTeammate({ roleKey: 'admin' })
       const admin = await person.api(playwright)
       const api = await playwright.request.newContext({
@@ -112,55 +184,89 @@ for (const count of [4, 5, 6]) {
           })
           // Keep the real webhook jobs busy just after the receiver responds.
           // Only their statistics writes wait. No HTTP timeout or fake worker.
-          const chat = await sql.begin(async (tx) => {
-            await tx`SET LOCAL idle_in_transaction_session_timeout = '60s'`
+          await sql.begin(async (tx) => {
+            await tx`SET LOCAL idle_in_transaction_session_timeout = '120s'`
+            const ids = hooks.map((h) => toUuid(h.id as WebhookId))
             const locked = await tx`SELECT id FROM webhooks
-            WHERE id IN ${tx(hooks.map((h) => toUuid(h.id as WebhookId)))} FOR NO KEY UPDATE`
-            expect(locked).toHaveLength(count)
+              WHERE id IN ${tx(capped ? ids.slice(0, 4) : ids)} FOR NO KEY UPDATE`
+            expect(locked).toHaveLength(capped ? 4 : count)
+            if (capped) {
+              // Roll back just this lock. Four real deliveries will still
+              // be running when the visitor's menu reaches the widget.
+              await tx`SAVEPOINT last_delivery`
+              const fifth = await tx`SELECT id FROM webhooks WHERE id=${ids[4]} FOR NO KEY UPDATE`
+              expect(fifth).toHaveLength(1)
+            }
             await fnOk(admin, 'setConversationStatusFn', {
               conversationId: first,
               status: 'closed',
             })
             await expect.poll(() => waitingForStats(first), { timeout: 15000 }).toBe(capacity)
             const visitor = await widgetStartConversation(guest, marker)
-            const job = await pollFor('the new visitor’s workflow hook', () =>
-              visitorHandoff(visitor)
-            )
+            let releasedAt: string | undefined
+            if (capped) {
+              // The visitor's event must actually be queued with no slot available.
+              // Give the real worker a full normal poll interval to claim it.
+              await expect
+                .poll(
+                  async () => {
+                    const rows = await sql`SELECT j.status,j.attempts,
+                  j.run_at + interval '1 second' <= clock_timestamp() AS ready,
+                  (SELECT count(*)::int FROM job_queue WHERE status='running') AS running
+                  FROM events e JOIN job_queue j ON j.queue='event-dispatch' AND j.payload->>'eventId'=e.event_id
+                  WHERE e.entity_id=${visitor} AND e.type='message.created'
+                  AND e.payload#>>'{message,senderType}'='visitor'`
+                    return [...rows]
+                  },
+                  { timeout: 6000 }
+                )
+                .toEqual([{ status: 'pending', attempts: 0, ready: true, running: 5 }])
+              expect(await waitingForStats(first)).toBe(5)
+              const [release] = await tx`SELECT clock_timestamp()::text AS at`
+              releasedAt = release.at
+              await tx`ROLLBACK TO SAVEPOINT last_delivery`
+            }
             await expect
-              .configure({ soft: true })
               .poll(() => visitorHandoff(visitor), {
-                message: 'Dispatch should finish while the earlier deliveries are still running',
+                message: 'Dispatch should finish with the other deliveries still running',
                 timeout: 12000,
+                intervals: [100, 200, 300],
               })
-              .toMatchObject({
-                job_id: job.job_id,
-                status: 'succeeded',
-                attempts: 1,
-                dispatch: 'succeeded',
-              })
-            const atCheck = await visitorHandoff(visitor)
-
-            if (atCheck.dispatch === 'succeeded') await expect(button).toBeVisible()
-            expect(await waitingForStats(first)).toBe(capacity)
+              .toMatchObject({ status: 'succeeded', attempts: 1, dispatch: 'succeeded' })
+            await expect(button).toBeVisible({ timeout: 12000 })
+            const measured = await timing(visitor, releasedAt)
+            test.info().annotations.push({
+              type: 'queue timing',
+              description: JSON.stringify({ count, capped, ...measured }),
+            })
+            expect(measured).toMatchObject({ event_attempts: 1, dispatch_attempts: 1 })
+            expect(measured.from_ready_ms).toBeGreaterThanOrEqual(0)
+            const elapsed = capped ? measured.from_release_ms : measured.from_ready_ms
+            const visible = capped ? measured.menu_release_ms : measured.menu_ready_ms
+            expect(elapsed).toBeGreaterThanOrEqual(0)
+            expect(elapsed).toBeLessThanOrEqual(12000)
+            expect(visible).toBeGreaterThanOrEqual(elapsed)
+            expect(visible).toBeLessThanOrEqual(12000)
+            await button.click()
+            await waitForRun(visitor, id, 'done', 15000)
+            await expect(guest.getByText('Order support', { exact: true })).toBeVisible({
+              timeout: 12000,
+            })
+            expect(await runsFor(visitor, id)).toHaveLength(1)
+            expect(await waitingForStats(first)).toBe(capped ? 4 : capacity)
             if (count > capacity) {
               const pending = await sql`SELECT job_id, attempts FROM job_queue
                 WHERE queue='events' AND status='pending' AND payload->>'hookType'='webhook'
                 AND payload#>>'{event,data,conversation,id}'=${first}`
               expect(pending).toMatchObject([{ attempts: 0 }])
             }
-            return visitor
           })
-          await expect.poll(() => waitingForStats(first), { timeout: 15000 }).toBe(0)
+          await expect.poll(() => confirmedWebhooks(first), { timeout: 15000 }).toBe(count)
           for (const h of hooks) {
             const received = await deliveriesOf(h.channel, kind, first)
             expect(received).toHaveLength(1)
             expectSigned(received[0], h.secret)
           }
-          await expect(button).toBeVisible({ timeout: 20000 })
-          await button.click()
-          await waitForRun(chat, id, 'done', 15000)
-          await expect(guest.getByText('Order support', { exact: true })).toBeVisible()
-          expect(await runsFor(chat, id)).toHaveLength(1)
         })
       } finally {
         for (const hook of hooks) await unsubscribe(api, hook)
