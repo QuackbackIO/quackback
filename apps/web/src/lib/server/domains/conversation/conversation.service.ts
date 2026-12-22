@@ -1810,12 +1810,14 @@ export async function emitSystemMessage(
   opts?: { internal?: boolean; workflowName?: string }
 ): Promise<void> {
   try {
-    const message = await storeSystemMessage(db, conversationId, content, systemEvent, opts)
-    publishSystemMessage(conversationId, message)
+    const notice = await storeSystemMessage(db, conversationId, content, systemEvent, opts)
+    publishSystemMessage(conversationId, notice)
   } catch (err) {
     log.warn({ err }, 'emit system message failed')
   }
 }
+
+type StoredSystemNotice = { message: ConversationMessage; internal: boolean }
 
 async function storeSystemMessage(
   executor: Transaction | typeof db,
@@ -1823,7 +1825,7 @@ async function storeSystemMessage(
   content: string,
   systemEvent?: ConversationSystemEvent,
   opts?: { internal?: boolean; workflowName?: string }
-): Promise<ConversationMessage> {
+): Promise<StoredSystemNotice> {
   const internal = opts?.internal === true
   const attributedEvent = systemEvent
     ? withWorkflowAttribution(systemEvent, opts?.workflowName)
@@ -1845,13 +1847,18 @@ async function storeSystemMessage(
       metadata: attributedEvent ? { systemEvent: attributedEvent } : null,
     })
     .returning()
-  return message
+  // Keep the requested audience with the notice through commit. A partial
+  // result from the insert must never widen a team-only broadcast.
+  return { message, internal }
 }
 
-function publishSystemMessage(conversationId: ConversationId, message: ConversationMessage) {
+function publishSystemMessage(
+  conversationId: ConversationId,
+  { message, internal }: StoredSystemNotice
+) {
   try {
     const event = { kind: 'message' as const, conversationId, message: toMessageDTO(message, null) }
-    if (message.isInternal) publishAgentConversationEvent(event)
+    if (internal || message.isInternal) publishAgentConversationEvent(event)
     else publishConversationEvent(conversationId, event)
   } catch (err) {
     // These notices are already committed. A disconnected inbox can reload them.
@@ -2581,8 +2588,8 @@ async function storeCsatNotices(
   row: Conversation,
   previousRating: number | null,
   commentChanged: boolean
-): Promise<ConversationMessage[]> {
-  const notices: ConversationMessage[] = []
+): Promise<StoredSystemNotice[]> {
+  const notices: StoredSystemNotice[] = []
   const rating = row.csatRating
   if (rating !== null && rating !== previousRating) {
     const content =
