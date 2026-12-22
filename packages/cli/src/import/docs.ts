@@ -11,6 +11,14 @@ import { textFile } from './tables'
 import { navigation } from './navigation'
 import { readmeFile } from './readme'
 import { docProject, gitbookSite } from './doc-project'
+import {
+  headingAttributes,
+  mkdocsTargets,
+  panelHeading,
+  rewriteMkdocsLinks,
+  type Heading,
+  type MkdocsOptions,
+} from './mkdocs-anchors'
 
 export const docsPattern = /\.(?:mdx?|markdown|html?)$/i
 const staticHeadingId = /\s\{#[\p{L}\p{M}\p{N}\p{Extended_Pictographic}_.:-]+\}\s*$/u
@@ -75,6 +83,10 @@ interface Page {
   article?: Scan['articles'][number]
   refs: Reference[]
   anchors: Set<string>
+  mkdocs?: Map<string, string>
+  mkdocsOptions?: MkdocsOptions
+  unsupportedHeading?: { line: number; message: string }
+  redirects?: Map<string, string>
 }
 
 function slugify(text: string) {
@@ -153,6 +165,7 @@ function markdown(scan: Scan, page: Page, framework: string) {
     )
   }
   const nextSuffix = new Map<string, number>()
+  const headings: Heading[] = []
   while (stack.length) {
     const node = stack.pop()!
     const line = (node.position?.start.line ?? 1) + offset
@@ -186,16 +199,20 @@ function markdown(scan: Scan, page: Page, framework: string) {
       }
       const name = visibleText(node)
       const explicit = /\{#([^}]+)\}\s*$/.exec(name)
-      // Keep the source heading and its link target. A trailing ID is not
-      // part of the Docusaurus title. Preserve escaped text and inline code.
+      // Keep the source heading and its link target. Omit a recognized ID
+      // from the title. Preserve escaped text and inline code.
       const last = node.children.at(-1)
       const position = last?.type === 'text' ? last.position : undefined
-      const marker =
-        framework === 'docusaurus' &&
-        explicit &&
-        position &&
-        staticHeadingId.test(page.text.slice(position.start.offset, position.end.offset))
-      if (marker && position) {
+      const tail = position ? page.text.slice(position.start.offset, position.end.offset) : ''
+      const marker = framework === 'docusaurus' && explicit && staticHeadingId.test(tail)
+      const attributes = page.mkdocsOptions?.attributes ? headingAttributes(name, tail) : undefined
+      if (attributes === null)
+        page.unsupportedHeading ??= {
+          line,
+          message:
+            'Use only a simple ID or class on this heading. Then check the heading links again.',
+        }
+      if ((marker || attributes) && position) {
         if (!headingIds.size)
           scan.issue(
             'warning',
@@ -207,13 +224,20 @@ function markdown(scan: Scan, page: Page, framework: string) {
         headingIds.add(position.end.line + offset)
       }
       if (!firstHeading && node.depth === 1)
-        firstHeading = marker ? name.slice(0, explicit.index).trim() : name
+        firstHeading = attributes?.title ?? (marker ? name.slice(0, explicit.index).trim() : name)
       const base = explicit?.[1] ?? slugify(name)
       let value = base,
         index = nextSuffix.get(base) ?? 1
       while (page.anchors.has(value)) value = base + '-' + index++
       nextSuffix.set(base, index)
       page.anchors.add(value)
+      if (framework === 'mkdocs')
+        headings.push({
+          name: attributes?.title ?? name,
+          // Headings without an ASCII letter or digit have no help center anchor.
+          alias: /[a-z0-9]/i.test(name) ? value : '',
+          explicit: attributes?.id,
+        })
     } else if (node.type === 'code') {
       scan.count('codeBlocks')
       for (let n = line; n <= (node.position?.end.line ?? line) + offset; n++) codeLines.add(n)
@@ -242,12 +266,40 @@ function markdown(scan: Scan, page: Page, framework: string) {
     if ('children' in node)
       for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]!)
   }
+  if (framework === 'mkdocs') page.mkdocs = mkdocsTargets(headings)
   if (normalized.length) page.text = normalized.join('') + page.text.slice(cursor)
   page.title ||= firstHeading
   let i = offset
-  for (const content of page.text.split('\n')) {
+  const lines = page.text.split('\n')
+  if (framework === 'mkdocs') {
+    // CommonMark also recognizes indented markers and multiline Setext
+    // titles. An extra heading can shift every later duplicate ID.
+    for (const node of root.children) {
+      if (node.type !== 'heading' || !node.position) continue
+      const { start, end } = node.position
+      if (
+        start.line === end.line
+          ? start.column === 1
+          : end.line === start.line + 1 && /^[-=]/.test(lines[end.line - 1]!)
+      )
+        continue
+      page.unsupportedHeading ??= {
+        line: start.line + offset,
+        message:
+          'Write the heading on one line with # marks at the start of a line. Then check the heading links again.',
+      }
+      break
+    }
+  }
+  const panels = new Set<number>()
+  for (const content of lines) {
     i++
     if (codeLines.has(i)) continue
+    if (framework === 'mkdocs' && /^#{1,6}[^\s#]/.test(content))
+      page.unsupportedHeading ??= {
+        line: i,
+        message: 'Add a space after the heading marks. Then check the heading links again.',
+      }
     // Keep single-line syntax checks linear, even for very long code fences.
     const value = content
       .split(/`+/)
@@ -256,6 +308,17 @@ function markdown(scan: Scan, page: Page, framework: string) {
     const fence = /^\s*:{3,}\w/.test(value)
     const admonition = framework === 'mkdocs' && /^\s*(?:!!!|\?\?\?\+?)\s+\w/.test(value)
     const tab = framework === 'mkdocs' && /^\s*===[!+]?\s+["']/.test(value)
+    if (admonition || tab) panels.add(i - offset - 1)
+    if (page.mkdocsOptions?.attributes) {
+      const rest = headingIds.has(i) ? value.replace(/ \{[^{}]*\}\s*(?:#+\s*)?$/, '') : value
+      for (const attr of rest.matchAll(/\{([^{}]*)\}/g))
+        if (/(?:^|[\s:])(?:#[^\s]+|id\s*=)/.test(attr[1]!))
+          page.unsupportedHeading ??= {
+            line: i,
+            message:
+              'An ID outside a heading can change the heading links. Remove the ID or link to the page without a heading.',
+          }
+    }
     if (fence || admonition) scan.count('admonitions')
     if (tab) scan.count('contentTabs')
     if ((fence && framework === 'docusaurus') || admonition || tab) {
@@ -297,6 +360,15 @@ function markdown(scan: Scan, page: Page, framework: string) {
         )
       }
     }
+  }
+  if (panels.size) {
+    const heading = panelHeading(lines, panels, !!page.mkdocsOptions?.nestedFences)
+    if (heading !== undefined)
+      page.unsupportedHeading ??= {
+        line: heading + offset + 1,
+        message:
+          'Move the heading out of the callout or tab. For a code comment, use a plain matching code fence with SuperFences.',
+      }
   }
 }
 function html(scan: Scan, page: Page) {
@@ -430,8 +502,59 @@ function checkRef(
   }
   const mapped =
     !ref.image && target && !target.includes('?') && !link.includes('?') ? dest?.article : undefined
+  let url = link
+  if (fragment && dest?.mkdocs && !ref.image && (!target || mapped)) {
+    if (dest.unsupportedHeading) {
+      scan.issue(
+        'error',
+        'mkdocs_heading',
+        dest.unsupportedHeading.message,
+        { file: dest.name, line: dest.unsupportedHeading.line },
+        dest.name
+      )
+      return
+    }
+    if (dest.mkdocsOptions?.customToc) {
+      scan.issue(
+        'error',
+        'custom_anchor',
+        'This project changes how heading IDs are created. Use the default MkDocs heading IDs or link to the page without a heading.',
+        loc,
+        page.name
+      )
+      return
+    }
+    const alias = link.indexOf('#') === link.lastIndexOf('#') && dest.mkdocs.get(fragment)
+    if (!alias) {
+      scan.issue(
+        'warning',
+        'missing_anchor',
+        'The target heading was not found. Check the heading ID in the built MkDocs page.',
+        loc,
+        page.name
+      )
+      return
+    }
+    if (alias !== fragment) {
+      url = link.slice(0, link.indexOf('#') + 1) + encodeURIComponent(alias)
+      if (url.length > 2048 || link !== ref.url) {
+        scan.issue(
+          'error',
+          'invalid_url',
+          'Use a shorter link without leading or trailing spaces.',
+          loc,
+          page.name
+        )
+        return
+      }
+      page.redirects ??= new Map()
+      page.redirects.set(link, url)
+      scan.count('mappedHeadingLinks')
+    }
+    fragment = alias
+  }
   if (mapped) {
-    page.article?.links.push({ url: link, target: mapped.source_id })
+    page.article?.links.push({ url, target: mapped.source_id })
   } else if (!ref.image && target) scan.count('unmappedLinks')
   if (
     !dest &&
@@ -601,6 +724,7 @@ function inspectPages(scan: Scan) {
       slug: '',
       refs: [],
       anchors: new Set(),
+      mkdocsOptions: project?.mkdocs?.options,
     }
     if (page.text.length > 265536) {
       scan.issue(
@@ -729,8 +853,29 @@ function inspectPages(scan: Scan) {
   if (!pages.size) scan.issue('error', 'no_articles', 'No readable articles were supplied.')
   if (new Set(scan.articles.map((a) => a.source_id)).size !== scan.articles.length)
     scan.issue('error', 'duplicate_article_id', 'Several articles share the same source identity.')
-  for (const page of pages.values())
+  for (const page of pages.values()) {
     for (const ref of page.refs) checkRef(scan, page, ref, pages, routes, contentRoot)
+    if (page.redirects && page.article) {
+      const content = rewriteMkdocsLinks(page.article.content, page.redirects)
+      if (content === undefined)
+        scan.issue(
+          'error',
+          'mkdocs_link',
+          'Use a plain Markdown link to the heading. Remove escapes from the address.',
+          { file: page.name },
+          page.name
+        )
+      else if (content.length > 200000)
+        scan.issue(
+          'error',
+          'article_limit',
+          'Shorten the article to 200,000 characters including the converted heading links.',
+          { file: page.name },
+          page.name
+        )
+      else page.article.content = content
+    }
+  }
   scan.coverage.links = 'local references only'
   navigation(
     scan,
