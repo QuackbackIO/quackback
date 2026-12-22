@@ -33,6 +33,87 @@ async function setup(t, errors, code = 'BAD_REQUEST') {
   return { ...files, ...api }
 }
 
+test('local timestamp errors explain UTC and refer to the supplied field without its value', async (t) => {
+  const { cli, calls, env } = await setup(t, {})
+  const id = 'changelog_' + suffix
+  const schedule = ['changelog', 'update', id]
+  const offset = '2030-01-15T09:00:00+01:00'
+  const good = '2030-01-15T08:00:00Z'
+  const data = JSON.stringify({ publishedAt: offset, notify: false })
+  for (const [args, source] of [
+    [[...schedule, '--published-at', offset, '--notify', 'false'], '--published-at'],
+    [[...schedule, '--data', data], '--data'],
+    [['api', 'patch', '/changelog/' + id, '--data', data], '--data'],
+    [
+      [
+        'changelog',
+        'create',
+        '--title',
+        'Test',
+        '--content',
+        'Test',
+        '--published-at',
+        offset,
+        '--notify',
+        'false',
+      ],
+      '--published-at',
+    ],
+  ]) {
+    const { error } = await cli([...args, '--dry-run'], { env, code: 2 })
+    assert.equal(error.code, 'invalid_usage')
+    assert.ok(error.message.includes(source), error.message)
+    assert.match(error.message, /UTC.*T\d\d:\d\d:\d\dZ/)
+    assert.doesNotMatch(JSON.stringify(error), /09:00:00|\+01:00|Test/)
+    if (source === '--data') {
+      assert.match(error.message, /publishedAt/)
+      assert.doesNotMatch(error.message, /--published-at/)
+    }
+  }
+  const create = ['posts', 'create', '--board', board, '--title', 'Test', '--created-at']
+  const missingZone = await cli([...create, '2030-01-15T09:00:00', '--dry-run'], { env, code: 2 })
+  assert.match(missingZone.error.message, /--created-at.*UTC/)
+  const revision = JSON.stringify({ updatedAt: offset, status: 'draft' })
+  const workflow = [
+    'workflows',
+    'update',
+    'workflow_' + suffix,
+    '--name',
+    'Test',
+    '--revision',
+    revision,
+  ]
+  const nested = await cli([...workflow, '--dry-run'], { env, code: 2 })
+  assert.match(nested.error.message, /--revision\.updatedAt.*UTC/)
+  for (const args of [
+    [...schedule, '--published-at', good, '--notify', 'false'],
+    [...schedule, '--published-at', 'null'],
+    [...create, offset],
+  ])
+    assert.equal((await cli([...args, '--dry-run'], { env })).meta.sent, false)
+  assert.equal(calls.length, 0)
+})
+
+test('local input checks distinguish flags, body fields, files and query fields', async (t) => {
+  const { cli, env, file, calls } = await setup(t, {})
+  const long = 'private'.repeat(80)
+  await file('empty.md', '')
+  for (const [args, expected] of [
+    [[...update, '--title', long], /--title/],
+    [[...update, '--data', JSON.stringify({ title: long })], /--data field title/],
+    [[...update, '--attachments', '[{}]'], /--attachments\[0\]\.fileId/],
+    [[...update, '--data', '{"attachments":[{}]}'], /--data field attachments\[0\]\.fileId/],
+    [['changelog', 'update', 'changelog_' + suffix, '--file', 'empty.md'], /--file/],
+    [[...update, '--data', JSON.stringify({ tagIds: [post] })], /--data field tagIds/],
+    [['api', 'get', '/posts', '--query', '{"limit":500}'], /limit.*--query|--query.*limit/],
+  ]) {
+    const { error } = await cli([...args, '--dry-run'], { env, code: 2 })
+    assert.match(error.message, expected)
+    assert.doesNotMatch(JSON.stringify(error), /privateprivate|empty\.md/)
+  }
+  assert.equal(calls.length, 0)
+})
+
 test('HTTP 400 uses only the submitted flag names and the error leads to offline help', async (t) => {
   const { cli, env, calls } = await setup(t, {
     title: ['Private post title'],
