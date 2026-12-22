@@ -32,6 +32,7 @@ import { runSweep } from '../../support/sweeps'
 import { RecoveryApp } from '../../support/recovery-app'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
+const transferNotice = 'Connecting you to the team'
 const ordinary = 'Go to Billing and choose Invoices.'
 const instructed = 'In Finance, select Bulk export and choose a month.'
 const question = (marker: string) => 'Where do I download my invoices? Ref ' + marker
@@ -537,9 +538,9 @@ for (const during of ['handoff', 'public reply', 'another answer', 'internal not
             await scriptAssistantOutcome(ask, 'explicit_request')
             await widgetSend(page, ask)
             await dispatched(chat, 3)
-            await expect(page.getByText('Connecting you to the team', { exact: true })).toBeVisible(
-              { timeout: 15000 }
-            )
+            await expect(page.getByText(transferNotice, { exact: true })).toBeVisible({
+              timeout: 15000,
+            })
             expect(await involvementStates(chat)).toEqual(['handed_off'])
           } else if (during === 'another answer') {
             await fakeAi.script({ marker: changed, json: { text: current, citations: [] } })
@@ -813,7 +814,7 @@ for (const winner of ['handoff', 'answer'] as const) {
           if (winner === 'handoff') await scriptAssistantOutcome(next, 'explicit_request')
           else await fakeAi.script({ marker: next, reply: payment })
           await widgetSend(page, next)
-          const line = winner === 'handoff' ? 'Connecting you to the team' : payment
+          const line = winner === 'handoff' ? transferNotice : payment
           await expect(page.getByText(line, { exact: true })).toBeVisible({ timeout: 15000 })
           const before = await conversationRow(chat)
           await fakeAi.releaseAnswer(question(marker))
@@ -840,10 +841,15 @@ for (const winner of ['handoff', 'answer'] as const) {
   )
 }
 
+async function handoffNotices(chat: string) {
+  return (await messagesOf(chat)).filter(
+    (m) => m.sender_type === 'system' && m.content === transferNotice
+  )
+}
+
 async function expectNoHandoff(chat: string) {
   expect(await involvementStates(chat)).toEqual([])
-  const notices = (await messagesOf(chat)).filter((m) => m.sender_type === 'system')
-  expect(notices.map((m) => m.content)).not.toContain('Connecting you to the team')
+  expect(await handoffNotices(chat)).toHaveLength(0)
 }
 
 // A service can acknowledge a request without a teammate taking the chat.
@@ -912,10 +918,7 @@ for (const [kind, source] of [
             if (handoff) {
               expect(await involvementStates(chat)).toEqual(['handed_off'])
               expect((await conversationRow(chat)).waiting_since).not.toBeNull()
-              const notices = (await messagesOf(chat)).filter(
-                (m) => m.sender_type === 'system' && m.content === 'Connecting you to the team'
-              )
-              expect(notices).toHaveLength(1)
+              expect(await handoffNotices(chat)).toHaveLength(1)
               return
             }
             expect(saved).toEqual([content, ordinary])
@@ -1272,10 +1275,7 @@ for (const [source, sendUpdate] of [
               expect(saved).toEqual([notice, 'A teammate will pick this up ' + first])
               expect(await involvementStates(conversationId)).toEqual(['handed_off'])
               expect(row.waiting_since).not.toBeNull()
-              const notices = (await messagesOf(conversationId)).filter(
-                (m) => m.sender_type === 'system' && m.content === 'Connecting you to the team'
-              )
-              expect(notices).toHaveLength(1)
+              expect(await handoffNotices(conversationId)).toHaveLength(1)
             } else {
               expect(saved).toEqual([notice, ordinary])
               // Pairing puts future questions under the ticket workflow.
