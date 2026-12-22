@@ -26,6 +26,7 @@ import {
 } from '../registry'
 import { writeJson } from '../files'
 import { readMapping } from './mapping'
+import { batchLabel } from './batches'
 import { inspect, planning } from './inspect'
 import { websitePlan, websitePaths } from './website'
 import { diffDraft, validateChanges, updateSummary } from './drafts'
@@ -159,6 +160,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
   const map = await readMapping(opts.map)
   if (!map) usage('Choose an import mapping.')
   if (/^[a-z][a-z\d+.-]*:\/\//i.test(source)) {
+    if (opts.batch !== undefined) usage('Use --batch only with a local feedback export.')
     const website = await websitePlan(source, map, opts)
     if (website.result) return website.result
     const { body, meta, destination, count, human } = website
@@ -214,7 +216,14 @@ async function plan(source: string, opts: Options): Promise<Result> {
     }
     return result
   }
-  const inputs = selection(scan, map, opts)
+  const { inputs, batch, batches } = selection(scan, map, opts)
+  if (!inputs)
+    throw new Problem(
+      'unsupported_selection',
+      'Each plan accepts up to 500 posts and 4 MiB. This export needs ' +
+        batches.length +
+        ' plans. Run quackback import inspect with the same source, --map and exclusions. Then use one --batch ID per plan.'
+    )
   const { client, me, destination } = await target(opts)
   if (me.capabilities[inputs.kind === 'post' ? 'importPosts' : 'importDrafts'] !== true)
     throw new Problem(
@@ -230,17 +239,37 @@ async function plan(source: string, opts: Options): Promise<Result> {
     )
   const body: ImportPlanInput = { ...inputs, workspaceId: destination.workspaceId }
   const response = await client.request(plans, { method: 'POST', body }).catch((error: unknown) => {
-    // Keep source paths on this machine. A server record is one-based and
-    // follows the submitted order, which can differ from directory order.
+    // The server counts from one within the submitted plan. Use the same
+    // post numbers as the offline report. Never send local paths to the server.
     if (
       error instanceof Problem &&
-      inputs.kind === 'article' &&
       error.details.record &&
-      error.details.serverCode?.startsWith('IMPORT_') &&
+      (error.details.serverCode?.startsWith('IMPORT_') ||
+        error.details.serverCode === 'INVALID_IMPORT_ROW') &&
       error.status &&
       error.status >= 400 &&
       error.status < 500
     ) {
+      if (batch) {
+        const local = error.details.record
+        const record = local <= batch.records ? batch.firstRecord + local - 1 : undefined
+        throw new Problem(
+          error.code,
+          record
+            ? 'Check import record ' +
+                record +
+                ' in the full export (batch ' +
+                batch.number +
+                ', record ' +
+                local +
+                ').'
+            : 'Check batch ' + batch.number + '. The server returned an invalid record number.',
+          error.exit,
+          { ...error.details, record },
+          error.status
+        )
+      }
+      if (inputs.kind !== 'article') throw error
       const article = scan.articles[error.details.record - 1]
       if (article) {
         const file = safeImportLabel(article.path)
@@ -274,9 +303,18 @@ async function plan(source: string, opts: Options): Promise<Result> {
   await writeJson(opts.out, artifact)
   return {
     data: v,
-    meta: { ...client.destination, uploaded: true, planWritten: true, applied: false },
+    meta: {
+      ...client.destination,
+      uploaded: true,
+      planWritten: true,
+      applied: false,
+      ...(batch ? { batch } : {}),
+    },
     exit: opts.exitCode && (v.totals.create || v.totals.update) ? 10 : 0,
-    human: summary(client.origin, v) + '\nPrivate reference saved. Nothing has been applied.',
+    human:
+      (batch ? batchLabel(batch) + '\n' : '') +
+      summary(client.origin, v) +
+      '\nPrivate reference saved. Nothing has been applied.',
   }
 }
 
@@ -568,6 +606,7 @@ export function transferCommands(): Spec[] {
           'Review changes to unchanged drafts from the same source (equivalent to docs plan)',
         ],
         ['--posts-only', 'Explicitly exclude related tables from the selected feedback'],
+        ['--batch <id>', 'Stage one feedback batch listed by import inspect with --map'],
       ],
       example: 'quackback import plan ./export --map mapping.json --out plan.json',
       run: ([source], opts) => plan(source!, opts),

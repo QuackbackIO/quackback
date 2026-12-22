@@ -319,6 +319,24 @@ Use `data.runId` as `RUN_ID`. If the response was lost, look up the reserved ID 
 
 `import verify` compares the mapped records with current destinations. Inspect `data.records` and `data.summary.excluded`. A successful report covers the selected records only. A fresh plan for an unchanged export should show zero creates. Changed sources, destination edits or deletions require manual review. Freeze the original system or account for final changes before switching traffic.
 
+### Stage a large feedback export
+
+Leave the original export in place. Run `quackback import inspect ./export --from canny --map feedback.json --human` to check all posts offline. If one plan cannot hold them, the CLI lists batches with up to 500 posts each. A batch can be smaller if the JSON would exceed 4 MiB. The numbers refer to posts in import order, including posts that might already exist in the workspace.
+
+For scripts, read `meta.planning.batches` in the JSON report. A selection that needs separate plans has status `needs_review`. Each entry has an `id`, a batch `number`, the `total` batch count, `firstRecord`, `lastRecord` and a count of `records`. If the list is absent, follow the planning message. An invalid row anywhere in the source can block every batch.
+
+Save the mapping, plans and reports outside the export directory. Adding files inside that directory can change the batch IDs. Set `BATCH_ID` to the first ID in the report. Use the same source, mapping and exclusions for each plan. If you chose `--posts-only` during inspection, include it when planning. Check `meta.batch` and the totals before applying. Set `RUN_ID` from the apply result before verifying.
+
+```sh
+quackback import plan ./export --from canny --map feedback.json --batch "$BATCH_ID" --out part-1.json
+quackback import apply part-1.json
+quackback import verify "$RUN_ID" --report verified-1.json
+```
+
+Verify each batch before staging the next one with a new filename. When the server identifies a rejected post, `import plan` uses its position in the full export for `error.record`. Apply errors and verification reports count from 1 within each plan. The plan counts omitted author emails and vote totals within its batch. The same ignored columns and excluded related tables appear on every plan. Count those exclusions once across the export.
+
+Keep the files and mapping unchanged. If they change, inspect again and reconcile the completed runs before continuing. Each batch has a separate review and commit. If a later batch fails or reaches the workspace post limit, earlier imports stay in place. This option applies only to local feedback exports. For documentation, keep linked pages together under the same project root.
+
 ## Stage documentation drafts
 
 ```sh

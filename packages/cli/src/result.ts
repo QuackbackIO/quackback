@@ -101,6 +101,7 @@ export interface Options {
   includeLabels?: boolean
   out?: string
   report?: string
+  batch?: string
   inventory?: string
   file?: string
   workspaceName?: string

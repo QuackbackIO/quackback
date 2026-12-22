@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { unique, importPlan } from './common.mjs'
+import { unique, importPlan, uuid } from './common.mjs'
 
 export async function bulk({ cli, check, boardId, read, file, sql }) {
-  const rows = Array.from({ length: 501 }, (_, i) =>
-    [i, 'Request ' + i, 'Company ' + i, 'Person ' + i, i % 4, '2024-03-01T00:00:00Z'].join(',')
-  )
+  const requests = (length) =>
+    Array.from({ length }, (_, i) =>
+      [i, 'Request ' + i, 'Company ' + i, 'Person ' + i, i % 4, '2024-03-01T00:00:00Z'].join(',')
+    )
+  const rows = requests(501)
   const header = 'source_id,title,content,author_name,vote_count,created_at'
   await file('requests.csv', [header, ...rows].join('\n'))
   const inspect = ['import', 'inspect', 'requests.csv']
@@ -62,6 +64,50 @@ export async function bulk({ cli, check, boardId, read, file, sql }) {
         listed.data.map((r) => [r.title, r.voteCount]),
         stored.map((r) => [r.title, r.vote_count])
       )
+    }
+  )
+  await check(
+    'One 1,201-post export stages in three batches and reuses the 501 imported IDs',
+    async () => {
+      await file('requests.csv', [header, ...requests(1201)].join('\n'))
+      const report = await cli([...inspect, '--map', 'map.json'], { key: null })
+      const { batches } = report.meta.planning
+      assert.deepEqual(
+        batches.map((b) => b.records),
+        [500, 500, 201]
+      )
+      const matched = new Map()
+      for (const batch of batches) {
+        const name = 'posts-' + batch.number + '.json'
+        const staged = await cli([...plan(name), '--batch', batch.id])
+        assert.deepEqual(staged.meta.batch, batch)
+        assert.equal(staged.data.totals.unchanged, [500, 1, 0][batch.number - 1])
+        const run = await cli(['import', 'apply', name, '--yes'])
+        const verified = await cli(['import', 'verify', run.data.runId])
+        assert.equal(verified.meta.matched, batch.records)
+        for (const row of verified.data.records) {
+          const index = batch.firstRecord + row.record - 2
+          assert.equal(row.action, index < 501 ? 'unchanged' : 'created')
+          matched.set(uuid(row.targetId), index)
+        }
+      }
+      assert.equal(matched.size, 1201)
+      const stored = await sql`select id, title, vote_count from posts`
+      assert.equal(stored.length, 1201)
+      assert.equal(new Set(stored.map((r) => r.title)).size, 1201)
+      for (const row of stored) {
+        const index = matched.get(row.id.replaceAll('-', ''))
+        assert.equal(row.title, 'Request ' + index)
+        assert.equal(row.vote_count, index % 4)
+      }
+      const changed = requests(1201)
+      changed[500] = changed[500].replace('Request 500', 'Changed request')
+      await file('requests.csv', [header, ...changed].join('\n'))
+      const revised = await cli([...inspect, '--map', 'map.json'], { key: null })
+      const second = revised.meta.planning.batches[1]
+      const failed = await cli([...plan('conflict.json'), '--batch', second.id], { code: 1 })
+      assert.equal(failed.error.code, 'import_source_changed')
+      assert.equal(failed.error.record, 501)
     }
   )
 }
