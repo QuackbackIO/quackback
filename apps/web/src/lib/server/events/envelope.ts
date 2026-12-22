@@ -22,12 +22,12 @@ export interface EventContext {
   correlationId?: string
   /** event_id of the event that caused this one — reaction-loop tracing. */
   causationId?: string
-  /** Private count of public customer and direct AI messages at the first rating. */
-  surveyMessageCount?: number
   /** 0 for user-originated; +1 per reaction-caused mutation. Relay refuses > 5. */
   depth: number
   /** Provenance: 'api' | 'admin' | 'widget' | 'scheduler' | 'workflow' | 'import' | ... */
   source?: string
+  /** Private count of public customer and direct AI messages at the first rating. */
+  surveyMessageCount?: number
 }
 
 /** The canonical in-memory event, hydrated from an `events` row. */

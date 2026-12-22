@@ -139,7 +139,8 @@ for (const first of ['message', 'rating', 'sweep', 'fresh reply', 'together'] as
           },
           { timeoutMs: 20000 }
         )
-        if (hook && api) {
+        if (first === 'rating') {
+          if (!hook || !api) throw new Error('Expected a webhook subscription and API client')
           const [source] =
             await sql`SELECT payload#>>'{event,id}' AS id FROM job_queue WHERE job_id=${jobs[1]}`
           const [delivery] = await deliveriesOf(marker, 'conversation.csat_submitted', chat)

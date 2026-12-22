@@ -105,11 +105,9 @@ export function reactionQueuesFor(type: string): ReactionQueue[] {
  * Run one reaction job: every reaction on its queue that handles the event,
  * waiting for all of them so one failure never starves the others. A reaction
  * that throws then fails the job, which retries the event's reactions on that
- * queue: they are idempotent against a repeat of the same event. The SLA
- * reaction throws on purpose, so a transient fault in a recorder is retried
- * rather than lost. The pair-ticket reopen, the ticket first-response
- * recompute, the CSAT confirm and the summaries are best-effort: they log and swallow their own errors, so only the events
- * read and the deadline below fail their jobs.
+ * queue. They are idempotent against repeat delivery. SLA recording and CSAT
+ * confirmation propagate errors to the worker for retry. Pair-ticket reopen,
+ * ticket first-response recomputation and summaries log their own failures.
  *
  * The reactions share a deadline (REACTION_DEADLINE_MS). Past it the job fails
  * and its signal aborts. A reaction that cannot be cancelled (a database call)
