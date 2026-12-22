@@ -11,7 +11,7 @@ const iso = (d: Date | null | undefined) => (d ? d.toISOString() : '')
 async function fetchComments(offset: number, limit: number) {
   return db.query.postComments.findMany({
     where: isNull(postComments.deletedAt),
-    orderBy: asc(postComments.createdAt),
+    orderBy: [asc(postComments.createdAt), asc(postComments.id)],
     offset,
     limit,
     columns: {

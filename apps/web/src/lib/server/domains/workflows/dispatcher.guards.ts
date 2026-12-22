@@ -33,7 +33,7 @@ import {
   evaluateCondition,
   type ConditionContext,
   type WorkflowCondition,
-} from './condition.evaluator'
+} from '@/lib/shared/workflows/condition.evaluator'
 import type { FrequencyCap, SendWindow } from './workflow.schemas'
 // Type-only: dispatcher.ts imports several guards from this module at
 // runtime, so a value-level import back the other way would cycle — a

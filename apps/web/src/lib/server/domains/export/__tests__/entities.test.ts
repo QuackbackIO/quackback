@@ -248,23 +248,35 @@ describe('users exporter paging (users -> leads)', () => {
 
     const page1 = await exporter.fetchPage(0, 4)
     expect(page1.map((u) => u.email)).toEqual(['u1', 'u2', 'u3', 'l1'])
-    expect(hoisted.listPortalUsers).toHaveBeenNthCalledWith(1, {
-      lifecycle: 'users',
-      offset: 0,
-      limit: 4,
-    })
-    expect(hoisted.listPortalUsers).toHaveBeenNthCalledWith(2, {
-      lifecycle: 'leads',
-      offset: 0,
-      limit: 1,
-    })
+    expect(hoisted.listPortalUsers).toHaveBeenNthCalledWith(
+      1,
+      {
+        lifecycle: 'users',
+        offset: 0,
+        limit: 4,
+      },
+      ['segment.view', 'post.view_private', 'comment.view_private', 'comment.moderate']
+    )
+    expect(hoisted.listPortalUsers).toHaveBeenNthCalledWith(
+      2,
+      {
+        lifecycle: 'leads',
+        offset: 0,
+        limit: 1,
+      },
+      ['segment.view', 'post.view_private', 'comment.view_private', 'comment.moderate']
+    )
 
     const page2 = await exporter.fetchPage(4, 4)
-    expect(hoisted.listPortalUsers).toHaveBeenNthCalledWith(3, {
-      lifecycle: 'leads',
-      offset: 1,
-      limit: 4,
-    })
+    expect(hoisted.listPortalUsers).toHaveBeenNthCalledWith(
+      3,
+      {
+        lifecycle: 'leads',
+        offset: 1,
+        limit: 4,
+      },
+      ['segment.view', 'post.view_private', 'comment.view_private', 'comment.moderate']
+    )
     expect(page2.map((u) => u.email)).toEqual(['l2'])
     // Short page = entity exhausted; orchestrator stops here.
     expect(page2.length).toBeLessThan(4)

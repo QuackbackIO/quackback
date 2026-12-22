@@ -32,7 +32,7 @@ import {
   type SyncState,
   type SyncErrorCode,
 } from '@/lib/shared/integration-sync'
-import { syncSourceForActor, currentSyncIntegration } from './eligibility'
+import { syncSourceForActor, syncSourcesForActor, currentSyncIntegration } from './eligibility'
 import { enqueueSyncJob, readSyncPayload } from './ledger'
 import { encrypt } from '@/lib/server/encryption'
 import type { SyncOperation } from './types'
@@ -98,8 +98,11 @@ function canRecover(op: SyncOperation, actor: Actor) {
   )
 }
 
-async function present(op: SyncOperation, actor: Actor): Promise<SyncHistoryItem> {
-  const source = await syncSourceForActor(op, actor)
+async function present(
+  op: SyncOperation,
+  actor: Actor,
+  source: { id: string; title: string } | null
+): Promise<SyncHistoryItem> {
   let remote = op.result
   // Soft-deleted feedback retains its explicit archive selection, not its old content.
   if (source && op.kind === 'archive' && op.payload) {
@@ -179,8 +182,13 @@ export async function listSyncHistory(
         : input.filter === 'successful'
           ? eq(operations.state, 'succeeded')
           : undefined
+  // PostgreSQL records microseconds. JS Dates would skip the rest of a
+  // millisecond when a burst crosses a page boundary.
   const rows = await db
-    .select()
+    .select({
+      op: operations,
+      at: sql<string>`to_char(${operations.createdAt} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+    })
     .from(operations)
     .where(
       and(
@@ -197,14 +205,25 @@ export async function listSyncHistory(
     .orderBy(desc(operations.createdAt), desc(operations.id))
     .limit(26)
   const page = rows.slice(0, 25)
+  // Resolve one page for this viewer only. Keep the original page order
+  // and cursor even when some operations have no visible source.
+  const sources = await syncSourcesForActor(
+    page.map(({ op }) => op),
+    actor
+  )
   const items: SyncHistoryItem[] = []
-  for (let start = 0; start < page.length; start += 5)
-    items.push(...(await Promise.all(page.slice(start, start + 5).map((op) => present(op, actor)))))
+  for (let start = 0; start < page.length; start += 5) {
+    const chunk = page.slice(start, start + 5)
+    const details = await Promise.all(
+      chunk.map(({ op }, index) => present(op, actor, sources[start + index]))
+    )
+    items.push(...details)
+  }
   const last = page.at(-1)
   return {
     available: true as const,
     items,
-    nextCursor: rows.length > 25 && last ? { at: last.createdAt.toISOString(), id: last.id } : null,
+    nextCursor: rows.length > 25 && last ? { at: last.at, id: last.op.id } : null,
   }
 }
 
@@ -264,7 +283,7 @@ export async function inspectSyncOperation(id: string, actor: Actor) {
     }
   }
   return {
-    item: await present(op, actor),
+    item: await present(op, actor, await syncSourceForActor(op, actor)),
     preview,
     remote,
     attempts: history.map((a) => ({

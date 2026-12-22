@@ -145,6 +145,16 @@ describe('POST /api/v1/files', () => {
     expect(body.error.message).toBe('Missing file name')
   })
 
+  it('reports an unexpected storage failure as a server error', async () => {
+    mockHandleFileUploadRequest.mockResolvedValue(
+      Response.json({ error: 'Upload failed' }, { status: 500 })
+    )
+
+    const res = await handler()({ request: req() })
+    expect(res.status).toBe(500)
+    expect((await res.json()).error.code).toBe('INTERNAL_ERROR')
+  })
+
   it('wraps storage-unavailable as a 503', async () => {
     mockHandleFileUploadRequest.mockResolvedValue(
       Response.json({ error: 'File storage is not configured' }, { status: 503 })
@@ -152,6 +162,7 @@ describe('POST /api/v1/files', () => {
 
     const res = await handler()({ request: req() })
     expect(res.status).toBe(503)
+    expect((await res.json()).error.code).toBe('SERVICE_UNAVAILABLE')
   })
 
   it('propagates an auth failure before touching the upload handler', async () => {

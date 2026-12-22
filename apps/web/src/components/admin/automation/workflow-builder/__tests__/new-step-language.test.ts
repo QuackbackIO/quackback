@@ -33,9 +33,9 @@ const arabic = intlFor('ar')
 describe('a new step in the teammate language', () => {
   it("names a new branch's paths in German and Arabic", () => {
     const de = createStep(newTree(), 'branch', german) as Extract<TreeStep, { kind: 'branch' }>
-    expect(de.paths.map((p) => p.key)).toEqual(['Pfad 1', 'Pfad 2'])
+    expect(de.paths.map((p) => p.key)).toEqual(['Pfad 1', 'Ansonsten'])
     const ar = createStep(newTree(), 'branch', arabic) as Extract<TreeStep, { kind: 'branch' }>
-    expect(ar.paths.map((p) => p.key)).toEqual(['المسار 1', 'المسار 2'])
+    expect(ar.paths.map((p) => p.key)).toEqual(['المسار 1', 'وإلا'])
   })
 
   it('moves the steps after a new branch into its first worded path', () => {
@@ -46,7 +46,7 @@ describe('a new step in the teammate language', () => {
     tree = insertStepAt(tree, ROOT_LOCATION, 0, branch)
     const [inserted] = tree.steps as Extract<TreeStep, { kind: 'branch' }>[]
     expect(inserted.paths[0]).toMatchObject({ key: 'Pfad 1', steps: [wait] })
-    expect(inserted.paths[1]).toMatchObject({ key: 'Pfad 2', steps: [] })
+    expect(inserted.paths[1]).toMatchObject({ key: 'Ansonsten', steps: [] })
   })
 
   it('says a new message is empty in German, and keeps a written body', () => {

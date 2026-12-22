@@ -172,6 +172,20 @@ vi.mock('@/lib/server/domains/settings/settings.status', () => ({
   getStatusSettings: async () => ({ pageDescription: null }),
 }))
 
+const automation = vi.hoisted(() => ({
+  list: vi.fn(),
+  versions: vi.fn(),
+  preview: vi.fn(),
+  listRunnableWorkflowsAction: vi.fn(),
+  macroPreview: vi.fn(),
+}))
+vi.mock('@/lib/server/domains/api/workflows', () => automation)
+vi.mock('@/routes/api/v1/macros/-handlers', () => ({ preview: automation.macroPreview }))
+import { Route as Workflows } from '@/routes/api/v1/workflows/index'
+import { Route as Versions } from '@/routes/api/v1/workflows/$workflowId.versions'
+import { Route as Preview } from '@/routes/api/v1/workflows/$workflowId.preview.$conversationId'
+import { Route as Runnable } from '@/routes/api/v1/workflows/runnable'
+import { Route as MacroPreview } from '@/routes/api/v1/macros/$macroId.preview'
 import { Route as BoardsRoute } from '@/routes/api/v1/boards/index'
 import { Route as BoardRoute } from '@/routes/api/v1/boards/$boardId'
 import { Route as AppBoardsRoute } from '@/routes/api/v1/apps/boards'
@@ -444,5 +458,68 @@ describe('REST reads require the matching view permission', () => {
     expect(res.status).toBe(200)
     // A key sees every service, so its answer never reaches a shared cache.
     expect(res.headers.get('Cache-Control') ?? '').not.toContain('public')
+  })
+})
+
+const automationReads = [
+  {
+    path: 'workflows',
+    route: Workflows,
+    read: automation.list,
+    permissions: [PERMISSIONS.ROUTING_MANAGE],
+  },
+  {
+    path: 'workflows/:workflowId/versions',
+    route: Versions,
+    read: automation.versions,
+    permissions: [PERMISSIONS.ROUTING_MANAGE],
+  },
+  {
+    path: 'workflows/:workflowId/preview/:conversationId',
+    route: Preview,
+    read: automation.preview,
+    permissions: [PERMISSIONS.ROUTING_MANAGE, PERMISSIONS.CONVERSATION_VIEW],
+  },
+  {
+    path: 'workflows/runnable',
+    route: Runnable,
+    read: automation.listRunnableWorkflowsAction,
+    permissions: [PERMISSIONS.CONVERSATION_REPLY],
+  },
+  {
+    path: 'macros/:macroId/preview',
+    route: MacroPreview,
+    read: automation.macroPreview,
+    permissions: [PERMISSIONS.CONVERSATION_REPLY],
+  },
+]
+
+describe.each(automationReads)('GET /$path', ({ path, route, read, permissions }) => {
+  const params = {
+    workflowId: createId('workflow'),
+    conversationId: createId('conversation'),
+    macroId: createId('macro'),
+  }
+  const call = () =>
+    get(route)({ request: request(path + '?conversationId=' + params.conversationId), params })
+  it('requires read:chat even for a workspace admin', async () => {
+    useKey(['read:settings', 'read:feedback'], resolveActorPermissions('admin'))
+    const result = await call()
+    expect(result.status).toBe(403)
+    expect((await result.json()).error.code).toBe('FORBIDDEN')
+    expect(read).not.toHaveBeenCalled()
+  })
+  it('checks all live permissions before reaching the domain', async () => {
+    for (const missing of permissions) {
+      const held = new Set(resolveActorPermissions('admin'))
+      held.delete(missing)
+      useKey(['read:chat'], held)
+      expect((await call()).status).toBe(403)
+    }
+    expect(read).not.toHaveBeenCalled()
+    useKey(['read:chat'], permissions)
+    read.mockResolvedValueOnce([])
+    expect((await call()).status).toBe(200)
+    expect(read).toHaveBeenCalledOnce()
   })
 })

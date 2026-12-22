@@ -11,12 +11,17 @@
  * pipeline writes: the same rows the webhook relay, the email reaction and the
  * workflow reaction all read.
  */
+import { randomUUID } from 'node:crypto'
+import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
+import { slaWarningSkipReason } from '@/lib/server/domains/sla/sla-warning-clock'
+import { planWarnings, dueWarnings } from '../workflow-sla-warning'
+import { claimedDispatch } from './dispatch-fixture'
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import { createId, type PrincipalId, type UserId, type ConversationId } from '@quackback/ids'
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { conversations, events, user, principal, workflows, eq, and, sql } from '@/lib/server/db'
-import type { WorkflowGraph } from '../graph'
+import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -44,6 +49,21 @@ afterAll(() => fixture.close())
 
 const suffix = () => `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
 const emptyGraph: WorkflowGraph = { nodes: [], edges: [] }
+
+function warningEvent(conversationId: ConversationId): SlaApproachingBreachEvent {
+  return {
+    id: randomUUID(),
+    timestamp: new Date().toISOString(),
+    actor: { type: 'service' },
+    type: 'sla.approaching_breach',
+    data: {
+      conversationId,
+      conversation: { id: conversationId, status: 'open', channel: 'messenger', priority: 'none' },
+      clock: 'first_response',
+      dueAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+    },
+  }
+}
 
 async function seedConversation(): Promise<ConversationId> {
   const userId = createId('user') as UserId
@@ -97,6 +117,71 @@ describe.skipIf(!fixture.available)('SLA timer events fire without a workflow (r
     await kvSet(SLA_BREACH_EVENTS_SINCE_KEY, '2025-01-01T00:00:00.000Z', 3600)
   })
   afterEach(fixture.rollback)
+
+  it('keeps the original groups if the dispatch resumes after another lead passes', async () => {
+    const chat = await seedConversation()
+    const event = warningEvent(chat)
+    const rules = await Promise.all(
+      [60, 15, 5, 5].map((breachLeadMinutes) => seedLiveWorkflow(event.type, { breachLeadMinutes }))
+    )
+    const at = Date.parse(event.data.dueAt) - 15 * 60_000
+    const { ready, timers } = planWarnings(event, rules, at)
+    expect(ready).toEqual({ [rules[0].id]: 60, [rules[1].id]: 15 })
+    expect(timers).toHaveLength(1)
+    expect(timers[0]).toMatchObject({
+      queue: 'workflow-sla-warning',
+      runAt: new Date(Date.parse(event.data.dueAt) - 5 * 60_000),
+      payload: { progress: { warningLeads: { [rules[2].id]: 5, [rules[3].id]: 5 } } },
+    })
+
+    const read = await claimedDispatch()
+    const stale = await read(randomUUID())
+    await expect(stale.scheduleWarnings(ready, timers)).rejects.toThrow('lease lost')
+    expect((await read()).previous.warningLeads).toBeUndefined()
+    await (await read()).scheduleWarnings(ready, timers)
+
+    // The clock could already have advanced through the next threshold.
+    // The first job must continue to exclude the later pair.
+    expect(await dueWarnings(event, rules, await read())).toEqual(rules.slice(0, 2))
+    // A changed lead cannot adopt a job scheduled for an older lead.
+    const updated = { ...rules[0], triggerSettings: { breachLeadMinutes: 2 } }
+    expect(await dueWarnings(event, [updated], await read())).toEqual([])
+  })
+
+  it.each([
+    ['first_response', 'firstResponseDueAt', 'firstResponseAt', 'firstResponseBreachedAt'],
+    ['next_response', 'nextResponseDueAt', 'nextResponseAt', 'nextResponseBreachedAt'],
+    ['resolution', 'timeToCloseDueAt', 'resolvedAt', 'resolutionBreachedAt'],
+  ] as const)(
+    'rechecks the exact %s cycle before starting a workflow',
+    async (clock, deadline, settlement, breach) => {
+      const id = await seedConversation()
+      const event = warningEvent(id)
+      event.data.clock = clock
+      const check = async (fields: Record<string, string>) => {
+        const stamp = { appliedAt: event.timestamp, [deadline]: event.data.dueAt, ...fields }
+        await testDb
+          .update(conversations)
+          .set({ slaApplied: stamp })
+          .where(eq(conversations.id, id))
+        return testDb.transaction((tx) => slaWarningSkipReason(tx, event))
+      }
+      expect(await check({})).toBeNull()
+      expect(await check({ [settlement]: event.timestamp })).toBe('sla_settled')
+      expect(await check({ [breach]: event.timestamp })).toBe('sla_expired')
+      expect(await check({ pausedAt: event.timestamp })).toBe('sla_paused')
+      expect(await check({ [deadline]: new Date(Date.now() + 60000).toISOString() })).toBe(
+        'sla_changed'
+      )
+      if (clock === 'next_response') {
+        expect(
+          await check({ nextResponseCycleAt: new Date(Date.now() + 1000).toISOString() })
+        ).toBe('sla_changed')
+      }
+      event.data.dueAt = new Date(Date.now() - 1).toISOString()
+      expect(await check({})).toBe('sla_expired')
+    }
+  )
 
   it('fires the warning once at the default 15-minute lead when no workflow listens', async () => {
     const conversationId = await seedDueAtEleven()

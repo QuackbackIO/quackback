@@ -197,6 +197,7 @@ export async function listPairThreadMessages(
   ticketId: TicketId,
   opts: {
     before?: string
+    strictCursor?: boolean
     includeInternal?: boolean
     all?: boolean
     /** Agent reads can prefer account names while excluding internal notes. */
@@ -208,7 +209,12 @@ export async function listPairThreadMessages(
   const conversationId = await resolvePairConversationId(ticketId)
   const { page, hasMore } = await readThreadPage(
     { ticketId, conversationId },
-    { before: opts.before, includeInternal, limit: opts.all ? null : MESSAGE_PAGE_SIZE }
+    {
+      before: opts.before,
+      strictCursor: opts.strictCursor,
+      includeInternal,
+      limit: opts.all ? null : MESSAGE_PAGE_SIZE,
+    }
   )
   const sourced = page.map((row) => ({
     row,

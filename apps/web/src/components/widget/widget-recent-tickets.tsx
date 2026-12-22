@@ -4,7 +4,7 @@ import type { ConversationId } from '@quackback/ids'
 import { widgetGetMyTicketsFn } from '@/lib/server/functions/widget/tickets'
 import { getWidgetAuthHeaders } from '@/lib/client/widget-auth'
 import { useWidgetAuth } from './widget-auth-provider'
-import { widgetMyTicketsKey } from './widget-tickets'
+import { widgetMyTicketsKey } from './widget-tickets-query'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { StageChip, TicketDueLabel } from '@/components/shared/ticket-stage'
 

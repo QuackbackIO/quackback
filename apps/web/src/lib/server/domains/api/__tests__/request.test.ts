@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ValidationError } from '@/lib/shared/errors'
 import { generateId } from '@quackback/ids'
-import { parseCursor, parseLimit, parseOffset, readJsonBody } from '../request'
+import { parseCursor, parseListCursor, parseLimit, parseOffset, readJsonBody } from '../request'
 
 const post = (body: BodyInit | null) => new Request('http://t/', { method: 'POST', body })
 
@@ -86,6 +86,28 @@ describe('parseCursor', () => {
 
   it.each(['garbage', 'not-an-id', 'post_123'])('refuses cursor=%s', (cursor) => {
     expect(() => parseCursor(url(`cursor=${cursor}`))).toThrow('Invalid cursor format')
+  })
+
+  it('only requires a cursor of the correct resource type in strict mode', () => {
+    const other = generateId('board')
+    expect(parseListCursor(url(`cursor=${other}`), 'post')).toEqual({
+      cursor: undefined,
+      strictCursor: false,
+    })
+    expect(() => parseListCursor(url(`cursor=${other}&strictCursor=true`), 'post')).toThrow(
+      'Invalid cursor'
+    )
+    expect(() => parseListCursor(url('strictCursor=maybe'), 'post')).toThrow('strictCursor must be')
+  })
+
+  it('accepts both article spellings in strict continuations', () => {
+    const cursor = 'article_01h455vb4pex5vsknk084sn02q'
+    for (const id of [cursor, 'kb_' + cursor]) {
+      expect(parseListCursor(url(`cursor=${id}&strictCursor=true`), 'article')).toEqual({
+        cursor,
+        strictCursor: true,
+      })
+    }
   })
 
   it('reads another id parameter by name and names it when refusing', () => {

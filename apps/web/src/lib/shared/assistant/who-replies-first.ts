@@ -19,7 +19,7 @@ export const WHO_REPLIES_FIRST = {
     {
       id: 'automation.whoRepliesFirst.step3',
       defaultMessage:
-        'When the AI agent <b>hands off</b> and a routing workflow is live, <b>the workflow decides the assignment</b>.',
+        'After an <b>AI handoff</b>, workflows can assign a teammate or team. Otherwise, <b>normal routing applies</b>.',
     },
   ],
   orderBelowId: 'automation.whoRepliesFirst.orderBelow',

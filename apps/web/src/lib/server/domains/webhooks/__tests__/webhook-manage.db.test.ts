@@ -85,6 +85,24 @@ describe.skipIf(!fixture.available)('webhook management (real DB)', () => {
     expect(updated).toMatchObject({ status: 'active', failureCount: 0, lastError: null })
   })
 
+  it('does not combine separately authorized events and destinations on concurrent changes', async () => {
+    const id = await newHook()
+    const checked = await getWebhookById(id)
+    const target = 'https://hooks.example.com/updated'
+    const events = ['message.note_created']
+    await updateWebhook(id, { url: target }, checked)
+    await expect(updateWebhook(id, { events }, checked)).rejects.toMatchObject({
+      code: 'WEBHOOK_CHANGED',
+    })
+    const changed = await getWebhookById(id)
+    expect(changed).toMatchObject({ url: target, events: checked.events })
+    await updateWebhook(id, { events }, changed)
+    await expect(updateWebhook(id, { url: checked.url }, changed)).rejects.toMatchObject({
+      code: 'WEBHOOK_CHANGED',
+    })
+    expect(await getWebhookById(id)).toMatchObject({ url: target, events })
+  })
+
   it('keeps the failure count when a webhook is turned off', async () => {
     const id = await newHook()
     await setCounters(id, { failureCount: 3, lastError: 'HTTP 502' })

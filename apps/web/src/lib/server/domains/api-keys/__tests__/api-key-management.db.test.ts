@@ -17,6 +17,7 @@ import {
   eq,
   permissions,
   principal,
+  principalRoleAssignments,
   rolePermissions,
   roles,
   user,
@@ -56,6 +57,7 @@ import {
   updateApiKeyName,
 } from '../api-key.service'
 import { listManagedApiKeys, listWorkspaceKeyRoleOptions } from '../api-key-management'
+import { keyInitiator, continuedPermissions } from '../continued-authority'
 import { removeTeamMember } from '@/lib/server/domains/principals/principal.service'
 
 const fixture = await createDbTestFixture({
@@ -103,6 +105,88 @@ if (fixture.available) {
   afterEach(() => fixture.rollback())
   afterAll(() => fixture.close())
 }
+
+describe.skipIf(!fixture.available)('authority when a personal approval returns', () => {
+  it('refuses read access when the custom role only allows replies', async () => {
+    const id = await seedTeammate('member')
+    const roleId = await seedCustomRole('Replies only', [PERMISSIONS.CONVERSATION_REPLY])
+    await testDb.insert(principalRoleAssignments).values({ principalId: id, roleId })
+    await expect(
+      createApiKey({ name: 'Audit', scopes: ['read:access'] }, id)
+    ).rejects.toBeInstanceOf(ForbiddenError)
+  })
+
+  it.each(['rotated', 'revoked', 'expired', 'reduced', 'legacy', 'removed', 'blocked'] as const)(
+    'refuses an approval when the key or its owner is %s',
+    async (change) => {
+      const id = await seedTeammate('admin')
+      const { apiKey } = await createApiKey({ name: 'Review', scopes: ['write:access'] }, id)
+      const owner = keyInitiator(apiKey)
+      const check = () => continuedPermissions(owner, ['write:access'])
+      expect((await check())?.has(PERMISSIONS.ROLE_MANAGE)).toBe(true)
+      switch (change) {
+        case 'rotated':
+          await rotateApiKey(apiKey.id)
+          break
+        case 'revoked':
+          await revokeApiKey(apiKey.id)
+          break
+        case 'expired':
+          await testDb
+            .update(apiKeys)
+            .set({ expiresAt: new Date(Date.now() - 5000) })
+            .where(eq(apiKeys.id, apiKey.id))
+          break
+        case 'legacy':
+        case 'reduced':
+          await testDb
+            .update(apiKeys)
+            .set({ scopes: change === 'legacy' ? null : JSON.stringify(['read:access']) })
+            .where(eq(apiKeys.id, apiKey.id))
+          break
+        case 'removed':
+          await testDb.update(principal).set({ role: 'user' }).where(eq(principal.id, id))
+          break
+        case 'blocked':
+          await testDb.update(principal).set({ blockedAt: new Date() }).where(eq(principal.id, id))
+          break
+      }
+      expect(await check()).toBeNull()
+    }
+  )
+
+  it('applies a lower role before the approval finishes and keeps the key scope ceiling', async () => {
+    const id = await seedTeammate('admin')
+    const { apiKey } = await createApiKey({ name: 'Changes', scopes: ['write:access'] }, id)
+    const owner = keyInitiator(apiKey)
+    const check = () => continuedPermissions(owner, ['write:access'])
+    const first = await check()
+    expect(first?.has(PERMISSIONS.ROLE_MANAGE)).toBe(true)
+    expect(first?.has(PERMISSIONS.CONVERSATION_REPLY)).toBe(false)
+    const roleId = await seedCustomRole('History only', [PERMISSIONS.AUDIT_VIEW])
+    await testDb.insert(principalRoleAssignments).values({ principalId: id, roleId })
+    const next = await check()
+    expect(next?.has(PERMISSIONS.ROLE_MANAGE)).toBe(false)
+    expect(next?.has(PERMISSIONS.AUDIT_VIEW)).toBe(true)
+  })
+
+  it('stops both browser and personal approvals while the seat is paused', async () => {
+    const principalId = await seedTeammate('admin')
+    const { apiKey } = await createApiKey(
+      { name: 'Connect', scopes: ['write:access'] },
+      principalId
+    )
+    const key = keyInitiator(apiKey)
+    const seats = await import('../../plan-limits/plan-limits.seats')
+    const paused = vi.spyOn(seats, 'isPausedTeamSeat').mockResolvedValue(true)
+    try {
+      expect(await continuedPermissions(key, ['write:access'])).toBeNull()
+      expect(await continuedPermissions({ principalId }, [])).toBeNull()
+    } finally {
+      paused.mockRestore()
+    }
+  })
+})
 
 describe.skipIf(!fixture.available)('changing a key within its kind and owner', () => {
   it('lists only my own personal keys', async () => {
@@ -268,6 +352,101 @@ describe.skipIf(!fixture.available)('the key managers’ list', () => {
 })
 
 describe.skipIf(!fixture.available)('the workspace key role options', () => {
+  it('lists and issues the Owner role only when the admin can grant the entire preset', async () => {
+    const id = await seedTeammate('admin')
+    const roleId = await systemRoleId(SYSTEM_ROLES.OWNER)
+    const limited = {
+      role: 'admin' as const,
+      permissions: ALL_PERMISSIONS.filter((p) => p !== PERMISSIONS.SEGMENT_VIEW),
+    }
+    const options = await listWorkspaceKeyRoleOptions(limited)
+    expect(options.find((o) => o.key === SYSTEM_ROLES.OWNER)).toMatchObject({ grantable: false })
+    await expect(
+      createApiKey(
+        { name: 'Limited', kind: 'workspace', roleId, scopes: API_KEY_SCOPES },
+        id,
+        limited
+      )
+    ).rejects.toBeInstanceOf(ForbiddenError)
+  })
+  it('checks the live custom role at personal key issuance, including the full export bundle', async () => {
+    const id = await seedTeammate('admin')
+    const roleId = await seedCustomRole(
+      'No segment visibility',
+      ALL_PERMISSIONS.filter((p) => p !== PERMISSIONS.SEGMENT_VIEW)
+    )
+    await testDb.insert(principalRoleAssignments).values({ principalId: id, roleId })
+    for (const scope of ['read:exports', 'write:exports'] as const) {
+      await expect(createApiKey({ name: 'Reports', scopes: [scope] }, id)).rejects.toBeInstanceOf(
+        ForbiddenError
+      )
+    }
+    const { apiKey } = await createApiKey({ name: 'Own profile', scopes: ['read:account'] }, id)
+    expect(apiKey.scopes).toEqual(['read:account'])
+  })
+  it('lets an audit viewer request read access but refuses access management', async () => {
+    const id = await seedTeammate('member')
+    const roleId = await seedCustomRole('Reviewer', [PERMISSIONS.AUDIT_VIEW])
+    await testDb.insert(principalRoleAssignments).values({ principalId: id, roleId })
+    await expect(
+      createApiKey({ name: 'Changes', scopes: ['write:access'] }, id)
+    ).rejects.toBeInstanceOf(ForbiddenError)
+    const { apiKey } = await createApiKey({ name: 'History', scopes: ['read:access'] }, id)
+    expect(apiKey.scopes).toEqual(['read:access'])
+  })
+  it('requires separate billing consent for Owner and custom grants through the key API', async () => {
+    const { personalContext } = await import('../../api/__tests__/personal-context')
+    const { issue, changeRole, rotate, rename, keyRoles, managedKeys } =
+      await import('../../api/keys')
+    const owner = await seedTeammate('admin')
+    const ownerId = await systemRoleId(SYSTEM_ROLES.OWNER)
+    const customId = await seedCustomRole('Billing manager', [PERMISSIONS.BILLING_MANAGE])
+    const ordinary = await systemRoleId(SYSTEM_ROLES.MANAGER)
+    const access = {
+      ...personalContext(['write:access', 'read:article'], ...ALL_PERMISSIONS),
+      scopePrincipalId: owner,
+    }
+    const approved = {
+      ...personalContext(['write:access', 'write:billing', 'read:article'], ...ALL_PERMISSIONS),
+      scopePrincipalId: owner,
+    }
+    const headers = new Headers()
+    const target = { name: 'Help reader', scopes: ['read:article'] as ['read:article'] }
+    const limited = await keyRoles(access)
+    const available = await keyRoles(approved)
+    const reader = await createApiKey(
+      { ...target, kind: 'workspace', roleId: ordinary },
+      owner,
+      ADMIN_GRANTER
+    )
+    for (const roleId of [ownerId, customId]) {
+      await expect(
+        issue(access, { ...target, roleId }, headers).then(() => undefined)
+      ).rejects.toMatchObject({ code: 'GRANT_CEILING' })
+      await expect(changeRole(access, reader.apiKey.id, { roleId }, headers)).rejects.toMatchObject(
+        { code: 'GRANT_CEILING' }
+      )
+      expect(limited.find((r) => r.id === roleId)?.grantable).toBe(false)
+      expect(available.find((r) => r.id === roleId)?.grantable).toBe(true)
+    }
+    const key = await issue(approved, { ...target, name: 'Owner reader', roleId: ownerId }, headers)
+    expect((await managedKeys(access)).find((k) => k.id === key.id)?.manageable).toBe(false)
+    expect((await managedKeys(approved)).find((k) => k.id === key.id)?.manageable).toBe(true)
+    await expect(rotate(access, key.id, headers).then(() => undefined)).rejects.toMatchObject({
+      code: 'GRANT_CEILING',
+    })
+    await expect(rename(access, key.id, { name: 'Changed' }, headers)).rejects.toMatchObject({
+      code: 'GRANT_CEILING',
+    })
+    expect((await managedKeys(access)).find((k) => k.id === reader.apiKey.id)?.manageable).toBe(
+      true
+    )
+    await changeRole(approved, reader.apiKey.id, { roleId: ownerId }, headers)
+    expect((await managedKeys(access)).find((k) => k.id === reader.apiKey.id)?.manageable).toBe(
+      false
+    )
+  })
+
   it('marks Owner grantable only by an admin and flags admin-level roles', async () => {
     const memberGranter = { permissions: ALL_PERMISSIONS, role: 'member' as const }
     const byKey = (options: Awaited<ReturnType<typeof listWorkspaceKeyRoleOptions>>) =>

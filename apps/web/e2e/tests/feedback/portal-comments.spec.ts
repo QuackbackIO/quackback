@@ -9,6 +9,7 @@
  */
 import { generateId } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
+import { waitForHydration } from '../../utils/helpers'
 import { expectNoNewA11yViolations } from '../../support/a11y'
 import { supportDb } from '../../support/db'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
@@ -268,7 +269,9 @@ test.describe('portal comments', () => {
       await cass.page.goto(postPath(post))
       const parentEl = commentEl(cass.page, parent.id)
       await expect(parentEl).toContainText(`${marker} parent`)
-      await parentEl.getByTestId('reply-button').first().click()
+      const replyButton = parentEl.getByTestId('reply-button').first()
+      await waitForHydration(replyButton)
+      await replyButton.click()
       const text = `${marker} a reply`
       await writeComment(cass.page, text, { scope: parentEl, button: 'Reply' })
 
