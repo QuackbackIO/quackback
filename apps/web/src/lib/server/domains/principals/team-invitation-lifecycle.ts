@@ -134,7 +134,10 @@ export async function resendTeamInvitation(
   })
 
   try {
-    return await sendResentInvitation(invitationRecord, granter, workspaceName)
+    const resent = await sendResentInvitation(invitationRecord, granter, workspaceName)
+    // With email off or no provider there is only a link to copy.
+    if (!resent.emailSent) await forgetTeamInviteSend(invitationId, sentAt)
+    return resent
   } catch (error) {
     // No email went out, so it does not use up a place in the daily limit.
     await forgetTeamInviteSend(invitationId, sentAt)
@@ -142,7 +145,7 @@ export async function resendTeamInvitation(
   }
 }
 
-/** Mint a claimed resend's link and email it. Throws when no email went out. */
+/** Mint a claimed resend's link and email it. Throws when the send fails. */
 async function sendResentInvitation(
   invitationRecord: { id: string; email: string; name: string | null },
   granter: TeamGranter,

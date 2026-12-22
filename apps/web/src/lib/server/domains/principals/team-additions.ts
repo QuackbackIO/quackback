@@ -330,9 +330,9 @@ export async function addTeamMembers(
       ).sent
     } catch (error) {
       log.error({ err: error, invitation_id: invite.invitationId }, 'invitation email failed')
-      // It does not use up a place in the daily limit.
-      await forgetTeamInviteSend(invite.invitationId, sentAt)
     }
+    // No email went out, so it does not use up a place in the daily limit.
+    if (!sent) await forgetTeamInviteSend(invite.invitationId, sentAt)
     invited[i] = {
       email: invite.email,
       invitationId: invite.invitationId,

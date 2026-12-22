@@ -160,6 +160,16 @@ describe.skipIf(!fixture.available)('the daily team invitation limit', () => {
     await invite('b', 'c')
   })
 
+  it('uses no place for a first send or a resend while email is off', async () => {
+    hoisted.limit = 1
+    hoisted.send.mockResolvedValue({ sent: false, reason: 'workspace_off' })
+    const { invited } = await invite('a')
+    expect(invited[0]).toMatchObject({ emailSent: false, inviteLink: expect.any(String) })
+    expect(await sends()).toHaveLength(0)
+    await expect(resend(invited[0].invitationId)).resolves.toMatchObject({ emailSent: false })
+    expect(await sends()).toHaveLength(0)
+  })
+
   it('counts only the last 24 hours, and drops older sends', async () => {
     hoisted.limit = 2
     const old = createId('invite') as InviteId
