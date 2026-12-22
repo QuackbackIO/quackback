@@ -682,58 +682,73 @@ test('the newer question keeps its answer when the first request finishes first'
   }
 })
 
-test('an older answer cannot suppress the second answer while a third is pending', async ({
-  page,
-  marker,
-  request,
-}) => {
-  const first = question(marker)
-  const second = 'Can I change the billing address? ' + marker
-  const third = 'How do I add a VAT number? ' + marker
-  const address = 'Open Billing settings and choose Edit.'
-  const vat = 'Enter your VAT number under Tax details.'
-  try {
-    await fakeAi.script({ marker: first, reply: ordinary, holdAnswer: true })
-    await app.start(request)
-    await withWorkflows([automaticOnly(marker)], async ([id]) => {
-      const chat = await widgetStartConversation(page, first)
-      await fakeAi.waitForHeldAnswer(first)
-      await fakeAi.script({ marker: second, reply: address, holdAnswer: true })
-      await widgetSend(page, second)
-      await fakeAi.waitForHeldAnswer(second)
-      const pending = () => supportDb()`SELECT job_id FROM job_queue WHERE
+for (const [order, kept] of [
+  [
+    [1, 2, 3],
+    [1, 2, 3],
+  ],
+  [[3, 2, 1], [3]],
+  [
+    [2, 1, 3],
+    [2, 3],
+  ],
+] as const) {
+  test(
+    'only a newer answer can supersede another answer · ' + order.join(' → '),
+    async ({ page, marker, request }) => {
+      const first = question(marker)
+      const second = 'Can I change the billing address? ' + marker
+      const third = 'How do I add a VAT number? ' + marker
+      const address = 'Open Billing settings and choose Edit.'
+      const vat = 'Enter your VAT number under Tax details.'
+      try {
+        await fakeAi.script({ marker: first, reply: ordinary, holdAnswer: true })
+        await app.start(request)
+        await withWorkflows([automaticOnly(marker)], async ([id]) => {
+          const chat = await widgetStartConversation(page, first)
+          await fakeAi.waitForHeldAnswer(first)
+          await fakeAi.script({ marker: second, reply: address, holdAnswer: true })
+          await widgetSend(page, second)
+          await fakeAi.waitForHeldAnswer(second)
+          const pending = () => supportDb()`SELECT job_id FROM job_queue WHERE
         queue='workflow-assistant-turn' AND payload->>'conversationId'=${chat} AND status='running'`
-      const both = await pending()
-      expect(both).toHaveLength(2)
-      await fakeAi.script({ marker: third, reply: vat, holdAnswer: true })
-      await widgetSend(page, third)
-      await fakeAi.waitForHeldAnswer(third)
-      expect(await pending()).toHaveLength(3)
-      expect(await answers(chat)).toEqual([])
-      // Q3 has arrived, but neither of the other answers has been overtaken.
-      for (const [key, remaining] of [
-        [first, 2],
-        [second, 1],
-      ] as const) {
-        await fakeAi.releaseAnswer(key)
-        await expect.poll(async () => (await pending()).length, { timeout: 15000 }).toBe(remaining)
+          const both = await pending()
+          expect(both).toHaveLength(2)
+          await fakeAi.script({ marker: third, reply: vat, holdAnswer: true })
+          await widgetSend(page, third)
+          await fakeAi.waitForHeldAnswer(third)
+          expect(await pending()).toHaveLength(3)
+          expect(await answers(chat)).toEqual([])
+          // All three requests have started. Wait for the worker to finish each
+          // job before releasing the next response, independent of client timing.
+          const prompts = { 1: first, 2: second, 3: third }
+          const replies = { 1: ordinary, 2: address, 3: vat }
+          for (const [i, turn] of order.entries()) {
+            await fakeAi.releaseAnswer(prompts[turn])
+            await expect.poll(async () => (await pending()).length, { timeout: 15000 }).toBe(2 - i)
+            if (turn === 3) {
+              const stillPending = await pending()
+              for (const row of stillPending)
+                expect(both.map((r) => r.job_id)).toContain(row.job_id)
+            }
+          }
+          await finishTurns(chat)
+          expect.soft(await answers(chat)).toEqual(kept.map((turn) => replies[turn]))
+          expect.soft(await involvementStates(chat)).toEqual(['active'])
+          expect(await runsFor(chat, id)).toHaveLength(0)
+          for (const turn of kept) {
+            await expect(page.getByText(replies[turn], { exact: true })).toBeVisible({
+              timeout: 15000,
+            })
+          }
+        })
+      } finally {
+        await fakeAi.clear(second)
+        await fakeAi.clear(third)
       }
-      const [stillPending] = await pending()
-      expect(both.map((r) => r.job_id)).not.toContain(stillPending.job_id)
-      expect.soft(await answers(chat)).toEqual([ordinary, address])
-      await fakeAi.releaseAnswer(third)
-      await finishTurns(chat)
-      expect.soft(await answers(chat)).toEqual([ordinary, address, vat])
-      expect.soft(await involvementStates(chat)).toEqual(['active'])
-      expect(await runsFor(chat, id)).toHaveLength(0)
-      await expect(page.getByText(vat, { exact: true })).toBeVisible({ timeout: 15000 })
-      await expect(page.getByText(address, { exact: true })).toBeVisible()
-    })
-  } finally {
-    await fakeAi.clear(second)
-    await fakeAi.clear(third)
-  }
-})
+    }
+  )
+}
 
 for (const winner of ['handoff', 'answer'] as const) {
   test(
