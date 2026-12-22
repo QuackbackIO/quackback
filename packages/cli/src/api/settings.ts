@@ -421,6 +421,7 @@ export function settingsCommands(): Spec[] {
     },
     {
       path: 'settings plan',
+      keywords: 'edit change update',
       args: '<area>',
       description: 'Preview settings with the server and save a private plan',
       scope,
@@ -449,6 +450,7 @@ export function settingsCommands(): Spec[] {
     },
     {
       path: 'settings undo',
+      keywords: 'rollback revert',
       args: '<receipt>',
       description: 'Undo a settings change using a trusted local receipt',
       scope,

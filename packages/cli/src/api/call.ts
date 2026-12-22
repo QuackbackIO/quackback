@@ -686,9 +686,11 @@ export async function call(
   }
   if (ep.command?.startsWith('portal-invitations ') && object(result.data)) {
     const rows = Array.isArray(result.data.results) ? result.data.results : [result.data]
-    // A held invitation is recorded and sent later, so its missing email is
-    // expected: it gets its own message, and only when nothing else went wrong.
+    // A held invitation is already queued, including in a batch with failures.
     const held = (row: unknown) => object(row) && row.held === true
+    const hasHeld = rows.some(held)
+    const heldNotice =
+      'The workspace has reached its daily invitation limit. Do not resend held invitations. They are sent automatically if the limit allows before they expire.'
     if (
       rows.some(
         (row) =>
@@ -702,15 +704,15 @@ export async function call(
       result.error = {
         code: 'portal_invite_incomplete',
         message:
-          'Some portal invitations could not be confirmed. Check the results, mail settings and pending invitations before trying again.',
+          'Some portal invitations could not be confirmed. Check the results, mail settings and pending invitations before trying again.' +
+          (hasHeld ? ' ' + heldNotice : ''),
       }
       result.meta = { ...result.meta, complete: false }
-    } else if (rows.some(held)) {
+    } else if (hasHeld) {
       result.exit = 11
       result.error = {
         code: 'portal_invite_held',
-        message:
-          'Some portal invitations are held: the workspace is over its daily invitation limit. They are sent automatically when the limit allows, so do not send them again.',
+        message: heldNotice,
       }
       result.meta = { ...result.meta, complete: false }
     }
