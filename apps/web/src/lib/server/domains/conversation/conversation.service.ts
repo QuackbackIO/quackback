@@ -1812,6 +1812,18 @@ export async function emitSystemMessage(
   }
 }
 
+// Return the broadcast to the transaction owner. A rolled-back link must
+// never appear on the visitor's live timeline.
+export async function stageSystemMessage(
+  tx: Transaction,
+  conversationId: ConversationId,
+  content: string,
+  event: ConversationSystemEvent
+) {
+  const notice = await storeSystemMessage(tx, conversationId, content, event)
+  return () => publishSystemMessage(conversationId, notice)
+}
+
 type StoredSystemNotice = { message: ConversationMessage; internal: boolean }
 
 async function storeSystemMessage(

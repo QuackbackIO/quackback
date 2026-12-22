@@ -38,9 +38,29 @@ async function ticketsFor(chat: string) {
     WHERE c.id=${chat} ORDER BY t.id`
 }
 
-for (const stage of ['clean run', 'before the link'] as const) {
-  const crash = stage === 'before the link'
-  const linked = !crash
+for (const [stage, failure, target] of [
+  ['clean run', 'none', 'none'],
+  ['before the link', 'crash', 'link'],
+  ['during the notice', 'crash', 'notice'],
+  ['during the clock event', 'crash', 'clock'],
+  ['after commit before the action checkpoint', 'crash', 'checkpoint'],
+  ['reject the notice', 'reject', 'notice'],
+  ['reject the stamp', 'reject', 'stamp'],
+  ['reject the clock event', 'reject', 'clock'],
+  ['reject the stamp and continue', 'continue', 'stamp'],
+  ['archived policy', 'none', 'archived'],
+] as const) {
+  const crash = failure === 'crash'
+  const proceed = failure === 'continue'
+  const reject = failure === 'reject' || proceed
+  const completed = failure === 'none' || proceed
+  const archived = target === 'archived'
+  const stamp = target === 'stamp'
+  const atClock = target === 'clock'
+  const notice = target === 'notice'
+  const committed = target === 'checkpoint'
+  const linked = failure === 'none' || committed
+  const eligible = linked && !archived
   test(`convert a chat to a ticket (${stage})`, async ({
     request,
     playwright,
@@ -53,7 +73,9 @@ for (const stage of ['clean run', 'before the link'] as const) {
     const visitor = await apiAs(playwright, person)
     const agent = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
     const title = 'Where is my refund? ' + marker
-    const message = 'Your refund request is linked to a ticket.'
+    const message = proceed
+      ? 'Thanks for contacting us.'
+      : 'Your refund request is linked to a ticket.'
     const policy = await createSlaPolicy(agent, {
       name: 'Refunds ' + marker,
       firstResponseTargetSecs: 7200,
@@ -83,6 +105,7 @@ for (const stage of ['clean run', 'before the link'] as const) {
       class: 'customer_facing',
       live: true,
       triggerType: 'message.created',
+      ...(proceed ? { triggerSettings: { onActionFailure: 'continue' } } : {}),
       graph: markerChain(marker, [
         { id: 'ticket', type: 'action', action: { type: 'convert_to_ticket' } },
         { id: 'promise', type: 'message', body: doc(message) },
@@ -99,10 +122,17 @@ for (const stage of ['clean run', 'before the link'] as const) {
         })
         expect(applied).toMatchObject({ ok: true, state: 'done' })
         expect((await slaStampOf(uuid))?.policyId).toBe(policy.id)
+        if (archived) {
+          await fnOk(agent, 'setWorkflowStatusFn', { id: startId, status: 'paused' })
+          expect(await fnOk(agent, 'archiveSlaPolicyFn', { id: policy.id })).toMatchObject({
+            ok: true,
+          })
+        }
         const jobs = await pollFor(
           'visitor message waiting for a workflow',
           async () => {
-            const rows = await sql`SELECT job_id FROM job_queue WHERE queue='workflow-dispatch'
+            const rows =
+              await sql`SELECT id::text AS id, job_id FROM job_queue WHERE queue='workflow-dispatch'
             AND status='pending' AND payload#>>'{event,type}'='message.created'
             AND payload#>>'{event,data,message,conversationId}'=${chat}
             AND payload#>>'{event,data,message,senderType}'='visitor'`
@@ -113,69 +143,150 @@ for (const stage of ['clean run', 'before the link'] as const) {
         expect(jobs).toHaveLength(1)
         const [job] = jobs
         await app.crash()
-        if (crash) {
+        const committedSnapshot = async () => {
+          const records =
+            await sql`SELECT t.id AS ticket, p.conversation_id AS chat,p.created_at::text AS linked_at,p.xmin::text AS link_write,
+             m.id AS notice, t.sla_applied->>'timeToResolveDueAt' AS due, e.id AS applied, e.meta->>'timeToResolveDueAt' AS event_due
+            FROM ticket_conversations p JOIN tickets t ON p.ticket_id=t.id JOIN sla_events e ON e.ticket_id=t.id AND e.kind='applied'
+            JOIN conversation_messages m ON m.conversation_id=p.conversation_id AND m.metadata#>>'{systemEvent,kind}'='ticket_created'
+            WHERE p.conversation_id=${uuid}`
+          expect(records).toHaveLength(1)
+          expect(records[0].due).toBeTruthy()
+          expect(records[0].event_due).toBe(records[0].due)
+          return records[0]
+        }
+        let earlier: Awaited<ReturnType<typeof committedSnapshot>> | undefined
+        if (crash || reject) {
           await sql.begin(async (tx) => {
             await tx`SET LOCAL idle_in_transaction_session_timeout='90s'`
-            await tx`LOCK TABLE ticket_conversations IN SHARE MODE`
-            const insert = '%insert%ticket_conversations%'
             const [gate] = await tx`SELECT pg_backend_pid() AS pid`
-            await app.start(request)
+            // Don't block ticket creation or the earlier run checkpoint.
+            // Hold the preceding insert while acquiring the target lock.
+            if (committed || stamp) {
+              await sql.begin(async (first) => {
+                await first`SET LOCAL idle_in_transaction_session_timeout='90s'`
+                const priorTable = stamp ? 'conversation_messages' : 'sla_events'
+                if (stamp) await first`LOCK TABLE conversation_messages IN SHARE MODE`
+                else await first`LOCK TABLE sla_events IN SHARE MODE`
+                await app.start(request)
+                await pollFor(
+                  'an earlier conversion insert',
+                  async () => {
+                    await first`SELECT pg_stat_clear_snapshot()`
+                    return (
+                      await first`SELECT a.pid FROM pg_stat_activity a JOIN pg_locks l ON l.pid=a.pid
+                  WHERE a.datname=current_database() AND pg_backend_pid()=ANY(pg_blocking_pids(a.pid))
+                    AND a.query ILIKE ${'%insert%' + priorTable + '%'} AND l.relation=${priorTable}::regclass
+                    AND l.mode='RowExclusiveLock' AND NOT l.granted`
+                    )[0]
+                  },
+                  { timeoutMs: 30000 }
+                )
+                await tx`SET LOCAL lock_timeout='6s'`
+                if (stamp) await tx`LOCK TABLE tickets IN SHARE MODE`
+                else await tx`LOCK TABLE workflow_runs IN SHARE MODE`
+              })
+            } else {
+              if (atClock) await tx`LOCK TABLE sla_events IN SHARE MODE`
+              else if (notice) await tx`LOCK TABLE conversation_messages IN SHARE MODE`
+              else await tx`LOCK TABLE ticket_conversations IN SHARE MODE`
+              await app.start(request)
+            }
+            const relation = stamp
+              ? 'tickets'
+              : committed
+                ? 'workflow_runs'
+                : atClock
+                  ? 'sla_events'
+                  : notice
+                    ? 'conversation_messages'
+                    : 'ticket_conversations'
+            const pattern = stamp
+              ? '%update%tickets%sla_applied%'
+              : (committed ? '%update%' : '%insert%') + relation + '%'
             const write = await pollFor(
               'conversion write blocked ' + stage,
               async () =>
                 (
-                  await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-                AND ${gate.pid}=ANY(pg_blocking_pids(pid))
-                AND query ILIKE ${insert}`
+                  await sql`SELECT a.pid, a.xact_start::text AS txn FROM pg_stat_activity a JOIN pg_locks l ON l.pid=a.pid
+               WHERE a.datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(a.pid))
+               AND a.query ILIKE ${pattern} AND l.relation=${relation}::regclass
+               AND l.mode='RowExclusiveLock' AND NOT l.granted`
                 )[0],
               { timeoutMs: 30000 }
             )
-            // The gate belongs to this conversion. No other worker may be
-            // blocked on the same table when the server stops.
-            const writers = await sql`SELECT pid FROM pg_stat_activity
-              WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid))`
-            expect(writers.map((w) => w.pid)).toEqual([write.pid])
             const saved = await ticketsFor(uuid)
-            expect(saved).toMatchObject([{ type: 'customer', title, linked: null }])
+            expect(saved).toMatchObject([{ type: 'customer', title }])
+            const [claim] = await runsFor(chat, id)
+            expect(claim).toMatchObject({
+              state: 'running',
+              cursor: { checkpoint: { jobId: job.id, inFlight: 'convert_to_ticket' } },
+            })
+            const [locks] = await sql`SELECT
+              (SELECT count(*)::int FROM pg_stat_activity WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid))) AS waiters,
+              EXISTS(SELECT 1 FROM pg_locks WHERE pid=${write.pid} AND granted AND relation='ticket_conversations'::regclass AND mode='RowExclusiveLock') AS link_write,
+              EXISTS(SELECT 1 FROM pg_locks WHERE pid=${write.pid} AND granted AND relation='tickets'::regclass AND mode='RowExclusiveLock') AS clock_write`
+            expect(locks.waiters).toBe(1)
             const notices =
               await sql`SELECT id FROM conversation_messages WHERE conversation_id=${uuid}
               AND metadata#>>'{systemEvent,kind}'='ticket_created'`
-            expect(notices).toHaveLength(0)
+            const prior = await ticketSlaStampOf(saved[0].id)
             const appliedEvents =
               await sql`SELECT id FROM sla_events WHERE ticket_id=${saved[0].id} AND kind='applied'`
-            expect(appliedEvents).toHaveLength(0)
-            await app.crash()
-            // PostgreSQL can keep waiting even after the client has died.
-            await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
+            if (stage === 'before the link') expect(saved[0].linked).toBeNull()
+            else expect(saved[0].linked === uuid || locks.link_write).toBe(true)
+            if (!committed && !atClock && !stamp) expect(notices).toHaveLength(0)
+            if (atClock) expect(prior?.policyId === policy.id || locks.clock_write).toBe(true)
+            expect(appliedEvents).toHaveLength(committed ? 1 : 0)
+            if (committed) {
+              expect(notices).toHaveLength(1)
+              expect(saved[0].linked).toBe(uuid)
+              expect(prior?.policyId).toBe(policy.id)
+              earlier = await committedSnapshot()
+            }
+
+            if (crash) await app.crash()
+            // PostgreSQL can keep waiting after the client has died.
+            // For the rejected-write cases keep the worker alive and
+            // cancel just the statement that is waiting for this test.
+            const cancelled =
+              await sql`SELECT pg_cancel_backend(pid) AS cancelled FROM pg_stat_activity
               WHERE datname=current_database() AND pid=${write.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid))
-              AND query ILIKE ${insert}`
+              AND xact_start::text=${write.txn} AND query ILIKE ${pattern}`
+            // A stopped server may have disconnected the writer already.
+            if (reject || cancelled.length) expect(cancelled).toEqual([{ cancelled: true }])
             await pollFor(
               'the conversion write to leave the wait',
               async () =>
                 (
                   await sql`SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM pg_stat_activity
-                  WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid)))`
+                  WHERE datname=current_database() AND pid=${write.pid} AND xact_start::text=${write.txn}
+                  AND ${gate.pid}=ANY(pg_blocking_pids(pid)))`
                 )[0]
             )
           })
-          expect(await ticketsFor(uuid)).toMatchObject([{ linked: null }])
-          const expired = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
+          if (crash) {
+            expect.soft(await ticketsFor(uuid)).toMatchObject([{ linked: linked ? uuid : null }])
+            if (committed) expect(await committedSnapshot()).toEqual(earlier)
+            const expired = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
             WHERE job_id=${job.job_id} AND status='running' AND attempts=1 RETURNING id`
-          expect(expired).toHaveLength(1)
-          await app.start(request)
-          await pollFor(
-            'the original job to finish its retry',
-            async () =>
-              (
-                await sql`SELECT 1 FROM job_queue WHERE job_id=${job.job_id} AND attempts=2 AND status='succeeded'`
-              )[0],
-            { timeoutMs: 30000 }
-          )
+            expect(expired).toHaveLength(1)
+            await app.start(request)
+            await pollFor(
+              'the original job to finish its retry',
+              async () =>
+                (
+                  await sql`SELECT 1 FROM job_queue WHERE job_id=${job.job_id} AND attempts=2 AND status='succeeded'`
+                )[0],
+              { timeoutMs: 30000 }
+            )
+          }
         } else await app.start(request)
         const run = await waitForRun(chat, id, ['done', 'interrupted'])
         const rows = await ticketsFor(uuid)
         expect(rows).toHaveLength(1)
         expect(rows[0]).toMatchObject({ type: 'customer', title, deleted_at: null })
+        if (committed) expect(await committedSnapshot()).toEqual(earlier)
         const history = await runEventKinds(run.id)
         // A linked customer ticket should inherit the same policy at link time.
         expect((await slaStampOf(uuid))?.policyId).toBe(policy.id)
@@ -183,14 +294,22 @@ for (const stage of ['clean run', 'before the link'] as const) {
         expect.soft(rows[0].linked).toBe(linked ? uuid : null)
         const events =
           await sql`SELECT meta FROM sla_events WHERE ticket_id=${rows[0].id} AND kind='applied'`
-        expect.soft(clock?.policyId ?? null).toBe(linked ? policy.id : null)
-        expect.soft(Boolean(clock?.timeToResolveDueAt)).toBe(linked)
-        expect.soft(events).toHaveLength(linked ? 1 : 0)
-        if (linked) expect.soft(events[0]?.meta?.timeToResolveDueAt).toBe(clock?.timeToResolveDueAt)
+        expect.soft(clock?.policyId ?? null).toBe(eligible ? policy.id : null)
+        expect.soft(Boolean(clock?.timeToResolveDueAt)).toBe(eligible)
+        expect.soft(events).toHaveLength(eligible ? 1 : 0)
+        if (eligible) {
+          expect.soft(events[0]?.meta?.timeToResolveDueAt).toBe(clock?.timeToResolveDueAt)
+          expect(
+            Date.parse(String(clock?.timeToResolveDueAt)) - Date.parse(String(clock?.appliedAt))
+          ).toBe(3 * 3600 * 1000)
+        }
+        expect
+          .soft(history.filter((k) => k === 'action_failed:convert_to_ticket'))
+          .toHaveLength(reject ? 1 : 0)
         const reviews = history.filter((k) => k === 'action_outcome_unknown:convert_to_ticket')
         expect.soft(reviews).toHaveLength(crash ? 1 : 0)
-        expect.soft(history.filter((kind) => kind === 'completed')).toHaveLength(crash ? 0 : 1)
-        expect.soft(run.state).toBe(crash ? 'interrupted' : 'done')
+        expect.soft(history.filter((kind) => kind === 'completed')).toHaveLength(completed ? 1 : 0)
+        expect.soft(run.state).toBe(completed ? 'done' : 'interrupted')
         expect.soft((await conversationRow(chat)).status).toBe('open')
         const messages = await messagesOf(chat)
         expect
@@ -198,9 +317,10 @@ for (const stage of ['clean run', 'before the link'] as const) {
           .toEqual([
             title,
             ...(linked ? [`Ticket #${rows[0].number} created from this conversation`] : []),
-            ...(crash ? [] : [message]),
+            ...(completed ? [message] : []),
           ])
         expect(await runsFor(chat, id)).toHaveLength(1)
+        if (reject || archived) return
         // The person checking the run should see the uncertain step.
         const page = await browser.newPage({ storageState: await agent.storageState() })
         try {
@@ -228,7 +348,7 @@ for (const stage of ['clean run', 'before the link'] as const) {
       })
     } finally {
       await app.start(request)
-      await fnOk(agent, 'archiveSlaPolicyFn', { id: policy.id })
+      if (!archived) await fnOk(agent, 'archiveSlaPolicyFn', { id: policy.id })
       await agent.dispose()
       await visitor.dispose()
     }

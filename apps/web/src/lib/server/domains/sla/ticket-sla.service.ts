@@ -36,7 +36,17 @@
  * ticket row stays the quality signal for reopen churn — time to resolution
  * is measured to first close.
  */
-import { db, and, eq, isNull, sql, tickets, ticketStatuses, slaEvents } from '@/lib/server/db'
+import {
+  db,
+  and,
+  eq,
+  isNull,
+  sql,
+  tickets,
+  ticketStatuses,
+  slaEvents,
+  type Transaction,
+} from '@/lib/server/db'
 import { notTestTicket } from '@/lib/server/test-data'
 import type { SlaPolicyId, TicketId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
@@ -283,12 +293,19 @@ async function commitTicketClockEvent(
 export async function applySlaToTicket(
   ticketId: TicketId,
   policyId: SlaPolicyId,
-  at: Date = new Date()
+  at: Date = new Date(),
+  link?: { tx: Transaction }
 ): Promise<TicketSlaApplied | null> {
-  const policy = await getSlaPolicy(policyId)
+  // A workflow links the ticket while holding both parents. Use that
+  // connection for every read and write, including schedule resolution.
+  const executor = link?.tx ?? db
+  const policy = await getSlaPolicy(policyId, executor)
+  // An archived policy can still be on the chat. Only an active policy
+  // can start a new clock when linking. Explicit SLA steps still fail.
+  if (!policy && link) return null
   if (!policy) throw new Error(`SLA policy ${policyId} not found`)
 
-  const [ticket] = await db
+  const [ticket] = await executor
     .select({ id: tickets.id, type: tickets.type, statusCategory: ticketStatuses.category })
     .from(tickets)
     .innerJoin(ticketStatuses, eq(tickets.statusId, ticketStatuses.id))
@@ -304,7 +321,7 @@ export async function applySlaToTicket(
   if (!policy.timeToResolveTargetSecs) return null
   if (ticket.statusCategory === 'closed') return null
 
-  const schedule = await resolveScheduleFor(policy)
+  const schedule = await resolveScheduleFor(policy, link?.tx)
   const applied: TicketSlaApplied = {
     policyId: policy.id,
     policyName: policy.name,
@@ -329,12 +346,12 @@ export async function applySlaToTicket(
     pauseRevision: 0,
   }
 
-  await db
+  await executor
     .update(tickets)
     .set({ slaApplied: applied, updatedAt: at })
     .where(eq(tickets.id, ticketId))
 
-  await db.insert(slaEvents).values({
+  await executor.insert(slaEvents).values({
     ticketId,
     conversationId: null,
     policyId: policy.id,

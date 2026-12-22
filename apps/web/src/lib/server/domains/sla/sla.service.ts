@@ -198,12 +198,15 @@ export type SlaApplied = {
  * the ticket-side twin (ticket-sla.service.ts), whose TTR clock runs on the
  * same per-policy schedule rule.
  */
-export async function resolveScheduleFor(policy: SlaPolicy): Promise<EngineSchedule> {
+export async function resolveScheduleFor(
+  policy: SlaPolicy,
+  tx?: Transaction
+): Promise<EngineSchedule> {
   if (policy.officeHoursScheduleId) {
-    const pinned = await getScheduleById(policy.officeHoursScheduleId)
+    const pinned = await getScheduleById(policy.officeHoursScheduleId, tx)
     if (pinned) return pinned
   }
-  return engineScheduleFromWorkspace(await getOfficeHoursSchedule())
+  return engineScheduleFromWorkspace(await getOfficeHoursSchedule(tx))
 }
 
 /**
@@ -280,8 +283,11 @@ export async function applySlaToConversation(
  *  Exported for the ticket-link handoff (ticket-conversation-link.service.ts),
  *  which reads the conversation's stamp to start the linked ticket's TTR clock
  *  under the same policy. */
-export async function loadSlaApplied(conversationId: ConversationId): Promise<SlaApplied | null> {
-  const [row] = await db
+export async function loadSlaApplied(
+  conversationId: ConversationId,
+  executor: StampExecutor = db
+): Promise<SlaApplied | null> {
+  const [row] = await executor
     .select({ slaApplied: conversations.slaApplied })
     .from(conversations)
     .where(and(eq(conversations.id, conversationId), notTestConversation(conversations.id)))
