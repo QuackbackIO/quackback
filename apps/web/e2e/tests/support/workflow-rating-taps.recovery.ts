@@ -11,6 +11,7 @@ import {
 import { pollFor, supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
+import { withSettings, WIDGET_BASELINE } from '../../support/isolated-settings'
 import {
   apiAs,
   callFn,
@@ -57,6 +58,9 @@ for (const scenario of [
   'two scores',
   'score corrected',
   'typed face',
+  'reopened',
+  'closed reply policy',
+  'other customer',
 ] as const)
   test(`one answer per survey (${scenario})`, async ({ newTeammate, marker, playwright }) => {
     const customer = await seedPerson(marker, 'customer')
@@ -126,12 +130,49 @@ for (const scenario of [
           expect(changed).toMatchObject({ success: true })
         }
         if (scenario === 'retry' || scenario === 'score corrected') answers.push(await tap(2))
-        const typed = scenario === 'typed face'
+        if (scenario === 'closed reply policy') {
+          await withSettings(
+            { widget_config: { ...WIDGET_BASELINE, 'messenger.preventRepliesWhenClosed': true } },
+            async () => {
+              const plain = { conversationId: chat, content: CSAT_FACES[1] }
+              const typed = await callFn(visitor, 'sendConversationMessageFn', plain)
+              expect(typed).toMatchObject({ ok: false, code: 'CONVERSATION_CLOSED' })
+              const badBlock = await callFn(visitor, 'sendConversationMessageFn', {
+                ...plain,
+                blockReply: {
+                  kind: 'csat',
+                  rating: 2,
+                  inReplyToMessageId: answers[0].data.message.id,
+                },
+              })
+              expect(badBlock).toMatchObject({ ok: false, code: 'CONVERSATION_CLOSED' })
+              answers.push(await tap(2))
+            }
+          )
+        }
+        if (scenario === 'other customer') {
+          const other = await seedPerson(marker + '-other', 'customer')
+          const outsider = await apiAs(playwright, other)
+          try {
+            const attempt = await callFn<Receipt>(outsider, 'sendConversationMessageFn', {
+              conversationId: chat,
+              content: CSAT_FACES[1],
+              blockReply: { kind: 'csat', rating: 2, inReplyToMessageId: block },
+            })
+            expect(attempt.ok).toBe(false)
+            expect(attempt.data?.message).toBeUndefined()
+            expect(attempt.error).not.toContain(answers[0].data.message.id)
+          } finally {
+            await outsider.dispose()
+          }
+        }
+        const typed = scenario === 'typed face' || scenario === 'reopened'
         if (typed)
           await fnOk(visitor, 'sendConversationMessageFn', {
             conversationId: chat,
-            content: CSAT_FACES[1],
+            content: scenario === 'reopened' ? 'I still need help.' : CSAT_FACES[1],
           })
+        if (scenario === 'reopened') answers.push(await tap(2))
         const [row] =
           await sql`SELECT csat_rating,status,priority FROM conversations WHERE id=${uuid}`
         expect.soft(row).toMatchObject({
