@@ -681,3 +681,101 @@ test('the newer question keeps its answer when the first request finishes first'
     await fakeAi.clear(next)
   }
 })
+
+test('an older answer cannot suppress the second answer while a third is pending', async ({
+  page,
+  marker,
+  request,
+}) => {
+  const first = question(marker)
+  const second = 'Can I change the billing address? ' + marker
+  const third = 'How do I add a VAT number? ' + marker
+  const address = 'Open Billing settings and choose Edit.'
+  const vat = 'Enter your VAT number under Tax details.'
+  try {
+    await fakeAi.script({ marker: first, reply: ordinary, holdAnswer: true })
+    await app.start(request)
+    await withWorkflows([automaticOnly(marker)], async ([id]) => {
+      const chat = await widgetStartConversation(page, first)
+      await fakeAi.waitForHeldAnswer(first)
+      await fakeAi.script({ marker: second, reply: address, holdAnswer: true })
+      await widgetSend(page, second)
+      await fakeAi.waitForHeldAnswer(second)
+      const pending = () => supportDb()`SELECT job_id FROM job_queue WHERE
+        queue='workflow-assistant-turn' AND payload->>'conversationId'=${chat} AND status='running'`
+      const both = await pending()
+      expect(both).toHaveLength(2)
+      await fakeAi.script({ marker: third, reply: vat, holdAnswer: true })
+      await widgetSend(page, third)
+      await fakeAi.waitForHeldAnswer(third)
+      expect(await pending()).toHaveLength(3)
+      expect(await answers(chat)).toEqual([])
+      // Q3 has arrived, but neither of the other answers has been overtaken.
+      for (const [key, remaining] of [
+        [first, 2],
+        [second, 1],
+      ] as const) {
+        await fakeAi.releaseAnswer(key)
+        await expect.poll(async () => (await pending()).length, { timeout: 15000 }).toBe(remaining)
+      }
+      const [stillPending] = await pending()
+      expect(both.map((r) => r.job_id)).not.toContain(stillPending.job_id)
+      expect.soft(await answers(chat)).toEqual([ordinary, address])
+      await fakeAi.releaseAnswer(third)
+      await finishTurns(chat)
+      expect.soft(await answers(chat)).toEqual([ordinary, address, vat])
+      expect.soft(await involvementStates(chat)).toEqual(['active'])
+      expect(await runsFor(chat, id)).toHaveLength(0)
+      await expect(page.getByText(vat, { exact: true })).toBeVisible({ timeout: 15000 })
+      await expect(page.getByText(address, { exact: true })).toBeVisible()
+    })
+  } finally {
+    await fakeAi.clear(second)
+    await fakeAi.clear(third)
+  }
+})
+
+for (const winner of ['handoff', 'answer'] as const) {
+  test(
+    'a later ' + winner + ' wins during an ordinary AI response',
+    async ({ page, marker, request }) => {
+      const next =
+        winner === 'handoff'
+          ? 'I need a person. ' + marker
+          : 'Can I pay by bank transfer? ' + marker
+      const payment = 'You can pay by bank transfer on annual plans.'
+      try {
+        await fakeAi.script({ marker: question(marker), reply: ordinary, holdAnswer: true })
+        await app.start(request)
+        await withWorkflows([automaticOnly(marker)], async ([id]) => {
+          const chat = await widgetStartConversation(page, question(marker))
+          await fakeAi.waitForHeldAnswer(question(marker))
+          if (winner === 'handoff') await scriptAssistantOutcome(next, 'explicit_request')
+          else await fakeAi.script({ marker: next, reply: payment })
+          await widgetSend(page, next)
+          const line = winner === 'handoff' ? 'Connecting you to the team' : payment
+          await expect(page.getByText(line, { exact: true })).toBeVisible({ timeout: 15000 })
+          const before = await conversationRow(chat)
+          await fakeAi.releaseAnswer(question(marker))
+          await finishTurns(chat)
+          expect.soft(await answers(chat)).not.toContain(ordinary)
+          expect
+            .soft(await involvementStates(chat))
+            .toEqual([winner === 'handoff' ? 'handed_off' : 'active'])
+          expect(await runsFor(chat, id)).toHaveLength(0)
+          const after = await conversationRow(chat)
+          expect.soft(after.last_message_at).toEqual(before.last_message_at)
+          expect.soft(after.waiting_since).toEqual(before.waiting_since)
+          await expect(page.getByText(ordinary, { exact: true })).toHaveCount(0)
+          await page.goto('/widget?c=' + encodeURIComponent(chat))
+          await expect(page.getByText(line, { exact: true }).first()).toBeVisible({
+            timeout: 15000,
+          })
+          await expect(page.getByText(ordinary, { exact: true })).toHaveCount(0)
+        })
+      } finally {
+        await fakeAi.clear(next)
+      }
+    }
+  )
+}
