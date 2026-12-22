@@ -1,5 +1,6 @@
 /** Deliver the handoff first even when a teammate has already closed the
  * chat. Dispatching Close first would resume the assistant wait itself. */
+import { toUuid, type PrincipalId, type TeamId } from '@quackback/ids'
 import type { APIRequestContext, Page } from '@playwright/test'
 import {
   conversationRow,
@@ -15,7 +16,12 @@ import { pollFor, supportDb } from '../../support/db'
 import { fakeAi } from '../../support/fake-ai-client'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
-import { assignmentNotices, clearAllPresence, conversationState } from '../../support/routing'
+import {
+  assignmentNotices,
+  clearAllPresence,
+  conversationState,
+  goOnline,
+} from '../../support/routing'
 import { fnOk } from '../../support/sla-csat'
 import { createTeam } from '../../support/teammates'
 
@@ -181,6 +187,118 @@ for (const scenario of ['agent', 'team', 'after a timer', 'explicit reopen'] as 
             }
           } finally {
             await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${close}`
+          }
+        })
+      } finally {
+        await admin.dispose()
+      }
+    }
+  )
+}
+
+// Wait for the worker to release its first conversation lock and start
+// looking up the roster. Change the chat before the final assignment.
+async function duringTeamSelection(runId: string, update: () => Promise<void>) {
+  const sql = supportDb()
+  await sql.begin(async (tx) => {
+    await tx`SET LOCAL idle_in_transaction_session_timeout='55s'`
+    await tx`SET LOCAL lock_timeout='15s'`
+    await tx`LOCK TABLE teams IN ACCESS EXCLUSIVE MODE`
+    const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+    expect(await fireWaitJobsNow(runId)).toBe(1)
+    await pollFor(
+      'the tentative team lookup',
+      async () => {
+        const [pick] = await sql`SELECT pid FROM pg_stat_activity
+          WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+          AND query ILIKE '%select%rr_cursor_principal_id%from%teams%'`
+        return pick
+      },
+      { timeoutMs: 22000 }
+    )
+
+    await update()
+  })
+}
+
+for (const scenario of ['closed', 'open', 'reopened'] as const) {
+  test(
+    'a resumed handoff checks a chat while selecting its team (' + scenario + ')',
+    async ({ request, page, playwright, newTeammate, marker }) => {
+      const first = await newTeammate({ roleKey: 'admin' })
+      const admin = await first.api(playwright)
+      try {
+        const team = await fnOk<{ id: TeamId }>(admin, 'createTeamFn', {
+          name: 'Billing ' + marker.slice(-10),
+          assignmentMethod: 'round_robin',
+        })
+        const member = await newTeammate({ roleKey: 'support_lead' })
+        await fnOk(admin, 'setTeamMembersFn', {
+          teamId: team.id,
+          principalIds: [member.principalId],
+        })
+        const rule = triage([
+          { id: 'later', type: 'wait', seconds: 3600 },
+          { id: 'billing', type: 'action', action: { type: 'assign_team', teamId: team.id } },
+        ])
+        await withWorkflows([rule], async ([id]) => {
+          const chat = await holdHandoff(request, page, admin, id, marker)
+          await app.crash()
+          await deliverHandoff(request, chat)
+          const timer = await waitForRun(chat, id, 'waiting')
+          expect(timer.cursor.waitKind).toBe('timer')
+
+          // Let a teammate close the chat without waiting for its event to
+          // reach the workflow worker. The priority action proves the run
+          // was still live when it made its routing decision.
+          await app.crash()
+          await app.start(request, { pauseHooks: true })
+          const beforeNotices = await assignmentNotices(chat)
+          expect(await conversationState(chat)).toMatchObject({
+            status: 'open',
+            assignedTeam: null,
+            assignedAgent: null,
+          })
+          const stream = await goOnline(member)
+          try {
+            await duringTeamSelection(timer.id, async () => {
+              if (scenario !== 'open') {
+                await fnOk(admin, 'setConversationStatusFn', {
+                  conversationId: chat,
+                  status: 'closed',
+                })
+                if (scenario === 'reopened')
+                  await fnOk(admin, 'setConversationStatusFn', {
+                    conversationId: chat,
+                    status: 'open',
+                  })
+              }
+              expect((await conversationState(chat)).status).toBe(
+                scenario === 'closed' ? 'closed' : 'open'
+              )
+            })
+            const run = await waitForRun(chat, id, 'done')
+            expect((await conversationRow(chat)).priority).toBe('high')
+
+            const isClosed = scenario === 'closed'
+            const row = await conversationState(chat)
+            const [rotation] =
+              await supportDb()`SELECT rr_cursor_principal_id FROM teams WHERE id=${toUuid(team.id)}`
+            const afterNotices = await assignmentNotices(chat)
+            const history = await runEventKinds(run.id)
+            const skip = history.filter((e) => e === 'assignment_skipped:closed')
+            expect.soft(row).toMatchObject({
+              status: isClosed ? 'closed' : 'open',
+              assignedTeam: isClosed ? null : team.id,
+              assignedAgent: isClosed ? null : member.principalId,
+            })
+            expect
+              .soft(rotation.rr_cursor_principal_id)
+              .toBe(isClosed ? null : toUuid(member.principalId as PrincipalId))
+            if (isClosed) expect.soft(afterNotices).toEqual(beforeNotices)
+            expect(skip).toHaveLength(isClosed ? 1 : 0)
+          } finally {
+            stream.close()
           }
         })
       } finally {
