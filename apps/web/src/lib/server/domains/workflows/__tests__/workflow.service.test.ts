@@ -122,35 +122,41 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
     }
   )
 
-  it('reports the first missing dropdown in the graph using its workspace label', async () => {
-    const attrs = conversationAttributeDefinitions
-    await db.delete(attrs).where(eq(attrs.key, 'assistant_escalation_reason'))
-    await db
-      .insert(attrs)
-      .values({ key: 'urgency', label: 'Time sensitivity', fieldType: 'select' })
-      .onConflictDoUpdate({
-        target: attrs.key,
-        set: { label: 'Time sensitivity', fieldType: 'select' },
-      })
-    const id = await savedStep({
-      type: 'branch',
-      branches: [
-        { key: 'first', condition: { field: 'conversation.attr.urgency', op: 'eq', value: '' } },
-        {
-          key: 'second',
-          condition: {
-            field: 'conversation.attr.assistant_escalation_reason',
-            op: 'eq',
-            value: '',
+  it.each([
+    { fieldType: 'select', missing: 'Time sensitivity' },
+    { fieldType: 'text', missing: 'Escalation reason' },
+  ] as const)(
+    'reports the first missing dropdown when the first field is $fieldType',
+    async ({ fieldType, missing }) => {
+      const attrs = conversationAttributeDefinitions
+      await db.delete(attrs).where(eq(attrs.key, 'assistant_escalation_reason'))
+      await db
+        .insert(attrs)
+        .values({ key: 'urgency', label: 'Time sensitivity', fieldType })
+        .onConflictDoUpdate({
+          target: attrs.key,
+          set: { label: 'Time sensitivity', fieldType },
+        })
+      const id = await savedStep({
+        type: 'branch',
+        branches: [
+          { key: 'first', condition: { field: 'conversation.attr.urgency', op: 'eq', value: '' } },
+          {
+            key: 'second',
+            condition: {
+              field: 'conversation.attr.assistant_escalation_reason',
+              op: 'eq',
+              value: '',
+            },
           },
-        },
-      ],
-    })
-    await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
-      code: 'WORKFLOW_SETUP_REQUIRED',
-      message: 'Choose an option for Time sensitivity or use “is empty”.',
-    })
-  })
+        ],
+      })
+      await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
+        code: 'WORKFLOW_SETUP_REQUIRED',
+        message: `Choose an option for ${missing} or use “is empty”.`,
+      })
+    }
+  )
 
   it('keeps explicit empty checks, grouped matches, fallback paths and custom fields', async () => {
     const attrs = conversationAttributeDefinitions

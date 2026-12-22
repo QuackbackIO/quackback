@@ -171,6 +171,9 @@ test('restoring a blank reason cannot replace the route for the first AI handoff
         const [prior] = await sql`UPDATE conversation_attribute_definitions
           SET key='before_' || replace(id::text,'-','') WHERE key=${key} RETURNING id`
         try {
+          expect(
+            await sql`SELECT id FROM conversation_attribute_definitions WHERE key=${key}`
+          ).toHaveLength(0)
           const [unfinished] = await versions(api, draft.id)
           reason.value = 'system_error'
           const saved = await fnOk<WorkflowDTO>(api, 'updateWorkflowFn', {
