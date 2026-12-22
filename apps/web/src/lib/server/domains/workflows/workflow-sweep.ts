@@ -214,6 +214,8 @@ export async function sweepOrphanedWaitingRuns(now: Date): Promise<number> {
       waitSeconds: remainingSeconds,
       waitSeq,
       waitStartedAt: now.toISOString(),
+      // This is the same wait. A public reply may already be queued for dispatch.
+      ...(cursor.silenceReplies !== undefined ? { silenceReplies: cursor.silenceReplies } : {}),
       ...pinnedRunValues(cursor),
     }
     // Lock this exact park before making a replacement job visible. A
