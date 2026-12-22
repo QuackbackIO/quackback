@@ -19,7 +19,11 @@ vi.mock('@tanstack/react-start', () => ({
     return builder
   },
 }))
-vi.mock('@/lib/server/functions/auth-helpers', () => ({ requireAuth: vi.fn(async () => ({})) }))
+vi.mock('@/lib/server/functions/auth-helpers', () => ({
+  requireAuth: vi.fn(async () => ({
+    permissions: Object.values((await import('@/lib/shared/permissions')).PERMISSIONS),
+  })),
+}))
 vi.mock('@/lib/server/cache', () => ({
   cacheDel: vi.fn(async () => {}),
   CACHE_KEYS: { INTEGRATION_MAPPINGS: 'mappings' },
