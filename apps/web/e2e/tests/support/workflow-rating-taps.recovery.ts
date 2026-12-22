@@ -1,5 +1,6 @@
 /** A lost response and a second tab must not turn a one-time survey into
  * a second message or undo the close. Use the real visitor and queue. */
+import { fromUuid } from '@quackback/ids'
 import {
   conversationRow,
   doc,
@@ -233,70 +234,107 @@ for (const scenario of [
 
 // Leave one real tap in transit while another tab records the answer.
 // Both tabs should show the saved face and support the optional comment.
-test('the second widget tab shows the first saved rating', async ({
-  page,
-  playwright,
-  newTeammate,
-  marker,
-}) => {
-  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
-  const second = await page.context().newPage()
-  try {
-    await withWorkflows([survey], async ([workflowId]) => {
-      const chat = await widgetStartConversation(page, marker)
-      await second.goto('/widget')
-      await second.getByRole('button', { name: 'Messages', exact: true }).click()
-      await second.getByText(marker).first().click()
-      await expect(second.getByText(marker, { exact: true }).last()).toBeVisible({ timeout: 15000 })
-      await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
-      await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId })
-      const run = await waitForRun(chat, workflowId, 'waiting')
-      const great = second.getByRole('button', { name: 'Great', exact: true })
-      const bad = page.getByRole('button', { name: 'Bad', exact: true })
-      for (const face of [bad, great]) await expect(face).toBeVisible({ timeout: 20000 })
-      let release!: () => void
-      const pending = new Promise<void>((resolve) => {
-        release = resolve
-      })
-      let delayed = false
-      await second.route('**/_serverFn/**', async (route) => {
-        const data = route.request().postData()
-        if (data?.includes('blockReply') && data.includes(String(run.cursor.blockMessageId))) {
-          delayed = true
-          await pending
-        }
-        await route.continue()
-      })
+for (const deleted of [false, true])
+  test(
+    deleted
+      ? 'a second widget tab cannot restore a deleted rating message'
+      : 'the second widget tab shows the first saved rating',
+    async ({ page, playwright, newTeammate, marker }) => {
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const second = await page.context().newPage()
       try {
-        await great.click()
-        await expect.poll(() => delayed).toBe(true)
-        await bad.click()
-        await waitForRun(chat, workflowId, 'done')
-        expect((await conversationRow(chat)).csat_rating).toBe(2)
-      } finally {
-        release()
-      }
-      const comment = second.getByRole('textbox', { name: 'Add a comment (optional)' })
-      await expect(comment).toBeVisible({ timeout: 15000 })
-      for (const tab of [page, second]) {
-        await expect.soft(tab.getByText(CSAT_FACES[1], { exact: true })).toHaveCount(1)
-        await expect.soft(tab.getByText(CSAT_FACES[4], { exact: true })).toHaveCount(0)
-      }
-      await comment.fill('Please check the second charge.')
-      await second.getByRole('button', { name: 'Send feedback' }).click()
-      await expect
-        .poll(() => conversationRow(chat), { timeout: 15000 })
-        .toMatchObject({
-          csat_rating: 2,
-          csat_comment: 'Please check the second charge.',
-          status: 'closed',
+        await withWorkflows([survey], async ([workflowId]) => {
+          const chat = await widgetStartConversation(page, marker)
+          await second.goto('/widget')
+          await second.getByRole('button', { name: 'Messages', exact: true }).click()
+          await second.getByText(marker).first().click()
+          await expect(second.getByText(marker, { exact: true }).last()).toBeVisible({
+            timeout: 15000,
+          })
+          await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+          await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId })
+          const run = await waitForRun(chat, workflowId, 'waiting')
+          const great = second.getByRole('button', { name: 'Great', exact: true })
+          const bad = page.getByRole('button', { name: 'Bad', exact: true })
+          for (const face of [bad, great]) await expect(face).toBeVisible({ timeout: 20000 })
+          let release!: () => void
+          const pending = new Promise<void>((resolve) => {
+            release = resolve
+          })
+          let delayed = false
+          await second.route('**/_serverFn/**', async (route) => {
+            const data = route.request().postData()
+            if (data?.includes('blockReply') && data.includes(String(run.cursor.blockMessageId))) {
+              delayed = true
+              await pending
+            }
+            await route.continue()
+          })
+          const received = second.waitForResponse(
+            (res) => {
+              const body = res.request().postData()
+              return (
+                !!body?.includes('blockReply') && body.includes(String(run.cursor.blockMessageId))
+              )
+            },
+            { timeout: 45000 }
+          )
+          try {
+            await great.click()
+            await expect.poll(() => delayed).toBe(true)
+            await bad.click()
+            await waitForRun(chat, workflowId, 'done')
+            expect((await conversationRow(chat)).csat_rating).toBe(2)
+            if (deleted) {
+              const first = (await messagesOf(chat)).find(
+                (m) => m.sender_type === 'visitor' && m.content === CSAT_FACES[1]
+              )!
+              await fnOk(admin, 'deleteConversationMessageFn', {
+                messageId: fromUuid('conversation_msg', first.id),
+              })
+              const [saved] =
+                await supportDb()`SELECT deleted_at FROM conversation_messages WHERE id=${first.id}`
+              expect(saved.deleted_at).not.toBeNull()
+            }
+          } finally {
+            release()
+          }
+          const comment = second.getByRole('textbox', { name: 'Add a comment (optional)' })
+          const result = await received
+          if (deleted) {
+            const body = await result.text()
+            expect.soft(body).not.toContain(CSAT_FACES[1])
+            expect.soft(body).not.toContain(CSAT_FACES[4])
+            await expect.soft(great).toHaveCount(0)
+            await expect.soft(comment).toHaveCount(0)
+            expect
+              .soft(await conversationRow(chat))
+              .toMatchObject({ csat_rating: 2, status: 'closed' })
+            const replies = (await messagesOf(chat)).filter((m) => m.sender_type === 'visitor')
+            expect(replies.map((m) => m.content)).toEqual([marker, CSAT_FACES[1]])
+            return
+          }
+          await expect(comment).toBeVisible({ timeout: 15000 })
+          for (const tab of [page, second]) {
+            await expect.soft(tab.getByText(CSAT_FACES[1], { exact: true })).toHaveCount(1)
+            await expect.soft(tab.getByText(CSAT_FACES[4], { exact: true })).toHaveCount(0)
+          }
+          await comment.fill('Please check the second charge.')
+          await second.getByRole('button', { name: 'Send feedback' }).click()
+          await expect
+            .poll(() => conversationRow(chat), { timeout: 15000 })
+            .toMatchObject({
+              csat_rating: 2,
+              csat_comment: 'Please check the second charge.',
+              status: 'closed',
+            })
+          const replies = (await messagesOf(chat)).filter((m) => m.sender_type === 'visitor')
+          expect(replies.map((m) => m.content)).toEqual([marker, CSAT_FACES[1]])
+          expect(await runsFor(chat, workflowId)).toHaveLength(1)
         })
-      const replies = (await messagesOf(chat)).filter((m) => m.sender_type === 'visitor')
-      expect(replies.map((m) => m.content)).toEqual([marker, CSAT_FACES[1]])
-      expect(await runsFor(chat, workflowId)).toHaveLength(1)
-    })
-  } finally {
-    await second.close()
-    await admin.dispose()
-  }
-})
+      } finally {
+        await second.close()
+        await admin.dispose()
+      }
+    }
+  )
