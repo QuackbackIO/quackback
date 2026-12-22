@@ -11,8 +11,8 @@ Deploy Quackback on your own infrastructure with full control over your data.
 - [Building from Source](#building-from-source)
 - [Reverse Proxy](#reverse-proxy)
 - [Scaling Out](#scaling-out)
-  - [Check pending jobs before upgrading](#check-pending-jobs-on-workers-with-a-concurrency-limit)
 - [Upgrading](#upgrading)
+  - [Check pending jobs before upgrading](#check-pending-jobs-on-workers-with-a-concurrency-limit)
   - [Upgrading from 0.13](#upgrading-from-013)
 - [Troubleshooting](#troubleshooting)
 - [One-Click Deployments](#one-click-deployments)
@@ -424,6 +424,59 @@ For egress addresses, private targets, canaries, every monitoring environment va
 
 Heartbeat monitors work the other way round: your job calls the monitor's ping URL (`BASE_URL/api/v1/status/heartbeat/<token>`, GET, POST or HEAD), so the `web` (or `all`) service must be reachable from wherever the job runs, at the same address as `BASE_URL`. A job on a private network that cannot reach that address will look Down. While the `web` and `all` processes are up they record that they are accepting pings; if none of them is up for a while (an outage or a slow deploy), a heartbeat that misses its window in that time is not marked Down, and gets a full period from when pings could reach the server again. The `worker` (or `all`) process checks for missed heartbeats once a minute.
 
+### Database Migrations at Scale
+
+With a single replica, migrations run automatically on startup. With multiple replicas, set `SKIP_MIGRATIONS=true` on every container (as above) so replicas do not race each other, and run migrations as a separate step before rolling out a new version:
+
+```bash
+# Run migrations as a one-off container on the same network
+docker run --rm \
+  --network <your-compose-network> \
+  -e DATABASE_URL="postgresql://postgres:password@postgres:5432/quackback" \
+  --entrypoint bun \
+  ghcr.io/quackbackio/quackback:latest \
+  /app/migrate.mjs
+
+# Then roll out the new image to web and worker replicas
+```
+
+---
+
+## Upgrading
+
+### Review older workflow timer claims
+
+If your last worker included [timer recovery](https://github.com/QuackbackIO/quackback/pull/2015)
+but not [atomic Pause](https://github.com/QuackbackIO/quackback/pull/2107),
+a crash during Pause could leave a plan that looks authorised. Workers from
+before timer recovery have no plan to replay. Workers with the Pause fix
+already record the decision. Neither needs this hold procedure.
+
+1. Drain requests, stop **all** old web and worker processes and take a
+   database backup. Record the UTC cutover time before migrations and
+   before starting any new worker. From a separate checkout of the new
+   source with dependencies installed, point
+   `DATABASE_URL` at one workspace. Repeat for each workspace.
+2. Unheld timers can retry immediately on restart. Run
+   `bun --no-env-file apps/web/scripts/review-workflow-timers.ts list`.
+   This reads the outstanding claims. Check the conversation and the
+   workflow against your incident record. If a claim overlaps a possible
+   Pause and you cannot establish permission, wait for the old lease to
+   expire and run the script with `hold <claim-token> <cutover-UTC>`. Use
+   an ISO timestamp ending in `Z`. A timestamp alone cannot identify a
+   worker version. Never move the cutoff forward on a later deploy.
+3. Run `list` again and record the held job IDs. Continue with the upgrade below.
+   A held job keeps its run active, so it can block a new customer-facing
+   workflow in that chat. Resolve holds promptly.
+4. With writers stopped, run `list` and check each held conversation again.
+   Use `stop <job-ID>` if the timer was refused, the chat changed or the
+   evidence is inconclusive. Stop the held job even if a reply has
+   already interrupted its run. The job fails without sending and the stale
+   run sweep settles any abandoned claim. Only use `release <job-ID>` if
+   you verified the original permission and the action is still wanted.
+   It makes that saved plan eligible to run again. Restart workers and
+   check the conversation and run history.
+
 ### Check pending jobs on workers with a concurrency limit
 
 If you set `JOB_MAX_CONCURRENCY`, check each affected workspace database
@@ -486,63 +539,6 @@ source record and receiver. There is no general operator command to
 discard a single delivery. Deleting queue rows can remove the retry
 record or cause a missing timer to be scheduled again. Once all pending
 work is safe to release, resume the queue and check for failures.
-
-### Database Migrations at Scale
-
-With a single replica, migrations run automatically on startup. With multiple replicas, set `SKIP_MIGRATIONS=true` on every container (as above) so replicas do not race each other, and run migrations as a separate step before rolling out a new version:
-
-```bash
-# Run migrations as a one-off container on the same network
-docker run --rm \
-  --network <your-compose-network> \
-  -e DATABASE_URL="postgresql://postgres:password@postgres:5432/quackback" \
-  --entrypoint bun \
-  ghcr.io/quackbackio/quackback:latest \
-  /app/migrate.mjs
-
-# Then roll out the new image to web and worker replicas
-```
-
----
-
-## Upgrading
-
-If you set `JOB_MAX_CONCURRENCY`, [check pending jobs](#check-pending-jobs-on-workers-with-a-concurrency-limit)
-before starting the new workers. They may pick up previously stranded
-emails, webhooks and workflow steps immediately.
-
-### Review older workflow timer claims
-
-If your last worker included [timer recovery](https://github.com/QuackbackIO/quackback/pull/2015)
-but not [atomic Pause](https://github.com/QuackbackIO/quackback/pull/2107),
-a crash during Pause could leave a plan that looks authorised. Workers from
-before timer recovery have no plan to replay. Workers with the Pause fix
-already record the decision. Neither needs this hold procedure.
-
-1. Drain requests, stop **all** old web and worker processes and take a
-   database backup. Record the UTC cutover time before migrations and
-   before starting any new worker. From a separate checkout of the new
-   source with dependencies installed, point
-   `DATABASE_URL` at one workspace. Repeat for each workspace.
-2. Unheld timers can retry immediately on restart. Run
-   `bun --no-env-file apps/web/scripts/review-workflow-timers.ts list`.
-   This reads the outstanding claims. Check the conversation and the
-   workflow against your incident record. If a claim overlaps a possible
-   Pause and you cannot establish permission, wait for the old lease to
-   expire and run the script with `hold <claim-token> <cutover-UTC>`. Use
-   an ISO timestamp ending in `Z`. A timestamp alone cannot identify a
-   worker version. Never move the cutoff forward on a later deploy.
-3. Run `list` again and record the held job IDs. Continue with the upgrade below.
-   A held job keeps its run active, so it can block a new customer-facing
-   workflow in that chat. Resolve holds promptly.
-4. With writers stopped, run `list` and check each held conversation again.
-   Use `stop <job-ID>` if the timer was refused, the chat changed or the
-   evidence is inconclusive. Stop the held job even if a reply has
-   already interrupted its run. The job fails without sending and the stale
-   run sweep settles any abandoned claim. Only use `release <job-ID>` if
-   you verified the original permission and the action is still wanted.
-   It makes that saved plan eligible to run again. Restart workers and
-   check the conversation and run history.
 
 ### Docker Compose
 
