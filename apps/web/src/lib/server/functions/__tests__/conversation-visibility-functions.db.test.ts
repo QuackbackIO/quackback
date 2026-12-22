@@ -257,16 +257,14 @@ describe('conversation server functions check visibility (real DB, rolled back)'
         },
       })
       .returning()
-    await testDb
-      .insert(conversationMessages)
-      .values({
-        conversationId: c.id,
-        principalId: w.visitor,
-        senderType: 'visitor',
-        content: 'Removed answer',
-        deletedAt: new Date(),
-        metadata: { blockReply: { kind: 'csat', inReplyToMessageId: prompt.id, rating: 3 } },
-      })
+    await testDb.insert(conversationMessages).values({
+      conversationId: c.id,
+      principalId: w.visitor,
+      senderType: 'visitor',
+      content: 'Removed answer',
+      deletedAt: new Date(),
+      metadata: { blockReply: { kind: 'csat', inReplyToMessageId: prompt.id, rating: 3 } },
+    })
     const read = () => listConversationMessagesFn({ data: { conversationId: c.id } })
     expect((await read()).messages.find((m) => m.id === prompt.id)).not.toHaveProperty(
       'surveyAnswered'

@@ -261,17 +261,15 @@ describe.skipIf(!fixture.available)('a csat block tapped on an open conversation
       .where(eq(conversations.id, conversationId))
     await tap(4)
     const [live] = await visitorMessages()
-    await testDb
-      .insert(conversationMessages)
-      .values({
-        conversationId,
-        principalId: visitor,
-        senderType: 'visitor',
-        metadata: live.metadata,
-        content: 'Removed answer',
-        deletedAt: new Date(),
-        createdAt: new Date(live.createdAt.getTime() + 1000),
-      })
+    await testDb.insert(conversationMessages).values({
+      conversationId,
+      principalId: visitor,
+      senderType: 'visitor',
+      metadata: live.metadata,
+      content: 'Removed answer',
+      deletedAt: new Date(),
+      createdAt: new Date(live.createdAt.getTime() + 1000),
+    })
     const { messages } = await listMessages(conversationId, { visitorSurveyState: true })
     expect(messages.find((m) => m.id === blockMessageId)).not.toHaveProperty('surveyAnswered')
     expect(messages.find((m) => m.id === live.id)?.blockReply).toMatchObject({ rating: 4 })
