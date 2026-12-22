@@ -236,6 +236,30 @@ describe.skipIf(!fixture.available)('GitHub repository webhooks', () => {
       expect(repo).toMatchObject({ externalWebhookId: null, secrets: null })
   })
 
+  it('leaves status sync off when one repository refuses, keeping the webhooks that registered', async () => {
+    const integration = await seedGitHub({ channelId: 'acme/a' })
+    await addRepo(integration, { externalId: 'acme/a' })
+    await addRepo(integration, { externalId: 'acme/b' })
+    github({
+      'POST /repos/acme/a/hooks': () => Response.json({ id: 1 }, { status: 201 }),
+      'POST /repos/acme/b/hooks': () => new Response('Must have admin rights', { status: 403 }),
+    })
+
+    await expect(
+      enableStatusSyncFn({ data: { integrationId: integration.id, integrationType: 'github' } })
+    ).rejects.toThrow('acme/b')
+
+    expect(await configOf(integration)).toEqual({ channelId: 'acme/a' })
+    const [a, b] = await repos(integration)
+    expect(a).toMatchObject({ externalWebhookId: '1', lastError: null })
+    expect(b.externalWebhookId).toBeNull()
+    expect(b.lastError).toContain('Must have admin rights')
+    const saved = await testDb.query.integrations.findFirst({
+      where: eq(integrations.id, integration.id),
+    })
+    expect(saved?.lastError).toContain('acme/b')
+  })
+
   it('removes every repository webhook before revoking the token on disconnect', async () => {
     const integration = await seedGitHub({ channelId: 'acme/a', statusSyncEnabled: true })
     await addRepo(integration, { externalId: 'acme/a', externalWebhookId: '1' })
