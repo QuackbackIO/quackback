@@ -14,6 +14,7 @@ import {
   type WorkflowSpec,
 } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
+import { fakeAi } from '../../support/fake-ai-client'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
 import { withSettings, WIDGET_BASELINE } from '../../support/isolated-settings'
@@ -346,3 +347,186 @@ for (const deleted of [false, true])
       }
     }
   )
+
+const dispatchJob = async (chat: string, type: string, status: 'pending' | 'succeeded') =>
+  pollFor(
+    type + ' to be ' + status,
+    async () =>
+      (
+        await supportDb()`SELECT job_id FROM job_queue WHERE queue='workflow-dispatch'
+    AND status=${status} AND payload#>>'{event,type}'=${type} AND
+      (payload#>>'{event,data,conversation,id}'=${chat} OR payload#>>'{event,data,message,conversationId}'=${chat})
+      ORDER BY created_at DESC`
+      )[0],
+    { timeoutMs: 45000 }
+  )
+for (const timing of ['before', 'delayed', 'later'] as const) {
+  test(
+    'a manual survey started after a close (' + timing + ')',
+    async ({ marker, request, newTeammate, playwright }) => {
+      // Control the order of delivery without changing the original event.
+      await app.crash()
+      await app.start(request, { pauseDispatch: true })
+      const customer = await seedPerson(marker, 'customer')
+      const visitor = await apiAs(playwright, customer)
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const sql = supportDb()
+      try {
+        const onClose: WorkflowSpec = {
+          name: 'Review the close',
+          class: 'background',
+          triggerType: 'conversation.status_changed',
+          live: true,
+          graph: {
+            nodes: [
+              { id: 'start', type: 'trigger' },
+              {
+                id: 'review',
+                type: 'action',
+                action: { type: 'add_note', body: 'Review the refund' },
+              },
+            ],
+            edges: [{ from: 'start', to: 'review' }],
+          },
+        }
+        await withWorkflows([survey, onClose], async ([id, rule]) => {
+          const { id: chat } = await startPortalConversation(visitor, customer, marker)
+          await dispatchJob(chat, 'message.created', 'pending')
+          const change = (status: 'open' | 'closed') =>
+            fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status })
+          await change('closed')
+          const close = await dispatchJob(chat, 'conversation.status_changed', 'pending')
+          const held = timing === 'delayed'
+          if (held)
+            await sql`UPDATE job_queue SET run_at=now()+interval '15 minutes' WHERE job_id=${close.job_id}`
+          await app.crash()
+          await app.start(request)
+          await dispatchJob(chat, 'message.created', 'succeeded')
+          if (!held)
+            expect(
+              (await dispatchJob(chat, 'conversation.status_changed', 'succeeded')).job_id
+            ).toBe(close.job_id)
+          await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+          const parked = await waitForRun(chat, id, 'waiting')
+          expect(parked.cursor.waitKind).toBe('input')
+          const block = String(parked.cursor.blockMessageId)
+          if (held) {
+            const woke =
+              await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${close.job_id} AND status='pending' RETURNING job_id`
+            expect(woke).toHaveLength(1)
+            expect(
+              (await dispatchJob(chat, 'conversation.status_changed', 'succeeded')).job_id
+            ).toBe(close.job_id)
+          }
+          // The close still belongs to the status rule, even when it must
+          // leave the newer survey alone.
+          await waitForRun(chat, rule, 'done')
+          expect(await runsFor(chat, rule)).toHaveLength(1)
+          if (timing === 'later') {
+            await change('open')
+            await change('closed')
+            await waitForRun(chat, id, 'interrupted')
+            expect((await conversationRow(chat)).status).toBe('closed')
+            return
+          }
+          const tap = await callFn<Receipt>(visitor, 'sendConversationMessageFn', {
+            conversationId: chat,
+            content: CSAT_FACES[1],
+            blockReply: { kind: 'csat', inReplyToMessageId: block, rating: 2 },
+          })
+          expect(tap.ok).toBe(true)
+          const run = await waitForRun(chat, id, ['interrupted', 'done'])
+          const state = await conversationRow(chat)
+          expect(state.csat_rating).toBe(2)
+          expect.soft(run.state).toBe('done')
+          expect(state.priority).toBe('urgent')
+        })
+      } finally {
+        await visitor.dispose()
+        await admin.dispose()
+      }
+    }
+  )
+}
+for (const earlier of [true, false]) {
+  test(
+    'a manual AI wait receives ' + (earlier ? 'an earlier close' : 'a fresh close'),
+    async ({ request, page, marker, newTeammate, playwright }) => {
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const answer = 'Your payment receipt is in your billing settings.'
+      const rule: WorkflowSpec = {
+        name: 'Find a receipt',
+        live: true,
+        class: 'customer_facing',
+        triggerType: 'assistant.handed_off',
+        graph: {
+          nodes: [
+            { id: 'start', type: 'trigger' },
+            { id: 'ask', type: 'let_assistant_answer', instructions: 'Look for a receipt' },
+            { id: 'resolved', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+            {
+              id: 'escalate',
+              type: 'action',
+              action: { type: 'set_priority', priority: 'urgent' },
+            },
+          ],
+          edges: [
+            { from: 'start', to: 'ask' },
+            { from: 'ask', to: 'resolved' },
+            { from: 'ask', to: 'escalate', branch: 'escalated' },
+          ],
+        },
+      }
+      try {
+        await withWorkflows([rule], async ([id]) => {
+          const chat = await widgetStartConversation(page, 'Where is my payment receipt? ' + marker)
+          await dispatchJob(chat, 'message.created', 'succeeded')
+          const change = (status: 'open' | 'closed') =>
+            fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status })
+          await app.crash()
+          await app.start(request, { pauseDispatch: true })
+          if (earlier) {
+            await change('closed')
+            await dispatchJob(chat, 'conversation.status_changed', 'pending')
+            await change('open')
+          }
+          const sql = supportDb()
+          const closeJob = async () =>
+            (
+              await sql`SELECT job_id,status FROM job_queue
+          WHERE queue='workflow-dispatch' AND payload#>>'{event,type}'='conversation.status_changed'
+          AND payload#>>'{event,data,newStatus}'='closed' AND payload#>>'{event,data,conversation,id}'=${chat}`
+            )[0]
+          await fakeAi.script({ marker, reply: answer })
+          await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
+          await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+          const waiting = await waitForRun(chat, id, 'waiting')
+          expect(waiting.cursor.waitKind).toBe('assistant')
+          await pollFor(
+            'the AI to answer',
+            async () => (await messagesOf(chat)).find((m) => m.content === answer),
+            { timeoutMs: 30000 }
+          )
+          if (!earlier) await change('closed')
+          await expect
+            .poll(async () => (await closeJob())?.status, { timeout: 20000 })
+            .toBe('pending')
+          const saved = await closeJob()
+          await app.crash()
+          await app.start(request)
+          await expect
+            .poll(async () => await closeJob(), { timeout: 25000 })
+            .toMatchObject({ job_id: saved.job_id, status: 'succeeded' })
+          expect.soft((await conversationRow(chat)).priority).toBe(earlier ? 'none' : 'low')
+          expect(await runsFor(chat, id)).toMatchObject([
+            { id: waiting.id, state: earlier ? 'waiting' : 'done' },
+          ])
+        })
+      } finally {
+        await fakeAi.clear(marker)
+        await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: false, respond: false })
+        await admin.dispose()
+      }
+    }
+  )
+}
