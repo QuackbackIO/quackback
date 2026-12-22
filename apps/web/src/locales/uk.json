@@ -5000,6 +5000,7 @@
   "admin.automation.runs.event.actionFailed": "Дія не вдалася: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Результат невідомий",
   "admin.automation.runs.event.assignmentPriority": "Призначення пропущено · Пріоритет має {workflow}",
+  "admin.automation.runs.event.slaClosed": "Застосування SLA пропущено · Розмову закрито",
   "admin.automation.runs.event.assignmentClosed": "Призначення пропущено · Розмову закрито",
   "admin.automation.runs.event.monitorRecovered": "{action} · Пропущено · Монітор знову працює",
   "admin.automation.runs.event.assignmentKept": "Поточне призначення збережено",

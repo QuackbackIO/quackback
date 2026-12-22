@@ -4914,6 +4914,7 @@
   "admin.automation.runs.event.actionFailed": "کارروائی ناکام: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · نتیجہ نامعلوم ہے",
   "admin.automation.runs.event.assignmentPriority": "تفویض چھوڑ دی گئی · {workflow} کو ترجیح ملی",
+  "admin.automation.runs.event.slaClosed": "SLA لاگو نہیں کیا گیا · گفتگو بند ہو گئی",
   "admin.automation.runs.event.assignmentClosed": "تفویض چھوڑ دی گئی · گفتگو بند ہو گئی",
   "admin.automation.runs.event.monitorRecovered": "{action} · چھوڑ دیا گیا · مانیٹر بحال ہو گیا",
   "admin.automation.runs.event.assignmentKept": "موجودہ تفویض برقرار رکھی گئی",

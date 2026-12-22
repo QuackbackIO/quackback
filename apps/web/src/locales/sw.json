@@ -4917,6 +4917,7 @@
   "admin.automation.runs.event.actionFailed": "Kitendo kimeshindwa: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Matokeo hayajulikani",
   "admin.automation.runs.event.assignmentPriority": "Ugawaji umerukwa · {workflow} ilipewa kipaumbele",
+  "admin.automation.runs.event.slaClosed": "Hatua ya kutumia SLA imerukwa · Mazungumzo yamefungwa",
   "admin.automation.runs.event.assignmentClosed": "Ugawaji umerukwa · Mazungumzo yamefungwa",
   "admin.automation.runs.event.monitorRecovered": "{action} · Imerukwa · Kifuatiliaji kimerejea",
   "admin.automation.runs.event.assignmentKept": "Ugawaji wa sasa umehifadhiwa",

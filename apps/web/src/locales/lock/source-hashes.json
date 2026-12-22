@@ -5040,6 +5040,7 @@
   "admin.automation.runs.event.actionFailed": "8013737f",
   "admin.automation.runs.event.actionUnconfirmed": "8b8d384d",
   "admin.automation.runs.event.assignmentPriority": "3747ee92",
+  "admin.automation.runs.event.slaClosed": "552c0fde",
   "admin.automation.runs.event.assignmentClosed": "4be85484",
   "admin.automation.runs.event.monitorRecovered": "bd19fcbe",
   "admin.automation.runs.event.assignmentKept": "a08bdd2d",

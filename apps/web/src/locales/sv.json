@@ -4917,6 +4917,7 @@
   "admin.automation.runs.event.actionFailed": "Åtgärden misslyckades: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Okänt resultat",
   "admin.automation.runs.event.assignmentPriority": "Tilldelning hoppades över · {workflow} hade företräde",
+  "admin.automation.runs.event.slaClosed": "SLA hoppades över · Konversationen stängdes",
   "admin.automation.runs.event.assignmentClosed": "Tilldelning hoppades över · Konversationen stängdes",
   "admin.automation.runs.event.monitorRecovered": "{action} · Överhoppat · Bevakning återställd",
   "admin.automation.runs.event.assignmentKept": "Befintlig tilldelning behölls",
