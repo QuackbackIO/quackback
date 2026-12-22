@@ -99,6 +99,9 @@ test('the full source catalogue separates local readers from guidance', async (t
     [8, 9, 7]
   )
   assert.equal(catalog.data.filter((c) => c.support === 'guide' && c.transfer === null).length, 63)
+  const contacts = await cli(['guide', 'import', 'contacts', '--human'])
+  assert.match(contacts.stdout, /quackback guide import people/)
+  assert.match(contacts.stdout, /Keep the original export. Use a copy/)
   const table = (await cli(['import', 'sources', '--human'])).stdout
   assert.match(table, /canny\s+inspect\s+posts\s/)
   assert.match(table, /mintlify\s+inspect\s+draft articles\s/)
@@ -171,6 +174,10 @@ test('mapping guidance names the actual documentation source and both lookup com
   const input = [...inspect, 'docs', '--from', 'markdown']
   const initial = await cli([...input, '--write-map', 'map.json'])
   assert.match(initial.meta.planning.message, /quackback categories list.*quackback members list/)
+  assert.match(
+    initial.meta.planning.message,
+    /In the mapping file, set source to a name such as markdown:acme/
+  )
   const map = JSON.parse(await readFile(join(cwd, 'map.json'), 'utf8'))
   const check = async (expected) => {
     await file('current.json', JSON.stringify(map))
@@ -187,6 +194,48 @@ test('mapping guidance names the actual documentation source and both lookup com
   await check(/import plan/)
 })
 const good = 'id,title,body,author_email\n001,Better filters,"one,\ntwo",person@example.org\n'
+
+test('detected columns still need a mapping file and repeat checks need unused output paths', async (t) => {
+  const { cli, file } = await sandbox(t)
+  await file('sample.csv', good)
+  const args = [...inspect, 'sample.csv']
+  const first = await cli([...args, '--report', 'report.json'])
+  assert.equal(first.meta.planning.status, 'needs_mapping')
+  assert.match(first.meta.planning.message, /detected column mappings but did not save them/)
+  assert.match(
+    first.meta.planning.message,
+    /In the mapping file, set source to a name such as intermediate:acme.*different name for each source account.*same source name for repeat imports from that account/
+  )
+  assert.match(
+    first.meta.planning.message,
+    /quackback boards list for targetBoardId.*private visibility.*audience\.kind set to team/
+  )
+  assert.match(
+    first.meta.planning.message,
+    /needs a mapping file.*--write-map mapping.json.*must not already exist/
+  )
+  assert.match(first.meta.planning.message, /Omit --report/)
+  const saved = await cli([...args, '--write-map', 'mapping.json'])
+  assert.equal(saved.meta.mapWritten, true)
+  assert.match(saved.meta.planning.message, /intermediate:acme/)
+  await file('mapped.csv', 'source_id,title,author_name\none,First post,Jo\n')
+  const mapped = await cli([...inspect, 'mapped.csv'])
+  assert.match(mapped.meta.planning.message, /csv:acme/)
+  assert.doesNotMatch(saved.meta.planning.message, /--write-map|--report|did not save/)
+  await file('broken.csv', 'source_id,title,author_name\na,,Author\n')
+  const blocked = await cli(
+    [...inspect, 'broken.csv', '--report', 'issues.json', '--write-map', 'template.json'],
+    { code: 1 }
+  )
+  assert.equal(blocked.error.issueCode, 'missing_title')
+  assert.match(blocked.meta.planning.message, /same source.*--map.*new file name.*Omit --report/)
+  assert.doesNotMatch(blocked.meta.planning.message, /--write-map/)
+  await file('broken.csv', 'source_id,title,author_name\na,Ready,Author\n')
+  const checked = await cli([...inspect, 'broken.csv', '--map', 'template.json'])
+  assert.equal(checked.data.readiness.ready, 1)
+  assert.equal(checked.meta.uploaded, false)
+  assert.equal(checked.meta.planning.status, 'needs_review')
+})
 
 test('detect Canny classic and save private reusable templates without event data', async (t) => {
   const { cli, file, cwd } = await sandbox(t)

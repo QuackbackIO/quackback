@@ -13,12 +13,39 @@ function terminal(columns) {
 
 const tidy = (value) => value.trim().replace(/\s+/g, ' ')
 
+test('an interactive inspection keeps the source fix ahead of optional sign-in', async (t) => {
+  const { cli, file } = await sandbox(t)
+  const args = ['import', 'inspect', 'export', '--human']
+  const tty = terminal(80)
+  const prefix = 'source_id,title,content,author_name\n1,First,"Line 1\nLine 2",Jo\n'
+  await file('export/posts.csv', prefix + '2,,Body,Jo\n')
+  for (const options of [tty, {}]) {
+    const { stdout, stderr } = await cli(args, { ...options, code: 1 })
+    assert.match(stdout, /posts\.csv · row 3 · line 4 · title/)
+    assert.match(tidy(stdout), /same source/)
+    assert.doesNotMatch(stdout, /Optional destinations|auth login|quackback import inspect again/)
+    assert.match(stderr, /In a text editor, go to line 4\. Add a title\. This is row 3\./)
+    assert.match(stderr, /The CLI counts the header and skips empty rows\./)
+  }
+  const explicit = await cli([...args, '--destinations'], { ...tty, code: 1 })
+  assert.match(explicit.stdout, /Optional destinations/)
+  await file('export/posts.csv', prefix)
+  assert.match((await cli(args, tty)).stdout, /Optional destinations/)
+  assert.doesNotMatch((await cli([...args, '--no-input'], tty)).stdout, /Optional destinations/)
+  assert.doesNotMatch(
+    (await cli(args, { env: { ...tty.env, CI: '1' } })).stdout,
+    /Optional destinations/
+  )
+})
+
 test('narrow help stacks flag descriptions while preserving each copyable example', async (t) => {
   const { cli } = await sandbox(t)
   for (const path of [
     ['monitors', 'update'],
     ['workflows', 'create'],
     ['maintenance', 'create'],
+    ['articles', 'get'],
+    ['billing', 'upgrade'],
   ]) {
     const args = [...path, '--help']
     const piped = (await cli(args)).stdout

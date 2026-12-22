@@ -17,7 +17,7 @@ before(async (t) => {
   await build({
     stdin: {
       contents:
-        "export { Command } from 'commander'; export {commands} from './commands'; export {install} from './registry'; export {catalog,inputs,pathNames} from './api/catalog'; export { operation } from './api/contract';",
+        "export { Command } from 'commander'; export {commands} from './commands'; export {install} from './registry'; export {catalog,inputs,pathNames} from './api/catalog'; export { operation, listForDetail } from './api/contract';",
       resolveDir: dirname(fileURLToPath(new URL('../src/index.ts', import.meta.url))),
       loader: 'ts',
     },
@@ -60,6 +60,71 @@ async function invoke(args) {
   await root.parseAsync(args, { from: 'user' })
   return result
 }
+
+test('every suggested list is an available read with no required argument', () => {
+  const suggested = new Set()
+  for (const entry of registry.catalog.values()) {
+    const list = registry.listForDetail(entry)
+    if (!list) continue
+    const spec = specs.find((s) => s.path === list)
+    assert.equal(spec?.effect, 'read', list)
+    assert.ok(!spec.args, list)
+    assert.equal(entry.method, 'GET')
+    suggested.add(list)
+  }
+  for (const name of ['articles', 'posts', 'boards', 'tickets', 'members'])
+    assert.ok(suggested.has(name + ' list'), name)
+  assert.equal(registry.listForDetail({ effect: 'read', command: 'private get' }), undefined)
+  assert.equal(registry.listForDetail({ effect: 'write', command: 'posts get' }), undefined)
+})
+
+test('all import guides distinguish a transfer from an archive or an inventory', async () => {
+  const all = await invoke(['import', 'sources'])
+  const tested = {}
+  for (const entry of all.data) {
+    const { data, human, meta } = await invoke(['guide', 'import', entry.id])
+    assert.equal(meta.offline, true)
+    assert.equal(data.id, entry.id)
+    if (entry.id !== 'mintlify') assert.doesNotMatch(human, /mintlify\.com/i, entry.id)
+    if (entry.id === 'research')
+      assert.match(
+        data.check,
+        /original archive unchanged.*approved observations.*separate CSV.*redactions/
+      )
+    if (data.support !== 'guide') continue
+    assert.equal(data.transfer, null)
+    assert.equal(meta.next, null)
+    assert.ok(data.guidance && human.includes(data.guidance), data.id)
+    assert.match(human, /Guide only\. The CLI does not import this source\./)
+    if (data.id === 'zendesk-support') {
+      assert.match(human, /Save the final export cursor so you can continue/)
+      assert.match(human, /tickets created or updated between the last export and the switch/)
+    }
+    if (data.id === 'changelog') assert.doesNotMatch(human, /connect to the service/)
+    assert.ok(human.indexOf(data.guidance) < human.indexOf('Archive  '), data.id)
+    assert.doesNotMatch(human, /mapped CSV, Markdown or HTML|quackback import (plan|apply)/)
+    const rule = {
+      'Support history': /private notes.*original archive.*Do not convert/,
+      'Customers and companies':
+        /cannot create customer accounts.*local inventory.*guide import people/,
+      'Changelog and release history': /cannot recreate release history.*drafts/,
+      'Status pages and incidents': /cannot recreate incident history.*timeline/,
+    }[data.group]
+    if (rule) {
+      tested[data.group] = (tested[data.group] ?? 0) + 1
+      assert.match(data.guidance, rule)
+      assert.doesNotMatch(human, /guide import csv|before applying|Import as drafts/)
+    }
+    for (const [, name] of data.guidance.matchAll(/quackback guide import ([a-z-]+)/g))
+      assert.equal(all.data.find((s) => s.id === name)?.support, 'inspect')
+  }
+  assert.deepEqual(tested, {
+    'Support history': 10,
+    'Customers and companies': 4,
+    'Changelog and release history': 7,
+    'Status pages and incidents': 4,
+  })
+})
 
 test('a roadmap column must use the serialized ID, even for a local preview', async () => {
   for (const prefix of ['roadmap_column', 'roadmap', 'board']) {

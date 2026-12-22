@@ -10,6 +10,10 @@ export interface ErrorDetail {
   code: string
   message: string
   hint?: string
+  helpArgs?: string[]
+  suggestion?: string
+  issueCode?: string
+  requiredScope?: string
   retryable?: boolean
   retryAfterSeconds?: number
   limit?: string
@@ -21,6 +25,8 @@ export interface ErrorDetail {
   serverCode?: string
   requestId?: string
   record?: number
+  file?: string
+  line?: number
 }
 
 export class Problem extends Error {
@@ -40,6 +46,16 @@ export class Problem extends Error {
 
 export function usage(message: string): never {
   throw new Problem('invalid_usage', message, 2)
+}
+
+/** Only use names from the command registry. Help must never repeat the failed operation. */
+export function usageHelp(path: string) {
+  return path && path !== 'help'
+    ? {
+        hint: `Run quackback ${path} --help.`,
+        helpArgs: ['commands', ...path.split(' '), '--json'],
+      }
+    : { hint: 'Run quackback --help.', helpArgs: ['--help', '--json'] }
 }
 
 export function failure(e: unknown): Problem {
@@ -122,6 +138,12 @@ export function sanitize(value: unknown): string {
   return String(value ?? '').replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, ' ')
 }
 
+export class InvalidRange extends Problem {
+  constructor(flag: string, max: number) {
+    super('invalid_usage', `--${flag} must be a whole number from 1 to ${max}.`, 2)
+  }
+}
+
 export function positive(
   str: string | undefined,
   fallback: number,
@@ -129,8 +151,7 @@ export function positive(
   flag: string
 ): number {
   if (str === undefined) return fallback
-  if (!/^[1-9]\d*$/.test(str) || Number(str) > max)
-    usage(`--${flag} must be a whole number from 1 to ${max}.`)
+  if (!/^[1-9]\d*$/.test(str) || Number(str) > max) throw new InvalidRange(flag, max)
   return Number(str)
 }
 
@@ -240,6 +261,8 @@ export function display(result: Result, json: boolean): number {
         `Error (${sanitize(result.error.code)}): ${sanitize(result.error.message)}\n`
       )
       if (result.error.hint) process.stderr.write(sanitize(result.error.hint) + '\n')
+      if (result.error.code === 'server_error' && result.error.requestId)
+        process.stderr.write('Request ID  ' + sanitize(result.error.requestId) + '\n')
     }
   }
   return result.exit ?? (result.error ? 1 : 0)

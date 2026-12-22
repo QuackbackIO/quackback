@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { permissionNames } from './wire.generated'
-import { checkOperation } from './contract'
+import { checkOperation, listForDetail } from './contract'
 import { planLimitProblem } from './plan-limit'
 import pkg from '../../package.json'
 import { object, Problem, usage, type RecordData } from '../result'
@@ -65,13 +65,28 @@ const previewUnknown = (details: Problem['details'] = {}) =>
       hint: 'Review the inputs and start a new plan when the workspace is available.',
     }
   )
-export const uncertain = () =>
-  new Problem(
+const checkPostUpdate =
+  'Check the workspace URL and post ID. Set POST_ID to that ID. Run quackback posts get "$POST_ID" in the same workspace and compare the saved post with your change. If unsure, ask a workspace administrator to check. Do not retry until you confirm the update failed.'
+
+export function uncertain(path?: string, method?: Request['method']) {
+  const creatingPost = path === '/posts' && method === 'POST'
+  const updatingPost = method === 'PATCH' && /^\/posts\/[^/]+$/.test(path ?? '')
+  return new Problem(
     'outcome_unknown',
-    'The server may have committed this change. Check the destination before retrying.',
+    creatingPost
+      ? 'The server may have saved your post. Do not submit it again yet.'
+      : 'The server may have saved your change. Do not repeat the command yet.',
     12,
-    { retryable: false }
+    {
+      retryable: false,
+      hint: creatingPost
+        ? 'Check the board in the same workspace. Run quackback posts list with the same profile or environment settings. An empty list does not prove the save failed. If you cannot find the post, ask a workspace administrator to check. Submit again only if you confirm the post was not saved.'
+        : updatingPost
+          ? checkPostUpdate
+          : 'Check the result in the selected workspace. Retry only if you or an administrator can confirm the change was not saved.',
+    }
   )
+}
 const timeout = () =>
   new Problem('timeout', 'The workspace did not respond within the time limit.', 1, {
     retryable: true,
@@ -306,7 +321,17 @@ const managementErrors: Record<string, [string, string]> = {
   ],
 }
 
-function serverError(status: number, body: unknown, headers: Headers, path: string, key?: string) {
+type KeySource = 'profile' | 'environment' | 'provided'
+
+function serverError(
+  status: number,
+  body: unknown,
+  headers: Headers,
+  path: string,
+  source: KeySource,
+  key?: string,
+  policy?: ReturnType<typeof checkOperation>
+) {
   const error = object(body) && object(body.error) ? body.error : {}
   const safe = (raw: unknown) =>
     typeof raw === 'string' &&
@@ -332,7 +357,7 @@ function serverError(status: number, body: unknown, headers: Headers, path: stri
       : undefined
   const missingScope =
     typeof error.message === 'string'
-      ? /^This API key is missing the '((?:read|write):(?:feedback|article|chat|settings|billing|access|exports|account)|write:changelog)' scope(?: required by '[a-z_.]+')?$/.exec(
+      ? /^This API key is missing the '((?:read|write):(?:feedback|article|chat|settings|billing|access|exports|account)|write:changelog)' scope(?: required by (?:'[a-z_.]+'|the '[a-z_.]+' event))?$/.exec(
           error.message
         )?.[1]
       : undefined
@@ -347,16 +372,41 @@ function serverError(status: number, body: unknown, headers: Headers, path: stri
     message = 'This cursor no longer points to an available record.'
     hint =
       'Restart without --cursor or --before and replace any earlier pages. Keep the same workspace, filters and sort.'
+  } else if (path === '/openapi/json' && (status === 401 || status === 403)) {
+    code = 'public_api_unavailable'
+    message = 'The server denied access to the public API description. This check sends no API key.'
+    hint = 'Check the workspace URL. Ask the operator to check access to /api/v1/openapi/json.'
   } else if (status === 401) {
     code = 'invalid_credentials'
-    message = 'The API key was rejected. Check or replace the selected credential.'
+    message = 'The workspace rejected the API key.'
+    if (source === 'environment') {
+      hint =
+        'Check both QUACKBACK_API_KEY and QUACKBACK_URL. Use a key issued for the workspace at that URL.'
+      if (path !== '/me') hint += ' Then run quackback auth status to verify the connection.'
+    } else if (source === 'profile') {
+      hint =
+        'Run quackback auth list to check the saved workspace. Choose the correct profile with --profile or sign in with quackback auth login under a new profile name.'
+    } else {
+      hint = 'Check the workspace URL and the key you supplied. Use a key from that workspace.'
+    }
     exit = 4
   } else if (status === 403) {
     code = missingScope || serverCode?.includes('SCOPE') ? 'missing_scope' : 'forbidden'
-    message = 'This key lacks a required scope, permission or access to the selected records.'
+    message = 'The workspace denied access.'
+    const checkAccess =
+      (path === '/me' ? '' : 'Run quackback auth status to check the active key. ') +
+      'Ask a workspace administrator to check your key scopes and workspace role.'
     if (missingScope) {
       message = `This API key needs the ${missingScope} scope.`
-      hint = `Select a key with ${missingScope}. Check the active key with quackback auth status.`
+      if (source === 'environment')
+        hint = `This command uses environment credentials. Set QUACKBACK_API_KEY to a key for the same workspace with ${missingScope}.`
+      else if (source === 'profile')
+        hint = `Use --profile <name> to select a key for the same workspace with ${missingScope}.`
+      else hint = `Supply a key for the same workspace with ${missingScope}.`
+      if (path !== '/me') hint += ' Check the active key with quackback auth status.'
+    } else if (code === 'missing_scope') {
+      message = 'The CLI could not confirm which scope this API key is missing.'
+      hint = checkAccess
     } else {
       const permission = permissionNames.find(
         (name) => error.message === `Requires the '${name}' permission`
@@ -364,7 +414,7 @@ function serverError(status: number, body: unknown, headers: Headers, path: stri
       if (permission) {
         message = `The selected role needs the ${permission} permission.`
         hint = 'Check the role and key together with quackback access check ' + permission + '.'
-      }
+      } else hint = checkAccess
     }
   } else if (serverCode === 'EXPORT_ACTIVE') {
     code = 'export_active'
@@ -372,9 +422,28 @@ function serverError(status: number, body: unknown, headers: Headers, path: stri
   } else if (serverCode === 'EXPORT_EXPIRED') {
     code = 'export_expired'
     message = 'This archive has expired. Start a new workspace export.'
+  } else if (status === 404 && policy && 'command' in policy && policy.command === 'posts update') {
+    code = 'not_found'
+    message = 'The workspace returned HTTP 404. The CLI could not confirm the post update.'
+    hint = checkPostUpdate
   } else if (status === 404) {
     code = 'not_found'
     message = 'The resource is unavailable, hidden or unsupported on this instance.'
+    const list = listForDetail(policy)
+    if (list) hint = `Run quackback ${list} in the same workspace to check the ID and your access.`
+    else if (path === '/posts' && policy?.effect === 'write')
+      hint =
+        'Run quackback boards list in the same workspace. Check the board ID, any other IDs you supplied and your access.'
+    else if (path === '/openapi/json')
+      hint = 'Check the workspace URL. Ask the operator to check access to /api/v1/openapi/json.'
+    else {
+      const check =
+        policy?.effect === 'write'
+          ? 'Check the workspace URL, any IDs you supplied and your access.'
+          : 'Check the workspace URL and your access.'
+      hint = check + ' Run quackback doctor to check API compatibility.'
+    }
+    if (policy?.effect === 'write') hint += ' Check the workspace for changes before trying again.'
   } else if (status === 406) {
     // A server without this route may offer only its HTML fallback. A proxy
     // can also reject the requested format, so avoid inferring an access denial.
@@ -386,7 +455,12 @@ function serverError(status: number, body: unknown, headers: Headers, path: stri
         : 'Run quackback doctor to check compatibility. Older servers may lack this API route.'
   } else if (status === 409) {
     code = 'conflict'
-    message = 'The requested change conflicts with current workspace data. Review a fresh plan.'
+    message = 'The requested change conflicts with current workspace data.'
+    hint = path.startsWith('/imports/')
+      ? 'Check the import status and review a new plan before applying changes.'
+      : path.startsWith('/billing/')
+        ? 'Run quackback billing status. Check the current subscription before you create a new review.'
+        : 'Check the current record in the same workspace. Resolve the conflict before you try again.'
   } else if (status === 410) {
     code = 'expired'
     message = 'This plan or receipt has expired. Review a fresh plan.'
@@ -410,6 +484,9 @@ function serverError(status: number, body: unknown, headers: Headers, path: stri
   } else if (status >= 500) {
     code = 'server_error'
     message = 'The workspace could not complete the request.'
+    hint = requestId
+      ? 'Try again later. If the error continues, share the request ID with your workspace administrator.'
+      : 'Try again later. If the error continues, ask your workspace administrator to check the server.'
   }
   if (path === '/me/permissions' && (status === 404 || status === 406)) {
     hint = 'Run quackback doctor and check that this workspace supports GET /me/permissions.'
@@ -429,6 +506,7 @@ function serverError(status: number, body: unknown, headers: Headers, path: stri
     {
       serverCode,
       requestId,
+      requiredScope: code === 'missing_scope' ? missingScope : undefined,
       hint,
       record,
       retryAfterSeconds,
@@ -457,14 +535,17 @@ export class Client {
   readonly profile?: string
   readonly workspaceId?: string
   readonly #key?: string
+  readonly #keySource: KeySource
   // Populated only after verifying GET /me for this command. Never used for authorization.
   confirmation?: string
   constructor(
-    creds: Credentials | { origin: string; key?: never; profile?: never; workspaceId?: never }
+    creds: Credentials | { origin: string; key?: never; profile?: never; workspaceId?: never },
+    source: 'environment' | 'provided' = 'provided'
   ) {
     this.origin = originOf(creds.origin)
     this.#key = creds.key === undefined ? undefined : tokenOf(creds.key)
     this.profile = creds.profile
+    this.#keySource = creds.profile ? 'profile' : source
     this.workspaceId = creds.workspaceId
   }
 
@@ -483,7 +564,7 @@ export class Client {
       response.body.error != null
     ) {
       if (response.stage) throw previewUnknown()
-      if (opts.method && opts.method !== 'GET' && !opts.preview) throw uncertain()
+      if (opts.method && opts.method !== 'GET' && !opts.preview) throw uncertain(path, opts.method)
       throw protocolError()
     }
     return {
@@ -637,7 +718,7 @@ export class Client {
         // A redirect can follow a successful write. Refuse the redirect in
         // every case, and preserve the uncertain outcome for reconciliation.
         if (stage) throw previewUnknown()
-        if (mutates) throw uncertain()
+        if (mutates) throw uncertain(path, method)
         if (e instanceof Problem) throw e
         if (signal.aborted) throw timeout()
         if (
@@ -652,22 +733,28 @@ export class Client {
             continue
           }
         }
-        throw new Problem(
-          'connection_failed',
-          'Could not reach the workspace. Check the origin, network and TLS certificate.',
-          1,
-          { retryable: true }
-        )
+        throw new Problem('connection_failed', 'The CLI could not reach the workspace.', 1, {
+          retryable: true,
+          hint: 'Check the workspace URL and your network connection. For a self-hosted workspace, check the TLS certificate.',
+        })
       }
       if (!response.ok) {
-        const error = serverError(response.status, parsed, response.headers, path, this.#key)
+        const error = serverError(
+          response.status,
+          parsed,
+          response.headers,
+          path,
+          this.#keySource,
+          this.#key,
+          policy
+        )
         if (stage && (response.status >= 500 || response.status === 408))
           throw previewUnknown(error.details)
         if (mutates && (response.status >= 500 || response.status === 408)) {
-          const unknown = uncertain()
+          const unknown = uncertain(path, method)
           throw new Problem(unknown.code, unknown.message, unknown.exit, {
             ...error.details,
-            retryable: false,
+            ...unknown.details,
           })
         }
         throw error
