@@ -161,7 +161,7 @@ export const setupCommand: Spec = {
   path: 'workspace setup',
   effect: 'write',
   description: 'Create the first administrator on an unclaimed self-hosted installation',
-  keywords: 'bootstrap provision initialize headless owner onboarding',
+  keywords: 'bootstrap provision initialize headless owner onboarding set up self hosting',
   options: [
     ['--url <origin>', 'HTTPS origin of your new server'],
     ['--workspace-name <name>', 'Workspace display name'],
