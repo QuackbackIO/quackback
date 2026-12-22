@@ -24,6 +24,67 @@ test('offline assistance, flags, discovery and usage errors', async (t) => {
   assert.equal(JSON.parse(bad.stdout).error.code, 'invalid_usage')
 })
 
+test('root help groups every command once and introduces daily tasks before the directory', async (t) => {
+  const { cli } = await sandbox(t)
+  const { help } = (await cli(['--help', '--json'])).data
+  assert.equal((await cli(['help'], { raw: true })).stdout.trimEnd(), help)
+  assert.doesNotMatch(help, /Other commands/)
+  const start = help.slice(0, help.indexOf('Options:'))
+  for (const example of [
+    'quackback auth login',
+    'quackback auth login --url "$WORKSPACE_URL"',
+    'quackback posts list --sort votes --limit 5',
+    'quackback inbox list --limit 5',
+    'quackback import inspect ./export --human',
+  ])
+    assert.ok(start.includes(example), example)
+  const groups = new Set((await cli(['commands'])).data.map((c) => c.path[0]))
+  const directory = help.slice(help.indexOf('Find commands and connect'))
+  const names = [...directory.matchAll(/^  ([a-z-]+)(?:\s|$)/gm)].map((match) => match[1])
+  assert.deepEqual(names.sort(), [...groups, 'help'].sort())
+  assert.match(directory, /Feedback and roadmaps\n(?: [^\n]*\n)*  posts /)
+  assert.match(directory, /Support\n(?: [^\n]*\n)*  tickets /)
+  assert.match(directory, /Service status\n(?: [^\n]*\n)*  status /)
+})
+
+test('everyday write examples preview the documented requests without a connection', async (t) => {
+  const { cli } = await sandbox(t)
+  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8')
+  const section = readme.split('## Everyday tasks\n')[1].split('## Find and read records\n')[0]
+  assert.match(section, /UTC timestamp ending in `Z`/)
+  const suffix = '_01h455vb4pex5vsknk084sn02q'
+  const vars = {
+    $BOARD_ID: 'board' + suffix,
+    $TICKET_ID: 'ticket' + suffix,
+    $ARTICLE_ID: 'article' + suffix,
+    $ENTRY_ID: 'changelog' + suffix,
+    $PUBLISH_AT: '2030-01-15T08:00:00Z',
+  }
+  assert.ok(section.includes(vars.$PUBLISH_AT))
+  const requests = []
+  for (const [, example] of section.matchAll(/^quackback (.+ --dry-run)$/gm)) {
+    const args = example.match(/"[^"]*"|\S+/g).map((token) => {
+      const value = token.replace(/^"|"$/g, '')
+      return vars[value] ?? value
+    })
+    const { data, meta } = await cli(args)
+    assert.equal(meta.sent, false)
+    assert.equal(meta.offline, true)
+    if (args.includes(vars.$PUBLISH_AT)) {
+      const offset = args.map((v) => (v === vars.$PUBLISH_AT ? '2030-01-15T09:00:00+01:00' : v))
+      assert.equal((await cli(offset, { code: 2 })).error.code, 'invalid_usage')
+    }
+    requests.push([data.method, data.path, data.bodyFields])
+  }
+  assert.deepEqual(requests, [
+    ['POST', '/api/v1/posts', ['boardId', 'content', 'title']],
+    ['POST', '/api/v1/tickets/' + vars.$TICKET_ID + '/reply', ['content']],
+    ['POST', '/api/v1/tickets/' + vars.$TICKET_ID + '/note', ['content']],
+    ['PATCH', '/api/v1/help-center/articles/' + vars.$ARTICLE_ID, ['publishedAt']],
+    ['PATCH', '/api/v1/changelog/' + vars.$ENTRY_ID, ['notify', 'publishedAt']],
+  ])
+})
+
 test('usage errors name missing inputs without quoting unknown values or credentials', async (t) => {
   const { cli } = await sandbox(t)
   const missing = await cli(
