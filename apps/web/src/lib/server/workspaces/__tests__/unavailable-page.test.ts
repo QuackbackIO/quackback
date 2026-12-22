@@ -24,7 +24,33 @@ describe('unavailableResponse', () => {
     const html = await res.text()
     expect(html).toContain('href="https://app.example.com/login"')
     expect(html).toContain('Sign in to Quackback')
-    expect(html).toContain('This workspace is paused')
+    expect(html).toContain('This workspace is offline for now')
+  })
+
+  it('does not say who took a paused workspace offline', async () => {
+    vi.stubEnv('QUACKBACK_CONTROL_PLANE_URL', 'https://app.example.com/')
+    const html = await (
+      await unavailableResponse(browser(), 'paused', { status: 503, host: 't1.example.com' })
+    ).text()
+    expect(html).toContain('<p>Anything you&#39;ve already shared is kept.</p>')
+    expect(html).toContain('Do you run this workspace? Sign in to Quackback to see why.')
+    expect(html).not.toMatch(/team|paused/)
+  })
+
+  it('says only that a workspace is unavailable, with no owner line and no link', async () => {
+    vi.stubEnv('QUACKBACK_CONTROL_PLANE_URL', 'https://app.example.com/')
+    vi.stubEnv('QUACKBACK_SUPPORT_EMAIL', 'support@example.com')
+    vi.stubEnv('QUACKBACK_ABUSE_REPORT_EMAIL', 'abuse@example.com')
+    const res = await unavailableResponse(browser(), 'unavailable', {
+      status: 404,
+      host: 't1.example.com',
+    })
+    const html = await res.text()
+    expect(html).toContain('<h1>This workspace isn&#39;t available</h1>')
+    expect(html).toContain('<p>t1.example.com isn&#39;t available right now.</p>')
+    expect(html).not.toMatch(
+      /<a[\s>]|Sign in|class="(owner|note|warning|by)"|@example\.com|legal|deleted|suspended/
+    )
   })
 
   it('tells a visitor maintenance is brief, and asks nobody to sign in', async () => {
@@ -114,17 +140,21 @@ describe('unavailableResponse', () => {
       const html = await page()
       expect(html).toContain('<h1>This workspace is suspended</h1>')
       expect(html).toContain(
-        't1.example.com has been suspended for violating the terms of service.'
+        'Quackback has suspended t1.example.com for violating its terms of service.'
       )
-      expect(html).toContain('<strong>Take care with anything it sent you.</strong>')
+      expect(html).toContain('<strong>Be careful with messages from this workspace.</strong>')
       expect(html).toContain('it may be a scam')
-      expect(html).toContain('change the password and call your bank.')
+      expect(html).toContain('contact your bank now, using a number you know is real.')
     })
 
     it('gives whoever runs the workspace an address to write to, when one is configured', async () => {
       vi.stubEnv('QUACKBACK_SUPPORT_EMAIL', 'support@example.com')
-      expect(await page()).toContain('Do you run this workspace? Write to support@example.com.')
-      expect(await page({ accept: 'de' })).toContain('Schreib an support@example.com.')
+      expect(await page()).toContain(
+        'The suspension email explains how to appeal. You can also write to support@example.com.'
+      )
+      expect(await page({ accept: 'de' })).toContain(
+        'Du kannst auch an support@example.com schreiben.'
+      )
       vi.stubEnv('QUACKBACK_SUPPORT_EMAIL', '')
       expect(await page()).not.toContain('Do you run this workspace?')
     })
@@ -231,7 +261,7 @@ describe('unavailableResponse', () => {
     })
     const html = await res.text()
     expect(html).toContain('<html lang="de" dir="ltr">')
-    expect(html).toContain('Dieser Workspace ist pausiert')
+    expect(html).toContain('Dieser Workspace ist vorerst offline')
   })
 
   it('lays the page out right to left for Arabic', async () => {

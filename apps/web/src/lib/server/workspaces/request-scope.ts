@@ -22,7 +22,7 @@
  * | `redirect` — obsolete friendly platform hostname | 308 for GET/HEAD, 409 otherwise; an integration webhook is served by the destination when this process serves it | none; a webhook opens the destination's |
  * | `suspended` because deleted — in its restore window | 404, "isn't available" page | none |
  * | `suspended` for a policy removal — fraud, spam, prohibited content | 404, "suspended" page with a scam warning | none |
- * | `suspended` for a legal request | 404, "no workspace here" page | none |
+ * | `suspended` for a legal request | 404, "isn't available" page with no reason and no link | none |
  * | `suspended` for maintenance | 503 + `Retry-After: 60`, "back in a few minutes" page | none |
  * | `suspended` for any other reason — paused | 503 + `Retry-After`, "paused" page; the reason is never shown | none |
  * | `deleting` — teardown in flight | 410, "isn't available" page | none |
@@ -67,12 +67,12 @@ import { PROBER_API_PATHS } from '@/lib/server/domains/status/prober/prober-api-
 const POLICY_REASONS: ReadonlySet<string> = new Set(['fraud', 'spam', 'prohibited_content'])
 
 /**
- * Suspension reasons a visitor reads as "gone", not "paused", and that are not
- * policy removals: a workspace in its restore window (`deleted`) and a legal
- * request. A reason this build does not know falls through to "paused", which
- * is the safe reading of an unknown code.
+ * The suspension reason for a legal request. The address was in use, so the
+ * page does not say nothing is there; it says only that it isn't available.
+ * A reason this build does not know falls through to "paused", which is the
+ * safe reading of an unknown code.
  */
-const GONE_REASONS: ReadonlySet<string> = new Set(['deleted', 'legal'])
+const LEGAL_REASON = 'legal'
 
 /**
  * The suspension reason for a short planned outage: the workspace's operator is
@@ -241,8 +241,8 @@ export async function resolveWorkspaceAndContinue<T>({
       // The reason goes to the log, never to the visitor: they are the
       // workspace's customers, and a billing or moderation reason is not theirs
       // to read. A deleted workspace is gone as far as they can tell; a policy
-      // removal is suspended, a legal one blank; maintenance ends by itself; any other suspension is a
-      // pause the team can lift.
+      // removal is suspended; a legal one is just unavailable; maintenance ends
+      // by itself; any other suspension is offline for now.
       if (acquisition.reason === 'deleted') {
         return unavailableResponse(request, 'deleted', { status: 404, host: acquisition.hostname })
       }
@@ -254,9 +254,11 @@ export async function resolveWorkspaceAndContinue<T>({
           host: acquisition.hostname,
         })
       }
-      // A legal removal reads as an address with nothing at it.
-      if (GONE_REASONS.has(acquisition.reason)) {
-        return unavailableResponse(request, 'unknown', { status: 404, host: acquisition.hostname })
+      if (acquisition.reason === LEGAL_REASON) {
+        return unavailableResponse(request, 'unavailable', {
+          status: 404,
+          host: acquisition.hostname,
+        })
       }
       if (acquisition.reason === MAINTENANCE_REASON) {
         return unavailableResponse(request, 'maintenance', {

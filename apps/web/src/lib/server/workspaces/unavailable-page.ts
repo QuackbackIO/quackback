@@ -6,9 +6,12 @@
  * registry's reason (`deleted`, `trial_ended`, `admin`, …) is never shown: it
  * is the control plane's business, and a billing reason in particular is not a
  * stranger's to read. The page says only whether the workspace is gone,
- * paused, suspended or briefly down for maintenance, and points whoever runs
- * it at their Quackback dashboard. Maintenance is nobody's to fix, so its page
- * has no sign-in line.
+ * offline, suspended or briefly down for maintenance, and points whoever runs
+ * it at their Quackback dashboard. An offline workspace (`paused`) may have
+ * been stopped by its team or by the operator, so its page does not say whose
+ * decision it was. Maintenance is nobody's to fix, so its page has no sign-in
+ * line. One that cannot be served for a legal reason (`unavailable`) says only
+ * that, with no line for its owner and no link.
  *
  * Two states are written for a stranger rather than for the workspace's own
  * customer. An address with nothing at it (`unknown`) must not invite anyone
@@ -17,7 +20,8 @@
  * email or pages that ask for money or credentials, so it warns the visitor
  * and offers nothing to click: no sign-in, no "Powered by", no mail link. The
  * warning says "may be a scam", never that it is one, because a suspension can
- * be a mistake. The reason behind it is still never shown.
+ * be a mistake. Every policy reason gets this same page, since a warning shown
+ * for some of them would tell a visitor which one was recorded.
  *
  * There is no workspace to take a language from, so the page follows the
  * visitor's Accept-Language. Its strings live in the catalogs under
@@ -31,7 +35,8 @@ import { htmlLangDir } from '@/lib/shared/document-locale'
 import { loadMessages, resolveLocale } from '@/lib/shared/i18n'
 import { QUACKBACK_DUCK_SVG } from './quackback-duck'
 
-export type UnavailableState = 'deleted' | 'paused' | 'maintenance' | 'suspended' | 'unknown'
+export type UnavailableState =
+  'deleted' | 'paused' | 'unavailable' | 'maintenance' | 'suspended' | 'unknown'
 
 interface Message {
   id: string
@@ -61,14 +66,27 @@ const COPY: Record<
     },
   },
   paused: {
-    title: { id: 'workspaceUnavailable.paused.title', defaultMessage: 'This workspace is paused' },
+    title: {
+      id: 'workspaceUnavailable.paused.title',
+      defaultMessage: 'This workspace is offline for now',
+    },
     body: {
       id: 'workspaceUnavailable.paused.body',
-      defaultMessage: "Its team has paused it for now. Anything you've already shared is kept.",
+      defaultMessage: "Anything you've already shared is kept.",
     },
     owner: {
       id: 'workspaceUnavailable.paused.owner',
-      defaultMessage: "Do you run this workspace? Sign in to Quackback to see why it's paused.",
+      defaultMessage: 'Do you run this workspace? Sign in to Quackback to see why.',
+    },
+  },
+  unavailable: {
+    title: {
+      id: 'workspaceUnavailable.deleted.title',
+      defaultMessage: "This workspace isn't available",
+    },
+    body: {
+      id: 'workspaceUnavailable.unavailable.body',
+      defaultMessage: "{host} isn't available right now.",
     },
   },
   maintenance: {
@@ -88,11 +106,12 @@ const COPY: Record<
     },
     body: {
       id: 'workspaceUnavailable.suspended.body',
-      defaultMessage: '{host} has been suspended for violating the terms of service.',
+      defaultMessage: 'Quackback has suspended {host} for violating its terms of service.',
     },
     owner: {
       id: 'workspaceUnavailable.suspended.owner',
-      defaultMessage: 'Do you run this workspace? Write to {email}.',
+      defaultMessage:
+        'Do you run this workspace? The suspension email explains how to appeal. You can also write to {email}.',
     },
   },
   unknown: {
@@ -113,12 +132,12 @@ const COPY: Record<
 
 const SUSPENDED_WARNING_LEAD = {
   id: 'workspaceUnavailable.suspended.warningLead',
-  defaultMessage: 'Take care with anything it sent you.',
+  defaultMessage: 'Be careful with messages from this workspace.',
 }
 const SUSPENDED_WARNING = {
   id: 'workspaceUnavailable.suspended.warning',
   defaultMessage:
-    "If an email or page from this workspace asked for money, a password or personal details, it may be a scam. Don't reply or pay. If you already shared a password or card number, change the password and call your bank.",
+    "If it asked you for money, a password or personal details, it may be a scam. Don't reply, pay or open its links. If you shared a password, change it everywhere you use it. If you shared card or bank details, contact your bank now, using a number you know is real.",
 }
 const SUSPENDED_REPORT = {
   id: 'workspaceUnavailable.suspended.report',
@@ -222,9 +241,10 @@ async function renderPage(
     : ''
   // A paused workspace, or one briefly down for maintenance, may have bought
   // branding removal, and nothing here can say: the page is served without
-  // opening the workspace. A suspended or unknown page offers no link at all.
+  // opening the workspace. A suspended, unavailable or unknown page offers no
+  // link at all. That leaves the deleted one.
   const poweredBy =
-    state === 'paused' || state === 'maintenance' || state === 'suspended' || state === 'unknown'
+    state !== 'deleted'
       ? ''
       : `<a class="by" href="https://quackback.io">${QUACKBACK_DUCK_SVG}${text(POWERED_BY, { brand: 'Quackback' })}</a>`
   return `<!doctype html>

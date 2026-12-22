@@ -406,7 +406,7 @@ describe('resolveWorkspaceAndContinue', () => {
     expect(res.status).toBe(503)
     expect(res.headers.get('retry-after')).toBe('3600')
     const body = await res.text()
-    expect(body).toBe('This workspace is paused')
+    expect(body).toBe('This workspace is offline for now')
     expect(res.headers.get('x-content-type-options')).toBe('nosniff')
     expect(body).not.toContain('nonpayment')
   })
@@ -438,13 +438,31 @@ describe('resolveWorkspaceAndContinue', () => {
       expect(await res.text()).toBe('This workspace is suspended')
       const page = (await serve('t1.localhost', { headers: { accept: 'text/html' } })) as Response
       const html = await page.text()
-      expect(html).toContain('has been suspended for violating the terms of service.')
+      expect(html).toContain(
+        'Quackback has suspended t1.localhost for violating its terms of service.'
+      )
       expect(html).not.toContain(reason)
       expect(html).not.toMatch(/deleted|restore/i)
     }
   )
 
-  it('reads a legal removal as an address with nothing at it', async () => {
+  it('serves the very same page for every policy reason', async () => {
+    const pages = new Set<string>()
+    for (const reason of ['fraud', 'spam', 'prohibited_content']) {
+      acquireScopeForHost.mockResolvedValue({
+        kind: 'suspended',
+        workspaceKey: 'inst_a',
+        hostname: 't1.localhost',
+        reason,
+      })
+      const page = (await serve('t1.localhost', { headers: { accept: 'text/html' } })) as Response
+      pages.add(await page.text())
+    }
+    expect(pages.size).toBe(1)
+    expect([...pages][0]).toContain('class="warning"')
+  })
+
+  it('reads a legal removal as not available, with no reason', async () => {
     acquireScopeForHost.mockResolvedValue({
       kind: 'suspended',
       workspaceKey: 'inst_a',
@@ -455,7 +473,7 @@ describe('resolveWorkspaceAndContinue', () => {
     expect(res.status).toBe(404)
     expect(res.headers.get('retry-after')).toBeNull()
     const body = await res.text()
-    expect(body).toBe("There's no workspace here")
+    expect(body).toBe("This workspace isn't available")
     expect(body).not.toMatch(/legal|deleted|restore|suspended/i)
   })
 
