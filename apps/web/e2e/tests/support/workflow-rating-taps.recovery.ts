@@ -1,5 +1,6 @@
 /** A lost response and a second tab must not turn a one-time survey into
  * a second message or undo the close. Use the real visitor and queue. */
+import type { APIRequestContext } from '@playwright/test'
 import { fromUuid } from '@quackback/ids'
 import {
   conversationRow,
@@ -54,6 +55,31 @@ const survey: WorkflowSpec = {
   },
 }
 
+// Isolate tap ordering from delayed message or close dispatch. The manual
+// survey should start only after both earlier events have been processed.
+async function closeBeforeSurvey(admin: APIRequestContext, chat: string) {
+  const sql = supportDb()
+  await pollFor(
+    'the opening message',
+    async () =>
+      (
+        await sql`SELECT 1 FROM job_queue WHERE queue='workflow-dispatch' AND status='succeeded'
+            AND payload#>>'{event,type}'='message.created' AND payload#>>'{event,data,message,conversationId}'=${chat}`
+      )[0],
+    { timeoutMs: 45000 }
+  )
+  await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+  await pollFor(
+    'the close to finish dispatching',
+    async () =>
+      (
+        await sql`SELECT 1 FROM job_queue WHERE queue='workflow-dispatch' AND status='succeeded'
+            AND payload#>>'{event,type}'='conversation.status_changed' AND payload#>>'{event,data,conversation,id}'=${chat}`
+      )[0],
+    { timeoutMs: 45000 }
+  )
+}
+
 type Receipt = { message: { id: string; blockReply: { kind: string; rating: number } | null } }
 for (const scenario of [
   'first tap',
@@ -75,25 +101,7 @@ for (const scenario of [
     try {
       await withWorkflows([survey], async ([id]) => {
         const { id: chat, uuid } = await startPortalConversation(visitor, customer, marker)
-        await pollFor(
-          'the opening message',
-          async () =>
-            (
-              await sql`SELECT 1 FROM job_queue WHERE queue='workflow-dispatch' AND status='succeeded'
-            AND payload#>>'{event,type}'='message.created' AND payload#>>'{event,data,message,conversationId}'=${chat}`
-            )[0],
-          { timeoutMs: 20000 }
-        )
-        await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
-        await pollFor(
-          'the close to finish dispatching',
-          async () =>
-            (
-              await sql`SELECT 1 FROM job_queue WHERE queue='workflow-dispatch' AND status='succeeded'
-            AND payload#>>'{event,type}'='conversation.status_changed' AND payload#>>'{event,data,conversation,id}'=${chat}`
-            )[0],
-          { timeoutMs: 20000 }
-        )
+        await closeBeforeSurvey(admin, chat)
         await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
         const run = await waitForRun(chat, id, 'waiting')
         const block = String(run.cursor.blockMessageId)
@@ -251,7 +259,7 @@ for (const deleted of [false, true])
           await expect(second.getByText(marker, { exact: true }).last()).toBeVisible({
             timeout: 15000,
           })
-          await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+          await closeBeforeSurvey(admin, chat)
           await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId })
           const run = await waitForRun(chat, workflowId, 'waiting')
           const great = second.getByRole('button', { name: 'Great', exact: true })
