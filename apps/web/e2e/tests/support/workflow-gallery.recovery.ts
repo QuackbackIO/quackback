@@ -192,7 +192,7 @@ test('restoring a blank reason cannot replace the route for the first AI handoff
             revision: revision(live),
           })
           expect.soft(restore.ok).toBe(false)
-          expect.soft(restore.code).toBe('WORKFLOW_SETUP_REQUIRED')
+          expect.soft(restore.code).toBe('WORKFLOW_OPTION_REQUIRED')
           expect.soft((await readWorkflow(api, live.id)).graph).toEqual(live.graph)
         } finally {
           if (prior)
