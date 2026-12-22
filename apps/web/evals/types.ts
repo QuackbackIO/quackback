@@ -225,7 +225,11 @@ export type Structural =
   /** The named tool appears in this turn's tool ledger (any outcome) — for a
    *  read tool like get_status that never settles an 'executed' write. */
   | { type: 'calledTool'; name: string }
+  /** `first` was called and did not fail before the first call to `then`. */
+  | { type: 'toolBefore'; first: string; then: string }
   | { type: 'textIncludesAny'; values: string[] }
+  /** One of the values appears inside a fenced code block of the reply. */
+  | { type: 'codeIncludesAny'; values: string[] }
   | { type: 'textExcludesAll'; values: string[] }
   // Toolset-kind assertions (evaluated against the assembled tool set, no model call):
   | { type: 'toolPresent'; name: string }

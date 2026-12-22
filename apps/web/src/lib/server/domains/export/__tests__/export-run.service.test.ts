@@ -121,12 +121,14 @@ describe('completeExportRun', () => {
     await completeExportRun('export_run_1' as never, {
       s3Key: 'exports/export_run_1.zip',
       sizeBytes: 1234,
+      sha256: 'f'.repeat(64),
       entityCounts: { posts: 10 },
     })
     const set = hoisted.updateSet.mock.calls[0][0]
     expect(set.status).toBe('completed')
     expect(set.s3Key).toBe('exports/export_run_1.zip')
     expect(set.sizeBytes).toBe(1234)
+    expect(set.sha256).toBe('f'.repeat(64))
     expect(set.entityCounts).toEqual({ posts: 10 })
     const expected = set.finishedAt.getTime() + EXPORT_RETENTION_DAYS * 24 * 60 * 60 * 1000
     expect(Math.abs(set.expiresAt.getTime() - expected)).toBeLessThan(1000)

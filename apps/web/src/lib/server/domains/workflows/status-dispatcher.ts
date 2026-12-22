@@ -10,19 +10,14 @@
  *   no person to cap runs for.
  * - A run walks the trigger's line of action steps (workflow-subject.ts keeps
  *   a status workflow to those) and applies each with
- *   status-action.executor.ts. A failing step is recorded and the next one
- *   runs, like a conversation workflow's background actions. The run is
- *   recorded with no conversation.
+ *   status-action.executor.ts. A failing step follows the same policy as a
+ *   conversation workflow. The run is recorded with no conversation.
  * - The facts every filter and step reads (the monitors, their groups, the
  *   impact) are read once per dispatch, from the team's view (hidden monitors
  *   included).
  */
-import type {
-  StatusComponentGroupId,
-  StatusComponentId,
-  StatusIncidentId,
-  WorkflowRunId,
-} from '@quackback/ids'
+import type { DispatchProgress } from './workflow-dispatch-progress'
+import type { StatusComponentGroupId, StatusComponentId, StatusIncidentId } from '@quackback/ids'
 import {
   and,
   db,
@@ -44,7 +39,10 @@ import { componentReadFilter } from '@/lib/server/policy/status'
 import { deriveImpact } from '@/lib/server/domains/status/status.calc'
 import { listLiveWorkflowsForTrigger } from './workflow.service'
 import { logRunEvent } from './workflow-run-events'
-import { settleRunning } from './workflow.engine'
+import { completeRunning, currentRun } from './workflow.engine'
+import { mayStart } from './workflow-pause'
+import { failurePolicy, handleActionFailure } from './workflow-failure'
+import { beginAction, checkpoint, finishAction, startCheckpoint } from './workflow-checkpoint'
 import { applyStatusAction, isStatusRunAction } from './status-action.executor'
 import { statusTriggerFilterSchema, type StatusTriggerFilter } from './workflow.schemas'
 import type { WorkflowAction } from './action.executor'
@@ -165,12 +163,14 @@ export function statusSteps(graph: unknown): StatusStep[] {
 export async function runStatusWorkflow(
   workflow: Workflow,
   trigger: StatusTrigger,
-  facts: StatusFacts
+  facts: StatusFacts,
+  progress?: DispatchProgress
 ): Promise<WorkflowRun | null> {
   const steps = statusSteps(workflow.graph)
   if (steps.length === 0) return null
 
   const run = await db.transaction(async (tx) => {
+    if (!(await mayStart(tx, workflow, progress?.occurredAt))) return null
     const [inserted] = await tx
       .insert(workflowRuns)
       .values({
@@ -179,62 +179,97 @@ export async function runStatusWorkflow(
         subjectPrincipalId: null,
         state: 'running',
         customerFacing: false,
+        cursor: {
+          ...startCheckpoint(progress?.jobId),
+          ...failurePolicy(workflow.triggerSettings),
+        },
         graph: workflow.graph,
       })
       .returning()
+    await progress?.recordStart(tx, workflow, inserted.id)
     await logRunEvent(inserted.id, workflow.id, null, 'started', tx)
     return inserted
   })
 
-  await runWithAuditAttribution(workflowAttribution(workflow), async () => {
-    for (const step of steps) {
+  return run ? continueStatusRun(run, workflow, trigger, facts, progress, steps) : null
+}
+
+export async function continueStatusRun(
+  run: WorkflowRun,
+  workflow: Workflow,
+  trigger: StatusTrigger,
+  facts: StatusFacts,
+  progress?: DispatchProgress,
+  steps = statusSteps(run.graph)
+) {
+  const finished = await runWithAuditAttribution(workflowAttribution(workflow), async () => {
+    let previousUpdateId = checkpoint(run)?.statusUpdateId
+    for (let index = checkpoint(run)?.next ?? 0; index < steps.length; index++) {
+      const step = steps[index]!
+      if (!(await beginAction(run, step.action))) return
       try {
         if (!isStatusRunAction(step.action)) {
           throw new Error(`${step.action.type} needs a conversation`)
         }
-        await applyStatusAction(step.action, {
+        const result = await applyStatusAction(step.action, {
           trigger,
           facts,
           workflow,
-          runId: run.id as WorkflowRunId,
+          run,
+          index,
+          previousUpdateId,
+          progress,
           nodeId: step.nodeId,
         })
+        if (result === null) return
+        if (typeof result !== 'string') {
+          run.cursor = result.cursor
+          previousUpdateId = result.updateId ?? previousUpdateId
+          continue
+        }
       } catch (err) {
         log.warn(
           { err, action: step.action.type, workflowId: workflow.id, runId: run.id },
           'status workflow action failed'
         )
-        await logRunEvent(run.id, workflow.id, null, `action_failed:${step.action.type}`)
+        const result = await handleActionFailure(run, step.action.type, index, err)
+        if (result !== 'continue') return
+        continue
       }
+      if (!(await finishAction(run, index))) return
     }
+    return true
   })
 
-  const done = await settleRunning(run.id, { state: 'done', endedAt: new Date() })
-  if (!done) return run
-  await logRunEvent(run.id, workflow.id, null, 'completed')
-  return done
+  if (!finished) return currentRun(run.id)
+  return completeRunning(run)
 }
 
 /**
- * Run every live status workflow the trigger matches. A failing workflow is
- * logged and the others still run: this is called from the workflow dispatch
- * job, and a retry would run the ones that already ran a second time.
+ * Run matching status workflows independently. A queued dispatch waits for
+ * all siblings before reporting a failure so it can retry unfinished work.
  */
-export async function dispatchStatusWorkflows(trigger: StatusTrigger): Promise<void> {
-  const live = await listLiveWorkflowsForTrigger(trigger.triggerType)
+export async function dispatchStatusWorkflows(
+  trigger: StatusTrigger,
+  progress?: DispatchProgress
+): Promise<void> {
+  const candidates = await listLiveWorkflowsForTrigger(trigger.triggerType)
+  const live = progress?.pending(candidates) ?? candidates
   if (live.length === 0) return
   // Paused after the plan limits grace, as for every workflow.
   if (await isFeaturePaused('workflows')) return
   const facts = await resolveStatusFacts(trigger)
   if (!facts) return
 
+  const matches = live.filter((wf) => wf.class === 'background' && statusFilterAllows(wf, facts))
+  progress?.selectBackground(matches)
+  let failure: unknown
   await Promise.all(
-    live.map(async (workflow) => {
+    matches.map(async (workflow) => {
       try {
-        if (workflow.class !== 'background') return
-        if (!statusFilterAllows(workflow, facts)) return
-        await runStatusWorkflow(workflow, trigger, facts)
+        await runStatusWorkflow(workflow, trigger, facts, progress)
       } catch (err) {
+        failure ??= err
         log.error(
           { err, workflowId: workflow.id, triggerType: trigger.triggerType },
           'status workflow run failed; continuing with the others'
@@ -242,4 +277,5 @@ export async function dispatchStatusWorkflows(trigger: StatusTrigger): Promise<v
       }
     })
   )
+  if (progress && failure) throw failure
 }

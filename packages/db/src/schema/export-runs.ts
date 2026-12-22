@@ -41,6 +41,7 @@ export const exportRuns = pgTable(
     s3Key: text('s3_key'),
     // Compressed zip size. integer is plenty: 2GB compressed ≈ 20GB of text.
     sizeBytes: integer('size_bytes'),
+    sha256: text('sha256'),
     entityCounts: jsonb('entity_counts').$type<ExportRunEntityCounts>(),
     // Failure reason surfaced in the hub history when status='failed'.
     error: text('error'),

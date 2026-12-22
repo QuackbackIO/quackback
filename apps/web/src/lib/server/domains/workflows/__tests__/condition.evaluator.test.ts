@@ -4,7 +4,7 @@
  * non-matches (unknown field, type mismatch, nobody-waiting).
  */
 import { describe, it, expect } from 'vitest'
-import { evaluateCondition, type WorkflowCondition } from '../condition.evaluator'
+import { evaluateCondition, type WorkflowCondition } from '@/lib/shared/workflows/condition.evaluator'
 import { makeConditionContext } from './workflow-test-utils'
 
 const baseCtx = makeConditionContext

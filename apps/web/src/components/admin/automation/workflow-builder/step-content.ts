@@ -38,6 +38,7 @@ import {
   type GraphCondition,
   type KeyedPath,
   type SendWindow,
+  pathLabel,
   type TreeStep,
 } from '../workflow-graph'
 import { truncate } from '@/lib/shared/utils/string'
@@ -241,7 +242,7 @@ export function named(
   missing: string
 ): string {
   if (!id || isNeedsSetupRef(id)) return missing
-  return lookup?.get(id) ?? id
+  return lookup ? (lookup.get(id) ?? id) : '…'
 }
 
 function actionChips(intl: IntlShape, action: GraphAction, labels: EntityLabels): ChipData[] {
@@ -529,15 +530,22 @@ function triggerSections(
       label: t(CARD_MESSAGES.audience),
       chips: [
         {
-          label: conditionSummary(
-            intl,
-            audience,
-            labels.attributes,
-            labels.teams,
-            labels.personAttributes,
-            labels.companyAttributes,
-            labels.ticketTypes
-          ),
+          label: ('all' in audience && audience.all?.length === 2 && !audience.any?.length
+            ? audience.all
+            : [audience]
+          )
+            .map((condition) =>
+              conditionSummary(
+                intl,
+                condition,
+                labels.attributes,
+                labels.teams,
+                labels.personAttributes,
+                labels.companyAttributes,
+                labels.ticketTypes
+              )
+            )
+            .join(' · '),
         },
       ],
     })
@@ -658,7 +666,7 @@ export function describeBranchPath(
 /** Tab label for one fan-out path. Branch paths describe their condition;
  *  button/rating/outcome paths just name the choice. */
 export function fanPathLabel(step: TreeStep, path: KeyedPath, ctx: StepContentContext): string {
-  if (step.kind !== 'branch') return path.label
+  if (step.kind !== 'branch') return pathLabel(ctx.intl, step, path)
   const branchPath = step.paths.find((p) => p.key === path.key)
   if (!branchPath) return path.label
   const joined = describeBranchPath(

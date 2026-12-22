@@ -1,31 +1,22 @@
 /**
- * Conversation-attribute value breakdown (C2.7 / AI-ATTRIBUTES-PARITY-SPEC.md
- * Phase 4): per-value conversation counts for one attribute over a date
- * range — the segmentation dimension both competitors' "reporting-ready
- * structure" pitch is built on, for human-set AND AI-set values alike.
- *
- * Deliberately the lightweight direct-query shape `sla-reporting.ts` /
- * `workflow-reporting.ts` use, not the materialized-view analytics pipeline
- * (`analytics.service.ts`'s hourly BullMQ rollup) — that pipeline's summary
- * shape is baked into a fixed set of matviews recomputed on a schedule, so
- * wiring an arbitrary admin-chosen attribute key into it is a much larger
- * change than this feature warrants for v1. A future iteration can promote
- * this into the dashboard's matview if per-key breakdowns need to sit
- * alongside the other Analytics sections; see the Phase 4 report for what's
- * deferred.
- *
- * Aggregation happens in application code rather than a SQL GROUP BY: a
- * multi_select value can contribute a conversation to several buckets at
- * once (one row can't GROUP BY into many buckets without an UNNEST/LATERAL
- * join), and folding the envelope-unwrap + array-unnest + legacy-bare-value
- * fallback into one portable SQL expression is far more fragile than doing
- * it in TypeScript once per row. Conversation volume in a date-range window
- * is the same order of magnitude other admin reads already pull (e.g. the
- * inbox list), so this stays cheap in practice; revisit with a GROUP BY if a
- * workspace's window ever gets large enough for it to matter.
+ * Count conversations by their visible attribute values. Access to aggregate
+ * analytics alone does not entitle a teammate to see free-text answers.
  */
-import { db, and, gte, lt, sql, conversations } from '@/lib/server/db'
+import {
+  and,
+  db,
+  eq,
+  gte,
+  lt,
+  isNull,
+  sql,
+  conversations,
+  conversationAttributeDefinitions,
+} from '@/lib/server/db'
+import { conversationFilter } from '@/lib/server/policy/conversations'
+import type { Actor } from '@/lib/server/policy/types'
 import { notTestConversation } from '@/lib/server/test-data'
+import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 
 export interface AttributeValueBreakdownCount {
   /** The stored value's string form — an option id for select/multi_select,
@@ -46,79 +37,67 @@ export interface AttributeBreakdown {
   values: AttributeValueBreakdownCount[]
 }
 
-/** The envelope-unwrapped jsonb value at `custom_attributes -> key` — mirrors
- *  `attributeValueExpr` in conversation.query.ts (kept separate: that module
- *  builds WHERE predicates, this one just needs the raw jsonb text form to
- *  aggregate in JS). */
-function effectiveValueTextExpr(key: string) {
-  return sql<string | null>`(CASE
-    WHEN jsonb_typeof(${conversations.customAttributes} -> ${key}) = 'object'
-         AND (${conversations.customAttributes} -> ${key}) ? 'v'
-    THEN ${conversations.customAttributes} -> ${key} -> 'v'
-    ELSE ${conversations.customAttributes} -> ${key}
-  END)::text`
-}
+// Twice the maximum number of options on a definition. A text or number
+// attribute can have a different value on every single conversation.
+const MAX_VALUES = 200
 
-/**
- * Per-value counts for one attribute key, over conversations created in
- * [from, to). Unset/empty values (missing key, null, '', []) fold into
- * `unset` rather than appearing as a value bucket.
- */
 export async function attributeValueBreakdown(
   key: string,
   from: Date,
-  to: Date
+  to: Date,
+  actor: Actor
 ): Promise<AttributeBreakdown> {
-  const rows = await db
-    .select({ value: effectiveValueTextExpr(key) })
-    .from(conversations)
-    .where(
-      and(
-        gte(conversations.createdAt, from),
-        lt(conversations.createdAt, to),
-        notTestConversation(conversations.id)
-      )
+  const definition = await db.query.conversationAttributeDefinitions.findFirst({
+    columns: { id: true },
+    where: and(
+      eq(conversationAttributeDefinitions.key, key),
+      isNull(conversationAttributeDefinitions.archivedAt)
+    ),
+  })
+  if (!definition)
+    throw new NotFoundError('ATTRIBUTE_NOT_FOUND', 'Conversation attribute not found')
+
+  // Read the current envelope and legacy bare values. Unnest each selection
+  // once per conversation. A left join retains one unset row even when the
+  // value is missing, an empty list or contains no usable scalar.
+  const field = sql`${conversations.customAttributes} -> ${key}::text`
+  const rows = await db.execute<{ value: string | null; count: number }>(sql`
+    WITH visible AS (
+      SELECT CASE WHEN jsonb_typeof(${field}) = 'object' THEN ${field} -> 'v' ELSE ${field} END AS stored
+      FROM ${conversations}
+      WHERE ${gte(conversations.createdAt, from)}
+        AND ${lt(conversations.createdAt, to)}
+        AND ${conversationFilter(actor)}
+        AND ${notTestConversation(conversations.id)}
+    )
+    SELECT picked.value, count(*)::int AS count
+    FROM visible
+    LEFT JOIN LATERAL (
+      SELECT DISTINCT element #>> '{}' AS value
+      FROM jsonb_array_elements(
+        CASE WHEN jsonb_typeof(stored) = 'array' THEN stored ELSE jsonb_build_array(stored) END
+      ) AS choices(element)
+      WHERE jsonb_typeof(element) IN ('string', 'number', 'boolean') AND element <> '""'::jsonb
+    ) AS picked ON true
+    GROUP BY picked.value
+    LIMIT ${MAX_VALUES + 2}
+  `)
+
+  // Reserve one row for unset and one for overflow. Never report an
+  // incomplete list of counts as if it were the full distribution.
+  let unset = 0
+  const values: AttributeValueBreakdownCount[] = []
+  for (const { value, count } of rows) {
+    if (value === null) unset = count
+    else values.push({ value, count })
+  }
+  if (values.length > MAX_VALUES)
+    throw new ValidationError(
+      'VALIDATION_ERROR',
+      `This report has more than ${MAX_VALUES} distinct values. Choose a shorter date range or another attribute.`,
+      { reason: 'ATTRIBUTE_VALUE_LIMIT', limit: MAX_VALUES }
     )
 
-  let unset = 0
-  const counts = new Map<string, number>()
-  const bump = (v: string) => counts.set(v, (counts.get(v) ?? 0) + 1)
-
-  for (const row of rows) {
-    // `::text` on jsonb yields its JSON text form (quoted strings, bracketed
-    // arrays), so a round-trip through JSON.parse recovers the real shape —
-    // SQL NULL (key absent) comes back as JS null, never the string 'null'.
-    if (row.value === null) {
-      unset++
-      continue
-    }
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(row.value)
-    } catch {
-      // Malformed jsonb text should never happen; treat defensively as unset
-      // rather than throwing a reporting read.
-      unset++
-      continue
-    }
-    if (parsed === null || parsed === '') {
-      unset++
-      continue
-    }
-    if (Array.isArray(parsed)) {
-      if (parsed.length === 0) {
-        unset++
-        continue
-      }
-      for (const member of parsed) bump(String(member))
-      continue
-    }
-    bump(String(parsed))
-  }
-
-  const values = [...counts.entries()]
-    .map(([value, count]) => ({ value, count }))
-    .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value))
-
+  values.sort((a, b) => b.count - a.count || a.value.localeCompare(b.value))
   return { unset, values }
 }

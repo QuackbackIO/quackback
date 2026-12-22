@@ -11,21 +11,39 @@
  * The job_queue trigger NOTIFYs on commit. Leftover unpublished rows may still
  * carry `dispatch_owner = relay`; job-worker / scheduler start converts them.
  */
-import { db, events, auditLog, type Database, type Transaction } from '@/lib/server/db'
+import { db, events, auditLog, sql, type Database, type Transaction } from '@/lib/server/db'
 import { auditAttributionColumns } from '@/lib/server/audit/attribution'
 import { createId, type EvtId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
-import { enqueueJob } from '@/lib/server/jobs/job-queue'
+import { enqueueJob, enqueueJobs, releasePendingJobs } from '@/lib/server/jobs/job-queue'
 import { EVENT_DISPATCH_QUEUE } from './event-dispatch-queue'
 import { reactionQueuesFor } from './event-reactions'
 import type { EventDefinition } from './catalogue/define'
 import type { DomainEvent, EventActorType, EventContext } from './envelope'
-import { isTestEvent } from './test-event'
+import { isTestEvent, testEventCondition } from './test-event'
 
 const log = logger.child({ component: 'emit' })
 
 /** A drizzle handle that can carry the emission: the caller's tx (normal) or db. */
 export type DbOrTx = Database | Transaction
+
+/**
+ * Save delivery and reaction jobs with the event while the producer still
+ * has work to do just after commit. A worker can claim them at the deadline
+ * even if the producer exits before calling release().
+ */
+export class EventDeliveryHold {
+  private readonly jobs: string[] = []
+  constructor(readonly until: Date) {}
+
+  track(job: { jobId: string; inserted: boolean }) {
+    if (job.inserted) this.jobs.push(job.jobId)
+  }
+
+  release() {
+    return releasePendingJobs(this.jobs)
+  }
+}
 
 export interface EmitInput<P> {
   payload: P
@@ -36,6 +54,53 @@ export interface EmitInput<P> {
   context?: Partial<EventContext>
   /** Scheduler/retry idempotency; a duplicate insert violates events_dedupe_idx. */
   dedupeKey?: string | null
+  hold?: EventDeliveryHold
+}
+
+function prepareEvent<P>(def: EventDefinition<P>, input: EmitInput<P>) {
+  // Validate before any insert. A malformed payload aborts the caller's transaction.
+  const payload = def.payload.parse(input.payload)
+  const eventId = createId('event')
+  const context: EventContext = { depth: 0, ...input.context }
+  const row = {
+    eventId,
+    type: def.type,
+    entityType: def.entity,
+    entityId: input.entityId,
+    actorType: input.actor.type,
+    actorId: input.actor.id ?? null,
+    payload: payload as unknown as Record<string, unknown>,
+    context: context as unknown as Record<string, unknown>,
+    schemaVersion: def.version,
+    dedupeKey: input.dedupeKey ?? null,
+    dispatchOwner: 'job' as const,
+  }
+
+  const audit = def.exposure.audit
+    ? {
+        eventType: def.type,
+        eventOutcome: 'success' as const,
+        actorType: input.actor.type,
+        targetType: def.entity,
+        targetId: input.entityId,
+        afterValue: payload as unknown as Record<string, unknown>,
+        requestId: context.correlationId ?? null,
+        metadata: { eventId, source: context.source ?? null },
+        // How the change arrived, from the boundary the emit runs under.
+        ...auditAttributionColumns(),
+      }
+    : null
+
+  return { row, audit, refs: { entityId: input.entityId, payload, actorId: input.actor.id } }
+}
+
+function jobsFor(type: string, eventId: EvtId) {
+  return [EVENT_DISPATCH_QUEUE, ...reactionQueuesFor(type)].map((queue) => ({
+    queue,
+    payload: { eventId },
+    dedupeKey: `${queue}:${eventId}`,
+    maxAttempts: queue === EVENT_DISPATCH_QUEUE ? 10 : 3,
+  }))
 }
 
 /**
@@ -47,73 +112,51 @@ export async function emit<P>(
   def: EventDefinition<P>,
   input: EmitInput<P>
 ): Promise<EvtId> {
-  // Validate the payload against the catalogue schema. A bad payload is a
-  // programming error — throw synchronously inside the tx so it rolls back.
-  const payload = def.payload.parse(input.payload)
-  const test = await isTestEvent({ entityId: input.entityId, payload, actorId: input.actor.id }, tx)
+  const { row, audit, refs } = prepareEvent(def, input)
+  const test = await isTestEvent(refs, tx)
+  await tx.insert(events).values({ ...row, ...(test ? { publishedAt: new Date() } : {}) })
+  if (audit) await tx.insert(auditLog).values(audit)
 
-  const eventId = createId('event')
-  const context: EventContext = { depth: 0, ...input.context }
-
-  await tx.insert(events).values({
-    eventId,
-    type: def.type,
-    entityType: def.entity,
-    entityId: input.entityId,
-    actorType: input.actor.type,
-    actorId: input.actor.id ?? null,
-    payload: payload as unknown as Record<string, unknown>,
-    context: context as unknown as Record<string, unknown>,
-    schemaVersion: def.version,
-    dedupeKey: input.dedupeKey ?? null,
-    dispatchOwner: 'job',
-    ...(test ? { publishedAt: new Date() } : {}),
-  })
-
-  // Compliance audit rows are written in the SAME transaction when the
-  // definition opts in — this fixes audit_log's historical best-effort,
-  // out-of-transaction loss window (an aborted mutation no longer leaves an
-  // orphan audit row, and a committed one always has its audit trail).
-  if (def.exposure.audit) {
-    await tx.insert(auditLog).values({
-      eventType: def.type,
-      eventOutcome: 'success',
-      actorType: input.actor.type,
-      targetType: def.entity,
-      targetId: input.entityId,
-      afterValue: payload as unknown as Record<string, unknown>,
-      requestId: context.correlationId ?? null,
-      metadata: { eventId, source: context.source ?? null },
-      // How the change arrived, from the boundary the emit runs under.
-      ...auditAttributionColumns(),
-    })
+  if (!test) {
+    for (const job of jobsFor(def.type, row.eventId)) {
+      const written = await enqueueJob({ ...job, runAt: input.hold?.until, executor: tx })
+      input.hold?.track(written)
+    }
   }
+  return row.eventId
+}
 
-  // Test events retain their workspace audit trail without delivery or reactions.
-  if (test) return eventId
+/**
+ * Emit related, immediately dispatchable events in the caller's transaction.
+ * A reply that takes ownership needs both events before it can be acknowledged.
+ * Keep a separate audience decision and independent jobs for each event.
+ */
+export async function emitTogether(
+  tx: Transaction,
+  inputs: readonly { def: EventDefinition<unknown>; input: EmitInput<unknown> & { hold?: never } }[]
+): Promise<void> {
+  if (inputs.length === 0) return
+  const prepared = inputs.map(({ def, input }) => prepareEvent(def, input))
+  const saved = await tx
+    .insert(events)
+    .values(
+      prepared.map(({ row, refs }) => ({
+        ...row,
+        publishedAt: sql`case when ${testEventCondition(refs)} then now() else null end`,
+      }))
+    )
+    .returning({ eventId: events.eventId, publishedAt: events.publishedAt })
+  if (saved.length !== prepared.length) throw new Error('Incomplete event batch')
+  const audits = prepared.flatMap(({ audit }) => (audit ? [audit] : []))
+  if (audits.length) await tx.insert(auditLog).values(audits)
 
-  // Same transaction as the event (and audit) row. Rollback leaves no
-  // dispatch job. The job_queue wake trigger fires only if this commits.
-  await enqueueJob({
-    queue: EVENT_DISPATCH_QUEUE,
-    payload: { eventId },
-    dedupeKey: `event-dispatch:${eventId}`,
-    maxAttempts: 10,
-    executor: tx,
-  })
-  // The reactions ride their own jobs, so they never wait on outbound delivery
-  // and a crash after the event is published cannot lose them.
-  for (const queue of reactionQueuesFor(def.type)) {
-    await enqueueJob({
-      queue,
-      payload: { eventId },
-      dedupeKey: `${queue}:${eventId}`,
-      maxAttempts: 3,
-      executor: tx,
-    })
-  }
-
-  return eventId
+  const pending = new Set(saved.filter((row) => row.publishedAt === null).map((row) => row.eventId))
+  const jobs = prepared.flatMap(({ row }) =>
+    pending.has(row.eventId) ? jobsFor(row.type, row.eventId) : []
+  )
+  const { inserted } = await enqueueJobs(jobs, { executor: tx, transactionTime: true })
+  // These are fresh event IDs, so an absent job is never a normal retry.
+  if (inserted !== jobs.length) throw new Error('Incomplete event dispatch batch')
 }
 
 /**

@@ -77,10 +77,11 @@ const ticketEmit = vi.hoisted(() => ({
 vi.mock('../ticket.webhooks', () => ticketEmit)
 
 // The conversation-side event bridge: the delegates (sendVisitorMessage /
-// sendAgentMessage / emitSystemMessage) emit through this. emitMessageCreated
-// is the `message.created` assertion point for the redirect pipeline.
+// sendAgentMessage / emitSystemMessage) emit through this. Check visitor
+// events in the transaction and teammate events after commit.
 const convEmit = vi.hoisted(() => ({
   emitConversationCreated: vi.fn().mockResolvedValue(undefined),
+  recordVisitorEvents: vi.fn(),
   emitMessageCreated: vi.fn().mockResolvedValue(undefined),
   emitMessageNoteCreated: vi.fn().mockResolvedValue(undefined),
   emitMessageDeleted: vi.fn().mockResolvedValue(undefined),
@@ -575,8 +576,9 @@ describe.skipIf(!fixture.available)('convergence Phase 1a (real DB, rolled back)
       // The matrix: `ticket.replied` fires alongside `message.created` for the
       // REQUESTER direction too (watchers other than the requester hear about
       // customer replies).
-      expect(convEmit.emitMessageCreated).toHaveBeenCalledTimes(1)
-      expect(convEmit.emitMessageCreated.mock.calls[0][2].senderType).toBe('visitor')
+      expect(convEmit.recordVisitorEvents).toHaveBeenCalledTimes(1)
+      expect(convEmit.recordVisitorEvents.mock.calls[0][3].senderType).toBe('visitor')
+      expect(convEmit.emitMessageCreated).not.toHaveBeenCalled()
       expect(ticketEmit.emitTicketReplied).toHaveBeenCalledTimes(1)
       expect(ticketEmit.emitTicketReplied.mock.calls[0][2].senderType).toBe('visitor')
     })

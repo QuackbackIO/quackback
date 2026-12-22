@@ -111,10 +111,16 @@ function requirementOf(key: string, surfaces: ResolvedSurface[]): Requirement {
   const dynamicPermissions = new Set<PermissionKey>()
   let endUser = false
   for (const { authz } of surfaces) {
-    if (authz.type === 'permission') permissions.add(authz.permission)
-    else if (authz.type === 'dynamic_permission')
+    if (authz.type === 'permission') {
+      permissions.add(authz.permission)
+      authz.also?.forEach((permission) => permissions.add(permission))
+    } else if (authz.type === 'scoped_read' && authz.permissions.length === 1) {
+      permissions.add(authz.permissions[0]!)
+      authz.also?.forEach((permission) => permissions.add(permission))
+    } else if (authz.type === 'dynamic_permission') {
+      authz.also?.forEach((permission) => permissions.add(permission))
       authz.permissions.forEach((p) => dynamicPermissions.add(p))
-    else if (authz.type === 'role_gate') {
+    } else if (authz.type === 'role_gate') {
       if (authz.permission) permissions.add(authz.permission)
     } else if (authz.type === 'end_user') endUser = true
     else {

@@ -15,6 +15,7 @@ import { mailSlugFor, withWorkspace } from '@/lib/server/__tests__/workspace-sco
 process.env.EMAIL_INBOUND_DOMAIN = 'tenaevexeo.resend.app'
 process.env.EMAIL_INBOUND_SIGNING_SECRET = 'whsec_dGVzdHNlY3JldA=='
 import { teams, channelAccounts, emailSendingDomains } from '@/lib/server/db'
+import { countInboundAddressSlots, forwardingAddresses } from '../inbound-addresses'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 
 const inboundLimit = vi.hoisted(() => ({ cap: null as number | null }))
@@ -203,6 +204,82 @@ describe.skipIf(!fixture.available)('channel-account.service (real DB, rolled ba
     expect(cleared?.config.forwardingTarget).toBeUndefined()
     expect(cleared?.inboundTrust).toBe('lenient')
     expect(await getInboundRoute(teamId)).not.toBeNull()
+  })
+
+  it('matches the first configured recipient even when a sending identity overlaps', async () => {
+    const owningTeamId = await seedTeam()
+    const add = (forwardingTarget: string) =>
+      setInboundForwardingTarget({ owningTeamId, forwardingTarget, previous: null })
+    const account = await add('SUPPORT@acme.example')
+    await add('Docs@Acme.example')
+    await add('forms@acme.example')
+    await createSendingAddress({ owningTeamId, address: 'forms@acme.example' })
+    await createSendingAddress({ owningTeamId, address: 'send-only@acme.example' })
+    expect(await forwardingAddresses(account)).toEqual([
+      'support@acme.example',
+      'docs@acme.example',
+      'forms@acme.example',
+    ])
+    expect(
+      await resolveChannelAccountByRecipient([
+        'send-only@acme.example',
+        'Forms@ACME.example',
+        'docs@acme.example',
+      ])
+    ).toMatchObject({ id: account.id, role: 'inbound', receivedAddress: 'forms@acme.example' })
+    expect(
+      (
+        await resolveChannelAccountByRecipient([
+          'unknown@x.example',
+          'docs@acme.example',
+          'support@acme.example',
+        ])
+      )?.receivedAddress
+    ).toBe('docs@acme.example')
+    await expect(add('DOCS@acme.example')).rejects.toThrow(ChannelAddressInUseError)
+    await expect(
+      setInboundForwardingTarget({
+        owningTeamId,
+        previous: 'docs@acme.example',
+        forwardingTarget: 'support@acme.example',
+      })
+    ).rejects.toThrow(ChannelAddressInUseError)
+  })
+
+  it('accounts for additional addresses and promotes the next one without changing trust or leaking slots', async () => {
+    const owningTeamId = await seedTeam()
+    inboundLimit.cap = 2
+    const add = (forwardingTarget: string) =>
+      setInboundForwardingTarget({ owningTeamId, forwardingTarget, previous: null })
+    const first = await add('support@acme.example')
+    await updateInboundTrust({ owningTeamId, inboundTrust: 'lenient' })
+    await add('docs@acme.example')
+    expect(await countInboundAddressSlots()).toBe(2)
+    await expect(add('forms@acme.example')).rejects.toThrow(TierLimitError)
+    await setInboundForwardingTarget({
+      owningTeamId,
+      previous: 'docs@acme.example',
+      forwardingTarget: 'forms@acme.example',
+    })
+    const remaining = await clearInboundForwarding(owningTeamId, 'support@acme.example')
+    expect(remaining).toMatchObject({
+      id: first.id,
+      config: { forwardingTarget: 'forms@acme.example' },
+      inboundTrust: 'lenient',
+    })
+    expect(await countInboundAddressSlots()).toBe(1)
+    await expect(clearInboundForwarding(owningTeamId, 'support@acme.example')).rejects.toThrow(
+      /already changed/
+    )
+    await add('another@acme.example')
+    await clearInboundForwarding(owningTeamId, 'another@acme.example')
+    expect(await forwardingAddresses(await getInboundRoute(owningTeamId))).toEqual([
+      'forms@acme.example',
+    ])
+    await add('another@acme.example')
+    await softDeleteChannelAccount(first.id)
+    expect(await countInboundAddressSlots()).toBe(0)
+    expect(await resolveChannelAccountByRecipient(['another@acme.example'])).toBeNull()
   })
 
   it('resolves a channel account by a sending address or the inbound forwarding target', async () => {

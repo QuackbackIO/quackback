@@ -57,6 +57,9 @@ export interface ScannedGate {
   /** Nearest enclosing named declaration or HTTP method — the reviewable surface label. */
   surface: string
   authz: ScannedAuthz
+  /** Further unconditional checks in the same handler, in execution order. */
+  alsoRequires?: string[]
+  alsoScopes?: string[]
 }
 
 export interface ScannedInline {
@@ -121,6 +124,51 @@ function classifyPermissionArg(objArg: ts.Expression): ScannedAuthz {
   return { kind: 'unparseable', raw: init.getText() }
 }
 
+/** Only direct calls following the key binding are unconditional. Branches
+ * such as status or tag checks on creation belong to field-level tests. */
+function additionalKeyChecks(
+  gate: ts.CallExpression
+): Pick<ScannedGate, 'alsoRequires' | 'alsoScopes'> {
+  const awaited = gate.parent
+  if (!ts.isAwaitExpression(awaited)) return {}
+  const binding = awaited.parent
+  if (!ts.isVariableDeclaration(binding) || !ts.isIdentifier(binding.name)) return {}
+  const declaration = binding.parent.parent
+  if (!ts.isVariableStatement(declaration) || !ts.isBlock(declaration.parent)) return {}
+  const found: string[] = []
+  const scopes: string[] = []
+  for (const line of declaration.parent.statements) {
+    if (
+      line.pos < declaration.end ||
+      !ts.isExpressionStatement(line) ||
+      !ts.isCallExpression(line.expression)
+    )
+      continue
+    const call = line.expression
+    if (!ts.isIdentifier(call.expression)) continue
+    const [target, permissions] = call.arguments
+    if (!target || !ts.isIdentifier(target) || target.text !== binding.name.text || !permissions)
+      continue
+    if (call.expression.text === 'assertApiScope' && ts.isStringLiteral(permissions)) {
+      scopes.push(permissions.text)
+      continue
+    }
+    if (
+      call.expression.text !== 'assertApiPermissions' ||
+      !ts.isArrayLiteralExpression(permissions)
+    )
+      continue
+    for (const entry of permissions.elements) {
+      if (
+        ts.isPropertyAccessExpression(entry) &&
+        ts.isIdentifier(entry.expression) &&
+        entry.expression.text === 'PERMISSIONS'
+      )
+        found.push(entry.name.text)
+    }
+  }
+  return { alsoRequires: found, alsoScopes: scopes }
+}
 function gateAuthz(callee: string, call: ts.CallExpression): ScannedAuthz {
   if (ALIAS_CALLEES.has(callee)) return { kind: 'alias', callee }
 
@@ -204,6 +252,7 @@ export function scanSourceFile(relPath: string, text: string): ScanResult {
           callee: name,
           surface: enclosingSurface(node),
           authz: gateAuthz(name, node),
+          ...(name === 'withApiKeyAuth' ? additionalKeyChecks(node) : {}),
         })
       } else if (name && inInlineScanDir && INLINE_AUTHZ_CALLEES.has(name)) {
         const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1

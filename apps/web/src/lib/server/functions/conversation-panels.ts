@@ -132,7 +132,7 @@ export async function loadAgentConversationPanels(
         import('@/lib/server/domains/users/user.detail'),
         import('./admin'),
       ])
-      const detail = await getPortalUserDetail(visitor)
+      const detail = await getPortalUserDetail(visitor, { permissions: caller.permissions })
       return detail ? serializePortalUserDetail(detail) : null
     },
     history: async () => {

@@ -39,6 +39,8 @@ export interface Actor {
    * agent and workflows, which stay workspace-wide.
    */
   scopePrincipalId?: PrincipalId
+  /** Effective REST scopes for cross-resource checks. Absent for non-key actors. */
+  apiKeyScopes?: readonly string[] | null
   /** Server-resolved authority for a customer's own test ideas, never team authority. */
   testFeedback?: {
     ownerPrincipalId: PrincipalId

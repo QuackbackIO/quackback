@@ -140,9 +140,21 @@ function ownAgentMessage(
   verb: 'edit' | 'delete'
 ): Decision {
   if (!actor.principalId) return denyDecision(`A session is required to ${verb} a message`)
-  if (actor.principalType === 'service')
+  // A personal REST key may manage its own agent messages or its owner's
+  // dashboard messages only with both explicit write grants. Authorization
+  // still uses the capped key permissions. Attribution stays with the key.
+  const personal =
+    actor.principalType === 'service' &&
+    actor.scopePrincipalId &&
+    actor.apiKeyScopes?.includes('write:account') &&
+    actor.apiKeyScopes.includes('write:chat')
+  if (actor.principalType === 'service' && !personal)
     return denyDecision(`Service principals cannot ${verb} messages`)
-  if (!message.authorPrincipalId || message.authorPrincipalId !== actor.principalId) {
+  if (
+    !message.authorPrincipalId ||
+    (message.authorPrincipalId !== actor.principalId &&
+      !(personal && message.authorPrincipalId === actor.scopePrincipalId))
+  ) {
     return denyDecision(`You can only ${verb} your own messages`)
   }
   return authorize(actor, writePermissionFor(message))

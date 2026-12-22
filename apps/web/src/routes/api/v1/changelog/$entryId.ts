@@ -1,3 +1,5 @@
+import { entryExtras } from '@/lib/server/domains/api/publishing-contract'
+import { releaseTargeting } from '@/lib/server/domains/api/content-targets'
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 import { apiKeyHolds, withApiKeyAuth } from '@/lib/server/domains/api/auth'
@@ -32,6 +34,7 @@ const updateChangelogSchema = z.object({
   content: z.string().min(1).max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG).optional(),
   publishedAt: apiDateTime().nullable().optional(),
   displayDate: apiDateTime().nullable().optional(),
+  ...entryExtras,
   linkedPostIds: z.array(z.string()).optional(),
   announceOnLauncher: z.boolean().optional(),
 })
@@ -116,6 +119,7 @@ export const Route = createFileRoute('/api/v1/changelog/$entryId')({
           const updated = await updateChangelog(
             entryId,
             {
+              ...(await releaseTargeting(parsed.data)),
               title: parsed.data.title,
               content: parsed.data.content,
               ...(publishState && { publishState }),

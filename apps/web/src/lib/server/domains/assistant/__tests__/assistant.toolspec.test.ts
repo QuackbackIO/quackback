@@ -214,3 +214,14 @@ describe('resolveToolSpecs', () => {
     expect(getToolSpecByName('unknown_tool')).toBeNull()
   })
 })
+
+describe('report_inability reasons', () => {
+  it('accepts out_of_scope, the reason a declined unrelated request is recorded under', async () => {
+    const { reportInabilityTool } = await import('../assistant.toolspec')
+    const schema = reportInabilityTool.inputSchema as {
+      safeParse: (value: unknown) => { success: boolean }
+    }
+    expect(schema.safeParse({ reason: 'out_of_scope' }).success).toBe(true)
+    expect(schema.safeParse({ reason: 'not_a_reason' }).success).toBe(false)
+  })
+})

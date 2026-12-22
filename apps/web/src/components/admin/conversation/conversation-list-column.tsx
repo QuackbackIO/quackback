@@ -229,10 +229,10 @@ export function ConversationListColumn({
   return (
     <div
       className={cn(
-        'flex min-h-0 w-full shrink-0 flex-col border-e border-border/50 md:w-72 xl:w-[22.5rem]',
-        // On mobile the list and thread are one column: hide the list while an
-        // item is open (a back button returns to it).
-        selectedId && 'hidden md:flex'
+        'flex min-h-0 w-full shrink-0 flex-col border-e border-border/50 md:w-72 xl:w-[22.5rem] md:max-xl:short:flex-1 md:max-xl:short:min-w-0',
+        // In a narrow or short split view, give the active thread the full
+        // column. Back returns to the list.
+        selectedId && 'hidden md:flex md:max-xl:short:hidden'
       )}
     >
       <ConversationListHeader

@@ -613,9 +613,9 @@ describe('getTicketRepliedEmailTargets', () => {
     getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
     queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
     const targets = await getTicketRepliedEmailTargets(repliedEvent(), context)
-    // Asked without them: a shared ticket is always paired, and its
-    // conversation emails them the reply itself.
-    expect(getTicketNotifiableWatchers.mock.calls[0]?.[2]).toBeUndefined()
+    // The reply email's set leaves them out: a shared ticket is always paired,
+    // and its conversation emails them the reply itself.
+    expect(getTicketNotifiableWatchers.mock.calls[0]?.[2]).toBe('reply-email')
     expect(targets.map((t) => (t.target as { email: string }).email)).toEqual([
       'agent1@example.com',
     ])

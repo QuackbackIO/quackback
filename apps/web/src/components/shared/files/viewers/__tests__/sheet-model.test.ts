@@ -11,7 +11,7 @@ import {
   type SheetData,
 } from '../sheet-model'
 
-const intl = createIntl({ locale: 'en-US', messages: {} })
+const intl = createIntl({ locale: 'en', messages: {} })
 
 function sheet(rows: string[][], types?: string[]): SheetData {
   return {

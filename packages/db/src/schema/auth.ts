@@ -17,6 +17,7 @@ import {
   jsonb,
   integer,
   foreignKey,
+  primaryKey,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 import { typeIdWithDefault, typeIdColumn, typeIdColumnNullable } from '@quackback/ids/drizzle'
@@ -867,7 +868,13 @@ export const ssoVerifiedDomain = pgTable(
  */
 export type ServiceMetadata =
   | { kind: 'integration'; integrationType: string; integrationId?: string }
-  | { kind: 'api_key'; apiKeyId: string }
+  | {
+      kind: 'api_key'
+      apiKeyId: string
+      /** Personal keys created before these fields use their original role preset. */
+      issuedRole?: 'admin' | 'member'
+      permissionsAtIssue?: string[]
+    }
 
 /**
  * Principal table - Unified identity for all actor types
@@ -1033,6 +1040,12 @@ export const invitation = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
     /**
+     * The personal message of a held portal invitation (status 'held': over
+     * the workspace's daily invitation limit, not emailed yet). Kept until the
+     * invitation is sent, then cleared. Null for every other invitation.
+     */
+    heldMessage: text('held_message'),
+    /**
      * The set of `verification.identifier` magic-link tokens minted for this
      * invite (one per send/resend/copy). Cancel revokes every token in the set,
      * so no link can outlive the invite — even one minted during a resend's
@@ -1060,6 +1073,43 @@ export const invitation = pgTable(
     index('invitation_pending_expires_idx')
       .on(table.kind, table.expiresAt)
       .where(sql`status = 'pending'`),
+  ]
+)
+
+/**
+ * One row for every portal invitation email: the first send, each resend and
+ * each release of a held invitation. The daily invitation limit
+ * (`portalInvitesPerDay`) counts these rows, so a resend takes a place of its
+ * own. No foreign key: a send still counts after its invitation is gone. Rows
+ * older than the limit's window are pruned.
+ */
+export const portalInviteSends = pgTable(
+  'portal_invite_sends',
+  {
+    invitationId: typeIdColumn('invite')('invitation_id').notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ name: 'portal_invite_sends_pk', columns: [table.invitationId, table.sentAt] }),
+    index('portal_invite_sends_sent_at_idx').on(table.sentAt),
+  ]
+)
+
+/**
+ * One row for every team invitation email: the first send and each resend. The
+ * daily team invitation limit (`teamInvitesPerDay`) counts these rows, so
+ * canceling an invitation does not make room for another. No foreign key: a
+ * send still counts after its invitation is gone.
+ */
+export const teamInviteSends = pgTable(
+  'team_invite_sends',
+  {
+    invitationId: typeIdColumn('invite')('invitation_id').notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ name: 'team_invite_sends_pk', columns: [table.invitationId, table.sentAt] }),
+    index('team_invite_sends_sent_at_idx').on(table.sentAt),
   ]
 )
 

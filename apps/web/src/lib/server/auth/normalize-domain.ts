@@ -34,14 +34,19 @@ export function normalizeDomain(input: string | undefined | null): string | null
   // IPv4 literal — `domainToASCII` would happily echo it back, but
   // we want explicit rejection.
   if (/^\d+\.\d+\.\d+\.\d+$/.test(trimmed)) return null
-  // IPv6 literal — colons are illegal in DNS labels anyway.
-  if (trimmed.includes(':')) return null
+  // A hostname must stand on its own. The URL-based IDN conversion would
+  // otherwise discard path/query/fragment text or decode escaped input.
+  if (/[\\/:@?#%]/.test(trimmed)) return null
 
   const ascii = domainToASCII(trimmed)
   if (!ascii) return null
 
   const lower = ascii.toLowerCase()
-  if (!lower.includes('.')) return null
+  if (!lower.includes('.') || lower.length > 253) return null
+  // The URL parser canonicalizes some numeric hostnames into IPv4.
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(lower)) return null
+  if (lower.split('.').some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)))
+    return null
 
   for (const suffix of RESERVED_SUFFIXES) {
     if (lower === suffix.slice(1) || lower.endsWith(suffix)) return null

@@ -17,7 +17,7 @@ import {
   STATUS_INCIDENT_LIFECYCLE_STATUSES,
   parseOptionalDate,
 } from '../-validation'
-import type { StatusComponentId } from '@quackback/ids'
+import type { StatusComponentId, StatusIncidentTemplateId } from '@quackback/ids'
 import { parseCursor, parseLimit, readJsonBody } from '@/lib/server/domains/api/request'
 
 const affectedComponentSchema = z.object({
@@ -27,6 +27,7 @@ const affectedComponentSchema = z.object({
 
 const createIncidentSchema = z.object({
   kind: z.enum(['incident', 'maintenance']),
+  templateId: z.string().optional(),
   title: z.string().min(1, 'Title is required').max(200),
   status: z.enum(STATUS_INCIDENT_LIFECYCLE_STATUSES),
   impact: z.enum(STATUS_INCIDENT_IMPACTS).optional(),
@@ -124,6 +125,10 @@ export const Route = createFileRoute('/api/v1/status/incidents/')({
           const incident = await createIncident(
             {
               kind: parsed.data.kind,
+              templateId:
+                parsed.data.templateId === undefined
+                  ? undefined
+                  : parseTypeId<StatusIncidentTemplateId>(parsed.data.templateId, 'status_tmpl'),
               title: parsed.data.title,
               status: parsed.data.status,
               impact: parsed.data.impact,

@@ -19,3 +19,9 @@ apps/web/src/lib/server/policy/migration-contract/CONTRACT.md
 # more forgiving version, and the forgiving one serves the wrong tenant.
 # Changes belong in the control plane, then get re-vendored.
 apps/web/src/lib/server/workspaces/vendor/
+
+# The CLI's pinned API catalog: its exact bytes are checked by
+# `bun run cli:contract`, so regenerate it instead of formatting it. The
+# hand-kept manifest beside it follows the same JSON layout.
+packages/cli/src/api/catalog.generated.json
+packages/cli/src/api/manifest.json

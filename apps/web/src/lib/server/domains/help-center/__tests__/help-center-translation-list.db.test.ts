@@ -7,6 +7,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { createId, type KbArticleId, type KbCategoryId, type PrincipalId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  eq,
+  sql,
   helpCenterArticleTranslations,
   helpCenterArticles,
   helpCenterCategories,
@@ -80,6 +82,26 @@ describe.skipIf(!fixture.available)('the article list in several languages', () 
   })
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('keeps articles one microsecond apart on consecutive pages in both directions', async () => {
+    const older = await seedArticle('Older')
+    const newer = await seedArticle('Newer')
+    await testDb
+      .update(helpCenterArticles)
+      .set({ createdAt: sql`timestamptz '2026-01-01 00:00:00.000001+00'` })
+      .where(eq(helpCenterArticles.id, older))
+    await testDb
+      .update(helpCenterArticles)
+      .set({ createdAt: sql`timestamptz '2026-01-01 00:00:00.000002+00'` })
+      .where(eq(helpCenterArticles.id, newer))
+    for (const sort of ['newest', 'oldest'] as const) {
+      const first = await listArticles({ categoryId, sort, limit: 1 })
+      expect(first.nextCursor).toBe(sort === 'newest' ? newer : older)
+      const next = await listArticles({ categoryId, sort, limit: 1, cursor: first.nextCursor! })
+      expect(next.items.map((item) => item.id)).toEqual([sort === 'newest' ? older : newer])
+      expect(next.nextCursor).toBeNull()
+    }
+  })
 
   it('gives each article the state of each other language', async () => {
     const complete = await seedArticle('Complete')

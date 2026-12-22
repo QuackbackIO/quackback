@@ -93,12 +93,6 @@ export const STEP_TINT = 'bg-muted text-muted-foreground'
  *  neutral category rule. A step's kind is carried by its icon and label. */
 export const STEP_TILE = GATE_TINT
 
-/** The label tab above a flow's first step. */
-export const START_TAG = STEP_TILE
-
-/** The dashed box a branch rule is drawn in on the canvas. */
-export const RULE_BOX = `border-border ${STEP_TILE}`
-
 export function ConfirmDeleteDialog({
   open,
   onOpenChange,

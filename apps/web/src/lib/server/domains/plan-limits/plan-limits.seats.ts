@@ -24,9 +24,12 @@ export interface SeatCandidate {
 /** Whether `principal` is a human teammate whose seat is paused. Fails open. */
 export async function isPausedTeamSeat(principal: SeatCandidate): Promise<boolean> {
   if (principal.type !== 'user' || !isTeamMember(principal.role)) return false
-  return memoizePerRequest(`${IDENTITY_MEMO_PREFIX}seat-paused:${principal.id}`, () =>
-    isSeatPaused(principal.id)
-  )
+  return isSeatPausedForRequest(principal.id)
+}
+
+/** A bulk operation can check the same assignee before each locked write. */
+export function isSeatPausedForRequest(id: string): Promise<boolean> {
+  return memoizePerRequest(`${IDENTITY_MEMO_PREFIX}seat-paused:${id}`, () => isSeatPaused(id))
 }
 
 /**

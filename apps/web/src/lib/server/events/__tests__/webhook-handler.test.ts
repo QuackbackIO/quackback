@@ -14,7 +14,8 @@ import crypto from 'crypto'
 
 const h = vi.hoisted(() => ({
   safeFetch: vi.fn(),
-  claim: vi.fn(async () => true),
+  claim: vi.fn(async (..._args: unknown[]) => true),
+  receipt: vi.fn(async (): Promise<{ outcome: string; ageMs: number } | undefined> => undefined),
   release: vi.fn(async () => undefined),
   complete: vi.fn(async () => undefined),
   fail: vi.fn(async () => undefined),
@@ -49,7 +50,8 @@ vi.mock('@/lib/server/content/ssrf-guard', async (orig) => {
   return { ...actual, safeFetch: (...a: unknown[]) => h.safeFetch(...a) }
 })
 vi.mock('../hook-idempotency', () => ({
-  claimHookDelivery: () => h.claim(),
+  claimHookDelivery: (...args: unknown[]) => h.claim(...args),
+  hookDeliveryReceipt: () => h.receipt(),
   releaseHookDelivery: () => h.release(),
   completeHookDelivery: () => h.complete(),
   failHookDelivery: () => h.fail(),
@@ -58,7 +60,8 @@ vi.mock('@/lib/server/domains/webhooks/encryption', () => ({
   decryptWebhookSecret: (...args: unknown[]) => h.decryptWebhookSecret(...args),
 }))
 
-import { webhookHook } from '../handlers/webhook'
+import { webhookHook, WebhookSendInFlight, WEBHOOK_CLAIM_STALE_MS } from '../handlers/webhook'
+import { DEFAULT_LEASE_MS, JOB_DEFINITIONS } from '@/lib/server/jobs/definitions'
 import { SsrfError, TimeoutError } from '@/lib/server/content/ssrf-guard'
 
 /** The live-row shape the handler re-validates at delivery time. */
@@ -159,6 +162,29 @@ describe('Webhook Handler', () => {
       expect(h.fail).not.toHaveBeenCalled()
     })
 
+    it('finishes without a second POST if saving the receipt fails after a 2xx', async () => {
+      h.safeFetch.mockResolvedValue(resp(200))
+      h.complete.mockRejectedValueOnce(
+        Object.assign(new Error('write interrupted'), { code: 'ECONNRESET' })
+      )
+
+      const res = await webhookHook.run!(event, target, config, { jobId: 'interrupted' })
+      // Success ends the job, so the queue neither retries nor loops on it.
+      expect(res).toEqual({ success: true })
+      expect(h.safeFetch).toHaveBeenCalledOnce()
+      expect(h.release).not.toHaveBeenCalled()
+      expect(h.fail).not.toHaveBeenCalled()
+    })
+
+    it('keeps a retryable outcome if releasing the claim fails', async () => {
+      h.safeFetch.mockResolvedValue(resp(503))
+      h.release.mockRejectedValueOnce(new Error('connection lost'))
+      expect(await webhookHook.run!(event, target, config, { jobId: 'j' })).toMatchObject({
+        success: false,
+        shouldRetry: true,
+      })
+    })
+
     it('fails permanently (no retry) when safeFetch blocks an SSRF target', async () => {
       h.safeFetch.mockRejectedValue(new SsrfError('ssrf-rejected'))
       expect(await webhookHook.run!(event, target, config)).toMatchObject({
@@ -200,15 +226,97 @@ describe('Webhook Handler', () => {
       expect(h.release).not.toHaveBeenCalled()
     })
 
-    it('skips delivery entirely when the claim is already held (duplicate re-run)', async () => {
-      h.claim.mockResolvedValue(false)
-      const res = await webhookHook.run!(event, target, config)
+    it('keeps a confirmed receipt even if the endpoint has gone away', async () => {
+      h.receipt.mockResolvedValueOnce({ outcome: 'completed', ageMs: 0 })
+      const res = await webhookHook.run!(event, target, config, { jobId: 'confirmed' })
+      expect(h.claim).not.toHaveBeenCalled()
       expect(res).toEqual({ success: true })
       expect(h.safeFetch).not.toHaveBeenCalled()
       expect(h.findFirstWebhook).not.toHaveBeenCalled()
       expect(h.complete).not.toHaveBeenCalled()
       expect(h.release).not.toHaveBeenCalled()
       expect(h.fail).not.toHaveBeenCalled()
+    })
+
+    it('claims the send only after preparing it, with a lease-aligned stale window', async () => {
+      h.safeFetch.mockResolvedValue(resp(200))
+      await webhookHook.run!(event, target, config, { jobId: 'job' })
+      expect(h.claim).toHaveBeenCalledWith('job', 'webhook', WEBHOOK_CLAIM_STALE_MS)
+      expect(h.claim.mock.invocationCallOrder[0]).toBeGreaterThan(
+        h.findFirstWebhook.mock.invocationCallOrder[0]
+      )
+      expect(h.claim.mock.invocationCallOrder[0]).toBeLessThan(
+        h.safeFetch.mock.invocationCallOrder[0]
+      )
+    })
+
+    it('resends an event whose earlier send was interrupted (stale claim reclaimed)', async () => {
+      // The pre-check sees the crashed attempt's claim; the claim SQL takes it over.
+      h.receipt.mockResolvedValueOnce({ outcome: 'processing', ageMs: 2 * WEBHOOK_CLAIM_STALE_MS })
+      h.safeFetch.mockResolvedValue(resp(200))
+      expect(await webhookHook.run!(event, target, config, { jobId: 'crashed' })).toEqual({
+        success: true,
+      })
+      expect(h.safeFetch).toHaveBeenCalledOnce()
+      expect(h.complete).toHaveBeenCalledOnce()
+    })
+
+    it('retries after the stale window when another attempt holds a recent claim', async () => {
+      h.receipt.mockResolvedValueOnce(undefined).mockResolvedValueOnce({
+        outcome: 'processing',
+        ageMs: 10_000,
+      })
+      h.claim.mockResolvedValueOnce(false)
+      const err = await webhookHook.run!(event, target, config, { jobId: 'young' }).catch((e) => e)
+      expect(err).toBeInstanceOf(WebhookSendInFlight)
+      expect((err as WebhookSendInFlight).retryAfterMs).toBe(
+        WEBHOOK_CLAIM_STALE_MS - 10_000 + 1_000
+      )
+      expect(h.safeFetch).not.toHaveBeenCalled()
+      expect(h.release).not.toHaveBeenCalled()
+    })
+
+    it('takes over any earlier claim on the final attempt rather than drop the event', async () => {
+      h.safeFetch.mockResolvedValue(resp(200))
+      await webhookHook.run!(event, target, config, { jobId: 'last', finalAttempt: true })
+      expect(h.claim).toHaveBeenCalledWith('last', 'webhook', 0)
+      expect(h.safeFetch).toHaveBeenCalledOnce()
+    })
+
+    it('retries when the other attempt released its claim (the 503 race)', async () => {
+      // Lost the claim, then the other worker got a 503 and deleted its row.
+      h.receipt.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined)
+      h.claim.mockResolvedValueOnce(false)
+      expect(await webhookHook.run!(event, target, config, { jobId: 'race' })).toMatchObject({
+        success: false,
+        shouldRetry: true,
+      })
+      expect(h.safeFetch).not.toHaveBeenCalled()
+    })
+
+    it('reports success when the other attempt confirmed the send', async () => {
+      h.receipt.mockResolvedValueOnce(undefined).mockResolvedValueOnce({
+        outcome: 'completed',
+        ageMs: 0,
+      })
+      h.claim.mockResolvedValueOnce(false)
+      expect(await webhookHook.run!(event, target, config, { jobId: 'race' })).toEqual({
+        success: true,
+      })
+      expect(h.safeFetch).not.toHaveBeenCalled()
+    })
+
+    it('aligns the stale window with the events queue lease', () => {
+      const events = JOB_DEFINITIONS.find((d) => d.name === 'events')
+      expect(WEBHOOK_CLAIM_STALE_MS).toBe(events?.leaseMs ?? DEFAULT_LEASE_MS)
+    })
+
+    it('preserves a terminal failure without another request', async () => {
+      h.receipt.mockResolvedValueOnce({ outcome: 'failed', ageMs: 0 })
+      const result = await webhookHook.run!(event, target, config, { jobId: 'failed' })
+      expect(result).toMatchObject({ success: false, shouldRetry: false })
+      expect(h.safeFetch).not.toHaveBeenCalled()
+      expect(h.claim).not.toHaveBeenCalled()
     })
 
     // Delivery-time re-validation: a webhook disabled or soft-deleted between
@@ -225,7 +333,7 @@ describe('Webhook Handler', () => {
           shouldRetry: false,
         })
         expect(h.safeFetch).not.toHaveBeenCalled()
-        expect(h.fail).toHaveBeenCalledOnce()
+        expect(h.claim).not.toHaveBeenCalled()
       }
     )
 
@@ -287,16 +395,17 @@ describe('Webhook Handler', () => {
       h.findFirstWebhook.mockResolvedValue(undefined)
       const res = await webhookHook.run!(event, target, config)
       expect(res).toMatchObject({ success: false, shouldRetry: false })
-      expect(h.fail).toHaveBeenCalledOnce()
+      expect(h.claim).not.toHaveBeenCalled()
       expect(h.release).not.toHaveBeenCalled()
       expect(h.safeFetch).not.toHaveBeenCalled()
     })
 
-    it('releases the claim and retries when the secret lookup throws', async () => {
+    it('retries without claiming a send when the secret lookup throws', async () => {
       h.findFirstWebhook.mockRejectedValue(new Error('connection reset'))
       const res = await webhookHook.run!(event, target, config)
       expect(res).toMatchObject({ success: false, shouldRetry: true })
-      expect(h.release).toHaveBeenCalledOnce()
+      expect(h.claim).not.toHaveBeenCalled()
+      expect(h.release).not.toHaveBeenCalled()
       expect(h.fail).not.toHaveBeenCalled()
       expect(h.safeFetch).not.toHaveBeenCalled()
     })
