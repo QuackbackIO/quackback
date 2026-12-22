@@ -37,6 +37,17 @@ export const updateHelpCenterSeoSchema = z.object({
   indexable: z.boolean().optional(),
 })
 
+/** The registry exposes only the editable fields, including on nested patches. */
+export const helpCenterPatchSchema = updateHelpCenterConfigSchema
+  .extend({
+    headerLinks: z.array(helpCenterHeaderLinkSchema.strict()).max(3).optional(),
+    seo: updateHelpCenterSeoSchema.strict().optional(),
+  })
+  .strict()
+export const helpCenterValueSchema = helpCenterPatchSchema.required().extend({
+  seo: updateHelpCenterSeoSchema.required(),
+})
+
 export const helpCenterLocaleChromeSchema = z.object({
   homepageTitle: z.string().max(200),
   homepageDescription: z.string().max(500),

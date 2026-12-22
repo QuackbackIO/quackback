@@ -161,7 +161,7 @@ function renderPanel(
     ticket?: TicketDTO | null
     pairHidden?: boolean
   }) => (
-    <IntlProvider locale="en-US" messages={{}}>
+    <IntlProvider locale="en" messages={{}}>
       <QueryClientProvider client={client}>
         <InboxDetailPanel
           item={{ kind: 'conversation', id: conversation.id }}

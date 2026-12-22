@@ -59,7 +59,7 @@ import {
   useGalleryValue,
 } from '@/components/shared/files/conversation-gallery'
 import { VISITOR_CONVERSATION_FEATURES } from '@/components/conversation/conversation-editor-features'
-import { VisitorMessageBubble } from '@/components/conversation/message-bubble'
+import { VisitorMessageBubble } from '@/components/conversation/visitor-message-bubble'
 import {
   ThreadViewport,
   docHasContentNode,

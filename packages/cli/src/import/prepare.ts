@@ -1,0 +1,155 @@
+import { inventoryOnly } from './catalog'
+import { digest } from '../files'
+import { Problem, usage, type Options } from '../result'
+import { destinationId } from './mapping'
+import type { Mapping, Scan } from './report'
+
+function block(message: string): never {
+  throw new Problem('unsupported_selection', message)
+}
+export function selection(scan: Scan, map: Mapping, opts: Options) {
+  const inputs = prepareSelection(scan, map, opts)
+  // Reserve the verified workspace ID field before opening a connection.
+  if (Buffer.byteLength(JSON.stringify(inputs)) + 128 > 4 * 1024 * 1024)
+    block('The selection exceeds 4 MiB. Split it into smaller plans.')
+  return inputs
+}
+
+// Report content problems before asking someone to edit a mapping that
+// could never pass plan. Keep the same checks in both paths.
+export function selectionBlocker(scan: Scan) {
+  if (scan.unit === 'posts' && scan.counts.restricted_record)
+    return 'Select unrestricted posts only. Check moderation and visibility in the source. Ignoring a column cannot remove a restriction.'
+  if (scan.unit !== 'articles') return
+  if (scan.counts.html_conversion)
+    return 'HTML can only be inspected. Convert the selected pages to Markdown before planning.'
+  if (scan.counts.excluded_tables)
+    return 'Select only the Markdown pages. Review database tables separately.'
+  if (scan.inventory.imageReferences || scan.inventory.remoteAssets)
+    return 'Article images need an asset transfer. Select static pages without image references.'
+  if (scan.inventory.unmappedLinks || scan.counts.ambiguous_link || scan.counts.missing_anchor)
+    return 'Resolve every internal link and heading before planning a documentation transfer.'
+  if (scan.inventory.htmlBlocks || scan.inventory.components || scan.counts.dynamic_content)
+    return 'Select static Markdown without raw HTML, components or dynamic expressions.'
+  if (scan.inventory.versionFolders || scan.inventory.explicitLocales! > 1)
+    return 'Choose one documentation version and language at a time.'
+  return undefined
+}
+
+export function sourceHint(scan: Scan) {
+  return `In the mapping file, set source to a name such as ${scan.type}:acme. Use a different name for each source account. Use the same source name for repeat imports from that account.`
+}
+
+function prepareSelection(scan: Scan, map: Mapping, opts: Options) {
+  const reason = selectionBlocker(scan)
+  if (reason) block(reason)
+  if (map.source.endsWith(':replace-me') || map.source === 'replace-me') usage(sourceHint(scan))
+  if (inventoryOnly.includes(scan.type)) block('This format supports inventory checks only.')
+  const count = scan.posts.length || scan.articles.length
+  if (count > 500)
+    block('Select at most 500 records per plan. Use a consistent namespace across batches.')
+  const excluded = {
+    columns: Object.values(scan.mappings).filter((v) => v === 'ignore').length,
+    tables: scan.relatedTables,
+    relatedRecords: scan.relatedRecords,
+    authorEmails: 0,
+    voteTotals: 0,
+  }
+  const common = {
+    version: 1 as const,
+    account: digest(map.source),
+    sourceDigest: scan.input.fingerprint,
+    mappingDigest: digest(JSON.stringify(map)),
+    excluded,
+  }
+  if (scan.unit === 'articles') {
+    if (opts.postsOnly) usage('--posts-only applies only to feedback exports.')
+    if (
+      Object.keys(map.columns).length ||
+      map.targetBoardId ||
+      map.votes ||
+      map.visibility === 'public'
+    )
+      usage('Use a draft article mapping for documentation.')
+    const categoryId = destinationId(map, 'targetCategoryId')
+    const authorId = destinationId(map, 'authorId')
+    const records = scan.articles.map((row) => ({
+      id: row.source_id,
+      title: row.title,
+      content: row.content,
+      locale: row.locale,
+      links: row.links,
+    }))
+    return {
+      ...common,
+      kind: 'article' as const,
+      categoryId,
+      authorId,
+      records,
+      ...(opts.updateDrafts ? { updateDrafts: true as const } : {}),
+    }
+  }
+  if (opts.updateDrafts)
+    usage(
+      'Draft sync accepts documentation only. Use import plan without --update-drafts for feedback.'
+    )
+  if (map.targetCategoryId || map.authorId) usage('Use a feedback mapping for a post export.')
+  const boardId = destinationId(map, 'targetBoardId')
+  if (!map.visibility)
+    usage('Declare board visibility as private (team) or public (everyone) in the mapping.')
+  if (scan.coverage.withoutSourceId)
+    block('Every post needs a durable source ID. Map a stable ID or URL to source_id.')
+  if (scan.inventory.unmappedColumns)
+    block('Review unmapped columns. Give each one a destination or explicitly mark it as ignore.')
+  if (scan.inventory.postsWithAttachmentReferences || scan.counts.excluded_documents)
+    block('Split out attached files or documents. These records need separate review.')
+  if (scan.relatedTables && !opts.postsOnly)
+    block(
+      'Related tables are present. Choose --posts-only to exclude them explicitly or select a post file.'
+    )
+  if (map.votes === 'individual')
+    block(
+      'Individual votes are inspection only. Set votes to none or counts_only and review exclusions.'
+    )
+  if (map.votes === 'counts_only' && scan.inventory.historicalVotes === undefined)
+    block('The mapping requests vote totals but no vote count column was supplied.')
+  if (scan.inventory.historicalVotes !== undefined && !map.votes)
+    usage('Set votes to counts_only or none in the mapping.')
+  if (scan.boards.size > 1 && !map.boards)
+    block('Select one source board or explicitly map each board to the chosen destination.')
+  for (const board of scan.boards)
+    if (
+      (scan.boards.size > 1 || (map.boards && Object.keys(map.boards).length)) &&
+      (!map.boards || !Object.hasOwn(map.boards, board) || map.boards[board] !== boardId)
+    )
+      block('Select one source board or map each board name to the chosen destination ID.')
+  const records = scan.posts.map((row) => {
+    const id = digest(row.source_id!)
+    const authorName =
+      row.author_name && !row.author_name.includes('@') ? row.author_name : 'Imported author'
+    if (authorName.length > 200) block('Author display names can have up to 200 characters.')
+    if (row.author_email || row.author_name?.includes('@')) excluded.authorEmails++
+    const authorKey = row.author_email
+      ? digest(JSON.stringify([map.source, row.author_email.toLowerCase()]))
+      : id
+    const tags = (row.tags ?? '')
+      .split(',')
+      .map((n) => n.trim())
+      .filter(Boolean)
+    if (tags.length > 20 || tags.some((name) => name.length > 50))
+      block('Use at most 20 comma-separated tags of up to 50 characters per post.')
+    return {
+      id,
+      title: row.title,
+      content: row.content,
+      authorName,
+      authorKey,
+      tags,
+      status: row.status,
+      voteCount: map.votes === 'counts_only' ? (row.vote_count ?? 0) : 0,
+      createdAt: row.created_at ? new Date(row.created_at).toISOString() : undefined,
+    }
+  })
+  if (map.votes === 'none') excluded.voteTotals = scan.inventory.historicalVotes ?? 0
+  return { ...common, kind: 'post' as const, boardId, visibility: map.visibility, records }
+}

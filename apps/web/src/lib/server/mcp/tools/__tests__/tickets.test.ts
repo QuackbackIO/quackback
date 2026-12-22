@@ -698,14 +698,14 @@ describe('ticket MCP tools', () => {
     it('surfaces a refused add as a tool error', async () => {
       const { ValidationError } = await import('@/lib/shared/errors')
       mockAddWatcher.mockRejectedValue(
-        new ValidationError('WATCHER_CANNOT_SEE_TICKET', 'This teammate cannot see this ticket')
+        new ValidationError('INVALID_WATCHER', 'This teammate cannot see this ticket')
       )
       const out = await collect(teamAuth).get('add_ticket_watcher')!({
         ticketId: 'ticket_1',
         principalId: 'principal_m',
       })
       expect(out.isError).toBe(true)
-      expect((out.content[0] as { text: string }).text).toContain('WATCHER_CANNOT_SEE_TICKET')
+      expect((out.content[0] as { text: string }).text).toContain('INVALID_WATCHER')
     })
 
     it('list_tickets narrows to the caller when watching', async () => {

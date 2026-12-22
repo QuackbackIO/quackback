@@ -25,7 +25,10 @@ import {
   type TicketSubscriptionReason,
 } from '@/lib/server/db'
 import type { TicketId, PrincipalId } from '@quackback/ids'
+import { seatHolders } from '../plan-limits/plan-limits.service'
+import { isPausedTeamSeat } from '../plan-limits/plan-limits.seats'
 import { isTeamMember } from '@/lib/shared/roles'
+import { ValidationError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
 import { withoutTeammatesWhoCannotSee } from './ticket-visibility'
 
@@ -194,11 +197,19 @@ export async function getTicketWatchStatus(
  * them and their team after they started watching) is dropped too; their row
  * stays, so the watch resumes if the ticket comes back to them. Actor exclusion
  * happens in the resolvers.
+ *
+ * A block stops automated notices. An agent's reply to the requester is
+ * correspondence, so only that recipient of a reply email can still hear
+ * from the team. Watch, mute and ticket visibility rules always apply.
  */
 export async function getTicketNotifiableWatchers(
   ticketId: TicketId,
-  requesterPrincipalId: PrincipalId | null
+  requesterPrincipalId: PrincipalId | null,
+  purpose: 'notification' | 'reply-email' = 'notification'
 ): Promise<PrincipalId[]> {
+  const requester = requesterPrincipalId
+    ? eq(ticketSubscriptions.principalId, requesterPrincipalId)
+    : undefined
   const isTeamWatcher = and(
     eq(principal.type, 'user'),
     inArray(principal.role, ['admin', 'member'])
@@ -211,9 +222,10 @@ export async function getTicketNotifiableWatchers(
       and(
         eq(ticketSubscriptions.ticketId, ticketId),
         notMuted(),
-        requesterPrincipalId
-          ? or(isTeamWatcher, eq(ticketSubscriptions.principalId, requesterPrincipalId))
-          : isTeamWatcher
+        purpose === 'reply-email' && requester
+          ? or(isNull(principal.blockedAt), requester)
+          : isNull(principal.blockedAt),
+        or(isTeamWatcher, requester)
       )
     )
   return withoutTeammatesWhoCannotSee(ticketId, rows, { requesterPrincipalId })
@@ -234,11 +246,73 @@ export async function getTicketAgentWatchersForEvent(ticketId: TicketId): Promis
       and(
         eq(ticketSubscriptions.ticketId, ticketId),
         notMuted(),
+        isNull(principal.blockedAt),
         eq(principal.type, 'user'),
         inArray(principal.role, ['admin', 'member'])
       )
     )
   return withoutTeammatesWhoCannotSee(ticketId, rows)
+}
+
+/**
+ * Picker only. Read the active seat set once, then check the ticket's current
+ * assignment against the candidates in one batch. Return only IDs to match
+ * against the caller's existing member directory. Recheck on every write.
+ */
+export async function listEligibleTicketWatcherIds(ticketId: TicketId): Promise<PrincipalId[]> {
+  const holders = await seatHolders()
+  const active = holders === null ? null : new Set(holders)
+  const rows = await db
+    .select({ id: principal.id, type: principal.type, role: principal.role })
+    .from(principal)
+    .where(
+      and(
+        eq(principal.type, 'user'),
+        inArray(principal.role, ['admin', 'member']),
+        isNull(principal.blockedAt)
+      )
+    )
+  return withoutTeammatesWhoCannotSee(
+    ticketId,
+    active ? rows.filter((p) => active.has(p.id)) : rows
+  )
+}
+
+/**
+ * Admin-added watcher (reason 'manual'): the target must be a team member —
+ * requesters watch through their own portal toggle, and adding an arbitrary
+ * end user would let an agent point ticket notifications at someone with no
+ * relationship to the ticket. Resolves whether they are newly watching. Callers
+ * go through ticket-watchers.service, which also announces the change.
+ */
+export async function addManualTicketWatcher(
+  targetPrincipalId: PrincipalId,
+  ticketId: TicketId
+): Promise<boolean> {
+  const [target] = await db
+    .select({
+      id: principal.id,
+      role: principal.role,
+      type: principal.type,
+      blockedAt: principal.blockedAt,
+    })
+    .from(principal)
+    .where(eq(principal.id, targetPrincipalId))
+    .limit(1)
+  if (
+    !target ||
+    target.type !== 'user' ||
+    !isTeamMember(target.role) ||
+    target.blockedAt ||
+    (await isPausedTeamSeat(target)) ||
+    !(await withoutTeammatesWhoCannotSee(ticketId, [target])).length
+  ) {
+    throw new ValidationError(
+      'INVALID_WATCHER',
+      'Can only add active team members who can view this ticket'
+    )
+  }
+  return subscribeToTicket(targetPrincipalId, ticketId, 'manual')
 }
 
 /** Full watcher list (principal join) for the admin watch control. */

@@ -353,6 +353,59 @@ describe('notifyVisitorMessage', () => {
     expect(email.messagePreview).toBe('Calling __init__ with *args* fails')
   })
 
+  it('bounds team email preparation and reuses it after a missing SMTP greeting', async () => {
+    isAnyAgentOnline.mockResolvedValue(false)
+    teamRows = Array.from({ length: 24 }, (_, i) => ({
+      principalId: 'principal_agent' + i,
+      type: 'user',
+      role: 'member',
+      email: 'agent' + i + '@example.com',
+      name: 'Agent ' + i,
+    }))
+    const email = await import('@quackback/email')
+    const locales = await import('@/lib/server/email/email-locale')
+    const channel = await import('../conversation.email-channel')
+    const en = await locales.emailLocaleFor('en')
+    const provider = vi.spyOn(email, 'getEmailProvider').mockReturnValue('smtp')
+    let nextId = 0
+    const mint = vi
+      .spyOn(channel, 'mintTeamOutboundMessageId')
+      .mockImplementation(() => 'team-' + ++nextId + '@example.com')
+    let active = 0
+    let peak = 0
+    const locale = vi.spyOn(locales, 'recipientEmailLocale').mockImplementation(async () => {
+      peak = Math.max(peak, ++active)
+      await Promise.resolve()
+      active--
+      return en
+    })
+    try {
+      sendConversationMessageEmail.mockRejectedValueOnce(
+        Object.assign(new Error('Greeting never received'), {
+          code: 'ETIMEDOUT',
+          timeoutType: 'GREETING_TIMEOUT',
+        })
+      )
+      await notifyVisitorMessage({
+        conversation,
+        content: 'Help',
+        authorName: 'Visitor',
+        isFirstMessage: true,
+      })
+      expect(peak).toBe(16)
+      const sends = sendConversationMessageEmail.mock.calls.map(([message]) => message)
+      expect(sends).toHaveLength(25)
+      expect(new Set(sends.map((m) => m.to)).size).toBe(24)
+      expect(locale).toHaveBeenCalledTimes(24)
+      expect(mint).toHaveBeenCalledTimes(24)
+      expect(sends[24]).toEqual(sends[0])
+    } finally {
+      provider.mockRestore()
+      mint.mockRestore()
+      locale.mockRestore()
+    }
+  }, 10000)
+
   it('emails every team member with an address when no agent is online', async () => {
     isAnyAgentOnline.mockResolvedValue(false)
     teamRows = [

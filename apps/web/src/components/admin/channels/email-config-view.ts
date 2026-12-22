@@ -60,7 +60,7 @@ export function inboundTarget(
 
 export function useEmailConfigView() {
   const intl = useIntl()
-  const { data } = useQuery(emailChannelConfigQuery())
+  const { data, isError } = useQuery(emailChannelConfigQuery())
   const workspaceName = data?.workspaceName ?? ''
   const addresses = data?.sendingAddresses ?? []
   const domains = data?.domains ?? []
@@ -81,6 +81,7 @@ export function useEmailConfigView() {
   })
   return {
     data,
+    failed: isError,
     addressMode: data?.addressMode,
     workspaceName,
     addresses,

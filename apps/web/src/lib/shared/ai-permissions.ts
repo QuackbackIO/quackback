@@ -28,11 +28,11 @@ export function holdsAnyAiPermission(held: ReadonlySet<PermissionKey>): boolean 
  * it to the teammate AI takes the teammate permission.
  */
 export function aiPermissionsForAssignments(
-  assignments: { agent?: boolean; copilot?: boolean } | undefined
+  assignments: { agent?: boolean; copilot?: boolean; workspace?: boolean } | undefined
 ): PermissionKey[] {
   const needed: PermissionKey[] = []
   if (assignments?.agent) needed.push(PERMISSIONS.AI_CUSTOMER_MANAGE)
-  if (assignments?.copilot) needed.push(PERMISSIONS.AI_TEAMMATE_MANAGE)
+  if (assignments?.copilot || assignments?.workspace) needed.push(PERMISSIONS.AI_TEAMMATE_MANAGE)
   return needed
 }
 
@@ -49,20 +49,20 @@ export function aiPermissionsForAssignments(
  * caller with `AI_ANY_PERMISSIONS`).
  */
 export function aiPermissionsForItemChange(
-  current: { agent: boolean; copilot: boolean } | null,
-  next: { agent: boolean; copilot: boolean } | null
+  current: { agent: boolean; copilot: boolean; workspace?: boolean } | null,
+  next: { agent: boolean; copilot: boolean; workspace?: boolean } | null
 ): PermissionKey[] {
   return aiPermissionsForAssignments({
     agent: Boolean(current?.agent || next?.agent),
-    copilot: Boolean(current?.copilot || next?.copilot),
+    copilot: Boolean(current?.copilot || next?.copilot || current?.workspace || next?.workspace),
   })
 }
 
 /** Whether `held` covers `aiPermissionsForItemChange(current, next)`, plus some AI permission. */
 export function canChangeAiItem(
   held: ReadonlySet<PermissionKey>,
-  current: { agent: boolean; copilot: boolean } | null,
-  next: { agent: boolean; copilot: boolean } | null
+  current: { agent: boolean; copilot: boolean; workspace?: boolean } | null,
+  next: { agent: boolean; copilot: boolean; workspace?: boolean } | null
 ): boolean {
   return (
     holdsAnyAiPermission(held) &&

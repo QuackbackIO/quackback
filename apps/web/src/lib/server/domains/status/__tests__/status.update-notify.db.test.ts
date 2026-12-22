@@ -6,7 +6,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { and, asc, eq, events, statusIncidentUpdates } from '@/lib/server/db'
-import type { StatusIncidentId } from '@quackback/ids'
+import { createId, type StatusIncidentId, type StatusIncidentTemplateId } from '@quackback/ids'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -29,7 +29,9 @@ import {
   service,
 } from './status-lifecycle-harness'
 
-async function publish(opts: { notifySubscribers?: boolean } = {}) {
+async function publish(
+  opts: { notifySubscribers?: boolean; templateId?: StatusIncidentTemplateId } = {}
+) {
   const api = await service('API')
   return createIncident(
     {
@@ -39,6 +41,7 @@ async function publish(opts: { notifySubscribers?: boolean } = {}) {
       body: 'Looking into it.',
       affectedComponents: [{ componentId: api, componentStatus: 'major_outage' }],
       notifySubscribers: opts.notifySubscribers ?? true,
+      templateId: opts.templateId,
     },
     { principalId: author }
   )
@@ -83,6 +86,24 @@ describe('notify subscribers on an update (Postgres)', () => {
   })
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('refuses to create an incident from a missing template', async () => {
+    await expect(publish({ templateId: createId('status_tmpl') })).rejects.toMatchObject({
+      code: 'STATUS_TEMPLATE_NOT_FOUND',
+    })
+  })
+
+  it('does not post an update when its template no longer exists', async () => {
+    const incident = await publish()
+    await expect(
+      postIncidentUpdate(
+        incident.id,
+        { status: 'identified', body: 'Found it.', templateId: createId('status_tmpl') },
+        { principalId: author }
+      )
+    ).rejects.toMatchObject({ code: 'STATUS_TEMPLATE_NOT_FOUND' })
+    expect(await laterUpdates(incident.id)).toHaveLength(0)
+  })
 
   it('emails the update that resolves an incident by default', async () => {
     const incident = await publish()

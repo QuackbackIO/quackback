@@ -25,6 +25,7 @@ import {
   postVotes,
   posts,
   principal,
+  sql,
   user,
 } from '@/lib/server/db'
 
@@ -301,6 +302,62 @@ describe.skipIf(!fixture.available)('post merge aggregation (real DB)', () => {
     const [canonicalRow] = await testDb.select().from(posts).where(eq(posts.id, canonical))
     expect(canonicalRow.voteCount).toBe(1)
     expect(await hasUserVoted(canonical, voter)).toBe(true)
+  })
+
+  it('keeps earlier voters in the same millisecond as the cursor', async () => {
+    const actor = await seedPrincipal('Admin')
+    const postId = await seedPost({
+      boardId: await seedBoard(),
+      principalId: actor,
+      title: 'Voting burst',
+      voteCount: 2,
+      commentCount: 0,
+    })
+    const first = await seedPrincipal('First voter')
+    const last = await seedPrincipal('Last voter')
+    await testDb.insert(postVotes).values([
+      { postId, principalId: first, createdAt: sql`timestamptz '2026-01-02 08:01:00.000001+00'` },
+      { postId, principalId: last, createdAt: sql`timestamptz '2026-01-02 08:01:00.000002+00'` },
+    ])
+
+    const page = await listPostVoters(postId, { limit: 1 })
+    expect(page.items.map((item) => item.principalId)).toEqual([last])
+    expect(page.nextCursor).toBeTruthy()
+    const rest = await listPostVoters(postId, { limit: 1, cursor: page.nextCursor! })
+    expect(rest.items.map((item) => item.principalId)).toEqual([first])
+    const restart = await listPostVoters(postId, { limit: 1, cursor: createId('post_vote') })
+    expect(restart).toEqual(page)
+    expect(rest.hasMore).toBe(false)
+  })
+
+  it('keeps tied votes and older votes in the same millisecond across pages', async () => {
+    const actor = await seedPrincipal('Admin')
+    const a = await seedPrincipal('A')
+    const b = await seedPrincipal('B')
+    const c = await seedPrincipal('C')
+    const postId = await seedPost({
+      boardId: await seedBoard(),
+      principalId: actor,
+      title: 'Votes',
+    })
+    // PostgreSQL timestamps can carry more precision than a JavaScript Date.
+    const latest = sql`TIMESTAMPTZ '2026-01-01 12:00:00.123456+00'`
+    await testDb.insert(postVotes).values([
+      { postId, principalId: a, createdAt: latest },
+      { postId, principalId: b, createdAt: latest },
+      { postId, principalId: c, createdAt: sql`TIMESTAMPTZ '2026-01-01 12:00:00.123123+00'` },
+    ])
+
+    const first = await listPostVoters(postId, { limit: 1 })
+    expect(first.nextCursor).toBeTruthy()
+    const second = await listPostVoters(postId, { limit: 1, cursor: first.nextCursor! })
+    expect([...first.items, ...second.items].map((v) => v.principalId).sort()).toEqual(
+      [a, b].sort()
+    )
+    expect(second.nextCursor).toBeTruthy()
+    const last = await listPostVoters(postId, { limit: 1, cursor: second.nextCursor! })
+    expect(last.items.map((v) => v.principalId)).toEqual([c])
+    expect(last.nextCursor).toBeNull()
   })
 
   it('pages unique overlapping voters without a short first page', async () => {

@@ -10,12 +10,13 @@ import { parseTypeId } from '@/lib/server/domains/api/validation'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { serializeIncidentDetails } from '../-serialize'
 import { STATUS_INCIDENT_LIFECYCLE_STATUSES } from '../-validation'
-import type { StatusIncidentId } from '@quackback/ids'
+import type { StatusIncidentId, StatusIncidentTemplateId } from '@quackback/ids'
 import { readJsonBody } from '@/lib/server/domains/api/request'
 
 const postIncidentUpdateSchema = z.object({
   status: z.enum(STATUS_INCIDENT_LIFECYCLE_STATUSES),
   body: z.string().min(1, 'Update body is required'),
+  templateId: z.string().optional(),
   skipRestore: z.boolean().optional(),
   notifySubscribers: z.boolean().optional(),
 })
@@ -54,9 +55,19 @@ export const Route = createFileRoute('/api/v1/status/incidents/$incidentId/updat
           }
 
           const { postIncidentUpdate } = await import('@/lib/server/domains/status')
-          const incident = await postIncidentUpdate(incidentId, parsed.data, {
-            principalId: auth.principalId,
-          })
+          const incident = await postIncidentUpdate(
+            incidentId,
+            {
+              ...parsed.data,
+              templateId:
+                parsed.data.templateId === undefined
+                  ? undefined
+                  : parseTypeId<StatusIncidentTemplateId>(parsed.data.templateId, 'status_tmpl'),
+            },
+            {
+              principalId: auth.principalId,
+            }
+          )
 
           return createdResponse(serializeIncidentDetails(incident))
         } catch (error) {

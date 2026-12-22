@@ -17,7 +17,9 @@ import {
   or,
   asc,
   isNull,
+  ne,
 } from '@/lib/server/db'
+import { NotFoundError } from '@/lib/shared/errors'
 import type { ConversationViewId, PrincipalId } from '@quackback/ids'
 import type {
   ConversationViewDTO,
@@ -125,37 +127,76 @@ export interface UpdateViewInput {
   isShared?: boolean
 }
 
-export async function updateView(id: ConversationViewId, input: UpdateViewInput): Promise<void> {
-  await db
-    .update(conversationViews)
-    .set({
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.filters !== undefined ? { filters: input.filters } : {}),
-      ...(input.sort !== undefined ? { sort: input.sort } : {}),
-      ...(input.isShared !== undefined ? { isShared: input.isShared } : {}),
-    })
-    .where(and(eq(conversationViews.id, id), isNull(conversationViews.deletedAt)))
+function visible(id: ConversationViewId, viewer: PrincipalId, ownerOnly = false) {
+  const mine = eq(conversationViews.createdByPrincipalId, viewer)
+  return and(
+    eq(conversationViews.id, id),
+    isNull(conversationViews.deletedAt),
+    ownerOnly ? mine : or(mine, eq(conversationViews.isShared, true))
+  )
+}
+function requireVisible(row: unknown) {
+  if (!row) throw new NotFoundError('VIEW_NOT_FOUND', 'View not found.')
+}
+
+/** Only the creator can make a shared view private. Testing visibility in
+ * the UPDATE also covers another manager editing during that transition. */
+export async function updateView(
+  id: ConversationViewId,
+  input: UpdateViewInput,
+  viewer: PrincipalId
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(conversationViews)
+      .set({
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.filters !== undefined ? { filters: input.filters } : {}),
+        ...(input.sort !== undefined ? { sort: input.sort } : {}),
+        ...(input.isShared !== undefined ? { isShared: input.isShared } : {}),
+      })
+      .where(visible(id, viewer, input.isShared === false))
+      .returning({ id: conversationViews.id })
+    requireVisible(row)
+    if (input.isShared === false) {
+      await tx
+        .delete(conversationViewPins)
+        .where(
+          and(eq(conversationViewPins.viewId, id), ne(conversationViewPins.principalId, viewer))
+        )
+    }
+  })
 }
 
 /** Soft-delete a view and drop everyone's pins for it (it leaves every nav). */
-export async function deleteView(id: ConversationViewId): Promise<void> {
+export async function deleteView(id: ConversationViewId, viewer: PrincipalId): Promise<void> {
   await db.transaction(async (tx) => {
-    await tx
+    const [row] = await tx
       .update(conversationViews)
       .set({ deletedAt: new Date() })
-      .where(eq(conversationViews.id, id))
+      .where(visible(id, viewer))
+      .returning({ id: conversationViews.id })
+    requireVisible(row)
     await tx.delete(conversationViewPins).where(eq(conversationViewPins.viewId, id))
   })
 }
 
 /** Pin a view for a teammate (idempotent). */
 export async function pinView(principalId: PrincipalId, viewId: ConversationViewId): Promise<void> {
-  await db
-    .insert(conversationViewPins)
-    .values({ principalId, viewId })
-    .onConflictDoNothing({
-      target: [conversationViewPins.principalId, conversationViewPins.viewId],
-    })
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ id: conversationViews.id })
+      .from(conversationViews)
+      .where(visible(viewId, principalId))
+      .for('no key update')
+    requireVisible(row)
+    await tx
+      .insert(conversationViewPins)
+      .values({ principalId, viewId })
+      .onConflictDoNothing({
+        target: [conversationViewPins.principalId, conversationViewPins.viewId],
+      })
+  })
 }
 
 export async function unpinView(

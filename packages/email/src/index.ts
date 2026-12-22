@@ -332,7 +332,10 @@ function getSmtpTransporter(): Transporter {
       secure,
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
-      socketTimeout: 15_000,
+      // The relay may already have delivered the message while we wait for
+      // its final 250 reply. A short timeout here makes the job send it again.
+      // Allow a minute of inactivity while keeping connection setup bounded.
+      socketTimeout: 60_000,
       auth:
         getEnv('EMAIL_SMTP_USER') || getEnv('EMAIL_SMTP_PASS')
           ? {

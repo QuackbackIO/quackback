@@ -55,7 +55,7 @@ vi.mock('@/lib/server/domains/settings/settings.office-hours', () => ({
 }))
 
 import { resolveConditionContext } from '../condition.context'
-import { evaluateCondition } from '../condition.evaluator'
+import { evaluateCondition } from '@/lib/shared/workflows/condition.evaluator'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {

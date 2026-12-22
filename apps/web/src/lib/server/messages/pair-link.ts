@@ -7,6 +7,8 @@
  * Kept in lib/server/messages — neutral territory both the conversation and
  * inbox domains already import — so the alias semantics exist exactly once.
  */
+import type { Actor } from '@/lib/server/policy/types'
+import { ticketFilter } from '@/lib/server/policy/tickets'
 import type { SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import {
@@ -25,6 +27,13 @@ import type { ConversationId, PrincipalId } from '@quackback/ids'
 import { ticketDueConditionSql } from '@/lib/server/db/ticket-due'
 import type { TicketDueFilter } from '@/lib/shared/ticket-due'
 
+// The interactive UI can signal that an inaccessible pair exists so an
+// agent won't create another ticket. REST summaries and counts only report
+// a ticket the caller may open, including for a workspace key.
+function listedTicket(actor: Actor) {
+  return actor.apiKeyScopes === undefined ? isNull(tickets.deletedAt) : ticketFilter(actor)
+}
+
 /**
  * "This conversation carries an active customer-ticket link" (the convergence
  * alias semantics behind the Tickets-section scopes). EXISTS keeps the outer
@@ -34,10 +43,10 @@ import type { TicketDueFilter } from '@/lib/shared/ticket-due'
  * filter. The inbox nav's pair badge reads it through
  * `linkedCustomerTicketJoins` below, the same rule written as joins.
  */
-export function hasLinkedCustomerTicketSql() {
+export function hasLinkedCustomerTicketSql(actor: Actor) {
   return sql`EXISTS (
     SELECT 1 FROM ${ticketConversations} tc
-    INNER JOIN ${tickets} t ON t.id = tc.ticket_id AND t.deleted_at IS NULL
+    INNER JOIN ${tickets} ON ${tickets.id} = tc.ticket_id AND ${listedTicket(actor)}
     WHERE tc.conversation_id = ${conversations.id}
       AND tc.ticket_type = 'customer'
   )`
@@ -51,10 +60,10 @@ export function hasLinkedCustomerTicketSql() {
  * join stays unaliased so `ticketDueConditionSql`'s column references resolve
  * against it, and a soft-deleted ticket never matches.
  */
-export function linkedCustomerTicketDueSql(filter: TicketDueFilter, now: Date) {
+export function linkedCustomerTicketDueSql(filter: TicketDueFilter, now: Date, actor: Actor) {
   return sql`EXISTS (
     SELECT 1 FROM ${ticketConversations} tc
-    INNER JOIN ${tickets} ON ${tickets.id} = tc.ticket_id AND ${tickets.deletedAt} IS NULL
+    INNER JOIN ${tickets} ON ${tickets.id} = tc.ticket_id AND ${listedTicket(actor)}
     WHERE tc.conversation_id = ${conversations.id}
       AND tc.ticket_type = 'customer'
       AND ${ticketDueConditionSql(filter, now)}
@@ -71,10 +80,10 @@ export function linkedCustomerTicketDueSql(filter: TicketDueFilter, now: Date) {
  * subquery. Read one conversation's value with
  * `loadLinkedCustomerTicketDueAt` instead.
  */
-export function linkedCustomerTicketDueAtSql() {
+export function linkedCustomerTicketDueAtSql(actor: Actor) {
   return sql<Date | null>`(
     SELECT ${tickets.dueAt} FROM ${ticketConversations} tc
-    INNER JOIN ${tickets} ON ${tickets.id} = tc.ticket_id AND ${tickets.deletedAt} IS NULL
+    INNER JOIN ${tickets} ON ${tickets.id} = tc.ticket_id AND ${listedTicket(actor)}
     WHERE tc.conversation_id = ${conversations.id}
       AND tc.ticket_type = 'customer'
     LIMIT 1
@@ -86,15 +95,13 @@ export function linkedCustomerTicketDueAtSql() {
  * 'due' sort's keyset cursor re-read (only on a paged 'due' request).
  */
 export async function loadLinkedCustomerTicketDueAt(
-  conversationId: ConversationId
-): Promise<Date | null> {
+  conversationId: ConversationId,
+  actor: Actor
+): Promise<string | null> {
   const [row] = await db
-    .select({ dueAt: tickets.dueAt })
+    .select({ dueAt: sql<string | null>`${tickets.dueAt}::text` })
     .from(ticketConversations)
-    .innerJoin(
-      tickets,
-      and(eq(tickets.id, ticketConversations.ticketId), isNull(tickets.deletedAt))
-    )
+    .innerJoin(tickets, and(eq(tickets.id, ticketConversations.ticketId), listedTicket(actor)))
     .where(
       and(
         eq(ticketConversations.conversationId, conversationId),
@@ -111,10 +118,10 @@ export async function loadLinkedCustomerTicketDueAt(
  * inbox's Watching view, where a watched pair lists as its conversation row
  * just as it does under the other Tickets-section scopes.
  */
-export function pairTicketWatchedBySql(principalId: PrincipalId) {
+export function pairTicketWatchedBySql(principalId: PrincipalId, actor: Actor) {
   return sql`EXISTS (
     SELECT 1 FROM ${ticketConversations} tc
-    INNER JOIN ${tickets} t ON t.id = tc.ticket_id AND t.deleted_at IS NULL
+    INNER JOIN ${tickets} ON ${tickets.id} = tc.ticket_id AND ${listedTicket(actor)}
     INNER JOIN ${ticketSubscriptions} ON ${ticketSubscriptions.ticketId} = tc.ticket_id
     WHERE tc.conversation_id = ${conversations.id}
       AND tc.ticket_type = 'customer'
@@ -123,7 +130,6 @@ export function pairTicketWatchedBySql(principalId: PrincipalId) {
 }
 
 const pairLink = () => alias(ticketConversations, 'pair_link')
-const pairTicket = () => alias(tickets, 'pair_ticket')
 
 /**
  * `hasLinkedCustomerTicketSql` for a query that counts across many
@@ -132,19 +138,19 @@ const pairTicket = () => alias(tickets, 'pair_ticket')
  * customer link (`ticket_conversations_customer_uq`), so the joins never add
  * rows, and the link is read in one pass instead of probed per conversation.
  */
-export function linkedCustomerTicketJoins() {
+export function linkedCustomerTicketJoins(actor: Actor) {
   const link = pairLink()
-  const ticket = pairTicket()
+  const ticket = tickets
   return {
     link: [
       link,
       sql`${eq(link.conversationId, conversations.id)} and ${eq(link.ticketType, 'customer')}`,
     ] as const,
-    ticket: [ticket, sql`${eq(ticket.id, link.ticketId)} and ${isNull(ticket.deletedAt)}`] as const,
+    ticket: [ticket, sql`${eq(ticket.id, link.ticketId)} and ${listedTicket(actor)}`] as const,
   }
 }
 
 /** True when the joins from `linkedCustomerTicketJoins` found an active link. */
 export function hasLinkedCustomerTicketJoinedSql(): SQL {
-  return isNotNull(pairTicket().id)
+  return isNotNull(tickets.id)
 }

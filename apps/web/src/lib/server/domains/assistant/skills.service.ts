@@ -96,34 +96,55 @@ export async function createSkill(
   return row
 }
 
+/** Authorize the old assignments under the row lock as well as the requested
+ * ones. Removing a skill from a surface changes that assistant too. */
+type SkillGuard = (
+  current: SkillInput['assignments'],
+  next: SkillInput['assignments'] | null
+) => void
+
 export async function updateSkill(
   id: SkillId,
-  input: SkillInput,
+  input: Partial<SkillInput>,
+  authorize: SkillGuard,
   execDb: Executor = defaultDb
 ): Promise<SkillRow | null> {
-  const parsed = skillInputSchema.safeParse(input)
-  if (!parsed.success) invalidSkill(parsed.error)
-  const existing = await getSkill(id, execDb)
-  if (!existing) return null
-  await assertNameUnique(parsed.data.name, id, execDb)
-  const [row] = await execDb
-    .update(agentSkills)
-    .set({
-      name: parsed.data.name,
-      whenToUse: parsed.data.whenToUse,
-      instructions: parsed.data.instructions,
-      assignments: parsed.data.assignments,
-      enabled: parsed.data.enabled,
-      updatedAt: new Date(),
-    })
-    .where(eq(agentSkills.id, id))
-    .returning()
-
-  return row ?? null
+  return execDb.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(agentSkills)
+      .where(eq(agentSkills.id, id))
+      .for('update')
+    if (!current) return null
+    const parsed = skillInputSchema.safeParse({ ...current, ...input })
+    if (!parsed.success) invalidSkill(parsed.error)
+    authorize(current.assignments, parsed.data.assignments)
+    await assertNameUnique(parsed.data.name, id, tx)
+    const [row] = await tx
+      .update(agentSkills)
+      .set({ ...parsed.data, updatedAt: new Date() })
+      .where(eq(agentSkills.id, id))
+      .returning()
+    return row ?? null
+  })
 }
 
-export async function deleteSkill(id: SkillId, execDb: Executor = defaultDb): Promise<void> {
-  await execDb.delete(agentSkills).where(eq(agentSkills.id, id))
+export async function deleteSkill(
+  id: SkillId,
+  authorize: SkillGuard,
+  execDb: Executor = defaultDb
+): Promise<boolean> {
+  return execDb.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(agentSkills)
+      .where(eq(agentSkills.id, id))
+      .for('update')
+    if (!current) return false
+    authorize(current.assignments, null)
+    await tx.delete(agentSkills).where(eq(agentSkills.id, id))
+    return true
+  })
 }
 
 export async function compileSkillCatalogue(

@@ -2,8 +2,6 @@ import {
   db,
   helpCenterCategories,
   helpCenterArticles,
-  principal,
-  user,
   eq,
   and,
   isNull,
@@ -19,6 +17,7 @@ import {
 } from '@/lib/server/db'
 import type { KbArticleId, KbCategoryId, PrincipalId } from '@quackback/ids'
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
+import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
 import type {
   HelpCenterArticleWithCategory,
   ListArticlesParams,
@@ -31,11 +30,14 @@ import {
   RANKED_SEARCH_POOL,
   articleTextFilter,
 } from './help-center-search.service'
-import { AUTHOR_IS_API_KEY, withPublicArticleAuthors } from './help-center.article-authors'
-import {
-  loadAuthors,
-  resolveUserAvatarUrl,
-} from '@/lib/server/domains/principals/principal-display'
+
+import { loadAuthors } from '@/lib/server/domains/principals/principal-display'
+export {
+  listPublicArticlesForCategory,
+  CATEGORY_ARTICLES_CAP,
+  type PublicCategoryArticle,
+  listPublicArticlesForCategories,
+} from './help-center.category-articles.query'
 
 /**
  * Who a list query serves. `team` (default) is the admin/MCP/REST surface:
@@ -80,7 +82,7 @@ const LIST_COLUMNS = {
 } as const
 
 export async function listArticles(
-  params: ListArticlesParams,
+  params: ListArticlesParams & CursorPolicy,
   scope: ArticleListScope = {}
 ): Promise<ArticleListResult> {
   const {
@@ -94,8 +96,7 @@ export async function listArticles(
     languages,
     language,
   } = params
-  const audience = scope.audience ?? 'team'
-  const viewer = scope.viewer ?? ANONYMOUS_ACTOR
+  const { audience = 'team', viewer = ANONYMOUS_ACTOR } = scope
   const now = new Date()
 
   // Text search rides the same hybrid ranking as the public help center
@@ -105,7 +106,15 @@ export async function listArticles(
   // are excluded from ranking by design.
   const searchTerm = search?.trim()
   if (searchTerm && !showDeleted && !languages && scope.searchMode !== 'keyword') {
-    return listArticlesRanked(searchTerm, { categoryId, status, cursor, limit, audience, viewer })
+    return listArticlesRanked(searchTerm, {
+      categoryId,
+      status,
+      cursor,
+      limit,
+      audience,
+      viewer,
+      strictCursor: params.strictCursor,
+    })
   }
 
   const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
@@ -142,37 +151,29 @@ export async function listArticles(
     conditions.push(await articleLanguageFilter(languages, language))
   }
 
-  if (search?.trim()) {
-    conditions.push(articleTextFilter(search.trim()))
-  }
+  if (searchTerm) conditions.push(articleTextFilter(searchTerm))
 
   if (cursor) {
     const cursorEntry = await db.query.helpCenterArticles.findFirst({
       where: eq(helpCenterArticles.id, cursor as KbArticleId),
-      columns: { createdAt: true },
+      // A JS Date truncates PostgreSQL microseconds and would skip the
+      // remaining rows of an import created in the same transaction.
+      columns: { id: true },
+      extras: { cursorTime: sql<string>`${helpCenterArticles.createdAt}::text`.as('cursor_time') },
     })
-    if (cursorEntry?.createdAt) {
-      if (sort === 'oldest') {
-        conditions.push(
-          or(
-            gt(helpCenterArticles.createdAt, cursorEntry.createdAt),
-            and(
-              eq(helpCenterArticles.createdAt, cursorEntry.createdAt),
-              gt(helpCenterArticles.id, cursor as KbArticleId)
-            )
-          )!
-        )
-      } else {
-        conditions.push(
-          or(
-            lt(helpCenterArticles.createdAt, cursorEntry.createdAt),
-            and(
-              eq(helpCenterArticles.createdAt, cursorEntry.createdAt),
-              lt(helpCenterArticles.id, cursor as KbArticleId)
-            )
-          )!
-        )
-      }
+    checkCursorAnchor(cursorEntry, params)
+    if (cursorEntry) {
+      const after = sort === 'oldest' ? gt : lt
+      const boundary = sql`${cursorEntry.cursorTime}::timestamptz`
+      conditions.push(
+        or(
+          after(helpCenterArticles.createdAt, boundary),
+          and(
+            eq(helpCenterArticles.createdAt, boundary),
+            after(helpCenterArticles.id, cursorEntry.id)
+          )
+        )!
+      )
     }
   }
 
@@ -206,7 +207,7 @@ export async function listArticles(
  */
 async function listArticlesRanked(
   searchTerm: string,
-  opts: {
+  opts: CursorPolicy & {
     categoryId?: string
     status: 'draft' | 'published' | 'all'
     cursor?: string
@@ -226,6 +227,7 @@ async function listArticlesRanked(
   let window = rankedIds
   if (opts.cursor) {
     const idx = window.indexOf(opts.cursor)
+    checkCursorAnchor(idx >= 0, opts)
     window = idx >= 0 ? window.slice(idx + 1) : []
   }
   const pageIds = window.slice(0, opts.limit)
@@ -305,171 +307,20 @@ async function resolveArticleRelations(
 }
 
 export async function listPublicArticles(
-  params: {
+  params: CursorPolicy & {
     categoryId?: string
     search?: string
+    searchMode?: ArticleListScope['searchMode']
     cursor?: string
     limit?: number
   },
   viewer: Actor = ANONYMOUS_ACTOR
 ): Promise<ArticleListResult> {
-  return listArticles({ ...params, status: 'published' }, { audience: 'public', viewer })
-}
-
-/**
- * What a collection page shows of each article. One shape for the single and
- * the batched read, aliased so it also works as a subquery's columns.
- */
-const publicCategoryArticleColumns = {
-  id: helpCenterArticles.id,
-  urlId: helpCenterArticles.urlId,
-  slug: helpCenterArticles.slug,
-  title: helpCenterArticles.title,
-  description: helpCenterArticles.description,
-  locale: helpCenterArticles.locale,
-  position: helpCenterArticles.position,
-  publishedAt: helpCenterArticles.publishedAt,
-  readingTimeMinutes:
-    sql<number>`GREATEST(1, ROUND(length(${helpCenterArticles.content}) / 1200.0))`.as(
-      'reading_time_minutes'
-    ),
-  authorName: principal.displayName,
-  authorAvatarUrl: principal.avatarUrl,
-  authorAvatarKey: principal.avatarKey,
-  authorUserImage: user.image,
-  authorUserImageKey: user.imageKey,
-  authorPrincipalId: helpCenterArticles.principalId,
-  authorIsApiKey: AUTHOR_IS_API_KEY.as('author_is_api_key'),
-}
-
-export async function listPublicArticlesForCategory(
-  categoryId: string,
-  viewer: Actor = ANONYMOUS_ACTOR
-) {
-  // Join category so the shared public predicate can enforce isPublic +
-  // non-deleted on the category side too. Without the join, an admin
-  // marking a category private only hid it from the public nav; direct
-  // category-id article lookups still returned the children.
-  const rows = await db
-    .select(publicCategoryArticleColumns)
-    .from(helpCenterArticles)
-    .innerJoin(helpCenterCategories, eq(helpCenterCategories.id, helpCenterArticles.categoryId))
-    .leftJoin(principal, eq(principal.id, helpCenterArticles.principalId))
-    .leftJoin(user, eq(user.id, principal.userId))
-    .where(
-      and(
-        eq(helpCenterArticles.categoryId, categoryId as KbCategoryId),
-        ...helpCenterVisibilityConditions('public', viewer)
-      )
-    )
-    .orderBy(asc(helpCenterArticles.position), asc(helpCenterArticles.publishedAt))
-
-  return withPublicArticleAuthors(
-    rows.map(
-      ({ authorAvatarKey, authorUserImage, authorUserImageKey, authorAvatarUrl, ...rest }) => ({
-        ...rest,
-        authorAvatarUrl: resolveUserAvatarUrl({
-          userImage: authorUserImage,
-          userImageKey: authorUserImageKey,
-          principalAvatarUrl: authorAvatarUrl,
-          principalAvatarKey: authorAvatarKey,
-        }),
-      })
-    )
+  const { searchMode, ...filters } = params
+  return listArticles(
+    { ...filters, status: 'published' },
+    { audience: 'public', viewer, searchMode }
   )
-}
-
-/** Per-category cap for the batched category-articles load. Category pages
- *  render a bounded list, so this keeps a pathological category from dragging
- *  the whole page down. */
-export const CATEGORY_ARTICLES_CAP = 200
-
-/** One article row as returned by {@link listPublicArticlesForCategory}. */
-export type PublicCategoryArticle = Awaited<
-  ReturnType<typeof listPublicArticlesForCategory>
->[number]
-
-/**
- * Batched multi-category variant of {@link listPublicArticlesForCategory}:
- * loads the published, publicly-visible articles for every given category in a
- * single query and returns them grouped by category id, each list ordered as
- * the category page expects (position asc, published_at asc) and capped at
- * {@link CATEGORY_ARTICLES_CAP}. Collapses the previous one-RPC-per-subcategory
- * waterfall on the help-center category page.
- */
-export async function listPublicArticlesForCategories(
-  categoryIds: string[],
-  viewer: Actor = ANONYMOUS_ACTOR
-): Promise<Map<string, PublicCategoryArticle[]>> {
-  const grouped = new Map<string, PublicCategoryArticle[]>()
-  if (categoryIds.length === 0) return grouped
-
-  // Rank within each category by the page's ordering, then keep only the first
-  // CATEGORY_ARTICLES_CAP per category. Same select shape + visibility gate as
-  // the single-category query so both stay in lockstep.
-  const ranked = db
-    .select({
-      categoryId: helpCenterArticles.categoryId,
-      ...publicCategoryArticleColumns,
-      rn: sql<number>`ROW_NUMBER() OVER (
-        PARTITION BY ${helpCenterArticles.categoryId}
-        ORDER BY ${helpCenterArticles.position} ASC, ${helpCenterArticles.publishedAt} ASC
-      )`.as('rn'),
-    })
-    .from(helpCenterArticles)
-    .innerJoin(helpCenterCategories, eq(helpCenterCategories.id, helpCenterArticles.categoryId))
-    .leftJoin(principal, eq(principal.id, helpCenterArticles.principalId))
-    .leftJoin(user, eq(user.id, principal.userId))
-    .where(
-      and(
-        inArray(helpCenterArticles.categoryId, categoryIds as KbCategoryId[]),
-        ...helpCenterVisibilityConditions('public', viewer)
-      )
-    )
-    .as('ranked')
-
-  const rows = await db
-    .select({
-      categoryId: ranked.categoryId,
-      id: ranked.id,
-      urlId: ranked.urlId,
-      slug: ranked.slug,
-      title: ranked.title,
-      description: ranked.description,
-      locale: ranked.locale,
-      position: ranked.position,
-      publishedAt: ranked.publishedAt,
-      readingTimeMinutes: ranked.readingTimeMinutes,
-      authorName: ranked.authorName,
-      authorAvatarUrl: ranked.authorAvatarUrl,
-      authorAvatarKey: ranked.authorAvatarKey,
-      authorUserImage: ranked.authorUserImage,
-      authorUserImageKey: ranked.authorUserImageKey,
-      authorPrincipalId: ranked.authorPrincipalId,
-      authorIsApiKey: ranked.authorIsApiKey,
-    })
-    .from(ranked)
-    .where(sql`${ranked.rn} <= ${CATEGORY_ARTICLES_CAP}`)
-    .orderBy(asc(ranked.categoryId), asc(ranked.position), asc(ranked.publishedAt))
-
-  const shown = await withPublicArticleAuthors(
-    rows.map(({ authorAvatarKey, authorUserImage, authorUserImageKey, ...article }) => ({
-      ...article,
-      authorAvatarUrl: resolveUserAvatarUrl({
-        userImage: authorUserImage,
-        userImageKey: authorUserImageKey,
-        principalAvatarUrl: article.authorAvatarUrl,
-        principalAvatarKey: authorAvatarKey,
-      }),
-    }))
-  )
-  for (const { categoryId, ...article } of shown) {
-    if (!categoryId) continue
-    const list = grouped.get(categoryId) ?? []
-    list.push(article as PublicCategoryArticle)
-    grouped.set(categoryId, list)
-  }
-  return grouped
 }
 
 /**

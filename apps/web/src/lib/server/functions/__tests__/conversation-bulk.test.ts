@@ -99,7 +99,12 @@ vi.mock('@/lib/server/domains/conversation/conversation-visibility', () => ({
   visibleConversationIds: hoisted.visibleConversationIds,
 }))
 
-vi.mock('@/lib/server/domains/macros', () => ({
+vi.mock('@/lib/server/domains/macros', async () => ({
+  assertMacroActionsAllowed: (
+    await vi.importActual<typeof import('@/lib/server/domains/macros/macro.actions')>(
+      '@/lib/server/domains/macros/macro.actions'
+    )
+  ).assertMacroActionsAllowed,
   getMacro: hoisted.getMacro,
   buildMacroContext: hoisted.buildMacroContext,
   applyMacroActions: hoisted.applyMacroActions,
@@ -127,8 +132,7 @@ const AUTH = {
   principal: { id: 'principal_agent1', role: 'admin' as const, type: 'user' },
   settings: { id: 'ws_1', slug: 'x', name: 'X', logoKey: null },
 }
-// Opaque actor object — the service ops are mocked, so only identity matters.
-const ACTOR = { principalId: 'principal_agent1' }
+const ACTOR = { principalId: 'principal_agent1', permissions: permissionsForLegacyRole('admin') }
 
 // oxlint-disable-next-line @typescript-eslint/no-explicit-any
 const call = (data: any) => bulkUpdateConversationsFn({ data })
@@ -136,7 +140,9 @@ const call = (data: any) => bulkUpdateConversationsFn({ data })
 beforeEach(() => {
   vi.clearAllMocks()
   hoisted.requireAuth.mockResolvedValue(AUTH)
-  hoisted.policyActorFromAuth.mockResolvedValue(ACTOR)
+  hoisted.policyActorFromAuth.mockImplementation((ctx) =>
+    ctx.permissions ? { ...ACTOR, permissions: new Set(ctx.permissions) } : ACTOR
+  )
   // Every id is visible unless a test says otherwise; real scope is covered by
   // conversation-visibility-functions.db.test.ts.
   hoisted.visibleConversationIds.mockImplementation(async (ids: string[]) => new Set(ids))
@@ -502,11 +508,39 @@ describe('bulkUpdateConversationsFn — macro reply', () => {
       ...AUTH,
       permissions: [PERMISSIONS.CONVERSATION_REPLY],
     })
+    const denied = await call({
+      conversationIds: ['conversation_c1'],
+      action: { type: 'macro', macroId: 'macro_1' },
+    })
+    expect(denied.succeeded).toEqual([])
+    expect(denied.failed).toHaveLength(1)
+    expect(hoisted.sendAgentMessage).not.toHaveBeenCalled()
+    expect(hoisted.applyMacroActions).not.toHaveBeenCalled()
+    hoisted.requireAuth.mockResolvedValue({
+      ...AUTH,
+      permissions: [PERMISSIONS.CONVERSATION_REPLY, PERMISSIONS.CONVERSATION_SET_TAGS],
+    })
     const res = await call({
       conversationIds: ['conversation_c1'],
       action: { type: 'macro', macroId: 'macro_1' },
     })
     expect(res.succeeded).toEqual(['conversation_c1'])
+  })
+
+  it('reports a sent reply with unconfirmed macro actions separately and continues the batch', async () => {
+    hoisted.applyMacroActions.mockResolvedValueOnce([])
+    const result = await call({
+      conversationIds: ['conversation_c1', 'conversation_c2'],
+      action: { type: 'macro', macroId: 'macro_1' },
+    })
+    expect(result).toEqual({
+      succeeded: ['conversation_c2'],
+      failed: [
+        { id: 'conversation_c1', reason: 'Reply sent, some macro actions were not confirmed' },
+      ],
+    })
+    expect(hoisted.sendAgentMessage).toHaveBeenCalledTimes(2)
+    expect(hoisted.applyMacroActions).toHaveBeenCalledTimes(2)
   })
 
   it('isolates a send failure to its own item and replies to the rest', async () => {

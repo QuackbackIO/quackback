@@ -54,6 +54,7 @@ interface PreviewResponse {
     action: 'create' | 'update'
   }[]
   errors: { row: number; message: string; field?: string }[]
+  skipped?: number
   updatedCount: number
 }
 
@@ -394,7 +395,8 @@ function ImportReview({
       )
     ),
   ]
-  const willCreate = preview.totalRows - preview.updatedCount - preview.errors.length
+  const skipped = preview.skipped ?? preview.errors.length
+  const willCreate = preview.totalRows - preview.updatedCount - skipped
   const defaultWord = intl.formatMessage({
     id: 'admin.settings.imports.csv.default',
     defaultMessage: 'default',
@@ -414,7 +416,7 @@ function ImportReview({
               rows: preview.totalRows,
               created: willCreate,
               updated: preview.updatedCount,
-              skipped: preview.errors.length,
+              skipped,
             }}
           />
         </p>
@@ -440,7 +442,7 @@ function ImportReview({
               />
             </p>
           ))}
-          {preview.errors.length > 5 && (
+          {preview.errors.length > 5 && skipped === preview.errors.length && (
             <p className="mt-1 text-muted-foreground">
               <FormattedMessage
                 id="admin.settings.imports.csv.moreErrors"

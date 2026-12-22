@@ -90,6 +90,37 @@ export function inviteFailureText(intl: IntlShape, failure: InviteFailure): stri
   return failure.error
 }
 
+/** One address of a send, as the server answers it. */
+export type InviteSendResult =
+  | { email: string; ok: true; inviteId: string; emailSent: boolean; held?: true }
+  | ({ ok: false } & InviteFailure)
+
+/**
+ * What became of a send: how many invitations went out, how many are held
+ * (over the daily invitation limit, sent automatically when it allows) and
+ * which addresses were refused.
+ */
+export function inviteSendOutcome(results: InviteSendResult[]): {
+  sent: number
+  held: number
+  failed: Array<InviteFailure & { ok: false }>
+} {
+  const held = results.filter((r) => r.ok && r.held === true).length
+  const failed = results.filter((r): r is InviteFailure & { ok: false } => !r.ok)
+  return { sent: results.length - held - failed.length, held, failed }
+}
+
+export function inviteHeldText(intl: IntlShape, held: number): string {
+  return intl.formatMessage(
+    {
+      id: 'admin.people.invites.held',
+      defaultMessage:
+        "{count, plural, one {# invite held until today's limit allows.} other {# invites held until today's limit allows.}}",
+    },
+    { count: held }
+  )
+}
+
 export function inviteSentText(intl: IntlShape, sent: number): string {
   return intl.formatMessage(
     {

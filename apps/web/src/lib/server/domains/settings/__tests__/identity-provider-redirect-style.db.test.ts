@@ -185,6 +185,7 @@ describe.skipIf(!available)('identity provider redirect style', () => {
 
   it('creates a provider on the current redirect URI without touching auth_config', async () => {
     const created = await upsertIdentityProvider({
+      autoProvisionRole: 'user',
       registrationId: 'oidc_new',
       label: 'New',
       clientId: 'client-2',

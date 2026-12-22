@@ -4,7 +4,11 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { renderInEnglish } from '@/test/english-intl'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { EmailSendersDTO, SendingDomainDTO } from '@/lib/server/functions/channel-accounts'
+import type {
+  EmailSendersDTO,
+  SendingDomainDTO,
+  ForwardingAddressDTO,
+} from '@/lib/server/functions/channel-accounts'
 
 const navigate = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-router', () => ({
@@ -16,11 +20,11 @@ vi.mock('@tanstack/react-router', () => ({
   }: {
     children: React.ReactNode
     to: string
-    params?: { domain?: string }
+    params?: { domain?: string; workflowId?: string }
     search?: { add?: string; tab?: string }
   }) => (
     <a
-      href={`${to.replace('$domain', params?.domain ?? '')}${search?.add ? `?add=${search.add}` : ''}${search?.tab ? `?tab=${search.tab}` : ''}`}
+      href={`${to.replace('$domain', params?.domain ?? '').replace('$workflowId', params?.workflowId ?? '')}${search?.add ? `?add=${search.add}` : ''}${search?.tab ? `?tab=${search.tab}` : ''}`}
     >
       {children}
     </a>
@@ -154,6 +158,8 @@ function renderSettings({
   addresses = [] as ReturnType<typeof address>[],
   domains = [] as SendingDomainDTO[],
   inboundRoute = null as unknown,
+  platformAddress = null as string | null,
+  forwardingAddresses = undefined as ForwardingAddressDTO[] | undefined,
   addressMode = 'verified-domains' as 'any' | 'verified-domains' | 'unavailable',
   sendingPaused = null as { cause: string | null } | null,
   senders = {} as Partial<EmailSendersDTO>,
@@ -177,7 +183,8 @@ function renderSettings({
     },
     forwardingTargetPermitted,
     inboundRoute,
-    platformAddress: null,
+    platformAddress,
+    forwardingAddresses,
     // `sendable` is the server's answer from the send guard. Stood in for
     // here by the rule the fixtures need: any address on a single-workspace
     // server, else one whose domain row (if it has one) is verified.
@@ -1087,6 +1094,93 @@ describe('the support inbox', () => {
   const refused = (message: string) => (_value: unknown, opts: { onError: (e: Error) => void }) =>
     opts.onError(new Error(message))
 
+  const destination = 'support@inbox.example'
+  const docs: ForwardingAddressDTO = {
+    address: 'docs@acme.com',
+    permitted: true,
+    byAddress: true,
+    replyFrom: 'docs@acme.com',
+    workflows: [],
+  }
+  it('keeps setup about forwarding until an address is actually referenced', () => {
+    renderSettings({ view: 'support', platformAddress: destination, forwardingAddresses: [] })
+    expect(screen.getByText(destination)).toBeTruthy()
+    expect(screen.queryByText(/workflow/i)).toBeNull()
+    expect(screen.queryByText(/Used in/i)).toBeNull()
+    fireEvent.change(screen.getByLabelText('Forwarding address'), {
+      target: { value: 'Docs@acme.com' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(createRoute).toHaveBeenCalledWith(
+      { forwardingTarget: docs.address, previous: null },
+      expect.anything()
+    )
+  })
+  it('names the exact linked workflow and its status, and shows sender fallback only where needed', async () => {
+    renderSettings({
+      view: 'support',
+      platformAddress: destination,
+      inboundRoute: route,
+      senders: { support: { mode: 'inbox' } },
+      forwardingAddresses: [
+        docs,
+        {
+          ...docs,
+          address: 'studio@acme.com',
+          permitted: false,
+          replyFrom: destination,
+          workflows: [{ name: 'Route Studio', id: 'wf_1', status: 'draft' }],
+        },
+      ],
+    })
+    const link = screen.getByRole('link', { name: /Route Studio.*Draft/ })
+    expect(link.getAttribute('href')).toBe('/admin/settings/workflows/wf_1')
+    expect(within(screen.getByText(docs.address).closest('li')!).queryByRole('link')).toBeNull()
+    expect(screen.getByText(/Replies use support@inbox.example until/)).toBeTruthy()
+    expect(screen.queryByText(/Email comes from Acme/)).toBeNull()
+    const user = userEvent.setup()
+    const actions = () => screen.getByRole('button', { name: 'Actions for studio@acme.com' })
+    await user.click(actions())
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }))
+    fireEvent.change(screen.getByLabelText('Forwarding address'), {
+      target: { value: 'new@acme.com' },
+    })
+    expect(screen.getByText(/Route Studio.*\(Draft\).*linked rules/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(actions())
+    await user.click(screen.getByRole('menuitem', { name: 'Remove' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog.textContent).toMatch(/Route Studio.*\(Draft\)/)
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(clearRoute).not.toHaveBeenCalled()
+    expect(createRoute).not.toHaveBeenCalled()
+  })
+  it('rejects the destination and duplicate addresses, and discards unsaved changes', () => {
+    renderSettings({
+      view: 'support',
+      platformAddress: destination,
+      inboundRoute: route,
+      forwardingAddresses: [docs],
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Add address' }))
+    const input = screen.getByLabelText('Forwarding address')
+    for (const value of [destination, docs.address.toUpperCase()]) {
+      fireEvent.change(input, { target: { value } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      expect(screen.getByRole('alert')).toBeTruthy()
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByLabelText('Forwarding address')).toBeNull()
+    expect(createRoute).not.toHaveBeenCalled()
+  })
+  it('does not claim the default sender handles every email when support replies by address', () => {
+    renderSettings({ view: 'workspace', senders: { support: { mode: 'inbox' } } })
+    expect(
+      screen.getByText(/Support can reply from the address the customer wrote to/)
+    ).toBeTruthy()
+    expect(screen.queryByText(/Email comes from Acme/)).toBeNull()
+  })
+
   it('is titled Support inbox', () => {
     renderSettings({ inboundRoute: route })
     expect(screen.getByText('Support inbox')).toBeTruthy()
@@ -1158,7 +1252,7 @@ describe('the support inbox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
     expect(clearRoute).not.toHaveBeenCalled()
     const dialog = await screen.findByRole('alertdialog')
-    expect(within(dialog).getByText('Remove the forwarding address?')).toBeTruthy()
+    expect(within(dialog).getByText('Remove support@acme.com?')).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(clearRoute).toHaveBeenCalledTimes(1))
   })

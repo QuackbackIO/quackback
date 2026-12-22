@@ -17,7 +17,7 @@
  * No backfill job: entries that predate this column embed lazily the next time
  * they are edited or (re)published.
  */
-import { db, changelogEntries, eq, isNull, sql, and, isNotNull, lte } from '@/lib/server/db'
+import { db, changelogEntries, eq, isNull, sql, and, isNotNull, lte, lt, or } from '@/lib/server/db'
 import type { ChangelogId } from '@quackback/ids'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import { getEmbeddingModel } from '@/lib/server/domains/ai/models'
@@ -31,11 +31,25 @@ const log = logger.child({ component: 'changelog-embedding' })
  * Best-effort: any failure (unconfigured AI, a provider error, a DB error) is
  * caught and logged, never thrown.
  */
-export async function embedChangelogEntryOnPublish(id: ChangelogId): Promise<void> {
+export async function embedChangelogEntryOnPublish(
+  id: ChangelogId,
+  options: { scheduledRepublish?: boolean } = {}
+): Promise<void> {
   try {
     const entry = await db.query.changelogEntries.findFirst({
       where: and(
         eq(changelogEntries.id, id),
+        // A previous announcement predates the new publication time. Skip a
+        // failed first announcement or a job already indexed for this release.
+        options.scheduledRepublish
+          ? and(
+              lt(changelogEntries.notifiedAt, changelogEntries.publishedAt),
+              or(
+                isNull(changelogEntries.embeddingUpdatedAt),
+                lt(changelogEntries.embeddingUpdatedAt, changelogEntries.publishedAt)
+              )
+            )
+          : undefined,
         isNull(changelogEntries.deletedAt),
         isNotNull(changelogEntries.publishedAt),
         lte(changelogEntries.publishedAt, new Date())
