@@ -220,6 +220,7 @@ test('feedback batches cover 1,201 stable IDs exactly once and stage only the se
   const { planning } = report.meta
   assert.equal(planning.status, 'needs_review')
   assert.equal(planning.code, 'unsupported_selection')
+  assert.match(planning.message, /500 posts.*4 MiB.*3 plans.*--batch/)
   const { batches } = planning
   assert.deepEqual(
     batches.map((b) => [b.firstRecord, b.lastRecord, b.records]),
@@ -233,10 +234,11 @@ test('feedback batches cover 1,201 stable IDs exactly once and stage only the se
   assert.deepEqual(JSON.parse(saved).meta.planning.batches, batches)
   assert.doesNotMatch(saved, /synthetic@example|Idea 101/)
   const human = await cli([...inspectFeedback, '--human'], { env })
+  assert.match(human.stdout.replace(/\s+/g, ' '), /500 posts.*4 MiB.*3 plans/)
   assert.ok(human.stdout.includes('Batch 3 of 3 · posts 1001–1201 · --batch ' + batches[2].id))
   const missing = await cli(plan, { env, code: 1 })
   assert.equal(missing.error.code, 'unsupported_selection')
-  assert.match(missing.error.message, /3 plans.*import inspect.*--batch/)
+  assert.match(missing.error.message, /500 posts.*4 MiB.*3 plans.*import inspect.*--batch/)
   assert.equal(calls.length, 0)
   const records = []
   for (const batch of batches) {
@@ -324,8 +326,9 @@ test('feedback batches use wire bytes, keep explicit exclusions and count omitte
   await file('export/comments.csv', 'id,post_id,body\n1,0000001,Excluded\n')
   await file('map.json', JSON.stringify({ ...mapping, votes: 'none' }))
   const args = [...inspectFeedback, '--posts-only']
-  const { batches } = (await cli(args)).meta.planning
+  const { batches, message } = (await cli(args)).meta.planning
   assert.equal(batches.length, 2)
+  assert.match(message, /500 posts.*4 MiB.*2 plans.*--posts-only.*--batch/)
   const missing = await cli([...plan, '--batch', batches[0].id], { env, code: 1 })
   assert.match(missing.error.message, /--posts-only/)
   assert.equal(calls.length, 0)

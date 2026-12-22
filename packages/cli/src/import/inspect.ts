@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { batchLabel, type Batch } from './batches'
+import { batchLabel, batchSummary, type Batch } from './batches'
 import { failure, labelled, Problem, usage, type Options, type Result } from '../result'
 import { writeJson } from '../files'
 import { helpExports, helpExport } from './help-exports'
@@ -215,7 +215,8 @@ export function planning(
         code: 'unsupported_selection',
         batches,
         message:
-          'Use import plan with the same source and mapping.' +
+          batchSummary(batches) +
+          ' Run quackback import plan with the same source and mapping.' +
           (scan.relatedTables ? ' Keep --posts-only to exclude related tables.' : '') +
           ' Add one --batch ID and a new --out file per plan. Each plan uploads only its batch. Review, apply and verify each plan separately.',
       }

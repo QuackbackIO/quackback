@@ -26,7 +26,7 @@ import {
 } from '../registry'
 import { writeJson } from '../files'
 import { readMapping } from './mapping'
-import { batchLabel } from './batches'
+import { batchLabel, batchSummary } from './batches'
 import { inspect, planning } from './inspect'
 import { websitePlan, websitePaths } from './website'
 import { diffDraft, validateChanges, updateSummary } from './drafts'
@@ -220,9 +220,8 @@ async function plan(source: string, opts: Options): Promise<Result> {
   if (!inputs)
     throw new Problem(
       'unsupported_selection',
-      'Each plan accepts up to 500 posts and 4 MiB. This export needs ' +
-        batches.length +
-        ' plans. Run quackback import inspect with the same source, --map and exclusions. Then use one --batch ID per plan.'
+      batchSummary(batches) +
+        ' Run quackback import inspect with the same source, --map and exclusions. Then use one --batch ID per plan.'
     )
   const { client, me, destination } = await target(opts)
   if (me.capabilities[inputs.kind === 'post' ? 'importPosts' : 'importDrafts'] !== true)

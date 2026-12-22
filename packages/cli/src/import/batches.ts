@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto'
 import { Problem } from '../result'
 
+const postsPerPlan = 500
+const planMiB = 4
+
 // Leave space for the workspace ID. No workspace connection is needed to
 // calculate the same boundaries for inspect and plan.
-export const inputBytes = 4 * 1024 * 1024 - 128
+export const inputBytes = planMiB * 1024 * 1024 - 128
 export type Batch = {
   id: string
   number: number
@@ -31,9 +34,9 @@ export function feedbackBatches(sourceType: string, input: { records: unknown[] 
     if (bytes > available)
       throw new Problem(
         'unsupported_selection',
-        'A single feedback record exceeds the 4 MiB plan limit.'
+        `A single feedback record exceeds the ${planMiB} MiB plan limit.`
       )
-    if (index - start === 500 || (used + 1 + bytes > available && index > start)) {
+    if (index - start === postsPerPlan || (used + 1 + bytes > available && index > start)) {
       ends.push(index)
       start = index
       used = 0
@@ -53,6 +56,10 @@ export function feedbackBatches(sourceType: string, input: { records: unknown[] 
     lastRecord: end,
     records: end - (ends[i - 1] ?? 0),
   }))
+}
+
+export function batchSummary(batches: readonly Batch[]) {
+  return `Each plan accepts up to ${postsPerPlan} posts and ${planMiB} MiB of JSON. This export needs ${batches.length} plans.`
 }
 
 export function batchLabel(batch: Batch) {
