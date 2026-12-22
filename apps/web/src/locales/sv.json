@@ -3726,6 +3726,8 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Uppdatera listan och ändra ordningen i en grupp i taget.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Ta bara med varje arbetsflöde en gång.",
   "admin.shell.errorNotice.code.workflowSubject": "Välj ett arbetsflöde för konversationer.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Välj ett alternativ för ”{field}” eller använd ”är tomt”.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "Ett obligatoriskt val saknas i ett av stegen.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Versionen hittades inte",
   "admin.shell.errorNotice.code.revisionMismatch": "Det här objektet har ändrats. Ladda om sidan innan du redigerar.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Tillåts bara i ett kundinriktat arbetsflöde. En bakgrundskörning som parkeras här skulle aldrig kunna återupptas",

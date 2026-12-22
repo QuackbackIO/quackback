@@ -3726,6 +3726,8 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "목록을 새로 고친 후 한 번에 한 그룹씩 순서를 변경하세요.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "각 워크플로를 한 번씩만 포함하세요.",
   "admin.shell.errorNotice.code.workflowSubject": "대화용 워크플로를 선택하세요.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "‘{field}’의 옵션을 선택하거나 ‘비어 있음’ 조건을 사용하세요.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "한 단계에서 필수 옵션이 선택되지 않았습니다.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "버전을 찾을 수 없습니다",
   "admin.shell.errorNotice.code.revisionMismatch": "이 항목이 변경되었습니다. 편집하기 전에 페이지를 다시 로드하세요.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "고객용 워크플로에서만 사용할 수 있어요. 백그라운드 실행이 여기서 멈추면 다시 재개할 수 없어요",

@@ -3783,6 +3783,8 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "请刷新列表，每次只调整一个组内的顺序。",
   "admin.shell.errorNotice.code.duplicateWorkflow": "每个工作流只能添加一次。",
   "admin.shell.errorNotice.code.workflowSubject": "请选择适用于对话的工作流。",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "请为“{field}”选择一个选项，或使用“为空”条件。",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "其中一个步骤有必选项尚未选择。",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "找不到版本",
   "admin.shell.errorNotice.code.revisionMismatch": "此项已更改。请重新加载页面后再编辑。",
   "admin.shell.errorNotice.code.workflowClassRestricted": "仅允许在面向客户的工作流中使用。停在这里的后台运行将永远无法继续",

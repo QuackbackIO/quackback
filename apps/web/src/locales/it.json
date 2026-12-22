@@ -3726,6 +3726,8 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Aggiorna l’elenco e riordina un gruppo alla volta.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Includi ogni flusso di lavoro una sola volta.",
   "admin.shell.errorNotice.code.workflowSubject": "Scegli un flusso di lavoro per le conversazioni.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Scegli un’opzione per «{field}» o usa «è vuoto».",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "In uno dei passaggi manca una selezione obbligatoria.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Versione non trovata",
   "admin.shell.errorNotice.code.revisionMismatch": "Questo elemento è cambiato. Ricarica la pagina prima di modificarlo.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Consentito solo in un workflow rivolto ai clienti. Un’esecuzione in background ferma qui non potrebbe mai riprendere",

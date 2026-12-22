@@ -69,6 +69,7 @@ const SOURCES: Record<string, string[]> = {
   workflows: [
     'lib/server/domains/workflows/workflow.service.ts',
     'lib/server/domains/workflows/workflow-management.ts',
+    'lib/server/domains/workflows/workflow-publication.ts',
   ],
   // Settings > Macros. Moderation and the status page settings save through
   // the autosave toast, and clearing the incident history is worded on the
@@ -253,6 +254,33 @@ describe('the settings pages’ refusals', () => {
       expect.arrayContaining(['WEBHOOK_LIMIT_REACHED', 'WEBHOOK_URL_NOT_ALLOWED'])
     )
   })
+
+  it.each([german, arabic])(
+    'explains a missing workflow selection in the teammate language',
+    (intl) => {
+      const error = new ValidationError(
+        'WORKFLOW_SETUP_REQUIRED',
+        'Choose a team for each assignment.'
+      )
+      const result = describeError(overTheWire(error), 'x', team, wordsIn(intl))
+      expect(result.title).toBe(intl.messages['admin.shell.errorNotice.code.workflowSetupRequired'])
+    }
+  )
+
+  it.each([german, arabic])(
+    'names the missing dropdown and uses the same wording as the empty operator',
+    (intl) => {
+      const field = 'Support {event} · Équipe $&'
+      const error = withRefusalValues(
+        new ValidationError('WORKFLOW_OPTION_REQUIRED', 'Choose an option.'),
+        { field }
+      )
+      const { title } = describeError(overTheWire(error), 'x', team, wordsIn(intl))
+      expect(title).toContain(field)
+      expect(title).toContain(intl.messages['admin.automation.graph.operator.isEmpty'])
+      expect(title).not.toContain('{field}')
+    }
+  )
 
   it.each([german, arabic])(
     'explains a refused workflow reorder in the teammate language',

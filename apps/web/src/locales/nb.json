@@ -3726,6 +3726,8 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Oppdater listen og endre rekkefølgen i én gruppe om gangen.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Ta med hver arbeidsflyt bare én gang.",
   "admin.shell.errorNotice.code.workflowSubject": "Velg en arbeidsflyt for samtaler.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Velg et alternativ for «{field}» eller bruk «er tom».",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "Det mangler et obligatorisk valg i et av trinnene.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Fant ikke versjonen",
   "admin.shell.errorNotice.code.revisionMismatch": "Dette elementet er endret. Last siden på nytt før du redigerer.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Bare tillatt i en kundevendt arbeidsflyt. En bakgrunnskjøring som stopper her, kan aldri fortsette",

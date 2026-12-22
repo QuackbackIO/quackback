@@ -3726,6 +3726,8 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Osvežite seznam in spremenite vrstni red v vsaki skupini posebej.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Vsak potek dela vključite samo enkrat.",
   "admin.shell.errorNotice.code.workflowSubject": "Izberite potek dela za pogovore.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Izberite vrednost za polje »{field}« ali uporabite pogoj »je prazno«.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "V enem od korakov ni izbrana obvezna možnost.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Različice ni mogoče najti",
   "admin.shell.errorNotice.code.revisionMismatch": "Ta element se je spremenil. Pred urejanjem znova naložite stran.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Dovoljeno samo v poteku dela za stranke. Zagon v ozadju, ki bi se tu ustavil, se ne bi mogel nikoli nadaljevati",

@@ -5,7 +5,7 @@ import {
   type Database,
   type Workflow,
 } from '@/lib/server/db'
-import { ValidationError } from '@/lib/shared/errors'
+import { ValidationError, withRefusalValues } from '@/lib/shared/errors'
 import {
   NEEDS_SETUP_ATTRIBUTE,
   NEEDS_SETUP_POLICY,
@@ -31,8 +31,8 @@ export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Dat
   const nodes = (graph as Partial<ValidatedWorkflowGraph>)?.nodes
   if (!Array.isArray(nodes)) return
 
-  // Only a standalone blank choice is unambiguously unfinished. A group
-  // may match another arm, and older graphs use {} for the default path.
+  // Check standalone comparisons only. Leave grouped rules, trigger
+  // audiences and the {} default path in older graphs unchanged.
   const blank = new Map<string, string>()
   function checkChoice(condition: WorkflowCondition) {
     if (!condition || typeof condition !== 'object' || !('field' in condition)) return
@@ -89,9 +89,13 @@ export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Dat
     for (const [key, label] of blank) {
       const field = definitions.find((row) => row.key === key)
       if (field && field.fieldType !== 'select') continue
-      throw new ValidationError(
-        'WORKFLOW_SETUP_REQUIRED',
-        `Choose an option for ${field?.label ?? label} or use “is empty”.`
+      const name = field?.label ?? label
+      throw withRefusalValues(
+        new ValidationError(
+          'WORKFLOW_OPTION_REQUIRED',
+          `Choose an option for ${name} or use “is empty”.`
+        ),
+        { field: name }
       )
     }
   }

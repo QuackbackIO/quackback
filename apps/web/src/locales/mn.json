@@ -3726,6 +3726,8 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Жагсаалтыг шинэчлээд нэг удаад нэг бүлгийн дарааллыг өөрчилнө үү.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Ажлын урсгал бүрийг зөвхөн нэг удаа оруулна уу.",
   "admin.shell.errorNotice.code.workflowSubject": "Харилцан ярианд зориулсан ажлын урсгал сонгоно уу.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "«{field}» талбарын утгыг сонгох эсвэл «хоосон» нөхцөлийг ашиглана уу.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "Аль нэг алхамд заавал сонгох утгыг сонгоогүй байна.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Хувилбар олдсонгүй",
   "admin.shell.errorNotice.code.revisionMismatch": "Энэ зүйл өөрчлөгдсөн байна. Засахаасаа өмнө хуудсыг дахин ачаална уу.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Зөвхөн үйлчлүүлэгчтэй харьцах ажлын урсгалд зөвшөөрнө. Энд зогссон арын горимын ажиллалт хэзээ ч үргэлжлэхгүй",

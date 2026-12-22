@@ -3726,6 +3726,8 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Osvježite listu i mijenjajte redoslijed u jednoj po jednoj grupi.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Uključite svaki radni tok samo jednom.",
   "admin.shell.errorNotice.code.workflowSubject": "Odaberite radni tok za razgovore.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Odaberite vrijednost za polje „{field}“ ili koristite „je prazno“.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "U jednom od koraka nije odabrana obavezna opcija.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Verzija nije pronađena",
   "admin.shell.errorNotice.code.revisionMismatch": "Ova stavka je promijenjena. Ponovo učitajte stranicu prije uređivanja.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Dozvoljeno samo u toku rada za klijente. Pokretanje u pozadini zaustavljeno ovdje nikad se ne bi moglo nastaviti",

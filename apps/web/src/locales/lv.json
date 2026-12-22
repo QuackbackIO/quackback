@@ -3726,6 +3726,8 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Atsvaidziniet sarakstu un mainiet secību vienā grupā vienlaikus.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Katru darbplūsmu iekļaujiet tikai vienu reizi.",
   "admin.shell.errorNotice.code.workflowSubject": "Izvēlieties sarunām paredzētu darbplūsmu.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Izvēlieties lauka “{field}” vērtību vai izmantojiet nosacījumu “ir tukšs”.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "Vienā no soļiem nav veikta obligātā izvēle.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Versija nav atrasta",
   "admin.shell.errorNotice.code.revisionMismatch": "Šis vienums ir mainījies. Pirms rediģēšanas ielādējiet lapu vēlreiz.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Atļauts tikai klientam redzamā darbplūsmā. Fona izpilde, kas apstātos šeit, nekad nevarētu turpināties",

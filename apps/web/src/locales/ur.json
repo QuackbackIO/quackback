@@ -3726,6 +3726,8 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "فہرست ریفریش کریں اور ایک وقت میں ایک گروپ کی ترتیب بدلیں۔",
   "admin.shell.errorNotice.code.duplicateWorkflow": "ہر ورک فلو کو صرف ایک بار شامل کریں۔",
   "admin.shell.errorNotice.code.workflowSubject": "گفتگو کے لیے ورک فلو منتخب کریں۔",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "«{field}» کے لیے کوئی آپشن منتخب کریں یا «خالی ہے» استعمال کریں۔",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "ایک مرحلے میں لازمی آپشن منتخب نہیں کیا گیا۔",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "ورژن نہیں ملا",
   "admin.shell.errorNotice.code.revisionMismatch": "یہ آئٹم تبدیل ہو گیا ہے۔ ترمیم سے پہلے صفحہ دوبارہ لوڈ کریں۔",
   "admin.shell.errorNotice.code.workflowClassRestricted": "صرف اس ورک فلو میں اجازت ہے جو کسٹمرز کے لیے ہو۔ یہاں رکا ہوا پس منظر کا رن کبھی دوبارہ شروع نہیں ہو سکتا",

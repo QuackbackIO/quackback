@@ -3783,6 +3783,8 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "รีเฟรชรายการแล้วจัดลำดับใหม่ทีละกลุ่ม",
   "admin.shell.errorNotice.code.duplicateWorkflow": "ระบุแต่ละเวิร์กโฟลว์เพียงครั้งเดียว",
   "admin.shell.errorNotice.code.workflowSubject": "เลือกเวิร์กโฟลว์สำหรับการสนทนา",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "เลือกตัวเลือกสำหรับ “{field}” หรือใช้ “ว่างเปล่า”",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "ยังไม่ได้เลือกตัวเลือกที่จำเป็นในขั้นตอนใดขั้นตอนหนึ่ง",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "ไม่พบเวอร์ชัน",
   "admin.shell.errorNotice.code.revisionMismatch": "รายการนี้มีการเปลี่ยนแปลง โปรดโหลดหน้าเว็บใหม่ก่อนแก้ไข",
   "admin.shell.errorNotice.code.workflowClassRestricted": "ใช้ได้เฉพาะในเวิร์กโฟลว์ที่โต้ตอบกับลูกค้า การทำงานเบื้องหลังที่หยุดตรงนี้จะไม่มีวันทำต่อได้",

@@ -3726,6 +3726,8 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Reîmprospătează lista și reordonează câte un grup pe rând.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Include fiecare flux de lucru o singură dată.",
   "admin.shell.errorNotice.code.workflowSubject": "Alege un flux de lucru pentru conversații.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Alegeți o valoare pentru „{field}” sau folosiți condiția „este gol”.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "Într-unul dintre pași nu a fost selectată o opțiune obligatorie.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Versiunea nu a fost găsită",
   "admin.shell.errorNotice.code.revisionMismatch": "Acest element s-a modificat. Reîncarcă pagina înainte de a-l edita.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Permis doar într-un flux de lucru pentru clienți. O rulare în fundal oprită aici nu ar mai putea continua niciodată",

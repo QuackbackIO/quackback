@@ -3726,6 +3726,8 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Listeyi yenileyin ve her seferinde bir grubun sırasını değiştirin.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Her iş akışını yalnızca bir kez ekleyin.",
   "admin.shell.errorNotice.code.workflowSubject": "Konuşmalar için bir iş akışı seçin.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "“{field}” için bir seçenek belirleyin veya “boş” koşulunu kullanın.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "Adımlardan birinde zorunlu bir seçenek belirlenmemiş.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Sürüm bulunamadı",
   "admin.shell.errorNotice.code.revisionMismatch": "Bu öğe değişti. Düzenlemeden önce sayfayı yeniden yükleyin.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Yalnızca müşteriye yönelik bir iş akışında kullanılabilir. Burada bekletilen bir arka plan çalıştırması asla devam edemez",

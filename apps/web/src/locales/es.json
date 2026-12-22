@@ -3783,6 +3783,8 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Actualiza la lista y reordena un grupo a la vez.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Incluye cada flujo de trabajo una sola vez.",
   "admin.shell.errorNotice.code.workflowSubject": "Elige un flujo de trabajo para conversaciones.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Elige una opción para «{field}» o usa «está vacío».",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "Falta seleccionar una opción obligatoria en uno de los pasos.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "No se encontró la versión",
   "admin.shell.errorNotice.code.revisionMismatch": "Este elemento ha cambiado. Vuelve a cargar la página antes de editarlo.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Solo se permite en un flujo de trabajo de cara al cliente. Una ejecución en segundo plano detenida aquí nunca podría continuar",

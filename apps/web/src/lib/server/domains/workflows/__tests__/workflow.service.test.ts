@@ -107,7 +107,7 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
       const condition = { field: 'conversation.attr.' + key, op: 'eq', value: '' }
       const id = await savedStep({ type: 'condition', condition })
       await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
-        code: 'WORKFLOW_SETUP_REQUIRED',
+        code: 'WORKFLOW_OPTION_REQUIRED',
       })
 
       await db
@@ -115,7 +115,8 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
         .values({ key, label: 'Routing', fieldType: 'select' })
         .onConflictDoUpdate({ target: attrs.key, set: { fieldType: 'select' } })
       await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
-        code: 'WORKFLOW_SETUP_REQUIRED',
+        code: 'WORKFLOW_OPTION_REQUIRED',
+        values: { field: 'Routing' },
       })
       await db.update(attrs).set({ fieldType: 'text' }).where(eq(attrs.key, key))
       await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live' })
@@ -152,7 +153,8 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
         ],
       })
       await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
-        code: 'WORKFLOW_SETUP_REQUIRED',
+        code: 'WORKFLOW_OPTION_REQUIRED',
+        values: { field: missing },
         message: `Choose an option for ${missing} or use “is empty”.`,
       })
     }

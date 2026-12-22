@@ -3783,6 +3783,8 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Оновіть список і змінюйте порядок в одній групі за раз.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Додайте кожен робочий процес лише один раз.",
   "admin.shell.errorNotice.code.workflowSubject": "Виберіть робочий процес для розмов.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Виберіть значення для поля «{field}» або скористайтеся умовою «порожнє».",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "На одному з кроків не вибрано обов’язковий параметр.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Версію не знайдено",
   "admin.shell.errorNotice.code.revisionMismatch": "Цей елемент змінився. Перезавантажте сторінку перед редагуванням.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Дозволено лише в процесі для клієнтів. Фоновий запуск, зупинений тут, ніколи не зміг би продовжитися",
