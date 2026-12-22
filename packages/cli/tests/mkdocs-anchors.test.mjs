@@ -114,6 +114,29 @@ test('MkDocs rewrites only the URL, even with repeated text and formatting', asy
   )
 })
 
+test('An ambiguous MkDocs route blocks the plan before rewriting an anchor', async (t) => {
+  const { file, cli, env, calls } = await project(t)
+  await file('manual/docs/index.md', '# Start\n\n[Install](guide/#setup)')
+  await file('manual/docs/guide.md', '# Short guide\n\n## Setup')
+  await file('manual/docs/guide/index.md', '# Full guide\n\n## Setup')
+  const result = await cli(inspect)
+  assert.equal(result.data.issueCounts.ambiguous_link, 1)
+  assert.equal(result.meta.planning.status, 'needs_review')
+  const issue = result.data.issues.find((item) => item.code === 'ambiguous_link')
+  assert.equal(issue.file, 'docs/index.md')
+  assert.equal(issue.line, 3)
+  await cli(plan, { env, code: 1 })
+  assert.equal(calls.length, 0)
+
+  await file('manual/docs/index.md', '# Start\n\n[Install](guide/index.md#setup)')
+  assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+  await cli(plan, { env, code: 1 })
+  const { records } = calls.find((c) => c.method === 'POST').body
+  const start = records.find((r) => r.title === 'Start')
+  const full = records.find((r) => r.title === 'Full guide')
+  assert.deepEqual(start.links, [{ url: 'guide/index.md#setup', target: full.id }])
+})
+
 test('MkDocs honors simple attr_list IDs and reserves them before generated IDs', async (t) => {
   const { file, cli, env, calls } = await project(t, 'markdown_extensions:\n  - attr_list\n')
   await file(
