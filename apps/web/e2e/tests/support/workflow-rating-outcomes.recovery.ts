@@ -110,7 +110,8 @@ const test = base.extend<{ survey: Survey; pauseReactions: boolean; holdAfterAns
               (
                 await sql`SELECT id FROM job_queue WHERE queue='workflow-dispatch'
     AND status='succeeded' AND payload#>>'{event,data,message,conversationId}'=${chat}`
-              )[0]
+              )[0],
+            { timeoutMs: 20000 }
           )
           await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
           const answer = 'You can find the refund on your March invoice.'
@@ -416,8 +417,8 @@ test('the most recent assumed resolution can still resume', async ({ survey, mar
   expect(await currentAnswers(survey)).toMatchObject([{ status: 'active' }])
 })
 
-for (const retry of [true, false]) {
-  test(`a revived assistant does not confirm the same survey twice (${retry ? 'retry' : 'control'})`, async ({
+for (const delivery of ['first rating', 'correction', 'control'] as const) {
+  test(`a revived assistant does not confirm the same survey twice (${delivery})`, async ({
     marker,
     survey,
   }) => {
@@ -437,10 +438,12 @@ for (const retry of [true, false]) {
     await askAgain(survey, marker, 'How can I confirm the date?', reply)
     expect((await messagesOf(chat)).filter((m) => m.content === reply)).toHaveLength(1)
     expect(await currentAnswers(survey)).toMatchObject([{ status: 'active' }])
-    if (retry) {
+    if (delivery !== 'control') {
+      const kind =
+        delivery === 'correction' ? 'conversation.csat_changed' : 'conversation.csat_submitted'
       const retried = await sql`UPDATE job_queue SET status='pending',finished_at=NULL,run_at=now()
        WHERE queue='event-reactions' AND status='succeeded' AND payload->>'eventId' IN
-         (SELECT event_id FROM events WHERE entity_id=${chat} AND type='conversation.csat_submitted') RETURNING id`
+         (SELECT event_id FROM events WHERE entity_id=${chat} AND type=${kind} AND payload->>'rating'='5') RETURNING id`
       expect(retried).toHaveLength(1)
       await ratingsSettled(chat)
     }
@@ -679,16 +682,24 @@ for (const overlap of [false, true])
           await score
         } else await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId })
         // The reply is committed separately from the involvement's last answer time.
+        // The inline score update can queue first for this row. Postgres
+        // then reports that writer as the blocker of the timestamp update.
+        // Keep the crash tied to the exact update waiting on our lock.
+        const blockedAnswer =
+          () => sql`SELECT pid, ${gate.pid}=ANY(pg_blocking_pids(pid)) AS direct FROM pg_stat_activity
+          WHERE datname=current_database()
+          AND query ILIKE '%update%assistant_involvements%last_assistant_answer_at%'
+          AND EXISTS (SELECT FROM unnest(pg_blocking_pids(pid)) AS b(blocker)
+            WHERE blocker=${gate.pid} OR ${gate.pid}=ANY(pg_blocking_pids(blocker)))`
         const writer = await pollFor(
-          'the answer timestamp waiting for the involvement',
-          async () =>
-            (
-              await sql`
-      SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-      AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%update%assistant_involvements%last_assistant_answer_at%'`
-            )[0],
+          'the answer timestamp to wait on the involvement',
+          async () => (await blockedAnswer())[0],
           { timeoutMs: 25000 }
         )
+        test.info().annotations.push({
+          type: 'answer timestamp',
+          description: writer.direct ? 'waiting directly' : 'waiting behind another writer',
+        })
         expect((await messagesOf(chat)).filter((m) => m.content === reply)).toHaveLength(1)
         if (overlap) {
           const [order] =
@@ -698,16 +709,13 @@ for (const overlap of [false, true])
           expect(order).toMatchObject({ started_before: true, status: 'open', csat_rating: 5 })
         }
         await app.crash()
-        await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
-      WHERE datname=current_database() AND pid=${writer.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid))`
-        await pollFor(
-          'the answer writer to disconnect',
-          async () =>
-            (
-              await sql`SELECT 1 WHERE NOT EXISTS(
-      SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND pid=${writer.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid)))`
-            )[0]
-        )
+        await sql`SELECT pg_cancel_backend(pid) FROM (${blockedAnswer()}) AS blocked
+          WHERE pid=${writer.pid}`
+        await pollFor('the answer writer to disconnect', async () => {
+          const rows = await sql`SELECT 1 FROM pg_stat_activity
+              WHERE datname=current_database() AND pid=${writer.pid}`
+          return rows.length ? null : true
+        })
       })
       const [before] =
         await sql`SELECT last_assistant_answer_at<=csat_submitted_at AS old_time FROM assistant_involvements i
@@ -724,3 +732,273 @@ for (const overlap of [false, true])
       expect((await conversationRow(chat)).csat_rating).toBe(5)
     }
   )
+
+// Hold just the saved reaction so the server can start normally. A
+// failed report update must reject the job and leave it retryable.
+async function interruptReaction(chat: string, request: Api) {
+  const sql = supportDb()
+  const [job] = await sql`UPDATE job_queue SET run_at=now()+interval '2 hours'
+    WHERE queue='event-reactions' AND status='pending' AND payload->>'eventId' IN
+    (SELECT event_id FROM events WHERE entity_id=${chat} AND type='conversation.csat_changed') RETURNING id`
+  expect(job).toBeTruthy()
+  await app.start(request)
+  await sql.begin(async (tx) => {
+    await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
+    await tx`LOCK TABLE assistant_involvements IN SHARE MODE`
+    const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+    await sql`UPDATE job_queue SET run_at=now() WHERE id=${job.id}`
+    await pollFor(
+      'the first reporting attempt',
+      async () => {
+        const [writer] = await sql`SELECT pg_cancel_backend(pid) AS cancelled FROM pg_stat_activity
+        WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+        AND query ILIKE '%update%assistant_involvements%' AND EXISTS
+        (SELECT id FROM job_queue WHERE id=${job.id} AND status='running' AND attempts=1)`
+        return writer?.cancelled ? true : undefined
+      },
+      { timeoutMs: 20000 }
+    )
+  })
+  await pollFor(
+    'a successful retry of the report',
+    async () =>
+      (
+        await sql`SELECT 1 FROM job_queue WHERE id=${job.id} AND status='succeeded' AND attempts>=2`
+      )[0],
+    { timeoutMs: 20000 }
+  )
+}
+
+// Hold both reaction and event dispatch jobs until the inline write has
+// been interrupted. The restart must recover the score and fire the rule.
+// Pausing at the source also avoids killing a downstream delivery mid-lease.
+for (const [first, score] of [
+  [null, 2],
+  [null, 5],
+  [5, 2],
+  [2, 5],
+] as const) {
+  for (const phase of [
+    'control',
+    'restart',
+    ...(first === 5 ? ['resubmit', 'teammate', 'write error'] : []),
+  ]) {
+    test(`AI rating reflects ${first === null ? 'an initial' : 'a change from ' + first + ' to'} ${score} (${phase})`, async ({
+      request,
+      survey,
+    }) => {
+      const sql = supportDb()
+      const { chat, uuid, token, admin, visitor, involvement } = survey
+      const submit = (rating: number) =>
+        fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating })
+      if (first !== null) {
+        await submit(first)
+        await expect.poll(involvement, { timeout: 20000 }).toMatchObject({
+          status: first === 5 ? 'resolved_confirmed' : 'active',
+          rating: first,
+        })
+        await pollFor(
+          'the first score reaction',
+          async () =>
+            (
+              await sql`SELECT 1 FROM job_queue j
+      JOIN events e ON e.event_id=j.payload->>'eventId' WHERE j.queue='event-reactions'
+      AND j.status='succeeded' AND e.entity_id=${chat} AND e.type='conversation.csat_submitted'`
+            )[0],
+          { timeoutMs: 20000 }
+        )
+      }
+      const rate = () =>
+        first === null
+          ? submit(score)
+          : fnOk(visitor, 'recordCsatViaTokenFn', { token, rating: score })
+      const type = first === null ? 'conversation.csat_submitted' : 'conversation.csat_changed'
+      if (phase === 'control') await rate()
+      else {
+        await app.crash()
+        await app.start(request, { pauseReactions: true, pauseEvents: true })
+        await sql.begin(async (tx) => {
+          await tx`SET LOCAL idle_in_transaction_session_timeout='60s'`
+          await tx`LOCK TABLE assistant_involvements IN SHARE MODE`
+          const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+          const pending = rate().catch(() => null)
+          const writer = await pollFor(
+            'the AI report update',
+            async () =>
+              (
+                await sql`SELECT pid FROM pg_stat_activity
+        WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+        AND query ILIKE '%update%assistant_involvements%'`
+              )[0],
+            { timeoutMs: 20000 }
+          )
+          expect((await conversationRow(chat)).csat_rating).toBe(score)
+          await app.crash()
+          // A blocked PostgreSQL backend may outlive its client. Cancel only
+          // the statement we observed waiting on this test's lock.
+          await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE datname=current_database()
+         AND pid=${writer.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+         AND query ILIKE '%update%assistant_involvements%'`
+          await pollFor('the report writer to stop', async () =>
+            (
+              await sql`SELECT pid FROM pg_stat_activity
+        WHERE datname=current_database() AND pid=${writer.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid))`
+            )[0]
+              ? undefined
+              : true
+          )
+          await pending
+        })
+        if (phase === 'teammate') {
+          await app.start(request, { pauseReactions: true, pauseEvents: true })
+          await fnOk(admin, 'sendAgentMessageFn', {
+            conversationId: chat,
+            content: 'I will track the refund with the bank.',
+          })
+          await app.crash()
+        }
+        if (phase === 'write error') await interruptReaction(chat, request)
+        else await app.start(request)
+        if (phase === 'resubmit') {
+          await rate()
+          await rate()
+        }
+      }
+      await expect
+        .poll(
+          async () =>
+            (
+              await sql`SELECT id FROM job_queue WHERE queue='workflow-dispatch'
+     AND status='succeeded' AND payload#>>'{event,type}'=${type}
+     AND payload#>>'{event,data,conversation,id}'=${chat}`
+            ).length,
+          { timeout: 20000 }
+        )
+        .toBe(1)
+      await ratingsSettled(chat)
+      expect((await conversationRow(chat)).csat_rating).toBe(score)
+      const notes = await sql`SELECT (metadata#>>'{systemEvent,rating}')::integer AS rating
+     FROM conversation_messages WHERE conversation_id=${uuid} AND is_internal=true
+     AND metadata#>>'{systemEvent,kind}'='csat_submitted' ORDER BY created_at,id`
+      expect(notes.map((row) => row.rating)).toEqual(first === null ? [score] : [first, score])
+      const status =
+        score === 5 ? 'resolved_confirmed' : first === 5 ? 'resolved_assumed' : 'active'
+      await expect.soft
+        .poll(involvement, { timeout: 15000 })
+        .toMatchObject({ status, rating: score })
+      await expect
+        .poll(
+          async () =>
+            (
+              await sql`SELECT id FROM events WHERE type='assistant.resolved'
+     AND payload->>'conversationId'=${chat}`
+            ).length,
+          { timeout: 10000 }
+        )
+        .toBe(first === 5 || score === 5 ? 1 : 0)
+    })
+  }
+}
+test('a late five-star job cannot confirm a corrected two-star answer', async ({
+  request,
+  survey,
+}) => {
+  const sql = supportDb()
+  const { visitor, chat, involvement, token } = survey
+  await app.crash()
+  await app.start(request, { pauseReactions: true })
+  await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 5 })
+  await expect.poll(involvement, { timeout: 20000 }).toMatchObject({ status: 'active', rating: 5 })
+  await fnOk(visitor, 'recordCsatViaTokenFn', { token, rating: 2 })
+  await expect.poll(involvement, { timeout: 20000 }).toMatchObject({ status: 'active', rating: 2 })
+  const jobs =
+    await sql`SELECT j.id, e.type FROM job_queue j INNER JOIN events e ON j.payload->>'eventId'=e.event_id
+      WHERE j.queue='event-reactions' AND j.status='pending' AND e.entity_id=${chat}
+      AND e.type IN ('conversation.csat_submitted','conversation.csat_changed') ORDER BY e.id DESC`
+  expect(jobs.map((j) => j.type)).toEqual([
+    'conversation.csat_changed',
+    'conversation.csat_submitted',
+  ])
+  await sql`UPDATE job_queue SET run_at=now()+interval '2 hours' WHERE id IN (${jobs[0].id},${jobs[1].id}) AND status='pending'`
+  await app.crash()
+  await app.start(request)
+  for (const job of jobs) {
+    await sql`UPDATE job_queue SET run_at=now() WHERE id=${job.id} AND status='pending'`
+    await pollFor(
+      'the delayed ' + job.type + ' reaction',
+      async () =>
+        (
+          await sql`SELECT id FROM job_queue
+        WHERE id=${job.id} AND status='succeeded'`
+        )[0],
+      { timeoutMs: 20000 }
+    )
+    expect(await involvement()).toMatchObject({ status: 'active', rating: 2 })
+  }
+  const outcomes =
+    await sql`SELECT type FROM events WHERE type='assistant.resolved' AND payload->>'conversationId'=${chat}`
+  expect(outcomes).toHaveLength(0)
+})
+
+// Race a saved correction against a job that has already read the 5/5.
+// The final 2/5 must revoke that confirmation even when both writes succeed.
+test('AI rating reflects a correction during the confirmation write', async ({
+  request,
+  survey,
+}) => {
+  const { chat, uuid, visitor, involvement, token } = survey
+  const sql = supportDb()
+  await app.crash()
+  await app.start(request, { pauseReactions: true })
+  await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 5 })
+  await expect.poll(involvement, { timeout: 20000 }).toMatchObject({ status: 'active', rating: 5 })
+  const [job] = await sql`UPDATE job_queue SET run_at=now()+interval '2 hours'
+    WHERE queue='event-reactions' AND status='pending' AND payload->>'eventId' IN
+    (SELECT event_id FROM events WHERE entity_id=${chat} AND type='conversation.csat_submitted') RETURNING id`
+  expect(job).toBeTruthy()
+  await app.crash()
+  await app.start(request)
+  let corrected: Promise<unknown> | undefined
+  await sql.begin(async (tx) => {
+    await tx`SET LOCAL idle_in_transaction_session_timeout='60s'`
+    await tx`SELECT id FROM assistant_involvements WHERE conversation_id=${uuid} FOR UPDATE`
+    const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+    await sql`UPDATE job_queue SET run_at=now() WHERE id=${job.id}`
+    const writer = await pollFor(
+      'confirmation about to commit',
+      async () =>
+        (
+          await sql`SELECT pid FROM pg_stat_activity
+      WHERE datname=current_database() AND ${gate.pid}=ANY(pg_blocking_pids(pid))
+      AND (query ILIKE '%update%assistant_involvements%' OR query ILIKE '%assistant_involvements%for update%')`
+        )[0],
+      { timeoutMs: 20000 }
+    )
+    corrected = fnOk(visitor, 'recordCsatViaTokenFn', { token, rating: 2 })
+    await pollFor(
+      'correction committed or queued behind confirmation',
+      async () => {
+        if ((await conversationRow(chat)).csat_rating === 2) {
+          // On the unlocked path, the correction can return before the 5/5 is applied.
+          await corrected
+          return true
+        }
+        return (
+          await sql`SELECT 1 FROM pg_stat_activity
+        WHERE datname=current_database() AND ${writer.pid}=ANY(pg_blocking_pids(pid))
+        AND query ILIKE '%conversations%'`
+        )[0]
+      },
+      { timeoutMs: 20000 }
+    )
+  })
+  await corrected
+  await ratingsSettled(chat)
+  expect((await conversationRow(chat)).csat_rating).toBe(2)
+  await expect
+    .poll(involvement, { timeout: 15000 })
+    .toMatchObject({ status: 'resolved_assumed', rating: 2 })
+  const confirmed =
+    await sql`SELECT id FROM events WHERE type='assistant.resolved' AND entity_id=${chat}`
+  expect(confirmed).toHaveLength(1)
+})

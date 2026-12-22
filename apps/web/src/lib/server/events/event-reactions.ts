@@ -56,8 +56,8 @@ export const EVENT_REACTIONS = {
     // A message added to or deleted from a conversation paired with a
     // customer ticket recomputes that ticket's first response.
     'ticket-first-response': ['message.created', 'message.deleted'],
-    // Confirm the assistant's resolution off a positive first CSAT rating.
-    'assistant-csat-confirm': ['conversation.csat_submitted'],
+    // Reconcile the assistant's score and resolution against the original survey.
+    'assistant-csat-confirm': ['conversation.csat_submitted', 'conversation.csat_changed'],
   },
   [EVENT_SUMMARIES_QUEUE]: {
     // Summarize a closed conversation for future assistant grounding.

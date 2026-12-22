@@ -243,3 +243,116 @@ describe('the rating mirrored onto the involvement', () => {
     expect((await involvement(inv.id)).rating).toBe(1)
   })
 })
+
+describe('attribution at the time of a saved survey', () => {
+  const submittedAt = new Date('2026-01-10T13:00:00Z')
+  const before = new Date('2026-01-10T12:00:00Z')
+  const after = new Date('2026-01-10T14:00:00Z')
+
+  async function answered() {
+    const conversationId = await seedConversation(2)
+    await testDb
+      .update(conversations)
+      .set({ csatSubmittedAt: submittedAt })
+      .where(eq(conversations.id, conversationId))
+    const inv = await seedInvolvement(conversationId)
+    await testDb
+      .update(assistantInvolvements)
+      .set({ createdAt: before, lastAssistantAnswerAt: before })
+      .where(eq(assistantInvolvements.id, inv.id))
+    const assistant = await ensureAssistantPrincipal(testDb)
+    await testDb.insert(conversationMessages).values({
+      conversationId,
+      principalId: assistant.id,
+      senderType: 'agent',
+      content: 'Your refund is on the March invoice.',
+      isInternal: false,
+      createdAt: before,
+    })
+    return { conversationId, inv }
+  }
+
+  it('recovers the score for the rated answer without assigning it to a later involvement', async () => {
+    const { conversationId, inv } = await answered()
+    await testDb
+      .update(assistantInvolvements)
+      .set({ status: 'resolved_confirmed', endedAt: submittedAt })
+      .where(eq(assistantInvolvements.id, inv.id))
+    const next = await seedInvolvement(conversationId)
+    await testDb
+      .update(assistantInvolvements)
+      .set({ createdAt: after, lastAssistantAnswerAt: after })
+      .where(eq(assistantInvolvements.id, next.id))
+    await confirmResolutionFromCsat(conversationId, 2, submittedAt)
+    await attributeCsatIfLastHandler(conversationId, 5)
+    expect(await involvement(inv.id)).toMatchObject({ status: 'resolved_assumed', rating: 2 })
+    expect(await involvement(next.id)).toMatchObject({ status: 'active', rating: null })
+  })
+
+  it.each(['visible', 'deleted before', 'deleted after'] as const)(
+    'checks who last replied when the rating was saved (teammate reply %s)',
+    async (visibility) => {
+      const { conversationId, inv } = await answered()
+      await testDb
+        .update(assistantInvolvements)
+        .set({ status: 'resolved_confirmed', endedAt: submittedAt })
+        .where(eq(assistantInvolvements.id, inv.id))
+      const [person] = await testDb
+        .insert(principal)
+        .values({ role: 'user', type: 'anonymous', createdAt: before })
+        .returning()
+      await testDb.insert(conversationMessages).values({
+        conversationId,
+        principalId: person.id,
+        senderType: 'agent',
+        content: 'I can help with that refund.',
+        isInternal: false,
+        createdAt: new Date('2026-01-10T12:30:00Z'),
+        deletedAt:
+          visibility === 'visible'
+            ? null
+            : visibility === 'deleted after'
+              ? after
+              : new Date('2026-01-10T12:59:00Z'),
+      })
+      await confirmResolutionFromCsat(conversationId, 2, submittedAt)
+      await attributeCsatIfLastHandler(conversationId, 2)
+      expect(await involvement(inv.id)).toMatchObject({
+        status: 'resolved_assumed',
+        rating: visibility === 'deleted before' ? 2 : null,
+      })
+    }
+  )
+
+  it('recovers a score for a handed-off answer without changing the handoff', async () => {
+    const { conversationId, inv } = await answered()
+    await testDb
+      .update(assistantInvolvements)
+      .set({ status: 'handed_off', endedAt: submittedAt })
+      .where(eq(assistantInvolvements.id, inv.id))
+    await confirmResolutionFromCsat(conversationId, 2, submittedAt)
+    expect(await involvement(inv.id)).toMatchObject({ status: 'handed_off', rating: 2 })
+  })
+
+  it('ignores a delayed reaction for a different survey', async () => {
+    const { conversationId, inv } = await answered()
+    await testDb
+      .update(assistantInvolvements)
+      .set({ status: 'resolved_confirmed', endedAt: submittedAt, rating: 5 })
+      .where(eq(assistantInvolvements.id, inv.id))
+    await testDb
+      .update(conversations)
+      .set({ csatSubmittedAt: after })
+      .where(eq(conversations.id, conversationId))
+    await confirmResolutionFromCsat(conversationId, 2, submittedAt)
+    expect(await involvement(inv.id)).toMatchObject({ status: 'resolved_confirmed', rating: 5 })
+  })
+
+  it('uses the score on file for a delayed correction', async () => {
+    const { conversationId, inv } = await answered()
+    await setRating(conversationId, 5)
+    await confirmResolutionFromCsat(conversationId, 5, submittedAt)
+    await reconcileResolutionAfterCsatChange(conversationId, 2, submittedAt)
+    expect(await involvement(inv.id)).toMatchObject({ status: 'resolved_confirmed', rating: 5 })
+  })
+})

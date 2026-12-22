@@ -20,6 +20,7 @@ import {
   lt,
   isNull,
   notExists,
+  or,
   desc,
   sql,
   type AssistantInvolvementSource,
@@ -32,6 +33,7 @@ import { logger } from '@/lib/server/logger'
 import { notTestConversation } from '@/lib/server/test-data'
 import type { AssistantInvolvementId, ConversationId } from '@quackback/ids'
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
+import { getAssistantPrincipal } from './assistant.principal'
 import { surveyStillApplies } from './assistant.survey'
 
 const log = logger.child({ component: 'assistant-involvement' })
@@ -260,14 +262,14 @@ export async function recordOutcome(
 const POSITIVE_CSAT_RATING = 4
 
 /**
- * A positive survey can confirm only the answer the customer rated. Lock the
- * chat first, then read the involvement and messages in fresh statements. A
- * concurrent message or correction also updates this chat before commit.
+ * Both the fast path and worker retries use the score on file. A correction
+ * keeps the first submission time even if another session has since started.
+ * Only the worker and an explicit correction may change the outcome.
  */
-export async function confirmResolutionFromCsat(
+async function applySurvey(
   conversationId: ConversationId,
   rating: number,
-  submittedAt: Date
+  update: { kind: 'score' } | { kind: 'outcome'; submittedAt: Date }
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const [current] = await tx
@@ -275,41 +277,57 @@ export async function confirmResolutionFromCsat(
       .from(conversations)
       .where(eq(conversations.id, conversationId))
       .for('no key update')
-    if (
-      !current ||
-      (current.submittedAt && current.submittedAt.getTime() !== submittedAt.getTime())
-    )
+    if (!current) return
+    const eventTime = update.kind === 'outcome' ? update.submittedAt : undefined
+    if (current.submittedAt && eventTime && current.submittedAt.getTime() !== eventTime.getTime())
       return
+
+    const at = current.submittedAt ?? eventTime
+    const score = current.rating ?? rating
     const [involvement] = await tx
       .select({
         id: assistantInvolvements.id,
         status: assistantInvolvements.status,
+        rating: assistantInvolvements.rating,
         lastAssistantAnswerAt: assistantInvolvements.lastAssistantAnswerAt,
       })
       .from(assistantInvolvements)
       .where(
         and(
           eq(assistantInvolvements.conversationId, conversationId),
-          lte(assistantInvolvements.createdAt, submittedAt)
+          at ? lte(assistantInvolvements.createdAt, at) : undefined
         )
       )
       .orderBy(desc(assistantInvolvements.createdAt), desc(assistantInvolvements.id))
       .limit(1)
       .for('update')
-    if (!involvement || involvement.status !== 'active' || !involvement.lastAssistantAnswerAt)
+    if (!involvement) return
+
+    // Attribution and resolution are independent. A handoff can still have
+    // a score, and a teammate reply must not prevent a retraction.
+    if (involvement.rating !== score && (await assistantRepliedLast(tx, conversationId, at))) {
+      await setInvolvementRating(involvement.id, score, tx)
+    }
+    if (update.kind === 'score') return
+
+    const positive = score >= POSITIVE_CSAT_RATING
+    if (involvement.status === 'resolved_confirmed' && !positive) {
+      // Preserve the original end time. Never promote an assumed resolution
+      // back to confirmed, which would emit assistant.resolved a second time.
+      await tx
+        .update(assistantInvolvements)
+        .set({ status: 'resolved_assumed' })
+        .where(eq(assistantInvolvements.id, involvement.id))
       return
-    if (
-      !confirmedResolutionEligible({
-        gaveRealAnswer: true,
-        explicitAffirmation: (current.rating ?? rating) >= POSITIVE_CSAT_RATING,
-      })
-    )
+    }
+    if (involvement.status !== 'active' || !involvement.lastAssistantAnswerAt) return
+    if (!confirmedResolutionEligible({ gaveRealAnswer: true, explicitAffirmation: positive }))
       return
     if (
       !(await surveyStillApplies(
         tx,
         conversationId,
-        submittedAt,
+        update.submittedAt,
         involvement.lastAssistantAnswerAt
       ))
     )
@@ -318,52 +336,43 @@ export async function confirmResolutionFromCsat(
   })
 }
 
-/**
- * Keep the AI agent's outcome in step when the customer changes their rating
- * (the emailed link allows it). The rule is the first rating's: a 4 or 5 on an
- * active involvement the agent answered confirms it (confirmResolutionFromCsat),
- * and a change below that takes back a confirmation the earlier rating gave.
- * Only a rating confirms an involvement, so a confirmed one was confirmed by
- * the rating now changed: it stays resolved, but only assumed. It stays
- * assumed if the rating is later changed back up: confirming again would
- * raise assistant.resolved a second time, and an assumed involvement is
- * never confirmed by a first rating either. The involvement is the one open
- * when the rating was first submitted. Best-effort.
- */
-export async function reconcileResolutionAfterCsatChange(
+async function assistantRepliedLast(tx: Executor, conversationId: ConversationId, at?: Date) {
+  const assistant = await getAssistantPrincipal(tx)
+  if (!assistant) return false
+  // A teammate message removed after submission was still visible at the time.
+  const [last] = await tx
+    .select({ principalId: conversationMessages.principalId })
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.conversationId, conversationId),
+        eq(conversationMessages.senderType, 'agent'),
+        eq(conversationMessages.isInternal, false),
+        at ? lte(conversationMessages.createdAt, at) : undefined,
+        at
+          ? or(isNull(conversationMessages.deletedAt), gt(conversationMessages.deletedAt, at))
+          : isNull(conversationMessages.deletedAt)
+      )
+    )
+    .orderBy(desc(conversationMessages.createdAt), desc(conversationMessages.id))
+    .limit(1)
+  return last?.principalId === assistant.id
+}
+
+/** First submissions and corrections use the same idempotent reaction.
+ * Let write failures reach the queue so a retry can finish the update. */
+export function confirmResolutionFromCsat(
   conversationId: ConversationId,
   rating: number,
   submittedAt: Date
 ): Promise<void> {
-  if (rating >= POSITIVE_CSAT_RATING) {
-    await confirmResolutionFromCsat(conversationId, rating, submittedAt)
-    return
-  }
-  try {
-    const [involvement] = await db
-      .select({ id: assistantInvolvements.id, status: assistantInvolvements.status })
-      .from(assistantInvolvements)
-      .where(
-        and(
-          eq(assistantInvolvements.conversationId, conversationId),
-          lte(assistantInvolvements.createdAt, submittedAt)
-        )
-      )
-      .orderBy(desc(assistantInvolvements.createdAt))
-      .limit(1)
-    if (involvement?.status !== 'resolved_confirmed') return
-    await db
-      .update(assistantInvolvements)
-      .set({ status: 'resolved_assumed' })
-      .where(
-        and(
-          eq(assistantInvolvements.id, involvement.id),
-          eq(assistantInvolvements.status, 'resolved_confirmed')
-        )
-      )
-  } catch (err) {
-    log.warn({ err }, 'take back confirmed resolution after csat change failed')
-  }
+  return applySurvey(conversationId, rating, { kind: 'outcome', submittedAt })
+}
+
+export const reconcileResolutionAfterCsatChange = confirmResolutionFromCsat
+
+export function attributeCsatIfLastHandler(conversationId: ConversationId, rating: number) {
+  return applySurvey(conversationId, rating, { kind: 'score' })
 }
 
 /**
