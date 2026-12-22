@@ -809,11 +809,12 @@ for (const recovery of ['before expiry', 'after expiry', 'earlier close', 'same 
         }
         const stale = recovery === 'earlier close'
         // Keep the original event until a second workflow starts waiting.
-        const [held] =
+        const paused =
           await sql`UPDATE job_queue j SET run_at=now()+interval '1 hour' FROM events e WHERE j.queue='event-dispatch'
         AND j.payload->>'eventId'=e.event_id AND e.entity_id=${chat} AND e.type='message.created'
         AND e.payload#>>'{message,blockReplyKind}'='csat' AND j.status='pending' AND j.attempts=0 RETURNING job_id`
-        expect(held.job_id).toBeTruthy()
+        expect(paused).toHaveLength(1)
+        const [held] = paused
         await app.start(request)
         if (watch) {
           await sql`UPDATE workflow_runs SET cursor=jsonb_set(cursor,'{expiresAt}',to_jsonb(now()-interval '1 minute'))
@@ -880,7 +881,13 @@ for (const recovery of ['before expiry', 'after expiry', 'earlier close', 'same 
     }
   })
 
-for (const recovery of ['before expiry', 'at expiry', 'after expiry', 'sweep first'] as const)
+for (const recovery of [
+  'before expiry',
+  'at expiry',
+  'after expiry',
+  'sweep first',
+  'sweep during save',
+] as const)
   test(`a crash after the in-chat answer preserves the score (${recovery})`, async ({
     marker,
     request,
@@ -919,17 +926,65 @@ for (const recovery of ['before expiry', 'at expiry', 'after expiry', 'sweep fir
           await gate`SET LOCAL idle_in_transaction_session_timeout='30s'`
           await gate`LOCK TABLE events IN SHARE MODE`
           const [first] = await gate`SELECT pg_backend_pid() AS pid`
+          if (recovery === 'after expiry') {
+            // The message uses the transaction start time. Make the actual
+            // save observably later without assuming the INSERT took 1 ms.
+            await gate`SAVEPOINT hold_chat`
+            await gate`SELECT 1 FROM conversations WHERE id=${uuid} FOR UPDATE`
+          }
           const response = callFn(visitor, 'sendConversationMessageFn', {
             conversationId: chat,
             content: 'Bad',
             blockReply: { kind: 'csat', inReplyToMessageId: block, rating: 2 },
           }).catch(() => null)
+          if (recovery === 'after expiry') {
+            await pollFor('the answer to wait on the chat', async () => {
+              const [row] =
+                await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                AND ${first.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%conversations%for%update%'
+                AND xact_start < clock_timestamp()-interval '100 milliseconds'`
+              return row
+            })
+            await gate`ROLLBACK TO hold_chat`
+          }
           const writer = await pollFor('the answer to reach its outbox', async () => {
             const [waiter] =
               await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
             AND ${first.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%insert%events%'`
             return waiter
           })
+          if (recovery === 'sweep during save') {
+            // The visitor holds the chat lock but the event is still pending.
+            // Let the real timeout worker try to read this score now.
+            const [wait] =
+              await sql`UPDATE workflow_runs SET cursor=jsonb_set(cursor,'{expiresAt}',to_jsonb(now()+interval '1 minute'))
+              WHERE id=${run.id} AND state='waiting' RETURNING cursor->>'expiresAt' AS deadline`
+            const sweep = runSweep(request, 'workflow-sweep', {
+              asOf: new Date(Date.parse(wait.deadline) + 1000),
+            })
+            try {
+              await pollFor('the timeout to queue behind the answer', async () => {
+                const [row] =
+                  await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                  AND ${writer.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%csat_rating%for share%'`
+                return row
+              })
+            } finally {
+              await gate`COMMIT`
+              await Promise.all([sweep, response])
+            }
+            await app.crash()
+            expect(await runEventKinds(run.id)).toEqual([...kinds, 'block_engaged'])
+            await app.start(request)
+            await waitForRun(chat, id, 'done')
+            expect(await conversationRow(chat)).toMatchObject({
+              csat_rating: 2,
+              priority: 'urgent',
+              status: 'closed',
+            })
+            expect(await runEventKinds(run.id)).toEqual([...kinds, 'block_engaged', 'completed'])
+            return
+          }
           await sql.begin(async (tx) => {
             await tx`SET LOCAL lock_timeout='15s'`
             await tx`SET LOCAL idle_in_transaction_session_timeout='30s'`
