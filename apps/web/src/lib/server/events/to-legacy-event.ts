@@ -25,5 +25,8 @@ export function toLegacyEvent(event: DomainEvent): EventData {
     timestamp: event.occurredAt.toISOString(),
     actor,
     data: event.payload,
+    ...(event.type === 'conversation.status_changed' && event.context.closeReplies !== undefined
+      ? { closeReplies: event.context.closeReplies }
+      : {}),
   } as unknown as EventData
 }

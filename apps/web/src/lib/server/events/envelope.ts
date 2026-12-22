@@ -22,6 +22,8 @@ export interface EventContext {
   correlationId?: string
   /** event_id of the event that caused this one — reaction-loop tracing. */
   causationId?: string
+  /** Public reply count at an automated close. Only read by reminder runs. */
+  closeReplies?: number
   /** 0 for user-originated; +1 per reaction-caused mutation. Relay refuses > 5. */
   depth: number
   /** Provenance: 'api' | 'admin' | 'widget' | 'scheduler' | 'workflow' | 'import' | ... */

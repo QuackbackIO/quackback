@@ -66,3 +66,39 @@ export const fakeAi = {
     )
   },
 }
+
+export async function scriptAssistantOutcome(
+  marker: string,
+  reason: 'explicit_request' | 'resolved'
+) {
+  const resolve = reason === 'resolved'
+  await fakeAi.script({
+    marker,
+    json: {
+      text: (resolve ? 'Glad that is sorted ' : 'A teammate will pick this up ') + marker,
+      citations: [],
+    },
+  })
+  await fakeAi.script({
+    marker,
+    times: 2,
+    toolCalls: resolve
+      ? [
+          {
+            name: 'end_conversation',
+            arguments: { reason: 'Customer confirmed done' },
+          },
+        ]
+      : [
+          {
+            name: 'handoff_to_human',
+            arguments: {
+              reason: 'explicit_request',
+              customerNeed: 'Refund for order ' + marker,
+              attempted: [],
+              recommendedNextStep: 'Check the refund policy',
+            },
+          },
+        ],
+  })
+}

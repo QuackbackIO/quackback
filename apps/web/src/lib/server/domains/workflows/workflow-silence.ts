@@ -27,7 +27,7 @@ export function inactivityMs(workflow: Pick<Workflow, 'triggerSettings'>): numbe
   return (minutes ?? DEFAULT_INACTIVITY_MINUTES) * 60_000
 }
 
-/** Only inactivity runs read this conversation's public reply count.
+/** Inactivity runs and automated closes track the public reply count.
  * Reminders change lastMessageAt, and now() records transaction start so
  * timestamps and UUIDs can sort a late commit before an earlier reply.
  * Deleted messages stay in the transcript as tombstones and still count. */

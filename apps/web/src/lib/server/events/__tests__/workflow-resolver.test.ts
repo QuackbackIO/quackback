@@ -18,6 +18,7 @@ vi.mock('@/lib/server/domains/workflows/workflow-dispatch-queue', () => ({
 import { createId } from '@quackback/ids'
 import { workflowTriggerResolver } from '../resolvers/workflow.resolver'
 import { webhookEventData } from '../hook-utils'
+import { toLegacyEvent } from '../to-legacy-event'
 import { workflowHook } from '../handlers/workflow'
 import type { DomainEvent } from '../envelope'
 import type { EventData } from '../types'
@@ -94,6 +95,24 @@ describe('workflow trigger resolver + hook (WO-8e)', () => {
     expect(webhookEventData(event)).toEqual(original)
     await workflowHook.run(event, {}, {})
     expect(h.enqueueWorkflowDispatch).toHaveBeenCalledWith(event)
+  })
+
+  it('relays an automated close count outside the public event body', () => {
+    const data = {
+      conversation: { id: 'conversation_1' },
+      previousStatus: 'open',
+      newStatus: 'closed',
+    }
+    const event = toLegacyEvent({
+      ...evt('conversation.status_changed'),
+      actorType: 'service',
+      payload: data,
+      context: { depth: 0, closeReplies: 0 },
+    })
+    expect(event).toHaveProperty('closeReplies', 0)
+    expect(event.data).toEqual(data)
+    expect(webhookEventData(event)).toEqual(data)
+    expect(toLegacyEvent(evt('conversation.status_changed'))).not.toHaveProperty('closeReplies')
   })
 
   it('keeps the closing run private when delivering a status change to webhooks', () => {

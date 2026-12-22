@@ -1396,8 +1396,18 @@ export async function setConversationStatus(
       .where(eq(conversations.id, conversationId))
       .returning()
     if (updated.status !== previous) {
-      // A confirmed close must stop waiting workflows even after a restart.
-      await emitConversationStatusChanged(actor, updated, previous, attribution, tx)
+      // A reply can reopen the chat before the worker sees the close.
+      // Record the boundary under the same lock that serializes replies.
+      let origin: ConversationStatusOrigin | undefined = attribution
+      if (
+        status === 'closed' &&
+        actor.principalType === 'service' &&
+        (attribution?.workflowRunId || !attribution?.assistantResolution)
+      ) {
+        const { publicReplyCount } = await import('../workflows/workflow-silence')
+        origin = { ...attribution, closeReplies: await publicReplyCount(tx, conversationId) }
+      }
+      await emitConversationStatusChanged(actor, updated, previous, origin, tx)
     }
     return { previous, updated }
   })
