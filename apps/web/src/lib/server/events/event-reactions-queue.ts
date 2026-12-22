@@ -1,7 +1,7 @@
 /**
  * `event-reactions` job handler: one event's reactions that read state an
  * earlier event left (SLA clocks, pair-ticket reopen, ticket first response,
- * CSAT confirm; see
+ * CSAT attribution and resolution; see
  * `event-reactions.ts`, including why they do not rely on the queue's order).
  */
 import type { ConversationId } from '@quackback/ids'
@@ -21,8 +21,17 @@ export function runEventReactions(job: ClaimedJob): Promise<void> {
     'ticket-first-response': (event) => recomputePairTicketFirstResponseFromEvent(event),
     // Bound to the involvement the rating was given about, by its time.
     'assistant-csat-confirm': (event) => {
-      if (event.type !== 'conversation.csat_submitted') return undefined
+      if (
+        event.type !== 'conversation.csat_submitted' &&
+        event.type !== 'conversation.csat_changed'
+      )
+        return undefined
       const submittedAt = new Date(event.data.submittedAt)
+      // A correction's own timestamp may refer to a completely different
+      // exchange. Only first submissions can fall back to the event time.
+      if (event.type === 'conversation.csat_changed' && Number.isNaN(submittedAt.getTime())) {
+        throw new Error('Changed rating is missing its original submission time')
+      }
       return confirmResolutionFromCsat(
         event.data.conversation.id as ConversationId,
         event.data.rating,

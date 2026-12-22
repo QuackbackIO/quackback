@@ -10,16 +10,7 @@
  * (`appendAssistantReply`, `executeAssistantHandoff`). That direction of the
  * assistant<->conversation cycle is adjudicated and recorded in GRAPH.md.
  */
-import {
-  db,
-  and,
-  eq,
-  isNull,
-  desc,
-  conversationMessages,
-  conversations,
-  type AssistantHandoffReason,
-} from '@/lib/server/db'
+import type { AssistantHandoffReason } from '@/lib/server/db'
 import type { AssistantInvolvementId, ConversationId, PrincipalId } from '@quackback/ids'
 import type {
   ConversationMessageCitation,
@@ -45,7 +36,6 @@ import { getLiveWorkflowReferencedAttributeKeys } from '@/lib/server/domains/wor
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
 import {
   ensureAssistantPrincipal,
-  getAssistantPrincipal,
   loadConversationThread,
   loadThreadFileExcerpts,
   mapRowsToThreadMessages,
@@ -54,7 +44,6 @@ import {
   voidAssumedResolutionForConversation,
   recordHandoff,
   recordAssistantAnswer,
-  setInvolvementRating,
   respondEligible,
   runAssistantTurn,
   activityToStatus,
@@ -573,45 +562,4 @@ async function escalateToHuman(
   ])
 }
 
-/**
- * Mirror a submitted CSAT rating onto Quackback AI's involvement when it was the last
- * handler (the most recent visitor-facing reply was Quackback AI's). Best-effort: never
- * throws into the CSAT path.
- */
-export async function attributeCsatIfLastHandler(
-  conversationId: ConversationId,
-  rating: number
-): Promise<void> {
-  try {
-    // Gate on the involvement first: no involvement means Quackback AI never engaged,
-    // so skip the principal + last-message reads entirely.
-    const involvement = await getLatestInvolvement(conversationId)
-    if (!involvement) return
-    const assistantPrincipal = await getAssistantPrincipal()
-    if (!assistantPrincipal) return
-    const [last] = await db
-      .select({ principalId: conversationMessages.principalId })
-      .from(conversationMessages)
-      .where(
-        and(
-          eq(conversationMessages.conversationId, conversationId),
-          eq(conversationMessages.senderType, 'agent'),
-          eq(conversationMessages.isInternal, false),
-          isNull(conversationMessages.deletedAt)
-        )
-      )
-      .orderBy(desc(conversationMessages.createdAt), desc(conversationMessages.id))
-      .limit(1)
-    if (!last || last.principalId !== assistantPrincipal.id) return
-    // The rating on file, not the one this call was given: a change from the
-    // emailed link can land before an earlier call's attribution does.
-    const [current] = await db
-      .select({ rating: conversations.csatRating })
-      .from(conversations)
-      .where(eq(conversations.id, conversationId))
-      .limit(1)
-    await setInvolvementRating(involvement.id, current?.rating ?? rating)
-  } catch (err) {
-    log.warn({ err }, 'attribute csat to assistant involvement failed')
-  }
-}
+export { attributeCsatIfLastHandler } from './assistant.involvement'

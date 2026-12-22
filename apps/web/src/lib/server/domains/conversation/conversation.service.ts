@@ -2729,27 +2729,21 @@ export async function recordCsat(
   for (const notice of timelineMessages) publishSystemMessage(conversationId, notice)
 
   const stored = updated.csatRating ?? 0
-  if (previousRating !== null && previousRating !== stored) {
+  if (previousRating !== null && previousRating !== stored && updated.csatSubmittedAt) {
     // A changed score follows the same outcome rule as a first one, so the AI
     // agent's resolution never stays confirmed by a rating since taken back.
     try {
       const { reconcileResolutionAfterCsatChange } =
         await import('@/lib/server/domains/assistant/assistant.involvement')
-      await reconcileResolutionAfterCsatChange(
-        conversationId,
-        stored,
-        updated.csatSubmittedAt ?? new Date()
-      )
+      await reconcileResolutionAfterCsatChange(conversationId, stored, updated.csatSubmittedAt)
+      return
     } catch (err) {
       log.warn({ err }, 'reconcile assistant resolution after csat change failed')
     }
   }
 
-  // Mirror the CSAT rating onto Quackback AI's involvement when it was the last handler
-  // (best-effort — never fails the rating; the assistant domain owns it). The
-  // resolved_confirmed trigger rides the csat_submitted event instead: the
-  // assistant reaction in events/event-reactions.ts confirms the involvement off the
-  // first submission, keeping cross-domain outcome logic on the bus.
+  // First submissions leave confirmation to the worker. Keep the score
+  // visible promptly. The saved event can recover both writes on restart.
   void import('@/lib/server/domains/assistant/assistant.orchestrator')
     .then((m) => m.attributeCsatIfLastHandler(conversationId, stored))
     .catch((err) => log.warn({ err }, 'attribute csat to assistant involvement failed'))
