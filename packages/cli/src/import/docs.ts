@@ -1,4 +1,5 @@
 import { posix as path } from 'node:path'
+import { docusaurusPage, docusaurusSources } from './docusaurus'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import type { Nodes } from 'mdast'
 import { parse as parseHtml, type DefaultTreeAdapterTypes } from 'parse5'
@@ -12,6 +13,7 @@ import { readmeFile } from './readme'
 import { docProject, gitbookSite } from './doc-project'
 
 export const docsPattern = /\.(?:mdx?|markdown|html?)$/i
+const staticHeadingId = /\s\{#[\p{L}\p{M}\p{N}\p{Extended_Pictographic}_.:-]+\}\s*$/u
 const configPattern =
   /(^|\/)(?:docs\.json|mint\.json|docusaurus\.config\.[cm]?[jt]s|mkdocs\.ya?ml|\.gitbook\.ya?ml|gitbook-docs\.ya?ml|SUMMARY\.md|docs\.yml|_order\.ya?ml)$/i
 const projectConfig = /(^|\/)(?:(?:docs|mint)\.json|docusaurus\.config\.[cm]?[jt]s|docs\.yml)$/i
@@ -67,6 +69,8 @@ interface Page {
   title: string
   slug: string
   id: string
+  keepNumbers?: boolean
+  docusaurus?: { linkBase: string; docsRoot: string }
   locale?: string
   article?: Scan['articles'][number]
   refs: Reference[]
@@ -94,6 +98,7 @@ function markdown(scan: Scan, page: Page, framework: string) {
     const match = /^---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m.exec(page.text)
     if (!match) throw Error()
     const meta = yaml(match[1]!)
+    if (framework === 'docusaurus') page.keepNumbers = meta.parse_number_prefixes === false
     offset = match[0].split('\n').length - 1
     page.text = page.text.slice(match[0].length)
     for (const field of ['title', 'id', 'slug', 'locale'] as const) {
@@ -126,6 +131,7 @@ function markdown(scan: Scan, page: Page, framework: string) {
   const definitions = new Map<string, string>()
   for (const n of root.children) if (n.type === 'definition') definitions.set(n.identifier, n.url)
   const codeLines = new Set<number>()
+  const headingIds = new Set<number>()
   const normalized: string[] = []
   let cursor = 0
   let firstHeading = ''
@@ -179,8 +185,29 @@ function markdown(scan: Scan, page: Page, framework: string) {
         cursor = start + node.depth
       }
       const name = visibleText(node)
-      if (!firstHeading && node.depth === 1) firstHeading = name
       const explicit = /\{#([^}]+)\}\s*$/.exec(name)
+      // Keep the source heading and its link target. A trailing ID is not
+      // part of the Docusaurus title. Preserve escaped text and inline code.
+      const last = node.children.at(-1)
+      const position = last?.type === 'text' ? last.position : undefined
+      const marker =
+        framework === 'docusaurus' &&
+        explicit &&
+        position &&
+        staticHeadingId.test(page.text.slice(position.start.offset, position.end.offset))
+      if (marker && position) {
+        if (!headingIds.size)
+          scan.issue(
+            'warning',
+            'heading_id',
+            'Heading IDs can appear as text. Check the headings and links in the draft before publishing.',
+            { file, line: position.end.line + offset },
+            file
+          )
+        headingIds.add(position.end.line + offset)
+      }
+      if (!firstHeading && node.depth === 1)
+        firstHeading = marker ? name.slice(0, explicit.index).trim() : name
       const base = explicit?.[1] ?? slugify(name)
       let value = base,
         index = nextSuffix.get(base) ?? 1
@@ -226,18 +253,38 @@ function markdown(scan: Scan, page: Page, framework: string) {
       .split(/`+/)
       .filter((_, index) => index % 2 === 0)
       .join('')
-    if (/^\s*:::\w/.test(value)) scan.count('admonitions')
+    const fence = /^\s*:{3,}\w/.test(value)
+    const admonition = framework === 'mkdocs' && /^\s*(?:!!!|\?\?\?\+?)\s+\w/.test(value)
+    const tab = framework === 'mkdocs' && /^\s*===[!+]?\s+["']/.test(value)
+    if (fence || admonition) scan.count('admonitions')
+    if (tab) scan.count('contentTabs')
+    if ((fence && framework === 'docusaurus') || admonition || tab) {
+      const code = tab ? 'content_tab' : 'admonition'
+      if (!visited.has('#' + code)) {
+        visited.add('#' + code)
+        scan.issue(
+          'warning',
+          code,
+          tab
+            ? 'Tab markers can appear as text. Convert tabs to headings before import.'
+            : 'Callout markers can appear as text. Convert the callout to a paragraph or quote before import.',
+          { file, line: i },
+          file
+        )
+      }
+    }
     if (value.includes('|') && value.includes('---') && /^[ \t:|-]+$/.test(value))
       scan.count('tables')
     // MDX expressions can also occur in nodes that are not parsed as HTML.
     const component = /<\/?([A-Z][\w.]*)\b/.exec(value)?.[1]
     if (component) reportComponent(component, i)
+    const expression = headingIds.has(i) ? value.replace(staticHeadingId, '') : value
     if (
       /^\s*(?:import|export)\s+(?:['"{}*]|[\w$])|<\s*(?:script|iframe|object|embed)\b/i.test(
         value
       ) ||
       (framework === 'gitbook' && value.includes('{%')) ||
-      (/\{[^{}]*\}/.test(value) && /\.mdx$/i.test(file))
+      (/\{[^{}]*\}/.test(expression) && /\.mdx$/i.test(file))
     ) {
       if (!visited.has('#dynamic')) {
         visited.add('#dynamic')
@@ -353,14 +400,30 @@ function checkRef(
     scan.issue('error', 'invalid_url', 'Invalid encoded link.', loc, page.name)
     return
   }
-  const file = target
-    ? rootFor(target, target.startsWith('/') ? root : path.dirname(page.name))
-    : page.name
+  // Docusaurus resolves files and attachments against the physical source.
+  // A relative URL such as ./setup may use a different rendered folder.
+  const absolute = target.startsWith('/')
+  let file = target ? rootFor(target, absolute ? root : path.dirname(page.name)) : page.name
+  let localFile = !absolute && page.docusaurus && scan.input.files.has(file)
+  if (page.docusaurus && target.startsWith('@site/')) {
+    file = rootFor(target.slice(6), root)
+    localFile = true
+  } else if (target && !ref.image && page.docusaurus) {
+    if (/\.(?:mdx?|markdown)$/i.test(target)) {
+      const sources = docusaurusSources(target, page.name, page.docusaurus.docsRoot, root)
+      file =
+        sources.find((source) => pages.has(source)) ??
+        sources.find((source) => scan.input.files.has(source)) ??
+        sources[0]!
+      localFile = true
+    } else if (!absolute && !localFile && !docsPattern.test(target))
+      file = rootFor(target, page.docusaurus.linkBase)
+  }
   if (file === '..' || file.startsWith('../') || target.includes('\\')) {
     scan.issue('error', 'outside_source', 'The link leaves the selected directory.', loc, page.name)
     return
   }
-  const dest = pages.get(file) ?? routes.get(file)
+  const dest = pages.get(file) ?? (localFile ? undefined : routes.get(file))
   if (dest === null) {
     scan.issue('warning', 'ambiguous_link', 'Several pages share this route.', loc, page.name)
     return
@@ -470,15 +533,19 @@ function inspectPages(scan: Scan) {
   }
   const pages = new Map<string, Page>(),
     routes = new Map<string, Page | null>()
+  const sidebarIds = new Map<string, Page | null>()
   const folders = new Set<string>(),
     locales = new Set<string>(),
     versions = new Set<string>()
-  const route = (key: string, p: Page) => {
+  const route = (key: string, p: Page, index = routes) => {
     if (!key) return
-    if (routes.has(key) && routes.get(key) !== p) routes.set(key, null)
-    else routes.set(key, p)
+    if (index.has(key) && index.get(key) !== p) index.set(key, null)
+    else index.set(key, p)
   }
   const hasDocsRoot = names.some((n) => n.startsWith(prefix + 'docs/'))
+  const docsPrefix = hasDocsRoot ? prefix + 'docs/' : prefix
+  if (framework === 'docusaurus')
+    scan.coverage.routes = 'Default /docs paths. Check custom paths separately.'
   for (const name of names) {
     if (name === project?.summary) continue
     if (!name.startsWith(contentPrefix) || project?.excluded?.(name)) {
@@ -513,6 +580,16 @@ function inspectPages(scan: Scan) {
       !/^(?:docs|versioned_docs|i18n)\//.test(name.slice(prefix.length))
     ) {
       scan.count('excludedPages')
+      continue
+    }
+    if (framework === 'docusaurus' && /(^|\/)_/.test(name.slice(prefix.length))) {
+      scan.count('snippets')
+      scan.issue(
+        'warning',
+        'docusaurus_partial',
+        'Skipped a partial file. Check that no standalone article is missing.',
+        { file: name }
+      )
       continue
     }
     scan.item(name)
@@ -584,14 +661,34 @@ function inspectPages(scan: Scan) {
         name
       )
     pages.set(name, page)
-    route(stem, page)
-    if (framework === 'docusaurus' && page.id) route(path.join(root, 'docs', page.id), page)
-    if (
-      path.basename(stem) === 'index' ||
-      (framework === 'gitbook' && path.basename(stem).toLowerCase() === 'readme')
-    )
-      route(folder, page)
-    if (page.slug) route(rootFor(page.slug, contentRoot), page)
+    if (framework === 'docusaurus' && stem.startsWith(docsPrefix)) {
+      const doc = docusaurusPage(stem.slice(docsPrefix.length), page)
+      if (doc) {
+        route(path.join(root, 'docs', doc.sidebar), page, sidebarIds)
+        const url = path.join(root, 'docs', doc.route)
+        route(url, page)
+        page.docusaurus = {
+          linkBase: doc.directory ? url : path.dirname(url),
+          docsRoot: docsPrefix || '.',
+        }
+        if (!hasDocsRoot) route(stem, page)
+      } else
+        scan.issue(
+          'incomplete',
+          'unsupported_document_route',
+          'Check the Docusaurus ID and slug. Use a local page path within the documentation.',
+          { file: name },
+          name
+        )
+    } else {
+      route(stem, page)
+      if (
+        path.basename(stem) === 'index' ||
+        (framework === 'gitbook' && path.basename(stem).toLowerCase() === 'readme')
+      )
+        route(folder, page)
+      if (page.slug) route(rootFor(page.slug, contentRoot), page)
+    }
     if (name === project?.landing) route(contentRoot, page)
     // Export roots and page names can change on every download. The
     // 32-character page ID stays the same, including when a page moves.
@@ -614,7 +711,11 @@ function inspectPages(scan: Scan) {
   scan.count('articles', scan.readiness.ready + scan.readiness.review + scan.readiness.blocked)
   scan.count('categories', folders.size)
   scan.count('explicitLocales', locales.size)
-  if (locales.size > 1)
+  const mixedRoots =
+    framework === 'docusaurus' &&
+    scan.articles.some((a) => a.path.startsWith(prefix + 'i18n/')) &&
+    scan.articles.some((a) => !a.locale)
+  if (locales.size > 1 || mixedRoots)
     for (const article of scan.articles)
       if (article.locale)
         scan.issue(
@@ -631,5 +732,13 @@ function inspectPages(scan: Scan) {
   for (const page of pages.values())
     for (const ref of page.refs) checkRef(scan, page, ref, pages, routes, contentRoot)
   scan.coverage.links = 'local references only'
-  navigation(scan, framework, (key) => (pages.get(key) ?? routes.get(key))?.name, project, prefix)
+  navigation(
+    scan,
+    framework,
+    (key) =>
+      (framework === 'docusaurus' ? sidebarIds.get(key) : (pages.get(key) ?? routes.get(key)))
+        ?.name,
+    project,
+    prefix
+  )
 }

@@ -288,8 +288,8 @@
     "name": "Docusaurus",
     "input": "Folder or URL",
     "request": "docs, sidebars, versions.json, versioned_docs, translations and static assets",
-    "check": "Check the docs directory, version folders, static assets and generated navigation. JavaScript is never executed. Use static Markdown. For larger public sites see apps/web/scripts/docusaurus-export in the Quackback repository.",
-    "references": ["https://docusaurus.io/docs/versioning"]
+    "check": "Check the docs directory, version folders, static assets and generated navigation. The reader assumes the default /docs route and skips partials with an underscore prefix. Check custom paths separately. JavaScript is never executed. Use static Markdown. For larger public sites see apps/web/scripts/docusaurus-export in the Quackback repository.",
+    "references": ["https://docusaurus.io/docs/versioning", "https://docusaurus.io/docs/create-doc"]
   },
   {
     "id": "mintlify",

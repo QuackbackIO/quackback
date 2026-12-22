@@ -355,6 +355,14 @@ The server checks `/robots.txt`, `/sitemap.xml`, static navigation and internal 
 
 `--report urls.json` saves public paths and mapping keys separately from the redacted plan. Keep that inventory unchanged. `verify --inventory` checks the original snapshot and returns `data.urls` with source URLs, aliases, matches and draft paths. Apply never recrawls the site. **Publishing and installing redirects are separate actions.**
 
+### Local Docusaurus projects
+
+Select one project with its `docs/` folder. The reader uses the [default Docusaurus layout](https://docusaurus.io/docs/create-doc). JSON sidebars use folder-qualified document IDs. Links to rendered pages use the default `/docs` route and the page slug. Check custom paths and generated sidebars separately. The reader does not run your JavaScript configuration.
+
+For [Markdown file links](https://docusaurus.io/docs/markdown-features/links), `./` and `../` use the source folder. A leading `/` starts in `docs/` and then tries the project root. A bare filename checks the source folder first. Use `@site/` for the project root. The draft keeps explicit heading IDs such as `{#install}`. Check the headings and their links before publishing.
+
+Files and folders with an underscore prefix are treated as partials. Check `docusaurus_partial` warnings before staging. A generated category index has no source page to import. Keep one version and language per plan. For a translation, use a separate project with the translated content in `docs/` to resolve sidebar IDs and `/docs` links. Use a distinct source namespace for each language. Use unique front matter IDs across the selection. The CLI keeps its existing import identities, so two pages that use the same explicit ID can still conflict even in different folders.
+
 ### Larger Docusaurus sites
 
 The repository includes a separate [Docusaurus exporter](../../apps/web/scripts/docusaurus-export/README.md). It needs the checkout, its dependencies and Bun. For an authorized public static site, enter the HTTPS root on standard input. Running without `--out` prints aggregate conversion checks and saves no pages. It does not contact Quackback.
