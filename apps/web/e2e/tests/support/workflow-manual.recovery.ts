@@ -1,5 +1,6 @@
 /** Delay a visitor event while an agent starts a workflow from the inbox.
  * A message sent after the manual start must still interrupt that run. */
+import { fromUuid } from '@quackback/ids'
 import {
   doc,
   messagesOf,
@@ -18,7 +19,7 @@ import {
   customerSays,
   assignmentNotices,
 } from '../../support/routing'
-import { fnOk } from '../../support/sla-csat'
+import { fnOk, uuidOf } from '../../support/sla-csat'
 import { createTeam } from '../../support/teammates'
 import { sink } from '../../support/webhook-sink-client'
 
@@ -54,9 +55,12 @@ test('manual triage respects when the customer actually spoke', async ({
   const agent = await newTeammate({ roleKey: 'admin' })
   const admin = await agent.api(playwright)
   const team = await createTeam(marker)
+  const [tag] =
+    await sql`INSERT INTO conversation_tags (id, name) VALUES (gen_random_uuid(), ${marker}) RETURNING id`
   const steps = [
     { type: 'assign_agent', principalId: agent.principalId },
     { type: 'send_webhook', url: sink.url(marker) },
+    { type: 'remove_tag', tagId: fromUuid('conversation_tag', tag.id) },
     { type: 'assign_team', teamId: team.id },
   ]
   const manual: WorkflowSpec = {
@@ -88,31 +92,71 @@ test('manual triage respects when the customer actually spoke', async ({
           const job = await messageJob(conversationId, body, 'pending')
           await sql`UPDATE job_queue SET run_at=now()+interval '1 hour' WHERE job_id=${job}`
         }
+        await sql`INSERT INTO conversation_tag_assignments (conversation_id, conversation_tag_id)
+          VALUES (${uuidOf(conversationId)}, ${tag.id})`
         examples.push({ timing, api, conversationId, body, start })
       }
       await app.crash()
       await app.start(request)
       for (const { timing, api, conversationId, body, start } of examples) {
         if (timing !== 'opening') await messageJob(conversationId, start, 'succeeded')
-        await sink.respondWith(marker, 'hold')
+        // A held HTTP request can time out before a busy worker processes
+        // the visitor event. Acknowledge the delivery normally and hold
+        // the next action at its write instead.
         const count = (await sink.deliveries(marker)).length
-        const pending = fnOk<{ ok: boolean; state: string }>(admin, 'runWorkflowManuallyFn', {
-          conversationId,
-          workflowId,
-        })
+        let pending: Promise<{ ok: boolean; state: string }> | undefined
         try {
-          await sink.waitForDeliveries(marker, { count: count + 1 })
-          expect((await conversationState(conversationId)).assignedAgent).toBe(agent.principalId)
-          if (timing === 'later') await customerSays(api, body, conversationId)
-          else {
-            const job = await messageJob(conversationId, body, 'pending')
-            await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${job}`
-          }
-          await messageJob(conversationId, body, 'succeeded')
+          await sql.begin(async (tx) => {
+            await tx`SET LOCAL idle_in_transaction_session_timeout = '90s'`
+            // The delete only waits on this chat's tag. Other conversations,
+            // including concurrent tag writes, can still run.
+            await tx`SET LOCAL lock_timeout = '3s'`
+            const held = await tx`SELECT 1 FROM conversation_tag_assignments
+              WHERE conversation_id=${uuidOf(conversationId)} AND conversation_tag_id=${tag.id}
+              FOR UPDATE`
+            expect(held).toHaveLength(1)
+            const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+            pending = fnOk<{ ok: boolean; state: string }>(admin, 'runWorkflowManuallyFn', {
+              conversationId,
+              workflowId,
+            })
+            // Attach a handler while waiting for the gate. Await the original
+            // promise after releasing the lock, including on assertion errors.
+            void pending.catch(() => {})
+            await pollFor(
+              'the tag removal after webhook delivery',
+              async () =>
+                (
+                  await sql`SELECT a.pid FROM pg_stat_activity a
+                WHERE a.datname = current_database() AND ${gate.pid} = ANY(pg_blocking_pids(a.pid))
+                AND a.wait_event_type = 'Lock'
+                AND a.query ILIKE '%delete%conversation_tag_assignments%'`
+                )[0],
+              { timeoutMs: 30000 }
+            )
+            expect(await sink.deliveries(marker)).toHaveLength(count + 1)
+            expect((await conversationState(conversationId)).assignedAgent).toBe(agent.principalId)
+            expect((await runsFor(conversationId, workflowId)).map((r) => r.state)).toEqual([
+              'running',
+            ])
+            if (timing === 'later') await customerSays(api, body, conversationId)
+            else {
+              const job = await messageJob(conversationId, body, 'pending')
+              const release =
+                await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${job} AND status='pending' RETURNING id`
+              expect(release).toHaveLength(1)
+            }
+            await messageJob(conversationId, body, 'succeeded')
+            expect(
+              (await runsFor(conversationId, workflowId)).map((r) => r.state),
+              timing
+            ).toEqual([timing === 'later' ? 'interrupted' : 'running'])
+          })
         } finally {
-          await sink.respondWith(marker, 200)
+          await pending?.catch(() => {})
         }
-        expect((await pending).ok).toBe(true)
+        expect((await pending)?.ok).toBe(true)
+        expect(await sink.deliveries(marker)).toHaveLength(count + 1)
         const changed = timing === 'later'
         expect
           .soft(
@@ -128,8 +172,11 @@ test('manual triage respects when the customer actually spoke', async ({
       }
     })
   } finally {
-    await sink.respondWith(marker, null)
-    await admin.dispose()
+    try {
+      await sql`DELETE FROM conversation_tags WHERE id=${tag.id}`
+    } finally {
+      await admin.dispose()
+    }
   }
 })
 
