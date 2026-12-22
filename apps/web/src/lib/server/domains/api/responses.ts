@@ -336,6 +336,7 @@ export function handleDomainError(error: unknown): Response {
       case 'FILE_EXPIRED':
         return errorResponse(domainError.code, domainError.message, 400)
 
+      case 'INVITE_EXPIRED':
       case 'SYNC_INVALID_MAPPING':
       case 'INTEGRATION_RECONNECT_REQUIRED':
       case 'INVALID_MERGE_TARGET':

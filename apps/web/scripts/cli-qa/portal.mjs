@@ -216,6 +216,17 @@ export async function opguests({ check, cli, api, mail, sql }) {
     assert.equal(await live(sql, held), 0)
     assert.equal(mail.length, before)
     assert.equal((await read()).find((i) => i.id === row.id)?.status, 'held')
+    // If the daily allowance never opens up, the release job skips this row.
+    await sql`update invitation set created_at=now()-interval '31 days', expires_at=now()-interval '1 day'
+      where kind='portal' and email=${held}`
+    const expired = await api(base + '/' + row.id + '/resend', { method: 'POST', key, status: 409 })
+    assert.equal(expired.error.code, 'INVITE_EXPIRED')
+    const afterExpiry = await cli(['portal-invitations', 'resend', row.id, '--yes'], {
+      key,
+      code: 1,
+    })
+    assert.equal(afterExpiry.error.serverCode, 'INVITE_EXPIRED')
+    assert.equal(await live(sql, held), 0)
     await cli(['portal-invitations', 'cancel', row.id, '--yes'], { key })
     assert.equal(
       (await read('--status', 'canceled')).find((i) => i.id === row.id)?.status,

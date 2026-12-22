@@ -296,9 +296,15 @@ export async function claimPortalInviteResend(inviteId: InviteId, limit: number 
 }
 
 /** The refusal for an action that needs a sent invitation, asked of a held one. */
-export function heldInviteError(): ConflictError {
+export function heldInviteError(expiresAt: Date): ConflictError {
+  // The release job skips expired rows. Keep the 409 response for held invitations.
+  if (expiresAt.getTime() <= Date.now())
+    return new ConflictError(
+      'INVITE_EXPIRED',
+      'This invitation has expired. Cancel it and send a new one.'
+    )
   return new ConflictError(
     'INVITE_HELD',
-    'This invitation is held and is sent automatically when the daily limit allows.'
+    'This invitation is held. It will be sent automatically if the daily limit allows before it expires.'
   )
 }
