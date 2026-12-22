@@ -314,7 +314,7 @@ test('request guidance matches the failed operation without repeating a write', 
   }
 })
 
-test('named profiles switch and log out locally without storing API keys or retargeting', async (t) => {
+async function profileFixture(t) {
   const { file, cwd } = await sandbox(t)
   const bundle = await build({
     stdin: {
@@ -328,6 +328,78 @@ test('named profiles switch and log out locally without storing API keys or reta
   })
   const entry = await file('profiles.mjs', bundle.outputFiles[0].contents)
   const { Profiles, verified } = await import(pathToFileURL(entry))
+  return { Profiles, verified, cwd }
+}
+
+test('key replacement commits one verified local entry and rejects an outdated selection', async (t) => {
+  const { Profiles, cwd } = await profileFixture(t)
+  const vault = new Map()
+  const dir = join(cwd, 'saved')
+  const events = []
+  const profiles = new Profiles(dir, {
+    get: async (p) => vault.get(p.handle),
+    set: async (p, key) => {
+      events.push('set')
+      vault.set(p.handle, key)
+    },
+    delete: async (p) => {
+      const saved = JSON.parse(await readFile(join(dir, 'profiles.json'), 'utf8'))
+      events.push(
+        saved.profiles.some((x) => x.handle === p.handle) ? 'still referenced' : 'removed'
+      )
+      vault.delete(p.handle)
+    },
+  })
+  const origin = 'https://team.example'
+  const first = { origin, workspaceId: identity.workspaceId, key: 'qb_SYNTHETIC_FIRST' }
+  const second = { ...first, key: 'qb_SYNTHETIC_SECOND' }
+  await profiles.saveLogin('team', first)
+  await profiles.saveLogin('other', first)
+  await profiles.forget('other')
+  events.length = 0
+  const selected = await profiles.forReplacement('team', origin)
+  for (const change of [
+    { origin: 'https://new.example' },
+    { workspaceId: 'workspace_' + '0'.repeat(26) },
+  ]) {
+    await assert.rejects(profiles.saveLogin('team', { ...second, ...change }, selected), {
+      code: 'wrong_workspace',
+    })
+  }
+  assert.deepEqual(events, [])
+  assert.deepEqual([...vault.values()], [first.key])
+  const result = await profiles.saveLogin('team', second, selected)
+  assert.equal(result.active, null)
+  assert.equal(result.cleanupFailed, false)
+  assert.deepEqual(events, ['set', 'removed'])
+  assert.equal(vault.has(selected.handle), false)
+  const active = await profiles.forReplacement('team', origin)
+  assert.equal(vault.get(active.handle), second.key)
+  await assert.rejects(profiles.saveLogin('team', first, selected), { code: 'config_busy' })
+  assert.deepEqual(await profiles.forReplacement('team', origin), active)
+  assert.deepEqual(events, ['set', 'removed'])
+  assert.deepEqual([...vault.values()], [second.key])
+})
+
+test('a concurrent replacement during a read asks the user to recheck the profile', async (t) => {
+  const { Profiles, cwd } = await profileFixture(t)
+  const origin = 'https://team.example'
+  const current = { origin, workspaceId: identity.workspaceId, key: 'qb_SYNTHETIC_FIRST' }
+  const profiles = new Profiles(join(cwd, 'saved'), {
+    get: async (p) => {
+      // Simulate another process committing just before this keyring lookup.
+      await profiles.saveLogin('work', { ...current, key: 'qb_SYNTHETIC_SECOND' }, p)
+      throw new Error('The previous item has been removed')
+    },
+    set: async () => {},
+    delete: async () => {},
+  })
+  await profiles.saveLogin('work', current)
+  await assert.rejects(profiles.client('work'), { code: 'config_busy', message: /auth list/ })
+})
+
+test('named profiles switch and log out locally without storing API keys or retargeting', async (t) => {
+  const { Profiles, verified, cwd } = await profileFixture(t)
   const vault = new Map()
   const storage = new Profiles(join(cwd, 'saved'), {
     get: async (p) => vault.get(p.handle),
@@ -346,8 +418,8 @@ test('named profiles switch and log out locally without storing API keys or reta
       data: mode === 'ok' ? identity : { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) },
     })
   })
-  await assert.rejects(storage.add('unverified', { origin, key }), { code: 'invalid_config' })
-  await storage.add('check', { origin, key, workspaceId: identity.workspaceId })
+  await assert.rejects(storage.saveLogin('unverified', { origin, key }), { code: 'invalid_config' })
+  await storage.saveLogin('check', { origin, key, workspaceId: identity.workspaceId })
   const saved = await storage.client('check')
   assert.equal((await verified(saved)).workspaceId, identity.workspaceId)
   mode = 'other'
@@ -365,6 +437,7 @@ test('named profiles switch and log out locally without storing API keys or reta
     assert.equal(e.code, 'invalid_credentials')
     assert.equal(e.exit, 4)
     assert.match(e.details.hint, /auth list.*--profile/)
+    assert.match(e.details.hint, /auth login --replace --profile NAME --url ORIGIN$/)
     assert.doesNotMatch(e.details.hint, /QUACKBACK_API_KEY|qb_PRIVATE/)
     return true
   })
@@ -372,18 +445,22 @@ test('named profiles switch and log out locally without storing API keys or reta
   await assert.rejects(saved.request('/posts'), (e) => {
     assert.equal(e.code, 'missing_scope')
     assert.match(e.details.hint, /--profile <name>.*same workspace.*read:feedback/)
+    assert.match(e.details.hint, /auth login --replace --profile NAME --url ORIGIN$/)
     assert.doesNotMatch(e.details.hint, /QUACKBACK_API_KEY|qb_PRIVATE/)
     return true
   })
   await storage.forget('check')
   const workspaceId = identity.workspaceId
-  await storage.add('a', { origin: 'https://first.example', key, workspaceId })
-  await storage.add('b', { origin: 'https://second.example', key, workspaceId })
+  await storage.saveLogin('a', { origin: 'https://first.example', key, workspaceId })
+  await storage.saveLogin('b', { origin: 'https://second.example', key, workspaceId })
   assert.equal((await storage.client()).origin, 'https://second.example')
   assert.equal((await storage.client('a')).origin, 'https://first.example')
-  await assert.rejects(storage.add('b', { origin: 'https://other.example', key, workspaceId }), {
-    code: 'profile_exists',
-  })
+  await assert.rejects(
+    storage.saveLogin('b', { origin: 'https://other.example', key, workspaceId }),
+    {
+      code: 'profile_exists',
+    }
+  )
   await storage.select('a')
   assert.equal((await storage.client()).origin, 'https://first.example')
   const path = join(cwd, 'saved', 'profiles.json')

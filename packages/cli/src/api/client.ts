@@ -355,6 +355,8 @@ function serverError(
       ? raw
       : undefined
   const serverCode = safe(error.code)
+  const replaceHint =
+    ' To change a saved key, run quackback auth login --replace --profile NAME --url ORIGIN'
   const retryAfterSeconds = status === 429 ? retryDelay(headers) : undefined
   const requestId = safe(error.requestId ?? headers.get('x-request-id'))
   if (status === 402) {
@@ -399,7 +401,8 @@ function serverError(
       if (path !== '/me') hint += ' Then run quackback auth status to verify the connection.'
     } else if (source === 'profile') {
       hint =
-        'Run quackback auth list to check the saved workspace. Choose the correct profile with --profile or sign in with quackback auth login under a new profile name.'
+        'Run quackback auth list to check the saved workspace. Choose the correct profile with --profile.' +
+        replaceHint
     } else {
       hint = 'Check the workspace URL and the key you supplied. Use a key from that workspace.'
     }
@@ -418,6 +421,7 @@ function serverError(
         hint = `Use --profile <name> to select a key for the same workspace with ${missingScope}.`
       else hint = `Supply a key for the same workspace with ${missingScope}.`
       if (path !== '/me') hint += ' Check the active key with quackback auth status.'
+      if (source === 'profile') hint += replaceHint
     } else if (code === 'missing_scope') {
       message = 'The CLI could not confirm which scope this API key is missing.'
       hint = checkAccess

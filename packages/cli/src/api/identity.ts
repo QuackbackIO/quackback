@@ -187,6 +187,10 @@ async function check(client: Client, diagnose = false): Promise<Result> {
 
 async function login(opts: Options): Promise<Result> {
   requireProfilesOnly()
+  if (opts.replace && (!opts.profile || !opts.url))
+    usage(
+      'Use --replace with --profile NAME and --url ORIGIN. Run quackback auth list to check both.'
+    )
   const selected = profileOf(opts)
   let name = nameOf(selected ?? 'default')
   const profiles = new Profiles()
@@ -194,7 +198,9 @@ async function login(opts: Options): Promise<Result> {
   // can open a browser, so defer that path until we know we can save a key.
   const prompt = interactive(opts) && !opts.withToken
   const direct = !prompt || opts.url !== undefined ? await destination(opts) : undefined
-  if (prompt || (opts.withToken && !process.stdin.isTTY)) {
+  const previous = opts.replace ? await profiles.forReplacement(name, direct!.origin) : undefined
+  if (previous) await requireKeychain()
+  else if (prompt || (opts.withToken && !process.stdin.isTTY)) {
     const state = await profiles.read()
     if (prompt && opts.url === undefined && state.profiles.length > 0) {
       const rows = state.profiles.map(({ name, origin, workspaceName, workspaceId, hosting }) => ({
@@ -215,7 +221,7 @@ async function login(opts: Options): Promise<Result> {
           'profile_exists',
           'This profile already exists. Use auth switch ' +
             name +
-            ' or choose a different --profile.'
+            ' or choose a different --profile. To change its key, use --replace with --profile and --url.'
         )
       const input = await question(
         'Profile ' +
@@ -232,20 +238,34 @@ async function login(opts: Options): Promise<Result> {
   }
   const target = direct ?? (await destination(opts))
   const { origin } = target
+  if (previous && interactive(opts) && !opts.withToken)
+    process.stderr.write(
+      'Replace the key for profile ' +
+        name +
+        ' on ' +
+        destinationLabel(origin, previous.workspaceName, previous.workspaceId, previous.hosting) +
+        '. The saved default will stay the same.\n'
+    )
   if (target.method === 'key' && interactive(opts) && !opts.withToken)
     process.stderr.write(
       'Workspace  ' +
         origin +
         '\nFor browser approval run auth login --url ' +
         origin +
-        ' --browser.\n'
+        (previous ? ' --replace --profile ' + name : '') +
+        ' --browser\n'
     )
-  const grant = target.method === 'browser' ? await browserKey(target, opts) : undefined
+  const grant =
+    target.method === 'browser'
+      ? await browserKey({ ...target, expected: previous?.hosting ?? target.expected }, opts)
+      : undefined
   const key = grant?.key ?? tokenOf(await readToken(opts))
   try {
-    const me = await verified(new Client({ origin, key, workspaceId: grant?.workspaceId }))
+    const me = await verified(
+      new Client({ origin, key, workspaceId: grant?.workspaceId ?? previous?.workspaceId })
+    )
     const hosting = me.deployment?.hosting
-    const expected = grant?.hosting ?? target.expected
+    const expected = grant?.hosting ?? previous?.hosting ?? target.expected
     if (expected && hosting && hosting !== expected)
       throw new Problem(
         'hosting_mismatch',
@@ -257,24 +277,39 @@ async function login(opts: Options): Promise<Result> {
         'The workspace could not verify scoped personal access.'
       )
     const { workspaceId, workspaceName } = me
-    const names = await profiles.add(name, { origin, key, workspaceId, workspaceName, hosting })
-    const meta = profileSelection(names, name)
+    const saved = await profiles.saveLogin(
+      name,
+      { origin, key, workspaceId, workspaceName, hosting },
+      previous
+    )
+    const selection = profileSelection(saved.names, saved.active)
+    const warning = saved.cleanupFailed
+      ? 'The new key is saved. The keyring could not remove the old local key. Check the new key before revoking the old one in Quackback.'
+      : undefined
+    const savedHosting = !hosting && saved.display.hosting
+    const meta = previous
+      ? { ...selection, replaced: true, warning, ...(savedHosting && { hostingSource: 'saved' }) }
+      : selection
     return {
       data: {
         profile: name,
         origin,
         workspaceId,
-        workspaceName,
-        hosting: hosting ?? 'unknown',
+        workspaceName: saved.display.workspaceName,
+        hosting: saved.display.hosting ?? 'unknown',
         status: 'verified',
       },
       meta,
       human:
-        'Saved default profile ' +
+        (previous ? 'Replaced the key for profile ' : 'Saved default profile ') +
         name +
         ' for ' +
-        destinationLabel(origin, workspaceName, workspaceId, hosting) +
+        destinationLabel(origin, saved.display.workspaceName, workspaceId, saved.display.hosting) +
         '.' +
+        (savedHosting ? '\nThe server omitted the hosting mode. Showing the saved value.' : '') +
+        (previous && saved.active ? '\nSaved default  ' + saved.active : '') +
+        (previous ? '\nCheck access with quackback auth status --profile ' + name : '') +
+        (warning ? '\n' + warning : '') +
         (grant ? '\nApproved scopes  ' + me.scopes!.join(', ') : '') +
         (meta.note ? '\n' + meta.note : ''),
     }
@@ -403,9 +438,10 @@ export function authCommands(): Spec[] {
       keywords: 'signin sign-in',
       effect: 'local-write',
       description:
-        'Choose Cloud or self-hosted, verify access and save a default profile with Linux Secret Service',
+        'Verify Cloud or self-hosted access and save a profile with Linux Secret Service',
       options: [
         ['--url <origin>', 'HTTPS workspace origin'],
+        ['--replace', 'Replace the key for --profile at the same --url and keep the saved default'],
         ['--with-token', 'Read one key from stdin'],
         ['--cloud', 'Select a Cloud workspace in the browser'],
         ['--new-workspace', 'Open Cloud workspace creation with --cloud'],
