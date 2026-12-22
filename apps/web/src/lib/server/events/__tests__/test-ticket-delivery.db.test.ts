@@ -41,6 +41,7 @@ vi.mock('@/lib/server/events/registry', () => ({
 }))
 
 import { emit } from '../emit'
+import { writeEventsToOutbox } from '../outbox-dispatch'
 import { ticketAssigned } from '../catalogue/ticket'
 import { runHookJob } from '../hook-job'
 import { isTestEvent } from '../test-event'
@@ -143,6 +144,53 @@ function assignment(ticket: Ticket): EventData & { type: 'ticket.assigned' } {
     },
   }
 }
+
+it('checks each audience when multiple events are written together', async () => {
+  const inputs = [rows.requester, rows.real, rows.testConversation, rows.marked].map(assignment)
+  await testDb.transaction((tx) =>
+    writeEventsToOutbox(tx, async (add) => {
+      for (const event of inputs) add(event)
+    })
+  )
+
+  const saved = getExecuteRows(
+    await testDb.execute(sql`
+      SELECT e.entity_id, e.published_at IS NOT NULL AS held, j.queue, j.max_attempts,
+             j.run_at = now() AS immediate
+      FROM events e LEFT JOIN job_queue j ON j.payload->>'eventId' = e.event_id
+      WHERE e.type = 'ticket.assigned' AND e.context->>'correlationId' IN
+        (${sql.join(
+          inputs.map((event) => sql`${event.id}`),
+          sql`,`
+        )})
+      ORDER BY e.id
+    `)
+  )
+  expect(saved).toEqual([
+    { entity_id: rows.requester.id, held: true, queue: null, max_attempts: null, immediate: null },
+    {
+      entity_id: rows.real.id,
+      held: false,
+      queue: 'event-dispatch',
+      max_attempts: 10,
+      immediate: true,
+    },
+    {
+      entity_id: rows.testConversation.id,
+      held: true,
+      queue: null,
+      max_attempts: null,
+      immediate: null,
+    },
+    {
+      entity_id: rows.marked.id,
+      held: false,
+      queue: 'event-dispatch',
+      max_attempts: 10,
+      immediate: true,
+    },
+  ])
+})
 
 it.each(['requester', 'testConversation'] as const)(
   'keeps %s ticket events in the outbox without a delivery or reaction job',

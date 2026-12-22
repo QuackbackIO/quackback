@@ -2,6 +2,7 @@ import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
 import { SettingsNav } from '@/components/settings/settings-nav'
 import { AreaMessages } from '@/components/shared/area-messages'
 import { DEFAULT_LOCALE, seedAreaMessages } from '@/lib/shared/i18n'
+import { buildSigninRedirect } from '@/lib/shared/auth-prompt'
 import { isTeamMember } from '@/lib/shared/roles'
 
 /**
@@ -10,9 +11,17 @@ import { isTeamMember } from '@/lib/shared/roles'
  * Requires authentication - redirects to login if not authenticated.
  */
 export const Route = createFileRoute('/_portal/settings')({
-  beforeLoad: ({ context }) => {
+  beforeLoad: ({ context, location }) => {
     // Require authentication for settings pages
     if (!context.session?.user) {
+      // Only carry this fixed same-origin destination through sign-in.
+      // The approval code is entered in the dialog and never appears in a URL.
+      if (
+        location.pathname === '/settings/api-keys' &&
+        new URLSearchParams(location.searchStr).get('cli') === '1'
+      ) {
+        throw redirect(buildSigninRedirect('/settings/api-keys?cli=1'))
+      }
       throw redirect({ to: '/' })
     }
   },

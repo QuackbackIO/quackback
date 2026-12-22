@@ -1,0 +1,109 @@
+import { afterAll, afterEach, beforeEach, expect, it, describe, vi } from 'vitest'
+import { createId } from '@quackback/ids'
+import { testDb, createDbTestFixture } from '@/lib/server/__tests__/db-test-fixture'
+import { ticketStatuses, ticketTypes } from '@/lib/server/db'
+import { PERMISSIONS as P } from '@/lib/shared/permissions'
+import { requestAs } from './route-fixture'
+import { personalContext } from './personal-context'
+import { Route as types } from '@/routes/api/v1/ticket-types/index'
+import { Route as tickets } from '@/routes/api/v1/tickets/index'
+import { Route as ticketType } from '@/routes/api/v1/ticket-types/$ticketTypeId'
+import { Route as order } from '@/routes/api/v1/ticket-statuses/order'
+import { listTicketStatuses } from '../../tickets/ticket-status.service'
+
+vi.mock('@/lib/server/db', async (original) => ({
+  ...(await original<typeof import('@/lib/server/db')>()),
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+}))
+const fixture = await createDbTestFixture()
+const manager = personalContext(['write:chat'], P.TICKET_MANAGE_TYPES)
+function reorder(orderedIds: string[], caller = manager) {
+  return requestAs(order, caller, {
+    path: 'ticket-statuses/order',
+    method: 'PUT',
+    body: { orderedIds },
+  })
+}
+describe.skipIf(!fixture.available)('ticket status order', () => {
+  beforeEach(fixture.begin)
+  afterEach(fixture.rollback)
+  afterAll(fixture.close)
+  it('requires every active status exactly once and persists the new order', async () => {
+    const first = createId('ticket_status'),
+      second = createId('ticket_status'),
+      retired = createId('ticket_status')
+    await testDb.insert(ticketStatuses).values(
+      [first, second, retired].map((id, position) => ({
+        id,
+        name: 'Review ' + id.slice(-12),
+        slug: 'review_' + id.slice(-12),
+        position: 1000 + position,
+        deletedAt: id === retired ? new Date() : null,
+      }))
+    )
+    const initial = await listTicketStatuses()
+    const others = initial.map((row) => row.id).filter((id) => id !== first && id !== second)
+    for (const ids of [
+      [first],
+      [first, first],
+      [first, retired],
+      [second, createId('ticket_status')],
+    ]) {
+      expect((await reorder([...ids, ...others])).status).toBe(400)
+    }
+    expect(await listTicketStatuses()).toEqual(initial)
+    const orderedIds = [second, first, ...others]
+    const viewer = personalContext(['write:chat'], P.TICKET_VIEW)
+    expect((await reorder(orderedIds, viewer)).status).toBe(403)
+    expect(await listTicketStatuses()).toEqual(initial)
+    expect((await reorder(orderedIds)).status).toBe(200)
+    const saved = await listTicketStatuses()
+    expect(saved.findIndex((row) => row.id === second)).toBeLessThan(
+      saved.findIndex((row) => row.id === first)
+    )
+    expect(saved.map((row) => row.id)).not.toContain(retired)
+  })
+  it('lists active types and reports unavailable types consistently on lookup and ticket creation', async () => {
+    const ticketTypeId = createId('ticket_type')
+    const activeId = createId('ticket_type')
+    await testDb.insert(ticketTypes).values([
+      {
+        id: ticketTypeId,
+        name: 'Old',
+        slug: 'old_' + ticketTypeId.slice(-12),
+        category: 'customer',
+        deletedAt: new Date(),
+      },
+      {
+        id: activeId,
+        name: 'Current',
+        slug: 'active_' + activeId.slice(-12),
+        category: 'customer',
+      },
+    ])
+    const reader = personalContext(['read:chat'], P.TICKET_VIEW)
+    const list = await requestAs(types, reader, { path: 'ticket-types' })
+    expect(list.status).toBe(200)
+    const ids = (await list.json()).data.map((row: { id: string }) => row.id)
+    expect(ids).toContain(activeId)
+    expect(ids).not.toContain(ticketTypeId)
+    const writer = personalContext(['write:chat'], P.TICKET_CREATE)
+    for (const id of [ticketTypeId, createId('ticket_type')]) {
+      const lookup = await requestAs(ticketType, reader, {
+        params: { ticketTypeId: id },
+        path: 'ticket-types/' + id,
+      })
+      const create = await requestAs(tickets, writer, {
+        method: 'POST',
+        path: 'tickets',
+        body: { ticketTypeId: id, title: 'Example' },
+      })
+      for (const res of [lookup, create]) {
+        expect(res.status).toBe(404)
+        expect(await res.json()).toMatchObject({
+          error: { code: 'TICKET_TYPE_NOT_FOUND', message: 'Ticket type not found' },
+        })
+      }
+    }
+  })
+})

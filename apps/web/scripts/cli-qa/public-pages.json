@@ -1,0 +1,44 @@
+{
+  "mintstatus": {
+    "url": "https://www.mintlify.com/docs/status",
+    "adapter": "mintlify",
+    "title": "Status page",
+    "status": "draft",
+    "selector": "article[data-layout-item=\"article\"]"
+  },
+  "links": {
+    "url": "https://docusaurus.io/docs/markdown-features/links",
+    "adapter": "docusaurus",
+    "title": "Markdown links",
+    "status": "draft",
+    "selector": ".theme-doc-markdown"
+  },
+  "license": {
+    "url": "https://www.mkdocs.org/about/license/",
+    "adapter": "website",
+    "title": "License",
+    "status": "draft",
+    "selector": "[role=\"main\"]"
+  },
+  "minttable": {
+    "url": "https://www.mintlify.com/docs/deploy/choose-repository-setup",
+    "adapter": "mintlify",
+    "title": "Choose a repository setup",
+    "status": "unsupported",
+    "selector": "article[data-layout-item=\"article\"] table"
+  },
+  "install": {
+    "url": "https://docusaurus.io/docs/installation",
+    "adapter": "docusaurus",
+    "title": "Installation",
+    "status": "unsupported",
+    "selector": ".theme-doc-markdown details"
+  },
+  "mkdoc": {
+    "url": "https://www.mkdocs.org/getting-started/",
+    "adapter": "website",
+    "title": "Getting Started with MkDocs",
+    "status": "asset",
+    "selector": "[role=\"main\"] img"
+  }
+}

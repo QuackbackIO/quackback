@@ -43,8 +43,13 @@ vi.mock('@/lib/server/events/dispatch', async (original) => ({
   dispatchPostVoted: vi.fn(),
 }))
 vi.mock('@/lib/server/domains/activity/activity.service', () => ({ createActivity: vi.fn() }))
-vi.mock('@/lib/server/content/rehost-images', () => ({
-  rehostExternalImages: async (json: unknown) => json,
+const uploadImageBuffer = vi.hoisted(() => vi.fn())
+const deleteObject = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/server/storage/s3', async (original) => ({
+  ...(await original<typeof import('@/lib/server/storage/s3')>()),
+  isS3Usable: () => true,
+  uploadImageBuffer,
+  deleteObject,
 }))
 vi.mock('@/lib/server/domains/posts/post.autotag', () => ({ autoTagPost: async () => [] }))
 vi.mock('@/lib/server/domains/embeddings/embedding.service', () => ({
@@ -90,6 +95,8 @@ beforeEach(async () => {
   expect(fixture.available).toBe(true)
   await fixture.begin()
   dispatchPostStatusChanged.mockReset()
+  uploadImageBuffer.mockReset()
+  deleteObject.mockReset()
   queuePostLanguageNaming.mockClear()
   admin = createId('principal')
   const adminUser = createId('user')
@@ -131,6 +138,63 @@ afterEach(fixture.rollback)
 afterAll(fixture.close)
 
 // ---------------------------------------------------------------- createPost
+
+function withImage() {
+  return {
+    boardId,
+    title: 'Dark mode',
+    statusId: open,
+    contentJson: {
+      type: 'doc' as const,
+      content: [{ type: 'image', attrs: { src: 'data:image/png;base64,AQID' } }],
+    },
+  }
+}
+
+it('discards only the fresh image of a rolled-back post', async () => {
+  uploadImageBuffer.mockResolvedValueOnce({ key: 'post-images/kept', url: '/kept.png' })
+  await createPost(withImage(), teamAuthor(), { skipDispatch: true })
+  const before = await postsOnBoard()
+  const failure = new Error('write refused')
+  uploadImageBuffer.mockResolvedValueOnce({ key: 'post-images/discard', url: '/discard.png' })
+  await expect(
+    createPost(withImage(), teamAuthor(), {
+      skipDispatch: true,
+      afterInsert: async () => {
+        throw failure
+      },
+    })
+  ).rejects.toBe(failure)
+  expect(await postsOnBoard()).toEqual(before)
+  expect(uploadImageBuffer).toHaveBeenCalledTimes(2)
+  expect(deleteObject.mock.calls).toEqual([['post-images/discard']])
+})
+
+it('preserves the refusal even if deleting a new image fails', async () => {
+  const refusal = new Error('post refused')
+  uploadImageBuffer.mockResolvedValueOnce({ key: 'post-images/failed', url: '/failed.png' })
+  deleteObject.mockRejectedValueOnce(new Error('storage unavailable'))
+  await expect(
+    createPost(withImage(), teamAuthor(), {
+      skipDispatch: true,
+      afterInsert: async () => {
+        throw refusal
+      },
+    })
+  ).rejects.toBe(refusal)
+  expect(deleteObject).toHaveBeenCalledWith('post-images/failed')
+})
+
+it('keeps a committed image if a later task fails', async () => {
+  const failure = new Error('queue unavailable')
+  uploadImageBuffer.mockResolvedValueOnce({ key: 'post-images/saved', url: '/saved.png' })
+  queuePostLanguageNaming.mockRejectedValueOnce(failure)
+  const before = await postsOnBoard()
+  await expect(createPost(withImage(), teamAuthor(), { skipDispatch: true })).rejects.toBe(failure)
+  expect(await postsOnBoard()).toHaveLength(before.length + 1)
+  expect(uploadImageBuffer).toHaveBeenCalledOnce()
+  expect(deleteObject).not.toHaveBeenCalled()
+})
 
 it('queues naming the language of a new post, and of edited words only', async () => {
   const post = await createPost({ boardId, title: 'Dark mode', statusId: open }, teamAuthor(), {

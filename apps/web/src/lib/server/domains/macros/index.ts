@@ -9,4 +9,4 @@ export {
   buildMacroContext,
   type MacroDTO,
 } from './macro.service'
-export { applyMacroActions } from './macro.actions'
+export { applyMacroActions, assertMacroActionsAllowed } from './macro.actions'

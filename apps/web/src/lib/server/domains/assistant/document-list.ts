@@ -72,7 +72,8 @@ export async function listAssistantDocuments(
     .leftJoin(principal, eq(principal.id, d.createdById))
     .leftJoin(user, eq(user.id, principal.userId))
     .where(only ? and(isNull(d.deletedAt), eq(d.id, only)) : isNull(d.deletedAt))
-    .orderBy(sql`${d.createdAt} DESC`)
+    // Cursors resume by ID. Imports can create a whole batch at one timestamp.
+    .orderBy(sql`${d.createdAt} DESC`, sql`${d.id} DESC`)
 
   // A file being read (a processing row, or a replacement waiting) that is
   // stuck (`readIsStuck`) reads as failed.

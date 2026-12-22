@@ -9,7 +9,6 @@
  */
 import {
   Suspense,
-  lazy,
   useCallback,
   useEffect,
   useRef,
@@ -72,18 +71,41 @@ export function lazyTray<K extends string>(
   loader: () => Promise<Record<K, FieldComponent>>,
   exportName: K
 ) {
-  return lazy(async (): Promise<{ default: FieldComponent }> => {
+  // A failed download belongs to this attempt. Resolving a module-wide
+  // React.lazy to TrayUnavailable would keep it for every future pick.
+  let loaded: FieldComponent | undefined
+  async function load() {
     try {
-      return { default: (await loader())[exportName] }
+      return (await loader())[exportName]
     } catch {
       await wait(1000)
-      try {
-        return { default: (await loader())[exportName] }
-      } catch {
-        return { default: TrayUnavailable }
-      }
+      return (await loader())[exportName]
     }
-  })
+  }
+
+  return function LazyTray(props: OwnerAttachmentsFieldProps) {
+    const [Field, setField] = useState(() => loaded)
+    const picked = props.picked !== null
+    useEffect(() => {
+      if (Field) return
+      let current = true
+      void load().then(
+        (field) => {
+          loaded = field
+          if (current) setField(() => field)
+        },
+        () => {
+          // A quiet failure on opening an edit must allow its first pick to retry.
+          if (current && picked) setField(() => TrayUnavailable)
+        }
+      )
+      return () => {
+        current = false
+      }
+    }, [Field, picked])
+
+    return Field ? <Field {...props} /> : null
+  }
 }
 
 export const LazyAgentOwnerAttachmentsField = lazyTray(loadField, 'AgentOwnerAttachmentsField')

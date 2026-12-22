@@ -66,17 +66,18 @@ export function WidgetCommentForm({
   const { ensureSessionThen } = useWidgetAuth()
   const [commentText, setCommentText] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [mediaPending, setMediaPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const editorJsonRef = useRef<TiptapContent | null>(null)
   const [editorResetKey, setEditorResetKey] = useState(0)
 
   // Only an identified visitor attaches files, never an anonymous one.
   const attach = useAttachFiles()
-  const canSubmit = commentText.trim().length > 0 && !attach.holdSubmit
+  const canSubmit = commentText.trim().length > 0 && !attach.holdSubmit && !mediaPending
 
   const handleSubmit = useCallback(async () => {
     const content = commentText.trim()
-    if (!content || isSubmitting || attach.holdSubmit) return
+    if (!content || isSubmitting || attach.holdSubmit || mediaPending) return
 
     setIsSubmitting(true)
     setError(null)
@@ -124,7 +125,16 @@ export function WidgetCommentForm({
     } finally {
       setIsSubmitting(false)
     }
-  }, [commentText, isSubmitting, ensureSessionThen, onSubmit, intl, attach, isIdentified])
+  }, [
+    commentText,
+    isSubmitting,
+    mediaPending,
+    ensureSessionThen,
+    onSubmit,
+    intl,
+    attach,
+    isIdentified,
+  ])
 
   return (
     <div className="mb-3">
@@ -147,6 +157,7 @@ export function WidgetCommentForm({
           features={COMMENT_EDITOR_FEATURES}
           onImageUpload={onImageUpload}
           onVideoUpload={onImageUpload}
+          onMediaPendingChange={setMediaPending}
           disabled={isSubmitting}
           placeholder={intl.formatMessage({
             id: 'widget.commentForm.placeholder',

@@ -1,0 +1,464 @@
+import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import { writeJson } from '../files'
+import { confirm } from '../prompt'
+import { diffOption, outOption, yesOption, type Spec } from '../registry'
+import {
+  object,
+  Problem,
+  table,
+  usage,
+  type Options,
+  type RecordData,
+  type Result,
+} from '../result'
+import { isArea, settingsWriteScopes, settingsPermissions, type Area } from './settings-areas'
+import { catalog } from './catalog'
+import { inputReader, validate } from './inputs'
+import { type Client, protocolError, uncertain } from './client'
+import { configDir, privateDirectory } from './profiles'
+import { connectForRead } from './identity'
+import { isId, requireId } from './types'
+import { readArtifact, target, type Target } from './plans'
+
+const planKind = 'quackback.settings'
+const receiptKind = 'quackback.settings.receipt'
+const permission = 'Varies by area. See settings describe <area>'
+const scope =
+  'write:settings (+ write:article for help_center, write:changelog for changelog, write:feedback for status, write:chat for support)'
+const areas = Object.keys(settingsPermissions)
+type Patch = Record<string, unknown>
+type Change = { path: string[]; before: unknown; after: unknown; effects?: string[] }
+type Plan = {
+  kind: typeof planKind
+  version: 1
+  area: Area
+  destination: Target
+  revision: string
+  patch: Patch
+  changes: Change[]
+}
+const revision = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-f0-9]{32}$/.test(value)
+
+// Compression marks the representation's ETag as weak. The registry's
+// revision in the JSON remains authoritative. Only accept its exact tag and
+// always build If-Match from the reviewed revision, never from the header.
+function matchesRevision(etag: string | undefined, value: string) {
+  return etag === '"' + value + '"' || etag === 'W/"' + value + '"'
+}
+
+function requireArea(area: unknown): Area {
+  if (!isArea(area)) usage('Choose one of ' + areas.join(', ') + '.')
+  return area
+}
+function schemaFor(area: Area) {
+  const schema = catalog.get('PATCH /settings/{area}')?.body?.anyOf?.find((s) => s.title === area)
+  if (!schema?.properties)
+    throw new Problem('contract_mismatch', 'No pinned schema for that settings area.')
+  return schema
+}
+function validatePatch(area: Area, value: unknown): Patch {
+  if (!object(value) || !Object.keys(value).length) usage('Choose at least one setting to change.')
+  const issue = validate(schemaFor(area), value, area, true)
+  if (issue) usage(issue + ' See quackback settings describe ' + area + '.')
+  return value
+}
+const moduleEffects: Readonly<Record<string, readonly string[]>> = {
+  supportInbox: ['widget', 'messengerTab', 'messengerEnabled', 'portalSupport'],
+  helpCenter: ['helpTab'],
+  statusPage: ['statusEnabled'],
+}
+const automatic = new Set([
+  'translateArticles',
+  'translateChangelog',
+  'translatePosts',
+  'translateConversations',
+])
+function validChanges(area: Area, patch: Patch, value: unknown): value is Change[] {
+  if (!Array.isArray(value)) return false
+  const paths = new Set<string>()
+  for (const change of value) {
+    if (
+      !object(change) ||
+      !Array.isArray(change.path) ||
+      change.path.length < 1 ||
+      change.path.length > 3 ||
+      !change.path.every((p) => typeof p === 'string' && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(p)) ||
+      !Object.hasOwn(change, 'before') ||
+      !Object.hasOwn(change, 'after') ||
+      isDeepStrictEqual(change.before, change.after)
+    )
+      return false
+    const path = change.path.join('.')
+    if (paths.has(path)) return false
+    paths.add(path)
+    let asked: unknown = patch
+    for (const part of change.path)
+      asked = object(asked) && Object.hasOwn(asked, part) ? asked[part] : undefined
+    if (asked === undefined) {
+      // Adding the first extra language may enable the available automatic translations.
+      if (
+        area !== 'languages' ||
+        !Array.isArray(patch.extraLanguages) ||
+        !patch.extraLanguages.length ||
+        !automatic.has(path) ||
+        change.before !== false ||
+        change.after !== true
+      )
+        return false
+    } else if (!isDeepStrictEqual(asked, change.after)) return false
+    if (area === 'messenger' && path === 'enabled') {
+      const effects = change.effects
+      if (typeof change.before !== 'boolean' || !Array.isArray(effects)) return false
+      const expected = ['messengerTab']
+      if (change.after === true && effects.includes('widget')) expected.push('widget')
+      if (change.after === true && effects.includes('supportInbox'))
+        expected.push('supportInbox', 'messengerEnabled', 'portalSupport')
+      if (!isDeepStrictEqual(expected, effects)) return false
+    } else if (area === 'modules' && change.after === true && Object.hasOwn(moduleEffects, path)) {
+      if (change.before !== false || !isDeepStrictEqual(moduleEffects[path], change.effects))
+        return false
+    } else if (change.effects !== undefined) return false
+    if (area === 'messenger' && path === 'welcomeMessage' && typeof change.before !== 'string')
+      return false
+  }
+  return true
+}
+function summary(destination: Target, area: Area, changes: Change[]) {
+  return [
+    'Workspace   ' + destination.origin + ' · ' + destination.workspaceId,
+    ...(!changes.length
+      ? ['No changes.']
+      : changes.flatMap((change) => [
+          'Field       ' + area + '.' + change.path.join('.'),
+          'Before      ' + JSON.stringify(change.before),
+          'After       ' + JSON.stringify(change.after),
+          ...(change.effects?.length
+            ? ['Also sets   ' + change.effects.join(', ') + ' to ' + String(change.after)]
+            : []),
+          ...(change.effects?.includes('portalSupport')
+            ? [
+                'Support will also open in the portal. Check the current AI agent deployment before enabling replies.',
+              ]
+            : []),
+          ...(area === 'modules' &&
+          change.after === true &&
+          ['statusPage', 'helpCenter', 'changelog'].includes(change.path[0] ?? '')
+            ? ['The module becomes available to its configured audience.']
+            : []),
+          ...(area === 'languages' && change.path[0] === 'defaultLanguage'
+            ? ['Changing the default language can replace main articles with their translations.']
+            : []),
+        ])),
+  ].join('\n')
+}
+
+async function preview(client: Client, area: Area, patch: Patch, expected?: string) {
+  const { data, etag } = await client.request('/settings/' + area, {
+    method: 'PATCH',
+    query: { dry_run: 'true' },
+    body: patch,
+    preview: true,
+    revision: expected ? '"' + expected + '"' : undefined,
+  })
+  if (
+    !object(data) ||
+    data.status !== 'dry_run' ||
+    data.area !== area ||
+    !revision(data.revision) ||
+    !matchesRevision(etag, data.revision) ||
+    !validChanges(area, patch, data.changes)
+  )
+    throw new Problem(
+      'unsupported_preview',
+      'The server preview differs from your patch or omits required effects. Check the fields, including whitespace, and the server version.'
+    )
+  return { changes: data.changes, revision: data.revision }
+}
+
+async function plan(name: string, opts: Options): Promise<Result> {
+  const area = requireArea(name)
+  if (!!opts.file === !!opts.data || !opts.out)
+    usage(
+      'Use settings plan ' +
+        area +
+        ' --file patch.json --out plan.json. You can also pipe JSON with --data -.'
+    )
+  const patch = validatePatch(
+    area,
+    await inputReader().json(
+      opts.file ? (opts.file === '-' ? '-' : '@' + opts.file) : opts.data!,
+      'Settings patch'
+    )
+  )
+  const { client, destination } = await target(opts)
+  const changes = await preview(client, area, patch)
+  const value: Plan = { kind: planKind, version: 1, area, destination, patch, ...changes }
+  await writeJson(opts.out, value)
+  return {
+    data: value,
+    meta: { applied: false, planWritten: true },
+    exit: opts.exitCode && value.changes.length ? 10 : 0,
+    human:
+      summary(destination, area, value.changes) + '\nPrivate plan saved. No settings were changed.',
+  }
+}
+
+async function apply(file: string, opts: Options): Promise<Result> {
+  const artifact = await readArtifact(file, planKind)
+  const area = requireArea(artifact.area)
+  return applySettings(area, artifact, opts).catch((error) => reconcileChange(error, area))
+}
+
+async function applySettings(area: Area, artifact: RecordData, opts: Options): Promise<Result> {
+  const patch = validatePatch(area, artifact.patch)
+  if (!revision(artifact.revision) || !validChanges(area, patch, artifact.changes))
+    usage('Invalid settings plan. Review a new preview.')
+  const { client, destination } = await target(opts, artifact.destination as Target)
+  const current = await preview(client, area, patch, artifact.revision)
+  if (
+    artifact.revision !== current.revision ||
+    !isDeepStrictEqual(artifact.changes, current.changes)
+  )
+    throw new Problem(
+      'stale_plan',
+      'Settings or the reviewed changes no longer match. Create a new plan.',
+      1,
+      { retryable: false }
+    )
+  const show = summary(destination, area, current.changes)
+  if (!current.changes.length) return { data: { status: 'noop', destination }, human: show }
+  const dir = join(configDir(), 'receipts')
+  await privateDirectory(dir)
+  await confirm(show, opts, client)
+  const { data } = await client.request('/settings/' + area, {
+    method: 'PATCH',
+    revision: '"' + current.revision + '"',
+    body: patch,
+  })
+  if (object(data) && data.status === 'noop')
+    return { data: { status: 'noop', destination }, human: 'No changes were needed.' }
+  if (!object(data) || data.status !== 'applied' || !object(data.receipt)) throw uncertain()
+  const receipt = data.receipt
+  if (
+    !isId(receipt.id, 'audit') ||
+    !revision(receipt.revision) ||
+    receipt.area !== area ||
+    typeof receipt.undoable !== 'boolean' ||
+    !isDeepStrictEqual(receipt.changes, current.changes)
+  )
+    throw uncertain()
+  const value = {
+    kind: receiptKind,
+    version: 1,
+    destination,
+    id: receipt.id,
+    revision: receipt.revision,
+    area,
+    fields: current.changes.map((c) => c.path.join('.')),
+    ...(current.changes.length === 1 ? { field: current.changes[0]!.path.join('.') } : {}),
+    undoable: receipt.undoable,
+  }
+  const result = { status: 'applied', receipt: value, destination }
+  if (receipt.undoable) {
+    try {
+      await writeJson(join(dir, value.id + '.json'), value)
+    } catch {
+      return {
+        data: result,
+        meta: { applied: true, receiptSaved: false },
+        exit: 11,
+        human: show + '\nApplied. Receipt: ' + value.id,
+        error: {
+          code: 'receipt_not_saved',
+          message:
+            'The setting was applied, but the local undo reference could not be saved. Keep the receipt ID. Do not reapply.',
+          retryable: false,
+        },
+      }
+    }
+  }
+  return {
+    data: result,
+    meta: { applied: true, receiptSaved: receipt.undoable },
+    human:
+      show +
+      '\nApplied. Receipt: ' +
+      value.id +
+      (receipt.undoable
+        ? '\nUndo with quackback settings undo ' + value.id
+        : '\nThis change cannot be undone.'),
+  }
+}
+
+async function undo(id: string, opts: Options): Promise<Result> {
+  requireId(id, 'audit', 'receipt ID')
+  const dir = join(configDir(), 'receipts')
+  await privateDirectory(dir)
+  const receipt = await readArtifact(join(dir, id + '.json'), receiptKind).catch(() => null)
+  if (
+    !receipt ||
+    receipt.id !== id ||
+    receipt.undoable !== true ||
+    !isArea(receipt.area) ||
+    !(
+      (receipt.area === 'messenger' && receipt.field === 'welcomeMessage') ||
+      (Array.isArray(receipt.fields) &&
+        receipt.fields.length > 0 &&
+        receipt.fields.every((f) => typeof f === 'string' && /^[\w.]+$/.test(f)))
+    ) ||
+    !revision(receipt.revision)
+  )
+    throw new Problem(
+      'unknown_receipt',
+      'Undo requires the private reference saved when this CLI applied the settings change.'
+    )
+  const area = receipt.area
+  return restore(area, receipt.destination as Target, id, opts).catch((error) =>
+    reconcileChange(error, area)
+  )
+}
+async function restore(area: Area, reviewed: Target, id: string, opts: Options): Promise<Result> {
+  const { client, destination } = await target(opts, reviewed)
+  await confirm(
+    `Restore ${area} settings for ${destination.origin} (${destination.workspaceId}) using receipt ${id}?`,
+    opts,
+    client
+  )
+  const { data } = await client.request('/settings/receipts/' + id + '/undo', { method: 'POST' })
+  if (!object(data) || data.id !== id || data.area !== area || data.undone !== true)
+    throw uncertain()
+  return {
+    data: { id, area, undone: true, destination },
+    human: 'Restored the previous ' + area + ' settings on ' + destination.origin + '.',
+  }
+}
+
+function reconcileChange(error: unknown, area: Area): never {
+  if (!(error instanceof Problem) || error.code !== 'outcome_unknown') throw error
+  throw new Problem(error.code, error.message, error.exit, {
+    ...error.details,
+    hint:
+      'Run quackback settings get ' +
+      area +
+      ' in the same workspace. Compare the settings with the reviewed change before taking further action.',
+  })
+}
+
+export function settingsCommands(): Spec[] {
+  return [
+    {
+      path: 'settings list',
+      description: 'List available settings areas with permissions and locks',
+      scope: 'read:settings',
+      effect: 'read',
+      fields: ['id', 'title', 'description', 'revision', 'locked', 'gates'],
+      example: 'quackback settings list',
+      async run(_, opts) {
+        const client = await connectForRead(opts)
+        const { data } = await client.request('/settings')
+        if (
+          !Array.isArray(data) ||
+          !data.every(
+            (s) =>
+              object(s) &&
+              typeof s.id === 'string' &&
+              revision(s.revision) &&
+              Array.isArray(s.locked)
+          )
+        )
+          throw protocolError()
+        return {
+          data,
+          meta: client.destination,
+          human: table(data, ['id', 'title', 'revision', 'locked']),
+        }
+      },
+    },
+    {
+      path: 'settings get',
+      args: '<area>',
+      description: 'Read an area’s current values and revision',
+      scope: 'read:settings',
+      effect: 'read',
+      fields: ['id', 'title', 'description', 'revision', 'locked', 'gates', 'value', 'secrets'],
+      example: 'quackback settings get messenger',
+      async run([area], opts) {
+        if (!areas.includes(area!))
+          usage('Choose a supported settings area: ' + areas.join(', ') + '.')
+        const client = await connectForRead(opts)
+        const { data, etag } = await client.request('/settings/' + area)
+        if (
+          !object(data) ||
+          data.id !== area ||
+          !revision(data.revision) ||
+          !matchesRevision(etag, data.revision) ||
+          !object(data.value)
+        )
+          throw protocolError()
+        return { data, meta: client.destination }
+      },
+    },
+    {
+      path: 'settings describe',
+      args: '<area>',
+      description:
+        'Show writable fields, limits and permissions offline (' + areas.join(', ') + ')',
+      effect: 'offline',
+      example: 'quackback settings describe branding',
+      run([name]) {
+        const area = requireArea(name)
+        return {
+          data: {
+            area,
+            permission: settingsPermissions[area],
+            scopes: settingsWriteScopes(area),
+            patch: schemaFor(area),
+          },
+        }
+      },
+    },
+    {
+      path: 'settings plan',
+      keywords: 'edit change update',
+      args: '<area>',
+      description: 'Preview settings with the server and save a private plan',
+      scope,
+      permission,
+      effect: 'stage',
+      stdin: 'JSON patch with --file - or --data -',
+      options: [
+        ['--file <file>', 'JSON patch for this area, or - for stdin'],
+        ['--data <json>', 'JSON patch, @file or - for stdin'],
+        outOption,
+        diffOption,
+      ],
+      example: 'quackback settings plan messenger --file welcome.json --out change.json',
+      run: ([area], opts) => plan(area!, opts),
+    },
+    {
+      path: 'settings apply',
+      args: '<plan>',
+      description: 'Recheck a saved preview and apply the exact settings changes',
+      scope,
+      permission,
+      effect: 'write',
+      options: [yesOption],
+      example: 'quackback settings apply change.json',
+      run: ([file], opts) => apply(file!, opts),
+    },
+    {
+      path: 'settings undo',
+      keywords: 'rollback revert',
+      args: '<receipt>',
+      description: 'Undo a settings change using a trusted local receipt',
+      scope,
+      permission,
+      effect: 'write',
+      options: [yesOption],
+      example: 'quackback settings undo "$RECEIPT_ID"',
+      run: ([id], opts) => undo(id!, opts),
+    },
+  ]
+}

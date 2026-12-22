@@ -62,8 +62,10 @@ export async function executeManualCreate(
         .filter(Boolean)
         .join('\n\n'),
     }
+  } else if ('approval' in payload) {
+    data = { title: '', bodyMarkdown: '' }
   } else {
-    const { buildTicketIssueData } = await import('@/lib/server/domains/tickets/ticket-issue-source')
+    const { buildTicketIssueData } = await import('@/lib/server/domains/tickets/ticket-issue-data')
     const ticket = await buildTicketIssueData(claim.operation.sourceId as TicketId)
     // A provider may render the ticket its own way (see `formatTicketIssue`).
     data = issues.formatTicketIssue?.(ticket.ticket, { integrationId: integration.id }) ?? {
@@ -73,6 +75,17 @@ export async function executeManualCreate(
   }
   if (typeof payload.title === 'string' && payload.title.trim()) data.title = payload.title
   const credentials = await getIntegrationAuth(integration.id)
+  if ('approval' in payload) {
+    if (claim.operation.sourceType !== 'ticket') return { state: 'cancelled' }
+    const { approvedIssueData } = await import('@/lib/server/domains/tickets/issue-review')
+    const reviewed = await approvedIssueData(
+      claim.operation,
+      integration,
+      payload.approval as import('@/lib/server/domains/tickets/issue-review').IssueApproval
+    )
+    if (!reviewed) return { state: 'cancelled', errorCode: 'source_unavailable' }
+    data = reviewed
+  }
   const auth = {
     ...credentials.config,
     ...credentials.secrets,

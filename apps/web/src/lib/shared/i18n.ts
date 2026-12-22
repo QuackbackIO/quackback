@@ -822,7 +822,9 @@ export async function loadOnboardingMessages(
  * - `ui.` — shared UI primitives (e.g. combobox) embedded in portal forms;
  * - `common.` — cross-surface strings (e.g. common.cancel) used on auth pages;
  * - `files.` — the shared file viewer/card/composer-tray components (gallery
- *   viewer, attachment cards) reused on the portal support & ticket pages.
+ *   viewer, attachment cards) reused on the portal support & ticket pages;
+ * - `oauthDevice.` — CLI approval from personal API key settings. The dialog
+ *   loads this area when it opens. The portal layout leaves it out.
  *
  * Everything else in the catalog is admin/inbox copy the portal never renders.
  * A unit test (portal-message-coverage.test.ts) statically re-derives the ids
@@ -836,6 +838,7 @@ const PORTAL_MESSAGE_PREFIXES = [
   'ui.',
   'common.',
   'files.',
+  ...AREA_MESSAGE_PREFIXES.deviceSignIn,
 ] as const
 
 /** The prefix allowlist as a plain string[], for tests and iteration. */

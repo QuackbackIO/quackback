@@ -1,7 +1,7 @@
 /**
  * Real-Postgres coverage for MCP tools checking each tool's declared
  * permissions against the caller's current resolved set: for an API key, the
- * key's role preset intersected with its creator's current permissions; for
+ * key's grants at issue intersected with its creator's current permissions; for
  * an OAuth caller, their own assignment-derived permissions. A teammate on a
  * custom role lacking a permission cannot reach a tool that needs it, even
  * with a scope that covers the tool.

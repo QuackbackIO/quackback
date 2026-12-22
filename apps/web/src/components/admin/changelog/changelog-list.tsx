@@ -1,13 +1,6 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import {
-  useState,
-  useCallback,
-  useEffect,
-  startTransition,
-  Suspense,
-  type ReactNode,
-} from 'react'
+import { useState, useCallback, useEffect, startTransition, Suspense, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/shared/spinner'
@@ -275,6 +268,8 @@ export function ChangelogList() {
                       title={entry.title}
                       content={entry.content}
                       status={entry.status}
+                      notifyOnPublish={entry.notifyOnPublish}
+                      notificationClaimed={entry.notificationClaimed}
                       publishedAt={entry.publishedAt}
                       displayDate={entry.displayDate}
                       createdAt={entry.createdAt}

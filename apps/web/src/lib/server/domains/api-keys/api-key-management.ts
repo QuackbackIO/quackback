@@ -4,7 +4,7 @@
  */
 import type { PrincipalId } from '@quackback/ids'
 import { db, principal, user, eq, inArray } from '@/lib/server/db'
-import { PERMISSIONS, SYSTEM_ROLES } from '@/lib/shared/permissions'
+import { PERMISSIONS, SYSTEM_ROLES, SYSTEM_ROLE_PERMISSIONS } from '@/lib/shared/permissions'
 import { isAdmin, isTeamMember } from '@/lib/shared/roles'
 import { listApiKeys } from './api-key.service'
 import { currentWorkspaceKeyRoles } from './workspace-key-role'
@@ -74,7 +74,7 @@ export async function listWorkspaceKeyRoleOptions(
     isSystem: role.isSystem,
     grantable:
       role.isSystem && role.key === SYSTEM_ROLES.OWNER
-        ? isAdmin(granter.role)
+        ? isAdmin(granter.role) && SYSTEM_ROLE_PERMISSIONS.owner.every((p) => held.has(p))
         : role.permissionKeys.every((key) => held.has(key)),
     highImpact: HIGH_IMPACT_PERMISSIONS.some((key) => role.permissionKeys.includes(key)),
   }))

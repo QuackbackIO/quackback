@@ -16,6 +16,7 @@ import {
   eventsFor,
   expectJson,
   newTeammate,
+  placeConversation,
   placeTicket,
   seedCustomer,
   uuidOf,
@@ -126,7 +127,7 @@ test.describe('REST tickets: reads', () => {
         await api.get(`/api/v1/tickets?requesterPrincipalId=${customer.principalId}`),
         200
       )
-      expect(list.meta).toBeUndefined()
+      expect(list.meta).toEqual({ pagination: { hasMore: false, cursor: null } })
       expect(list.data).toHaveLength(1)
       expect(Object.keys(list.data[0]).sort()).toEqual(TICKET_KEYS)
       expect(list.data[0]).toMatchObject({
@@ -198,6 +199,16 @@ test.describe('REST tickets: reads', () => {
       expect(await q('sort=created')).toEqual([second.id, first.id])
       expect((await q('sort=priority'))[0]).toBe(second.id)
       expect(await q('limit=1')).toHaveLength(1)
+      const url = `/api/v1/tickets?requesterPrincipalId=${customer.principalId}&sort=created&limit=1&strictCursor=true`
+      const page = await expectJson(await api.get(url), 200)
+      expect(page.data).toEqual([expect.objectContaining({ id: second.id })])
+      expect(page.meta.pagination).toEqual({ hasMore: true, cursor: second.id })
+      const end = await expectJson(
+        await api.get(`${url}&cursor=${page.meta.pagination.cursor}`),
+        200
+      )
+      expect(end.data).toEqual([expect.objectContaining({ id: first.id })])
+      expect(end.meta.pagination).toEqual({ hasMore: false, cursor: null })
       // A junk registry type id is dropped, not sent to the uuid query.
       expect(await q('ticketTypeId=junk')).toHaveLength(2)
       await api.dispose()
@@ -550,13 +561,13 @@ test.describe('REST tickets: writes', () => {
   )
 
   test(
-    'API-38 a ticket note stays on the ticket even when linked; ticket.note_added only',
+    'API-38 only permitted staff can include a linked ticket note in the shared thread',
     { tag: '@core' },
     async ({ playwright, baseURL, people, marker }) => {
       const customer = await seedCustomer(`${marker}@customers.example`)
       const api = await workspaceApi(playwright, baseURL, people.people.admin.email)
       const ticket = await createTicket(api, {
-        title: `Note ${marker}`,
+        title: `Ticket with note ${marker}`,
         requesterPrincipalId: customer.principalId,
       })
       const conversationId = (await backingConversationOf(ticket.id))!
@@ -571,11 +582,31 @@ test.describe('REST tickets: writes', () => {
       const [row] = await sql`SELECT conversation_id, ticket_id FROM conversation_messages
                             WHERE id = ${uuidOf(note.data.id)}`
       expect(row.conversation_id).toBeNull()
-      const conv = await expectJson(
-        await api.get(`/api/v1/conversations/${conversationId}/messages?includeInternal=true`),
-        200
-      )
-      expect(conv.data.map((m: { content: string }) => m.content)).not.toContain(`Note ${marker}`)
+      expect(row.ticket_id).toBe(uuidOf(ticket.id))
+      const messages = `/api/v1/conversations/${conversationId}/messages`
+      const linkedNotes = async (viewer: Api, query: string) => {
+        const thread = await expectJson(await viewer.get(messages + query), 200)
+        return thread.data.filter(
+          (m: { id: string; content: string }) =>
+            m.id === note.data.id || m.content === `Note ${marker}`
+        )
+      }
+      expect(await linkedNotes(api, '')).toEqual([])
+      expect(await linkedNotes(api, '?includeInternal=false')).toEqual([])
+      expect(await linkedNotes(api, '?includeInternal=true')).toEqual([
+        expect.objectContaining({ id: note.data.id, content: `Note ${marker}`, isInternal: true }),
+      ])
+
+      // Conversation access alone does not grant access to the paired ticket.
+      const mate = newTeammate(`Conversation reader ${marker}`, ['conversation.view'])
+      await placeConversation(conversationId, { assigneePrincipalId: mate.principalId })
+      const { key } = createKey({ creatorEmail: mate.email })
+      const reader = await apiFor(playwright, baseURL, key)
+      try {
+        expect(await linkedNotes(reader, '?includeInternal=true')).toEqual([])
+      } finally {
+        await reader.dispose()
+      }
       await waitForEvent(ticket.id, 'ticket.note_added')
       expect(await eventsFor(note.data.id, ['message.note_created'])).toHaveLength(0)
       await api.dispose()

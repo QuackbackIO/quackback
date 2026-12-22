@@ -19,7 +19,7 @@ describe('writable tickets/conversations/moderation OpenAPI contract', () => {
     const watchers = paths['/tickets/{ticketId}/watchers']
     expect(watchers).toHaveProperty('get')
     expect(watchers).toHaveProperty('post')
-    expect(paths['/tickets/{ticketId}/watchers/{principalId}']).toHaveProperty('delete')
+    expect(paths['/tickets/{ticketId}/watchers/remove']).toHaveProperty('post')
     const addBody = JSON.stringify(
       // oxlint-disable-next-line @typescript-eslint/no-explicit-any
       (watchers as any).post.requestBody.content['application/json'].schema
