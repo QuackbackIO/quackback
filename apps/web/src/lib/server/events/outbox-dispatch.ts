@@ -18,7 +18,9 @@ import { getEventDefinition } from './catalogue'
 import { TIMER_DRIVEN_EVENT_TYPES, type EventData } from './types'
 import type { EventActorType, EventContext } from './envelope'
 
-export type SurveyOrigin = Pick<EventContext, 'surveyMessageCount'> & { causationId?: EvtId }
+export type SurveyOrigin = Pick<EventContext, 'surveyMessageCount' | 'surveyLastResponder'> & {
+  causationId?: EvtId
+}
 
 const log = logger.child({ component: 'outbox-dispatch' })
 

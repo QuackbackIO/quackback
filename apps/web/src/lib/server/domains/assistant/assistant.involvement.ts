@@ -20,7 +20,6 @@ import {
   lt,
   isNull,
   notExists,
-  or,
   desc,
   sql,
   type AssistantInvolvementSource,
@@ -33,8 +32,7 @@ import { logger } from '@/lib/server/logger'
 import { notTestConversation } from '@/lib/server/test-data'
 import type { AssistantInvolvementId, ConversationId } from '@quackback/ids'
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
-import { getAssistantPrincipal } from './assistant.principal'
-import { surveyStillApplies } from './assistant.survey'
+import { readSurvey, surveyStillApplies } from './assistant.survey'
 
 const log = logger.child({ component: 'assistant-involvement' })
 
@@ -305,7 +303,8 @@ async function applySurvey(
 
     // Attribution and resolution are independent. A handoff can still have
     // a score, and a teammate reply must not prevent a retraction.
-    if (involvement.rating !== score && (await assistantRepliedLast(tx, conversationId, at))) {
+    const survey = await readSurvey(tx, conversationId, at)
+    if (involvement.rating !== score && survey.responder === 'assistant') {
       await setInvolvementRating(involvement.id, score, tx)
     }
     if (update.kind === 'score') return
@@ -328,35 +327,13 @@ async function applySurvey(
         tx,
         conversationId,
         update.submittedAt,
-        involvement.lastAssistantAnswerAt
+        involvement.lastAssistantAnswerAt,
+        survey.total
       ))
     )
       return
     await recordOutcome(involvement.id, 'confirmed', tx)
   })
-}
-
-async function assistantRepliedLast(tx: Executor, conversationId: ConversationId, at?: Date) {
-  const assistant = await getAssistantPrincipal(tx)
-  if (!assistant) return false
-  // A teammate message removed after submission was still visible at the time.
-  const [last] = await tx
-    .select({ principalId: conversationMessages.principalId })
-    .from(conversationMessages)
-    .where(
-      and(
-        eq(conversationMessages.conversationId, conversationId),
-        eq(conversationMessages.senderType, 'agent'),
-        eq(conversationMessages.isInternal, false),
-        at ? lte(conversationMessages.createdAt, at) : undefined,
-        at
-          ? or(isNull(conversationMessages.deletedAt), gt(conversationMessages.deletedAt, at))
-          : isNull(conversationMessages.deletedAt)
-      )
-    )
-    .orderBy(desc(conversationMessages.createdAt), desc(conversationMessages.id))
-    .limit(1)
-  return last?.principalId === assistant.id
 }
 
 /** First submissions and corrections use the same idempotent reaction.

@@ -22,6 +22,16 @@ import {
   seedPerson,
   startPortalConversation,
 } from '../../support/sla-csat'
+import {
+  bodyOf,
+  clientIpFor,
+  CLIENT_IP_HEADER,
+  deliveriesOf,
+  expectSigned,
+  subscribe,
+  unsubscribe,
+} from '../../support/webhooks'
+import { createSupportApiKey } from '../../utils/db-helpers'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
 const rule = (name: string): WorkflowSpec => ({
@@ -1078,8 +1088,47 @@ for (const last of [
     expect((await conversationRow(chat)).csat_rating).toBe(2)
     const aiWasLast = last === 'AI' || last === 'note' || last === 'deleted reply'
     expect((await involvement())?.rating).toBe(aiWasLast ? 2 : null)
+    await expectSurveyResponder(chat, aiWasLast ? 'assistant' : 'teammate')
   })
 }
+
+async function expectSurveyResponder(chat: string, expected: string) {
+  const rows = await supportDb()`SELECT context->>'surveyLastResponder' AS responder,
+    payload ? 'surveyLastResponder' AS exposed FROM events
+    WHERE type='conversation.csat_submitted' AND entity_id=${chat}`
+  expect(rows).toEqual([{ responder: expected, exposed: false }])
+}
+
+afterAnswer(
+  'a signed survey webhook keeps the responder and message count private',
+  async ({ survey, marker, newTeammate, playwright, baseURL }) => {
+    const admin = await newTeammate({ roleKey: 'admin' })
+    const api = await playwright.request.newContext({
+      baseURL,
+      extraHTTPHeaders: {
+        authorization: 'Bearer ' + createSupportApiKey(admin.email),
+        [CLIENT_IP_HEADER]: clientIpFor(marker),
+        connection: 'close',
+      },
+    })
+    const event = 'conversation.csat_submitted'
+    try {
+      const hook = await subscribe(api, marker, [event])
+      try {
+        await changeScore(survey, 2)
+        const [receipt] = await deliveriesOf(marker, event, survey.chat, { timeoutMs: 20000 })
+        expectSigned(receipt, hook.secret)
+        expect(bodyOf(receipt).data).toMatchObject({ rating: 2, conversation: { id: survey.chat } })
+        await expectSurveyResponder(survey.chat, 'assistant')
+        expect(receipt.body).not.toMatch(/surveyLastResponder|surveyMessageCount/)
+      } finally {
+        await unsubscribe(api, hook)
+      }
+    } finally {
+      await api.dispose()
+    }
+  }
+)
 
 // Start the reply transaction before the customer saves a score. The rating
 // must publish first and hold the conversation row through its private note.
@@ -1175,6 +1224,7 @@ for (const when of ['before', 'after', 'overlap'] as const) {
 
         expect((await conversationRow(chat)).csat_rating).toBe(5)
         expect(after?.rating).toBe(credited ? 5 : null)
+        await expectSurveyResponder(chat, credited ? 'assistant' : 'teammate')
       })
     }
   )
