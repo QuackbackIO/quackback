@@ -25,6 +25,7 @@ vi.mock('@/lib/server/functions/auth-helpers', () => ({
   requireAuth: vi.fn(async () => ({
     user: { id: 'user_01h455vb4pex5vsknk084sn02q', email: 'admin@example.test' },
     principal: { role: 'admin', type: 'user' },
+    permissions: Object.values((await import('@/lib/shared/permissions')).PERMISSIONS),
   })),
 }))
 vi.mock('@tanstack/react-start/server', () => ({ getRequestHeaders: () => new Headers() }))
