@@ -306,6 +306,9 @@ export function inputs(ep: Endpoint) {
   }
   return all
 }
+export function postStatusChange(ep: Endpoint) {
+  return ep.key === 'PATCH /posts/{postId}' || ep.key === 'POST /posts/bulk-status'
+}
 export function subscriberImport(ep: Endpoint) {
   return (
     ep.key === 'POST /status/subscribers/import' || ep.key === 'POST /changelog/subscribers/import'
