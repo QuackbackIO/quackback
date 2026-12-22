@@ -26,9 +26,7 @@ import { readSyncPayload } from './ledger'
 import { installationIdentity, syncHash } from './identity'
 import { permissionsForPrincipal } from '@/lib/server/policy/permissions'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { canViewPost } from '@/lib/server/policy/posts'
-import { ticketFilter } from '@/lib/server/policy/tickets'
-import { conversationFilter } from '@/lib/server/policy/conversations'
+import { linkedSyncSources, type SyncReference, type SyncSource } from './linked-sources'
 import { and } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
 import type { SyncOperation, SyncOutcome } from './types'
@@ -106,41 +104,35 @@ export async function canDispatchSync(
 }
 
 export async function syncSourceForActor(
-  operation: Pick<SyncOperation, 'sourceType' | 'sourceId'> & Partial<Pick<SyncOperation, 'kind'>>,
+  operation: SyncReference,
   actor: Actor
-): Promise<{ id: string; title: string } | null> {
-  if (await isTestSyncSource(operation)) return null
-  if (operation.sourceType === 'message') {
-    const message = await db.query.conversationMessages.findFirst({
-      where: eq(conversationMessages.id, operation.sourceId as never),
-    })
-    if (!message || message.deletedAt || message.isInternal) return null
-    // A reply on a ticket's own thread is the ticket's to show.
-    if (message.ticketId)
-      return syncSourceForActor({ sourceType: 'ticket', sourceId: message.ticketId }, actor)
-    if (!message.conversationId) return null
-    return syncSourceForActor(
-      { sourceType: 'conversation', sourceId: message.conversationId },
-      actor
+): Promise<SyncSource | null> {
+  const [source] = await syncSourcesForActor([operation], actor)
+  return source
+}
+
+export async function syncSourcesForActor(
+  operations: readonly SyncReference[],
+  actor: Actor
+): Promise<(SyncSource | null)[]> {
+  const linked = await linkedSyncSources(operations, actor)
+  const sources: (SyncSource | null)[] = []
+  // Preserve bounded concurrency for the remaining source types.
+  for (let start = 0; start < operations.length; start += 5) {
+    const chunk = operations.slice(start, start + 5)
+    const results = await Promise.all(
+      chunk.map((op, index) => {
+        const source = linked[start + index]
+        return source === undefined ? otherSyncSource(op, actor) : source
+      })
     )
+    sources.push(...results)
   }
-  if (operation.sourceType === 'conversation') {
-    const [conversation] = await db
-      .select({ id: conversations.id, subject: conversations.subject })
-      .from(conversations)
-      .where(and(eq(conversations.id, operation.sourceId as never), conversationFilter(actor)))
-      .limit(1)
-    return conversation
-      ? { id: conversation.id, title: conversation.subject || 'Support conversation' }
-      : null
-  }
-  if (operation.sourceType === 'comment') {
-    const comment = await db.query.postComments.findFirst({
-      where: eq(postComments.id, operation.sourceId as PostCommentId),
-    })
-    if (!comment || comment.deletedAt || comment.isPrivate) return null
-    return syncSourceForActor({ sourceType: 'post', sourceId: comment.postId }, actor)
-  }
+  return sources
+}
+
+async function otherSyncSource(operation: SyncReference, actor: Actor): Promise<SyncSource | null> {
+  if (await isTestSyncSource(operation)) return null
   if (operation.sourceType === 'changelog') {
     const entry = await db.query.changelogEntries.findFirst({
       where: eq(changelogEntries.id, operation.sourceId as ChangelogId),
@@ -149,23 +141,6 @@ export async function syncSourceForActor(
       return null
     const categories = (await getCategoriesForEntries([entry.id])).get(entry.id) ?? []
     return categoryGateAllows(categories, actor) ? { id: entry.id, title: entry.title } : null
-  }
-  if (operation.sourceType === 'post') {
-    const post = await db.query.posts.findFirst({
-      where: eq(posts.id, operation.sourceId as PostId),
-    })
-    if (!post || (post.deletedAt && operation.kind !== 'archive')) return null
-    const board = await db.query.boards.findFirst({ where: eq(boards.id, post.boardId) })
-    if (!board || board.deletedAt || !canViewPost(actor, post, board).allowed) return null
-    return { id: post.id, title: post.deletedAt ? 'Deleted feedback' : post.title }
-  }
-  if (operation.sourceType === 'ticket') {
-    const [ticket] = await db
-      .select({ id: tickets.id, title: tickets.title })
-      .from(tickets)
-      .where(and(eq(tickets.id, operation.sourceId as TicketId), ticketFilter(actor)))
-      .limit(1)
-    return ticket ?? null
   }
   // User/event payload details are never included in generic history previews.
   return {

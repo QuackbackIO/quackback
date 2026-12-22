@@ -32,8 +32,8 @@ import { NotFoundError } from '@/lib/shared/errors'
 import { getWorkflow } from './workflow.service'
 import { resolveConditionContext } from './condition.context'
 import { audienceAllows } from './dispatcher.guards'
-import { evaluateCondition, type ConditionContext } from './condition.evaluator'
-import type { WorkflowGraph, WorkflowNode } from './graph'
+import { evaluateCondition, type ConditionContext } from '@/lib/shared/workflows/condition.evaluator'
+import type { WorkflowGraph, WorkflowNode } from '@/lib/shared/workflows/graph'
 
 /** Read the stored graph defensively — a malformed/empty shape just
  *  contributes no nodes rather than throwing. Duplicated locally (not

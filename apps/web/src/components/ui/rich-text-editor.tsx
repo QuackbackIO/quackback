@@ -7,6 +7,8 @@ import {
   type JSONContent,
 } from '@tiptap/react'
 import type { IntlShape } from 'react-intl'
+import { useMediaInserts } from './use-media-inserts'
+import { createMediaPasteTargets } from './media-paste-targets'
 import { ENGLISH_INTL, useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { BubbleMenu, type BubbleMenuProps } from '@tiptap/react/menus'
 import { redoDepth, undoDepth } from '@tiptap/pm/history'
@@ -213,6 +215,7 @@ export function buildExtensions(
     placeholder: string
     onImageUpload?: (file: File) => Promise<string>
     onVideoUpload?: (file: File) => Promise<string>
+    startMediaInsert?: () => () => void
     /** When set, Enter submits (chat-send) instead of splitting the block. */
     onSubmit?: () => void
     /** Replaces the default `@` extension (see `RichTextEditorProps.mentionItem`). */
@@ -337,7 +340,15 @@ export function buildExtensions(
         ]
       : []),
     ...(features.slashMenu !== false
-      ? [createSlashCommands(features, intl, onImageUpload, onVideoUpload)]
+      ? [
+          createSlashCommands(
+            features,
+            intl,
+            onImageUpload,
+            onVideoUpload,
+            options.startMediaInsert
+          ),
+        ]
       : []),
     ...(features.emojiPicker !== false ? [createEmojiExtension()] : []),
     // Enter-key bindings, highest precedence first. createSubmitOnEnter registers
@@ -420,15 +431,21 @@ function createSubmitOnEnter(onSubmit: () => void) {
 // MentionExtension constructs an anonymous key per instance and isn't reachable
 // from here. Non-object states are skipped — those are unrelated plugins.
 /**
- * Stop Enter (and Shift+Enter) bubbling out of the editor so a parent <form>
- * cannot treat it as implicit submit. Cmd/Ctrl+Enter is left alone — comment
- * composers listen for that chord in capture on the wrapper. Returns false so
- * TipTap keymaps still insert the break / split the block / send (onSubmit).
+ * Plain Enter stays in the editor for newlines or chat send. If the parent
+ * submits on Cmd/Ctrl+Enter, let the event bubble but handle it here before
+ * TipTap's Mod-Enter binding replaces the selection with a hard break.
  */
-export function stopEnterFromReachingParentForm(event: KeyboardEvent): boolean {
-  if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey) {
-    event.stopPropagation()
+export function stopEnterFromReachingParentForm(
+  event: KeyboardEvent,
+  parentHandlesModEnter = false
+): boolean {
+  if (event.key !== 'Enter') return false
+  if (event.metaKey || event.ctrlKey) {
+    if (!parentHandlesModEnter) return false
+    event.preventDefault()
+    return true
   }
+  event.stopPropagation()
   return false
 }
 
@@ -695,7 +712,8 @@ function getSlashMenuItems(
   features: EditorFeatures,
   intl: IntlShape,
   onImageUpload?: (file: File) => Promise<string>,
-  onVideoUpload?: (file: File) => Promise<string>
+  onVideoUpload?: (file: File) => Promise<string>,
+  startMediaInsert?: () => () => void
 ): SlashMenuItem[] {
   const items: SlashMenuItem[] = [
     // Text group - always available
@@ -853,6 +871,7 @@ function getSlashMenuItems(
         input.onchange = async () => {
           const file = input.files?.[0]
           if (!file) return
+          const finish = startMediaInsert?.()
           try {
             const src = await onImageUpload(file)
             editor.commands.setResizableImage(await resizableImageInsertAttrs(src, file))
@@ -860,6 +879,8 @@ function getSlashMenuItems(
             console.error('Failed to upload image:', error)
             const { toast } = await import('sonner')
             toast.error(intl.formatMessage(M.imageUploadFailed))
+          } finally {
+            finish?.()
           }
         }
         input.click()
@@ -883,6 +904,7 @@ function getSlashMenuItems(
         input.onchange = async () => {
           const file = input.files?.[0]
           if (!file) return
+          const finish = startMediaInsert?.()
           try {
             const src = await onVideoUpload(file)
             editor
@@ -901,6 +923,8 @@ function getSlashMenuItems(
             console.error('Failed to upload video:', error)
             const { toast } = await import('sonner')
             toast.error(intl.formatMessage(M.videoUploadFailed))
+          } finally {
+            finish?.()
           }
         }
         input.click()
@@ -1132,12 +1156,13 @@ function createSlashCommands(
   features: EditorFeatures,
   intl: IntlShape,
   onImageUpload?: (file: File) => Promise<string>,
-  onVideoUpload?: (file: File) => Promise<string>
+  onVideoUpload?: (file: File) => Promise<string>,
+  startMediaInsert?: () => () => void
 ) {
   // Compute once per extension instance. Since buildExtensions() is wrapped in
   // useMemo, this only re-runs when features or onImageUpload actually changes —
   // NOT on every keystroke.
-  const allItems = getSlashMenuItems(features, intl, onImageUpload, onVideoUpload)
+  const allItems = getSlashMenuItems(features, intl, onImageUpload, onVideoUpload, startMediaInsert)
 
   return Extension.create({
     name: 'slashCommands',
@@ -1482,6 +1507,8 @@ interface RichTextEditorProps {
    */
   onDocumentChange?: (document: EditorDocument) => void
   placeholder?: string
+  /** Reserve Cmd/Ctrl+Enter for the surrounding form's keydown handler. */
+  parentHandlesModEnter?: boolean
   /** The editor's accessible name; the placeholder is not one. */
   ariaLabel?: string
   className?: string
@@ -1507,6 +1534,8 @@ interface RichTextEditorProps {
   onImageUpload?: (file: File) => Promise<string>
   /** Callback for uploading an MP4/WebM/MOV/M4V recording. */
   onVideoUpload?: (file: File) => Promise<string>
+  /** True while pasted, dropped or picked media is still being inserted. */
+  onMediaPendingChange?: (pending: boolean) => void
   /** When set, Enter submits (chat-send) instead of splitting the block and
    * Shift+Enter / Alt+Enter insert a line break. Yields to an open
    * slash/mention/emoji popover. MUST be a stable callback (wrap churning state
@@ -1535,6 +1564,7 @@ function RichTextEditorBase({
   value,
   onDocumentChange,
   placeholder: placeholderProp,
+  parentHandlesModEnter,
   ariaLabel,
   className,
   disabled = false,
@@ -1546,12 +1576,15 @@ function RichTextEditorBase({
   features = {},
   onImageUpload,
   onVideoUpload,
+  onMediaPendingChange,
   onSubmit,
   editorRef,
   mentionItem,
   lang,
   dir,
 }: RichTextEditorProps) {
+  const startMediaInsert = useMediaInserts(onMediaPendingChange)
+  const [pasteTargets] = useState(createMediaPasteTargets)
   const intl = useOptionalIntl()
   const placeholder = placeholderProp ?? intl.formatMessage(M.placeholder)
   // One extension per item, kept while the item is open, so the extensions
@@ -1577,6 +1610,7 @@ function RichTextEditorBase({
         placeholder,
         onImageUpload,
         onVideoUpload,
+        startMediaInsert,
         onSubmit,
         mentionExtension,
         intl,
@@ -1599,6 +1633,7 @@ function RichTextEditorBase({
       features.mentions,
       onImageUpload,
       onVideoUpload,
+      startMediaInsert,
       onSubmit,
       placeholder,
       mentionExtension,
@@ -1625,21 +1660,25 @@ function RichTextEditorBase({
         (features.images && onImageUpload) || (features.videos && onVideoUpload)
           ? handleMediaDrop(
               intl,
+              pasteTargets,
               features.images ? onImageUpload : undefined,
-              features.videos ? onVideoUpload : undefined
+              features.videos ? onVideoUpload : undefined,
+              startMediaInsert
             )
           : undefined,
       handlePaste:
         (features.images && onImageUpload) || (features.videos && onVideoUpload)
           ? handleMediaPaste(
               intl,
+              pasteTargets,
               features.images ? onImageUpload : undefined,
-              features.videos ? onVideoUpload : undefined
+              features.videos ? onVideoUpload : undefined,
+              startMediaInsert
             )
           : undefined,
       handleDOMEvents: {
         keydown: (_view: import('@tiptap/pm/view').EditorView, event: KeyboardEvent) =>
-          stopEnterFromReachingParentForm(event),
+          stopEnterFromReachingParentForm(event, parentHandlesModEnter),
       },
     }),
 
@@ -1648,9 +1687,12 @@ function RichTextEditorBase({
       features.videos,
       onImageUpload,
       onVideoUpload,
+      startMediaInsert,
+      pasteTargets,
       borderless,
       minHeight,
       intl,
+      parentHandlesModEnter,
       ariaLabel,
       lang,
       dir,
@@ -1681,6 +1723,7 @@ function RichTextEditorBase({
     content: initialContentRef.current,
     autofocus,
     editable: !disabled,
+    onTransaction: pasteTargets.onTransaction,
     onCreate: ({ editor }) => {
       lastSuccessfulMarkdownRef.current = seedMarkdownFallback(initialContentRef.current, editor)
     },
@@ -1714,10 +1757,11 @@ function RichTextEditorBase({
           // Send clears in place. The host may restore the same saved JSON
           // if delivery fails, even if it never rendered the original edit.
           echoes.reset()
+          pasteTargets.clear()
           live.commands.clearContent()
         }),
     }),
-    [editor, echoes]
+    [editor, echoes, pasteTargets]
   )
 
   // The editor instance the value-sync below last ran for.
@@ -1739,12 +1783,14 @@ function RichTextEditorBase({
 
     if (typeof value === 'string') {
       if (value === '' && !editor.isEmpty) {
+        pasteTargets.clear()
         editor.commands.clearContent()
       }
       return
     }
 
     if (value === undefined) {
+      pasteTargets.clear()
       if (!editor.isEmpty) editor.commands.clearContent()
       return
     }
@@ -1753,10 +1799,11 @@ function RichTextEditorBase({
       const currentContent = JSON.stringify(editor.getJSON())
       const newContent = JSON.stringify(value)
       if (currentContent !== newContent) {
+        pasteTargets.clear()
         editor.commands.setContent(value)
       }
     }
-  }, [value, editor, echoes])
+  }, [value, editor, echoes, pasteTargets])
 
   // Update editable state. Editability is not a change to the document, so
   // it emits no update (which would reach the host as an onDocumentChange).
@@ -1795,6 +1842,7 @@ function RichTextEditorBase({
       features={features}
       onImageUpload={onImageUpload}
       onVideoUpload={onVideoUpload}
+      startMediaInsert={startMediaInsert}
     />
   )
 }
@@ -1827,6 +1875,7 @@ interface EditorChromeProps {
   features: EditorFeatures
   onImageUpload?: (file: File) => Promise<string>
   onVideoUpload?: (file: File) => Promise<string>
+  startMediaInsert: () => () => void
 }
 
 /**
@@ -1846,6 +1895,7 @@ const EditorChrome = memo(function EditorChrome({
   features,
   onImageUpload,
   onVideoUpload,
+  startMediaInsert,
 }: EditorChromeProps) {
   const intl = useOptionalIntl()
   // Image context menu state - stores the src of the right-clicked image
@@ -1919,6 +1969,7 @@ const EditorChrome = memo(function EditorChrome({
               features={features}
               onImageUpload={onImageUpload}
               onVideoUpload={onVideoUpload}
+              startMediaInsert={startMediaInsert}
               variant="top"
             />
           )}
@@ -1935,6 +1986,7 @@ const EditorChrome = memo(function EditorChrome({
               features={features}
               onImageUpload={onImageUpload}
               onVideoUpload={onVideoUpload}
+              startMediaInsert={startMediaInsert}
               variant="bottom"
               borderless={borderless}
             />
@@ -2017,6 +2069,7 @@ function sameChromeProps(prev: EditorChromeProps, next: EditorChromeProps): bool
     prev.toolbarPosition === next.toolbarPosition &&
     prev.onImageUpload === next.onImageUpload &&
     prev.onVideoUpload === next.onVideoUpload &&
+    prev.startMediaInsert === next.startMediaInsert &&
     sameFeatures(prev.features, next.features)
   )
 }
@@ -2055,6 +2108,7 @@ const MemoRichTextEditor = memo(RichTextEditorBase, (prev, next) => {
     prev.onDocumentChange !== next.onDocumentChange ||
     prev.onImageUpload !== next.onImageUpload ||
     prev.onVideoUpload !== next.onVideoUpload ||
+    prev.onMediaPendingChange !== next.onMediaPendingChange ||
     prev.onSubmit !== next.onSubmit ||
     prev.disabled !== next.disabled ||
     prev.placeholder !== next.placeholder ||
@@ -2112,8 +2166,10 @@ export function resolveEditorMediaKind(
  */
 function handleMediaDrop(
   intl: IntlShape,
+  targets: ReturnType<typeof createMediaPasteTargets>,
   onImageUpload?: (file: File) => Promise<string>,
-  onVideoUpload?: (file: File) => Promise<string>
+  onVideoUpload?: (file: File) => Promise<string>,
+  startMediaInsert?: () => () => void
 ): (
   view: import('@tiptap/pm/view').EditorView,
   event: DragEvent,
@@ -2145,6 +2201,8 @@ function handleMediaDrop(
       const isVideo = kind === 'video'
       const upload = isVideo ? onVideoUpload : onImageUpload
       if (!upload) return
+      const target = coordinates && targets.capture(view, coordinates.pos)
+      const finish = startMediaInsert?.()
       upload(file)
         .then(async (src) => {
           const nodeType = isVideo
@@ -2158,16 +2216,17 @@ function handleMediaDrop(
               }
             : await resizableImageInsertAttrs(src, file)
           const node = nodeType?.create(attrs)
-          if (node && coordinates) {
-            const transaction = view.state.tr.insert(coordinates.pos, node)
-            view.dispatch(transaction)
-          }
+          if (node) target?.insert(node)
         })
         .catch((err) => {
           console.error('[RichTextEditor] Media drop upload failed:', err)
           void import('sonner').then(({ toast }) =>
             toast.error(intl.formatMessage(isVideo ? M.videoUploadFailed : M.imageUploadFailed))
           )
+        })
+        .finally(() => {
+          target?.release()
+          finish?.()
         })
     })
 
@@ -2180,8 +2239,10 @@ function handleMediaDrop(
  */
 function handleMediaPaste(
   intl: IntlShape,
+  pasteTargets: ReturnType<typeof createMediaPasteTargets>,
   onImageUpload?: (file: File) => Promise<string>,
-  onVideoUpload?: (file: File) => Promise<string>
+  onVideoUpload?: (file: File) => Promise<string>,
+  startMediaInsert?: () => () => void
 ): (view: import('@tiptap/pm/view').EditorView, event: ClipboardEvent, slice: unknown) => boolean {
   return (view, event) => {
     const media = Array.from(event.clipboardData?.items ?? [])
@@ -2204,6 +2265,8 @@ function handleMediaPaste(
       const upload = isVideo ? onVideoUpload : onImageUpload
       if (!upload) return
 
+      const target = pasteTargets.capture(view)
+      const finish = startMediaInsert?.()
       upload(file)
         .then(async (src) => {
           const { schema } = view.state
@@ -2218,16 +2281,17 @@ function handleMediaPaste(
               }
             : await resizableImageInsertAttrs(src, file)
           const node = nodeType?.create(attrs)
-          if (node) {
-            const transaction = view.state.tr.replaceSelectionWith(node)
-            view.dispatch(transaction)
-          }
+          if (node) target.insert(node)
         })
         .catch((err) => {
           console.error('[RichTextEditor] Media paste upload failed:', err)
           void import('sonner').then(({ toast }) =>
             toast.error(intl.formatMessage(isVideo ? M.videoUploadFailed : M.imageUploadFailed))
           )
+        })
+        .finally(() => {
+          target.release()
+          finish?.()
         })
     })
 
@@ -2767,6 +2831,7 @@ interface MenuBarProps {
   features?: EditorFeatures
   onImageUpload?: (file: File) => Promise<string>
   onVideoUpload?: (file: File) => Promise<string>
+  startMediaInsert: () => () => void
   /** 'top' is the classic bordered strip; 'bottom' is a quiet transparent row
    * of ghost icon buttons rendered below the content. Both render the same
    * feature-gated button set. */
@@ -2803,6 +2868,7 @@ function MenuBar({
   features = {},
   onImageUpload,
   onVideoUpload,
+  startMediaInsert,
   variant = 'top',
   borderless = false,
 }: MenuBarProps) {
@@ -2842,6 +2908,7 @@ function MenuBar({
       const file = input.files?.[0]
       if (!file) return
 
+      const finish = startMediaInsert()
       try {
         const src = await onImageUpload(file)
         editor.commands.setResizableImage(await resizableImageInsertAttrs(src, file))
@@ -2849,10 +2916,12 @@ function MenuBar({
         console.error('Failed to upload image:', error)
         const { toast } = await import('sonner')
         toast.error(intl.formatMessage(M.imageUploadFailed))
+      } finally {
+        finish?.()
       }
     }
     input.click()
-  }, [editor, onImageUpload, intl])
+  }, [editor, onImageUpload, intl, startMediaInsert])
 
   const insertVideo = useCallback(() => {
     if (!onVideoUpload) return
@@ -2863,6 +2932,7 @@ function MenuBar({
     input.onchange = async () => {
       const file = input.files?.[0]
       if (!file) return
+      const finish = startMediaInsert()
       try {
         const src = await onVideoUpload(file)
         editor
@@ -2881,10 +2951,12 @@ function MenuBar({
         console.error('Failed to upload video:', error)
         const { toast } = await import('sonner')
         toast.error(intl.formatMessage(M.videoUploadFailed))
+      } finally {
+        finish?.()
       }
     }
     input.click()
-  }, [editor, onVideoUpload, intl])
+  }, [editor, onVideoUpload, intl, startMediaInsert])
 
   return (
     <div

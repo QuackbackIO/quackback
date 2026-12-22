@@ -90,7 +90,7 @@ describe.skipIf(!fixture.available)('getPortalUserDetail team fields', () => {
   it('a portal user: no team role; signed in via an account or a portal session', async () => {
     for (const signIn of ['account', 'portal'] as const) {
       const id = await seedPerson({ role: 'user', signIn })
-      const detail = await getPortalUserDetail(id, { includeTeammates: true })
+      const detail = await getPortalUserDetail(id, { permissions: [], includeTeammates: true })
       expect(detail).toMatchObject({ principalId: id, teamRole: null, hasSignedIn: true })
     }
   })
@@ -103,20 +103,20 @@ describe.skipIf(!fixture.available)('getPortalUserDetail team fields', () => {
       actorUserId: row.userId,
       metadata: { method: 'magic-link' },
     })
-    expect(await getPortalUserDetail(id)).toMatchObject({ hasSignedIn: true })
+    expect(await getPortalUserDetail(id, { permissions: [] })).toMatchObject({ hasSignedIn: true })
   })
 
   it.each(['none', 'widget'] as const)('has not signed in (%s)', async (signIn) => {
     const id = await seedPerson({ role: 'user', signIn })
-    expect(await getPortalUserDetail(id)).toMatchObject({ hasSignedIn: false })
+    expect(await getPortalUserDetail(id, { permissions: [] })).toMatchObject({ hasSignedIn: false })
   })
 
   it('a teammate is found only when teammates are included, with their role', async () => {
     const id = await seedPerson({ role: 'member', signIn: 'account' })
     await assign(id, await systemRoleId(SYSTEM_ROLES.MANAGER))
 
-    expect(await getPortalUserDetail(id)).toBeNull()
-    const detail = await getPortalUserDetail(id, { includeTeammates: true })
+    expect(await getPortalUserDetail(id, { permissions: [] })).toBeNull()
+    const detail = await getPortalUserDetail(id, { permissions: [], includeTeammates: true })
     expect(detail?.teamRole).toEqual({ role: 'member' })
     expect(detail?.hasSignedIn).toBe(true)
   })
@@ -125,7 +125,7 @@ describe.skipIf(!fixture.available)('getPortalUserDetail team fields', () => {
     const id = await seedPerson({ role: 'admin' })
     await assign(id, await systemRoleId(SYSTEM_ROLES.OWNER))
 
-    const detail = await getPortalUserDetail(id, { includeTeammates: true })
+    const detail = await getPortalUserDetail(id, { permissions: [], includeTeammates: true })
     expect(detail?.teamRole).toEqual({ role: 'admin' })
   })
 
@@ -137,7 +137,7 @@ describe.skipIf(!fixture.available)('getPortalUserDetail team fields', () => {
       .values({ id: customRoleId, key: customRoleId, name: 'Support lead', isSystem: false })
     await assign(id, customRoleId)
 
-    const detail = await getPortalUserDetail(id, { includeTeammates: true })
+    const detail = await getPortalUserDetail(id, { permissions: [], includeTeammates: true })
     expect(detail?.teamRole).toEqual({
       role: 'member',
       roleId: customRoleId,
@@ -147,6 +147,6 @@ describe.skipIf(!fixture.available)('getPortalUserDetail team fields', () => {
 
   it('never returns a support principal', async () => {
     const id = await seedPerson({ role: 'admin', type: 'support' })
-    expect(await getPortalUserDetail(id, { includeTeammates: true })).toBeNull()
+    expect(await getPortalUserDetail(id, { permissions: [], includeTeammates: true })).toBeNull()
   })
 })

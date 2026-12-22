@@ -1,4 +1,5 @@
 import type { SQL } from 'drizzle-orm'
+import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
 import {
   db,
   boards,
@@ -41,7 +42,9 @@ import type {
  * @param params - List parameters
  * @returns Paginated list of changelog entries
  */
-export async function listChangelogs(params: ListChangelogParams): Promise<ChangelogListResult> {
+export async function listChangelogs(
+  params: ListChangelogParams & CursorPolicy
+): Promise<ChangelogListResult> {
   const { status = 'all', cursor, limit = 20, sort = 'newest' } = params
   const oldestFirst = sort === 'oldest'
   const now = new Date()
@@ -96,16 +99,17 @@ export async function listChangelogs(params: ListChangelogParams): Promise<Chang
   if (cursor) {
     const cursorEntry = await db.query.changelogEntries.findFirst({
       where: eq(changelogEntries.id, cursor as ChangelogId),
-      columns: { createdAt: true },
+      // Keep all six fractional digits so a tie is resolved by ID.
+      columns: { id: true },
+      extras: { cursorTime: sql<string>`${changelogEntries.createdAt}::text`.as('cursor_time') },
     })
+    checkCursorAnchor(cursorEntry, params)
     if (cursorEntry) {
+      const boundary = sql`${cursorEntry.cursorTime}::timestamptz`
       conditions.push(
         or(
-          after(changelogEntries.createdAt, cursorEntry.createdAt),
-          and(
-            eq(changelogEntries.createdAt, cursorEntry.createdAt),
-            after(changelogEntries.id, cursor as ChangelogId)
-          )
+          after(changelogEntries.createdAt, boundary),
+          and(eq(changelogEntries.createdAt, boundary), after(changelogEntries.id, cursorEntry.id))
         )!
       )
     }
@@ -205,6 +209,8 @@ export async function listChangelogs(params: ListChangelogParams): Promise<Chang
         : entry.featuredImageUrl,
       segmentIds: (entry.segmentIds ?? []) as ChangelogEntryWithDetails['segmentIds'],
       announceOnLauncher: entry.announceOnLauncher,
+      notifyOnPublish: entry.notifyOnPublish,
+      notificationClaimed: entry.notifiedAt !== null,
       locale: entry.locale,
       createdAt: entry.createdAt,
       updatedAt: entry.updatedAt,

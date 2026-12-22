@@ -11,11 +11,14 @@ export const saveSegmentConnectionFn = createServerFn({ method: 'POST' })
     })
   )
   .handler(async ({ data }) => {
-    const { requireAuth } = await import('./auth-helpers')
+    const { requireAuth, assertPermission } = await import('./auth-helpers')
     const { saveIntegration } = await import('../integrations/save')
     const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    assertPermission(auth, PERMISSIONS.PEOPLE_MANAGE)
+    assertPermission(auth, PERMISSIONS.SEGMENT_MANAGE)
     await saveIntegration('segment', {
       principalId: auth.principal.id,
+      permissions: auth.permissions,
       secrets: {
         incomingSecret: data.incomingSecret,
         ...(data.writeKey ? { writeKey: data.writeKey } : {}),

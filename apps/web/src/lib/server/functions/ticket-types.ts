@@ -12,49 +12,15 @@
  */
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
-import { isValidTypeId } from '@quackback/ids'
 import type { TicketTypeId } from '@quackback/ids'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { TICKET_TYPES } from '@/lib/shared/db-types'
-import { ticketFormSchema } from '@/lib/shared/tickets'
-import { HexColorFormatSchema } from '@/lib/shared/schemas/taxonomy'
+import {
+  ticketTypeIdSchema,
+  createTicketTypeSchema,
+  updateTicketTypeSchema,
+} from '@/lib/shared/schemas/ticket-settings'
 import { requireAuth } from './auth-helpers'
-
-const ticketTypeIdSchema = z.string().refine((v) => isValidTypeId(v, 'ticket_type'), {
-  message: 'Invalid ticket type id',
-})
-
-const createTicketTypeSchema = z.object({
-  name: z.string().trim().min(1).max(60),
-  category: z.enum(TICKET_TYPES),
-  slug: z
-    .string()
-    .regex(/^[a-z0-9][a-z0-9_]*$/, 'Lowercase letters, digits, and underscores')
-    .max(64)
-    .optional(),
-  icon: z.string().trim().max(16).nullish(),
-  color: HexColorFormatSchema.optional(),
-  fields: ticketFormSchema.optional(),
-  intakeVisible: z.boolean().optional(),
-  isDefault: z.boolean().optional(),
-})
-
-const updateTicketTypeSchema = z.object({
-  id: ticketTypeIdSchema,
-  name: z.string().trim().min(1).max(60).optional(),
-  slug: z
-    .string()
-    .regex(/^[a-z0-9][a-z0-9_]*$/, 'Lowercase letters, digits, and underscores')
-    .max(64)
-    .optional(),
-  category: z.enum(TICKET_TYPES).optional(),
-  icon: z.string().trim().max(16).nullish(),
-  color: HexColorFormatSchema.optional(),
-  fields: ticketFormSchema.optional(),
-  intakeVisible: z.boolean().optional(),
-  isDefault: z.boolean().optional(),
-  position: z.number().int().optional(),
-})
 
 export const listTicketTypesFn = createServerFn({ method: 'GET' })
   .validator(

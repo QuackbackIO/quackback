@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { runWithLogContext } from '@/lib/server/log-context'
 import { InvalidTypeIdError } from '@quackback/ids'
-import { ForbiddenError, ValidationError, ConflictError, NotFoundError } from '@/lib/shared/errors'
+import {
+  ForbiddenError,
+  ValidationError,
+  ConflictError,
+  NotFoundError,
+  ServiceUnavailableError,
+} from '@/lib/shared/errors'
 
 // Type for error response body
 type ErrorBody = { error: { code: string; message: string; details?: unknown } }
@@ -250,6 +256,123 @@ describe('API Responses', () => {
   })
 
   describe('handleDomainError', () => {
+    it.each([
+      [new ConflictError('EXPORT_ACTIVE', 'Resume the existing export.'), 409],
+      [new NotFoundError('EXPORT_EXPIRED', 'Start a new export.'), 404],
+      [new ConflictError('INVALID_MERGE_TARGET', 'The target changed.'), 409],
+      [new ValidationError('INVALID_MERGE_TARGET', 'Pick another target.'), 400],
+      [new ValidationError('SSO_TEST_REQUIRED', 'Test the connection.'), 400],
+      [new ForbiddenError('SSO_TEST_REQUIRED', 'Test the connection.'), 403],
+      [new ForbiddenError('GRANT_CEILING', 'Choose a different role.'), 403],
+      [new ConflictError('STALE_REVIEW', 'Review again.'), 409],
+    ] as const)('keeps the typed code for %s and HTTP %i', async (error, status) => {
+      const response = handleDomainError(error)
+      expect(response.status).toBe(status)
+      expect((await response.json()).error).toMatchObject({
+        code: error.code,
+        message: error.message,
+      })
+    })
+
+    const responses = [
+      {
+        status: 400,
+        codes: [
+          'INVALID_CURSOR',
+          'NOT_WATCHING',
+          'LIMIT_UNKNOWN',
+          'LIMIT_TOO_MANY',
+          'LIMIT_READ_ONLY',
+          'INVALID_OWNER',
+          'NOT_A_VOTER',
+          'INVALID_MERGE',
+          'INVALID_WATCHER',
+          'TRANSCRIPT_TOO_LARGE',
+          'INVALID_ASSIGNEE',
+          'PROVIDER_HAS_ACCOUNTS',
+          'MAPPING_IDENTIFIER_ACK_REQUIRED',
+          'MAPPING_ADMIN_ACK_REQUIRED',
+          'MAPPING_UNSUPPORTED_STRIPPED',
+          'INTEGRATION_TARGET_REQUIRED',
+          'SYNC_INVALID_MAPPING',
+          'INTEGRATION_RECONNECT_REQUIRED',
+          'INVALID_IDP_CONFIG',
+          'ASSET_FILE_TYPE',
+          'SVG_NOT_SAFE',
+          'FILE_EXPIRED',
+        ],
+      },
+      {
+        status: 403,
+        codes: ['VERIFIED_SENDER_REQUIRED', 'GRANT_CEILING', 'RECOVERY_CODES_REQUIRED'],
+      },
+      { status: 404, codes: ['EXPORT_EXPIRED'] },
+      {
+        status: 409,
+        codes: [
+          'ALREADY_MERGED',
+          'SUPPORT_DISABLED',
+          'STALE_LIMITS',
+          'LIMIT_INACTIVE',
+          'STALE_REVIEW',
+          'SYNC_INVALID_MAPPING',
+          'INTEGRATION_RECONNECT_REQUIRED',
+          'SYNC_ALREADY_ENABLED',
+          'SYNC_USE_BOARD_RULES',
+          'STATUS_SYNC_WEBHOOK_EXISTS',
+          'INTEGRATION_NOT_ACTIVE',
+          'SYNC_CHANGED',
+          'INTEGRATION_RECONNECTED',
+          'WEBHOOK_CHANGED',
+          'LAST_SIGN_IN_METHOD',
+          'MAPPING_CONFLICT',
+          'PROVIDER_CHANGED',
+          'VERIFY_RATE_LIMITED',
+          'EXPORT_ACTIVE',
+          'EXPORT_NOT_READY',
+          'EXPORT_INVALID',
+        ],
+      },
+      { status: 413, codes: ['PAYLOAD_TOO_LARGE'] },
+    ]
+
+    it.each(responses.flatMap(({ status, codes }) => codes.map((code) => ({ code, status }))))(
+      'preserves $code and HTTP $status for API clients',
+      async ({ code, status }) => {
+        const message = 'Action required.'
+        const response = handleDomainError({ code, message, statusCode: status })
+        expect(response.status).toBe(status)
+        expect((await response.json()).error).toMatchObject({ code, message })
+      }
+    )
+
+    it('offers a stable storage action without returning provider details', async () => {
+      const response = handleDomainError(
+        new ServiceUnavailableError('STORAGE_NOT_CONFIGURED', 'provider diagnostic')
+      )
+      expect(response.status).toBe(503)
+      expect((await response.json()).error).toMatchObject({
+        code: 'STORAGE_NOT_CONFIGURED',
+        message: 'Configure file storage before uploading assets.',
+      })
+    })
+
+    it('preserves the code that tells clients to restart pagination', async () => {
+      const response = handleDomainError(new ValidationError('INVALID_CURSOR', 'Restart the list.'))
+      expect(response.status).toBe(400)
+      expect((await response.json()).error.code).toBe('INVALID_CURSOR')
+    })
+
+    it('does not return provider diagnostics when a test email cannot be sent', async () => {
+      const response = handleDomainError(
+        new ServiceUnavailableError('TEST_EMAIL_NOT_SENT', 'provider diagnostic')
+      )
+      expect(response.status).toBe(503)
+      const body = await response.json()
+      expect(body.error.message).toBe('Could not send the test email.')
+      expect(JSON.stringify(body)).not.toContain('provider diagnostic')
+    })
+
     describe('while the database is restarting', () => {
       const failedQuery = (cause: unknown) =>
         Object.assign(new Error('Failed query: select 1'), { name: 'DrizzleQueryError', cause })

@@ -19,6 +19,7 @@ let existingConversation: Record<string, unknown> | null = null
 // vi.hoisted so the factory below can close over it.
 const emit = vi.hoisted(() => ({
   emitConversationCreated: vi.fn(),
+  recordVisitorEvents: vi.fn(),
   emitMessageCreated: vi.fn(),
   emitMessageNoteCreated: vi.fn(),
   emitMessageDeleted: vi.fn(),
@@ -327,9 +328,14 @@ describe('sendVisitorMessage first-message conversation creation', () => {
 
   it('emits conversation.created + message.created webhooks for a first message', async () => {
     await sendVisitorMessage({ content: 'Hello there' }, { principalId: visitor }, visitorActor)
-    // Fire-and-forget after the commit: a created conversation gets both events.
-    expect(emit.emitConversationCreated).toHaveBeenCalledTimes(1)
-    expect(emit.emitMessageCreated).toHaveBeenCalledTimes(1)
+    expect(emit.recordVisitorEvents).toHaveBeenCalledTimes(1)
+    const [tx, , , message, conversation, opening] = emit.recordVisitorEvents.mock.calls[0]
+    expect(tx).toBeDefined()
+    expect(message).toMatchObject({ content: 'Hello there' })
+    expect(conversation).toMatchObject({ visitorPrincipalId: visitor })
+    expect(opening).toBe(true)
+    expect(emit.emitConversationCreated).not.toHaveBeenCalled()
+    expect(emit.emitMessageCreated).not.toHaveBeenCalled()
   })
 
   it('emits conversation.assigned when a new conversation is auto-routed', async () => {

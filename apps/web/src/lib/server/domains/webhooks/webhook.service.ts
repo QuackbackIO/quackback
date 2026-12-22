@@ -9,7 +9,12 @@ import crypto from 'crypto'
 import { db, webhooks, eq, and, isNull, sql } from '@/lib/server/db'
 import { createId, type PrincipalId, type WebhookId } from '@quackback/ids'
 import { encryptWebhookSecret } from './encryption'
-import { NotFoundError, ValidationError, withRefusalValues } from '@/lib/shared/errors'
+import {
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+  withRefusalValues,
+} from '@/lib/shared/errors'
 import { cacheDel, CACHE_KEYS } from '@/lib/server/cache'
 import { isValidWebhookUrl } from '@/lib/server/events/integrations/webhook/constants'
 import { logger } from '@/lib/server/logger'
@@ -145,7 +150,11 @@ export async function getWebhookById(id: WebhookId): Promise<Webhook> {
 /**
  * Update a webhook
  */
-export async function updateWebhook(id: WebhookId, input: UpdateWebhookInput): Promise<Webhook> {
+export async function updateWebhook(
+  id: WebhookId,
+  input: UpdateWebhookInput,
+  checked?: Pick<Webhook, 'url' | 'events'>
+): Promise<Webhook> {
   log.debug({ webhook_id: id }, 'update webhook')
   // Validate URL if provided
   if (input.url !== undefined) {
@@ -185,9 +194,28 @@ export async function updateWebhook(id: WebhookId, input: UpdateWebhookInput): P
     }
   }
 
-  const [webhook] = await db.update(webhooks).set(updateData).where(liveWebhook(id)).returning()
+  // A concurrent change must not combine a destination authorized for one
+  // set of events with a different set approved for another destination.
+  const [webhook] = await db
+    .update(webhooks)
+    .set(updateData)
+    .where(
+      and(
+        liveWebhook(id),
+        checked ? eq(webhooks.url, checked.url) : undefined,
+        checked ? eq(webhooks.events, checked.events) : undefined
+      )
+    )
+    .returning()
 
   if (!webhook) {
+    if (checked) {
+      await getWebhookById(id)
+      throw new ConflictError(
+        'WEBHOOK_CHANGED',
+        'The webhook changed. Review its events and destination before trying again.'
+      )
+    }
     throw new NotFoundError('WEBHOOK_NOT_FOUND', 'Webhook not found')
   }
 

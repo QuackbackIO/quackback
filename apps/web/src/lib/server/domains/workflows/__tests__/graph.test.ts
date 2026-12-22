@@ -6,8 +6,12 @@
  * kinds' park-then-resume-at-self semantics.
  */
 import { describe, it, expect } from 'vitest'
-import { walkWorkflow, type WorkflowGraph } from '../graph'
-import type { ConditionContext, BlockAnswer, AssistantOutcome } from '../condition.evaluator'
+import { walkWorkflow, type WorkflowGraph } from '@/lib/shared/workflows/graph'
+import type {
+  ConditionContext,
+  BlockAnswer,
+  AssistantOutcome,
+} from '@/lib/shared/workflows/condition.evaluator'
 import { makeConditionContext } from './workflow-test-utils'
 
 // This suite only ever branches on conversation.priority and ticket.type (see
@@ -200,6 +204,75 @@ describe('walkWorkflow', () => {
     // Resume from a2 -> runs the tail, no re-wait.
     const resumed = walkWorkflow(graph, ctx(), first.resumeNodeId)
     expect(resumed).toMatchObject({ status: 'completed', actions: [{ type: 'close' }] })
+  })
+
+  it('remembers the path across multiple waits, including a timer pointing to itself', () => {
+    const graph: WorkflowGraph = {
+      nodes: [
+        { id: 't', type: 'trigger' },
+        { id: 'a', type: 'action', action: { type: 'close' } },
+        { id: 'delay', type: 'wait', seconds: 60 },
+        { id: 'later', type: 'wait', seconds: 60 },
+      ],
+      edges: [
+        { from: 't', to: 'a' },
+        { from: 'a', to: 'delay' },
+        { from: 'delay', to: 'later' },
+        { from: 'later', to: 'a' },
+      ],
+    }
+    const first = walkWorkflow(graph, ctx())
+    const second = walkWorkflow(graph, ctx(), first)
+    expect(second.visitedNodeIds).toEqual(['t', 'a', 'delay', 'later'])
+    expect(walkWorkflow(graph, ctx(), second)).toEqual({
+      status: 'completed',
+      actions: [],
+      cycleStopped: true,
+    })
+    expect(first.visitedNodeIds).toEqual(['t', 'a', 'delay'])
+
+    graph.edges[3] = { from: 'later', to: 'later' }
+    const legacy = walkWorkflow(graph, ctx(), { resumeNodeId: 'later' })
+    expect(legacy.status).toBe('waiting')
+    expect(walkWorkflow(graph, ctx(), legacy)).toEqual({
+      status: 'completed',
+      actions: [],
+      cycleStopped: true,
+    })
+  })
+
+  it('consumes the answer once without repeating actions on the way back to the prompt', () => {
+    const graph: WorkflowGraph = {
+      nodes: [
+        { id: 't', type: 'trigger' },
+        { id: 'first', type: 'message', body: doc },
+        { id: 'ask', type: 'collect_reply', body: doc, attributeKey: 'description' },
+        { id: 'next', type: 'wait', seconds: 30 },
+      ],
+      edges: [
+        { from: 't', to: 'first' },
+        { from: 'first', to: 'ask' },
+        { from: 'ask', to: 'next' },
+        { from: 'next', to: 'first' },
+      ],
+    }
+    const question = walkWorkflow(graph, ctx())
+    expect(question.visitedNodeIds).toEqual(['t', 'first'])
+    const answered = walkWorkflow(
+      graph,
+      ctxWithAnswer({ kind: 'collectReply', value: 'The receipt' }),
+      question
+    )
+    expect(answered.waitKind).toBe('timer')
+    expect(answered.actions).toEqual([
+      { type: 'set_attribute', key: 'description', value: 'The receipt', src: 'customer' },
+    ])
+    expect(answered.visitedNodeIds).toEqual(['t', 'first', 'ask', 'next'])
+    expect(walkWorkflow(graph, ctx(), answered)).toEqual({
+      actions: [],
+      status: 'completed',
+      cycleStopped: true,
+    })
   })
 
   it('terminates on a missing successor and on a cycle', () => {

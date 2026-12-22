@@ -1,130 +1,102 @@
-/**
- * importStatusSubscribersFromEmails: the admin CSV bulk-import contract.
- *
- * Mirrors the changelog subscriber import — it subscribes EXISTING accounts
- * only (matched by lower(email)), never creates portal accounts. This suite
- * pins the behaviours callers rely on: known emails subscribe with the
- * `csv_import` source, unknown emails count as skipped (not an error), people
- * who unsubscribed are counted apart and left alone, and
- * duplicate/differently-cased emails dedupe to a single lookup + subscribe.
- * (The opt-out guard itself is SQL; status.subscription.db.test.ts runs it.)
- */
+/** The SQL behavior is covered separately in status.subscription.db.test.ts.
+ * Pin bounded database round trips even on a full five-thousand-row file. */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const mockSelectLimit = vi.fn()
-const mockSubscribeInsert = vi.fn()
-// Rows the upsert returns: one when the person is (now) subscribed, none
-// when the conflict update was skipped because they had opted out.
-const mockUpsertReturning = vi.fn()
-
-const mockStateLimit = vi.fn()
-const mockExecute = vi.fn(async (..._args: unknown[]) => [])
-
+const calls = vi.hoisted(() => ({
+  execute: vi.fn(),
+  lookup: vi.fn(),
+  active: vi.fn(),
+  blocked: vi.fn(),
+  values: vi.fn(),
+}))
 vi.mock('@/lib/server/domains/settings/tier-limits.service', () => ({
-  // No cap: the slot lock still runs, the count does not.
   getTierLimits: async () => ({ maxStatusSubscribers: null }),
 }))
-
-vi.mock('@/lib/server/db', async (importOriginal) => {
-  const mockDb: Record<string, unknown> = {
+vi.mock('@/lib/server/db', async (original) => {
+  const real = await original<typeof import('@/lib/server/db')>()
+  const tx = {
+    execute: calls.execute,
     select: () => ({
-      from: () => ({
+      from: (table: unknown) => ({
         innerJoin: () => ({
-          where: () => ({
-            limit: (...args: unknown[]) => mockSelectLimit(...args),
-          }),
+          where: () => (table === real.user ? { orderBy: calls.lookup } : calls.blocked()),
         }),
-        // The existing-row lookup, used to decide whether a new slot is needed.
-        where: () => ({
-          limit: (...args: unknown[]) => mockStateLimit(...args),
-        }),
+        where: calls.active,
       }),
     }),
     insert: () => ({
-      values: (arg: unknown) => {
-        mockSubscribeInsert(arg)
-        return {
-          onConflictDoUpdate: () => ({ returning: () => mockUpsertReturning() }),
-        }
+      values: (payload: unknown) => {
+        calls.values(payload)
+        return { onConflictDoNothing: async () => [] }
       },
     }),
-    execute: (...args: unknown[]) => mockExecute(...args),
   }
-  mockDb.transaction = (fn: (tx: unknown) => unknown) => fn(mockDb)
   return {
-    ...(await importOriginal<typeof import('@/lib/server/db')>()),
-    db: mockDb,
+    ...real,
+    db: { transaction: async (run: (client: unknown) => Promise<unknown>) => run(tx) },
   }
 })
-
 import { importStatusSubscribersFromEmails } from '../status.subscription'
 
+function person(i: number) {
+  return { email: 'reader' + i + '@example.test', principalId: 'principal_' + i, kind: 'user' }
+}
+function matched(...ids: number[]) {
+  const rows = ids.map(person)
+  calls.lookup.mockResolvedValue(rows)
+  calls.active.mockResolvedValue(rows)
+}
 beforeEach(() => {
   vi.clearAllMocks()
-  mockUpsertReturning.mockResolvedValue([{ id: 'status_sub_1' }])
-  mockStateLimit.mockResolvedValue([])
+  calls.blocked.mockResolvedValue([])
+  matched(1)
 })
 
-describe('importStatusSubscribersFromEmails', () => {
-  it('takes no subscriber lock when the plan has no subscriber cap', async () => {
-    mockSelectLimit.mockResolvedValueOnce([{ principalId: 'pr_1' }])
-    await importStatusSubscribersFromEmails(['a@example.com'])
-    expect(mockExecute).not.toHaveBeenCalled()
+describe('status subscriber batch', () => {
+  it('does not serialize uncapped imports or do a lookup per address', async () => {
+    const ids = Array.from({ length: 5000 }, (_, i) => i)
+    matched(...ids)
+    const result = await importStatusSubscribersFromEmails(ids.map((i) => person(i).email))
+    expect(result).toEqual({ total: 5000, imported: 5000, skipped: 0, optedOut: 0 })
+    expect(calls.execute).not.toHaveBeenCalled()
+    for (const fn of [calls.lookup, calls.blocked, calls.active, calls.values])
+      expect(fn).toHaveBeenCalledTimes(1)
+    expect(calls.values.mock.calls[0]![0]).toHaveLength(5000)
   })
-
   it('subscribes known emails with the csv_import source', async () => {
-    mockSelectLimit
-      .mockResolvedValueOnce([{ principalId: 'pr_1' }])
-      .mockResolvedValueOnce([{ principalId: 'pr_2' }])
-
-    const result = await importStatusSubscribersFromEmails(['a@example.com', 'b@example.com'])
-
-    expect(result).toEqual({ imported: 2, skipped: 0, optedOut: 0, total: 2 })
-    expect(mockSubscribeInsert).toHaveBeenCalledTimes(2)
-    expect(mockSubscribeInsert).toHaveBeenCalledWith(
-      expect.objectContaining({ scope: 'page', source: 'csv_import', componentIds: [] })
-    )
-  })
-
-  it('counts unmatched emails as skipped without subscribing them', async () => {
-    mockSelectLimit.mockResolvedValueOnce([{ principalId: 'pr_1' }]).mockResolvedValueOnce([])
-
-    const result = await importStatusSubscribersFromEmails([
-      'known@example.com',
-      'ghost@example.com',
+    await importStatusSubscribersFromEmails([person(1).email])
+    expect(calls.values).toHaveBeenCalledWith([
+      { principalId: 'principal_1', source: 'csv_import', scope: 'page', componentIds: [] },
     ])
-
-    expect(result).toEqual({ imported: 1, skipped: 1, optedOut: 0, total: 2 })
-    expect(mockSubscribeInsert).toHaveBeenCalledTimes(1)
   })
-
-  it('counts people who unsubscribed apart from unmatched emails', async () => {
-    mockSelectLimit
-      .mockResolvedValueOnce([{ principalId: 'pr_1' }])
-      .mockResolvedValueOnce([{ principalId: 'pr_2' }])
-      .mockResolvedValueOnce([])
-    mockUpsertReturning.mockResolvedValueOnce([{ id: 'status_sub_1' }]).mockResolvedValueOnce([])
-
-    const result = await importStatusSubscribersFromEmails([
-      'known@example.com',
-      'optedout@example.com',
-      'ghost@example.com',
-    ])
-
-    expect(result).toEqual({ imported: 1, skipped: 1, optedOut: 1, total: 3 })
+  it('skips unknown and ambiguous accounts without creating them', async () => {
+    calls.lookup.mockResolvedValue([person(1), { ...person(1), principalId: 'other' }])
+    expect(await importStatusSubscribersFromEmails([person(1).email, person(3).email])).toEqual({
+      total: 2,
+      imported: 0,
+      skipped: 2,
+      optedOut: 0,
+    })
+    expect(calls.values).not.toHaveBeenCalled()
   })
-
-  it('dedupes case-insensitively and by whitespace before looking up', async () => {
-    mockSelectLimit.mockResolvedValue([{ principalId: 'pr_1' }])
-
-    const result = await importStatusSubscribersFromEmails([
-      'Dup@example.com',
-      'dup@example.com',
-      '  dup@example.com  ',
-    ])
-
-    expect(result).toEqual({ imported: 1, skipped: 0, optedOut: 0, total: 1 })
-    expect(mockSelectLimit).toHaveBeenCalledTimes(1)
-    expect(mockSubscribeInsert).toHaveBeenCalledTimes(1)
+  it('separates unmatched accounts, prior contact opt-outs and existing unsubscribes', async () => {
+    matched(1, 2, 3)
+    calls.blocked.mockResolvedValue([person(3)])
+    calls.active.mockResolvedValue([person(1)])
+    const batch = [1, 2, 3, 4].map((i) => person(i).email)
+    expect(await importStatusSubscribersFromEmails(batch)).toEqual({
+      total: 4,
+      imported: 1,
+      skipped: 1,
+      optedOut: 2,
+    })
+    expect(calls.values.mock.calls[0]![0]).toHaveLength(2)
+  })
+  it('normalizes case and whitespace before matching', async () => {
+    const email = person(1).email
+    expect(
+      await importStatusSubscribersFromEmails([' ' + email.toUpperCase(), email, ' '])
+    ).toEqual({ imported: 1, skipped: 0, optedOut: 0, total: 1 })
+    expect(calls.lookup).toHaveBeenCalledTimes(1)
   })
 })

@@ -18,7 +18,7 @@ import {
   settings,
   user,
 } from '@/lib/server/db'
-import { ALL_PERMISSIONS, PERMISSIONS } from '@/lib/shared/permissions'
+import { ALL_PERMISSIONS, PERMISSIONS, SYSTEM_ROLE_PERMISSIONS } from '@/lib/shared/permissions'
 import { countSeatUsage } from '../seat-usage'
 
 const hoisted = vi.hoisted(() => ({
@@ -541,29 +541,27 @@ describe.skipIf(!fixture.available)('addTeamMembers', () => {
     expect(await roleOf(contact.principalId)).toBe('user')
   })
 
-  it('only an admin grants Admin, to people and invites alike', async () => {
+  it('checks the tier and full preset on both live additions and invitations', async () => {
     const manager = await seedPerson({ role: 'member', ...signedIn })
     const a = await seedPerson({ ...signedIn })
+    const existing = { principalIds: [a.principalId], emails: [] }
+    const byEmail = { principalIds: [], emails: ['member@example.com'] }
+    const granter = granterFor(manager, 'member')
+    const limited = { ...granter, permissions: [PERMISSIONS.MEMBER_MANAGE] }
 
-    await expect(
-      addTeamMembers(
-        { principalIds: [a.principalId], emails: [], role: 'admin' },
-        granterFor(manager, 'member'),
-        ctx
-      )
-    ).rejects.toMatchObject({ code: 'GRANT_CEILING' })
-    await expect(
-      addTeamMembers(
-        { principalIds: [], emails: ['x@example.com'], role: 'admin' },
-        granterFor(manager, 'member'),
-        ctx
-      )
-    ).rejects.toMatchObject({ code: 'GRANT_CEILING' })
+    for (const target of [existing, byEmail]) {
+      await expect(
+        addTeamMembers({ ...target, role: 'admin' }, granter, ctx)
+      ).rejects.toMatchObject({ code: 'GRANT_CEILING' })
+      await expect(
+        addTeamMembers({ ...target, role: 'member' }, limited, ctx)
+      ).rejects.toMatchObject({ code: 'GRANT_CEILING' })
+    }
     expect(await roleOf(a.principalId)).toBe('user')
 
     const ok = await addTeamMembers(
-      { principalIds: [a.principalId], emails: [], role: 'member' },
-      { ...granterFor(manager, 'member'), permissions: [PERMISSIONS.MEMBER_MANAGE] },
+      { ...existing, role: 'member' },
+      { ...limited, permissions: [...limited.permissions, ...SYSTEM_ROLE_PERMISSIONS.manager] },
       ctx
     )
     expect(ok.added).toHaveLength(1)

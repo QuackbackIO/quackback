@@ -23,7 +23,6 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import { requireAuth, policyActorFromAuth } from './auth-helpers'
 import { can } from '@/lib/server/policy/authorize'
-import { db, eq, posts } from '@/lib/server/db'
 import { createActivity } from '@/lib/server/domains/activity/activity.service'
 import { getMemberById } from '@/lib/server/domains/principals/principal.service'
 import { createPost, updatePost } from '@/lib/server/domains/posts/post.service'
@@ -349,6 +348,7 @@ export const fetchPostWithDetails = createServerFn({ method: 'GET' })
     const [result, commentsPage, voted, panels, mergedPosts] = await Promise.all([
       getPostWithDetails(postId),
       getPaginatedCommentsWithReplies(postId, {
+        permissions: auth.permissions,
         principalId: auth.principal.id,
         cursor: data.commentsCursor ?? null,
         limit: data.commentsLimit,
@@ -856,19 +856,8 @@ export const toggleCommentsLockFn = createServerFn({ method: 'POST' })
     log.info({ post_id: data.id, locked: data.locked }, 'toggle comments lock')
     const auth = await requireAuth({ permission: PERMISSIONS.POST_EDIT })
 
-    await db
-      .update(posts)
-      .set({ isCommentsLocked: data.locked })
-      .where(eq(posts.id, data.id as PostId))
-
-    createActivity({
-      postId: data.id as PostId,
-      principalId: auth.principal.id,
-      type: data.locked ? 'comments.locked' : 'comments.unlocked',
-    })
-
-    log.info({ post_id: data.id }, 'comments lock toggled')
-    return { id: data.id, isCommentsLocked: data.locked }
+    const { setCommentsLocked } = await import('@/lib/server/domains/posts/post.comments-lock')
+    return setCommentsLocked(data.id as PostId, data.locked, auth.principal.id)
   })
 
 const postTrackerSchema = z.object({

@@ -60,7 +60,7 @@ if (fixture.available) {
 }
 
 const suffix = () => Math.random().toString(36).slice(2, 10)
-const check = roleRuleGrantCheck(ALL_PERMISSIONS)
+const check = roleRuleGrantCheck(ALL_PERMISSIONS, 'admin')
 const MEMBER_ONLY = {
   role: { claimPath: 'groups', rules: [{ whenContains: 'eng', role: 'member' }] },
 }

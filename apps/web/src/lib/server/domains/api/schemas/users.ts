@@ -23,7 +23,9 @@ const PortalUserListItemSchema = z.object({
   principalId: TypeIdSchema.meta({ description: 'Principal ID' }),
   userId: z.string().meta({ description: 'User ID' }),
   name: z.string().nullable().meta({ example: 'Jane Doe' }),
-  email: z.string().meta({ example: 'jane@example.com' }),
+  email: z.string().nullable().meta({ example: 'jane@example.com' }),
+  isLead: z.boolean().optional(),
+  lastSeenAt: TimestampSchema.nullable().optional(),
   image: z.string().nullable().meta({ description: 'Profile image URL' }),
   emailVerified: z.boolean().meta({ description: 'Whether email is verified' }),
   attributes: UserAttributesSchema,
@@ -97,7 +99,7 @@ const PortalUsersListResponseSchema = z
 registerPath('/users', {
   get: {
     tags: ['Users'],
-    summary: 'List portal users',
+    summary: 'List people or engaged leads with activity filters',
     description: 'Returns a paginated list of portal users (public feedback submitters)',
     parameters: [
       {
@@ -131,6 +133,37 @@ registerPath('/users', {
         description: 'Comma-separated segment IDs to filter by (OR logic)',
       },
       {
+        name: 'lifecycle',
+        in: 'query',
+        schema: { type: 'string', enum: ['users', 'leads'] },
+        description: 'Identified users (default) or engaged anonymous leads',
+      },
+      {
+        name: 'emailDomain',
+        in: 'query',
+        schema: { type: 'string' },
+        description: 'Account email domain',
+      },
+      {
+        name: 'tagIds',
+        in: 'query',
+        schema: { type: 'string' },
+        description: 'Comma-separated user tag IDs (any match)',
+      },
+      {
+        name: 'customAttrs',
+        in: 'query',
+        schema: { type: 'string' },
+        description:
+          'JSON array of up to 20 filters with key, op and value (eq, neq, contains, starts_with, ends_with, gt, gte, lt, lte, is_set, is_not_set)',
+      },
+      ...['postCount', 'voteCount', 'commentCount'].map((name) => ({
+        name,
+        in: 'query' as const,
+        schema: { type: 'string' as const, pattern: '^(gt|gte|lt|lte|eq):[0-9]{1,9}$' },
+        description: 'Visible count comparison such as gte:5',
+      })),
+      {
         name: 'sort',
         in: 'query',
         schema: {
@@ -139,6 +172,7 @@ registerPath('/users', {
             'newest',
             'oldest',
             'most_active',
+            'last_active',
             'most_posts',
             'most_comments',
             'most_votes',

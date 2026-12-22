@@ -7,16 +7,28 @@ import 'zod-openapi'
 import { z } from 'zod'
 import {
   registerPath,
+  PaginationMetaSchema,
   TypeIdSchema,
   createItemResponseSchema,
   createPaginatedResponseSchema,
-  createRequestBodySchema,
   asSchema,
 } from '../openapi'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
-import { INT4_MAX } from '@/lib/shared/schemas/taxonomy'
-import { MarkdownBodySchema, TimestampSchema, NullableTimestampSchema } from './common'
-import { errorResponses } from './errors'
+
+import {
+  TimestampSchema,
+  NullableTimestampSchema,
+  NotFoundErrorSchema,
+  cursorListParameters,
+} from './common'
+import { cursorListErrors, errorResponses } from './errors'
+import {
+  CreateCategoryBodySchema,
+  UpdateCategoryBodySchema,
+  CreateArticleBodySchema,
+  UpdateArticleBodySchema,
+  FeedbackBodySchema,
+} from './help-center-requests'
 
 const CategorySchema = z.object({
   id: TypeIdSchema.meta({ example: 'kb_category_01h455vb4pex5vsknk084sn02q' }),
@@ -27,6 +39,7 @@ const CategorySchema = z.object({
   parentId: TypeIdSchema.nullable().meta({ description: 'Parent category, null at the top level' }),
   isPublic: z.boolean(),
   position: z.number().int(),
+  segmentIds: z.array(TypeIdSchema).optional(),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 })
@@ -44,6 +57,8 @@ const ArticleSchema = z.object({
   }),
   slug: z.string(),
   title: z.string(),
+  position: z.number().int().nullable(),
+  segmentIds: z.array(TypeIdSchema).optional(),
   description: z.string().nullable(),
   content: z.string().meta({ description: 'Article body as markdown' }),
   publishedAt: NullableTimestampSchema.meta({ description: 'Null while the article is a draft' }),
@@ -52,7 +67,12 @@ const ArticleSchema = z.object({
   notHelpfulCount: z.number().int(),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
-  category: z.object({ id: TypeIdSchema, slug: z.string(), name: z.string() }),
+  category: z.object({
+    id: TypeIdSchema,
+    urlId: z.number().int(),
+    slug: z.string(),
+    name: z.string(),
+  }),
   author: z
     .object({ id: TypeIdSchema, name: z.string(), avatarUrl: z.string().nullable() })
     .nullable(),
@@ -85,84 +105,20 @@ const ArticleWithLanguagesSchema = ArticleSchema.extend({
   translations: z.array(ArticleTranslationSummarySchema),
 })
 
-const CreateCategoryBodySchema = createRequestBodySchema({
-  name: z.string().min(1).max(200),
-  slug: z
-    .string()
-    .max(200)
-    .optional()
-    .meta({ description: 'Generated from the name when omitted' }),
-  description: z.string().max(2000).optional(),
-  isPublic: z.boolean().optional(),
-  position: z.number().int().min(0).max(INT4_MAX).optional(),
-  parentId: TypeIdSchema.nullable().optional(),
-  icon: z.string().max(50).nullable().optional(),
-})
-
-const UpdateCategoryBodySchema = createRequestBodySchema({
-  name: z.string().min(1).max(200).optional(),
-  slug: z.string().max(200).optional(),
-  description: z.string().max(2000).nullable().optional(),
-  isPublic: z.boolean().optional(),
-  position: z.number().int().min(0).max(INT4_MAX).optional(),
-  parentId: TypeIdSchema.nullable().optional(),
-  icon: z.string().max(50).nullable().optional(),
-})
-
-const CreateArticleBodySchema = createRequestBodySchema({
-  categoryId: TypeIdSchema.meta({ description: 'Category the article belongs to' }),
-  title: z.string().min(1).max(200),
-  content: MarkdownBodySchema.meta({ description: 'Article body as markdown' }),
-  slug: z
-    .string()
-    .max(200)
-    .optional()
-    .meta({ description: 'Generated from the title when omitted' }),
-  description: z.string().max(300).optional(),
-  authorId: TypeIdSchema.meta({
-    description:
-      'Principal ID of the team member credited as the author. Required, because API keys act as a service identity rather than a person.',
-  }),
-})
-
-const UpdateArticleBodySchema = createRequestBodySchema({
-  categoryId: TypeIdSchema.optional(),
-  title: z.string().min(1).max(200).optional(),
-  content: MarkdownBodySchema.optional().meta({ description: 'Article body as markdown' }),
-  slug: z.string().max(200).optional(),
-  description: z.string().max(300).optional(),
-  publishedAt: z.string().datetime().nullable().optional().meta({
-    description:
-      'Any timestamp publishes the article now; null unpublishes it. The timestamp value itself is not stored.',
-  }),
-  authorId: TypeIdSchema.optional(),
-})
-
-const FeedbackBodySchema = createRequestBodySchema({
-  helpful: z.boolean().meta({ description: 'Whether the article was helpful' }),
-})
-
 const featureOff = {
   404: {
     description: 'Not found, or the help center feature is disabled',
+    content: { 'application/json': { schema: NotFoundErrorSchema } },
   },
 }
 
-const categoryIdParam = {
-  name: 'categoryId',
-  in: 'path',
-  required: true,
-  schema: { type: 'string' },
-  description: 'Help center category ID',
-} as const
-
-const articleIdParam = {
-  name: 'articleId',
-  in: 'path',
-  required: true,
-  schema: { type: 'string' },
-  description: 'Help center article ID',
-} as const
+const idParam = (kind: 'article' | 'category') => ({
+  name: `${kind}Id`,
+  in: 'path' as const,
+  required: true as const,
+  schema: { type: 'string' as const },
+  description: `Help center ${kind} ID`,
+})
 
 const MANAGE = 'Requires the help_center.manage permission.'
 const PUBLIC_READ =
@@ -211,7 +167,7 @@ registerPath('/help-center/categories/{categoryId}', {
     tags: ['Help Center'],
     summary: 'Get a help center category',
     description: PUBLIC_READ,
-    parameters: [categoryIdParam],
+    parameters: [idParam('category')],
     responses: {
       200: {
         description: 'Category details',
@@ -227,7 +183,7 @@ registerPath('/help-center/categories/{categoryId}', {
     tags: ['Help Center'],
     summary: 'Update a help center category',
     description: MANAGE,
-    parameters: [categoryIdParam],
+    parameters: [idParam('category')],
     requestBody: {
       required: true,
       content: { 'application/json': { schema: asSchema(UpdateCategoryBodySchema) } },
@@ -247,7 +203,7 @@ registerPath('/help-center/categories/{categoryId}', {
     tags: ['Help Center'],
     summary: 'Delete a help center category',
     description: MANAGE,
-    parameters: [categoryIdParam],
+    parameters: [idParam('category')],
     responses: {
       204: { description: 'Category deleted' },
       ...errorResponses(400, 403, 409),
@@ -284,31 +240,27 @@ registerPath('/help-center/articles', {
         schema: { type: 'string' },
         description: 'Text to match against the title and body',
       },
-      {
-        name: 'cursor',
-        in: 'query',
-        required: false,
-        schema: { type: 'string' },
-        description: 'Cursor from meta.pagination.cursor',
-      },
-      {
-        name: 'limit',
-        in: 'query',
-        required: false,
-        schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
-        description: 'Items per page',
-      },
+      ...cursorListParameters,
     ],
     responses: {
       200: {
         description: 'List of articles',
         content: {
           'application/json': {
-            schema: createPaginatedResponseSchema(ArticleSchema, 'List of articles'),
+            schema: createPaginatedResponseSchema(
+              ArticleSchema,
+              'List of articles',
+              PaginationMetaSchema.extend({
+                searchMode: z.literal('keyword').optional().meta({
+                  description:
+                    'Present on searches that page through all matching articles visible to this key, without a ranked result cap.',
+                }),
+              })
+            ),
           },
         },
       },
-      ...errorResponses(403),
+      ...cursorListErrors,
       ...featureOff,
     },
   },
@@ -339,7 +291,7 @@ registerPath('/help-center/articles/{articleId}', {
     summary: 'Get a help center article',
     description: `${PUBLIC_READ} With locale, the title, description and content are the article's version in that language; when it has none a reader would get (a published one, or any for a key with help_center.manage), they are the article's own and fallback is true. The translations list each version the article has; a key without help_center.manage sees the published ones.`,
     parameters: [
-      articleIdParam,
+      idParam('article'),
       {
         name: 'locale',
         in: 'query',
@@ -365,7 +317,7 @@ registerPath('/help-center/articles/{articleId}', {
     tags: ['Help Center'],
     summary: 'Update a help center article',
     description: `Updates fields and, through publishedAt, the publish state. ${MANAGE}`,
-    parameters: [articleIdParam],
+    parameters: [idParam('article')],
     requestBody: {
       required: true,
       content: { 'application/json': { schema: asSchema(UpdateArticleBodySchema) } },
@@ -385,7 +337,7 @@ registerPath('/help-center/articles/{articleId}', {
     tags: ['Help Center'],
     summary: 'Delete a help center article',
     description: `Soft deletes the article. ${MANAGE}`,
-    parameters: [articleIdParam],
+    parameters: [idParam('article')],
     responses: {
       204: { description: 'Article deleted' },
       ...errorResponses(400, 403),
@@ -400,7 +352,7 @@ registerPath('/help-center/articles/{articleId}/feedback', {
     summary: 'Record article feedback',
     description:
       'Records whether the article was helpful, on behalf of the API key owner. Requires the read:article scope; a draft, or an article in a private or gated category, needs the help_center.manage permission.',
-    parameters: [articleIdParam],
+    parameters: [idParam('article')],
     requestBody: {
       required: true,
       content: { 'application/json': { schema: asSchema(FeedbackBodySchema) } },

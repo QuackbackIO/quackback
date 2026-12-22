@@ -48,6 +48,11 @@ export function Select({
   })
   return (
     <select id={id} value={value} onChange={(e) => onValueChange(e.target.value)}>
+      {value === '' && (
+        <option value="" disabled>
+          Choose a role
+        </option>
+      )}
       {collect(content)}
     </select>
   )

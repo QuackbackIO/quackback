@@ -357,6 +357,7 @@ export const restoreCommentFn = createServerFn({ method: 'POST' })
     const auth = await requireAuth({ permission: PERMISSIONS.COMMENT_MODERATE })
 
     await restoreComment(data.commentId as PostCommentId, {
+      permissions: auth.permissions,
       principalId: auth.principal.id,
       role: auth.principal.role,
     })

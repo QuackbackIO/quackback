@@ -9,7 +9,7 @@ import type { EngineToolbar, ViewerFile } from '../../types'
 
 function render(node: React.ReactNode) {
   return rtlRender(
-    <IntlProvider locale="en-US" messages={{}}>
+    <IntlProvider locale="en" messages={{}}>
       {node}
     </IntlProvider>
   )

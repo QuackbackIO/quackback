@@ -44,8 +44,8 @@ export function SavedMessagesColumn({
   return (
     <div
       className={cn(
-        'flex min-h-0 w-full shrink-0 flex-col border-e border-border/50 md:w-80',
-        selectedId && 'hidden md:flex'
+        'flex min-h-0 w-full shrink-0 flex-col border-e border-border/50 md:w-80 md:max-xl:short:flex-1 md:max-xl:short:min-w-0',
+        selectedId && 'hidden md:flex md:max-xl:short:hidden'
       )}
     >
       <div className="border-b border-border/50 px-4 py-[1.1rem]">

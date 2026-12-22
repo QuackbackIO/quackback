@@ -49,7 +49,8 @@ vi.mock('@/lib/server/domains/workflows/workflow.service', () => ({
   setWorkflowStatus: hoisted.setWorkflowStatus,
   softDeleteWorkflow: vi.fn(),
 }))
-vi.mock('@/lib/server/integrations/destination', () => ({
+vi.mock('@/lib/server/integrations/destination', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/integrations/destination')>()),
   validateIntegrationDestination: hoisted.validateDestination,
 }))
 vi.mock('@/lib/server/db', async (importOriginal) => {

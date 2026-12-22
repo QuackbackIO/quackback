@@ -4,7 +4,7 @@
  * dispatcher.guards.test.ts, condition.evaluator.test.ts, and
  * workflow.engine.test.ts — this is the one builder those three now share.
  */
-import type { ConditionContext } from '../condition.evaluator'
+import type { ConditionContext } from '@/lib/shared/workflows/condition.evaluator'
 
 /**
  * Build a fully-populated ConditionContext for tests, with sensible defaults

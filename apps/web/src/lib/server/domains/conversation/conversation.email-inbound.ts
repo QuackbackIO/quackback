@@ -6,6 +6,7 @@
  * path needs and strip quoted reply history so the stored message is only what
  * the visitor actually wrote.
  */
+import { extractEmailAddress, splitRecipients } from '@/lib/shared/email-recipients'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import {
   decodeCharset,
@@ -14,6 +15,8 @@ import {
   decodeUndeclaredText,
   normalizeCharsetLabel,
 } from './conversation.email-charset'
+
+export { extractEmailAddress }
 
 /**
  * One decoded MIME attachment part (inline image or a discrete file). Produced
@@ -227,22 +230,6 @@ function headersIncludeList(headers: unknown): boolean {
 }
 
 /**
- * Pull the addr-spec out of a From header value (`Jane <jane@x>` or a bare
- * address), normalized to lower case. Returns null when no plausible single
- * address is present — callers treat that as "sender unknown", never as a
- * wildcard match.
- */
-export function extractEmailAddress(raw: string | null): string | null {
-  if (!raw) return null
-  const angled = raw.match(/<([^<>]+)>\s*$/)
-  const candidate = (angled ? angled[1] : raw).trim().toLowerCase()
-  if (!candidate || /[\s<>,;"]/.test(candidate)) return null
-  const at = candidate.indexOf('@')
-  if (at <= 0 || at !== candidate.lastIndexOf('@') || at === candidate.length - 1) return null
-  return candidate
-}
-
-/**
  * The canonical form of an inbound sender: the bare lower-cased address, with
  * synthetic anonymous placeholders screened out. Both halves are load-bearing —
  * `extractEmailAddress` pulls the addr-spec out of a `Name <addr>` header, and
@@ -416,6 +403,7 @@ function headerAddresses(headers: unknown, name: string): string[] {
     const single = readHeader(headers, name)
     if (single) values.push(single)
   }
+  if (want === 'to' || want === 'cc') return values.flatMap(splitRecipients)
   return values.flatMap((value) =>
     value
       .split(',')
@@ -491,9 +479,13 @@ function parseWebhookAttachments(raw: unknown): ParsedEmailAttachment[] {
 export function parseInboundEmail(data: unknown): ParsedInboundEmail {
   const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>
   const attachments = parseWebhookAttachments(d.attachments)
+  const recipients = (key: 'to' | 'cc') => {
+    const values = addressArray(d[key]).flatMap(splitRecipients)
+    return values.length ? values : headerAddresses(d.headers, key)
+  }
   return {
-    toAddresses: addressArray(d.to),
-    ccAddresses: addressArray(d.cc),
+    toAddresses: recipients('to'),
+    ccAddresses: recipients('cc'),
     replyToAddresses: webhookReplyToAddresses(d),
     from: asString(d.from),
     subject: asString(d.subject),

@@ -31,6 +31,7 @@ import { isRetryableError } from './hook-utils'
 // execute its target's top level under whichever workspace reached it first
 // (`jobs/JOBS.md` §9); `__tests__/handler-imports.test.ts` enforces it.
 import { db, webhooks, eq, sql } from '@/lib/server/db'
+import { embedChangelogEntryOnPublish } from '@/lib/server/domains/changelog/changelog-embedding.service'
 import { queueChangelogDrafts } from '@/lib/server/domains/changelog/changelog-upkeep'
 import { notifyChangelogPublished } from '@/lib/server/domains/changelog/changelog.service'
 import {
@@ -43,7 +44,7 @@ import {
   runHeldStatusNotice,
 } from '@/lib/server/domains/posts/post.status-hold'
 import { buildEventActor } from './dispatch'
-import { TerminalJobError } from '@/lib/server/jobs/definitions'
+import { RetryAfterError, TerminalJobError } from '@/lib/server/jobs/definitions'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import type { HookResult } from './hook-types'
 import type { EventData } from './types'
@@ -125,7 +126,8 @@ export async function runHookJob(job: ClaimedJob): Promise<void> {
       finalAttempt: job.attempts >= job.maxAttempts,
     })
   } catch (error) {
-    if (isRetryableError(error)) throw error
+    // A handler that names its own retry delay keeps it.
+    if (error instanceof RetryAfterError || isRetryableError(error)) throw error
     throw new TerminalJobError(error instanceof Error ? error.message : 'Unknown error')
   }
 
@@ -198,8 +200,6 @@ async function updateWebhookFailureCount(data: HookJobData, errorMessage: string
 async function handleDelayedChangelogPublish(hookConfig: Record<string, unknown>): Promise<void> {
   const changelogId = hookConfig.changelogId as string | undefined
   const principalId = hookConfig.principalId as string | undefined
-  // Defaults true so a job scheduled before this field existed still sends.
-  const notify = hookConfig.notify !== false
   if (!changelogId) return
 
   const actor = principalId
@@ -209,8 +209,10 @@ async function handleDelayedChangelogPublish(hookConfig: Record<string, unknown>
   const id = changelogId as ChangelogId
   // Announcing queues the drafts. One announced before is not announced again,
   // but is live again.
-  if (await notifyChangelogPublished(id, actor, notify)) return
+  if (await notifyChangelogPublished(id, actor)) return
   await queueChangelogDrafts(id)
+  // A scheduled edit can change the text without another announcement.
+  void embedChangelogEntryOnPublish(id, { scheduledRepublish: true })
 }
 
 /**

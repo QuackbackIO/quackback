@@ -27,6 +27,22 @@ import {
 import { inboundReplyToAddress, isOwnInboundAddress } from '../conversation.email-channel'
 
 describe('parseInboundEmail', () => {
+  it('preserves recipient order and quoted commas in webhook and MIME address lists', () => {
+    const to = '"Docs, studio@example.com, team" <docs@example.com>, Help <help@example.com>'
+    const cc = 'copy@example.com, billing@example.com'
+    for (const parsed of [
+      parseInboundEmail({ to, cc }),
+      parseInboundEmail({ headers: { To: to, Cc: cc } }),
+      parseRawEmail('To: ' + to + '\r\nCc: ' + cc + '\r\n\r\nbody'),
+    ]) {
+      expect(parsed.toAddresses.map(extractEmailAddress)).toEqual([
+        'docs@example.com',
+        'help@example.com',
+      ])
+      expect(parsed.ccAddresses).toEqual(['copy@example.com', 'billing@example.com'])
+    }
+  })
+
   it('normalizes an array `to`, reads `from`/`subject`/`text`, and the Message-ID header', () => {
     const parsed = parseInboundEmail({
       to: ['reply+conversation_abc@tenaevexeo.resend.app'],
