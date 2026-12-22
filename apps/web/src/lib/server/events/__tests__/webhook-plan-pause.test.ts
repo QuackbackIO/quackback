@@ -9,12 +9,17 @@ const h = vi.hoisted(() => ({
   safeFetch: vi.fn(),
   claim: vi.fn(async () => true),
   findFirstWebhook: vi.fn(),
+  recordStats: vi.fn(async () => undefined),
+}))
+
+const statsTx = vi.hoisted(() => ({
+  update: () => ({ set: () => ({ where: h.recordStats }) }),
 }))
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
-    update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => Promise.resolve()) })) })),
+    transaction: (write: (tx: typeof statsTx) => unknown) => write(statsTx),
     query: { webhooks: { findFirst: (...args: unknown[]) => h.findFirstWebhook(...args) } },
   },
 }))
@@ -73,11 +78,13 @@ describe('webhook delivery and the plan limits pause', () => {
     expect(result).toEqual({ success: true })
     if (runsWithoutPlanGate(state)) {
       expect(h.safeFetch).toHaveBeenCalledOnce()
+      expect(h.recordStats).toHaveBeenCalledOnce()
     } else {
       // Dropped before the claim and the row read: no delivery, no record.
       expect(h.safeFetch).not.toHaveBeenCalled()
       expect(h.claim).not.toHaveBeenCalled()
       expect(h.findFirstWebhook).not.toHaveBeenCalled()
+      expect(h.recordStats).not.toHaveBeenCalled()
     }
   })
 
@@ -85,5 +92,6 @@ describe('webhook delivery and the plan limits pause', () => {
     setFeatureState('enforced', 'workflows')
     await webhookHook.run(event, {}, { webhookId: 'webhook_1' }, { jobId: 'job_1' })
     expect(h.safeFetch).toHaveBeenCalledOnce()
+    expect(h.recordStats).toHaveBeenCalledOnce()
   })
 })
