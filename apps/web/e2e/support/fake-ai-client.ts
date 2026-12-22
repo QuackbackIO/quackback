@@ -89,7 +89,8 @@ export const fakeAi = {
 
 export async function scriptAssistantOutcome(
   marker: string,
-  reason: 'explicit_request' | 'resolved'
+  reason: 'explicit_request' | 'resolved',
+  options?: { holdAnswer?: boolean }
 ) {
   const resolve = reason === 'resolved'
   await fakeAi.script({
@@ -102,6 +103,7 @@ export async function scriptAssistantOutcome(
   await fakeAi.script({
     marker,
     times: 2,
+    holdAnswer: options?.holdAnswer,
     toolCalls: resolve
       ? [
           {

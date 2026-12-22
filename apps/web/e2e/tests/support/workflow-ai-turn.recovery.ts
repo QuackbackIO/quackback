@@ -1,6 +1,8 @@
 /** A widget send emits two independent opening events. Let the worker
  * choose the workflow before starting a second, unprompted AI turn. */
+import { fromUuid } from '@quackback/ids'
 import type { APIRequestContext } from '@playwright/test'
+import { apiFor, createKey, expectJson } from '../../support/api-client'
 import {
   conversationRow,
   doc,
@@ -826,6 +828,164 @@ for (const winner of ['handoff', 'answer'] as const) {
         })
       } finally {
         await fakeAi.clear(next)
+      }
+    }
+  )
+}
+
+// A service can acknowledge a request without a teammate taking the chat.
+// The same distinction matters if the model chose to call in a person.
+for (const kind of ['workspace', 'personal', 'teammate'] as const) {
+  for (const outcome of ['answer', 'handoff'] as const) {
+    test(
+      'an in-flight ' +
+        outcome +
+        ' after a reply from ' +
+        (kind === 'teammate' ? 'a teammate' : 'a ' + kind + ' key'),
+      async ({ page, request, baseURL, marker, playwright, newTeammate }) => {
+        const human = kind === 'teammate'
+        const mate = await newTeammate({ roleKey: 'admin' })
+        const handoff = outcome === 'handoff'
+        const first = handoff ? 'Can a person help with my refund? ' + marker : question(marker)
+        const next = 'Do I have any account credit? ' + marker
+        const credit = 'Your account has no credit left.'
+        try {
+          if (handoff) await scriptAssistantOutcome(first, 'explicit_request', { holdAnswer: true })
+          else await fakeAi.script({ marker: first, reply: ordinary, holdAnswer: true })
+          await app.start(request)
+          await withWorkflows([automaticOnly(marker)], async () => {
+            const chat = await widgetStartConversation(page, first)
+            await fakeAi.waitForHeldAnswer(first)
+            await dispatched(chat, 2)
+            const content = human ? 'I will look up your invoice.' : 'We received your question.'
+            const client = human
+              ? await mate.api(playwright)
+              : await apiFor(playwright, baseURL, createKey({ creatorEmail: mate.email, kind }).key)
+            try {
+              if (human) await fnOk(client, 'sendAgentMessageFn', { conversationId: chat, content })
+              else
+                await expectJson(
+                  await client.post('/api/v1/conversations/' + chat + '/reply', {
+                    data: { content },
+                  }),
+                  201
+                )
+            } finally {
+              await client.dispose()
+            }
+            await fakeAi.releaseAnswer(first)
+            await finishTurns(chat)
+            const saved = await answers(chat)
+            expect(saved[0]).toBe(content)
+            if (human) {
+              expect(saved).toEqual([content])
+              expect(await involvementStates(chat)).toEqual([])
+              return
+            }
+            expect((await conversationRow(chat)).assigned_agent_principal_id).toBeNull()
+            if (handoff) {
+              expect(await involvementStates(chat)).toEqual(['handed_off'])
+              expect((await conversationRow(chat)).waiting_since).not.toBeNull()
+              const notices = (await messagesOf(chat)).filter(
+                (m) => m.sender_type === 'system' && m.content === 'Connecting you to the team'
+              )
+              expect(notices).toHaveLength(1)
+              return
+            }
+            expect(saved).toEqual([content, ordinary])
+            await fakeAi.script({ marker: next, reply: credit })
+            await widgetSend(page, next)
+            await expect(page.getByText(credit, { exact: true }).first()).toBeVisible({
+              timeout: 20000,
+            })
+            await finishTurns(chat)
+            expect(await answers(chat)).toEqual([content, ordinary, credit])
+          })
+        } finally {
+          await fakeAi.clear(first)
+          await fakeAi.clear(next)
+        }
+      }
+    )
+  }
+}
+
+for (const during of [
+  'shared post',
+  'retracted reply',
+  'post with a reply',
+  'PDF attachment',
+] as const) {
+  test(
+    'an in-flight answer after a ' + during,
+    async ({ page, request, playwright, baseURL, marker, newTeammate }) => {
+      const mate = await newTeammate({ roleKey: 'admin' })
+      const client = await mate.api(playwright)
+      try {
+        const first = question(marker)
+        await fakeAi.script({ marker: first, reply: ordinary, holdAnswer: true })
+        await app.start(request)
+        await withWorkflows([automaticOnly(marker)], async () => {
+          const conversationId = await widgetStartConversation(page, first)
+          await fakeAi.waitForHeldAnswer(first)
+          await dispatched(conversationId, 2)
+          if (during === 'retracted reply') {
+            const content = 'Sorry, wrong account.'
+            await fnOk(client, 'sendAgentMessageFn', { conversationId, content })
+            const own = (await messagesOf(conversationId)).find((m) => m.content === content)!
+            await fnOk(client, 'deleteConversationMessageFn', {
+              messageId: fromUuid('conversation_msg', own.id),
+            })
+          } else if (during === 'PDF attachment') {
+            const uploader = await apiFor(
+              playwright,
+              baseURL,
+              createKey({ creatorEmail: mate.email, kind: 'workspace' }).key
+            )
+            try {
+              const upload = await uploader.post('/api/v1/files?name=invoice.pdf', {
+                data: Buffer.from('%PDF-1.4\n% ' + marker + '\n%%EOF\n'),
+                headers: { 'content-type': 'application/pdf' },
+              })
+              expect(upload.ok(), await upload.text()).toBe(true)
+              const { data: file } = await upload.json()
+              await fnOk(client, 'sendAgentMessageFn', {
+                conversationId,
+                content: '',
+                attachments: [file],
+              })
+            } finally {
+              await uploader.dispose()
+            }
+          } else {
+            const [post] =
+              await supportDb()`SELECT id FROM posts WHERE deleted_at IS NULL ORDER BY id LIMIT 1`
+            const postId = fromUuid('post', post.id as string)
+            if (during === 'shared post')
+              await fnOk(client, 'sharePostFn', { conversationId, postId })
+            else {
+              const content = 'Here are the invoice details.'
+              await fnOk(client, 'sendAgentMessageFn', {
+                conversationId,
+                content,
+                contentJson: {
+                  type: 'doc',
+                  content: [
+                    { type: 'paragraph', content: [{ type: 'text', text: content }] },
+                    { type: 'quackbackEmbed', attrs: { kind: 'post', id: postId } },
+                  ],
+                },
+              })
+            }
+          }
+          await fakeAi.releaseAnswer(first)
+          await finishTurns(conversationId)
+          const answered = during === 'shared post' || during === 'retracted reply'
+          expect((await answers(conversationId)).includes(ordinary)).toBe(answered)
+          expect(await involvementStates(conversationId)).toEqual(answered ? ['active'] : [])
+        })
+      } finally {
+        await client.dispose()
       }
     }
   )
