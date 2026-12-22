@@ -186,6 +186,7 @@ import {
   TicketAssigneeControl,
   TicketPriorityControl,
 } from '@/components/admin/inbox/ticket-controls'
+import { routingMessages as R } from '@/components/admin/inbox/routing-messages'
 import { InboxDetailPanel } from '@/components/admin/inbox/inbox-detail-panel'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { CreateTicketDialog } from '@/components/admin/inbox/create-ticket-dialog'
@@ -381,6 +382,33 @@ function ThreadMessages({
   const [hasNewBelow, setHasNewBelow] = useState(false)
   const wasAtEndRef = useRef(true)
   const prevLastIdRef = useRef(lastMessageId)
+
+  // Rotation and draft growth can shrink the viewport without adding a row
+  // or changing the virtual range. Remember where the reader was before
+  // the resize, when the bottom was still visible.
+  useLayoutEffect(() => {
+    const viewport = scrollRef.current
+    if (!viewport) return
+    let height = viewport.clientHeight
+    const atBottom = () => viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1
+    let pinned = atBottom()
+    const track = () => {
+      pinned = atBottom()
+    }
+    const observer = new ResizeObserver(() => {
+      const next = viewport.clientHeight
+      if (next > 0 && next < height && pinned && !skipInitialScroll()) virtualizer.scrollToEnd()
+      height = next
+      if (next >= viewport.scrollHeight) pinned = true
+    })
+    observer.observe(viewport)
+    viewport.addEventListener('scroll', track)
+    return () => {
+      observer.disconnect()
+      viewport.removeEventListener('scroll', track)
+    }
+  }, [skipInitialScroll, virtualizer])
+
   // Surface the "new messages" pill when a message lands while the agent was
   // scrolled up. Declared BEFORE the at-end effect on purpose: React runs effects
   // in declaration order, so this reads wasAtEndRef while it still holds the
@@ -397,11 +425,10 @@ function ThreadMessages({
     wasAtEndRef.current = atEnd
   }, [atEnd])
 
-  // Messages: min-h-0 so this scrolls and the composer stays pinned. The
-  // wrapper is `relative` so the scroll-to-bottom pill can float over the
-  // thread.
+  // Keep a little reading space even when a wrapped header and the composer
+  // take up most of a landscape phone. The outer pane can scroll if needed.
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col short:min-h-24">
       <ThreadViewport
         virtualizer={virtualizer}
         rows={rows}
@@ -2321,7 +2348,7 @@ export function AgentConversationThread({
     <button
       type="button"
       onClick={onBack}
-      className="-ms-1 flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted md:hidden"
+      className="-ms-1 flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted md:hidden md:max-xl:short:flex"
       aria-label={intl.formatMessage({
         id: 'admin.inbox.agentConversationThread.backToList',
         defaultMessage: 'Back to list',
@@ -2474,7 +2501,7 @@ export function AgentConversationThread({
 
   const header: ReactNode =
     isTicket && ticket ? (
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/50 px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/50 px-4 py-3 sm:px-5 short:gap-y-1 short:py-1.5">
         <div className="flex min-w-[6rem] flex-1 items-center gap-2.5">
           {backButton}
           <div className="min-w-0">
@@ -2492,7 +2519,7 @@ export function AgentConversationThread({
         {headerActions}
       </div>
     ) : (
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/50 px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/50 px-4 py-3 sm:px-5 short:gap-y-1 short:py-1.5">
         <div className="flex min-w-[6rem] flex-1 items-center gap-2.5">
           {backButton}
           <Avatar
@@ -2556,7 +2583,7 @@ export function AgentConversationThread({
 
   return (
     <div className="flex h-full flex-1 min-w-0">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col short:overflow-y-auto">
         {header}
 
         {/* Conversation labels: 1680px+ shows them in the detail panel. Tickets
@@ -2637,7 +2664,7 @@ export function AgentConversationThread({
             continuation of the thread, not a separate panel. Horizontal
             padding matches the message rows' `px-5` so the composer and the
             thread above it share the same width. */}
-        <div className="px-5 py-3">
+        <div className="px-5 py-3 short:max-h-[45dvh] short:shrink-0 short:overflow-y-auto short:px-3 short:py-1 short:[--thread-input-height:1.5rem]">
           {/* Composer: the Reply/Note switcher gets its own row on top, then the
               editor, the pending attachment tray, then the actions (attach,
               emoji, saved replies) and send — one bordered box, one unified
@@ -2649,7 +2676,7 @@ export function AgentConversationThread({
             // modes and every control that can hold focus alongside them.
             data-inbox-composer=""
             className={cn(
-              'rounded-lg border px-3 py-2 transition-colors',
+              'rounded-lg border px-3 py-2 transition-colors short:py-1',
               noteMode || !capabilities.reply
                 ? 'border-amber-400/50 bg-amber-400/5 focus-within:ring-1 focus-within:ring-ring'
                 : 'border-border bg-background focus-within:border-ring/60'
@@ -2662,7 +2689,7 @@ export function AgentConversationThread({
                 switcher and force note mode (styled as today's note mode,
                 per §2.5). */}
             {capabilities.reply && (
-              <div className="mb-1.5 flex items-center gap-2">
+              <div className="mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <ComposerModeMenu
                   drafts={drafts}
                   recipient={
@@ -2674,6 +2701,23 @@ export function AgentConversationThread({
                     trackerReplyAll ? COMPOSER_WORDS.replyAll : COMPOSER_WORDS.reply
                   )}
                 />
+                {!isTicket && !noteMode && convThread?.email && (
+                  <span
+                    className="min-w-0 max-w-full truncate text-xs text-muted-foreground"
+                    title={convThread.email.replyFrom ?? undefined}
+                  >
+                    {convThread.email.replyFrom ? (
+                      <>
+                        {intl.formatMessage(R.iReplyFrom)}{' '}
+                        <bdi dir="ltr" className="select-all">
+                          {convThread.email.replyFrom}
+                        </bdi>
+                      </>
+                    ) : (
+                      intl.formatMessage(R.iUnavailable)
+                    )}
+                  </span>
+                )}
                 {replyAllMode && trackerHiddenCount > 0 && (
                   <span className="text-xs text-muted-foreground">
                     {intl.formatMessage(
@@ -2717,13 +2761,13 @@ export function AgentConversationThread({
                 features={CONVERSATION_NOTE_FEATURES}
                 mentionItem={item}
                 borderless
-                minHeight="4.5rem"
+                minHeight="var(--thread-input-height, 4.5rem)"
                 autofocus={noteKey > 0 ? 'end' : false}
                 placeholder={intl.formatMessage({
                   id: 'admin.inbox.agentConversationThread.addAnInternalNote',
                   defaultMessage: 'Add an internal note for your team…',
                 })}
-                className="max-h-64 overflow-y-auto"
+                className="max-h-64 overflow-y-auto short:max-h-[14dvh]"
                 onDocumentChange={onNoteChange}
                 onSubmit={onSend}
               />
@@ -2734,7 +2778,7 @@ export function AgentConversationThread({
                 value={drafts.get('reply').json ?? ''}
                 features={CONVERSATION_EDITOR_FEATURES}
                 borderless
-                minHeight="4.5rem"
+                minHeight="var(--thread-input-height, 4.5rem)"
                 autofocus={replyKey > 0 ? 'end' : false}
                 placeholder={
                   replyAllMode
@@ -2746,7 +2790,7 @@ export function AgentConversationThread({
                         })
                       )
                 }
-                className="max-h-64 overflow-y-auto"
+                className="max-h-64 overflow-y-auto short:max-h-[14dvh]"
                 onDocumentChange={onReplyChange}
                 onSubmit={onSend}
               />
@@ -2764,7 +2808,7 @@ export function AgentConversationThread({
             <div
               className={cn(
                 'flex flex-wrap items-center gap-0.5 pt-1',
-                activeMode === 'note' && '@container/note-tools'
+                activeMode === 'note' ? '@container/note-tools' : '@container/reply-tools'
               )}
             >
               {/* Attach is available in reply and note mode, for both kinds.
@@ -2848,7 +2892,7 @@ export function AgentConversationThread({
                   'flex shrink-0 items-center justify-center gap-1.5 rounded-md',
                   activeMode === 'note'
                     ? 'ms-auto min-h-8 max-w-full bg-amber-300 px-2.5 py-1 text-xs font-medium text-amber-950 transition-colors enabled:hover:bg-amber-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800 disabled:bg-amber-200/55 disabled:text-amber-900/80 dark:enabled:hover:bg-amber-200 dark:focus-visible:outline-amber-200 dark:disabled:bg-amber-200/15 dark:disabled:text-amber-100/70 @max-[21rem]/note-tools:max-w-[max(7rem,calc(100%-8rem))] @max-[18rem]/note-tools:gap-1 @max-[18rem]/note-tools:px-2'
-                    : 'h-8 bg-primary text-primary-foreground transition-opacity disabled:opacity-40',
+                    : 'ms-auto h-8 bg-primary text-primary-foreground transition-opacity disabled:opacity-40',
                   activeMode === 'reply' &&
                     (replyFirst ? 'rounded-full px-4 text-[13px] font-medium' : 'w-8')
                 )}
@@ -2994,6 +3038,7 @@ export function AgentConversationThread({
         <InboxDetailPanel
           item={item}
           conversation={conversation}
+          receivedAt={isTicket ? undefined : convThread?.email?.receivedAt}
           ticket={panelTicket}
           pairHidden={pairHidden}
           onChanged={refreshThread}
@@ -3012,6 +3057,7 @@ export function AgentConversationThread({
           onOpenChange={setDetailsSheetOpen}
           item={item}
           conversation={conversation}
+          receivedAt={isTicket ? undefined : convThread?.email?.receivedAt}
           ticket={panelTicket}
           pairHidden={pairHidden}
           onChanged={refreshThread}
@@ -3528,7 +3574,7 @@ const ConversationTriageFallback = memo(function ConversationTriageFallback({
   onChanged: () => void
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-1.5 min-[1680px]:hidden">
+    <div className="flex shrink-0 items-center gap-1.5 min-[1680px]:hidden short:hidden">
       <PriorityControl conversationId={conversationId} value={priority} onChanged={onChanged} />
       <AssigneeControl
         conversationId={conversationId}
@@ -3554,7 +3600,7 @@ const TicketTriageFallback = memo(function TicketTriageFallback({
   onChanged: () => void
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-1.5 min-[1680px]:hidden">
+    <div className="flex shrink-0 items-center gap-1.5 min-[1680px]:hidden short:hidden">
       <TicketPriorityControl ticket={ticket} onChanged={onChanged} />
       <TicketAssigneeControl ticket={ticket} onChanged={onChanged} />
     </div>
@@ -3566,7 +3612,7 @@ const ThreadTagsFallback = memo(function ThreadTagsFallback({
   tags,
 }: ComponentProps<typeof ConversationTagsEditor>) {
   return (
-    <div className="flex items-center gap-1.5 border-b border-border/50 px-4 py-2 sm:px-5 min-[1680px]:hidden">
+    <div className="flex items-center gap-1.5 border-b border-border/50 px-4 py-2 sm:px-5 min-[1680px]:hidden short:hidden">
       <ConversationTagsEditor conversationId={conversationId} tags={tags} />
     </div>
   )

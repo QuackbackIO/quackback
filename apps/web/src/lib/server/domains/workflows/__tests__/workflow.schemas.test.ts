@@ -652,6 +652,20 @@ describe('add_note action', () => {
   })
 })
 
+describe('triggerSettingsSchema: onActionFailure', () => {
+  it('leaves older settings intact and accepts only explicit failure policies', () => {
+    const saved = { channels: ['widget'], extension: { enabled: false } }
+    expect(triggerSettingsSchema.parse(saved)).toEqual(saved)
+    for (const onActionFailure of ['stop', 'continue']) {
+      const settings = { ...saved, onActionFailure }
+      expect(triggerSettingsSchema.parse(settings)).toEqual(settings)
+    }
+    for (const onActionFailure of ['retry', '', true, null, {}]) {
+      expect(triggerSettingsSchema.safeParse({ onActionFailure }).success).toBe(false)
+    }
+  })
+})
+
 describe('triggerSettingsSchema: frequencyCap', () => {
   it('stays an open bag when frequencyCap is absent — unrelated keys round-trip untouched', () => {
     const settings = { channels: ['email'], someFutureKey: 42 }

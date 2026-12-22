@@ -41,6 +41,19 @@ describe('files OpenAPI contract', () => {
     expect(paths['/files'].post.responses).toHaveProperty('403')
   })
 
+  it.each([
+    ['500', 'INTERNAL_ERROR'],
+    ['503', 'SERVICE_UNAVAILABLE'],
+  ])('documents the %s upload error', (status, code) => {
+    const response = paths['/files'].post.responses[status]
+    const schema = resolve(response.content['application/json'].schema)
+    expect(schema.required).toContain('error')
+    const error = resolve(schema.properties.error)
+    expect(error.required.sort()).toEqual(['code', 'message'])
+    expect(error.properties.code.const).toBe(code)
+    expect(error.properties.requestId.type).toBe('string')
+  })
+
   it('names every permission the upload takes', async () => {
     const { FILE_UPLOAD_PERMISSIONS } = await import('@/lib/shared/files/upload-permissions')
     for (const permission of FILE_UPLOAD_PERMISSIONS) {

@@ -28,7 +28,12 @@ import {
   type WorkflowCloseSpamSettings,
   type UpdateWorkflowCloseSpamInput,
 } from '@/lib/shared/workflows/close-spam'
-import { wrapDbError, writeMetadataKey, requireSettingsCached } from './settings.helpers'
+import {
+  type SettingsWriteOptions,
+  wrapDbError,
+  writeMetadataKey,
+  requireSettingsCached,
+} from './settings.helpers'
 
 export { DEFAULT_WORKFLOW_ABANDONED_AUTO_CLOSE, DEFAULT_WORKFLOW_CLOSE_SPAM }
 export type {
@@ -73,15 +78,20 @@ export async function getWorkflowAbandonedAutoCloseSettings(): Promise<WorkflowA
 
 /** Persist a (possibly partial) update; the merged full setting is returned. */
 export async function updateWorkflowAbandonedAutoCloseSettings(
-  input: UpdateWorkflowAbandonedAutoCloseInput
+  input: UpdateWorkflowAbandonedAutoCloseInput,
+  options: SettingsWriteOptions = {}
 ): Promise<WorkflowAbandonedAutoCloseSettings> {
   log.info(input, 'update workflow abandoned auto-close settings')
   try {
     const validated = workflowAbandonedAutoCloseSchema.parse(input)
-    return await writeMetadataKey(METADATA_KEY, (stored) => ({
-      ...resolveWorkflowAbandonedAutoClose(stored),
-      ...validated,
-    }))
+    return await writeMetadataKey(
+      METADATA_KEY,
+      (stored) => ({
+        ...resolveWorkflowAbandonedAutoClose(stored),
+        ...validated,
+      }),
+      options
+    )
   } catch (error) {
     log.error({ err: error }, 'update workflow abandoned auto-close settings failed')
     wrapDbError('update workflow abandoned auto-close settings', error)
@@ -113,15 +123,20 @@ export async function getWorkflowCloseSpamSettings(): Promise<WorkflowCloseSpamS
 }
 
 export async function updateWorkflowCloseSpamSettings(
-  input: UpdateWorkflowCloseSpamInput
+  input: UpdateWorkflowCloseSpamInput,
+  options: SettingsWriteOptions = {}
 ): Promise<WorkflowCloseSpamSettings> {
   log.info(input, 'update workflow close-spam settings')
   try {
     const validated = workflowCloseSpamSchema.parse(input)
-    return await writeMetadataKey(CLOSE_SPAM_KEY, (stored) => ({
-      ...resolveWorkflowCloseSpam(stored),
-      ...validated,
-    }))
+    return await writeMetadataKey(
+      CLOSE_SPAM_KEY,
+      (stored) => ({
+        ...resolveWorkflowCloseSpam(stored),
+        ...validated,
+      }),
+      options
+    )
   } catch (error) {
     log.error({ err: error }, 'update workflow close-spam settings failed')
     wrapDbError('update workflow close-spam settings', error)

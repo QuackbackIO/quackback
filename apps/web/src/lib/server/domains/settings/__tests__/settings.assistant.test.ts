@@ -4,6 +4,7 @@ import { DEFAULT_ASSISTANT_CONFIG, type AssistantConfig } from '@/lib/shared/ass
 
 const hoisted = vi.hoisted(() => ({
   requireSettings: vi.fn(),
+  readSettingsRow: vi.fn(),
   invalidateSettingsCache: vi.fn(),
   transaction: vi.fn(),
   txSelect: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock('@/lib/server/db', () => ({
 
 vi.mock('@/lib/server/domains/settings/settings.helpers', () => ({
   requireSettings: hoisted.requireSettings,
+  readSettingsRow: hoisted.readSettingsRow,
   requireSettingsCached: hoisted.requireSettings,
   invalidateSettingsCache: hoisted.invalidateSettingsCache,
 }))
@@ -168,6 +170,7 @@ beforeEach(() => {
   hoisted.committedWrites.length = 0
   hoisted.txRow = transactionRow()
   hoisted.requireSettings.mockResolvedValue(settingsRow())
+  hoisted.readSettingsRow.mockImplementation(() => hoisted.requireSettings())
   hoisted.invalidateSettingsCache.mockImplementation(async () => {
     hoisted.events.push('invalidate')
   })
@@ -232,6 +235,16 @@ beforeEach(() => {
 })
 
 describe('V2 assistant configuration reads', () => {
+  it('uses the workspace cache for normal reads and asks for the latest revision on request', async () => {
+    hoisted.readSettingsRow.mockImplementation(async (freshness: string) =>
+      settingsRow({ assistantConfigRevision: freshness === 'fresh' ? 18 : 17 })
+    )
+    await expect(getAssistantSettings()).resolves.toMatchObject({ revision: 17 })
+    expect(hoisted.readSettingsRow).toHaveBeenCalledWith('cached')
+    await expect(getAssistantSettings('fresh')).resolves.toMatchObject({ revision: 18 })
+    expect(hoisted.readSettingsRow).toHaveBeenLastCalledWith('fresh')
+  })
+
   it('strictly returns the complete persisted config and revision without inventing defaults', async () => {
     const persisted = structuredClone(CONFIG)
     persisted.identity.name = 'Persisted Agent'

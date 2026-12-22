@@ -147,3 +147,44 @@ test(
     await expect(editor.getByText('2 / 3')).toBeVisible()
   }
 )
+
+test(
+  'FBA-P-02l picking a file again recovers after the attachment tray failed to download',
+  { tag: '@nightly' },
+  async ({ playwright, marker, asPerson }) => {
+    const api = await personApi(playwright, 'admin')
+    const board = await makeBoard(api, marker)
+    const post = await makePost(api, { boardId: board.id, title: marker + ' attachments' })
+    await api.dispose()
+    const page = await asPerson('admin')
+    let offline = true
+    let failed = 0
+    await page.route(/\/assets\/owner-attachments-field-[\w-]+\.js$/, (route) => {
+      if (!offline) return route.continue()
+      failed++
+      return route.fulfill({ status: 503, body: '' })
+    })
+    await openInbox(page, { board: [board.id] })
+    await page.getByRole('heading', { level: 3, name: post.title }).click()
+    const dialog = page.getByRole('dialog').filter({ hasText: post.title })
+    const name = marker + '.txt'
+    const content = 'File contents ' + marker
+    const file = { name, mimeType: 'text/plain', buffer: Buffer.from(content) }
+    const input = dialog.getByTestId('attach-files-input').first()
+    await input.setInputFiles(file)
+    const remove = dialog.getByRole('button', { name: 'Remove files', exact: true })
+    await expect(remove).toBeVisible({ timeout: 15_000 })
+    expect(failed).toBeGreaterThan(0)
+    const save = dialog.getByRole('button', { name: 'Save changes' })
+    await expect(save).toBeDisabled()
+    offline = false
+    await remove.click()
+    await expect(remove).toBeHidden()
+    await input.setInputFiles(file)
+    const open = dialog.getByRole('button', { name: 'Open ' + name })
+    await expect(open).toBeVisible({ timeout: 10_000 })
+    await expect(save).toBeEnabled()
+    await open.click()
+    await expect(page.getByText(content, { exact: true })).toBeVisible()
+  }
+)

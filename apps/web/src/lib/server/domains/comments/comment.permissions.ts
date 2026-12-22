@@ -108,7 +108,7 @@ export async function canEditComment(
     where: eq(postComments.id, commentId),
   })
 
-  if (!comment) {
+  if (!comment || (comment.isPrivate && !actorHolds(actor, PERMISSIONS.COMMENT_VIEW_PRIVATE))) {
     throw new NotFoundError('COMMENT_NOT_FOUND', `Comment with ID ${commentId} not found`)
   }
 
@@ -157,7 +157,7 @@ export async function canDeleteComment(
     where: eq(postComments.id, commentId),
   })
 
-  if (!comment) {
+  if (!comment || (comment.isPrivate && !actorHolds(actor, PERMISSIONS.COMMENT_VIEW_PRIVATE))) {
     throw new NotFoundError('COMMENT_NOT_FOUND', `Comment with ID ${commentId} not found`)
   }
 
@@ -432,7 +432,7 @@ export async function softDeleteComment(
     with: { post: true },
   })
 
-  if (!comment) {
+  if (!comment || (comment.isPrivate && !actorHolds(actor, PERMISSIONS.COMMENT_VIEW_PRIVATE))) {
     throw new NotFoundError('COMMENT_NOT_FOUND', `Comment with ID ${commentId} not found`)
   }
 

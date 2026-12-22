@@ -37,7 +37,32 @@ function occurrences(value: string, needle: string): number {
 
 describe('assistant production system prompt', () => {
   it('uses the production prompt version', () => {
-    expect(ASSISTANT_PROMPT_VERSION).toBe('support-agent-v7')
+    expect(ASSISTANT_PROMPT_VERSION).toBe('support-agent-v9')
+  })
+
+  it('keeps source links in the app and limits offers to verified support actions', () => {
+    const support = joined()
+    expect(support).toContain('The app links it to the source')
+    expect(support).toContain('Do not add an exception or review process')
+    expect(support).toContain('Only offer to check an order or account if an available tool')
+    expect(support).toContain('Do not guess when a time limit starts')
+    expect(support).toContain('Do not introduce another number for comparison')
+    expect(support).toContain('Do not answer or decline a question the customer did not ask')
+    expect(support).toContain('Leave out other possible policies')
+    expect(support).toContain('Do not offer to investigate an unrelated issue')
+    expect(support).toContain('Use the exact names of controls and tabs')
+    expect(support).toContain('Stop after that sentence unless the human support')
+    expect(support).toContain('rules above call for an offer or a handoff')
+    expect(support).toContain('a way to contact us or a promise to check later')
+    const tools = [{ name: 'report_inability', promptGuidance: 'Record inability.' }]
+    expect(joined({ tools })).toContain('Omit referrals, follow-up offers and contact suggestions')
+    for (const role of ['copilot_qa', 'workspace_assistant'] as const) {
+      const prompt = joined({ role, tools })
+      expect(prompt).toContain('The app links it to the source')
+      expect(prompt).not.toContain('Only offer to check an order')
+      expect(prompt).not.toContain('Do not introduce another number for comparison')
+      expect(prompt).not.toContain('Omit referrals')
+    }
   })
 
   it('returns every optional block in the normative order', () => {
@@ -305,6 +330,44 @@ describe('assistant production system prompt', () => {
     expect(joined({ tools })).not.toContain('You cannot transfer this conversation')
   })
 
+  it('limits the customer-support Agent to its own workspace', () => {
+    const agent = joined()
+
+    expect(agent).toContain('# Scope')
+    expect(agent).toContain("You help with Acme's product, service, account and support matters.")
+    // An admin can still widen or narrow what counts as in scope.
+    expect(agent).toContain('Workspace instructions and guidance')
+    // A product question the sources do not cover stays a knowledge gap.
+    expect(agent).toContain('is NOT out of scope')
+    expect(agent).toContain('never hand off for it')
+    // An explicit request for a person keeps the handoff policy.
+    expect(agent).toContain(
+      'customer who explicitly asks for a person is still handled by the human-support rules above'
+    )
+  })
+
+  it('keeps the in-scope half of a mixed message an ordinary answer', () => {
+    const tools = [{ name: 'report_inability', promptGuidance: 'Record inability.' }]
+    expect(joined({ tools })).toContain('Do not\n  call report_inability for the unrelated part')
+    expect(joined()).toContain('decline the unrelated part in one short sentence.')
+  })
+
+  it('records a declined unrelated request through report_inability only when it is assembled', () => {
+    const tools = [{ name: 'report_inability', promptGuidance: 'Record inability.' }]
+
+    expect(joined({ tools })).toContain('call report_inability with reason "out_of_scope"')
+    expect(joined()).not.toContain('out_of_scope')
+  })
+
+  it('keeps the scope rule out of the Copilot and workspace-assistant prompts', () => {
+    const tools = [{ name: 'report_inability', promptGuidance: 'Record inability.' }]
+
+    for (const role of ['copilot_qa', 'workspace_assistant'] as const) {
+      expect(joined({ role, tools })).not.toContain('# Scope')
+      expect(joined({ role, tools })).not.toContain('out_of_scope')
+    }
+  })
+
   it('leaves the Copilot prompt untouched by the Agent handoff setting', () => {
     expect(joined({ role: 'copilot_qa', handoffEnabled: false })).toBe(
       joined({ role: 'copilot_qa' })
@@ -398,7 +461,8 @@ describe('assistant production system prompt', () => {
     for (const role of ['customer_support', 'copilot_qa'] as const) {
       const prompt = joined({ role })
       expect(prompt).toContain('Use the citations array and [n] markers for help-center')
-      expect(prompt).toContain('leave citations empty')
+      expect(prompt).toContain('id into citations, even if you called another tool')
+      expect(prompt).toContain('Leave citations empty for those items')
       expect(prompt).toContain('# Reply formatting')
       expect(prompt).toContain('language of the latest user or teammate message')
       expect(prompt).not.toContain('# Slack surface')

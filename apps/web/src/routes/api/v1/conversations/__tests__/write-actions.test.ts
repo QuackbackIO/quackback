@@ -235,7 +235,10 @@ describe('POST /conversations/:id/assign', () => {
 
   it('refuses a non-teammate with the INVALID_ASSIGNEE code', async () => {
     mockAssign.mockRejectedValue(
-      new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
+      new ValidationError(
+        'INVALID_ASSIGNEE',
+        'Choose an active team member who can view assigned conversations'
+      )
     )
     const res = await handler(
       AssignRoute,
@@ -248,7 +251,10 @@ describe('POST /conversations/:id/assign', () => {
     })
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({
-      error: { code: 'INVALID_ASSIGNEE', message: 'Can only assign to a team member' },
+      error: {
+        code: 'INVALID_ASSIGNEE',
+        message: 'Choose an active team member who can view assigned conversations',
+      },
     })
   })
 })

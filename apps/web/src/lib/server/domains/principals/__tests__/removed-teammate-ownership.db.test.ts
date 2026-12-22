@@ -19,6 +19,7 @@ import {
   ticketStatuses,
   tickets,
 } from '@/lib/server/db'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { Actor } from '@/lib/server/policy/types'
 import {
   SCOPED_KEYS,
@@ -141,6 +142,58 @@ beforeEach(async () => {
 })
 afterEach(fixture.rollback)
 afterAll(fixture.close)
+
+describe('the assignee needs the matching inbox permission', () => {
+  it('checks custom roles for creating and reassigning tickets and assigning conversations', async () => {
+    const onlyTickets = await seedPerson('tickets', 'member', { keys: [PERMISSIONS.TICKET_VIEW] })
+    const onlyConversations = await seedPerson('conversations', 'member', {
+      keys: [PERMISSIONS.CONVERSATION_VIEW],
+    })
+    const owner = actorOf(admin.id)
+    const ticket = await seedTicket({ requester: requester.id })
+    const { conversation } = await seedConversation({})
+    const id = ticket.id as TicketId
+    const invalid = { code: 'INVALID_ASSIGNEE' }
+
+    await expect(assignConversation(conversation.id, onlyTickets.id, owner)).rejects.toMatchObject(
+      invalid
+    )
+    await expect(
+      assignTicket(id, { assigneePrincipalId: onlyConversations.id }, owner)
+    ).rejects.toMatchObject(invalid)
+    await expect(
+      createTicket(
+        {
+          title: 'Private follow-up',
+          type: 'back_office',
+          assigneePrincipalId: onlyConversations.id,
+        },
+        owner
+      )
+    ).rejects.toMatchObject(invalid)
+    expect(await storedOwner(conversation.id)).toBeNull()
+    expect((await getTicket(id)).assignee.principalId).toBeNull()
+
+    await assignConversation(conversation.id, onlyConversations.id, owner)
+    expect(await storedOwner(conversation.id)).toBe(onlyConversations.id)
+    const moved = await assignTicket(id, { assigneePrincipalId: onlyTickets.id }, owner)
+    expect(moved.assignee.principalId).toBe(onlyTickets.id)
+  })
+
+  it('allows an unchanged ticket assignee but rejects handing them another ticket after access changes', async () => {
+    const target = await seedPerson('restricted', 'member', {
+      keys: [PERMISSIONS.CONVERSATION_VIEW],
+    })
+    const held = await seedTicket({ requester: requester.id, assignee: target.id })
+    const free = await seedTicket({ requester: requester.id })
+    const update = { assigneePrincipalId: target.id }
+    const same = await assignTicket(held.id as TicketId, update, actorOf(admin.id))
+    expect(same.assignee.principalId).toBe(target.id)
+    await expect(
+      assignTicket(free.id as TicketId, update, actorOf(admin.id))
+    ).rejects.toMatchObject({ code: 'INVALID_ASSIGNEE' })
+  })
+})
 
 describe('after a teammate is removed', () => {
   it('their open conversation lists under Unassigned with no owner, and keeps the stored owner', async () => {
@@ -410,6 +463,52 @@ describe('service principals keep owning work', () => {
       expect(await storedOwner(conversation.id)).toBe(holder.id)
       expect((await getTicket(ticket.id as TicketId)).assignee.principalId).toBe(holder.id)
     }
+  })
+
+  it('key callers cannot explicitly route work to service principals', async () => {
+    const { conversation } = await seedConversation({})
+    const ticket = await seedTicket({ requester: requester.id })
+    const key = await seedPerson('caller', 'admin', { type: 'service' })
+    const owner = await storedOwner(conversation.id)
+    const original = (await getTicket(ticket.id as TicketId)).assignee.principalId
+    for (const holder of await assignableServicePrincipals()) {
+      for (const actor of [
+        { ...actorOf(key.id), principalType: 'service' as const, apiKeyScopes: null },
+        {
+          ...actorOf(key.id),
+          principalType: 'service' as const,
+          apiKeyScopes: ['write:chat'],
+          scopePrincipalId: admin.id,
+        },
+      ]) {
+        await expect(assignConversation(conversation.id, holder.id, actor)).rejects.toMatchObject({
+          code: 'INVALID_ASSIGNEE',
+        })
+        await expect(
+          assignTicket(ticket.id as TicketId, { assigneePrincipalId: holder.id }, actor)
+        ).rejects.toMatchObject({ code: 'INVALID_ASSIGNEE' })
+        await expect(
+          createTicket(
+            { type: 'back_office', title: 'Follow up', assigneePrincipalId: holder.id },
+            actor
+          )
+        ).rejects.toMatchObject({ code: 'INVALID_ASSIGNEE' })
+      }
+    }
+    expect(await storedOwner(conversation.id)).toBe(owner)
+    expect((await getTicket(ticket.id as TicketId)).assignee.principalId).toBe(original)
+  })
+
+  it('revoked service principals cannot be given new assignments, even by a teammate', async () => {
+    const { conversation } = await seedConversation({})
+    const ticket = await seedTicket({ requester: requester.id })
+    const holder = await revokedKey()
+    await expect(
+      assignConversation(conversation.id, holder.id, actorOf(admin.id))
+    ).rejects.toMatchObject({ code: 'INVALID_ASSIGNEE' })
+    await expect(
+      assignTicket(ticket.id as TicketId, { assigneePrincipalId: holder.id }, actorOf(admin.id))
+    ).rejects.toMatchObject({ code: 'INVALID_ASSIGNEE' })
   })
 
   it('a ticket opened from their conversation keeps them as the owner', async () => {

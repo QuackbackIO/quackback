@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { createId, type ChangelogId, type PrincipalId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { changelogEntries, principal, eq } from '@/lib/server/db'
+import { changelogEntries, principal, eq, sql } from '@/lib/server/db'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -56,6 +56,20 @@ describe.skipIf(!fixture.available)('listChangelogs sort (real DB, rolled back)'
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('keeps entries one microsecond apart on consecutive pages in both directions', async () => {
+    const [older, newer] = await seed(2)
+    await testDb
+      .update(changelogEntries)
+      .set({ createdAt: sql`timestamptz '2026-01-01 00:00:00.000001+00'` })
+      .where(eq(changelogEntries.id, older))
+    await testDb
+      .update(changelogEntries)
+      .set({ createdAt: sql`timestamptz '2026-01-01 00:00:00.000002+00'` })
+      .where(eq(changelogEntries.id, newer))
+    expect(await walk('newest', 1)).toEqual([newer, older])
+    expect(await walk('oldest', 1)).toEqual([older, newer])
+  })
 
   it('filters literal title, content and author matches before paginating', async () => {
     const author = createId('principal') as PrincipalId

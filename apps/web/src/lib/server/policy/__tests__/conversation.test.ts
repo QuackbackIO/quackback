@@ -184,6 +184,46 @@ describe('canDeleteMessage', () => {
     expect(canDeleteMessage(memberActor, msg({ parent: 'ticket' }), null).allowed).toBe(true)
   })
 
+  it('checks authorship and both grants for personal agent messages', () => {
+    const owner = contributor(PERMISSIONS.CONVERSATION_REPLY)
+    const key: Actor = {
+      ...owner,
+      principalId: 'principal_key' as PrincipalId,
+      principalType: 'service',
+      scopePrincipalId: owner.principalId!,
+      apiKeyScopes: ['write:account', 'write:chat'],
+    }
+    const check = (actor: Actor, row: ReturnType<typeof msg>, allowed: boolean) => {
+      expect(canEditMessage(actor, row).allowed).toBe(allowed)
+      expect(canDeleteMessage(actor, row, openConv).allowed).toBe(allowed)
+    }
+    for (const authorPrincipalId of [owner.principalId, key.principalId]) {
+      const row = msg({ authorPrincipalId })
+      check(key, row, true)
+      check({ ...key, scopePrincipalId: undefined }, row, false)
+      for (const apiKeyScopes of [
+        null,
+        [],
+        ['write:account'],
+        ['write:chat'],
+        ['read:account', 'write:chat'],
+      ]) {
+        check({ ...key, apiKeyScopes }, row, false)
+      }
+      check({ ...key, permissions: new Set() }, row, false)
+      check(key, { ...row, isInternal: true }, false)
+      check(key, { ...row, parent: 'ticket' }, false)
+      check(
+        { ...key, permissions: new Set([PERMISSIONS.TICKET_REPLY]) },
+        { ...row, parent: 'ticket' },
+        true
+      )
+      check(key, { ...row, senderType: 'visitor' }, false)
+    }
+    check(key, msg({ authorPrincipalId: null }), false)
+    check(key, msg({ authorPrincipalId: OTHER }), false)
+  })
+
   it('lets a teammate without manage delete only their own agent messages', () => {
     const me = contributor(PERMISSIONS.CONVERSATION_REPLY, PERMISSIONS.CONVERSATION_NOTE)
     const mine = msg({ authorPrincipalId: me.principalId })

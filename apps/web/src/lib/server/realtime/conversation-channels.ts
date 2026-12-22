@@ -33,7 +33,11 @@ import { publish, publishAsync } from './pubsub'
 import { CONVERSATION_INBOX_CHANNEL, publishInboxFrame } from './inbox-publish'
 import { conversationScopeOf, type InboxItemScope } from './inbox-envelope'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
-import { loadAuthors, fallbackAuthor } from '@/lib/server/domains/principals/principal-display'
+import {
+  loadAuthors,
+  fallbackAuthor,
+  type AuthorAudiences,
+} from '@/lib/server/domains/principals/principal-display'
 
 export function conversationChannel(conversationId: ConversationId): string {
   return `conversation:${conversationId}`
@@ -190,14 +194,16 @@ export function publishConversationOnlyEventAsync(
 export async function publishConversationUpdate(
   conversationId: ConversationId,
   agentDto: ConversationDTO,
-  prev?: ScopedRow
+  prev?: ScopedRow,
+  profiles?: ReadonlyMap<PrincipalId, AuthorAudiences>
 ): Promise<void> {
   // Reuse the public profile loader: agent DTOs may contain account names.
   // The visitor's copy names an API key as the support team.
-  const authors = await loadAuthors(
-    [agentDto.visitor.principalId, agentDto.assignedAgent?.principalId],
-    { forCustomer: true }
-  )
+  const authors = profiles
+    ? new Map([...profiles].map(([id, view]) => [id, view.customerAuthor]))
+    : await loadAuthors([agentDto.visitor.principalId, agentDto.assignedAgent?.principalId], {
+        forCustomer: true,
+      })
   // The DTO is the row just written, so it is its own envelope. A writer that
   // can move the item out of someone's scope passes what it was before.
   publishInboxFrame(

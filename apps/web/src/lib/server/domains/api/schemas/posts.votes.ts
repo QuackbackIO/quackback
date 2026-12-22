@@ -68,7 +68,7 @@ registerPath('/posts/{postId}/vote/proxy', {
     tags: ['Votes'],
     summary: 'Add a proxy vote',
     description:
-      'Add a vote on behalf of another user (insert-only, never toggles). Requires team role.',
+      'Add a vote on behalf of another user, without toggling an existing vote. Requires post.vote_on_behalf.',
     parameters: [
       {
         name: 'postId',
@@ -80,7 +80,17 @@ registerPath('/posts/{postId}/vote/proxy', {
     ],
     requestBody: {
       required: true,
-      content: { 'application/json': { schema: asSchema(ProxyVoteBodySchema) } },
+      content: {
+        'application/json': {
+          schema: asSchema(
+            ProxyVoteBodySchema.extend({
+              createdAt: z.string().datetime({ offset: true }).optional().meta({
+                description: 'Original timestamp. Requires an admin key with post.set_author.',
+              }),
+            })
+          ),
+        },
+      },
     },
     responses: {
       200: {

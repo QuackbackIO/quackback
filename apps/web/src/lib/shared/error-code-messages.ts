@@ -33,6 +33,10 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.emailTaken',
     defaultMessage: 'A user with this email already exists',
   },
+  VIEW_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.viewNotFound',
+    defaultMessage: 'View not found',
+  },
   USER_NOT_FOUND: {
     id: 'admin.shell.errorNotice.code.userNotFound',
     defaultMessage: 'User not found',
@@ -70,17 +74,46 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.cannotUnsetDefault',
     defaultMessage: 'Cannot unset the default. Set another one as default instead.',
   },
+  WORKFLOW_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.workflowNotFound',
+    defaultMessage: 'This workflow doesn’t exist anymore.',
+  },
+  WORKFLOW_CLASS_MISMATCH: {
+    id: 'admin.shell.errorNotice.code.workflowGroupChanged',
+    defaultMessage: 'Refresh the list and reorder one group at a time.',
+  },
+  DUPLICATE_WORKFLOW: {
+    id: 'admin.shell.errorNotice.code.duplicateWorkflow',
+    defaultMessage: 'Include each workflow only once.',
+  },
+  WORKFLOW_CONVERSATION_REQUIRED: {
+    id: 'admin.shell.errorNotice.code.workflowSubject',
+    defaultMessage: 'Choose a workflow for conversations.',
+  },
+  WORKFLOW_VERSION_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.workflowVersionNotFound',
+    defaultMessage: 'Version not found',
+  },
+  REVISION_MISMATCH: {
+    id: 'admin.shell.errorNotice.code.revisionMismatch',
+    defaultMessage: 'This item has changed. Reload before editing.',
+  },
+  CLASS_RESTRICTED_NODE: {
+    id: 'admin.shell.errorNotice.code.workflowClassRestricted',
+    defaultMessage:
+      'Only allowed in a customer-facing workflow. A background run parked here could never resume',
+  },
   MACRO_NOT_FOUND: {
     id: 'admin.shell.errorNotice.code.macroNotFound',
     defaultMessage: 'Macro not found',
   },
   INVALID_ASSIGNEE: {
     id: 'admin.shell.errorNotice.code.invalidAssignee',
-    defaultMessage: 'Can only assign to a team member',
+    defaultMessage: 'Choose an active teammate who can view assigned conversations or tickets',
   },
   INVALID_WATCHER: {
     id: 'admin.shell.errorNotice.code.invalidWatcher',
-    defaultMessage: 'Can only add team members as watchers',
+    defaultMessage: 'Choose an active teammate who can view this ticket.',
   },
   LINK_FAILED: {
     id: 'admin.shell.errorNotice.code.linkFailed',
@@ -242,6 +275,19 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.helpCenterLanguageLimit',
     defaultMessage: "You've reached your plan's language limit ({max}). Upgrade to add more.",
   },
+  PORTAL_INVITE_LIMIT: {
+    id: 'admin.shell.errorNotice.code.portalInviteLimit',
+    defaultMessage: "Today's invitation limit is reached. Try again later.",
+  },
+  TEAM_INVITE_LIMIT: {
+    id: 'admin.shell.errorNotice.code.portalInviteLimit',
+    defaultMessage: "Today's invitation limit is reached. Try again later.",
+  },
+  WEBHOOK_CHANGED: {
+    id: 'automation.agent.save.conflict',
+    defaultMessage:
+      'These settings changed in another session. Reload the latest settings to keep editing.',
+  },
   WEBHOOK_LIMIT_REACHED: {
     id: 'admin.shell.errorNotice.code.webhookLimitReached',
     defaultMessage: 'Maximum of {max} webhooks allowed per workspace',
@@ -307,7 +353,8 @@ export const ERROR_CODE_MESSAGES = {
   },
   INTEGRATION_RECONNECTED: {
     id: 'admin.shell.errorNotice.code.integrationReconnected',
-    defaultMessage: 'Integration was reconnected. Reload before disconnecting.',
+    defaultMessage:
+      'The connection changed. Reload the page and check the settings before continuing.',
   },
   INTEGRATION_RECONNECT_REQUIRED: {
     id: 'admin.shell.errorNotice.code.integrationReconnectRequired',
@@ -326,10 +373,22 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.invalidDestination',
     defaultMessage: 'Choose a destination in the connected account',
   },
+  SYNC_ALREADY_ENABLED: {
+    id: 'admin.shell.errorNotice.code.syncAlreadyEnabled',
+    defaultMessage: 'Status sync is already on.',
+  },
+  SYNC_USE_BOARD_RULES: {
+    id: 'admin.shell.errorNotice.code.syncUseBoardRules',
+    defaultMessage: 'Edit post status mappings in the board rules.',
+  },
+  SYNC_INVALID_MAPPING: {
+    id: 'admin.shell.errorNotice.code.syncInvalidMapping',
+    defaultMessage: 'Use active workspace statuses and valid external status names.',
+  },
   STATUS_SYNC_WEBHOOK_EXISTS: {
     id: 'admin.shell.errorNotice.code.statusSyncWebhookExists',
     defaultMessage:
-      'A status-sync webhook is already registered with this provider for this workspace. Turn status sync off, then on again to replace it, or remove the existing webhook in the provider first.',
+      'A status sync webhook already exists. Check it with the provider before trying again.',
   },
   CREDENTIAL_URL_NOT_PUBLIC: {
     id: 'admin.shell.errorNotice.code.credentialUrlNotPublic',
@@ -342,6 +401,10 @@ export const ERROR_CODE_MESSAGES = {
   SLACK_ROUTING_NOT_REGISTERED: {
     id: 'admin.shell.errorNotice.code.slackRoutingNotRegistered',
     defaultMessage: 'Register Slack routing before enabling the assistant.',
+  },
+  CHANGELOG_NOTIFICATION_CHANGED: {
+    id: 'admin.shell.errorNotice.code.changelogNotificationChanged',
+    defaultMessage: 'Notification settings changed in another session. Review them before saving.',
   },
   ASSISTANT_CONFIG_REVISION_CONFLICT: {
     id: 'admin.shell.errorNotice.code.assistantConfigRevisionConflict',

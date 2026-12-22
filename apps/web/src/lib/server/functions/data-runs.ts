@@ -4,6 +4,7 @@
  * can warm them into the document. The gates are those of the REST reads they
  * stand beside (`GET /api/export/runs`, `GET /api/import/runs`).
  */
+import { canExportWorkspace } from '@/lib/shared/workspace-export-access'
 import { ForbiddenError } from '@/lib/shared/errors'
 import { createServerFn } from '@tanstack/react-start'
 import type { ExportRunEntityCounts, ImportRunErrorEntry, ImportRunTotals } from '@/lib/server/db'
@@ -38,7 +39,9 @@ export interface ImportRunListItem {
 /** Workspace export runs, newest first. */
 export const listExportRunsFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ExportRunListItem[]> => {
-    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    if (!canExportWorkspace(auth.permissions))
+      throw new ForbiddenError('FORBIDDEN', 'Access to all exported data is required')
     const { listExportRuns } = await import('@/lib/server/domains/export/export-run.service')
     return (await listExportRuns()).map((run) => ({
       id: run.id,

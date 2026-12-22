@@ -180,6 +180,7 @@ export async function resolveColdInboundSender(
 export async function createEmailConversation(input: {
   parsed: ParsedInboundEmail
   channelAccountId: ChannelAccountId
+  inboundAddress?: string | null
   principalId: PrincipalId
   unverified: boolean
   /** The mail failed sender authentication (a DMARC failure, ARC-rescued or
@@ -234,6 +235,8 @@ export async function createEmailConversation(input: {
         channel: 'email',
         source: 'email',
         channelAccountId,
+        inboundAddress: input.inboundAddress ?? null,
+        inboundRoutingHeld: !!(quarantine && input.inboundAddress && !isTest),
         status: quarantine ? 'closed' : 'open',
         subject: parsed.subject != null ? singleLineSubject(parsed.subject).slice(0, 200) : null,
         lastMessagePreview: (content || (attachments[0] ? attachments[0].name : '')).slice(0, 200),
@@ -298,7 +301,15 @@ export async function createEmailConversation(input: {
     segmentIds: new Set(),
   }
   const author: ConversationAuthorInput = { principalId, displayName: null }
-  await emitConversationCreated(actor, author, conversation)
+  // A live address rule gets first refusal. Hand off the fallback along
+  // with the creation event, so an empty team queue never competes with
+  // the workspace-wide router. An outbox failure retains the local fallback.
+  const { shouldRouteAfterWorkflows } = await import('../workflows/email-routing')
+  const defer =
+    !!conversation.inboundAddress &&
+    !conversation.assignedAgentPrincipalId &&
+    (await shouldRouteAfterWorkflows())
+  const deferred = await emitConversationCreated(actor, author, conversation, defer)
   // `true` is not decoration: the notification hook's anti-spam gate skips the
   // team bell entirely when the message is NOT the first one and any agent is
   // online, so passing false here would leave this defect half-fixed.
@@ -312,7 +323,7 @@ export async function createEmailConversation(input: {
   const { publishConversationStarted, routeUnassignedConversation } =
     await import('./conversation.service')
   await publishConversationStarted(conversation, message, author)
-  await routeUnassignedConversation(conversation)
+  if (!deferred) await routeUnassignedConversation(conversation)
 
   // The team email a widget-started conversation sends from sendVisitorMessage
   // when no agent is online. The direct inserts above bypass that path, so

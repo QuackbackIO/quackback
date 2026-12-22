@@ -1,3 +1,4 @@
+import { canExportWorkspace } from '@/lib/shared/workspace-export-access'
 import { createFileRoute } from '@tanstack/react-router'
 import type { Role } from '@/lib/shared/roles'
 import { isValidTypeId } from '@quackback/ids'
@@ -14,7 +15,7 @@ const log = logger.child({ component: 'export-run' })
  */
 export async function handleGetExportRun(runId: string): Promise<Response> {
   const { validateApiWorkspaceAccess } = await import('@/lib/server/functions/workspace')
-  const { canAccess } = await import('@/lib/server/auth')
+  const { permissionsForPrincipal } = await import('@/lib/server/policy/permissions')
   const { getExportRun } = await import('@/lib/server/domains/export/export-run.service')
   const { NotFoundError } = await import('@/lib/shared/errors')
 
@@ -24,8 +25,15 @@ export async function handleGetExportRun(runId: string): Promise<Response> {
       return Response.json({ error: validation.error }, { status: validation.status })
     }
 
-    if (!canAccess(validation.principal.role as Role, ['admin'])) {
-      return Response.json({ error: 'Only admins can view export runs' }, { status: 403 })
+    const held = await permissionsForPrincipal(
+      validation.principal.id,
+      validation.principal.role as Role
+    )
+    if (!canExportWorkspace(held)) {
+      return Response.json(
+        { error: 'You need permission to export the full workspace.' },
+        { status: 403 }
+      )
     }
 
     if (!isValidTypeId(runId, 'export_run')) {

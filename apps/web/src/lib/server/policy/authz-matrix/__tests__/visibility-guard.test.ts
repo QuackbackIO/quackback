@@ -112,8 +112,8 @@ const ALLOWLIST: Record<string, string> = {
     'shared by the requester reply and intake; agent callers check visibility first',
   'lib/server/domains/tickets/ticket-message.service.ts::emitPairTicketReplied::loadTicketOr404':
     'the ticket.replied signal for a message already written on its pair conversation',
-  'lib/server/domains/tickets/ticket-external-links.service.ts::buildTicketIssueData::loadTicketOr404':
-    'the integration sync worker builds the issue body after the write was checked',
+  'lib/server/domains/tickets/ticket-issue-data.ts::buildTicketIssueData::loadTicketOr404':
+    'the review checks ticket and message visibility first, and the sync worker rechecks the approved content',
   'lib/server/domains/tickets/requester.service.ts::loadAccessibleTicketOr404::loadTicketOr404':
     'the customer path checks ownership, or a share with thread access, instead of team scope',
   'lib/server/domains/conversation/conversation.email-inbound.service.ts::ingestTicketReply::loadTicketOr404':
@@ -333,7 +333,7 @@ function constantsOf(file: string, depth = 0): Map<string, string> {
 /** The input text a server function's validator reads, with its schema constants expanded. */
 function validatorInput(body: string, consts: Map<string, string>): string | null | 'none' {
   if (!/\.(?:validator|inputValidator)\(/.test(body)) return 'none'
-  const v = /\.(?:validator|inputValidator)\(([\s\S]*?)\)\s*\n\s*\.handler/.exec(body)
+  const v = /\.(?:validator|inputValidator)\(([\s\S]*?)\)\s*\.handler\b/.exec(body)
   if (!v) return null
   let text = v[1]
   const seen = new Set<string>()
@@ -442,6 +442,21 @@ describe('visibility guard', () => {
 
     it('reads every server function input it meets', () => {
       expect(entryPoints.filter((e) => e.unparsed).map((e) => e.key)).toEqual([])
+    })
+
+    it.each(['validator', 'inputValidator'])('reads a single-line .%s chain', (method) => {
+      const file = 'lib/server/functions/inline.ts'
+      const calls = ['conversation', 'other', 'unknown']
+        .map((name) => `export const ${name}Fn=createServerFn().${method}(${name}).handler(handle)`)
+        .join('\n')
+      const inputs = new Map([
+        ['conversation', 'z.object({ conversationId: z.string() })'],
+        ['other', 'z.object({ postId: z.string() })'],
+      ])
+      expect(entryPointsIn(file, calls, inputs)).toEqual([
+        { key: `${file}::conversationFn`, unparsed: false },
+        { key: `${file}::unknownFn`, unparsed: true },
+      ])
     })
 
     it('gives every conversation entry point a real-DB matrix row or a reason', () => {

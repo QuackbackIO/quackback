@@ -29,5 +29,6 @@ export interface WorkspaceExportManifest {
 export interface WorkspaceExportResult {
   s3Key: string
   sizeBytes: number
+  sha256: string
   entityCounts: Record<string, number>
 }

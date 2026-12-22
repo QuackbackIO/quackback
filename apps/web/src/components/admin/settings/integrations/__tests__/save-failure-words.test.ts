@@ -46,6 +46,9 @@ const INTEGRATION_CODES: ErrorCode[] = [
   'INTEGRATION_UNAVAILABLE',
   'INVALID_DESTINATION',
   'STATUS_SYNC_WEBHOOK_EXISTS',
+  'SYNC_INVALID_MAPPING',
+  'SYNC_USE_BOARD_RULES',
+  'SYNC_ALREADY_ENABLED',
   'CREDENTIAL_URL_NOT_PUBLIC',
   'INTEGRATION_TARGET_REQUIRED',
   'LINEAR_ADMIN_REQUIRED',
@@ -93,6 +96,16 @@ describe('a failed save on the integrations pages', () => {
     expect(RAW_MESSAGE.test("errorText(error, 'x')")).toBe(false)
   })
 
+  it('gives an action specific to the blocked change', () => {
+    const text = (code: ErrorCode) => ERROR_CODE_MESSAGES[code].defaultMessage
+    expect(text('INTEGRATION_RECONNECTED')).toMatch(/check the settings/i)
+    expect(text('INTEGRATION_RECONNECTED')).not.toMatch(/disconnect/i)
+    expect(text('STATUS_SYNC_WEBHOOK_EXISTS')).toMatch(/check it with the provider/i)
+    expect(text('STATUS_SYNC_WEBHOOK_EXISTS')).not.toMatch(/turn.*off/i)
+    expect(text('SYNC_ALREADY_ENABLED')).toMatch(/already on/i)
+    expect(text('SYNC_USE_BOARD_RULES')).toMatch(/board rules/i)
+    expect(text('SYNC_INVALID_MAPPING')).toMatch(/active workspace statuses/i)
+  })
   it('reads a refusal in German whatever English the server sent', () => {
     const words = germanWords()
     for (const code of INTEGRATION_CODES) {

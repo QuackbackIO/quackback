@@ -288,6 +288,16 @@ describe('restoreWorkflowVersionFn', () => {
 })
 
 describe('previewWorkflowFn', () => {
+  it('names the conversation preview restriction without relabelling builder errors', async () => {
+    hoisted.getWorkflow.mockResolvedValueOnce(makeWorkflow({ triggerType: 'status.monitor_down' }))
+    await expect(
+      previewWorkflowFn({
+        data: { workflowId: 'workflow_1', conversationId: 'conversation_1' },
+      })
+    ).rejects.toMatchObject({ code: 'WORKFLOW_CONVERSATION_REQUIRED' })
+    expect(hoisted.previewWorkflow).not.toHaveBeenCalled()
+  })
+
   it('passes workflowId + conversationId straight through', async () => {
     const previewResult = {
       workflowId: 'workflow_1',
