@@ -690,7 +690,7 @@ export async function call(
     const held = (row: unknown) => object(row) && row.held === true
     const hasHeld = rows.some(held)
     const heldNotice =
-      'The workspace has reached its daily invitation limit. Do not resend held invitations. They will be sent automatically when the limit allows.'
+      'The workspace has reached its daily invitation limit. Do not resend held invitations. They are sent automatically if the limit allows before they expire.'
     if (
       rows.some(
         (row) =>

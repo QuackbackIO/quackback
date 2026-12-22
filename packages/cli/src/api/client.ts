@@ -177,7 +177,11 @@ const importHints: Record<string, string> = {
 const managementErrors: Record<string, [string, string]> = {
   INVITE_HELD: [
     'This portal invitation is held.',
-    'Do not resend it. Quackback sends it automatically when the daily limit allows.',
+    'Do not resend it. Quackback sends it automatically if the daily limit allows before it expires.',
+  ],
+  INVITE_EXPIRED: [
+    'This portal invitation has expired.',
+    'Cancel it. Send a new invitation only if the person still needs access.',
   ],
   STALE_LIMITS: [
     'The plan, selection or available records have changed.',

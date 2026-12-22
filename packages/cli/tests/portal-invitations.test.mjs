@@ -55,12 +55,31 @@ test('a held resend explains automatic delivery without suggesting another try',
   assert.equal(result.error.code, 'conflict')
   assert.equal(result.error.serverCode, 'INVITE_HELD')
   assert.match(result.error.message, /held/)
-  assert.match(result.error.hint, /Do not resend.*automatically.*daily limit/)
+  assert.match(result.error.hint, /Do not resend.*automatically.*daily limit.*before it expires/)
   assert.doesNotMatch(JSON.stringify(result.error), /@example\.test/)
   const { stderr } = await cli(['api', 'post', path, '--yes', '--human'], { env, code: 1 })
   assert.ok(stderr.includes(result.error.hint))
   assert.equal(calls.filter((c) => c.method === 'POST').length, 2)
 })
+
+for (const status of [400, 409]) {
+  test('expired portal invitation guidance after HTTP ' + status, async (t) => {
+    const { cli } = await sandbox(t)
+    const { env, calls } = await mock(t, ({ url }, send) => {
+      if (url.pathname === '/api/v1/me') return send({ data: { ...workspace, capabilities: {} } })
+      return send({ error: { code: 'INVITE_EXPIRED', message: 'held@example.test' } }, status)
+    })
+    const result = await cli(['portal-invitations', 'resend', invite('a'), '--yes'], {
+      env,
+      code: 1,
+    })
+    assert.equal(result.error.serverCode, 'INVITE_EXPIRED')
+    assert.match(result.error.message, /expired/)
+    assert.match(result.error.hint, /Cancel.*new invitation/)
+    assert.doesNotMatch(JSON.stringify(result.error), /automatically|@example\.test/)
+    assert.equal(calls.filter((c) => c.method === 'POST').length, 1)
+  })
+}
 
 test('a held portal invitation is reported as held, not as a delivery to check', async (t) => {
   const result = await create(t, [
@@ -85,7 +104,7 @@ test('a failed invitation takes priority and the held row keeps its retry guidan
   assert.deepEqual(result.data.results, [held, failed])
   assert.match(result.error.message, /mail settings/)
   assert.match(result.error.message, /do not resend held invitations/i)
-  assert.match(result.error.message, /sent automatically when the limit allows/)
+  assert.match(result.error.message, /sent automatically if the limit allows before they expire/)
 })
 
 test('the human API output explains mixed results even when the failed row comes first', async (t) => {
