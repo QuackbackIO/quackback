@@ -169,6 +169,27 @@ test.describe('pause and edit', () => {
   }
 })
 
+test('a quiet timer first checked after reactivation can finish once', async ({
+  page,
+  marker,
+  request,
+}) => {
+  await withWorkflows([delayed(marker, close)], async ([id]) => {
+    const chat = await widgetStartConversation(page, marker)
+    const run = await parked(chat, id)
+    await app.crash()
+    setWorkflowStatus(id, 'paused')
+    expect(await fireWaitJobsNow(run.id)).toBe(1)
+    expect(await waitJobsOf(run.id)).toMatchObject([{ status: 'pending' }])
+    setWorkflowStatus(id, 'live')
+    await app.start(request)
+    await delivered(run.id)
+    expect((await conversationRow(chat)).status).toBe('closed')
+    expect(await transcript(chat)).toEqual([marker, 'Conversation ended'])
+    expect(await runsFor(chat, id)).toMatchObject([{ id: run.id, state: 'done' }])
+  })
+})
+
 test('a reply sent while paused stops the old timer even when its dispatch lags', async ({
   page,
   marker,
@@ -196,10 +217,16 @@ test('a reply sent while paused stops the old timer even when its dispatch lags'
   })
 })
 
-for (const [title, pause, reply] of [
-  ['a timer refused during its claim stays stopped after restart and a reply', 'during', true],
-  ['a timer refused during its claim stays stopped on a quiet chat', 'during', false],
-  ['a timer authorised before Pause can finish once after reactivation', 'after', false],
+for (const [title, pause, reply, retryPaused] of [
+  [
+    'a timer refused during its claim stays stopped after restart and a reply',
+    'during',
+    true,
+    false,
+  ],
+  ['a timer refused during its claim stays stopped on a quiet chat', 'during', false, false],
+  ['a timer authorised before Pause can finish once after reactivation', 'after', false, false],
+  ['a timer authorised before Pause stops if the retry runs during Pause', 'after', false, true],
 ] as const) {
   test(title, async ({ marker, page, request }) => {
     const text = 'Closing this chat due to inactivity.'
@@ -224,7 +251,7 @@ for (const [title, pause, reply] of [
         await widgetSend(page, question)
         await expect.poll(() => transcript(chat)).toEqual([marker, question])
       }
-      setWorkflowStatus(id, 'live')
+      if (!retryPaused) setWorkflowStatus(id, 'live')
       const sql = supportDb()
       const expired = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
       WHERE queue='workflow-wait' AND job_id=${jobId} AND status='running' AND attempts=1 RETURNING id`
@@ -232,7 +259,16 @@ for (const [title, pause, reply] of [
       await delivered(run.id)
       const [receipt] = await sql`SELECT attempts FROM job_queue WHERE job_id=${jobId}`
       expect(receipt.attempts).toBe(2)
-      if (refused) {
+      if (retryPaused) {
+        expect((await runsFor(chat, id))[0].state).toBe('interrupted')
+        setWorkflowStatus(id, 'live')
+        await app.crash()
+        await app.start(request)
+        await runSweep(request, 'workflow-sweep', { asOf: minutesFromNow(90) })
+        expect(await waitJobsOf(run.id)).toMatchObject([{ status: 'succeeded' }])
+      }
+      const stopped = refused || retryPaused
+      if (stopped) {
         expect.soft((await conversationRow(chat)).status).toBe('open')
         expect.soft(await transcript(chat)).toEqual(reply ? [marker, question] : [marker])
       }
@@ -242,12 +278,12 @@ for (const [title, pause, reply] of [
         await processed(chat, 1)
         expect.soft((await conversationRow(chat)).status).toBe('open')
       }
-      if (!refused) {
+      if (!stopped) {
         expect((await conversationRow(chat)).status).toBe('closed')
         expect(await transcript(chat)).toEqual([marker, text, 'Conversation ended'])
       }
       expect(await runsFor(chat, id)).toMatchObject([
-        { id: run.id, state: refused ? 'interrupted' : 'done' },
+        { id: run.id, state: stopped ? 'interrupted' : 'done' },
       ])
     })
   })

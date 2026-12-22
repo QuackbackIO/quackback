@@ -90,6 +90,7 @@ async function release(request: APIRequestContext, job: string) {
 for (const scenario of [
   'the customer replies',
   'another silence begins',
+  'the teammate asks another question',
   'the teammate replies',
 ] as const) {
   test(`a queued close is obsolete when ${scenario}`, async ({
@@ -121,7 +122,10 @@ for (const scenario of [
         await runSweep(request, 'workflow-sweep')
         const job = await queued(id, chat)
 
-        if (customer) {
+        if (scenario === 'the teammate asks another question') {
+          // A second public question starts a new wait for the customer.
+          await teammateReply(inbox, chat, 'Did you get the link?')
+        } else if (customer) {
           await widgetSend(page, `I still need help. ${marker}`)
           await expect.poll(async () => (await conversationRow(chat)).waiting_since).toBeTruthy()
         }
@@ -142,6 +146,37 @@ for (const scenario of [
     )
   })
 }
+
+test('a customer follow-up keeps the first unanswered message as the teammate deadline', async ({
+  page,
+  request,
+  marker,
+}) => {
+  const minutes = 13000
+  const escalation = rule(marker, 'teammate', minutes)
+  escalation.graph = attrChain(key, marker, [
+    { id: 'escalate', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+  ])
+  await withWorkflows([escalation], async ([id]) => {
+    const chat = await widgetStartConversation(page, marker)
+    await setScopeAttribute(chat, key, marker)
+    const [due] = await supportDb()`UPDATE conversations
+      SET waiting_since = ${minutesFromNow(-minutes - 1)}
+      WHERE id = ${toUuid(chat as ConversationId)} AND waiting_since IS NOT NULL
+      RETURNING waiting_since`
+    expect(due.waiting_since).toBeTruthy()
+    await runSweep(request, 'workflow-sweep')
+    const job = await queued(id, chat)
+
+    await widgetSend(page, 'Any news? ' + marker)
+    const waiting = await conversationRow(chat)
+    expect(waiting.waiting_since).toEqual(due.waiting_since)
+    expect(waiting.priority).not.toBe('high')
+    expect((await release(request, job)).skipped).toBeNull()
+    expect(await conversationRow(chat)).toMatchObject({ priority: 'high', status: 'open' })
+    expect(await runsFor(chat, id)).toMatchObject([{ state: 'done' }])
+  })
+})
 
 for (const late of [5, 20]) {
   test(`a dispatch backlog of ${late} minutes still closes a silent chat`, async ({
@@ -165,6 +200,33 @@ for (const late of [5, 20]) {
     })
   })
 }
+
+test('a customer silence can still close the chat after a 20-minute dispatch backlog', async ({
+  page,
+  request,
+  browser,
+  newTeammate,
+  marker,
+}) => {
+  const minutes = 12000
+  const late = 20
+  const inbox = await (await newTeammate({ roleKey: 'admin' })).newPage(browser)
+  await withWorkflows([rule(marker, 'customer', minutes)], async ([id]) => {
+    const chat = await widgetStartConversation(page, marker)
+    await setScopeAttribute(chat, key, marker)
+    await teammateReply(inbox, chat, 'Is it working now?')
+    const changed = await supportDb()`UPDATE conversations
+      SET last_message_at = ${minutesFromNow(-minutes - late - 1)}
+      WHERE id = ${toUuid(chat as ConversationId)} AND waiting_since IS NULL RETURNING id`
+    expect(changed).toHaveLength(1)
+    await runSweep(request, 'workflow-sweep', { asOf: minutesFromNow(-late) })
+    const job = await queued(id, chat)
+    const receipt = await release(request, job)
+    expect(receipt.skipped).toBeNull()
+    expect((await conversationRow(chat)).status).toBe('closed')
+    expect(await runsFor(chat, id)).toMatchObject([{ state: 'done' }])
+  })
+})
 
 test('two silence sweeps can reach the 201st chat without repeating the first 200', async ({
   page,

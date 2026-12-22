@@ -73,7 +73,9 @@ test('monitor publication respects a teammate’s post, latest draft, recovery a
       notifySubscribers: false,
     }
     const post = { type: 'post_status_incident' }
-    const actions = [[update], [post, update], [post], [post]]
+    const recovery = 'The fix is in place. We are monitoring uploads.'
+    const monitoring = { ...update, status: 'monitoring', body: recovery }
+    const actions = [[update], [post, update, monitoring], [post], [post]]
     const rules = monitors.map((m, i) => incidentRule(m.id, actions[i], 'status.monitor_down'))
     await withWorkflows(rules, async (ids) => {
       const gate = await supportDb().reserve()
@@ -119,10 +121,12 @@ test('monitor publication respects a teammate’s post, latest draft, recovery a
       expect(visible).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ id: manualId, title: 'Card payments delayed' }),
-          expect.objectContaining({ id: autoId, title: 'Uploads delayed' }),
+          expect.objectContaining({ id: autoId, title: 'Uploads delayed', status: 'monitoring' }),
         ])
       )
-      expect((await incidentUpdates(autoId)).map((u) => u.body)).toEqual([edited, diagnosis])
+      const timeline = await incidentUpdates(autoId)
+      expect(timeline.map((u) => u.body)).toEqual([edited, diagnosis, recovery])
+      expect(timeline.map((u) => u.status)).toEqual(['investigating', 'identified', 'monitoring'])
       expect(await reasons(ids[1])).toEqual(['started', 'completed'])
       expect.soft((await incidentUpdates(manualId)).map((u) => u.body)).toEqual([manual])
       expect.soft(await reasons(ids[0])).toContain('status_skipped:incident_changed')
