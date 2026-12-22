@@ -1,0 +1,191 @@
+/** Deliver the handoff first even when a teammate has already closed the
+ * chat. Dispatching Close first would resume the assistant wait itself. */
+import type { APIRequestContext, Page } from '@playwright/test'
+import {
+  conversationRow,
+  fireWaitJobsNow,
+  runEventKinds,
+  waitForRun,
+  widgetStartConversation,
+  withWorkflows,
+  type GraphNode,
+  type WorkflowSpec,
+} from '../../support/automation'
+import { pollFor, supportDb } from '../../support/db'
+import { fakeAi } from '../../support/fake-ai-client'
+import { expect, test } from '../../support/fixtures'
+import { RecoveryApp } from '../../support/recovery-app'
+import { assignmentNotices, clearAllPresence, conversationState } from '../../support/routing'
+import { fnOk } from '../../support/sla-csat'
+import { createTeam } from '../../support/teammates'
+
+const app = new RecoveryApp({ manualWorkflowSweep: true })
+test.beforeEach(async ({ request, marker }) => {
+  await app.setup()
+  await clearAllPresence()
+  await app.start(request, { pauseDispatch: true })
+  await fakeAi.script({ marker, status: 400 })
+})
+test.afterEach(async ({ marker }) => {
+  try {
+    await fakeAi.clear(marker)
+  } finally {
+    await app.teardown()
+  }
+})
+
+function triage(actions: GraphNode[]): WorkflowSpec {
+  return {
+    name: 'Route a refund after an AI handoff',
+    class: 'customer_facing',
+    live: true,
+    triggerType: 'conversation.created',
+    triggerSettings: { channels: ['messenger'] },
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        { id: 'answer', type: 'let_assistant_answer' },
+        { id: 'resolved', type: 'action', action: { type: 'set_priority', priority: 'low' } },
+        ...actions,
+        { id: 'urgent', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+      ],
+      edges: [
+        { from: 'start', to: 'answer' },
+        { from: 'answer', to: 'resolved' },
+        { from: 'answer', branch: 'escalated', to: actions[0]!.id },
+        ...actions.map(({ id }, index) => ({ from: id, to: actions[index + 1]?.id ?? 'urgent' })),
+      ],
+    },
+  }
+}
+
+async function pendingHook(chat: string, type: string) {
+  return pollFor(
+    type + ' waiting for workflow dispatch',
+    async () => {
+      const [job] = await supportDb()`SELECT job_id FROM job_queue WHERE queue='events'
+        AND status='pending' AND payload->>'hookType'='workflow'
+        AND payload#>>'{event,type}'=${type}
+        AND (payload#>>'{event,data,conversation,id}'=${chat} OR payload#>>'{event,data,conversationId}'=${chat})`
+      return job?.job_id as string | undefined
+    },
+    { timeoutMs: 45000 }
+  )
+}
+
+async function holdHandoff(
+  request: APIRequestContext,
+  page: Page,
+  admin: APIRequestContext,
+  workflowId: string,
+  marker: string
+) {
+  await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
+  await fnOk(admin, 'updateConversationRoutingFn', {
+    enabled: false,
+    strategy: 'auto_assign_active',
+  })
+  const chat = await widgetStartConversation(page, 'Where is my refund? ' + marker)
+  await pollFor(
+    'both opening events to be queued',
+    async () => {
+      const rows = await supportDb()`SELECT job_id FROM job_queue WHERE queue='workflow-dispatch'
+        AND status='pending' AND payload#>>'{event,data,conversation,id}'=${chat}
+        AND (payload#>>'{event,type}'='conversation.created' OR payload#>>'{event,data,isFirstMessage}'='true')`
+      return rows.length === 2 ? rows : null
+    },
+    { timeoutMs: 45000 }
+  )
+  await app.crash()
+  await app.start(request, { pauseHooks: true })
+  await pendingHook(chat, 'assistant.handed_off')
+  const parked = await waitForRun(chat, workflowId, 'waiting')
+  expect(parked.cursor.waitKind).toBe('assistant')
+  return chat
+}
+
+async function deliverHandoff(request: APIRequestContext, chat: string) {
+  await app.start(request)
+  await pollFor(
+    'handoff to finish',
+    async () => {
+      const [done] = await supportDb()`SELECT 1 FROM job_queue WHERE queue='workflow-dispatch'
+        AND status='succeeded' AND payload#>>'{event,type}'='assistant.handed_off'
+        AND payload#>>'{event,data,conversationId}'=${chat}`
+      return done
+    },
+    { timeoutMs: 45000 }
+  )
+}
+
+for (const scenario of ['agent', 'team', 'after a timer', 'explicit reopen'] as const) {
+  test(
+    'a resumed AI handoff respects a teammate close (' + scenario + ')',
+    async ({ request, page, playwright, newTeammate, marker }) => {
+      const sql = supportDb()
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      try {
+        const person = await newTeammate({ roleKey: 'admin' })
+        const team = await createTeam(marker, 'Billing ' + marker.slice(-9))
+        const agent = {
+          id: 'assign',
+          type: 'action',
+          action: { type: 'assign_agent', principalId: person.principalId },
+        }
+        const route = {
+          id: 'team',
+          type: 'action',
+          action: { type: 'assign_team', teamId: team.id },
+        }
+        const actions: GraphNode[] = []
+        if (scenario === 'after a timer') actions.push({ id: 'later', type: 'wait', seconds: 3600 })
+        if (scenario === 'explicit reopen')
+          actions.push({ id: 'open', type: 'action', action: { type: 'reopen' } })
+        actions.push(scenario === 'team' ? route : agent)
+        await withWorkflows([triage(actions)], async ([id]) => {
+          const chat = await holdHandoff(request, page, admin, id, marker)
+          await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+          const close = await pendingHook(chat, 'conversation.status_changed')
+          const before = await conversationState(chat)
+          expect(before).toMatchObject({
+            status: 'closed',
+            assignedAgent: null,
+            assignedTeam: null,
+          })
+          const notices = await assignmentNotices(chat)
+          await app.crash()
+          await sql`UPDATE job_queue SET run_at=now()+interval '1 hour' WHERE job_id=${close}`
+          try {
+            await deliverHandoff(request, chat)
+            if (scenario === 'after a timer') {
+              const timer = await waitForRun(chat, id, 'waiting')
+              expect(timer.cursor.waitKind).toBe('timer')
+              await app.crash()
+              expect(await fireWaitJobsNow(timer.id)).toBe(1)
+              await app.start(request)
+            }
+            const run = await waitForRun(chat, id, 'done')
+            expect((await conversationRow(chat)).priority).toBe('high')
+            const events = await runEventKinds(run.id)
+            expect(events).toContain('block_engaged')
+            if (scenario === 'explicit reopen') {
+              expect(await conversationState(chat)).toMatchObject({
+                status: 'open',
+                assignedAgent: person.principalId,
+              })
+              expect(events).not.toContain('assignment_skipped:closed')
+            } else {
+              expect.soft(await conversationState(chat)).toEqual(before)
+              expect.soft(await assignmentNotices(chat)).toEqual(notices)
+              expect(events.filter((e) => e === 'assignment_skipped:closed')).toHaveLength(1)
+            }
+          } finally {
+            await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${close}`
+          }
+        })
+      } finally {
+        await admin.dispose()
+      }
+    }
+  )
+}
