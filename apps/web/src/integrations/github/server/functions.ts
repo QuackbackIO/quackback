@@ -106,7 +106,7 @@ export const getGitHubChannelStatusFn = createServerFn({ method: 'GET' }).handle
       githubTicketScope,
     } = await import('@/lib/server/domains/channel-accounts/github-connection')
     const { listDestinations, destinationReceives } =
-      await import('@/lib/server/integrations/destinations')
+      await import('@/lib/server/integrations/connection-destinations')
 
     // The GitHub channel page (channel_account.manage) and the Channels hub
     // (settings.manage) both show it. No token leaves the server.
@@ -193,7 +193,7 @@ export const setGitHubInboxEnabledFn = createServerFn({ method: 'POST' })
         )
       }
       await ensureGitHubConnectionAccount(integration.id)
-      const { ensureDestinations } = await import('@/lib/server/integrations/destinations')
+      const { ensureDestinations } = await import('@/lib/server/integrations/connection-destinations')
       await ensureDestinations(integration)
       await optInDefaultGitHubRepository(integration)
     } else {
