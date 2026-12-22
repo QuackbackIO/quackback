@@ -77,8 +77,10 @@ test('release dates still schedule changelog entries and survive --yes', async (
   const preview = await json([...args, '--dry-run'])
   assert.match(preview.data.warnings.join(' '), /schedule/i)
   assert.match(preview.data.warnings.join(' '), /email and in-app notifications are off/)
+  assert.match(preview.data.warnings.join(' '), /webhooks.*changelog\.published.*will not run/i)
   const notify = await json([...args.slice(0, -1), 'true', '--dry-run'])
   assert.match(notify.data.warnings.join(' '), /schedule.*may receive email and in-app/)
+  assert.match(notify.data.warnings.join(' '), /webhooks.*changelog\.published.*may run/i)
   const raw = await json([
     'api',
     'patch',

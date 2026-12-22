@@ -37,7 +37,11 @@ function installUsageErrors(command: Command) {
     let syntax = ''
     if (error.code === 'commander.optionMissingArgument') {
       const option = command.options.find((o) => error.message.includes("'" + o.flags + "'"))
-      if (option) message = 'Missing value for ' + option.flags + '. ' + option.description + '.'
+      if (option) {
+        message = 'Missing value for ' + option.flags + '.'
+        const detail = option.description.trim()
+        if (detail) message += ' ' + detail + (/[.?!]$/.test(detail) ? '' : '.')
+      }
     } else if (error.code === 'commander.missingArgument') {
       const arg = command.registeredArguments.find((a) =>
         error.message.includes("'" + a.name() + "'")

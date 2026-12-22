@@ -1,6 +1,12 @@
 import { object, type RecordData } from '../result'
 import { postStatusChange, subscriberImport, type Endpoint } from './catalog'
 
+export function changelogNotice(notify: boolean) {
+  return notify
+    ? 'On first publication, eligible subscribers may receive email and in-app notifications. Webhooks for changelog.published may run.'
+    : 'Subscriber email and in-app notifications are off for this release. Webhooks for changelog.published will not run.'
+}
+
 // Used both offline and at confirmation. Include only fixed text and counts.
 // Keep addresses, customer content, IDs, credentials and free-form fields out.
 export function requestWarnings(
@@ -105,11 +111,7 @@ export function requestWarnings(
             ? 'This will schedule the release if the date is still in the future when the server receives it. Otherwise it publishes immediately.'
             : 'This will publish the changelog entry immediately.'
         )
-        lines.push(
-          body.notify === true
-            ? 'Subscribers may receive email and in-app notifications when the release is published.'
-            : 'Subscriber email and in-app notifications are off for this release.'
-        )
+        lines.push(changelogNotice(body.notify === true))
       }
     }
   }
