@@ -913,7 +913,7 @@ describe('the bounded pool', () => {
     expect(claimSpecsFor(pool, CONFIG)).toEqual([])
   })
 
-  it('honours the process-wide ceiling, which defaults to the sum of the parts', () => {
+  it('keeps all queues eligible below the default ceiling, limiting each to the free slots', () => {
     __setJobDefinitionsForTests([
       { name: 'ceil-a', concurrency: 3, handler: async () => async () => {} },
       { name: 'ceil-b', concurrency: 4, handler: async () => async () => {} },
@@ -924,10 +924,14 @@ describe('the bounded pool', () => {
     expect(
       claimSpecsFor(pool, { ...CONFIG, maxConcurrency: 7 }).reduce((n, s) => n + s.limit, 0)
     ).toBe(7)
-    // Lowered, it does bind.
-    expect(
-      claimSpecsFor(pool, { ...CONFIG, maxConcurrency: 5 }).reduce((n, s) => n + s.limit, 0)
-    ).toBe(5)
+    // The actual five-row ceiling is exercised against PostgreSQL below.
+    expect(claimSpecsFor(pool, { ...CONFIG, maxConcurrency: 5 }).map((s) => s.limit)).toEqual([
+      3, 4,
+    ])
+    pool.inFlight.set('ceil-a', 2)
+    expect(claimSpecsFor(pool, { ...CONFIG, maxConcurrency: 5 }).map((s) => s.limit)).toEqual([
+      1, 3,
+    ])
   })
 
   it('does not spend the worker limit on empty queues or on unclaimed rows', async () => {
@@ -968,6 +972,35 @@ describe('the bounded pool', () => {
     }
   })
 
+  it('skips locked rows before sharing slots and leases each selected job only once', async () => {
+    const names = ['held', 'ready', 'other'].map((label) => queue('caps-' + label))
+    const specs = names.map((queue) => ({ queue, limit: 2, leaseMs: 30_000 }))
+    for (const name of names) {
+      for (let i = 0; i < 4; i++) await enqueueJob({ queue: name, payload: { i } })
+    }
+    // The lock is already held when both independent connections poll.
+    await testSql().begin(async (tx) => {
+      await tx`SELECT id FROM job_queue WHERE queue = ${names[0]} FOR UPDATE`
+      const claim = () => claimJobs({ specs, totalLimit: 2 })
+      const batches = await Promise.all([claim(), claim()])
+      const ids = batches.flat().map((job) => job.id)
+      for (const batch of batches) {
+        expect(batch.map((job) => job.queue).sort()).toEqual(names.slice(1).sort())
+      }
+      expect(new Set(ids).size).toBe(4)
+    })
+    expect((await rowsFor(names[0])).map((row) => row.attempts)).toEqual([0, 0, 0, 0])
+    for (const name of names.slice(1)) {
+      const rows = await rowsFor(name)
+      expect(rows.filter((row) => row.status === 'running' && row.attempts === 1)).toHaveLength(2)
+      expect(
+        rows.filter(
+          (row) => row.status === 'pending' && row.attempts === 0 && row.lease_token === null
+        )
+      ).toHaveLength(2)
+    }
+  })
+
   it('shares one available slot while an earlier queue stays backlogged', async () => {
     const names = ['busy', 'later', 'last'].map((label) => queue('fair-' + label))
     const served: string[] = []
@@ -994,6 +1027,95 @@ describe('the bounded pool', () => {
     }
     expect([...served].sort()).toEqual([...names].sort())
     expect((await rowsFor(names[0])).map((r) => r.attempts)).toEqual([1, 0, 0, 0, 0])
+  })
+
+  it('keeps a reserved workflow hook reachable with one slot left across all queues', async () => {
+    const events = findJobDefinition('events')!
+    const pool = createJobPool()
+    const idle = queue('cap-empty')
+    const served: string[] = []
+    __setJobDefinitionsForTests([
+      { name: idle, handler: async () => async () => {} },
+      {
+        ...events,
+        handler:
+          async () =>
+          async ({ jobId }) => {
+            served.push(jobId)
+          },
+      },
+    ])
+    pool.inFlight.set('events', 5)
+    const work = { pool, config: { ...CONFIG, maxConcurrency: 6 }, run: runJob }
+    try {
+      await enqueueJob({
+        queue: 'events',
+        dedupeKey: 'event_one:webhook:target',
+        payload: { hookType: 'webhook' },
+      })
+      const hook = await enqueueJob({
+        queue: 'events',
+        dedupeKey: 'event_two:workflow:target',
+        payload: { hookType: 'workflow' },
+      })
+      expect(await startJobsById({ ...work, jobIds: [hook.jobId] })).toBe(0)
+      expect((await dispatchPass(work)).claimed).toBe(1)
+      await awaitPool(pool)
+      expect(served).toEqual([hook.jobId])
+      expect((await rowsFor('events'))[0]).toMatchObject({
+        status: 'pending',
+        attempts: 0,
+        lease_token: null,
+      })
+      expect(poolSize(pool)).toBe(5)
+    } finally {
+      await awaitPool(pool)
+      await cleanupQueues(['events'])
+    }
+  })
+
+  it('shares the last slot with an immediate start and returns spare fleet capacity', async () => {
+    const names = ['alpha', 'bravo'].map((name) => queue('last-slot-' + name))
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    __setJobDefinitionsForTests(
+      names.map((name) => ({
+        name,
+        concurrency: 2,
+        fleetConcurrency: 1,
+        handler: async () => async () => {
+          await gate
+        },
+      }))
+    )
+    const first = await enqueueJob({ queue: names[0] })
+    const second = await enqueueJob({ queue: names[1] })
+    const a = createJobPool()
+    const b = createJobPool()
+    const opts = { pool: a, config: { ...CONFIG, maxConcurrency: 1 }, run: runJob }
+    try {
+      const [pass, byId] = await Promise.all([
+        dispatchPass(opts),
+        startJobsById({ ...opts, jobIds: [second.jobId] }),
+      ])
+      expect(pass.claimed + byId).toBe(1)
+      expect(poolSize(a)).toBe(1)
+      const spare = names.find((name) => !a.inFlight.get(name))!
+      expect((await rowsFor(spare))[0]).toMatchObject({
+        status: 'pending',
+        attempts: 0,
+        lease_token: null,
+      })
+      expect(await startJobsById({ ...opts, pool: b, jobIds: [first.jobId, second.jobId] })).toBe(1)
+      expect(b.inFlight.get(spare)).toBe(1)
+      for (const name of names)
+        expect((await rowsFor(name))[0]).toMatchObject({ status: 'running', attempts: 1 })
+    } finally {
+      release()
+      await Promise.all([awaitPool(a), awaitPool(b)])
+    }
   })
 
   it('frees a slot when a job fails, not only when it succeeds', async () => {

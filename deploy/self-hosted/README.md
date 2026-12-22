@@ -11,6 +11,7 @@ Deploy Quackback on your own infrastructure with full control over your data.
 - [Building from Source](#building-from-source)
 - [Reverse Proxy](#reverse-proxy)
 - [Scaling Out](#scaling-out)
+  - [Check pending jobs before upgrading](#check-pending-jobs-on-workers-with-a-concurrency-limit)
 - [Upgrading](#upgrading)
   - [Upgrading from 0.13](#upgrading-from-013)
 - [Troubleshooting](#troubleshooting)
@@ -422,6 +423,42 @@ To check from more than one place, run a `prober` in each with `QUACKBACK_PROBER
 For egress addresses, private targets, canaries, every monitoring environment variable and pooled deployments, see [Uptime monitoring](UPTIME-MONITORING.md).
 
 Heartbeat monitors work the other way round: your job calls the monitor's ping URL (`BASE_URL/api/v1/status/heartbeat/<token>`, GET, POST or HEAD), so the `web` (or `all`) service must be reachable from wherever the job runs, at the same address as `BASE_URL`. A job on a private network that cannot reach that address will look Down. While the `web` and `all` processes are up they record that they are accepting pings; if none of them is up for a while (an outage or a slow deploy), a heartbeat that misses its window in that time is not marked Down, and gets a full period from when pings could reach the server again. The `worker` (or `all`) process checks for missed heartbeats once a minute.
+
+### Check pending jobs on workers with a concurrency limit
+
+If you set `JOB_MAX_CONCURRENCY`, check each affected workspace database
+before upgrading. Earlier workers could leave jobs pending while idle when
+the limit was below the sum of all queue capacities. Workers using the
+default limit already had room to poll every queue.
+
+The updated poller shares available slots among queues with runnable work.
+Previously stranded jobs can start as soon as the new worker starts. This
+read-only query shows due work and running jobs, including expired leases
+that a worker may reclaim.
+
+```sql
+SELECT queue,
+       count(*) FILTER (WHERE status = 'pending') AS due,
+       min(run_at) FILTER (WHERE status = 'pending') AS oldest_due,
+       count(*) FILTER (WHERE status = 'running') AS running,
+       count(*) FILTER (WHERE status = 'running' AND locked_until < now()) AS expired
+FROM job_queue
+WHERE (status = 'pending' AND run_at <= now() AND attempts < max_attempts)
+   OR status = 'running'
+GROUP BY queue
+ORDER BY oldest_due;
+```
+
+Review overdue work, especially customer notifications, workflow steps and
+outgoing webhooks. Stop workers gracefully and allow in-flight jobs to finish.
+Look for `job.worker_stopped` in the logs and repeat the query. A hard stop
+can leave jobs marked running until a worker reclaims them.
+
+To hold a queue for investigation, add its name to `QUACKBACK_DISABLED_JOBS`
+on all processes that run jobs before the upgrade. This also pauses
+processing of new work in that queue. Keep existing paused queues in the
+list. Once you have reviewed the effects, remove that name, restart the
+workers and check for failed jobs as the backlog drains.
 
 ### Database Migrations at Scale
 
