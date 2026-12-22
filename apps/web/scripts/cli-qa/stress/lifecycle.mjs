@@ -612,7 +612,7 @@ async function syntheticDowntime({ write, read, sql }, recovered) {
   )
   await sql.unsafe(
     'INSERT INTO status_monitor_downtimes(id,component_id,started_at,confirmed_at,post_at,ended_at,end_reason,confirming_sources,config_revision) ' +
-      "SELECT uuidv7(),id,now()-interval '15 minutes',now()-interval '13 minutes',now()+interval '8 minutes'," +
+      "SELECT gen_random_uuid(),id,now()-interval '15 minutes',now()-interval '13 minutes',now()+interval '8 minutes'," +
       "CASE WHEN $2::boolean THEN now()-interval '1 minute' END, CASE WHEN $2::boolean THEN 'recovered' END,'[\"inbound\"]'::jsonb,config_revision FROM status_components WHERE id=$1::uuid",
     [id, recovered]
   )
