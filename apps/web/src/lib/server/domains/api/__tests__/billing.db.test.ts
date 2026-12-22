@@ -291,6 +291,27 @@ describe('reviewed billing operations', () => {
     }
   )
 
+  it.each([
+    ['workspace_changed', 'BILLING_STALE', 412],
+    ['downgrade_pending', 'BILLING_DOWNGRADE_PENDING', 409],
+    ['cancellation_pending', 'BILLING_USE_RESUME', 409],
+    ['billing_out_of_sync', 'BILLING_OUT_OF_SYNC', 409],
+    ['legacy_change_pending', 'BILLING_LEGACY_CHANGE_PENDING', 409],
+    ['billing_interval_conflict', 'BILLING_INTERVAL_CONFLICT', 409],
+    [privateLink, 'BILLING_DECLINED', 409],
+  ] as const)('reports only known conflicts as %s', async (reason, code, status) => {
+    const input = await review()
+    remote.checkout.mockRejectedValueOnce(new ControlPlaneUnavailableError(reason, 409))
+    const response = await call(Change, input)
+    expect(response).toMatchObject({ status, body: { error: { code } } })
+    expect(JSON.stringify(response)).not.toContain(privateLink)
+    expect((await call(Change, input)).body.data).toMatchObject({
+      status: 'declined',
+      replayed: true,
+    })
+    expect(remote.checkout).toHaveBeenCalledTimes(1)
+  })
+
   it('issues no review while a claim is held, without contacting the control plane', async () => {
     const first = await review()
     remote.checkout.mockImplementationOnce(async () => {

@@ -6,7 +6,7 @@ Regenerate with `bunx vitest run apps/web/src/lib/server/policy/migration-contra
 
 ## Summary
 
-Migrations scanned: 352. Migrations with destructive DDL: 41.
+Migrations scanned: 355. Migrations with destructive DDL: 41.
 
 | Kind | Occurrences |
 | --- | --- |

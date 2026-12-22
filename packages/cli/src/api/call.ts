@@ -360,7 +360,8 @@ async function request(
   if (ep.pagination !== 'cursor') {
     if (opts.all || opts.maxPages !== undefined) usage('This operation has no cursor pagination.')
     const result = await client.request(path, { method: ep.method, body, query })
-    if (!shape(ep, result.data)) throw ep.effect === 'read' ? protocolError() : uncertain()
+    if (!shape(ep, result.data))
+      throw ep.effect === 'read' ? protocolError() : uncertain(path, ep.method)
     return { data: result.data, meta: result.meta ?? {} } as Result
   }
   const max = positive(opts.maxPages, 100, 1000, 'max-pages')
@@ -685,11 +686,16 @@ export async function call(
   }
   if (ep.command?.startsWith('portal-invitations ') && object(result.data)) {
     const rows = Array.isArray(result.data.results) ? result.data.results : [result.data]
+    // A held invitation is recorded and sent later, so its missing email is
+    // expected: it gets its own message, and only when nothing else went wrong.
+    const held = (row: unknown) => object(row) && row.held === true
     if (
       rows.some(
         (row) =>
           object(row) &&
-          (row.ok === false || row.emailSent === false || row.status === 'no_op_already_accepted')
+          (row.ok === false ||
+            (row.emailSent === false && !held(row)) ||
+            row.status === 'no_op_already_accepted')
       )
     ) {
       result.exit = 11
@@ -697,6 +703,14 @@ export async function call(
         code: 'portal_invite_incomplete',
         message:
           'Some portal invitations could not be confirmed. Check the results, mail settings and pending invitations before trying again.',
+      }
+      result.meta = { ...result.meta, complete: false }
+    } else if (rows.some(held)) {
+      result.exit = 11
+      result.error = {
+        code: 'portal_invite_held',
+        message:
+          'Some portal invitations are held: the workspace is over its daily invitation limit. They are sent automatically when the limit allows, so do not send them again.',
       }
       result.meta = { ...result.meta, complete: false }
     }

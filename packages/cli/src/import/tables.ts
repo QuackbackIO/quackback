@@ -1,12 +1,14 @@
 import Papa from 'papaparse'
 import { decode, parseFileJson } from '../files'
 import { Problem, object } from '../result'
+import { safeImportLabel } from './report'
 import { normalize } from './mapping'
 import type { Input } from './input'
 
 export type Cells = Record<string, string>
 export interface Row {
   n: number
+  line?: number
   cells: Cells
   malformed: boolean
 }
@@ -74,24 +76,72 @@ function validate(headers: string[]): string[] {
   return keys
 }
 
+// Papa's cursor is just after a parsed record. Its span can start with
+// skipped empty records and can contain newlines inside quoted fields.
+// Walk each span once. Keep the physical line separate from the row number.
+function csvLines(text: string) {
+  let cursor = 0
+  let line = 1
+  return (end: number, separator: string) => {
+    // With skipEmptyLines, only an empty field (including "") is skipped.
+    while (cursor < end && separator) {
+      if (text.startsWith(separator, cursor)) cursor += separator.length
+      else if (text.startsWith('""' + separator, cursor)) cursor += 2 + separator.length
+      else break
+      if (separator === '\r' && text[cursor] === '\n') cursor++
+      line++
+    }
+    // Papa picks one separator per file. A different line ending on a
+    // blank line can become part of the next record's first field.
+    const start = line
+    let first: number | undefined
+    for (; cursor < end; cursor++) {
+      if (text[cursor] === '\r') {
+        if (text[cursor + 1] === '\n') cursor++
+        line++
+      } else if (text[cursor] === '\n') line++
+      else first ??= line
+    }
+    return first ?? start
+  }
+}
+
 function csv(file: string, text: string, budget: number, cost: TableBudget): Table {
-  for (const line of textLines(text)) {
-    if (line.length > 1024 * 1024)
+  // Count UTF-8 bytes between physical line breaks. CSV allows CR, LF or CRLF.
+  let start = 0
+  let lineNumber = 1
+  for (let i = 0; i <= text.length; i++) {
+    if (i < text.length && text[i] !== '\n' && text[i] !== '\r') continue
+    if (Buffer.byteLength(text.slice(start, i)) > 1024 * 1024) {
+      const name = safeImportLabel(file)
       throw new Problem(
         'incomplete_scan',
-        'A single CSV line exceeds 1 MiB. Check its delimiters and encoding.',
-        11
+        `Line ${lineNumber} in ${name} exceeds 1 MiB. The scan stopped without results.`,
+        11,
+        {
+          issueCode: 'line_too_long',
+          file: name,
+          line: lineNumber,
+          retryable: false,
+          hint: 'Keep the original file. In a copy, fix any missing line breaks. If the line is valid, ask the data owner before shortening it. Removed text will be missing from the import. Check the copy again.',
+        }
       )
+    }
+    if (text[i] === '\r' && text[i + 1] === '\n') i++
+    lineNumber++
+    start = i + 1
   }
   const rows: Row[] = []
   let headers: string[] = [],
     keys: string[] = [],
     n = 0
+  const startLine = csvLines(text)
   Papa.parse<string[]>(text, {
     delimiter: /\.tsv$/i.test(file) ? '\t' : '',
     delimitersToGuess: [',', '\t', ';', '|'],
     skipEmptyLines: true,
-    step({ data, errors }) {
+    step({ data, errors, meta }) {
+      const line = startLine(meta.cursor, meta.linebreak)
       n++
       if (n > budget + 1)
         throw new Problem(
@@ -110,7 +160,7 @@ function csv(file: string, text: string, budget: number, cost: TableBudget): Tab
         cost.use(Math.max(data.length, keys.length))
         const cells: Cells = Object.create(null)
         keys.forEach((key, i) => (cells[key] = data[i]?.trim() ?? ''))
-        rows.push({ n, cells, malformed: errors.length > 0 || data.length !== keys.length })
+        rows.push({ n, line, cells, malformed: errors.length > 0 || data.length !== keys.length })
       }
     },
   })

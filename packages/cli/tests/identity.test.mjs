@@ -72,11 +72,75 @@ test('auth status and doctor distinguish a public spec from a verified key', asy
   const rejected = await cli(['auth', 'status'], { env, code: 4 })
   assert.equal(rejected.data.status, 'rejected')
   assert.equal(rejected.error.code, 'invalid_credentials')
+  assert.match(rejected.error.hint, /QUACKBACK_API_KEY.*QUACKBACK_URL/)
+  assert.doesNotMatch(rejected.error.hint, /auth status|auth list|auth login|qb_TEST/)
+  const output = await cli(['auth', 'status', '--human'], { env, code: 4 })
+  assert.ok(output.stdout.includes(origin))
+  assert.match(output.stdout, /environment · rejected/)
+  assert.doesNotMatch(output.stdout, /Hosting unknown/)
+  const profiles = await cli(['auth', 'list', '--human'], { env })
+  assert.match(
+    profiles.stdout,
+    /No saved profiles.*uses QUACKBACK_URL and QUACKBACK_API_KEY.*quackback auth status/
+  )
+  assert.doesNotMatch(profiles.stdout, /auth login|qb_TEST/)
   code = 200
   const valid = await cli(['auth', 'status'], { env })
   assert.equal(valid.meta.verified, true)
   assert.deepEqual(valid.data.identity, identity)
   assert.doesNotMatch(JSON.stringify(valid), /secret|qb_TEST/)
+})
+
+test('auth list explains incomplete and conflicting credentials without verifying them', async (t) => {
+  const { cli } = await sandbox(t)
+  const { env, calls } = await mock(t, (_, send) => send({ data: identity }))
+  for (const partial of [
+    { QUACKBACK_URL: env.QUACKBACK_URL },
+    { QUACKBACK_API_KEY: env.QUACKBACK_API_KEY },
+  ]) {
+    const { stdout } = await cli(['auth', 'list', '--human'], { env: partial })
+    assert.match(stdout, /Set both QUACKBACK_URL and QUACKBACK_API_KEY/)
+    assert.doesNotMatch(stdout, /uses QUACKBACK|auth login|qb_TEST/)
+  }
+  const conflict = await cli(['auth', 'list', '--human'], {
+    env: { ...env, QUACKBACK_PROFILE: 'private-name' },
+  })
+  assert.match(conflict.stdout, /Remove --profile and unset QUACKBACK_PROFILE/)
+  assert.doesNotMatch(conflict.stdout, /private-name|qb_TEST|uses QUACKBACK/)
+  assert.equal(calls.length, 0)
+})
+
+test('doctor reports a blocked public API check separately from a valid key', async (t) => {
+  const { cli } = await sandbox(t)
+  for (const status of [401, 403]) {
+    const { env, origin, calls } = await mock(t, ({ url }, send) => {
+      if (url.pathname === '/api/v1/me') return send({ data: identity })
+      send({ error: { message: 'private message' } }, status)
+    })
+    const publicCheck = await cli(['doctor', '--url', origin], { code: 1 })
+    assert.equal(publicCheck.error.code, 'public_api_unavailable')
+    assert.match(publicCheck.error.message, /sends no API key/)
+    assert.match(publicCheck.error.hint, /\/api\/v1\/openapi\/json/)
+    const result = await cli(['doctor'], { env, code: 1 })
+    assert.equal(result.meta.verified, true)
+    assert.equal(result.data.status, 'verified')
+    assert.equal(result.data.apiError, publicCheck.error.code)
+    assert.doesNotMatch(JSON.stringify(result), /private message|QUACKBACK_API_KEY|qb_TEST/)
+    assert.equal(calls[0].headers.authorization, undefined)
+    assert.equal(calls[1].headers.authorization, undefined)
+    assert.equal(calls[2].headers.authorization, 'Bearer ' + env.QUACKBACK_API_KEY)
+  }
+})
+
+test('denied access suggests a key check without sending auth status back to itself', async (t) => {
+  const { cli } = await sandbox(t)
+  const { env } = await mock(t, (_, send) => send({}, 403))
+  const denied = await cli(['posts', 'list'], { env, code: 1 })
+  assert.equal(denied.error.code, 'forbidden')
+  assert.match(denied.error.hint, /auth status.*workspace administrator/)
+  const status = await cli(['auth', 'status'], { env, code: 1 })
+  assert.doesNotMatch(status.error.hint, /auth status/)
+  assert.match(status.error.hint, /administrator.*key scopes.*role/)
 })
 
 test('login and setup disable echo before prompting and restore it on cancellation', async (t) => {
@@ -149,9 +213,92 @@ test('noninteractive login never prompts or falls back to storing plaintext', as
   assert.equal(calls.length, 1)
   assert.equal(calls[0].headers.authorization, 'Bearer qb_TEST_STDIN')
   assert.doesNotMatch(JSON.stringify(invalid), /qb_TEST/)
+  assert.doesNotMatch(invalid.error.hint, /QUACKBACK_API_KEY|auth list/)
+  assert.match(invalid.error.hint, /workspace URL/)
   assert.deepEqual((await cli(['auth', 'list'])).data, [])
   await assert.rejects(access(join(cwd, 'config', 'quackback', 'profiles.json')))
   await cli([...args, '--token', 'qb_secret'], { code: 2 })
+})
+
+test('request guidance matches the failed operation without repeating a write', async (t) => {
+  const { file } = await sandbox(t)
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL('../src/api/client.ts', import.meta.url))],
+    platform: 'node',
+    format: 'esm',
+    bundle: true,
+    write: false,
+  })
+  const entry = await file('client.mjs', bundle.outputFiles[0].contents)
+  const { Client, uncertain } = await import(pathToFileURL(entry))
+  const { origin, calls } = await mock(t, ({ url }, send) => {
+    if (url.pathname.endsWith('/me'))
+      return send({ error: { message: "This API key is missing the 'read:feedback' scope" } }, 403)
+    send(
+      {},
+      /\/posts(?:\/[^/]+)?$/.test(url.pathname) || url.pathname.endsWith('/openapi/json')
+        ? 404
+        : 409
+    )
+  })
+  const client = new Client({ origin, key: 'qb_TEST_SUPPLIED' })
+  function hasHint(expected) {
+    return (e) => {
+      assert.match(e.details.hint, expected)
+      assert.doesNotMatch(e.details.hint, /QUACKBACK_API_KEY|--profile|qb_TEST/)
+      return true
+    }
+  }
+  await assert.rejects(
+    client.request('/me'),
+    hasHint(/Supply a key.*same workspace.*read:feedback/)
+  )
+  await assert.rejects(client.publicSpec(), hasHint(/workspace URL.*operator.*openapi/))
+  assert.equal(calls.at(-1).headers.authorization, undefined)
+  await assert.rejects(client.request('/imports/runs'), hasHint(/import status.*new plan/))
+  await assert.rejects(
+    client.request('/billing/reviews', { method: 'POST' }),
+    hasHint(/billing status.*current subscription/)
+  )
+  await assert.rejects(
+    client.request('/posts', { method: 'POST' }),
+    hasHint(/boards list.*same workspace.*board ID/)
+  )
+  await assert.rejects(client.request('/posts/post_' + suffix, { method: 'PATCH' }), (e) => {
+    assert.equal(e.code, 'not_found')
+    assert.equal(e.details.retryable, false)
+    assert.match(e.message, /404.*could not confirm the post update/)
+    assert.ok(e.details.hint.includes('quackback posts get "$POST_ID"'))
+    assert.ok(!e.details.hint.includes(suffix))
+    return hasHint(
+      /workspace URL and post ID.*same workspace.*compare.*administrator.*Do not retry/
+    )(e)
+  })
+  await assert.rejects(
+    client.request('/posts/post_' + suffix, { method: 'DELETE' }),
+    hasHint(
+      /any IDs you supplied.*access.*doctor.*Check the workspace for changes before trying again/
+    )
+  )
+  assert.equal(calls.length, 7)
+
+  // Only a direct post update can be checked by reading the post back.
+  const post = '/posts/post_' + suffix
+  for (const [method, path] of [
+    ['DELETE', post],
+    ['POST', post + '/comments'],
+    ['POST', post + '/vote'],
+    ['PATCH', post + '/comments/comment_' + suffix], // Synthetic nested path
+    ['PATCH', '/boards/board_' + suffix],
+  ]) {
+    const error = uncertain(path, method)
+    assert.equal(error.code, 'outcome_unknown')
+    assert.equal(error.exit, 12)
+    assert.equal(error.details.retryable, false)
+    assert.match(error.details.hint, /selected workspace.*confirm/)
+    assert.doesNotMatch(error.details.hint, /quackback posts (?:get|list)/)
+    assert.ok(!error.details.hint.includes(suffix))
+  }
 })
 
 test('named profiles switch and log out locally without storing API keys or retargeting', async (t) => {
@@ -178,6 +325,9 @@ test('named profiles switch and log out locally without storing API keys or reta
   let mode = 'ok'
   const { origin, calls } = await mock(t, (_, send) => {
     if (mode === 'missing') return send({}, 404)
+    if (mode === 'rejected') return send({}, 401)
+    if (mode === 'limited')
+      return send({ error: { message: "This API key is missing the 'read:feedback' scope" } }, 403)
     if (mode === 'html') return send({}, 406)
     return send({
       data: mode === 'ok' ? identity : { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) },
@@ -197,6 +347,21 @@ test('named profiles switch and log out locally without storing API keys or reta
     calls.map((c) => c.url.pathname),
     Array(4).fill('/api/v1/me')
   )
+  mode = 'rejected'
+  await assert.rejects(verified(saved), (e) => {
+    assert.equal(e.code, 'invalid_credentials')
+    assert.equal(e.exit, 4)
+    assert.match(e.details.hint, /auth list.*--profile/)
+    assert.doesNotMatch(e.details.hint, /QUACKBACK_API_KEY|qb_PRIVATE/)
+    return true
+  })
+  mode = 'limited'
+  await assert.rejects(saved.request('/posts'), (e) => {
+    assert.equal(e.code, 'missing_scope')
+    assert.match(e.details.hint, /--profile <name>.*same workspace.*read:feedback/)
+    assert.doesNotMatch(e.details.hint, /QUACKBACK_API_KEY|qb_PRIVATE/)
+    return true
+  })
   await storage.forget('check')
   const workspaceId = identity.workspaceId
   await storage.add('a', { origin: 'https://first.example', key, workspaceId })
@@ -213,7 +378,10 @@ test('named profiles switch and log out locally without storing API keys or reta
   if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600)
   await storage.forget()
   assert.equal(vault.size, 1)
-  await assert.rejects(storage.client(), { code: 'credentials_required' })
+  await assert.rejects(storage.client(), {
+    code: 'credentials_required',
+    message: /quackback auth list.*--profile/,
+  })
   assert.equal((await storage.client('b')).origin, 'https://second.example')
   await storage.forget('b')
   assert.equal(vault.size, 0)

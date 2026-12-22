@@ -135,6 +135,7 @@ export type AuditEventType =
   | 'portal.invite.accepted'
   | 'portal.invite.revoked'
   | 'portal.invite.link_minted'
+  | 'portal.invite.held' // over the daily invitation limit: recorded, sent when the limit allows
   // Team-kind invitations live in the same `invitation` table as portal
   // ones but route to admin/member onboarding (not portal access). The
   // sweep emits a distinct event per kind so audit reviewers and

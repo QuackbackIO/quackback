@@ -3,7 +3,7 @@ import { basename, join } from 'node:path'
 import { crc32, inflateRawSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
 import { decode, readFileBytes } from '../files'
-import { Problem, usage } from '../result'
+import { Problem } from '../result'
 
 const MB = 1024 * 1024
 const limits = { files: 10000, file: 16 * MB, total: 128 * MB, depth: 32 }
@@ -137,10 +137,6 @@ function separateParts(): never {
 }
 
 export async function inventory(source: string): Promise<Input> {
-  if (/^[a-z][a-z\d+.-]*:\/\//i.test(source))
-    usage(
-      'Inspection reads local exports only. For authorized public documentation use import plan with --from website.'
-    )
   const raw = new Map<string, Buffer>()
   let bytes = 0,
     skipped = 0,
