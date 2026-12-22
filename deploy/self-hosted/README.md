@@ -449,6 +449,26 @@ GROUP BY queue
 ORDER BY oldest_due;
 ```
 
+List the 50 oldest due jobs without exposing message bodies or destination
+URLs. Add a queue filter to inspect a specific backlog. Fields that don't
+apply to a job are blank.
+
+```sql
+SELECT job_id, queue, now() - run_at AS overdue, attempts,
+       payload->>'hookType' AS hook,
+       payload #>> '{event,type}' AS event_type,
+       COALESCE(payload->>'eventId', payload #>> '{event,id}') AS event_id,
+       payload #>> '{config,webhookId}' AS webhook_id
+FROM job_queue
+WHERE status = 'pending' AND run_at <= now() AND attempts < max_attempts
+ORDER BY run_at, id
+LIMIT 50;
+```
+
+Use the job ID to check worker logs. For outgoing webhooks, compare the
+event ID with receiver receipts and review the subscription by webhook ID.
+An earlier attempt may have reached the receiver even if the job is pending.
+
 Review overdue work, especially customer notifications, workflow steps and
 outgoing webhooks. Stop workers gracefully and allow in-flight jobs to finish.
 Look for `job.worker_stopped` in the logs and repeat the query. A hard stop
@@ -457,8 +477,15 @@ can leave jobs marked running until a worker reclaims them.
 To hold a queue for investigation, add its name to `QUACKBACK_DISABLED_JOBS`
 on all processes that run jobs before the upgrade. This also pauses
 processing of new work in that queue. Keep existing paused queues in the
-list. Once you have reviewed the effects, remove that name, restart the
-workers and check for failed jobs as the backlog drains.
+list. Verify the pause in the startup log (`job paused`).
+
+Pausing retains the jobs. Removing the name and restarting makes them
+eligible again. If a send is no longer appropriate or its outcome is
+unknown, keep the queue paused while you reconcile that job with the
+source record and receiver. There is no general operator command to
+discard a single delivery. Deleting queue rows can remove the retry
+record or cause a missing timer to be scheduled again. Once all pending
+work is safe to release, resume the queue and check for failures.
 
 ### Database Migrations at Scale
 
@@ -479,6 +506,10 @@ docker run --rm \
 ---
 
 ## Upgrading
+
+If you set `JOB_MAX_CONCURRENCY`, [check pending jobs](#check-pending-jobs-on-workers-with-a-concurrency-limit)
+before starting the new workers. They may pick up previously stranded
+emails, webhooks and workflow steps immediately.
 
 ### Review older workflow timer claims
 
