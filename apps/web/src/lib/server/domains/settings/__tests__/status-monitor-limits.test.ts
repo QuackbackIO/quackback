@@ -38,6 +38,8 @@ const LIMITS: ProjectedLimits = {
   maxStatusMonitors: 0,
   minStatusMonitorIntervalSeconds: null,
   maxStatusMonitorLocations: 0,
+  portalInvitesPerDay: null,
+  teamInvitesPerDay: null,
 }
 
 const PRO_LIMITS: ProjectedLimits = {
