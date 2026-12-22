@@ -125,7 +125,7 @@ export const enableStatusSyncFn = createServerFn({ method: 'POST' })
           'Reconnect the integration before enabling status sync'
         )
       const { ensureDestinations, registerDestinationWebhooks } =
-        await import('@/lib/server/integrations/destinations')
+        await import('@/lib/server/integrations/connection-destinations')
       await ensureDestinations(integration)
       const { registered, failures } = await registerDestinationWebhooks({
         integration,
@@ -275,7 +275,7 @@ export const disableStatusSyncFn = createServerFn({ method: 'POST' })
     const multiple = getIntegration(data.integrationType)?.destination?.multiple
     if (multiple) {
       const { listDestinations, unregisterDestinationWebhook } =
-        await import('@/lib/server/integrations/destinations')
+        await import('@/lib/server/integrations/connection-destinations')
       for (const destination of await listDestinations(integrationId, multiple.kind)) {
         if (!destination.externalWebhookId && !destination.secrets) continue
         await unregisterDestinationWebhook({

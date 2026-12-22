@@ -28,7 +28,7 @@ import {
   listDestinations,
   markDestinationInbound,
   readDestinationSecret,
-} from '../destinations'
+} from '../connection-destinations'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {

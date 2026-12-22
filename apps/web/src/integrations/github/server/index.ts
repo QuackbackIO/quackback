@@ -15,7 +15,7 @@ import {
   syncGitHubWebhookEvents,
 } from '@/lib/server/domains/channel-accounts/github-connection'
 import { db, integrations, eq } from '@/lib/server/db'
-import { DESTINATION_DIRECTIONS, ensureDestinations } from '@/lib/server/integrations/destinations'
+import { DESTINATION_DIRECTIONS, ensureDestinations } from '@/lib/server/integrations/connection-destinations'
 import { githubHook } from '@/integrations/github/server/hook'
 import { githubInboundHandler } from '@/integrations/github/server/inbound'
 import { githubIssues, searchIssues } from '@/integrations/github/server/issues'

@@ -41,7 +41,7 @@ import {
   eq,
 } from '@/lib/server/db'
 import { setDestinationEnabled, updateDestinationConfig } from '../destination-admin'
-import { outboundAllowed } from '../destinations'
+import { outboundAllowed } from '../connection-destinations'
 import { updateIntegrationFn } from '@/lib/server/functions/integrations'
 import { integrationResolver } from '@/lib/server/events/resolvers/integration.resolver'
 import { executeCascadeDelete } from '@/lib/server/domains/posts/post.cascade-delete'

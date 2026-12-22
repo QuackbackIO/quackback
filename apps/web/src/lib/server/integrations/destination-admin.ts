@@ -1,7 +1,7 @@
 /**
  * Managing the destinations one connection serves: adding a repository,
  * removing it, switching it off and changing its settings. The building blocks
- * (lookup, webhooks, config scoping) live in `destinations.ts`; this file is
+ * (lookup, webhooks, config scoping) live in `connection-destinations.ts`; this file is
  * the workflow around them, called by the integration-destination server
  * functions.
  *
@@ -40,7 +40,7 @@ import {
   registerDestinationWebhook,
   unregisterDestinationWebhook,
   type IntegrationDestination,
-} from './destinations'
+} from './connection-destinations'
 
 const log = logger.child({ component: 'integration-destination-admin' })
 

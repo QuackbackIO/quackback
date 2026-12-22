@@ -294,7 +294,7 @@ export interface IntegrationDefinition {
      * (GitHub: repositories), each stored in `integration_destinations` with
      * its own webhook and signing secret. `webhookRegistration` then runs once
      * per destination with `config.channelId` naming it (see
-     * `destinations.ts`), and `inbound.destinationOf` routes deliveries.
+     * `connection-destinations.ts`), and `inbound.destinationOf` routes deliveries.
      */
     multiple?: {
       kind: string
