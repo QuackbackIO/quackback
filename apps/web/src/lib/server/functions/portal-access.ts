@@ -60,9 +60,8 @@ export type PortalAccessDecision =
  *
  * Never-throw contract: this function never throws. Two distinct failure modes:
  *
- *   - Portal config unreadable (no settings row, DB error): fail OPEN → treats
- *     the portal as `public`. A fresh un-onboarded install must not have its
- *     public surfaces broken.
+ *   - A missing settings row is a new workspace. Invalid stored policy and
+ *     database failures deny access until the policy is readable again.
  *
  *   - Principal lookup fails (DB error): fail CLOSED → treats the session as
  *     anonymous (isAnonymousPrincipal = true, role = null). A DB error during
@@ -396,12 +395,11 @@ export const updatePortalVisibilitySchema = z.object({
 export const updatePortalAccessFn = createServerFn({ method: 'POST' })
   .validator(updatePortalVisibilitySchema.parse)
   .handler(async ({ data }) => {
-    const [{ requireAuth }, { getRequestHeaders }, { actorFromAuth, recordAuditEvent }] =
-      await Promise.all([
-        import('./auth-helpers'),
-        import('@tanstack/react-start/server'),
-        import('@/lib/server/audit/log'),
-      ])
+    const [{ requireAuth }, { getRequestHeaders }, { actorFromAuth }] = await Promise.all([
+      import('./auth-helpers'),
+      import('@tanstack/react-start/server'),
+      import('@/lib/server/audit/log'),
+    ])
     const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
     log.debug(
       {
@@ -461,59 +459,18 @@ export const updatePortalAccessFn = createServerFn({ method: 'POST' })
       },
     })
 
-    const prevVisibility = before.access?.visibility ?? 'public'
-    if (prevVisibility !== data.visibility) {
-      await recordAuditEvent({
-        event: 'portal.visibility.changed',
-        actor,
-        headers,
-        target: { type: 'settings', id: 'portal-config' },
-        before: { visibility: prevVisibility },
-        after: { visibility: data.visibility },
-      })
-    }
-
-    const prevDomains = (before.access?.allowedDomains ?? []).slice().sort()
-    const nextDomains = normalizedDomains.slice().sort()
-    const domainsChanged =
-      prevDomains.length !== nextDomains.length || prevDomains.some((d, i) => d !== nextDomains[i])
-
-    if (data.allowedDomains !== undefined && domainsChanged) {
-      await recordAuditEvent({
-        event: 'portal.allowed_domains.changed',
-        actor,
-        headers,
-        target: { type: 'settings', id: 'portal-config' },
-        before: { allowedDomains: prevDomains },
-        after: { allowedDomains: nextDomains },
-      })
-    }
-
-    const prevWidgetSignIn = before.access?.widgetSignIn ?? false
-    if (data.widgetSignIn !== undefined && prevWidgetSignIn !== data.widgetSignIn) {
-      await recordAuditEvent({
-        event: 'portal.widget_signin.changed',
-        actor,
-        headers,
-        target: { type: 'settings', id: 'portal-config' },
-        before: { widgetSignIn: prevWidgetSignIn },
-        after: { widgetSignIn: data.widgetSignIn },
-      })
-    }
-
-    const prevSegmentIds = before.access?.allowedSegmentIds ?? []
-    const segmentsChanged =
-      JSON.stringify([...prevSegmentIds].sort()) !== JSON.stringify([...nextSegmentIds].sort())
-    if (segmentsChanged) {
-      await recordAuditEvent({
-        event: 'portal.allowed_segments.changed',
-        outcome: 'success',
-        actor,
-        headers,
-        before: { allowedSegmentIds: prevSegmentIds },
-        after: { allowedSegmentIds: nextSegmentIds },
-      })
-    }
+    const { auditPortalAccess } = await import('@/lib/server/domains/settings/portal-audit')
+    await auditPortalAccess(
+      before,
+      {
+        visibility: data.visibility,
+        allowedDomains: normalizedDomains,
+        widgetSignIn: nextWidgetSignIn,
+        allowedSegmentIds: nextSegmentIds,
+      },
+      actor,
+      headers
+    )
 
     return {
       visibility: updated.access?.visibility ?? 'public',

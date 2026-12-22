@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react'
+import { Suspense, useState } from 'react'
+import { lazyWidgetView } from './lazy-widget-view'
 import { useIntl } from 'react-intl'
 import { PencilIcon } from '@heroicons/react/24/solid'
 import type { WidgetHomeProps } from './widget-home-animated'
@@ -6,9 +7,11 @@ import type { WidgetHomeProps } from './widget-home-animated'
 // Defer the interactive form to a client-only chunk. The widget home form
 // expands on input, so SSR only needs a static collapsed shell that matches
 // the animated version's layout.
-const WidgetHomeAnimated = lazy(() =>
-  import('./widget-home-animated').then((m) => ({ default: m.WidgetHomeAnimated }))
-)
+function createWidgetHomeAnimated() {
+  return lazyWidgetView(() =>
+    import('./widget-home-animated').then((m) => ({ default: m.WidgetHomeAnimated }))
+  )
+}
 
 function WidgetHomeFallback() {
   const intl = useIntl()
@@ -43,6 +46,7 @@ function WidgetHomeFallback() {
 }
 
 export function WidgetHome(props: WidgetHomeProps) {
+  const [WidgetHomeAnimated] = useState(createWidgetHomeAnimated)
   return (
     <Suspense fallback={<WidgetHomeFallback />}>
       <WidgetHomeAnimated {...props} />

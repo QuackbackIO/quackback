@@ -67,7 +67,7 @@ describe('PersonalKeysOversight', () => {
     expect(within(row).getByText('Feb 4, 2027')).toBeInTheDocument()
     expect(within(row).getByText('Never')).toBeInTheDocument()
     const legacy = screen.getByRole('row', { name: /Docs import/ })
-    expect(within(legacy).getByText('Full access (legacy)')).toBeInTheDocument()
+    expect(within(legacy).getByText('Legacy key (standard scopes only)')).toBeInTheDocument()
     expect(within(legacy).getByText('No expiry')).toBeInTheDocument()
   })
 

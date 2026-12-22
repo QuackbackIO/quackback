@@ -105,11 +105,39 @@ function sendWindowSelect(): HTMLSelectElement {
   return label.parentElement!.querySelector('select') as HTMLSelectElement
 }
 
-/** The <select> under the "When this happens" field label — drives triggerType. */
+/** The <select> under the "When" field label — drives triggerType. */
 function triggerTypeSelect(): HTMLSelectElement {
-  const label = screen.getByText('When this happens')
+  const label = screen.getByText('When')
   return label.parentElement!.querySelector('select') as HTMLSelectElement
 }
+
+describe('TriggerEditor — Failure policy', () => {
+  function policy() {
+    return screen
+      .getByText('If an action fails')
+      .parentElement!.querySelector('select') as HTMLSelectElement
+  }
+
+  it('defaults to Stop and keeps the choice when the trigger changes', () => {
+    renderEditor()
+    expect(policy().value).toBe('stop')
+    fireEvent.change(policy(), { target: { value: 'continue' } })
+    expect(policy().value).toBe('continue')
+    fireEvent.change(triggerTypeSelect(), { target: { value: 'status.incident_posted' } })
+    expect(policy().value).toBe('continue')
+    fireEvent.change(policy(), { target: { value: 'stop' } })
+    fireEvent.change(triggerTypeSelect(), { target: { value: 'message.created' } })
+    expect(policy().value).toBe('stop')
+  })
+
+  it('shows a saved opt-in and explains the exception for uncertain actions', () => {
+    renderEditor({ channels: [], onActionFailure: 'continue' })
+    expect(policy().value).toBe('continue')
+    expect(
+      screen.getByText('The workflow always stops if the outcome is unknown.')
+    ).toBeInTheDocument()
+  })
+})
 
 describe('TriggerEditor — Send window', () => {
   it('defaults to "Any time" when unset', () => {
@@ -164,6 +192,13 @@ describe('TriggerEditor — Audience', () => {
     )
 
     fireEvent.click(screen.getByText('Add rule'))
+    expect(latestSettings?.audience).toBeUndefined()
+    fireEvent.change(
+      Array.from(document.querySelectorAll('select')).find((s) =>
+        s.querySelector('[value="conversation.status"]')
+      )!,
+      { target: { value: 'conversation.status' } }
+    )
     expect(latestSettings?.audience).toEqual({
       field: 'conversation.status',
       op: 'eq',
@@ -269,6 +304,7 @@ describe('TriggerEditor — timer-driven trigger thresholds', () => {
     expect(screen.queryByText('Silence threshold')).not.toBeInTheDocument()
     const leadInput = screen.getByText('Lead time').parentElement!.querySelector('input')
     expect(leadInput).toHaveValue(15)
+    expect(screen.getByText('Each workflow uses its own lead time.')).toBeInTheDocument()
   })
 
   it('shows neither control for sla.breached (no configurable threshold)', () => {

@@ -203,21 +203,35 @@ describe('upgradeDatabase without a session-mode requirement', () => {
   }, 120_000)
 
   it('stops when the connection holding the mutex is gone', async () => {
-    const run = upgradeDatabase(dsn, {
-      requireSessionMode: false,
-      onStep: (step) => {
-        if (step !== 'app-floor') return
-        // `.catch` is what sends it: a postgres.js query runs when awaited.
-        admin
-          .unsafe(
-            `SELECT pg_terminate_backend(l.pid) FROM pg_locks l
-             JOIN pg_database d ON d.oid = l.database
-             WHERE l.locktype = 'advisory' AND l.classid = ${MIGRATION_LOCK_NS} AND d.datname = '${DB}'`
-          )
-          .catch(() => {})
-      },
+    // Hold this upgrade at the ledger until the disconnect finishes. A detached
+    // query can miss a fast run and instead stop the next test's lock holder.
+    if ((await readAppliedLedger(sql)).count === 0)
+      await upgradeDatabase(dsn, { requireSessionMode: false, lockTimeoutMs: 30_000 })
+    const { run, stopped } = await sql.begin(async (hold) => {
+      await hold.unsafe("SET LOCAL lock_timeout = '10s'")
+      await hold.unsafe('LOCK TABLE drizzle.__drizzle_migrations IN ACCESS EXCLUSIVE MODE')
+      let acquired!: () => void
+      const locked = new Promise<void>((resolve) => {
+        acquired = resolve
+      })
+      const run = upgradeDatabase(dsn, {
+        requireSessionMode: false,
+        onStep(step) {
+          if (step === 'app-floor') acquired()
+        },
+      })
+      // Surface an early startup failure instead of waiting for a missed step.
+      await Promise.race([locked, run])
+      const rows = await admin.unsafe<{ stopped: boolean }[]>(
+        `SELECT pg_terminate_backend(l.pid, 5000) AS stopped FROM pg_locks l
+         JOIN pg_database d ON d.oid = l.database
+         WHERE l.locktype = 'advisory' AND l.granted AND l.classid = ${MIGRATION_LOCK_NS}
+           AND d.datname = '${DB}'`
+      )
+      return { run, stopped: rows.map((row) => row.stopped) }
     })
     await expect(run).rejects.toBeInstanceOf(MigrationMutexLost)
+    expect(stopped).toEqual([true])
   }, 120_000)
 
   it('reports a hole in the ledger and changes nothing about it', async () => {

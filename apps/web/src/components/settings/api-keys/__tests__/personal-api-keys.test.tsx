@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
+import { loadAreaMessages, loadPortalMessages } from '@/lib/shared/i18n'
 import type { ApiKey } from '@/lib/shared/types'
 
-const { createMine } = vi.hoisted(() => ({ createMine: vi.fn() }))
+const { createMine, approve } = vi.hoisted(() => ({ createMine: vi.fn(), approve: vi.fn() }))
+vi.mock('@/lib/server/functions/cli-login', () => ({ approveCliLoginFn: approve }))
 
 vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({ invalidate: vi.fn() }),
@@ -65,6 +67,36 @@ function key(over: Partial<ApiKey> = {}): ApiKey {
 }
 
 describe('PersonalApiKeys', () => {
+  it('loads the device approval strings when connecting the CLI from settings', async () => {
+    // The settings page seeds only the portal and personal key messages. The CLI
+    // dialog has to supply the additional sign-in messages in the active language.
+    const messages = {
+      ...(await loadPortalMessages('fr')),
+      ...(await loadAreaMessages('fr', 'personalApiKeys')),
+    }
+    const device = await loadAreaMessages('fr', 'deviceSignIn')
+    expect(messages['oauthDevice.ready.codeLabel']).toBeUndefined()
+    await act(async () => {
+      render(
+        <IntlProvider locale="fr" messages={messages}>
+          <QueryClientProvider client={new QueryClient()}>
+            <PersonalApiKeys apiKeys={[]} canCreate connectCli />
+          </QueryClientProvider>
+        </IntlProvider>
+      )
+    })
+
+    const label = device['oauthDevice.ready.codeLabel']!
+    expect(label).not.toBe('Code shown on your device')
+    const input = await screen.findByLabelText(label, {}, { timeout: 5_000 })
+    expect(input).toHaveValue('')
+    expect(input).toHaveAttribute('placeholder', 'XXXXX-XXXXX')
+    expect(screen.getByDisplayValue('Quackback CLI')).toBeInTheDocument()
+    expect(screen.getByText(device['oauthDevice.ready.warning']!)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: device['oauthDevice.ready.approve'] })).toBeDisabled()
+    expect(createMine).not.toHaveBeenCalled()
+  })
+
   it('says what a personal key is and lists my keys', () => {
     wrap(<PersonalApiKeys apiKeys={[key()]} canCreate />)
     expect(screen.getAllByText('Keys act as you. They can see and do what you can.').length).toBe(1)
@@ -122,6 +154,23 @@ describe('PersonalApiKeys expired keys', () => {
 })
 
 describe('CreatePersonalKeyDialog', () => {
+  it.each([false, true])(
+    'explains authored message access only with both writes (CLI %s)',
+    (cli) => {
+      wrap(<CreatePersonalKeyDialog open cli={cli} onOpenChange={vi.fn()} onKeyCreated={vi.fn()} />)
+      const notice = 'This key can edit or delete messages sent by its owner.'
+      const choose = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+      choose('Profile and notifications: Read and write')
+      expect(screen.queryByText(notice)).not.toBeInTheDocument()
+      choose('Conversations: Read')
+      expect(screen.queryByText(notice)).not.toBeInTheDocument()
+      choose('Conversations: Read and write')
+      expect(screen.getByText(notice)).toBeInTheDocument()
+      choose('Profile and notifications: Read')
+      expect(screen.queryByText(notice)).not.toBeInTheDocument()
+    }
+  )
+
   it('creates a key that expires in 90 days by default', async () => {
     createMine.mockResolvedValue({
       ok: true,
@@ -131,12 +180,51 @@ describe('CreatePersonalKeyDialog', () => {
     const onKeyCreated = vi.fn()
     wrap(<CreatePersonalKeyDialog open onOpenChange={vi.fn()} onKeyCreated={onKeyCreated} />)
     expect(screen.getAllByText('Keys act as you. They can see and do what you can.').length).toBe(1)
+    expect(screen.queryByRole('button', { name: /Plan & billing/ })).not.toBeInTheDocument()
     expect(screen.getByRole('radio', { name: '90 days' })).toHaveAttribute('aria-checked', 'true')
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Laptop' } })
+    expect(screen.getByRole('button', { name: 'Create key' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback: Read' }))
     fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
 
     await waitFor(() => expect(onKeyCreated).toHaveBeenCalled())
     expect(createMine.mock.calls[0][0].data).toMatchObject({ name: 'Laptop', expiry: '90d' })
+  })
+
+  it.each([
+    ['Plan & billing: Read and write', 'write:billing'],
+    ['Members · Roles · API keys · Sign-in: Read', 'read:access'],
+    ['Export workspace data: Read', 'read:exports'],
+  ])('can select only %s without implicit grants', async (label, scope) => {
+    createMine.mockResolvedValue({ ok: true, apiKey: key(), plainTextKey: 'qb_secret' })
+    const onKeyCreated = vi.fn()
+    wrap(
+      <CreatePersonalKeyDialog
+        open
+        canGrantBilling
+        canGrantExports
+        accessGrant="readWrite"
+        onOpenChange={vi.fn()}
+        onKeyCreated={onKeyCreated}
+      />
+    )
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Single scope' } })
+    const grant = screen.getByRole('button', { name: label })
+    const create = screen.getByRole('button', { name: 'Create key' })
+    const hint = 'Choose at least one thing to allow.'
+    expect(grant).toHaveAttribute('aria-pressed', 'false')
+    expect(create).toBeDisabled()
+    expect(screen.getByText(hint)).toBeInTheDocument()
+    fireEvent.click(grant)
+    expect(create).toBeEnabled()
+    expect(screen.queryByText(hint)).not.toBeInTheDocument()
+    fireEvent.click(grant)
+    expect(create).toBeDisabled()
+    expect(screen.getByText(hint)).toBeInTheDocument()
+    fireEvent.click(grant)
+    fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    await waitFor(() => expect(onKeyCreated).toHaveBeenCalled())
+    expect(createMine.mock.calls[0][0].data.scopes).toEqual([scope])
   })
 
   it('offers 30 days, 1 year and No expiry', async () => {
@@ -147,6 +235,8 @@ describe('CreatePersonalKeyDialog', () => {
       expect(screen.getByRole('radio', { name: label })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('radio', { name: 'No expiry' }))
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'CI' } })
+    expect(screen.getByRole('button', { name: 'Create key' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback: Read' }))
     fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
     await waitFor(() => expect(onKeyCreated).toHaveBeenCalled())
     expect(createMine.mock.calls[0][0].data.expiry).toBe('never')
@@ -170,6 +260,27 @@ describe('CreatePersonalKeyDialog', () => {
     expect(screen.getByRole('button', { name: 'Feedback DE: Lesen' })).toBeInTheDocument()
   })
 
+  it.each([
+    ['POLICY_OFF', 'Your admin has turned off new personal keys.'],
+    ['INVALID', 'Check the name and access, then try again.'],
+    ['RATE_LIMITED', 'Too many attempts. Try again in a minute.'],
+    ['INVALID_CODE', 'That code is not valid. Check it and try again.'],
+  ])(
+    'explains a CLI approval refusal for %s and keeps the dialog editable',
+    async (code, message) => {
+      approve.mockResolvedValueOnce({ ok: false, code })
+      const created = vi.fn()
+      wrap(<CreatePersonalKeyDialog cli open onOpenChange={vi.fn()} onKeyCreated={created} />)
+      const input = screen.getByLabelText('Code shown on your device')
+      fireEvent.change(input, { target: { value: 'ABCDE-FGHJK' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Feedback: Read' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(message)
+      expect(input).toBeEnabled()
+      expect(created).not.toHaveBeenCalled()
+    }
+  )
+
   it('shows a refusal in catalogue words, not the server text', async () => {
     createMine.mockResolvedValue({
       ok: false,
@@ -179,6 +290,8 @@ describe('CreatePersonalKeyDialog', () => {
     const onKeyCreated = vi.fn()
     wrap(<CreatePersonalKeyDialog open onOpenChange={vi.fn()} onKeyCreated={onKeyCreated} />)
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'CI' } })
+    expect(screen.getByRole('button', { name: 'Create key' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback: Read' }))
     fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('turned off new personal keys')
     expect(onKeyCreated).not.toHaveBeenCalled()

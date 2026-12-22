@@ -12,6 +12,7 @@
  * impersonate, so the guard deliberately stands down there. One test pins that
  * difference so it cannot become an accident.
  */
+import { reserveEmailFixture } from './email-fixture'
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import {
   createId,
@@ -117,6 +118,7 @@ async function seedVerifiedDomain(owningTeamId: TeamId, domain: string): Promise
 describe.skipIf(!fixture.available)('sending-domain isolation (real DB, rolled back)', () => {
   beforeEach(async () => {
     await fixture.begin()
+    await reserveEmailFixture()
     // A fleet: more than one workspace behind one provider account.
     vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
     vi.stubEnv('EMAIL_FROM', 'Quackback <notifications@mail.platform.test>')

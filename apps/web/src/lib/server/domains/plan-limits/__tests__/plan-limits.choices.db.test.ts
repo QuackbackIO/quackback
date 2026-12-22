@@ -1,13 +1,27 @@
 /**
- * The status component and sending domain choosers against a real database:
+ * Plan limit choosers against a real database.
  * a choice is validated, stored, honoured after the deadline, and survives a
  * later read. Also the defaults when nobody chooses.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type WorkspaceId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { sql } from '@/lib/server/db'
+import { boards, eq, inArray, posts, principal, sql } from '@/lib/server/db'
 import { OSS_TIER_LIMITS } from '@/lib/server/domains/settings/tier-limits.types'
+
+const race = vi.hoisted(() => ({ before: undefined as undefined | (() => Promise<void>) }))
+vi.mock('@/lib/server/domains/settings/settings.plan-limits', async (original) => {
+  const real = await original<typeof import('@/lib/server/domains/settings/settings.plan-limits')>()
+  return {
+    ...real,
+    updatePlanLimitsState: async (change: Parameters<typeof real.updatePlanLimitsState>[0]) => {
+      const hook = race.before
+      race.before = undefined
+      if (hook) await hook()
+      return real.updatePlanLimitsState(change)
+    },
+  }
+})
 
 const cache = vi.hoisted(() => new Map<string, unknown>())
 
@@ -28,15 +42,24 @@ vi.mock('@/lib/server/db', async (original) => ({
 
 import {
   activeSendingDomainIds,
+  evaluate,
   getPlanLimits,
   invalidatePlanLimits,
   isSendingDomainActive,
   isStatusComponentVisible,
   visibleStatusComponentIds,
 } from '../plan-limits.service'
-import { setKeptSendingDomains, setVisibleStatusComponents } from '../plan-limits.choosers'
+import {
+  choiceRevision,
+  setKeptBoard,
+  setSeatHolders,
+  setKeptSendingDomains,
+  setVisibleStatusComponents,
+} from '../plan-limits.choosers'
 import {
   DAY,
+  addOwner,
+  addBoard,
   addSendingDomain,
   addStatusComponent,
   clearCounted,
@@ -62,9 +85,74 @@ describe.skipIf(!fixture.available)('plan limits choosers (real DB)', () => {
     await clearCounted(settingsId)
   })
   afterEach(async () => {
+    race.before = undefined
     vi.useRealTimers()
     await invalidatePlanLimits()
     await fixture.rollback()
+  })
+
+  const current = async () => {
+    await invalidatePlanLimits()
+    return evaluate({ now: new Date(), persist: true })
+  }
+
+  it('keeps a board choice usable across new posts, but catches a changed read-only flag', async () => {
+    const owner = await addOwner()
+    const first = await addBoard('First', 0, new Date(0), owner)
+    const second = await addBoard('Second', 0, new Date(1), owner)
+    await configure(settingsId, {
+      planBilling: true,
+      tierLimits: { ...OSS_TIER_LIMITS, maxBoards: 1 },
+    })
+    const before = await current()
+    const revision = choiceRevision('maxBoards', before)
+    expect(before.view.openBoardIds).toEqual([first])
+    await testDb
+      .insert(posts)
+      .values({ boardId: second, title: 'One more', content: 'Feedback', principalId: owner })
+    const changed = await current()
+    expect(changed.view.openBoardIds).toEqual([second])
+    expect(choiceRevision('maxBoards', changed)).toBe(revision)
+    expect(await setKeptBoard(first, revision)).toEqual({ ok: true })
+    const saved = choiceRevision('maxBoards', await current())
+    await testDb.update(boards).set({ readOnly: true }).where(eq(boards.id, second))
+    await invalidatePlanLimits()
+    await expect(setKeptBoard(first, saved)).rejects.toMatchObject({ code: 'STALE_LIMITS' })
+  })
+
+  it('allows a last sign-in to reorder defaults during grace but rejects a stale seat edit', async () => {
+    await testDb
+      .update(principal)
+      .set({ role: 'user' })
+      .where(inArray(principal.role, ['admin', 'member']))
+    const owner = await addOwner()
+    const first = await addOwner(new Date(1))
+    const second = await addOwner(new Date(2))
+    await testDb
+      .update(principal)
+      .set({ role: 'member' })
+      .where(inArray(principal.id, [first, second]))
+    await configure(settingsId, {
+      planBilling: true,
+      tierLimits: { ...OSS_TIER_LIMITS, maxTeamSeats: 2 },
+    })
+    const before = await current()
+    const revision = choiceRevision('maxTeamSeats', before)
+    expect(before.view.seatHolderIds).toEqual([owner, first])
+    await testDb
+      .update(principal)
+      .set({ lastSsoSignInAt: new Date() })
+      .where(eq(principal.id, second))
+    const changed = await current()
+    expect(changed.view.seatHolderIds).toEqual([owner, second])
+    expect(choiceRevision('maxTeamSeats', changed)).toBe(revision)
+    expect(await setSeatHolders([first], revision)).toEqual({ ok: true })
+    await expect(setSeatHolders([second], revision)).rejects.toMatchObject({ code: 'STALE_LIMITS' })
+    const saved = await current()
+    expect(saved.view.seatHolderIds).toEqual([owner, first])
+    expect(await setSeatHolders([second], choiceRevision('maxTeamSeats', saved))).toEqual({
+      ok: true,
+    })
   })
 
   describe('status components', () => {
@@ -81,6 +169,38 @@ describe.skipIf(!fixture.available)('plan limits choosers (real DB)', () => {
       })
     })
 
+    it('competing edit between evaluation and the lock is refused', async () => {
+      const initial = choiceRevision(
+        'maxStatusComponents',
+        await evaluate({ now: new Date(), persist: true })
+      )
+      // A teammate commits [second] after our evaluation but before our locked write.
+      race.before = async () => {
+        expect(await setVisibleStatusComponents([second])).toEqual({ ok: true })
+      }
+      await expect(setVisibleStatusComponents([third], initial)).rejects.toMatchObject({
+        code: 'STALE_LIMITS',
+      })
+      expect((await getPlanLimits()).visibleStatusComponentIds?.[0]).toBe(second)
+    })
+
+    it('refuses a competing edit and an edit after the deadline using the original revision', async () => {
+      const revision = async () =>
+        choiceRevision('maxStatusComponents', await evaluate({ now: new Date(), persist: true }))
+      const initial = await revision()
+      expect(await setVisibleStatusComponents([third], initial)).toEqual({ ok: true })
+      await expect(setVisibleStatusComponents([second], initial)).rejects.toMatchObject({
+        code: 'STALE_LIMITS',
+      })
+      expect((await getPlanLimits()).visibleStatusComponentIds).toEqual([third, first])
+      const updated = await revision()
+      expect(updated).not.toEqual(initial)
+      afterDeadline()
+      await expect(setVisibleStatusComponents([second], updated)).rejects.toMatchObject({
+        code: 'STALE_LIMITS',
+      })
+      expect(await setVisibleStatusComponents([second], await revision())).toEqual({ ok: true })
+    })
     it('shows the first ones in display order by default, and all of them during the grace', async () => {
       expect((await getPlanLimits()).phase).toBe('grace')
       expect(await visibleStatusComponentIds()).toBeNull()

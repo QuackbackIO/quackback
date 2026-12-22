@@ -27,7 +27,12 @@ import {
 } from '@/lib/shared/assistant/config'
 import { ConflictError, ForbiddenError, InternalError, NotFoundError } from '@/lib/shared/errors'
 import { z } from 'zod'
-import { invalidateSettingsCache, requireSettingsCached } from './settings.helpers'
+import {
+  invalidateSettingsCache,
+  requireSettingsCached,
+  readSettingsRow,
+  type SettingsFreshness,
+} from './settings.helpers'
 import { mainLanguageOfRow } from './main-language'
 
 const log = logger.child({ component: 'settings-assistant' })
@@ -99,8 +104,10 @@ export async function getAssistantConfig(): Promise<AssistantConfigState> {
   return { config: parsed.data, revision: row.assistantConfigRevision }
 }
 
-export async function getAssistantSettings(): Promise<AssistantSettingsState> {
-  const row = await requireSettingsCached()
+export async function getAssistantSettings(
+  freshness: SettingsFreshness = 'cached'
+): Promise<AssistantSettingsState> {
+  const row = await readSettingsRow(freshness)
   const parsed = assistantConfigSchema.safeParse(migrateAssistantConfig(row.assistantConfig))
   if (!parsed.success) {
     log.error({ issues: parsed.error.issues }, 'stored assistant config is invalid')

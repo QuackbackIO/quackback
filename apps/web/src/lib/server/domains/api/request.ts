@@ -3,7 +3,7 @@
  * Input the caller got wrong throws a ValidationError, which every route's
  * handleDomainError answers with a 400, never a 500.
  */
-import { isValidTypeId } from '@quackback/ids'
+import { ensureTypeId, isValidTypeId, type IdPrefix } from '@quackback/ids'
 import { ValidationError } from '@/lib/shared/errors'
 
 /**
@@ -32,6 +32,38 @@ export function parseCursor(url: URL, name = 'cursor'): string | undefined {
     throw new ValidationError('VALIDATION_ERROR', `Invalid ${name} format`)
   }
   return cursor
+}
+
+/**
+ * These keyset pages have no implicit restart. A caller appending pages
+ * needs the same reset signal for a malformed ID and an unavailable anchor.
+ */
+export function parseKeysetCursor<P extends IdPrefix>(value: string | null | undefined, prefix: P) {
+  if (value == null) return undefined
+  if (!isValidTypeId(value, prefix))
+    throw new ValidationError('INVALID_CURSOR', 'Invalid cursor. Restart the list.')
+  return ensureTypeId(value, prefix)
+}
+
+/** Existing REST consumers recover by restarting. Appending clients can
+ * explicitly opt into a 400 if the original page can no longer be resumed. */
+export function parseListCursor<T extends string = string>(
+  url: URL,
+  prefix: IdPrefix,
+  name = 'cursor'
+) {
+  const raw = url.searchParams.get('strictCursor')
+  if (raw !== null && raw !== 'true' && raw !== 'false') {
+    throw new ValidationError('VALIDATION_ERROR', 'strictCursor must be true or false')
+  }
+  const strictCursor = raw === 'true'
+  const value = parseCursor(url, name)
+  if (!value) return { cursor: undefined, strictCursor }
+  if (!isValidTypeId(value, prefix)) {
+    if (strictCursor) throw new ValidationError('INVALID_CURSOR', 'Invalid cursor format')
+    return { cursor: undefined, strictCursor }
+  }
+  return { cursor: ensureTypeId(value, prefix) as T, strictCursor }
 }
 
 /** A query parameter that must be a whole number of at least `min`, or absent. */

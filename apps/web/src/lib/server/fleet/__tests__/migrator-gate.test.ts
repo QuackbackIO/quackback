@@ -308,6 +308,18 @@ describe('replayGateVerdict', () => {
     expect(replayGateVerdict(before, verdicts, false)).toEqual({ ok: true })
   })
 
+  it('allows the four forward migrations from import receipts through notification IDs', () => {
+    const before = ledger(ALL_WHEN.filter((value) => value < whenOf('0371')))
+    const additions = replaySetFor(before).slice(0, 4)
+    expect(additions).toEqual([
+      '0371_reviewed_imports',
+      '0372_changelog_releases',
+      '0373_export_checksum',
+      '0374_notification_target_id',
+    ])
+    expect(replayGateVerdict(before, verdictsFor(additions), false)).toEqual({ ok: true })
+  })
+
   it('this phase’s post-0248 migration span no longer heals for free', () => {
     // The span is listed deliberately: a newly mutating migration must turn
     // this test red so the operator path is documented in the phase that
@@ -443,10 +455,19 @@ describe('replayGateVerdict', () => {
       '0366_status_legacy_manual_writes',
       '0367_native_knowledge_passages',
       '0368_tracker_link_assignees',
-      '0369_ticket_due_dates',
-      '0370_ticket_sharing',
-      '0371_integration_destinations',
-      '0372_integration_user_mappings',
+      '0369_inbound_email_addresses',
+      '0370_changelog_notify_on_publish',
+      '0371_reviewed_imports',
+      '0372_changelog_releases',
+      '0373_export_checksum',
+      '0374_notification_target_id',
+      '0375_invitation_held_message',
+      '0376_portal_invite_sends',
+      '0377_team_invite_sends',
+      '0378_ticket_due_dates',
+      '0379_ticket_sharing',
+      '0380_integration_destinations',
+      '0381_integration_user_mappings',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)

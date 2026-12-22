@@ -1,9 +1,10 @@
 import { useIntl } from 'react-intl'
 import { Link } from '@tanstack/react-router'
 import { AnalyticsBarList } from './analytics-bar-list'
-import { AnalyticsEmpty } from './analytics-empty'
+import { AnalyticsEmpty, RestrictedRanking } from './analytics-empty'
 
 interface TopPostsProps {
+  redacted?: boolean
   posts: Array<{
     rank: number
     postId: string
@@ -15,8 +16,9 @@ interface TopPostsProps {
   }>
 }
 
-export function AnalyticsTopPosts({ posts }: TopPostsProps) {
+export function AnalyticsTopPosts({ posts, redacted }: TopPostsProps) {
   const intl = useIntl()
+  if (redacted) return <RestrictedRanking />
   if (posts.length === 0) {
     return (
       <AnalyticsEmpty

@@ -72,6 +72,16 @@ export const FileSchema = z.object({
   }),
 })
 
+function uploadError(code: 'INTERNAL_ERROR' | 'SERVICE_UNAVAILABLE') {
+  return z.object({
+    error: z.object({
+      code: z.literal(code),
+      message: z.string(),
+      requestId: z.string().optional(),
+    }),
+  })
+}
+
 registerPath('/files', {
   post: {
     tags: ['Files'],
@@ -135,6 +145,14 @@ registerPath('/files', {
       415: {
         description: 'File type not allowed',
         content: { 'application/json': { schema: ValidationErrorSchema } },
+      },
+      500: {
+        description: 'The upload failed',
+        content: { 'application/json': { schema: uploadError('INTERNAL_ERROR') } },
+      },
+      503: {
+        description: 'File storage is unavailable',
+        content: { 'application/json': { schema: uploadError('SERVICE_UNAVAILABLE') } },
       },
     },
   },

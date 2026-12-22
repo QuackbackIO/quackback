@@ -234,8 +234,7 @@ function dateOptions(
 
 /**
  * Pins the Gregorian calendar and Latin digits for the languages that need
- * them, once per runtime. The server entry and the router call it before
- * anything formats.
+ * them, once per runtime.
  */
 export function pinGregorianCalendar(): void {
   const scope = globalThis as unknown as Record<symbol, boolean>
@@ -278,3 +277,8 @@ export function pinGregorianCalendar(): void {
     return Reflect.apply(NATIVE.numberToLocaleString, this, [pinnedLocales(locales), options])
   } as never
 }
+
+// Register the data hooks as this shared module loads. A production bundle
+// can evaluate the FormatJS data before the entry module's body runs.
+// Unlike locale data, a time zone table loaded without its hook is lost.
+pinGregorianCalendar()

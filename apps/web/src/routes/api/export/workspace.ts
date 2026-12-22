@@ -1,3 +1,4 @@
+import { canExportWorkspace } from '@/lib/shared/workspace-export-access'
 import { createFileRoute } from '@tanstack/react-router'
 import type { Role } from '@/lib/shared/roles'
 import type { AuditActorType } from '@/lib/server/audit/log'
@@ -5,16 +6,6 @@ import { logger } from '@/lib/server/logger'
 import { internalRouteErrorResponse } from '@/lib/server/domains/api/responses'
 
 const log = logger.child({ component: 'export-workspace' })
-
-/** True for the partial-unique-index violation on a second active run. */
-function isActiveRunConflict(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code: unknown }).code === '23505'
-  )
-}
 
 /**
  * POST /api/export/workspace - start an async workspace data export.
@@ -26,11 +17,8 @@ function isActiveRunConflict(error: unknown): boolean {
 export async function handleStartWorkspaceExport(request: Request): Promise<Response> {
   const { validateApiWorkspaceAccess } = await import('@/lib/server/functions/workspace')
   const { permissionsForPrincipal } = await import('@/lib/server/policy/permissions')
-  const { PERMISSIONS } = await import('@/lib/shared/permissions')
-  const { findActiveExportRun, createExportRun, failExportRun } =
-    await import('@/lib/server/domains/export/export-run.service')
-  const { enqueueWorkspaceExportJob } = await import('@/lib/server/domains/export/export-queue')
-  const { recordAuditEvent } = await import('@/lib/server/audit/log')
+  const { requestWorkspaceExport, ActiveExport } =
+    await import('@/lib/server/domains/export/request-export')
 
   log.info('workspace export requested')
   try {
@@ -43,46 +31,17 @@ export async function handleStartWorkspaceExport(request: Request): Promise<Resp
       validation.principal.id,
       validation.principal.role as Role
     )
-    if (!held.has(PERMISSIONS.SETTINGS_MANAGE)) {
+    if (!canExportWorkspace(held)) {
       log.warn({ role: validation.principal.role }, 'workspace export access denied')
-      return Response.json({ error: 'Only admins can export data' }, { status: 403 })
-    }
-
-    const active = await findActiveExportRun()
-    if (active) {
       return Response.json(
-        { error: 'An export is already running', runId: active.id },
-        { status: 409 }
+        { error: 'You need permission to export the full workspace.' },
+        { status: 403 }
       )
     }
 
-    const slug = validation.settings.slug
-    const fileName = `quackback-export-${slug}-${new Date().toISOString().slice(0, 10)}.zip`
-
-    let run
-    try {
-      run = await createExportRun({
-        fileName,
-        initiatedByPrincipalId: validation.principal.id,
-      })
-    } catch (error) {
-      // Lost the race with a concurrent request against the unique index.
-      if (isActiveRunConflict(error)) {
-        return Response.json({ error: 'An export is already running' }, { status: 409 })
-      }
-      throw error
-    }
-
-    try {
-      await enqueueWorkspaceExportJob({ runId: run.id, workspaceSlug: slug })
-    } catch (error) {
-      // No orphan pending row holding the single active slot hostage.
-      await failExportRun(run.id, 'Failed to queue the export job')
-      throw error
-    }
-
-    await recordAuditEvent({
-      event: 'export.workspace.requested',
+    const run = await requestWorkspaceExport({
+      slug: validation.settings.slug,
+      principalId: validation.principal.id,
       actor: {
         userId: validation.user.id,
         email: validation.user.email,
@@ -90,13 +49,13 @@ export async function handleStartWorkspaceExport(request: Request): Promise<Resp
         type: validation.principal.type as AuditActorType,
       },
       headers: request.headers,
-      target: { type: 'export', id: 'workspace' },
-      metadata: { runId: run.id },
     })
 
     log.info({ run_id: run.id }, 'workspace export queued')
     return Response.json({ runId: run.id }, { status: 202 })
   } catch (error) {
+    if (error instanceof ActiveExport)
+      return Response.json({ error: error.message, runId: error.runId }, { status: 409 })
     log.error({ err: error }, 'workspace export request failed')
     return internalRouteErrorResponse()
   }

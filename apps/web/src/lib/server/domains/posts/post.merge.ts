@@ -13,6 +13,7 @@
 
 import {
   db,
+  type Transaction,
   posts,
   postVotes,
   boards,
@@ -49,6 +50,14 @@ import { logger } from '@/lib/server/logger'
 import { isTestPrincipalSql, notTestPrincipal } from '@/lib/server/test-data'
 
 const log = logger.child({ component: 'post-merge' })
+
+// A vote takes the shared version of this lock on the link it follows.
+// Always take both exclusive locks in the same order before changing a link.
+async function lockMergePair(tx: Transaction, source: PostId, target: PostId) {
+  for (const id of [source, target].sort()) {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${id}))`)
+  }
+}
 
 /**
  * Merge a duplicate post into a canonical post.
@@ -129,10 +138,7 @@ export async function mergePost(
   // `.returning()` lets us detect the lost-race and throw rather than
   // silently inflating the wrong canonical's vote count.
   const newVoteCount = await db.transaction(async (tx) => {
-    const lockIds = [duplicatePostId, canonicalPostId].sort()
-    for (const lockId of lockIds) {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockId}))`)
-    }
+    await lockMergePair(tx, duplicatePostId, canonicalPostId)
     const existingChild = await tx.query.posts.findFirst({
       where: and(eq(posts.canonicalPostId, duplicatePostId), isNull(posts.deletedAt)),
       columns: { id: true },
@@ -320,6 +326,7 @@ export async function unmergePost(
   // together so we never leave a canonical with an inflated vote count
   // for a duplicate that's been unlinked.
   const newVoteCount = await db.transaction(async (tx) => {
+    await lockMergePair(tx, postId, canonicalPostId)
     await tx
       .update(posts)
       .set({
@@ -421,7 +428,14 @@ export async function getMergedPosts(canonicalPostId: PostId): Promise<MergedPos
       )`.as('author_name'),
     })
     .from(posts)
-    .where(and(eq(posts.canonicalPostId, canonicalPostId), isNull(posts.deletedAt)))
+    .innerJoin(boards, eq(boards.id, posts.boardId))
+    .where(
+      and(
+        eq(posts.canonicalPostId, canonicalPostId),
+        isNull(posts.deletedAt),
+        isNull(boards.deletedAt)
+      )
+    )
     .orderBy(posts.mergedAt)
 
   return mergedPosts.map((p) => ({
@@ -535,7 +549,8 @@ export interface MergePreviewResult {
 export async function previewMergedPost(
   canonicalPostId: PostId,
   duplicatePostId: PostId,
-  viewerPrincipalId: PrincipalId
+  viewerPrincipalId: PrincipalId,
+  permissions?: Iterable<string>
 ): Promise<MergePreviewResult> {
   // Load both posts' full details and comments in parallel
   const [
@@ -548,8 +563,8 @@ export async function previewMergedPost(
   ] = await Promise.all([
     getPostWithDetails(canonicalPostId),
     getPostWithDetails(duplicatePostId),
-    getCommentsWithReplies(canonicalPostId, viewerPrincipalId),
-    getCommentsWithReplies(duplicatePostId, viewerPrincipalId),
+    getCommentsWithReplies(canonicalPostId, viewerPrincipalId, permissions),
+    getCommentsWithReplies(duplicatePostId, viewerPrincipalId, permissions),
     hasUserVoted(canonicalPostId, viewerPrincipalId),
     hasUserVoted(duplicatePostId, viewerPrincipalId),
   ])

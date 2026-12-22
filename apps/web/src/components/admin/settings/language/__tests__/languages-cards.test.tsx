@@ -437,6 +437,25 @@ describe('the glossary', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
+  it('includes a cleared language but leaves an untouched translation alone', async () => {
+    server.saveTerm.mockResolvedValue({ ...view({ glossary }), result: 'saved' })
+    await renderCards(
+      view({ glossary: [{ term: 'Board', translations: { de: 'Tafel', fr: 'Tableau' } }] })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Board' }))
+    fireEvent.change(await screen.findByLabelText(/^German/), { target: { value: '   ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(server.saveTerm).toHaveBeenCalledWith({
+        data: {
+          term: { term: 'Board', translations: { fr: 'Tableau' } },
+          replaces: 'Board',
+          changedLanguages: ['de'],
+        },
+      })
+    )
+  })
+
   it('edits a term in place, and keeps its translation in a removed language', async () => {
     server.saveTerm.mockResolvedValue({ ...view({ glossary }), result: 'saved' })
     await renderCards(view({ glossary }))
@@ -448,6 +467,7 @@ describe('the glossary', () => {
         data: {
           term: { term: 'Board', translations: { de: 'Tafel', ja: 'ボード' } },
           replaces: 'Board',
+          changedLanguages: ['de'],
         },
       })
     )
@@ -472,6 +492,25 @@ describe('the glossary', () => {
     fireEvent.change(screen.getByLabelText('Term'), { target: { value: 'Acme' } })
     expect(screen.queryByRole('alert')).toBeNull()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+  })
+
+  it('keeps a stale edit available to copy but stops saving it against a missing term', async () => {
+    server.saveTerm.mockResolvedValue({ ...view({ glossary: [glossary[0]!] }), result: 'missing' })
+    await renderCards(view({ glossary }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Board' }))
+    fireEvent.change(await screen.findByLabelText(/^German/), { target: { value: 'Tafel' } })
+    const save = screen.getByRole('button', { name: 'Save' })
+    fireEvent.click(save)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something in this list has changed')
+    expect(screen.getByLabelText(/^German/)).toHaveValue('Tafel')
+    expect(save).toBeDisabled()
+    fireEvent.submit(save.closest('form')!)
+    expect(server.saveTerm).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByRole('button', { name: 'Edit Acme' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit Board' })).toBeNull()
   })
 
   it('keeps the dialog open when the save fails', async () => {

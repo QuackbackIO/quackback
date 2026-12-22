@@ -149,7 +149,7 @@ export interface PortalUserListParams {
    *   the analytics Visitors section covers that tier.
    * - lead ('leads'): anonymous (type='anonymous') AND engaged — authored a
    *   message/post/vote/comment/reaction or volunteered a contact email
-   *   (unverified). Enforced by leadEngagementWhere() in user.service.ts.
+   *   (unverified). Enforced by leadEngagementWhere() in directory-activity.ts.
    * - user ('users', default): verified identified account (type='user');
    *   the identity merge carries a lead's history forward on sign-in.
    */

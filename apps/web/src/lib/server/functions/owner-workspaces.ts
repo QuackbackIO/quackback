@@ -4,13 +4,10 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import { requireAuth } from './auth-helpers'
 
 export const listOwnerWorkspacesFn = createServerFn({ method: 'GET' }).handler(async () => {
-  await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
-  const { getCloudConfig } = await import('@/lib/server/domains/settings/cloud/cloud.service')
-  const cloud = await getCloudConfig()
-  if (!cloud.enabled || !(cloud.canUpgrade || cloud.canManageBilling)) return []
+  const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
   try {
-    const { fetchOwnerWorkspaces } = await import('@/lib/server/control-plane/client')
-    return await fetchOwnerWorkspaces()
+    const { ownedWorkspaces } = await import('@/lib/server/domains/settings/cloud/owner-access')
+    return await ownedWorkspaces(auth)
   } catch (error) {
     const { ControlPlaneUnavailableError } = await import('@/lib/server/control-plane/client')
     if (error instanceof ControlPlaneUnavailableError) return []
@@ -21,7 +18,7 @@ export const listOwnerWorkspacesFn = createServerFn({ method: 'GET' }).handler(a
 export const openOwnerWorkspaceFn = createServerFn({ method: 'POST' })
   .validator(z.object({ instanceId: z.string().trim().min(1) }).strict())
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
-    const { openOwnerWorkspace } = await import('@/lib/server/control-plane/client')
-    return { url: await openOwnerWorkspace(data.instanceId) }
+    const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    const { ownerHandoff } = await import('@/lib/server/domains/settings/cloud/owner-access')
+    return ownerHandoff(auth, data.instanceId)
   })

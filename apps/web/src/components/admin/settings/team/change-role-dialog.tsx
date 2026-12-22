@@ -21,6 +21,7 @@ import {
   RoleSelect,
   roleValueOf,
   useRoleChoice,
+  useCanGrantRole,
 } from '@/components/admin/settings/team/role-select'
 
 export interface ChangeRoleDialogProps {
@@ -120,9 +121,12 @@ function ChangeRoleForm({
   const role = useRoleChoice(value, current)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<{ refusedGrant: boolean; message: string } | null>(null)
-  const refused = error?.refusedGrant ?? false
+  const canGrant = useCanGrantRole(canGrantAdmin)
+  const roleUnavailable = value !== initial && !canGrant(value)
+  const refused = roleUnavailable || (error?.refusedGrant ?? false)
 
   const save = async () => {
+    if (roleUnavailable || value === initial) return
     setSaving(true)
     setError(null)
     try {
@@ -196,7 +200,7 @@ function ChangeRoleForm({
             setValue(v)
             if (refused) setError(null)
           }}
-          canGrantAdmin={canGrantAdmin}
+          canGrant={canGrant}
           invalid={refused}
           held={current}
         />
@@ -209,7 +213,7 @@ function ChangeRoleForm({
             defaultMessage="Cancel"
           />
         </Button>
-        <Button type="submit" disabled={saving || value === initial}>
+        <Button type="submit" disabled={saving || roleUnavailable || value === initial}>
           {saving
             ? intl.formatMessage({
                 id: 'admin.settings.workspace.changeRoleDialog.saving',
