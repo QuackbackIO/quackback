@@ -690,8 +690,15 @@ lifecycle.boardcap = scenario('oplimits', async ({ cli, sql, phase }) => {
   assert.equal(error.max, 1)
   assert.equal(error.retryable, false)
   assert.match(error.message, /board limit of 1/)
-  assert.match(error.hint, /quackback billing status/)
+  assert.match(error.hint, /quackback billing usage/)
+  assert.match(error.hint, /billing administrator/)
   assert.equal(await count(), before, 'no board was created')
+  phase('check the board count with a billing reader')
+  const { data } = await cli(['billing', 'usage'], { key: 'readBilling' })
+  const board = data.find((row) => row.key === 'maxBoards')
+  assert.ok(board, 'billing usage includes the board limit')
+  assert.equal(board.used, error.current, 'used boards match the refusal')
+  assert.equal(board.limit, error.max, 'board allowance matches the refusal')
   return { existing: before, allowance: error.max, refused: 1 }
 })
 
