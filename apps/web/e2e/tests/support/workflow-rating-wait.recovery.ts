@@ -1041,9 +1041,20 @@ for (const recovery of [
             pauseDispatch: true,
             pauseWaits: true,
             pauseRatings: true,
+            pauseReactions: true,
           })
           await expire()
+          expect(await runEventKinds(run.id)).toEqual([...kinds, 'block_engaged'])
           await app.crash()
+        }
+        if (late) {
+          // Force the message to arrive on its own. Its earlier timestamp
+          // must not win, even when neither rating job has seen the score.
+          const held = await sql`UPDATE job_queue j SET run_at=now()+interval '1 hour' FROM events e
+            WHERE j.payload->>'eventId'=e.event_id AND e.entity_id=${chat} AND e.type='conversation.csat_submitted'
+            AND j.queue IN ('event-dispatch', 'event-reactions') AND j.status='pending' AND j.attempts=0
+            RETURNING j.queue`
+          expect(held.map((j) => j.queue).sort()).toEqual(['event-dispatch', 'event-reactions'])
         }
         const queued =
           await sql`UPDATE job_queue j SET run_at=now() FROM events e WHERE j.queue='event-dispatch'
@@ -1063,6 +1074,13 @@ for (const recovery of [
           },
           { timeoutMs: 20000 }
         )
+        if (late) {
+          expect(await runEventKinds(run.id)).toEqual(kinds)
+          const released = await sql`UPDATE job_queue j SET run_at=now() FROM events e
+            WHERE j.payload->>'eventId'=e.event_id AND e.entity_id=${chat} AND e.type='conversation.csat_submitted'
+            AND j.queue IN ('event-dispatch', 'event-reactions') AND j.status='pending' AND j.attempts=0`
+          expect(released.count).toBe(2)
+        }
         await expire()
         await expect
           .poll(async () => (await runsFor(chat, id))[0].state)

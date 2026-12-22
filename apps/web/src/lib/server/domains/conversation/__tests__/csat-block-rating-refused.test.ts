@@ -72,6 +72,7 @@ import { sendVisitorMessage } from '../conversation.service'
 import {
   emitConversationCsatCommentAdded,
   emitConversationCsatSubmitted,
+  recordVisitorEvents,
 } from '../conversation.webhooks'
 
 const fixture = await createDbTestFixture({
@@ -123,7 +124,56 @@ async function seed() {
   return { visitor, conversationId, blockMessageId: block.id as ConversationMessageId }
 }
 
-describe.skipIf(!fixture.available)('a refused block rating', () => {
+async function surveyReply() {
+  const { visitor, conversationId, blockMessageId } = await seed()
+  const actor = {
+    principalId: visitor,
+    role: 'user',
+    principalType: 'user',
+    segmentIds: new Set(),
+  } as Actor
+  const answer = () =>
+    sendVisitorMessage(
+      {
+        conversationId,
+        content: '',
+        blockReply: {
+          kind: 'csat',
+          inReplyToMessageId: blockMessageId,
+          rating: 3,
+          comment: 'Slow',
+        },
+      },
+      { principalId: visitor, displayName: 'Visitor' },
+      actor
+    )
+
+  const replies = async () => {
+    const messages = await testDb
+      .select({ metadata: conversationMessages.metadata })
+      .from(conversationMessages)
+      .where(eq(conversationMessages.conversationId, conversationId))
+    return messages.filter((m) => m.metadata?.blockReply?.kind === 'csat')
+  }
+  const score = async () => {
+    const [row] = await testDb
+      .select({ rating: conversations.csatRating, comment: conversations.csatComment })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+    return row
+  }
+  const notices = async () => {
+    const rows = await testDb
+      .select({ metadata: conversationMessages.metadata })
+      .from(conversationMessages)
+      .where(eq(conversationMessages.conversationId, conversationId))
+    return rows.filter((row) => row.metadata?.systemEvent?.kind === 'csat_submitted')
+  }
+
+  return { conversationId, answer, replies, score, notices }
+}
+
+describe.skipIf(!fixture.available)('a rating from a chat reply', () => {
   beforeEach(fixture.begin)
   afterEach(() => {
     viewPolicy.deny = false
@@ -133,13 +183,7 @@ describe.skipIf(!fixture.available)('a refused block rating', () => {
   it.each(['refusal', 'event failure', 'timeline failure'] as const)(
     'leaves no reply on %s and accepts a retry once',
     async (failure) => {
-      const { visitor, conversationId, blockMessageId } = await seed()
-      const actor = {
-        principalId: visitor,
-        role: 'user',
-        principalType: 'user',
-        segmentIds: new Set(),
-      } as Actor
+      const { answer, replies, score, notices } = await surveyReply()
       viewPolicy.deny = failure === 'refusal'
       if (failure === 'event failure')
         vi.mocked(emitConversationCsatSubmitted).mockRejectedValueOnce(
@@ -155,43 +199,6 @@ describe.skipIf(!fixture.available)('a refused block rating', () => {
         })
       }
 
-      const answer = () =>
-        sendVisitorMessage(
-          {
-            conversationId,
-            content: '',
-            blockReply: {
-              kind: 'csat',
-              inReplyToMessageId: blockMessageId,
-              rating: 3,
-              comment: 'Slow',
-            },
-          },
-          { principalId: visitor, displayName: 'Visitor' },
-          actor
-        )
-
-      const replies = async () => {
-        const messages = await testDb
-          .select({ metadata: conversationMessages.metadata })
-          .from(conversationMessages)
-          .where(eq(conversationMessages.conversationId, conversationId))
-        return messages.filter((m) => m.metadata?.blockReply?.kind === 'csat')
-      }
-      const score = async () => {
-        const [row] = await testDb
-          .select({ rating: conversations.csatRating, comment: conversations.csatComment })
-          .from(conversations)
-          .where(eq(conversations.id, conversationId))
-        return row
-      }
-      const notices = async () => {
-        const rows = await testDb
-          .select({ metadata: conversationMessages.metadata })
-          .from(conversationMessages)
-          .where(eq(conversationMessages.conversationId, conversationId))
-        return rows.filter((row) => row.metadata?.systemEvent?.kind === 'csat_submitted')
-      }
       const reason = {
         refusal: 'Conversation not found',
         'event failure': 'Rating event failed',
@@ -209,4 +216,26 @@ describe.skipIf(!fixture.available)('a refused block rating', () => {
       expect(await score()).toMatchObject({ rating: 3, comment: 'Slow' })
     }
   )
+
+  it('keeps a rated spam conversation closed without a message event', async () => {
+    const { conversationId, answer, replies, score, notices } = await surveyReply()
+    await testDb
+      .update(conversations)
+      .set({ endReason: 'spam' })
+      .where(eq(conversations.id, conversationId))
+    vi.mocked(recordVisitorEvents).mockClear()
+    vi.mocked(emitConversationCsatSubmitted).mockClear()
+    await answer()
+    const [thread] = await testDb
+      .select({ status: conversations.status, endReason: conversations.endReason })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+    expect(thread).toEqual({ status: 'closed', endReason: 'spam' })
+    expect(await replies()).toHaveLength(1)
+    expect(await score()).toEqual({ rating: 3, comment: 'Slow' })
+    expect(await notices()).toHaveLength(1)
+    expect(recordVisitorEvents).not.toHaveBeenCalled()
+    expect(emitConversationCsatSubmitted).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(emitConversationCsatSubmitted).mock.calls[0][3]).toBeUndefined()
+  })
 })
