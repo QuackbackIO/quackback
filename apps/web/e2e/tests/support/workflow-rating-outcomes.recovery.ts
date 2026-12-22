@@ -1043,6 +1043,22 @@ async function rateInChat({ chat, admin, visitor }: Survey, marker: string, rati
       edges: [{ from: 'start', to: 'rate' }],
     },
   }
+  // This tests who answered. Drain earlier replies and closes for this chat
+  // before starting a survey so cancellation races are tested independently.
+  const sql = supportDb()
+  await pollFor(
+    'earlier message and close workflows to finish dispatching',
+    async () => {
+      const jobs = await sql`SELECT j.status FROM events e
+        LEFT JOIN job_queue j ON j.queue = 'workflow-dispatch'
+          AND j.payload #>> '{event,id}' = e.event_id
+        WHERE e.entity_id = ${chat}
+          AND (e.type = 'message.created' OR
+            (e.type = 'conversation.status_changed' AND e.payload->>'newStatus' = 'closed'))`
+      return jobs.length && jobs.every((job) => job.status === 'succeeded') ? true : undefined
+    },
+    { timeoutMs: 30000 }
+  )
   await withWorkflows([prompt], async ([id]) => {
     await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
     const run = await waitForRun(chat, id, 'waiting')
