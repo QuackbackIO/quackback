@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Muat semula senarai dan susun semula satu kumpulan pada satu masa.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Sertakan setiap aliran kerja sekali sahaja.",
   "admin.shell.errorNotice.code.workflowSubject": "Pilih aliran kerja untuk perbualan.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "Terdapat pilihan wajib yang belum dipilih dalam salah satu langkah.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Versi tidak ditemui",
   "admin.shell.errorNotice.code.revisionMismatch": "Item ini telah berubah. Muat semula halaman sebelum mengedit.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Hanya dibenarkan dalam aliran kerja untuk pelanggan. Larian latar belakang yang berhenti di sini tidak akan dapat disambung semula",

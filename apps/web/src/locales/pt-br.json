@@ -3783,6 +3783,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Atualize a lista e reordene um grupo por vez.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Inclua cada workflow apenas uma vez.",
   "admin.shell.errorNotice.code.workflowSubject": "Escolha um workflow para conversas.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "Falta selecionar uma opção obrigatória em uma das etapas.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Versão não encontrada",
   "admin.shell.errorNotice.code.revisionMismatch": "Este item mudou. Recarregue a página antes de editar.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Permitido só em um workflow voltado a clientes. Uma execução em segundo plano parada aqui nunca poderia continuar",

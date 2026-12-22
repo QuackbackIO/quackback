@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Opdater listen, og skift rækkefølge i én gruppe ad gangen.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Medtag kun hver arbejdsgang én gang.",
   "admin.shell.errorNotice.code.workflowSubject": "Vælg en arbejdsgang til samtaler.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "Der mangler et obligatorisk valg i et af trinnene.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Versionen blev ikke fundet",
   "admin.shell.errorNotice.code.revisionMismatch": "Dette element er ændret. Genindlæs siden, før du redigerer.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Kun tilladt i et kundevendt workflow. En baggrundskørsel, der standser her, kan aldrig genoptages",

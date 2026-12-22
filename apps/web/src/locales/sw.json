@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Onyesha upya orodha na ubadilishe mpangilio wa kundi moja kwa wakati.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Jumuisha kila mtiririko wa kazi mara moja tu.",
   "admin.shell.errorNotice.code.workflowSubject": "Chagua mtiririko wa kazi wa mazungumzo.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "Chaguo linalohitajika halijachaguliwa katika mojawapo ya hatua.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Toleo halikupatikana",
   "admin.shell.errorNotice.code.revisionMismatch": "Kipengee hiki kimebadilika. Pakia ukurasa upya kabla ya kuhariri.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Inaruhusiwa tu katika mtiririko wa kazi unaowahusu wateja. Uendeshaji wa chinichini uliosimamishwa hapa haungeweza kuendelea kamwe",

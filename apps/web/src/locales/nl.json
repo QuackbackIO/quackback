@@ -3783,6 +3783,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Vernieuw de lijst en wijzig de volgorde per groep.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Neem elke workflow maar één keer op.",
   "admin.shell.errorNotice.code.workflowSubject": "Kies een workflow voor gesprekken.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "In een van de stappen ontbreekt een verplichte keuze.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Versie niet gevonden",
   "admin.shell.errorNotice.code.revisionMismatch": "Dit item is gewijzigd. Laad de pagina opnieuw voordat je het bewerkt.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Alleen toegestaan in een klantgerichte workflow. Een achtergrondrun die hier wacht, kan nooit verder",

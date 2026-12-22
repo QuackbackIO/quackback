@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Obnovte seznam a měňte pořadí vždy jen v jedné skupině.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Každý pracovní postup zahrňte jen jednou.",
   "admin.shell.errorNotice.code.workflowSubject": "Vyberte pracovní postup pro konverzace.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "V jednom z kroků chybí povinná volba.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Verze nebyla nalezena",
   "admin.shell.errorNotice.code.revisionMismatch": "Tato položka se změnila. Před úpravou znovu načtěte stránku.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Povoleno jen ve workflow pro zákazníky. Běh na pozadí, který by se tu zastavil, by už nikdy nepokračoval",
