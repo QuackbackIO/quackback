@@ -604,6 +604,11 @@ for (const later of [
       await app.crash()
       await app.start(request)
       await ratingsSettled(chat)
+      const [saved] =
+        await supportDb()`SELECT context,payload FROM events WHERE entity_id=${chat} AND type='conversation.csat_submitted'`
+      // Only the opening customer message and the direct AI answer.
+      expect(saved.context).toMatchObject({ surveyMessageCount: 2 })
+      expect(JSON.stringify(saved.payload)).not.toContain('surveyMessageCount')
       const shouldConfirm =
         later === 'no new work' ||
         later === 'teammate reopened' ||

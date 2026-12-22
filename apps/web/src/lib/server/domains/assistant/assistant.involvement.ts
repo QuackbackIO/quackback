@@ -13,7 +13,6 @@ import {
   conversationMessages,
   conversations,
   and,
-  or,
   eq,
   inArray,
   lte,
@@ -23,7 +22,6 @@ import {
   notExists,
   desc,
   sql,
-  type Transaction,
   type AssistantInvolvementSource,
   type AssistantInvolvementStatus,
   type AssistantInvolvementTrigger,
@@ -34,6 +32,7 @@ import { logger } from '@/lib/server/logger'
 import { notTestConversation } from '@/lib/server/test-data'
 import type { AssistantInvolvementId, ConversationId } from '@quackback/ids'
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
+import { surveyStillApplies } from './assistant.survey'
 
 const log = logger.child({ component: 'assistant-involvement' })
 
@@ -260,44 +259,10 @@ export async function recordOutcome(
  */
 const POSITIVE_CSAT_RATING = 4
 
-// Historical ratings may lack the original event. A reply can commit before
-// the separate write to lastAssistantAnswerAt, so check both records. A soft
-// delete does not turn an old rating into approval of newer work.
-async function hasLaterMessage(tx: Transaction, conversationId: ConversationId, submittedAt: Date) {
-  const { getAssistantPrincipal } = await import('./assistant.principal')
-  const assistant = await getAssistantPrincipal(tx)
-  const [later] = await tx
-    .select({ id: conversationMessages.id })
-    .from(conversationMessages)
-    .where(
-      and(
-        eq(conversationMessages.conversationId, conversationId),
-        eq(conversationMessages.isInternal, false),
-        gt(conversationMessages.createdAt, submittedAt),
-        or(
-          and(
-            eq(conversationMessages.senderType, 'visitor'),
-            sql`${conversationMessages.metadata} #>> '{blockReply,kind}' IS DISTINCT FROM 'csat'`
-          ),
-          assistant
-            ? and(
-                eq(conversationMessages.senderType, 'agent'),
-                eq(conversationMessages.principalId, assistant.id),
-                // Workflow replies use the AI principal too, including thank-yous.
-                sql`${conversationMessages.metadata}->'block' IS NULL`
-              )
-            : undefined
-        )
-      )
-    )
-    .limit(1)
-  return !!later
-}
-
 /**
  * A positive survey can confirm only the answer the customer rated. Lock the
  * chat first, then read the involvement and messages in fresh statements. A
- * concurrent answer or correction must either be visible or wait for us.
+ * concurrent message or correction also updates this chat before commit.
  */
 export async function confirmResolutionFromCsat(
   conversationId: ConversationId,
@@ -331,17 +296,24 @@ export async function confirmResolutionFromCsat(
       .orderBy(desc(assistantInvolvements.createdAt), desc(assistantInvolvements.id))
       .limit(1)
       .for('update')
-    if (!involvement || involvement.status !== 'active') return
+    if (!involvement || involvement.status !== 'active' || !involvement.lastAssistantAnswerAt)
+      return
     if (
       !confirmedResolutionEligible({
-        gaveRealAnswer:
-          involvement.lastAssistantAnswerAt !== null &&
-          involvement.lastAssistantAnswerAt <= submittedAt,
+        gaveRealAnswer: true,
         explicitAffirmation: (current.rating ?? rating) >= POSITIVE_CSAT_RATING,
       })
     )
       return
-    if (await hasLaterMessage(tx, conversationId, submittedAt)) return
+    if (
+      !(await surveyStillApplies(
+        tx,
+        conversationId,
+        submittedAt,
+        involvement.lastAssistantAnswerAt
+      ))
+    )
+      return
     await recordOutcome(involvement.id, 'confirmed', tx)
   })
 }
