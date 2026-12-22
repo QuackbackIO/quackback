@@ -74,9 +74,9 @@ export const githubIntegration: IntegrationDefinition = {
         }).includes('issue_comment'),
       // While the inbox is on, the first repository to arrive brings its
       // issues in, as the single repository always did; later ones start off.
-      initialConfig: async (integrationId) => {
-        if (!(await getLiveGitHubConnectionAccount())) return { inboundMode: 'off' }
-        const repositories = await listDestinations(integrationId, 'repo')
+      initialConfig: async (integrationId, executor) => {
+        if (!(await getLiveGitHubConnectionAccount(executor))) return { inboundMode: 'off' }
+        const repositories = await listDestinations(integrationId, 'repo', executor)
         return {
           inboundMode: repositories.some((r) => githubBringsIssuesIn(r.config))
             ? 'off'
@@ -108,12 +108,12 @@ export const githubIntegration: IntegrationDefinition = {
   externalLinks: { search: searchIssues },
   linkedItems: true,
   webhookRegistration: {
-    register: async ({ accessToken, config, callbackUrl, secret }) => {
+    register: async ({ accessToken, config, callbackUrl, secret, inboxEnabled: known }) => {
       const ownerRepo = config.channelId as string
       if (!ownerRepo)
         throw new ValidationError('INTEGRATION_TARGET_REQUIRED', 'No repository configured')
       const events = githubWebhookEvents(config, {
-        inboxLive: !!(await getLiveGitHubConnectionAccount()),
+        inboxLive: known ?? !!(await getLiveGitHubConnectionAccount()),
       })
       try {
         const result = await registerGitHubWebhook(
