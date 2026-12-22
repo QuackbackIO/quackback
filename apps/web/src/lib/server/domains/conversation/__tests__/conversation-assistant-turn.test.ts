@@ -834,11 +834,12 @@ describe('runAssistantTurnForConversation preview retraction (invalidated attemp
   for (const reason of ['team', 'handoffs'] as const) {
     it('clears the preview without a second handoff after a takeover by ' + reason, async () => {
       // A teammate can delete an earlier reply while sending a replacement.
-      // The same number of visible replies can still mean a takeover.
+      // Use an equal count and a lower replacement ID so neither a numeric
+      // count nor a greater-than comparison on the mock arrays can pass.
       readTurnState
-        .mockResolvedValueOnce({ ...stableTurn, team: ['earlier'] })
+        .mockResolvedValueOnce({ ...stableTurn, team: ['reply-b'] })
         .mockResolvedValueOnce(
-          reason === 'team' ? { ...stableTurn, team: ['new'] } : { ...stableTurn, handoffs: 1 }
+          reason === 'team' ? { ...stableTurn, team: ['reply-a'] } : { ...stableTurn, handoffs: 1 }
         )
       assistantMock.runAssistantTurn.mockImplementation(
         async (input: { onTextDelta: (d: string) => void }) => {
