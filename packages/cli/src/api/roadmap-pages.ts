@@ -10,9 +10,10 @@ import {
 import { protocolError, type Client } from './client'
 import { isId } from './types'
 
-export function offsetHint(offset: unknown, named: boolean) {
+export function offsetHint(offset: unknown, named: boolean, interrupted = false) {
   const resume = named ? '--offset ' + offset : '"offset":' + offset + ' in --query'
-  return 'Run with --all or continue with ' + resume + '. Keep the same filters.'
+  const action = interrupted ? 'Continue with ' : 'Run with --all or continue with '
+  return action + resume + '. Keep the same filters.'
 }
 
 // This endpoint returns an object, unlike the cursor lists. Preserve its data

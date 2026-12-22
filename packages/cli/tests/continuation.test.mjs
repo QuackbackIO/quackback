@@ -81,6 +81,36 @@ test('roadmap pages keep the existing object and support offset, fields, filters
   }
 })
 
+for (const args of [named, api]) {
+  test(args.join(' ') + ' keeps the retry delay and last good roadmap offset', async (t) => {
+    const { cli } = await sandbox(t)
+    let limited = true
+    const { env } = await mock(t, ({ url }, send) => {
+      if (!url.searchParams.has('offset')) return send(page([a], 2, true))
+      assert.equal(url.searchParams.get('offset'), '1')
+      if (limited) return send({}, 429, { 'Retry-After': '90' })
+      send(page([b], 2, false))
+    })
+    const partial = await cli([...args, '--all'], { env, code: 11 })
+    assert.equal(partial.meta.pagination.nextOffset, 1)
+    assert.equal(partial.error.retryAfterSeconds, 90)
+    const hint = partial.error.hint
+    assert.match(hint, /^Retry after 90 seconds\..*Keep the same filters/)
+    if (args === named) assert.match(hint, /--offset 1/)
+    else {
+      assert.match(hint, /"offset":1.*--query/)
+      assert.doesNotMatch(hint, /--offset /)
+    }
+    const human = await cli([...args, '--all', '--human'], { env, code: 11 })
+    assert.ok(human.stderr.includes(hint))
+    limited = false
+    const resume = args === named ? ['--offset', '1'] : ['--query', '{"offset":1}']
+    const tail = await cli([...args, ...resume, '--all'], { env })
+    assert.deepEqual(tail.data.items, [b])
+    assert.equal(tail.meta.complete, true)
+  })
+}
+
 test('roadmaps keep only trusted pages if continuation fails or the list changes', async (t) => {
   const { cli } = await sandbox(t)
   let next
@@ -103,6 +133,7 @@ test('roadmaps keep only trusted pages if continuation fails or the list changes
     assert.equal(result.meta.pagination.pages, 1)
     assert.deepEqual(result.data, page([a], 2, true).data)
     assert.ok(result.error)
+    assert.doesNotMatch(result.error.hint ?? '', /--offset|--query/)
     if (result.error.code === 'incomplete_results') {
       assert.equal(result.meta.pagination.nextOffset, null)
       assert.match(result.error.message, /restart/i)

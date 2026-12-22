@@ -783,6 +783,13 @@ export async function call(
     ...(workspaceId ? { workspaceId } : {}),
     operation: ep.key,
   }
+  if (ep.pagination === 'offset' && result.error?.retryable && object(result.meta.pagination)) {
+    const offset = result.meta.pagination.nextOffset
+    if (typeof offset === 'number')
+      result.error.hint = [result.error.hint, offsetHint(offset, named, true)]
+        .filter(Boolean)
+        .join(' ')
+  }
   const data = result.data
   const info = result.meta
   const notes = [
