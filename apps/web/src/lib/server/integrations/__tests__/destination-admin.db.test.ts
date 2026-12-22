@@ -28,7 +28,11 @@ vi.mock('@tanstack/react-start', () => ({
     return builder
   },
 }))
-vi.mock('@/lib/server/functions/auth-helpers', () => ({ requireAuth: vi.fn(async () => ({})) }))
+vi.mock('@/lib/server/functions/auth-helpers', () => ({
+  requireAuth: vi.fn(async () => ({
+    permissions: Object.values((await import('@/lib/shared/permissions')).PERMISSIONS),
+  })),
+}))
 import { createId, type PostId } from '@quackback/ids'
 import {
   boards,
