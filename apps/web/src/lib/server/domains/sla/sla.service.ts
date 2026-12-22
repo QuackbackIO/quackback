@@ -217,11 +217,23 @@ export async function resolveScheduleFor(policy: SlaPolicy): Promise<EngineSched
  * arrive for it, and without the seed the fresh clock would run (and could
  * breach) while the conversation sits snoozed.
  */
+export function applySlaToConversation(
+  conversationId: ConversationId,
+  policyId: SlaPolicyId,
+  at?: Date
+): Promise<SlaApplied>
+export function applySlaToConversation(
+  conversationId: ConversationId,
+  policyId: SlaPolicyId,
+  at: Date | undefined,
+  options: { fromAssistantHandoff: true }
+): Promise<SlaApplied | null>
 export async function applySlaToConversation(
   conversationId: ConversationId,
   policyId: SlaPolicyId,
-  at: Date = new Date()
-): Promise<SlaApplied> {
+  at: Date = new Date(),
+  options?: { fromAssistantHandoff: true }
+): Promise<SlaApplied | null> {
   const policy = await getSlaPolicy(policyId)
   if (!policy) throw new Error(`SLA policy ${policyId} not found`)
   const schedule = await resolveScheduleFor(policy)
@@ -258,10 +270,17 @@ export async function applySlaToConversation(
     pauseRevision: 0,
   }
 
-  await db
-    .update(conversations)
-    .set({ slaApplied: applied, updatedAt: at })
-    .where(eq(conversations.id, conversationId))
+  const write = db.update(conversations).set({ slaApplied: applied, updatedAt: at })
+  if (options?.fromAssistantHandoff) {
+    // A close can commit while this statement is waiting on the chat.
+    // Check the row being written, even after a workflow wait or retry.
+    const [saved] = await write
+      .where(and(eq(conversations.id, conversationId), sql`${conversations.status} <> 'closed'`))
+      .returning({ id: conversations.id })
+    if (!saved) return null
+  } else {
+    await write.where(eq(conversations.id, conversationId))
+  }
 
   await db.insert(slaEvents).values({
     conversationId,

@@ -615,6 +615,7 @@ async function runPlanAndSettle(
       blocks ?? (await prepareBlocks(plan, workflow, conversationId, autoTranslate))
     for (let index = first; index < plan.actions.length; index++) {
       const action = plan.actions[index]!
+      let skippedSla = false
       const interactive =
         action.type === 'send_block' &&
         plan.waitKind === 'input' &&
@@ -746,6 +747,7 @@ async function runPlanAndSettle(
           runId: run.id,
           workflowId: workflow.id,
           workflowName: workflow.name,
+          ...(prior.fromAssistantHandoff ? { fromAssistantHandoff: true } : {}),
           ...(action.type === 'assign_team' && prior.teamVersion
             ? {
                 teamWatch: {
@@ -828,6 +830,7 @@ async function runPlanAndSettle(
         if (result.blockSkipped && 'nodeId' in action && action.nodeId === parksHere) {
           parkedBlockSkipped = true
         }
+        skippedSla = result.slaSkipped === 'closed'
         if (result.assistantDeclined) assistantDeclined = true
       } catch (err) {
         // A reply supersedes this sequence even when action errors can continue.
@@ -864,13 +867,13 @@ async function runPlanAndSettle(
         return currentRun(run.id)
       }
       const outcome = { assistantDeclined, parkedBlockSkipped, effectsStarted: effects.started }
-      if (parkedBlockSkipped) {
-        // A retry can revisit the rating decision. Record the skipped
-        // prompt exactly when its action advances, before that decision.
+      if (parkedBlockSkipped || skippedSla) {
+        // Record the skip and advance the same checkpoint on a retry.
         const skipped = { ...run }
         const savedSkip = await db.transaction(async (tx) => {
           if (!(await finishAction(skipped, index, outcome, tx))) return false
-          await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'block_skipped', tx)
+          const kind = skippedSla ? 'sla_skipped:closed' : 'block_skipped'
+          await logRunEvent(run.id, workflow.id, subjectPrincipalId, kind, tx)
           return true
         })
         if (!savedSkip) return currentRun(run.id)

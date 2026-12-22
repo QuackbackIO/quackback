@@ -529,6 +529,19 @@ describe('applyAction', () => {
     expect(applySlaToTicket).not.toHaveBeenCalled()
   })
 
+  it('checks for closure only on a handoff applying a conversation policy', async () => {
+    applySlaToConversation.mockResolvedValueOnce(null)
+    const result = await applyAction(
+      { type: 'apply_sla', policyId: 'sla_policy_1' as SlaPolicyId },
+      { ...ctx, fromAssistantHandoff: true }
+    )
+    expect(applySlaToConversation).toHaveBeenCalledWith(conversationId, 'sla_policy_1', undefined, {
+      fromAssistantHandoff: true,
+    })
+    expect(result).toEqual({ label: null, slaSkipped: 'closed' })
+    expect(applySlaToTicket).not.toHaveBeenCalled()
+  })
+
   it('apply_sla with an explicit conversation target behaves like the default', async () => {
     expect(
       await applyAction(

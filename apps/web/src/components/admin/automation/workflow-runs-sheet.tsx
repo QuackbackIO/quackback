@@ -130,6 +130,12 @@ export function humanizeRunEventKind(intl: IntlShape, kind: string, winnerName?:
       { workflow: winnerName }
     )
   }
+  if (kind === 'sla_skipped:closed') {
+    return intl.formatMessage({
+      id: 'admin.automation.runs.event.slaClosed',
+      defaultMessage: 'SLA skipped · Conversation closed',
+    })
+  }
   if (kind === 'assignment_skipped:closed') {
     return intl.formatMessage({
       id: 'admin.automation.runs.event.assignmentClosed',

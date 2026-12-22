@@ -5000,6 +5000,7 @@
   "admin.automation.runs.event.actionFailed": "Akcja nie powiodła się: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Wynik nieznany",
   "admin.automation.runs.event.assignmentPriority": "Pominięto przypisanie · {workflow} ma pierwszeństwo",
+  "admin.automation.runs.event.slaClosed": "Pominięto SLA · Rozmowa zamknięta",
   "admin.automation.runs.event.assignmentClosed": "Pominięto przypisanie · Rozmowa zamknięta",
   "admin.automation.runs.event.monitorRecovered": "{action} · Pominięto · Monitor znów działa",
   "admin.automation.runs.event.assignmentKept": "Zachowano bieżące przypisanie",

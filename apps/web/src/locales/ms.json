@@ -4914,6 +4914,7 @@
   "admin.automation.runs.event.actionFailed": "Tindakan gagal: {action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · Keputusan tidak diketahui",
   "admin.automation.runs.event.assignmentPriority": "Penugasan dilangkau · {workflow} diberi keutamaan",
+  "admin.automation.runs.event.slaClosed": "SLA dilangkau · Perbualan ditutup",
   "admin.automation.runs.event.assignmentClosed": "Penugasan dilangkau · Perbualan ditutup",
   "admin.automation.runs.event.monitorRecovered": "{action} · Dilangkau · Pemantau pulih",
   "admin.automation.runs.event.assignmentKept": "Penugasan semasa dikekalkan",

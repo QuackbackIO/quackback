@@ -4914,6 +4914,7 @@
   "admin.automation.runs.event.actionFailed": "アクションが失敗しました：{action}",
   "admin.automation.runs.event.actionUnconfirmed": "{action} · 結果不明",
   "admin.automation.runs.event.assignmentPriority": "割り当てをスキップ · {workflow} が優先されました",
+  "admin.automation.runs.event.slaClosed": "SLA の適用をスキップ · 会話をクローズしました",
   "admin.automation.runs.event.assignmentClosed": "割り当てをスキップ · 会話をクローズしました",
   "admin.automation.runs.event.monitorRecovered": "{action} · スキップ済み · モニターの復旧",
   "admin.automation.runs.event.assignmentKept": "現在の割り当てを維持しました",

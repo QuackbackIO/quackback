@@ -194,6 +194,8 @@ export interface BlockTranslationTarget {
 export interface WorkflowContext {
   /** A background rule may only write fields that still match its snapshot. */
   assignment?: { expected: Owners; keepAgent: boolean; unlessClosed?: boolean }
+  /** Set only when the handoff event started this run. */
+  fromAssistantHandoff?: boolean
   /** A newly arrived email must never displace a teammate's later triage. */
   initialTeamAssignment?: boolean
   /** This segment is responding to a submitted workflow rating. */
@@ -348,6 +350,7 @@ export type StatusWorkflowAction =
 export interface ActionResult {
   assigned?: Partial<Owners>
   assignmentSkipped?: 'closed' | TeamSkip
+  slaSkipped?: 'closed'
   /** A short label of what happened, or null for a deferred no-op. */
   label: string | null
   /** Set only by `send_block`: the id of the message it posted, so the engine
@@ -776,7 +779,14 @@ export async function applyAction(
         await applySlaToTicket(linked.id, action.policyId)
         return label('SLA applied to ticket')
       }
-      await applySlaToConversation(conversationId, action.policyId)
+      if (ctx.fromAssistantHandoff) {
+        const applied = await applySlaToConversation(conversationId, action.policyId, undefined, {
+          fromAssistantHandoff: true,
+        })
+        if (!applied) return { label: null, slaSkipped: 'closed' }
+      } else {
+        await applySlaToConversation(conversationId, action.policyId)
+      }
       return label('SLA applied')
     }
     case 'set_attribute':
