@@ -704,11 +704,11 @@ export async function call(
       : /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(cursor)
     if (!simple) return 'Use meta.pagination.cursor from the JSON output (--json) to continue.'
     return named
-      ? (messages ? 'Keep your other options. ' : '') + 'Continue with --' + key + ' ' + cursor
+      ? 'Keep your other options. Continue with --' + key + ' ' + cursor
       : `Continue with --query '${JSON.stringify({ [key]: cursor })}'. Keep your other query fields.`
   }
   if (result.error && result.pageLimitCursor) result.error.hint = cursorHint(result.pageLimitCursor)
-  else if (messages && result.error?.retryable) {
+  else if (ep.pagination === 'cursor' && result.error?.retryable) {
     // Preserve the retry delay and use only the last accepted page.
     const cursor = cursorPage({ data, meta: info })?.cursor
     if (cursor)

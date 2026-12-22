@@ -420,7 +420,12 @@ async function list(r: Resource, opts: Options): Promise<Result> {
   let size = 0
   const finish = (error?: Problem): Result => {
     const notes: string[] = []
-    if (cursor) notes.push('Next cursor: ' + cursor)
+    const detail = error?.toJSON()
+    if (cursor && detail?.retryable)
+      detail.hint = [detail.hint, 'Keep your other options. Continue with --cursor ' + cursor]
+        .filter(Boolean)
+        .join(' ')
+    else if (cursor) notes.push('Next cursor: ' + cursor)
     if (limited === 'tickets')
       notes.push(
         'This server does not support ticket pagination. Use --limit 100 for a larger first page.'
@@ -444,7 +449,7 @@ async function list(r: Resource, opts: Options): Promise<Result> {
         const headings = r.name === 'posts' && opts.fields === undefined ? postHeadings : undefined
         return [table(rows, fields, headings), ...notes].join('\n')
       },
-      error: error?.toJSON(),
+      error: detail,
       exit: error ? 11 : 0,
     }
   }
