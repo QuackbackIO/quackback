@@ -34,6 +34,16 @@ describe('the Add people dialog words a refusal from its reason', () => {
     ).toBe('kim@example.com already has a pending invitation.')
   })
 
+  it('says how many invitations are left today, or that there are none', () => {
+    const words = (intl: typeof english, remaining: number) =>
+      addRefusalText(intl, { code: 'TEAM_INVITE_LIMIT', remaining }, [])
+    expect(words(english, 3)).toBe(
+      'Invitations left today: 3. Add fewer people or try again later.'
+    )
+    expect(words(english, 0)).toBe("Today's invitation limit is reached. Try again later.")
+    expect(words(german, 3)).toContain('Heute noch verfügbare Einladungen: 3.')
+  })
+
   it('reads in the page language', () => {
     const text = addRefusalText(
       german,

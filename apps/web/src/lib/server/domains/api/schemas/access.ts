@@ -143,7 +143,9 @@ resource('/invitations', 'Access', {
   },
   post: {
     summary: 'Invite a teammate by email and reserve a seat',
-    description: write + ' A fallback invitation link is private.',
+    description:
+      write +
+      ' A fallback invitation link is private. Refused with 402 once the daily team invitation limit is reached.',
     body: inviteTeamMemberBody,
     data: sent.extend({ email: z.string() }),
     created: true,
@@ -159,7 +161,9 @@ resource('/invitations/{invitationId}', 'Access', {
 resource('/invitations/{invitationId}/resend', 'Access', {
   post: {
     summary: 'Send another invitation email and extend a pending invitation',
-    description: write + ' A fallback invitation link is private.',
+    description:
+      write +
+      ' A fallback invitation link is private. Refused with 402 once the daily team invitation limit is reached.',
     data: sent,
   },
 })

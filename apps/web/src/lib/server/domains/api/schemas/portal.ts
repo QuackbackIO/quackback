@@ -87,7 +87,7 @@ resource('/portal/invitations', 'Portal', {
   post: {
     summary: 'Email a portal invitation to up to 50 customers',
     description:
-      'Pass emails and an optional message in private JSON. Inspect every result before retrying. This grants portal access only.',
+      'Pass emails and an optional message in private JSON. Inspect every result before retrying. This grants portal access only. A result with held true is over the daily invitation limit: it is recorded, not emailed, and sent automatically when the limit allows.',
     body: sendPortalInviteSchema,
     data: z.object({
       results: z.array(
@@ -96,6 +96,7 @@ resource('/portal/invitations', 'Portal', {
           ok: b,
           inviteId: id.optional(),
           emailSent: b.optional(),
+          held: b.optional(),
           code: text.optional(),
         })
       ),
@@ -111,6 +112,8 @@ resource('/portal/invitations/{invitationId}', 'Portal', {
 resource('/portal/invitations/{invitationId}/resend', 'Portal', {
   post: {
     summary: 'Renew a pending invitation and email the customer',
+    description:
+      'Refused with 402 once the daily invitation limit is reached, and with 409 for a held invitation, which is sent automatically.',
     data: z.object({ inviteId: id, emailSent: b }),
   },
 })
