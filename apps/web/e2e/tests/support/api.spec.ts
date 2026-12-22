@@ -1169,7 +1169,7 @@ test.describe('REST keys and refusals', () => {
   )
 
   test(
-    'API-49 a legacy full-access key (NULL scopes) writes within its permissions',
+    'API-49 a legacy key (NULL scopes) writes within its permissions and shows standard access',
     { tag: '@nightly' },
     async ({ playwright, baseURL, people, marker, asPerson }) => {
       const { conversationId } = await seedConv(marker)
@@ -1184,9 +1184,11 @@ test.describe('REST keys and refusals', () => {
       )
       const admin = await asPerson('admin')
       await admin.goto('/settings/api-keys')
-      const row = admin.getByText(name).first()
+      const row = admin.locator('[data-slot="settings-list"] > *').filter({ hasText: name })
       await expect(row).toBeVisible({ timeout: 15_000 })
-      await expect(admin.getByText('Full access (legacy)').first()).toBeVisible()
+      await expect(
+        row.getByText('Legacy key (standard scopes only)', { exact: true })
+      ).toBeVisible()
       await api.dispose()
     }
   )

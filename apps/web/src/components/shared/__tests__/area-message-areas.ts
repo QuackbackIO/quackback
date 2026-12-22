@@ -42,7 +42,10 @@ export const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | nul
     importers: null,
   },
   deviceSignIn: {
-    users: /^(components\/device\/device-approval\.tsx|routes\/device\.tsx)$/,
+    // The CLI connection dialog borrows the device text inside an AreaMessages
+    // boundary. Its importer must mount that boundary to use these strings.
+    users:
+      /^(components\/device\/device-approval\.tsx|routes\/device\.tsx|components\/settings\/api-keys\/create-personal-key-dialog\.tsx)$/,
     importers: /^routes\/device\.tsx$/,
   },
   ratingPage: {

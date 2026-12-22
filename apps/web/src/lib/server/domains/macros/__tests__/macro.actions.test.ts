@@ -17,7 +17,7 @@ const {
 } = vi.hoisted(() => ({
   assertConversationVisible: vi.fn(),
   assignConversation: vi.fn(),
-  assignTeam: vi.fn(),
+  assignTeam: vi.fn(async (_id: unknown, teamId: unknown) => ({ assignedTeamId: teamId })),
   setConversationPriority: vi.fn(),
   snoozeConversation: vi.fn(),
   setConversationStatus: vi.fn(),
@@ -56,6 +56,29 @@ beforeEach(() => {
 })
 
 describe('applyMacroActions', () => {
+  it.each([
+    { type: 'assign_agent', principalId: 'principal_b' },
+    { type: 'assign_team', teamId: 'team_b' },
+    { type: 'add_tag', tagId: 'ctag_1' },
+    { type: 'set_attribute', key: 'plan', value: 'scale' },
+  ] satisfies MacroAction[])('checks $type before an earlier action can run', async (action) => {
+    const limited: Actor = {
+      ...actor,
+      permissions: new Set(['conversation.reply', 'conversation.set_status']),
+    }
+    await expect(
+      applyMacroActions(conversationId, [{ type: 'close' }, action], limited)
+    ).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'Access denied. You cannot apply every action in this macro.',
+    })
+    expect(setConversationStatus).not.toHaveBeenCalled()
+    expect(assignTeam).not.toHaveBeenCalled()
+    expect(assignConversation).not.toHaveBeenCalled()
+    expect(attachTag).not.toHaveBeenCalled()
+    expect(setConversationAttribute).not.toHaveBeenCalled()
+  })
+
   it('checks the conversation for the actor first, and runs nothing when it is hidden', async () => {
     assertConversationVisible.mockRejectedValueOnce(new Error('Conversation not found'))
     await expect(

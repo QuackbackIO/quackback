@@ -129,6 +129,11 @@ export const conversations = pgTable(
     // messenger; set to the workspace's inbound channel_account for
     // email. `set null` so a removed inbox leaves history rather than orphaning it.
     channelAccountId: typeIdColumnNullable('channel_account')('channel_account_id'),
+    // Original configured recipient (To before Cc). Never inferred from the
+    // current assignee, rewritten by a reply, or exposed to other customers.
+    inboundAddress: text('inbound_address'),
+    // Only mail quarantined on arrival needs its first team assignment on release.
+    inboundRoutingHeld: boolean('inbound_routing_held').notNull().default(false),
     // The bare address this thread's customer email first went out from (0312).
     // Every later email on the thread sends from it again while the send guard
     // still permits it, so reassigning the conversation never changes its From.

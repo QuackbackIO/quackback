@@ -335,13 +335,13 @@ export async function seedLeadActivity(
 ): Promise<string> {
   const sql = supportDb()
   if ('vote' in act) {
-    const id = toUuid(generateId('vote'))
+    const id = toUuid(generateId('post_vote'))
     await sql.begin(async (tx) => {
       await tx`INSERT INTO post_votes (id, post_id, principal_id)
                VALUES (${id}, ${uuid(act.vote)}, ${leadPrincipalUuid})`
       await tx`UPDATE posts SET vote_count = vote_count + 1 WHERE id = ${uuid(act.vote)}`
     })
-    return fromUuid('vote', id)
+    return fromUuid('post_vote', id)
   }
   if ('post' in act) {
     const id = toUuid(generateId('post'))
@@ -349,14 +349,14 @@ export async function seedLeadActivity(
               VALUES (${id}, ${uuid(act.post.boardId)}, ${act.post.title}, '', ${leadPrincipalUuid})`
     return fromUuid('post', id)
   }
-  const id = toUuid(generateId('comment'))
+  const id = toUuid(generateId('post_comment'))
   await sql.begin(async (tx) => {
     await tx`INSERT INTO post_comments (id, post_id, principal_id, content)
              VALUES (${id}, ${uuid(act.comment.postId)}, ${leadPrincipalUuid}, ${act.comment.content})`
     await tx`UPDATE posts SET comment_count = comment_count + 1
              WHERE id = ${uuid(act.comment.postId)}`
   })
-  return fromUuid('comment', id)
+  return fromUuid('post_comment', id)
 }
 
 /** A browser context signed in as a lead (anonymous principal with a session). */

@@ -115,6 +115,7 @@ import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
 import type { HookContext } from '@/lib/server/events/hook-context'
 import { notifyAgentReply } from '@/lib/server/domains/conversation/conversation.notify'
 import { getTicketRepliedEmailTargets } from '@/lib/server/events/targets'
+import { getTicketNotifiableWatchers, muteTicket } from '../ticket-subscription.service'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -271,6 +272,51 @@ describe.skipIf(!fixture.available)('one email per teammate reply on a customer 
   })
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  describe.each([true, false])('a blocked requester (paired: %s)', (paired) => {
+    async function blockedScene() {
+      const scene = await seedScene({ paired })
+      await testDb
+        .update(principal)
+        .set({ blockedAt: new Date() })
+        .where(eq(principal.id, scene.customer.id))
+      return scene
+    }
+
+    async function customerCopies(scene: Scene) {
+      const fromTicket = await ticketReplyEmailsFor(scene)
+      const fromThread = paired ? await conversationEmailsFor(scene) : []
+      return [...fromTicket, ...fromThread]
+    }
+
+    it('delivers the teammate’s reply once while keeping automated notices off', async () => {
+      const scene = await blockedScene()
+      expect(await getTicketNotifiableWatchers(scene.ticketId, scene.customer.id)).not.toContain(
+        scene.customer.id
+      )
+      expect(await customerCopies(scene)).toEqual([scene.customer.email])
+    })
+
+    it('keeps a mute until it expires', async () => {
+      const scene = await blockedScene()
+      await muteTicket(scene.customer.id, scene.ticketId, new Date(Date.now() + 60_000))
+      expect(await customerCopies(scene)).toEqual([])
+      await muteTicket(scene.customer.id, scene.ticketId, new Date(Date.now() - 60_000))
+      expect(await customerCopies(scene)).toEqual([scene.customer.email])
+    })
+
+    it('honours the Ticket replies switch', async () => {
+      const scene = await blockedScene()
+      await turnOffTicketReplyEmail(scene.customer.id)
+      expect(await customerCopies(scene)).toEqual([])
+    })
+
+    it('honours Stop watching', async () => {
+      const scene = await blockedScene()
+      await stopWatching(scene.ticketId, scene.customer.id)
+      expect(await customerCopies(scene)).toEqual([])
+    })
+  })
 
   describe('the ticket reply email', () => {
     it('leaves the customer out when the ticket has a conversation, and still tells the team', async () => {

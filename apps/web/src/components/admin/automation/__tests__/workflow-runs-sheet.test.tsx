@@ -85,6 +85,7 @@ describe('humanizeRunEventKind', () => {
     expect(humanizeRunEventKind(ENGLISH, 'started')).toBe('Started')
     expect(humanizeRunEventKind(ENGLISH, 'waiting')).toBe('Waiting')
     expect(humanizeRunEventKind(ENGLISH, 'completed')).toBe('Completed')
+    expect(humanizeRunEventKind(ENGLISH, 'cycle_stopped')).toBe('Stopped before repeating a step')
     expect(humanizeRunEventKind(ENGLISH, 'interrupted')).toBe('Interrupted')
     expect(humanizeRunEventKind(ENGLISH, 'swept_stale')).toBe('Swept (stale)')
     expect(humanizeRunEventKind(ENGLISH, 'swept_rescheduled')).toBe('Swept (rescheduled)')
@@ -96,12 +97,41 @@ describe('humanizeRunEventKind', () => {
     )
   })
 
+  it('names the skipped alert and the recovery that made it stale', () => {
+    expect(humanizeRunEventKind(ENGLISH, 'status_skipped:monitor_recovered:notify_team')).toBe(
+      'Notify teammates · Skipped · Monitor recovered'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'status_skipped:monitor_recovered:post_to_chat')).toBe(
+      'Post to a chat channel · Skipped · Monitor recovered'
+    )
+  })
+
+  it('names the winning rule and keeps missing references readable', () => {
+    const skip = 'assignment_skipped:priority:workflow_x'
+    expect(humanizeRunEventKind(ENGLISH, skip, 'Route invoices')).toBe(
+      'Assignment skipped · Route invoices took priority'
+    )
+    expect(humanizeRunEventKind(ENGLISH, skip)).toBe('Kept the current assignment')
+    expect(humanizeRunEventKind(ENGLISH, 'assignment_skipped:closed')).toBe(
+      'Assignment skipped · Conversation closed'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'assignment_skipped:newer')).toBe(
+      'Kept the current assignment'
+    )
+  })
+
   it("humanizes an action_failed:<type> kind using the action's display label", () => {
     expect(humanizeRunEventKind(ENGLISH, 'action_failed:add_note')).toBe(
       'Action failed: Add internal note'
     )
     expect(humanizeRunEventKind(ENGLISH, 'action_failed:close')).toBe(
       'Action failed: Close conversation'
+    )
+  })
+
+  it('distinguishes an unconfirmed request from a known failure', () => {
+    expect(humanizeRunEventKind(ENGLISH, 'action_outcome_unknown:send_webhook')).toBe(
+      'Send webhook · Outcome unknown'
     )
   })
 

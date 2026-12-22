@@ -92,7 +92,7 @@ describe.skipIf(!fixture.available)('user tags', () => {
     const tag = await getOrCreateUserTag(`filter-${runSuffix()}`)
     await assignUserTag(tagged.principalId, tag.id)
 
-    const result = await listPortalUsers({ tagIds: [tag.id], limit: 100 })
+    const result = await listPortalUsers({ tagIds: [tag.id], limit: 100 }, [])
     const ids = result.items.map((i) => i.principalId)
 
     expect(ids).toContain(tagged.principalId)
@@ -105,7 +105,7 @@ describe.skipIf(!fixture.available)('user tags', () => {
     const tagB = await getOrCreateUserTag(`or-b-${runSuffix()}`)
     await assignUserTag(person.principalId, tagB.id)
 
-    const result = await listPortalUsers({ tagIds: [tagA.id, tagB.id], limit: 100 })
+    const result = await listPortalUsers({ tagIds: [tagA.id, tagB.id], limit: 100 }, [])
     expect(result.items.map((i) => i.principalId)).toContain(person.principalId)
   })
 
@@ -113,7 +113,7 @@ describe.skipIf(!fixture.available)('user tags', () => {
     await seedUser('Nobody Matches')
     const ghost = createId('user_tag') as UserTagId
 
-    const result = await listPortalUsers({ tagIds: [ghost], limit: 100 })
+    const result = await listPortalUsers({ tagIds: [ghost], limit: 100 }, [])
     expect(result.items).toHaveLength(0)
   })
 })

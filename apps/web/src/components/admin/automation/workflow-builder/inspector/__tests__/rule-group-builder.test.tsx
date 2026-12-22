@@ -69,7 +69,7 @@ vi.mock('@/components/ui/select', () => ({
     onValueChange: (v: string) => void
     children: React.ReactNode
   }) => (
-    <select value={value} onChange={(e) => onValueChange(e.target.value)}>
+    <select value={value ?? ''} onChange={(e) => onValueChange(e.target.value)}>
       {children}
     </select>
   ),
@@ -130,8 +130,12 @@ describe('RuleGroupBuilder — single group (flat, unchanged UX)', () => {
   it('adds and removes a rule within the single implicit group', () => {
     renderBuilder()
     fireEvent.click(screen.getByText('Add rule'))
+    expect(document.querySelectorAll('select')).toHaveLength(1)
+    fireEvent.change(Array.from(document.querySelectorAll('select')).at(-1)!, {
+      target: { value: 'conversation.status' },
+    })
     expect(screen.queryByText('No rules yet, so everything matches.')).not.toBeInTheDocument()
-    // defaultRule() is conversation.status eq "open" — a choice field, so the
+    // We picked conversation.status eq "open" — a choice field, so the
     // value is a third (typed) select: field + operator + value.
     expect(document.querySelectorAll('select')).toHaveLength(3)
 
@@ -151,6 +155,9 @@ describe('RuleGroupBuilder — OR of groups', () => {
     expect(screen.queryByText('OR')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByText('Add group (OR)'))
+    fireEvent.change(Array.from(document.querySelectorAll('select')).at(-1)!, {
+      target: { value: 'conversation.status' },
+    })
     expect(screen.getByText('OR')).toBeInTheDocument()
     // Two "Add rule" buttons, one per group, plus one "Add group".
     expect(screen.getAllByText('Add rule')).toHaveLength(2)
@@ -202,6 +209,10 @@ describe('RuleGroupBuilder — OR of groups', () => {
     )
 
     fireEvent.click(screen.getByText('Add group (OR)'))
+    expect(latest).toEqual({ field: 'conversation.status', op: 'eq', value: 'open' })
+    fireEvent.change(Array.from(document.querySelectorAll('select')).at(-1)!, {
+      target: { value: 'conversation.status' },
+    })
     expect(latest).toEqual({
       any: [
         { all: [{ field: 'conversation.status', op: 'eq', value: 'open' }] },
@@ -274,6 +285,9 @@ describe('RuleGroupBuilder — OR of groups', () => {
     // Editing the OTHER (real) group's rule count still re-encodes the whole
     // draft — dropping the emptied group instead of reproducing {all: []}.
     fireEvent.click(screen.getAllByText('Add rule')[1]!)
+    fireEvent.change(Array.from(document.querySelectorAll('select')).at(-1)!, {
+      target: { value: 'conversation.status' },
+    })
     expect(latest).toEqual({
       all: [
         { field: 'conversation.status', op: 'eq', value: 'open' },

@@ -191,6 +191,8 @@ export async function reorderGuidanceRules(
       .from(assistantGuidanceRules)
       .where(inArray(assistantGuidanceRules.id, ids))
       .for('update')
+    if (current.length !== ids.length)
+      throw new ValidationError('VALIDATION_ERROR', 'Choose distinct existing guidance rules.')
     for (const row of current) authorize?.(guidanceManagedSides(row))
     await tx
       .update(assistantGuidanceRules)

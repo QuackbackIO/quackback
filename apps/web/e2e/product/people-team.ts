@@ -226,9 +226,10 @@ export async function restWorkspace(
 /** A REST client with a personal key created by `creatorEmail`. */
 export async function restPersonal(
   playwright: PlaywrightWorkerArgs['playwright'],
-  creatorEmail: string
+  creatorEmail: string,
+  scopes?: string[]
 ): Promise<{ api: APIRequestContext; keyId: string; key: string }> {
-  const created = createKey({ creatorEmail, kind: 'personal' })
+  const created = createKey({ creatorEmail, kind: 'personal', scopes })
   return {
     api: await apiFor(playwright, supportEnv().baseUrl, created.key),
     keyId: created.id,

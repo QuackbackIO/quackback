@@ -68,9 +68,14 @@ export async function resolveMcpActor(
     throw ownerRequired()
   const authority = await resolveApiKeyAuthority(key)
   if (!authority) throw ownerRequired()
-  // A personal key acts as its creator; a workspace key acts as itself.
+  // Keep the key context when a personal key acts as a human teammate.
+  const apiKeyScopes = parseApiKeyScopes(key.scopes)
   if (!authority.owner) {
-    return { ...actor(record.id, authority.role, authority.permissions), principalType: 'service' }
+    return {
+      ...actor(record.id, authority.role, authority.permissions),
+      principalType: 'service',
+      apiKeyScopes,
+    }
   }
-  return actor(authority.owner.id, authority.role, authority.permissions)
+  return { ...actor(authority.owner.id, authority.role, authority.permissions), apiKeyScopes }
 }

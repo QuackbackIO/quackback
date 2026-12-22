@@ -60,6 +60,10 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
   started: { id: 'admin.automation.runs.event.started', defaultMessage: 'Started' },
   waiting: { id: 'admin.automation.runs.event.waiting', defaultMessage: 'Waiting' },
   completed: { id: 'admin.automation.runs.event.completed', defaultMessage: 'Completed' },
+  cycle_stopped: {
+    id: 'admin.automation.runs.event.cycleStopped',
+    defaultMessage: 'Stopped before repeating a step',
+  },
   interrupted: { id: 'admin.automation.runs.event.interrupted', defaultMessage: 'Interrupted' },
   swept_stale: { id: 'admin.automation.runs.event.sweptStale', defaultMessage: 'Swept (stale)' },
   swept_rescheduled: {
@@ -104,15 +108,57 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
  * workflow-graph.ts). Anything else round-trips verbatim so a future event
  * kind never renders blank. Exported for the component test.
  */
-export function humanizeRunEventKind(intl: IntlShape, kind: string): string {
+export function humanizeRunEventKind(intl: IntlShape, kind: string, winnerName?: string): string {
+  if (kind.startsWith('assignment_skipped:priority:') && winnerName) {
+    return intl.formatMessage(
+      {
+        id: 'admin.automation.runs.event.assignmentPriority',
+        defaultMessage: 'Assignment skipped · {workflow} took priority',
+      },
+      { workflow: winnerName }
+    )
+  }
+  if (kind === 'assignment_skipped:closed') {
+    return intl.formatMessage({
+      id: 'admin.automation.runs.event.assignmentClosed',
+      defaultMessage: 'Assignment skipped · Conversation closed',
+    })
+  }
+  if (kind.startsWith('assignment_skipped:')) {
+    return intl.formatMessage({
+      id: 'admin.automation.runs.event.assignmentKept',
+      defaultMessage: 'Kept the current assignment',
+    })
+  }
   const known = EVENT_KIND_LABELS[kind]
   if (known) return intl.formatMessage(known)
-  if (kind.startsWith('action_failed:')) {
-    const actionType = kind.slice('action_failed:'.length)
+  const uncertain = kind.startsWith('action_outcome_unknown:')
+  const recovered = kind.startsWith('status_skipped:monitor_recovered:')
+  if (recovered || uncertain || kind.startsWith('action_failed:')) {
+    const actionType = kind.slice((recovered ? kind.lastIndexOf(':') : kind.indexOf(':')) + 1)
     const message = (ACTION_MESSAGES as Partial<Record<string, MessageDescriptor>>)[actionType]
+    const action = message ? intl.formatMessage(message) : actionType
+    if (recovered) {
+      return intl.formatMessage(
+        {
+          id: 'admin.automation.runs.event.monitorRecovered',
+          defaultMessage: '{action} · Skipped · Monitor recovered',
+        },
+        { action }
+      )
+    }
+    if (uncertain) {
+      return intl.formatMessage(
+        {
+          id: 'admin.automation.runs.event.actionUnconfirmed',
+          defaultMessage: '{action} · Outcome unknown',
+        },
+        { action }
+      )
+    }
     return intl.formatMessage(
       { id: 'admin.automation.runs.event.actionFailed', defaultMessage: 'Action failed: {action}' },
-      { action: message ? intl.formatMessage(message) : actionType }
+      { action }
     )
   }
   return kind
@@ -181,8 +227,10 @@ function TimelineRow({ event }: { event: WorkflowRunEventRow }) {
   const failed = event.kind.startsWith('action_failed:')
   return (
     <div className="flex items-center justify-between gap-3 py-2 text-[13px]">
-      <span className={cn('font-medium', failed && 'text-destructive')}>
-        {humanizeRunEventKind(intl, event.kind)}
+      <span
+        className={cn('min-w-0 font-medium [overflow-wrap:anywhere]', failed && 'text-destructive')}
+      >
+        {humanizeRunEventKind(intl, event.kind, event.winnerName)}
       </span>
       <TimeAgo date={event.at} className="shrink-0 text-xs text-muted-foreground" />
     </div>

@@ -40,20 +40,22 @@
  * bullmq 5.74.1 before this queue moved. A `dedupe_key` column has no such
  * restriction, so the intent the comment always described is what now happens.
  */
+import type { ConversationId } from '@quackback/ids'
 import { enqueueJob, type ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
+import { workflowDispatchDedupeKey } from '@/lib/server/events/event-job-keys'
 import type { EventData } from '@/lib/server/events/types'
+import { routeAfterWorkflows } from '../conversation/conversation.service'
 import { dispatchWorkflowsForEvent } from './event-trigger'
+import { DispatchProgress } from './workflow-dispatch-progress'
+import { recoverJobRun } from './workflow-recovery'
 
 const log = logger.child({ component: 'workflow-dispatch-queue' })
 
 /** The logical queue name. Matches the definition in `jobs/definitions.ts`. */
 export const WORKFLOW_DISPATCH_QUEUE = 'workflow-dispatch'
 
-/** The idempotency handle for one event's dispatch. */
-export function workflowDispatchDedupeKey(eventId: string): string {
-  return `workflow-dispatch:${eventId}`
-}
+export { workflowDispatchDedupeKey }
 
 /**
  * Enqueue an event for durable workflow-trigger dispatch.
@@ -77,5 +79,17 @@ export async function runWorkflowDispatch(job: ClaimedJob): Promise<void> {
     log.error({ jobId: job.jobId }, 'workflow dispatch job carried no event')
     return
   }
-  await dispatchWorkflowsForEvent(event)
+  const progress = new DispatchProgress(job)
+  const { runs = [], wait } = progress.previous
+  if (runs.length || (wait && wait !== 'handled')) {
+    if (wait && wait !== 'handled') await recoverJobRun(job, wait, event)
+    for (const runId of runs) await recoverJobRun(job, runId, event, progress)
+  }
+  await dispatchWorkflowsForEvent(event, progress)
+  await progress.finish()
+  if (event.type === 'conversation.created' && event.data.routeAfterWorkflows) {
+    await routeAfterWorkflows(event.data.conversation.id as ConversationId, 'email')
+  } else if (event.type === 'assistant.handed_off' && event.data.routeAfterWorkflows) {
+    await routeAfterWorkflows(event.data.conversationId as ConversationId, 'handoff')
+  }
 }

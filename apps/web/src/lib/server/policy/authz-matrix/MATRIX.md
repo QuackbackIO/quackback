@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 899 surfaces
+### Server functions (`requireAuth`) — 902 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -322,6 +322,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/changelog.ts`::searchShippedPostsFn | changelog.manage |
 | `lib/server/functions/changelog.ts`::topViewedChangelogsFn | changelog.view_draft |
 | `lib/server/functions/channel-accounts.ts`::getEmailChannelConfigFn | DYNAMIC (settings.manage | channel_account.manage) |
+| `lib/server/functions/channel-accounts.ts`::workflowRecipientsFn | routing.manage |
 | `lib/server/functions/channel-accounts.ts`::createInboundRouteFn | channel_account.manage |
 | `lib/server/functions/channel-accounts.ts`::createSendingAddressFn | settings.manage |
 | `lib/server/functions/channel-accounts.ts`::updateSendingAddressNameFn | settings.manage |
@@ -335,6 +336,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/channel-accounts.ts`::deleteChannelAccountFn | settings.manage |
 | `lib/server/functions/channel-accounts.ts`::sendTestEmailFn | settings.manage |
 | `lib/server/functions/channel-accounts.ts`::listRecentEmailLogFn | channel_account.manage |
+| `lib/server/functions/cli-login.ts`::approveCliLoginFn | END_USER (any authenticated) |
+| `lib/server/functions/cli-login.ts`::approveCliLoginFn | TEAM-ONLY |
 | `lib/server/functions/cloud-identity.ts`::getCloudIdentityFn | settings.manage |
 | `lib/server/functions/cloud-identity.ts`::markCloudWorkspaceDetailsSeenFn | settings.manage |
 | `lib/server/functions/cloud-identity.ts`::getCloudCustomDomainsFn | settings.custom_domain |
@@ -921,7 +924,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/tickets.ts`::muteTicketFn | ticket.view |
 | `lib/server/functions/tickets.ts`::unmuteTicketFn | ticket.view |
 | `lib/server/functions/tickets.ts`::listTicketWatchersFn | ticket.view |
-| `lib/server/functions/tickets.ts`::listTicketWatcherCandidatesFn | ticket.assign |
+| `lib/server/functions/tickets.ts`::listEligibleTicketWatcherIdsFn | ticket.assign |
 | `lib/server/functions/tickets.ts`::adminAddTicketWatcherFn | ticket.assign |
 | `lib/server/functions/tickets.ts`::adminRemoveTicketWatcherFn | ticket.assign |
 | `lib/server/functions/tickets.ts`::getMyTicketWatchStatusFn | END_USER (any authenticated) |
@@ -1009,7 +1012,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 184 surfaces
+### Public REST API (`withApiKeyAuth`) — 643 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1019,17 +1022,61 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/export.companies.ts`::GET | company.view |
 | `routes/api/export.ts`::GET | post.export |
 | `routes/api/export.users.ts`::handleExportUsers | people.view |
+| `routes/api/v1/ai/agent/deployment.ts`::GET | SCOPED READ (read:settings; ai.customer.manage) + read:feedback |
+| `routes/api/v1/ai/agent/deployment.ts`::PUT | ai.customer.manage + write:settings |
+| `routes/api/v1/ai/agent/index.ts`::GET | SCOPED READ (read:settings; ai.customer.manage) + read:feedback |
+| `routes/api/v1/ai/agent/index.ts`::PATCH | ai.customer.manage + write:settings |
+| `routes/api/v1/ai/connectors/$connectorId.authorize.ts`::POST | write:settings + write:access + DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/connectors/$connectorId.refresh.ts`::POST | write:settings + write:access + DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/connectors/$connectorId.token.ts`::PUT | write:settings + write:access + DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/connectors/$connectorId.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) + read:settings |
+| `routes/api/v1/ai/connectors/$connectorId.ts`::PATCH | write:settings + write:access + DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/connectors/$connectorId.ts`::DELETE | write:settings + write:access + DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/connectors/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) + read:settings |
+| `routes/api/v1/ai/connectors/index.ts`::POST | write:settings + write:access + DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/copilot/index.ts`::GET | SCOPED READ (read:settings; ai.teammate.manage) + read:feedback |
+| `routes/api/v1/ai/copilot/index.ts`::PATCH | ai.teammate.manage + write:settings |
 | `routes/api/v1/ai/documents/$documentId.file.ts`::PUT | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/documents/$documentId.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/documents/$documentId.ts`::PATCH | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/documents/$documentId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/documents/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/documents/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/guidance/$guidanceId.ts`::PATCH | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/guidance/$guidanceId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/guidance/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/guidance/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/guidance/order.ts`::PUT | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/guidance/stats.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/pages/$webPageId.availability.ts`::PUT | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/pages/$webPageId.enabled.ts`::PUT | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/pages/$webPageId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/pages/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/skills/$skillId.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/skills/$skillId.ts`::PATCH | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/skills/$skillId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/skills/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/skills/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/snippets/$snippetId.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/snippets/$snippetId.ts`::PATCH | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/snippets/$snippetId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/snippets/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/ai/snippets/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/tools/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/websites/$websiteId.availability.ts`::PUT | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/websites/$websiteId.sync.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/websites/$websiteId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/websites/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/websites/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/websites/notices/dismiss.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/analytics/agent.ts`::GET | analytics.view + read:chat |
+| `routes/api/v1/analytics/attributes.ts`::GET | analytics.view + conversation.view + read:chat |
+| `routes/api/v1/analytics/copilot.ts`::GET | analytics.view + read:chat |
+| `routes/api/v1/analytics/dashboard.ts`::GET | analytics.view + read:chat |
+| `routes/api/v1/analytics/feedback.ts`::GET | analytics.view |
+| `routes/api/v1/analytics/support.ts`::GET | analytics.view + read:chat |
+| `routes/api/v1/analytics/tools.ts`::GET | analytics.view + read:chat |
+| `routes/api/v1/analytics/visitors.ts`::GET | analytics.view |
 | `routes/api/v1/apps/boards.ts`::GET | post.view_private |
 | `routes/api/v1/apps/link.ts`::POST | post.vote_on_behalf |
 | `routes/api/v1/apps/linked.ts`::GET | integration.view |
@@ -1037,13 +1084,40 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/apps/search.ts`::GET | post.view_private |
 | `routes/api/v1/apps/suggest.ts`::GET | post.view_private |
 | `routes/api/v1/apps/unlink.ts`::POST | post.vote_on_behalf |
+| `routes/api/v1/assets/agent-avatar.ts`::POST | ai.customer.manage + write:settings |
+| `routes/api/v1/assets/article-image.ts`::POST | help_center.manage |
+| `routes/api/v1/assets/changelog-image.ts`::POST | changelog.manage |
+| `routes/api/v1/assets/favicon.ts`::POST | settings.manage |
+| `routes/api/v1/assets/font.ts`::POST | settings.branding |
+| `routes/api/v1/assets/header-logo.ts`::POST | settings.branding |
+| `routes/api/v1/assets/icon.ts`::POST | settings.manage |
+| `routes/api/v1/assets/post-image.ts`::POST | post.create |
+| `routes/api/v1/assets/status.ts`::GET | SCOPED READ (read:settings; settings.manage) |
+| `routes/api/v1/audit.ts`::GET | audit.view |
+| `routes/api/v1/billing/changes.ts`::POST | billing.manage |
+| `routes/api/v1/billing/index.ts`::GET | SCOPED READ (read:billing; billing.manage) |
+| `routes/api/v1/billing/invoices.ts`::GET | SCOPED READ (read:billing; billing.manage) |
+| `routes/api/v1/billing/limits.board.ts`::PUT | billing.manage |
+| `routes/api/v1/billing/limits.components.ts`::PUT | billing.manage |
+| `routes/api/v1/billing/limits.domains.ts`::PUT | billing.manage |
+| `routes/api/v1/billing/limits.seats.ts`::PUT | billing.manage |
+| `routes/api/v1/billing/limits.ts`::GET | SCOPED READ (read:billing; billing.manage) |
+| `routes/api/v1/billing/plans.ts`::GET | SCOPED READ (read:billing; billing.manage) |
+| `routes/api/v1/billing/reviews/$reviewId.ts`::GET | billing.manage |
+| `routes/api/v1/billing/reviews/index.ts`::POST | billing.manage |
+| `routes/api/v1/billing/usage.ts`::GET | SCOPED READ (read:billing; billing.manage) |
+| `routes/api/v1/boards/$boardId.access.ts`::GET | SCOPED READ (read:access; board.manage) |
+| `routes/api/v1/boards/$boardId.access.ts`::PUT | board.manage + write:access |
+| `routes/api/v1/boards/$boardId.tag-backfill.ts`::POST | tag.manage + post.view_private + post.set_tags |
 | `routes/api/v1/boards/$boardId.ts`::GET | post.view_private |
 | `routes/api/v1/boards/$boardId.ts`::PATCH | board.manage |
 | `routes/api/v1/boards/$boardId.ts`::DELETE | board.manage |
 | `routes/api/v1/boards/index.ts`::GET | post.view_private |
 | `routes/api/v1/boards/index.ts`::POST | board.manage |
+| `routes/api/v1/changelog/$entryId.audience.ts`::GET | changelog.manage |
 | `routes/api/v1/changelog/$entryId.translations.$locale.ai-draft.ts`::POST | changelog.manage |
 | `routes/api/v1/changelog/$entryId.translations.$locale.mark-current.ts`::POST | changelog.manage |
+| `routes/api/v1/changelog/$entryId.translations.$locale.status.ts`::POST | changelog.manage |
 | `routes/api/v1/changelog/$entryId.translations.$locale.ts`::GET | changelog.view_draft |
 | `routes/api/v1/changelog/$entryId.translations.$locale.ts`::PUT | changelog.manage |
 | `routes/api/v1/changelog/$entryId.translations.$locale.ts`::DELETE | changelog.manage |
@@ -1053,68 +1127,287 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/changelog/$entryId.ts`::DELETE | changelog.manage |
 | `routes/api/v1/changelog/index.ts`::GET | changelog.view_draft |
 | `routes/api/v1/changelog/index.ts`::POST | changelog.manage |
+| `routes/api/v1/changelog/labels/$releaseLabelId.ts`::PATCH | changelog.manage |
+| `routes/api/v1/changelog/labels/$releaseLabelId.ts`::DELETE | changelog.manage |
+| `routes/api/v1/changelog/labels/index.ts`::GET | changelog.view_draft |
+| `routes/api/v1/changelog/labels/index.ts`::POST | changelog.manage |
+| `routes/api/v1/changelog/labels/order.ts`::PUT | changelog.manage |
+| `routes/api/v1/changelog/releases.ts`::POST | changelog.manage |
+| `routes/api/v1/changelog/shipped.ts`::GET | changelog.manage + post.view_private |
+| `routes/api/v1/changelog/subscribers.import.ts`::POST | changelog.manage |
+| `routes/api/v1/changelog/top.ts`::GET | changelog.view_draft |
+| `routes/api/v1/comments/$commentId.pin.ts`::POST | comment.pin |
+| `routes/api/v1/comments/$commentId.reactions.ts`::POST | SCOPED WRITE (write:feedback) |
+| `routes/api/v1/comments/$commentId.restore.ts`::POST | comment.moderate |
 | `routes/api/v1/comments/$commentId.ts`::GET | post.view_private |
 | `routes/api/v1/comments/$commentId.ts`::PATCH | comment.edit |
 | `routes/api/v1/comments/$commentId.ts`::DELETE | comment.edit |
+| `routes/api/v1/companies/$companyId.activity.ts`::GET | company.view + conversation.view + ticket.view |
+| `routes/api/v1/companies/$companyId.members.ts`::GET | company.view + people.view |
+| `routes/api/v1/companies/$companyId.ts`::PATCH | company.manage |
+| `routes/api/v1/companies/$companyId.ts`::DELETE | company.manage |
 | `routes/api/v1/companies/$companyId.ts`::GET | company.view |
+| `routes/api/v1/companies/index.ts`::POST | company.manage |
 | `routes/api/v1/companies/index.ts`::GET | company.view |
+| `routes/api/v1/company-attributes/$companyAttributeId.ts`::PATCH | company.manage |
+| `routes/api/v1/company-attributes/$companyAttributeId.ts`::DELETE | company.manage |
+| `routes/api/v1/company-attributes/index.ts`::GET | company.view |
+| `routes/api/v1/company-attributes/index.ts`::POST | company.manage |
+| `routes/api/v1/conversation-attributes/$supportAttributeId.archive.ts`::POST | conversation.manage |
+| `routes/api/v1/conversation-attributes/$supportAttributeId.restore.ts`::POST | conversation.manage |
+| `routes/api/v1/conversation-attributes/$supportAttributeId.ts`::PATCH | conversation.manage |
+| `routes/api/v1/conversation-attributes/counts.ts`::GET | conversation.view |
+| `routes/api/v1/conversation-attributes/draft.ts`::POST | conversation.manage |
+| `routes/api/v1/conversation-attributes/index.ts`::GET | conversation.view |
+| `routes/api/v1/conversation-attributes/index.ts`::POST | conversation.manage |
+| `routes/api/v1/conversation-attributes/preview.ts`::POST | conversation.manage |
+| `routes/api/v1/conversation-tags/$labelId.purge.ts`::DELETE | conversation.manage_tags |
+| `routes/api/v1/conversation-tags/$labelId.restore.ts`::POST | conversation.manage_tags |
+| `routes/api/v1/conversation-tags/$labelId.ts`::PATCH | conversation.manage_tags |
+| `routes/api/v1/conversation-tags/$labelId.ts`::DELETE | conversation.manage_tags |
+| `routes/api/v1/conversation-tags/index.ts`::GET | conversation.view |
+| `routes/api/v1/conversation-tags/index.ts`::POST | conversation.manage_tags |
+| `routes/api/v1/conversation-tags/usage.ts`::GET | SCOPED READ (read:chat; conversation.manage_tags) |
 | `routes/api/v1/conversations/$conversationId.assign.ts`::POST | conversation.assign |
+| `routes/api/v1/conversations/$conversationId.attributes.ts`::GET | conversation.view |
+| `routes/api/v1/conversations/$conversationId.attributes.ts`::PATCH | conversation.set_attributes + conversation.view |
+| `routes/api/v1/conversations/$conversationId.end.ts`::POST | conversation.set_status |
+| `routes/api/v1/conversations/$conversationId.incident.ts`::GET | SCOPED READ (read:feedback; status_page.publish) + conversation.view |
+| `routes/api/v1/conversations/$conversationId.incident.ts`::POST | status_page.publish + conversation.view + conversation.reply + write:account |
 | `routes/api/v1/conversations/$conversationId.messages.ts`::GET | conversation.view |
 | `routes/api/v1/conversations/$conversationId.note.ts`::POST | conversation.note |
+| `routes/api/v1/conversations/$conversationId.participants.remove.ts`::POST | conversation.reply + conversation.view |
+| `routes/api/v1/conversations/$conversationId.participants.ts`::GET | conversation.view |
+| `routes/api/v1/conversations/$conversationId.participants.ts`::POST | conversation.reply + conversation.view |
+| `routes/api/v1/conversations/$conversationId.post-files.ts`::GET | conversation.view + post.create |
+| `routes/api/v1/conversations/$conversationId.posts.ts`::GET | conversation.view + post.view_private |
+| `routes/api/v1/conversations/$conversationId.posts.ts`::POST | post.create + post.set_author + conversation.reply + conversation.view |
 | `routes/api/v1/conversations/$conversationId.priority.ts`::POST | conversation.set_status |
 | `routes/api/v1/conversations/$conversationId.read.ts`::POST | conversation.set_status |
 | `routes/api/v1/conversations/$conversationId.reply.ts`::POST | conversation.reply |
+| `routes/api/v1/conversations/$conversationId.restore.ts`::POST | conversation.set_status |
+| `routes/api/v1/conversations/$conversationId.share-post.ts`::POST | conversation.reply + post.view_private |
+| `routes/api/v1/conversations/$conversationId.sla.ts`::DELETE | conversation.set_status |
+| `routes/api/v1/conversations/$conversationId.snooze.ts`::POST | conversation.set_status |
 | `routes/api/v1/conversations/$conversationId.status.ts`::POST | conversation.set_status |
+| `routes/api/v1/conversations/$conversationId.suggest-post.ts`::POST | conversation.note + post.view_private |
 | `routes/api/v1/conversations/$conversationId.tags.ts`::POST | conversation.set_tags |
 | `routes/api/v1/conversations/$conversationId.tags.ts`::DELETE | conversation.set_tags |
+| `routes/api/v1/conversations/$conversationId.track.ts`::POST | post.vote_on_behalf + post.view_private + conversation.reply + conversation.view |
+| `routes/api/v1/conversations/$conversationId.transcript.ts`::GET | conversation.view |
 | `routes/api/v1/conversations/$conversationId.ts`::GET | conversation.view |
+| `routes/api/v1/conversations/$conversationId.unread.ts`::POST | conversation.set_status + conversation.view + conversation.reply |
+| `routes/api/v1/conversations/bulk.ts`::POST | conversation.view + DYNAMIC (conversation.assign | conversation.set_status | conversation.set_tags | conversation.manage | conversation.reply) |
 | `routes/api/v1/conversations/index.ts`::GET | conversation.view |
+| `routes/api/v1/developers/index.ts`::GET | SCOPED READ (read:settings; settings.manage) |
+| `routes/api/v1/developers/index.ts`::PATCH | settings.manage + write:access |
+| `routes/api/v1/domains/detail.ts`::GET | SCOPED READ (read:settings; settings.custom_domain | settings.manage | auth.manage) |
+| `routes/api/v1/domains/index.ts`::GET | SCOPED READ (read:settings; settings.custom_domain | settings.manage | auth.manage) |
+| `routes/api/v1/domains/index.ts`::POST | settings.manage |
+| `routes/api/v1/domains/index.ts`::DELETE | settings.manage |
+| `routes/api/v1/domains/sections.ts`::GET | SCOPED READ (read:settings; settings.custom_domain) |
+| `routes/api/v1/domains/sections.ts`::PUT | settings.custom_domain + write:access |
+| `routes/api/v1/domains/sections/verify.ts`::POST | settings.custom_domain + write:access |
+| `routes/api/v1/domains/sending.ts`::GET | SCOPED READ (read:settings; settings.manage) |
+| `routes/api/v1/domains/sign-in.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
+| `routes/api/v1/domains/verify.ts`::POST | settings.manage |
+| `routes/api/v1/exports/$exportId.download.ts`::GET | read:exports + settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage |
+| `routes/api/v1/exports/$exportId.ts`::GET | read:exports + settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage |
+| `routes/api/v1/exports/index.ts`::GET | read:exports + settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage |
+| `routes/api/v1/exports/index.ts`::POST | write:exports + settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage |
 | `routes/api/v1/files/index.ts`::POST | DYNAMIC (conversation.reply | ticket.create | post.create | post.edit | comment.moderate | comment.edit) |
+| `routes/api/v1/help-center/articles/$articleId.feedback-reasons.ts`::GET | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.feedback.ts`::POST | DYNAMIC (help_center.manage) |
+| `routes/api/v1/help-center/articles/$articleId.restore.ts`::POST | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.ai-draft.ts`::POST | help_center.manage |
+| `routes/api/v1/help-center/articles/$articleId.translations.$locale.changes.ts`::GET | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.discard-update.ts`::POST | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.mark-current.ts`::POST | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.publish-update.ts`::POST | help_center.manage |
+| `routes/api/v1/help-center/articles/$articleId.translations.$locale.status.ts`::POST | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.ts`::PUT | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.ts`::DELETE | help_center.manage |
+| `routes/api/v1/help-center/articles/$articleId.translations.ts`::GET | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.ts`::GET | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/articles/$articleId.ts`::PATCH | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.ts`::DELETE | help_center.manage |
 | `routes/api/v1/help-center/articles/index.ts`::GET | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/articles/index.ts`::POST | help_center.manage |
+| `routes/api/v1/help-center/articles/performance.ts`::GET | help_center.manage |
+| `routes/api/v1/help-center/articles/search-terms.ts`::GET | help_center.manage |
+| `routes/api/v1/help-center/categories/$categoryId.restore.ts`::POST | help_center.manage |
 | `routes/api/v1/help-center/categories/$categoryId.translations.$locale.ts`::PUT | help_center.manage |
 | `routes/api/v1/help-center/categories/$categoryId.translations.$locale.ts`::DELETE | help_center.manage |
+| `routes/api/v1/help-center/categories/$categoryId.translations.ts`::GET | help_center.manage |
 | `routes/api/v1/help-center/categories/$categoryId.ts`::GET | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/categories/$categoryId.ts`::PATCH | help_center.manage |
 | `routes/api/v1/help-center/categories/$categoryId.ts`::DELETE | help_center.manage |
 | `routes/api/v1/help-center/categories/index.ts`::GET | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/categories/index.ts`::POST | help_center.manage |
+| `routes/api/v1/identity/domains/$domainId.ts`::PATCH | auth.manage + write:settings |
+| `routes/api/v1/identity/domains/$domainId.ts`::DELETE | auth.manage + write:settings |
+| `routes/api/v1/identity/domains/index.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
+| `routes/api/v1/identity/methods.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
+| `routes/api/v1/identity/methods.ts`::PATCH | auth.manage + write:settings |
+| `routes/api/v1/identity/oauth.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
+| `routes/api/v1/identity/oauth.ts`::PUT | auth.manage + write:settings |
+| `routes/api/v1/identity/oauth.ts`::DELETE | auth.manage + write:settings |
+| `routes/api/v1/identity/providers/$identityProviderId.credentials.ts`::PUT | auth.manage + write:settings |
+| `routes/api/v1/identity/providers/$identityProviderId.domains.$domainId.verify.ts`::POST | auth.manage + write:settings |
+| `routes/api/v1/identity/providers/$identityProviderId.domains.ts`::POST | auth.manage + write:settings |
+| `routes/api/v1/identity/providers/$identityProviderId.mapping.ts`::PATCH | auth.manage + write:settings |
+| `routes/api/v1/identity/providers/$identityProviderId.redirect-style.ts`::PUT | auth.manage + write:settings |
+| `routes/api/v1/identity/providers/$identityProviderId.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
+| `routes/api/v1/identity/providers/$identityProviderId.ts`::DELETE | auth.manage + write:settings |
+| `routes/api/v1/identity/providers/index.ts`::GET | SCOPED READ (read:access; auth.manage) + read:settings |
+| `routes/api/v1/identity/providers/index.ts`::PUT | auth.manage + write:settings |
+| `routes/api/v1/imports/plans/$planId.diff.ts`::GET | settings.manage + help_center.manage |
+| `routes/api/v1/imports/plans/$planId.ts`::GET | settings.manage |
+| `routes/api/v1/imports/plans/index.ts`::POST | settings.manage |
+| `routes/api/v1/imports/runs/$runId.report.ts`::GET | settings.manage |
+| `routes/api/v1/imports/runs/$runId.ts`::GET | settings.manage |
+| `routes/api/v1/imports/runs/index.ts`::GET | SCOPED READ (read:settings; settings.manage) (view=workspace also requires admin, audit.view and read:access) |
+| `routes/api/v1/imports/runs/index.ts`::POST | settings.manage |
+| `routes/api/v1/imports/websites.ts`::POST | settings.manage + help_center.manage |
+| `routes/api/v1/inbox-views/$inboxViewId.pin.ts`::PUT | conversation.view + write:chat |
+| `routes/api/v1/inbox-views/$inboxViewId.pin.ts`::DELETE | conversation.view + write:chat |
+| `routes/api/v1/inbox-views/$inboxViewId.ts`::PATCH | conversation.manage_views |
+| `routes/api/v1/inbox-views/$inboxViewId.ts`::DELETE | conversation.manage_views |
+| `routes/api/v1/inbox-views/index.ts`::GET | conversation.view |
+| `routes/api/v1/inbox-views/index.ts`::POST | conversation.manage_views |
+| `routes/api/v1/inbox/availability.ts`::GET | conversation.view + read:account |
+| `routes/api/v1/inbox/availability.ts`::PATCH | conversation.view + write:account |
+| `routes/api/v1/inbox/counts.ts`::GET | SCOPED READ (read:chat; conversation.view | ticket.view) |
+| `routes/api/v1/inbox/index.ts`::GET | SCOPED READ (read:chat; conversation.view | ticket.view) |
+| `routes/api/v1/integration-sync/$operationId.recover.ts`::POST | integration.manage + write:settings + write:access |
+| `routes/api/v1/integration-sync/$operationId.ts`::GET | SCOPED READ (read:feedback; integration.manage) + read:settings + read:access |
+| `routes/api/v1/integration-sync/$operationId.verify.ts`::POST | integration.manage + write:settings + write:access |
+| `routes/api/v1/integration-sync/index.ts`::GET | integration.view |
+| `routes/api/v1/integrations/$integrationId.channel.ts`::PUT | integration.manage + write:settings + write:access |
+| `routes/api/v1/integrations/$integrationId.channel.ts`::DELETE | integration.manage + write:settings + write:access |
+| `routes/api/v1/integrations/$integrationId.destination.ts`::PUT | integration.manage + write:settings + write:access |
+| `routes/api/v1/integrations/$integrationId.destinations.ts`::GET | SCOPED READ (read:feedback; integration.manage) + read:settings + read:access |
+| `routes/api/v1/integrations/$integrationId.status-sync.disable.ts`::POST | integration.manage + status.view + post.view_private + ticket.view + ticket.view_all + post.set_status + ticket.set_status + write:settings + write:access |
+| `routes/api/v1/integrations/$integrationId.status-sync.enable.ts`::POST | integration.manage + status.view + post.view_private + ticket.view + ticket.view_all + post.set_status + ticket.set_status + write:settings + write:access |
+| `routes/api/v1/integrations/$integrationId.status-sync.ts`::GET | SCOPED READ (read:feedback; integration.manage) + status.view + post.view_private + ticket.view + ticket.view_all + read:settings + read:access |
+| `routes/api/v1/integrations/$integrationId.status-sync.ts`::PUT | integration.manage + status.view + post.view_private + ticket.view + ticket.view_all + post.set_status + ticket.set_status + write:settings + write:access |
+| `routes/api/v1/integrations/$integrationId.ts`::GET | SCOPED READ (read:feedback; integration.manage) + read:settings + read:access |
+| `routes/api/v1/integrations/$integrationId.ts`::PATCH | integration.manage + write:settings + write:access |
+| `routes/api/v1/integrations/$integrationId.ts`::DELETE | integration.manage + write:settings + write:access |
+| `routes/api/v1/integrations/authorize.ts`::POST | integration.manage + write:settings + write:access (personal key with write:feedback, plus access to existing events and status sync) |
+| `routes/api/v1/integrations/catalog.ts`::GET | integration.view |
+| `routes/api/v1/integrations/connect.ts`::POST | integration.manage + write:settings + write:access (personal key with write:feedback, plus access to existing events and status sync. Segment also needs people.manage and segment.manage) |
+| `routes/api/v1/integrations/credentials.ts`::GET | SCOPED READ (read:feedback; integration.manage) + read:settings + read:access |
+| `routes/api/v1/integrations/credentials.ts`::PUT | integration.manage + write:settings + write:access |
+| `routes/api/v1/integrations/credentials.ts`::DELETE | integration.manage + write:settings + write:access |
+| `routes/api/v1/integrations/index.ts`::GET | integration.view |
+| `routes/api/v1/integrations/issue-search.ts`::GET | SCOPED READ (read:feedback; integration.manage) + read:settings + read:access |
+| `routes/api/v1/integrations/issue-statuses.ts`::GET | SCOPED READ (read:feedback; integration.manage) + read:settings + read:access |
+| `routes/api/v1/invitations/$invitationId.resend.ts`::POST | member.manage |
+| `routes/api/v1/invitations/$invitationId.ts`::DELETE | member.manage |
+| `routes/api/v1/invitations/index.ts`::GET | SCOPED READ (read:access; member.manage) |
+| `routes/api/v1/invitations/index.ts`::POST | member.manage |
+| `routes/api/v1/keys/$keyId.role.ts`::PUT | api_key.manage |
+| `routes/api/v1/keys/$keyId.rotate.ts`::POST | api_key.manage |
+| `routes/api/v1/keys/$keyId.ts`::GET | SCOPED READ (read:access; api_key.manage) |
+| `routes/api/v1/keys/$keyId.ts`::PATCH | api_key.manage |
+| `routes/api/v1/keys/$keyId.ts`::DELETE | api_key.manage |
+| `routes/api/v1/keys/index.ts`::GET | SCOPED READ (read:access; api_key.manage) |
+| `routes/api/v1/keys/index.ts`::POST | api_key.manage |
+| `routes/api/v1/keys/policy.ts`::GET | SCOPED READ (read:access; api_key.manage) |
+| `routes/api/v1/keys/policy.ts`::PUT | api_key.manage |
+| `routes/api/v1/keys/roles.ts`::GET | SCOPED READ (read:access; api_key.manage) |
+| `routes/api/v1/languages/help-center.ts`::GET | SCOPED READ (read:article; help_center.manage) |
+| `routes/api/v1/languages/help-center.ts`::POST | help_center.manage |
+| `routes/api/v1/languages/index.ts`::GET | SCOPED READ (read:settings; settings.manage) |
+| `routes/api/v1/languages/messenger.ts`::GET | SCOPED READ (read:settings; settings.manage) |
+| `routes/api/v1/languages/messenger.ts`::POST | settings.manage |
+| `routes/api/v1/languages/preview.ts`::GET | SCOPED READ (read:settings; settings.manage) |
+| `routes/api/v1/macros/$macroId.apply.ts`::POST | conversation.reply |
+| `routes/api/v1/macros/$macroId.preview.ts`::GET | SCOPED READ (read:chat; conversation.reply) |
+| `routes/api/v1/macros/$macroId.ts`::GET | SCOPED READ (read:chat; conversation.reply) |
+| `routes/api/v1/macros/$macroId.ts`::PATCH | conversation.manage |
+| `routes/api/v1/macros/$macroId.ts`::DELETE | conversation.manage |
+| `routes/api/v1/macros/index.ts`::GET | SCOPED READ (read:chat; conversation.reply) |
+| `routes/api/v1/macros/index.ts`::POST | conversation.manage |
+| `routes/api/v1/me.permissions.ts`::GET | KEY IDENTITY (own grant only) |
+| `routes/api/v1/me.ts`::GET | KEY IDENTITY (own grant only) |
+| `routes/api/v1/members/seats.ts`::GET | SCOPED READ (read:access; member.view) |
+| `routes/api/v1/messages/$messageId.reaction.remove.ts`::POST | conversation.note + conversation.reply + write:account |
+| `routes/api/v1/messages/$messageId.reaction.ts`::POST | conversation.note + conversation.reply + write:account |
+| `routes/api/v1/messages/$messageId.saved.ts`::PUT | conversation.note + conversation.reply + write:account |
+| `routes/api/v1/messages/$messageId.saved.ts`::DELETE | conversation.note + conversation.reply + write:account |
+| `routes/api/v1/messages/$messageId.ts`::GET | SCOPED READ (read:chat; conversation.view | ticket.view) |
+| `routes/api/v1/messages/$messageId.ts`::PATCH | write:account + DYNAMIC (conversation.note | conversation.reply | ticket.note | ticket.reply) |
+| `routes/api/v1/messages/$messageId.ts`::DELETE | write:account + DYNAMIC (conversation.note | conversation.reply | ticket.note | ticket.reply | conversation.manage) |
+| `routes/api/v1/messages/saved.ts`::GET | conversation.view + read:account |
 | `routes/api/v1/moderation/comments.$commentId.approve.ts`::POST | post.approve |
 | `routes/api/v1/moderation/comments.$commentId.reject.ts`::POST | post.approve |
+| `routes/api/v1/moderation/default.ts`::GET | SCOPED READ (read:feedback; settings.moderation) |
+| `routes/api/v1/moderation/default.ts`::PUT | settings.moderation |
 | `routes/api/v1/moderation/pending.ts`::GET | post.approve |
 | `routes/api/v1/moderation/posts.$postId.approve.ts`::POST | post.approve |
 | `routes/api/v1/moderation/posts.$postId.reject.ts`::POST | post.approve |
+| `routes/api/v1/notifications/$notificationId.archive.ts`::POST | SCOPED WRITE (write:account) |
+| `routes/api/v1/notifications/$notificationId.read.ts`::POST | SCOPED WRITE (write:account) |
+| `routes/api/v1/notifications/archive.ts`::POST | SCOPED WRITE (write:account) |
+| `routes/api/v1/notifications/index.ts`::GET | SCOPED READ (read:account) |
+| `routes/api/v1/notifications/preferences.ts`::GET | SCOPED READ (read:account) |
+| `routes/api/v1/notifications/preferences.ts`::PATCH | SCOPED WRITE (write:account) |
+| `routes/api/v1/notifications/read.ts`::POST | SCOPED WRITE (write:account) |
+| `routes/api/v1/notifications/unread.ts`::GET | SCOPED READ (read:account) |
+| `routes/api/v1/portal/access.ts`::GET | SCOPED READ (read:settings; settings.manage) + read:access |
+| `routes/api/v1/portal/access.ts`::PATCH | settings.manage + write:access |
+| `routes/api/v1/portal/appearance.ts`::GET | SCOPED READ (read:settings; settings.branding) |
+| `routes/api/v1/portal/appearance.ts`::PATCH | settings.branding |
+| `routes/api/v1/portal/invitations.$invitationId.resend.ts`::POST | settings.manage + write:access |
+| `routes/api/v1/portal/invitations.$invitationId.ts`::DELETE | settings.manage + write:access |
+| `routes/api/v1/portal/invitations.ts`::GET | SCOPED READ (read:settings; settings.manage) + read:access |
+| `routes/api/v1/portal/invitations.ts`::POST | settings.manage + write:access |
+| `routes/api/v1/post-views/$postViewId.ts`::DELETE | post.edit |
+| `routes/api/v1/post-views/index.ts`::GET | post.view_private |
+| `routes/api/v1/post-views/index.ts`::POST | post.edit |
 | `routes/api/v1/posts/$postId.activity.ts`::GET | post.view_private |
+| `routes/api/v1/posts/$postId.board.ts`::PUT | post.set_board |
+| `routes/api/v1/posts/$postId.comments-lock.ts`::PUT | post.edit |
 | `routes/api/v1/posts/$postId.comments.ts`::GET | post.view_private |
 | `routes/api/v1/posts/$postId.comments.ts`::POST | comment.moderate |
+| `routes/api/v1/posts/$postId.conversations.ts`::GET | conversation.view + post.view_private |
+| `routes/api/v1/posts/$postId.eta.ts`::PUT | post.set_eta |
+| `routes/api/v1/posts/$postId.issues.ts`::GET | post.view_private |
+| `routes/api/v1/posts/$postId.merge-preview.ts`::GET | post.view_private |
 | `routes/api/v1/posts/$postId.merge.ts`::POST | post.merge |
+| `routes/api/v1/posts/$postId.restore.ts`::POST | post.delete |
+| `routes/api/v1/posts/$postId.status-audience.ts`::GET | SCOPED READ (read:feedback; post.set_status) + post.view_private |
 | `routes/api/v1/posts/$postId.subscribers.$principalId.ts`::DELETE | post.vote_on_behalf |
 | `routes/api/v1/posts/$postId.subscribers.ts`::GET | post.view_private |
 | `routes/api/v1/posts/$postId.subscribers.ts`::POST | post.vote_on_behalf |
+| `routes/api/v1/posts/$postId.subscription.ts`::GET | post.view_private + read:account |
+| `routes/api/v1/posts/$postId.subscription.ts`::PUT | post.view_private + write:account |
 | `routes/api/v1/posts/$postId.ts`::GET | post.view_private |
-| `routes/api/v1/posts/$postId.ts`::PATCH | DYNAMIC (post.edit | post.set_status | post.set_tags | post.set_owner) |
+| `routes/api/v1/posts/$postId.ts`::PATCH | post.view_private + DYNAMIC (post.edit | post.set_status | post.set_tags | post.set_owner) |
 | `routes/api/v1/posts/$postId.ts`::DELETE | post.delete |
+| `routes/api/v1/posts/$postId.unmerge.ts`::POST | post.merge |
+| `routes/api/v1/posts/$postId.unpin.ts`::POST | comment.pin |
 | `routes/api/v1/posts/$postId.vote.proxy.ts`::POST | post.vote_on_behalf |
 | `routes/api/v1/posts/$postId.vote.proxy.ts`::DELETE | post.vote_on_behalf |
 | `routes/api/v1/posts/$postId.vote.ts`::POST | post.vote_on_behalf |
+| `routes/api/v1/posts/$postId.voter-subscription.ts`::PUT | post.vote_on_behalf + post.view_private |
 | `routes/api/v1/posts/$postId.voters.ts`::GET | post.view_private |
 | `routes/api/v1/posts/bulk-status.ts`::POST | post.set_status |
 | `routes/api/v1/posts/index.ts`::GET | post.view_private |
 | `routes/api/v1/posts/index.ts`::POST | post.create |
+| `routes/api/v1/posts/owners.ts`::GET | SCOPED READ (read:feedback; post.set_owner) |
 | `routes/api/v1/principals/$principalId.ts`::GET | member.view |
 | `routes/api/v1/principals/$principalId.ts`::PATCH | member.manage |
 | `routes/api/v1/principals/$principalId.ts`::DELETE | member.manage |
 | `routes/api/v1/principals/index.ts`::GET | member.view |
+| `routes/api/v1/profile/avatar.ts`::POST | SCOPED WRITE (write:account) |
+| `routes/api/v1/profile/avatar.ts`::DELETE | SCOPED WRITE (write:account) |
+| `routes/api/v1/profile/changelog.ts`::GET | SCOPED READ (read:account) |
+| `routes/api/v1/profile/changelog.ts`::PATCH | SCOPED WRITE (write:account) |
+| `routes/api/v1/profile/index.ts`::GET | SCOPED READ (read:account) |
+| `routes/api/v1/profile/index.ts`::PATCH | SCOPED WRITE (write:account) |
 | `routes/api/v1/roadmaps/$roadmapId.columns.$columnId.ts`::PATCH | roadmap.manage |
 | `routes/api/v1/roadmaps/$roadmapId.columns.$columnId.ts`::DELETE | roadmap.manage |
 | `routes/api/v1/roadmaps/$roadmapId.columns.ts`::GET | post.view_private |
@@ -1125,16 +1418,57 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/roadmaps/$roadmapId.ts`::DELETE | roadmap.manage |
 | `routes/api/v1/roadmaps/index.ts`::GET | post.view_private |
 | `routes/api/v1/roadmaps/index.ts`::POST | roadmap.manage |
+| `routes/api/v1/roadmaps/order.ts`::PUT | roadmap.manage |
+| `routes/api/v1/roles/$roleId.ts`::GET | SCOPED READ (read:access; member.view) |
+| `routes/api/v1/roles/$roleId.ts`::PATCH | role.manage |
+| `routes/api/v1/roles/$roleId.ts`::DELETE | role.manage |
+| `routes/api/v1/roles/index.ts`::GET | SCOPED READ (read:access; member.view) |
+| `routes/api/v1/roles/index.ts`::POST | role.manage |
+| `routes/api/v1/segments/$slug.evaluate.ts`::POST | segment.manage |
+| `routes/api/v1/segments/$slug.members.ts`::GET | segment.view + people.view |
 | `routes/api/v1/segments/$slug.members.ts`::POST | segment.manage |
 | `routes/api/v1/segments/$slug.members.ts`::DELETE | segment.manage |
-| `routes/api/v1/settings/$area.ts`::GET | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
-| `routes/api/v1/settings/$area.ts`::PATCH | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
+| `routes/api/v1/segments/$slug.ts`::GET | segment.view |
+| `routes/api/v1/segments/$slug.ts`::PATCH | segment.manage |
+| `routes/api/v1/segments/$slug.ts`::DELETE | segment.manage |
+| `routes/api/v1/segments/actions/evaluate-all.ts`::POST | segment.manage |
+| `routes/api/v1/segments/attributes/values.ts`::GET | segment.view + people.view |
+| `routes/api/v1/segments/index.ts`::GET | segment.view |
+| `routes/api/v1/segments/index.ts`::POST | segment.manage |
+| `routes/api/v1/settings/$area.ts`::GET | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage | status_page.manage | routing.manage | channel_account.manage | workflow.manage | sla.manage | help_center.manage) |
+| `routes/api/v1/settings/$area.ts`::PATCH | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage | status_page.manage | routing.manage | channel_account.manage | workflow.manage | sla.manage | help_center.manage) |
+| `routes/api/v1/settings/email/addresses.$addressId.send-test.ts`::POST | settings.manage + write:access + write:account |
+| `routes/api/v1/settings/email/addresses.$addressId.ts`::PATCH | settings.manage + write:access |
+| `routes/api/v1/settings/email/addresses.$addressId.ts`::DELETE | settings.manage + write:access |
+| `routes/api/v1/settings/email/addresses.ts`::POST | settings.manage + write:access |
+| `routes/api/v1/settings/email/configuration.ts`::GET | SCOPED READ (read:settings; settings.manage | channel_account.manage) + read:access |
 | `routes/api/v1/settings/email/footer.ts`::GET | DYNAMIC (settings.manage) |
 | `routes/api/v1/settings/email/footer.ts`::PATCH | DYNAMIC (settings.manage) |
+| `routes/api/v1/settings/email/forwarding.ts`::PUT | channel_account.manage + write:access |
+| `routes/api/v1/settings/email/forwarding.ts`::DELETE | channel_account.manage + write:access |
+| `routes/api/v1/settings/email/log.ts`::GET | SCOPED READ (read:chat; channel_account.manage) |
+| `routes/api/v1/settings/email/preview.ts`::GET | SCOPED READ (read:settings; settings.manage | channel_account.manage | board.manage | changelog.manage | status_page.manage | settings.moderation) + read:account |
+| `routes/api/v1/settings/email/sender.ts`::GET | SCOPED READ (read:settings; settings.manage | board.manage | changelog.manage | status_page.manage) |
+| `routes/api/v1/settings/email/sender.ts`::PUT | settings.manage + write:access |
+| `routes/api/v1/settings/email/sending-domains.$sendingDomainId.ts`::DELETE | settings.manage + write:access |
+| `routes/api/v1/settings/email/sending-domains.$sendingDomainId.verify.ts`::POST | settings.manage + write:access |
+| `routes/api/v1/settings/email/spam-filter.ts`::GET | SCOPED READ (read:settings; settings.manage) + read:chat + read:access |
+| `routes/api/v1/settings/email/spam-filter.ts`::PUT | settings.manage + write:chat + write:access |
+| `routes/api/v1/settings/email/support-sender.ts`::PUT | channel_account.manage + write:access |
 | `routes/api/v1/settings/email/switches.$purposeId.ts`::PATCH | DYNAMIC (settings.manage | board.manage | settings.moderation | channel_account.manage | changelog.manage | status_page.manage) |
 | `routes/api/v1/settings/email/switches.ts`::GET | DYNAMIC (settings.manage | board.manage | settings.moderation | channel_account.manage | changelog.manage | status_page.manage) |
-| `routes/api/v1/settings/index.ts`::GET | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
-| `routes/api/v1/settings/receipts.$receiptId.undo.ts`::POST | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
+| `routes/api/v1/settings/email/test.ts`::POST | write:account + DYNAMIC (settings.manage | board.manage | settings.moderation | channel_account.manage | changelog.manage | status_page.manage) |
+| `routes/api/v1/settings/email/trust.ts`::PUT | channel_account.manage + write:access |
+| `routes/api/v1/settings/index.ts`::GET | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage | status_page.manage | routing.manage | channel_account.manage | workflow.manage | sla.manage | help_center.manage) |
+| `routes/api/v1/settings/receipts.$receiptId.undo.ts`::POST | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage | status_page.manage | routing.manage | channel_account.manage | workflow.manage | sla.manage | help_center.manage) |
+| `routes/api/v1/sla-policies/$policyId.restore.ts`::POST | sla.manage |
+| `routes/api/v1/sla-policies/$policyId.ts`::GET | SCOPED READ (read:chat; sla.manage) |
+| `routes/api/v1/sla-policies/$policyId.ts`::PATCH | sla.manage |
+| `routes/api/v1/sla-policies/$policyId.ts`::DELETE | sla.manage |
+| `routes/api/v1/sla-policies/index.ts`::GET | SCOPED READ (read:chat; sla.manage) |
+| `routes/api/v1/sla-policies/index.ts`::POST | sla.manage |
+| `routes/api/v1/sla-policies/office-hours.ts`::GET | SCOPED READ (read:chat; sla.manage) |
+| `routes/api/v1/sla-policies/options.ts`::GET | conversation.view |
 | `routes/api/v1/status/-downtime-handlers.ts`::listDowntimesHandler | status_page.publish |
 | `routes/api/v1/status/-downtime-handlers.ts`::downtimeActionHandler | status_page.publish |
 | `routes/api/v1/status/-maintenance-window-handlers.ts`::listMaintenanceWindowsHandler | status_page.publish |
@@ -1150,42 +1484,140 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/status/-service-handlers.ts`::rotateWebhookUrlHandler | status_page.manage |
 | `routes/api/v1/status/-service-handlers.ts`::importMonitorsHandler | status_page.manage |
 | `routes/api/v1/status/-service-handlers.ts`::deleteStatusComponentHandler | status_page.manage |
+| `routes/api/v1/status/downtimes/$downtimeId.conversations.ts`::GET | SCOPED READ (read:feedback; status_page.publish) + conversation.view |
+| `routes/api/v1/status/downtimes/$downtimeId.draft.ts`::PATCH | status_page.publish |
+| `routes/api/v1/status/downtimes/$downtimeId.reply.ts`::PUT | status_page.publish + conversation.view + conversation.reply + conversation.view_all + write:account |
+| `routes/api/v1/status/downtimes/$downtimeId.retry-replies.ts`::POST | status_page.publish + conversation.view + conversation.reply + conversation.view_all + write:account |
+| `routes/api/v1/status/groups/$monitorGroupId.ts`::PATCH | status_page.manage |
+| `routes/api/v1/status/groups/$monitorGroupId.ts`::DELETE | status_page.manage |
+| `routes/api/v1/status/groups/index.ts`::GET | SCOPED READ (read:feedback; status_page.manage) |
+| `routes/api/v1/status/groups/index.ts`::POST | status_page.manage |
+| `routes/api/v1/status/groups/order.ts`::PUT | status_page.manage |
+| `routes/api/v1/status/history.clear.ts`::POST | status_page.manage + write:settings |
+| `routes/api/v1/status/incidents/$incidentId.conversations.ts`::GET | SCOPED READ (read:feedback; status_page.publish) + conversation.view |
+| `routes/api/v1/status/incidents/$incidentId.reply.ts`::PUT | status_page.publish + conversation.view + conversation.reply + conversation.view_all + write:account |
+| `routes/api/v1/status/incidents/$incidentId.retry-replies.ts`::POST | status_page.publish + conversation.view + conversation.reply + conversation.view_all + write:account |
+| `routes/api/v1/status/incidents/$incidentId.start.ts`::POST | status_page.publish |
+| `routes/api/v1/status/incidents/$incidentId.ts`::PATCH | status_page.publish |
+| `routes/api/v1/status/incidents/$incidentId.ts`::DELETE | status_page.publish |
 | `routes/api/v1/status/incidents/$incidentId.ts`::GET | SCOPED READ (read:feedback; status_page.publish | status_page.manage) |
 | `routes/api/v1/status/incidents/$incidentId.updates.ts`::POST | status_page.publish |
 | `routes/api/v1/status/incidents/index.ts`::GET | SCOPED READ (read:feedback; status_page.publish | status_page.manage) |
 | `routes/api/v1/status/incidents/index.ts`::POST | status_page.publish |
+| `routes/api/v1/status/incidents/linkable.ts`::GET | SCOPED READ (read:feedback; status_page.publish) |
+| `routes/api/v1/status/links/$incidentLinkId.ts`::DELETE | status_page.publish + conversation.view + conversation.reply + write:account |
+| `routes/api/v1/status/monitors/$monitorId.uptime.ts`::GET | SCOPED READ (read:feedback; status_page.manage) |
+| `routes/api/v1/status/monitors/order.ts`::PUT | status_page.manage |
+| `routes/api/v1/status/overview.ts`::GET | SCOPED READ (read:feedback; status_page.publish) |
+| `routes/api/v1/status/subscribers/$principalId.ts`::DELETE | status_page.manage |
+| `routes/api/v1/status/subscribers/counts.ts`::GET | SCOPED READ (read:feedback; status_page.manage) |
+| `routes/api/v1/status/subscribers/follows.ts`::GET | SCOPED READ (read:feedback; status_page.manage) |
+| `routes/api/v1/status/subscribers/import.ts`::POST | status_page.manage |
+| `routes/api/v1/status/subscribers/index.ts`::GET | SCOPED READ (read:feedback; status_page.manage) |
+| `routes/api/v1/status/subscribers/index.ts`::POST | status_page.manage |
+| `routes/api/v1/status/subscribers/pending.$subscriptionRequestId.ts`::DELETE | status_page.manage |
+| `routes/api/v1/status/subscribers/pending.ts`::GET | SCOPED READ (read:feedback; status_page.manage) |
 | `routes/api/v1/status/summary.ts`::GET | SCOPED READ (read:feedback) |
+| `routes/api/v1/status/templates/$incidentTemplateId.ts`::PATCH | status_page.manage |
+| `routes/api/v1/status/templates/$incidentTemplateId.ts`::DELETE | status_page.manage |
+| `routes/api/v1/status/templates/index.ts`::GET | SCOPED READ (read:feedback; status_page.publish) |
+| `routes/api/v1/status/templates/index.ts`::POST | status_page.manage |
 | `routes/api/v1/statuses/$statusId.ts`::GET | status.view |
 | `routes/api/v1/statuses/$statusId.ts`::PATCH | status.manage |
 | `routes/api/v1/statuses/$statusId.ts`::DELETE | status.manage |
 | `routes/api/v1/statuses/index.ts`::GET | status.view |
 | `routes/api/v1/statuses/index.ts`::POST | status.manage |
-| `routes/api/v1/suggestions/$suggestionId.accept.ts`::POST | suggestion.manage |
+| `routes/api/v1/suggestions/$suggestionId.accept.ts`::POST | suggestion.manage + post.merge |
 | `routes/api/v1/suggestions/$suggestionId.dismiss.ts`::POST | suggestion.manage |
 | `routes/api/v1/suggestions/$suggestionId.restore.ts`::POST | suggestion.manage |
+| `routes/api/v1/suggestions/index.ts`::GET | post.view_private |
 | `routes/api/v1/tags/$tagId.ts`::GET | tag.view |
 | `routes/api/v1/tags/$tagId.ts`::PATCH | tag.manage |
 | `routes/api/v1/tags/$tagId.ts`::DELETE | tag.manage |
 | `routes/api/v1/tags/index.ts`::GET | tag.view |
 | `routes/api/v1/tags/index.ts`::POST | tag.manage |
+| `routes/api/v1/teams/$teamId.default.ts`::POST | team.manage |
+| `routes/api/v1/teams/$teamId.members.ts`::GET | SCOPED READ (read:access; team.manage) |
+| `routes/api/v1/teams/$teamId.members.ts`::PUT | team.manage |
+| `routes/api/v1/teams/$teamId.ts`::GET | SCOPED READ (read:access; team.manage) |
+| `routes/api/v1/teams/$teamId.ts`::PATCH | team.manage |
+| `routes/api/v1/teams/$teamId.ts`::DELETE | team.manage |
+| `routes/api/v1/teams/index.ts`::GET | SCOPED READ (read:access; team.manage) |
+| `routes/api/v1/teams/index.ts`::POST | team.manage |
+| `routes/api/v1/ticket-statuses/$ticketStatusId.ts`::PATCH | ticket.manage_types |
+| `routes/api/v1/ticket-statuses/$ticketStatusId.ts`::DELETE | ticket.manage_types |
 | `routes/api/v1/ticket-statuses/index.ts`::GET | ticket.view |
+| `routes/api/v1/ticket-statuses/index.ts`::POST | ticket.manage_types |
+| `routes/api/v1/ticket-statuses/order.ts`::PUT | ticket.manage_types |
+| `routes/api/v1/ticket-statuses/stages.ts`::GET | ticket.view |
+| `routes/api/v1/ticket-statuses/stages.ts`::PUT | ticket.manage_types |
+| `routes/api/v1/ticket-types/$ticketTypeId.restore.ts`::POST | ticket.manage_types |
+| `routes/api/v1/ticket-types/$ticketTypeId.ts`::GET | ticket.view |
+| `routes/api/v1/ticket-types/$ticketTypeId.ts`::PATCH | ticket.manage_types |
+| `routes/api/v1/ticket-types/$ticketTypeId.ts`::DELETE | ticket.manage_types |
+| `routes/api/v1/ticket-types/index.ts`::GET | ticket.view |
+| `routes/api/v1/ticket-types/index.ts`::POST | ticket.manage_types |
+| `routes/api/v1/ticket-types/usage.ts`::GET | SCOPED READ (read:chat; ticket.manage_types) |
+| `routes/api/v1/tickets/$ticketId.activity.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/$ticketId.assign.ts`::POST | ticket.assign |
+| `routes/api/v1/tickets/$ticketId.attributes.ts`::GET | ticket.view |
+| `routes/api/v1/tickets/$ticketId.attributes.ts`::PATCH | ticket.set_status + ticket.view |
+| `routes/api/v1/tickets/$ticketId.conversation.ts`::POST | ticket.create + conversation.view + ticket.view |
 | `routes/api/v1/tickets/$ticketId.due.ts`::POST | ticket.set_status |
+| `routes/api/v1/tickets/$ticketId.issue-operations.$operationId.ts`::GET | ticket.view |
+| `routes/api/v1/tickets/$ticketId.issue-operations.ts`::POST | ticket.assign + ticket.view + write:account |
+| `routes/api/v1/tickets/$ticketId.issue-preview.ts`::GET | ticket.view |
+| `routes/api/v1/tickets/$ticketId.issues.$issueLinkId.ts`::DELETE | ticket.assign + ticket.view |
+| `routes/api/v1/tickets/$ticketId.issues.ts`::GET | ticket.view |
+| `routes/api/v1/tickets/$ticketId.issues.ts`::POST | ticket.assign + ticket.view |
+| `routes/api/v1/tickets/$ticketId.links.ts`::GET | ticket.view |
+| `routes/api/v1/tickets/$ticketId.links.ts`::POST | ticket.assign |
+| `routes/api/v1/tickets/$ticketId.links.ts`::DELETE | ticket.assign |
 | `routes/api/v1/tickets/$ticketId.messages.ts`::GET | ticket.view |
+| `routes/api/v1/tickets/$ticketId.mute.ts`::POST | ticket.view + write:account |
 | `routes/api/v1/tickets/$ticketId.note.ts`::POST | ticket.note |
 | `routes/api/v1/tickets/$ticketId.participants.$principalId.ts`::DELETE | ticket.reply |
 | `routes/api/v1/tickets/$ticketId.participants.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/$ticketId.participants.ts`::POST | ticket.reply |
 | `routes/api/v1/tickets/$ticketId.priority.ts`::POST | ticket.set_status |
+| `routes/api/v1/tickets/$ticketId.provenance.ts`::GET | ticket.view + conversation.view |
+| `routes/api/v1/tickets/$ticketId.read.ts`::POST | ticket.set_status + ticket.view |
 | `routes/api/v1/tickets/$ticketId.reply.ts`::POST | ticket.reply |
 | `routes/api/v1/tickets/$ticketId.status.ts`::POST | ticket.set_status |
 | `routes/api/v1/tickets/$ticketId.title.ts`::POST | ticket.set_status |
+| `routes/api/v1/tickets/$ticketId.transcript.ts`::GET | ticket.view |
+| `routes/api/v1/tickets/$ticketId.ts`::DELETE | ticket.set_status + ticket.view |
 | `routes/api/v1/tickets/$ticketId.ts`::GET | ticket.view |
-| `routes/api/v1/tickets/$ticketId.watchers.$principalId.ts`::DELETE | ticket.assign |
+| `routes/api/v1/tickets/$ticketId.unmute.ts`::POST | ticket.view + write:account |
+| `routes/api/v1/tickets/$ticketId.unread.ts`::POST | ticket.set_status + ticket.view + conversation.reply |
+| `routes/api/v1/tickets/$ticketId.unwatch.ts`::POST | ticket.view + write:account |
+| `routes/api/v1/tickets/$ticketId.watch.ts`::GET | ticket.view + read:account |
+| `routes/api/v1/tickets/$ticketId.watch.ts`::POST | ticket.view + write:account |
+| `routes/api/v1/tickets/$ticketId.watchers.remove.ts`::POST | ticket.assign + ticket.view |
 | `routes/api/v1/tickets/$ticketId.watchers.ts`::GET | ticket.view |
-| `routes/api/v1/tickets/$ticketId.watchers.ts`::POST | ticket.assign |
+| `routes/api/v1/tickets/$ticketId.watchers.ts`::POST | ticket.assign + ticket.view |
+| `routes/api/v1/tickets/bulk.ts`::POST | ticket.view + DYNAMIC (ticket.assign | ticket.set_status) |
 | `routes/api/v1/tickets/index.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/index.ts`::POST | ticket.create |
+| `routes/api/v1/user-attributes/$userAttributeId.ts`::PATCH | user_attribute.manage |
+| `routes/api/v1/user-attributes/$userAttributeId.ts`::DELETE | user_attribute.manage |
+| `routes/api/v1/user-attributes/index.ts`::GET | user_attribute.view |
+| `routes/api/v1/user-attributes/index.ts`::POST | user_attribute.manage |
+| `routes/api/v1/user-tags/index.ts`::GET | people.view |
+| `routes/api/v1/users/$principalId.block.ts`::GET | people.view |
+| `routes/api/v1/users/$principalId.block.ts`::POST | people.manage |
+| `routes/api/v1/users/$principalId.block.ts`::DELETE | people.manage |
+| `routes/api/v1/users/$principalId.changelog.ts`::GET | people.view |
+| `routes/api/v1/users/$principalId.changelog.ts`::PATCH | people.manage + people.view |
+| `routes/api/v1/users/$principalId.company.qualify.ts`::POST | company.manage |
+| `routes/api/v1/users/$principalId.company.ts`::GET | company.view |
+| `routes/api/v1/users/$principalId.company.ts`::PUT | company.manage |
+| `routes/api/v1/users/$principalId.company.ts`::DELETE | company.manage |
+| `routes/api/v1/users/$principalId.merge.ts`::POST | people.manage |
+| `routes/api/v1/users/$principalId.segments.ts`::GET | segment.view + people.view |
+| `routes/api/v1/users/$principalId.tags.$userTagId.ts`::DELETE | people.manage |
+| `routes/api/v1/users/$principalId.tags.ts`::GET | people.view |
+| `routes/api/v1/users/$principalId.tags.ts`::POST | people.manage |
 | `routes/api/v1/users/$principalId.ts`::GET | people.view |
 | `routes/api/v1/users/$principalId.ts`::PATCH | people.manage |
 | `routes/api/v1/users/$principalId.ts`::DELETE | people.manage |
@@ -1197,6 +1629,36 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/webhooks/$webhookId.ts`::DELETE | webhook.manage |
 | `routes/api/v1/webhooks/index.ts`::GET | webhook.view |
 | `routes/api/v1/webhooks/index.ts`::POST | webhook.manage |
+| `routes/api/v1/widget/configuration.ts`::GET | SCOPED READ (read:settings; settings.manage) |
+| `routes/api/v1/widget/configuration.ts`::PATCH | settings.manage |
+| `routes/api/v1/widget/hero.ts`::POST | settings.manage |
+| `routes/api/v1/widget/hero.ts`::DELETE | settings.manage |
+| `routes/api/v1/widget/install.ts`::GET | SCOPED READ (read:feedback) |
+| `routes/api/v1/widget/instructions.ts`::POST | settings.manage + write:account |
+| `routes/api/v1/widget/pair.ts`::POST | settings.manage + write:access |
+| `routes/api/v1/widget/secret.rotate.ts`::POST | settings.manage + write:access |
+| `routes/api/v1/widget/secret.ts`::POST | settings.manage + write:access |
+| `routes/api/v1/widget/snippet.ts`::GET | SCOPED READ (read:settings; settings.manage) |
+| `routes/api/v1/workflows/$workflowId.preview.$conversationId.ts`::GET | SCOPED READ (read:chat; routing.manage) + conversation.view |
+| `routes/api/v1/workflows/$workflowId.run.ts`::POST | conversation.reply + conversation.view |
+| `routes/api/v1/workflows/$workflowId.status.ts`::PUT | workflow.manage + write:settings |
+| `routes/api/v1/workflows/$workflowId.ts`::GET | SCOPED READ (read:chat; routing.manage) + read:settings |
+| `routes/api/v1/workflows/$workflowId.ts`::PATCH | workflow.manage + write:settings |
+| `routes/api/v1/workflows/$workflowId.ts`::DELETE | workflow.manage + write:settings |
+| `routes/api/v1/workflows/$workflowId.versions.$versionId.restore.ts`::POST | workflow.manage + write:settings |
+| `routes/api/v1/workflows/$workflowId.versions.ts`::GET | SCOPED READ (read:chat; routing.manage) |
+| `routes/api/v1/workflows/index.ts`::GET | SCOPED READ (read:chat; routing.manage) |
+| `routes/api/v1/workflows/index.ts`::POST | workflow.manage + write:settings |
+| `routes/api/v1/workflows/order.ts`::PUT | workflow.manage + write:settings |
+| `routes/api/v1/workflows/runnable.ts`::GET | SCOPED READ (read:chat; conversation.reply) |
+| `routes/api/v1/workflows/webhook-secret.ts`::POST | workflow.manage + webhook.manage |
+| `routes/api/v1/workspace/index.ts`::GET | SCOPED READ (read:settings; settings.manage) |
+| `routes/api/v1/workspace/limits.board.ts`::PUT | settings.manage + write:access |
+| `routes/api/v1/workspace/limits.components.ts`::PUT | status_page.manage + write:access |
+| `routes/api/v1/workspace/limits.domains.ts`::PUT | channel_account.manage + write:access |
+| `routes/api/v1/workspace/limits.seats.ts`::PUT | member.manage |
+| `routes/api/v1/workspace/limits.ts`::GET | SCOPED READ (read:access; member.view) |
+| `routes/api/v1/workspace/owned.ts`::GET | SCOPED READ (read:settings; settings.manage) + read:account + read:access |
 
 ### Session-authenticated routes (`requireAuth`) — 1 surface
 
@@ -1317,7 +1779,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-284 of 1331 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+286 of 1794 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
@@ -1481,6 +1943,8 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/api/chat/email/events.ts`::POST | route |
 | `routes/api/chat/email/inbound.ts`::POST | route |
 | `routes/api/chat/stream.ts`::GET | route |
+| `routes/api/cli.ts`::GET | route |
+| `routes/api/cli.ts`::POST | route |
 | `routes/api/devices.ts`::DELETE | route |
 | `routes/api/devices.ts`::POST | route |
 | `routes/api/e2e/integrations.connect.ts`::POST | route |

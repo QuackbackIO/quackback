@@ -103,10 +103,12 @@ import { resolveCloudConfig } from '@/lib/server/domains/settings/cloud/cloud.se
 import { DISABLED_CLOUD_CONFIG } from '@/lib/server/domains/settings/cloud/cloud.types'
 import { planFeatureSet } from '../plan-limits.features'
 import { planBillingOn } from './plan-billing'
-import { graceEndFor, limitsKeyFor } from '../plan-limits.rules'
+import { graceEndFor, limitsKeyFor, seatHolderOrder } from '../plan-limits.rules'
+import { loadMemberChoices } from '../plan-limits.loaders'
 import { writeTierLimits } from '@/lib/server/domains/settings/tier-limits.write'
 import { compareAndSetPlanLimitsState } from '@/lib/server/domains/settings/settings.plan-limits'
 import {
+  evaluate,
   detectPlanLimits,
   detectPlanLimitsAfterProjectionWrite,
   getPlanLimits,
@@ -705,6 +707,172 @@ describe.skipIf(!fixture.available)('seat ranking against one snapshot (real DB)
       ok: false,
       reason: 'too_many',
     })
+  })
+
+  it('preserves existing session-based seats when upgrading an enforced period', async () => {
+    const earlier = new Date(PINNED.getTime() - 2 * DAY)
+    const holder = await addSeat('Existing seat', earlier, null)
+    const other = await addSeat('Other seat', PINNED, null)
+    const members = await loadMemberChoices()
+    const cap = seatHolderOrder(members, members.length).indexOf(holder.id) + 1
+    await configure({
+      planBilling: true,
+      tierLimits: { ...FREE_LIKE, maxBoards: null, maxTeamSeats: cap },
+    })
+    await invalidatePlanLimits()
+    const grace = await getPlanLimits()
+    expect(grace.phase).toBe('grace')
+    const legacy = { ...(await storedState()) }
+    delete legacy.seatActivityOrder
+    await testDb
+      .update(settings)
+      .set({ planLimitsState: legacy as never })
+      .where(eq(settings.id, settingsId))
+    vi.setSystemTime(Date.parse(grace.graceEndsAt!) + 20 * DAY)
+    // Only the dormant member still has an SSO timestamp before the deadline.
+    await testDb
+      .update(principal)
+      .set({ lastSsoSignInAt: new Date() })
+      .where(eq(principal.id, holder.id))
+    await testDb
+      .update(principal)
+      .set({ lastSsoSignInAt: earlier })
+      .where(eq(principal.id, other.id))
+    await invalidateSettingsCache()
+    await invalidatePlanLimits()
+    const enforced = await getPlanLimits()
+    expect(enforced.phase).toBe('enforced')
+    expect(enforced.seatHolderIds).toContain(holder.id)
+    expect(enforced.seatHolderIds).not.toContain(other.id)
+  })
+
+  it('reuses a post-cutoff list when the order cannot yet be persisted', async () => {
+    const earlier = new Date(PINNED.getTime() - 2 * DAY)
+    const other = await addSeat('Earlier', earlier, earlier)
+    const holder = await addSeat('Later', PINNED, null)
+    const members = await loadMemberChoices()
+    const cap = seatHolderOrder(members, members.length).indexOf(other.id) + 1
+    await configure({
+      planBilling: true,
+      tierLimits: { ...FREE_LIKE, maxBoards: null, maxTeamSeats: cap },
+    })
+    await invalidatePlanLimits()
+    const grace = await getPlanLimits()
+    const cutoff = Date.parse(grace.graceEndsAt!)
+    await testDb
+      .update(principal)
+      .set({ lastSsoSignInAt: new Date(cutoff - 1000) })
+      .where(eq(principal.id, holder.id))
+    vi.setSystemTime(cutoff)
+    const read = () => evaluate({ now: new Date(), persist: false })
+    const first = await read()
+    expect(first.view.seatHolderIds).toContain(holder.id)
+    const before = await storedState()
+    // Another sign-in overwrites the single timestamp. The enforced list is still warm.
+    await testDb
+      .update(principal)
+      .set({ lastSsoSignInAt: new Date(cutoff + 1000) })
+      .where(eq(principal.id, holder.id))
+    vi.setSystemTime(cutoff + 2000)
+    const next = await read()
+    expect(await storedState()).toEqual(before)
+    expect(next.view.seatHolderIds).toEqual(first.view.seatHolderIds)
+    expect(next.snapshot.members).toEqual(first.snapshot.members)
+  })
+
+  it('counts a recorded SSO sign-in after cleanup when filling unchosen seats', async () => {
+    const earlier = new Date(PINNED.getTime() - 2 * DAY)
+    const recent = new Date(PINNED.getTime() - DAY)
+    const other = await addSeat('Acme Earlier', earlier, earlier)
+    const sso = await addSeat('Acme Recent', earlier, null)
+    await testDb.update(principal).set({ lastSsoSignInAt: recent }).where(eq(principal.id, sso.id))
+
+    // Rank only this fixture's members, regardless of other committed rows.
+    const ids = new Set<string>([ownerId, sso.id, other.id])
+    const members = (await loadMemberChoices(PINNED)).filter((m) => ids.has(m.id))
+    expect(seatHolderOrder(members, 2)).toEqual([ownerId, sso.id])
+    expect(seatHolderOrder(members, 2, [other.id])).toEqual([ownerId, other.id])
+    expect(members.find((m) => m.id === sso.id)?.lastActiveAt).toBe(recent.toISOString())
+  })
+
+  it('uses the latest recorded activity strictly before the seat cutoff', async () => {
+    const earlier = new Date(PINNED.getTime() - 2 * DAY)
+    const recent = new Date(PINNED.getTime() - DAY)
+    const seat = await addSeat('Acme Member', earlier, earlier)
+    const stamp = (at: Date) =>
+      testDb.update(principal).set({ lastSsoSignInAt: at }).where(eq(principal.id, seat.id))
+    const activity = async (before: Date | null) =>
+      (await loadMemberChoices(before)).find((m) => m.id === seat.id)?.lastActiveAt
+
+    await stamp(new Date(earlier.getTime() - DAY))
+    expect(await activity(PINNED)).toBe(earlier.toISOString())
+    await stamp(recent)
+    expect(await activity(PINNED)).toBe(recent.toISOString())
+    await stamp(PINNED)
+    expect(await activity(PINNED)).toBe(earlier.toISOString())
+    await stamp(new Date(PINNED.getTime() + DAY))
+    expect(await activity(PINNED)).toBe(earlier.toISOString())
+    expect(await activity(null)).toBe(new Date(PINNED.getTime() + DAY).toISOString())
+  })
+
+  it('keeps an assigned seat when a later sign-in replaces the pre-grace SSO date', async () => {
+    const recent = new Date(PINNED.getTime() - DAY)
+    const earlier = new Date(PINNED.getTime() - 2 * DAY)
+    const sso = await addSeat('Acme SSO', earlier, null)
+    const other = await addSeat('Acme Other', earlier, earlier)
+    await testDb.update(principal).set({ lastSsoSignInAt: recent }).where(eq(principal.id, sso.id))
+
+    // Set the cap just after the SSO member, including any other committed rows.
+    const members = await loadMemberChoices()
+    const cap = seatHolderOrder(members, members.length).indexOf(sso.id) + 1
+    await configure({
+      planBilling: true,
+      tierLimits: { ...FREE_LIKE, maxBoards: null, maxTeamSeats: cap },
+    })
+    await invalidatePlanLimits()
+    const grace = await getPlanLimits()
+    expect(grace.phase).toBe('grace')
+    vi.setSystemTime(Date.parse(grace.graceEndsAt!) + DAY)
+    const first = await getPlanLimits()
+    expect(first.phase).toBe('enforced')
+    expect(first.seatHolderIds).toContain(sso.id)
+    expect(first.seatHolderIds).not.toContain(other.id)
+
+    await testDb
+      .update(principal)
+      .set({ lastSsoSignInAt: new Date() })
+      .where(eq(principal.id, sso.id))
+    await invalidatePlanLimits()
+    expect((await getPlanLimits()).seatHolderIds).toEqual(first.seatHolderIds)
+  })
+
+  it('refreshes the grace-period list before recording the activity order', async () => {
+    const earlier = new Date(PINNED.getTime() - DAY)
+    const active = await addSeat('Previous', earlier, earlier)
+    const sso = await addSeat('Last minute', PINNED, null)
+    const members = await loadMemberChoices()
+    const cap = seatHolderOrder(members, members.length).indexOf(active.id) + 1
+    await configure({
+      planBilling: true,
+      tierLimits: { ...FREE_LIKE, maxBoards: null, maxTeamSeats: cap },
+    })
+    await invalidatePlanLimits()
+    const grace = await getPlanLimits()
+    const cutoff = Date.parse(grace.graceEndsAt!)
+    vi.setSystemTime(cutoff - 120_000)
+    expect((await getPlanLimits()).seatHolderIds).not.toContain(sso.id)
+    await testDb
+      .update(principal)
+      .set({ lastSsoSignInAt: new Date(cutoff - 60_000) })
+      .where(eq(principal.id, sso.id))
+
+    // Keep the cache warm across the deadline.
+    vi.setSystemTime(cutoff)
+    const enforced = await getPlanLimits()
+    expect(enforced.seatHolderIds).toContain(sso.id)
+    expect(enforced.seatHolderIds).not.toContain(active.id)
+    await invalidatePlanLimits()
+    expect((await getPlanLimits()).seatHolderIds).toEqual(enforced.seatHolderIds)
   })
 
   it('ranks seats on activity before the grace ended, so signing in later takes no seat', async () => {

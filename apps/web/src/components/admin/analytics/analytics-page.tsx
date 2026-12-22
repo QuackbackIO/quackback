@@ -480,7 +480,10 @@ export function AnalyticsPage() {
                           </CardTitle>
                         </CardHeader>
                         <CardContent className="max-h-[320px] overflow-y-auto scrollbar-thin">
-                          <AnalyticsTopPosts posts={data.topPosts} />
+                          <AnalyticsTopPosts
+                            posts={data.topPosts}
+                            redacted={data.redacted?.includes('topPosts')}
+                          />
                         </CardContent>
                       </Card>
                     </div>
@@ -712,7 +715,10 @@ export function AnalyticsPage() {
                         },
                       ]}
                     >
-                      <AnalyticsTopContributors contributors={data.topContributors} />
+                      <AnalyticsTopContributors
+                        contributors={data.topContributors}
+                        redacted={data.redacted?.includes('topContributors')}
+                      />
                     </StatSection>
                     <Card>
                       <CardHeader>

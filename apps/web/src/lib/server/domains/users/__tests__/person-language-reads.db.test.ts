@@ -62,10 +62,10 @@ describe.skipIf(!fixture.available)('a person language on reads (real DB, rolled
 
   it('shows on the people list and a person', async () => {
     const id = await seed('user', 'de', 'fr')
-    const { items } = await listPortalUsers({ search: marker, limit: 10, page: 1 })
+    const { items } = await listPortalUsers({ search: marker, limit: 10, page: 1 }, [])
     const language = { language: 'de', source: 'chosen', chosen: 'de', detected: 'fr' }
     expect(items.find((i) => i.principalId === id)?.language).toEqual(language)
-    expect((await getPortalUserDetail(id))?.language).toEqual(language)
+    expect((await getPortalUserDetail(id, { permissions: [] }))?.language).toEqual(language)
   })
 
   it('shows on the team roster', async () => {

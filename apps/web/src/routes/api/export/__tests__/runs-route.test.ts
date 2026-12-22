@@ -2,6 +2,8 @@
  * Unit tests for GET /api/export/runs and GET /api/export/runs/{runId}:
  * export history and single-run polling for the hub.
  */
+import { permissionsForPrincipal } from '@/lib/server/policy/permissions'
+import { WORKSPACE_EXPORT_PERMISSIONS } from '@/lib/shared/workspace-export-access'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createId } from '@quackback/ids'
 
@@ -51,7 +53,33 @@ beforeEach(() => {
 })
 
 describe('GET /api/export/runs', () => {
-  it('rejects non-admins', async () => {
+  it.each(WORKSPACE_EXPORT_PERMISSIONS)(
+    'denies a role missing %s before accessing export data',
+    async (missing) => {
+      vi.mocked(permissionsForPrincipal).mockResolvedValueOnce(
+        new Set(WORKSPACE_EXPORT_PERMISSIONS.filter((key) => key !== missing))
+      )
+      const response = await handleListExportRuns()
+      expect(response.status).toBe(403)
+      expect(hoisted.mockListExportRuns).not.toHaveBeenCalled()
+    }
+  )
+
+  it('allows a custom member role with the entire workspace export permission set', async () => {
+    hoisted.mockValidateAccess.mockResolvedValue({
+      success: true,
+      principal: { id: 'principal_member', role: 'member', type: 'user' },
+      user: { id: 'user_member', email: 'member@example.com' },
+      settings: { slug: 'acme' },
+    })
+    vi.mocked(permissionsForPrincipal).mockResolvedValueOnce(new Set(WORKSPACE_EXPORT_PERMISSIONS))
+    hoisted.mockListExportRuns.mockResolvedValue([])
+    const response = await handleListExportRuns()
+    expect(response.status).toBe(200)
+    expect(hoisted.mockListExportRuns).toHaveBeenCalledOnce()
+  })
+
+  it('rejects the default member role', async () => {
     hoisted.mockValidateAccess.mockResolvedValue({
       success: true,
       principal: { id: 'principal_member', role: 'member', type: 'user' },
@@ -73,6 +101,32 @@ describe('GET /api/export/runs', () => {
 })
 
 describe('GET /api/export/runs/{runId}', () => {
+  it.each(WORKSPACE_EXPORT_PERMISSIONS)(
+    'denies a role missing %s before accessing export data',
+    async (missing) => {
+      vi.mocked(permissionsForPrincipal).mockResolvedValueOnce(
+        new Set(WORKSPACE_EXPORT_PERMISSIONS.filter((key) => key !== missing))
+      )
+      const response = await handleGetExportRun(createId('export_run'))
+      expect(response.status).toBe(403)
+      expect(hoisted.mockGetExportRun).not.toHaveBeenCalled()
+    }
+  )
+
+  it('allows a custom member role with the entire workspace export permission set', async () => {
+    hoisted.mockValidateAccess.mockResolvedValue({
+      success: true,
+      principal: { id: 'principal_member', role: 'member', type: 'user' },
+      user: { id: 'user_member', email: 'member@example.com' },
+      settings: { slug: 'acme' },
+    })
+    vi.mocked(permissionsForPrincipal).mockResolvedValueOnce(new Set(WORKSPACE_EXPORT_PERMISSIONS))
+    hoisted.mockGetExportRun.mockResolvedValue({ id: createId('export_run'), status: 'running' })
+    const response = await handleGetExportRun(createId('export_run'))
+    expect(response.status).toBe(200)
+    expect(hoisted.mockGetExportRun).toHaveBeenCalledOnce()
+  })
+
   it('400s on a malformed run id', async () => {
     const res = await handleGetExportRun('not-a-typeid')
     expect(res.status).toBe(400)

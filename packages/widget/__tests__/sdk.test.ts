@@ -1304,6 +1304,40 @@ describe('sdk panel as a dialog', () => {
       expect(openWith(hostButton())).toBe(iframeEl())
     })
 
+    it('keeps the cursor inside an already focused panel on another open', () => {
+      stubIframe()
+      const sdk = createSDK()
+      sdk.dispatch('init', { instanceUrl: ORIGIN })
+      userActivation(false)
+      sdk.dispatch('open', { postId: 'post_one' })
+      runFrames()
+
+      // A visitor starts typing in the panel the host opened automatically.
+      const frame = iframeEl()
+      frame.focus()
+      expect(document.activeElement).toBe(frame)
+      const focus = vi.spyOn(frame, 'focus')
+      userActivation(true)
+      sdk.dispatch('open', { postId: 'post_one' })
+      runFrames()
+
+      expect(focus).not.toHaveBeenCalled()
+    })
+
+    it('does not refocus a panel entered between the open command and its next frame', () => {
+      stubIframe()
+      const sdk = createSDK()
+      sdk.dispatch('init', { instanceUrl: ORIGIN })
+      userActivation(true)
+      sdk.dispatch('open')
+      const frame = iframeEl()
+      frame.focus()
+      const focus = vi.spyOn(frame, 'focus')
+      runFrames()
+
+      expect(focus).not.toHaveBeenCalled()
+    })
+
     it.each(['checkbox', 'radio', 'submit', 'button', 'range', 'color', 'file'])(
       'an open from a %s input moves focus into the panel',
       (type) => {
