@@ -322,7 +322,7 @@ All replicas must share the same PostgreSQL and S3-compatible storage.
 
 Sticky sessions are not required. Realtime features use PostgreSQL `LISTEN`/`NOTIFY`.
 
-Run at least one `worker` replica (or use `all`) at all times, or background jobs like email polling, workflow timers, and analytics refresh will not execute. Multiple worker replicas are safe; jobs are processed exactly once via the shared queue tables in PostgreSQL.
+Run at least one `worker` replica (or use `all`) at all times, or background jobs like email polling, workflow timers, and analytics refresh will not execute. Worker replicas share the PostgreSQL queue. An interrupted job can run again. See [workflow operating rules](../../docs/workflow-operating-rules.md) for how timers and webhook retries work.
 
 Give every replica a health check on `/api/health/ready`, as in the example below. A process starts its background work and uptime checks on its first request, and a `worker` or `prober` gets no other traffic, so without a health check it never starts them.
 
