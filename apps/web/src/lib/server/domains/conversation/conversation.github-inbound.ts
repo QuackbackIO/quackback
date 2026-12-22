@@ -39,7 +39,7 @@ import {
 import {
   recordDestinationError,
   type IntegrationDestination,
-} from '@/lib/server/integrations/destinations'
+} from '@/lib/server/integrations/connection-destinations'
 import { logger } from '@/lib/server/logger'
 import { lookupChannelThread } from './conversation.inbound-resolve'
 import { channelCloseSystemCopy } from '@/lib/shared/channels'

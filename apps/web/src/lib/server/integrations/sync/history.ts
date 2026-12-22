@@ -15,7 +15,7 @@ import {
 import { logger } from '@/lib/server/logger'
 import type { IntegrationDestinationId } from '@quackback/ids'
 import { installationIdentity, syncDestination, syncHash } from './identity'
-import { destinationTarget } from '../destinations'
+import { destinationTarget } from '../connection-destinations'
 import {
   connectionIsDestination,
   readSlackAssistantEnabled,

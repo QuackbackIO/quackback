@@ -381,7 +381,7 @@ export async function syncGitHubIssueFromTicketEvent(event: EventData): Promise<
       await import('@/lib/server/domains/channel-accounts/github-connection')
     const integration = await getActiveGitHubIntegration()
     if (!integration || (actorId && actorId === integration.principalId)) return
-    const { findDestination } = await import('@/lib/server/integrations/destinations')
+    const { findDestination } = await import('@/lib/server/integrations/connection-destinations')
     const repository = await findDestination(integration.id, 'repo', {
       externalId: parsed.ownerRepo,
     })
