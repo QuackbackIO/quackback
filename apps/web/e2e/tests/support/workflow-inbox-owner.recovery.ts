@@ -305,3 +305,38 @@ for (const [fault, title] of [
     }
   })
 }
+
+for (const header of [true, false]) {
+  test(
+    header
+      ? 'widgetSend honours Retry-After when a visitor waits for sign-in'
+      : 'a visitor waits for sign-in without Retry-After',
+    async ({ page, marker }) => {
+      // Simulate the first response only. The next attempt uses the real server.
+      const retryAfter = 8
+      const attempts: number[] = []
+      await page.route('**/api/auth/sign-in/anonymous', async (route) => {
+        attempts.push(performance.now())
+        if (attempts.length > 1) return route.continue()
+        await route.fulfill({
+          status: 429,
+          headers: header ? { 'Retry-After': String(retryAfter) } : {},
+          json: { message: 'Please try again later' },
+        })
+      })
+      await withWorkflows([record('Acknowledge assignment')], async () => {
+        const chat = await widgetStartConversation(page, marker)
+        expect(attempts.length).toBeGreaterThanOrEqual(2)
+        const gap = attempts[1] - attempts[0]
+        if (header) expect(gap).toBeGreaterThanOrEqual(retryAfter * 1000)
+        await dispatched(chat, 'message.created', 1)
+        const [jobs] = await supportDb()`SELECT count(*)::int AS n FROM job_queue
+        WHERE queue='workflow-dispatch'
+          AND payload#>>'{event,type}'='message.created'
+          AND payload#>>'{event,data,conversation,id}'=${chat}`
+        expect(jobs.n).toBe(1)
+        expect((await messagesOf(chat)).filter((m) => m.content.includes(marker))).toHaveLength(1)
+      })
+    }
+  )
+}
