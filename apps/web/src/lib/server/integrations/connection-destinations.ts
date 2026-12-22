@@ -69,7 +69,8 @@ export async function listDestinations(
 export async function findDestination(
   integrationId: IntegrationId,
   kind: string,
-  match: { id: IntegrationDestinationId } | { externalId: string } | { externalKey: string }
+  match: { id: IntegrationDestinationId } | { externalId: string } | { externalKey: string },
+  executor: Database | Transaction = db
 ): Promise<IntegrationDestination | null> {
   const by =
     'id' in match
@@ -77,7 +78,7 @@ export async function findDestination(
       : 'externalId' in match
         ? sql`lower(${integrationDestinations.externalId}) = lower(${match.externalId})`
         : eq(integrationDestinations.externalKey, match.externalKey)
-  const [row] = await db
+  const [row] = await executor
     .select()
     .from(integrationDestinations)
     .where(
@@ -120,9 +121,10 @@ export function readDestinationSecret(
 /** Store what the provider registered. A null secret and id record that there is no webhook. */
 export async function writeDestinationWebhook(
   destinationId: IntegrationDestinationId,
-  webhook: { secret: string | null; externalWebhookId: string | null; events: string[] | null }
+  webhook: { secret: string | null; externalWebhookId: string | null; events: string[] | null },
+  executor: Database | Transaction = db
 ): Promise<void> {
-  await db
+  await executor
     .update(integrationDestinations)
     .set({
       secrets: webhook.secret
@@ -137,18 +139,20 @@ export async function writeDestinationWebhook(
 
 export async function recordDestinationError(
   destinationId: IntegrationDestinationId,
-  message: string
+  message: string,
+  executor: Database | Transaction = db
 ): Promise<void> {
-  await db
+  await executor
     .update(integrationDestinations)
     .set({ lastError: message.slice(0, 1000), lastErrorAt: new Date(), updatedAt: new Date() })
     .where(eq(integrationDestinations.id, destinationId))
 }
 
 export async function clearDestinationError(
-  destinationId: IntegrationDestinationId
+  destinationId: IntegrationDestinationId,
+  executor: Database | Transaction = db
 ): Promise<void> {
-  await db
+  await executor
     .update(integrationDestinations)
     .set({ lastError: null, lastErrorAt: null, updatedAt: new Date() })
     .where(eq(integrationDestinations.id, destinationId))
@@ -238,8 +242,10 @@ export async function registerDestinationWebhook(params: {
   integration: Pick<IntegrationRow, 'integrationType' | 'config'>
   destination: IntegrationDestination
   accessToken: string
+  inboxEnabled?: boolean
+  executor?: Database | Transaction
 }): Promise<void> {
-  const { integration, destination, accessToken } = params
+  const { integration, destination, accessToken, inboxEnabled, executor } = params
   const registration = await automaticRegistration(integration.integrationType)
   const secret = readDestinationSecret(destination) ?? generateWebhookSecret()
   const result = await registration.register({
@@ -247,12 +253,17 @@ export async function registerDestinationWebhook(params: {
     config: destinationConfig(integration, destination),
     callbackUrl: buildWebhookCallbackUrl(integration.integrationType),
     secret,
+    inboxEnabled,
   })
-  await writeDestinationWebhook(destination.id, {
-    secret: result.webhookSecret ?? secret,
-    externalWebhookId: result.externalWebhookId ?? null,
-    events: result.events ?? null,
-  })
+  await writeDestinationWebhook(
+    destination.id,
+    {
+      secret: result.webhookSecret ?? secret,
+      externalWebhookId: result.externalWebhookId ?? null,
+      events: result.events ?? null,
+    },
+    executor
+  )
 }
 
 /**
@@ -264,10 +275,13 @@ export async function registerDestinationWebhooks(params: {
   integration: Pick<IntegrationRow, 'id' | 'integrationType' | 'config'>
   kind: string
   accessToken: string
+  inboxEnabled?: boolean
+  executor?: Database | Transaction
 }): Promise<{ registered: number; failures: string[] }> {
-  const destinations = (await listDestinations(params.integration.id, params.kind)).filter(
-    (destination) => destination.enabled
-  )
+  const { executor } = params
+  const destinations = (
+    await listDestinations(params.integration.id, params.kind, executor)
+  ).filter((destination) => destination.enabled)
   let registered = 0
   const failures: string[] = []
   for (const destination of destinations) {
@@ -276,27 +290,35 @@ export async function registerDestinationWebhooks(params: {
         integration: params.integration,
         destination,
         accessToken: params.accessToken,
+        inboxEnabled: params.inboxEnabled,
+        executor,
       })
-      await clearDestinationError(destination.id)
+      await clearDestinationError(destination.id, executor)
       registered++
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err)
       failures.push(`${destination.externalId}: ${raw}`)
-      await recordDestinationError(destination.id, `Failed to register webhook: ${raw}`).catch(
-        () => {}
-      )
+      await recordDestinationError(
+        destination.id,
+        `Failed to register webhook: ${raw}`,
+        executor
+      ).catch(() => {})
     }
   }
   return { registered, failures }
 }
 
-/** Remove the provider-side webhook. Best effort: a failure is logged, never thrown. */
+/**
+ * Remove the provider-side webhook. Best effort: a failure is logged and its
+ * message returned, never thrown. Null when there was nothing to remove or it
+ * went.
+ */
 async function removeRemoteWebhook(
   integration: Pick<IntegrationRow, 'integrationType' | 'config'>,
   destination: IntegrationDestination,
   accessToken: string
-): Promise<boolean> {
-  if (!destination.externalWebhookId || !accessToken) return false
+): Promise<string | null> {
+  if (!destination.externalWebhookId || !accessToken) return null
   try {
     const registration = await automaticRegistration(integration.integrationType)
     await registration.unregister({
@@ -304,28 +326,37 @@ async function removeRemoteWebhook(
       config: destinationConfig(integration, destination),
       externalWebhookId: destination.externalWebhookId,
     })
-    return true
+    return null
   } catch (err) {
     log.warn(
       { err, integration_type: integration.integrationType, destination_id: destination.id },
       'destination webhook removal failed'
     )
-    return false
+    return err instanceof Error ? err.message : String(err)
   }
 }
 
-/** Remove one destination's webhook and forget it locally, even if the provider call failed. */
+/**
+ * Remove one destination's webhook and forget it locally, even if the
+ * provider call failed. Returns that failure's message, or null.
+ */
 export async function unregisterDestinationWebhook(params: {
   integration: Pick<IntegrationRow, 'integrationType' | 'config'>
   destination: IntegrationDestination
   accessToken: string
-}): Promise<void> {
-  await removeRemoteWebhook(params.integration, params.destination, params.accessToken)
-  await writeDestinationWebhook(params.destination.id, {
-    secret: null,
-    externalWebhookId: null,
-    events: null,
-  })
+  executor?: Database | Transaction
+}): Promise<string | null> {
+  const failure = await removeRemoteWebhook(
+    params.integration,
+    params.destination,
+    params.accessToken
+  )
+  await writeDestinationWebhook(
+    params.destination.id,
+    { secret: null, externalWebhookId: null, events: null },
+    params.executor
+  )
+  return failure
 }
 
 /**
@@ -353,7 +384,8 @@ export async function unregisterDestinationWebhooks(params: {
  * legacy secret. `config.channelId` stays as the default destination.
  */
 export async function ensureDestinations(
-  integration: Pick<IntegrationRow, 'id' | 'integrationType' | 'config'>
+  integration: Pick<IntegrationRow, 'id' | 'integrationType' | 'config'>,
+  executor: Database | Transaction = db
 ): Promise<void> {
   const multiple = (await definitionOf(integration.integrationType))?.destination?.multiple
   if (!multiple) return
@@ -365,7 +397,7 @@ export async function ensureDestinations(
       ? config.externalWebhookId
       : null
 
-  await db
+  await executor
     .insert(integrationDestinations)
     .values({
       integrationId: integration.id,
@@ -377,23 +409,80 @@ export async function ensureDestinations(
 
   const legacySecret = typeof config.webhookSecret === 'string' ? config.webhookSecret : null
   if (!legacySecret && !legacyHookId) return
-  const destination = await findDestination(integration.id, multiple.kind, {
-    externalId: channelId,
-  })
+  const destination = await findDestination(
+    integration.id,
+    multiple.kind,
+    { externalId: channelId },
+    executor
+  )
   if (!destination) return
   if (!destination.secrets && legacySecret) {
-    await writeDestinationWebhook(destination.id, {
-      secret: legacySecret,
-      externalWebhookId: destination.externalWebhookId ?? legacyHookId,
-      events: destination.webhookEvents,
-    })
+    await writeDestinationWebhook(
+      destination.id,
+      {
+        secret: legacySecret,
+        externalWebhookId: destination.externalWebhookId ?? legacyHookId,
+        events: destination.webhookEvents,
+      },
+      executor
+    )
   }
   // Remove only the moved keys, in SQL, so a concurrent config write is not clobbered.
-  await db
+  await executor
     .update(integrations)
     .set({
       config: sql`${integrations.config} - 'webhookSecret' - 'externalWebhookId'`,
       updatedAt: new Date(),
     })
     .where(eq(integrations.id, integration.id))
+}
+
+/**
+ * Turn status sync on or off for a connection serving several destinations:
+ * one webhook per destination, each with its own secret stored on it, while
+ * the connection keeps only the switch. The caller holds the connection's row
+ * lock, so every read and write goes through its transaction. A provider's
+ * refusal is returned rather than thrown: the webhooks that did register, and
+ * each destination's own error, are worth keeping.
+ */
+export async function switchDestinationWebhooks(params: {
+  integration: Pick<IntegrationRow, 'id' | 'integrationType' | 'config'>
+  enabled: boolean
+  accessToken: string
+  inboxEnabled: boolean
+  executor: Transaction
+}): Promise<{ failure: string | null; cleanupRequired: boolean }> {
+  const { integration, accessToken, executor } = params
+  const multiple = (await definitionOf(integration.integrationType))?.destination?.multiple
+  if (!multiple) throw new Error('This integration serves one destination')
+  await ensureDestinations(integration, executor)
+
+  if (params.enabled) {
+    const { registered, failures } = await registerDestinationWebhooks({
+      integration,
+      kind: multiple.kind,
+      accessToken,
+      inboxEnabled: params.inboxEnabled,
+      executor,
+    })
+    const failure = failures.length
+      ? failures.join('; ')
+      : registered === 0
+        ? `No ${multiple.label.toLowerCase()} configured`
+        : null
+    return { failure, cleanupRequired: false }
+  }
+
+  let cleanupRequired = false
+  for (const destination of await listDestinations(integration.id, multiple.kind, executor)) {
+    if (!destination.externalWebhookId && !destination.secrets) continue
+    const failure = await unregisterDestinationWebhook({
+      integration,
+      destination,
+      accessToken,
+      executor,
+    })
+    if (failure || (destination.externalWebhookId && !accessToken)) cleanupRequired = true
+  }
+  return { failure: null, cleanupRequired }
 }
