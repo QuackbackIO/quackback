@@ -1,10 +1,7 @@
 /**
- * Recording a rating given in the thread is best-effort: when recordCsat
- * refuses the rating, the visitor's message still lands. The visibility check
- * recordCsat reads the conversation through is replaced to deny, so the real
- * recordCsat refuses a send the send policy allows (the two agree in
- * production, so a refusal there is rare). The send path does not call that
- * check, so only the rating is refused.
+ * A refusal must leave the question answerable. Deny the rating's
+ * visibility check after the normal send policy has allowed the message.
+ * Then restore access and use the very same survey to retry.
  *
  * Real DB (rolled back). Realtime, the webhook bridge, notifications and the
  * assistant are spied, so no fire-and-forget write races the fixture's single
@@ -72,6 +69,7 @@ import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixt
 import { conversations, conversationMessages, principal, user, eq } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
 import { sendVisitorMessage } from '../conversation.service'
+import { emitConversationCsatSubmitted } from '../conversation.webhooks'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -91,7 +89,7 @@ async function seed() {
   await testDb
     .insert(conversations)
     // Closed: a rating tapped on an open conversation is refused before the
-    // send (csat-block-open-refusal.db.test.ts); this covers a refusal after it.
+    // send (csat-block-open-refusal.db.test.ts). Here only the rating is refused.
     .values({
       id: conversationId,
       visitorPrincipalId: visitor,
@@ -129,41 +127,71 @@ describe.skipIf(!fixture.available)('a refused block rating', () => {
     return fixture.rollback()
   })
 
-  it('still sends the message when the rating is refused', async () => {
-    const { visitor, conversationId, blockMessageId } = await seed()
-    const actor = {
-      principalId: visitor,
-      role: 'user',
-      principalType: 'user',
-      segmentIds: new Set(),
-    } as Actor
-    viewPolicy.deny = true
+  it.each(['refusal', 'event failure'] as const)(
+    'leaves no reply on %s and accepts a retry once',
+    async (failure) => {
+      const { visitor, conversationId, blockMessageId } = await seed()
+      const actor = {
+        principalId: visitor,
+        role: 'user',
+        principalType: 'user',
+        segmentIds: new Set(),
+      } as Actor
+      viewPolicy.deny = failure === 'refusal'
+      if (!viewPolicy.deny)
+        vi.mocked(emitConversationCsatSubmitted).mockRejectedValueOnce(
+          new Error('Rating event failed')
+        )
 
-    const { message } = await sendVisitorMessage(
-      {
-        conversationId,
-        content: '',
-        blockReply: {
-          kind: 'csat',
-          inReplyToMessageId: blockMessageId,
-          rating: 3,
-          comment: 'Slow',
-        },
-      },
-      { principalId: visitor, displayName: 'Visitor' },
-      actor
-    )
+      const answer = () =>
+        sendVisitorMessage(
+          {
+            conversationId,
+            content: '',
+            blockReply: {
+              kind: 'csat',
+              inReplyToMessageId: blockMessageId,
+              rating: 3,
+              comment: 'Slow',
+            },
+          },
+          { principalId: visitor, displayName: 'Visitor' },
+          actor
+        )
 
-    const [stored] = await testDb
-      .select({ id: conversationMessages.id })
-      .from(conversationMessages)
-      .where(eq(conversationMessages.id, message.id as ConversationMessageId))
-    expect(stored).toBeDefined()
-    // The rating was refused, not recorded.
-    const [conversation] = await testDb
-      .select({ rating: conversations.csatRating })
-      .from(conversations)
-      .where(eq(conversations.id, conversationId))
-    expect(conversation.rating).toBeNull()
-  })
+      const replies = async () => {
+        const messages = await testDb
+          .select({ metadata: conversationMessages.metadata })
+          .from(conversationMessages)
+          .where(eq(conversationMessages.conversationId, conversationId))
+        return messages.filter((m) => m.metadata?.blockReply?.kind === 'csat')
+      }
+      const score = async () => {
+        const [row] = await testDb
+          .select({ rating: conversations.csatRating, comment: conversations.csatComment })
+          .from(conversations)
+          .where(eq(conversations.id, conversationId))
+        return row
+      }
+      const notices = async () => {
+        const rows = await testDb
+          .select({ metadata: conversationMessages.metadata })
+          .from(conversationMessages)
+          .where(eq(conversationMessages.conversationId, conversationId))
+        return rows.filter((row) => row.metadata?.systemEvent?.kind === 'csat_submitted')
+      }
+      await expect(answer()).rejects.toThrow(
+        viewPolicy.deny ? 'Conversation not found' : 'Rating event failed'
+      )
+      expect(await replies()).toHaveLength(0)
+      expect(await notices()).toHaveLength(0)
+      expect(await score()).toMatchObject({ rating: null, comment: null })
+
+      viewPolicy.deny = false
+      await answer()
+      expect(await replies()).toHaveLength(1)
+      expect(await notices()).toHaveLength(1)
+      expect(await score()).toMatchObject({ rating: 3, comment: 'Slow' })
+    }
+  )
 })
