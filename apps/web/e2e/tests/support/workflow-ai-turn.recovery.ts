@@ -572,22 +572,32 @@ for (const during of ['handoff', 'public reply', 'another answer', 'internal not
           // mistaken for the latest handler on the next customer message.
           const states = during === 'handoff' ? ['handed_off'] : []
           expect.soft(await involvementStates(chat)).toEqual(states)
+          const ended = during === 'public reply' ? await waitForRun(chat, id, 'interrupted') : null
           await fakeAi.script({ marker: followUp, json: { text: unwanted, citations: [] } })
           await widgetSend(page, followUp)
           await dispatched(chat, during === 'handoff' ? 4 : 3)
           await finishTurns(chat)
           expect.soft(await answers(chat)).not.toContain(unwanted)
           expect(await involvementStates(chat)).toEqual(states)
-          if (during === 'public reply') {
-            // A teammate can still finish the waiting workflow with Close
-            // even though the cancelled turn opened no AI involvement.
-            const waiting = await waitForRun(chat, id, 'waiting')
-            expect(waiting.cursor.waitKind).toBe('assistant')
+          if (ended) {
+            // The teammate took over. A later close must not run the
+            // assistant's resolved branch for this interrupted workflow.
             await fnOk(api, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
-            expect((await waitForRun(chat, id, 'done')).id).toBe(waiting.id)
+            await pollFor(
+              'the worker to dispatch the close',
+              async () =>
+                (
+                  await supportDb()`SELECT 1 FROM job_queue WHERE queue='workflow-dispatch'
+              AND status='succeeded' AND payload#>>'{event,type}'='conversation.status_changed'
+              AND payload#>>'{event,data,conversation,id}'=${chat}
+              AND payload#>>'{event,data,newStatus}'='closed'`
+                )[0],
+              { timeoutMs: 25000 }
+            )
+            expect((await waitForRun(chat, id, 'interrupted')).id).toBe(ended.id)
             expect(await conversationRow(chat)).toMatchObject({
               status: 'closed',
-              priority: 'high',
+              priority: 'none',
             })
             expect(await answers(chat)).toEqual([teammate])
           } else {
