@@ -1,0 +1,83 @@
+import { isDeepStrictEqual } from 'node:util'
+import type { ConversationId } from '@quackback/ids'
+import { and, assistantInvolvements, desc, eq, lte, type Transaction } from '@/lib/server/db'
+import { addOfficeHoursSeconds, type EngineSchedule } from '../office-hours/office-hours.service'
+import { responseCycles, responseMessagesSince } from './sla.messages'
+import { snoozedSpans, withExcludedSpans } from './sla.pause-history'
+import type { SlaApplied } from './sla.service'
+
+/**
+ * A handoff can wait in the queue or park on a timer while a teammate helps
+ * the visitor. Read the messages after locking the conversation. Earlier
+ * reactions may already have finished against a different policy or none.
+ */
+export async function handoffResponses(
+  tx: Transaction,
+  conversationId: ConversationId,
+  at: Date,
+  schedule: EngineSchedule,
+  stamp: SlaApplied,
+  previous: SlaApplied | null
+): Promise<Partial<SlaApplied>> {
+  // Like the ordinary recorders, next response requires a first response target.
+  if (!stamp.firstResponseDueAt) return {}
+  const [latest] = await tx
+    .select({ since: assistantInvolvements.endedAt })
+    .from(assistantInvolvements)
+    .where(
+      and(
+        eq(assistantInvolvements.conversationId, conversationId),
+        eq(assistantInvolvements.status, 'handed_off'),
+        lte(assistantInvolvements.endedAt, at)
+      )
+    )
+    .orderBy(desc(assistantInvolvements.endedAt))
+    .limit(1)
+  const since = latest?.since
+  if (!since) return {}
+
+  const patch: Partial<SlaApplied> = { responsesSince: since.toISOString() }
+  if (stamp.pauseOnSnooze && stamp.nextResponseTargetSecs) {
+    // Retain pauses before application for a question already in flight.
+    // The normal ledger takes over at application, even mid-snooze.
+    const spans = await snoozedSpans(conversationId, since, tx)
+    patch.pausedSpans = spans
+      .filter((span) => span.from < at)
+      .map(({ from, until }) => ({
+        from: from.toISOString(),
+        until: (until && until < at ? until : at).toISOString(),
+      }))
+  }
+
+  const messages = await responseMessagesSince(conversationId, since, tx)
+  const first = messages.find((m) => m.kind === 'reply' && m.at > since)
+  if (!first) return patch
+  patch.firstResponseAt = first.at.toISOString()
+
+  const target = stamp.nextResponseTargetSecs
+  if (!target) return patch
+  const question = responseCycles(messages, since, first.at).at(-1)
+  if (!question || question.reply) return patch
+
+  const { opener } = question
+  patch.nextResponseCycleAt = opener.toISOString()
+  patch.nextResponseDueAt = withExcludedSpans(
+    addOfficeHoursSeconds(schedule, opener, target),
+    patch,
+    opener
+  ).toISOString()
+  if (
+    previous?.policyId === stamp.policyId &&
+    previous.nextResponseCycleAt === patch.nextResponseCycleAt &&
+    previous.nextResponseTargetSecs === stamp.nextResponseTargetSecs &&
+    previous.pauseOnSnooze === stamp.pauseOnSnooze &&
+    isDeepStrictEqual(previous.scheduleSnapshot, stamp.scheduleSnapshot)
+  ) {
+    // Compare the policy inputs. The same question can have two stored
+    // deadlines while a snooze is still shifting one of them.
+    patch.nextResponseBreachedAt = previous.nextResponseBreachedAt
+    patch.nextResponseWarningFiredAt = previous.nextResponseWarningFiredAt
+    patch.nextResponseBreachTriggerFiredAt = previous.nextResponseBreachTriggerFiredAt
+  }
+  return patch
+}

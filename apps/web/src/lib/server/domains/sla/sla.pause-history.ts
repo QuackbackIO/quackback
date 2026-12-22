@@ -37,9 +37,10 @@ interface Transition {
 async function statusTransitions(
   entityType: 'conversation' | 'ticket',
   entityId: string,
-  pausedStatus: 'snoozed' | 'pending'
+  pausedStatus: 'snoozed' | 'pending',
+  executor: Pick<typeof db, 'select'> = db
 ): Promise<Transition[]> {
-  const rows = await db
+  const rows = await executor
     .select({ at: events.occurredAt, payload: events.payload })
     .from(events)
     .where(
@@ -109,14 +110,15 @@ export async function firstStatusSince(
  */
 async function customerMessageWakes(
   conversationId: ConversationId,
-  enters: Date[]
+  enters: Date[],
+  executor: Pick<typeof db, 'execute'>
 ): Promise<Transition[]> {
   if (enters.length === 0) return []
   // The entries travel as one JSON parameter: a JS array would be flattened
   // into one parameter per element.
   const entries = JSON.stringify(enters.map((at) => at.toISOString()))
   const rows = getExecuteRows<{ ms: string | number | null }>(
-    await db.execute(sql`
+    await executor.execute(sql`
       select floor(extract(epoch from (
         select ${conversationMessages.createdAt} from ${conversationMessages}
         where ${and(
@@ -163,11 +165,12 @@ function spansFrom(transitions: Transition[], since: Date): PausedSpan[] {
 /** The conversation's snoozed spans from `since` on. */
 export async function snoozedSpans(
   conversationId: ConversationId,
-  since: Date
+  since: Date,
+  executor: Pick<typeof db, 'select' | 'execute'> = db
 ): Promise<PausedSpan[]> {
-  const status = await statusTransitions('conversation', conversationId, 'snoozed')
+  const status = await statusTransitions('conversation', conversationId, 'snoozed', executor)
   const enters = status.filter((move) => move.kind === 'enter').map((move) => move.at)
-  const wakes = await customerMessageWakes(conversationId, enters)
+  const wakes = await customerMessageWakes(conversationId, enters, executor)
   return spansFrom([...status, ...wakes], since)
 }
 

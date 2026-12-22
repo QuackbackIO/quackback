@@ -61,9 +61,10 @@ export interface ResponseMessage {
 /** The conversation's human replies and cycle openers written from `since` on, oldest first. */
 export async function responseMessagesSince(
   conversationId: ConversationId,
-  since: Date
+  since: Date,
+  executor: Pick<typeof db, 'select'> = db
 ): Promise<ResponseMessage[]> {
-  const rows = await db
+  const rows = await executor
     .select({ at: conversationMessages.createdAt, reply: sql<boolean>`${humanReply}` })
     .from(conversationMessages)
     .where(
