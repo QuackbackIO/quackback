@@ -545,7 +545,8 @@ export async function unregisterDestinationWebhooks(params: {
  */
 export async function ensureDestinations(
   integration: Pick<IntegrationRow, 'id' | 'integrationType' | 'config'>,
-  executor: Database | Transaction = db
+  executor: Database | Transaction = db,
+  inboxEnabled?: boolean
 ): Promise<void> {
   const multiple = (await definitionOf(integration.integrationType))?.destination?.multiple
   if (!multiple) return
@@ -565,7 +566,7 @@ export async function ensureDestinations(
         kind: multiple.kind,
         externalId: channelId,
         externalWebhookId: legacyHookId,
-        config: (await multiple.initialConfig?.(integration.id, executor)) ?? {},
+        config: (await multiple.initialConfig?.(integration.id, { executor, inboxEnabled })) ?? {},
       })
       .onConflictDoNothing()
 
@@ -617,7 +618,7 @@ export async function switchDestinationWebhooks(params: {
   const { integration, accessToken, executor } = params
   const multiple = (await definitionOf(integration.integrationType))?.destination?.multiple
   if (!multiple) throw new Error('This integration serves one destination')
-  await ensureDestinations(integration, executor)
+  await ensureDestinations(integration, executor, params.inboxEnabled)
 
   if (params.enabled) {
     const { registered, failures } = await registerDestinationWebhooks({
