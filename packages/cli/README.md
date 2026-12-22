@@ -94,6 +94,8 @@ quackback access commands --status eligible --search tickets
 quackback access commands --status denied --fields command,missing,restriction --json
 ```
 
+Run `quackback access commands --status denied` to see why commands are unavailable. The text output shows missing grants and any known hosting or plan restriction. Add `--human` to keep that format in a pipe. Use `--fields` to choose columns. Run `quackback doctor` separately to check the connection.
+
 `access commands --json` reports missing grants in `missing` and any hosting or plan restriction in `restriction`. A value of `null` means the server reported no restriction that this CLI recognizes. For example, a self-hosted workspace has no Cloud subscription. A different key cannot enable billing there.
 
 When the server reports macro access, `quackback doctor` shows a disabled library and `quackback access explain macros create` can explain why. The grant covers listing and creating macros. Teammates with the necessary permissions can still edit or delete a known macro after a plan change. Older servers can omit the grant. The live request always decides access.
@@ -125,6 +127,12 @@ quackback workspace setup --url https://feedback.example.org \
 Removing `--dry-run` starts setup with the operator token. A public discovery request checks whether this origin offers operator setup before sending the token. A legacy 404 or 406 on discovery falls back to the selected server’s setup endpoint. The server enforces the one-time claim. Cloud setup stays in the dashboard. The CLI asks for it privately or reads it from stdin with `--with-token`. Setup can promote an existing verified account and sign out its sessions. Protect the owner workspace key in `owner.key`, replace it with a narrowly scoped key and revoke the setup key after provisioning.
 
 ## Find and read records
+
+Use `quackback commands --search "switch workspace"` to find a command by task. Search works offline and shows up to five matches. Add a keyword to narrow the results. An exact command name comes first. To see all commands in a group, run `quackback commands posts`. In JSON, `meta.matches` gives the total number of search results.
+
+Search also checks output fields. For example, searching for `unreadCount` finds `inbox list`. To find unread items, use `inbox list --facet all --all` and filter the returned items by `unreadCount`. Use `--kind ticket` or `--kind conversation` to narrow the queue. A linked customer ticket can appear as its conversation. The `tickets unread` command changes the read state for the team.
+
+To check which integrations your workspace offers, use `integrations catalog`. The separate `access commands --search` filter looks for literal text in the live access report.
 
 ```sh
 quackback commands --search "top feature requests" --json

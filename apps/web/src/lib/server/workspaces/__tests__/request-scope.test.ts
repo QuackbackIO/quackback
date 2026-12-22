@@ -49,6 +49,9 @@ async function serve(
   }) as Promise<Response | string>
 }
 
+/** Every response header, names and values, to check what a refusal gives away. */
+const headerText = (res: Response) => JSON.stringify([...res.headers])
+
 describe('resolveWorkspaceAndContinue', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
@@ -406,7 +409,7 @@ describe('resolveWorkspaceAndContinue', () => {
     expect(res.status).toBe(503)
     expect(res.headers.get('retry-after')).toBe('3600')
     const body = await res.text()
-    expect(body).toBe('This workspace is paused')
+    expect(body).toBe('This workspace is offline for now')
     expect(res.headers.get('x-content-type-options')).toBe('nosniff')
     expect(body).not.toContain('nonpayment')
   })
@@ -423,8 +426,8 @@ describe('resolveWorkspaceAndContinue', () => {
     expect(await res.text()).not.toContain('deleted)')
   })
 
-  it.each(['fraud', 'spam', 'prohibited_content', 'legal'])(
-    '404s a workspace taken down for %s as if it were gone, with no retry hint and no reason',
+  it.each(['fraud', 'spam', 'prohibited_content'])(
+    'shows the suspended page with a 404, no retry hint and no reason for %s',
     async (reason) => {
       acquireScopeForHost.mockResolvedValue({
         kind: 'suspended',
@@ -435,12 +438,58 @@ describe('resolveWorkspaceAndContinue', () => {
       const res = (await serve('t1.localhost')) as Response
       expect(res.status).toBe(404)
       expect(res.headers.get('retry-after')).toBeNull()
-      const body = await res.text()
-      expect(body).not.toContain(reason)
-      // Not the deleted page: the team did not delete it and cannot restore it.
-      expect(body).not.toMatch(/deleted|restore/i)
+      expect(await res.text()).toBe('This workspace is suspended')
+      expect(headerText(res)).not.toContain(reason)
+      const page = (await serve('t1.localhost', { headers: { accept: 'text/html' } })) as Response
+      const html = await page.text()
+      expect(html).toContain(
+        'Quackback has suspended t1.localhost for violating its terms of service.'
+      )
+      expect(html).not.toContain(reason)
+      expect(headerText(page)).not.toContain(reason)
+      expect(html).not.toMatch(/deleted|restore/i)
     }
   )
+
+  it('serves the very same page for every policy reason', async () => {
+    const pages = new Set<string>()
+    for (const reason of ['fraud', 'spam', 'prohibited_content']) {
+      acquireScopeForHost.mockResolvedValue({
+        kind: 'suspended',
+        workspaceKey: 'inst_a',
+        hostname: 't1.localhost',
+        reason,
+      })
+      const page = (await serve('t1.localhost', { headers: { accept: 'text/html' } })) as Response
+      pages.add(await page.text())
+    }
+    expect(pages.size).toBe(1)
+    expect([...pages][0]).toContain('class="warning"')
+  })
+
+  it('reads a legal removal as not available, with no reason', async () => {
+    acquireScopeForHost.mockResolvedValue({
+      kind: 'suspended',
+      workspaceKey: 'inst_a',
+      hostname: 't1.localhost',
+      reason: 'legal',
+    })
+    const res = (await serve('t1.localhost')) as Response
+    expect(res.status).toBe(404)
+    expect(res.headers.get('retry-after')).toBeNull()
+    const body = await res.text()
+    expect(body).toBe("This workspace isn't available")
+    expect(body).not.toMatch(/legal|deleted|restore|suspended/i)
+    expect(headerText(res)).not.toContain('legal')
+    const json = (await serve('t1.localhost', {
+      headers: { accept: 'application/json' },
+    })) as Response
+    expect(json.status).toBe(404)
+    expect(await json.json()).toEqual({
+      error: { code: 'workspace_unavailable', state: 'unavailable' },
+    })
+    expect(headerText(json)).not.toContain('legal')
+  })
 
   it.each([
     'security_hold',

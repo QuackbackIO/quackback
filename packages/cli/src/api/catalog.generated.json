@@ -12223,7 +12223,7 @@
   },
   "POST /invitations": {
     "summary": "Invite a teammate by email and reserve a seat",
-    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private.",
+    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private. Refused with 402 once the daily team invitation limit is reached.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -12279,7 +12279,7 @@
   },
   "POST /invitations/{invitationId}/resend": {
     "summary": "Send another invitation email and extend a pending invitation",
-    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private.",
+    "description": "Requires a personal key with write:access and the corresponding workspace permission. A fallback invitation link is private. Refused with 402 once the daily team invitation limit is reached.",
     "parameters": [
       {
         "name": "invitationId",
@@ -30361,6 +30361,7 @@
           "enum": [
             "accepted",
             "pending",
+            "held",
             "canceled"
           ]
         }
@@ -30390,7 +30391,7 @@
   },
   "POST /portal/invitations": {
     "summary": "Email a portal invitation to up to 50 customers",
-    "description": "Pass emails and an optional message in private JSON. Inspect every result before retrying. This grants portal access only.",
+    "description": "Pass emails and an optional message in private JSON. Inspect every result before retrying. This grants portal access only. A result with held true is over the daily invitation limit: it is recorded, not emailed, and sent automatically when the limit allows.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -30443,7 +30444,7 @@
   },
   "POST /portal/invitations/{invitationId}/resend": {
     "summary": "Renew a pending invitation and email the customer",
-    "description": "",
+    "description": "Refused with 402 once the daily invitation limit is reached, and with 409 for a held invitation, which is sent automatically.",
     "parameters": [
       {
         "name": "invitationId",

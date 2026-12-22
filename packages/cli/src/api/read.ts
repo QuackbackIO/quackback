@@ -183,7 +183,7 @@ const resources: Resource[] = [
     pagination: 'cursor',
     description: 'Search feedback and rank feature requests by votes or date',
     keywords:
-      'top feature requests most requested popular feedback search ideas demand highest voted',
+      'top feature requests most requested popular feedback search ideas demand highest voted export',
     columns: ['id', 'title', 'voteCount', 'commentCount', 'boardName'],
     listFields: [...commonPosts, 'ownerId'],
     detailFields: [
