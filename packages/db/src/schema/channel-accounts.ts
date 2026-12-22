@@ -8,6 +8,7 @@
  */
 import {
   pgTable,
+  primaryKey,
   text,
   uuid,
   jsonb,
@@ -292,7 +293,7 @@ export const channelAccounts = pgTable(
       columns: [table.sendingDomainId],
       foreignColumns: [emailSendingDomains.id],
     }).onDelete('restrict'),
-    // One inbound route per workspace (v1); relax when multi-inbox lands.
+    // One transport owns trust settings and the platform inbox. Forwarding addresses share it.
     uniqueIndex('channel_accounts_one_inbound_uq')
       .on(table.owningTeamId)
       .where(sql`role = 'inbound' AND channel = 'email' AND deleted_at IS NULL`),
@@ -307,6 +308,33 @@ export const channelAccounts = pgTable(
     index('channel_accounts_team_role_idx')
       .on(table.owningTeamId, table.role)
       .where(sql`deleted_at IS NULL`),
+  ]
+)
+
+/** Additional recipients of a support inbox. The first forwarding target
+ * stays on the account, preserving the single-address setup and its slot.
+ * Each address can match a different workflow and verified From identity. */
+export const emailInboundAddresses = pgTable(
+  'email_inbound_addresses',
+  {
+    channelAccountId: typeIdColumn('channel_account')('channel_account_id').notNull(),
+    address: text('address').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.channelAccountId, table.address],
+      name: 'email_inbound_addresses_pkey',
+    }),
+    foreignKey({
+      name: 'email_inbound_addresses_account_fkey',
+      columns: [table.channelAccountId],
+      foreignColumns: [channelAccounts.id],
+    }).onDelete('cascade'),
+    check(
+      'email_inbound_addresses_normalized',
+      sql`address <> '' AND address = lower(btrim(address))`
+    ),
   ]
 )
 

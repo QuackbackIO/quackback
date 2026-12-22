@@ -491,7 +491,7 @@ async function currentChange(
   }
   const format = getIntegration(integration.integrationType)?.issues?.formatTicketIssue
   if (!format) return { title: ticket.title }
-  const { buildTicketIssueData } = await import('@/lib/server/domains/tickets/ticket-issue-source')
+  const { buildTicketIssueData } = await import('@/lib/server/domains/tickets/ticket-issue-data')
   const content = format((await buildTicketIssueData(ticketId)).ticket, {
     integrationId: integration.id,
   })

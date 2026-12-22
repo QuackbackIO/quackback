@@ -204,3 +204,8 @@ export function createSupportApiKey(
 ): string {
   return runScript('create-support-api-key.ts', [creatorEmail, kind], 'create support API key')
 }
+
+/** Exercise retention against the recovery suite's isolated database. */
+export function cleanupSupportLogs(): void {
+  runScript('cleanup-support-logs.ts', [], 'run support log retention')
+}

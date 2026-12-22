@@ -6,7 +6,7 @@
  */
 import { db, type Database, type Transaction } from '@/lib/server/db'
 import type { RoleId } from '@quackback/ids'
-import { SYSTEM_ROLES, type PermissionKey } from '@/lib/shared/permissions'
+import { SYSTEM_ROLES, SYSTEM_ROLE_PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { ForbiddenError } from '@/lib/shared/errors'
 import { isAdmin, type Role } from '@/lib/shared/roles'
 import { assertWithinCeiling } from './role.ceiling'
@@ -52,6 +52,21 @@ export function assertCanGrantTeamRole(
   if (role === 'admin' && !isAdmin(granterRole)) {
     throw new ForbiddenError('GRANT_CEILING', 'Only an admin can grant the Admin role')
   }
+}
+
+/** The plain tiers grant a complete preset. Check its entire bundle just
+ * like an explicit role. A custom role rides the member tier but has already
+ * been checked against its own bundle and must not gain the Manager preset. */
+export function assertPresetGrant(
+  role: 'admin' | 'member',
+  granter: readonly PermissionKey[] | undefined
+) {
+  const preset = role === 'admin' ? SYSTEM_ROLES.OWNER : SYSTEM_ROLES.MANAGER
+  assertWithinCeiling(
+    SYSTEM_ROLE_PERMISSIONS[preset],
+    new Set(granter),
+    "You can't grant a preset with permissions you don't hold"
+  )
 }
 
 /**

@@ -19,7 +19,7 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: unknown }) => <a>{children as never}</a>,
 }))
 vi.mock('@/lib/client/hooks/use-root-context', () => ({
-  useWorkspaceSettings: () => ({ featureFlags: {} }),
+  useWorkspaceSettings: () => ({ featureFlags: { feedback: true } }),
 }))
 vi.mock('@/lib/server/functions/analytics', () => ({
   getAnalyticsData: vi.fn(() => new Promise(() => {})),
@@ -51,8 +51,9 @@ describe('analytics section search param', () => {
   })
 })
 
-function renderPage() {
+function renderPage(data?: unknown) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  if (data) queryClient.setQueryData(['analytics', '30d'], data)
   return render(
     <IntlProvider locale="en" messages={{}} onError={() => {}}>
       <QueryClientProvider client={queryClient}>
@@ -68,6 +69,37 @@ describe('AnalyticsPage section from the URL', () => {
     const { container } = renderPage()
     const active = container.querySelector('[data-side-pane] [data-active]')
     expect(active?.textContent).toBe('Quackback AI')
+  })
+
+  it.each([
+    ['feedback', 'topPosts', 'topContributors', 'No posts in this period'],
+    ['users', 'topContributors', 'topPosts', 'No contributor activity in this period'],
+  ])('passes the right visibility flag to the %s ranking', (section, hidden, other, empty) => {
+    hoisted.search.current = { section }
+    const count = { total: 0, delta: null }
+    const data = {
+      summary: { posts: count, users: count },
+      newLeads: count,
+      activeUsers: 0,
+      verifiedRate: 0,
+      contributorCount: 0,
+      topContributors: [],
+      signupsBySource: [],
+      followers: 0,
+      resolutionRate: 0,
+      medianResolutionDays: null,
+      statusDistribution: [],
+      boardBreakdown: [],
+      topPosts: [],
+    }
+    const notice = 'You don’t have permission to view this list.'
+    const first = renderPage({ ...data, redacted: [hidden] })
+    expect(screen.getByText(notice)).toBeTruthy()
+    expect(screen.queryByText(empty)).toBeNull()
+    first.unmount()
+    renderPage({ ...data, redacted: [other] })
+    expect(screen.queryByText(notice)).toBeNull()
+    expect(screen.getByText(empty)).toBeTruthy()
   })
 
   it('opens the overview when the URL names no section', () => {

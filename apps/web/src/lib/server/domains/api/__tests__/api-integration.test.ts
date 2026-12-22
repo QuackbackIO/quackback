@@ -156,10 +156,11 @@ describe.skipIf(SKIP_INTEGRATION)('API Integration Tests', () => {
       expect(status).toBe(400)
     })
 
-    it('handles invalid filter parameters gracefully', async () => {
-      // Invalid boardId in filter should return results (ignoring invalid filter)
-      const { status } = await api('GET', '/posts?boardId=invalid')
-      expect(status).toBe(200)
+    it('rejects an invalid board filter without returning posts from every board', async () => {
+      const { status, data } = await api('GET', '/posts?boardId=invalid')
+      expect(status).toBe(400)
+      expect(data).toMatchObject({ error: { code: 'VALIDATION_ERROR' } })
+      expect(data).not.toHaveProperty('data')
     })
   })
 

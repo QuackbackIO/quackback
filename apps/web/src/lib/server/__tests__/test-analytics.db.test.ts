@@ -38,7 +38,7 @@ afterAll(fixture.close)
 const analytics = () => loadAnalyticsData('7d')
 it('keeps live support metrics and the lead directory unchanged for a test customer', async () => {
   const before = await analytics(),
-    leads = await listPortalUsers({ lifecycle: 'leads' })
+    leads = await listPortalUsers({ lifecycle: 'leads' }, [])
   const customer = await getOrCreateTestCustomer(owner, 'en')
   const [conversation] = await testDb
     .insert(conversations)
@@ -60,7 +60,7 @@ it('keeps live support metrics and the lead directory unchanged for a test custo
   })
   const after = await analytics()
   expect(after).toEqual(before)
-  expect(await listPortalUsers({ lifecycle: 'leads' })).toEqual(leads)
+  expect(await listPortalUsers({ lifecycle: 'leads' }, [])).toEqual(leads)
   const real = createId('principal')
   const realUser = createId('user')
   await testDb
@@ -97,7 +97,7 @@ it('keeps live support metrics and the lead directory unchanged for a test custo
   const actual = await analytics()
   expect(actual.conversationVolume.total).toBe(before.conversationVolume.total + 2)
   expect(actual.csat.responseCount).toBe(before.csat.responseCount + 2)
-  expect((await listPortalUsers({ lifecycle: 'leads' })).total).toBe(leads.total + 1)
+  expect((await listPortalUsers({ lifecycle: 'leads' }, [])).total).toBe(leads.total + 1)
 })
 
 it('keeps test replies out of Quinn performance and action metrics', async () => {

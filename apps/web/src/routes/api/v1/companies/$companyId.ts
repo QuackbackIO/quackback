@@ -1,3 +1,5 @@
+import { editCompany } from '@/lib/server/domains/api/company-actions-contract'
+import { readBoundedJson } from '@/lib/server/domains/api/bounded-json'
 import { createFileRoute } from '@tanstack/react-router'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -9,6 +11,26 @@ import { serializeCompany } from './-serialize'
 export const Route = createFileRoute('/api/v1/companies/$companyId')({
   server: {
     handlers: {
+      PATCH: async ({ request, params }) => {
+        try {
+          await withApiKeyAuth(request, { permission: PERMISSIONS.COMPANY_MANAGE })
+          const input = await readBoundedJson(request, editCompany, 256 * 1024)
+          const { update } = await import('@/lib/server/domains/api/company-actions')
+          return successResponse(await update(params.companyId, input))
+        } catch (error) {
+          return handleDomainError(error)
+        }
+      },
+      DELETE: async ({ request, params }) => {
+        try {
+          await withApiKeyAuth(request, { permission: PERMISSIONS.COMPANY_MANAGE })
+          const { remove } = await import('@/lib/server/domains/api/company-actions')
+          return successResponse(await remove(params.companyId))
+        } catch (error) {
+          return handleDomainError(error)
+        }
+      },
+
       /**
        * GET /api/v1/companies/:companyId
        * Get a single company with its member count

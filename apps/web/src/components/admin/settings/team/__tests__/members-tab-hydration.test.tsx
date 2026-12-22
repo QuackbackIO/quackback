@@ -9,6 +9,7 @@ import { EnglishIntl, renderInEnglish } from '@/test/english-intl'
 import { act } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
+import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { formatIn, restoreRuntimeLocale, setRuntimeLocale } from '@/test/runtime-locale'
 import { formatFirstRenderDate } from '@/components/ui/local-date'
@@ -53,6 +54,7 @@ vi.mock('@/lib/client/queries/settings', () => ({
   settingsQueries: { teamMembersAndInvitations: () => ({}) },
 }))
 vi.mock('@/lib/client/hooks/use-root-context', () => ({
+  usePermissions: () => new Set(ALL_PERMISSIONS),
   useSessionContext: () => ({ user: { email: 'ada@example.com' } }),
   useWorkspaceSettings: () => ({ name: 'Acme' }),
 }))

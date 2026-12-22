@@ -665,6 +665,9 @@ async function seed() {
         contentJson: textToTipTapJson(preset.content),
         principalId: author.id,
         publishedAt,
+        // Sample releases are intentionally quiet. Drafts start with the editor default.
+        notifyOnPublish: preset.status === 'draft',
+        notifiedAt: preset.status === 'published' ? publishedAt : null,
         createdAt: publishedAt ?? new Date(),
         updatedAt: new Date(),
       })

@@ -386,10 +386,12 @@ test.describe('the workflows list in the teammate language', () => {
         })
         const workspace = await workspaceName()
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
-        const allow = [workspace, mate.name, mate.email, ...PRODUCT_NAMES]
+        const allow = [workspace, mate.name, mate.email, 'VIP', ...PRODUCT_NAMES]
         try {
           await openAdminIn(page, '/admin/settings/workflows', locale)
-          const row = page.getByRole('button').filter({ hasText: name })
+          const row = page
+            .locator('[data-workflow-row]')
+            .filter({ has: page.getByRole('button', { name, exact: true }) })
           await expect(row).toBeVisible({ timeout: 20_000 })
           // The row names its trigger, its steps and its status in the language.
           await expect(row).toContainText(
@@ -404,15 +406,21 @@ test.describe('the workflows list in the teammate language', () => {
           await expectReads(page, locale, allow, 'workflows')
           await snap(page, `automation-${locale}-workflows`)
 
-          // The Filter control offers the status and type filters.
+          // Status is visible on the page. Type is in the filter popover.
+          await expect(
+            page.getByRole('group', { name: words['admin.automation.workflowFilters.status'] })
+          ).toBeVisible()
           await page
-            .getByRole('button', { name: words['admin.shell.filterAdd.filter'], exact: true })
+            .getByRole('button', {
+              name: words['admin.automation.workflows.editor.filter'],
+              exact: true,
+            })
             .first()
             .click()
           await expect(
             page
               .getByRole('dialog')
-              .getByText(words['admin.automation.workflowFilters.status'], { exact: true })
+              .getByText(words['admin.automation.workflowFilters.type'], { exact: true })
           ).toBeVisible({ timeout: 10_000 })
           await expectReads(page, locale, allow, 'workflow filters')
           await page.keyboard.press('Escape')
@@ -432,25 +440,38 @@ test.describe('the workflows list in the teammate language', () => {
             })
           ).toBeVisible({ timeout: 15_000 })
           await expectReads(page, locale, allow, 'template gallery', '[role="dialog"]')
-          // Long trigger names wrap inside their card instead of running past it.
-          const overflowing = await gallery.locator('button').evaluateAll((cards) =>
-            cards.flatMap((card) => {
-              const box = card.getBoundingClientRect()
-              return [...card.querySelectorAll('[data-slot="badge"]')]
-                .filter((chip) => {
-                  const own = chip.getBoundingClientRect()
-                  return own.right > box.right + 1 || own.left < box.left - 1
-                })
-                .map((chip) => chip.textContent ?? '')
-            })
-          )
-          expect(overflowing, `${locale} template chips past their card`).toEqual([])
+          // Long translated labels wrap inside the button, even for the last row.
+          const overflowing = await gallery
+            .locator('button[data-template]')
+            .evaluateAll((cards) =>
+              cards
+                .filter((card) => card.scrollWidth > card.clientWidth + 1)
+                .map((card) => card.textContent)
+            )
+          expect(overflowing, `${locale} text past template card`).toEqual([])
           await snap(page, `automation-${locale}-template-gallery`)
+          const route = gallery.getByRole('button', {
+            name: new RegExp(words['admin.automation.workflows.editor.byChannel']),
+          })
+          await route.click()
+          await expect(gallery).toContainText(
+            words['admin.automation.templates.routeByChannel.then']
+          )
+          await expectReads(page, locale, allow, 'template preview', '[role="dialog"]')
+          await gallery
+            .getByRole('button', { name: words['admin.automation.templates.previewBack'] })
+            .click()
+          await expect(route).toBeFocused()
           await page.keyboard.press('Escape')
           await expect(gallery).toBeHidden()
 
           // Run history, from the row's menu.
-          await row.getByRole('button', { name }).click()
+          await row
+            .getByRole('button', {
+              name: words['admin.shell.settingsList.actionsFor'].replace('{name}', name),
+              exact: true,
+            })
+            .click()
           await page
             .getByRole('menuitem', { name: words['admin.automation.workflows.viewRuns'] })
             .click()
@@ -464,7 +485,12 @@ test.describe('the workflows list in the teammate language', () => {
           await expect(sheet).toBeHidden()
 
           // Delete, through the confirmation.
-          await row.getByRole('button', { name }).click()
+          await row
+            .getByRole('button', {
+              name: words['admin.shell.settingsList.actionsFor'].replace('{name}', name),
+              exact: true,
+            })
+            .click()
           await page
             .getByRole('menuitem', { name: words['admin.automation.workflows.delete'] })
             .click()

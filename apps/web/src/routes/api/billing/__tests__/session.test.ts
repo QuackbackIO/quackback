@@ -59,6 +59,87 @@ function checkoutRequest(quantity?: number): Request {
 }
 
 describe('POST /api/billing/session checkout', () => {
+  const revision = '7921840f-d98d-4d6d-9683-6ddfd064142e'
+  const shown = {
+    action: 'checkout',
+    planId: 'pro',
+    billingPeriod: 'monthly',
+    intent: 'downgrade',
+    fromPlan: 'business',
+    fromPeriod: 'annual',
+    endsAt: '2030-11-01T12:00:00.000Z',
+    revision,
+  }
+  const active = {
+    enabled: true,
+    canManageBilling: true,
+    plan: 'business',
+    subscriptionStatus: 'active',
+  }
+
+  it('posts the precise renewal and revision a user saw and avoids a payment success message', async () => {
+    hoisted.getCloudConfig.mockResolvedValue(active)
+    hoisted.createHostedBillingSession.mockResolvedValue({ status: 'scheduled' })
+    const result = await POST({ request: formRequest(shown) })
+    expect(result.headers.get('location')).toBe('/admin/settings/billing')
+    expect(hoisted.assertFitsPlan).toHaveBeenCalledWith('pro')
+    expect(hoisted.createHostedBillingSession).toHaveBeenCalledWith({
+      action: 'checkout',
+      planId: 'pro',
+      billingPeriod: 'monthly',
+      downgrade: {
+        planId: 'business',
+        billingPeriod: 'annual',
+        effectiveAt: shown.endsAt,
+        revision,
+      },
+    })
+  })
+
+  it('passes the revision to replace a paid change with Free', async () => {
+    hoisted.getCloudConfig.mockResolvedValue(active)
+    hoisted.createHostedBillingSession.mockResolvedValue({ status: 'scheduled' })
+    const free = { action: 'downgrade', planId: 'free', revision }
+    await POST({ request: formRequest(free) })
+    expect(hoisted.assertFitsPlan).toHaveBeenCalledWith('free')
+    expect(hoisted.createHostedBillingSession).toHaveBeenCalledWith(free)
+  })
+
+  it('refuses a stale or incomplete paid downgrade before it can open checkout', async () => {
+    hoisted.getCloudConfig.mockResolvedValue(active)
+    for (const request of [
+      checkoutRequest(),
+      formRequest({ ...shown, fromPlan: 'enterprise' }),
+      formRequest({ ...shown, endsAt: '' }),
+      formRequest({ ...shown, planId: 'enterprise' }),
+    ]) {
+      const result = await POST({ request })
+      expect(result.headers.get('location')).toContain('billing_error=workspace_changed')
+    }
+    expect(hoisted.createHostedBillingSession).not.toHaveBeenCalled()
+  })
+
+  it('requires billing access and a specific revision to keep a plan', async () => {
+    const post = (value: string) =>
+      POST({ request: formRequest({ action: 'keep-plan', revision: value }) })
+    hoisted.getCloudConfig.mockResolvedValue({
+      ...active,
+      canUpgrade: true,
+      canManageBilling: false,
+    })
+    expect((await post(revision)).headers.get('location')).toContain('billing_error=unavailable')
+    hoisted.getCloudConfig.mockResolvedValue(active)
+    expect((await post('bad')).headers.get('location')).toContain('billing_error=invalid')
+    expect(hoisted.createHostedBillingSession).not.toHaveBeenCalled()
+    hoisted.createHostedBillingSession.mockResolvedValue({ status: 'updated' })
+    expect((await post(revision)).headers.get('location')).toBe('/admin/settings/billing')
+    expect(hoisted.createHostedBillingSession).toHaveBeenCalledWith({
+      action: 'keep-plan',
+      revision,
+    })
+    expect(hoisted.assertFitsPlan).not.toHaveBeenCalled()
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     hoisted.requireAuth.mockResolvedValue({ user: { id: 'user_1' } })

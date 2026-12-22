@@ -726,10 +726,23 @@ export function billingErrorText(intl: IntlShape, code: string): string {
         id: 'admin.settings.workspace.billing.error.alreadySubscribed',
         defaultMessage: 'This workspace already has a subscription.',
       })
+    case 'legacy_change_pending':
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.billing.error.previousChange',
+        defaultMessage:
+          'A previous plan change is still pending. Contact support before you change plans.',
+      })
+    case 'billing_interval_conflict':
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.billing.error.keepPeriod',
+        defaultMessage:
+          'An add-on renews separately. Choose your current billing period to downgrade.',
+      })
     case 'workspace_changed':
       return intl.formatMessage({
         id: 'admin.settings.workspace.billing.error.workspaceChanged',
-        defaultMessage: 'Something changed while starting the upgrade. Please try again.',
+        defaultMessage:
+          'Your subscription changed. Check your plan and renewal date before trying again.',
       })
     case 'not_on_addon':
       return intl.formatMessage({

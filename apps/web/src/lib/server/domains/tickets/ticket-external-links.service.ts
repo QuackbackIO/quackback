@@ -12,6 +12,7 @@ import type { TicketId, TicketExternalLinkId, IntegrationId } from '@quackback/i
 import { getIntegration } from '@/lib/server/integrations'
 import type { ParsedIssueRef } from '@/lib/server/integrations/types'
 import { can } from '@/lib/server/policy/authorize'
+import type { IssueApproval } from './issue-review'
 import type { Actor } from '@/lib/server/policy/types'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PermissionKey } from '@/lib/shared/permissions'
@@ -20,6 +21,8 @@ import { logger } from '@/lib/server/logger'
 import { assertTicketVisible } from './ticket.service'
 import { emitTicketSystemMessage } from './ticket-message.service'
 import { noteUnlinked } from './ticket-external-links.unlink'
+
+export { buildTicketIssueData } from './ticket-issue-data'
 
 const log = logger.child({ component: 'ticket-external-links' })
 
@@ -277,7 +280,7 @@ export async function createIssueForTicket(
   ticketId: TicketId,
   integrationType: string,
   actor: Actor,
-  options?: { title?: string; scope?: string; destinationId?: string }
+  input?: IssueApproval | { title?: string; scope?: string; destinationId?: string }
 ): Promise<{ operationId: string; state: string }> {
   assertCan(actor, PERMISSIONS.TICKET_ASSIGN, 'create an issue for this ticket')
   await assertTicketVisible(ticketId, actor)
@@ -294,6 +297,8 @@ export async function createIssueForTicket(
       'NOT_CONFIGURED',
       `Connect the ${providerName(integrationType)} integration first`
     )
+  const approval = input && 'who' in input ? input : undefined
+  const options = input && !('who' in input) ? input : undefined
   // A tracker serving several destinations creates in the one asked for, or
   // in its default one (see `outboundTarget`).
   const target = await createTarget(integration, options?.scope, options?.destinationId)
@@ -318,6 +323,12 @@ export async function createIssueForTicket(
   }
   const { queueSyncOperation } = await import('@/lib/server/integrations/sync/ledger')
   const { installation, destination } = trackerIdentity(integration, target)
+  if (approval) {
+    if (actor.scopePrincipalId !== approval.who.principalId)
+      throw new ForbiddenError('FORBIDDEN', 'Invalid approver')
+    const { checkIssueApproval } = await import('./issue-review')
+    await checkIssueApproval(ticketId, integration, approval, actor)
+  }
   const { ticketCreateKey } = await import('@/lib/server/integrations/sync/tickets')
   const operation = await queueSyncOperation({
     // Shared with a destination's automatic create, so the ticket gets one issue there either way.
@@ -329,9 +340,12 @@ export async function createIssueForTicket(
     kind: 'create',
     sourceType: 'ticket',
     sourceId: ticketId,
-    requestedBy: actor.principalId,
+    requestedBy: approval?.who.principalId ?? actor.principalId,
     destination,
-    payload: { executor: 'ticket-create', data: { title: options?.title, target } },
+    payload: {
+      executor: 'ticket-create',
+      data: approval ? { approval, target } : { title: options?.title, target },
+    },
   })
   if (!operation)
     throw new ValidationError(

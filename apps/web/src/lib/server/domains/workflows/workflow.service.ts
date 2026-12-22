@@ -9,14 +9,30 @@
  * SPEC.md Phase 2): the assistant domain's cost gate for the mid-conversation
  * attribute re-check — see that function's doc.
  */
+import { markReactivation } from './workflow-pause'
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
-import { db, eq, and, isNull, inArray, asc, workflows, type Workflow } from '@/lib/server/db'
+import { NotFoundError, ValidationError, PreconditionFailedError } from '@/lib/shared/errors'
+import {
+  db,
+  eq,
+  and,
+  isNull,
+  inArray,
+  asc,
+  workflows,
+  workflowRuns,
+  sql,
+  type Workflow,
+} from '@/lib/server/db'
 import type { WorkflowClass, WorkflowStatus } from '@/lib/server/db'
 import type { WorkflowId, PrincipalId } from '@quackback/ids'
 import { positionCaseSql } from '@/lib/server/utils'
 import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
-import type { WorkflowGraph, WorkflowNode } from './graph'
-import { ATTRIBUTE_FIELD_PREFIX, type WorkflowCondition } from './condition.evaluator'
+import type { WorkflowGraph, WorkflowNode } from '@/lib/shared/workflows/graph'
+import {
+  ATTRIBUTE_FIELD_PREFIX,
+  type WorkflowCondition,
+} from '@/lib/shared/workflows/condition.evaluator'
 import {
   writeWorkflowVersion,
   workflowVersionFieldsChanged,
@@ -79,7 +95,7 @@ export async function listWorkflows(): Promise<Workflow[]> {
     .select()
     .from(workflows)
     .where(isNull(workflows.deletedAt))
-    .orderBy(asc(workflows.sortOrder), asc(workflows.createdAt))
+    .orderBy(asc(workflows.sortOrder), asc(workflows.createdAt), asc(workflows.id))
 }
 
 export async function getWorkflow(id: WorkflowId): Promise<Workflow | null> {
@@ -89,6 +105,38 @@ export async function getWorkflow(id: WorkflowId): Promise<Workflow | null> {
     .where(and(eq(workflows.id, id), isNull(workflows.deletedAt)))
     .limit(1)
   return row ?? null
+}
+
+/** A late draft save must never land on a workflow another tab just
+ * published. Match inside the UPDATE, at the precision exposed in the DTO. */
+type WorkflowRevision = { updatedAt: string; status: WorkflowStatus }
+
+function editableRevision(id: WorkflowId, revision?: WorkflowRevision) {
+  return and(
+    eq(workflows.id, id),
+    isNull(workflows.deletedAt),
+    revision && eq(workflows.status, revision.status),
+    revision &&
+      sql`date_trunc('milliseconds', ${workflows.updatedAt}) = ${revision.updatedAt}::timestamptz`
+  )
+}
+
+function nextRevision(revision?: WorkflowRevision) {
+  return revision ? new Date(Math.max(Date.now(), Date.parse(revision.updatedAt) + 1)) : new Date()
+}
+
+function checkRevision(
+  row: Workflow | undefined,
+  revision?: WorkflowRevision
+): asserts row is Workflow {
+  // Without a revision the filter checks only for an existing, active row.
+  // A failed conditional update must not rely on a separate read.
+  if (!row && !revision) throw new NotFoundError('WORKFLOW_NOT_FOUND', 'Workflow not found')
+  if (!row)
+    throw new PreconditionFailedError(
+      'REVISION_MISMATCH',
+      'The workflow changed in another session. Reload it before saving again.'
+    )
 }
 
 /**
@@ -115,7 +163,7 @@ export async function getWorkflow(id: WorkflowId): Promise<Workflow | null> {
  */
 export async function updateWorkflow(
   id: WorkflowId,
-  patch: Partial<Omit<WorkflowInput, 'createdBy'>>,
+  patch: Partial<Omit<WorkflowInput, 'createdBy'>> & { revision?: WorkflowRevision },
   versionAuthor?: PrincipalId | null
 ): Promise<Workflow> {
   // Whether this patch COULD touch a version-worthy field is knowable from
@@ -141,13 +189,18 @@ export async function updateWorkflow(
         ...(patch.triggerSettings !== undefined ? { triggerSettings: patch.triggerSettings } : {}),
         ...(patch.graph !== undefined ? { graph: asJson(patch.graph) } : {}),
         ...(patch.sortOrder !== undefined ? { sortOrder: patch.sortOrder } : {}),
-        updatedAt: new Date(),
+        updatedAt: nextRevision(patch.revision),
       })
-      .where(and(eq(workflows.id, id), isNull(workflows.deletedAt)))
+      .where(editableRevision(id, patch.revision))
       .returning()
+    checkRevision(row, patch.revision)
+    if (row.status === 'live' && (patch.graph || patch.triggerSettings || patch.triggerType)) {
+      const { assertEmailRoutingReady } = await import('./email-routing')
+      await assertEmailRoutingReady(row, tx)
+    }
 
     let versionWritten = false
-    if (mayAffectVersion && row && before && workflowVersionFieldsChanged(before, row)) {
+    if (mayAffectVersion && before && workflowVersionFieldsChanged(before, row)) {
       await writeWorkflowVersion(row, versionAuthor ?? null, tx)
       versionWritten = true
     }
@@ -161,12 +214,33 @@ export async function updateWorkflow(
 }
 
 /** Transition a workflow's lifecycle (draft -> live -> paused and back). */
-export async function setWorkflowStatus(id: WorkflowId, status: WorkflowStatus): Promise<Workflow> {
-  const [row] = await db
-    .update(workflows)
-    .set({ status, updatedAt: new Date() })
-    .where(and(eq(workflows.id, id), isNull(workflows.deletedAt)))
-    .returning()
+export async function setWorkflowStatus(
+  id: WorkflowId,
+  status: WorkflowStatus,
+  revision?: WorkflowRevision
+): Promise<Workflow> {
+  const row = await db.transaction(async (tx) => {
+    const [previous] =
+      status === 'live'
+        ? await tx
+            .select({ status: workflows.status })
+            .from(workflows)
+            .where(eq(workflows.id, id))
+            .for('update')
+        : []
+    const [updated] = await tx
+      .update(workflows)
+      .set({ status, updatedAt: nextRevision(revision) })
+      .where(editableRevision(id, revision))
+      .returning()
+    checkRevision(updated, revision)
+    if (status === 'live') {
+      const { assertEmailRoutingReady } = await import('./email-routing')
+      await assertEmailRoutingReady(updated, tx)
+      if (previous?.status === 'paused') await markReactivation(tx, updated)
+    }
+    return updated
+  })
   invalidateHasLiveWorkflowCache()
   // Pausing a live workflow may be the fix for a workflows plan limit.
   await invalidatePlanLimits()
@@ -179,11 +253,9 @@ export async function setWorkflowStatus(id: WorkflowId, status: WorkflowStatus):
  * decides which customer_facing workflow wins the exclusive first-match slot
  * for a trigger (see listLiveWorkflowsForTrigger and the dispatcher).
  *
- * `ids` is one trigger group as the manager displays it, so positions are
- * dense within that group only: sortOrder is compared per trigger by every
- * reader that cares, never across triggers, so two groups holding the same
- * positions is meaningless rather than ambiguous. Workflows outside `ids`
- * keep the sortOrder they have.
+ * The manager groups rows by class. One drag can span several triggers,
+ * while the dispatcher compares only the rows for its own trigger. Preserve
+ * the relative order for each trigger and leave other rows untouched.
  *
  * No version snapshot: order is not a graph state anyone rolls back to (see
  * updateWorkflow's doc, which skips versioning a sortOrder-only patch for the
@@ -193,19 +265,30 @@ export async function setWorkflowStatus(id: WorkflowId, status: WorkflowStatus):
  */
 export async function reorderWorkflows(ids: WorkflowId[]): Promise<void> {
   if (ids.length === 0) return
-  await db
-    .update(workflows)
-    .set({ sortOrder: positionCaseSql(workflows.id, ids) })
-    .where(and(inArray(workflows.id, ids), isNull(workflows.deletedAt)))
+  if (new Set(ids).size !== ids.length)
+    throw new ValidationError('DUPLICATE_WORKFLOW', 'Provide each workflow once')
+  await db.transaction(async (tx) => {
+    const rows = await tx
+      .update(workflows)
+      .set({ sortOrder: positionCaseSql(workflows.id, ids) })
+      .where(and(inArray(workflows.id, ids), isNull(workflows.deletedAt)))
+      .returning({ class: workflows.class })
+    if (rows.length !== ids.length)
+      throw new NotFoundError('WORKFLOW_NOT_FOUND', 'Workflow not found')
+    if (new Set(rows.map((r) => r.class)).size !== 1)
+      throw new ValidationError('WORKFLOW_CLASS_MISMATCH', 'Reorder one workflow class at a time')
+  })
 }
 
 /** Soft-delete: runs cascade on a hard delete, so soft-delete preserves history. */
 export async function softDeleteWorkflow(id: WorkflowId): Promise<void> {
   const now = new Date()
-  await db
+  const [row] = await db
     .update(workflows)
     .set({ deletedAt: now, updatedAt: now })
     .where(and(eq(workflows.id, id), isNull(workflows.deletedAt)))
+    .returning({ id: workflows.id })
+  if (!row) throw new NotFoundError('WORKFLOW_NOT_FOUND', 'Workflow not found')
   invalidateHasLiveWorkflowCache()
   await invalidatePlanLimits()
 }
@@ -226,7 +309,7 @@ export async function listLiveWorkflowsForTrigger(triggerType: string): Promise<
         isNull(workflows.deletedAt)
       )
     )
-    .orderBy(asc(workflows.sortOrder), asc(workflows.createdAt))
+    .orderBy(asc(workflows.sortOrder), asc(workflows.createdAt), asc(workflows.id))
 }
 
 // --- Any-live-workflow gate (support platform §4.6 hardening) ---
@@ -270,7 +353,7 @@ export async function hasLiveWorkflowForTrigger(triggerType: string): Promise<bo
 }
 
 /**
- * Whether ANY workflow is currently live, workspace-global (not scoped by
+ * Whether any live rule or paused run needs events, workspace-global (not scoped by
  * trigger type). It must stay workspace-global: interruptWaitingRuns (§4.6)
  * has to run for every message/status event regardless of which specific
  * trigger type a live workflow subscribes to, since a run parked mid-wait on
@@ -289,7 +372,20 @@ export async function hasAnyLiveWorkflow(): Promise<boolean> {
   const [row] = await db
     .select({ id: workflows.id })
     .from(workflows)
-    .where(and(eq(workflows.status, 'live'), isNull(workflows.deletedAt)))
+    .where(
+      and(
+        isNull(workflows.deletedAt),
+        sql`(
+          ${workflows.status} = 'live' OR (
+            ${workflows.status} = 'paused' AND EXISTS (
+              SELECT 1 FROM ${workflowRuns}
+              WHERE ${workflowRuns.workflowId} = ${workflows.id}
+                AND ${workflowRuns.state} IN ('running','waiting')
+            )
+          )
+        )`
+      )
+    )
     .limit(1)
   if (!row) return false
   hasLiveWorkflowCache.set(HAS_LIVE_KEY, now + HAS_LIVE_WORKFLOW_CACHE_TTL_MS)

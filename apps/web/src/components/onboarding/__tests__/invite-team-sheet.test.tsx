@@ -4,6 +4,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { ALL_PERMISSIONS, PERMISSIONS } from '@/lib/shared/permissions'
+
+let held = new Set(ALL_PERMISSIONS)
+let tier = 'admin'
+vi.mock('@/lib/client/hooks/use-root-context', () => ({
+  usePermissions: () => held,
+  useUserRole: () => tier,
+}))
+
 const addTeamMembersFn = vi.hoisted(() => vi.fn())
 const team = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/server/functions/team-people', () => ({ addTeamMembersFn }))
@@ -33,6 +42,8 @@ import {
 } from '../invite-team-sheet'
 
 beforeEach(() => {
+  held = new Set(ALL_PERMISSIONS)
+  tier = 'admin'
   addTeamMembersFn.mockReset()
   team.mockReset()
   team.mockResolvedValue({ seatUsage: { used: 1, limit: null } })
@@ -57,6 +68,39 @@ function addChips(...values: string[]) {
   }
 }
 afterEach(cleanup)
+
+it('offers only the presets that the signed-in teammate may grant', () => {
+  tier = 'member'
+  renderSheet()
+  const [member, admin] = screen.getAllByRole('radio')
+  expect(member.getAttribute('aria-disabled')).not.toBe('true')
+  expect(admin.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(admin)
+  expect(member.getAttribute('aria-checked')).toBe('true')
+  cleanup()
+  tier = 'admin'
+  held.delete(PERMISSIONS.BILLING_MANAGE)
+  renderSheet()
+  expect(screen.getAllByRole('radio')[1].getAttribute('aria-disabled')).toBe('true')
+})
+
+it.each([PERMISSIONS.MEMBER_MANAGE, PERMISSIONS.POST_EDIT])(
+  'blocks invites without %s even through a setup link',
+  (key) => {
+    held.delete(key)
+    renderSheet()
+    addChips('maya@acme.example')
+    for (const item of screen.getAllByRole('radio')) {
+      expect(item.getAttribute('aria-disabled')).toBe('true')
+      fireEvent.click(item)
+      expect(item.getAttribute('aria-checked')).toBe('false')
+    }
+    const send = screen.getByRole('button', { name: /Send 1 invite/ })
+    expect(send.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(send)
+    expect(addTeamMembersFn).not.toHaveBeenCalled()
+  }
+)
 
 it('reads pasted lists of addresses', () => {
   expect(parseInviteEmails(' A@acme.example, b@acme.example;c@acme.example\nd ')).toEqual([

@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
-import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
+import { withApiKeyAuth, assertApiPermissions } from '@/lib/server/domains/api/auth'
 import {
   successResponse,
   badRequestResponse,
@@ -55,6 +55,18 @@ async function validatePrincipals(
 export const Route = createFileRoute('/api/v1/segments/$slug/members')({
   server: {
     handlers: {
+      GET: async ({ request, params }) => {
+        try {
+          const auth = await withApiKeyAuth(request, { permission: PERMISSIONS.SEGMENT_VIEW })
+          assertApiPermissions(auth, [PERMISSIONS.PEOPLE_VIEW])
+          const { members } = await import('@/lib/server/domains/api/audience')
+          const page = await members(params.slug, new URL(request.url))
+          return successResponse(page.data, { pagination: page.pagination })
+        } catch (error) {
+          return handleDomainError(error)
+        }
+      },
+
       /**
        * POST /api/v1/segments/:slug/members
        * Add the given principalIds to the segment identified by :slug.

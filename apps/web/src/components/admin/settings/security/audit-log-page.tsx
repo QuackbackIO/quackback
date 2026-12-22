@@ -657,6 +657,14 @@ const FILTER_EVENT_TYPES: FilterEventOption[] = [
   {
     group: 'portal',
     label: {
+      id: 'admin.settings.workspace.auditLogPage.event.portalInviteHeld',
+      defaultMessage: 'Invite held',
+    },
+    value: 'portal.invite.held',
+  },
+  {
+    group: 'portal',
+    label: {
       id: 'admin.settings.workspace.auditLogPage.event.portalInviteLinkMinted',
       defaultMessage: 'Invite link minted',
     },

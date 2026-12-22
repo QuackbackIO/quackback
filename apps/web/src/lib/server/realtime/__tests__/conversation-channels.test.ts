@@ -220,6 +220,44 @@ describe('publishConversationUpdate', () => {
     expect(dto.assignedAgent.displayName).toBe('Private Agent Name')
   })
 
+  it('keeps preloaded support and event profiles out of the customer update', async () => {
+    const support = {
+      principalId: 'principal_a' as PrincipalId,
+      displayName: 'Private agent',
+      avatarUrl: 'private.png',
+    }
+    const visitor = { ...agentDto.visitor, displayName: 'Private customer' }
+    const customerAuthor = { ...support, displayName: 'Support team', avatarUrl: null }
+    const dto = { ...agentDto, visitor, assignedAgent: support }
+    // The visitor has no visible profile. The key has three different names.
+    const profiles = new Map([
+      [
+        support.principalId,
+        {
+          supportAuthor: support,
+          customerAuthor,
+          publicAuthor: { ...support, displayName: 'Event name' },
+          shownAsTeam: true,
+        },
+      ],
+    ])
+    await publishConversationUpdate(conversationId, dto, undefined, profiles)
+    await inboxPublishesSettled()
+
+    expect(loadAuthors).not.toHaveBeenCalled()
+    const event = publish.mock.calls.find(
+      ([channel]) => channel === conversationChannel(conversationId)
+    )
+    expect(event?.[1].conversation.visitor.displayName).toBeNull()
+    expect(event?.[1].conversation.assignedAgent).toEqual(customerAuthor)
+    expect(JSON.stringify(event?.[1])).not.toMatch(/private|Event name/i)
+    expect(publish).toHaveBeenCalledWith(
+      CONVERSATION_INBOX_CHANNEL,
+      { kind: 'conversation', conversation: dto },
+      expect.objectContaining({ kind: 'conversation', id: conversationId })
+    )
+  })
+
   it('does not fall back to account names if a public profile is missing', async () => {
     const dto = {
       ...agentDto,

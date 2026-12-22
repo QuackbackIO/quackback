@@ -6,6 +6,7 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { sendingAs } from './brands'
 
 const UNCERTAIN = 'missing-ack@inbox.example'
+const SLOW_ACK = 'slow-ack@inbox.example'
 
 /**
  * A local relay that accepts at most five connections, plus the transport
@@ -44,6 +45,12 @@ async function startRelay() {
         const first = recipient === UNCERTAIN && !relay.delivered.includes(UNCERTAIN)
         relay.delivered.push(recipient)
         accepted++
+        if (recipient === SLOW_ACK) {
+          // The relay has the message. Only its final response is slow.
+          const reply = setTimeout(() => socket.write('250 OK\r\n'), 16_000)
+          socket.once('close', () => clearTimeout(reply))
+          return
+        }
         if (first) {
           socket.destroy()
           return
@@ -140,4 +147,10 @@ it('still delivers when the relay has closed a pooled connection it reuses', asy
   expect((await send(second)).sent).toBe(true)
   expect(relay.reuseDrops).toBe(1)
   expect(relay.delivered).toEqual([first, second])
+})
+
+it('waits for a slow final SMTP acknowledgement after delivery', { timeout: 40_000 }, async () => {
+  const { relay, send } = await startRelay()
+  expect((await send(SLOW_ACK)).sent).toBe(true)
+  expect(relay.delivered).toEqual([SLOW_ACK])
 })

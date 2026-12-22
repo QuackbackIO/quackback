@@ -51,6 +51,7 @@ vi.mock('@/lib/server/domains/settings/tier-enforce', () => ({
 }))
 
 vi.mock('@quackback/email', () => ({
+  getEmailProvider: () => 'smtp',
   sendConversationAutoAckEmail: (opts: unknown) => hoisted.sendConversationAutoAckEmail(opts),
 }))
 
@@ -169,6 +170,38 @@ describe('maybeSendColdInboundAck', () => {
       })
     ).resolves.toBe('sent')
     expect(hoisted.sendConversationAutoAckEmail).toHaveBeenCalled()
+  })
+
+  it('uses one sender allowance and the same envelope after a missing SMTP greeting', async () => {
+    hoisted.sendConversationAutoAckEmail.mockRejectedValueOnce(
+      Object.assign(new Error('Greeting never received'), {
+        code: 'ETIMEDOUT',
+        timeoutType: 'GREETING_TIMEOUT',
+      })
+    )
+    await expect(
+      maybeSendColdInboundAck({ parsed: parsed(), conversationId, conversationSubject: 'Help' })
+    ).resolves.toBe('sent')
+    expect(hoisted.incrementBucket).toHaveBeenCalledTimes(1)
+    expect(hoisted.mintOutboundMessageId).toHaveBeenCalledTimes(1)
+    const sends = hoisted.sendConversationAutoAckEmail.mock.calls
+    expect(sends).toHaveLength(2)
+    expect(sends[0][0]).toEqual(sends[1][0])
+    expect(hoisted.recordOutboundEmail).toHaveBeenCalledTimes(1)
+  }, 10_000)
+
+  it('leaves a lost SMTP receipt unconfirmed without resending', async () => {
+    hoisted.sendConversationAutoAckEmail.mockRejectedValueOnce(
+      Object.assign(new Error('Timeout after DATA'), {
+        code: 'ETIMEDOUT',
+        timeoutType: 'SOCKET_TIMEOUT',
+      })
+    )
+    await expect(
+      maybeSendColdInboundAck({ parsed: parsed(), conversationId, conversationSubject: 'Help' })
+    ).resolves.toBe('skipped')
+    expect(hoisted.sendConversationAutoAckEmail).toHaveBeenCalledTimes(1)
+    expect(hoisted.recordOutboundEmail).not.toHaveBeenCalled()
   })
 
   it('sends with conversationId and records the outbound id', async () => {

@@ -292,7 +292,11 @@ function workKeyForSignal(): string | null {
   return currentWorkspaceKey() ?? (isPooledTenancy() ? null : SINGLE_WORKSPACE_KEY)
 }
 
-function noteInsertedWork(executor: JobSqlExecutor | undefined, jobIds: readonly string[]): void {
+/** Signal when inserting or moving a job to an earlier wake time. */
+export function noteInsertedWork(
+  executor: JobSqlExecutor | undefined,
+  jobIds: readonly string[]
+): void {
   const key = workKeyForSignal()
   const committed = !executor
   if (jobIds.length === 0) {
@@ -346,6 +350,30 @@ export async function enqueueJob(input: EnqueueJobInput): Promise<EnqueueJobResu
   return { jobId: inserted ? rows[0]!.job_id : jobId, inserted }
 }
 
+/**
+ * Bring forward only unclaimed jobs inserted by the caller. A retry's
+ * backoff, an existing lease and a completed job must all survive a late
+ * release. Use the same after-commit signal as an immediate enqueue.
+ */
+export async function releasePendingJobs(jobIds: readonly string[]): Promise<void> {
+  if (!jobIds.length) return
+  const result = await db.execute(sql`
+    UPDATE job_queue SET run_at = now(), updated_at = now()
+    WHERE job_id IN (${sql.join(
+      jobIds.map((id) => sql`${id}`),
+      sql`, `
+    )})
+      AND status='pending' AND attempts=0 AND run_at>now()
+    RETURNING job_id
+  `)
+  const rows = getExecuteRows<{ job_id: string }>(result)
+  if (rows.length)
+    noteInsertedWork(
+      undefined,
+      rows.map((row) => row.job_id)
+    )
+}
+
 /** How many rows one queue may have claimed in a pass, and for how long. */
 export interface QueueClaimSpec {
   queue: string
@@ -353,6 +381,8 @@ export interface QueueClaimSpec {
   limit: number
   /** How long the claim holds a row from this queue before the reaper may take it. */
   leaseMs: number
+  /** The events queue is out of general slots for this poll. */
+  workflowOnly?: true
 }
 
 /**
@@ -369,7 +399,7 @@ export interface QueueClaimSpec {
  */
 export async function enqueueJobs(
   inputs: readonly EnqueueJobInput[],
-  opts?: { executor?: JobSqlExecutor }
+  opts?: { executor?: JobSqlExecutor; transactionTime?: boolean }
 ): Promise<{ inserted: number; insertedDedupeKeys: string[] }> {
   if (inputs.length === 0) return { inserted: 0, insertedDedupeKeys: [] }
 
@@ -383,7 +413,9 @@ export async function enqueueJobs(
       queue: input.queue,
       dedupe_key: input.dedupeKey ?? null,
       payload: input.payload ?? {},
-      run_at: (input.runAt ?? new Date()).toISOString(),
+      // Immediate outbox jobs use the transaction timestamp, like enqueueJob.
+      run_at:
+        input.runAt?.toISOString() ?? (opts?.transactionTime ? null : new Date().toISOString()),
       max_attempts: maxAttempts,
     }
   })
@@ -391,7 +423,7 @@ export async function enqueueJobs(
   const executor = opts?.executor ?? db
   const result = await executor.execute(sql`
     INSERT INTO job_queue (job_id, queue, dedupe_key, workspace_key, payload, run_at, max_attempts)
-    SELECT x.job_id, x.queue, x.dedupe_key, ${currentWorkspaceKey()}, x.payload, x.run_at, x.max_attempts
+    SELECT x.job_id, x.queue, x.dedupe_key, ${currentWorkspaceKey()}, x.payload, COALESCE(x.run_at, now()), x.max_attempts
     FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS x(
       job_id text, queue text, dedupe_key text, payload jsonb,
       run_at timestamptz, max_attempts int
@@ -621,6 +653,12 @@ export async function claimJobs(input: ClaimJobsInput): Promise<ClaimedJob[]> {
     leaseClaimGroupedSql({
       table: TABLE,
       groupColumn: 'queue',
+      // Narrow just the reserved poll. Check the cheap eventHookJobId
+      // before reading a potentially large payload, and verify its type.
+      where: runnable.some((s) => s.queue === 'events' && s.workflowOnly)
+        ? sql`queue <> 'events' OR
+            (dedupe_key LIKE '%:workflow:%' AND payload->>'hookType' = 'workflow')`
+        : undefined,
       groups: Object.fromEntries(
         runnable.map((s) => [s.queue, { limit: s.limit, leaseMs: s.leaseMs }])
       ),

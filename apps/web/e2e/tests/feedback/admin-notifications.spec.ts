@@ -591,6 +591,7 @@ test(
 
 interface NotificationsPage {
   notifications: Array<{
+    id: string
     title: string
     body: string | null
     postId: string | null
@@ -606,29 +607,33 @@ test(
   async ({ playwright, browser, marker, newTeammate }) => {
     const actor = await teammateApi(newTeammate, playwright)
     const fp = await followedPost(actor.api, browser, marker)
-    const mine = async () =>
+    const mine = async (id: string) =>
       (
         await fn<NotificationsPage>(fp.author.api, 'getNotificationsFn', {}, { method: 'GET' })
-      ).notifications.filter((n) => n.postId === fp.postId)
+      ).notifications.find((n) => n.id === id)
     try {
       await fn(actor.api, 'changePostStatusFn', {
         id: fp.postId,
         statusId: await statusIdBySlug('planned'),
       })
-      await waitForBells(fp.author.principalId, fp.postId, (r) => r.length === 1)
-      expect(await mine()).toMatchObject([
-        { title: 'Status changed to Planned', post: { id: fp.postId } },
-      ])
+      const [bell] = await waitForBells(fp.author.principalId, fp.postId, (r) => r.length === 1)
+      const visible = {
+        title: 'Status changed to Planned',
+        postId: fp.postId,
+        post: { id: fp.postId },
+      }
+      expect(await mine(bell!.id)).toMatchObject(visible)
 
       await fn(actor.api, 'deletePostFn', { id: fp.postId })
-      expect(await mine()).toMatchObject([
-        { title: 'Notification', body: 'This activity is no longer visible to you.', post: null },
-      ])
+      expect(await mine(bell!.id)).toMatchObject({
+        title: 'Notification',
+        body: 'This activity is no longer visible to you.',
+        post: null,
+        postId: null,
+      })
 
       await fn(actor.api, 'restorePostFn', { id: fp.postId })
-      expect(await mine()).toMatchObject([
-        { title: 'Status changed to Planned', post: { id: fp.postId } },
-      ])
+      expect(await mine(bell!.id)).toMatchObject(visible)
     } finally {
       await fp.close()
       await actor.api.dispose()

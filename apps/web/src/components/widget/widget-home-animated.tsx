@@ -25,7 +25,10 @@ import {
 import { EASE, FadeInOnMount, HeightPresence, usePresence } from './widget-presence'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useIntl, FormattedMessage } from 'react-intl'
-import { widgetListPublicPostsFn } from '@/lib/server/functions/widget/posts'
+import {
+  widgetCreatePublicPostFn,
+  widgetListPublicPostsFn,
+} from '@/lib/server/functions/widget/posts'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
 import { WidgetVoteButton } from './widget-vote-button'
 import { WidgetPostListSkeleton } from './widget-skeletons'
@@ -700,6 +703,8 @@ export function WidgetHomeAnimated({
   const [error, setError] = useState<string | null>(null)
   // Only an identified visitor attaches files, never an anonymous one.
   const attach = useAttachFiles()
+  const [mediaPending, setMediaPending] = useState(false)
+  const submitPending = isSubmitting || attach.holdSubmit || mediaPending
   const canAttach = isIdentified && canPost
 
   // The editor swallows onImageUpload rejections, so a failed session mint
@@ -884,7 +889,7 @@ export function WidgetHomeAnimated({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     const typedTitle = title.get()
-    if (!typedTitle.trim() || !selectedBoardId || isSubmitting || attach.holdSubmit) return
+    if (!typedTitle.trim() || !selectedBoardId || submitPending) return
     // The server refuses a post without the board's required answers.
     if (canPost && !fieldAnswers.check()) return
 
@@ -929,14 +934,7 @@ export function WidgetHomeAnimated({
         }
       }
 
-      const [
-        { getWidgetAuthHeaders },
-        { widgetCreatePublicPostFn },
-        { throwIfAttachmentRefusal },
-        { throwIfPortalAccessRefusal },
-      ] = await Promise.all([
-        import('@/lib/client/widget-auth'),
-        import('@/lib/server/functions/widget/posts'),
+      const [{ throwIfAttachmentRefusal }, { throwIfPortalAccessRefusal }] = await Promise.all([
         import('@/lib/shared/files/attachment-refusal'),
         import('@/lib/shared/widget/portal-access-refusal'),
       ])
@@ -1140,6 +1138,7 @@ export function WidgetHomeAnimated({
                     }}
                     onImageUpload={uploadMedia}
                     onVideoUpload={uploadMedia}
+                    onMediaPendingChange={setMediaPending}
                     // Each paragraph reads in its own direction, like the title.
                     className="typed-field text-sm"
                   />
@@ -1237,7 +1236,7 @@ export function WidgetHomeAnimated({
                     {!selectedReadOnly && (
                       <button
                         type="submit"
-                        disabled={!canSubmitForm || isSubmitting || attach.holdSubmit}
+                        disabled={!canSubmitForm || submitPending}
                         className="px-3 py-1 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                       >
                         {isSubmitting ? (

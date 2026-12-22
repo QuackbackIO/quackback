@@ -66,3 +66,36 @@ describe('workflows settings loader', () => {
     expect(keys).not.toContain(ROUTING_KEY)
   })
 })
+
+describe('workflow editor first paint', () => {
+  async function editorReads(permissions: PermissionKey[]) {
+    const { Route } = await import('../admin/settings_.workflows.$workflowId')
+    const load = (
+      Route as unknown as {
+        options: {
+          loader: (args: {
+            context: Record<string, unknown>
+            params: { workflowId: string }
+          }) => Promise<unknown>
+        }
+      }
+    ).options.loader
+    const keys: string[][] = []
+    const queryClient = {
+      ensureQueryData: async (opts: { queryKey: string[] }) => {
+        keys.push(opts.queryKey)
+        // A temporary roster failure must leave the workflow usable.
+        if (opts.queryKey.includes('teams')) throw new Error('Roster unavailable')
+      },
+    }
+    await load({ context: { permissions, queryClient }, params: { workflowId: 'routing' } })
+    return keys
+  }
+
+  it('requests team names for the initial document only with permission to see them', async () => {
+    const editor = [PERMISSIONS.WORKFLOW_MANAGE]
+    const teams = ['admin', 'inbox', 'teams']
+    expect(await editorReads(editor)).not.toContainEqual(teams)
+    expect(await editorReads([...editor, PERMISSIONS.MEMBER_VIEW])).toContainEqual(teams)
+  })
+})

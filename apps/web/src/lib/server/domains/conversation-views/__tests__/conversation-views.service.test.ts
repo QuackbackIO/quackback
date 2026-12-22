@@ -14,7 +14,13 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
 }))
 
-import { createView, listViewsForPrincipal } from '../conversation-views.service'
+import {
+  createView,
+  listViewsForPrincipal,
+  deleteView,
+  updateView,
+  pinView,
+} from '../conversation-views.service'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -38,6 +44,44 @@ describe.skipIf(!fixture.available)('conversation-views.service (real DB, rolled
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('cannot change, expose, pin or delete a private view belonging to someone else', async () => {
+    const author = await seedTeammate(),
+      other = await seedTeammate()
+    const id = await createView(
+      { name: 'Only mine', filters: { rules: [] }, isShared: false },
+      author
+    )
+    await expect(updateView(id, { isShared: true }, other)).rejects.toMatchObject({
+      code: 'VIEW_NOT_FOUND',
+    })
+    await expect(updateView(id, { name: 'Changed' }, other)).rejects.toMatchObject({
+      code: 'VIEW_NOT_FOUND',
+    })
+    await expect(pinView(other, id)).rejects.toMatchObject({ code: 'VIEW_NOT_FOUND' })
+    await expect(deleteView(id, other)).rejects.toMatchObject({ code: 'VIEW_NOT_FOUND' })
+    expect(await listViewsForPrincipal(author)).toContainEqual(
+      expect.objectContaining({ id, name: 'Only mine', isShared: false })
+    )
+  })
+  it('keeps shared views collaborative, clears private pins, and prevents re-pinning deleted items', async () => {
+    const author = await seedTeammate(),
+      other = await seedTeammate()
+    const id = await createView({ name: 'All', filters: { rules: [] } }, author)
+    await pinView(other, id)
+    await updateView(id, { name: 'Shared' }, other)
+    await expect(updateView(id, { isShared: false }, other)).rejects.toMatchObject({
+      code: 'VIEW_NOT_FOUND',
+    })
+    await updateView(id, { isShared: false }, author)
+    expect(await listViewsForPrincipal(other)).not.toContainEqual(expect.objectContaining({ id }))
+    await updateView(id, { isShared: true }, author)
+    expect(await listViewsForPrincipal(other)).toContainEqual(
+      expect.objectContaining({ id, isPinned: false })
+    )
+    await deleteView(id, other)
+    await expect(pinView(author, id)).rejects.toMatchObject({ code: 'VIEW_NOT_FOUND' })
+  })
 
   it('shows a shared view to any teammate', async () => {
     const author = await seedTeammate()

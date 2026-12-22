@@ -1,3 +1,4 @@
+import { useHydrated } from '@/components/ui/use-hydrated'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import type { ComponentType, ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
@@ -60,33 +61,39 @@ interface RowActionItem {
 export function RowActions({ label, items }: { label?: string; items: RowActionItem[] }) {
   // Settings lists render outside an IntlProvider in some tests and tools.
   const intl = useOptionalIntl()
+  const hydrated = useHydrated()
+  const trigger = {
+    variant: 'ghost',
+    size: 'icon-sm',
+    'aria-label': label
+      ? intl.formatMessage(
+          {
+            id: 'admin.shell.settingsList.actionsFor',
+            defaultMessage: 'Actions for {name}',
+          },
+          { name: label }
+        )
+      : intl.formatMessage({
+          id: 'admin.shell.settingsList.actions',
+          defaultMessage: 'Actions',
+        }),
+    className:
+      'size-7 text-muted-foreground [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 focus-visible:opacity-100',
+  } as const
+  const icon = <EllipsisHorizontalIcon className="size-4" />
+
+  // Give the menu its space and accessible label on the server. Mount its
+  // handlers once, when the first click can actually open it.
+  if (!hydrated) {
+    return (
+      <Button {...trigger} disabled aria-haspopup="menu">
+        {icon}
+      </Button>
+    )
+  }
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={
-              label
-                ? intl.formatMessage(
-                    {
-                      id: 'admin.shell.settingsList.actionsFor',
-                      defaultMessage: 'Actions for {name}',
-                    },
-                    { name: label }
-                  )
-                : intl.formatMessage({
-                    id: 'admin.shell.settingsList.actions',
-                    defaultMessage: 'Actions',
-                  })
-            }
-            className="size-7 text-muted-foreground [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 focus-visible:opacity-100"
-          />
-        }
-      >
-        <EllipsisHorizontalIcon className="size-4" />
-      </DropdownMenuTrigger>
+      <DropdownMenuTrigger render={<Button {...trigger} />}>{icon}</DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {items.map((item) => (
           <DropdownMenuItem
