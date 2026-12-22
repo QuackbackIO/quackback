@@ -143,6 +143,7 @@ function markdown(scan: Scan, page: Page, framework: string) {
   }
   const lines = page.text.split('\n')
   const root = fromMarkdown(page.text)
+  const fences = page.mkdocsOptions?.fences ?? 'standard'
   const inList = framework === 'mkdocs' ? listHeadings(root.children, lines) : undefined
   const stack: Nodes[] = [root]
   const definitions = new Map<string, string>()
@@ -179,12 +180,7 @@ function markdown(scan: Scan, page: Page, framework: string) {
       !page.unsupportedHeading &&
       (node.type === 'heading' || node.type === 'code')
     ) {
-      const issue = headingLayout(
-        node,
-        lines,
-        !!page.mkdocsOptions?.nestedFences,
-        !!inList?.has(line - offset)
-      )
+      const issue = headingLayout(node, lines, fences, !!inList?.has(line - offset))
       if (issue) page.unsupportedHeading = { ...issue, line: issue.line + offset }
     }
     if (node.type === 'link' || node.type === 'image') {
@@ -359,7 +355,7 @@ function markdown(scan: Scan, page: Page, framework: string) {
     }
   }
   if (panels.size) {
-    const heading = panelHeading(lines, panels, !!page.mkdocsOptions?.nestedFences)
+    const heading = panelHeading(lines, panels, fences)
     if (heading !== undefined)
       page.unsupportedHeading ??= {
         line: heading + offset + 1,

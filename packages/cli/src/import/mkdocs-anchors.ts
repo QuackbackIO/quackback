@@ -2,10 +2,12 @@ import type { Nodes } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { object } from '../result'
 
+type FenceMode = 'standard' | 'super' | 'plain'
+
 export interface MkdocsOptions {
   customToc: boolean
   attributes: boolean
-  nestedFences: boolean
+  fences: FenceMode
 }
 
 const attributeExtensions = new Set([
@@ -17,18 +19,22 @@ const attributeExtensions = new Set([
 ])
 
 export function mkdocsOptions(extensions: unknown): MkdocsOptions {
-  const result = { customToc: false, attributes: false, nestedFences: false }
+  const result: MkdocsOptions = { customToc: false, attributes: false, fences: 'standard' }
+  let highlight = true
   for (const entry of Array.isArray(extensions) ? extensions : [extensions]) {
     const names = object(entry) ? Object.keys(entry) : [entry]
     if (names.includes('pymdownx.superfences') || names.includes('pymdownx.extra'))
-      result.nestedFences = true
+      result.fences = 'super'
     if (names.some((name) => typeof name === 'string' && attributeExtensions.has(name)))
       result.attributes = true
     if (!object(entry)) continue
+    const config = entry['pymdownx.highlight']
+    if (object(config) && config.use_pygments === false) highlight = false
     const toc = entry.toc ?? entry['markdown.extensions.toc']
     if (object(toc) && ('slugify' in toc || ('separator' in toc && toc.separator !== '-')))
       result.customToc = true
   }
+  if (result.fences === 'super' && !highlight) result.fences = 'plain'
   return result
 }
 
@@ -83,27 +89,40 @@ export function compactHeading(line: string) {
   return /^#{1,6}[^\s#]/.test(insideContainers(line))
 }
 
-function knownInfo(tail: string, superFences: boolean) {
+function knownInfo(tail: string, fences: FenceMode) {
   if (/[^\S \t\r]/.test(tail)) return false
   const info = tail.trim()
-  if (!info) return true
-  if (info.startsWith('{') && info.endsWith('}'))
-    return info
-      .slice(1, -1)
-      .trim()
-      .split(/[ \t]+/)
-      .every((part) => /^\.[\w#+.-]+$/.test(part))
-  if (superFences)
-    return /^[\w#+.-]+(?:[ \t]+[a-zA-Z][a-zA-Z0-9_]*=(?:"[^"]*"|'[^']*'))*$/.test(info)
-  return /^[\w#+.-]+(?:[ \t]+hl_lines=(?:"[^"]*"|'[^']*'))?$/.test(info)
+  if (!info || /^[\w#+.-]+$/.test(info)) return true
+  if (info.startsWith('{') && info.endsWith('}')) {
+    if (fences === 'standard' && /}[ \t]+\r?$/.test(tail)) return false
+    // In braces, Markdown parses these attributes even without highlighting.
+    return /^\.[\w#+.-]+(?:[ \t]+\.[\w#+.-]+)*(?:[ \t]+(?:title|hl_lines|linenums)=(?:"[^"]*"|'[^']*'))*$/.test(
+      info.slice(1, -1).trim()
+    )
+  }
+  const options = info.replace(/^[\w#+.-]+[ \t]+/, '')
+  if (fences === 'standard') return /^hl_lines=(?:"[^"]*"|'[^']*')$/.test(options)
+  // SuperFences can ignore the whole opening line for an unknown
+  // option, an invalid value or an option that needs highlighting.
+  if (fences === 'plain') return false
+  const option = /(?:^|[ \t]+)(title|hl_lines|linenums)=(?:"([^"]*)"|'([^']*)')/y
+  while (option.lastIndex < options.length) {
+    const match = option.exec(options)
+    if (!match) return false
+    const value = match[2] ?? match[3]!
+    if (match[1] === 'hl_lines' && !/^\d+(?:-\d+)?(?:[ \t]+\d+(?:-\d+)?)*$/.test(value))
+      return false
+    if (match[1] === 'linenums' && !/^\d+(?:[ \t]+\d+){0,2}$/.test(value)) return false
+  }
+  return true
 }
 
 // Only recognize options for which we know SuperFences starts a block.
 // If the opener is unclear, its closer must not become the next opener.
-function panelFence(line: string) {
+function panelFence(line: string, fences: FenceMode) {
   const start = /^([ \t]+)(?:`{3,}|~{3,})/.exec(line)
   if (!start) return
-  if (!knownInfo(line.slice(start[0].length), true)) return
+  if (!knownInfo(line.slice(start[0].length), fences)) return
   return { close: start[0], indent: start[1]! }
 }
 
@@ -112,7 +131,7 @@ function panelFence(line: string) {
 export function headingLayout(
   node: Extract<Nodes, { type: 'heading' | 'code' }>,
   lines: string[],
-  nestedFences: boolean,
+  fences: FenceMode,
   inList: boolean
 ) {
   if (!node.position) return
@@ -150,12 +169,14 @@ export function headingLayout(
   const closing = lines[end.line - 1]!.trimEnd()
   const paired = end.line > start.line && closing === prefix + marker
   const info = opening.slice(marker.length)
-  if (!prefix && paired && knownInfo(info, false)) return
-  let nested = nestedFences && paired && knownInfo(info, true)
+  const recognized = paired && knownInfo(info, fences)
+  if (!prefix && recognized) return
+  let nested = fences !== 'standard' && recognized
   let possible: number | undefined
   for (let i = start.line; i < end.line; i++) {
     const raw = lines[i]!
-    if (raw.trim() && !raw.startsWith(prefix)) nested = false
+    // A blank quoted line can end at '>' even when the fence starts with '> '.
+    if (raw.trim() && !raw.startsWith(prefix) && raw.trimEnd() !== prefix.trimEnd()) nested = false
     // With the default extensions an indented comment at the top level
     // is plain text. A dedented comment can still become a heading.
     const content = raw.replace(/^ {0,3}(?:> ?)+/, '')
@@ -167,15 +188,23 @@ export function headingLayout(
       message:
         'MkDocs may treat text in this code block as a heading. Use matching fences at the left margin with only a language name, or link to the page without a heading.',
     }
+  // A closing marker can open another block in MkDocs. This hides
+  // later headings even when the first block contains no comments.
+  if (!recognized || (fences !== 'standard' && !nested))
+    return {
+      line: start.line,
+      message:
+        'A fence option or a mismatched closing fence may hide a later heading in MkDocs. Use matching fences with only a language name, or link to the page without a heading.',
+    }
   return undefined
 }
 
 // A nested heading can look like indented code to CommonMark. In a project
 // with SuperFences, ignore comments only after seeing a matching closer.
 // The standard fenced_code extension does not support nested fences.
-export function panelHeading(lines: string[], starts: Set<number>, nestedFences: boolean) {
+export function panelHeading(lines: string[], starts: Set<number>, fences: FenceMode) {
   for (const start of starts) {
-    let tracking = nestedFences
+    let tracking = fences !== 'standard'
     let fence: ReturnType<typeof panelFence>
     let comment: number | undefined
     for (let i = start + 1; i < lines.length; i++) {
@@ -198,7 +227,7 @@ export function panelHeading(lines: string[], starts: Set<number>, nestedFences:
         if (!fence) return i
         comment ??= i
       } else if (tracking && !fence && /^[ \t]+(?:`{3,}|~{3,})/.test(line)) {
-        fence = panelFence(line)
+        fence = panelFence(line, fences)
         if (!fence) tracking = false
       }
     }

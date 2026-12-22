@@ -349,6 +349,134 @@ test('Supported MkDocs fence options keep comments out of the heading count', as
   await check(block('bash ?extra'), false)
 })
 
+// A closing marker for one parser can open a block in another. These
+// samples have no heading inside either CommonMark code block. Python-
+// Markdown can hide the Setup heading between them, changing #setup_1.
+const superFences = 'markdown_extensions:\n  - pymdownx.superfences\n'
+const plainFences = superFences + '  - pymdownx.highlight:\n      use_pygments: false\n'
+const sections = (open, close, next) =>
+  duplicateSetup(
+    [open, 'a: 1', close, '', '## Setup', '', 'Middle section', '', next, 'a: 2', next].join('\n')
+  )
+
+for (const [name, config, open, close, next] of [
+  ['unsupported title', '', '```yaml title="a.yml"', '```', '```'],
+  ['unsupported title without a language', '', '~~~ title="Output"', '~~~', '~~~'],
+  ['unknown option', superFences, '~~~yaml key="value"', '~~~', '~~~'],
+  ['invalid line numbers', superFences, '~~~yaml linenums="yes"', '~~~', '~~~'],
+  ['invalid highlight', superFences, '~~~yaml hl_lines="bad"', '~~~', '~~~'],
+  ['disabled highlighting', plainFences, '```yaml title="a.yml"', '```', '```'],
+  ['indented opener', '', '  ```sh', '```', '```'],
+  ['indented closer', superFences, '```sh', '  ```', '```'],
+  ['longer closer', '', '~~~yaml', '~~~~', '~~~~'],
+  ['space after attributes', '', '~~~ { .yaml }  ', '~~~', '~~~'],
+]) {
+  test('MkDocs detects a hidden heading after a fence with ' + name, async (t) => {
+    const { file, cli, calls, env } = await project(t, config)
+    const source = sections(open, close, next)
+    await file('manual/docs/index.md', source)
+    const check = await cli(inspect, { code: 1 })
+    const issue = check.data.issues.find((item) => item.code === 'mkdocs_heading')
+    assert.equal(issue?.line, 5)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+    await file('manual/docs/index.md', source.replace('[Go](#setup_1)', ''))
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+  })
+}
+
+for (const [name, lead, prefix, line] of [
+  ['list', '- Run\n\n', '    ', 7],
+  ['quote', '', '> ', 5],
+]) {
+  test('SuperFences checks later headings inside a ' + name, async (t) => {
+    const { file, cli, env, calls } = await project(t, superFences)
+    const page = (info) => {
+      const lines = ['```' + info, 'a: 1', '```', '', '## Setup', '', '```', 'a: 2', '```']
+      const block = lines.map((s) => (s || name === 'quote' ? prefix + s : '')).join('\n')
+      return duplicateSetup(lead + block)
+    }
+    await file('manual/docs/index.md', page('yaml key="value"'))
+    const check = await cli(inspect, { code: 1 })
+    assert.equal(check.data.issues.find((item) => item.code === 'mkdocs_heading')?.line, line)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+    await file('manual/docs/index.md', page('yaml title="a.yml"'))
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+    await cli(plan, { env, code: 1 })
+    assert.ok(calls.at(-1).body.records[0].content.includes('[Go](#setup-1)'))
+  })
+}
+
+test('SuperFences allows empty quote lines inside a code block', async (t) => {
+  const { file, cli, env, calls } = await project(t, superFences)
+  for (const [content, eol] of [
+    ['> npm start', '\n'],
+    ['> # Setup', '\n'],
+    ['> npm start', '\r\n'],
+  ]) {
+    const source = duplicateSetup(['> ```sh', '> npm ci', '>', content, '> ```'].join('\n'))
+    await file('manual/docs/index.md', source.replaceAll('\n', eol))
+    const check = await cli(inspect)
+    assert.equal(check.meta.planning.status, 'ready')
+    assert.deepEqual(check.data.issues, [])
+    await cli(plan, { env, code: 1 })
+    assert.ok(calls.at(-1).body.records[0].content.includes('[Go](#setup-1)'))
+  }
+})
+
+test('MkDocs checks an unfamiliar fence before trusting a duplicate heading link', async (t) => {
+  const { file, cli, calls, env } = await project(t)
+  await file('manual/docs/index.md', duplicateSetup('~~~yaml other="1"\na: 1\n~~~'))
+  const result = await cli(inspect, { code: 1 })
+  assert.equal(result.data.issueCounts.mkdocs_heading, 1)
+  await cli(plan, { env, code: 1 })
+  assert.equal(calls.length, 0)
+})
+
+for (const [name, config] of [
+  ['standard fences', ''],
+  ['SuperFences', superFences],
+  ['SuperFences without highlighting', plainFences],
+]) {
+  test('MkDocs accepts quoted brace options with ' + name, async (t) => {
+    const { file, cli, env, calls } = await project(t, config)
+    for (const option of [
+      '{ .yaml hl_lines="1" }',
+      '{ .yaml .annotate linenums="1" }',
+      '{ .yaml title="a.yml" hl_lines="1" }',
+    ]) {
+      await file('manual/docs/index.md', sections('~~~' + option, '~~~', '~~~'))
+      const check = await cli(inspect)
+      assert.equal(check.meta.planning.status, 'ready', option)
+      assert.deepEqual(check.data.issues, [])
+      await cli(plan, { env, code: 1 })
+      assert.ok(calls.at(-1).body.records[0].content.includes('[Go](#setup-1)'))
+    }
+  })
+}
+
+test('MkDocs preserves headings between code blocks with supported fence options', async (t) => {
+  const { file, cli, env, calls } = await project(t, superFences)
+  for (const option of [
+    'yaml',
+    'yaml title="a.yml"',
+    'yaml linenums="1" hl_lines="1-2"',
+    ' title="Output"',
+    'linenums="1"',
+    '{ .yaml title="a.yml" }',
+  ]) {
+    await file('manual/docs/index.md', sections('```' + option, '```', '```'))
+    const check = await cli(inspect)
+    assert.equal(check.meta.planning.status, 'ready', option)
+    assert.deepEqual(check.data.issues, [])
+    await cli(plan, { env, code: 1 })
+    const article = calls.at(-1).body.records[0]
+    assert.ok(article.content.includes('[Go](#setup-1)'))
+    assert.ok(article.content.includes('## Setup\n\nMiddle section'))
+  }
+})
+
 test('MkDocs allows regular code comments and pages without heading links', async (t) => {
   const { file, cli } = await project(t)
   for (const block of [
