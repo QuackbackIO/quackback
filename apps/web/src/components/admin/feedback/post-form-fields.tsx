@@ -156,6 +156,7 @@ export function PostFormFields({
             <FormItem>
               <FormControl>
                 <RichTextEditor
+                  parentHandlesModEnter
                   value={contentJson || ''}
                   onDocumentChange={onContentChange}
                   placeholder={intl.formatMessage({

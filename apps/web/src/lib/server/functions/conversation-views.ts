@@ -76,26 +76,30 @@ export const createConversationViewFn = createServerFn({ method: 'POST' })
 export const updateConversationViewFn = createServerFn({ method: 'POST' })
   .validator(updateViewSchema)
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.CONVERSATION_MANAGE_VIEWS })
+    const ctx = await requireAuth({ permission: PERMISSIONS.CONVERSATION_MANAGE_VIEWS })
     const { updateView } =
       await import('@/lib/server/domains/conversation-views/conversation-views.service')
-    await updateView(data.id as ConversationViewId, {
-      name: data.name,
-      filters: data.filters,
-      // `null` clears the sort back to the default; `undefined` leaves it.
-      sort: data.sort === undefined ? undefined : data.sort,
-      isShared: data.isShared,
-    })
+    await updateView(
+      data.id as ConversationViewId,
+      {
+        name: data.name,
+        filters: data.filters,
+        // `null` clears the sort back to the default; `undefined` leaves it.
+        sort: data.sort === undefined ? undefined : data.sort,
+        isShared: data.isShared,
+      },
+      ctx.principal.id
+    )
     return { ok: true }
   })
 
 export const deleteConversationViewFn = createServerFn({ method: 'POST' })
   .validator(viewIdSchema)
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.CONVERSATION_MANAGE_VIEWS })
+    const ctx = await requireAuth({ permission: PERMISSIONS.CONVERSATION_MANAGE_VIEWS })
     const { deleteView } =
       await import('@/lib/server/domains/conversation-views/conversation-views.service')
-    await deleteView(data.viewId as ConversationViewId)
+    await deleteView(data.viewId as ConversationViewId, ctx.principal.id)
     return { ok: true }
   })
 

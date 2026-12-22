@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { getTableName, getTableColumns } from 'drizzle-orm'
 import { exportRuns } from '../schema/export-runs'
 
-describe('export runs schema (migration 0206)', () => {
+describe('export runs schema (migrations 0206 and 0373)', () => {
   it('has the correct table name', () => {
     expect(getTableName(exportRuns)).toBe('export_runs')
   })
@@ -18,6 +18,7 @@ describe('export runs schema (migration 0206)', () => {
         'fileName',
         's3Key',
         'sizeBytes',
+        'sha256',
         'entityCounts',
         'error',
         'initiatedByPrincipalId',
@@ -26,6 +27,13 @@ describe('export runs schema (migration 0206)', () => {
         'expiresAt',
       ].sort()
     )
+  })
+
+  it('allows archives created before checksum support to have a null digest', () => {
+    const sql = readFileSync(join(__dirname, '../../drizzle/0373_export_checksum.sql'), 'utf8')
+    expect(sql).toMatch(/ALTER TABLE "export_runs" ADD COLUMN IF NOT EXISTS "sha256" text;/)
+    expect(exportRuns.sha256.notNull).toBe(false)
+    expect(exportRuns.sha256.hasDefault).toBe(false)
   })
 
   it('constrains status to the closed enum and defaults to pending', () => {

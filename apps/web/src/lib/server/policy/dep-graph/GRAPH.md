@@ -7,7 +7,7 @@ Edges come from static analysis of import / export-from / string-literal dynamic
 
 ## 1. Workspace packages
 
-Nodes (6): apps/web, packages/db, packages/email, packages/ids, packages/logger, packages/widget
+Nodes (7): apps/web, packages/cli, packages/db, packages/email, packages/ids, packages/logger, packages/widget
 
 | From | To | Evidence |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ Edges (31):
 ## 3. Server domains (lib/server/domains)
 
 Nodes (57): activity, admin-overview, ai, analytics, api, api-keys, assistant, attribute-definitions, billing, boards, brand-import, changelog, channel-accounts, channels, comments, companies, company-attributes, conversation, conversation-attributes, conversation-views, domain-proof, embeddings, export, files, help-center, import, inbox, macros, merge-suggestions, moderation, notifications, office-hours, onboarding, plan-limits, platform-credentials, post-tags, post-views, posts, principals, push-devices, roadmaps, roles, segments, sentiment, settings, settings-registry, sla, status, statuses, subscriptions, summary, teams, tickets, user-attributes, users, webhooks, workflows
-Edges (223):
+Edges (272):
 
 - activity -> principals
 - admin-overview -> changelog
@@ -71,17 +71,54 @@ Edges (223):
 - analytics -> assistant
 - analytics -> principals
 - analytics -> settings
+- analytics -> sla
 - analytics -> workflows
+- api -> activity
+- api -> analytics
 - api -> api-keys
 - api -> assistant
+- api -> attribute-definitions
+- api -> boards
+- api -> changelog
+- api -> channel-accounts
+- api -> comments
+- api -> companies
+- api -> company-attributes
+- api -> conversation
+- api -> conversation-attributes
+- api -> conversation-views
+- api -> domain-proof
+- api -> export
+- api -> help-center
+- api -> inbox
+- api -> notifications
+- api -> onboarding
+- api -> plan-limits
+- api -> platform-credentials
+- api -> post-views
+- api -> posts
+- api -> principals
+- api -> roadmaps
+- api -> roles
 - api -> segments
 - api -> settings
+- api -> sla
+- api -> status
+- api -> subscriptions
+- api -> teams
+- api -> tickets
+- api -> user-attributes
+- api -> users
 - api -> webhooks
+- api -> workflows
+- api-keys -> api
 - api-keys -> plan-limits
 - api-keys -> principals
 - api-keys -> roles
+- api-keys -> settings
 - assistant -> ai
 - assistant -> api
+- assistant -> api-keys
 - assistant -> boards
 - assistant -> changelog
 - assistant -> conversation
@@ -100,15 +137,18 @@ Edges (223):
 - assistant -> workflows
 - billing -> ai
 - billing -> api
+- billing -> channel-accounts
 - billing -> plan-limits
 - billing -> principals
 - billing -> settings
 - billing -> status
 - boards -> plan-limits
 - boards -> posts
+- boards -> segments
 - boards -> settings
 - brand-import -> settings
 - changelog -> ai
+- changelog -> api
 - changelog -> embeddings
 - changelog -> files
 - changelog -> plan-limits
@@ -172,6 +212,8 @@ Edges (223):
 - help-center -> plan-limits
 - help-center -> principals
 - help-center -> settings
+- import -> api
+- import -> brand-import
 - import -> plan-limits
 - import -> posts
 - import -> principals
@@ -186,6 +228,7 @@ Edges (223):
 - merge-suggestions -> settings
 - moderation -> comments
 - moderation -> posts
+- notifications -> changelog
 - onboarding -> api
 - onboarding -> api-keys
 - onboarding -> assistant
@@ -216,6 +259,7 @@ Edges (223):
 - posts -> principals
 - posts -> settings
 - posts -> subscriptions
+- principals -> onboarding
 - principals -> plan-limits
 - principals -> posts
 - principals -> roles
@@ -236,13 +280,16 @@ Edges (223):
 - settings -> plan-limits
 - settings -> platform-credentials
 - settings -> posts
+- settings -> roles
 - settings -> sla
 - settings-registry -> api
 - settings-registry -> api-keys
 - settings-registry -> assistant
 - settings-registry -> settings
+- sla -> conversation
 - sla -> office-hours
 - sla -> settings
+- sla -> workflows
 - status -> api
 - status -> channel-accounts
 - status -> conversation
@@ -255,6 +302,7 @@ Edges (223):
 - subscriptions -> status
 - summary -> ai
 - summary -> settings
+- tickets -> api-keys
 - tickets -> conversation
 - tickets -> files
 - tickets -> notifications
@@ -273,6 +321,7 @@ Edges (223):
 - webhooks -> settings
 - workflows -> ai
 - workflows -> assistant
+- workflows -> channel-accounts
 - workflows -> conversation
 - workflows -> conversation-attributes
 - workflows -> inbox
@@ -292,4 +341,4 @@ Edges (223):
 
 Strongly connected components with more than one domain. A new entry here is a new cycle and needs an explicit decision.
 
-- activity <-> ai <-> api <-> api-keys <-> assistant <-> billing <-> boards <-> changelog <-> channel-accounts <-> channels <-> comments <-> conversation <-> conversation-attributes <-> domain-proof <-> embeddings <-> files <-> help-center <-> inbox <-> merge-suggestions <-> onboarding <-> plan-limits <-> posts <-> principals <-> roles <-> segments <-> settings <-> sla <-> status <-> subscriptions <-> tickets <-> users <-> webhooks <-> workflows
+- activity <-> ai <-> analytics <-> api <-> api-keys <-> assistant <-> billing <-> boards <-> changelog <-> channel-accounts <-> channels <-> comments <-> companies <-> conversation <-> conversation-attributes <-> domain-proof <-> embeddings <-> export <-> files <-> help-center <-> inbox <-> merge-suggestions <-> notifications <-> onboarding <-> plan-limits <-> posts <-> principals <-> roadmaps <-> roles <-> segments <-> settings <-> sla <-> status <-> subscriptions <-> tickets <-> users <-> webhooks <-> workflows

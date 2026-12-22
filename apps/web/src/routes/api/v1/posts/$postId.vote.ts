@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { serviceActorFromApiAuth } from '@/lib/server/domains/api/service-actor'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { successResponse, handleDomainError } from '@/lib/server/domains/api/responses'
@@ -14,30 +15,18 @@ export const Route = createFileRoute('/api/v1/posts/$postId/vote')({
        */
       POST: async ({ request, params }) => {
         try {
-          const { principalId, role } = await withApiKeyAuth(request, {
+          const auth = await withApiKeyAuth(request, {
             permission: PERMISSIONS.POST_VOTE_ON_BEHALF,
           })
 
           const postId = parseTypeId<PostId>(params.postId, 'post', 'post ID')
 
-          // Chokepoint: resolves the post + board, then runs canVotePost
-          // (which composes canViewPost). Team API keys (the only callers
-          // here) always pass the tier check; this primarily enforces
-          // post.deletedAt / board.deletedAt — protections that voteOnPost
-          // alone skipped.
           const { assertPostVotable } = await import('@/lib/server/domains/posts/post.access')
-          const { segmentIdsForPrincipal } =
-            await import('@/lib/server/domains/segments/segment-membership.service')
-          await assertPostVotable(postId, {
-            principalId,
-            role,
-            principalType: 'user',
-            segmentIds: await segmentIdsForPrincipal(principalId),
-          })
+          await assertPostVotable(postId, serviceActorFromApiAuth(auth))
 
           const { voteOnPost } = await import('@/lib/server/domains/posts/post.voting')
 
-          const result = await voteOnPost(postId, principalId)
+          const result = await voteOnPost(postId, auth.principalId)
 
           return successResponse({
             voted: result.voted,

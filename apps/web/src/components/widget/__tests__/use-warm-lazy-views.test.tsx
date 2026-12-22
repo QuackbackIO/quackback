@@ -50,6 +50,46 @@ describe('useWarmLazyViews', () => {
     for (const load of views) expect(load).toHaveBeenCalledTimes(1)
   })
 
+  it.each([true, false])(
+    'keeps the first open when eligibility becomes %s before idle',
+    (eligible) => {
+      embedIn(hostFrame)
+      const [shared, tickets] = loaders()
+      const { rerender } = renderHook(
+        ({ showTickets }) => useWarmLazyViews(showTickets ? [shared, tickets] : [shared]),
+        { initialProps: { showTickets: !eligible } }
+      )
+      fromHost('quackback:open')
+      rerender({ showTickets: eligible })
+      vi.advanceTimersByTime(5000)
+      expect(shared).toHaveBeenCalledTimes(1)
+      expect(tickets).toHaveBeenCalledTimes(eligible ? 1 : 0)
+    }
+  )
+
+  it('warms just the newly available tab when eligibility settles after idle', () => {
+    embedIn(hostFrame)
+    const [shared, tickets] = loaders()
+    const { rerender } = renderHook(
+      ({ eligible }) => useWarmLazyViews(eligible ? [shared, tickets] : [shared]),
+      { initialProps: { eligible: false } }
+    )
+    fromHost('quackback:open')
+    vi.advanceTimersByTime(5000)
+    expect(shared).toHaveBeenCalledTimes(1)
+    expect(tickets).not.toHaveBeenCalled()
+
+    rerender({ eligible: true })
+    vi.advanceTimersByTime(5000)
+    expect(tickets).toHaveBeenCalledTimes(1)
+
+    rerender({ eligible: false })
+    rerender({ eligible: true })
+    vi.advanceTimersByTime(5000)
+    expect(shared).toHaveBeenCalledTimes(1)
+    expect(tickets).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores other messages and messages from other frames', () => {
     embedIn(hostFrame)
     const views = loaders()

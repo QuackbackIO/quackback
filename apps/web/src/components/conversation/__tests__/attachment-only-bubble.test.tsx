@@ -9,7 +9,8 @@ import { describe, it, expect, afterEach } from 'vitest'
 import type React from 'react'
 import { render, cleanup } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
-import { AgentMessageBubble, VisitorMessageBubble } from '../message-bubble'
+import { AgentMessageBubble } from '../message-bubble'
+import { VisitorMessageBubble } from '../visitor-message-bubble'
 import type {
   AgentConversationMessageDTO,
   ConversationAttachment,

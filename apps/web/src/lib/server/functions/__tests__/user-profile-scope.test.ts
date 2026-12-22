@@ -47,6 +47,9 @@ vi.mock('@/lib/server/functions/workspace', () => ({
 
 vi.mock('@/lib/server/db', () => ({
   db: {
+    transaction(run: (tx: unknown) => Promise<unknown>) {
+      return run(this)
+    },
     update: () => ({
       set: () => ({
         where: () => ({

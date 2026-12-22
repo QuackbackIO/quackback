@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { fromUuid, generateId } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
+import { waitForHydration } from '../../utils/helpers'
 import { pollFor, supportDb } from '../../support/db'
 import { createRole } from '../../support/access'
 import { apiFor, createKey, expectJson } from '../../support/api-client'
@@ -399,7 +400,9 @@ test.describe('company attributes settings', () => {
           timeout: 15_000,
         })
       }
-      await page.getByRole('button', { name: 'New attribute' }).click()
+      const addAttribute = page.getByRole('button', { name: 'New attribute' })
+      await waitForHydration(addAttribute)
+      await addAttribute.click()
       const dialog = page.getByRole('dialog')
       await expect(dialog.getByText('New company attribute')).toBeVisible()
       const create = dialog.getByRole('button', { name: 'Create attribute' })
@@ -449,7 +452,9 @@ test.describe('company attributes settings', () => {
 
       const page = await asPerson('admin')
       await page.goto('/admin/settings/companies')
-      await page.getByRole('button', { name: 'New attribute' }).click()
+      const addAttribute = page.getByRole('button', { name: 'New attribute' })
+      await waitForHydration(addAttribute)
+      await addAttribute.click()
       const dialog = page.getByRole('dialog')
       await dialog.getByLabel(/^Key/).fill(key)
       await dialog.getByLabel('Display label').fill(`Again ${marker}`)

@@ -253,7 +253,8 @@ describe('test feedback stays inside its customer session and team workspace', (
       body: postId === realPost ? 'Acme real body' : 'Acme test body',
       metadata: { postTitle: postId === realPost ? 'Acme real idea' : 'Acme test idea' },
     }))
-    await testDb.insert(inAppNotifications).values(rows)
+    const stored = await testDb.insert(inAppNotifications).values(rows).returning()
+    const hiddenId = stored.find((row) => row.postId === testPost)!.id
     const notifications = (await getNotificationsForMember(visitor.principalId!, {}, visitor))
       .notifications
     expect(notifications.find((row) => row.postId === realPost)).toMatchObject({
@@ -262,7 +263,9 @@ describe('test feedback stays inside its customer session and team workspace', (
       metadata: { postTitle: 'Acme real idea' },
       post: { id: realPost },
     })
-    const test = notifications.find((row) => row.postId === testPost)!
+    const test = notifications.find((row) => row.id === hiddenId)!
+    expect(test.postId).toBeNull()
+    expect(test.commentId).toBeNull()
     expect(test.post).toBeNull()
     expect(test.title).not.toContain('Acme test')
     expect(test.body).not.toContain('Acme test')
@@ -283,9 +286,9 @@ describe('test feedback stays inside its customer session and team workspace', (
     await testDb.update(posts).set({ widgetMetadata: null }).where(eq(posts.id, testPost))
     expect(
       (await getNotificationsForMember(visitor.principalId!, {}, visitor)).notifications.find(
-        (row) => row.postId === testPost
-      )!.post
-    ).toBeNull()
+        (row) => row.id === hiddenId
+      )
+    ).toMatchObject({ post: null, postId: null, metadata: null })
   })
 
   it('keeps direct subscriber delivery from carrying test posts or test-customer comments', async () => {

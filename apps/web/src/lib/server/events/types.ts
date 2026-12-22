@@ -487,9 +487,17 @@ export interface EventMessageData {
 }
 
 export interface ConversationCreatedPayload {
+  /** Internal handoff to the durable workflow job. Never part of the public webhook. */
+  routeAfterWorkflows?: true
   conversation: EventConversationData
 }
-export interface ConversationStatusChangedPayload {
+/** Internal close attribution. Omitted from webhook and app deliveries. */
+export interface ConversationStatusOrigin {
+  workflowRunId?: string
+  /** Only an executed end_conversation tool can set this. Not a billing outcome. */
+  assistantResolution?: true
+}
+export interface ConversationStatusChangedPayload extends ConversationStatusOrigin {
   conversation: EventConversationRef
   previousStatus: string
   newStatus: string
@@ -791,6 +799,8 @@ export interface EventTicketMessageData {
 export interface AssistantHandedOffPayload {
   conversationId: string
   reason: string
+  /** Internal. The worker must check ownership after running the handoff rules. */
+  routeAfterWorkflows?: true
 }
 
 export interface AssistantResolvedPayload {
@@ -821,12 +831,8 @@ export interface ConversationUnresponsivePayload {
 
 /**
  * Payload shared by sla.approaching_breach / sla.breached (support platform
- * §4.6, timer-driven triggers). Dispatched via the standard multi-workflow
- * fan-out (unlike the unresponsive pair above) since the SLA domain's
- * fire-once dedupe is a CAS-guarded marker scoped per (conversation, clock),
- * not per workflow — see sla.service.ts's sweepApproachingSlaBreaches /
- * sweepSlaBreachTriggers doc for the trade-off this implies when more than
- * one live workflow subscribes with different `breachLeadMinutes`.
+ * §4.6, timer-driven triggers). One public event per clock. Any shorter
+ * workflow leads use internal timers with the same deadline.
  * `conversation` carries the same ref every sibling conversation event
  * embeds — `conversationId` is kept alongside it for back-compat.
  *

@@ -12,7 +12,7 @@ import {
 import { TimestampSchema, UnauthorizedErrorSchema, NotFoundErrorSchema } from './common'
 
 // Company schema (GET /companies, GET /companies/{companyId})
-const CompanySchema = z
+export const CompanySchema = z
   .object({
     id: TypeIdSchema.meta({ example: 'company_01h455vb4pex5vsknk084sn02q' }),
     name: z.string().meta({ example: 'Acme Corp' }),

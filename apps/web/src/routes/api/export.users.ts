@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { ForbiddenError } from '@/lib/shared/errors'
 import { escapeCSV } from '@/lib/server/utils/csv'
 import { logger } from '@/lib/server/logger'
 import { internalRouteErrorResponse } from '@/lib/server/domains/api/responses'
@@ -52,9 +53,11 @@ export async function handleExportUsers(request: Request): Promise<Response> {
   log.info('users csv export started')
   try {
     let settingsSlug: string
+    let permissions: Awaited<ReturnType<typeof requireAuth>>['permissions']
     try {
       const auth = await requireAuth({ permission: PERMISSIONS.PEOPLE_VIEW })
       settingsSlug = auth.settings.slug
+      permissions = auth.permissions
     } catch {
       return Response.json({ error: 'Access denied' }, { status: 403 })
     }
@@ -64,11 +67,14 @@ export async function handleExportUsers(request: Request): Promise<Response> {
     await assertTierFeature('analyticsExports', 'Data export')
 
     const filter = parseFilter(new URL(request.url))
-    const { items } = await listPortalUsers({
-      ...filter,
-      limit: MAX_EXPORT_USERS,
-      page: 1,
-    })
+    const { items } = await listPortalUsers(
+      {
+        ...filter,
+        limit: MAX_EXPORT_USERS,
+        page: 1,
+      },
+      permissions
+    )
 
     const headers = [
       'name',
@@ -111,6 +117,8 @@ export async function handleExportUsers(request: Request): Promise<Response> {
       },
     })
   } catch (error) {
+    if (error instanceof ForbiddenError)
+      return Response.json({ error: 'Access denied' }, { status: 403 })
     const { TierLimitError } = await import('@/lib/server/errors/tier-limit-error')
     if (error instanceof TierLimitError) {
       return Response.json(error.toResponseBody(), { status: error.statusCode })

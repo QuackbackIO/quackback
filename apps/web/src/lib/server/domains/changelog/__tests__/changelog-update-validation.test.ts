@@ -26,8 +26,10 @@ vi.mock('../changelog-embedding.service', () => ({
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { changelogEntries, eq, principal, user } from '@/lib/server/db'
+import { rehostExternalImages } from '@/lib/server/content/rehost-images'
 import { dispatchChangelogPublished } from '@/lib/server/events/dispatch'
-import { createChangelog, updateChangelog } from '../changelog.service'
+import { scheduleDispatch } from '@/lib/server/events/scheduler'
+import { createChangelog, notifyChangelogPublished, updateChangelog } from '../changelog.service'
 import { embedChangelogEntryOnPublish } from '../changelog-embedding.service'
 
 const fixture = await createDbTestFixture({
@@ -119,6 +121,48 @@ describe.skipIf(!fixture.available)('changelog update validation (real DB)', () 
       await updateChangelog(id, { ...text, publishState: published, announceOnLauncher: true })
       expect((await storedEntry(id)).notifiedAt).toEqual(notifiedAt)
       expect(embedChangelogEntryOnPublish).toHaveBeenCalledTimes(2)
+      expect(dispatchChangelogPublished).toHaveBeenCalledOnce()
+    }
+  )
+
+  it.each(['before', 'during'])(
+    'refreshes search if a scheduled entry goes live %s an edit from an open tab',
+    async (timing) => {
+      const id = await seedEntry()
+      const publishAt = new Date(Date.now() - 60_000)
+      const publishState = { type: 'scheduled', publishAt } as const
+      await testDb
+        .update(changelogEntries)
+        .set({ publishedAt: publishAt })
+        .where(eq(changelogEntries.id, id))
+      vi.mocked(embedChangelogEntryOnPublish).mockClear()
+      vi.mocked(dispatchChangelogPublished).mockClear()
+      vi.mocked(scheduleDispatch).mockClear()
+
+      const publish = () =>
+        notifyChangelogPublished(id, { type: 'service', displayName: 'scheduler' })
+      if (timing === 'before') {
+        await publish()
+      } else {
+        // The job runs after the edit reads the entry but before it writes the new body.
+        vi.mocked(rehostExternalImages).mockImplementationOnce(async (json) => {
+          await publish()
+          return json
+        })
+      }
+
+      // The editor opened before publication and still submits the original schedule.
+      const edit = { publishState, content: 'An edit from the open tab' }
+      await updateChangelog(id, edit)
+      const { content, notifiedAt } = await storedEntry(id)
+      expect(content).toBe(edit.content)
+      expect(notifiedAt).not.toBeNull()
+      expect(vi.mocked(embedChangelogEntryOnPublish).mock.calls).toEqual([[id], [id]])
+
+      await updateChangelog(id, edit)
+      expect((await storedEntry(id)).notifiedAt).toEqual(notifiedAt)
+      expect(embedChangelogEntryOnPublish).toHaveBeenCalledTimes(2)
+      expect(scheduleDispatch).not.toHaveBeenCalled()
       expect(dispatchChangelogPublished).toHaveBeenCalledOnce()
     }
   )

@@ -9,6 +9,7 @@
 import {
   db,
   eq,
+  and,
   sql,
   conversations,
   tickets,
@@ -25,6 +26,9 @@ import {
   type ConversationAttributeSource,
 } from '@/lib/shared/conversation/attribute-values'
 import type { EventActor } from '@/lib/server/events/types'
+import type { Actor } from '@/lib/server/policy/types'
+import { conversationFilter } from '@/lib/server/policy/conversations'
+import { ticketFilter } from '@/lib/server/policy/tickets'
 import { dispatchConversationAttributeChanged } from '@/lib/server/events/dispatch'
 
 /** Attributes live on conversations AND tickets; one writer serves both. */
@@ -125,7 +129,8 @@ export async function setConversationAttribute(
   target: SetAttributeTarget,
   key: string,
   value: unknown,
-  src: ConversationAttributeSource
+  src: ConversationAttributeSource,
+  viewer?: Actor
 ): Promise<Record<string, JsonValue>> {
   const def = await db.query.conversationAttributeDefinitions.findFirst({
     where: eq(conversationAttributeDefinitions.key, key),
@@ -140,14 +145,23 @@ export async function setConversationAttribute(
 
   const table = 'conversationId' in target ? conversations : tickets
   const id = 'conversationId' in target ? target.conversationId : target.ticketId
+  // Re-evaluate the caller's assignment at write time as well. System
+  // effects (AI and workflows) already have an authorized target.
+  const scope = viewer
+    ? 'conversationId' in target
+      ? conversationFilter(viewer)
+      : ticketFilter(viewer)
+    : undefined
+  const targetRow = and(eq(table.id, id), scope)
   const [row] = await db
     .select({ customAttributes: table.customAttributes })
     .from(table)
-    .where(eq(table.id, id))
-  if (!row) {
-    const kind = 'conversationId' in target ? 'Conversation' : 'Ticket'
-    throw new NotFoundError('NOT_FOUND', `${kind} ${id} not found`)
-  }
+    .where(targetRow)
+  const missingTarget = () =>
+    'conversationId' in target
+      ? new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
+      : new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
+  if (!row) throw missingTarget()
 
   // jsonb is JSON-safe by construction, hence the serializable value type.
   const current = (row.customAttributes ?? {}) as Record<string, JsonValue>
@@ -183,9 +197,10 @@ export async function setConversationAttribute(
   const [updated] = await db
     .update(table)
     .set({ customAttributes: patch, updatedAt: new Date() })
-    .where(eq(table.id, id))
+    .where(targetRow)
     .returning({ customAttributes: table.customAttributes })
 
+  if (!updated) throw missingTarget()
   // Fire conversation.attribute_changed so a workflow can trigger directly off
   // an AI classification (or a teammate/customer edit) instead of only being
   // able to branch on it at handoff. CRITICAL LOOP RULE: never emit for

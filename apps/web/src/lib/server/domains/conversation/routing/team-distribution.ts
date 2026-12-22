@@ -14,7 +14,7 @@ import type { Team } from '@/lib/server/db'
 import type { PrincipalId } from '@quackback/ids'
 import { listOnlineAgentIds, listAvailableAgentIds } from '@/lib/server/realtime/presence'
 import { pickLeastLoaded, countOpenConversationLoad } from './strategies/auto-assign-active'
-import { listTeamMemberPrincipalIds, setRoundRobinCursor } from '@/lib/server/domains/teams'
+import { listTeamMemberPrincipalIds } from '@/lib/server/domains/teams'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'team-distribution' })
@@ -38,7 +38,8 @@ export function pickRoundRobin(
 
 /**
  * Pick a member for a team-assigned conversation, or null (manual method, no
- * online members, or a soft failure). Persists the round-robin cursor.
+ * online members, or a soft failure). The caller advances the round-robin
+ * cursor only when the assignment and its event are saved.
  */
 export async function distributeToTeamMember(team: Team): Promise<PrincipalId | null> {
   if (team.assignmentMethod === 'manual') return null
@@ -52,9 +53,7 @@ export async function distributeToTeamMember(team: Team): Promise<PrincipalId | 
     if (candidates.length === 0) return null
 
     if (team.assignmentMethod === 'round_robin') {
-      const picked = pickRoundRobin(candidates, team.rrCursorPrincipalId)
-      if (picked) await setRoundRobinCursor(team.id, picked)
-      return picked
+      return pickRoundRobin(candidates, team.rrCursorPrincipalId)
     }
     // balanced
     const load = await countOpenConversationLoad(candidates)

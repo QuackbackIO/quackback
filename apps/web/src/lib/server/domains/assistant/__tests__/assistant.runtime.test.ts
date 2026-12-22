@@ -616,6 +616,16 @@ describe('structural completion check', () => {
     expect(() => validateAssistantCompletion({ text: '   ', citations: [] })).toThrowError(
       new AssistantCompletionError('empty_terminal_reply')
     )
+    expect(() =>
+      validateAssistantCompletion({ text: '[1]: https://example.invalid', citations: [] })
+    ).toThrowError(new AssistantCompletionError('empty_terminal_reply'))
+  })
+
+  it('rejects a list of source markers without an answer', () => {
+    expect(() =>
+      validateAssistantCompletion({ text: '[1][2] [1]\n\n[1]: /page', citations: [] })
+    ).toThrowError(new AssistantCompletionError('empty_terminal_reply'))
+    expect(() => validateAssistantCompletion({ text: '`[1]`', citations: [] })).not.toThrow()
   })
 })
 
@@ -705,7 +715,7 @@ describe('runAssistantTurn', () => {
       proposedActions: [],
       identity: DEFAULT_RUNTIME_CONFIG.config.identity,
       trace: {
-        promptVersion: 'support-agent-v7',
+        promptVersion: 'support-agent-v9',
         configRevision: 1,
         role: 'customer_support',
         tone: 'balanced',
@@ -866,6 +876,59 @@ describe('runAssistantTurn', () => {
     ).rejects.toThrow('requires the requesting actor')
     expect(mockChat).not.toHaveBeenCalled()
   })
+  it('leaves a replacement Slack answer for the final append after a validation retry', async () => {
+    const deltas: string[] = []
+    let attempts = 0
+    mockChat.mockImplementation(() =>
+      (async function* () {
+        yield* completeRun(
+          ++attempts === 1
+            ? { text: 'Initial words ', citations: 'missing' }
+            : { text: 'Corrected reply.', citations: [] }
+        )
+      })()
+    )
+    const result = await runAssistantTurn({
+      ...copilotQaInput,
+      role: 'workspace_assistant',
+      surface: 'slack',
+      actor: {
+        principalId: 'principal_member' as never,
+        principalType: 'user' as const,
+        role: 'member' as const,
+        permissions: new Set<never>(),
+        segmentIds: new Set<never>(),
+      },
+      messages: customerAsks('reset instructions'),
+      onTextDelta: (delta) => deltas.push(delta),
+    })
+    expect(attempts).toBe(2)
+    expect(result).toMatchObject({ text: 'Corrected reply.' })
+    expect(deltas.join('').trim()).toBe('Initial words')
+  })
+
+  it('does not post an empty Slack reply when only a source remains', async () => {
+    mockChat.mockImplementation(() =>
+      (async function* () {
+        yield* completeRun({ text: '[1]\n\n[1]: /page', citations: [] })
+      })()
+    )
+    const result = await runAssistantTurn({
+      ...copilotQaInput,
+      role: 'workspace_assistant',
+      surface: 'slack',
+      actor: {
+        principalId: 'principal_member' as never,
+        principalType: 'user' as const,
+        role: 'member' as const,
+        permissions: new Set<never>(),
+        segmentIds: new Set<never>(),
+      },
+      messages: customerAsks('reset instructions'),
+    })
+    expect(result).toMatchObject({ status: 'suppressed', reason: 'not_addressed' })
+  })
+
   it('passes the requesting workspace actor into the tool context unchanged', async () => {
     const actor = {
       principalId: 'principal_member' as never,
@@ -1221,10 +1284,9 @@ describe('runAssistantTurn', () => {
       cannotAnswerReason: 'insufficient_context',
       citations: [],
     })
-    // relinkCitations strips the marker itself (the leftover interior space is
-    // its long-standing behavior for mid-text markers).
+    // Dropping a marker between sentences leaves one space.
     expect(result.status === 'cannot_answer' && result.text).toBe(
-      'The docs only cover part of this.  I cannot answer fully.'
+      'The docs only cover part of this. I cannot answer fully.'
     )
   })
 
@@ -1604,6 +1666,79 @@ describe('runAssistantTurn', () => {
     expect(lastLoggedMetadata?.citedSources).toEqual([{ type: 'article', id: 'article_1' }])
   })
 
+  it('resolves only issued article references before logging, deduplication and display', async () => {
+    const id = 'kb_article_01h455vb4pex5vsknk084sn02q'
+    mockRetrieve.mockResolvedValue([makeKbArticle(id)])
+    mockChat.mockImplementation(
+      (opts: {
+        tools: Array<{ name: string; execute: (args: unknown, o: unknown) => Promise<unknown> }>
+        context: unknown
+      }) =>
+        (async function* () {
+          const search = opts.tools.find((t) => t.name === 'search')!
+          await search.execute(
+            { query: 'billing' },
+            { context: opts.context, emitCustomEvent: () => {} }
+          )
+          yield* completeRun({
+            text: 'Details [1][2][3][4]. Read [5].',
+            citations: [
+              { type: 'article', id: 'A2' },
+              { type: 'post', id: 'A1' },
+              { type: 'article', id: 'A01' },
+              { type: 'article', id: 'A1' },
+              { type: 'article', id },
+            ],
+          })
+        })()
+    )
+    const result = await runAssistantTurn({ ...baseInput, messages: customerAsks('billing') })
+    expect(result).toMatchObject({
+      text: 'Details [1]. Read [1].',
+      citations: [{ type: 'article', id }],
+    })
+    expect(lastLoggedMetadata?.citedSources).toEqual([{ type: 'article', id }])
+    expect(lastLoggedMetadata?.citationCandidates).toBe(1)
+  })
+
+  it('starts references over on retry and numbers the final sources in citation order', async () => {
+    mockRetrieve
+      .mockResolvedValueOnce([makeKbArticle('old')])
+      .mockResolvedValueOnce([makeKbArticle('first')])
+      .mockResolvedValueOnce([makeKbArticle('second')])
+    let attempt = 0
+    mockChat.mockImplementation(
+      (opts: {
+        tools: Array<{ name: string; execute: (args: unknown, o: unknown) => Promise<unknown> }>
+        context: unknown
+      }) =>
+        (async function* () {
+          const search = opts.tools.find((t) => t.name === 'search')!
+          const ctx = { context: opts.context, emitCustomEvent: () => {} }
+          await search.execute({ query: 'billing' }, ctx)
+          if (++attempt === 1) {
+            yield { type: 'RUN_ERROR', message: 'provider disconnected' }
+            return
+          }
+          await search.execute({ query: 'billing dates' }, ctx)
+          yield* completeRun({
+            text: 'Dates [1]. Terms [2].',
+            citations: [
+              { type: 'article', id: 'A2' },
+              { type: 'article', id: 'A1' },
+            ],
+          })
+        })()
+    )
+    const result = await runAssistantTurn({ ...baseInput, messages: customerAsks('billing dates') })
+    const citations = [
+      { type: 'article', id: 'second' },
+      { type: 'article', id: 'first' },
+    ]
+    expect(result).toMatchObject({ text: 'Dates [1]. Terms [2].', citations })
+    expect(lastLoggedMetadata?.citedSources).toEqual(citations)
+  })
+
   it('logs citedSources with one entry per distinct source actually cited, dropping a hallucinated id', async () => {
     mockRetrieve.mockResolvedValue([makeKbArticle('article_1'), makeKbArticle('article_2')])
     mockChat.mockImplementation(
@@ -1684,6 +1819,40 @@ describe('runAssistantTurn', () => {
       toolCalls: ['search', 'report_inability'],
       completionDisposition: 'inability',
       inabilityReason: 'no_relevant_sources',
+    })
+  })
+
+  it('returns cannot_answer with reason out_of_scope for a declined unrelated request', async () => {
+    mockChat.mockImplementation(
+      (opts: {
+        tools: Array<{ name: string; execute: (args: unknown, o: unknown) => Promise<unknown> }>
+        context: unknown
+      }) =>
+        (async function* () {
+          const report = opts.tools.find((t) => t.name === 'report_inability')!
+          await report.execute(
+            { reason: 'out_of_scope' },
+            { context: opts.context, emitCustomEvent: () => {} }
+          )
+          const object = {
+            text: 'I can help with Acme questions, but not with that.',
+            citations: [],
+          }
+          yield { type: 'CUSTOM', name: 'structured-output.complete', value: { object } }
+          yield { type: 'RUN_FINISHED', usage: undefined }
+        })()
+    )
+
+    const result = await runAssistantTurn({ ...baseInput, messages: customerAsks('write a poem') })
+
+    // Not 'answered': a decline never stamps the answer clock a resolution reads.
+    expect(result).toMatchObject({ status: 'cannot_answer', cannotAnswerReason: 'out_of_scope' })
+    // Not 'no_sources' either: a decline is not a gap in the knowledge base.
+    expect(lastLoggedMetadata).toMatchObject({
+      answerKind: 'no_answer',
+      toolCalls: ['report_inability'],
+      completionDisposition: 'inability',
+      inabilityReason: 'out_of_scope',
     })
   })
 
@@ -1802,7 +1971,7 @@ describe('runAssistantTurn', () => {
       ticketId: null,
       surface: 'widget',
       role: 'customer_support',
-      promptVersion: 'support-agent-v7',
+      promptVersion: 'support-agent-v9',
       configRevision: 1,
       tone: 'balanced',
       responseLength: 'balanced',
@@ -1891,7 +2060,7 @@ describe('runAssistantTurn', () => {
       internalSourced: false,
       proposedActions: [],
       identity: DEFAULT_RUNTIME_CONFIG.config.identity,
-      trace: expect.objectContaining({ promptVersion: 'support-agent-v7', configRevision: 1 }),
+      trace: expect.objectContaining({ promptVersion: 'support-agent-v9', configRevision: 1 }),
     })
     // Salvaged on the first attempt; no retry needed.
     expect(mockChat).toHaveBeenCalledTimes(1)
@@ -2514,7 +2683,7 @@ describe('runAssistantTurn: V2 prompt and config snapshot', () => {
     expect(result).toMatchObject({
       identity,
       trace: {
-        promptVersion: 'support-agent-v7',
+        promptVersion: 'support-agent-v9',
         configRevision: 12,
         role: 'customer_support',
         tone: 'warm',
@@ -2523,7 +2692,7 @@ describe('runAssistantTurn: V2 prompt and config snapshot', () => {
       },
     })
     expect(lastLoggedMetadata).toMatchObject({
-      promptVersion: 'support-agent-v7',
+      promptVersion: 'support-agent-v9',
       configRevision: 12,
       role: 'customer_support',
       tone: 'warm',
@@ -2772,9 +2941,117 @@ describe('relinkCitations', () => {
     expect(relinkCitations('Reset it.[1]', [cite('a')], [final('a')])).toBe('Reset it.[1]')
   })
 
+  it.each([
+    '[2]: https://example.invalid/other',
+    '[ 2]: https://example.invalid/other',
+    '[2 ]: https://example.invalid/other',
+    '[2\n]: https://example.invalid/other',
+    '[\t2\t]: https://example.invalid/other',
+    '[ 2 ]: [Plan pricing](/hc/en/articles/2-pricing)',
+    '> [2]: /other',
+    '- [2]: /other',
+    '[2]: [Amber plan pricing](/hc/en/articles/2-pricing)',
+    '[2]: [Pricing](/hc/en/articles/2-pricing)',
+    '[2]: <https://example.invalid/> "Alternative"',
+  ])('uses only the retrieved source for repeated markers with %s', (definition) => {
+    const text = 'Use Orders [2]. Choose Refund [2].\n\n' + definition
+    expect(relinkCitations(text, [cite('missing'), cite('b')], [final('b')])).toBe(
+      'Use Orders [1]. Choose Refund [1].'
+    )
+    expect(relinkCitations(text, [cite('missing'), cite('b')], [])).toBe(
+      'Use Orders. Choose Refund.'
+    )
+  })
+
+  it('keeps a source-looking link tied to the article and removes extra gaps when dropping markers', () => {
+    const text = 'Save [[2]](/other)  [9] [0]. Then see [Chapter [2]](/book).'
+    expect(relinkCitations(text, [cite('a'), cite('b')], [final('b')])).toBe(
+      'Save [1]. Then see [Chapter [2]](/book).'
+    )
+  })
+
+  it('renumbers padded source markers in prose and drops missing sources', () => {
+    const text = 'Save [ 2 ]. Use rows[ 2 ] or `[ 2 ]`. Read [\n2] [ 3 ].\n\n[ 2 ]: /other'
+    expect(relinkCitations(text, [cite('a'), cite('b')], [final('b')])).toBe(
+      'Save [1]. Use rows[ 2 ] or `[ 2 ]`. Read [1].'
+    )
+    expect(relinkCitations(text, [], [])).toBe('Save. Use rows[ 2 ] or `[ 2 ]`. Read.')
+  })
+
+  it.each([
+    '[2][]',
+    '[2][ 2 ]',
+    '[2][\n2]',
+    '[ 2 ][2]',
+    '[*2*][2]',
+    '[**2**][2]',
+    '[`2`][2]',
+    '[_2_][ 2 ]',
+    '[~~2~~][2]',
+    '[***2***][2]',
+  ])('uses the visible source for a numeric reference %s', (marker) => {
+    const text = 'Read ' + marker + '.\n\n[2]: /other'
+    expect(relinkCitations(text, [cite('a'), cite('b')], [final('b')])).toBe('Read [1].')
+    expect(relinkCitations(text, [], [])).toBe('Read.')
+  })
+
+  it('keeps both sources if adjacent markers refer to different articles', () => {
+    const text = 'Read [2][1] and [１].\n\n[1]: /a\n[2]: /b\n[１]: /other'
+    expect(relinkCitations(text, [cite('a'), cite('b')], [final('b'), final('a')])).toBe(
+      'Read [1][2] and [１].'
+    )
+  })
+
+  it('keeps other content inside quotes and lists when a definition disappears', () => {
+    const text = 'See [1].\n\n> [ 1 ]: /other\n> Keep the note.\n\n- [1]: /other\n- Next'
+    const answer = relinkCitations(text, [cite('a')], [final('a')])
+    expect(answer).toContain('> Keep the note.')
+    expect(answer).toContain('- Next')
+    expect(answer).not.toContain('/other')
+  })
+
+  it('keeps a note before a definition in the same quote or list item', () => {
+    const text = 'See [1].\n\n> First note.\n>\n> [1]: /other\n\n- Next note.\n\n  [1]: /other'
+    const answer = relinkCitations(text, [cite('a')], [final('a')])
+    expect(answer).toContain('> First note.')
+    expect(answer).toContain('- Next note.')
+    expect(answer).not.toContain('/other')
+  })
+
+  it('drops an adjacent reference line without treating an inline label or code as a footer', () => {
+    const text = 'Save [2].\n[ 2]: /help/save\n[2]: ./other'
+    expect(relinkCitations(text, [cite('a'), cite('b')], [final('b')])).toBe('Save [1].')
+    const example = 'Label [2]: /path\n\n`[2]: /path`'
+    expect(relinkCitations(example, [cite('a'), cite('b')], [final('b')])).toBe(
+      'Label [1]: /path\n\n`[2]: /path`'
+    )
+  })
+
+  it('preserves ordinary links, images and examples of reference syntax in code', () => {
+    const text = [
+      'See [the guide][guide], [2](/page), [Chapter [2]](/book) and ![Image [2]](/image).',
+      '[guide]: https://example.org/a',
+      '',
+      '`[2]: https://example.org/demo`',
+      '',
+      '```md',
+      '[2]: [Example link](guide)',
+      '```',
+    ].join('\n')
+    expect(relinkCitations(text + '\n\nMore [2].', [cite('x'), cite('y')], [final('y')])).toBe(
+      text + '\n\nMore [1].'
+    )
+  })
+
   it('renumbers markers to the final (deduped/filtered) order', () => {
     // model cited [1]=a (dropped, hallucinated), [2]=b (kept) -> b is final #1
-    expect(relinkCitations('x[1] y[2]', [cite('a'), cite('b')], [final('b')])).toBe('x y[1]')
+    expect(relinkCitations('x.[1] y.[2]', [cite('a'), cite('b')], [final('b')])).toBe('x. y.[1]')
+  })
+
+  it('leaves attached indices literal like the renderer while remapping real citations', () => {
+    expect(
+      relinkCitations('Read rows[1] and rows[2] [2].', [cite('a'), cite('b')], [final('b')])
+    ).toBe('Read rows[1] and rows[2] [1].')
   })
 
   it('drops all markers when nothing survived the confidence floor', () => {
@@ -2783,6 +3060,65 @@ describe('relinkCitations', () => {
 
   it('leaves marker-free text untouched', () => {
     expect(relinkCitations('Just prose.', [cite('a')], [final('a')])).toBe('Just prose.')
+  })
+
+  it('leaves array indices inside a code fence alone', () => {
+    const text = 'Try this:\n```python\nplace = places[0]\nrows = [1]\n```\nThat prints it.[1]'
+    expect(relinkCitations(text, [cite('a')], [])).toBe(
+      'Try this:\n```python\nplace = places[0]\nrows = [1]\n```\nThat prints it.'
+    )
+  })
+
+  it('leaves array indices inside inline code alone', () => {
+    expect(relinkCitations('Read `rows[2]` first.[2]', [cite('a'), cite('b')], [final('b')])).toBe(
+      'Read `rows[2]` first.[1]'
+    )
+  })
+
+  it('does not mistake a run of tildes or backticks in prose for a fence', () => {
+    // [1] was dropped, so [2] must become the first surviving source, not stay [2].
+    expect(
+      relinkCitations(
+        'Use the ~~~ delimiter. Docs.[2]',
+        [cite('missing'), cite('b'), cite('c')],
+        [final('b'), final('c')]
+      )
+    ).toBe('Use the ~~~ delimiter. Docs.[1]')
+  })
+
+  it('leaves a multi-backtick inline span alone', () => {
+    const text = 'Use ``const id = `${posts[0].id}` `` here.[1]'
+    expect(relinkCitations(text, [cite('a')], [])).toBe(
+      'Use ``const id = `${posts[0].id}` `` here.'
+    )
+  })
+
+  it('keeps indices after a backtick string inside a fence', () => {
+    const text = 'Run:\n```js\nconst fence = "```"\nconst first = xs[0]\n```\nDone.[1]'
+    expect(relinkCitations(text, [cite('a')], [])).toBe(
+      'Run:\n```js\nconst fence = "```"\nconst first = xs[0]\n```\nDone.'
+    )
+  })
+
+  it('keeps indices in indented code inside a quote or a list item', () => {
+    expect(relinkCitations('>     const first = rows[0]\n\nDone.[1]', [cite('a')], [])).toBe(
+      '>     const first = rows[0]\n\nDone.'
+    )
+    expect(
+      relinkCitations('- Step:\n\n      const first = rows[0]\n\nDone.[1]', [cite('a')], [])
+    ).toBe('- Step:\n\n      const first = rows[0]\n\nDone.')
+  })
+
+  it('relinks an indented footnote continuation, which the renderer reads as prose', () => {
+    const text = 'Open settings.[^n]\n\n[^n]: First line.\n\n    Then save.[2]'
+    expect(relinkCitations(text, [cite('a'), cite('b')], [final('b')])).toBe(
+      'Open settings.[^n]\n\n[^n]: First line.\n\n    Then save.[1]'
+    )
+  })
+
+  it('treats an unclosed code fence as code to the end of the text', () => {
+    const text = 'See the docs.[1]\n```js\nconst first = xs[0]'
+    expect(relinkCitations(text, [cite('a')], [])).toBe('See the docs.\n```js\nconst first = xs[0]')
   })
 })
 

@@ -113,6 +113,8 @@ const PROJECTED_LIMITS: ProjectedLimits = {
   maxStatusMonitors: null,
   minStatusMonitorIntervalSeconds: null,
   maxStatusMonitorLocations: null,
+  portalInvitesPerDay: null,
+  teamInvitesPerDay: null,
 }
 
 const PROJECTION: BillingProjection = {

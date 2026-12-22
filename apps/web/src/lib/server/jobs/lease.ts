@@ -82,6 +82,8 @@ export interface LeaseClaimGroupInput {
    * `job_queue` groups by `queue`.
    */
   groupColumn: string
+  /** Optional eligibility check applied before the limit in each group. */
+  where?: SQL
   /**
    * Per-group cap and lease, keyed by the group's value. A group at capacity is
    * simply absent from this object and is not visited.
@@ -184,6 +186,7 @@ export function leaseClaimSql(input: LeaseClaimInput): SQL {
 export function leaseClaimGroupedSql(input: LeaseClaimGroupInput): SQL {
   const table = sql.identifier(input.table)
   const column = sql.identifier(input.groupColumn)
+  const extra = input.where ? sql` AND (${input.where})` : sql``
   const spec = JSON.stringify(
     Object.fromEntries(
       Object.entries(input.groups).map(([group, g]) => [
@@ -207,6 +210,7 @@ export function leaseClaimGroupedSql(input: LeaseClaimGroupInput): SQL {
         FROM ${table}
         WHERE ${column} = s.grp
           AND ${CLAIMABLE}
+          ${extra}
         ORDER BY run_at, id
         LIMIT s.lim
         FOR UPDATE SKIP LOCKED

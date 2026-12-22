@@ -55,7 +55,9 @@ vi.mock('../auth-helpers', () => ({
   requireAuth: vi.fn(async () => ({
     user: { id: 'user_admin', email: 'admin@example.com' },
     principal: { id: 'principal_admin', role: 'admin' },
-    permissions: new Set<string>(),
+    permissions: (await import('@/lib/server/policy/permissions')).permissionsForLegacyRole(
+      'admin'
+    ),
   })),
 }))
 vi.mock('@/lib/server/audit/admin-change', () => ({ recordAdminChange: vi.fn(async () => {}) }))

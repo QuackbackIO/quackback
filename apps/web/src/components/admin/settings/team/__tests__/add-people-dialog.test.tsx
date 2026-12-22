@@ -33,6 +33,10 @@ vi.mock('@/lib/server/functions/admin', () => ({
   cancelInvitationFn: fns.cancelInvitationFn,
   resendInvitationFn: fns.resendInvitationFn,
 }))
+import { ALL_PERMISSIONS, PERMISSIONS } from '@/lib/shared/permissions'
+let permissions = new Set(ALL_PERMISSIONS)
+vi.mock('@/lib/client/hooks/use-root-context', () => ({ usePermissions: () => permissions }))
+
 vi.mock('@/lib/client/queries/settings', () => ({
   settingsQueries: {
     roles: () => ({ queryKey: ['settings', 'roles'], queryFn: fns.listRolesFn }),
@@ -121,6 +125,7 @@ type SearchAnswer = {
 let answers: Record<string, SearchAnswer>
 
 beforeEach(() => {
+  permissions = new Set(ALL_PERMISSIONS)
   answers = {
     '': { canSearchPeople: true, people: [MAYA, OMAR, TEAMMATE, BOSS] },
   }
@@ -399,6 +404,25 @@ describe('AddPeopleDialog', () => {
     renderDialog({ canGrantAdmin: false })
     expect(screen.getByRole('option', { name: /^Admin - / })).toBeDisabled()
     expect(screen.getByRole('option', { name: /^Member - / })).not.toBeDisabled()
+  })
+
+  it('prevents a preset grant above the viewer but keeps an eligible custom role available', async () => {
+    permissions = new Set([PERMISSIONS.MEMBER_MANAGE, PERMISSIONS.POST_EDIT])
+    renderDialog()
+    await pick(/Maya Chen/)
+    expect(screen.getByRole('option', { name: /^Member - / })).toBeDisabled()
+    expect(screen.getByRole('option', { name: /^Admin - / })).toBeDisabled()
+    expect(primary()).toBeDisabled()
+    expect(screen.getByLabelText('Role')).toHaveValue('')
+    expect(screen.queryByText(/You can only give a role/)).toBeNull()
+    expect(screen.queryByLabelText('What happens')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'member' } })
+    expect(screen.getByText(/You can only give a role/)).toBeInTheDocument()
+    expect(primary()).toBeDisabled()
+    expect(await screen.findByRole('option', { name: 'Editor' })).not.toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'role_editor' } })
+    expect(primary()).not.toBeDisabled()
+    expect(screen.queryByText(/You can only give a role/)).toBeNull()
   })
 
   it('names the plan without a link for someone who cannot open Plan & billing', async () => {

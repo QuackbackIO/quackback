@@ -69,9 +69,7 @@ describe('WHO_REPLIES_FIRST', () => {
     expect(WHO_REPLIES_FIRST.steps[1]!.defaultMessage).toContain('{order}')
     expect(WHO_REPLIES_FIRST.orderBelow).toBe('in the order below')
     expect(WHO_REPLIES_FIRST.orderOnWorkflows).toBe('in the order on Workflows')
-    expect(WHO_REPLIES_FIRST.steps[2]!.defaultMessage).toContain(
-      'the workflow decides the assignment'
-    )
+    expect(WHO_REPLIES_FIRST.steps[2]!.defaultMessage).toContain('normal routing applies')
   })
 })
 
@@ -82,7 +80,7 @@ describe('WhoRepliesFirstCard', () => {
     expect(screen.getByText(/The AI agent answers instantly/)).toBeTruthy()
     expect(screen.getByText(/Customer-facing workflows/)).toBeTruthy()
     expect(screen.getByText(/in the order below/)).toBeTruthy()
-    expect(screen.getByText(/the workflow decides the assignment/)).toBeTruthy()
+    expect(screen.getByText(/normal routing applies/)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Manage the agent' })).toHaveAttribute(
       'href',
       '/admin/settings/ai/setup'

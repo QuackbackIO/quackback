@@ -1,0 +1,112 @@
+import { resource } from './resource'
+import {
+  attributeList,
+  createAttributeSchema,
+  patchAttribute,
+  countAttributes,
+  previewAttributeDetectionSchema,
+  draftAttributeDescriptionsSchema,
+  setSupportValue,
+} from '../support-attributes-contract'
+import { z } from 'zod'
+import { TypeIdSchema as id } from '../openapi'
+const option = z.object({ id: z.string(), label: z.string(), description: z.string().nullish() })
+const definition = z.object({
+  id,
+  key: z.string(),
+  label: z.string(),
+  description: z.string().nullable(),
+  fieldType: z.string(),
+  options: z.array(option).nullable(),
+  requiredToClose: z.boolean(),
+  sourceHint: z.string().nullable(),
+  aiDetect: z.boolean(),
+  detectOnClose: z.boolean(),
+  archivedAt: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+})
+const values = z.object({ id, customAttributes: z.record(z.string(), z.unknown()) })
+
+resource('/conversation-attributes', 'Conversation attributes', {
+  get: {
+    summary: 'List support attribute definitions and stable option IDs',
+    query: attributeList,
+    data: z.array(definition),
+  },
+  post: {
+    summary: 'Define an attribute on conversations and tickets',
+    body: createAttributeSchema,
+    created: true,
+    data: definition,
+  },
+})
+resource('/conversation-attributes/{supportAttributeId}', 'Conversation attributes', {
+  patch: {
+    summary: 'Change field settings, rename or append options',
+    description:
+      'Existing options keep their IDs. Include every current option when editing options. Field types and keys are immutable.',
+    body: patchAttribute,
+    data: definition,
+  },
+})
+resource('/conversation-attributes/{supportAttributeId}/archive', 'Conversation attributes', {
+  post: { summary: 'Archive a definition while reserving its key', data: definition },
+})
+resource('/conversation-attributes/{supportAttributeId}/restore', 'Conversation attributes', {
+  post: { summary: 'Restore an archived definition', data: definition },
+})
+resource('/conversation-attributes/counts', 'Conversation attributes', {
+  get: {
+    summary: 'Count options on conversations you can see',
+    query: countAttributes,
+    data: z.array(
+      z.object({ optionId: z.string().nullable(), label: z.string(), count: z.number().int() })
+    ),
+  },
+})
+resource('/conversation-attributes/preview', 'Conversation attributes', {
+  post: {
+    summary: 'Test AI detection on a sample message',
+    description:
+      'Sends the supplied sample to the configured AI provider. Requires AI access and may use credits. No record is updated.',
+    body: previewAttributeDetectionSchema,
+    data: z.object({
+      optionId: z.string().nullable(),
+      optionLabel: z.string().nullable(),
+      reasoning: z.string(),
+    }),
+  },
+})
+resource('/conversation-attributes/draft', 'Conversation attributes', {
+  post: {
+    summary: 'Generate candidate option descriptions with AI',
+    description:
+      'Sends the supplied labels to the configured AI provider. Requires AI access and may use credits. Does not save the results.',
+    body: draftAttributeDescriptionsSchema,
+    data: z.object({
+      attributeDescription: z.string(),
+      options: z.array(z.object({ label: z.string(), description: z.string() })),
+    }),
+  },
+})
+resource('/conversations/{conversationId}/attributes', 'Conversation attributes', {
+  get: { summary: 'Read attribute values for a visible conversation', data: values },
+  patch: {
+    summary: 'Set or clear a conversation attribute',
+    description:
+      'Requires write:chat and both permissions. Send null to clear a value. For select fields, use stable option IDs from conversation-attributes list.',
+    body: setSupportValue,
+    data: values,
+  },
+})
+resource('/tickets/{ticketId}/attributes', 'Conversation attributes', {
+  get: { summary: 'Read attribute values for a visible ticket', data: values },
+  patch: {
+    summary: 'Set or clear a ticket attribute',
+    description:
+      'Requires write:chat and both permissions. Send null to clear a value. For select fields, use stable option IDs from conversation-attributes list.',
+    body: setSupportValue,
+    data: values,
+  },
+})
