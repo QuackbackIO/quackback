@@ -12,7 +12,10 @@ import { navigation } from './navigation'
 import { readmeFile } from './readme'
 import { docProject, gitbookSite } from './doc-project'
 import {
+  compactHeading,
   headingAttributes,
+  headingLayout,
+  listHeadings,
   mkdocsTargets,
   panelHeading,
   rewriteMkdocsLinks,
@@ -138,7 +141,9 @@ function markdown(scan: Scan, page: Page, framework: string) {
       )
     }
   }
+  const lines = page.text.split('\n')
   const root = fromMarkdown(page.text)
+  const inList = framework === 'mkdocs' ? listHeadings(root.children, lines) : undefined
   const stack: Nodes[] = [root]
   const definitions = new Map<string, string>()
   for (const n of root.children) if (n.type === 'definition') definitions.set(n.identifier, n.url)
@@ -169,6 +174,19 @@ function markdown(scan: Scan, page: Page, framework: string) {
   while (stack.length) {
     const node = stack.pop()!
     const line = (node.position?.start.line ?? 1) + offset
+    if (
+      framework === 'mkdocs' &&
+      !page.unsupportedHeading &&
+      (node.type === 'heading' || node.type === 'code')
+    ) {
+      const issue = headingLayout(
+        node,
+        lines,
+        !!page.mkdocsOptions?.nestedFences,
+        !!inList?.has(line - offset)
+      )
+      if (issue) page.unsupportedHeading = { ...issue, line: issue.line + offset }
+    }
     if (node.type === 'link' || node.type === 'image') {
       page.refs.push({ url: node.url, image: node.type === 'image', line })
     } else if (node.type === 'linkReference' || node.type === 'imageReference') {
@@ -270,32 +288,11 @@ function markdown(scan: Scan, page: Page, framework: string) {
   if (normalized.length) page.text = normalized.join('') + page.text.slice(cursor)
   page.title ||= firstHeading
   let i = offset
-  const lines = page.text.split('\n')
-  if (framework === 'mkdocs') {
-    // CommonMark also recognizes indented markers and multiline Setext
-    // titles. An extra heading can shift every later duplicate ID.
-    for (const node of root.children) {
-      if (node.type !== 'heading' || !node.position) continue
-      const { start, end } = node.position
-      if (
-        start.line === end.line
-          ? start.column === 1
-          : end.line === start.line + 1 && /^[-=]/.test(lines[end.line - 1]!)
-      )
-        continue
-      page.unsupportedHeading ??= {
-        line: start.line + offset,
-        message:
-          'Write the heading on one line with # marks at the start of a line. Then check the heading links again.',
-      }
-      break
-    }
-  }
   const panels = new Set<number>()
   for (const content of lines) {
     i++
     if (codeLines.has(i)) continue
-    if (framework === 'mkdocs' && /^#{1,6}[^\s#]/.test(content))
+    if (framework === 'mkdocs' && compactHeading(content))
       page.unsupportedHeading ??= {
         line: i,
         message: 'Add a space after the heading marks. Then check the heading links again.',

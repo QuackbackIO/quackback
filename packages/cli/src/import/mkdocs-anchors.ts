@@ -34,21 +34,140 @@ export function mkdocsOptions(extensions: unknown): MkdocsOptions {
 
 export type Heading = { name: string; alias: string; explicit?: string }
 
+const listMarker = /^ {0,3}(?:[-+*]|\d+\.)[ \t]+/
+
+// CommonMark accepts "1)" and can start a list in the middle of a
+// paragraph. Only trust headings in a list that both parsers recognize.
+export function listHeadings(nodes: Nodes[], lines: string[]) {
+  const headings = new Set<number>()
+  for (const node of nodes) {
+    if (node.type !== 'list' || !node.position) continue
+    const first = node.position.start.line
+    if (lines[first - 2]?.trim() || !listMarker.test(lines[first - 1]!)) continue
+    for (const item of node.children) {
+      for (const child of item.children) {
+        if (!child.position) continue
+        const line = child.position.start.line
+        // After a blank line, Python-Markdown ends a list if the next
+        // paragraph starts with less than four columns of indentation.
+        if (
+          line !== item.position?.start.line &&
+          !lines[line - 2]?.trim() &&
+          !/^(?: {4}|\t)/.test(lines[line - 1]!)
+        )
+          break
+        if (child.type === 'heading') headings.add(line)
+      }
+    }
+  }
+  return headings
+}
+
+function insideContainers(line: string) {
+  let content = line.trimStart()
+  while (true) {
+    const next = content.startsWith('>') ? content.slice(1) : content.replace(listMarker, '')
+    if (next === content) return content
+    content = next.trimStart()
+  }
+}
+
+function possibleHeading(line: string, previous: string) {
+  const content = insideContainers(line)
+  return content.startsWith('#') || (!!previous.trim() && /^(?:=+|-+)[ \t\r]*$/.test(content))
+}
+
+// Python-Markdown also accepts headings without a space after the marker.
+// CommonMark leaves those in paragraph text, even in lists and quotes.
+export function compactHeading(line: string) {
+  return /^#{1,6}[^\s#]/.test(insideContainers(line))
+}
+
+function knownInfo(tail: string, superFences: boolean) {
+  if (/[^\S \t\r]/.test(tail)) return false
+  const info = tail.trim()
+  if (!info) return true
+  if (info.startsWith('{') && info.endsWith('}'))
+    return info
+      .slice(1, -1)
+      .trim()
+      .split(/[ \t]+/)
+      .every((part) => /^\.[\w#+.-]+$/.test(part))
+  if (superFences)
+    return /^[\w#+.-]+(?:[ \t]+[a-zA-Z][a-zA-Z0-9_]*=(?:"[^"]*"|'[^']*'))*$/.test(info)
+  return /^[\w#+.-]+(?:[ \t]+hl_lines=(?:"[^"]*"|'[^']*'))?$/.test(info)
+}
+
 // Only recognize options for which we know SuperFences starts a block.
 // If the opener is unclear, its closer must not become the next opener.
 function panelFence(line: string) {
   const start = /^([ \t]+)(?:`{3,}|~{3,})/.exec(line)
   if (!start) return
-  const tail = line.slice(start[0].length)
-  if (/[^\S \t\r]/.test(tail)) return
-  const info = tail.trim()
-  if (
-    info &&
-    !/^\{\.[\w#+.-]+\}$/.test(info) &&
-    !/^[\w#+.-]+(?:[ \t]+(?:title="[^"]+"|(?:hl_lines|linenums)="\d+"))?$/.test(info)
-  )
-    return
+  if (!knownInfo(line.slice(start[0].length), true)) return
   return { close: start[0], indent: start[1]! }
+}
+
+// Python-Markdown and CommonMark count some nested headings differently.
+// A single extra heading shifts all later duplicate IDs, even outside a list.
+export function headingLayout(
+  node: Extract<Nodes, { type: 'heading' | 'code' }>,
+  lines: string[],
+  nestedFences: boolean,
+  inList: boolean
+) {
+  if (!node.position) return
+  const { start, end } = node.position
+  const first = lines[start.line - 1]!
+  const prefix = first.slice(0, start.column - 1)
+  if (node.type === 'heading') {
+    const quote = /^ {0,3}(?:> ?)+$/.test(prefix)
+    const list = inList && listMarker.test(prefix)
+    const continuation = inList && prefix === '    ' && !lines[start.line - 2]?.trim()
+    if (start.line === end.line) {
+      if (!prefix || quote || list || continuation) return
+    } else if (end.line === start.line + 1) {
+      const underline = lines[end.line - 1]!
+      if (/^[-=]/.test(underline)) return
+      if (
+        (quote || continuation) &&
+        underline.startsWith(prefix) &&
+        /^[-=]/.test(underline.slice(prefix.length))
+      )
+        return
+    }
+    return {
+      line: start.line,
+      message:
+        'Write the heading on one line with # marks at the start of a line, outside any list or quote. Then check the heading links again.',
+    }
+  }
+
+  // Standard fenced_code only recognizes top-level fences. SuperFences
+  // can nest a fence when the block keeps its prefix through the closer.
+  const opening = first.slice(prefix.length)
+  const marker = /^(?:`{3,}|~{3,})/.exec(opening)?.[0]
+  if (!marker) return
+  const closing = lines[end.line - 1]!.trimEnd()
+  const paired = end.line > start.line && closing === prefix + marker
+  const info = opening.slice(marker.length)
+  if (!prefix && paired && knownInfo(info, false)) return
+  let nested = nestedFences && paired && knownInfo(info, true)
+  let possible: number | undefined
+  for (let i = start.line; i < end.line; i++) {
+    const raw = lines[i]!
+    if (raw.trim() && !raw.startsWith(prefix)) nested = false
+    // With the default extensions an indented comment at the top level
+    // is plain text. A dedented comment can still become a heading.
+    const content = raw.replace(/^ {0,3}(?:> ?)+/, '')
+    if (/^(?:[ \t]{4,}|\t)?(?:#|(?:=+|-+)[ \t\r]*$)/.test(content)) possible ??= i + 1
+  }
+  if (!nested && possible !== undefined)
+    return {
+      line: possible,
+      message:
+        'MkDocs may treat text in this code block as a heading. Use matching fences at the left margin with only a language name, or link to the page without a heading.',
+    }
+  return undefined
 }
 
 // A nested heading can look like indented code to CommonMark. In a project
@@ -75,7 +194,7 @@ export function panelHeading(lines: string[], starts: Set<number>, nestedFences:
       ) {
         fence = undefined
         comment = undefined
-      } else if (/^\s+#/.test(line)) {
+      } else if (possibleHeading(line, lines[i - 1]!)) {
         if (!fence) return i
         comment ??= i
       } else if (tracking && !fence && /^[ \t]+(?:`{3,}|~{3,})/.test(line)) {

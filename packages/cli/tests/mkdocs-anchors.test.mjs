@@ -217,6 +217,171 @@ test('Top-level heading layout must agree with MkDocs before mapping duplicate I
   }
 })
 
+// Python-Markdown skips the first two headings and treats the last three
+// comments as headings with fenced_code. In each case #setup_1 would land
+// on the wrong section if we relied only on the CommonMark heading count.
+const nested = [
+  ['two-space list continuation', '- Run\n\n  ## Setup', 7],
+  ['three-space ordered list continuation', '1. Run\n\n   ## Setup', 7],
+  ['dedented comment', '  ```sh\n# Setup\n  ```', 6],
+  ['fence inside a list', '- Run\n\n    ```sh\n    # Setup\n    ```', 8],
+  ['fence inside a quote', '> ```sh\n> # Setup\n> ```', 6],
+]
+const duplicateSetup = (block) =>
+  '# Guide\n\n[Go](#setup_1)\n\n' +
+  block +
+  '\n\n## Setup\n\nFirst section\n\n## Setup\n\nSecond section\n'
+
+for (const [name, block, line] of nested) {
+  test('MkDocs stops a link to the wrong section for a ' + name, async (t) => {
+    const { file, cli, calls, env } = await project(t)
+    await file('manual/docs/index.md', duplicateSetup(block))
+    const check = await cli(inspect, { code: 1 })
+    assert.notEqual(check.meta.planning.status, 'ready')
+    assert.equal(check.data.issueCounts.mkdocs_heading, 1)
+    const issue = check.data.issues.find((item) => item.code === 'mkdocs_heading')
+    assert.equal(issue.line, line)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+  })
+}
+
+test('SuperFences keeps nested code comments out of the heading count', async (t) => {
+  const { file, cli, env, calls } = await project(
+    t,
+    'markdown_extensions:\n  - pymdownx.superfences\n'
+  )
+  for (const [, block] of nested.slice(0, 3)) {
+    await file('manual/docs/index.md', duplicateSetup(block))
+    const check = await cli(inspect, { code: 1 })
+    assert.equal(check.data.issueCounts.mkdocs_heading, 1)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+  }
+  for (const [, block] of nested.slice(3)) {
+    await file('manual/docs/index.md', duplicateSetup(block))
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+    await cli(plan, { env, code: 1 })
+    assert.ok(calls.at(-1).body.records[0].content.includes('[Go](#setup-1)'))
+  }
+})
+
+test('MkDocs blocks ambiguous list items and compact heading markers outside code', async (t) => {
+  const { file, cli, env, calls } = await project(t)
+  for (const [block, line] of [
+    ['- #Setup', 5],
+    ['> #Setup', 5],
+    ['- Run\n\n    #Setup', 7],
+    ['1) Run\n\n    ## Setup', 7],
+    ['Text\n- Run\n\n    ## Setup', 8],
+    ['Text\n- ## Setup', 6],
+    ['Text\n1. ## Setup', 6],
+    ['1) Run\n\n    Setup\n    -----', 7],
+    ['- Run\n\n  Setup\n  ------', 7],
+  ]) {
+    await file('manual/docs/index.md', duplicateSetup(block))
+    const check = await cli(inspect, { code: 1 })
+    assert.equal(check.data.issueCounts.mkdocs_heading, 1, block)
+    const issue = check.data.issues.find((item) => item.code === 'mkdocs_heading')
+    assert.equal(issue.line, line, block)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+  }
+})
+
+test('MkDocs checks nested lists, tabs and callouts before using a later heading ID', async (t) => {
+  const { file, cli, env, calls } = await project(
+    t,
+    'markdown_extensions:\n  - pymdownx.superfences\n  - pymdownx.tabbed\n  - admonition\n'
+  )
+  for (const block of [
+    '- Run\n    - #Setup',
+    '- > #Setup',
+    '- Run\n\n\t#Setup',
+    '- Run\n\n  More\n\n    ## Setup',
+    '=== "Linux"\n\n    Setup\n    -----',
+    '!!! tip\n\n    Setup\n    -----',
+    '=== "Linux"\n\n    - ## Setup',
+    '=== "Linux"\n\n    > ## Setup',
+  ]) {
+    await file('manual/docs/index.md', duplicateSetup(block))
+    const result = await cli(inspect, { code: 1 })
+    const issue = result.data.issues.find((item) => item.code === 'mkdocs_heading')
+    assert.ok(issue, block)
+    if (block.startsWith('===') || block.startsWith('!!!'))
+      assert.match(issue.message, /callout or tab/)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+  }
+  for (const block of [
+    '=== "Linux"\n\n    ```yaml\n    a: 1\n    ---\n    # Setup\n    ```',
+    '- Run\n\n    More\n\n    ## Setup',
+  ]) {
+    await file('manual/docs/index.md', duplicateSetup(block))
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready', block)
+  }
+})
+
+test('Supported MkDocs fence options keep comments out of the heading count', async (t) => {
+  const { file, cli } = await project(t)
+  const standard = ['yaml hl_lines="2 3"', 'yaml hl_lines="2-4"', '{ .yaml .annotate }']
+  const extended = ['yaml title="a.yml" linenums="1"', 'yaml linenums="1" hl_lines="2-3 7"']
+  const block = (info) => '```' + info + '\n# Setup\na: 1\n```'
+  const check = async (content, ok) => {
+    await file('manual/docs/index.md', duplicateSetup(content))
+    const result = await cli(inspect, { code: ok ? 0 : 1 })
+    if (ok) assert.equal(result.meta.planning.status, 'ready', content)
+    else assert.equal(result.data.issueCounts.mkdocs_heading, 1, content)
+  }
+  for (const info of standard) await check(block(info), true)
+  for (const info of extended) await check(block(info), false)
+  await file(
+    'manual/mkdocs.yml',
+    'site_name: Manual\nmarkdown_extensions:\n  - pymdownx.superfences\n  - pymdownx.tabbed\n'
+  )
+  for (const info of [...standard, ...extended]) {
+    const code = block(info)
+    const tab = '=== "Linux"\n\n    ' + code.replaceAll('\n', '\n    ')
+    await check(code, true)
+    await check(tab, true)
+    await check(tab + '\n\n    ## Setup\n\n    ' + code.replaceAll('\n', '\n    '), false)
+  }
+  await check(block('bash ?extra'), false)
+})
+
+test('MkDocs allows regular code comments and pages without heading links', async (t) => {
+  const { file, cli } = await project(t)
+  for (const block of [
+    '```sh\n# Setup\n```',
+    '  ```sh\n  # Setup\n  ```',
+    '    # Setup',
+    '    #Setup',
+    '- # Setup',
+    '> ## Setup',
+    '- ## Setup',
+    '- Run\n\n    ## Setup',
+  ]) {
+    await file('manual/docs/index.md', duplicateSetup(block))
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready', block)
+  }
+  await file('manual/docs/index.md', duplicateSetup(nested[0][1]).replace('[Go](#setup_1)', ''))
+  assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+})
+
+test('MkDocs reports the original line in the linked article, including front matter', async (t) => {
+  const { file, cli, env, calls } = await project(t)
+  await file('manual/docs/index.md', '# Guide\n\n[Go](more.md#setup_1)')
+  const other =
+    '---\ntitle: Details\n---\n' + duplicateSetup(nested[4][1]).replace('[Go](#setup_1)', 'Details')
+  await file('manual/docs/more.md', other.replaceAll('\n', '\r\n'))
+  const check = await cli(inspect, { code: 1 })
+  const issue = check.data.issues.find((item) => item.code === 'mkdocs_heading')
+  assert.match(issue.file, /more\.md$/)
+  assert.equal(issue.line, 9)
+  await cli(plan, { env, code: 1 })
+  assert.equal(calls.length, 0)
+})
+
 test('IDs outside headings can reserve a slug and block deep links', async (t) => {
   const { file, cli, env, calls } = await project(
     t,
