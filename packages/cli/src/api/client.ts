@@ -46,6 +46,7 @@ interface Request {
   query?: Record<string, string>
   body?: unknown
   revision?: string
+  validation?: { method: string; template: string; labels: ReadonlyMap<string, string> }
   // True only when the operation is guaranteed to have no persistent effects.
   preview?: boolean
   deadline?: number
@@ -338,7 +339,8 @@ function serverError(
   path: string,
   source: KeySource,
   key?: string,
-  policy?: ReturnType<typeof checkOperation>
+  policy?: ReturnType<typeof checkOperation>,
+  validation?: Request['validation']
 ) {
   const error = object(body) && object(body.error) ? body.error : {}
   const safe = (raw: unknown) =>
@@ -515,6 +517,30 @@ function serverError(
     code = serverCode.toLowerCase()
     message = record ? 'Check import record ' + record + '.' : 'The selected import needs review.'
   }
+  let invalidFields: string[] | undefined
+  let helpArgs: string[] | undefined
+  if (
+    !hint &&
+    status === 400 &&
+    (serverCode === 'BAD_REQUEST' || serverCode === 'VALIDATION_ERROR') &&
+    validation
+  ) {
+    // Never echo server prose or unrecognized keys. Iterate the inputs we
+    // actually sent and check for the field error shape returned by the API.
+    const errors = object(error.details) && object(error.details.errors) ? error.details.errors : {}
+    const invalid = [...validation.labels].filter(
+      ([name]) =>
+        Object.hasOwn(errors, name) && Array.isArray(errors[name]) && errors[name].length > 0
+    )
+    const describe = ['api', 'describe', validation.method, validation.template]
+    hint =
+      (invalid.length ? 'Check ' + invalid.map(([, label]) => label).join(', ') + '. ' : '') +
+      'Run quackback ' +
+      describe.join(' ') +
+      ' to check the input requirements.'
+    helpArgs = [...describe, '--json']
+    if (invalid.length) invalidFields = invalid.map(([name]) => name)
+  }
   return new Problem(
     code,
     message,
@@ -524,6 +550,8 @@ function serverError(
       requestId,
       requiredScope: code === 'missing_scope' ? missingScope : undefined,
       hint,
+      helpArgs,
+      invalidFields,
       record,
       retryAfterSeconds,
       retryable: status === 429 || status >= 500,
@@ -762,7 +790,8 @@ export class Client {
           path,
           this.#keySource,
           this.#key,
-          policy
+          policy,
+          opts.validation
         )
         if (stage && (response.status >= 500 || response.status === 408))
           throw previewUnknown(error.details)

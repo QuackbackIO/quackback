@@ -548,6 +548,8 @@ Fix the source and repeat the check with the same path. Use new filenames for an
 
 ### Handle workspace errors
 
+For some HTTP 400 responses, a `request_failed` error includes `error.invalidFields`. It lists the API names of submitted fields that the workspace rejected. Use `error.hint` to find the flag or file to check. When present, `error.helpArgs` gives the arguments for an offline schema lookup. These fields are optional.
+
 For a rejected key in a job, check that `QUACKBACK_API_KEY` belongs to the workspace at `QUACKBACK_URL`. After correcting the job settings, run `quackback auth status`. The `auth list` command only lists saved profiles.
 
 If `posts create` exits with code 12, stop. The post may already exist. Check the board in the selected workspace. Use `quackback posts list` to look for it. An empty result does not prove the save failed. Ask an administrator to confirm if you are unsure.

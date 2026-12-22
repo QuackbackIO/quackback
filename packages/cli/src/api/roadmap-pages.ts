@@ -8,6 +8,7 @@ import {
   type Result,
 } from '../result'
 import { protocolError, type Client } from './client'
+import type { prepareInputs } from './inputs'
 import { isId } from './types'
 
 export function offsetHint(offset: unknown, named: boolean, interrupted = false) {
@@ -21,7 +22,7 @@ export function offsetHint(offset: unknown, named: boolean, interrupted = false)
 export async function roadmapPages(
   client: Client,
   path: string,
-  query: Record<string, string>,
+  { query, validation }: Awaited<ReturnType<typeof prepareInputs>>,
   opts: Options
 ): Promise<Result> {
   const max = positive(opts.maxPages, 100, 1000, 'max-pages')
@@ -54,7 +55,7 @@ export async function roadmapPages(
   }
   for (;;) {
     try {
-      const reply = await client.request(path, { query })
+      const reply = await client.request(path, { query, validation })
       if (!object(reply.data)) throw protocolError()
       const { items: rows, total, hasMore } = reply.data
       if (
@@ -103,6 +104,7 @@ export async function roadmapPages(
           )
         )
       query.offset = String(next)
+      validation.labels.delete('offset')
     } catch (error) {
       if (!pages) throw error
       return finish(failure(error))

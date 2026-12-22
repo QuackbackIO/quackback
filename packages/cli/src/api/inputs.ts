@@ -345,14 +345,19 @@ export async function prepareInputs(
       )
     Object.assign(body, data)
   }
-  if (named) {
-    const values = opts as RecordData
-    for (const field of inputs(ep)) {
-      const text = values[optionName(field.flag)]
-      if (text === undefined) continue
-      if (typeof text !== 'string') usage('Use a value for --' + field.flag + '.')
-      set(field.name, coerce(text, field.schema, '--' + field.flag), field.source)
-    }
+  // Keep only labels from the bundled operation. A failed request must
+  // point to the input actually used, including JSON and file inputs.
+  const labels = new Map<string, string>()
+  const validation = { method: ep.method, template: ep.template, labels }
+  for (const field of inputs(ep)) {
+    if (owns(field.source === 'body' ? body : q, field.name))
+      labels.set(field.name, field.name + (field.source === 'body' ? ' in --data' : ' in --query'))
+    if (!named) continue
+    const text = (opts as RecordData)[optionName(field.flag)]
+    if (text === undefined) continue
+    if (typeof text !== 'string') usage('Use a value for --' + field.flag + '.')
+    set(field.name, coerce(text, field.schema, '--' + field.flag), field.source)
+    labels.set(field.name, '--' + field.flag)
   }
   for (const [name, value] of Object.entries(defaults)) set(name, value, 'body')
   if (ep.template.endsWith('/assign') && ep.method === 'POST') {
@@ -384,9 +389,12 @@ export async function prepareInputs(
     const { subscriberEmails } = await import('./subscriber-csv')
     set('emails', subscriberEmails(await reader.text(opts.file!)), 'body')
     set('consent', true, 'body')
+    labels.set('emails', '--file')
+    labels.set('consent', '--consent')
   } else if (opts.file !== undefined) {
     if (!field) usage('This operation does not accept a text file. Supply JSON with --data @file.')
     set(field, await reader.text(opts.file), 'body')
+    labels.set(field, '--file')
   }
   const missing = params.filter((p) => p.required && !owns(q, p.name)).map((p) => p.name)
   if (missing.length) requiredError(ep, missing, named)
@@ -419,7 +427,7 @@ export async function prepareInputs(
     if (!Number.isFinite(width) || width <= 0 || width > 366 * 86400000)
       usage('Choose a positive report window up to 366 days.')
   }
-  if (!ep.body || ep.binary) return { query, body: binary }
+  if (!ep.body || ep.binary) return { query, body: binary, validation }
   if (
     ep.command === 'email set-forwarding' &&
     body.add !== undefined &&
@@ -434,7 +442,7 @@ export async function prepareInputs(
   ) {
     if (opts.data !== undefined)
       usage('An empty request is ambiguous. Specify the intended field or omit --data.')
-    return { query, body: undefined }
+    return { query, body: undefined, validation }
   }
   if (
     ep.command === 'identity save-provider' &&
@@ -587,5 +595,5 @@ export async function prepareInputs(
   }
   if (Buffer.byteLength(JSON.stringify(body)) > bodyLimit)
     usage('The JSON request is too large. Choose a smaller selection.')
-  return { query, body }
+  return { query, body, validation }
 }
