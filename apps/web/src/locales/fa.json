@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "فهرست را تازه‌سازی کنید و هر بار ترتیب یک گروه را تغییر دهید.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "هر گردش کار را فقط یک بار اضافه کنید.",
   "admin.shell.errorNotice.code.workflowSubject": "یک گردش کار برای گفتگوها انتخاب کنید.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "برای «{field}» گزینه‌ای انتخاب کنید یا از «خالی است» استفاده کنید.",
   "admin.shell.errorNotice.code.workflowSetupRequired": "در یکی از مراحل، یک گزینهٔ الزامی انتخاب نشده است.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "نسخه پیدا نشد",
   "admin.shell.errorNotice.code.revisionMismatch": "این مورد تغییر کرده است. پیش از ویرایش، صفحه را دوباره بارگیری کنید.",

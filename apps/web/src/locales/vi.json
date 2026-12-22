@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Làm mới danh sách rồi sắp xếp lại từng nhóm một.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Chỉ thêm mỗi quy trình một lần.",
   "admin.shell.errorNotice.code.workflowSubject": "Chọn quy trình dành cho cuộc trò chuyện.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Chọn một giá trị cho “{field}” hoặc dùng điều kiện “trống”.",
   "admin.shell.errorNotice.code.workflowSetupRequired": "Một tùy chọn bắt buộc chưa được chọn ở một trong các bước.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Không tìm thấy phiên bản",
   "admin.shell.errorNotice.code.revisionMismatch": "Mục này đã thay đổi. Hãy tải lại trang trước khi chỉnh sửa.",

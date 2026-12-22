@@ -3823,6 +3823,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Refresh the list and reorder one group at a time.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Include each workflow only once.",
   "admin.shell.errorNotice.code.workflowSubject": "Choose a workflow for conversations.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Choose an option for {field} or use “is empty”.",
   "admin.shell.errorNotice.code.workflowSetupRequired": "A step is missing a required selection.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Version not found",
   "admin.shell.errorNotice.code.revisionMismatch": "This item has changed. Reload before editing.",

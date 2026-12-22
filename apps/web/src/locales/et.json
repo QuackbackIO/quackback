@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Värskenda loendit ja muuda järjestust korraga ühes rühmas.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Lisa iga töövoog ainult üks kord.",
   "admin.shell.errorNotice.code.workflowSubject": "Vali vestluste töövoog.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Vali väljale „{field}“ väärtus või kasuta tingimust „on tühi“.",
   "admin.shell.errorNotice.code.workflowSetupRequired": "Ühes etapis on kohustuslik valik tegemata.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Versiooni ei leitud",
   "admin.shell.errorNotice.code.revisionMismatch": "See üksus on muutunud. Enne muutmist laadi leht uuesti.",

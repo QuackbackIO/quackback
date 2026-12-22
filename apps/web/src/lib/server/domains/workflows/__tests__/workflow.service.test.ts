@@ -116,6 +116,7 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
         .onConflictDoUpdate({ target: attrs.key, set: { fieldType: 'select' } })
       await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
         code: 'WORKFLOW_OPTION_REQUIRED',
+        values: { field: 'Routing' },
       })
       await db.update(attrs).set({ fieldType: 'text' }).where(eq(attrs.key, key))
       await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live' })

@@ -3823,6 +3823,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "1dc4023a",
   "admin.shell.errorNotice.code.duplicateWorkflow": "ab50540a",
   "admin.shell.errorNotice.code.workflowSubject": "a36f4ffe",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "974c5959",
   "admin.shell.errorNotice.code.workflowSetupRequired": "8d6c22e1",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "a8f65ec3",
   "admin.shell.errorNotice.code.revisionMismatch": "ec323aae",

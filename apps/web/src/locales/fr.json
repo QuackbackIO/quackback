@@ -3783,6 +3783,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Actualisez la liste et réorganisez un seul groupe à la fois.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "N’incluez chaque workflow qu’une seule fois.",
   "admin.shell.errorNotice.code.workflowSubject": "Choisissez un workflow pour les conversations.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Choisissez une option pour « {field} » ou utilisez « est vide ».",
   "admin.shell.errorNotice.code.workflowSetupRequired": "Une option obligatoire reste à sélectionner dans l’une des étapes.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Version introuvable",
   "admin.shell.errorNotice.code.revisionMismatch": "Cet élément a changé. Rechargez la page avant de le modifier.",

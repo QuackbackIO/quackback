@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "I-refresh ang listahan at baguhin ang pagkakasunod-sunod sa isang grupo lang sa bawat pagkakataon.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Isama ang bawat workflow nang isang beses lang.",
   "admin.shell.errorNotice.code.workflowSubject": "Pumili ng workflow para sa mga pag-uusap.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Pumili ng opsyon para sa “{field}” o gamitin ang “ay walang laman”.",
   "admin.shell.errorNotice.code.workflowSetupRequired": "May kinakailangang opsyon na hindi pa napipili sa isa sa mga hakbang.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Hindi nakita ang bersyon",
   "admin.shell.errorNotice.code.revisionMismatch": "Nagbago ang item na ito. I-reload ang pahina bago mag-edit.",
