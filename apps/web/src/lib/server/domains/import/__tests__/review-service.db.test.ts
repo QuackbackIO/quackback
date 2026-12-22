@@ -265,7 +265,7 @@ describe('reviewed imports', () => {
     ['IMPORT_LOCALE', { locale: 'fr' }],
     [
       'IMPORT_CODE',
-      { content: '- Example\n\n\t~~~text\n\tconst title = "example"\n\t~~~\n', links: [] },
+      { content: '- Example\n\n\t~~~text\n  const title = "example"\n\t~~~\n', links: [] },
     ],
     ['IMPORT_ASSET', { content: '![Diagram](https://example.test/diagram.png)', links: [] }],
     ['IMPORT_LINK', { content: '[Missing](other.md)', links: [] }],
@@ -747,9 +747,9 @@ describe('reviewed imports', () => {
     }
   )
 
-  it('preserves exact code indentation from fenced blocks under numbered steps', async () => {
+  it('preserves exact code indentation from fenced blocks under list items', async () => {
     const text =
-      '1. Sample\n\n   ```text\n   alpha\n   \tbeta\n   ```\n\n2. Done\n\n```text\n  final\n```'
+      '1. Sample\n\n   ```text\n   alpha\n   \tbeta\n   ```\n\n2. Done\n\n```text\n  final\n```\n\n- Example\n\n\t~~~text\n\tconst title = "example"\n\t~~~\n'
     const record = { ...docs.records[0]!, content: text, links: [] }
     const request = { ...docs, records: [record] }
     const receipt = await run(await stage(request))
@@ -763,7 +763,8 @@ describe('reviewed imports', () => {
       else for (const c of n.content ?? []) visit(c)
     }
     visit(page!.contentJson!)
-    expect(code).toEqual(['alpha\n\tbeta', '  final'])
+    expect(code).toEqual(['alpha\n\tbeta', '  final', 'const title = "example"'])
+    expect(page!.publishedAt).toBeNull()
     expect(await verifyImport(auth, receipt.runId as ImportRunId)).toMatchObject({
       complete: true,
       matched: 1,
