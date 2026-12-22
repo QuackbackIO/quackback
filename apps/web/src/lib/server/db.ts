@@ -204,6 +204,7 @@ export {
   accountProfileSync,
   invitation,
   invitationRelations,
+  portalInviteSends,
   jwks,
   oauthAccessToken,
   oauthAccessTokenRelations,

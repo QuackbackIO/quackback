@@ -29,6 +29,7 @@ export const PROJECTED_LIMIT_KEYS = [
   'maxStatusMonitors',
   'minStatusMonitorIntervalSeconds',
   'maxStatusMonitorLocations',
+  'portalInvitesPerDay',
 ] as const satisfies readonly (keyof TierLimits)[]
 
 /**
@@ -43,6 +44,7 @@ const UNLIMITED_WHEN_ABSENT = new Set<string>([
   'maxStatusMonitors',
   'minStatusMonitorIntervalSeconds',
   'maxStatusMonitorLocations',
+  'portalInvitesPerDay',
 ])
 
 /**
