@@ -28,7 +28,7 @@ import {
   linkTarget,
   syncOperationKey,
 } from '@/lib/server/integrations/sync/identity'
-import { destinationChannelIds } from '@/lib/server/integrations/destinations'
+import { destinationChannelIds } from '@/lib/server/integrations/connection-destinations'
 
 // ============================================================================
 // Types

@@ -14,7 +14,7 @@ import {
   getLiveGitHubConnectionAccount,
   githubRepositoryIngests,
 } from '@/lib/server/domains/channel-accounts/github-connection'
-import type { IntegrationDestination } from '@/lib/server/integrations/destinations'
+import type { IntegrationDestination } from '@/lib/server/integrations/connection-destinations'
 import { logger } from '@/lib/server/logger'
 import { lookupChannelThread } from './conversation.inbound-resolve'
 import { channelCloseSystemCopy } from '@/lib/shared/channels'

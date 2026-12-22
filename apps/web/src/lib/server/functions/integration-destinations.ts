@@ -14,7 +14,7 @@ import { requireAuth } from './auth-helpers'
 import { db, integrations, integrationDestinations, eq } from '@/lib/server/db'
 import type { IntegrationDestinationId } from '@quackback/ids'
 import type { DestinationItem } from '@/lib/server/integrations/types'
-import type { DestinationDirection } from '@/lib/server/integrations/destinations'
+import type { DestinationDirection } from '@/lib/server/integrations/connection-destinations'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import { recordAuditEvent, actorFromAuth } from '@/lib/server/audit/log'
 import { recordAdminChange } from '@/lib/server/audit/admin-change'
@@ -123,7 +123,7 @@ export const listIntegrationDestinationsFn = createServerFn({ method: 'GET' })
     if (!integration) return []
 
     const { listDestinations, destinationDirection } =
-      await import('@/lib/server/integrations/destinations')
+      await import('@/lib/server/integrations/connection-destinations')
     const defaultId = (integration.config as Record<string, unknown>).channelId
     return (await listDestinations(integration.id)).map((destination) => ({
       id: destination.id,
@@ -174,7 +174,7 @@ export const reconnectIntegrationDestinationFn = createServerFn({ method: 'POST'
       )
 
     const { registerDestinationWebhook, clearDestinationError, recordDestinationError } =
-      await import('@/lib/server/integrations/destinations')
+      await import('@/lib/server/integrations/connection-destinations')
     try {
       await registerDestinationWebhook({ integration, destination, accessToken })
     } catch (error) {

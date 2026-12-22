@@ -21,7 +21,7 @@ import {
   DESTINATION_DIRECTIONS,
   ensureDestinations,
   listDestinations,
-} from '@/lib/server/integrations/destinations'
+} from '@/lib/server/integrations/connection-destinations'
 import { githubHook } from '@/integrations/github/server/hook'
 import { githubInboundHandler } from '@/integrations/github/server/inbound'
 import { githubIssues, searchIssues } from '@/integrations/github/server/issues'

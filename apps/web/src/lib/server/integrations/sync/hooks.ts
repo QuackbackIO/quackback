@@ -23,7 +23,7 @@ import type {
 } from '@quackback/ids'
 import type { HookJobData } from '@/lib/server/events/hook-job'
 import { getIntegration } from '../index'
-import { outboundAllowed } from '../destinations'
+import { outboundAllowed } from '../connection-destinations'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import type { JobSqlExecutor } from '@/lib/server/jobs/job-queue'
 import { getBaseUrl } from '@/lib/server/config'
