@@ -17,15 +17,11 @@ const firstHandoffReason: ConditionAttribute = {
   conditionOnly: true,
 }
 
-export function workflowAttributes(
-  registry: ConversationAttributeItem[] | undefined,
-  loaded: boolean
-) {
+export function workflowAttributes(registry: ConversationAttributeItem[] | undefined) {
   const attributes = registry?.filter((field) => !field.archivedAt) ?? []
-  // A workspace can rename, customise or archive this key. A failed or
-  // pending lookup is not evidence that the definition is missing.
-  const offerReason =
-    loaded && registry && !registry.some((field) => field.key === firstHandoffReason.key)
+  // Keep the last successful registry during a failed refresh. Without
+  // one we cannot rule out a custom or archived field with this key.
+  const offerReason = registry && !registry.some((field) => field.key === firstHandoffReason.key)
   return {
     attributes,
     conditionAttributes: offerReason ? [...attributes, firstHandoffReason] : attributes,

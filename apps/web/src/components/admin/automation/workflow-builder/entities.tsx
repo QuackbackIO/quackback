@@ -99,7 +99,10 @@ export function WorkflowEntitiesProvider({ children }: { children: ReactNode }) 
   })
   const { data: ticketStatuses } = useQuery(ticketQueries.statuses())
   const { data: registryTicketTypes } = useQuery(ticketQueries.types())
-  const { data: registry, isSuccess } = useQuery(conversationAttributeQueries.registry())
+  const { data: registry } = useQuery({
+    ...conversationAttributeQueries.registry(),
+    staleTime: 60_000,
+  })
   // Gated per their own domain's view permission (USER_ATTRIBUTE_VIEW /
   // COMPANY_VIEW respectively — see listUserAttributesFn/listCompanyAttributesFn),
   // same as conversationAttributeQueries.registry() above is gated CONVERSATION_VIEW:
@@ -109,7 +112,7 @@ export function WorkflowEntitiesProvider({ children }: { children: ReactNode }) 
   const { data: personAttributeDefs } = useUserAttributes()
   const { data: companyAttributeDefs } = useCompanyAttributes()
   const value = useMemo<WorkflowEntities>(() => {
-    const { attributes, conditionAttributes } = workflowAttributes(registry, isSuccess)
+    const { attributes, conditionAttributes } = workflowAttributes(registry)
     const memberOptions = (members ?? []).map((m) => ({ id: m.id, name: m.name ?? 'Unnamed' }))
     const teamOptions = (teams ?? []).map((t) => ({ id: t.id, name: t.name }))
     const tagOptions = (tags ?? []).map((t) => ({ id: t.id, name: t.name }))
@@ -158,7 +161,6 @@ export function WorkflowEntitiesProvider({ children }: { children: ReactNode }) 
     ticketStatuses,
     registryTicketTypes,
     registry,
-    isSuccess,
     personAttributeDefs,
     companyAttributeDefs,
   ])

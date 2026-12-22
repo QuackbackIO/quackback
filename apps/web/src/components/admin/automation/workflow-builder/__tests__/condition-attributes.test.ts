@@ -25,7 +25,7 @@ const field: ConversationAttributeItem = {
 
 describe('workflow handoff conditions', () => {
   it('offers the same IDs, labels and order as the first handoff, for conditions only', () => {
-    const { attributes, conditionAttributes } = workflowAttributes([], true)
+    const { attributes, conditionAttributes } = workflowAttributes([])
     expect(attributes).toEqual([])
     expect(conditionAttributes).toHaveLength(1)
     expect(conditionAttributes[0]).toMatchObject({
@@ -50,14 +50,13 @@ describe('workflow handoff conditions', () => {
   })
 
   it('waits for a successful registry read', () => {
-    expect(workflowAttributes(undefined, false).conditionAttributes).toEqual([])
-    expect(workflowAttributes([], false).conditionAttributes).toEqual([])
+    expect(workflowAttributes(undefined).conditionAttributes).toEqual([])
   })
 
   it('keeps archived keys hidden while preserving unrelated fields', () => {
     const active = { ...field, key: 'department', label: 'Department' }
     const registry = [{ ...field, archivedAt: new Date() }, active]
-    expect(workflowAttributes(registry, true)).toEqual({
+    expect(workflowAttributes(registry)).toEqual({
       attributes: [active],
       conditionAttributes: [active],
     })
@@ -65,7 +64,7 @@ describe('workflow handoff conditions', () => {
 
   it('keeps custom labels, option IDs and field types', () => {
     for (const item of [field, { ...field, fieldType: 'text' as const, options: null }]) {
-      expect(workflowAttributes([item], true)).toEqual({
+      expect(workflowAttributes([item])).toEqual({
         attributes: [item],
         conditionAttributes: [item],
       })
