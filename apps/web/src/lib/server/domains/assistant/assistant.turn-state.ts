@@ -23,11 +23,15 @@ export async function readTurnState(
 ) {
   const m = conversationMessages
   const assistant = eq(m.principalId, assistantId)
+  // Tracker and incident updates keep the author of the broadcast.
+  // Neither means a teammate has answered this particular question.
   // Both kinds of API key speak as services. A card shared on its own
   // also leaves the question unanswered. Keep attachments and inline
   // images, including those sent alongside a card without a caption.
   const teammate = sql`${m.senderType} = 'agent' and (${assistant}) is not true
     and ${m.deletedAt} is null
+    and ${m.metadata}->>'statusIncidentLinkId' is null
+    and ${m.metadata}->>'repliedAllFromTicketId' is null
     and ${principal.serviceMetadata}->>'kind' is distinct from 'api_key'
     and (
       ${m.content} ~ '[^[:space:]]' or ${m.attachments}->0 is not null
