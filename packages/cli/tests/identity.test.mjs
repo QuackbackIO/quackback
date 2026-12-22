@@ -591,7 +591,34 @@ for (const [name, area, diff, notices, patch] of [
     'the default language',
     'languages',
     [{ path: ['defaultLanguage'], before: 'en', after: 'de' }],
-    [/replace main articles with their translations/],
+    [
+      /If automatic translation is on.*existing posts and conversations/,
+      /replace main articles with their translations/,
+    ],
+  ],
+  [
+    'changing the default language and turning off translation for posts',
+    'languages',
+    [
+      { path: ['defaultLanguage'], before: 'en', after: 'de' },
+      { path: ['translatePosts'], before: true, after: false },
+    ],
+    [
+      /If automatic translation is on.*existing conversations/,
+      /replace main articles with their translations/,
+    ],
+  ],
+  [
+    'changing the default language and enabling translation for posts',
+    'languages',
+    [
+      { path: ['defaultLanguage'], before: 'en', after: 'de' },
+      { path: ['translatePosts'], before: false, after: true },
+    ],
+    [
+      /turns on automatic translation.*existing posts and conversations/,
+      /replace main articles with their translations/,
+    ],
   ],
   [
     'the first language and automatic translation',
@@ -601,20 +628,76 @@ for (const [name, area, diff, notices, patch] of [
       { path: ['translateArticles'], before: false, after: true },
       { path: ['translateChangelog'], before: false, after: true },
     ],
-    [/automatic translation/],
+    [/turns on automatic translation\. Check the languages and content types in the plan\.$/],
+    { extraLanguages: ['de'] },
+  ],
+  [
+    'the first language when all translation switches turn on',
+    'languages',
+    [
+      { path: ['extraLanguages'], before: [], after: ['de'] },
+      { path: ['translateArticles'], before: false, after: true },
+      { path: ['translateChangelog'], before: false, after: true },
+      { path: ['translatePosts'], before: false, after: true },
+      { path: ['translateConversations'], before: false, after: true },
+    ],
+    [/turns on automatic translation.*existing posts and conversations/],
     { extraLanguages: ['de'] },
   ],
   [
     'another language with no change to translation settings',
     'languages',
     [{ path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] }],
-    [/If automatic translation is on.*new or edited content/],
+    [/If automatic translation is on.*existing posts and conversations/],
   ],
   [
     'replacing one language with another',
     'languages',
     [{ path: ['extraLanguages'], before: ['de'], after: ['fr'] }],
-    [/If automatic translation is on.*new or edited content/],
+    [/If automatic translation is on.*existing posts and conversations/],
+  ],
+  [
+    'enabling translation for posts',
+    'languages',
+    [{ path: ['translatePosts'], before: false, after: true }],
+    [/turns on automatic translation.*existing posts/],
+  ],
+  [
+    'enabling translation for conversations',
+    'languages',
+    [{ path: ['translateConversations'], before: false, after: true }],
+    [/turns on automatic translation.*existing conversations/],
+  ],
+  [
+    'adding a language while enabling translation for another content type',
+    'languages',
+    [
+      { path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] },
+      { path: ['translateChangelog'], before: false, after: true },
+    ],
+    [/turns on automatic translation.*existing posts and conversations/],
+  ],
+  [
+    'adding a language while turning off translation for conversations',
+    'languages',
+    [
+      { path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] },
+      { path: ['translateConversations'], before: true, after: false },
+    ],
+    [/If automatic translation is on.*existing posts when people open them/],
+  ],
+  [
+    'enabling translation for articles alone',
+    'languages',
+    [{ path: ['translateArticles'], before: false, after: true }],
+    [/turns on automatic translation\. Check the languages and content types in the plan\.$/],
+  ],
+  [
+    'turning off both on-read translations in a language change',
+    'languages',
+    [{ path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] }],
+    [/If automatic translation is on, .*settings get languages"\.$/],
+    { extraLanguages: ['de', 'fr'], translatePosts: false, translateConversations: false },
   ],
   [
     'removing a language',

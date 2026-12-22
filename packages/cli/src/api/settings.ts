@@ -125,7 +125,7 @@ function validChanges(area: Area, patch: Patch, value: unknown): value is Change
   }
   return true
 }
-function approvalWarnings(area: Area, changes: Change[]) {
+function approvalWarnings(area: Area, changes: Change[], patch: Patch) {
   const warnings = []
   const changed = (field: string) => changes.some((c) => c.path.join('.') === field)
   const enabled = (field: string) =>
@@ -150,22 +150,37 @@ function approvalWarnings(area: Area, changes: Change[]) {
     warnings.push(
       'Search engines can index public Help Center pages. Check which pages are public.'
     )
-  if (area === 'languages' && [...automatic].some(enabled)) {
-    warnings.push(
-      'This turns on automatic translation. Check the languages and content types in the plan.'
-    )
-  } else if (area === 'languages') {
+  if (area === 'languages') {
     const languages = changes.find((change) => change.path.join('.') === 'extraLanguages')
     const before = languages?.before
     const after = languages?.after
-    if (
-      Array.isArray(before) &&
-      Array.isArray(after) &&
-      after.some((lang) => !before.includes(lang))
-    )
-      warnings.push(
-        'If automatic translation is on, Quackback may translate new or edited content into the languages you add.'
+    const added =
+      Array.isArray(before) && Array.isArray(after) && after.some((lang) => !before.includes(lang))
+    const turnsOn = [...automatic].some(enabled)
+    const languagesChanged = added || changed('defaultLanguage')
+    if (turnsOn || languagesChanged) {
+      const notice = turnsOn
+        ? 'This turns on automatic translation. Check the languages and content types in the plan.'
+        : 'If automatic translation is on, check which content types use it with "quackback settings get languages".'
+      // The plan omits unchanged switches. If the server turns one on for the first
+      // extra language, all switches were off before this change.
+      const firstActivation = [...automatic].some(
+        (field) => enabled(field) && !Object.hasOwn(patch, field)
       )
+      const affected = (field: string) =>
+        enabled(field) || (languagesChanged && !firstActivation && patch[field] !== false)
+      const types = []
+      if (affected('translatePosts')) types.push('posts')
+      if (affected('translateConversations')) types.push('conversations')
+      warnings.push(
+        types.length
+          ? notice +
+              ' Quackback may translate existing ' +
+              types.join(' and ') +
+              ' when people open them.'
+          : notice
+      )
+    }
   }
   if (area === 'languages' && changed('defaultLanguage'))
     warnings.push(
@@ -232,7 +247,7 @@ async function plan(name: string, opts: Options): Promise<Result> {
   const changes = await preview(client, area, patch)
   const value: Plan = { kind: planKind, version: 1, area, destination, patch, ...changes }
   await writeJson(opts.out, value)
-  const warnings = approvalWarnings(area, value.changes)
+  const warnings = approvalWarnings(area, value.changes, patch)
   return {
     data: value,
     meta: { applied: false, planWritten: true, ...(warnings.length ? { warnings } : {}) },
@@ -271,7 +286,7 @@ async function applySettings(area: Area, artifact: RecordData, opts: Options): P
   if (!current.changes.length) return { data: { status: 'noop', destination }, human: show }
   const dir = join(configDir(), 'receipts')
   await privateDirectory(dir)
-  const warnings = approvalWarnings(area, current.changes)
+  const warnings = approvalWarnings(area, current.changes, patch)
   await confirm(show, opts, client, warnings)
   const { data } = await client.request('/settings/' + area, {
     method: 'PATCH',
