@@ -10,7 +10,7 @@ vi.mock('@/components/shared/files/use-file-viewer', () => ({
   useFileViewer: () => ({ open }),
 }))
 
-function render(node: React.ReactNode, messages: Record<string, string> = {}, locale = 'en-US') {
+function render(node: React.ReactNode, messages: Record<string, string> = {}, locale = 'en') {
   return rtlRender(
     <IntlProvider locale={locale} messages={messages}>
       {node}

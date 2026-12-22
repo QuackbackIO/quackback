@@ -62,6 +62,7 @@ import {
 import { nextSlaDue } from '@/lib/shared/conversation/sla'
 import type { SlaApplied } from '@/lib/server/domains/sla/sla.service'
 import { assistantPrincipalIdOnce } from '@/lib/server/messages/assistant-principal'
+import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
 import {
   hasLinkedCustomerTicketSql,
   linkedCustomerTicketDueAtSql,
@@ -102,6 +103,7 @@ import type { SQL } from 'drizzle-orm'
 import {
   loadAuthors,
   loadAuthorsWithRemovedTeammates,
+  type loadReplyProfiles,
   loadAuthorAudiences,
   fallbackAuthor,
   type AuthorAudiences,
@@ -178,12 +180,15 @@ export async function resolveAuthor(input: {
  * The caller's display name is not used: a session name can be the account
  * name, and that must not ride the visitor payload.
  */
-export async function resolveAuthorAudiences(input: {
-  principalId: PrincipalId
-  displayName?: string | null
-  avatarUrl?: string | null
-}): Promise<AuthorAudiences> {
-  const views = await loadAuthorAudiences([input.principalId])
+export async function resolveAuthorAudiences(
+  input: {
+    principalId: PrincipalId
+    displayName?: string | null
+    avatarUrl?: string | null
+  },
+  profiles?: ReadonlyMap<PrincipalId, AuthorAudiences>
+): Promise<AuthorAudiences> {
+  const views = profiles ?? (await loadAuthorAudiences([input.principalId]))
   const view = views.get(input.principalId)
   if (!view) {
     return {
@@ -645,28 +650,34 @@ async function unreadCountsFor(rows: Conversation[], side: MessageSenderType) {
   return new Map(counts.map((row) => [row.conversationId, row.c]))
 }
 
+type ReplyProfiles = Awaited<ReturnType<typeof loadReplyProfiles>>
+
 /** Build a single conversation DTO, including on the message-send path. */
 export async function conversationToDTO(
   conversation: Conversation,
-  side: MessageSenderType
+  side: MessageSenderType,
+  profiles?: ReplyProfiles
 ): Promise<ConversationDTO> {
-  const [dto] = await conversationsForOneVisitor([conversation], side)
+  const [dto] = await conversationsForOneVisitor([conversation], side, profiles)
   return dto
 }
 
 /** Both callers supply one visitor's rows in display order. */
 async function conversationsForOneVisitor(
   rows: Conversation[],
-  side: MessageSenderType
+  side: MessageSenderType,
+  profiles?: ReplyProfiles
 ): Promise<ConversationDTO[]> {
   if (rows.length === 0) return []
   const visitorId = rows[0].visitorPrincipalId
   const [{ authors, removedTeammates }, unread, tagMap, automaticLanguages] = await Promise.all([
-    loadAuthorsWithRemovedTeammates(
-      [visitorId, ...rows.map((row) => row.assignedAgentPrincipalId)],
-      // Visitors keep the public name (an API key shows as the support team).
-      side === 'agent' ? { preferAccountName: true } : { forCustomer: true }
-    ),
+    side === 'agent' && profiles
+      ? profiles
+      : loadAuthorsWithRemovedTeammates(
+          [visitorId, ...rows.map((row) => row.assignedAgentPrincipalId)],
+          // Visitors keep the public name (an API key shows as the support team).
+          side === 'agent' ? { preferAccountName: true } : { forCustomer: true }
+        ),
     unreadCountsFor(rows, side),
     side === 'agent'
       ? loadConversationTagsForConversations(rows.map((row) => row.id))
@@ -1209,6 +1220,7 @@ export async function listMessages(
   conversationId: ConversationId,
   opts?: {
     before?: string
+    strictCursor?: boolean
     limit?: number
     includeInternal?: boolean
     /** Merge the paired customer ticket's rows when this viewer can see it. */
@@ -1227,6 +1239,7 @@ export async function listMessages(
     { conversationId, ticketId: linkedTicketId },
     {
       before: opts?.before,
+      strictCursor: opts?.strictCursor,
       includeInternal: opts?.includeInternal ?? false,
       limit,
     }
@@ -1325,7 +1338,7 @@ export async function listConversationMessagesForGrounding(
   )
 }
 
-export interface ConversationListFilter {
+export interface ConversationListFilter extends CursorPolicy {
   status?: ConversationStatus
   /** Inbound source discriminator ('widget' today; email/others join later).
    *  Plumbing for channel/source nav scopes — the column is plain text. */
@@ -1467,7 +1480,7 @@ const slaDueExpr = sql`LEAST(
 )`
 
 /** ORDER BY clause list for a sort. `id` breaks ties so keyset never dupes/skips. */
-function orderByForSort(sort: ConversationSort) {
+function orderByForSort(sort: ConversationSort, actor: Actor) {
   const d = sortDescriptorFor(sort)
   const idTie = d.direction === 'asc' ? asc(conversations.id) : desc(conversations.id)
   switch (d.primary) {
@@ -1486,7 +1499,7 @@ function orderByForSort(sort: ConversationSort) {
       // Soonest-due linked ticket first; conversations with no dated ticket
       // (no link, a deleted ticket, or no date) sit at the end. A correlated
       // subquery per row, like the SLA sort.
-      return [sql`${linkedCustomerTicketDueAtSql()} ASC NULLS LAST`, asc(conversations.id)]
+      return [sql`${linkedCustomerTicketDueAtSql(actor)} ASC NULLS LAST`, asc(conversations.id)]
     case 'createdAt':
       return [
         d.direction === 'asc' ? asc(conversations.createdAt) : desc(conversations.createdAt),
@@ -1512,20 +1525,30 @@ function relevanceOrderBy(relevance: SQL<number>) {
   return [sql`${relevance} DESC`, desc(conversations.lastMessageAt), desc(conversations.id)]
 }
 
+// The default driver mapping of timestamptz to Date truncates microseconds.
+// Keep the exact PostgreSQL value through the cursor round trip. Do not
+// select a full conversation just to compare a page boundary.
+type ConversationCursor = Pick<Conversation, 'id' | 'priority' | 'slaApplied'> & {
+  createdAt: string
+  lastMessageAt: string
+  waitingSince: string | null
+}
+const exactTime = (raw: string) => sql`${raw}::timestamptz`
+
 /**
  * Keyset cursor comparison for a relevance-ordered list, mirroring
  * `relevanceOrderBy`. The score is a float8, but both sides are produced by the
  * same expression against the same clock anchor within one request, so the
  * equality arm compares identical doubles rather than merely close ones.
  */
-function relevanceCursorCondition(relevance: SQL<number>, score: number, c: Conversation) {
+function relevanceCursorCondition(relevance: SQL<number>, score: number, c: ConversationCursor) {
   const scoreCol: KeysetColumn = {
     equal: sql`${relevance} = ${score}::float8`,
     strict: sql`${relevance} < ${score}::float8`,
   }
   return buildKeysetCondition([
     scoreCol,
-    descColumn(conversations.lastMessageAt, c.lastMessageAt),
+    descColumn(conversations.lastMessageAt, exactTime(c.lastMessageAt)),
     descColumn(conversations.id, c.id),
   ])
 }
@@ -1543,8 +1566,9 @@ function relevanceCursorCondition(relevance: SQL<number>, score: number, c: Conv
  */
 function cursorConditionForSort(
   sort: ConversationSort,
-  c: Conversation,
-  linkedTicketDueAt: Date | null = null
+  c: ConversationCursor,
+  actor: Actor,
+  linkedTicketDueAt: string | null = null
 ) {
   const d = sortDescriptorFor(sort)
   switch (d.primary) {
@@ -1556,7 +1580,7 @@ function cursorConditionForSort(
       }
       return buildKeysetCondition([
         rankCol,
-        descColumn(conversations.lastMessageAt, c.lastMessageAt),
+        descColumn(conversations.lastMessageAt, exactTime(c.lastMessageAt)),
         descColumn(conversations.id, c.id),
       ])
     }
@@ -1568,9 +1592,9 @@ function cursorConditionForSort(
       // after every non-null one), then the id tiebreak.
       const waitingCol: KeysetColumn = c.waitingSince
         ? {
-            equal: eq(conversations.waitingSince, c.waitingSince),
+            equal: eq(conversations.waitingSince, exactTime(c.waitingSince)),
             strict: or(
-              gt(conversations.waitingSince, c.waitingSince),
+              gt(conversations.waitingSince, exactTime(c.waitingSince)),
               isNull(conversations.waitingSince)
             )!,
           }
@@ -1597,13 +1621,12 @@ function cursorConditionForSort(
     case 'linkedTicketDueAt': {
       // Same NULLS-LAST boundary shape as the SLA sort, against the linked
       // ticket's due date re-read alongside the cursor row.
-      const linkedTicketDueExpr = linkedCustomerTicketDueAtSql()
-      const due = linkedTicketDueAt?.toISOString()
-      const dueCol: KeysetColumn = due
+      const linkedTicketDueExpr = linkedCustomerTicketDueAtSql(actor)
+      const dueCol: KeysetColumn = linkedTicketDueAt
         ? {
-            equal: sql`${linkedTicketDueExpr} = ${due}::timestamptz`,
+            equal: sql`${linkedTicketDueExpr} = ${exactTime(linkedTicketDueAt)}`,
             strict: or(
-              sql`${linkedTicketDueExpr} > ${due}::timestamptz`,
+              sql`${linkedTicketDueExpr} > ${exactTime(linkedTicketDueAt)}`,
               sql`${linkedTicketDueExpr} IS NULL`
             )!,
           }
@@ -1613,8 +1636,8 @@ function cursorConditionForSort(
     case 'createdAt': {
       const col =
         d.direction === 'asc'
-          ? ascColumn(conversations.createdAt, c.createdAt)
-          : descColumn(conversations.createdAt, c.createdAt)
+          ? ascColumn(conversations.createdAt, exactTime(c.createdAt))
+          : descColumn(conversations.createdAt, exactTime(c.createdAt))
       const idTie =
         d.direction === 'asc'
           ? ascColumn(conversations.id, c.id)
@@ -1625,8 +1648,8 @@ function cursorConditionForSort(
     default: {
       const col =
         d.direction === 'asc'
-          ? ascColumn(conversations.lastMessageAt, c.lastMessageAt)
-          : descColumn(conversations.lastMessageAt, c.lastMessageAt)
+          ? ascColumn(conversations.lastMessageAt, exactTime(c.lastMessageAt))
+          : descColumn(conversations.lastMessageAt, exactTime(c.lastMessageAt))
       const idTie =
         d.direction === 'asc'
           ? ascColumn(conversations.id, c.id)
@@ -1894,22 +1917,33 @@ export async function listConversationsForAgent(
   // can no longer reach a date parse / 500 the list. Relevance-ordered pages
   // additionally need the cursor row's score, recomputed by the same expression,
   // and 'due'-ordered pages the cursor row's linked ticket due date.
-  let cursor: Conversation | null = null
+  let cursor: ConversationCursor | null = null
   let cursorRelevance = 0
-  let cursorLinkedTicketDueAt: Date | null = null
+  let cursorLinkedTicketDueAt: string | null = null
   // The mention order's cursor carries its own position (afterMention).
   if (filter.before && !mentionTimes) {
     const cursorId = filter.before as ConversationId
     const [[row], linkedTicketDueAt] = await Promise.all([
       db
-        .select({ row: conversations, relevance: relevance ?? sql<number>`0::float8` })
+        .select({
+          row: {
+            id: conversations.id,
+            priority: conversations.priority,
+            slaApplied: conversations.slaApplied,
+            createdAt: sql<string>`${conversations.createdAt}::text`,
+            lastMessageAt: sql<string>`${conversations.lastMessageAt}::text`,
+            waitingSince: sql<string | null>`${conversations.waitingSince}::text`,
+          },
+          relevance: relevance ?? sql<number>`0::float8`,
+        })
         .from(conversations)
         // Scoped like the page: a cursor on a conversation the actor cannot see
         // reads like an unknown one (the first page), and its text is never scored.
         .where(and(eq(conversations.id, cursorId), conversationFilter(actor)))
         .limit(1),
-      sort === 'due' ? loadLinkedCustomerTicketDueAt(cursorId) : Promise.resolve(null),
+      sort === 'due' ? loadLinkedCustomerTicketDueAt(cursorId, actor) : Promise.resolve(null),
     ])
+    checkCursorAnchor(row, filter)
     if (row) {
       cursor = row.row
       cursorRelevance = Number(row.relevance)
@@ -2098,11 +2132,11 @@ export async function listConversationsForAgent(
         // link pointing at a soft-deleted ticket so a deleted ticket's pair
         // can't keep listing. The shared fragment keeps this view and the
         // inbox nav's pair badge in lockstep.
-        filter.hasLinkedCustomerTicket ? hasLinkedCustomerTicketSql() : undefined,
+        filter.hasLinkedCustomerTicket ? hasLinkedCustomerTicketSql(actor) : undefined,
         // The Due date filter, through the pair edge to the linked customer
         // ticket (see `linkedCustomerTicketDueSql`).
         filter.linkedTicketDue
-          ? linkedCustomerTicketDueSql(filter.linkedTicketDue, new Date())
+          ? linkedCustomerTicketDueSql(filter.linkedTicketDue, new Date(), actor)
           : undefined,
         // Keyset comparison for the active order (re-resolved cursor row). id is
         // always the final tiebreak so a page boundary never dupes or skips.
@@ -2113,7 +2147,7 @@ export async function listConversationsForAgent(
           : cursor
             ? relevance
               ? relevanceCursorCondition(relevance, cursorRelevance, cursor)
-              : cursorConditionForSort(sort, cursor, cursorLinkedTicketDueAt)
+              : cursorConditionForSort(sort, cursor, actor, cursorLinkedTicketDueAt)
             : undefined
       )
     )
@@ -2122,7 +2156,7 @@ export async function listConversationsForAgent(
         ? relevanceOrderBy(relevance)
         : mentionTimes
           ? [sql`${mentionTimeMicrosSql} DESC`, desc(conversations.id)]
-          : orderByForSort(sort))
+          : orderByForSort(sort, actor))
     )
     .limit(limit + 1)
 

@@ -1,3 +1,4 @@
+import { routingMessages as R } from './routing-messages'
 import { type MessageDescriptor } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
@@ -22,6 +23,7 @@ import {
   TicketIcon,
   UserCircleIcon,
 } from '@heroicons/react/24/outline'
+import { EnvelopeIcon } from '@heroicons/react/24/solid'
 import type { ConversationId, PrincipalId, TicketId } from '@quackback/ids'
 import {
   HANDOFF_REASON_LABELS,
@@ -38,6 +40,7 @@ import { toViewerFile } from '@/components/shared/files/types'
 import { useCopilotTabGate } from '@/lib/client/hooks/use-copilot-tab-gate'
 import { formatSlaCountdown, dueCountdownTone } from '@/lib/shared/conversation/sla'
 import { PriorityControl } from '@/components/admin/conversation/priority-control'
+import { ConversationTeamRow } from './conversation-team-row'
 import { AssigneeControl } from '@/components/admin/conversation/assignee-control'
 import { ConversationTagsEditor } from '@/components/admin/conversation/conversation-tags-editor'
 import { ConversationAttributesEditor } from '@/components/admin/conversation/conversation-attributes-editor'
@@ -225,6 +228,7 @@ export interface InboxDetailPanelProps {
   item: InboxItemRef
   /** Present for a conversation item. */
   conversation?: ConversationDTO
+  receivedAt?: string
   /** The item's own ticket (a ticket item), OR the linked customer ticket of a
    *  plain conversation (unified inbox §2.1's one-row rule) — undefined/null
    *  when a conversation has no linked ticket. */
@@ -271,6 +275,7 @@ export interface InboxDetailPanelProps {
 export const InboxDetailPanel = memo(function InboxDetailPanel({
   item,
   conversation,
+  receivedAt,
   ticket,
   pairHidden = false,
   onChanged,
@@ -911,6 +916,13 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
               )
             )}
           </Row>
+          {!isTicketItem && conversation && (
+            <ConversationTeamRow
+              conversationId={conversation.id}
+              assignedTeamId={conversation.assignedTeamId}
+              onChanged={onChanged}
+            />
+          )}
           <Row
             icon={UserCircleIcon}
             label={intl.formatMessage({
@@ -984,6 +996,16 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
               <span className="text-sm font-medium text-foreground">
                 {CHANNEL_LABEL[conversation.channel]}
               </span>
+            </Row>
+          )}
+          {!isTicketItem && conversation?.channel === 'email' && receivedAt && (
+            <Row icon={EnvelopeIcon} label={intl.formatMessage(R.iReceived)}>
+              <bdi
+                dir="ltr"
+                className="min-w-0 select-all text-end text-[13px] font-medium [overflow-wrap:anywhere]"
+              >
+                {receivedAt}
+              </bdi>
             </Row>
           )}
           {!isTicketItem &&

@@ -183,6 +183,42 @@ describe('test comments never change stored post counts', () => {
     expect(await count()).toBe(2)
   })
 
+  it('checks a restricted teammate’s private-comment permission on create, read and restore', async () => {
+    const { assertCommentViewable } = await import('../../posts/post.access')
+    const limited = {
+      ...team,
+      permissions: new Set(['post.view_private', 'comment.moderate'] as const),
+    }
+    const allowed = {
+      ...team,
+      permissions: new Set([...limited.permissions, 'comment.view_private'] as const),
+    }
+    const input = { postId: realPost, content: 'Private note', isPrivate: true }
+    await expect(
+      createComment(input, teamCommentActor(), limited, { skipDispatch: true })
+    ).rejects.toMatchObject({ code: 'PRIVATE_COMMENT_FORBIDDEN' })
+    const { comment } = await createComment(input, teamCommentActor(), allowed, {
+      skipDispatch: true,
+    })
+    await expect(assertCommentViewable(comment.id, limited)).rejects.toMatchObject({
+      code: 'COMMENT_NOT_FOUND',
+    })
+    await expect(assertCommentViewable(comment.id, allowed)).resolves.toBeDefined()
+    await testDb
+      .update(postComments)
+      .set({ deletedAt: new Date() })
+      .where(eq(postComments.id, comment.id))
+    await expect(
+      restoreComment(comment.id, { ...teamCommentActor(), permissions: [...limited.permissions] })
+    ).rejects.toMatchObject({ code: 'COMMENT_NOT_FOUND' })
+    await restoreComment(comment.id, {
+      ...teamCommentActor(),
+      permissions: [...allowed.permissions],
+    })
+    await expect(assertCommentViewable(comment.id, allowed)).resolves.toBeDefined()
+    expect(await count()).toBe(0)
+  })
+
   it('keeps real counts through test soft-delete, restore, and hard-delete', async () => {
     await rawComment(realAuthor)
     await testDb.update(posts).set({ commentCount: 1 }).where(eq(posts.id, realPost))

@@ -1307,6 +1307,85 @@ describe.skipIf(!fixture.available)('ticket.service (real DB, rolled back)', () 
       expect(page3.hasMore).toBe(false)
     })
 
+    it.each(['oldest', 'recent', 'created', 'priority', 'waiting', 'sla'] as const)(
+      'continues a dashboard list after its last ticket is deleted (%s)',
+      async (sort) => {
+        await seedSettings()
+        await seedStatuses()
+        const actor = adminActor()
+        for (const micros of [111, 222, 333]) {
+          const ticket = await createTicket({ type: 'back_office', title: 'Kingfisher' }, actor)
+          const at = sql`timestamptz '2026-01-01 00:00:00+00' + ${micros} * interval '1 microsecond'`
+          await testDb
+            .update(tickets)
+            .set({ createdAt: at, updatedAt: at })
+            .where(eq(tickets.id, ticket.id))
+        }
+        const filter = { search: 'kingfisher', sort }
+        const all = await listTickets(filter, actor)
+        expect(all.tickets).toHaveLength(3)
+        const cursor = all.tickets[1].id
+        await softDeleteTicket(cursor, actor)
+
+        const page = await listTickets({ ...filter, cursor }, actor)
+        expect(page.tickets.map((ticket) => ticket.id)).toEqual([all.tickets[2].id])
+        expect(page.hasMore).toBe(false)
+        expect((await listTickets(filter, actor)).tickets.map((t) => t.id)).toEqual([
+          all.tickets[0].id,
+          all.tickets[2].id,
+        ])
+      }
+    )
+
+    it('does not use an out-of-scope deleted row as a dashboard position', async () => {
+      await seedSettings()
+      await seedStatuses()
+      const admin = adminActor()
+      const principalId = await seedTeammate()
+      const other = await seedTeammate()
+      const hidden = await createTicket(
+        { type: 'customer', title: 'Hidden', assigneePrincipalId: other },
+        admin
+      )
+      const visible = await createTicket(
+        { type: 'customer', title: 'Mine', assigneePrincipalId: principalId },
+        admin
+      )
+      await testDb
+        .update(tickets)
+        .set({ createdAt: new Date('2020-01-01T00:00:00Z') })
+        .where(eq(tickets.id, hidden.id))
+      await softDeleteTicket(hidden.id, admin)
+      const actor: Actor = {
+        ...admin,
+        principalId,
+        role: 'member',
+        permissions: new Set(['ticket.view']),
+      }
+      const page = await listTickets({ cursor: hidden.id, sort: 'created' }, actor)
+      expect(page.tickets.map((t) => t.id)).toEqual([visible.id])
+    })
+
+    it('refuses a deleted or missing cursor for a strict API list', async () => {
+      await seedSettings()
+      await seedStatuses()
+      const actor = adminActor()
+      const removed = await createTicket({ type: 'customer', title: 'Archived' }, actor)
+      await softDeleteTicket(removed.id, actor)
+      for (const cursor of [removed.id, createId('ticket')]) {
+        await expect(
+          listTickets(
+            { cursor, strictCursor: true },
+            {
+              ...actor,
+              principalType: 'service',
+              apiKeyScopes: ['read:chat'],
+            }
+          )
+        ).rejects.toMatchObject({ code: 'INVALID_CURSOR' })
+      }
+    })
+
     it('an unknown cursor is ignored (first page, not a 500)', async () => {
       await seedSettings()
       await seedStatuses()

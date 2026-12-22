@@ -27,6 +27,15 @@
  * generic fan-out, since `live` is just a differently-populated array of the
  * same shape either way.
  */
+import {
+  AssignmentOrder,
+  guardsAssignments,
+  ownersAtStart,
+  type AssignmentTurn,
+} from './workflow-assignment'
+import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
+import { dueWarnings } from './workflow-sla-warning'
+import type { DispatchProgress } from './workflow-dispatch-progress'
 import type { ConversationId, PrincipalId, WorkflowId } from '@quackback/ids'
 import type { PrincipalType } from '@/lib/server/policy/types'
 import type { Workflow } from '@/lib/server/db'
@@ -35,7 +44,8 @@ import { logger } from '@/lib/server/logger'
 import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import { listLiveWorkflowsForTrigger, getWorkflow } from './workflow.service'
 import { resolveConditionContext } from './condition.context'
-import { runWorkflow } from './workflow.engine'
+import { safeOnEmailRelease } from './email-routing'
+import { planWorkflow, runWorkflow } from './workflow.engine'
 import {
   channelAllows,
   audienceAllows,
@@ -50,8 +60,8 @@ import {
   PERSON_ATTRIBUTE_FIELD_PREFIX,
   COMPANY_ATTRIBUTE_FIELD_PREFIX,
   type WorkflowCondition,
-} from './condition.evaluator'
-import type { WorkflowNode } from './graph'
+} from '@/lib/shared/workflows/condition.evaluator'
+import type { WorkflowNode } from '@/lib/shared/workflows/graph'
 
 const log = logger.child({ component: 'workflow-dispatcher' })
 
@@ -168,20 +178,13 @@ export interface WorkflowTrigger {
    *  produce, which would reopen the loop the gate exists to stop. */
   allowServiceActor?: boolean
   /**
-   * The person the run acts on, for per-person frequency caps. Two distinct
-   * "no value" states, NOT interchangeable:
-   *  - explicit `null` — the mapping knows there is definitively no cap
-   *    subject for this firing (a teammate-authored message, an SLA timer —
-   *    SLA caps aren't per-person) and means it: never derive one.
-   *  - omitted (`undefined`) — the mapping's own event payload doesn't carry
-   *    the answer (the two unresponsive timer triggers: their payload is
-   *    conversationId/workflowId/silenceMinutes/sinceAt, never the visitor's
-   *    principal id), so dispatchWorkflowTrigger derives it itself from the
-   *    resolved ctx.conversation.visitorPrincipalId once context is
-   *    available — the conversation's visitor IS the subject for these ("this
-   *    customer has gone quiet" is inherently per-person).
+   * Subject for per-person limits. Omit to use the conversation's
+   * customer for changes, ratings, linked tickets and silence timers.
+   * Explicit null leaves events such as teammate messages and SLA
+   * warnings outside the per-person limit.
    */
   subjectPrincipalId?: PrincipalId | null
+  slaWarning?: SlaApproachingBreachEvent
   /** The triggering message (body + sender), if the trigger carried one. */
   message?: { body: string; senderType?: 'visitor' | 'agent' } | null
   /**
@@ -205,6 +208,8 @@ export interface WorkflowTrigger {
 }
 
 export interface DispatchWorkflowTriggerOpts {
+  /** On first release only, permit immediate, team-only routing graphs. */
+  releasedEmail?: boolean
   /**
    * The caller (dispatchWorkflowsForEvent) may already know whether a
    * customer-facing run is active on this conversation — it just resumed one
@@ -237,6 +242,9 @@ export interface DispatchWorkflowTriggerOpts {
    * qualifies.
    */
   targetWorkflowId?: WorkflowId
+  /** The original silence, even if the same customer has since gone quiet again. */
+  silenceSinceAt?: string
+  progress?: DispatchProgress
 }
 
 export async function dispatchWorkflowTrigger(
@@ -247,10 +255,13 @@ export async function dispatchWorkflowTrigger(
   // unless the trigger's mapping explicitly vouched for it (allowServiceActor).
   if (trigger.actorType === 'service' && !trigger.allowServiceActor) return
 
-  const live = opts?.targetWorkflowId
+  const candidates = opts?.targetWorkflowId
     ? await loadTargetedWorkflow(opts.targetWorkflowId, trigger.triggerType, trigger.conversationId)
     : await listLiveWorkflowsForTrigger(trigger.triggerType)
-  if (live.length === 0) return
+  const live = opts?.releasedEmail ? candidates.filter(safeOnEmailRelease) : candidates
+  const progress = opts?.progress
+  const remaining = progress?.pending(live) ?? live
+  if (remaining.length === 0) return
   // Paused after the plan limits grace: live workflows keep their status and
   // start again on upgrade. Asked only once a live workflow would run.
   if (await isFeaturePaused('workflows')) {
@@ -261,8 +272,11 @@ export async function dispatchWorkflowTrigger(
     return
   }
 
-  const customerFacing = live.filter((w) => w.class === 'customer_facing')
-  const background = live.filter((w) => w.class === 'background')
+  const pending = trigger.slaWarning
+    ? await dueWarnings(trigger.slaWarning, remaining, progress)
+    : remaining
+  if (!pending.length) return
+  const customerFacing = pending.filter((w) => w.class === 'customer_facing')
 
   // Resolve the snapshot once (every condition reads the same instant) and, only
   // when there are customer_facing workflows, probe the exclusive lock — both are
@@ -271,8 +285,8 @@ export async function dispatchWorkflowTrigger(
   // to pay for the person/company join and the paired-ticket lookup is decided
   // off THIS batch of live workflows (see anyWorkflowReferencesField) — cheap
   // and pure, so neither needs to join the Promise.all below.
-  const resolvePersonCompany = anyWorkflowReferencesField(live, needsPersonOrCompanyJoin)
-  const resolveTicket = anyWorkflowReferencesField(live, needsTicketLookup)
+  const resolvePersonCompany = anyWorkflowReferencesField(pending, needsPersonOrCompanyJoin)
+  const resolveTicket = anyWorkflowReferencesField(pending, needsTicketLookup)
   const [ctx, alreadyLocked] = await Promise.all([
     resolveConditionContext(trigger.conversationId, {
       message: trigger.message,
@@ -287,17 +301,57 @@ export async function dispatchWorkflowTrigger(
   ])
   if (!ctx) return
 
-  // See WorkflowTrigger.subjectPrincipalId's doc: omitted (undefined) means
-  // "derive it from the conversation's visitor", explicit null means "no cap
-  // subject, definitely" — the two unresponsive timer triggers are the only
-  // mapping that ever omits it (their event payload has no visitor id to
-  // supply upfront), so this fallback is a no-op for every other trigger.
+  // Only a missing subject falls back to the customer. Preserve explicit null.
   const subject =
     trigger.subjectPrincipalId !== undefined
       ? trigger.subjectPrincipalId
       : ((ctx.conversation.visitorPrincipalId ?? null) as PrincipalId | null)
-  const start = (wf: (typeof live)[number]) =>
-    runWorkflow(wf, ctx, { conversationId: trigger.conversationId, subjectPrincipalId: subject })
+  const eligible = (wf: Workflow) =>
+    channelAllows(wf, ctx.conversation.channel) &&
+    ticketStatusCategoryAllows(wf, trigger) &&
+    pagePathAllows(wf, trigger) &&
+    audienceAllows(wf, ctx) &&
+    sendWindowAllows(wf, ctx)
+
+  // Decide which background graphs match before a customer or sibling run
+  // can change the facts. Otherwise a retry might escalate the event because
+  // a sibling raised its priority, even though the original event did not.
+  const background = new Map<Workflow, NonNullable<ReturnType<typeof planWorkflow>>>()
+  const failures = new Map<Workflow, unknown>()
+  const failed = (wf: Workflow, err: unknown) => {
+    failures.set(wf, err)
+    log.error(
+      { err, workflowId: wf.id, conversationId: trigger.conversationId },
+      'background workflow run failed; continuing other background workflows'
+    )
+  }
+  for (const wf of pending) {
+    if (wf.class !== 'background') continue
+    try {
+      if (!eligible(wf)) continue
+      const plan = planWorkflow(wf, ctx, progress)
+      if (plan) background.set(wf, plan)
+    } catch (err) {
+      failed(wf, err)
+    }
+  }
+  progress?.selectBackground([...background.keys()], [...failures.keys()])
+
+  const order = new AssignmentOrder(progress)
+  if (progress && [...background.keys()].some(guardsAssignments))
+    progress.originalOwners ??= ownersAtStart(ctx)
+  const start = (wf: Workflow, assignment?: AssignmentTurn) =>
+    runWorkflow(wf, ctx, {
+      conversationId: trigger.conversationId,
+      ...(trigger.triggerType === 'conversation.created' ? { fromConversationCreated: true } : {}),
+      ...(trigger.triggerType === 'assistant.handed_off' ? { fromAssistantHandoff: true } : {}),
+      subjectPrincipalId: subject,
+      ...(trigger.slaWarning ? { slaWarning: trigger.slaWarning } : {}),
+      ...(opts?.silenceSinceAt !== undefined ? { silenceSinceAt: opts.silenceSinceAt } : {}),
+      progress,
+      plan: background.get(wf),
+      ...(assignment ? { assignment } : {}),
+    })
 
   // Customer-facing: exclusive. Skip entirely if one is already locked on this
   // conversation; otherwise the first that actually runs wins. A workflow the
@@ -309,11 +363,7 @@ export async function dispatchWorkflowTrigger(
   // actually decides under concurrency.
   if (customerFacing.length > 0 && !alreadyLocked) {
     for (const wf of customerFacing) {
-      if (!channelAllows(wf, ctx.conversation.channel)) continue
-      if (!ticketStatusCategoryAllows(wf, trigger)) continue
-      if (!pagePathAllows(wf, trigger)) continue
-      if (!audienceAllows(wf, ctx)) continue
-      if (!sendWindowAllows(wf, ctx)) continue
+      if (!eligible(wf)) continue
       if (!(await frequencyCapAllows(wf, subject))) continue
       const run = await start(wf)
       if (run) break // locked + ran; the rest are excluded for this conversation
@@ -323,33 +373,22 @@ export async function dispatchWorkflowTrigger(
   // Background: parallel, every cap-permitted workflow. Same pre-check-only
   // caveat as above — runWorkflow's transaction-scoped re-check is authoritative.
   //
-  // Each workflow is isolated in its own try/catch: this call runs inside the
-  // workflow-dispatch job (see event-trigger.ts), so an uncaught
-  // rejection here would fail the whole job and let the job queue retry it. With
-  // Promise.all over uncaught per-workflow promises, one workflow throwing
-  // after siblings already committed their runs (e.g. a transient database error
-  // scheduling a wait, thrown from deep inside runWorkflow) would reject the
-  // batch and cause the retry to re-run those already-committed siblings —
-  // there's no idempotency guard for that (the exclusive partial index only
-  // covers customer_facing runs; frequency caps only cover capped workflows),
-  // so a retry would duplicate their actions (tags, assignments, ...). Each
-  // background workflow's run is therefore best-effort here, the same way its
-  // individual actions already are inside applyPlanAndSettle: log and move on.
+  // Finish siblings before reporting a failure to the queue. Only a job
+  // with durable progress can safely retry this batch.
   await Promise.all(
-    background.map(async (wf) => {
+    Array.from(background, async ([wf, plan]) => {
+      // Reserve in list order, before any asynchronous cap or target check.
+      const turn = order.reserve(plan)
       try {
-        if (!channelAllows(wf, ctx.conversation.channel)) return
-        if (!ticketStatusCategoryAllows(wf, trigger)) return
-        if (!pagePathAllows(wf, trigger)) return
-        if (!audienceAllows(wf, ctx)) return
-        if (!sendWindowAllows(wf, ctx)) return
-        if (await frequencyCapAllows(wf, subject)) await start(wf)
+        if (!(await frequencyCapAllows(wf, subject))) return
+        if (turn) await turn.start
+        await start(wf, turn)
       } catch (err) {
-        log.error(
-          { err, workflowId: wf.id, conversationId: trigger.conversationId },
-          'background workflow run failed; continuing other background workflows'
-        )
+        failed(wf, err)
+      } finally {
+        turn?.release()
       }
     })
   )
+  if (progress && failures.size) throw failures.values().next().value
 }

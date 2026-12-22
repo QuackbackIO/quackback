@@ -4,6 +4,7 @@
  * letting only an admin grant Admin.
  */
 import { renderInEnglish } from '@/test/english-intl'
+import { SYSTEM_ROLE_PERMISSIONS } from '@/lib/shared/permissions'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, screen } from '@testing-library/react'
 
@@ -31,7 +32,9 @@ vi.mock('@tanstack/react-query', () => ({
 vi.mock('@/lib/client/queries/settings', () => ({
   settingsQueries: { teamMembersAndInvitations: () => ({}) },
 }))
+const permissionState = vi.hoisted(() => ({ preset: 'owner' as 'owner' | 'admin' }))
 vi.mock('@/lib/client/hooks/use-root-context', () => ({
+  usePermissions: () => new Set(SYSTEM_ROLE_PERMISSIONS[permissionState.preset]),
   useSessionContext: () => ({ user: { email: 'ada@example.com' } }),
   useWorkspaceSettings: () => ({ name: 'Acme' }),
 }))
@@ -50,28 +53,36 @@ vi.mock('@/components/admin/settings/team/member-actions', () => ({ MemberAction
 
 import { MembersTab } from '../members-tab'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  permissionState.preset = 'owner'
+})
 
 describe('MembersTab add people', () => {
   it.each([
-    ['admin', 'true'],
-    ['member', 'false'],
-  ] as const)('opens the dialog for a %s, who may grant Admin: %s', async (role, canGrant) => {
-    renderInEnglish(
-      <MembersTab
-        currentMember={{ id: 'principal_admin' as never, role, userId: 'user_admin' as never }}
-        canManageMembers
-      />
-    )
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.queryByRole('button', { name: /invite member/i })).toBeNull()
-    // The seat count sits next to the button.
-    expect(screen.getByText('1 of 5 seats')).toBeInTheDocument()
-    fireEvent.click(screen.getAllByRole('button', { name: 'Add people' })[0])
-    const dialog = await screen.findByRole('dialog')
-    expect(dialog).toHaveAttribute('data-can-grant-admin', canGrant)
-    expect(dialog).toHaveTextContent('Add people to Acme')
-  })
+    ['admin', 'owner', 'true'],
+    ['admin', 'admin', 'false'],
+    ['member', 'owner', 'false'],
+  ] as const)(
+    'opens the dialog for %s with %s permissions, may grant Admin %s',
+    async (role, preset, canGrant) => {
+      permissionState.preset = preset
+      renderInEnglish(
+        <MembersTab
+          currentMember={{ id: 'principal_admin' as never, role, userId: 'user_admin' as never }}
+          canManageMembers
+        />
+      )
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.queryByRole('button', { name: /invite member/i })).toBeNull()
+      // The seat count sits next to the button.
+      expect(screen.getByText('1 of 5 seats')).toBeInTheDocument()
+      fireEvent.click(screen.getAllByRole('button', { name: 'Add people' })[0])
+      const dialog = await screen.findByRole('dialog')
+      expect(dialog).toHaveAttribute('data-can-grant-admin', canGrant)
+      expect(dialog).toHaveTextContent('Add people to Acme')
+    }
+  )
 
   it('offers no Add people to someone who cannot manage members', () => {
     renderInEnglish(

@@ -932,18 +932,26 @@ test.describe('imports hub', () => {
       })
       const button = admin.getByRole('button', { name: /^Import 1 post/ })
       await expect(button).toBeVisible()
-      const runs: string[] = []
-      await admin.route('**/api/import', async (route) => {
-        // Race two requests for one preview, then lose both acknowledgements.
-        const first = runs.length === 0
-        const send = () => route.fetch({ maxRetries: 0 })
-        const responses = first ? await Promise.all([send(), send()]) : [await send()]
-        for (const stored of responses) {
-          expect(stored.status()).toBe(202)
-          runs.push((await stored.json()).runId)
+      // WebKit's route.fetch() replay can drop the file part of a multipart
+      // body. Let the browser submit the original FormData on every attempt.
+      const commits = await admin.evaluateHandle(() => {
+        const replies: { status: number; runId: string }[] = []
+        const browser: Window = window
+        const request = browser.fetch.bind(browser)
+        browser.fetch = async (url, init) => {
+          if (url !== '/api/import' || init?.method !== 'POST') return request(url, init)
+          const send = async () => {
+            const response = await request(url, init)
+            const { runId } = await response.clone().json()
+            replies.push({ status: response.status, runId })
+            return response
+          }
+          if (replies.length) return send()
+          // Race two commits of the same preview and lose both acknowledgements.
+          await Promise.all([send(), send()])
+          throw new TypeError('Simulated loss of the import response')
         }
-        if (first) return route.abort('failed')
-        return route.fulfill({ response: responses[0] })
+        return replies
       })
       await button.click()
       await expect(admin.getByText('Could not start the import')).toBeVisible()
@@ -953,7 +961,12 @@ test.describe('imports hub', () => {
       const stored = await sql()`SELECT id FROM import_runs WHERE file_name=${filename}`
       expect(await postsTitled(title)).toHaveLength(1)
       expect(stored).toHaveLength(1)
-      expect(runs).toEqual([runs[0], runs[0], runs[0]])
+      const replies = await commits.jsonValue()
+      expect(replies).toHaveLength(3)
+      for (const reply of replies) {
+        expect(reply.status).toBe(202)
+        expect(uuid(reply.runId)).toBe(stored[0].id)
+      }
       await admin.reload()
       await expect(admin.getByRole('row').filter({ hasText: filename })).toHaveCount(1)
     }

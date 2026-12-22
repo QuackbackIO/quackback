@@ -323,14 +323,32 @@ describe.skipIf(!fixture.available)('company directory queries (real DB, rolled 
         companyId: company.id as CompanyId,
       })
 
-      const counts = await getActivityCounts(company.id as CompanyId)
+      const counts = await getActivityCounts(company.id as CompanyId, {
+        principalId: null,
+        role: 'admin',
+        principalType: 'user',
+        segmentIds: new Set(),
+      })
       expect(counts.conversations).toBe(1)
       expect(counts.tickets).toBe(1)
+      const hidden = await getActivityCounts(company.id as CompanyId, {
+        principalId: member,
+        role: 'member',
+        principalType: 'user',
+        permissions: new Set(['company.view']),
+        segmentIds: new Set(),
+      })
+      expect(hidden).toEqual({ conversations: 0, tickets: 0 })
     })
 
     it('returns zeros for a quiet company', async () => {
       const company = await createCompany({ name: `Quiet ${suffix()}` })
-      const counts = await getActivityCounts(company.id as CompanyId)
+      const counts = await getActivityCounts(company.id as CompanyId, {
+        principalId: null,
+        role: 'admin',
+        principalType: 'user',
+        segmentIds: new Set(),
+      })
       expect(counts).toEqual({ conversations: 0, tickets: 0 })
     })
   })

@@ -225,9 +225,10 @@ export function CommentForm({
   }
 
   const attach = useAttachFiles()
+  const [mediaPending, setMediaPending] = useState(false)
 
   function submit() {
-    if (attach.holdSubmit) return
+    if (attach.holdSubmit || mediaPending) return
     submittedRef.current = true
     const markdown = editorDocumentRef.current?.markdown() ?? ''
     const problem = contentProblem(markdown)
@@ -378,6 +379,7 @@ export function CommentForm({
               features={COMMENT_EDITOR_FEATURES}
               onImageUpload={onImageUpload}
               onVideoUpload={onImageUpload}
+              onMediaPendingChange={setMediaPending}
               placeholder={intl.formatMessage({
                 id: 'portal.commentForm.placeholder',
                 defaultMessage: 'Write a comment...',
@@ -571,7 +573,7 @@ export function CommentForm({
             <Button
               type="button"
               size="sm"
-              disabled={isSubmitting || attach.holdSubmit}
+              disabled={isSubmitting || attach.holdSubmit || mediaPending}
               className="h-7 text-xs"
               onClick={submit}
             >
@@ -618,6 +620,7 @@ export function CommentForm({
           features={COMMENT_EDITOR_FEATURES}
           onImageUpload={onImageUpload}
           onVideoUpload={onImageUpload}
+          onMediaPendingChange={setMediaPending}
           placeholder={intl.formatMessage({
             id: 'portal.commentForm.placeholder',
             defaultMessage: 'Write a comment...',
@@ -717,7 +720,7 @@ export function CommentForm({
         <Button
           type="button"
           size="sm"
-          disabled={isSubmitting || attach.holdSubmit}
+          disabled={isSubmitting || attach.holdSubmit || mediaPending}
           onClick={submit}
         >
           {isSubmitting

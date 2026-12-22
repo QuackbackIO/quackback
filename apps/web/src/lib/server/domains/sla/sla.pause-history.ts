@@ -77,9 +77,10 @@ export async function firstStatusSince(
   entityType: 'conversation' | 'ticket',
   entityId: string,
   status: 'closed',
-  since: Date
+  since: Date,
+  executor: Pick<typeof db, 'select'> = db
 ): Promise<Date | null> {
-  const [row] = await db
+  const [row] = await executor
     .select({ at: events.occurredAt })
     .from(events)
     .where(

@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { generateId } from '@quackback/ids'
-import { encodeCursor } from '@/lib/server/domains/api/responses'
+import { decodeCursor, encodeCursor } from '@/lib/server/domains/api/responses'
 
 const mockListPortalUsers = vi.fn()
 const mockGetPortalUserDetail = vi.fn()
@@ -14,8 +14,13 @@ const mockUpdatePortalUser = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: vi.fn(() => (opts: unknown) => ({ options: opts })),
 }))
-vi.mock('@/lib/server/domains/api/auth', () => ({
-  withApiKeyAuth: vi.fn(async () => ({ role: 'admin' })),
+vi.mock('@/lib/server/domains/api/auth', async (original) => ({
+  apiKeyHolds: (await original<typeof import('@/lib/server/domains/api/auth')>()).apiKeyHolds,
+  withApiKeyAuth: vi.fn(async () => ({
+    role: 'admin',
+    permissions: new Set(['people.view', 'comment.moderate']),
+    apiKey: { scopes: ['read:feedback'] },
+  })),
 }))
 vi.mock('@/lib/server/domains/users/user.service', () => ({
   listPortalUsers: (...args: unknown[]) => mockListPortalUsers(...args),
@@ -54,11 +59,12 @@ describe('GET /api/v1/users', () => {
     expect(mockListPortalUsers).not.toHaveBeenCalled()
   })
 
-  it('passes well-formed segmentIds through', async () => {
+  it('passes valid segment IDs and withholds comment moderation on a read-only key', async () => {
     const segmentId = generateId('segment')
     await list(`?segmentIds=${segmentId}`)
     expect(mockListPortalUsers).toHaveBeenCalledWith(
-      expect.objectContaining({ segmentIds: [segmentId] })
+      expect.objectContaining({ segmentIds: [segmentId] }),
+      new Set(['people.view'])
     )
   })
 
@@ -76,9 +82,13 @@ describe('GET /api/v1/users', () => {
     const res = await list(`?limit=3&cursor=${encodeCursor(2)}`)
 
     expect(mockListPortalUsers).toHaveBeenCalledWith(
-      expect.objectContaining({ offset: 2, limit: 3 })
+      expect.objectContaining({ offset: 2, limit: 3 }),
+      new Set(['people.view'])
     )
-    expect((await res.json()).meta.pagination.cursor).toBe(encodeCursor(5))
+    const body = await res.json()
+    const next = body.meta.pagination.cursor
+    expect(decodeCursor(next)).toBe(5)
+    expect(next).toBe(encodeCursor(5, body.data[2].principalId))
   })
 })
 
@@ -91,6 +101,9 @@ describe('GET /api/v1/users/:principalId', () => {
       params: { principalId: generateId('principal') },
     })
 
+    expect(mockGetPortalUserDetail).toHaveBeenCalledWith(expect.any(String), {
+      permissions: new Set(['people.view']),
+    })
     expect(res.status).toBe(404)
     expect((await res.json()).error).toEqual({
       code: 'NOT_FOUND',

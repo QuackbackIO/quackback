@@ -397,6 +397,8 @@ export interface DrainResult {
 export interface JobPool {
   /** Jobs currently running, per queue. */
   readonly inFlight: Map<string, number>
+  /** The extra workflow slot is already counted in inFlight['events']. */
+  workflowSlotInUse?: boolean
   /** Every running job's promise, so a caller can wait the pool out. */
   readonly active: Set<Promise<void>>
   /**
@@ -470,6 +472,16 @@ export function poolSize(pool: JobPool): number {
   return n
 }
 
+// A workflow hook hands the event off to its own queue. Keep one slot
+// for this short job when slow deliveries fill the regular slots. By-id
+// wakes can use any regular slot, but only the poller filters by hook type.
+function queueSlots(pool: JobPool, def: JobDefinition) {
+  const capacity = concurrencyFor(def)
+  const free = capacity - (pool.inFlight.get(def.name) ?? 0)
+  const reserved = def.name === 'events' && capacity > 1 && !pool.workflowSlotInUse
+  return { general: reserved ? free - 1 : free, workflowOnly: reserved && free === 1 }
+}
+
 /**
  * The free slots each queue has right now, given the pool and the caps. A
  * paused queue (`QUACKBACK_DISABLED_JOBS`) asks for none, so its rows stay
@@ -478,18 +490,22 @@ export function poolSize(pool: JobPool): number {
 export function claimSpecsFor(pool: JobPool, config: RunnerConfig): QueueClaimSpec[] {
   let budget = Math.max(0, config.maxConcurrency - poolSize(pool))
   const specs: QueueClaimSpec[] = []
+  let workflowSlot: QueueClaimSpec | undefined
   for (const def of runnableJobDefinitions()) {
     if (budget <= 0) break
-    const free = Math.min(
-      concurrencyFor(def) - (pool.inFlight.get(def.name) ?? 0),
-      config.batchSize,
-      budget,
-      fleetFree(def)
-    )
+    const slots = queueSlots(pool, def)
+    const limit = Math.min(config.batchSize, budget, fleetFree(def))
+    if (slots.workflowOnly && limit >= 1) {
+      workflowSlot = { queue: def.name, limit: 1, leaseMs: leaseMsFor(def), workflowOnly: true }
+      continue
+    }
+    const free = Math.min(slots.general, limit)
     if (free < 1) continue
     specs.push({ queue: def.name, limit: free, leaseMs: leaseMsFor(def) })
     budget -= free
   }
+  // Keep the ordinary queues' place under a smaller operator-set budget.
+  if (workflowSlot && budget > 0) specs.push(workflowSlot)
   return specs
 }
 
@@ -530,8 +546,16 @@ export async function dispatchPass(opts: {
         adjustFleet(spec.queue, filled - spec.limit)
       }
     }
+    const workflowOnly = specs.some((spec) => spec.workflowOnly)
     for (const job of jobs) {
-      startClaimedJob({ pool, job, run: opts.run, onSettled: opts.onSettled, fleetHeld: true })
+      startClaimedJob({
+        pool,
+        job,
+        run: opts.run,
+        onSettled: opts.onSettled,
+        fleetHeld: true,
+        workflowSlot: job.queue === 'events' && workflowOnly,
+      })
     }
     return { claimed: jobs.length, saturated: false }
   })
@@ -552,8 +576,10 @@ export function startClaimedJob(opts: {
   onSettled?: (queue: string, outcome: 'succeeded' | 'failed' | 'retrying') => void
   counted?: boolean
   fleetHeld?: boolean
+  workflowSlot?: boolean
 }): void {
   const { pool, job } = opts
+  if (opts.workflowSlot) pool.workflowSlotInUse = true
   if (!opts.counted) pool.inFlight.set(job.queue, (pool.inFlight.get(job.queue) ?? 0) + 1)
   if (!opts.fleetHeld) adjustFleet(job.queue, 1)
   const promise = opts
@@ -566,6 +592,7 @@ export function startClaimedJob(opts: {
       return 'failed'
     })
     .then((outcome) => {
+      if (opts.workflowSlot) pool.workflowSlotInUse = false
       releaseReservation(pool, job.queue)
       adjustFleet(job.queue, -1)
       pool.active.delete(promise)
@@ -595,7 +622,7 @@ export async function startJobsById(opts: {
       const def = findJobDefinition(peek.queue)
       if (!def || !runnable.has(def.name)) continue
       const free = Math.min(
-        concurrencyFor(def) - (opts.pool.inFlight.get(peek.queue) ?? 0),
+        queueSlots(opts.pool, def).general,
         opts.config.maxConcurrency - poolSize(opts.pool),
         fleetFree(def)
       )

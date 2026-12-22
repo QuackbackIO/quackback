@@ -7,8 +7,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { requireAuth } from './auth-helpers'
-import { db, integrations, eq } from '@/lib/server/db'
-import { withIntegrationReadAuth } from '@/lib/server/integrations/token-refresh'
 import type { ExternalStatusItem } from '@/lib/server/integrations/types'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { logger } from '@/lib/server/logger'
@@ -37,18 +35,6 @@ export const fetchExternalStatusesFn = createServerFn({ method: 'POST' })
     log.debug({ integration_type: data.integrationType }, 'fetch external statuses')
     await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
 
-    const { getIntegration } = await import('@/lib/server/integrations')
-    const listExternalStatuses = getIntegration(data.integrationType)?.listExternalStatuses
-    if (!listExternalStatuses) return []
-
-    const integration = await db.query.integrations.findFirst({
-      where: eq(integrations.integrationType, data.integrationType),
-    })
-    if (!integration?.secrets || integration.status !== 'active') {
-      return []
-    }
-
-    return withIntegrationReadAuth(integration.id, ({ accessToken, config }) =>
-      accessToken ? listExternalStatuses({ accessToken, config }) : Promise.resolve([])
-    )
+    const { externalStatuses } = await import('@/lib/server/integrations/remote-lookup')
+    return externalStatuses(data.integrationType)
   })

@@ -6,12 +6,17 @@
  * (e.g. a separate link/unlink verb) if the surface grows.
  */
 import { z } from 'zod'
+import {
+  companyInputSchema,
+  updateCompanySchema,
+  qualifyCompanySchema,
+} from '@/lib/server/domains/companies/company-input'
 import { createServerFn } from '@tanstack/react-start'
 import type { PrincipalId } from '@quackback/ids'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { toIsoString } from '@/lib/shared/utils'
 import type { JsonValue } from '@/lib/shared/json'
-import { requireAuth } from './auth-helpers'
+import { requireAuth, policyActorFromAuth } from './auth-helpers'
 import {
   createCompany,
   updateCompany,
@@ -89,32 +94,6 @@ export interface CompanyListPageDTO {
   nextCursor: string | null
 }
 
-const companyInputSchema = z.object({
-  name: z.string().min(1).max(200),
-  domain: z.string().max(255).nullable().optional(),
-  externalId: z.string().max(255).nullable().optional(),
-  plan: z.string().max(100).nullable().optional(),
-  mrrCents: z.number().int().nullable().optional(),
-  size: z.string().max(100).nullable().optional(),
-  website: z.string().max(255).nullable().optional(),
-  industry: z.string().max(100).nullable().optional(),
-  customAttributes: z.record(z.string(), z.unknown()).optional(),
-})
-
-const updateCompanySchema = z.object({
-  id: z.string(),
-  name: z.string().min(1).max(200).optional(),
-  domain: z.string().max(255).nullable().optional(),
-  externalId: z.string().max(255).nullable().optional(),
-  plan: z.string().max(100).nullable().optional(),
-  mrrCents: z.number().int().nullable().optional(),
-  size: z.string().max(100).nullable().optional(),
-  website: z.string().max(255).nullable().optional(),
-  industry: z.string().max(100).nullable().optional(),
-  customAttributes: z.record(z.string(), z.unknown()).optional(),
-})
-
-/** Directory filters — mirrors the People tab's URL-encodable shapes. */
 const listCompaniesSchema = z
   .object({
     search: z.string().max(200).optional(),
@@ -182,8 +161,8 @@ export const listCompanyMembersFn = createServerFn({ method: 'GET' })
 export const getCompanyActivityFn = createServerFn({ method: 'GET' })
   .validator(z.object({ companyId: z.string() }))
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.COMPANY_VIEW })
-    return getActivityCounts(data.companyId as CompanyId)
+    const auth = await requireAuth({ permission: PERMISSIONS.COMPANY_VIEW })
+    return getActivityCounts(data.companyId as CompanyId, await policyActorFromAuth(auth))
   })
 
 export const getCompanyFn = createServerFn({ method: 'GET' })
@@ -250,15 +229,7 @@ export const detachPrincipalFromCompanyFn = createServerFn({ method: 'POST' })
  * case-insensitive name match (source 'manual' on create).
  */
 export const qualifyCompanyFn = createServerFn({ method: 'POST' })
-  .validator(
-    z.object({
-      principalId: z.string(),
-      name: z.string().min(1).max(200),
-      size: z.string().max(100).nullable().optional(),
-      website: z.string().max(255).nullable().optional(),
-      industry: z.string().max(100).nullable().optional(),
-    })
-  )
+  .validator(qualifyCompanySchema.extend({ principalId: z.string() }))
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.COMPANY_MANAGE })
     log.info({ principal_id: data.principalId }, 'qualify company')

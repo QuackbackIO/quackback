@@ -172,7 +172,7 @@ test.describe('REST comments: create', () => {
   )
 
   test(
-    'API-R-048 an admin key comments as a customer, backdated; never privately; a Contributor key override is ignored',
+    'API-R-048 an admin key comments as a customer, backdated; never privately; a Contributor override is refused',
     { tag: '@nightly' },
     async ({ playwright, baseURL, people, marker }) => {
       const admin = await keyApi(playwright, baseURL, people, { roleKey: 'owner' })
@@ -206,13 +206,24 @@ test.describe('REST comments: create', () => {
         'Only team members can post private comments'
       )
 
-      const ignored = await restComment(contributor.api, post.id, `Override ignored ${marker}`, {
-        authorPrincipalId: customer.principalId,
-        createdAt,
-      })
-      expect(ignored.principalId).toBe(contributor.principalId)
-      expect(ignored.isTeamMember).toBe(true)
-      expect(ignored.createdAt).not.toBe(createdAt)
+      const denied = `Refused override ${marker}`
+      for (const field of [{ authorPrincipalId: customer.principalId }, { createdAt }]) {
+        await expectError(
+          await contributor.api.post(`/api/v1/posts/${post.id}/comments`, {
+            data: { content: denied, ...field },
+          }),
+          403,
+          'FORBIDDEN',
+          'Author and original date overrides require an admin key with post.set_author'
+        )
+      }
+      expect(
+        await supportDb()`SELECT id FROM post_comments WHERE post_id=${uuid(post.id)} AND content=${denied}`
+      ).toHaveLength(0)
+      const own = await restComment(contributor.api, post.id, `Contributor ${marker}`)
+      expect(own.principalId).toBe(contributor.principalId)
+      expect(own.isTeamMember).toBe(true)
+      expect(own.createdAt).not.toBe(createdAt)
 
       await expectError(
         await admin.api.post(`/api/v1/posts/${post.id}/comments`, {
@@ -393,7 +404,7 @@ test.describe('REST comments: read', () => {
       await sql`UPDATE post_comments SET deleted_at = NOW(),
                 deleted_by_principal_id = ${uuid(keyPrincipal)} WHERE id = ${uuid(removed)}`
       await sql`INSERT INTO post_comment_reactions (id, comment_id, principal_id, emoji, created_at)
-                VALUES (${uuid(generateId('reaction'))}, ${uuid(root)},
+                VALUES (${uuid(generateId('post_comment_reaction'))}, ${uuid(root)},
                         ${uuid(customer.principalId)}, '👍', NOW())`
 
       const { data } = await expectJson(await api.get(`/api/v1/posts/${post.id}/comments`), 200)

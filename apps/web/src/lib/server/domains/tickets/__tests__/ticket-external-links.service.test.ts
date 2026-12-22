@@ -6,55 +6,19 @@
  * 'external_linked' / 'external_unlinked' note. Runs inside the fixture
  * rollback.
  */
-import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
-import { createId, type PrincipalId, type TicketId, type UserId } from '@quackback/ids'
-vi.mock('@/lib/server/secret-key', () => ({
-  activeSecretKey: () => 'integration-sync-test-key-32-characters-only',
-}))
-
-import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createId, type TicketId } from '@quackback/ids'
 import {
-  tickets,
-  ticketStatuses,
-  ticketExternalLinks,
-  settings,
-  integrations,
-  user,
-  principal,
-  eq,
-} from '@/lib/server/db'
-
-vi.mock('@/lib/server/db', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/db')>()),
-  db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
-}))
-
-// Neutralize the fire-and-forget webhook bridge (createTicket emits ticket.created).
-vi.mock('../ticket.webhooks', () => ({
-  emitTicketCreated: vi.fn().mockResolvedValue(undefined),
-  emitTicketStatusChanged: vi.fn().mockResolvedValue(undefined),
-  emitTicketAssigned: vi.fn().mockResolvedValue(undefined),
-}))
-
-// Neutralize the real Postgres-backed realtime publish; this suite doesn't
-// exercise it.
-vi.mock('@/lib/server/realtime/conversation-channels', () => ({ publishTicketEvent: vi.fn() }))
-
-// The create path decrypts integration secrets; supply a fixed token so
-// seeded rows don't need real AES blobs.
-vi.mock('@/lib/server/integrations/encryption', () => ({
-  decryptSecrets: vi.fn(() => ({ accessToken: 'test-token' })),
-}))
-
-vi.mock(
-  '@/lib/server/domains/plan-limits/plan-limits.service',
-  async () =>
-    (await import('@/lib/server/domains/plan-limits/__tests__/feature-states'))
-      .planLimitsServiceDouble
-)
-
+  fixture,
+  seedActor,
+  seedSettings,
+  seedDefaultStatus,
+  seedGitHubIntegration,
+  makeTicket,
+} from './ticket-issue-fixture'
+import { testDb } from '@/lib/server/__tests__/db-test-fixture'
+import { tickets, ticketExternalLinks, integrations, eq } from '@/lib/server/db'
 import { ticketLinkContext } from '../ticket-links.service'
-import { createTicket } from '../ticket.service'
 import { setFeatureState } from '@/lib/server/domains/plan-limits/__tests__/feature-states'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import {
@@ -63,11 +27,8 @@ import {
   listTicketExternalLinks,
   createIssueForTicket,
 } from '../ticket-external-links.service'
-import { githubIssues } from '@/integrations/github/server/issues'
 import { jiraIssues } from '@/integrations/jira/server/issues'
-import { azureDevOpsIssues } from '@/integrations/azure-devops/server/issues'
 import { listTicketMessages } from '../ticket-message.service'
-import { resolveActorPermissions } from '@/lib/server/policy/permissions'
 import type { Actor } from '@/lib/server/policy/types'
 import { runIntegrationSync } from '@/lib/server/integrations/sync/worker'
 import { integrationSyncOperations } from '@/lib/server/db'
@@ -78,204 +39,6 @@ async function createAndRun(ticketId: TicketId, actor: Actor) {
   await runIntegrationSync(syncTestJob(queued.operationId))
   return (await listTicketExternalLinks(ticketId))[0]
 }
-
-const fixture = await createDbTestFixture({
-  probe: async (db) => {
-    await db.select({ id: tickets.id }).from(tickets).limit(0)
-    await db.select({ id: ticketExternalLinks.id }).from(ticketExternalLinks).limit(0)
-  },
-})
-
-afterAll(fixture.close)
-
-const suffix = () => `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
-
-async function seedActor(role: 'admin' | 'user' = 'admin'): Promise<Actor> {
-  const userId = createId('user') as UserId
-  const principalId = createId('principal') as PrincipalId
-  await testDb.insert(user).values({ id: userId, name: `Agent-${suffix()}` })
-  await testDb
-    .insert(principal)
-    .values({ id: principalId, userId, role, type: 'user', createdAt: new Date() })
-  return {
-    principalId,
-    role,
-    principalType: 'user',
-    segmentIds: new Set(),
-    permissions: resolveActorPermissions(role),
-  }
-}
-
-async function seedSettings(): Promise<void> {
-  await testDb
-    .insert(settings)
-    .values({ name: 'Test WS', slug: `test_${suffix()}`, createdAt: new Date() })
-}
-
-async function seedDefaultStatus(): Promise<void> {
-  await testDb
-    .update(ticketStatuses)
-    .set({ isDefault: false })
-    .where(eq(ticketStatuses.isDefault, true))
-  await testDb.insert(ticketStatuses).values({
-    name: 'T-Open',
-    slug: `t_open_${suffix()}`,
-    category: 'open',
-    position: 100,
-    isDefault: true,
-    publicStage: 'received',
-  })
-}
-
-async function seedGitHubIntegration(config: Record<string, unknown> = {}) {
-  const [row] = await testDb
-    .insert(integrations)
-    .values({
-      integrationType: 'github',
-      status: 'active',
-      config: { channelId: 'acme/widgets', ...config },
-    })
-    .returning()
-  return row
-}
-
-async function makeTicket(actor: Actor): Promise<TicketId> {
-  const dto = await createTicket({ type: 'customer', title: `customer ${suffix()}` }, actor)
-  return dto.id
-}
-
-describe('githubIssues.parseRef', () => {
-  const parse = (input: string, config: Record<string, unknown> = {}) =>
-    githubIssues.parseRef!(input, config)
-
-  it('parses a full issue URL into the stored link fields', () => {
-    expect(parse('https://github.com/acme/widgets/issues/142')).toEqual({
-      externalId: '142',
-      externalDisplayId: 'acme/widgets#142',
-      externalUrl: 'https://github.com/acme/widgets/issues/142',
-    })
-  })
-
-  it('tolerates www, http, trailing slash, query, and hash', () => {
-    for (const input of [
-      'http://github.com/acme/widgets/issues/7',
-      'https://www.github.com/acme/widgets/issues/7/',
-      'https://github.com/acme/widgets/issues/7?foo=bar',
-      'https://github.com/acme/widgets/issues/7#issuecomment-1',
-    ]) {
-      expect(parse(input)?.externalId).toBe('7')
-      expect(parse(input)?.externalDisplayId).toBe('acme/widgets#7')
-    }
-  })
-
-  it('parses the owner/repo#number shorthand (dots/dashes tolerated, trimmed)', () => {
-    expect(parse('  acme/widgets#9  ')?.externalUrl).toBe(
-      'https://github.com/acme/widgets/issues/9'
-    )
-    expect(parse('my-org/my.repo-2#3')?.externalDisplayId).toBe('my-org/my.repo-2#3')
-  })
-
-  it('rejects everything else', () => {
-    for (const input of [
-      '',
-      'not a ref',
-      '#123',
-      '123',
-      'acme/widgets',
-      'acme/widgets#',
-      'acme/widgets#abc',
-      'https://github.com/acme/widgets/pull/142',
-      'https://gitlab.com/acme/widgets/issues/142',
-      'https://github.com/acme/issues/142',
-    ]) {
-      expect(parse(input)).toBeNull()
-    }
-  })
-
-  it('throws REPO_MISMATCH when the integration pins a different repository', () => {
-    expect(() =>
-      parse('https://github.com/other/repo/issues/1', { channelId: 'acme/widgets' })
-    ).toThrowError(/connected repository/)
-    // Same repo (case-insensitive) passes.
-    expect(parse('ACME/Widgets#1', { channelId: 'acme/widgets' })?.externalId).toBe('1')
-  })
-})
-
-describe('jiraIssues.parseRef', () => {
-  const parse = (input: string, config: Record<string, unknown> = {}) =>
-    jiraIssues.parseRef!(input, config)
-
-  it('parses a browse URL, keeping the pasted URL and uppercasing the key', () => {
-    expect(parse('https://acme.atlassian.net/browse/proj-42')).toEqual({
-      externalId: 'PROJ-42',
-      externalDisplayId: 'PROJ-42',
-      externalUrl: 'https://acme.atlassian.net/browse/proj-42',
-    })
-  })
-
-  it('parses the bare KEY-123 shorthand, deriving a URL from config.siteUrl when present', () => {
-    expect(parse('PROJ-42')).toEqual({
-      externalId: 'PROJ-42',
-      externalDisplayId: 'PROJ-42',
-      externalUrl: null,
-    })
-    expect(parse('proj-42', { siteUrl: 'https://acme.atlassian.net/' })?.externalUrl).toBe(
-      'https://acme.atlassian.net/browse/PROJ-42'
-    )
-  })
-
-  it('rejects non-refs', () => {
-    for (const input of ['', 'PROJ', 'PROJ-', '42', 'https://acme.atlassian.net/browse/']) {
-      expect(parse(input)).toBeNull()
-    }
-  })
-
-  it('pins the connected site when configured (bare-key collision guard)', () => {
-    expect(() =>
-      parse('https://evil.atlassian.net/browse/PROJ-1', { siteUrl: 'https://acme.atlassian.net' })
-    ).toThrowError(/connected jira site/i)
-    expect(
-      parse('https://acme.atlassian.net/browse/PROJ-1', {
-        siteUrl: 'https://acme.atlassian.net',
-      })?.externalId
-    ).toBe('PROJ-1')
-  })
-})
-
-describe('azureDevOpsIssues.parseRef', () => {
-  const parse = (input: string, config: Record<string, unknown> = {}) =>
-    azureDevOpsIssues.parseRef!(input, config)
-
-  it('parses a work item URL (URL-only by design), dev.azure.com and legacy hosts', () => {
-    expect(parse('https://dev.azure.com/acme/widgets/_workitems/edit/123')).toEqual({
-      externalId: '123',
-      externalDisplayId: '#123',
-      externalUrl: 'https://dev.azure.com/acme/widgets/_workitems/edit/123',
-    })
-    expect(parse('https://acme.visualstudio.com/widgets/_workitems/edit/9')?.externalId).toBe('9')
-  })
-
-  it('rejects bare numbers, foreign hosts, and non-workitem URLs', () => {
-    for (const input of [
-      '123',
-      '#123',
-      'https://dev.azure.com/acme/widgets/_boards/board/1',
-      'https://example.com/acme/widgets/_workitems/edit/123',
-    ]) {
-      expect(parse(input)).toBeNull()
-    }
-  })
-
-  it('pins the connected organization when configured', () => {
-    expect(() =>
-      parse('https://dev.azure.com/evil/widgets/_workitems/edit/1', { organizationName: 'acme' })
-    ).toThrowError(/connected organization/i)
-    expect(
-      parse('https://dev.azure.com/ACME/widgets/_workitems/edit/1', { organizationName: 'acme' })
-        ?.externalId
-    ).toBe('1')
-  })
-})
 
 describe.skipIf(!fixture.available)('ticket-external-links.service (real DB, rolled back)', () => {
   beforeEach(fixture.begin)

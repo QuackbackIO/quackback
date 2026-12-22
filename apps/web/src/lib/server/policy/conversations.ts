@@ -16,6 +16,7 @@
  */
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm'
 import { conversations } from '@/lib/server/db'
+import { apiAllowsResource } from './row-scope'
 import { can } from './authorize'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { teamsForActor } from './tickets'
@@ -63,6 +64,7 @@ export function conversationFilter(
 ): SQL {
   // (1) Unscoped service principals first — workspace-wide, membership-independent.
   // A personal API key carries its creator and falls through to their scope.
+  if (!apiAllowsResource(actor, 'conversation')) return sql`false`
   if (isUnscopedService(actor)) return sql`true`
 
   // (2) Workspace-wide viewers.

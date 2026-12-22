@@ -2,7 +2,7 @@ import { beforeEach, afterEach, afterAll, describe, it, expect, vi } from 'vites
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
-  db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
 }))
 vi.mock('@/lib/server/secret-key', () => ({
   activeSecretKey: () => 'integration-sync-review-key-32-characters-only',
@@ -13,7 +13,11 @@ vi.mock('@tanstack/react-start', () => ({
     return builder
   },
 }))
-vi.mock('@/lib/server/functions/auth-helpers', () => ({ requireAuth: vi.fn(async () => ({})) }))
+vi.mock('@/lib/server/functions/auth-helpers', () => ({
+  requireAuth: vi.fn(async () => ({
+    permissions: (await import('../sync-permissions')).syncPermissions,
+  })),
+}))
 import { createHmac } from 'node:crypto'
 import { integrations, integrationSyncOperations, eq } from '@/lib/server/db'
 import { encryptSecrets } from '../encryption'
@@ -52,6 +56,251 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
         .returning()
     )[0]
   }
+  it.each([false, true])(
+    'uses the GitHub inbox decision outside the provider transaction (%s)',
+    async (inbox) => {
+      const connection = await import('@/lib/server/domains/channel-accounts/github-connection')
+      const lookup = vi.spyOn(connection, 'getLiveGitHubConnectionAccount')
+      if (inbox) {
+        const { teams, channelAccounts } = await import('@/lib/server/db')
+        const [team] = await testDb.insert(teams).values({ name: 'GitHub inbox' }).returning()
+        await testDb
+          .insert(channelAccounts)
+          .values({ owningTeamId: team!.id, channel: 'github', role: 'connection' })
+      }
+      const { switchSync } = await import('../status-sync')
+      const row = await seed('github', 'token', { channelId: 'acme/project' })
+      vi.mocked(fetch).mockResolvedValue(Response.json({ id: 42 }, { status: 201 }))
+      await switchSync(row.id, true, 'github')
+      expect(lookup).toHaveBeenCalledTimes(1)
+      expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]?.body)).events).toEqual(
+        inbox ? ['issues', 'issue_comment'] : ['issues']
+      )
+      expect((await savedRow(row.id))?.config).toMatchObject({
+        statusSyncEnabled: true,
+        externalWebhookId: '42',
+      })
+    }
+  )
+
+  it.each(['dashboard', 'api'])(
+    'accepts its own token refresh on the first %s toggle',
+    async (caller) => {
+      const { switchSync } = await import('../status-sync')
+      const { installationRevision } = await import('../sync/identity')
+      const { getIntegration } = await import('../index')
+      const refresh = vi
+        .spyOn(getIntegration('linear')!, 'refreshToken')
+        .mockResolvedValue({ accessToken: 'fresh', expiresIn: 3600 })
+      const [row] = await testDb
+        .insert(integrations)
+        .values({
+          integrationType: 'linear',
+          status: 'active',
+          updatedAt: new Date(10000),
+          config: {
+            channelId: 'team',
+            statusSyncEnabled: true,
+            tokenExpiresAt: new Date(0).toISOString(),
+          },
+          secrets: encryptSecrets({ accessToken: 'old', refreshToken: 'rotate' }),
+        })
+        .returning()
+      const revision = installationRevision(row!)
+      await switchSync(row!.id, false, 'linear', caller === 'api' ? revision : undefined)
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect((await savedRow(row!.id))?.config).not.toHaveProperty('statusSyncEnabled')
+      await expect(switchSync(row!.id, true, 'linear', revision)).rejects.toMatchObject({
+        code: 'INTEGRATION_RECONNECTED',
+      })
+      expect(fetch).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(['dashboard', 'api'])(
+    'preserves the %s revision check when a destination changed during refresh',
+    async (caller) => {
+      const { switchSync } = await import('../status-sync')
+      const { installationRevision } = await import('../sync/identity')
+      const { getIntegration } = await import('../index')
+      vi.spyOn(getIntegration('linear')!, 'refreshToken').mockResolvedValue({
+        accessToken: 'fresh',
+        expiresIn: 3600,
+      })
+      const [row] = await testDb
+        .insert(integrations)
+        .values({
+          integrationType: 'linear',
+          status: 'active',
+          updatedAt: new Date(10000),
+          config: {
+            channelId: 'team',
+            statusSyncEnabled: true,
+            tokenExpiresAt: new Date(0).toISOString(),
+          },
+          secrets: encryptSecrets({ accessToken: 'old', refreshToken: 'rotate' }),
+        })
+        .returning()
+      const credentials = await import('../token-refresh')
+      const original = credentials.getIntegrationAuth
+      vi.spyOn(credentials, 'getIntegrationAuth').mockImplementationOnce(async (id) => {
+        const result = await original(id)
+        await testDb
+          .update(integrations)
+          .set({
+            config: { ...result.config, channelId: 'changed' },
+            updatedAt: new Date(Date.now() + 5000),
+          })
+          .where(eq(integrations.id, id))
+        return result
+      })
+      await expect(
+        switchSync(
+          row!.id,
+          false,
+          'linear',
+          caller === 'api' ? installationRevision(row!) : undefined
+        )
+      ).rejects.toMatchObject({ code: 'INTEGRATION_RECONNECTED' })
+      expect((await savedRow(row!.id))?.config).toMatchObject({
+        channelId: 'changed',
+        statusSyncEnabled: true,
+      })
+      expect(fetch).not.toHaveBeenCalled()
+    }
+  )
+
+  it('requires full status authority on all five dashboard operations', async () => {
+    const { requireAuth } = await import('@/lib/server/functions/auth-helpers')
+    const { updatePushStatusMappingsFn, updateStatusRulesFn, updateTicketStatusMappingsFn } =
+      await import('@/lib/server/functions/status-sync')
+    const { syncPermissions } = await import('../sync-permissions')
+    const row = await seed('linear')
+    const integrationId = row.id
+    const data = { integrationId, integrationType: 'linear' }
+    vi.mocked(fetch).mockRejectedValue(new Error('unexpected remote call'))
+    for (const invoke of [
+      () => enableStatusSyncFn({ data }),
+      () => disableStatusSyncFn({ data }),
+      () => updateStatusRulesFn({ data: { integrationId, rules: [] } }),
+      () => updateTicketStatusMappingsFn({ data: { integrationId, ticketStatusMappings: {} } }),
+      () =>
+        updatePushStatusMappingsFn({
+          data: { integrationId, target: 'ticket', pushStatusMappings: {} },
+        }),
+    ]) {
+      for (const missing of syncPermissions) {
+        vi.mocked(requireAuth).mockResolvedValueOnce({
+          permissions: syncPermissions.filter((p) => p !== missing),
+        } as Awaited<ReturnType<typeof requireAuth>>)
+        await expect(invoke()).rejects.toMatchObject({
+          code: 'FORBIDDEN',
+          message: expect.stringContaining('Status sync'),
+        })
+      }
+    }
+    expect(fetch).not.toHaveBeenCalled()
+    expect((await savedRow(row.id))?.config).toEqual(row.config)
+  })
+
+  it('refuses foreign status IDs in both directions and gives malformed maps a domain error', async () => {
+    const { changeMappings } = await import('../status-sync')
+    const { createId } = await import('@quackback/ids')
+    const row = await seed('linear')
+    const post = createId('post_status')
+    const ticket = createId('ticket_status')
+    for (const map of [
+      { statusMappings: { Open: post } },
+      { pushStatusMappings: { [post]: 'Open' } },
+      { ticketStatusMappings: { Open: ticket } },
+      { ticketPushStatusMappings: { [ticket]: 'Open' } },
+    ]) {
+      await expect(changeMappings(row.id, map)).rejects.toMatchObject({
+        code: 'SYNC_INVALID_MAPPING',
+      })
+    }
+    await expect(
+      changeMappings(row.id, { ticketStatusMappings: { Open: 'invalid' } })
+    ).rejects.toMatchObject({ code: 'SYNC_INVALID_MAPPING' })
+    expect((await savedRow(row.id))?.config).toEqual(row.config)
+  })
+
+  it('does not register a second webhook or enable a paused installation', async () => {
+    const { switchSync } = await import('../status-sync')
+    const row = await seed('linear', 'token', {
+      statusSyncEnabled: true,
+      externalWebhookId: 'keep',
+    })
+    vi.mocked(fetch).mockRejectedValue(new Error('unexpected remote call'))
+    await expect(switchSync(row.id, true, 'linear')).rejects.toMatchObject({
+      code: 'SYNC_ALREADY_ENABLED',
+    })
+    await testDb
+      .update(integrations)
+      .set({ status: 'paused', config: {} })
+      .where(eq(integrations.id, row.id))
+    await expect(switchSync(row.id, true, 'linear')).rejects.toMatchObject({
+      code: 'INTEGRATION_NOT_ACTIVE',
+    })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it.each(['linear', 'jira'])(
+    'shares the %s label webhook across status sync toggles',
+    async (provider) => {
+      const { switchSync } = await import('../status-sync')
+      const saved = {
+        labelToPost: { enabled: true, label: 'feedback' },
+        webhookSecret: 'stub',
+        externalWebhookId: 'hook-shared',
+      }
+      const integration = await seed(provider, 'fake-token', { ...saved, statusSyncEnabled: false })
+      vi.mocked(fetch).mockRejectedValue(new Error('unexpected network'))
+      for (const enabled of [true, false, true]) {
+        await switchSync(integration.id, enabled, provider)
+        expect((await savedRow(integration.id))?.config).toMatchObject({
+          ...saved,
+          statusSyncEnabled: enabled,
+        })
+      }
+      expect(fetch).not.toHaveBeenCalled()
+    }
+  )
+  it('keeps board rules and their fallback maps intact when updating ticket mappings', async () => {
+    const { changeMappings } = await import('../status-sync')
+    const saved = { statusRules: [], statusMappings: { Open: null }, pushStatusMappings: {} }
+    const integration = await seed('linear', 'fake-token', {
+      ...saved,
+      ticketStatusMappings: { Old: null },
+    })
+    for (const maps of [
+      { statusMappings: {} },
+      { pushStatusMappings: {} },
+      { statusMappings: {}, ticketStatusMappings: {} },
+    ]) {
+      await expect(changeMappings(integration.id, maps)).rejects.toMatchObject({
+        code: 'SYNC_USE_BOARD_RULES',
+      })
+    }
+    expect((await savedRow(integration.id))?.config).toMatchObject({
+      ...saved,
+      ticketStatusMappings: { Old: null },
+    })
+    await changeMappings(integration.id, { ticketStatusMappings: {} })
+    expect((await savedRow(integration.id))?.config).toEqual({ ...saved, ticketStatusMappings: {} })
+  })
+  it('answers only setup challenges before the active installation lookup', async () => {
+    const url = 'https://tenant.example/api/integrations/trello/webhook'
+    const head = await handleInboundWebhook(new Request(url, { method: 'HEAD' }), 'trello')
+    expect(head.status).toBe(200)
+    const event = await handleInboundWebhook(
+      new Request(url, { method: 'POST', body: '{}' }),
+      'trello'
+    )
+    expect(event.status).toBe(404)
+    expect(await event.text()).toBe('Integration not configured')
+    expect(fetch).not.toHaveBeenCalled()
+  })
   it('completes the first Asana handshake and verifies events with the provider-issued secret', async () => {
     const integration = await seed()
     vi.mocked(fetch).mockImplementation(async (input, init) => {
@@ -420,7 +669,7 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
     expect(refused.message.length).toBeLessThan(700)
     expect(refused.message).toContain('[token]')
     const stored = (await savedRow(integration.id))?.lastError ?? ''
-    expect(stored).toContain('[key]')
+    expect(stored).toContain('Webhook registration failed')
     expect(stored).not.toMatch(leak)
     expect(logged.length).toBeGreaterThan(0)
     expect(JSON.stringify(logged)).not.toMatch(leak)

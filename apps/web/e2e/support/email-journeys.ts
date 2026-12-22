@@ -15,7 +15,7 @@ import {
   type APIResponse,
   type FrameLocator,
   type Page,
-  type Playwright,
+  type PlaywrightWorkerArgs,
 } from '@playwright/test'
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
 import { pollFor, supportDb } from './db'
@@ -57,7 +57,7 @@ export function personalKeyFor(email: string, kind: 'personal' | 'workspace' = '
 
 /** An API request context authenticated with `key`. Dispose it when done. */
 export async function apiAs(
-  playwright: Playwright,
+  playwright: PlaywrightWorkerArgs['playwright'],
   baseURL: string,
   key: string
 ): Promise<APIRequestContext> {

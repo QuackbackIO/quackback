@@ -175,7 +175,9 @@ test.describe('inbox access at the server', () => {
       })
       expect(res.ok).toBe(false)
       expect(res.code).toBe('INVALID_ASSIGNEE')
-      expect(res.error).toContain('Can only assign to a team member')
+      expect(res.error).toContain(
+        'Choose an active team member who can view assigned conversations'
+      )
       expect((await convRow(conv.id)).assigned_agent_principal_id).toBeNull()
       await admin.dispose()
     }

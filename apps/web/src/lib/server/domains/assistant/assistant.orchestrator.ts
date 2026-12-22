@@ -157,6 +157,8 @@ export async function runAssistantTurnForConversation(
   opts?: {
     surface?: 'widget' | 'workflow_step'
     stepInstructions?: string | null
+    expectedMessageId?: string
+    beforeRequest?: () => Promise<boolean>
   }
 ): Promise<void> {
   // The same verdict the widget fronts conversations by: without it the
@@ -180,6 +182,14 @@ export async function runAssistantTurnForConversation(
   // (streamed into runAssistantTurn below), so it is the one that pays for
   // the file-excerpt read — the eligibility probe and the failure floor only
   // need a turn count, not excerpt text.
+  // This also keys write tools. Keep the latest visitor filter in sync with
+  // loadAssistantItemState in assistant.thread.ts for suggestion retries.
+  // A delayed job must never answer a newer question with the old
+  // question's instructions or before that question's workflow runs.
+  const latestCustomerMessageId =
+    threadRows.filter((m) => m.senderType === 'visitor').at(-1)?.id ?? null
+  if (opts?.expectedMessageId && opts.expectedMessageId !== latestCustomerMessageId) return
+
   const fileExcerpts = await loadThreadFileExcerpts(threadRows)
   const messages = mapRowsToThreadMessages(threadRows, assistantPrincipalId, fileExcerpts)
   if (messages.length === 0) return
@@ -211,16 +221,6 @@ export async function runAssistantTurnForConversation(
   // message-based silence rule above cannot see. Quackback AI never re-enters on its
   // own; a workflow step is the explicit re-engagement path and bypasses this.
   if ((opts?.surface ?? 'widget') === 'widget' && latest?.status === 'handed_off') return
-
-  // The customer message this turn answers, for the write-tool idempotency
-  // key: a retried turn over the same message must key the same way. In-memory
-  // over the thread rows already loaded above; the filter semantics (latest
-  // 'visitor' row among non-internal, non-deleted messages — the SQL half is
-  // loadConversationThread's) are deliberately identical to the targeted
-  // `loadAssistantItemState` read (assistant.thread.ts) the suggest route
-  // uses where no thread is in hand — change one and you must change the other.
-  const latestCustomerMessageId =
-    threadRows.filter((m) => m.senderType === 'visitor').at(-1)?.id ?? null
 
   // Ephemeral turn signals for the widget's live trace + streamed answer. These
   // go to the conversation channel ONLY (never the inbox) and are never
@@ -296,6 +296,10 @@ export async function runAssistantTurnForConversation(
       await snapshotWrites
       await clearActivitySnapshot(conversationId)
     })())
+
+  // The queue can retry preparation. Cross the no-retry boundary only
+  // once the thread, eligibility and instructions are ready.
+  if (opts?.beforeRequest && !(await opts.beforeRequest())) return
 
   // Every exit — suppressed, hand-off, answered, or the failure floor below —
   // must leave no stale trace for a later subscriber to replay.

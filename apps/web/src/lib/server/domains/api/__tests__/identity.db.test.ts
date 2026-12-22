@@ -1,0 +1,176 @@
+/**
+ * Real-Postgres coverage for GET /api/v1/me/permissions: the route handler, key
+ * verification and authority resolution all run against the live schema inside
+ * a rolled-back transaction, so the endpoint reports what the REST gates would
+ * actually allow for the key, not what its role name suggests.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
+import { createId, type PrincipalId, type RoleId, type UserId } from '@quackback/ids'
+import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
+import { apiKeys, eq, permissions, principal, rolePermissions, roles, user } from '@/lib/server/db'
+import { ALL_PERMISSIONS, PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
+
+vi.mock('@tanstack/react-router', () => ({
+  createFileRoute: () => (options: unknown) => ({ options }),
+}))
+
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+}))
+
+vi.mock('@/lib/server/cache', () => ({
+  cacheDel: vi.fn(),
+  CACHE_KEYS: { PRINCIPAL_BY_USER: (id: string) => `principal:user:${id}` },
+}))
+
+vi.mock('@/lib/server/domains/teams', () => ({
+  addPrincipalToDefaultTeam: vi.fn(),
+}))
+
+vi.mock('@/lib/server/domains/principals/membership-sync', () => ({
+  enqueueMembershipSync: vi.fn(async () => {}),
+}))
+
+vi.mock('@/lib/server/domains/api/rate-limit', () => ({
+  checkRateLimit: vi.fn(async () => ({ allowed: true, remaining: 100 })),
+  getClientIp: vi.fn(() => '127.0.0.1'),
+}))
+
+import { Route as PermissionsRoute } from '@/routes/api/v1/me.permissions'
+import { createApiKey } from '@/lib/server/domains/api-keys/api-key.service'
+import {
+  removeTeamMember,
+  updateMemberRole,
+} from '@/lib/server/domains/principals/principal.service'
+
+const fixture = await createDbTestFixture({
+  probe: async (db) => {
+    await db.select({ id: apiKeys.id, creator: apiKeys.createdById }).from(apiKeys).limit(0)
+    await db.select({ id: principal.id, blocked: principal.blockedAt }).from(principal).limit(0)
+  },
+})
+
+const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+
+async function seedTeammate(role: 'admin' | 'member'): Promise<PrincipalId> {
+  const userId = createId('user') as UserId
+  const principalId = createId('principal') as PrincipalId
+  await testDb
+    .insert(user)
+    .values({ id: userId, name: `Teammate ${role}`, email: `me-perms-${suffix()}@example.com` })
+  await testDb
+    .insert(principal)
+    .values({ id: principalId, userId, role, type: 'user', createdAt: new Date() })
+  return principalId
+}
+
+/** A custom role holding exactly `granted`. */
+async function seedCustomRole(granted: PermissionKey[]): Promise<RoleId> {
+  const roleId = createId('role') as RoleId
+  await testDb.insert(roles).values({ id: roleId, key: roleId, name: 'Narrow', isSystem: false })
+  for (const key of granted) {
+    const [row] = await testDb
+      .select({ id: permissions.id })
+      .from(permissions)
+      .where(eq(permissions.key, key))
+      .limit(1)
+    await testDb.insert(rolePermissions).values({ roleId, permissionId: row.id })
+  }
+  return roleId
+}
+
+interface PermissionRow {
+  permission: PermissionKey
+  scope: string
+  permissionHeld: boolean
+  scopeHeld: boolean
+  allowed: boolean
+}
+
+async function getPermissions(token: string) {
+  const request = new Request('https://feedback.example.org/api/v1/me/permissions', {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  type Handler = (ctx: { request: Request }) => Promise<Response>
+  const { GET } = (
+    PermissionsRoute.options as unknown as { server: { handlers: { GET: Handler } } }
+  ).server.handlers
+  return GET({ request })
+}
+
+async function held(token: string) {
+  const response = await getPermissions(token)
+  expect(response.status).toBe(200)
+  const rows = (await response.json()).data as PermissionRow[]
+  return {
+    rows,
+    held: rows.filter((r) => r.permissionHeld).map((r) => r.permission),
+    allowed: rows.filter((r) => r.allowed).map((r) => r.permission),
+  }
+}
+
+if (fixture.available) {
+  beforeEach(() => fixture.begin())
+  afterEach(() => fixture.rollback())
+  afterAll(() => fixture.close())
+}
+
+describe.skipIf(!fixture.available)('GET /api/v1/me/permissions (real Postgres)', () => {
+  it('follows the creator’s custom role, its narrowing and their removal from the team', async () => {
+    const creator = await seedTeammate('member')
+    const manager = await seedTeammate('admin')
+    const granter = { granterPermissions: ALL_PERMISSIONS, granterRole: 'admin' as const }
+    const setRole = async (granted: PermissionKey[]) =>
+      updateMemberRole(creator, 'member', manager, null, undefined, {
+        ...granter,
+        assignRoleId: await seedCustomRole(granted),
+      })
+    await setRole([PERMISSIONS.POST_VIEW_PRIVATE, PERMISSIONS.POST_CREATE])
+    const { plainTextKey } = await createApiKey(
+      { name: 'Feedback triage', scopes: ['read:feedback', 'write:feedback'] },
+      creator
+    )
+
+    const before = await held(plainTextKey)
+    expect(before.held.sort()).toEqual([PERMISSIONS.POST_CREATE, PERMISSIONS.POST_VIEW_PRIVATE])
+    expect(before.allowed.sort()).toEqual([PERMISSIONS.POST_CREATE, PERMISSIONS.POST_VIEW_PRIVATE])
+
+    await setRole([PERMISSIONS.POST_VIEW_PRIVATE])
+    const narrowed = await held(plainTextKey)
+    expect(narrowed.held).toEqual([PERMISSIONS.POST_VIEW_PRIVATE])
+    expect(narrowed.allowed).toEqual([PERMISSIONS.POST_VIEW_PRIVATE])
+
+    await removeTeamMember(creator, manager, null, undefined, { granterRole: 'admin' })
+    const removed = await getPermissions(plainTextKey)
+    expect(removed.status).toBe(401)
+    expect(await removed.json()).not.toHaveProperty('data')
+  })
+
+  it('shows a permission the key scope excludes as held but not allowed', async () => {
+    const creator = await seedTeammate('admin')
+    const { plainTextKey } = await createApiKey(
+      { name: 'Read only', scopes: ['read:feedback'] },
+      creator
+    )
+
+    const { rows } = await held(plainTextKey)
+    expect(rows).toContainEqual(
+      expect.objectContaining({
+        permission: PERMISSIONS.POST_CREATE,
+        scope: 'write:feedback',
+        permissionHeld: true,
+        scopeHeld: false,
+        allowed: false,
+      })
+    )
+    expect(rows).toContainEqual(
+      expect.objectContaining({
+        permission: PERMISSIONS.POST_VIEW_PRIVATE,
+        permissionHeld: true,
+        scopeHeld: true,
+        allowed: true,
+      })
+    )
+  })
+})

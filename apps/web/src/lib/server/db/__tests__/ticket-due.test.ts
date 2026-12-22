@@ -14,9 +14,16 @@ import {
   linkedCustomerTicketDueAtSql,
   linkedCustomerTicketDueSql,
 } from '@/lib/server/messages/pair-link'
+import type { Actor } from '@/lib/server/policy/types'
 
 const dialect = new PgDialect()
 const NOW = new Date('2026-10-14T12:00:00.000Z')
+const AGENT: Actor = {
+  principalId: null,
+  role: null,
+  principalType: 'service',
+  segmentIds: new Set(),
+}
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 describe('ticketDueConditionSql', () => {
@@ -45,17 +52,17 @@ describe('ticketDueConditionSql', () => {
 
 describe('pair-link due fragments', () => {
   it('filters through the live customer pair edge with the shared condition', () => {
-    const { sql, params } = dialect.sqlToQuery(linkedCustomerTicketDueSql('none', NOW))
+    const { sql, params } = dialect.sqlToQuery(linkedCustomerTicketDueSql('none', NOW, AGENT))
     expect(squash(sql)).toBe(
-      `EXISTS ( SELECT 1 FROM "ticket_conversations" tc INNER JOIN "tickets" ON "tickets"."id" = tc.ticket_id AND "tickets"."deleted_at" IS NULL WHERE tc.conversation_id = "conversations"."id" AND tc.ticket_type = 'customer' AND "tickets"."due_at" IS NULL )`
+      `EXISTS ( SELECT 1 FROM "ticket_conversations" tc INNER JOIN "tickets" ON "tickets"."id" = tc.ticket_id AND "tickets"."deleted_at" is null WHERE tc.conversation_id = "conversations"."id" AND tc.ticket_type = 'customer' AND "tickets"."due_at" IS NULL )`
     )
     expect(params).toEqual([])
   })
 
   it("reads the live customer ticket's due date for the sort", () => {
-    const { sql } = dialect.sqlToQuery(linkedCustomerTicketDueAtSql())
+    const { sql } = dialect.sqlToQuery(linkedCustomerTicketDueAtSql(AGENT))
     expect(squash(sql)).toBe(
-      `( SELECT "tickets"."due_at" FROM "ticket_conversations" tc INNER JOIN "tickets" ON "tickets"."id" = tc.ticket_id AND "tickets"."deleted_at" IS NULL WHERE tc.conversation_id = "conversations"."id" AND tc.ticket_type = 'customer' LIMIT 1 )`
+      `( SELECT "tickets"."due_at" FROM "ticket_conversations" tc INNER JOIN "tickets" ON "tickets"."id" = tc.ticket_id AND "tickets"."deleted_at" is null WHERE tc.conversation_id = "conversations"."id" AND tc.ticket_type = 'customer' LIMIT 1 )`
     )
   })
 })

@@ -150,7 +150,7 @@ function renderPanel(
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const ui = (props: { openCopilotToken?: number; pairHidden?: boolean }) => (
-    <IntlProvider locale="en-US" messages={{}}>
+    <IntlProvider locale="en" messages={{}}>
       <QueryClientProvider client={client}>
         <InboxDetailPanel
           item={{ kind: 'conversation', id: conversation.id }}

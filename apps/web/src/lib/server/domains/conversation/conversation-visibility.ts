@@ -11,7 +11,17 @@
  * Anyone else gets NotFound, never Forbidden, so a conversation id cannot be
  * probed.
  */
-import { and, db, eq, inArray, or, sql, conversations, type Conversation } from '@/lib/server/db'
+import {
+  and,
+  db,
+  eq,
+  inArray,
+  or,
+  sql,
+  conversations,
+  type Conversation,
+  type Transaction,
+} from '@/lib/server/db'
 import { isValidTypeId, type ConversationId } from '@quackback/ids'
 import { NotFoundError } from '@/lib/shared/errors'
 import { conversationFilter } from '@/lib/server/policy/conversations'
@@ -39,31 +49,36 @@ function teamScope(actor: Actor) {
 
 /** The row by id with no visibility check, for system callers only (the guard
  *  test names each one). */
-export async function loadConversationOr404(conversationId: ConversationId): Promise<Conversation> {
-  const [row] = await db
-    .select()
-    .from(conversations)
-    .where(eq(conversations.id, conversationId))
-    .limit(1)
+export async function loadConversationOr404(
+  conversationId: ConversationId,
+  tx?: Transaction
+): Promise<Conversation> {
+  const select = (tx ?? db).select().from(conversations).where(eq(conversations.id, conversationId))
+  const [row] = tx ? await select.for('no key update') : await select.limit(1)
   if (!row) throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
   return row
 }
 
 /**
  * A conversation the actor may see, or NotFound. One query: the row is the
- * visitor's own, or `conversationFilter` admits it for the actor.
+ * visitor's own, or `conversationFilter` admits it for the actor. Keys
+ * act only through the team gate, even when recording a private flag for
+ * the owner of an account that also contacted the team as a customer.
  */
 export async function assertConversationVisible(
   conversationId: ConversationId,
-  actor: Actor
+  actor: Actor,
+  tx?: Transaction
 ): Promise<Conversation> {
   const ownConversation =
-    actor.principalId != null ? eq(conversations.visitorPrincipalId, actor.principalId) : sql`false`
-  const [row] = await db
+    actor.principalType !== 'service' && actor.principalId != null
+      ? eq(conversations.visitorPrincipalId, actor.principalId)
+      : sql`false`
+  const select = (tx ?? db)
     .select()
     .from(conversations)
     .where(and(eq(conversations.id, conversationId), or(ownConversation, teamScope(actor))))
-    .limit(1)
+  const [row] = tx ? await select.for('no key update') : await select.limit(1)
   if (!row) throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
   return row
 }
@@ -80,7 +95,9 @@ export async function visibleConversationIds(
   const valid = ids.filter((id): id is ConversationId => isValidTypeId(id, 'conversation'))
   if (valid.length === 0) return new Set()
   const ownConversation =
-    actor.principalId != null ? eq(conversations.visitorPrincipalId, actor.principalId) : sql`false`
+    actor.principalType !== 'service' && actor.principalId != null
+      ? eq(conversations.visitorPrincipalId, actor.principalId)
+      : sql`false`
   const rows = await db
     .select({ id: conversations.id })
     .from(conversations)
@@ -91,13 +108,16 @@ export async function visibleConversationIds(
 /**
  * The row an agent write acts on: a conversation the actor may see, or
  * NotFound. Under `systemCascade` the caller has checked the item already, so
- * the row is read as it is.
+ * the row is read as it is. With a transaction, lock the visible row before
+ * reading its previous state so concurrent requests for the same change
+ * emit only one transition.
  */
 export async function loadConversationForWrite(
   conversationId: ConversationId,
   actor: Actor,
-  opts?: SystemCascadeOptions
+  opts?: SystemCascadeOptions,
+  tx?: Transaction
 ): Promise<Conversation> {
-  if (opts?.systemCascade) return loadConversationOr404(conversationId)
-  return assertConversationVisible(conversationId, actor)
+  if (opts?.systemCascade) return loadConversationOr404(conversationId, tx)
+  return assertConversationVisible(conversationId, actor, tx)
 }

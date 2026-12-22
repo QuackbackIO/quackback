@@ -41,7 +41,12 @@ import { CloudOwnershipActions } from '@/components/admin/settings/team/cloud-ow
 import { seatInviteBlocked } from '@/components/admin/settings/team/seat-usage'
 import type { UserId, PrincipalId } from '@quackback/ids'
 import { isAdmin } from '@/lib/shared/roles'
-import { useSessionContext, useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
+import {
+  usePermissions,
+  useSessionContext,
+  useWorkspaceSettings,
+} from '@/lib/client/hooks/use-root-context'
+import { SYSTEM_ROLES, SYSTEM_ROLE_PERMISSIONS } from '@/lib/shared/permissions'
 import { useOpenedOnce } from '@/lib/client/hooks/use-opened-once'
 
 // Loads the first time it opens, not with the roster.
@@ -228,6 +233,12 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
   const adminCount = members.filter((m) => isAdmin(m.role)).length
   const isLastAdmin = adminCount <= 1
   const isCurrentUserAdmin = isAdmin(currentMember.role)
+  // The legacy Admin action grants the Owner preset. The server checks
+  // both the tier and all of its permissions for promotions and invitations.
+  const permissions = usePermissions()
+  const canGrantAdmin =
+    isCurrentUserAdmin &&
+    SYSTEM_ROLE_PERMISSIONS[SYSTEM_ROLES.OWNER].every((p) => permissions.has(p))
 
   // Merge members + invitations into a unified list (members first)
   const data = useMemo<TeamRow[]>(() => {
@@ -429,14 +440,22 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
                 memberRole={r.role as 'admin' | 'member'}
                 assignedRoleId={r.assignedRole?.id ?? null}
                 isLastAdmin={isLastAdmin && isAdmin(r.role)}
-                canGrantAdmin={isCurrentUserAdmin}
+                canGrantAdmin={canGrantAdmin}
               />
             </div>
           )
         },
       },
     ],
-    [avatarMap, currentMember.id, isCurrentUserAdmin, isLastAdmin, canManageMembers, intl]
+    [
+      avatarMap,
+      currentMember.id,
+      isCurrentUserAdmin,
+      canGrantAdmin,
+      isLastAdmin,
+      canManageMembers,
+      intl,
+    ]
   )
 
   const table = useTable({
@@ -669,7 +688,7 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
                             memberRole={r.role as 'admin' | 'member'}
                             assignedRoleId={r.assignedRole?.id ?? null}
                             isLastAdmin={isLastAdmin && isAdmin(r.role)}
-                            canGrantAdmin={isCurrentUserAdmin}
+                            canGrantAdmin={canGrantAdmin}
                           />
                         )}
                       </div>
@@ -713,7 +732,7 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
           <AddPeopleDialog
             open={showAddPeople}
             onOpenChange={setShowAddPeople}
-            canGrantAdmin={isCurrentUserAdmin}
+            canGrantAdmin={canGrantAdmin}
             workspaceName={workspaceName}
           />
         </Suspense>

@@ -1,5 +1,5 @@
 import { createId, toUuid } from '@quackback/ids'
-import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   ArrowUturnLeftIcon,
@@ -23,24 +23,19 @@ import { getWidgetAuthHeaders } from '@/lib/client/widget-auth'
 import { throwIfPortalAccessRefusal } from '@/lib/shared/widget/portal-access-refusal'
 import { widgetQueryKeys } from '@/lib/client/hooks/use-widget-vote'
 import { useWidgetAuth } from './widget-auth-provider'
+import { WidgetPostAttachments } from './widget-post-attachments'
 import { cn } from '@/lib/shared/utils'
 import { CommentContent } from '@/components/public/comment-content'
 import { RichTextEditor } from '@/components/ui/rich-text-editor'
 import { COMMENT_EDITOR_FEATURES } from '@/components/public/comment-editor-features'
-import type { PublicCommentView } from '@/lib/client/queries/portal-detail'
+import type { PublicCommentView, PublicPostDetailView } from '@/lib/client/queries/portal-detail'
 import type { CommentReactionCount } from '@/lib/shared'
 import type { TiptapContent } from '@/lib/shared/db-types'
-
-// The file cards load only for a comment that has files.
-const PostAttachments = lazy(() =>
-  import('@/components/shared/files/post-attachments').then((m) => ({
-    default: m.PostAttachments,
-  }))
-)
 
 const MAX_WIDGET_DEPTH = 2
 
 interface WidgetCommentListProps {
+  postId: string
   comments: PublicCommentView[]
   pinnedCommentId: string | null
   canComment?: boolean
@@ -54,6 +49,7 @@ interface WidgetCommentListProps {
 }
 
 export function WidgetCommentList({
+  postId,
   comments,
   pinnedCommentId,
   canComment = false,
@@ -84,6 +80,7 @@ export function WidgetCommentList({
       {sortedComments.map((comment) => (
         <WidgetCommentItem
           key={comment.id}
+          postId={postId}
           comment={comment}
           pinnedCommentId={pinnedCommentId}
           depth={0}
@@ -96,7 +93,20 @@ export function WidgetCommentList({
   )
 }
 
+function withReactions(
+  comments: PublicCommentView[],
+  commentId: PublicCommentView['id'],
+  reactions: CommentReactionCount[]
+): PublicCommentView[] {
+  return comments.map((item) => {
+    if (item.id === commentId) return { ...item, reactions }
+    if (!item.replies.length) return item
+    return { ...item, replies: withReactions(item.replies, commentId, reactions) }
+  })
+}
+
 interface WidgetCommentItemProps {
+  postId: string
   comment: PublicCommentView
   pinnedCommentId: string | null
   depth: number
@@ -111,6 +121,7 @@ interface WidgetCommentItemProps {
 }
 
 function WidgetCommentItem({
+  postId,
   comment,
   pinnedCommentId,
   depth,
@@ -128,6 +139,7 @@ function WidgetCommentItem({
   const replyJsonRef = useRef<TiptapContent | null>(null)
   const [replyResetKey, setReplyResetKey] = useState(0)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [mediaPending, setMediaPending] = useState(false)
   const [reactions, setReactions] = useState<CommentReactionCount[]>(comment.reactions)
   const [reactionPending, setReactionPending] = useState(false)
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
@@ -162,6 +174,7 @@ function WidgetCommentItem({
       // Bearer and requireAuth() rejects it silently (GH #464).
       const versionBefore = getSessionVersion()
       await ensureSessionThen(async () => {
+        const detailKey = widgetQueryKeys.postDetail.byId(postId, getSessionVersion())
         const result = throwIfPortalAccessRefusal(
           await fn({
             data: { commentId: comment.id, emoji },
@@ -169,13 +182,31 @@ function WidgetCommentItem({
           })
         )
         setReactions(result.reactions)
+
+        // Reopening the post during its stale time reads this cached thread.
+        // Keep the rest of the discussion, its pagination and its original age.
+        const detail = queryClient.getQueryState<PublicPostDetailView>(detailKey)
+        if (detail?.data && !detail.isInvalidated && detail.fetchStatus === 'idle') {
+          queryClient.setQueryData<PublicPostDetailView>(
+            detailKey,
+            {
+              ...detail.data,
+              comments: withReactions(detail.data.comments, comment.id, result.reactions),
+            },
+            { updatedAt: detail.dataUpdatedAt }
+          )
+        }
       })
-      // Minting re-keyed the post-detail query, and that refetch raced this
-      // mutation: if it read before the reaction committed, the sync effect
-      // above would overwrite the result with stale server state. Refetch so
-      // the detail cache reflects the committed reaction.
-      if (getSessionVersion() !== versionBefore) {
-        void queryClient.invalidateQueries({ queryKey: widgetQueryKeys.postDetail.all })
+      const queryKey = [...widgetQueryKeys.postDetail.all, postId]
+      if (getSessionVersion() !== versionBefore || queryClient.isFetching({ queryKey })) {
+        // A first reaction can start a read before the write commits. A
+        // second toggle can race that read too. Invalidation reuses pending
+        // reads without cached data, so cancel them before refreshing.
+        await queryClient.cancelQueries({
+          queryKey,
+          predicate: (query) => query.state.data === undefined,
+        })
+        void queryClient.invalidateQueries({ queryKey })
       }
     } catch (error) {
       console.error('Failed to update reaction:', error)
@@ -186,7 +217,7 @@ function WidgetCommentItem({
 
   async function handleSubmitReply() {
     const content = replyText.trim()
-    if (!content || isSubmitting || !onSubmitComment) return
+    if (!content || isSubmitting || mediaPending || !onSubmitComment) return
     setIsSubmitting(true)
     try {
       await onSubmitComment(
@@ -262,6 +293,7 @@ function WidgetCommentItem({
               {comment.replies.map((reply) => (
                 <WidgetCommentItem
                   key={reply.id}
+                  postId={postId}
                   comment={reply}
                   pinnedCommentId={pinnedCommentId}
                   depth={depth + 1}
@@ -322,20 +354,16 @@ function WidgetCommentItem({
           className="written text-xs text-foreground/90 mt-1 ms-7 leading-relaxed"
         />
         {comment.attachments?.length ? (
-          <Suspense fallback={null}>
-            <PostAttachments
-              attachments={comment.attachments}
-              loadLinks={() =>
-                widgetGetCommentAttachmentLinksFn({
-                  data: { commentId: comment.id },
-                  headers: getWidgetAuthHeaders(),
-                })
-              }
-              drawFromLinks
-              compact
-              className="mt-1.5 ms-7"
-            />
-          </Suspense>
+          <WidgetPostAttachments
+            attachments={comment.attachments}
+            loadLinks={() =>
+              widgetGetCommentAttachmentLinksFn({
+                data: { commentId: comment.id },
+                headers: getWidgetAuthHeaders(),
+              })
+            }
+            className="mt-1.5 ms-7"
+          />
         ) : null}
 
         {/* Actions row: collapse, reactions, emoji picker, reply */}
@@ -436,6 +464,7 @@ function WidgetCommentItem({
                   features={COMMENT_EDITOR_FEATURES}
                   onImageUpload={onImageUpload}
                   onVideoUpload={onImageUpload}
+                  onMediaPendingChange={setMediaPending}
                   disabled={isSubmitting}
                   placeholder={intl.formatMessage(
                     {
@@ -465,7 +494,7 @@ function WidgetCommentItem({
                 <button
                   type="button"
                   onClick={handleSubmitReply}
-                  disabled={isSubmitting || !replyText.trim()}
+                  disabled={isSubmitting || mediaPending || !replyText.trim()}
                   className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
                 >
                   {isSubmitting ? (
@@ -493,11 +522,13 @@ function WidgetCommentItem({
             {comment.replies.map((reply) => (
               <WidgetCommentItem
                 key={reply.id}
+                postId={postId}
                 comment={reply}
                 pinnedCommentId={pinnedCommentId}
                 depth={depth + 1}
                 canComment={canComment}
                 onSubmitComment={onSubmitComment}
+                onImageUpload={onImageUpload}
               />
             ))}
           </div>

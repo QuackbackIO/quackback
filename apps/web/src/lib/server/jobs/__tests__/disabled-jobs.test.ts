@@ -217,6 +217,36 @@ describe('a paused queue', () => {
     expect(drained.succeeded).toBe(1)
   })
 
+  it('holds delayed workflow warnings when the operator pauses dispatch', () => {
+    __setJobDefinitionsForTests(JOB_DEFINITIONS)
+    pause('workflow-dispatch')
+    expect(runnableQueues()).not.toContain('workflow-dispatch')
+    expect(runnableQueues()).not.toContain('workflow-assistant-turn')
+    expect(runnableQueues()).not.toContain('workflow-sla-warning')
+
+    pause('workflow-sla-warning')
+    expect(runnableQueues()).toContain('workflow-dispatch')
+    expect(runnableQueues()).not.toContain('workflow-sla-warning')
+    delete process.env[ENV]
+    expect(runnableQueues()).toContain('workflow-sla-warning')
+    expect(runnableQueues()).toContain('workflow-assistant-turn')
+  })
+
+  it('keeps rating follow-ups under the existing wait pause', () => {
+    __setJobDefinitionsForTests(JOB_DEFINITIONS)
+    expect(runnableQueues()).toContain('workflow-rating')
+    pause('workflow-wait')
+    expect(runnableQueues()).not.toContain('workflow-rating')
+
+    pause('workflow-dispatch', 'workflow-wait')
+    expect(runnableQueues()).not.toContain('workflow-assistant-turn')
+    expect(runnableQueues()).not.toContain('workflow-rating')
+
+    pause('workflow-rating')
+    expect(runnableQueues()).not.toContain('workflow-rating')
+    expect(runnableQueues()).toContain('workflow-wait')
+  })
+
   it('honours the switch for each job this area adds', () => {
     const names = ['startup-backfill', 'ticket-frt-reconcile', 'deferred-index-build']
     for (const name of names) {

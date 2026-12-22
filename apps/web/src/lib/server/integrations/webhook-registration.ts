@@ -6,7 +6,7 @@
 
 import { randomBytes } from 'crypto'
 import { config } from '@/lib/server/config'
-import { db, integrations, eq } from '@/lib/server/db'
+import { db, integrations, eq, sql } from '@/lib/server/db'
 import type { IntegrationId } from '@quackback/ids'
 
 /**
@@ -90,22 +90,14 @@ export async function storeWebhookIds(
   webhookSecret: string,
   externalWebhookId?: string
 ): Promise<void> {
-  const integration = await db.query.integrations.findFirst({
-    where: eq(integrations.id, integrationId),
-    columns: { config: true },
-  })
-  if (!integration) return
-
-  const existingConfig = (integration.config ?? {}) as Record<string, unknown>
+  // GitHub inbox setup can race administrator edits. Merge the hook IDs on
+  // the database side without restoring an older status configuration.
+  const fields = { webhookSecret, ...(externalWebhookId ? { externalWebhookId } : {}) }
   await db
     .update(integrations)
     .set({
-      config: {
-        ...existingConfig,
-        webhookSecret,
-        ...(externalWebhookId ? { externalWebhookId } : {}),
-      },
-      updatedAt: new Date(),
+      config: sql`coalesce(${integrations.config}, '{}'::jsonb) || ${JSON.stringify(fields)}::jsonb`,
+      updatedAt: sql`greatest(clock_timestamp(), ${integrations.updatedAt} + interval '1 millisecond')`,
     })
     .where(eq(integrations.id, integrationId))
 }

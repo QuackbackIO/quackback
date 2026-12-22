@@ -1,0 +1,4683 @@
+{
+  "POST /files": {
+    "effect": "write",
+    "scope": "write:feedback | write:chat",
+    "permission": "conversation.reply | ticket.create | post.create | post.edit | comment.moderate | comment.edit",
+    "pagination": "none",
+    "command": "files upload",
+    "binary": true
+  },
+  "GET /posts": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "cursor",
+    "via": "posts list"
+  },
+  "POST /posts": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.create plus post.set_status, post.set_tags or post.set_author if supplied",
+    "pagination": "none",
+    "command": "posts create"
+  },
+  "GET /posts/{postId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "via": "posts get"
+  },
+  "PATCH /posts/{postId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.view_private plus the permission for each changed field (post.edit | post.set_status | post.set_tags | post.set_owner)",
+    "pagination": "none",
+    "command": "posts update"
+  },
+  "DELETE /posts/{postId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.delete",
+    "pagination": "none",
+    "command": "posts delete"
+  },
+  "POST /posts/{postId}/vote": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.vote_on_behalf",
+    "pagination": "none",
+    "command": "posts vote"
+  },
+  "POST /posts/{postId}/vote/proxy": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.vote_on_behalf plus admin and post.set_author for original dates",
+    "pagination": "none",
+    "command": "posts vote-for"
+  },
+  "DELETE /posts/{postId}/vote/proxy": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.vote_on_behalf",
+    "pagination": "none",
+    "command": "posts unvote-for"
+  },
+  "GET /posts/{postId}/voters": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "cursor",
+    "command": "posts voters"
+  },
+  "GET /boards": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "via": "boards list"
+  },
+  "POST /boards": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "board.manage",
+    "pagination": "none",
+    "command": "boards create"
+  },
+  "GET /boards/{boardId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "boards get"
+  },
+  "PATCH /boards/{boardId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "board.manage",
+    "pagination": "none",
+    "command": "boards update"
+  },
+  "DELETE /boards/{boardId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "board.manage",
+    "pagination": "none",
+    "command": "boards delete"
+  },
+  "GET /posts/{postId}/comments": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "comments list"
+  },
+  "POST /posts/{postId}/comments": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "comment.moderate",
+    "pagination": "none",
+    "command": "comments create"
+  },
+  "GET /comments/{commentId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "comments get"
+  },
+  "PATCH /comments/{commentId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "comment.edit",
+    "pagination": "none",
+    "command": "comments update"
+  },
+  "DELETE /comments/{commentId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "comment.edit",
+    "pagination": "none",
+    "command": "comments delete"
+  },
+  "GET /companies": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "company.view",
+    "pagination": "cursor",
+    "command": "companies list"
+  },
+  "GET /companies/{companyId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "company.view",
+    "pagination": "none",
+    "command": "companies get"
+  },
+  "GET /tags": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "tag.view",
+    "pagination": "none",
+    "via": "tags list"
+  },
+  "POST /tags": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "tag.manage",
+    "pagination": "none",
+    "command": "tags create"
+  },
+  "GET /tags/{tagId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "tag.view",
+    "pagination": "none",
+    "command": "tags get"
+  },
+  "PATCH /tags/{tagId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "tag.manage",
+    "pagination": "none",
+    "command": "tags update"
+  },
+  "DELETE /tags/{tagId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "tag.manage",
+    "pagination": "none",
+    "command": "tags delete"
+  },
+  "GET /statuses": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status.view",
+    "pagination": "none",
+    "via": "statuses list"
+  },
+  "POST /statuses": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status.manage",
+    "pagination": "none",
+    "command": "statuses create"
+  },
+  "GET /statuses/{statusId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status.view",
+    "pagination": "none",
+    "command": "statuses get"
+  },
+  "PATCH /statuses/{statusId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status.manage",
+    "pagination": "none",
+    "command": "statuses update"
+  },
+  "DELETE /statuses/{statusId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status.manage",
+    "pagination": "none",
+    "command": "statuses delete"
+  },
+  "GET /principals": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "member.view",
+    "pagination": "none",
+    "via": "members list"
+  },
+  "GET /members": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "member.view",
+    "pagination": "none",
+    "alias": "/principals"
+  },
+  "GET /principals/{principalId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "member.view",
+    "pagination": "none",
+    "command": "members get"
+  },
+  "PATCH /principals/{principalId}": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "member.manage",
+    "pagination": "none",
+    "command": "members update"
+  },
+  "DELETE /principals/{principalId}": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "member.manage",
+    "pagination": "none",
+    "command": "members delete"
+  },
+  "GET /members/{principalId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "member.view",
+    "pagination": "none",
+    "alias": "/principals/{principalId}"
+  },
+  "PATCH /members/{principalId}": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "member.manage",
+    "pagination": "none",
+    "alias": "/principals/{principalId}"
+  },
+  "DELETE /members/{principalId}": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "member.manage",
+    "pagination": "none",
+    "alias": "/principals/{principalId}"
+  },
+  "GET /users": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "people.view",
+    "pagination": "cursor",
+    "command": "users list"
+  },
+  "POST /users/identify": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "people.manage",
+    "pagination": "none",
+    "command": "users identify"
+  },
+  "GET /users/{principalId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "people.view",
+    "pagination": "none",
+    "command": "users get"
+  },
+  "PATCH /users/{principalId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "people.manage",
+    "pagination": "none",
+    "command": "users update"
+  },
+  "DELETE /users/{principalId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "people.manage",
+    "pagination": "none",
+    "command": "users delete"
+  },
+  "GET /roadmaps": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "roadmaps list"
+  },
+  "POST /roadmaps": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "roadmap.manage",
+    "pagination": "none",
+    "command": "roadmaps create"
+  },
+  "GET /roadmaps/{roadmapId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "roadmaps get"
+  },
+  "PATCH /roadmaps/{roadmapId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "roadmap.manage",
+    "pagination": "none",
+    "command": "roadmaps update"
+  },
+  "DELETE /roadmaps/{roadmapId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "roadmap.manage",
+    "pagination": "none",
+    "command": "roadmaps delete"
+  },
+  "GET /roadmaps/{roadmapId}/posts": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "roadmaps posts"
+  },
+  "GET /roadmaps/{roadmapId}/columns": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "roadmaps columns"
+  },
+  "POST /roadmaps/{roadmapId}/columns": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "roadmap.manage",
+    "pagination": "none",
+    "command": "roadmaps add-column"
+  },
+  "PATCH /roadmaps/{roadmapId}/columns/{columnId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "roadmap.manage",
+    "pagination": "none",
+    "command": "roadmaps update-column"
+  },
+  "DELETE /roadmaps/{roadmapId}/columns/{columnId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "roadmap.manage",
+    "pagination": "none",
+    "command": "roadmaps remove-column"
+  },
+  "GET /changelog": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "changelog.view_draft",
+    "pagination": "cursor",
+    "via": "changelog list"
+  },
+  "POST /changelog": {
+    "effect": "write",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "command": "changelog create"
+  },
+  "GET /changelog/{entryId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "changelog.view_draft",
+    "pagination": "none",
+    "via": "changelog get"
+  },
+  "PATCH /changelog/{entryId}": {
+    "effect": "write",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "command": "changelog update"
+  },
+  "DELETE /changelog/{entryId}": {
+    "effect": "write",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "command": "changelog delete"
+  },
+  "POST /changelog/releases": {
+    "effect": "write",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "dedicated": "changelog publish"
+  },
+  "GET /changelog/{entryId}/translations": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "changelog.view_draft",
+    "pagination": "none",
+    "command": "changelog translations"
+  },
+  "GET /changelog/{entryId}/translations/{locale}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "changelog.view_draft",
+    "pagination": "none",
+    "command": "changelog translation"
+  },
+  "PUT /changelog/{entryId}/translations/{locale}": {
+    "effect": "write",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "command": "changelog translate"
+  },
+  "DELETE /changelog/{entryId}/translations/{locale}": {
+    "effect": "write",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "command": "changelog delete-translation"
+  },
+  "POST /changelog/{entryId}/translations/{locale}/ai-draft": {
+    "effect": "write",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "command": "changelog draft-translation"
+  },
+  "POST /changelog/{entryId}/translations/{locale}/mark-current": {
+    "effect": "write",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "command": "changelog mark-current"
+  },
+  "GET /conversations": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.view",
+    "pagination": "cursor",
+    "command": "conversations list"
+  },
+  "GET /conversations/{conversationId}": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.view",
+    "pagination": "none",
+    "command": "conversations get"
+  },
+  "GET /conversations/{conversationId}/messages": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.view",
+    "pagination": "cursor",
+    "command": "conversations messages"
+  },
+  "POST /conversations/{conversationId}/reply": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.reply",
+    "pagination": "none",
+    "command": "conversations reply"
+  },
+  "POST /conversations/{conversationId}/note": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.note",
+    "pagination": "none",
+    "command": "conversations note"
+  },
+  "POST /conversations/{conversationId}/status": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.set_status",
+    "pagination": "none",
+    "command": "conversations status"
+  },
+  "POST /conversations/{conversationId}/assign": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.assign",
+    "pagination": "none",
+    "command": "conversations assign"
+  },
+  "POST /conversations/{conversationId}/priority": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.set_status",
+    "pagination": "none",
+    "command": "conversations priority"
+  },
+  "POST /conversations/{conversationId}/read": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.set_status",
+    "pagination": "none",
+    "command": "conversations read"
+  },
+  "POST /conversations/{conversationId}/tags": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.set_tags",
+    "pagination": "none",
+    "command": "conversations add-tag"
+  },
+  "DELETE /conversations/{conversationId}/tags": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.set_tags",
+    "pagination": "none",
+    "command": "conversations remove-tag"
+  },
+  "GET /ticket-statuses": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "tickets statuses"
+  },
+  "GET /tickets": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "cursor",
+    "via": "tickets list"
+  },
+  "POST /tickets": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.create",
+    "pagination": "none",
+    "command": "tickets create"
+  },
+  "GET /tickets/{ticketId}": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "via": "tickets get"
+  },
+  "GET /tickets/{ticketId}/messages": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "cursor",
+    "command": "tickets messages"
+  },
+  "POST /tickets/{ticketId}/reply": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.reply",
+    "pagination": "none",
+    "command": "tickets reply"
+  },
+  "POST /tickets/{ticketId}/note": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.note",
+    "pagination": "none",
+    "command": "tickets note"
+  },
+  "POST /tickets/{ticketId}/status": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.set_status",
+    "pagination": "none",
+    "command": "tickets status"
+  },
+  "POST /tickets/{ticketId}/assign": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.assign",
+    "pagination": "none",
+    "command": "tickets assign"
+  },
+  "POST /tickets/{ticketId}/priority": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.set_status",
+    "pagination": "none",
+    "command": "tickets priority"
+  },
+  "POST /tickets/{ticketId}/due": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.set_status",
+    "pagination": "none",
+    "command": "tickets due"
+  },
+  "GET /moderation/pending": {
+    "effect": "read",
+    "scope": "write:feedback",
+    "permission": "post.approve",
+    "pagination": "none",
+    "command": "moderation pending"
+  },
+  "POST /moderation/posts/{postId}/approve": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.approve",
+    "pagination": "none",
+    "command": "moderation approve-post"
+  },
+  "POST /moderation/posts/{postId}/reject": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.approve",
+    "pagination": "none",
+    "command": "moderation reject-post"
+  },
+  "POST /moderation/comments/{commentId}/approve": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.approve",
+    "pagination": "none",
+    "command": "moderation approve-comment"
+  },
+  "POST /moderation/comments/{commentId}/reject": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.approve",
+    "pagination": "none",
+    "command": "moderation reject-comment"
+  },
+  "GET /status/summary": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": null,
+    "pagination": "none",
+    "command": "status summary"
+  },
+  "GET /status/monitors": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.publish | status_page.manage",
+    "pagination": "none",
+    "command": "monitors list",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "POST /status/monitors": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "monitors create",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "GET /status/monitors/{monitorId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.publish | status_page.manage",
+    "pagination": "none",
+    "command": "monitors get",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "PATCH /status/monitors/{monitorId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "monitors update",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "DELETE /status/monitors/{monitorId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "monitors delete",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "POST /status/monitors/{monitorId}/ping-url": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "monitors rotate-ping",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "POST /status/monitors/{monitorId}/webhook-url": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "monitors rotate-webhook",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "POST /status/monitors/import": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "monitors import",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "GET /status/components": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.publish | status_page.manage",
+    "pagination": "none",
+    "alias": "/status/monitors",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "POST /status/components": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "alias": "/status/monitors",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "GET /status/components/{componentId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.publish | status_page.manage",
+    "pagination": "none",
+    "alias": "/status/monitors/{componentId}",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "PATCH /status/components/{componentId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "alias": "/status/monitors/{componentId}",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "GET /status/services": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.publish | status_page.manage",
+    "pagination": "none",
+    "alias": "/status/monitors",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "POST /status/services": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "alias": "/status/monitors",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "GET /status/services/{serviceId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.publish | status_page.manage",
+    "pagination": "none",
+    "alias": "/status/monitors/{serviceId}",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "PATCH /status/services/{serviceId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "alias": "/status/monitors/{serviceId}",
+    "privateFields": [
+      "pingUrl",
+      "webhookUrl"
+    ]
+  },
+  "GET /status/incidents": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.publish | status_page.manage",
+    "pagination": "cursor",
+    "command": "incidents list"
+  },
+  "POST /status/incidents": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "incidents create"
+  },
+  "GET /status/incidents/{incidentId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.publish | status_page.manage",
+    "pagination": "none",
+    "command": "incidents get"
+  },
+  "POST /status/incidents/{incidentId}/updates": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "incidents update"
+  },
+  "GET /status/monitors/{monitorId}/downtimes": {
+    "effect": "read",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "cursor",
+    "command": "monitors downtimes"
+  },
+  "POST /status/downtimes/{downtimeId}/post": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "downtimes post"
+  },
+  "POST /status/downtimes/{downtimeId}/past-incident": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "downtimes past-incident"
+  },
+  "POST /status/downtimes/{downtimeId}/snooze": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "downtimes snooze",
+    "emptyObject": true
+  },
+  "POST /status/downtimes/{downtimeId}/dismiss": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "downtimes dismiss",
+    "emptyObject": true
+  },
+  "DELETE /status/downtimes/{downtimeId}/dismiss": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "downtimes restore",
+    "emptyObject": true
+  },
+  "GET /status/maintenance-windows": {
+    "effect": "read",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "maintenance list"
+  },
+  "POST /status/maintenance-windows": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "maintenance create"
+  },
+  "GET /status/maintenance-windows/{windowId}": {
+    "effect": "read",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "maintenance get"
+  },
+  "PATCH /status/maintenance-windows/{windowId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "maintenance update"
+  },
+  "DELETE /status/maintenance-windows/{windowId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "maintenance delete"
+  },
+  "GET /webhooks": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "webhook.view",
+    "pagination": "none",
+    "command": "webhooks list",
+    "privateFields": [
+      "secret",
+      "url",
+      "lastError"
+    ]
+  },
+  "POST /webhooks": {
+    "effect": "write",
+    "scope": "write:settings + event read scopes",
+    "permission": "webhook.manage",
+    "pagination": "none",
+    "command": "webhooks create",
+    "privateInput": true,
+    "privateFields": [
+      "secret",
+      "url",
+      "lastError"
+    ]
+  },
+  "GET /webhooks/{webhookId}": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "webhook.view",
+    "pagination": "none",
+    "command": "webhooks get",
+    "privateFields": [
+      "secret",
+      "url",
+      "lastError"
+    ]
+  },
+  "PATCH /webhooks/{webhookId}": {
+    "effect": "write",
+    "scope": "write:settings + event read scopes",
+    "permission": "webhook.manage",
+    "pagination": "none",
+    "command": "webhooks update",
+    "privateInput": true,
+    "privateFields": [
+      "secret",
+      "url",
+      "lastError"
+    ]
+  },
+  "DELETE /webhooks/{webhookId}": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "webhook.manage",
+    "pagination": "none",
+    "command": "webhooks delete",
+    "privateFields": [
+      "secret"
+    ]
+  },
+  "POST /webhooks/{webhookId}/rotate": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "webhook.manage",
+    "pagination": "none",
+    "command": "webhooks rotate",
+    "privateFields": [
+      "secret"
+    ]
+  },
+  "GET /help-center/categories": {
+    "effect": "read",
+    "scope": "read:article",
+    "permission": "help_center.manage for drafts and restricted content",
+    "pagination": "none",
+    "via": "categories list"
+  },
+  "POST /help-center/categories": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "categories create"
+  },
+  "GET /help-center/categories/{categoryId}": {
+    "effect": "read",
+    "scope": "read:article",
+    "permission": "help_center.manage for drafts and restricted content",
+    "pagination": "none",
+    "command": "categories get"
+  },
+  "PATCH /help-center/categories/{categoryId}": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "categories update"
+  },
+  "DELETE /help-center/categories/{categoryId}": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "categories delete"
+  },
+  "GET /help-center/articles": {
+    "effect": "read",
+    "scope": "read:article",
+    "permission": "help_center.manage for drafts and restricted content",
+    "pagination": "cursor",
+    "via": "articles list"
+  },
+  "POST /help-center/articles": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles create"
+  },
+  "GET /help-center/articles/{articleId}": {
+    "effect": "read",
+    "scope": "read:article",
+    "permission": "help_center.manage for drafts and restricted content",
+    "pagination": "none",
+    "via": "articles get"
+  },
+  "PATCH /help-center/articles/{articleId}": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles update"
+  },
+  "DELETE /help-center/articles/{articleId}": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles delete"
+  },
+  "POST /help-center/articles/{articleId}/feedback": {
+    "effect": "write",
+    "scope": "read:article",
+    "permission": "help_center.manage for drafts and restricted content",
+    "pagination": "none",
+    "command": "articles rate"
+  },
+  "PUT /help-center/articles/{articleId}/translations/{locale}": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles translate"
+  },
+  "DELETE /help-center/articles/{articleId}/translations/{locale}": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles delete-translation"
+  },
+  "POST /help-center/articles/{articleId}/translations/{locale}/ai-draft": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles draft-translation"
+  },
+  "POST /help-center/articles/{articleId}/translations/{locale}/publish-update": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles publish-translation"
+  },
+  "POST /help-center/articles/{articleId}/translations/{locale}/discard-update": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles discard-translation"
+  },
+  "POST /help-center/articles/{articleId}/translations/{locale}/mark-current": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles mark-current"
+  },
+  "PUT /help-center/categories/{categoryId}/translations/{locale}": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "categories translate"
+  },
+  "DELETE /help-center/categories/{categoryId}/translations/{locale}": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "categories delete-translation"
+  },
+  "GET /posts/{postId}/activity": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "posts activity"
+  },
+  "POST /posts/{postId}/merge": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.merge",
+    "pagination": "none",
+    "command": "posts merge"
+  },
+  "POST /suggestions/{suggestionId}/accept": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "suggestion.manage + post.merge",
+    "pagination": "none",
+    "command": "suggestions accept"
+  },
+  "POST /suggestions/{suggestionId}/dismiss": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "suggestion.manage",
+    "pagination": "none",
+    "command": "suggestions dismiss"
+  },
+  "POST /suggestions/{suggestionId}/restore": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "suggestion.manage",
+    "pagination": "none",
+    "command": "suggestions restore"
+  },
+  "POST /posts/bulk-status": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.set_status",
+    "pagination": "none",
+    "command": "posts bulk-status"
+  },
+  "POST /segments/{slug}/members": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "segment.manage",
+    "pagination": "none",
+    "command": "segments add-members"
+  },
+  "DELETE /segments/{slug}/members": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "segment.manage",
+    "pagination": "none",
+    "command": "segments remove-members"
+  },
+  "GET /apps/boards": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "apps boards"
+  },
+  "GET /apps/search": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "apps search"
+  },
+  "GET /apps/suggest": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "apps suggest"
+  },
+  "GET /apps/linked": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "integration.view",
+    "pagination": "none",
+    "command": "apps linked"
+  },
+  "POST /apps/link": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.vote_on_behalf",
+    "pagination": "none",
+    "command": "apps link"
+  },
+  "POST /apps/unlink": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.vote_on_behalf",
+    "pagination": "none",
+    "command": "apps unlink"
+  },
+  "POST /apps/posts": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.create",
+    "pagination": "none",
+    "command": "apps create-post"
+  },
+  "GET /me": {
+    "effect": "read",
+    "scope": null,
+    "permission": null,
+    "pagination": "none",
+    "via": "auth status"
+  },
+  "POST /imports/plans": {
+    "effect": "stage",
+    "scope": "write:settings + destination read/write",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "dedicated": "import plan"
+  },
+  "POST /imports/websites": {
+    "effect": "stage",
+    "scope": "write:settings + write:article",
+    "permission": "settings.manage + help_center.manage",
+    "pagination": "none",
+    "dedicated": "import plan"
+  },
+  "POST /imports/runs": {
+    "effect": "write",
+    "scope": "write:settings + destination read/write",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "dedicated": "import apply"
+  },
+  "GET /imports/plans/{planId}": {
+    "effect": "read",
+    "scope": "write:settings + destination read/write",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "via": "import plan"
+  },
+  "GET /imports/runs/{runId}": {
+    "effect": "read",
+    "scope": "write:settings + destination read/write",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "via": "import status"
+  },
+  "GET /imports/runs/{runId}/report": {
+    "effect": "read",
+    "scope": "write:settings + destination read/write",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "via": "import verify"
+  },
+  "GET /settings": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "Varies by settings area",
+    "pagination": "none",
+    "via": "settings list"
+  },
+  "GET /settings/{area}": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "Varies by settings area",
+    "pagination": "none",
+    "via": "settings get"
+  },
+  "PATCH /settings/{area}": {
+    "effect": "write",
+    "scope": "read:settings + write:settings",
+    "permission": "Varies by settings area",
+    "pagination": "none",
+    "dedicated": "settings plan"
+  },
+  "POST /settings/receipts/{receiptId}/undo": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "settings.manage | settings.branding | office_hours.manage | changelog.manage | status_page.manage | routing.manage | channel_account.manage | workflow.manage | sla.manage | help_center.manage",
+    "pagination": "none",
+    "dedicated": "settings undo"
+  },
+  "GET /settings/email/switches": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "Varies by email purpose",
+    "pagination": "none",
+    "command": "email switches"
+  },
+  "PATCH /settings/email/switches/{purposeId}": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "Varies by email purpose",
+    "pagination": "none",
+    "command": "email switch"
+  },
+  "GET /settings/email/footer": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "email footer"
+  },
+  "PATCH /settings/email/footer": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "email set-footer"
+  },
+  "GET /billing": {
+    "effect": "read",
+    "scope": "read:billing",
+    "permission": "billing.manage (personal key only)",
+    "pagination": "none",
+    "via": "billing status"
+  },
+  "GET /billing/plans": {
+    "effect": "read",
+    "scope": "read:billing",
+    "permission": "billing.manage (personal key only)",
+    "pagination": "none",
+    "via": "billing plans"
+  },
+  "GET /billing/invoices": {
+    "effect": "read",
+    "scope": "read:billing",
+    "permission": "billing.manage (personal key only)",
+    "pagination": "none",
+    "via": "billing invoices"
+  },
+  "GET /billing/usage": {
+    "effect": "read",
+    "scope": "read:billing",
+    "permission": "billing.manage (personal key only)",
+    "pagination": "none",
+    "via": "billing usage"
+  },
+  "POST /billing/reviews": {
+    "effect": "stage",
+    "scope": "write:billing",
+    "permission": "billing.manage (personal key only)",
+    "pagination": "none",
+    "dedicated": "billing upgrade"
+  },
+  "GET /billing/reviews/{reviewId}": {
+    "effect": "read",
+    "scope": "write:billing",
+    "permission": "billing.manage (personal key only)",
+    "pagination": "none",
+    "via": "billing review"
+  },
+  "POST /billing/changes": {
+    "effect": "write",
+    "scope": "write:billing",
+    "permission": "billing.manage (personal key only)",
+    "pagination": "none",
+    "dedicated": "billing apply"
+  },
+  "GET /ai/documents": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "cursor",
+    "command": "documents list"
+  },
+  "POST /ai/documents": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "documents create",
+    "binary": true
+  },
+  "GET /ai/documents/{documentId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "documents get"
+  },
+  "PATCH /ai/documents/{documentId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "documents update"
+  },
+  "DELETE /ai/documents/{documentId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "documents delete"
+  },
+  "PUT /ai/documents/{documentId}/file": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "documents replace",
+    "binary": true
+  },
+  "GET /ai/snippets": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "cursor",
+    "command": "snippets list"
+  },
+  "POST /ai/snippets": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "snippets create"
+  },
+  "GET /ai/snippets/{snippetId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "snippets get"
+  },
+  "PATCH /ai/snippets/{snippetId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "snippets update"
+  },
+  "DELETE /ai/snippets/{snippetId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "snippets delete"
+  },
+  "GET /me/permissions": {
+    "effect": "read",
+    "scope": null,
+    "permission": null,
+    "pagination": "none",
+    "command": "access permissions"
+  },
+  "GET /roles": {
+    "effect": "read",
+    "scope": "read:access",
+    "permission": "member.view",
+    "pagination": "none",
+    "command": "roles list"
+  },
+  "POST /roles": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "role.manage",
+    "pagination": "none",
+    "command": "roles create"
+  },
+  "GET /roles/{roleId}": {
+    "effect": "read",
+    "scope": "read:access",
+    "permission": "member.view",
+    "pagination": "none",
+    "command": "roles get"
+  },
+  "PATCH /roles/{roleId}": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "role.manage",
+    "pagination": "none",
+    "command": "roles update"
+  },
+  "DELETE /roles/{roleId}": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "role.manage",
+    "pagination": "none",
+    "command": "roles delete"
+  },
+  "GET /teams": {
+    "effect": "read",
+    "scope": "read:access",
+    "permission": "team.manage",
+    "pagination": "none",
+    "command": "teams list"
+  },
+  "POST /teams": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "team.manage",
+    "pagination": "none",
+    "command": "teams create"
+  },
+  "GET /teams/{teamId}": {
+    "effect": "read",
+    "scope": "read:access",
+    "permission": "team.manage",
+    "pagination": "none",
+    "command": "teams get"
+  },
+  "PATCH /teams/{teamId}": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "team.manage",
+    "pagination": "none",
+    "command": "teams update"
+  },
+  "DELETE /teams/{teamId}": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "team.manage",
+    "pagination": "none",
+    "command": "teams delete"
+  },
+  "GET /teams/{teamId}/members": {
+    "effect": "read",
+    "scope": "read:access",
+    "permission": "team.manage",
+    "pagination": "none",
+    "command": "teams members"
+  },
+  "PUT /teams/{teamId}/members": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "team.manage",
+    "pagination": "none",
+    "command": "teams set-members"
+  },
+  "POST /teams/{teamId}/default": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "team.manage",
+    "pagination": "none",
+    "command": "teams default"
+  },
+  "GET /invitations": {
+    "effect": "read",
+    "scope": "read:access",
+    "permission": "member.manage",
+    "pagination": "none",
+    "command": "invitations list"
+  },
+  "POST /invitations": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "member.manage",
+    "pagination": "none",
+    "command": "invitations create",
+    "privateFields": [
+      "inviteLink"
+    ]
+  },
+  "DELETE /invitations/{invitationId}": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "member.manage",
+    "pagination": "none",
+    "command": "invitations cancel"
+  },
+  "POST /invitations/{invitationId}/resend": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "member.manage",
+    "pagination": "none",
+    "command": "invitations resend",
+    "privateFields": [
+      "inviteLink"
+    ]
+  },
+  "GET /keys": {
+    "effect": "read",
+    "scope": "read:access",
+    "permission": "api_key.manage",
+    "pagination": "none",
+    "command": "keys list"
+  },
+  "POST /keys": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "api_key.manage",
+    "pagination": "none",
+    "command": "keys create",
+    "privateFields": [
+      "secret"
+    ]
+  },
+  "GET /keys/roles": {
+    "effect": "read",
+    "scope": "read:access",
+    "permission": "api_key.manage",
+    "pagination": "none",
+    "command": "keys roles"
+  },
+  "GET /keys/{keyId}": {
+    "effect": "read",
+    "scope": "read:access",
+    "permission": "api_key.manage",
+    "pagination": "none",
+    "command": "keys get"
+  },
+  "PATCH /keys/{keyId}": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "api_key.manage",
+    "pagination": "none",
+    "command": "keys rename"
+  },
+  "DELETE /keys/{keyId}": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "api_key.manage",
+    "pagination": "none",
+    "command": "keys revoke"
+  },
+  "POST /keys/{keyId}/rotate": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "api_key.manage",
+    "pagination": "none",
+    "command": "keys rotate",
+    "privateFields": [
+      "secret"
+    ]
+  },
+  "PUT /keys/{keyId}/role": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "api_key.manage",
+    "pagination": "none",
+    "command": "keys role"
+  },
+  "GET /audit": {
+    "effect": "read",
+    "scope": "read:access",
+    "permission": "audit.view",
+    "pagination": "cursor",
+    "command": "audit list"
+  },
+  "POST /posts/{postId}/restore": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.delete",
+    "pagination": "none",
+    "command": "posts restore"
+  },
+  "POST /posts/{postId}/unmerge": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.merge",
+    "pagination": "none",
+    "command": "posts unmerge"
+  },
+  "PUT /posts/{postId}/board": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.set_board",
+    "pagination": "none",
+    "command": "posts move"
+  },
+  "PUT /posts/{postId}/eta": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.set_eta",
+    "pagination": "none",
+    "command": "posts eta"
+  },
+  "PUT /posts/{postId}/comments-lock": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.edit",
+    "pagination": "none",
+    "command": "posts comments-lock"
+  },
+  "POST /comments/{commentId}/restore": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "comment.moderate",
+    "pagination": "none",
+    "command": "comments restore"
+  },
+  "POST /comments/{commentId}/pin": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "comment.pin",
+    "pagination": "none",
+    "command": "comments pin"
+  },
+  "POST /posts/{postId}/unpin": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "comment.pin",
+    "pagination": "none",
+    "command": "comments unpin"
+  },
+  "POST /comments/{commentId}/reactions": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": null,
+    "pagination": "none",
+    "command": "comments react"
+  },
+  "PUT /roadmaps/order": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "roadmap.manage",
+    "pagination": "none",
+    "command": "roadmaps reorder"
+  },
+  "GET /widget/install": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": null,
+    "pagination": "none",
+    "command": "widget install-status"
+  },
+  "GET /conversation-tags": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.view",
+    "pagination": "none",
+    "command": "labels list"
+  },
+  "POST /conversation-tags": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage_tags",
+    "pagination": "none",
+    "command": "labels create"
+  },
+  "GET /conversation-tags/usage": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.manage_tags",
+    "pagination": "none",
+    "command": "labels usage"
+  },
+  "PATCH /conversation-tags/{labelId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage_tags",
+    "pagination": "none",
+    "command": "labels update"
+  },
+  "DELETE /conversation-tags/{labelId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage_tags",
+    "pagination": "none",
+    "command": "labels archive"
+  },
+  "POST /conversation-tags/{labelId}/restore": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage_tags",
+    "pagination": "none",
+    "command": "labels restore"
+  },
+  "DELETE /conversation-tags/{labelId}/purge": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage_tags",
+    "pagination": "none",
+    "command": "labels purge"
+  },
+  "POST /conversations/{conversationId}/snooze": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.set_status",
+    "pagination": "none",
+    "command": "conversations snooze"
+  },
+  "POST /conversations/{conversationId}/end": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.set_status",
+    "pagination": "none",
+    "command": "conversations end"
+  },
+  "POST /conversations/{conversationId}/restore": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.set_status",
+    "pagination": "none",
+    "command": "conversations restore"
+  },
+  "POST /conversations/{conversationId}/suggest-post": {
+    "effect": "write",
+    "scope": "write:chat + read:feedback",
+    "permission": "conversation.note + post.view_private",
+    "pagination": "none",
+    "command": "conversations suggest-post"
+  },
+  "POST /conversations/{conversationId}/share-post": {
+    "effect": "write",
+    "scope": "write:chat + read:feedback",
+    "permission": "conversation.reply + post.view_private",
+    "pagination": "none",
+    "command": "conversations share-post"
+  },
+  "GET /conversations/{conversationId}/posts": {
+    "effect": "read",
+    "scope": "read:chat + read:feedback",
+    "permission": "conversation.view + post.view_private",
+    "pagination": "none",
+    "command": "conversations posts"
+  },
+  "POST /conversations/{conversationId}/posts": {
+    "effect": "write",
+    "scope": "write:feedback + write:chat",
+    "permission": "post.create + post.set_author + conversation.reply + conversation.view",
+    "pagination": "none",
+    "command": "conversations create-post"
+  },
+  "POST /conversations/{conversationId}/track": {
+    "effect": "write",
+    "scope": "write:feedback + write:chat",
+    "permission": "post.vote_on_behalf + post.view_private + conversation.reply + conversation.view",
+    "pagination": "none",
+    "command": "conversations track"
+  },
+  "GET /posts/{postId}/conversations": {
+    "effect": "read",
+    "scope": "read:chat + read:feedback",
+    "permission": "conversation.view + post.view_private",
+    "pagination": "none",
+    "command": "posts conversations"
+  },
+  "GET /tickets/{ticketId}/links": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "tickets links"
+  },
+  "POST /tickets/{ticketId}/links": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.assign",
+    "pagination": "none",
+    "command": "tickets link"
+  },
+  "DELETE /tickets/{ticketId}/links": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.assign",
+    "pagination": "none",
+    "command": "tickets unlink"
+  },
+  "POST /tickets/{ticketId}/conversation": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.create + conversation.view + ticket.view",
+    "pagination": "none",
+    "command": "tickets link-conversation"
+  },
+  "GET /conversations/{conversationId}/post-files": {
+    "effect": "read",
+    "scope": "read:chat + write:feedback",
+    "permission": "conversation.view + post.create",
+    "pagination": "none",
+    "command": "conversations post-files"
+  },
+  "GET /ticket-types": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "ticket-types list"
+  },
+  "POST /ticket-types": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.manage_types",
+    "pagination": "none",
+    "command": "ticket-types create"
+  },
+  "GET /ticket-types/{ticketTypeId}": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "ticket-types get"
+  },
+  "PATCH /ticket-types/{ticketTypeId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.manage_types",
+    "pagination": "none",
+    "command": "ticket-types update"
+  },
+  "DELETE /ticket-types/{ticketTypeId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.manage_types",
+    "pagination": "none",
+    "command": "ticket-types archive"
+  },
+  "GET /ticket-types/usage": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.manage_types",
+    "pagination": "none",
+    "command": "ticket-types usage"
+  },
+  "POST /ticket-types/{ticketTypeId}/restore": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.manage_types",
+    "pagination": "none",
+    "command": "ticket-types restore"
+  },
+  "POST /ticket-statuses": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.manage_types",
+    "pagination": "none",
+    "command": "ticket-statuses create"
+  },
+  "PATCH /ticket-statuses/{ticketStatusId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.manage_types",
+    "pagination": "none",
+    "command": "ticket-statuses update"
+  },
+  "DELETE /ticket-statuses/{ticketStatusId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.manage_types",
+    "pagination": "none",
+    "command": "ticket-statuses delete"
+  },
+  "PUT /ticket-statuses/order": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.manage_types",
+    "pagination": "none",
+    "command": "ticket-statuses reorder"
+  },
+  "GET /ticket-statuses/stages": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "ticket-statuses stages"
+  },
+  "PUT /ticket-statuses/stages": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.manage_types",
+    "pagination": "none",
+    "command": "ticket-statuses set-stages"
+  },
+  "GET /macros": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.reply",
+    "pagination": "none",
+    "command": "macros list"
+  },
+  "POST /macros": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage",
+    "pagination": "none",
+    "command": "macros create"
+  },
+  "GET /macros/{macroId}": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.reply",
+    "pagination": "none",
+    "command": "macros get"
+  },
+  "PATCH /macros/{macroId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage",
+    "pagination": "none",
+    "command": "macros update"
+  },
+  "DELETE /macros/{macroId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage",
+    "pagination": "none",
+    "command": "macros delete"
+  },
+  "GET /macros/{macroId}/preview": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.reply",
+    "pagination": "none",
+    "command": "macros preview"
+  },
+  "POST /macros/{macroId}/apply": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.reply",
+    "pagination": "none",
+    "command": "macros apply"
+  },
+  "GET /sla-policies": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "sla.manage",
+    "pagination": "none",
+    "command": "sla list"
+  },
+  "POST /sla-policies": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "sla.manage",
+    "pagination": "none",
+    "command": "sla create"
+  },
+  "GET /sla-policies/options": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.view",
+    "pagination": "none",
+    "command": "sla options"
+  },
+  "GET /sla-policies/office-hours": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "sla.manage",
+    "pagination": "none",
+    "command": "sla office-hours"
+  },
+  "GET /sla-policies/{policyId}": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "sla.manage",
+    "pagination": "none",
+    "command": "sla get"
+  },
+  "PATCH /sla-policies/{policyId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "sla.manage",
+    "pagination": "none",
+    "command": "sla update"
+  },
+  "DELETE /sla-policies/{policyId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "sla.manage",
+    "pagination": "none",
+    "command": "sla archive"
+  },
+  "POST /sla-policies/{policyId}/restore": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "sla.manage",
+    "pagination": "none",
+    "command": "sla restore"
+  },
+  "DELETE /conversations/{conversationId}/sla": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.set_status",
+    "pagination": "none",
+    "command": "conversations remove-sla"
+  },
+  "GET /workflows": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "routing.manage",
+    "pagination": "none",
+    "command": "workflows list"
+  },
+  "POST /workflows": {
+    "effect": "write",
+    "scope": "write:chat + write:settings",
+    "permission": "workflow.manage",
+    "pagination": "none",
+    "command": "workflows create"
+  },
+  "GET /workflows/{workflowId}": {
+    "effect": "read",
+    "scope": "read:chat + read:settings",
+    "permission": "routing.manage",
+    "pagination": "none",
+    "command": "workflows get",
+    "privateFields": [
+      "graph",
+      "triggerSettings"
+    ]
+  },
+  "PATCH /workflows/{workflowId}": {
+    "effect": "write",
+    "scope": "write:chat + write:settings",
+    "permission": "workflow.manage",
+    "pagination": "none",
+    "command": "workflows update"
+  },
+  "DELETE /workflows/{workflowId}": {
+    "effect": "write",
+    "scope": "write:chat + write:settings",
+    "permission": "workflow.manage",
+    "pagination": "none",
+    "command": "workflows delete"
+  },
+  "PUT /workflows/{workflowId}/status": {
+    "effect": "write",
+    "scope": "write:chat + write:settings",
+    "permission": "workflow.manage",
+    "pagination": "none",
+    "command": "workflows status"
+  },
+  "PUT /workflows/order": {
+    "effect": "write",
+    "scope": "write:chat + write:settings",
+    "permission": "workflow.manage",
+    "pagination": "none",
+    "command": "workflows reorder"
+  },
+  "GET /workflows/{workflowId}/versions": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "routing.manage",
+    "pagination": "none",
+    "command": "workflows versions"
+  },
+  "POST /workflows/{workflowId}/versions/{versionId}/restore": {
+    "effect": "write",
+    "scope": "write:chat + write:settings",
+    "permission": "workflow.manage",
+    "pagination": "none",
+    "command": "workflows restore"
+  },
+  "GET /workflows/{workflowId}/preview/{conversationId}": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "routing.manage + conversation.view",
+    "pagination": "none",
+    "command": "workflows preview"
+  },
+  "GET /workflows/runnable": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.reply",
+    "pagination": "none",
+    "command": "workflows runnable"
+  },
+  "POST /workflows/{workflowId}/run": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.reply + conversation.view",
+    "pagination": "none",
+    "command": "workflows run"
+  },
+  "POST /workflows/webhook-secret": {
+    "effect": "write",
+    "scope": "write:chat + write:settings",
+    "permission": "workflow.manage + webhook.manage",
+    "pagination": "none",
+    "command": "workflows webhook-secret",
+    "privateFields": [
+      "secret"
+    ]
+  },
+  "POST /companies": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "company.manage",
+    "pagination": "none",
+    "command": "companies create"
+  },
+  "PATCH /companies/{companyId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "company.manage",
+    "pagination": "none",
+    "command": "companies update"
+  },
+  "DELETE /companies/{companyId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "company.manage",
+    "pagination": "none",
+    "command": "companies delete"
+  },
+  "GET /companies/{companyId}/members": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "company.view + people.view",
+    "pagination": "none",
+    "command": "companies members"
+  },
+  "GET /companies/{companyId}/activity": {
+    "effect": "read",
+    "scope": "read:feedback + read:chat",
+    "permission": "company.view + conversation.view + ticket.view",
+    "pagination": "none",
+    "command": "companies activity"
+  },
+  "GET /users/{principalId}/company": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "company.view",
+    "pagination": "none",
+    "command": "users company"
+  },
+  "PUT /users/{principalId}/company": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "company.manage",
+    "pagination": "none",
+    "command": "users set-company"
+  },
+  "DELETE /users/{principalId}/company": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "company.manage",
+    "pagination": "none",
+    "command": "users detach-company"
+  },
+  "POST /users/{principalId}/company/qualify": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "company.manage",
+    "pagination": "none",
+    "command": "users qualify"
+  },
+  "GET /user-attributes": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "user_attribute.view",
+    "pagination": "none",
+    "command": "user-attributes list"
+  },
+  "POST /user-attributes": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "user_attribute.manage",
+    "pagination": "none",
+    "command": "user-attributes create"
+  },
+  "PATCH /user-attributes/{userAttributeId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "user_attribute.manage",
+    "pagination": "none",
+    "command": "user-attributes update"
+  },
+  "DELETE /user-attributes/{userAttributeId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "user_attribute.manage",
+    "pagination": "none",
+    "command": "user-attributes delete"
+  },
+  "GET /company-attributes": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "company.view",
+    "pagination": "none",
+    "command": "company-attributes list"
+  },
+  "POST /company-attributes": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "company.manage",
+    "pagination": "none",
+    "command": "company-attributes create"
+  },
+  "PATCH /company-attributes/{companyAttributeId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "company.manage",
+    "pagination": "none",
+    "command": "company-attributes update"
+  },
+  "DELETE /company-attributes/{companyAttributeId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "company.manage",
+    "pagination": "none",
+    "command": "company-attributes delete"
+  },
+  "GET /segments": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "segment.view",
+    "pagination": "none",
+    "command": "segments list"
+  },
+  "POST /segments": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "segment.manage",
+    "pagination": "none",
+    "command": "segments create"
+  },
+  "GET /segments/{slug}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "segment.view",
+    "pagination": "none",
+    "command": "segments get"
+  },
+  "PATCH /segments/{slug}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "segment.manage",
+    "pagination": "none",
+    "command": "segments update"
+  },
+  "DELETE /segments/{slug}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "segment.manage",
+    "pagination": "none",
+    "command": "segments delete"
+  },
+  "GET /segments/{slug}/members": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "segment.view + people.view",
+    "pagination": "cursor",
+    "command": "segments members"
+  },
+  "POST /segments/{slug}/evaluate": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "segment.manage",
+    "pagination": "none",
+    "command": "segments evaluate"
+  },
+  "POST /segments/actions/evaluate-all": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "segment.manage",
+    "pagination": "none",
+    "command": "segments evaluate-all"
+  },
+  "GET /segments/attributes/values": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "segment.view + people.view",
+    "pagination": "none",
+    "command": "segments values"
+  },
+  "GET /users/{principalId}/segments": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "segment.view + people.view",
+    "pagination": "none",
+    "command": "users segments"
+  },
+  "GET /user-tags": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "people.view",
+    "pagination": "none",
+    "command": "user-tags list"
+  },
+  "GET /users/{principalId}/tags": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "people.view",
+    "pagination": "none",
+    "command": "users tags"
+  },
+  "POST /users/{principalId}/tags": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "people.manage",
+    "pagination": "none",
+    "command": "users tag"
+  },
+  "DELETE /users/{principalId}/tags/{userTagId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "people.manage",
+    "pagination": "none",
+    "command": "users untag"
+  },
+  "POST /users/{principalId}/merge": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "people.manage",
+    "pagination": "none",
+    "command": "users merge-lead"
+  },
+  "GET /users/{principalId}/block": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "people.view",
+    "pagination": "none",
+    "command": "users block-status"
+  },
+  "POST /users/{principalId}/block": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "people.manage",
+    "pagination": "none",
+    "command": "users block"
+  },
+  "DELETE /users/{principalId}/block": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "people.manage",
+    "pagination": "none",
+    "command": "users unblock"
+  },
+  "GET /boards/{boardId}/access": {
+    "effect": "read",
+    "scope": "read:access",
+    "permission": "board.manage",
+    "pagination": "none",
+    "command": "boards access"
+  },
+  "PUT /boards/{boardId}/access": {
+    "effect": "write",
+    "scope": "write:feedback + write:access",
+    "permission": "board.manage",
+    "pagination": "none",
+    "command": "boards set-access"
+  },
+  "GET /imports/plans/{planId}/diff": {
+    "effect": "read",
+    "scope": "write:settings + write:article",
+    "permission": "settings.manage + help_center.manage",
+    "pagination": "none",
+    "dedicated": "docs diff"
+  },
+  "GET /analytics/dashboard": {
+    "effect": "read",
+    "scope": "read:feedback + read:chat",
+    "permission": "analytics.view",
+    "pagination": "none",
+    "command": "analytics dashboard"
+  },
+  "GET /analytics/feedback": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "analytics.view",
+    "pagination": "none",
+    "command": "analytics feedback"
+  },
+  "GET /analytics/visitors": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "analytics.view",
+    "pagination": "none",
+    "command": "analytics visitors"
+  },
+  "GET /analytics/support": {
+    "effect": "read",
+    "scope": "read:feedback + read:chat",
+    "permission": "analytics.view",
+    "pagination": "none",
+    "command": "analytics support"
+  },
+  "GET /analytics/agent": {
+    "effect": "read",
+    "scope": "read:feedback + read:chat",
+    "permission": "analytics.view",
+    "pagination": "none",
+    "command": "analytics agent"
+  },
+  "GET /analytics/tools": {
+    "effect": "read",
+    "scope": "read:feedback + read:chat",
+    "permission": "analytics.view",
+    "pagination": "none",
+    "command": "analytics tools"
+  },
+  "GET /analytics/copilot": {
+    "effect": "read",
+    "scope": "read:feedback + read:chat",
+    "permission": "analytics.view",
+    "pagination": "none",
+    "command": "analytics copilot"
+  },
+  "GET /analytics/attributes": {
+    "effect": "read",
+    "scope": "read:feedback + read:chat",
+    "permission": "analytics.view + conversation.view",
+    "pagination": "none",
+    "command": "analytics attributes"
+  },
+  "POST /help-center/articles/{articleId}/restore": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles restore"
+  },
+  "POST /help-center/categories/{categoryId}/restore": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "categories restore"
+  },
+  "GET /help-center/articles/performance": {
+    "effect": "read",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles performance"
+  },
+  "GET /help-center/articles/search-terms": {
+    "effect": "read",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles searches"
+  },
+  "GET /help-center/articles/{articleId}/feedback-reasons": {
+    "effect": "read",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles reasons"
+  },
+  "GET /help-center/articles/{articleId}/translations": {
+    "effect": "read",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles translations"
+  },
+  "GET /help-center/categories/{categoryId}/translations": {
+    "effect": "read",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "categories translations"
+  },
+  "GET /help-center/articles/{articleId}/translations/{locale}/changes": {
+    "effect": "read",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles translation-changes"
+  },
+  "POST /help-center/articles/{articleId}/translations/{locale}/status": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "articles translation-status"
+  },
+  "POST /changelog/{entryId}/translations/{locale}/status": {
+    "effect": "write",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "command": "changelog translation-status"
+  },
+  "GET /changelog/labels": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "changelog.view_draft",
+    "pagination": "none",
+    "command": "changelog-labels list"
+  },
+  "POST /changelog/labels": {
+    "effect": "write",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "command": "changelog-labels create"
+  },
+  "PATCH /changelog/labels/{releaseLabelId}": {
+    "effect": "write",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "command": "changelog-labels update"
+  },
+  "DELETE /changelog/labels/{releaseLabelId}": {
+    "effect": "write",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "command": "changelog-labels delete"
+  },
+  "PUT /changelog/labels/order": {
+    "effect": "write",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "command": "changelog-labels reorder"
+  },
+  "GET /changelog/{entryId}/audience": {
+    "effect": "read",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "command": "changelog audience"
+  },
+  "GET /changelog/top": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "changelog.view_draft",
+    "pagination": "none",
+    "command": "changelog top"
+  },
+  "GET /changelog/shipped": {
+    "effect": "read",
+    "scope": "write:changelog + read:feedback",
+    "permission": "changelog.manage + post.view_private",
+    "pagination": "none",
+    "command": "changelog shipped"
+  },
+  "GET /exports": {
+    "effect": "read",
+    "scope": "read:exports",
+    "permission": "settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage",
+    "pagination": "none",
+    "command": "exports list"
+  },
+  "POST /exports": {
+    "effect": "write",
+    "scope": "write:exports",
+    "permission": "settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage",
+    "pagination": "none",
+    "dedicated": "exports start"
+  },
+  "GET /exports/{exportId}": {
+    "effect": "read",
+    "scope": "read:exports",
+    "permission": "settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage",
+    "pagination": "none",
+    "command": "exports get"
+  },
+  "GET /exports/{exportId}/download": {
+    "effect": "read",
+    "scope": "read:exports",
+    "permission": "settings.manage + post.export + post.view_private + post.approve + comment.view_private + comment.moderate + status.view + tag.view + member.view + people.view + segment.view + company.view + user_attribute.view + conversation.view + conversation.view_all + ticket.view + ticket.view_all + changelog.view_draft + help_center.manage",
+    "pagination": "none",
+    "dedicated": "exports download",
+    "download": "application/zip"
+  },
+  "GET /domains": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.custom_domain | settings.manage | auth.manage",
+    "pagination": "none",
+    "command": "domains list"
+  },
+  "POST /domains": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "domains add"
+  },
+  "DELETE /domains": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "domains remove"
+  },
+  "GET /domains/detail": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.custom_domain | settings.manage | auth.manage",
+    "pagination": "none",
+    "command": "domains get"
+  },
+  "POST /domains/verify": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "domains verify"
+  },
+  "GET /domains/sending": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "domains sending"
+  },
+  "GET /domains/sign-in": {
+    "effect": "read",
+    "scope": "read:access + read:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "domains sign-in"
+  },
+  "GET /domains/sections": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.custom_domain",
+    "pagination": "none",
+    "command": "domains sections"
+  },
+  "PUT /domains/sections": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.custom_domain",
+    "pagination": "none",
+    "command": "domains set-section"
+  },
+  "POST /domains/sections/verify": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.custom_domain",
+    "pagination": "none",
+    "command": "domains verify-section"
+  },
+  "GET /identity/methods": {
+    "effect": "read",
+    "scope": "read:access + read:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity methods"
+  },
+  "PATCH /identity/methods": {
+    "effect": "write",
+    "scope": "write:access + write:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity update"
+  },
+  "GET /identity/providers": {
+    "effect": "read",
+    "scope": "read:access + read:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity providers"
+  },
+  "PUT /identity/providers": {
+    "effect": "write",
+    "scope": "write:access + write:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity save-provider"
+  },
+  "GET /identity/providers/{identityProviderId}": {
+    "effect": "read",
+    "scope": "read:access + read:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity get-provider"
+  },
+  "DELETE /identity/providers/{identityProviderId}": {
+    "effect": "write",
+    "scope": "write:access + write:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity delete-provider"
+  },
+  "PUT /identity/providers/{identityProviderId}/credentials": {
+    "effect": "write",
+    "scope": "write:access + write:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity set-secret",
+    "privateInput": true
+  },
+  "PATCH /identity/providers/{identityProviderId}/mapping": {
+    "effect": "write",
+    "scope": "write:access + write:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity mapping"
+  },
+  "PUT /identity/providers/{identityProviderId}/redirect-style": {
+    "effect": "write",
+    "scope": "write:access + write:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity redirect-style"
+  },
+  "GET /identity/domains": {
+    "effect": "read",
+    "scope": "read:access + read:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity domains"
+  },
+  "POST /identity/providers/{identityProviderId}/domains": {
+    "effect": "write",
+    "scope": "write:access + write:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity add-domain"
+  },
+  "POST /identity/providers/{identityProviderId}/domains/{domainId}/verify": {
+    "effect": "write",
+    "scope": "write:access + write:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity verify-domain"
+  },
+  "PATCH /identity/domains/{domainId}": {
+    "effect": "write",
+    "scope": "write:access + write:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity enforce-domain"
+  },
+  "DELETE /identity/domains/{domainId}": {
+    "effect": "write",
+    "scope": "write:access + write:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity remove-domain"
+  },
+  "GET /developers": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "developers get"
+  },
+  "PATCH /developers": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "developers update"
+  },
+  "GET /keys/policy": {
+    "effect": "read",
+    "scope": "read:access",
+    "permission": "api_key.manage",
+    "pagination": "none",
+    "command": "keys policy"
+  },
+  "PUT /keys/policy": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "api_key.manage",
+    "pagination": "none",
+    "command": "keys set-policy"
+  },
+  "GET /identity/oauth": {
+    "effect": "read",
+    "scope": "read:access + read:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity oauth"
+  },
+  "PUT /identity/oauth": {
+    "effect": "write",
+    "scope": "write:access + write:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity set-oauth",
+    "privateInput": true
+  },
+  "DELETE /identity/oauth": {
+    "effect": "write",
+    "scope": "write:access + write:settings",
+    "permission": "auth.manage",
+    "pagination": "none",
+    "command": "identity remove-oauth"
+  },
+  "POST /widget/pair": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "widget pair",
+    "privateFields": [
+      "code"
+    ]
+  },
+  "POST /widget/secret": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "widget secret",
+    "privateFields": [
+      "signingSecret"
+    ]
+  },
+  "POST /widget/secret/rotate": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "widget rotate-secret",
+    "privateFields": [
+      "signingSecret"
+    ]
+  },
+  "GET /profile": {
+    "effect": "read",
+    "scope": "read:account",
+    "permission": null,
+    "pagination": "none",
+    "command": "profile get"
+  },
+  "PATCH /profile": {
+    "effect": "write",
+    "scope": "write:account",
+    "permission": null,
+    "pagination": "none",
+    "command": "profile update"
+  },
+  "GET /notifications/preferences": {
+    "effect": "read",
+    "scope": "read:account",
+    "permission": null,
+    "pagination": "none",
+    "command": "notifications preferences"
+  },
+  "PATCH /notifications/preferences": {
+    "effect": "write",
+    "scope": "write:account",
+    "permission": null,
+    "pagination": "none",
+    "command": "notifications set-preferences"
+  },
+  "GET /notifications": {
+    "effect": "read",
+    "scope": "read:account",
+    "permission": null,
+    "pagination": "cursor",
+    "command": "notifications list"
+  },
+  "GET /notifications/unread": {
+    "effect": "read",
+    "scope": "read:account",
+    "permission": null,
+    "pagination": "none",
+    "command": "notifications unread"
+  },
+  "POST /notifications/{notificationId}/read": {
+    "effect": "write",
+    "scope": "write:account",
+    "permission": null,
+    "pagination": "none",
+    "command": "notifications read"
+  },
+  "POST /notifications/read": {
+    "effect": "write",
+    "scope": "write:account",
+    "permission": null,
+    "pagination": "none",
+    "command": "notifications read-all"
+  },
+  "POST /notifications/{notificationId}/archive": {
+    "effect": "write",
+    "scope": "write:account",
+    "permission": null,
+    "pagination": "none",
+    "command": "notifications archive"
+  },
+  "POST /notifications/archive": {
+    "effect": "write",
+    "scope": "write:account",
+    "permission": null,
+    "pagination": "none",
+    "command": "notifications archive-read"
+  },
+  "GET /inbox": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.view | ticket.view",
+    "pagination": "cursor",
+    "command": "inbox list"
+  },
+  "GET /inbox/counts": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.view | ticket.view",
+    "pagination": "none",
+    "command": "inbox counts"
+  },
+  "GET /inbox-views": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.view",
+    "pagination": "none",
+    "command": "inbox-views list"
+  },
+  "POST /inbox-views": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage_views",
+    "pagination": "none",
+    "command": "inbox-views create"
+  },
+  "PATCH /inbox-views/{inboxViewId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage_views",
+    "pagination": "none",
+    "command": "inbox-views update"
+  },
+  "DELETE /inbox-views/{inboxViewId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage_views",
+    "pagination": "none",
+    "command": "inbox-views delete"
+  },
+  "PUT /inbox-views/{inboxViewId}/pin": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.view",
+    "pagination": "none",
+    "command": "inbox-views pin"
+  },
+  "DELETE /inbox-views/{inboxViewId}/pin": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.view",
+    "pagination": "none",
+    "command": "inbox-views unpin"
+  },
+  "GET /post-views": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "post-views list"
+  },
+  "POST /post-views": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.edit",
+    "pagination": "none",
+    "command": "post-views create"
+  },
+  "DELETE /post-views/{postViewId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.edit",
+    "pagination": "none",
+    "command": "post-views delete"
+  },
+  "GET /conversation-attributes": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.view",
+    "pagination": "none",
+    "command": "conversation-attributes list"
+  },
+  "POST /conversation-attributes": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage",
+    "pagination": "none",
+    "command": "conversation-attributes create"
+  },
+  "PATCH /conversation-attributes/{supportAttributeId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage",
+    "pagination": "none",
+    "command": "conversation-attributes update"
+  },
+  "POST /conversation-attributes/{supportAttributeId}/archive": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage",
+    "pagination": "none",
+    "command": "conversation-attributes archive"
+  },
+  "POST /conversation-attributes/{supportAttributeId}/restore": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage",
+    "pagination": "none",
+    "command": "conversation-attributes restore"
+  },
+  "GET /conversation-attributes/counts": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.view",
+    "pagination": "none",
+    "command": "conversation-attributes counts"
+  },
+  "POST /conversation-attributes/preview": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage",
+    "pagination": "none",
+    "command": "conversation-attributes preview",
+    "privateInput": true
+  },
+  "POST /conversation-attributes/draft": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.manage",
+    "pagination": "none",
+    "command": "conversation-attributes draft",
+    "privateInput": true
+  },
+  "GET /conversations/{conversationId}/attributes": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.view",
+    "pagination": "none",
+    "command": "conversations attributes"
+  },
+  "PATCH /conversations/{conversationId}/attributes": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.set_attributes + conversation.view",
+    "pagination": "none",
+    "command": "conversations set-attribute"
+  },
+  "GET /tickets/{ticketId}/attributes": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "tickets attributes"
+  },
+  "PATCH /tickets/{ticketId}/attributes": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.set_status + ticket.view",
+    "pagination": "none",
+    "command": "tickets set-attribute"
+  },
+  "GET /status/subscribers": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.manage",
+    "pagination": "cursor",
+    "command": "status-subscribers list"
+  },
+  "POST /status/subscribers": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "status-subscribers add",
+    "privateInput": true
+  },
+  "GET /status/subscribers/counts": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "status-subscribers counts"
+  },
+  "GET /status/subscribers/follows": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.manage",
+    "pagination": "cursor",
+    "command": "status-subscribers follows"
+  },
+  "GET /status/subscribers/pending": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.manage",
+    "pagination": "cursor",
+    "command": "status-subscribers pending"
+  },
+  "DELETE /status/subscribers/pending/{subscriptionRequestId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "status-subscribers withdraw"
+  },
+  "POST /status/subscribers/import": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "status-subscribers import",
+    "privateInput": true
+  },
+  "DELETE /status/subscribers/{principalId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "status-subscribers remove"
+  },
+  "POST /changelog/subscribers/import": {
+    "effect": "write",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "command": "changelog import-subscribers",
+    "privateInput": true
+  },
+  "GET /users/{principalId}/changelog": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "people.view",
+    "pagination": "none",
+    "command": "users changelog"
+  },
+  "PATCH /users/{principalId}/changelog": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "people.manage + people.view",
+    "pagination": "none",
+    "command": "users set-changelog"
+  },
+  "GET /profile/changelog": {
+    "effect": "read",
+    "scope": "read:account",
+    "permission": null,
+    "pagination": "none",
+    "command": "profile changelog"
+  },
+  "PATCH /profile/changelog": {
+    "effect": "write",
+    "scope": "write:account",
+    "permission": null,
+    "pagination": "none",
+    "command": "profile set-changelog"
+  },
+  "GET /status/overview": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "status overview"
+  },
+  "GET /status/groups": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "monitor-groups list"
+  },
+  "POST /status/groups": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "monitor-groups create"
+  },
+  "PATCH /status/groups/{monitorGroupId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "monitor-groups update"
+  },
+  "DELETE /status/groups/{monitorGroupId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "monitor-groups delete"
+  },
+  "PUT /status/groups/order": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "monitor-groups reorder"
+  },
+  "PUT /status/monitors/order": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "monitors reorder"
+  },
+  "GET /status/monitors/{monitorId}/uptime": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "monitors uptime"
+  },
+  "GET /status/templates": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "incident-templates list"
+  },
+  "POST /status/templates": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "incident-templates create"
+  },
+  "PATCH /status/templates/{incidentTemplateId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "incident-templates update"
+  },
+  "DELETE /status/templates/{incidentTemplateId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "incident-templates delete"
+  },
+  "PATCH /status/incidents/{incidentId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "incidents edit"
+  },
+  "DELETE /status/incidents/{incidentId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "incidents delete"
+  },
+  "POST /status/incidents/{incidentId}/start": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "incidents start-maintenance"
+  },
+  "PATCH /status/downtimes/{downtimeId}/draft": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "downtimes edit"
+  },
+  "POST /status/history/clear": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "status clear-history"
+  },
+  "GET /status/incidents/linkable": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "status_page.publish",
+    "pagination": "none",
+    "command": "incidents linkable"
+  },
+  "GET /conversations/{conversationId}/incident": {
+    "effect": "read",
+    "scope": "read:feedback + read:chat",
+    "permission": "status_page.publish + conversation.view",
+    "pagination": "none",
+    "command": "conversations incident"
+  },
+  "POST /conversations/{conversationId}/incident": {
+    "effect": "write",
+    "scope": "write:feedback + write:chat + write:account",
+    "permission": "status_page.publish + conversation.view + conversation.reply",
+    "pagination": "none",
+    "command": "conversations link-incident"
+  },
+  "DELETE /status/links/{incidentLinkId}": {
+    "effect": "write",
+    "scope": "write:feedback + write:chat + write:account",
+    "permission": "status_page.publish + conversation.view + conversation.reply",
+    "pagination": "none",
+    "command": "conversations unlink-incident"
+  },
+  "GET /status/incidents/{incidentId}/conversations": {
+    "effect": "read",
+    "scope": "read:feedback + read:chat",
+    "permission": "status_page.publish + conversation.view",
+    "pagination": "none",
+    "command": "incidents conversations"
+  },
+  "PUT /status/incidents/{incidentId}/reply": {
+    "effect": "write",
+    "scope": "write:feedback + write:chat + write:account",
+    "permission": "status_page.publish + conversation.view + conversation.reply + conversation.view_all",
+    "pagination": "none",
+    "command": "incidents set-reply"
+  },
+  "POST /status/incidents/{incidentId}/retry-replies": {
+    "effect": "write",
+    "scope": "write:feedback + write:chat + write:account",
+    "permission": "status_page.publish + conversation.view + conversation.reply + conversation.view_all",
+    "pagination": "none",
+    "command": "incidents retry-replies"
+  },
+  "GET /status/downtimes/{downtimeId}/conversations": {
+    "effect": "read",
+    "scope": "read:feedback + read:chat",
+    "permission": "status_page.publish + conversation.view",
+    "pagination": "none",
+    "command": "downtimes conversations"
+  },
+  "PUT /status/downtimes/{downtimeId}/reply": {
+    "effect": "write",
+    "scope": "write:feedback + write:chat + write:account",
+    "permission": "status_page.publish + conversation.view + conversation.reply + conversation.view_all",
+    "pagination": "none",
+    "command": "downtimes set-reply"
+  },
+  "POST /status/downtimes/{downtimeId}/retry-replies": {
+    "effect": "write",
+    "scope": "write:feedback + write:chat + write:account",
+    "permission": "status_page.publish + conversation.view + conversation.reply + conversation.view_all",
+    "pagination": "none",
+    "command": "downtimes retry-replies"
+  },
+  "GET /ai/tools": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "ai tools"
+  },
+  "GET /ai/skills": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "skills list"
+  },
+  "POST /ai/skills": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "skills create"
+  },
+  "GET /ai/skills/{skillId}": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "skills get"
+  },
+  "PATCH /ai/skills/{skillId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "skills update"
+  },
+  "DELETE /ai/skills/{skillId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "skills delete"
+  },
+  "GET /ai/guidance": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "guidance list"
+  },
+  "POST /ai/guidance": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "guidance create"
+  },
+  "GET /ai/guidance/stats": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "guidance stats"
+  },
+  "PUT /ai/guidance/order": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "guidance reorder"
+  },
+  "PATCH /ai/guidance/{guidanceId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "guidance update"
+  },
+  "DELETE /ai/guidance/{guidanceId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "guidance delete"
+  },
+  "GET /ai/websites": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "websites list"
+  },
+  "POST /ai/websites": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "websites add"
+  },
+  "POST /ai/websites/notices/dismiss": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "websites dismiss"
+  },
+  "POST /ai/websites/{websiteId}/sync": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "websites sync"
+  },
+  "PUT /ai/websites/{websiteId}/availability": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "websites share"
+  },
+  "DELETE /ai/websites/{websiteId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "websites delete"
+  },
+  "GET /ai/pages": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "cursor",
+    "command": "web-pages list"
+  },
+  "PUT /ai/pages/{webPageId}/enabled": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "web-pages toggle"
+  },
+  "PUT /ai/pages/{webPageId}/availability": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "web-pages share"
+  },
+  "DELETE /ai/pages/{webPageId}": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "web-pages delete"
+  },
+  "GET /ai/agent": {
+    "effect": "read",
+    "scope": "read:settings + read:feedback",
+    "permission": "ai.customer.manage",
+    "pagination": "none",
+    "command": "agent get"
+  },
+  "PATCH /ai/agent": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings",
+    "permission": "ai.customer.manage",
+    "pagination": "none",
+    "command": "agent update"
+  },
+  "GET /ai/copilot": {
+    "effect": "read",
+    "scope": "read:settings + read:feedback",
+    "permission": "ai.teammate.manage",
+    "pagination": "none",
+    "command": "copilot get"
+  },
+  "PATCH /ai/copilot": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings",
+    "permission": "ai.teammate.manage",
+    "pagination": "none",
+    "command": "copilot update"
+  },
+  "GET /ai/agent/deployment": {
+    "effect": "read",
+    "scope": "read:settings + read:feedback",
+    "permission": "ai.customer.manage",
+    "pagination": "none",
+    "command": "agent deployment"
+  },
+  "PUT /ai/agent/deployment": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings",
+    "permission": "ai.customer.manage",
+    "pagination": "none",
+    "command": "agent deploy"
+  },
+  "GET /ai/connectors": {
+    "effect": "read",
+    "scope": "read:feedback + read:settings",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "connectors list"
+  },
+  "POST /ai/connectors": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "connectors create",
+    "privateInput": true
+  },
+  "GET /ai/connectors/{connectorId}": {
+    "effect": "read",
+    "scope": "read:feedback + read:settings",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "connectors get"
+  },
+  "PATCH /ai/connectors/{connectorId}": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "connectors update"
+  },
+  "DELETE /ai/connectors/{connectorId}": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "connectors delete"
+  },
+  "PUT /ai/connectors/{connectorId}/token": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "connectors set-token",
+    "privateInput": true
+  },
+  "POST /ai/connectors/{connectorId}/authorize": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "connectors authorize",
+    "privateFields": [
+      "authorizationUrl"
+    ]
+  },
+  "POST /ai/connectors/{connectorId}/refresh": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "ai.customer.manage | ai.teammate.manage",
+    "pagination": "none",
+    "command": "connectors refresh"
+  },
+  "GET /integration-sync": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "integration.view",
+    "pagination": "cursor",
+    "command": "integration-sync list"
+  },
+  "GET /integration-sync/{operationId}": {
+    "effect": "read",
+    "scope": "read:feedback + read:settings + read:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integration-sync inspect"
+  },
+  "POST /integration-sync/{operationId}/verify": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integration-sync verify"
+  },
+  "POST /integration-sync/{operationId}/recover": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integration-sync recover"
+  },
+  "GET /integrations": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "integration.view",
+    "pagination": "none",
+    "command": "integrations list"
+  },
+  "GET /integrations/catalog": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "integration.view",
+    "pagination": "none",
+    "command": "integrations catalog"
+  },
+  "GET /integrations/{integrationId}": {
+    "effect": "read",
+    "scope": "read:feedback + read:settings + read:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integrations get"
+  },
+  "PATCH /integrations/{integrationId}": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integrations update"
+  },
+  "DELETE /integrations/{integrationId}": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integrations disconnect"
+  },
+  "GET /integrations/{integrationId}/destinations": {
+    "effect": "read",
+    "scope": "read:feedback + read:settings + read:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integrations destinations"
+  },
+  "POST /integrations/authorize": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integrations authorize",
+    "privateFields": [
+      "authorizationUrl"
+    ]
+  },
+  "PUT /integrations/{integrationId}/destination": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integrations set-destination"
+  },
+  "PUT /integrations/{integrationId}/channel": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integrations set-channel"
+  },
+  "DELETE /integrations/{integrationId}/channel": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integrations remove-channel"
+  },
+  "POST /integrations/connect": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integrations connect",
+    "privateInput": true
+  },
+  "GET /integrations/credentials": {
+    "effect": "read",
+    "scope": "read:feedback + read:settings + read:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integrations credentials"
+  },
+  "PUT /integrations/credentials": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integrations set-credentials",
+    "privateInput": true
+  },
+  "DELETE /integrations/credentials": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings + write:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integrations remove-credentials"
+  },
+  "GET /settings/email/configuration": {
+    "effect": "read",
+    "scope": "read:settings + read:access",
+    "permission": "settings.manage | channel_account.manage",
+    "pagination": "none",
+    "command": "email configuration"
+  },
+  "GET /settings/email/log": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "channel_account.manage",
+    "pagination": "none",
+    "command": "email log"
+  },
+  "GET /settings/email/sender": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.manage | board.manage | changelog.manage | status_page.manage",
+    "pagination": "none",
+    "command": "email sender"
+  },
+  "PUT /settings/email/sender": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "email set-sender"
+  },
+  "GET /settings/email/preview": {
+    "effect": "read",
+    "scope": "read:settings + read:account",
+    "permission": "settings.manage | channel_account.manage | board.manage | changelog.manage | status_page.manage | settings.moderation",
+    "pagination": "none",
+    "command": "email preview"
+  },
+  "POST /settings/email/test": {
+    "effect": "write",
+    "scope": "write:account + email purpose scope",
+    "permission": "settings.manage | channel_account.manage | board.manage | changelog.manage | status_page.manage | settings.moderation",
+    "pagination": "none",
+    "command": "email test"
+  },
+  "POST /settings/email/addresses/{addressId}/send-test": {
+    "effect": "write",
+    "scope": "write:settings + write:access + write:account",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "email test-address"
+  },
+  "POST /settings/email/addresses": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "email add-address"
+  },
+  "PATCH /settings/email/addresses/{addressId}": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "email rename-address"
+  },
+  "DELETE /settings/email/addresses/{addressId}": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "email remove-address"
+  },
+  "PUT /settings/email/support-sender": {
+    "effect": "write",
+    "scope": "write:chat + write:access",
+    "permission": "channel_account.manage",
+    "pagination": "none",
+    "command": "email set-support-sender"
+  },
+  "POST /settings/email/sending-domains/{sendingDomainId}/verify": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "email verify-domain"
+  },
+  "DELETE /settings/email/sending-domains/{sendingDomainId}": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "email remove-domain"
+  },
+  "PUT /settings/email/forwarding": {
+    "effect": "write",
+    "scope": "write:chat + write:access",
+    "permission": "channel_account.manage",
+    "pagination": "none",
+    "command": "email set-forwarding"
+  },
+  "DELETE /settings/email/forwarding": {
+    "effect": "write",
+    "scope": "write:chat + write:access",
+    "permission": "channel_account.manage",
+    "pagination": "none",
+    "command": "email clear-forwarding"
+  },
+  "PUT /settings/email/trust": {
+    "effect": "write",
+    "scope": "write:chat + write:access",
+    "permission": "channel_account.manage",
+    "pagination": "none",
+    "command": "email set-trust"
+  },
+  "GET /tickets/{ticketId}/issues": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "tickets issues"
+  },
+  "POST /tickets/{ticketId}/issues": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.assign + ticket.view",
+    "pagination": "none",
+    "command": "tickets link-issue"
+  },
+  "DELETE /tickets/{ticketId}/issues/{issueLinkId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.assign + ticket.view",
+    "pagination": "none",
+    "command": "tickets unlink-issue"
+  },
+  "GET /tickets/{ticketId}/issue-preview": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "tickets issue-preview"
+  },
+  "POST /tickets/{ticketId}/issue-operations": {
+    "effect": "write",
+    "scope": "write:chat + write:account",
+    "permission": "ticket.assign + ticket.view",
+    "pagination": "none",
+    "command": "tickets create-issue"
+  },
+  "GET /tickets/{ticketId}/issue-operations/{operationId}": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "tickets issue-status"
+  },
+  "GET /posts/{postId}/issues": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "posts issues"
+  },
+  "GET /integrations/issue-search": {
+    "effect": "read",
+    "scope": "read:feedback + read:settings + read:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integrations search-issues"
+  },
+  "GET /integrations/issue-statuses": {
+    "effect": "read",
+    "scope": "read:feedback + read:settings + read:access",
+    "permission": "integration.manage",
+    "pagination": "none",
+    "command": "integrations issue-statuses"
+  },
+  "GET /widget/configuration": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "widget get"
+  },
+  "PATCH /widget/configuration": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "widget update"
+  },
+  "GET /languages": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "languages summary"
+  },
+  "GET /languages/preview": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "languages preview"
+  },
+  "GET /languages/help-center": {
+    "effect": "read",
+    "scope": "read:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "languages help-center"
+  },
+  "POST /languages/help-center": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "languages draft-help"
+  },
+  "GET /languages/messenger": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "languages messenger"
+  },
+  "POST /languages/messenger": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "languages draft-messenger"
+  },
+  "GET /portal/access": {
+    "effect": "read",
+    "scope": "read:settings + read:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "portal access"
+  },
+  "PATCH /portal/access": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "portal set-access"
+  },
+  "GET /portal/appearance": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.branding",
+    "pagination": "none",
+    "command": "portal appearance"
+  },
+  "PATCH /portal/appearance": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "settings.branding",
+    "pagination": "none",
+    "command": "portal publish"
+  },
+  "GET /moderation/default": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "settings.moderation",
+    "pagination": "none",
+    "command": "moderation default"
+  },
+  "PUT /moderation/default": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "settings.moderation",
+    "pagination": "none",
+    "command": "moderation set-default"
+  },
+  "GET /portal/invitations": {
+    "effect": "read",
+    "scope": "read:settings + read:access",
+    "permission": "settings.manage",
+    "pagination": "cursor",
+    "command": "portal-invitations list"
+  },
+  "POST /portal/invitations": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "portal-invitations create",
+    "privateInput": true
+  },
+  "DELETE /portal/invitations/{invitationId}": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "portal-invitations cancel"
+  },
+  "POST /portal/invitations/{invitationId}/resend": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "portal-invitations resend"
+  },
+  "GET /integrations/{integrationId}/status-sync": {
+    "effect": "read",
+    "scope": "read:feedback + read:chat + read:settings + read:access",
+    "permission": "integration.manage + status.view + post.view_private + ticket.view + ticket.view_all",
+    "pagination": "none",
+    "command": "integrations status-sync"
+  },
+  "PUT /integrations/{integrationId}/status-sync": {
+    "effect": "write",
+    "scope": "write:feedback + write:chat + write:settings + write:access",
+    "permission": "integration.manage + status.view + post.view_private + ticket.view + ticket.view_all + post.set_status + ticket.set_status",
+    "pagination": "none",
+    "command": "integrations map-statuses"
+  },
+  "POST /integrations/{integrationId}/status-sync/enable": {
+    "effect": "write",
+    "scope": "write:feedback + write:chat + write:settings + write:access",
+    "permission": "integration.manage + status.view + post.view_private + ticket.view + ticket.view_all + post.set_status + ticket.set_status",
+    "pagination": "none",
+    "command": "integrations enable-sync",
+    "privateFields": [
+      "webhookSecret"
+    ]
+  },
+  "POST /integrations/{integrationId}/status-sync/disable": {
+    "effect": "write",
+    "scope": "write:feedback + write:chat + write:settings + write:access",
+    "permission": "integration.manage + status.view + post.view_private + ticket.view + ticket.view_all + post.set_status + ticket.set_status",
+    "pagination": "none",
+    "command": "integrations disable-sync"
+  },
+  "GET /assets/status": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "assets status"
+  },
+  "POST /assets/icon": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "assets icon",
+    "binary": true
+  },
+  "POST /assets/favicon": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "assets favicon",
+    "binary": true
+  },
+  "POST /assets/header-logo": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "settings.branding",
+    "pagination": "none",
+    "command": "assets header-logo",
+    "binary": true
+  },
+  "POST /assets/font": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "settings.branding",
+    "pagination": "none",
+    "command": "assets font",
+    "binary": true
+  },
+  "POST /assets/agent-avatar": {
+    "effect": "write",
+    "scope": "write:feedback + write:settings",
+    "permission": "ai.customer.manage",
+    "pagination": "none",
+    "command": "assets agent-avatar",
+    "binary": true
+  },
+  "POST /assets/article-image": {
+    "effect": "write",
+    "scope": "write:article",
+    "permission": "help_center.manage",
+    "pagination": "none",
+    "command": "assets article-image",
+    "binary": true
+  },
+  "POST /assets/changelog-image": {
+    "effect": "write",
+    "scope": "write:changelog",
+    "permission": "changelog.manage",
+    "pagination": "none",
+    "command": "assets changelog-image",
+    "binary": true
+  },
+  "POST /assets/post-image": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.create",
+    "pagination": "none",
+    "command": "assets post-image",
+    "binary": true
+  },
+  "POST /profile/avatar": {
+    "effect": "write",
+    "scope": "write:account",
+    "permission": null,
+    "pagination": "none",
+    "command": "profile set-avatar",
+    "binary": true
+  },
+  "DELETE /profile/avatar": {
+    "effect": "write",
+    "scope": "write:account",
+    "permission": null,
+    "pagination": "none",
+    "command": "profile remove-avatar"
+  },
+  "POST /widget/hero": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "widget set-hero",
+    "binary": true
+  },
+  "DELETE /widget/hero": {
+    "effect": "write",
+    "scope": "write:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "widget remove-hero"
+  },
+  "GET /workspace": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "workspace get"
+  },
+  "GET /workspace/owned": {
+    "effect": "read",
+    "scope": "read:settings + read:account + read:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "workspace owned"
+  },
+  "GET /widget/snippet": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "widget snippet"
+  },
+  "POST /widget/instructions": {
+    "effect": "write",
+    "scope": "write:settings + write:account",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "widget send-instructions"
+  },
+  "GET /imports/runs": {
+    "effect": "read",
+    "scope": "read:settings",
+    "permission": "settings.manage",
+    "pagination": "cursor",
+    "command": "import history"
+  },
+  "GET /settings/email/spam-filter": {
+    "effect": "read",
+    "scope": "read:settings + read:chat + read:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "email spam-filter"
+  },
+  "PUT /settings/email/spam-filter": {
+    "effect": "write",
+    "scope": "write:settings + write:chat + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "email set-spam-filter",
+    "privateInput": true
+  },
+  "GET /tickets/{ticketId}/transcript": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "tickets transcript"
+  },
+  "GET /conversations/{conversationId}/transcript": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.view",
+    "pagination": "none",
+    "command": "conversations transcript"
+  },
+  "GET /tickets/{ticketId}/activity": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "tickets activity"
+  },
+  "GET /tickets/{ticketId}/provenance": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view + conversation.view",
+    "pagination": "none",
+    "command": "tickets provenance"
+  },
+  "POST /tickets/{ticketId}/read": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.set_status + ticket.view",
+    "pagination": "none",
+    "command": "tickets read"
+  },
+  "POST /tickets/{ticketId}/unread": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.set_status + ticket.view + conversation.reply",
+    "pagination": "none",
+    "command": "tickets unread"
+  },
+  "POST /conversations/{conversationId}/unread": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.set_status + conversation.view + conversation.reply",
+    "pagination": "none",
+    "command": "conversations unread"
+  },
+  "GET /tickets/{ticketId}/watch": {
+    "effect": "read",
+    "scope": "read:chat + read:account",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "tickets watch-status"
+  },
+  "POST /tickets/{ticketId}/watch": {
+    "effect": "write",
+    "scope": "read:chat + write:account",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "tickets watch"
+  },
+  "POST /tickets/{ticketId}/unwatch": {
+    "effect": "write",
+    "scope": "read:chat + write:account",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "tickets unwatch"
+  },
+  "POST /tickets/{ticketId}/mute": {
+    "effect": "write",
+    "scope": "read:chat + write:account",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "tickets mute"
+  },
+  "POST /tickets/{ticketId}/unmute": {
+    "effect": "write",
+    "scope": "read:chat + write:account",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "tickets unmute"
+  },
+  "GET /tickets/{ticketId}/watchers": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "ticket.view",
+    "pagination": "none",
+    "command": "tickets watchers"
+  },
+  "POST /tickets/{ticketId}/watchers": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.assign + ticket.view",
+    "pagination": "none",
+    "command": "tickets add-watcher"
+  },
+  "POST /tickets/{ticketId}/watchers/remove": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.assign + ticket.view",
+    "pagination": "none",
+    "command": "tickets remove-watcher"
+  },
+  "GET /conversations/{conversationId}/participants": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.view",
+    "pagination": "none",
+    "command": "conversations participants"
+  },
+  "POST /conversations/{conversationId}/participants": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.reply + conversation.view",
+    "pagination": "none",
+    "command": "conversations add-participant"
+  },
+  "POST /conversations/{conversationId}/participants/remove": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.reply + conversation.view",
+    "pagination": "none",
+    "command": "conversations remove-participant"
+  },
+  "GET /inbox/availability": {
+    "effect": "read",
+    "scope": "read:chat + read:account",
+    "permission": "conversation.view",
+    "pagination": "none",
+    "command": "inbox availability"
+  },
+  "PATCH /inbox/availability": {
+    "effect": "write",
+    "scope": "read:chat + write:account",
+    "permission": "conversation.view",
+    "pagination": "none",
+    "command": "inbox set-availability"
+  },
+  "GET /messages/{messageId}": {
+    "effect": "read",
+    "scope": "read:chat",
+    "permission": "conversation.view | ticket.view",
+    "pagination": "none",
+    "command": "messages get"
+  },
+  "PATCH /messages/{messageId}": {
+    "effect": "write",
+    "scope": "write:chat + write:account",
+    "permission": "conversation.note | conversation.reply | ticket.note | ticket.reply plus visibility and ownership of the selected message",
+    "pagination": "none",
+    "command": "messages edit"
+  },
+  "DELETE /messages/{messageId}": {
+    "effect": "write",
+    "scope": "write:chat + write:account",
+    "permission": "conversation.note | conversation.reply | ticket.note | ticket.reply | conversation.manage plus visibility and ownership of the selected message unless moderating",
+    "pagination": "none",
+    "command": "messages delete"
+  },
+  "GET /messages/saved": {
+    "effect": "read",
+    "scope": "read:chat + read:account",
+    "permission": "conversation.view",
+    "pagination": "none",
+    "command": "messages saved"
+  },
+  "PUT /messages/{messageId}/saved": {
+    "effect": "write",
+    "scope": "write:chat + write:account",
+    "permission": "conversation.note + conversation.reply",
+    "pagination": "none",
+    "command": "messages save"
+  },
+  "DELETE /messages/{messageId}/saved": {
+    "effect": "write",
+    "scope": "write:chat + write:account",
+    "permission": "conversation.note + conversation.reply",
+    "pagination": "none",
+    "command": "messages unsave"
+  },
+  "POST /messages/{messageId}/reaction": {
+    "effect": "write",
+    "scope": "write:chat + write:account",
+    "permission": "conversation.note + conversation.reply",
+    "pagination": "none",
+    "command": "messages react"
+  },
+  "POST /messages/{messageId}/reaction/remove": {
+    "effect": "write",
+    "scope": "write:chat + write:account",
+    "permission": "conversation.note + conversation.reply",
+    "pagination": "none",
+    "command": "messages unreact"
+  },
+  "POST /tickets/bulk": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.view + ticket.assign | ticket.set_status plus the permission for the chosen action",
+    "pagination": "none",
+    "command": "tickets bulk"
+  },
+  "POST /conversations/bulk": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "conversation.view + conversation.assign | conversation.set_status | conversation.set_tags | conversation.manage | conversation.reply plus the permission for the chosen action",
+    "pagination": "none",
+    "command": "conversations bulk"
+  },
+  "DELETE /tickets/{ticketId}": {
+    "effect": "write",
+    "scope": "write:chat",
+    "permission": "ticket.set_status + ticket.view",
+    "pagination": "none",
+    "command": "tickets delete"
+  },
+  "GET /suggestions": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "cursor",
+    "command": "suggestions list"
+  },
+  "GET /posts/{postId}/merge-preview": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "posts merge-preview"
+  },
+  "GET /posts/owners": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.set_owner",
+    "pagination": "none",
+    "command": "posts owners"
+  },
+  "GET /posts/{postId}/status-audience": {
+    "effect": "read",
+    "scope": "read:feedback",
+    "permission": "post.set_status + post.view_private",
+    "pagination": "none",
+    "command": "posts status-audience"
+  },
+  "GET /posts/{postId}/subscription": {
+    "effect": "read",
+    "scope": "read:feedback + read:account",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "posts subscription"
+  },
+  "PUT /posts/{postId}/subscription": {
+    "effect": "write",
+    "scope": "read:feedback + write:account",
+    "permission": "post.view_private",
+    "pagination": "none",
+    "command": "posts set-subscription"
+  },
+  "PUT /posts/{postId}/voter-subscription": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "post.vote_on_behalf + post.view_private",
+    "pagination": "none",
+    "command": "posts set-voter-subscription"
+  },
+  "POST /boards/{boardId}/tag-backfill": {
+    "effect": "write",
+    "scope": "write:feedback",
+    "permission": "tag.manage + post.view_private + post.set_tags",
+    "pagination": "none",
+    "command": "tags backfill"
+  },
+  "GET /members/seats": {
+    "effect": "read",
+    "scope": "read:access",
+    "permission": "member.view",
+    "pagination": "none",
+    "command": "members seats"
+  },
+  "GET /billing/limits": {
+    "effect": "read",
+    "scope": "read:billing",
+    "permission": "billing.manage",
+    "pagination": "none",
+    "command": "billing limits"
+  },
+  "PUT /billing/limits/board": {
+    "effect": "write",
+    "scope": "write:billing",
+    "permission": "billing.manage",
+    "pagination": "none",
+    "command": "billing keep-board"
+  },
+  "PUT /billing/limits/seats": {
+    "effect": "write",
+    "scope": "write:billing",
+    "permission": "billing.manage",
+    "pagination": "none",
+    "command": "billing keep-seats"
+  },
+  "PUT /billing/limits/components": {
+    "effect": "write",
+    "scope": "write:billing",
+    "permission": "billing.manage",
+    "pagination": "none",
+    "command": "billing keep-components"
+  },
+  "PUT /billing/limits/domains": {
+    "effect": "write",
+    "scope": "write:billing",
+    "permission": "billing.manage",
+    "pagination": "none",
+    "command": "billing keep-domains"
+  },
+  "GET /workspace/limits": {
+    "effect": "read",
+    "scope": "read:access",
+    "permission": "member.view",
+    "pagination": "none",
+    "command": "workspace limits"
+  },
+  "PUT /workspace/limits/board": {
+    "effect": "write",
+    "scope": "write:settings + write:access",
+    "permission": "settings.manage",
+    "pagination": "none",
+    "command": "workspace keep-board"
+  },
+  "PUT /workspace/limits/seats": {
+    "effect": "write",
+    "scope": "write:access",
+    "permission": "member.manage",
+    "pagination": "none",
+    "command": "workspace keep-seats"
+  },
+  "PUT /workspace/limits/components": {
+    "effect": "write",
+    "scope": "write:feedback + write:access",
+    "permission": "status_page.manage",
+    "pagination": "none",
+    "command": "workspace keep-components"
+  },
+  "PUT /workspace/limits/domains": {
+    "effect": "write",
+    "scope": "write:chat + write:access",
+    "permission": "channel_account.manage",
+    "pagination": "none",
+    "command": "workspace keep-domains"
+  }
+}

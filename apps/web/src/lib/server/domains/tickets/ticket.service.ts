@@ -43,7 +43,7 @@ import {
   type Actor,
   type SystemCascadeOptions,
 } from '@/lib/server/policy/types'
-import { ticketFilter } from '@/lib/server/policy/tickets'
+import { ticketCursorFilter, ticketFilter } from '@/lib/server/policy/tickets'
 import {
   afterMentionCursorSql,
   mentionTimeMicrosSql,
@@ -53,9 +53,11 @@ import {
 } from '@/lib/server/messages/note-mentions'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PermissionKey } from '@/lib/shared/permissions'
+import { assertInboxAssignee } from '../principals/inbox-assignment'
 import { isTeamMember } from '@/lib/shared/roles'
 import { getTeam } from '@/lib/server/domains/teams'
-import { NotFoundError, ValidationError, ForbiddenError } from '@/lib/shared/errors'
+import { NotFoundError, ForbiddenError } from '@/lib/shared/errors'
+import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
 import { logger } from '@/lib/server/logger'
 import { priorityRankSql } from '@/lib/server/utils/priority-rank'
 import {
@@ -341,7 +343,10 @@ export function excludeConversationLinkedCondition(): SQL {
  * server-side against the active sort (mirrors `listConversationsForAgent`) so
  * a page boundary can't be spoofed and ties are handled deterministically.
  */
-export async function listTickets(filter: TicketListFilter, actor: Actor): Promise<TicketListPage> {
+export async function listTickets(
+  filter: TicketListFilter & CursorPolicy,
+  actor: Actor
+): Promise<TicketListPage> {
   const limit = Math.min(Math.max(filter.limit ?? DEFAULT_LIST_LIMIT, 1), MAX_LIST_LIMIT)
   const sort = filter.sort ?? 'recent'
 
@@ -363,8 +368,9 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
         dueAt: sql<string | null>`${tickets.dueAt}::text`,
       })
       .from(tickets)
-      .where(eq(tickets.id, filter.cursor))
+      .where(ticketCursorFilter(actor, filter.cursor, filter.strictCursor))
       .limit(1)
+    checkCursorAnchor(row, filter)
     if (row) cursor = row
   }
 
@@ -516,14 +522,7 @@ export async function createTicket(input: CreateTicketInput, actor: Actor): Prom
   // validated hard, mirroring assignTicket.
   let assigneePrincipalId = input.assigneePrincipalId ?? null
   if (assigneePrincipalId) {
-    const [assignee] = await db
-      .select({ role: principal.role })
-      .from(principal)
-      .where(eq(principal.id, assigneePrincipalId))
-      .limit(1)
-    if (!assignee || !isTeamMember(assignee.role)) {
-      throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
-    }
+    await assertInboxAssignee(assigneePrincipalId, 'ticket', actor)
   } else {
     assigneePrincipalId = await currentOwnerOf(sourceAssignee)
   }
@@ -985,16 +984,12 @@ export async function assignTicket(
 
   const patch: Partial<Ticket> = { updatedAt: new Date() }
 
-  if (input.assigneePrincipalId !== undefined) {
+  if (
+    input.assigneePrincipalId !== undefined &&
+    input.assigneePrincipalId !== existing.assigneePrincipalId
+  ) {
     if (input.assigneePrincipalId) {
-      const [assignee] = await db
-        .select({ role: principal.role })
-        .from(principal)
-        .where(eq(principal.id, input.assigneePrincipalId))
-        .limit(1)
-      if (!assignee || !isTeamMember(assignee.role)) {
-        throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
-      }
+      await assertInboxAssignee(input.assigneePrincipalId, 'ticket', actor)
     }
     patch.assigneePrincipalId = input.assigneePrincipalId
   }
@@ -1185,7 +1180,9 @@ export async function softDeleteTicket(id: TicketId, actor: Actor): Promise<void
   await assertTicketVisible(id, actor)
   const [updated] = await db
     .update(tickets)
-    .set({ deletedAt: new Date(), updatedAt: new Date() })
+    // deletedAt records the removal. Keep the last activity timestamp so
+    // a recent/oldest cursor still points between the same two tickets.
+    .set({ deletedAt: new Date(), updatedAt: sql`${tickets.updatedAt}` })
     .where(and(eq(tickets.id, id), isNull(tickets.deletedAt)))
     .returning()
   if (updated) {

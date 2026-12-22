@@ -5,7 +5,8 @@
  * filler sentence under an empty Saved views section.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { InboxNavItem } from '@/lib/client/conversation/inbox-scope'
 
@@ -26,12 +27,17 @@ vi.mock('@/lib/server/functions/conversation-tags', () => ({
 vi.mock('@/lib/server/functions/conversation-segments', () => ({
   fetchInboxSegmentsWithCountsFn: empty,
 }))
-vi.mock('@/lib/server/functions/conversation-views', () => ({
-  listConversationViewsFn: empty,
+const views = vi.hoisted(() => ({
+  listConversationViewsFn: vi.fn(
+    async () => [] as { id: string; name: string; isPinned: boolean }[]
+  ),
   pinConversationViewFn: vi.fn(),
   unpinConversationViewFn: vi.fn(),
   deleteConversationViewFn: vi.fn(),
 }))
+const notice = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/client/error-notice', () => ({ toastError: notice }))
+vi.mock('@/lib/server/functions/conversation-views', () => views)
 vi.mock('@/lib/server/functions/inbox', () => ({
   fetchInboxCountsFn: () => new Promise<never>(() => {}),
   listInboxItemsFn: empty,
@@ -53,6 +59,27 @@ function renderSidebar() {
 }
 
 describe('InboxNavSidebar layout', () => {
+  it.each([
+    ['Pin', 'pinConversationViewFn', 'Failed to save view'],
+    ['Unpin', 'unpinConversationViewFn', 'Failed to save view'],
+    ['Delete', 'deleteConversationViewFn', 'Failed to delete view'],
+  ] as const)('reports a failed %s and reloads the view list', async (action, method, message) => {
+    const user = userEvent.setup()
+    const error = new Error('View changed')
+    notice.mockClear()
+    views.listConversationViewsFn
+      .mockClear()
+      .mockResolvedValueOnce([{ id: 'view_1', name: 'Renewals', isPinned: action === 'Unpin' }])
+    views[method].mockRejectedValueOnce(error)
+    renderSidebar()
+    await user.click(await screen.findByRole('button', { name: 'Manage view Renewals' }))
+    await user.click(await screen.findByRole('menuitem', { name: action }))
+    await waitFor(() => expect(notice).toHaveBeenCalledWith(error, message))
+    expect(views[method]).toHaveBeenCalledWith({ data: { viewId: 'view_1' } })
+    await waitFor(() => expect(views.listConversationViewsFn).toHaveBeenCalledTimes(2))
+    expect(screen.queryByText('Renewals')).toBeNull()
+  })
+
   it('is titled Support', () => {
     renderSidebar()
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Support')

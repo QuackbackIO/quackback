@@ -1,0 +1,570 @@
+import { isDeepStrictEqual } from 'node:util'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { lstat } from 'node:fs/promises'
+import {
+  failure,
+  object,
+  Problem,
+  positive,
+  sanitize,
+  usage,
+  type Options,
+  type Result,
+} from '../result'
+import { readArtifact, target, type Target } from '../api/plans'
+import { protocolError, uncertain } from '../api/client'
+import { isId, requireId } from '../api/types'
+import { confirm } from '../prompt'
+import {
+  diffOption,
+  mapOption,
+  outOption,
+  reportOption,
+  sourceOption,
+  yesOption,
+  type Spec,
+} from '../registry'
+import { writeJson } from '../files'
+import { readMapping } from './mapping'
+import { inspect } from './inspect'
+import { websitePlan, websitePaths } from './website'
+import { diffDraft, validateChanges, updateSummary } from './drafts'
+import { selection } from './prepare'
+
+const kind = 'quackback.import'
+const scope = 'write:settings + destination read/write'
+const permission = 'settings.manage + destination permissions'
+const plans = '/imports/plans'
+const runs = '/imports/runs'
+import { responseFields } from '../api/wire.generated'
+import type { ImportPlanInput, ImportReview as Review, ApplyInput } from '../api/wire.generated'
+const hash = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)
+const count = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+
+const only = (value: Record<string, unknown>, keys: readonly string[]) =>
+  Object.keys(value).every((name) => keys.includes(name))
+const exclusionFields = [
+  'columns',
+  'tables',
+  'relatedRecords',
+  'authorEmails',
+  'voteTotals',
+] as const
+
+function review(value: unknown, workspace: string): Review {
+  if (
+    !object(value) ||
+    !only(value, responseFields['POST /imports/plans']) ||
+    value.workspaceId !== workspace ||
+    !isId(value.planId, 'import_run') ||
+    !hash(value.snapshot) ||
+    !hash(value.sourceDigest) ||
+    !hash(value.mappingDigest) ||
+    typeof value.expiresAt !== 'string' ||
+    !Number.isFinite(Date.parse(value.expiresAt)) ||
+    new Date(value.expiresAt).toISOString() !== value.expiresAt ||
+    !object(value.excluded) ||
+    !only(value.excluded, exclusionFields)
+  )
+    throw protocolError()
+  for (const name of exclusionFields) if (!count(value.excluded[name])) throw protocolError()
+  const t = value.totals,
+    d = value.destination
+  if (
+    !object(t) ||
+    !only(t, ['rows', 'create', 'update', 'unchanged']) ||
+    !count(t.rows) ||
+    !count(t.create) ||
+    !count(t.unchanged) ||
+    t.rows !== t.create + t.unchanged + validateChanges(value.updates, t, value.kind) ||
+    !t.rows ||
+    t.rows > 500
+  )
+    throw protocolError()
+  if (
+    !object(d) ||
+    !only(d, ['id', 'name', 'visibility', 'revision', 'authorId', 'locale']) ||
+    typeof d.name !== 'string' ||
+    d.name.length > 1024 ||
+    !hash(d.revision)
+  )
+    throw protocolError()
+  if (value.kind === 'article') {
+    if (
+      value.historicalVotes !== undefined ||
+      !isId(d.id, 'kb_category') ||
+      !isId(d.authorId, 'principal') ||
+      d.visibility !== 'draft' ||
+      typeof d.locale !== 'string' ||
+      d.locale.length > 35
+    )
+      throw protocolError()
+  } else if (
+    value.kind !== 'post' ||
+    !count(value.historicalVotes) ||
+    d.authorId !== undefined ||
+    d.locale !== undefined ||
+    !isId(d.id, 'board') ||
+    (d.visibility !== 'public' && d.visibility !== 'private')
+  )
+    throw protocolError()
+  return value as unknown as Review
+}
+
+function summary(origin: string, v: Review) {
+  const d = v.destination
+  return [
+    'Workspace    ' + origin + ' · ' + v.workspaceId,
+    'Destination  ' + sanitize(d.name) + ' · ' + d.id,
+    'Visibility   ' +
+      (d.visibility === 'public'
+        ? 'PUBLIC · visible to everyone'
+        : d.visibility === 'private'
+          ? 'Team only'
+          : 'Unpublished drafts'),
+    ...(v.kind === 'article'
+      ? ['Author       ' + d.authorId + ' · ' + sanitize(d.locale)]
+      : ['Authors      Historical display names only. No account access or invitations.']),
+    'Records      ' +
+      v.totals.rows +
+      ' ' +
+      v.kind +
+      's · ' +
+      v.totals.create +
+      ' new · ' +
+      v.totals.unchanged +
+      ' unchanged',
+    ...updateSummary(v),
+    ...(v.historicalVotes
+      ? ['Votes        ' + v.historicalVotes + ' historical votes · counts only']
+      : []),
+    'Excluded     ' +
+      (Object.entries(v.excluded)
+        .filter(([, n]) => n > 0)
+        .map(([key, n]) => n + ' ' + sanitize(key))
+        .join(' · ') || 'None'),
+    'Review       ' + v.planId + ' · expires ' + v.expiresAt,
+  ].join('\n')
+}
+
+async function plan(source: string, opts: Options): Promise<Result> {
+  if (!opts.map || !opts.out)
+    usage('Use --map with a reviewed mapping and --out with a new plan filename.')
+  const prior = await lstat(opts.out).catch((e) => {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') usage('Cannot inspect the output path.')
+  })
+  if (prior) throw new Problem('file_exists', 'Select a new plan path before uploading.')
+  const map = await readMapping(opts.map)
+  if (!map) usage('Choose an import mapping.')
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(source)) {
+    const website = await websitePlan(source, map, opts)
+    if (website.result) return website.result
+    const { body, meta, destination, count, human } = website
+    const v = review(website.review, destination.workspaceId)
+    if (
+      v.kind !== 'article' ||
+      !!v.updates !== !!opts.updateDrafts ||
+      v.mappingDigest !== body.mappingDigest ||
+      v.destination.id !== body.categoryId ||
+      v.destination.authorId !== body.authorId ||
+      v.totals.rows !== count ||
+      Object.values(v.excluded).some(Boolean)
+    )
+      throw protocolError()
+    if (opts.report)
+      await writeJson(opts.report, {
+        schemaVersion: 1,
+        data: meta.discovery,
+        error: null,
+        meta: { planId: v.planId, snapshot: v.snapshot },
+      })
+    await writeJson(opts.out, { version: 1, kind, destination, review: v })
+    return {
+      data: v,
+      meta: { ...meta, planWritten: true },
+      exit: opts.exitCode && (v.totals.create || v.totals.update) ? 10 : 0,
+      human:
+        human +
+        '\n' +
+        summary(destination.origin, v) +
+        '\nPrivate reference saved. Nothing has been applied.',
+    }
+  }
+  if (opts.report)
+    usage(
+      'Use --report with import inspect for local files, or with import plan for a public website.'
+    )
+  const scan = await inspect(source, opts, map)
+  if (scan.exit) return scan.result()
+  const inputs = selection(scan, map, opts)
+  const { client, me, destination } = await target(opts)
+  if (me.capabilities[inputs.kind === 'post' ? 'importPosts' : 'importDrafts'] !== true)
+    throw new Problem(
+      'import_unavailable',
+      'This server or key cannot stage the selected transfer.',
+      1,
+      {
+        hint:
+          inputs.kind === 'post'
+            ? 'Check importPosts with quackback auth status. Staging needs write:settings, settings.manage and feedback permissions for reading private posts, creating posts and setting authors.'
+            : 'Check importDrafts with quackback auth status. Staging needs write:settings, settings.manage and Help Center management access.',
+      }
+    )
+  const body: ImportPlanInput = { ...inputs, workspaceId: destination.workspaceId }
+  const response = await client.request(plans, { method: 'POST', body })
+  const v = review(response.data, destination.workspaceId)
+  if (
+    !!v.updates !== !!opts.updateDrafts ||
+    v.sourceDigest !== body.sourceDigest ||
+    v.mappingDigest !== body.mappingDigest ||
+    v.kind !== body.kind ||
+    v.totals.rows !== body.records.length ||
+    !isDeepStrictEqual(v.excluded, body.excluded) ||
+    (body.kind === 'post'
+      ? v.destination.id !== body.boardId ||
+        v.destination.visibility !== body.visibility ||
+        v.historicalVotes !== body.records.reduce((sum, row) => sum + row.voteCount, 0)
+      : v.destination.id !== body.categoryId || v.destination.authorId !== body.authorId)
+  )
+    throw protocolError()
+  const artifact = { version: 1, kind, destination, review: v }
+  await writeJson(opts.out, artifact)
+  return {
+    data: v,
+    meta: { ...client.destination, uploaded: true, planWritten: true, applied: false },
+    exit: opts.exitCode && (v.totals.create || v.totals.update) ? 10 : 0,
+    human: summary(client.origin, v) + '\nPrivate reference saved. Nothing has been applied.',
+  }
+}
+
+function runResult(data: unknown, expectedId: string, destination: Target): Result {
+  if (!object(data) || data.runId !== expectedId) throw protocolError()
+  const meta = { ...destination, complete: data.status === 'completed' }
+  if (data.status === 'completed') {
+    const v = review(data.summary, destination.workspaceId)
+    if (v.planId !== expectedId) throw protocolError()
+    return {
+      data: { runId: expectedId, status: 'completed', summary: v },
+      meta,
+      human: `Completed ${expectedId} · ${v.totals.create} created · ${v.totals.update ? String(v.totals.update) + ' updated · ' : ''}${v.totals.unchanged} unchanged.\nCheck with quackback import verify ${expectedId}`,
+    }
+  }
+  if (data.status === 'failed')
+    return {
+      data: { runId: expectedId, status: 'failed' },
+      meta,
+      exit: 1,
+      error: {
+        code: 'import_failed',
+        message: 'The import failed. Review the run before planning another transfer.',
+      },
+    }
+  if (data.status === 'pending' || data.status === 'running')
+    return {
+      data: { runId: expectedId, status: data.status },
+      meta,
+      exit: 13,
+      human: `Import ${expectedId} is still running. Check with quackback import status ${expectedId}.`,
+    }
+  throw protocolError()
+}
+
+async function loadPlan(file: string, opts: Options, syncOnly = false) {
+  const artifact = await readArtifact(file, kind)
+  const expected = artifact.destination as Target
+  const saved = review(artifact.review, expected.workspaceId)
+  if (syncOnly && (saved.kind !== 'article' || !saved.updates))
+    usage('Use a draft sync review from quackback docs plan.')
+  const { client, destination } = await target(opts, expected)
+  const { data } = await client.request(plans + '/' + saved.planId)
+  const current = review(data, destination.workspaceId)
+  if (!isDeepStrictEqual(current, saved))
+    throw new Problem(
+      'stale_plan',
+      'The staged review differs from the selected file. Create and check a new plan.'
+    )
+  return { current, client, destination }
+}
+async function apply(file: string, opts: Options, syncOnly = false): Promise<Result> {
+  const { current, client, destination } = await loadPlan(file, opts, syncOnly)
+  await confirm(summary(client.origin, current), opts, client)
+  try {
+    const result = await client.request(runs, {
+      method: 'POST',
+      body: { planId: current.planId, snapshot: current.snapshot } satisfies ApplyInput,
+    })
+    const response = runResult(result.data, current.planId, destination)
+    if (
+      object(result.data) &&
+      result.data.status === 'completed' &&
+      !isDeepStrictEqual(result.data.summary, current)
+    )
+      throw uncertain()
+    return response
+  } catch (e) {
+    let problem = failure(e)
+    if (problem.code === 'invalid_response') problem = uncertain()
+    if (problem.exit !== 12) throw problem
+    return {
+      data: { runId: current.planId },
+      meta: { ...destination, complete: false },
+      exit: 12,
+      error: {
+        ...problem.toJSON(),
+        hint:
+          'Check with quackback import status ' +
+          current.planId +
+          ' before retrying this same plan.',
+      },
+    }
+  }
+}
+
+async function status(id: string, opts: Options): Promise<Result> {
+  requireId(id, 'import_run')
+  const seconds = opts.wait === '0' ? 0 : positive(opts.wait, 0, 3600, 'wait')
+  const deadline = seconds ? Date.now() + seconds * 1000 : undefined
+  const { client, destination } = await target(opts, undefined, deadline)
+  let last: Result | undefined
+  for (;;) {
+    try {
+      const { data } = await client.request(runs + '/' + id, { deadline })
+      last = runResult(data, id, destination)
+    } catch (e) {
+      if (last && failure(e).code === 'timeout') return last
+      throw e
+    }
+    if (last.exit !== 13 || !deadline || Date.now() >= deadline) return last
+    await sleep(Math.min(1000, deadline - Date.now()))
+    if (Date.now() >= deadline) return last
+  }
+}
+
+async function verify(id: string, opts: Options): Promise<Result> {
+  requireId(id, 'import_run')
+  const { client, destination } = await target(opts)
+  const { data } = await client.request(runs + '/' + id + '/report')
+  const result = runResult(data, id, destination)
+  if (result.exit) return result
+  if (!object(data) || !Array.isArray(data.records)) throw protocolError()
+  const v = review(data.summary, destination.workspaceId)
+  const keys = new Set<string>(),
+    ids = new Set<string>()
+  const updated = new Map(v.updates?.map((change) => [change.record, change.articleId]))
+  let matched = 0,
+    created = 0,
+    historicalVotes = 0
+  for (const [i, row] of data.records.entries()) {
+    if (
+      !object(row) ||
+      !only(row, [
+        'record',
+        'sourceKey',
+        'targetId',
+        'match',
+        'action',
+        'historicalVotes',
+        'targetPath',
+      ]) ||
+      row.record !== i + 1 ||
+      typeof row.sourceKey !== 'string' ||
+      !hash(row.sourceKey) ||
+      typeof row.action !== 'string' ||
+      !['created', 'updated', 'unchanged'].includes(row.action) ||
+      (row.action === 'updated') !== updated.has(i + 1) ||
+      (row.action === 'updated' && row.targetId !== null && row.targetId !== updated.get(i + 1)) ||
+      typeof row.match !== 'string' ||
+      !['missing', 'matched', 'changed'].includes(row.match) ||
+      !(row.targetId === null || isId(row.targetId, v.kind))
+    )
+      throw protocolError()
+    if (
+      row.targetPath !== undefined &&
+      (v.kind !== 'article' ||
+        row.match !== 'matched' ||
+        typeof row.targetPath !== 'string' ||
+        !/^\/hc\/[a-z0-9-]+\/articles\/[1-9][0-9]*-[a-z0-9-]+$/i.test(row.targetPath))
+    )
+      throw protocolError()
+    if (v.kind === 'post') {
+      if (!count(row.historicalVotes) || row.historicalVotes > 2147483647) throw protocolError()
+      historicalVotes += row.historicalVotes
+    } else if (row.historicalVotes !== undefined) throw protocolError()
+    if (row.action === 'created') created++
+    if (row.match === 'matched' && isId(row.targetId, v.kind)) {
+      matched++
+      ids.add(row.targetId)
+    }
+    keys.add(row.sourceKey)
+  }
+  if (typeof data.complete !== 'boolean' || !count(data.matched)) throw protocolError()
+  const urls = opts.inventory ? await websitePaths(opts.inventory, v, data.records) : undefined
+  const report = {
+    ...(urls ? { urls } : {}),
+    runId: id,
+    status: 'completed',
+    summary: v,
+    records: data.records,
+    matched: data.matched,
+    complete: data.complete,
+  }
+  const complete =
+    data.complete &&
+    (!urls ||
+      (urls.every((row) => row.match === 'matched' && row.targetPath) &&
+        urls.filter((row) => !row.redirect).length === v.totals.rows)) &&
+    historicalVotes === (v.historicalVotes ?? 0) &&
+    data.matched === matched &&
+    matched === v.totals.rows &&
+    created === v.totals.create &&
+    keys.size === matched &&
+    ids.size === matched &&
+    data.records.length === matched
+  const meta = {
+    ...destination,
+    complete,
+    matched,
+    expected: v.totals.rows,
+    scope: 'selected records',
+  }
+  const error = complete
+    ? undefined
+    : {
+        code: 'incomplete_transfer',
+        message:
+          'Some selected records are missing, duplicated or changed. Review the reconciliation report.',
+      }
+  if (opts.report)
+    await writeJson(opts.report, { schemaVersion: 1, data: report, meta, error: error ?? null })
+  return {
+    data: report,
+    meta,
+    error,
+    exit: complete ? 0 : 11,
+    human:
+      `Verified ${matched} of ${v.totals.rows} selected records for ${id}.` +
+      (Object.values(v.excluded).some((n) => n > 0)
+        ? '\nThe review excluded some source data. Check the report before cutover.'
+        : '') +
+      (urls
+        ? '\n' +
+          urls.map((row) => row.sourceUrl + ' → ' + (row.targetPath ?? row.match)).join('\n') +
+          '\nDraft URLs only. No redirects were installed.'
+        : '') +
+      (opts.report ? '\nPrivate report saved.' : ''),
+  }
+}
+
+export function transferCommands(): Spec[] {
+  const access = { scope, permission }
+  const docs = {
+    scope: 'write:settings + write:article',
+    permission: 'settings.manage + help_center.manage',
+  }
+  return [
+    {
+      path: 'docs plan',
+      args: '<source>',
+      ...docs,
+      effect: 'stage',
+      description:
+        'Review a draft sync from Markdown, a docs project or a public HTTPS path. Never deletes or publishes',
+      keywords: 'sync repeat update diffs managed source docs-as-code',
+      options: [
+        sourceOption,
+        mapOption,
+        outOption,
+        diffOption,
+        ['--report <file>', 'Save the website inventory privately'],
+      ],
+      example: 'quackback docs plan ./docs --map mapping.json --out sync.json',
+      run: ([source], opts) => plan(source!, { ...opts, updateDrafts: true }),
+    },
+    {
+      path: 'docs diff',
+      args: '<plan>',
+      ...docs,
+      effect: 'read',
+      description:
+        'Compare current draft Markdown with one proposed replacement in an unapplied plan',
+      options: [['--record <number>', 'Source record number from the reviewed updates'], outOption],
+      example: 'quackback docs diff sync.json --record 1',
+      async run([file], opts) {
+        const { client, current } = await loadPlan(file!, opts, true)
+        return diffDraft(client, current, opts)
+      },
+    },
+    {
+      path: 'docs apply',
+      args: '<plan>',
+      ...docs,
+      effect: 'write',
+      description: 'Apply a reviewed draft sync to the original workspace, preserving URLs',
+      options: [yesOption],
+      example: 'quackback docs apply sync.json --yes',
+      run: ([file], opts) => apply(file!, opts, true),
+    },
+    {
+      path: 'import plan',
+      args: '<source>',
+      ...access,
+      effect: 'stage',
+      description: 'Stage selected files or discover an authorized public HTTPS documentation path',
+      keywords: 'migration feedback draft docs transfer website URL sitemap',
+      options: [
+        sourceOption,
+        mapOption,
+        outOption,
+        diffOption,
+        [
+          '--report <file>',
+          'For a website, save public source paths and keys in a private inventory',
+        ],
+        [
+          '--update-drafts',
+          'Review changes to unchanged drafts from the same source (equivalent to docs plan)',
+        ],
+        ['--posts-only', 'Explicitly exclude related tables from the selected feedback'],
+      ],
+      example: 'quackback import plan ./export --map mapping.json --out plan.json',
+      run: ([source], opts) => plan(source!, opts),
+    },
+    {
+      path: 'import apply',
+      args: '<plan>',
+      ...access,
+      effect: 'write',
+      description: 'Confirm a reviewed snapshot and obtain its durable run ID',
+      options: [yesOption],
+      example: 'quackback import apply plan.json',
+      run: ([file], opts) => apply(file!, opts),
+    },
+    {
+      path: 'import status',
+      args: '<run-id>',
+      ...access,
+      effect: 'read',
+      description: 'Look up a transfer or wait within a time budget',
+      options: [['--wait <seconds>', 'Wait up to 3,600 seconds for a pending run']],
+      example: 'quackback import status "$RUN_ID" --wait 60',
+      run: ([id], opts) => status(id!, opts),
+    },
+    {
+      path: 'import verify',
+      args: '<run-id>',
+      ...access,
+      effect: 'read',
+      description: 'Reconcile every selected source ID against its current destination',
+      options: [
+        reportOption,
+        [
+          '--inventory <file>',
+          'Join the original website plan inventory to the verified draft URLs',
+        ],
+      ],
+      example: 'quackback import verify "$RUN_ID" --report report.json',
+      run: ([id], opts) => verify(id!, opts),
+    },
+  ]
+}

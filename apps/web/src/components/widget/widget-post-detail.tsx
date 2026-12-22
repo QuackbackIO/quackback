@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useRef, useEffect } from 'react'
+import { useCallback, useRef, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChatBubbleLeftIcon, Squares2X2Icon } from '@heroicons/react/24/solid'
 import { useIntl, FormattedMessage } from 'react-intl'
@@ -23,6 +23,7 @@ import { useLoadMoreWidgetComments } from '@/lib/client/mutations/load-more-comm
 /** First-page root-comment count for the constrained widget viewport. */
 const WIDGET_COMMENT_PAGE_SIZE = 15
 import { useWidgetAuth } from './widget-auth-provider'
+import { WidgetPostAttachments } from './widget-post-attachments'
 import { sendToHost } from '@/lib/client/widget-bridge'
 import { WidgetCommentForm } from './widget-comment-form'
 import { WidgetPortalTitle } from './widget-portal-title'
@@ -33,14 +34,6 @@ import { useWidgetMediaUpload } from './use-widget-image-upload'
 import { PostTranslationLine } from '@/components/shared/post-translation-line'
 import { useTranslatedPost } from '@/lib/client/hooks/use-translated-post'
 import { usePostTranslationOn } from '@/lib/client/hooks/use-root-context'
-
-// Loaded only for a post that has files: the cards and their viewer are not
-// part of a post page without any.
-const PostAttachments = lazy(() =>
-  import('@/components/shared/files/post-attachments').then((m) => ({
-    default: m.PostAttachments,
-  }))
-)
 
 interface StatusInfo {
   id: string
@@ -159,7 +152,14 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
         commentId: result.comment.id,
         parentId: parentId ?? null,
       })
-      queryClient.invalidateQueries({ queryKey: widgetQueryKeys.postDetail.all })
+      // A visitor's first write starts a new detail read with placeholder
+      // data. Invalidation alone would reuse that pending read even if it
+      // fetched the post before this comment was saved.
+      await queryClient.cancelQueries({
+        queryKey: [...widgetQueryKeys.postDetail.all, postId],
+        predicate: (query) => query.state.data === undefined,
+      })
+      void queryClient.invalidateQueries({ queryKey: widgetQueryKeys.postDetail.all })
     },
     [ensureSession, emitEvent, postId, queryClient, intl]
   )
@@ -323,19 +323,15 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
         )}
 
         {post.attachments?.length ? (
-          <Suspense fallback={null}>
-            <PostAttachments
-              attachments={post.attachments}
-              loadLinks={() =>
-                widgetGetPostAttachmentLinksFn({
-                  data: { postId },
-                  headers: getWidgetAuthHeaders(),
-                })
-              }
-              drawFromLinks
-              compact
-            />
-          </Suspense>
+          <WidgetPostAttachments
+            attachments={post.attachments}
+            loadLinks={() =>
+              widgetGetPostAttachmentLinksFn({
+                data: { postId },
+                headers: getWidgetAuthHeaders(),
+              })
+            }
+          />
         ) : null}
 
         {/* Pinned comment / official response */}
@@ -439,6 +435,7 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
           )}
 
           <WidgetCommentList
+            postId={postId}
             comments={post.comments}
             pinnedCommentId={post.pinnedCommentId}
             canComment={canComment && !post.isCommentsLocked && !boardReadOnly}
