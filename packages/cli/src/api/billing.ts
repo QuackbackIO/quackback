@@ -773,7 +773,8 @@ export function billingCommands(): Spec[] {
     permission,
     effect: 'read',
     example: 'quackback billing ' + resource,
-    keywords: 'cloud subscription pricing quota spend',
+    keywords:
+      'cloud subscription pricing quota spend' + (resource === 'status' ? ' check current' : ''),
     run: (_, opts) => explain(() => read(resource, opts)),
   }))
   for (const action of Object.keys(actions) as Action[]) {

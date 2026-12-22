@@ -125,6 +125,12 @@ export interface TierLimits {
    */
   portalInvitesPerDay: TierLimit<number>
 
+  /**
+   * Team invitations a workspace may email in any 24 hours, resends included.
+   * One over the limit is refused (`team-invite-limit.ts`). Null = unlimited.
+   */
+  teamInvitesPerDay: TierLimit<number>
+
   apiRequestsPerMonth: TierLimit<number>
   apiRequestsPerMinute: TierLimit<number>
 
@@ -152,6 +158,7 @@ export const OSS_TIER_LIMITS: TierLimits = {
   maxStatusMonitorLocations: null,
 
   portalInvitesPerDay: null,
+  teamInvitesPerDay: null,
 
   apiRequestsPerMonth: null,
   apiRequestsPerMinute: null,

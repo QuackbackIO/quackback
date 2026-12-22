@@ -96,6 +96,7 @@ const tierLimitsSchema = z
     minStatusMonitorIntervalSeconds: tierLimitNumberSchema.optional(),
     maxStatusMonitorLocations: tierLimitNumberSchema.optional(),
     portalInvitesPerDay: tierLimitNumberSchema.optional(),
+    teamInvitesPerDay: tierLimitNumberSchema.optional(),
     apiRequestsPerMonth: tierLimitNumberSchema.optional(),
     apiRequestsPerMinute: tierLimitNumberSchema.optional(),
     features: tierFeatureFlagsSchema,

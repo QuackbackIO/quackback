@@ -1096,6 +1096,24 @@ export const portalInviteSends = pgTable(
 )
 
 /**
+ * One row for every team invitation email: the first send and each resend. The
+ * daily team invitation limit (`teamInvitesPerDay`) counts these rows, so
+ * canceling an invitation does not make room for another. No foreign key: a
+ * send still counts after its invitation is gone.
+ */
+export const teamInviteSends = pgTable(
+  'team_invite_sends',
+  {
+    invitationId: typeIdColumn('invite')('invitation_id').notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ name: 'team_invite_sends_pk', columns: [table.invitationId, table.sentAt] }),
+    index('team_invite_sends_sent_at_idx').on(table.sentAt),
+  ]
+)
+
+/**
  * JWKS table - JSON Web Key Sets for JWT signing/verification
  * Used by the jwt() plugin for token signing keys
  */

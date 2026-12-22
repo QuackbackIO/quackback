@@ -94,6 +94,8 @@ quackback access commands --status eligible --search tickets
 quackback access commands --status denied --fields command,missing,restriction --json
 ```
 
+Run `quackback access commands --status denied` to see why commands are unavailable. The text output shows missing grants and any known hosting or plan restriction. Add `--human` to keep that format in a pipe. Use `--fields` to choose columns. Run `quackback doctor` separately to check the connection.
+
 `access commands --json` reports missing grants in `missing` and any hosting or plan restriction in `restriction`. A value of `null` means the server reported no restriction that this CLI recognizes. For example, a self-hosted workspace has no Cloud subscription. A different key cannot enable billing there.
 
 When the server reports macro access, `quackback doctor` shows a disabled library and `quackback access explain macros create` can explain why. The grant covers listing and creating macros. Teammates with the necessary permissions can still edit or delete a known macro after a plan change. Older servers can omit the grant. The live request always decides access.
@@ -126,6 +128,12 @@ Removing `--dry-run` starts setup with the operator token. A public discovery re
 
 ## Find and read records
 
+Use `quackback commands --search "switch workspace"` to find a command by task. Search works offline and shows up to five matches. Add a keyword to narrow the results. An exact command name comes first. To see all commands in a group, run `quackback commands posts`. In JSON, `meta.matches` gives the total number of search results.
+
+Search also checks output fields. For example, searching for `unreadCount` finds `inbox list`. To find unread items, use `inbox list --facet all --all` and filter the returned items by `unreadCount`. Use `--kind ticket` or `--kind conversation` to narrow the queue. A linked customer ticket can appear as its conversation. The `tickets unread` command changes the read state for the team.
+
+To check which integrations your workspace offers, use `integrations catalog`. The separate `access commands --search` filter looks for literal text in the live access report.
+
 ```sh
 quackback commands --search "top feature requests" --json
 quackback boards list
@@ -142,7 +150,20 @@ quackback api describe POST /posts
 quackback api get /roadmaps --dry-run
 ```
 
-`commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values. `api list` and `api describe` inspect the reviewed API catalogue offline. Generic `api get`, `post`, `patch`, `put` and `delete` calls use only listed methods and paths. Pass a resource path without `/api/v1`. Their `--dry-run` validates the request locally. Dedicated operations such as billing changes require the named command and its review flow.
+`commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values.
+
+Check `output.fields` for selectable fields. For lists that declare `output.defaultFields`, these defaults apply to both text and JSON. For `changelog list --locale`, use `output.defaultFieldsWithLocale`. These lists return the selection in `meta.fields`. A field can be absent because it was outside the selection or because the server omitted it.
+
+The default post table shortens the headings to `votes`, `comments` and `board`. Use `voteCount`, `commentCount` and `boardName` in `--fields` and JSON.
+
+```sh
+quackback commands posts list --json
+quackback posts list --fields id,title,statusId,voteCount --json
+quackback statuses list --fields id,name,slug --json
+quackback tickets list --fields id,reference,status,assigneePrincipalId --json
+```
+
+`api list` and `api describe` inspect the reviewed API catalogue offline. Generic `api get`, `post`, `patch`, `put` and `delete` calls use only listed methods and paths. Pass a resource path without `/api/v1`. Their `--dry-run` validates the request locally. Dedicated operations such as billing changes require the named command and its review flow.
 
 | Commands                                                               | Starting grants and limits                                                                                                                                                                                                                                     |
 | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
