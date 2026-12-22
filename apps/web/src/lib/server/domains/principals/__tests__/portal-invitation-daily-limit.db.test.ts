@@ -564,6 +564,66 @@ describe.skipIf(!fixture.available)('the daily portal invitation limit', () => {
       expect((await rowOf('held@acme.example')).magicLinkTokens).toEqual([])
     })
 
+    it('lists both sent and held portal invitations after the daily expiry sweep', async () => {
+      const createdAt = new Date(Date.now() - LIFETIME - HOUR)
+      const sent = await seedInvite({ email: 'sent@acme.example', createdAt })
+      const held = await seedHeld(
+        'waiting@acme.example',
+        new Date(createdAt.getTime() - HOUR),
+        'Welcome'
+      )
+      expect(await sweepExpiredPortalInvites()).toBe(2)
+
+      const rows = await recentPortalInvitations()
+      expect(rows.map((row) => [row.id, row.status, row.lastSentAt])).toEqual([
+        [sent, 'expired', createdAt.toISOString()],
+        [held, 'expired', null],
+      ])
+      for (const row of rows) {
+        expect(row).not.toHaveProperty('heldMessage')
+        expect(row).not.toHaveProperty('magicLinkTokens')
+      }
+    })
+
+    it('includes a recently expired held invitation ahead of older completed invitations', async () => {
+      const now = Date.now()
+      for (let i = 0; i < 100; i++) {
+        await seedInvite({
+          email: 'accepted-' + i + '@acme.example',
+          createdAt: new Date(now - LIFETIME - (i + 2) * DAY),
+          status: 'accepted',
+        })
+      }
+      const held = await seedHeld('unsent@acme.example', new Date(now - LIFETIME - HOUR))
+      expect(await sweepExpiredPortalInvites()).toBe(1)
+
+      const rows = await recentPortalInvitations()
+      expect(rows).toHaveLength(100)
+      expect(rows[0]).toMatchObject({ id: held, status: 'expired', lastSentAt: null })
+      expect(rows.at(-1)?.email).toBe('accepted-98@acme.example')
+    })
+
+    it('keeps pending and held invitations first when expired rows fill the list', async () => {
+      const now = Date.now()
+      const pending = await seedInvite({
+        email: 'pending@acme.example',
+        createdAt: new Date(now - HOUR),
+      })
+      const held = await seedHeld('queued@acme.example', new Date(now - 2 * HOUR))
+      for (let i = 0; i < 101; i++) {
+        await seedInvite({
+          email: 'expired-' + i + '@acme.example',
+          createdAt: new Date(now - LIFETIME - (i + 1) * HOUR),
+          status: 'expired',
+        })
+      }
+      const rows = await recentPortalInvitations()
+      expect(rows).toHaveLength(100)
+      expect(rows.slice(0, 2).map((row) => row.id)).toEqual([pending, held])
+      expect(rows.slice(2).every((row) => row.status === 'expired')).toBe(true)
+      expect(rows.at(-1)?.email).toBe('expired-97@acme.example')
+    })
+
     it('expires a held invitation a lifetime after it was created', async () => {
       const created = new Date(Date.now() - LIFETIME - HOUR)
       await seedHeld('stale@acme.example', created, 'Welcome')

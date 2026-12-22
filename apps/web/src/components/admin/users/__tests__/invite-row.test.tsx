@@ -15,6 +15,7 @@ const invite = (status: string, lastSentAt: string | null) => ({
   email: 'you@example.com',
   status,
   createdAt: '2026-05-20T10:00:00.000Z',
+  expiresAt: '2026-06-19T10:00:00.000Z',
   lastSentAt,
 })
 
@@ -37,6 +38,27 @@ function renderRow(status: string, lastSentAt: string | null, onRevoke = vi.fn()
 }
 
 describe('<InviteRow>', () => {
+  it('does not claim that an invitation that expired on hold was sent', () => {
+    renderRow('expired', null)
+    expect(detail()).toMatch(/^Expired /)
+    expect(screen.queryByText(/^Sent /)).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('does not give a send date for an invitation revoked while on hold', () => {
+    renderRow('canceled', null)
+    expect(screen.getByText('Revoked')).toBeInTheDocument()
+    expect(detail()).not.toMatch(/^Sent /)
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('keeps the send date when a sent invitation is revoked', () => {
+    renderRow('canceled', '2026-05-20T10:00:00.000Z')
+    expect(screen.getByText('Revoked')).toBeInTheDocument()
+    expect(detail()).toMatch(/^Sent /)
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
   it('shows a pending invitation with its send date and all three actions', () => {
     renderRow('pending', '2026-05-20T10:00:00.000Z')
     expect(screen.getByText('Pending')).toBeInTheDocument()
