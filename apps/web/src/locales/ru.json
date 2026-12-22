@@ -3783,6 +3783,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Обновите список и меняйте порядок в одной группе за раз.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Добавьте каждый рабочий процесс только один раз.",
   "admin.shell.errorNotice.code.workflowSubject": "Выберите рабочий процесс для переписки.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Выберите значение для поля «{field}» или используйте условие «пусто».",
   "admin.shell.errorNotice.code.workflowSetupRequired": "На одном из шагов не выбран обязательный параметр.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Версия не найдена",
   "admin.shell.errorNotice.code.revisionMismatch": "Этот элемент изменился. Перезагрузите страницу перед редактированием.",

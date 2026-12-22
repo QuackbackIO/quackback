@@ -1,12 +1,29 @@
-import { conversationAttributeDefinitions, eq, type Database, type Workflow } from '@/lib/server/db'
-import { ValidationError } from '@/lib/shared/errors'
+import {
+  conversationAttributeDefinitions,
+  eq,
+  inArray,
+  type Database,
+  type Workflow,
+} from '@/lib/server/db'
+import { ValidationError, withRefusalValues } from '@/lib/shared/errors'
 import {
   NEEDS_SETUP_ATTRIBUTE,
   NEEDS_SETUP_POLICY,
   NEEDS_SETUP_TAG,
   NEEDS_SETUP_TEAM,
 } from '@/lib/shared/workflows/template-references'
+import {
+  ATTRIBUTE_FIELD_PREFIX,
+  type WorkflowCondition,
+} from '@/lib/shared/workflows/condition.evaluator'
 import type { ValidatedWorkflowGraph } from './workflow.schemas'
+
+const templateSelects = new Map([
+  ['issue_type', 'Issue type'],
+  ['assistant_escalation_reason', 'Escalation reason'],
+  ['urgency', 'Urgency'],
+  ['sentiment', 'Sentiment'],
+])
 
 // Check only when making a graph live. Drafts and saved versions must keep
 // accepting unfinished templates, including ones saved before this check.
@@ -14,9 +31,26 @@ export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Dat
   const nodes = (graph as Partial<ValidatedWorkflowGraph>)?.nodes
   if (!Array.isArray(nodes)) return
 
+  // Check standalone comparisons only. Leave grouped rules, trigger
+  // audiences and the {} default path in older graphs unchanged.
+  const blank = new Map<string, string>()
+  function checkChoice(condition: WorkflowCondition) {
+    if (!condition || typeof condition !== 'object' || !('field' in condition)) return
+    if (condition.op !== 'eq' || condition.value !== '' || typeof condition.field !== 'string')
+      return
+    if (!condition.field.startsWith(ATTRIBUTE_FIELD_PREFIX)) return
+    const key = condition.field.slice(ATTRIBUTE_FIELD_PREFIX.length)
+    const label = templateSelects.get(key)
+    if (label) blank.set(key, label)
+  }
+
   let checkAttribute = false
   for (const node of nodes) {
     if (!node) continue
+    if (node.type === 'condition') checkChoice(node.condition)
+    if (node.type === 'branch' && Array.isArray(node.branches)) {
+      for (const path of node.branches) if (path && !path.otherwise) checkChoice(path.condition)
+    }
     if (node.type === 'action' && node.action) {
       const action = node.action
       if (action.type === 'assign_team' && action.teamId === NEEDS_SETUP_TEAM) {
@@ -40,6 +74,29 @@ export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Dat
       node.attributeKey === NEEDS_SETUP_ATTRIBUTE
     ) {
       checkAttribute = true
+    }
+  }
+
+  if (blank.size) {
+    const attrs = conversationAttributeDefinitions
+    // The handoff reason dropdown only exists after the first handoff.
+    // Treat a missing built-in as a dropdown, but respect a workspace that
+    // already uses the same key for another field type.
+    const definitions = await tx
+      .select({ key: attrs.key, label: attrs.label, fieldType: attrs.fieldType })
+      .from(attrs)
+      .where(inArray(attrs.key, [...blank.keys()]))
+    for (const [key, label] of blank) {
+      const field = definitions.find((row) => row.key === key)
+      if (field && field.fieldType !== 'select') continue
+      const name = field?.label ?? label
+      throw withRefusalValues(
+        new ValidationError(
+          'WORKFLOW_OPTION_REQUIRED',
+          `Choose an option for ${name} or use “is empty”.`
+        ),
+        { field: name }
+      )
     }
   }
 

@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Освежите листу и мењајте редослед у једној по једној групи.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Укључите сваки ток рада само једном.",
   "admin.shell.errorNotice.code.workflowSubject": "Изаберите ток рада за разговоре.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Изаберите вредност за поље „{field}“ или користите услов „је празно“.",
   "admin.shell.errorNotice.code.workflowSetupRequired": "У једном од корака није изабрана обавезна опција.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Верзија није пронађена",
   "admin.shell.errorNotice.code.revisionMismatch": "Ова ставка је промењена. Поново учитајте страницу пре уређивања.",

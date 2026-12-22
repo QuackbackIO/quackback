@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Ανανεώστε τη λίστα και αλλάξτε τη σειρά σε μία ομάδα κάθε φορά.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Συμπεριλάβετε κάθε ροή εργασίας μόνο μία φορά.",
   "admin.shell.errorNotice.code.workflowSubject": "Επιλέξτε μια ροή εργασίας για συνομιλίες.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Επιλέξτε μια τιμή για το πεδίο «{field}» ή χρησιμοποιήστε το «είναι κενό».",
   "admin.shell.errorNotice.code.workflowSetupRequired": "Σε ένα από τα βήματα δεν έχει γίνει μια υποχρεωτική επιλογή.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Η έκδοση δεν βρέθηκε",
   "admin.shell.errorNotice.code.revisionMismatch": "Αυτό το στοιχείο άλλαξε. Φορτώστε ξανά τη σελίδα πριν την επεξεργασία.",

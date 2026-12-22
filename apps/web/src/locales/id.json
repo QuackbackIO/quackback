@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Muat ulang daftar dan ubah urutan dalam satu grup setiap kali.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Sertakan setiap alur kerja hanya sekali.",
   "admin.shell.errorNotice.code.workflowSubject": "Pilih alur kerja untuk percakapan.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Pilih opsi untuk “{field}” atau gunakan “kosong”.",
   "admin.shell.errorNotice.code.workflowSetupRequired": "Ada opsi wajib yang belum dipilih di salah satu langkah.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Versi tidak ditemukan",
   "admin.shell.errorNotice.code.revisionMismatch": "Item ini telah berubah. Muat ulang halaman sebelum mengedit.",

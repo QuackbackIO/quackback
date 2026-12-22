@@ -268,6 +268,21 @@ describe('the settings pages’ refusals', () => {
   )
 
   it.each([german, arabic])(
+    'names the missing dropdown and uses the same wording as the empty operator',
+    (intl) => {
+      const field = 'Support {event} · Équipe $&'
+      const error = withRefusalValues(
+        new ValidationError('WORKFLOW_OPTION_REQUIRED', 'Choose an option.'),
+        { field }
+      )
+      const { title } = describeError(overTheWire(error), 'x', team, wordsIn(intl))
+      expect(title).toContain(field)
+      expect(title).toContain(intl.messages['admin.automation.graph.operator.isEmpty'])
+      expect(title).not.toContain('{field}')
+    }
+  )
+
+  it.each([german, arabic])(
     'explains a refused workflow reorder in the teammate language',
     (intl) => {
       const messages = wordsIn(intl)

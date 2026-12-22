@@ -99,6 +99,91 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
     }
   )
 
+  it.each(['issue_type', 'assistant_escalation_reason', 'urgency', 'sentiment'])(
+    'checks an unfinished %s choice before and after its dropdown is created',
+    async (key) => {
+      const attrs = conversationAttributeDefinitions
+      await db.delete(attrs).where(eq(attrs.key, key))
+      const condition = { field: 'conversation.attr.' + key, op: 'eq', value: '' }
+      const id = await savedStep({ type: 'condition', condition })
+      await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
+        code: 'WORKFLOW_OPTION_REQUIRED',
+      })
+
+      await db
+        .insert(attrs)
+        .values({ key, label: 'Routing', fieldType: 'select' })
+        .onConflictDoUpdate({ target: attrs.key, set: { fieldType: 'select' } })
+      await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
+        code: 'WORKFLOW_OPTION_REQUIRED',
+        values: { field: 'Routing' },
+      })
+      await db.update(attrs).set({ fieldType: 'text' }).where(eq(attrs.key, key))
+      await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live' })
+    }
+  )
+
+  it.each([
+    { fieldType: 'select', missing: 'Time sensitivity' },
+    { fieldType: 'text', missing: 'Escalation reason' },
+  ] as const)(
+    'reports the first missing dropdown when the first field is $fieldType',
+    async ({ fieldType, missing }) => {
+      const attrs = conversationAttributeDefinitions
+      await db.delete(attrs).where(eq(attrs.key, 'assistant_escalation_reason'))
+      await db
+        .insert(attrs)
+        .values({ key: 'urgency', label: 'Time sensitivity', fieldType })
+        .onConflictDoUpdate({
+          target: attrs.key,
+          set: { label: 'Time sensitivity', fieldType },
+        })
+      const id = await savedStep({
+        type: 'branch',
+        branches: [
+          { key: 'first', condition: { field: 'conversation.attr.urgency', op: 'eq', value: '' } },
+          {
+            key: 'second',
+            condition: {
+              field: 'conversation.attr.assistant_escalation_reason',
+              op: 'eq',
+              value: '',
+            },
+          },
+        ],
+      })
+      await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
+        code: 'WORKFLOW_OPTION_REQUIRED',
+        values: { field: missing },
+        message: `Choose an option for ${missing} or use “is empty”.`,
+      })
+    }
+  )
+
+  it('keeps explicit empty checks, grouped matches, fallback paths and custom fields', async () => {
+    const attrs = conversationAttributeDefinitions
+    await db
+      .insert(attrs)
+      .values([
+        { key: 'issue_type', label: 'Issue type', fieldType: 'select' },
+        { key: 'order_kind', label: 'Order', fieldType: 'select' },
+      ])
+      .onConflictDoUpdate({ target: attrs.key, set: { fieldType: 'select' } })
+    const leaf = { field: 'conversation.attr.issue_type', op: 'eq', value: '' }
+    const id = await savedStep({
+      type: 'branch',
+      branches: [
+        { key: 'custom', condition: { ...leaf, field: 'conversation.attr.order_kind' } },
+        { key: 'group', condition: { any: [leaf, { ...leaf, value: 'opt_bill' }] } },
+        { key: 'unset', condition: { field: leaf.field, op: 'is_empty' } },
+        { key: 'negative', condition: { ...leaf, op: 'neq' } },
+        { key: 'legacy', condition: {} },
+        { key: 'other', condition: leaf, otherwise: true },
+      ],
+    })
+    await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live' })
+  })
+
   it('keeps existing live graphs manageable until the next publication', async () => {
     const id = await savedStep(
       { type: 'action', action: { type: 'assign_team', teamId: 'needs-setup-team' } },

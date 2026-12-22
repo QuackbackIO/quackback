@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Obnovte zoznam a meňte poradie vždy len v jednej skupine.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Každý pracovný postup zahrňte iba raz.",
   "admin.shell.errorNotice.code.workflowSubject": "Vyberte pracovný postup pre konverzácie.",
+  "admin.shell.errorNotice.code.workflowOptionRequired": "Vyberte možnosť pre pole „{field}“ alebo použite „je prázdne“.",
   "admin.shell.errorNotice.code.workflowSetupRequired": "V jednom z krokov chýba povinná voľba.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Verzia sa nenašla",
   "admin.shell.errorNotice.code.revisionMismatch": "Táto položka sa zmenila. Pred úpravou znova načítajte stránku.",

@@ -90,6 +90,10 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.workflowSubject',
     defaultMessage: 'Choose a workflow for conversations.',
   },
+  WORKFLOW_OPTION_REQUIRED: {
+    id: 'admin.shell.errorNotice.code.workflowOptionRequired',
+    defaultMessage: 'Choose an option for {field} or use “is empty”.',
+  },
   WORKFLOW_SETUP_REQUIRED: {
     id: 'admin.shell.errorNotice.code.workflowSetupRequired',
     defaultMessage: 'A step is missing a required selection.',
@@ -536,6 +540,7 @@ export const ERROR_CODE_VALUE_NAMES = [
   'host',
   'organization',
   'repository',
+  'field',
 ] as const
 
 export type ErrorCode = keyof typeof ERROR_CODE_MESSAGES
