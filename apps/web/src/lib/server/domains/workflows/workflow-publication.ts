@@ -1,4 +1,11 @@
-import { conversationAttributeDefinitions, eq, type Database, type Workflow } from '@/lib/server/db'
+import {
+  conversationAttributeDefinitions,
+  and,
+  eq,
+  inArray,
+  type Database,
+  type Workflow,
+} from '@/lib/server/db'
 import { ValidationError } from '@/lib/shared/errors'
 import {
   NEEDS_SETUP_ATTRIBUTE,
@@ -6,7 +13,18 @@ import {
   NEEDS_SETUP_TAG,
   NEEDS_SETUP_TEAM,
 } from '@/lib/shared/workflows/template-references'
+import {
+  ATTRIBUTE_FIELD_PREFIX,
+  type WorkflowCondition,
+} from '@/lib/shared/workflows/condition.evaluator'
 import type { ValidatedWorkflowGraph } from './workflow.schemas'
+
+const templateSelects = new Set([
+  'issue_type',
+  'assistant_escalation_reason',
+  'urgency',
+  'sentiment',
+])
 
 // Check only when making a graph live. Drafts and saved versions must keep
 // accepting unfinished templates, including ones saved before this check.
@@ -14,9 +32,25 @@ export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Dat
   const nodes = (graph as Partial<ValidatedWorkflowGraph>)?.nodes
   if (!Array.isArray(nodes)) return
 
+  // Only a standalone blank choice is unambiguously unfinished. A group
+  // may match another arm, and older graphs use {} for the default path.
+  const blank = new Set<string>()
+  function checkChoice(condition: WorkflowCondition) {
+    if (!condition || typeof condition !== 'object' || !('field' in condition)) return
+    if (condition.op !== 'eq' || condition.value !== '' || typeof condition.field !== 'string')
+      return
+    if (!condition.field.startsWith(ATTRIBUTE_FIELD_PREFIX)) return
+    const key = condition.field.slice(ATTRIBUTE_FIELD_PREFIX.length)
+    if (templateSelects.has(key)) blank.add(key)
+  }
+
   let checkAttribute = false
   for (const node of nodes) {
     if (!node) continue
+    if (node.type === 'condition') checkChoice(node.condition)
+    if (node.type === 'branch' && Array.isArray(node.branches)) {
+      for (const path of node.branches) if (path && !path.otherwise) checkChoice(path.condition)
+    }
     if (node.type === 'action' && node.action) {
       const action = node.action
       if (action.type === 'assign_team' && action.teamId === NEEDS_SETUP_TEAM) {
@@ -40,6 +74,21 @@ export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Dat
       node.attributeKey === NEEDS_SETUP_ATTRIBUTE
     ) {
       checkAttribute = true
+    }
+  }
+
+  if (blank.size) {
+    const attrs = conversationAttributeDefinitions
+    const [missing] = await tx
+      .select({ label: attrs.label })
+      .from(attrs)
+      .where(and(inArray(attrs.key, [...blank]), eq(attrs.fieldType, 'select')))
+      .limit(1)
+    if (missing) {
+      throw new ValidationError(
+        'WORKFLOW_SETUP_REQUIRED',
+        `Choose an option for ${missing.label} or use “is empty”.`
+      )
     }
   }
 

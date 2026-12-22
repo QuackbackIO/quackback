@@ -99,6 +99,48 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
     }
   )
 
+  it.each(['issue_type', 'assistant_escalation_reason', 'urgency', 'sentiment'])(
+    'checks a single empty %s choice only when the field is a dropdown',
+    async (key) => {
+      const attrs = conversationAttributeDefinitions
+      await db
+        .insert(attrs)
+        .values({ key, label: 'Routing', fieldType: 'select' })
+        .onConflictDoUpdate({ target: attrs.key, set: { fieldType: 'select' } })
+      const condition = { field: 'conversation.attr.' + key, op: 'eq', value: '' }
+      const id = await savedStep({ type: 'condition', condition })
+      await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
+        code: 'WORKFLOW_SETUP_REQUIRED',
+      })
+      await db.update(attrs).set({ fieldType: 'text' }).where(eq(attrs.key, key))
+      await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live' })
+    }
+  )
+
+  it('keeps explicit empty checks, grouped matches, fallback paths and custom fields', async () => {
+    const attrs = conversationAttributeDefinitions
+    await db
+      .insert(attrs)
+      .values([
+        { key: 'issue_type', label: 'Issue type', fieldType: 'select' },
+        { key: 'order_kind', label: 'Order', fieldType: 'select' },
+      ])
+      .onConflictDoUpdate({ target: attrs.key, set: { fieldType: 'select' } })
+    const leaf = { field: 'conversation.attr.issue_type', op: 'eq', value: '' }
+    const id = await savedStep({
+      type: 'branch',
+      branches: [
+        { key: 'custom', condition: { ...leaf, field: 'conversation.attr.order_kind' } },
+        { key: 'group', condition: { any: [leaf, { ...leaf, value: 'opt_bill' }] } },
+        { key: 'unset', condition: { field: leaf.field, op: 'is_empty' } },
+        { key: 'negative', condition: { ...leaf, op: 'neq' } },
+        { key: 'legacy', condition: {} },
+        { key: 'other', condition: leaf, otherwise: true },
+      ],
+    })
+    await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live' })
+  })
+
   it('keeps existing live graphs manageable until the next publication', async () => {
     const id = await savedStep(
       { type: 'action', action: { type: 'assign_team', teamId: 'needs-setup-team' } },
