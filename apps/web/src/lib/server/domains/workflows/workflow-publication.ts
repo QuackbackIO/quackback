@@ -5,6 +5,7 @@ import {
   type Database,
   type Workflow,
 } from '@/lib/server/db'
+import { HANDOFF_REASON_ATTRIBUTE } from '@/lib/shared/conversation/types'
 import { ValidationError, withRefusalValues } from '@/lib/shared/errors'
 import {
   NEEDS_SETUP_ATTRIBUTE,
@@ -20,7 +21,7 @@ import type { ValidatedWorkflowGraph } from './workflow.schemas'
 
 const templateSelects = new Map([
   ['issue_type', 'Issue type'],
-  ['assistant_escalation_reason', 'Escalation reason'],
+  [HANDOFF_REASON_ATTRIBUTE.key, HANDOFF_REASON_ATTRIBUTE.label],
   ['urgency', 'Urgency'],
   ['sentiment', 'Sentiment'],
 ])

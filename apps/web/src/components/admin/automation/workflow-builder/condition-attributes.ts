@@ -1,5 +1,5 @@
 import type { ConversationAttributeItem } from '@/lib/client/queries/conversation-attributes'
-import { HANDOFF_REASON_LABELS } from '@/lib/shared/conversation/types'
+import { HANDOFF_REASON_ATTRIBUTE, HANDOFF_REASON_LABELS } from '@/lib/shared/conversation/types'
 
 export type ConditionAttribute = Pick<
   ConversationAttributeItem,
@@ -9,8 +9,7 @@ export type ConditionAttribute = Pick<
 // The first handoff creates this dropdown. Until then a rule can read the
 // same options, but there is no field for an action or a reply to write to.
 const firstHandoffReason: ConditionAttribute = {
-  key: 'assistant_escalation_reason',
-  label: 'Escalation reason',
+  ...HANDOFF_REASON_ATTRIBUTE,
   fieldType: 'select',
   options: Object.entries(HANDOFF_REASON_LABELS).map(([id, label]) => ({ id, label })),
   aiDetect: false,
