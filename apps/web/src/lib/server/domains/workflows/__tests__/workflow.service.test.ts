@@ -100,15 +100,20 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
   )
 
   it.each(['issue_type', 'assistant_escalation_reason', 'urgency', 'sentiment'])(
-    'checks a single empty %s choice only when the field is a dropdown',
+    'checks an unfinished %s choice before and after its dropdown is created',
     async (key) => {
       const attrs = conversationAttributeDefinitions
+      await db.delete(attrs).where(eq(attrs.key, key))
+      const condition = { field: 'conversation.attr.' + key, op: 'eq', value: '' }
+      const id = await savedStep({ type: 'condition', condition })
+      await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
+        code: 'WORKFLOW_SETUP_REQUIRED',
+      })
+
       await db
         .insert(attrs)
         .values({ key, label: 'Routing', fieldType: 'select' })
         .onConflictDoUpdate({ target: attrs.key, set: { fieldType: 'select' } })
-      const condition = { field: 'conversation.attr.' + key, op: 'eq', value: '' }
-      const id = await savedStep({ type: 'condition', condition })
       await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
         code: 'WORKFLOW_SETUP_REQUIRED',
       })
@@ -116,6 +121,36 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
       await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live' })
     }
   )
+
+  it('reports the first missing dropdown in the graph using its workspace label', async () => {
+    const attrs = conversationAttributeDefinitions
+    await db.delete(attrs).where(eq(attrs.key, 'assistant_escalation_reason'))
+    await db
+      .insert(attrs)
+      .values({ key: 'urgency', label: 'Time sensitivity', fieldType: 'select' })
+      .onConflictDoUpdate({
+        target: attrs.key,
+        set: { label: 'Time sensitivity', fieldType: 'select' },
+      })
+    const id = await savedStep({
+      type: 'branch',
+      branches: [
+        { key: 'first', condition: { field: 'conversation.attr.urgency', op: 'eq', value: '' } },
+        {
+          key: 'second',
+          condition: {
+            field: 'conversation.attr.assistant_escalation_reason',
+            op: 'eq',
+            value: '',
+          },
+        },
+      ],
+    })
+    await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
+      code: 'WORKFLOW_SETUP_REQUIRED',
+      message: 'Choose an option for Time sensitivity or use “is empty”.',
+    })
+  })
 
   it('keeps explicit empty checks, grouped matches, fallback paths and custom fields', async () => {
     const attrs = conversationAttributeDefinitions
