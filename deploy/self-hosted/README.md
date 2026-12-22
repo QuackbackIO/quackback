@@ -502,35 +502,56 @@ GROUP BY queue
 ORDER BY oldest_due;
 ```
 
-List the 50 oldest due jobs without exposing message bodies or destination
-URLs. Add a queue filter to inspect a specific backlog. Fields that don't
-apply to a job are blank.
+List up to 50 overdue jobs, starting with the earliest `run_at`. The
+`overdue` column measures time since the scheduled attempt. A retry can
+make an old job look recent, so check `queued_at` too. Both queries omit
+pending jobs scheduled for the future. To list future jobs separately,
+change `run_at <= now()` to `run_at > now()` in the second query and
+replace `now() - run_at AS overdue` with `run_at`. Narrow the list by queue
+as needed. Fields that don't apply to a job are blank.
 
 ```sql
-SELECT job_id, queue, now() - run_at AS overdue, attempts,
+SELECT job_id, queue, created_at AS queued_at, now() - run_at AS overdue, attempts,
        payload->>'hookType' AS hook,
-       payload #>> '{event,type}' AS event_type,
+       payload->>'runId' AS run_id,
+       COALESCE(payload #>> '{event,type}',
+                (SELECT e.type FROM events e WHERE e.event_id = j.payload->>'eventId')) AS event_type,
        COALESCE(payload->>'eventId', payload #>> '{event,id}') AS event_id,
        payload #>> '{config,webhookId}' AS webhook_id
-FROM job_queue
+FROM job_queue j
 WHERE status = 'pending' AND run_at <= now() AND attempts < max_attempts
 ORDER BY run_at, id
 LIMIT 50;
 ```
 
-Use the job ID to check worker logs. For outgoing webhooks, compare the
-event ID with receiver receipts and review the subscription by webhook ID.
-An earlier attempt may have reached the receiver even if the job is pending.
+Use the job ID to check worker logs and the run ID to trace a workflow
+timer. An `event-dispatch` job carries only an event ID. The query looks up
+the type in `events` if that row still exists.
+
+Old email and webhook jobs can still send. For outgoing webhooks, compare
+the event ID with receiver receipts and review the subscription by webhook
+ID. An earlier attempt may have reached the receiver even if the job is pending.
 
 Review overdue work, especially customer notifications, workflow steps and
 outgoing webhooks. Stop workers gracefully and allow in-flight jobs to finish.
-Look for `job.worker_stopped` in the logs and repeat the query. A hard stop
+Look for `job.worker_stopped` in the logs and repeat the first query. A hard stop
 can leave jobs marked running until a worker reclaims them.
 
 To hold a queue for investigation, add its name to `QUACKBACK_DISABLED_JOBS`
 on all processes that run jobs before the upgrade. This also pauses
 processing of new work in that queue. Keep existing paused queues in the
 list. Verify the pause in the startup log (`job paused`).
+
+Check related queues before choosing which ones to pause.
+
+- `event-dispatch` can queue more work on `events`. Pausing `events`
+  holds email and webhook deliveries as well as the workflow triggers
+  that pass through this queue.
+- Pausing `workflow-dispatch` also pauses `workflow-sla-warning` and
+  `workflow-assistant-turn`.
+- Pausing `workflow-wait` holds timers and also pauses `workflow-rating`.
+
+These pauses do not recall a request already sent.
 
 Pausing retains the jobs. Removing the name and restarting makes them
 eligible again. If a send is no longer appropriate or its outcome is
