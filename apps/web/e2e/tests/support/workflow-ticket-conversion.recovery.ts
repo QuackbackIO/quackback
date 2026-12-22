@@ -13,6 +13,7 @@ import {
 } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
+import { mailTo } from '../../support/mailpit'
 import { RecoveryApp } from '../../support/recovery-app'
 import { waitForHydration } from '../../utils/helpers'
 import {
@@ -320,6 +321,40 @@ for (const [stage, failure, target] of [
             ...(completed ? [message] : []),
           ])
         expect(await runsFor(chat, id)).toHaveLength(1)
+        // A later matching message starts a different run. A retry of the
+        // original job alone will miss an unlinked ticket and a second receipt.
+        if (reject || target === 'none') {
+          await fnOk(visitor, 'sendConversationMessageFn', {
+            conversationId: chat,
+            content: 'Any news on my refund? ' + marker,
+          })
+          await expect
+            .poll(
+              async () =>
+                (await runsFor(chat, id)).filter(
+                  (r) => r.state === 'done' || r.state === 'interrupted'
+                ).length,
+              { timeout: 30000 }
+            )
+            .toBe(2)
+          const after = await ticketsFor(uuid)
+          expect.soft(after).toHaveLength(1)
+          expect.soft(after.filter((t) => t.linked === uuid)).toHaveLength(1)
+          const receipts = async () =>
+            (await mailTo(person.email)).filter((m) =>
+              m.Subject.includes('We received your ticket')
+            )
+          // Wait for delivery of the receipt for each visible ticket before
+          // asserting the total. The mail sink is local to this suite.
+          await expect
+            .poll(async () => (await receipts()).length, { timeout: 30000 })
+            .toBe(after.length)
+          expect.soft(await receipts()).toHaveLength(1)
+          const notices = (await messagesOf(chat)).filter((m) =>
+            m.content.includes('created from this conversation')
+          )
+          expect.soft(notices).toHaveLength(1)
+        }
         if (reject || archived) return
         // The person checking the run should see the uncertain step.
         const page = await browser.newPage({ storageState: await agent.storageState() })
