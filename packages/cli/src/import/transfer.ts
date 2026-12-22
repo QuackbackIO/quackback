@@ -26,10 +26,11 @@ import {
 } from '../registry'
 import { writeJson } from '../files'
 import { readMapping } from './mapping'
-import { inspect } from './inspect'
+import { inspect, planning } from './inspect'
 import { websitePlan, websitePaths } from './website'
 import { diffDraft, validateChanges, updateSummary } from './drafts'
-import { selection } from './prepare'
+import { selection, selectionBlockers } from './prepare'
+import { safeImportLabel } from './report'
 
 const kind = 'quackback.import'
 const scope = 'write:settings + destination read/write'
@@ -196,7 +197,23 @@ async function plan(source: string, opts: Options): Promise<Result> {
       'Use --report with import inspect for local files, or with import plan for a public website.'
     )
   const scan = await inspect(source, opts, map)
-  if (scan.exit) return scan.result()
+  const blockers = selectionBlockers(scan)
+  if (scan.exit || (scan.unit === 'articles' && blockers.length)) {
+    const next = planning(scan, opts, map)
+    const result = scan.result(opts.verbose, next.status)
+    result.meta = { ...result.meta, planning: next }
+    if (!scan.exit) {
+      result.error = {
+        code: 'unsupported_selection',
+        message: next.message,
+        hint: scan.issues.length
+          ? 'Use quackback import inspect <source> --verbose to see the affected files.'
+          : undefined,
+      }
+      result.exit = 1
+    }
+    return result
+  }
   const inputs = selection(scan, map, opts)
   const { client, me, destination } = await target(opts)
   if (me.capabilities[inputs.kind === 'post' ? 'importPosts' : 'importDrafts'] !== true)
@@ -212,7 +229,32 @@ async function plan(source: string, opts: Options): Promise<Result> {
       }
     )
   const body: ImportPlanInput = { ...inputs, workspaceId: destination.workspaceId }
-  const response = await client.request(plans, { method: 'POST', body })
+  const response = await client.request(plans, { method: 'POST', body }).catch((error: unknown) => {
+    // Keep source paths on this machine. A server record is one-based and
+    // follows the submitted order, which can differ from directory order.
+    if (
+      error instanceof Problem &&
+      inputs.kind === 'article' &&
+      error.details.record &&
+      error.details.serverCode?.startsWith('IMPORT_') &&
+      error.status &&
+      error.status >= 400 &&
+      error.status < 500
+    ) {
+      const article = scan.articles[error.details.record - 1]
+      if (article) {
+        const file = safeImportLabel(article.path)
+        throw new Problem(
+          error.code,
+          error.message + ' Check ' + file + '.',
+          error.exit,
+          { ...error.details, file },
+          error.status
+        )
+      }
+    }
+    throw error
+  })
   const v = review(response.data, destination.workspaceId)
   if (
     !!v.updates !== !!opts.updateDrafts ||

@@ -130,6 +130,22 @@ function markdown(scan: Scan, page: Page, framework: string) {
   let cursor = 0
   let firstHeading = ''
   const visited = new Set<string>()
+  const htmlLines = new Set<number>()
+  function reportComponent(component: string, line: number) {
+    if (visited.has(component)) return
+    visited.add(component)
+    scan.count('components')
+    const interactive = /^(?:Playground|Sandbox|Interactive|Live|Demo|Embed)/.test(component)
+    scan.issue(
+      interactive ? 'error' : 'warning',
+      'unsupported_component',
+      interactive
+        ? 'Replace the interactive component with a static alternative.'
+        : 'Review this MDX component before converting the page.',
+      { file, line },
+      file
+    )
+  }
   const nextSuffix = new Map<string, number>()
   while (stack.length) {
     const node = stack.pop()!
@@ -176,6 +192,20 @@ function markdown(scan: Scan, page: Page, framework: string) {
       for (let n = line; n <= (node.position?.end.line ?? line) + offset; n++) codeLines.add(n)
     } else if (node.type === 'html') {
       scan.count('htmlBlocks')
+      // CommonMark can return separate opening and closing nodes, including
+      // indentation. Keep one location per component name and raw HTML line.
+      const component = /^[ \t]*<\/?([A-Z][\w.]*)\b/.exec(node.value)?.[1]
+      if (component) reportComponent(component, line)
+      else if (!htmlLines.has(line)) {
+        htmlLines.add(line)
+        scan.issue(
+          'warning',
+          'raw_html',
+          'Replace raw HTML with Markdown. Remove HTML comments before planning.',
+          { file, line },
+          file
+        )
+      }
       for (const attr of node.value.matchAll(/\b(?:id|name)=["']([^"']+)["']/gi))
         page.anchors.add(attr[1]!)
       for (const attr of node.value.matchAll(/\b(href|src)=["']([^"']+)["']/gi))
@@ -199,21 +229,9 @@ function markdown(scan: Scan, page: Page, framework: string) {
     if (/^\s*:::\w/.test(value)) scan.count('admonitions')
     if (value.includes('|') && value.includes('---') && /^[ \t:|-]+$/.test(value))
       scan.count('tables')
-    const component = /<([A-Z][\w.]*)\b/.exec(value)?.[1]
-    if (component && !visited.has(component)) {
-      visited.add(component)
-      scan.count('components')
-      const interactive = /^(?:Playground|Sandbox|Interactive|Live|Demo|Embed)/.test(component)
-      scan.issue(
-        interactive ? 'error' : 'warning',
-        'unsupported_component',
-        interactive
-          ? 'Replace the interactive component with a static alternative.'
-          : 'Review this MDX component before converting the page.',
-        { file, line: i },
-        file
-      )
-    }
+    // MDX expressions can also occur in nodes that are not parsed as HTML.
+    const component = /<\/?([A-Z][\w.]*)\b/.exec(value)?.[1]
+    if (component) reportComponent(component, i)
     if (
       /^\s*(?:import|export)\s+(?:['"{}*]|[\w$])|<\s*(?:script|iframe|object|embed)\b/i.test(
         value
@@ -347,8 +365,10 @@ function checkRef(
     scan.issue('warning', 'ambiguous_link', 'Several pages share this route.', loc, page.name)
     return
   }
-  if (!ref.image && dest?.article && target && !target.includes('?') && !link.includes('?')) {
-    page.article?.links.push({ url: link, target: dest.article.source_id })
+  const mapped =
+    !ref.image && target && !target.includes('?') && !link.includes('?') ? dest?.article : undefined
+  if (mapped) {
+    page.article?.links.push({ url: link, target: mapped.source_id })
   } else if (!ref.image && target) scan.count('unmappedLinks')
   if (
     !dest &&
@@ -365,7 +385,23 @@ function checkRef(
       loc,
       page.name
     )
-  } else if (fragment && dest && !dest.anchors.has(fragment))
+  } else if (ref.image)
+    scan.issue(
+      'warning',
+      'local_image',
+      'Transfer the image separately and remove its reference from the selected page.',
+      loc,
+      page.name
+    )
+  else if (!mapped && target)
+    scan.issue(
+      'warning',
+      'unmapped_link',
+      'Link to a selected article without a query string, or use a full public URL for a separate file.',
+      loc,
+      page.name
+    )
+  if (fragment && dest && !dest.anchors.has(fragment))
     scan.issue(
       'warning',
       'missing_anchor',
@@ -518,7 +554,16 @@ function inspectPages(scan: Scan) {
     if (folder !== '.') folders.add(folder)
     const version = /(?:^|\/)version-([^/]+)\//.exec(name)?.[1]
     const locale = page.locale ?? /(?:^|\/)i18n\/([^/]+)\//.exec(name)?.[1]
-    if (version) versions.add(version)
+    if (version) {
+      versions.add(version)
+      scan.issue(
+        'warning',
+        'version_folder',
+        'Select this version folder separately or choose the current documentation.',
+        { file: name },
+        name
+      )
+    }
     if (locale) locales.add(locale)
     if (!page.text.trim())
       scan.issue('error', 'empty_article', 'Supply article content.', { file: name }, name)
@@ -569,6 +614,16 @@ function inspectPages(scan: Scan) {
   scan.count('articles', scan.readiness.ready + scan.readiness.review + scan.readiness.blocked)
   scan.count('categories', folders.size)
   scan.count('explicitLocales', locales.size)
+  if (locales.size > 1)
+    for (const article of scan.articles)
+      if (article.locale)
+        scan.issue(
+          'warning',
+          'mixed_locales',
+          'Select only articles in the main workspace language.',
+          { file: article.path },
+          article.path
+        )
   scan.count('versionFolders', versions.size)
   if (!pages.size) scan.issue('error', 'no_articles', 'No readable articles were supplied.')
   if (new Set(scan.articles.map((a) => a.source_id)).size !== scan.articles.length)
