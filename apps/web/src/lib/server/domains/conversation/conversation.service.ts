@@ -31,7 +31,13 @@ import {
   type AssistantPendingActionSurface,
   type ConversationMessageMetadata,
 } from '@/lib/server/db'
-import { resolveBlockReply, type BlockReplyInput, type ResolvedBlockReply } from './block-reply'
+import {
+  isSurveyTap,
+  resolveBlockReply,
+  type VisitorReplyContent,
+  type BlockReplyInput,
+  type ResolvedBlockReply,
+} from './block-reply'
 import { prepareConversationAssignee } from '../principals/inbox-assignment'
 import { isTeamMember } from '@/lib/shared/roles'
 import type {
@@ -237,28 +243,15 @@ export async function captureVisitorContactEmail(
 }
 
 /**
- * Look up the block message a structured reply claims to answer, plus
- * whether it's already been answered, and resolve the canonical echo (or
- * null to degrade — see block-reply.ts's resolveBlockReply for every case).
- * A standalone read, not inside sendVisitorMessage's transaction: the
- * "already answered" check is best-effort — the run's atomic
- * waiting->running claim (workflow.engine.ts's resumeWorkflowRun), not this,
- * is the true arbiter of a losing double-tap (see block-reply.ts's module
- * doc) — so relaxing it to a plain read costs nothing real and keeps the
- * overwhelmingly common non-blockReply send from paying for a lookup it
- * never needs.
- *
- * Exported (SF3) so functions/conversation.ts's "prevent replies to closed
- * conversations" gate can run this SAME resolution before rejecting a send —
- * it needs to know whether a blockReply is a genuine match (not just present
- * on the payload) before letting it bypass that gate. sendVisitorMessage
- * below still re-resolves independently when it actually runs; the redundant
- * read only ever happens on that gate's narrow, opt-in, already-closed path.
+ * Resolve the same structured reply for the closed-conversation check
+ * and the send. A rating tap can be a retry. Check for its receipt only
+ * once the send holds the conversation lock and has verified the visitor.
  */
 export async function resolveVisitorBlockReply(
   conversationId: ConversationId,
-  input: BlockReplyInput
-): Promise<ResolvedBlockReply | null> {
+  input: BlockReplyInput,
+  message: VisitorReplyContent
+): Promise<(ResolvedBlockReply & { ratingTap?: true }) | null> {
   const [blockMessage] = await db
     .select({
       id: conversationMessages.id,
@@ -270,12 +263,11 @@ export async function resolveVisitorBlockReply(
     .where(eq(conversationMessages.id, input.inReplyToMessageId as ConversationMessageId))
     .limit(1)
 
-  // A blockReply may only ever answer a block posted on the SAME
-  // conversation it's arriving on — never an error, just degrades like any
-  // other invalid reference.
-  const belongsHere = blockMessage?.conversationId === conversationId
-  const [alreadyAnswered] = belongsHere
-    ? await db
+  if (blockMessage?.conversationId !== conversationId) return null
+  const ratingTap = isSurveyTap(input, message)
+  const [alreadyAnswered] = ratingTap
+    ? []
+    : await db
         .select({ id: conversationMessages.id })
         .from(conversationMessages)
         .where(
@@ -285,9 +277,30 @@ export async function resolveVisitorBlockReply(
           )
         )
         .limit(1)
-    : []
+  const answer = resolveBlockReply(blockMessage, !!alreadyAnswered, input)
+  return ratingTap && answer ? { ...answer, ratingTap: true } : answer
+}
 
-  return resolveBlockReply(belongsHere ? blockMessage : null, !!alreadyAnswered, input)
+/** The first tap wins even if two devices saw an unanswered survey.
+ * A link can correct the score later without rewriting that message. */
+async function savedSurveyReply(tx: Transaction, conversationId: ConversationId, promptId: string) {
+  const [answer] = await tx
+    .select()
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.conversationId, conversationId),
+        eq(conversationMessages.senderType, 'visitor'),
+        sql`${conversationMessages.metadata} #>> '{blockReply,kind}' = 'csat'`,
+        sql`${conversationMessages.metadata} #>> '{blockReply,inReplyToMessageId}' = ${promptId}`
+      )
+    )
+    .orderBy(conversationMessages.createdAt, conversationMessages.id)
+    .limit(1)
+  if (answer?.deletedAt || answer?.isInternal) {
+    throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
+  }
+  return answer
 }
 
 /**
@@ -343,13 +356,16 @@ export async function sendVisitorMessage(
   // reply BEFORE deriving `content` below — a valid resolution supplies its
   // own server-derived canonical echo (the client's own display text is
   // NEVER trusted) and forgoes any client-supplied rich doc; an invalid/
-  // stale/second one simply resolves to null and the rest of this function
-  // proceeds exactly as an ordinary free-text send (never an error). A
+  // stale reply becomes ordinary text, except for a retried survey tap. A
   // blockReply targeting no conversation at all (a brand-new thread) can
   // never be valid — nothing to have parked a block on yet.
   const resolvedBlockReply =
     input.blockReply && input.conversationId
-      ? await resolveVisitorBlockReply(input.conversationId, input.blockReply)
+      ? await resolveVisitorBlockReply(input.conversationId, input.blockReply, {
+          content: input.content,
+          attachments: input.attachments,
+          contentJson,
+        })
       : null
 
   const attachments = await resolveAttachments(input.attachments, {
@@ -454,6 +470,10 @@ export async function sendVisitorMessage(
       // protects this message. A refusal must leave the question available.
       conversation =
         matchedReply?.kind === 'csat' ? await ratingConversation(existing.id, actor, tx) : existing
+      if (matchedReply?.kind === 'csat' && resolvedBlockReply?.ratingTap) {
+        const saved = await savedSurveyReply(tx, conversation.id, matchedReply.inReplyToMessageId)
+        if (saved) return { conversation, message: saved, repeated: true as const }
+      }
       priorStatus = conversation.status
       heldInSpam = isHeldInSpam(conversation)
     } else {
@@ -608,6 +628,14 @@ export async function sendVisitorMessage(
 
   const authored = await resolveAuthorAudiences(author)
   const visitorMessage = toMessageDTO(txResult.message, authored.customerAuthor)
+  // A receipt must not publish a message or start any follow-up work.
+  if (txResult.repeated) {
+    return {
+      conversation: await conversationToDTO(txResult.conversation, 'visitor'),
+      message: visitorMessage,
+      created: false,
+    }
+  }
   const agentMessage = toMessageDTO(txResult.message, authored.supportAuthor)
 
   // Filed to Spam by a fixed rule in the insert: the thread is kept and
