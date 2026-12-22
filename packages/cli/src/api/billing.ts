@@ -216,9 +216,9 @@ const actions: Record<Action, string> = {
 
 function missingTerms(action: Action) {
   if (action === 'cancel')
-    return 'The review does not say when access to the current plan ends. Confirm the cancellation date with support before you approve.'
+    return 'The review does not show the end date. Run quackback billing status after you approve to see it.'
   if (action === 'trial')
-    return 'The review does not say which plan follows the trial or whether you will be charged. Confirm the trial terms with support before you approve.'
+    return 'The review does not show which plan follows the trial or whether you will be charged. Run quackback billing status after you approve to see when the trial ends.'
   return undefined
 }
 

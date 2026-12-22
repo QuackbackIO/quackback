@@ -338,7 +338,10 @@ test('cancellation and trial previews explain missing dates and charges before a
     billingPeriod: null,
   })
   const trial = await run(['trial', 'pro', '--dry-run'])
-  assert.match(trial.meta.note, /which plan follows the trial.*whether you will be charged/)
+  assert.match(
+    trial.meta.note,
+    /which plan follows the trial.*whether you will be charged.*billing status after you approve/
+  )
   assert.ok((await preview(['trial', 'pro'])).stdout.includes(trial.meta.note))
   assert.ok((await run(['review', reviewId])).meta.note.includes(trial.meta.note))
   Object.assign(review.terms, {
@@ -354,7 +357,10 @@ test('cancellation and trial previews explain missing dates and charges before a
     impact: { planId: 'free', issues: [], info: [], featuresDisabled: [] },
   })
   const cancel = await run(['cancel', '--out', 'cancel.json'])
-  assert.match(cancel.meta.note, /when access to the current plan ends.*before you approve/)
+  assert.match(
+    cancel.meta.note,
+    /does not show the end date.*billing status after you approve to see it/
+  )
   const text = (await preview(['cancel'])).stdout
   assert.ok(text.includes(cancel.meta.note))
   assert.doesNotMatch(text, /Starts|keep your current plan until renewal/)
