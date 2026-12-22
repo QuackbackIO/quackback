@@ -150,10 +150,23 @@ function approvalWarnings(area: Area, changes: Change[]) {
     warnings.push(
       'Search engines can index public Help Center pages. Check which pages are public.'
     )
-  if (area === 'languages' && [...automatic].some(enabled))
+  if (area === 'languages' && [...automatic].some(enabled)) {
     warnings.push(
       'This turns on automatic translation. Check the languages and content types in the plan.'
     )
+  } else if (area === 'languages') {
+    const languages = changes.find((change) => change.path.join('.') === 'extraLanguages')
+    const before = languages?.before
+    const after = languages?.after
+    if (
+      Array.isArray(before) &&
+      Array.isArray(after) &&
+      after.some((lang) => !before.includes(lang))
+    )
+      warnings.push(
+        'If automatic translation is on, Quackback may translate new or edited content into the languages you add.'
+      )
+  }
   if (area === 'languages' && changed('defaultLanguage'))
     warnings.push(
       'Changing the default language can replace main articles with their translations.'
@@ -289,6 +302,7 @@ async function applySettings(area: Area, artifact: RecordData, opts: Options): P
     undoable: receipt.undoable,
   }
   const result = { status: 'applied', receipt: value, destination }
+  const meta = { applied: true, ...(warnings.length ? { warnings } : {}) }
   // With --yes there was no prompt to show these reminders.
   const applied = [show, ...(opts.yes ? warnings : []), 'Applied. Receipt: ' + value.id].join('\n')
   if (receipt.undoable) {
@@ -297,7 +311,7 @@ async function applySettings(area: Area, artifact: RecordData, opts: Options): P
     } catch {
       return {
         data: result,
-        meta: { applied: true, receiptSaved: false },
+        meta: { ...meta, receiptSaved: false },
         exit: 11,
         human: applied,
         error: {
@@ -311,7 +325,7 @@ async function applySettings(area: Area, artifact: RecordData, opts: Options): P
   }
   return {
     data: result,
-    meta: { applied: true, receiptSaved: receipt.undoable },
+    meta: { ...meta, receiptSaved: receipt.undoable },
     human:
       applied +
       (receipt.undoable

@@ -605,10 +605,28 @@ for (const [name, area, diff, notices, patch] of [
     { extraLanguages: ['de'] },
   ],
   [
-    'another language without automatic translation',
+    'another language with no change to translation settings',
     'languages',
     [{ path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] }],
+    [/If automatic translation is on.*new or edited content/],
+  ],
+  [
+    'replacing one language with another',
+    'languages',
+    [{ path: ['extraLanguages'], before: ['de'], after: ['fr'] }],
+    [/If automatic translation is on.*new or edited content/],
+  ],
+  [
+    'removing a language',
+    'languages',
+    [{ path: ['extraLanguages'], before: ['de', 'fr'], after: ['fr'] }],
     [],
+  ],
+  [
+    'enabling the changelog',
+    'modules',
+    [{ path: ['changelog'], before: false, after: true }],
+    [audienceNotice],
   ],
   [
     'enabling tickets',
@@ -689,6 +707,9 @@ for (const [name, area, diff, notices, patch] of [
     for (const attempt of attempts) assert.equal(attempt.url.search, '?dry_run=true')
     const applied = await cli([...apply, '--human', '--yes'], { env })
     for (const warning of warnings) assert.equal(applied.stdout.split(warning).length, 2)
+    const confirmed = await cli([...apply, '--json', '--yes'], { env })
+    assert.equal(confirmed.meta.applied, true)
+    assert.deepEqual(confirmed.meta.warnings ?? [], warnings)
   })
 }
 
