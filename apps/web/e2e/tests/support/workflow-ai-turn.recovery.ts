@@ -507,7 +507,17 @@ for (const during of ['handoff', 'public reply', 'another answer', 'internal not
           holdAnswer: true,
         })
         await app.start(request)
-        await withWorkflows([opening(marker, false)], async ([id]) => {
+        const rule = opening(marker, false)
+        if (during === 'public reply') {
+          // Give the resolved branch an observable effect without sending
+          // another message to a customer already being helped.
+          rule.graph.nodes = rule.graph.nodes.map((node) =>
+            node.id === 'billing'
+              ? { id: node.id, type: 'action', action: { type: 'set_priority', priority: 'high' } }
+              : node
+          )
+        }
+        await withWorkflows([rule], async ([id]) => {
           const chat = await widgetStartConversation(page, question(marker))
           await fakeAi.waitForHeldAnswer(instructions(marker))
           await dispatched(chat, 2)
@@ -568,6 +578,22 @@ for (const during of ['handoff', 'public reply', 'another answer', 'internal not
           await finishTurns(chat)
           expect.soft(await answers(chat)).not.toContain(unwanted)
           expect(await involvementStates(chat)).toEqual(states)
+          if (during === 'public reply') {
+            // A teammate can still finish the waiting workflow with Close
+            // even though the cancelled turn opened no AI involvement.
+            const waiting = await waitForRun(chat, id, 'waiting')
+            expect(waiting.cursor.waitKind).toBe('assistant')
+            await fnOk(api, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+            expect((await waitForRun(chat, id, 'done')).id).toBe(waiting.id)
+            expect(await conversationRow(chat)).toMatchObject({
+              status: 'closed',
+              priority: 'high',
+            })
+            expect(await answers(chat)).toEqual([teammate])
+          } else {
+            await waitForRun(chat, id, 'done')
+            expect(await answers(chat)).toContain('A teammate can help.')
+          }
         })
       } finally {
         for (const key of [instructions(marker), ask, changed, followUp]) await fakeAi.clear(key)
