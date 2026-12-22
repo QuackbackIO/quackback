@@ -81,6 +81,9 @@ export interface WaitCursor {
   ratingMessageEventId?: string
   /** An automated AI handoff must not assign a chat after it closes. */
   fromAssistantHandoff?: boolean
+  /** The first assistant wait released by an actual handoff. An automated
+   * close or timeout can take the same branch without handing over. */
+  resumedHandoff?: { waitStartedAt: string }
   /** Last message event visible to a manual start. Keep the bigint exact in JSON. */
   manualThroughEvent?: string
   onActionFailure?: 'continue'

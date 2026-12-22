@@ -1,11 +1,12 @@
 /** Deliver the handoff first even when a teammate has already closed the
  * chat. Dispatching Close first would resume the assistant wait itself. */
-import { toUuid, type PrincipalId, type TeamId } from '@quackback/ids'
+import { fromUuid, toUuid, type PrincipalId, type TeamId } from '@quackback/ids'
 import type { APIRequestContext, Page } from '@playwright/test'
 import {
   conversationRow,
   fireWaitJobsNow,
   runEventKinds,
+  runsFor,
   waitForRun,
   widgetStartConversation,
   withWorkflows,
@@ -303,6 +304,203 @@ for (const scenario of ['closed', 'open', 'reopened'] as const) {
         })
       } finally {
         await admin.dispose()
+      }
+    }
+  )
+}
+
+// Queue a real inbox write ahead of the worker's final conversation lock.
+// Do not release either until the worker has started its assignment.
+async function justBeforeAssignment(chat: string, run: string, change: () => Promise<unknown>) {
+  const sql = supportDb()
+  const row = await conversationRow(chat)
+  const blockedBy = (pid: number) =>
+    pollFor(
+      'the conversation write to queue',
+      async () => {
+        const [other] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+      AND ${pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%from%conversations%for no key update%'`
+        return other?.pid as number | undefined
+      },
+      { timeoutMs: 22000 }
+    )
+  let changed: Promise<unknown> | undefined
+  try {
+    await sql.begin(async (tx) => {
+      await tx`SET LOCAL idle_in_transaction_session_timeout='65s'`
+      await tx`SET LOCAL lock_timeout='15s'`
+      const [gate] =
+        await tx`SELECT pg_backend_pid() pid FROM conversations WHERE id=${row.id as string} FOR NO KEY UPDATE`
+      changed = change()
+      // Observe any early rejection immediately, rethrow below after unlocking.
+      void changed.catch(() => undefined)
+      const human = await blockedBy(gate.pid)
+      expect(await fireWaitJobsNow(run)).toBe(1)
+      await blockedBy(human)
+      const [checked] =
+        await tx`SELECT state,cursor#>>'{checkpoint,inFlight}' as step FROM workflow_runs WHERE id=${run}`
+      expect(checked).toEqual({ state: 'running', step: 'assign_agent' })
+      expect((await conversationState(chat)).assignedAgent).toBeNull()
+    })
+  } finally {
+    await changed
+  }
+}
+
+test('a resumed handoff checks for a close at the assignment lock', async ({
+  request,
+  page,
+  playwright,
+  newTeammate,
+  marker,
+}) => {
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  try {
+    const next = await newTeammate({ roleKey: 'admin' })
+    const w = triage([
+      { id: 'later', type: 'wait', seconds: 3600 },
+      assignAgent('next', next.principalId),
+    ])
+    await withWorkflows([w], async ([id]) => {
+      const chat = await holdHandoff(request, page, admin, id, marker)
+      await app.crash()
+      await deliverHandoff(request, chat)
+      const timer = await waitForRun(chat, id, 'waiting')
+      expect(timer.cursor.waitKind).toBe('timer')
+      // Delay dispatch of the Close so an interruption cannot mask a stale write.
+      await app.crash()
+      await app.start(request, { pauseDispatch: true })
+      await justBeforeAssignment(chat, timer.id, () =>
+        fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+      )
+      const run = await waitForRun(chat, id, 'done')
+      expect((await conversationRow(chat)).priority).toBe('high')
+      expect(await conversationState(chat)).toMatchObject({ status: 'closed', assignedAgent: null })
+      expect((await assignmentNotices(chat)).filter((n) => n.kind === 'assigned')).toHaveLength(0)
+      expect(
+        (await runEventKinds(run.id)).filter((k) => k.startsWith('assignment_skipped:'))
+      ).toEqual(['assignment_skipped:closed'])
+    })
+  } finally {
+    await admin.dispose()
+  }
+})
+
+function assignAgent(id: string, principalId: string): GraphNode {
+  return { id, type: 'action', action: { type: 'assign_agent', principalId } }
+}
+
+// Block the first safe action on its tag foreign key. Kill the worker after
+// the assistant wait has been claimed but before any assignment is possible.
+
+async function recoverHandoff(request: APIRequestContext, chat: string, run: string, tag: string) {
+  const sql = supportDb()
+  const job = await sql.begin(async (tx) => {
+    await tx`SET LOCAL idle_in_transaction_session_timeout='85s'`
+    await tx`SET LOCAL lock_timeout='15s'`
+    const [gate] =
+      await tx`SELECT pg_backend_pid() AS pid FROM conversation_tags WHERE id=${tag} FOR UPDATE`
+    await app.start(request)
+    await pollFor(
+      'the tag insert after the handoff has claimed the run',
+      async () => {
+        const [row] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+                  AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%insert%conversation_tag_assignments%'`
+        return row
+      },
+      { timeoutMs: 35000 }
+    )
+    const [sent] = await sql`SELECT job_id,attempts FROM job_queue WHERE queue='workflow-dispatch'
+                AND payload#>>'{event,type}'='assistant.handed_off' AND status='running'
+                AND payload#>>'{event,data,conversationId}'=${chat}`
+    const [cursor] = await tx`SELECT state,cursor#>>'{checkpoint,inFlight}' AS uncertain,
+                cursor#>>'{checkpoint,next}' AS next FROM workflow_runs WHERE id=${run}`
+    expect(sent.attempts).toBe(1)
+    expect(cursor).toMatchObject({ state: 'running', uncertain: null, next: '0' })
+    expect(await runEventKinds(run)).toContain('block_engaged')
+    await app.crash()
+    return sent.job_id
+  })
+  expect(
+    await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
+              WHERE job_id=${job} AND status='running' RETURNING id`
+  ).toHaveLength(1)
+  await app.start(request)
+  await pollFor(
+    'the same job to commit the retried handoff',
+    async () => {
+      const [row] =
+        await sql`SELECT attempts FROM job_queue WHERE job_id=${job} AND status='succeeded'`
+      return row?.attempts === 2 ? row : null
+    },
+    { timeoutMs: 35000 }
+  )
+}
+
+for (const state of ['open', 'closed'] as const) {
+  test(
+    'a resumed handoff recovers after a crash (' + state + ')',
+    async ({ request, page, playwright, marker, newTeammate }) => {
+      const sql = supportDb()
+      const api = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const [tag] = await sql`INSERT INTO conversation_tags (id,name)
+        VALUES (gen_random_uuid(),${marker}) RETURNING id`
+      try {
+        const next = await newTeammate({ roleKey: 'admin' })
+        const rule = triage([
+          {
+            id: 'billing',
+            type: 'action',
+            action: { type: 'add_tag', tagId: fromUuid('conversation_tag', tag.id) },
+          },
+          assignAgent('next', next.principalId),
+        ])
+        await withWorkflows([rule], async ([id]) => {
+          const chat = await holdHandoff(request, page, api, id, marker)
+          const before = await waitForRun(chat, id, 'waiting')
+          if (state === 'closed')
+            await fnOk(api, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+          const close =
+            state === 'closed' ? await pendingHook(chat, 'conversation.status_changed') : null
+          const prior = await conversationState(chat)
+          expect(prior).toMatchObject({ status: state, assignedAgent: null, assignedTeam: null })
+          const notices = await assignmentNotices(chat)
+          await app.crash()
+          if (close)
+            await sql`UPDATE job_queue SET run_at=now()+interval '1 hour' WHERE job_id=${close}`
+          try {
+            await recoverHandoff(request, chat, before.id, tag.id)
+            const run = await waitForRun(chat, id, 'done')
+            expect(run.id).toBe(before.id)
+            expect(await runsFor(chat, id)).toHaveLength(1)
+            const row = await conversationRow(chat)
+            const tags = await sql`SELECT 1 FROM conversation_tag_assignments
+              WHERE conversation_id=${row.id as string} AND conversation_tag_id=${tag.id}`
+            expect(tags).toHaveLength(1)
+            expect(row.priority).toBe('high')
+            const after = await conversationState(chat)
+            const events = await runEventKinds(run.id)
+            const skipped = events.filter((k) => k.startsWith('assignment_skipped:'))
+            expect(events.filter((k) => k === 'block_engaged')).toHaveLength(1)
+            if (state === 'closed') {
+              expect.soft(after).toEqual(prior)
+              expect.soft(await assignmentNotices(chat)).toEqual(notices)
+              expect(skipped).toEqual(['assignment_skipped:closed'])
+            } else {
+              expect(after).toMatchObject({
+                assignedAgent: next.principalId,
+                assignedTeam: null,
+                status: 'open',
+              })
+              expect(skipped).toEqual([])
+            }
+          } finally {
+            if (close) await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${close}`
+          }
+        })
+      } finally {
+        await api.dispose()
+        await sql`DELETE FROM conversation_tags WHERE id=${tag.id}`
       }
     }
   )
