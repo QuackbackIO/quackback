@@ -15,7 +15,8 @@ import {
   type WorkflowSpec,
 } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
-import { fakeAi } from '../../support/fake-ai-client'
+import { fakeAi, scriptAssistantOutcome } from '../../support/fake-ai-client'
+import { fnOk, uuidOf } from '../../support/sla-csat'
 import { expect, test } from '../../support/fixtures'
 import { patchSettings } from '../../support/isolated-settings'
 import { runSweep } from '../../support/sweeps'
@@ -464,3 +465,114 @@ test('an expired instruction cannot silence the next visitor question', async ({
     expect(await answeringRequests(marker)).toEqual(['automatic'])
   })
 })
+
+// The first model call has already left the worker when the next message
+// arrives. A check before making the request cannot catch this ordering.
+async function finishTurns(chat: string) {
+  const jobs = await pollFor(
+    'the assistant workers to finish',
+    async () => {
+      const rows = await supportDb()`SELECT status FROM job_queue
+      WHERE queue='workflow-assistant-turn' AND payload->>'conversationId'=${chat}`
+      return rows.length && rows.every((row) => ['succeeded', 'failed'].includes(row.status))
+        ? rows
+        : null
+    },
+    { timeoutMs: 25000 }
+  )
+  for (const job of jobs) expect(job.status).toBe('succeeded')
+}
+
+async function involvementStates(chat: string) {
+  const rows = await supportDb()`SELECT status FROM assistant_involvements
+    WHERE conversation_id=${uuidOf(chat)} ORDER BY created_at, id`
+  return rows.map((row) => row.status)
+}
+
+for (const during of ['handoff', 'public reply', 'another answer', 'internal note'] as const) {
+  test(
+    'an in-flight AI answer during ' + during,
+    async ({ page, marker, request, newTeammate, playwright }) => {
+      const api = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const ask = 'Please let a person handle this. ' + marker
+      const changed = 'Can I change the billing address instead? ' + marker
+      const followUp = 'Has anyone picked this up yet? ' + marker
+      const teammate = 'I will check your account now.'
+      const current = 'Go to Settings to update the address.'
+      const unwanted = 'I am still answering this automatically.'
+      try {
+        await fakeAi.script({
+          marker: instructions(marker),
+          json: { text: instructed, citations: [] },
+          holdAnswer: true,
+        })
+        await app.start(request)
+        await withWorkflows([opening(marker, false)], async ([id]) => {
+          const chat = await widgetStartConversation(page, question(marker))
+          await fakeAi.waitForHeldAnswer(instructions(marker))
+          await dispatched(chat, 2)
+          expect((await waitForRun(chat, id, 'waiting')).cursor.waitKind).toBe('assistant')
+          expect(await involvementStates(chat)).toEqual([])
+
+          if (during === 'handoff') {
+            await scriptAssistantOutcome(ask, 'explicit_request')
+            await widgetSend(page, ask)
+            await dispatched(chat, 3)
+            await expect(page.getByText('Connecting you to the team', { exact: true })).toBeVisible(
+              { timeout: 15000 }
+            )
+            expect(await involvementStates(chat)).toEqual(['handed_off'])
+          } else if (during === 'another answer') {
+            await fakeAi.script({ marker: changed, json: { text: current, citations: [] } })
+            await widgetSend(page, changed)
+            await dispatched(chat, 3)
+            await expect(page.getByText(current, { exact: true })).toBeVisible({ timeout: 15000 })
+          } else {
+            const note = during === 'internal note'
+            await fnOk(api, note ? 'addConversationNoteFn' : 'sendAgentMessageFn', {
+              conversationId: chat,
+              content: teammate,
+            })
+            if (!note)
+              await expect(page.getByText(teammate, { exact: true })).toBeVisible({
+                timeout: 15000,
+              })
+            expect(await messagesOf(chat)).toContainEqual(
+              expect.objectContaining({ content: teammate, is_internal: note })
+            )
+          }
+          expect(await answers(chat)).not.toContain(instructed)
+          await fakeAi.releaseAnswer(instructions(marker))
+          await finishTurns(chat)
+          const delivered = await answers(chat)
+          if (during === 'internal note') {
+            expect(delivered).toEqual([instructed])
+            expect(await involvementStates(chat)).toEqual(['active'])
+            return
+          }
+          expect.soft(delivered).not.toContain(instructed)
+          expect.soft(delivered).not.toContain(ordinary)
+          if (during === 'another answer') {
+            expect.soft(delivered).toEqual([current])
+            expect(await involvementStates(chat)).toEqual(['active'])
+            return
+          }
+
+          // A late answer can also create a new active involvement or be
+          // mistaken for the latest handler on the next customer message.
+          const states = during === 'handoff' ? ['handed_off'] : []
+          expect.soft(await involvementStates(chat)).toEqual(states)
+          await fakeAi.script({ marker: followUp, json: { text: unwanted, citations: [] } })
+          await widgetSend(page, followUp)
+          await dispatched(chat, during === 'handoff' ? 4 : 3)
+          await finishTurns(chat)
+          expect.soft(await answers(chat)).not.toContain(unwanted)
+          expect(await involvementStates(chat)).toEqual(states)
+        })
+      } finally {
+        for (const key of [instructions(marker), ask, changed, followUp]) await fakeAi.clear(key)
+        await api.dispose()
+      }
+    }
+  )
+}
