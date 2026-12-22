@@ -427,14 +427,17 @@ export async function sendVisitorMessage(
   // A customer message on a conversation in Spam is kept, but the thread stays
   // closed and in Spam with no alerts — see isHeldInSpam.
   let heldInSpam = false
+  const matchedReply = resolvedBlockReply?.metadata.blockReply
+  if (matchedReply?.kind === 'csat') validateRating(matchedReply.rating, matchedReply.comment)
   const txResult = await db.transaction(async (tx) => {
     let conversation: Conversation
     if (input.conversationId) {
-      const [existing] = await tx
+      const lookup = tx
         .select()
         .from(conversations)
         .where(eq(conversations.id, input.conversationId))
-        .limit(1)
+      const [existing] =
+        matchedReply?.kind === 'csat' ? await lookup.for('update') : await lookup.limit(1)
       if (!existing) {
         throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
       }
@@ -446,27 +449,13 @@ export async function sendVisitorMessage(
         }
         throw new ForbiddenError('FORBIDDEN', decision.reason)
       }
-      // A rating is only taken on a closed conversation. A rating tapped
-      // while it is open (or snoozed) is refused before anything is stored:
-      // a stored reply would mark the block answered, and the customer could
-      // not rate once the conversation closes. Read under the row lock, as
-      // recordCsat does, so a close or reopen that lands first wins.
-      if (resolvedBlockReply?.metadata.blockReply?.kind === 'csat') {
-        const [locked] = await tx
-          .select({ status: conversations.status })
-          .from(conversations)
-          .where(eq(conversations.id, existing.id))
-          .for('update')
-        if (locked?.status !== 'closed') {
-          throw new ConflictError(
-            CSAT_CONVERSATION_OPEN,
-            'This conversation is still open. It can be rated once it is resolved.'
-          )
-        }
-      }
-      conversation = existing
-      priorStatus = existing.status
-      heldInSpam = isHeldInSpam(existing)
+      // A survey reply consumes the question. Check the customer's right
+      // to rate and read the latest close and score under the same lock that
+      // protects this message. A refusal must leave the question available.
+      conversation =
+        matchedReply?.kind === 'csat' ? await ratingConversation(existing.id, actor, tx) : existing
+      priorStatus = conversation.status
+      heldInSpam = isHeldInSpam(conversation)
     } else {
       const start = canStartConversation(actor)
       if (!start.allowed) throw new ForbiddenError('FORBIDDEN', start.reason)
@@ -535,9 +524,14 @@ export async function sendVisitorMessage(
             !!resolvedBlockReply,
             getChannelDescriptor(conversation.channel)?.reopenOnReply ?? 'always'
           )
+    const rating =
+      matchedReply?.kind === 'csat'
+        ? ratingChange(conversation, matchedReply.rating, matchedReply.comment)
+        : undefined
     const [updated] = await tx
       .update(conversations)
       .set({
+        ...rating?.values,
         lastMessageAt: message.createdAt,
         lastMessagePreview: preview(content || fallbackLabel, attachments),
         // Visitor is active, so their side is read; a reply surfaces the thread.
@@ -566,7 +560,7 @@ export async function sendVisitorMessage(
           visitorNextStatus === 'closed'
             ? conversation.resolvedAt
             : resolvedAtForStatus(visitorNextStatus, message.createdAt),
-        updatedAt: message.createdAt,
+        updatedAt: rating ? new Date() : message.createdAt,
         ...(captureEmail ? { visitorEmail: captureEmail } : {}),
         // `channel` is the surface this conversation is CURRENTLY conducted on,
         // not the one it arrived on (that is `source`, which stays immutable
@@ -598,11 +592,16 @@ export async function sendVisitorMessage(
       filedInInsert || heldInSpam
         ? undefined
         : await recordVisitorEvents(tx, actor, author, message, updated, created, considerAssistant)
+    // Keep the reply, score, timeline and both events behind one commit.
+    // The message event identifies this tap to a waiting follow-up.
+    const savedRating = rating
+      ? await storeRatingEvents(tx, actor, updated, rating, outbox?.messageEventId)
+      : undefined
     return {
       conversation: updated,
       message,
       releaseEvents: outbox?.release,
-      messageEventId: outbox?.messageEventId,
+      savedRating,
       answerDirectly: considerAssistant && !outbox?.deferred,
     }
   })
@@ -635,19 +634,15 @@ export async function sendVisitorMessage(
     conversationScopeOf(txResult.conversation)
   )
 
-  // A rating given in the thread is recorded now, whether or not a workflow
-  // run waits on the block. It reads the server-matched reply, never the
-  // client payload.
-  const matchedReply = resolvedBlockReply?.metadata.blockReply
-  if (matchedReply?.kind === 'csat') {
-    // Best-effort: a refused or failed rating never fails the message it came with.
-    try {
-      await recordCsat(txResult.conversation.id, matchedReply.rating, matchedReply.comment, actor, {
-        messageEventId: txResult.messageEventId,
-      })
-    } catch (err) {
-      log.warn({ err, conversationId: txResult.conversation.id }, 'csat block rating not recorded')
-    }
+  if (txResult.savedRating) {
+    // The send has committed. A realtime failure cannot undo it, and the
+    // saved events can still advance the workflow and AI report.
+    await publishRating(txResult.conversation, txResult.savedRating).catch((err) => {
+      log.warn(
+        { err, conversationId: txResult.conversation.id },
+        'publish saved chat rating failed'
+      )
+    })
   }
 
   // A brand-new conversation: try auto-routing it to an active agent. Best-
@@ -2646,31 +2641,17 @@ export async function recordCsat(
   rating: number | undefined,
   comment: string | undefined,
   actor: Actor,
-  opts: { allowChange?: boolean; messageEventId?: EvtId } = {}
+  opts: { allowChange?: boolean } = {}
 ): Promise<void> {
-  if (rating !== undefined && (!Number.isInteger(rating) || rating < 1 || rating > 5)) {
-    throw new ValidationError('VALIDATION_ERROR', 'Rating must be between 1 and 5')
-  }
-  if (rating === undefined && !comment?.trim()) {
-    throw new ValidationError('VALIDATION_ERROR', 'A rating or a comment is required')
-  }
-  const conversation = await assertConversationVisible(conversationId, actor)
-  // Only the visitor who owns the conversation can rate it.
-  if (actor.principalId !== conversation.visitorPrincipalId) {
-    throw new ForbiddenError('FORBIDDEN', 'Only the visitor can rate this conversation')
-  }
-  // The widget submits twice (rating first, then an optional comment), and the
-  // two POSTs aren't ordered. Only write csatComment when a comment is actually
-  // supplied, so a rating-only call can never null a comment that the follow-up
-  // already saved (or that arrives in either order).
-  const trimmedComment = comment?.trim() ? comment.trim().slice(0, 2000) : undefined
+  validateRating(rating, comment)
+  await ratingConversation(conversationId, actor)
 
   // Lock the row and read its pre-update CSAT state in the same transaction so
   // the once-per-survey decisions are atomic. The widget fires the rating POST
   // without awaiting it, so a racing comment POST must serialize behind this
   // SELECT ... FOR UPDATE instead of both seeing a null rating and each emitting
   // conversation.csat_submitted.
-  const { updated, previousRating, timelineMessages } = await db.transaction(async (tx) => {
+  const { updated, savedRating } = await db.transaction(async (tx) => {
     const [prev] = await tx
       .select({
         status: conversations.status,
@@ -2681,45 +2662,92 @@ export async function recordCsat(
       .from(conversations)
       .where(eq(conversations.id, conversationId))
       .for('update')
-    if (prev && prev.status !== 'closed') {
-      throw new ConflictError(
-        CSAT_CONVERSATION_OPEN,
-        'This conversation is still open. It can be rated once it is resolved.'
-      )
-    }
-    const next = nextCsatRating(prev?.csatRating ?? null, rating, {
-      replace: !!opts.allowChange && trimmedComment === undefined,
-    })
-    if (next === null) {
-      throw new ValidationError('VALIDATION_ERROR', 'Rate the conversation before commenting')
-    }
-    const [row] = await tx
+    if (!prev) throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
+    const change = ratingChange(prev, rating, comment, opts.allowChange)
+    const [updated] = await tx
       .update(conversations)
-      .set({
-        // A survey's score and submission time are established by the first
-        // successful call. Follow-up/retried calls may add the optional comment
-        // but cannot make reporting diverge from the once-only submitted event.
-        csatRating: next,
-        ...(trimmedComment !== undefined ? { csatComment: trimmedComment } : {}),
-        csatSubmittedAt: prev?.csatSubmittedAt ?? new Date(),
-        updatedAt: new Date(),
-      })
+      .set({ ...change.values, updatedAt: new Date() })
       .where(eq(conversations.id, conversationId))
       .returning()
-    // A retry sees the committed score or comment and cannot infer
-    // which event is missing. Queue it under the same lock as the write.
-    const previousRating = prev?.csatRating ?? null
-    if (previousRating === null)
-      await emitConversationCsatSubmitted(actor, row, tx, opts.messageEventId)
-    else if (previousRating !== next)
-      await emitConversationCsatChanged(actor, row, previousRating, tx)
-    if (trimmedComment !== undefined && prev?.csatComment == null)
-      await emitConversationCsatCommentAdded(actor, row, tx)
-    const commentChanged = trimmedComment !== undefined && trimmedComment !== prev?.csatComment
-    const timelineMessages = await storeCsatNotices(tx, row, previousRating, commentChanged)
-    return { updated: row, previousRating, timelineMessages }
+    const savedRating = await storeRatingEvents(tx, actor, updated, change)
+    return { updated, savedRating }
   })
+  await publishRating(updated, savedRating)
+}
 
+function validateRating(rating: number | undefined, comment: string | undefined) {
+  if (rating !== undefined && (!Number.isInteger(rating) || rating < 1 || rating > 5)) {
+    throw new ValidationError('VALIDATION_ERROR', 'Rating must be between 1 and 5')
+  }
+  if (rating === undefined && !comment?.trim()) {
+    throw new ValidationError('VALIDATION_ERROR', 'A rating or a comment is required')
+  }
+}
+
+async function ratingConversation(conversationId: ConversationId, actor: Actor, tx?: Transaction) {
+  const conversation = await assertConversationVisible(conversationId, actor, tx)
+  if (actor.principalId !== conversation.visitorPrincipalId) {
+    throw new ForbiddenError('FORBIDDEN', 'Only the visitor can rate this conversation')
+  }
+  return conversation
+}
+
+/** Compute both the update and its once-only notifications from the
+ * locked row, whether this is a standalone rating or a reply in chat. */
+function ratingChange(
+  previous: Pick<Conversation, 'status' | 'csatRating' | 'csatComment' | 'csatSubmittedAt'>,
+  rating: number | undefined,
+  comment: string | undefined,
+  allowChange = false
+) {
+  if (previous.status !== 'closed') {
+    throw new ConflictError(
+      CSAT_CONVERSATION_OPEN,
+      'This conversation is still open. It can be rated once it is resolved.'
+    )
+  }
+  const trimmedComment = comment?.trim().slice(0, 2000) || undefined
+  const next = nextCsatRating(previous.csatRating, rating, {
+    replace: allowChange && trimmedComment === undefined,
+  })
+  if (next === null) {
+    throw new ValidationError('VALIDATION_ERROR', 'Rate the conversation before commenting')
+  }
+
+  return {
+    values: {
+      csatRating: next,
+      ...(trimmedComment !== undefined ? { csatComment: trimmedComment } : {}),
+      csatSubmittedAt: previous.csatSubmittedAt ?? new Date(),
+    },
+    commentJustAdded: trimmedComment !== undefined && previous.csatComment == null,
+    previousRating: previous.csatRating,
+    commentChanged: trimmedComment !== undefined && trimmedComment !== previous.csatComment,
+  }
+}
+
+async function storeRatingEvents(
+  tx: Transaction,
+  actor: Actor,
+  updated: Conversation,
+  change: ReturnType<typeof ratingChange>,
+  messageEventId?: EvtId
+) {
+  const { previousRating, commentChanged, commentJustAdded } = change
+  if (previousRating === null)
+    await emitConversationCsatSubmitted(actor, updated, tx, messageEventId)
+  else if (previousRating !== updated.csatRating)
+    await emitConversationCsatChanged(actor, updated, previousRating, tx)
+  if (commentJustAdded) await emitConversationCsatCommentAdded(actor, updated, tx)
+  const timelineMessages = await storeCsatNotices(tx, updated, previousRating, commentChanged)
+  return { previousRating, timelineMessages }
+}
+
+async function publishRating(
+  updated: Conversation,
+  { previousRating, timelineMessages }: Awaited<ReturnType<typeof storeRatingEvents>>
+) {
+  const conversationId = updated.id
   // Surface the rating to the agent inbox live (agent-only fields stripped for
   // the visitor). This fires on every call so a follow-up comment still lands.
   const dto = await conversationToDTO(updated, 'agent')
