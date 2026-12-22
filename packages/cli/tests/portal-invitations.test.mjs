@@ -12,27 +12,41 @@ const workspace = {
 }
 const invite = (n) => 'invite_' + suffix.slice(0, -1) + n
 
-async function create(t, results) {
+async function create(t, results, { human = false, api = false } = {}) {
   const { cli } = await sandbox(t)
-  const { env } = await mock(t, ({ url }, send) => {
+  const { env, calls } = await mock(t, ({ url }, send) => {
     if (url.pathname === '/api/v1/me') return send({ data: { ...workspace, capabilities: {} } })
     assert.equal(url.pathname, '/api/v1/portal/invitations')
     return send({ data: { results } })
   })
   const emails = results.map((result) => result.email)
-  return cli(['portal-invitations', 'create', '--data', '-', '--yes'], {
+  const command = api ? ['api', 'post', '/portal/invitations'] : ['portal-invitations', 'create']
+  const result = await cli([...command, '--data', '-', '--yes', human ? '--human' : '--json'], {
     env,
     code: 11,
     input: JSON.stringify({ emails }),
   })
+  assert.equal(calls.filter((call) => call.method === 'POST').length, 1)
+  return result
 }
+
+const held = {
+  email: 'held@example.test',
+  ok: true,
+  inviteId: invite('a'),
+  emailSent: false,
+  held: true,
+}
+const failed = { email: 'failed@example.test', ok: false, code: 'DELIVERY_UNKNOWN' }
 
 test('a held portal invitation is reported as held, not as a delivery to check', async (t) => {
   const result = await create(t, [
     { email: 'sent@example.test', ok: true, inviteId: invite('a'), emailSent: true },
-    { email: 'held@example.test', ok: true, inviteId: invite('b'), emailSent: false, held: true },
+    { ...held, inviteId: invite('b') },
   ])
   assert.equal(result.error.code, 'portal_invite_held')
+  assert.match(result.error.message, /daily invitation limit/)
+  assert.match(result.error.message, /do not resend held invitations/i)
   assert.match(result.error.message, /sent automatically/)
   assert.equal(result.meta.complete, false)
   assert.deepEqual(
@@ -41,10 +55,28 @@ test('a held portal invitation is reported as held, not as a delivery to check',
   )
 })
 
-test('a failed portal invitation beside a held one is still reported as unconfirmed', async (t) => {
+test('a failed invitation takes priority and the held row keeps its retry guidance', async (t) => {
+  const result = await create(t, [held, failed])
+  assert.equal(result.error.code, 'portal_invite_incomplete')
+  assert.equal(result.meta.complete, false)
+  assert.deepEqual(result.data.results, [held, failed])
+  assert.match(result.error.message, /mail settings/)
+  assert.match(result.error.message, /do not resend held invitations/i)
+  assert.match(result.error.message, /sent automatically when the limit allows/)
+})
+
+test('the human API output explains mixed results even when the failed row comes first', async (t) => {
+  const { stdout, stderr } = await create(t, [failed, held], { human: true, api: true })
+  assert.match(stdout, /"held": true/)
+  assert.match(stderr, /portal_invite_incomplete/)
+  assert.match(stderr, /do not resend held invitations/i)
+})
+
+test('an ordinary unconfirmed delivery still calls for checking mail settings', async (t) => {
   const result = await create(t, [
-    { email: 'held@example.test', ok: true, inviteId: invite('a'), emailSent: false, held: true },
-    { email: 'failed@example.test', ok: false, code: 'DELIVERY_UNKNOWN' },
+    { email: 'unsent@example.test', ok: true, inviteId: invite('c'), emailSent: false },
   ])
   assert.equal(result.error.code, 'portal_invite_incomplete')
+  assert.match(result.error.message, /mail settings/)
+  assert.doesNotMatch(result.error.message, /held|automatically/i)
 })
