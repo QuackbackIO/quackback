@@ -216,8 +216,11 @@ export function engineScheduleFromWorkspace(
 
 /** A table schedule by id (the one an SLA policy pins), or null. The table has
  *  no workspace-level writer — only pinned rows are ever read. */
-export async function getScheduleById(id: OfficeHoursId): Promise<OfficeHoursSchedule | null> {
-  const [row] = await db
+export async function getScheduleById(
+  id: OfficeHoursId,
+  executor: Pick<typeof db, 'select'> = db
+): Promise<OfficeHoursSchedule | null> {
+  const [row] = await executor
     .select()
     .from(officeHoursSchedules)
     .where(eq(officeHoursSchedules.id, id))

@@ -40,11 +40,11 @@
  * the conversation has an active SLA whose policy tracks time-to-resolve, the
  * freshly linked CUSTOMER ticket starts its OWN TTR clock under that same
  * policy, ticking from the LINK instant (not the ticket's creation — the row
- * may precede the link by a dialog's worth of drafting). Best-effort like the
- * announcement: the link already landed, so a handoff failure is logged,
- * never surfaced to the caller. A provenance link hands nothing over: the
- * conversation still owns the customer promise, and a second clock on an
- * internal task would measure that promise against work the customer never
+ * may precede the link by a dialog's worth of drafting). Workflow conversions commit
+ * the link, notice, clock and history together. Other links announce and
+ * transfer the policy after commit. Neither path starts a clock for an
+ * internal task. A customer deadline
+ * on internal work would measure a promise the customer never
  * asked for.
  *
  * A NOTE CAN BE SENT BACK ALONG A PROVENANCE LINK (`crossPostTicketNote`).
@@ -132,6 +132,15 @@ async function isOwnUnlinkedCreate(
   return !!created
 }
 
+function ticketNotice(ticket: Ticket) {
+  const reference = formatTicketNumber(ticket.number)
+  const content =
+    ticket.type === 'customer'
+      ? `Ticket ${reference} created from this conversation`
+      : `Internal ticket ${reference} opened from this conversation`
+  return { content, event: { kind: 'ticket_created' as const, ticketReference: reference } }
+}
+
 /**
  * Link `ticketId` to `conversationId`. Gated on `ticket.create` — this is only
  * ever called as the second step of the create-ticket flow (createTicketFn
@@ -146,16 +155,17 @@ async function isOwnUnlinkedCreate(
 export async function linkTicketToConversation(
   ticketId: TicketId,
   conversationId: ConversationId,
-  actor: Actor
+  actor: Actor,
+  options?: { workflowConversion: true }
 ): Promise<void> {
   if (!can(actor, PERMISSIONS.TICKET_CREATE)) {
     throw new ForbiddenError('FORBIDDEN', 'You cannot link a ticket to a conversation')
   }
   await assertConversationVisible(conversationId, actor)
 
-  let ticket: Ticket
+  let result: { ticket: Ticket; publish?: () => void }
   try {
-    ticket = await db.transaction(async (tx) => {
+    result = await db.transaction(async (tx) => {
       const [currentTicket] = await tx
         .select()
         .from(tickets)
@@ -204,7 +214,19 @@ export async function linkTicketToConversation(
         ticketType: currentTicket.type,
         linkedByPrincipalId: actor.principalId ?? null,
       })
-      return currentTicket
+      if (!options?.workflowConversion || currentTicket.type !== 'customer') {
+        return { ticket: currentTicket }
+      }
+      // The ticket itself already exists. A failed conversion must leave
+      // it unlinked, never paired without its notice or resolution clock.
+      const at = new Date()
+      const { stageSystemMessage } =
+        await import('@/lib/server/domains/conversation/conversation.service')
+      const { content, event } = ticketNotice(currentTicket)
+      const publish = await stageSystemMessage(tx, conversationId, content, event)
+      const policy = await loadSlaApplied(conversationId, tx)
+      if (policy) await applySlaToTicket(ticketId, policy.policyId, at, { tx })
+      return { ticket: currentTicket, publish }
     })
   } catch (err) {
     if (isUniqueViolation(err)) {
@@ -226,13 +248,16 @@ export async function linkTicketToConversation(
       if (marker.includes('ticket_conversations_customer_ticket_uq')) {
         throw new ConflictError('ALREADY_LINKED', 'This ticket is already linked to a conversation')
       }
+      if (options?.workflowConversion && !marker.includes('ticket_conversations_customer_uq'))
+        throw err
       throw new ConflictError('ALREADY_LINKED', 'This conversation already has a linked ticket')
     }
     throw err
   }
 
-  // The pair rule keys off the ticket's own type; provenance links stay separate.
+  const { ticket, publish } = result
   const isPair = ticket.type === 'customer'
+  publish?.()
 
   // The pair's first response is worked out from the messages of both
   // threads, so a reply the conversation already holds counts from the link
@@ -240,8 +265,7 @@ export async function linkTicketToConversation(
   // A provenance link reads only the ticket's own thread, so this changes
   // nothing on one.
   if (isPair) {
-    // Best-effort, like the announcement and the SLA handoff below: the link
-    // landed, and the next message or the follow-up pass corrects the value.
+    // The next message or reconciliation pass can repair this after commit.
     try {
       await syncTicketFirstResponse(ticketId)
     } catch (err) {
@@ -252,29 +276,15 @@ export async function linkTicketToConversation(
     }
   }
 
-  // Best-effort announcement: the link itself already landed, so a failure
-  // here (e.g. the conversation was deleted a moment later) must not surface
-  // as an error to the caller — emitSystemMessage already swallows its own.
-  // The pair's conversion marker is customer-visible (the visitor IS the
-  // requester); provenance is a team-only note, since the customer's thread
-  // has not moved and the internal task is not theirs to see.
-  const { emitSystemMessage } =
-    await import('@/lib/server/domains/conversation/conversation.service')
-  const reference = formatTicketNumber(ticket.number)
-  await emitSystemMessage(
-    conversationId,
-    isPair
-      ? `Ticket ${reference} created from this conversation`
-      : `Internal ticket ${reference} opened from this conversation`,
-    { kind: 'ticket_created', ticketReference: reference },
-    { internal: !isPair }
-  )
-
-  // SLA handoff (see the module doc): start the linked ticket's TTR clock
-  // under the conversation's active policy. Pair-only — the conversation keeps
-  // the customer promise when the link is provenance, so there is nothing to
-  // hand over. Best-effort: the link already landed.
-  if (isPair) await handoffConversationSlaToTicket(ticketId, conversationId)
+  if (!publish) {
+    // Teammate and API links keep their best-effort announcement and
+    // policy transfer. Provenance notices are only for the team.
+    const { emitSystemMessage } =
+      await import('@/lib/server/domains/conversation/conversation.service')
+    const { content, event } = ticketNotice(ticket)
+    await emitSystemMessage(conversationId, content, event, { internal: !isPair })
+    if (isPair) await handoffConversationSlaToTicket(ticketId, conversationId)
+  }
 
   log.info(
     { ticket_id: ticketId, conversation_id: conversationId, ticket_type: ticket.type },

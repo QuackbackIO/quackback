@@ -929,7 +929,9 @@ export async function applyAction(
         { ticketTypeId, title, requesterPrincipalId },
         linkActor
       )
-      await linkTicketToConversation(ticket.id, conversationId, linkActor)
+      await linkTicketToConversation(ticket.id, conversationId, linkActor, {
+        workflowConversion: true,
+      })
       return label('converted to ticket')
     }
   }

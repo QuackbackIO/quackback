@@ -1183,7 +1183,8 @@ describe('applyAction', () => {
       expect(linkTicketToConversation).toHaveBeenCalledWith(
         'ticket_2',
         conversationId,
-        expect.objectContaining({ principalType: 'service' })
+        expect.objectContaining({ principalType: 'service' }),
+        { workflowConversion: true }
       )
     })
 

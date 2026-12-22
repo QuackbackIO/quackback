@@ -19,10 +19,12 @@ import {
   officeHoursScheduleSchema,
   officeHoursScheduleFromLegacyDays,
 } from '@/lib/shared/office-hours'
+import type { Transaction } from '@/lib/server/db'
 import type { OfficeHoursSchedule, OfficeHoursScheduleInput } from '@/lib/shared/office-hours'
 import {
   wrapDbError,
   writeMetadataKey,
+  requireSettings,
   requireSettingsCached,
   type SettingsWriteOptions,
 } from './settings.helpers'
@@ -83,9 +85,9 @@ function readLegacyOfficeHours(
   }
 }
 
-export async function getOfficeHoursSchedule(): Promise<OfficeHoursSchedule> {
+export async function getOfficeHoursSchedule(tx?: Transaction): Promise<OfficeHoursSchedule> {
   try {
-    const org = await requireSettingsCached()
+    const org = tx ? await requireSettings(tx) : await requireSettingsCached()
     return resolveOfficeHoursSchedule(org.metadata, org.widgetConfig)
   } catch (error) {
     log.error({ err: error }, 'get office hours failed')
