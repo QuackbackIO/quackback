@@ -676,13 +676,19 @@ export function TabsCard({
       {showHelpToggle && tabs.help && (
         <div className="mt-4 space-y-2 border-t border-border/50 pt-4">
           <Label htmlFor="help-search-placeholder" className="text-[13px] font-medium">
-            Help search placeholder
+            <FormattedMessage
+              id="admin.settings.widget.settingsPage.helpSearchPlaceholder"
+              defaultMessage="Help search placeholder"
+            />
           </Label>
           <Input
             id="help-search-placeholder"
             defaultValue={config.helpSearchPlaceholder ?? ''}
             maxLength={80}
-            placeholder="e.g. Search help…"
+            placeholder={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.helpSearchPlaceholderExample',
+              defaultMessage: 'e.g. Search help…',
+            })}
             disabled={isBusy}
             onBlur={(e) => {
               const value = e.target.value.trim()
@@ -691,8 +697,10 @@ export function TabsCard({
             }}
           />
           <p className="text-[13px] text-muted-foreground">
-            Shown to every visitor as typed. Leave blank for the default in the visitor&apos;s
-            language.
+            <FormattedMessage
+              id="admin.settings.widget.settingsPage.helpSearchPlaceholderHint"
+              defaultMessage="Shown to every visitor as typed. Leave blank for the default in the visitor's language."
+            />
           </p>
         </div>
       )}
