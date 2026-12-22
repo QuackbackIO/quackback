@@ -491,10 +491,39 @@ function apiCommands(): Spec[] {
   ]
 }
 
+// Discovery only. The live catalog determines availability for each workspace.
+const providers =
+  'slack discord linear jira github intercom teams zendesk hubspot asana clickup shortcut zapier azure-devops notion trello gitlab stripe monday freshdesk salesforce n8n make segment ntfy'
+
+// Task vocabulary that is absent from the generated API summaries.
+const taskKeywords: Partial<Record<Operation, string>> = {
+  'GET /ai/agent': 'assistant',
+  'GET /inbox': 'support',
+  'GET /integrations': 'disconnect ' + providers,
+  'GET /integrations/catalog': 'connect ' + providers,
+  'GET /suggestions': 'find duplicate feedback',
+  'GET /ticket-statuses': 'ticket-statuses list',
+  'GET /users': 'find search customer email name',
+  'GET /workflows/{workflowId}/preview/{conversationId}': 'test',
+  'PATCH /ai/agent': 'configure',
+  'PATCH /changelog/{entryId}': 'publish draft release',
+  'PATCH /help-center/articles/{articleId}': 'edit docs',
+  'PATCH /posts/{postId}': 'edit feedback',
+  'POST /conversations/{conversationId}/note': 'private',
+  'POST /conversations/{conversationId}/tags': 'label add-label',
+  'POST /invitations': 'add teammate',
+  'POST /posts': 'add feedback feature request',
+  'POST /tickets/{ticketId}/note': 'private',
+  'POST /users/identify': 'add customer',
+  'POST /users/{principalId}/block': 'ban',
+  'DELETE /users/{principalId}/block': 'unban',
+}
+
 function named(ep: Endpoint): Spec {
   const options = requestFlags(ep)
   return {
     path: ep.command!,
+    keywords: taskKeywords[ep.key],
     args: argsFor(ep) || undefined,
     operation: ep.key,
     description: ep.summary,
@@ -549,6 +578,7 @@ function shortcut(
   return {
     ...named(ep),
     path: name,
+    keywords: undefined,
     description,
     options: [...extra, ...writes],
     stdin: undefined,
@@ -569,6 +599,7 @@ function ticketStatus(kind: 'resolve' | 'reopen'): Spec {
   return {
     ...named(ep),
     path: 'tickets ' + kind,
+    keywords: kind === 'resolve' ? 'close' : undefined,
     description:
       kind === 'resolve'
         ? 'Resolve a ticket using the workspace’s resolved status'
