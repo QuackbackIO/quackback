@@ -228,14 +228,15 @@ async function settleClaim(jobId: string | undefined, retryable: boolean): Promi
  */
 async function updateWebhookSuccess(webhookId: WebhookId): Promise<void> {
   try {
-    await db
-      .update(webhooks)
-      .set({
-        failureCount: 0,
-        lastTriggeredAt: new Date(),
-        lastError: null,
-      })
-      .where(eq(webhooks.id, webhookId))
+    const lastTriggeredAt = new Date()
+    // A single statement still needs a dedicated connection. Otherwise
+    // the driver can queue visitor reads behind a locked webhook row.
+    await db.transaction(async (tx) => {
+      await tx
+        .update(webhooks)
+        .set({ failureCount: 0, lastTriggeredAt, lastError: null })
+        .where(eq(webhooks.id, webhookId))
+    })
   } catch (error) {
     log.error({ err: error, webhook_id: webhookId }, 'failed to update webhook success status')
   }
