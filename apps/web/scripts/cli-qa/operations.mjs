@@ -180,8 +180,18 @@ async function cloudpaid(ctx) {
         { action: 'checkout', planId: 'business', billingPeriod: 'annual' }
       )
       assert.deepEqual(
-        await change(ctx, ['downgrade', 'pro', '--period', 'monthly'], 'lower', 'updated'),
-        { action: 'checkout', planId: 'pro', billingPeriod: 'monthly' }
+        await change(ctx, ['downgrade', 'pro', '--period', 'monthly'], 'lower', 'scheduled'),
+        {
+          action: 'checkout',
+          planId: 'pro',
+          billingPeriod: 'monthly',
+          downgrade: {
+            planId: 'business',
+            billingPeriod: 'monthly',
+            effectiveAt: '2031-06-01T00:00:00.000Z',
+            revision: null,
+          },
+        }
       )
       assert.deepEqual(await change(ctx, ['branding', '--period', 'monthly'], 'addon', 'updated'), {
         action: 'branding',
@@ -191,6 +201,49 @@ async function cloudpaid(ctx) {
         action: 'downgrade',
         planId: 'free',
       })
+    }
+  )
+  await check(
+    'A scheduled change keeps the paid plan active and requires a current review',
+    async () => {
+      const before = (await actions(dir)).length
+      const annual = ['downgrade', 'pro', '--period', 'annual']
+      await file('mode', 'separate-addon')
+      const conflict = await cli(['billing', ...annual, '--dry-run'], { ...opts, code: 1 })
+      assert.equal(conflict.error.serverCode, 'BILLING_INTERVAL_CONFLICT')
+      assert.match(conflict.error.hint, /--period/)
+      await file('mode', 'pending')
+      const current = await cli(['billing', 'status'], { key: 'readBilling' })
+      assert.equal(current.data.plan, 'business')
+      assert.equal(current.data.scheduledDowngrade.planId, 'pro')
+      assert.equal(current.data.scheduledDowngrade.effectiveAt, '2031-06-01T00:00:00.000Z')
+      for (const args of [paid, ['branding', '--period', 'monthly']]) {
+        const blocked = await cli(['billing', ...args, '--dry-run'], { ...opts, code: 1 })
+        assert.equal(blocked.error.serverCode, 'BILLING_DOWNGRADE_PENDING')
+      }
+      await review(ctx, ['resume'], 'old-keep')
+      await review(ctx, ['cancel'], 'old-cancel')
+      // A new approval for the same plan and date must invalidate both reviews.
+      await file('mode', 'replaced')
+      for (const name of ['old-keep', 'old-cancel']) {
+        const stale = await cli(['billing', 'apply', name + '.json', '--yes'], { ...opts, code: 1 })
+        assert.equal(stale.error.serverCode, 'BILLING_STALE')
+      }
+      assert.equal((await actions(dir)).length, before)
+      const revision = '882732bc-dc81-41e7-8395-d279aa12ed38'
+      assert.deepEqual(await change(ctx, ['resume'], 'keep-paid', 'updated'), {
+        action: 'keep-plan',
+        revision,
+      })
+      assert.deepEqual(await change(ctx, ['cancel'], 'replace-free', 'scheduled'), {
+        action: 'downgrade',
+        planId: 'free',
+        revision,
+      })
+      const replacement = await change(ctx, annual, 'replace-paid', 'scheduled')
+      assert.equal(replacement.billingPeriod, 'annual')
+      assert.equal(replacement.downgrade.revision, revision)
+      await file('mode', '')
     }
   )
   await check('Hosted card and billing address changes use separate portal flows', async () => {

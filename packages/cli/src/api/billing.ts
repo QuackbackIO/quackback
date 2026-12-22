@@ -17,6 +17,49 @@ const plan = (s: unknown): s is 'pro' | 'business' | 'enterprise' =>
 const period = (s: unknown): s is 'monthly' | 'annual' => s === 'monthly' || s === 'annual'
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
 const money = (n: number) => 'US$' + (n / 100).toFixed(2)
+type PendingDowngrade = NonNullable<BillingReview['terms']['scheduledDowngrade']>
+
+function renewalDate(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
+    Number.isFinite(Date.parse(value))
+  )
+}
+
+function lowerPlan(from: unknown, to: unknown) {
+  return (
+    (from === 'enterprise' && (to === 'business' || to === 'pro')) ||
+    (from === 'business' && to === 'pro')
+  )
+}
+
+function pendingDowngrade(value: unknown, from: unknown): PendingDowngrade | undefined {
+  if (value === undefined) return undefined
+  if (
+    !object(value) ||
+    !lowerPlan(from, value.planId) ||
+    !period(value.billingPeriod) ||
+    !renewalDate(value.effectiveAt) ||
+    typeof value.brandingRemoval !== 'boolean' ||
+    typeof value.revision !== 'string' ||
+    !uuid.test(value.revision)
+  )
+    throw protocolError()
+  return value as PendingDowngrade
+}
+
+function pendingLine(change: PendingDowngrade) {
+  return (
+    'Scheduled  ' +
+    change.planId +
+    ' · ' +
+    change.billingPeriod +
+    (change.brandingRemoval ? ' · add branding removal' : '') +
+    ' · ' +
+    change.effectiveAt
+  )
+}
 const amount = (n: unknown): n is number =>
   typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
 const planChanges = ['upgrade', 'switch', 'downgrade']
@@ -93,6 +136,7 @@ function checkedReview(data: unknown, destination: Target, expected?: Selection)
     throw protocolError()
   const t = data.terms
   const s = data.terms.selection
+  const pending = pendingDowngrade(t.scheduledDowngrade, t.currentPlan)
   let request: Selection
   try {
     request = select(s.action as Action, s.planId as string, {
@@ -122,8 +166,19 @@ function checkedReview(data: unknown, destination: Target, expected?: Selection)
     (billedActions.includes(request.action) &&
       (!t.planCents || !period(t.billingPeriod) || !plan(t.planId))) ||
     ((request.action === 'branding' || s.brandingRemoval) && !t.addOnCents) ||
+    (pending && (t.trialActive || !!t.cancellationAt || !period(t.currentPeriod))) ||
+    (t.effectiveAt !== undefined &&
+      (request.action !== 'downgrade' ||
+        !renewalDate(t.effectiveAt) ||
+        !lowerPlan(t.currentPlan, t.planId) ||
+        !period(t.currentPeriod) ||
+        t.trialActive ||
+        !!t.cancellationAt ||
+        (pending && pending.effectiveAt !== t.effectiveAt))) ||
     (request.action === 'resume' &&
-      (!t.cancellationAt || t.planId !== t.currentPlan || t.billingPeriod !== t.currentPeriod)) ||
+      ((!t.cancellationAt && !pending) ||
+        t.planId !== t.currentPlan ||
+        t.billingPeriod !== t.currentPeriod)) ||
     (request.action === 'cancel' && (t.planId !== 'free' || t.planCents !== 0)) ||
     (request.action === 'trial' && !t.trialDays) ||
     (['cancel', 'downgrade'].includes(request.action) && !object(t.impact))
@@ -152,7 +207,7 @@ const actions: Record<Action, string> = {
   switch: 'Change the billing period or move to a higher plan',
   downgrade: 'Move to a lower paid plan after checking limits',
   cancel: 'Cancel the paid plan and return to Free',
-  resume: 'Keep the current plan and resume renewal',
+  resume: 'Keep the current plan and undo a scheduled downgrade or cancellation',
   trial: 'Start an eligible trial',
   portal: 'Request a private link to manage payment or billing details',
   branding: 'Buy the branding removal add-on',
@@ -173,7 +228,13 @@ function summary(review: BillingReview, origin: string) {
     t.renewalAt ? 'Renewal  ' + sanitize(t.renewalAt) : '',
     t.cancellationAt ? 'Ends     ' + sanitize(t.cancellationAt) : '',
     t.trialActive && t.trialEndsAt ? 'Trial ends ' + sanitize(t.trialEndsAt) : '',
-    'Change   ' + actions[s.action] + (s.action === 'portal' ? ' (' + s.flow + ')' : ''),
+    t.scheduledDowngrade ? pendingLine(t.scheduledDowngrade) : '',
+    'Change   ' +
+      (s.action === 'resume' && t.scheduledDowngrade
+        ? 'Cancel the downgrade and keep the current plan'
+        : actions[s.action]) +
+      (s.action === 'portal' ? ' (' + s.flow + ')' : ''),
+    t.effectiveAt ? 'Starts   ' + t.effectiveAt : '',
     ['portal', 'branding-remove', 'branding'].includes(s.action)
       ? ''
       : 'Plan     ' + [t.planId, t.billingPeriod].filter(Boolean).join(' · '),
@@ -193,11 +254,18 @@ function summary(review: BillingReview, origin: string) {
     ...(t.impact?.issues ?? []).map((i) => 'Blocked  ' + sanitize(i.message)),
     ...(t.impact?.info ?? []).map((i) => 'Notice   ' + sanitize(i.message)),
     ...(t.impact?.featuresDisabled ?? []).map((f) => 'Lose     ' + sanitize(f)),
-    awaitingApproval && s.action === 'resume'
-      ? 'Check the renewal date and recurring price. You may need to complete checkout to restore automatic renewal.'
-      : awaitingApproval && chargeActions.includes(s.action)
-        ? 'Recurring list prices only. The provider calculates credits, tax and the amount due now.\nApplying may charge your saved payment method immediately or require hosted checkout.'
-        : '',
+    awaitingApproval && t.scheduledDowngrade && ['downgrade', 'cancel'].includes(s.action)
+      ? 'This replaces the scheduled downgrade.'
+      : '',
+    awaitingApproval && t.effectiveAt
+      ? 'You keep your current plan until renewal. Scheduling this change creates no charge or credit. Taxes and credits can change the next invoice.'
+      : awaitingApproval && s.action === 'resume' && t.scheduledDowngrade
+        ? 'Your current plan will renew at its existing price and billing period. Check the renewal date before you confirm.'
+        : awaitingApproval && s.action === 'resume'
+          ? 'Check the renewal date and recurring price. You may need to complete checkout to restore automatic renewal.'
+          : awaitingApproval && chargeActions.includes(s.action)
+            ? 'Recurring list prices only. The provider calculates credits, tax and the amount due now.\nApplying may charge your saved payment method immediately or require hosted checkout.'
+            : '',
     'Review   ' + review.reviewId + ' · ' + review.status,
     awaitingApproval ? 'Expires  ' + sanitize(review.expiresAt) : '',
   ]
@@ -233,8 +301,20 @@ const hints: Record<string, string> = {
     'For a change of period use billing switch. For a lower plan use billing downgrade.',
   BILLING_NOT_DOWNGRADE: 'Choose a lower plan. Use billing cancel to return to Free.',
   BILLING_ALREADY_ON_PLAN: 'This subscription already has that plan and period.',
-  BILLING_USE_RESUME: 'Restore automatic renewal with billing resume.',
-  BILLING_CANNOT_RESUME: 'Only a current paid plan with a scheduled cancellation can resume.',
+  BILLING_USE_RESUME:
+    'Your plan is set to end. Run quackback billing resume --dry-run to review automatic renewal before changing plans.',
+  BILLING_OUT_OF_SYNC:
+    'Run quackback billing status. Check the plan and renewal date. Contact support if the details do not match.',
+  BILLING_LEGACY_CHANGE_PENDING:
+    'A previous plan change is still pending. Contact support before you change plans. Do not repeat the request.',
+  BILLING_INTERVAL_CONFLICT:
+    'An add-on renews separately. Run quackback billing status. Use --period with your current billing period to downgrade.',
+  BILLING_CANNOT_RESUME:
+    'Run quackback billing status to check for a scheduled downgrade or cancellation.',
+  BILLING_DOWNGRADE_PENDING:
+    'A downgrade is scheduled. Run quackback billing resume --dry-run to review keeping your current plan before making other changes.',
+  BILLING_DOWNGRADE_UNAVAILABLE:
+    'Quackback could not confirm the renewal date. Run quackback billing status. Contact support if the date stays unavailable.',
   BILLING_CANNOT_CANCEL:
     'Check billing status for an active subscription or an existing cancellation.',
   BILLING_DISABLED: 'Cloud billing is unavailable on this workspace.',
@@ -297,10 +377,15 @@ function recover(id: string): never {
 
 // A change receipt and an invoice describe different outcomes. The provider
 // can change the plan and leave the invoice open after a failed payment.
-function receiptGuidance(human: string, status: string, action: Action) {
+function receiptGuidance(human: string, status: string, terms: BillingReview['terms']) {
+  const { action } = terms.selection
   const checkStatus = 'Check quackback billing status for the latest subscription.'
   if (status === 'pending' || status === 'unknown') {
     const note = 'Do not repeat the change. ' + checkPayment
+    return { meta: { note }, human: human + '\n' + note }
+  }
+  if (status === 'scheduled' && terms.effectiveAt) {
+    const note = 'The downgrade was scheduled for ' + terms.effectiveAt + '. ' + checkStatus
     return { meta: { note }, human: human + '\n' + note }
   }
   if (status === 'updated' && chargeActions.includes(action)) {
@@ -386,7 +471,7 @@ async function apply(client: Client, review: BillingReview, opts: Options): Prom
   const link = status === 'portal_ready' || status === 'checkout_required'
   if (link && replayed)
     human += '\nUse the private link from the first result. No new link was requested.'
-  if (!link || replayed) return { data, ...receiptGuidance(human, status, action) }
+  if (!link || replayed) return { data, ...receiptGuidance(human, status, review.terms) }
   const url = hostedLink(value.url)
   if (!url) recover(reviewId)
   human += '\nOpen this private link to continue. Keep it out of logs and shared messages.'
@@ -502,7 +587,7 @@ function paymentHelp(me: Identity, portalAvailable: boolean) {
 }
 
 const reads = {
-  status: 'Check your plan, renewal date, trial and seats',
+  status: 'Check your plan, scheduled downgrade, renewal date, trial and seats',
   plans: 'Compare recurring prices, plan features and add-on prices',
   invoices: 'List invoice amounts and payment status without private links',
   usage: 'Compare usage against current plan limits',
@@ -556,11 +641,18 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
   if (resource === 'status') {
     if (!object(data) || !(data.plan === 'free' || plan(data.plan)) || !object(data.seats))
       throw protocolError()
-    const note =
+    const pending = pendingDowngrade(data.scheduledDowngrade, data.plan)
+    const next = pending
+      ? me.capabilities.billingManage && data.canManageBilling
+        ? 'To keep your current plan, review quackback billing resume --dry-run.'
+        : 'Ask a billing administrator to cancel the scheduled downgrade if you want to keep the current plan.'
+      : undefined
+    const overdue =
       data.status === 'past_due'
         ? 'Payment is overdue. Run quackback billing invoices to check for open invoices. ' +
           paymentHelp(me, data.canManageBilling === true)
         : undefined
+    const note = [overdue, next].filter(Boolean).join(' ')
     return {
       data,
       meta: note ? { ...meta, note } : meta,
@@ -577,6 +669,7 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
           : data.renewalAt
             ? 'Renewal  ' + sanitize(data.renewalAt)
             : '',
+        pending ? pendingLine(pending) : '',
         'Seats    ' +
           sanitize(data.seats.used) +
           ' / ' +
@@ -585,7 +678,7 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
           sanitize(data.seats.pending) +
           ' pending)',
         'Branding removal  ' + (data.hideBranding ? 'enabled' : 'disabled'),
-        note ?? 'Use quackback billing plans or quackback billing usage for details.',
+        note || 'Use quackback billing plans or quackback billing usage for details.',
       ]
         .filter(Boolean)
         .join('\n'),
@@ -656,6 +749,16 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
   }
 }
 
+function approvalGuidance(action: Action): string {
+  if (action === 'downgrade')
+    return ' A scheduled downgrade starts at the next renewal. Scheduling creates no charge or credit. Check the start date in the review (data.terms.effectiveAt in JSON). Without a start date, approval may charge your saved payment method immediately or require checkout.'
+  if (action === 'resume')
+    return ' Check the renewal date and recurring price before you approve automatic renewal.'
+  return chargeActions.includes(action)
+    ? ' Approval may charge your saved payment method immediately or require checkout.'
+    : ''
+}
+
 const showUrl: ['--show-url', string] = [
   '--show-url',
   'Print a private checkout or portal link once. By default, the CLI saves the link in the billing folder under your Quackback configuration directory and prints the file path.',
@@ -702,11 +805,7 @@ export function billingCommands(): Spec[] {
       description:
         actions[action] +
         '. Use --dry-run to preview or --out to save a review. Neither option changes your subscription. Without either option, the CLI asks for approval in a terminal. In CI, with --json, with --no-input or with a pipe, it exits with code 3 and makes no change.' +
-        (action === 'resume'
-          ? ' Check the renewal date and recurring price before you approve automatic renewal.'
-          : chargeActions.includes(action)
-            ? ' Approval may charge your saved payment method immediately or require checkout.'
-            : ''),
+        approvalGuidance(action),
       effect: 'write',
       permission,
       scope: 'write:billing',
@@ -742,11 +841,7 @@ export function billingCommands(): Spec[] {
           const review = await reconcile(client, destination, id!)
           return {
             data: review,
-            ...receiptGuidance(
-              summary(review, destination.origin),
-              review.status,
-              review.terms.selection.action
-            ),
+            ...receiptGuidance(summary(review, destination.origin), review.status, review.terms),
           }
         }),
     },
