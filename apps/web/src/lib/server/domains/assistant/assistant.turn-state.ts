@@ -6,14 +6,15 @@ import {
   db,
   eq,
   ne,
+  principal,
   sql,
   type Transaction,
 } from '@/lib/server/db'
 import { kvGet, kvSet } from '@/lib/server/kv/pg-kv'
 
 // A send can start its transaction before the model call and commit while
-// it runs. Use committed rows, not their timestamps. Keep soft-deleted rows
-// in the counts so deleting an old reply cannot hide a new one.
+// it runs. Compare the IDs of visible teammate replies. Deleting an old
+// reply and sending a new one can leave the count unchanged.
 export async function readTurnState(
   conversationId: ConversationId,
   assistantId: PrincipalId,
@@ -22,9 +23,23 @@ export async function readTurnState(
 ) {
   const m = conversationMessages
   const assistant = eq(m.principalId, assistantId)
+  // Both kinds of API key speak as services. A card shared on its own
+  // also leaves the question unanswered. Keep attachments and inline
+  // images, including those sent alongside a card without a caption.
+  const teammate = sql`${m.senderType} = 'agent' and (${assistant}) is not true
+    and ${m.deletedAt} is null
+    and ${principal.serviceMetadata}->>'kind' is distinct from 'api_key'
+    and (
+      ${m.content} ~ '[^[:space:]]' or ${m.attachments}->0 is not null
+      or (${m.contentJson} @? '$.**.type ? (@ == "quackbackEmbed")') is not true
+      or ${m.contentJson} @? '$.** ? (
+        (@.type == "chatImage" || @.type == "image" || @.type == "resizableImage")
+        && @.attrs.src != ""
+      )'
+    )`
   const [row] = await (tx ?? db)
     .select({
-      team: sql<number>`count(*) filter (where ${m.senderType} = 'agent' and (${assistant}) is not true)::int`,
+      team: sql<string[]>`coalesce(array_agg(${m.id}::text) filter (where ${teammate}), '{}')`,
       ai: sql<number>`count(*) filter (where ${m.senderType} = 'agent' and ${assistant})::int`,
       customer: sql<number>`count(*) filter (where ${m.senderType} = 'visitor'
         and ${m.metadata} #>> '{blockReply,kind}' is distinct from 'csat')::int`,
@@ -33,6 +48,7 @@ export async function readTurnState(
         and ${assistantInvolvements.status} = 'handed_off')`,
     })
     .from(m)
+    .leftJoin(principal, eq(principal.id, m.principalId))
     .where(
       and(
         eq(m.conversationId, conversationId),
@@ -59,7 +75,8 @@ export async function acceptTurn(
   now: TurnState,
   outcome: 'answer' | 'team' | 'unable'
 ): Promise<boolean> {
-  if (now.team > before.team || now.handoffs > before.handoffs) return false
+  const earlierReplies = new Set(before.team)
+  if (now.handoffs > before.handoffs || now.team.some((id) => !earlierReplies.has(id))) return false
 
   const key = 'assistant:answered-through:' + conversationId
   const through = now.ai > before.ai ? ((await kvGet<number>(key, { executor: tx })) ?? 0) : 0

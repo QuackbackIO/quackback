@@ -49,7 +49,7 @@ vi.mock('@/lib/server/kv/pg-kv', async (original) => ({
   kvGet: getAnsweredThrough,
   kvSet: setAnsweredThrough,
 }))
-const stableTurn = vi.hoisted(() => ({ team: 0, ai: 0, customer: 1, handoffs: 0 }))
+const stableTurn = vi.hoisted(() => ({ team: [] as string[], ai: 0, customer: 1, handoffs: 0 }))
 const readTurnState = vi.hoisted(() => vi.fn(async () => stableTurn))
 vi.mock('@/lib/server/domains/assistant/assistant.turn-state', async (original) => ({
   ...(await original<typeof import('@/lib/server/domains/assistant/assistant.turn-state')>()),
@@ -833,9 +833,13 @@ describe('runAssistantTurnForConversation preview retraction (invalidated attemp
 
   for (const reason of ['team', 'handoffs'] as const) {
     it('clears the preview without a second handoff after a takeover by ' + reason, async () => {
+      // A teammate can delete an earlier reply while sending a replacement.
+      // The same number of visible replies can still mean a takeover.
       readTurnState
-        .mockResolvedValueOnce(stableTurn)
-        .mockResolvedValueOnce({ ...stableTurn, [reason]: 1 })
+        .mockResolvedValueOnce({ ...stableTurn, team: ['earlier'] })
+        .mockResolvedValueOnce(
+          reason === 'team' ? { ...stableTurn, team: ['new'] } : { ...stableTurn, handoffs: 1 }
+        )
       assistantMock.runAssistantTurn.mockImplementation(
         async (input: { onTextDelta: (d: string) => void }) => {
           input.onTextDelta('Let me check your payment.')
