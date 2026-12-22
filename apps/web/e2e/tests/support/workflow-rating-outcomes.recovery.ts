@@ -110,7 +110,8 @@ const test = base.extend<{ survey: Survey; pauseReactions: boolean; holdAfterAns
               (
                 await sql`SELECT id FROM job_queue WHERE queue='workflow-dispatch'
     AND status='succeeded' AND payload#>>'{event,data,message,conversationId}'=${chat}`
-              )[0]
+              )[0],
+            { timeoutMs: 20000 }
           )
           await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
           const answer = 'You can find the refund on your March invoice.'
@@ -681,16 +682,24 @@ for (const overlap of [false, true])
           await score
         } else await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId })
         // The reply is committed separately from the involvement's last answer time.
+        // The inline score update can queue first for this row. Postgres
+        // then reports that writer as the blocker of the timestamp update.
+        // Keep the crash tied to the exact update waiting on our lock.
+        const blockedAnswer =
+          () => sql`SELECT pid, ${gate.pid}=ANY(pg_blocking_pids(pid)) AS direct FROM pg_stat_activity
+          WHERE datname=current_database()
+          AND query ILIKE '%update%assistant_involvements%last_assistant_answer_at%'
+          AND EXISTS (SELECT FROM unnest(pg_blocking_pids(pid)) AS b(blocker)
+            WHERE blocker=${gate.pid} OR ${gate.pid}=ANY(pg_blocking_pids(blocker)))`
         const writer = await pollFor(
-          'the answer timestamp waiting for the involvement',
-          async () =>
-            (
-              await sql`
-      SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-      AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%update%assistant_involvements%last_assistant_answer_at%'`
-            )[0],
+          'the answer timestamp to wait on the involvement',
+          async () => (await blockedAnswer())[0],
           { timeoutMs: 25000 }
         )
+        test.info().annotations.push({
+          type: 'answer timestamp',
+          description: writer.direct ? 'waiting directly' : 'waiting behind another writer',
+        })
         expect((await messagesOf(chat)).filter((m) => m.content === reply)).toHaveLength(1)
         if (overlap) {
           const [order] =
@@ -700,15 +709,11 @@ for (const overlap of [false, true])
           expect(order).toMatchObject({ started_before: true, status: 'open', csat_rating: 5 })
         }
         await app.crash()
-        await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
-      WHERE datname=current_database() AND pid=${writer.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid))`
+        await sql`SELECT pg_cancel_backend(pid) FROM (${blockedAnswer()}) AS blocked
+          WHERE pid=${writer.pid}`
         await pollFor(
           'the answer writer to disconnect',
-          async () =>
-            (
-              await sql`SELECT 1 WHERE NOT EXISTS(
-      SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND pid=${writer.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid)))`
-            )[0]
+          async () => !(await blockedAnswer()).some((row) => row.pid === writer.pid)
         )
       })
       const [before] =
