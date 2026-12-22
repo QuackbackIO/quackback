@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert'
 import test from 'node:test'
+import measure from 'fast-string-truncated-width'
 import { mock, sandbox } from './helpers.mjs'
 import { id } from './operation-inputs.mjs'
 
@@ -164,9 +165,9 @@ for (const [group, cursor] of [
       })
     })
     const { stdout } = await cli([...args, '--all', '--human'], { env })
-    assert.match(stdout, /Customer.*Pat/)
-    assert.match(stdout, /Agent.*Lee/)
-    assert.match(stdout, /Internal note.*Jo/)
+    assert.match(stdout, /^Message · Customer\n  Name +Pat$/m)
+    assert.match(stdout, /^Message · Agent\n  Name +Lee$/m)
+    assert.match(stdout, /^Internal note · Agent\n  Name +Jo$/m)
     assert.match(stdout, /Internal event.*System/)
     assert.ok(stdout.includes(note.id))
     assert.ok(stdout.includes(note.createdAt))
@@ -196,6 +197,100 @@ for (const [group, cursor] of [
     const fields = await cli([...args, '--human', '--fields', 'id,senderType'], { env })
     assert.match(fields.stdout, /senderType/)
     assert.doesNotMatch(fields.stdout, /Next step|Internal note/)
+  })
+}
+
+for (const width of [24, 80]) {
+  const options =
+    '--import=data:text/javascript,' +
+    encodeURIComponent("Object.defineProperty(process.stdout, 'columns', {value: " + width + '})')
+  test('long names stay below the sender heading at width ' + width, async (t) => {
+    const { cli } = await sandbox(t)
+    const names = [
+      'Pat ' + 'Smith '.repeat(14) + 'Internal note · Agent',
+      '明'.repeat(100) + 'Lee',
+      '𠮷'.repeat(80),
+      'A'.repeat(151) + 'Message · Customer',
+    ]
+    const { env } = await mock(t, (_, send) =>
+      send({
+        data: names.map((authorName, i) => message(i + 1, { authorName })),
+        meta: { pagination: { hasMore: false, cursor: null } },
+      })
+    )
+    const args = ['tickets', 'messages', ticket]
+    const { stdout } = await cli([...args, '--human'], { env: { ...env, NODE_OPTIONS: options } })
+    const blocks = stdout.trimEnd().split('\n\n')
+    assert.equal(blocks.length, names.length)
+    blocks.forEach((block, i) => {
+      const [header, ...lines] = block.split('\nSent')[0].split('\n')
+      assert.equal(header, 'Message · Customer')
+      assert.ok(lines.length >= 2)
+      assert.match(lines[0], /^  Name +/)
+      assert.ok(lines.slice(1).every((line) => /^ {9}\S/.test(line)))
+      assert.ok(lines.every((line) => measure(line).width <= width))
+      const name = lines.join('').replace(/^  Name/, '')
+      assert.equal(name.replace(/ /g, ''), names[i].replace(/ /g, ''))
+    })
+    const result = await cli([...args, '--json'], { env })
+    assert.deepEqual(
+      result.data.map((row) => row.authorName),
+      names
+    )
+  })
+
+  test('long attachment names and timestamps fit at width ' + width, async (t) => {
+    const { cli } = await sandbox(t)
+    const filename = 'file-' + '明'.repeat(61) + '.pdf'
+    const timestamp = '2026-01-02T03:04:05.000Z'
+    const { env } = await mock(t, (_, send) =>
+      send({
+        data: [message(1, { createdAt: timestamp, attachments: [{ name: filename }] })],
+        meta: { pagination: { hasMore: false, cursor: null } },
+      })
+    )
+    const { stdout } = await cli(['tickets', 'messages', ticket, '--human'], {
+      env: { ...env, NODE_OPTIONS: options },
+    })
+    const time = stdout.slice(stdout.indexOf('Sent'), stdout.indexOf('\nID')).split('\n')
+    const files = stdout.split('1 attachment\n')[1].split('\n  | ')[0].split('\n')
+    assert.ok([...files, ...time].every((line) => measure(line).width <= width))
+    assert.ok(files.every((line) => line.startsWith('         ')))
+    assert.equal(files.join('').replace(/ /g, ''), filename)
+    assert.equal(time.join('').replace(/ /g, ''), 'Sent' + timestamp)
+  })
+
+  test('preformatted and unbroken text stays indented at width ' + width, async (t) => {
+    const { cli } = await sandbox(t)
+    const label = 'Internal note · Agent'
+    const content = [
+      ' '.repeat(width - 4) + label,
+      '\t'.repeat(5) + 'trace',
+      'https://example.org/' + 'z'.repeat(150),
+      '明'.repeat(90),
+    ].join('\n')
+    const { env } = await mock(t, (_, send) =>
+      send({
+        data: [message(1, { content })],
+        meta: { pagination: { hasMore: false, cursor: null } },
+      })
+    )
+    const { stdout } = await cli(['tickets', 'messages', ticket, '--human'], {
+      env: { ...env, NODE_OPTIONS: options },
+    })
+    const lines = stdout.slice(stdout.indexOf('  | ')).trimEnd().split('\n')
+    assert.equal(lines.filter((line) => line.startsWith('  | ')).length, 4)
+    for (const line of lines) {
+      assert.match(line, /^  [| ] /)
+      assert.ok(measure(line).width <= width)
+    }
+    assert.equal(
+      lines
+        .map((line) => line.slice(4))
+        .join('')
+        .replace(/ /g, ''),
+      content.replace(/\s+/g, '')
+    )
   })
 }
 

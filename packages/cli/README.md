@@ -362,7 +362,7 @@ quackback tickets resolve "$TICKET_ID" --dry-run
 quackback tickets status "$TICKET_ID" --status "$TICKET_STATUS_ID" --dry-run
 ```
 
-Internal notes and internal events are excluded by default. Keep output from `--include-internal true` private. The default human view shows the sender, message time, ID and full text. Choose `--fields` for a table or `--json` for structured data. Threads are shown oldest first. To load earlier messages, use `--before` for tickets and `--cursor` for conversations.
+Internal notes and internal events are excluded by default. Keep output from `--include-internal true` private. The default human view shows the sender, message time, ID and full text. The first line identifies the message type and sender role. The name appears below it, indented even when it wraps. Choose `--fields` for a table or `--json` for structured data. Threads are shown oldest first. To load earlier messages, use `--before` for tickets and `--cursor` for conversations.
 
 `tickets resolve` looks for one closed status with the slug `resolved`. `tickets reopen` looks for one default open status. A dry run shows the selection rule offline. Without `--dry-run`, the terminal prompt shows the selected name and ID. If the workspace has no unique match, use `tickets statuses` and select an explicit ID with `tickets status`.
 

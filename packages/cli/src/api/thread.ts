@@ -1,3 +1,4 @@
+import measure from 'fast-string-truncated-width'
 import { labelled, object, sanitize, type RecordData } from '../result'
 import { isId } from './types'
 
@@ -18,8 +19,38 @@ function heading(row: RecordData) {
       : row.isInternal === false
         ? 'Message'
         : 'Visibility unknown'
-  const name = typeof row.authorName === 'string' ? sanitize(row.authorName).trim() : ''
-  return labelled('', [visibility, role, name].filter(Boolean).join(' · '))
+  return labelled('', visibility + ' · ' + role)
+}
+
+// Wrap long words as well as sentences. A terminal would otherwise put
+// the overflow in the first column, where message headings start.
+function wrap(lines: string[], prefix: string, value: string) {
+  const text = sanitize(value).replace(/[\u2028\u2029]/g, ' ')
+  const limit = Math.max(24, process.stdout.columns || 80) - prefix.length
+  const padding = ' '.repeat(prefix.length)
+  let segments: Intl.Segments | undefined
+  let from = 0
+  do {
+    const rest = text.slice(from)
+    const { index, truncated } = measure(rest, { limit })
+    const start = from ? padding : prefix
+    if (!truncated) {
+      lines.push(start + rest)
+      return
+    }
+    const space = rest.lastIndexOf(' ', index)
+    if (space > 0) {
+      lines.push(start + rest.slice(0, space))
+      from += space + 1
+    } else {
+      // Keep a character together even if the width estimate falls inside it.
+      segments ??= new Intl.Segmenter().segment(text)
+      const next = segments.containing(from + index)
+      const end = !next ? text.length : next.index > from ? next.index : from + next.segment.length
+      lines.push(start + text.slice(from, end))
+      from = end
+    }
+  } while (from < text.length)
 }
 
 // Each message is a block. Keep line breaks and indent every body line so a
@@ -35,26 +66,26 @@ export function thread(
       const content = typeof row.content === 'string' ? row.content : ''
       const files = Array.isArray(row.attachments) ? row.attachments : []
       const lines = [heading(row)]
-      if (typeof row.createdAt === 'string')
-        lines.push(labelled('Sent', sanitize(row.createdAt), 9))
-      if (typeof row.editedAt === 'string')
-        lines.push(labelled('Edited', sanitize(row.editedAt), 9))
+      const name = typeof row.authorName === 'string' ? sanitize(row.authorName).trim() : ''
+      if (name) wrap(lines, '  Name   ', name)
+      if (typeof row.createdAt === 'string') wrap(lines, 'Sent     ', row.createdAt)
+      if (typeof row.editedAt === 'string') wrap(lines, 'Edited   ', row.editedAt)
       if (typeof row.id === 'string') lines.push(labelled('ID', sanitize(row.id), 9))
       if (files.length) {
         lines.push(
           'Files    ' + files.length + (files.length === 1 ? ' attachment' : ' attachments')
         )
         for (const file of files) {
-          if (object(file) && typeof file.name === 'string')
-            lines.push(labelled('', sanitize(file.name), 9))
+          if (object(file) && typeof file.name === 'string') wrap(lines, '         ', file.name)
         }
       }
+      const maxIndent = Math.min(16, Math.floor((process.stdout.columns || 80) / 3))
       for (const raw of content.split(/\r\n?|\n/)) {
-        const line = sanitize(raw.replace(/\t/g, '    '))
+        const line = raw.replace(/\t/g, '    ')
         const lead = /^ */.exec(line)![0]
-        const prefix = '  | ' + lead
-        // Preserve preformatted text without copying deep padding on each wrap.
-        lines.push(prefix.length > 20 ? '  | ' + line : labelled(prefix, line.slice(lead.length)))
+        // Preserve preformatted text without repeating deep padding on each wrap.
+        if (lead.length > maxIndent) wrap(lines, '  | ', line)
+        else wrap(lines, '  | ' + lead, line.slice(lead.length))
       }
       return lines.join('\n')
     })
