@@ -548,6 +548,8 @@ Fix the source and repeat the check with the same path. Use new filenames for an
 
 ### Handle workspace errors
 
+When a local check names a flag, change the value you gave that flag. For `--data field attachments[0].fileId`, check the first attachment in your JSON. If a timestamp fails, convert it to UTC and include seconds. For example, `09:00:00+01:00` becomes `08:00:00Z` on the same date. Keep the date in the full timestamp.
+
 For some HTTP 400 responses, a `request_failed` error includes `error.invalidFields`. It lists the API names of submitted fields that the workspace rejected. Use `error.hint` to find the flag or file to check. When present, `error.helpArgs` gives the arguments for an offline schema lookup. These fields are optional.
 
 For a rejected key in a job, check that `QUACKBACK_API_KEY` belongs to the workspace at `QUACKBACK_URL`. After correcting the job settings, run `quackback auth status`. The `auth list` command only lists saved profiles.
