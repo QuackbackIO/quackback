@@ -407,9 +407,14 @@ const receiptFacts: Record<string, string> = {
   reviewed: 'The server has no submission recorded for this review yet.',
   declined: 'The request was declined.',
   checkout_required: 'This receipt records a checkout link. It stays the same after payment.',
+  portal_ready:
+    'The provider created a private billing portal link. The server returns it only once.',
   pending: 'The request is pending. Do not repeat the change.',
   unknown: 'The outcome is unknown. Do not repeat the change.',
   scheduled: 'The server scheduled this change.',
+  downgraded: 'The server recorded a downgrade.',
+  started: 'The trial started.',
+  already_started: 'The trial had already started.',
   updated: 'The subscription changed. Payment may still be due.',
 }
 
@@ -418,6 +423,11 @@ const receiptFacts: Record<string, string> = {
 function receiptGuidance(human: string, status: string, terms: BillingReview['terms']) {
   const { action } = terms.selection
   const checkStatus = 'Check quackback billing status for the latest subscription.'
+  if (status === 'portal_ready') {
+    const note =
+      receiptFacts.portal_ready + ' If you need a new link, see quackback billing portal --help.'
+    return { meta: { note }, human: human + '\n' + note }
+  }
   if (status === 'checkout_required') {
     const note =
       receiptFacts.checkout_required +
@@ -437,6 +447,15 @@ function receiptGuidance(human: string, status: string, terms: BillingReview['te
   }
   if (status === 'scheduled' && terms.effectiveAt) {
     const note = 'The downgrade was scheduled for ' + terms.effectiveAt + '. ' + checkStatus
+    return { meta: { note }, human: human + '\n' + note }
+  }
+  if (
+    (status === 'scheduled' && action === 'cancel') ||
+    status === 'downgraded' ||
+    status === 'started' ||
+    status === 'already_started'
+  ) {
+    const note = receiptFacts[status] + ' ' + checkStatus
     return { meta: { note }, human: human + '\n' + note }
   }
   if (status === 'updated' && chargeActions.includes(action)) {

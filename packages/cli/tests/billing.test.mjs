@@ -291,6 +291,42 @@ test('a review separates unsubmitted, expired and declined outcomes from a pendi
   assert.deepEqual(posts(), [])
 })
 
+test('trial and cancellation receipts explain the outcome without guessing a date', async (t) => {
+  const { run, human, review, me, posts } = await billing(t)
+  for (const [status, expected] of [
+    ['started', /the trial started/i],
+    ['already_started', /the trial had already started/i],
+    ['scheduled', /scheduled this change/i],
+    ['downgraded', /recorded a downgrade/i],
+  ]) {
+    const trial = status.endsWith('started')
+    Object.assign(review.terms, {
+      selection: trial ? { action: 'trial', planId: 'pro' } : { action: 'cancel' },
+      currentPlan: trial ? 'free' : 'pro',
+      currentStatus: trial ? null : 'active',
+      currentPeriod: trial ? null : 'monthly',
+      planId: trial ? 'pro' : 'free',
+      billingPeriod: null,
+      renewalAt: trial ? null : '2031-04-04T00:00:00Z',
+      planCents: trial ? null : 0,
+      trialDays: trial ? 14 : null,
+      impact: trial ? null : { planId: 'free', issues: [], info: [], featuresDisabled: [] },
+    })
+    review.status = status
+    me.deployment.billing = true
+    const { meta } = await run(['review', reviewId])
+    assert.match(meta.note, expected)
+    assert.match(meta.note, /quackback billing status/)
+    assert.doesNotMatch(meta.note, /2031|charge|billing invoices/)
+    assert.ok((await human(['review', reviewId])).includes(meta.note))
+    me.deployment.billing = false
+    const held = await run(['review', reviewId])
+    assert.match(held.meta.note, expected)
+    assert.match(held.meta.note, /billing data is unavailable/)
+  }
+  assert.deepEqual(posts(), [])
+})
+
 test('cancellation and trial previews explain missing dates and charges before approval', async (t) => {
   const { run, preview, review, posts } = await billing(t)
   Object.assign(review.terms, {
@@ -712,6 +748,54 @@ for (const [change, expected] of [
     assert.equal(posts().length, 1)
   })
 }
+
+test('the first trial result and replay agree with the stored receipt', async (t) => {
+  const { run, review, receipt, posts } = await billing(t)
+  Object.assign(review.terms, {
+    selection: { action: 'trial', planId: 'pro' },
+    trialDays: 14,
+    planCents: null,
+    billingPeriod: null,
+  })
+  receipt.status = 'started'
+  delete receipt.url
+  await run(['trial', 'pro', '--out', 'review.json'])
+  const first = await run([...apply, '--yes'])
+  assert.equal(first.data.replayed, false)
+  assert.match(first.meta.note, /trial started.*billing status/)
+  review.status = 'started'
+  const again = await run([...apply, '--yes'])
+  assert.equal(again.data.replayed, true)
+  assert.equal(again.meta.note, first.meta.note)
+  assert.equal((await run(['review', reviewId])).meta.note, first.meta.note)
+  assert.equal(posts().filter((p) => p.path.endsWith('/changes')).length, 1)
+})
+
+test('a private portal link is returned once and later receipts explain how to get a new one', async (t) => {
+  const { run, human, posts, review, receipt, me } = await billing(t)
+  review.terms.selection = { action: 'portal', flow: 'card' }
+  review.terms.currentPlan = 'pro'
+  review.terms.currentPeriod = 'monthly'
+  receipt.status = 'portal_ready'
+  await run(['portal', '--flow', 'card', '--out', 'review.json'])
+  const initial = await run([...apply, '--yes'])
+  assert.equal((await readFile(initial.data.linkFile, 'utf8')).trim(), checkout)
+  assert.match(initial.meta.note, /portal link.*only once.*billing portal --help/)
+  review.status = 'portal_ready'
+  const replay = await run([...apply, '--yes', '--show-url'])
+  const lookup = await run(['review', reviewId])
+  const text = await human(['review', reviewId])
+  assert.equal(replay.data.replayed, true)
+  assert.equal(replay.meta.note, initial.meta.note)
+  assert.equal(lookup.meta.note, initial.meta.note)
+  assert.ok(text.includes(initial.meta.note))
+  me.deployment.billing = false
+  const unavailable = await run(['review', reviewId])
+  assert.match(unavailable.meta.note, /portal link.*only once.*unavailable/)
+  assert.doesNotMatch(unavailable.meta.note, /billing portal --help/)
+  assert.ok(!JSON.stringify([initial, replay, lookup, text, unavailable]).includes(checkout))
+  assert.equal(posts().length, 2)
+})
 
 for (const show of [false, true]) {
   test(

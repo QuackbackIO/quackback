@@ -429,7 +429,7 @@ Use the review ID from the first response. Reviews and outcomes are available fo
 - A `checkout_required` receipt records that checkout was requested. It stays the same after payment. Use `billing status` and `billing invoices` to check the outcome before requesting a new link.
 - Check when a cancellation takes effect and what happens after a trial before you approve. These terms are missing from the current review. The renewal date alone cannot confirm them.
 - A paid downgrade with `data.terms.effectiveAt` starts at the next renewal. The current plan stays active until then. Scheduling the change creates no charge or credit. The next invoice can include taxes, credits and add-ons.
-- A `scheduled` receipt confirms the request. Run `quackback billing status` to see the current plan and `data.scheduledDowngrade`. To keep your plan, preview `quackback billing resume --dry-run`. A new downgrade or a move to Free replaces the previous scheduled change.
+- A `scheduled` receipt confirms the request. Run `quackback billing status` to see the current plan. Once the subscription updates, check `data.scheduledDowngrade` for a paid downgrade or `data.cancellationAt` for a move to Free. To keep your plan, preview `quackback billing resume --dry-run`. A new downgrade or a move to Free replaces the previous scheduled change.
 - If a review has no start date, read the charge warning before you apply. A trial or an older server can use different timing.
 - An `updated` receipt confirms a subscription change. Payment may still be due. Check for open invoices even if the subscription is still `active`. If the subscription is `past_due`, check the payment method.
 - `billing invoices` shows the amount paid or due. A credit can leave a zero amount. Open the full invoice in **Settings > Billing** to see the credit.
@@ -497,7 +497,11 @@ If `posts update` exits with code 12 or returns HTTP 404, check the workspace an
 
 HTTP 406 means the server could not return the requested format. The CLI returns exit 1 with `unsupported_response`. An older workspace may lack that route, or a proxy may reject the requested format. Check the workspace URL and run `quackback doctor`. For permission lookups, check server support for `GET /me/permissions` before changing roles or key scopes.
 
-A plan limit returns exit 1 and `error.code` equal to `tier_limit_exceeded`. For a known usage counter, the CLI includes `error.limit` and any available integer `error.current` and `error.max`. For example, a board creation can report `maxBoards` with the number of active boards and the current allowance. Check `quackback billing usage` with a billing administrator. Retry only after changing the request or resolving the limit.
+A plan limit returns exit 1 and `error.code` equal to `tier_limit_exceeded`. For a known usage counter, the CLI includes `error.limit` and any available integer `error.current` and `error.max`. For example, a board creation can report `maxBoards` with the number of active boards and the current allowance. A billing administrator can check the board limit with `quackback billing usage`. Follow `error.hint` for the specific limit.
+
+Daily invitation limits are separate from billing usage. Each team or portal invitation email counts against its own limit for 24 hours. Canceling an invitation does not reduce that count. If the server refuses a send, wait until the count is below the limit. If the limit is zero or missing, ask a workspace administrator to check it.
+
+A portal invitation marked `held` is already queued. Do not resend it. If the limit is zero, queued invitations wait until the workspace allows sends again.
 
 When the workspace plan disables a feature, the CLI exits with 1 and returns `entitlement_required`. For known identifiers, `error.entitlement` names the feature and `error.currentPlan` gives the current plan. `error.requiredPlan` appears only when the server names a recognized minimum plan above the current one or the current plan is unknown. A workspace can have a feature disabled even on a plan that normally includes it. Ask a billing administrator to review feature access. The CLI never follows an upgrade link or retries a refused request automatically.
 
