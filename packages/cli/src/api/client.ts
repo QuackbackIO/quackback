@@ -181,7 +181,7 @@ const managementErrors: Record<string, [string, string]> = {
   ],
   INVITE_EXPIRED: [
     'This portal invitation has expired.',
-    'Cancel it. Send a new invitation only if the person still needs access.',
+    'Cancel it only if its status is still held or pending. Send a new invitation only if the person still needs access.',
   ],
   STALE_LIMITS: [
     'The plan, selection or available records have changed.',
@@ -498,6 +498,14 @@ function serverError(
   }
   if (path === '/me/permissions' && (status === 404 || status === 406)) {
     hint = 'Run quackback doctor and check that this workspace supports GET /me/permissions.'
+  }
+  if (policy && 'command' in policy) {
+    if (status === 409 && policy.command === 'portal-invitations cancel')
+      hint =
+        'Check quackback portal-invitations list --json. If the status is expired, there is no need to cancel. You can cancel only held or pending invitations.'
+    if (status === 404 && policy.command === 'portal-invitations resend')
+      hint =
+        'Check the workspace, invitation ID and status with quackback portal-invitations list --json. You can resend only a pending invitation that has not expired.'
   }
   if (serverCode && status >= 400 && status < 500 && Object.hasOwn(managementErrors, serverCode)) {
     ;[message, hint] = managementErrors[serverCode]!
