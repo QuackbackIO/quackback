@@ -138,7 +138,7 @@ quackback boards list
 quackback posts create --board "$BOARD_ID" --title "Keyboard navigation" --content "Add a shortcut to open search." --dry-run
 ```
 
-For feedback, `statuses list` shows status slugs and IDs. Filter with `posts list --status "$STATUS_SLUG"`. A change with `posts update "$POST_ID" --status "$STATUS_ID"` needs the ID. Review follower notifications before confirming.
+For feedback, `statuses list` shows status slugs and IDs. Filter with `posts list --status "$STATUS_SLUG"`. A change with `posts update "$POST_ID" --status "$STATUS_ID" --notify false` needs the ID. Review follower notifications before confirming.
 
 ### Reply to a customer or leave a team note
 
