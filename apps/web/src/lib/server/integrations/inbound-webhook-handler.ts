@@ -18,7 +18,7 @@ import { db, integrations, eq, and } from '@/lib/server/db'
 import { getIntegration } from './index'
 import { readTextBodyOr413, MAX_WEBHOOK_BODY_BYTES } from '@/lib/server/utils/read-body'
 import { logger } from '@/lib/server/logger'
-import type { DestinationRef, IntegrationDestination } from './destinations'
+import type { DestinationRef, IntegrationDestination } from './connection-destinations'
 
 const log = logger.child({ component: 'inbound-webhook' })
 
@@ -79,7 +79,7 @@ export async function handleInboundWebhook(
   const multiple = definition.destination?.multiple
   let routed: { destination: IntegrationDestination; ref: DestinationRef } | null = null
   if (multiple && definition.inbound.destinationOf) {
-    const { findInboundDestination, readDestinationSecret } = await import('./destinations')
+    const { findInboundDestination, readDestinationSecret } = await import('./connection-destinations')
     const ref = definition.inbound.destinationOf(body, request.headers)
     const destination = ref
       ? await findInboundDestination(integration.id, multiple.kind, ref)
@@ -115,7 +115,7 @@ export async function handleInboundWebhook(
   }
 
   if (routed) {
-    const { markDestinationInbound, destinationReceives } = await import('./destinations')
+    const { markDestinationInbound, destinationReceives } = await import('./connection-destinations')
     await markDestinationInbound(integration, routed.destination, routed.ref).catch((err) =>
       log.warn({ err, integration_type: integrationType }, 'destination inbound stamp failed')
     )

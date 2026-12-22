@@ -55,7 +55,7 @@ vi.mock('@/lib/server/audit/log', () => ({
   recordAuditEvent: mocks.audit,
   actorFromAuth: () => ({ userId: 'user_admin' }),
 }))
-vi.mock('@/lib/server/integrations/destinations', () => ({
+vi.mock('@/lib/server/integrations/connection-destinations', () => ({
   listDestinations: mocks.listDestinations,
 }))
 vi.mock('@/lib/server/domains/teams/team.service', () => ({

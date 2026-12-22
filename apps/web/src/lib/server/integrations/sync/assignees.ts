@@ -47,7 +47,7 @@ import {
   destinationTarget,
   findInboundDestination,
   type IntegrationDestination,
-} from '../destinations'
+} from '../connection-destinations'
 import type { InboundAssigneeChange } from '../inbound-types'
 import { principalForExternalUser } from '../user-mappings'
 import { installationIdentity, syncDestination, syncOperationKey, syncScopeFor } from './identity'

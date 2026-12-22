@@ -84,7 +84,7 @@ import {
   user,
 } from '@/lib/server/db'
 import { encryptSecrets } from '@/lib/server/integrations/encryption'
-import { readDestinationSecret } from '@/lib/server/integrations/destinations'
+import { readDestinationSecret } from '@/lib/server/integrations/connection-destinations'
 import {
   addDestination,
   setDestinationTicketIssues,

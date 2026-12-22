@@ -109,7 +109,7 @@ export const getGitHubChannelStatusFn = createServerFn({ method: 'GET' }).handle
       githubTicketScope,
     } = await import('@/lib/server/domains/channel-accounts/github-connection')
     const { listDestinations, destinationReceives } =
-      await import('@/lib/server/integrations/destinations')
+      await import('@/lib/server/integrations/connection-destinations')
 
     // The GitHub channel page (channel_account.manage) and the Channels hub
     // (settings.manage) both show it. No token leaves the server.
@@ -196,7 +196,7 @@ export const setGitHubInboxEnabledFn = createServerFn({ method: 'POST' })
         )
       }
       await ensureGitHubConnectionAccount(integration.id)
-      const { ensureDestinations } = await import('@/lib/server/integrations/destinations')
+      const { ensureDestinations } = await import('@/lib/server/integrations/connection-destinations')
       await ensureDestinations(integration)
       await optInDefaultGitHubRepository(integration)
     } else {
@@ -355,7 +355,7 @@ export const suggestGitHubPeopleFn = createServerFn({ method: 'POST' }).handler(
     if (!integration?.secrets || integration.status !== 'active')
       throw new ValidationError('INTEGRATION_UNAVAILABLE', 'Connect GitHub first')
 
-    const { listDestinations } = await import('@/lib/server/integrations/destinations')
+    const { listDestinations } = await import('@/lib/server/integrations/connection-destinations')
     const { listUserMappings } = await import('@/lib/server/integrations/user-mappings')
     const { listAssignableTeammates } = await import('@/lib/server/domains/teams/team.service')
     const { withIntegrationReadAuth } = await import('@/lib/server/integrations/token-refresh')

@@ -57,7 +57,7 @@ vi.mock('@/lib/server/integrations/webhook-registration', () => ({
   recordIntegrationLastError: recordLastError,
 }))
 
-vi.mock('@/lib/server/integrations/destinations', () => ({ destinationServes: serves }))
+vi.mock('@/lib/server/integrations/connection-destinations', () => ({ destinationServes: serves }))
 
 import {
   deleteGitHubIssueComment,

@@ -9,7 +9,7 @@ import { markSyncDispatched } from './ledger'
 import { withSyncTransport } from './transport'
 import type { SyncClaim, SyncOutcome } from './types'
 import { canDispatchSync } from './eligibility'
-import { outboundAllowed } from '../destinations'
+import { outboundAllowed } from '../connection-destinations'
 
 export async function executeManualCreate(
   claim: SyncClaim,
