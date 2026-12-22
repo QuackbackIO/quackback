@@ -1,11 +1,13 @@
 import { Command } from 'commander'
-import { type Options, type Result, labelled, usage } from './result'
+import { type Options, type Result, Problem, labelled, usage, usageHelp } from './result'
 
 type Effect = 'offline' | 'local-write' | 'read' | 'stage' | 'write'
 type OptionSpec = [flag: string, description: string]
 export interface Spec {
   path: string
   args?: string
+  /** Where to find a single required argument. Also shown when it is missing. */
+  argumentHint?: string
   description: string
   keywords?: string
   effect: Effect
@@ -50,6 +52,7 @@ function describe(spec: Spec, root: Command) {
     description: spec.description,
     effect: spec.effect,
     arguments: spec.args ?? '',
+    ...(spec.argumentHint ? { argumentHint: spec.argumentHint } : {}),
     stdin: spec.path === 'auth login' ? 'token with --with-token' : (spec.stdin ?? 'none'),
     ...(spec.operation ? { operation: spec.operation } : {}),
     flags: (spec.options ?? []).map(([flag, description]) => ({ flag, description })),
@@ -76,12 +79,16 @@ export function discovery(specs: Spec[], root: Command): Spec {
       const group = args.length === 1 ? specs.filter((c) => c.path.startsWith(args[0] + ' ')) : []
       if (args.length && !group.length) {
         const spec = specs.find((c) => c.path === args.join(' '))
-        if (!spec) usage('Unknown command path. Try quackback commands.')
+        if (!spec) {
+          const group = specs.find((c) => c.path.startsWith(args[0] + ' '))?.path.split(' ')[0]
+          throw new Problem('invalid_usage', 'Unknown command path.', 2, usageHelp(group ?? ''))
+        }
         const data = describe(spec, root)
         const flagWidth = Math.max(12, ...data.flags.map(({ flag }) => flag.length + 2))
         const human = [
           ('quackback ' + spec.path + ' ' + data.arguments).trim(),
           labelled('', spec.description),
+          ...(spec.argumentHint ? [labelled('', spec.argumentHint)] : []),
           '',
           '  ' + spec.example,
           '',
@@ -168,7 +175,8 @@ export function install(
       parent = group
     }
     const child = parent.command(verb ?? noun!).description(spec.description)
-    if (spec.args) child.arguments(spec.args)
+    if (spec.args && spec.argumentHint) child.argument(spec.args, spec.argumentHint)
+    else if (spec.args) child.arguments(spec.args)
     for (const [flag, help] of spec.options ?? []) child.option(flag, help)
     child.addHelpText(
       'after',

@@ -9,7 +9,9 @@ import { CheckoutBuilder, type CheckoutSelection } from '../checkout-builder'
 
 vi.mock('../free-downgrade-dialog', () => ({
   FreeDowngradeDialog: () => <p>downgrade dialog</p>,
-  PlanDowngradeDialog: () => <p>downgrade dialog</p>,
+  PlanDowngradeDialog: ({ checkout }: { checkout: unknown }) => (
+    <p data-checkout={JSON.stringify(checkout)}>downgrade dialog</p>
+  ),
 }))
 
 const catalogue: BillingCatalogue = {
@@ -175,6 +177,31 @@ describe('CheckoutBuilder', () => {
     expect(screen.getByRole('button', { name: 'Downgrade to Free' })).toBeInTheDocument()
   })
 
+  it('shows a pending downgrade and prevents a conflicting upgrade or add-on purchase', () => {
+    renderBuilder(
+      { ...proOverview, plan: 'business', planName: 'Business' },
+      { plan: 'enterprise', branding: true },
+      {
+        canChangePlan: true,
+        catalogue: {
+          ...catalogue,
+          scheduledDowngrade: {
+            planId: 'pro',
+            billingPeriod: 'monthly',
+            brandingRemoval: false,
+            effectiveAt: '2030-10-12T12:00:00Z',
+            revision: '29a900c3-1023-416e-b5df-b511c4ed7994',
+          },
+        },
+      }
+    )
+    expect(screen.getByText(/Pro starts on/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Keep Business' })).toBeInTheDocument()
+    expect(checkoutForm()).toBeNull()
+    expect(document.querySelector('input[value="branding"]')).toBeNull()
+    expect(screen.queryByText(/billed pro-rata/)).toBeNull()
+  })
+
   it('explains pro-rata and end-of-period timing when moving between paid plans', () => {
     renderBuilder(proOverview, { plan: 'enterprise' })
     expect(screen.getByText(/Moving up applies now, billed pro-rata/)).toBeInTheDocument()
@@ -188,6 +215,20 @@ describe('CheckoutBuilder', () => {
     expect(checkoutForm()).toBeNull()
     expect(within(summary).getByRole('button', { name: 'Downgrade to Pro' })).toBeInTheDocument()
   })
+
+  it.each([
+    { period: 'annual', branding: true, planCents: 34800, brandingCents: 59000 },
+    { period: 'monthly', branding: false, planCents: 3700, brandingCents: null },
+  ] as const)(
+    'passes the selected $period prices to the confirmation',
+    async ({ period, branding, planCents, brandingCents }) => {
+      renderBuilder(proOverview, { plan: 'pro', period, branding })
+      fireEvent.click(screen.getByRole('button', { name: 'Downgrade to Pro' }))
+      const dialog = await screen.findByText('downgrade dialog')
+      expect(JSON.parse(dialog.dataset.checkout!)).toEqual({ period, planCents, brandingCents })
+      expect(checkoutForm()).toBeNull()
+    }
+  )
 
   it('asks for a plan when none is selected', () => {
     renderBuilder(freeOverview, { plan: null })

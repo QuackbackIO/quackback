@@ -32,6 +32,7 @@ const catalogue: BillingCatalogue = {
   annualDiscountMonths: 2,
   recommendedPlanId: 'business',
   currentBillingPeriod: 'monthly',
+  paidDowngradeAt: '2031-06-01T00:00:00.000Z',
   trialDays: 14,
   trialedPlanIds: ['business'],
   brandingRemoval: { monthlyCents: 600, annualCents: 6000 },
@@ -50,6 +51,97 @@ const catalogue: BillingCatalogue = {
 const subscribe = { action: 'upgrade', planId: 'business', billingPeriod: 'annual' } as const
 
 describe('billing requests use the same plan actions and prices as the dashboard', () => {
+  const higher = { ...paid, plan: 'business' as const, planName: 'Business' }
+  const lower = { action: 'downgrade', planId: 'pro', billingPeriod: 'annual' } as const
+  const pending = {
+    planId: 'pro' as const,
+    billingPeriod: 'monthly' as const,
+    effectiveAt: catalogue.paidDowngradeAt!,
+    brandingRemoval: false,
+    revision: '0145b3af-b09e-4e0c-92e0-62dc3975ea07',
+  }
+  const scheduled = { ...catalogue, scheduledDowngrade: pending }
+  it('binds a lower paid tier to the live renewal date and the change being replaced', () => {
+    const result = reviewSelection({ ...lower, brandingRemoval: true }, higher, scheduled)
+    expect(result.summary).toMatchObject({
+      scheduledDowngrade: pending,
+      effectiveAt: pending.effectiveAt,
+      planCents: 20000,
+      billingPeriod: 'annual',
+      addOnCents: 6000,
+    })
+    expect(result.action).toEqual({
+      action: 'checkout',
+      planId: 'pro',
+      billingPeriod: 'annual',
+      brandingRemoval: true,
+      downgrade: {
+        planId: 'business',
+        billingPeriod: 'monthly',
+        effectiveAt: pending.effectiveAt,
+        revision: pending.revision,
+      },
+    })
+    expect(result.checkLimits).toBe(true)
+  })
+  it('only offers the current period when a change would charge an add-on early', () => {
+    const fixed = { ...catalogue, paidDowngradeSamePeriodOnly: true as const }
+    expect(() => reviewSelection(lower, higher, fixed)).toThrow()
+    expect(
+      reviewSelection({ ...lower, billingPeriod: 'monthly' }, higher, fixed).summary.effectiveAt
+    ).toBe(catalogue.paidDowngradeAt)
+  })
+
+  it('stops a paid downgrade when the renewal cannot be confirmed', () => {
+    for (const fields of [
+      { paidDowngradeAt: undefined },
+      { currentBillingPeriod: null },
+      { paidDowngradeAt: 'bad' },
+      { paidDowngradeAt: '2030-12-01T12:00:00Z' },
+    ])
+      expect(() => reviewSelection(lower, higher, { ...scheduled, ...fields })).toThrow()
+    expect(() =>
+      reviewSelection(lower, higher, { ...catalogue, paidDowngradeAt: undefined })
+    ).toThrow()
+    expect(() =>
+      reviewSelection(lower, { ...higher, cancellationAt: pending.effectiveAt }, catalogue)
+    ).toThrow()
+    const trial = reviewSelection(
+      lower,
+      { ...higher, trialActive: true, status: 'trialing' },
+      catalogue
+    )
+    expect(trial.summary.effectiveAt).toBeUndefined()
+    expect(trial.action).not.toHaveProperty('downgrade')
+  })
+  it('keeps the current plan by revision, without checkout, and protects pending changes', () => {
+    const result = reviewSelection({ action: 'resume' }, higher, scheduled)
+    expect(result.summary).toMatchObject({
+      scheduledDowngrade: pending,
+      planId: 'business',
+      billingPeriod: 'monthly',
+      planCents: 4000,
+    })
+    expect(result.action).toEqual({ action: 'keep-plan', revision: pending.revision })
+    expect(() =>
+      reviewSelection({ action: 'resume' }, { ...higher, canManageBilling: false }, scheduled)
+    ).toThrow()
+    expect(() => reviewSelection({ action: 'resume' }, paid, scheduled)).toThrow()
+    expect(() => reviewSelection({ ...subscribe, action: 'switch' }, higher, scheduled)).toThrow()
+    expect(() =>
+      reviewSelection({ action: 'branding', billingPeriod: 'monthly' }, higher, scheduled)
+    ).toThrow()
+    const cancel = reviewSelection({ action: 'cancel' }, higher, scheduled)
+    expect(cancel.summary.scheduledDowngrade).toEqual(pending)
+    expect(cancel.action).toEqual({
+      action: 'downgrade',
+      planId: 'free',
+      revision: pending.revision,
+    })
+    expect(reviewSelection({ action: 'portal', flow: 'card' }, higher, scheduled).action).toEqual({
+      action: 'portal',
+    })
+  })
   it('previews the entire annual amount and the separate recurring add-on', () => {
     const result = reviewSelection({ ...subscribe, brandingRemoval: true }, paid, catalogue)
     expect(result).toMatchObject({

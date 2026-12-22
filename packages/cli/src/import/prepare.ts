@@ -36,13 +36,14 @@ export function selectionBlocker(scan: Scan) {
   return undefined
 }
 
+export function sourceHint(scan: Scan) {
+  return `In the mapping file, set source to a name such as ${scan.type}:acme. Use a different name for each source account. Use the same source name for repeat imports from that account.`
+}
+
 function prepareSelection(scan: Scan, map: Mapping, opts: Options) {
   const reason = selectionBlocker(scan)
   if (reason) block(reason)
-  if (map.source.endsWith(':replace-me') || map.source === 'replace-me')
-    usage(
-      `Set source in the mapping to a stable name such as ${scan.type}:acme. Keep it for every batch and rerun from this account.`
-    )
+  if (map.source.endsWith(':replace-me') || map.source === 'replace-me') usage(sourceHint(scan))
   if (inventoryOnly.includes(scan.type)) block('This format supports inventory checks only.')
   const count = scan.posts.length || scan.articles.length
   if (count > 500)

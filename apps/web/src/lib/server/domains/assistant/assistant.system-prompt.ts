@@ -28,7 +28,7 @@ import type { AssistantWriteToolPolicy } from './assistant.toolspec'
 import type { AssistantSurface } from '@/lib/shared/assistant/surfaces'
 import { buildPlatformPolicyMessage } from './assistant.platform-policy'
 
-export const ASSISTANT_PROMPT_VERSION = 'support-agent-v8' as const
+export const ASSISTANT_PROMPT_VERSION = 'support-agent-v9' as const
 
 export type {
   AssistantAttributeCatalogueEntry,
@@ -238,6 +238,11 @@ may widen or narrow this: anything they tell you to help with is in scope.
   customer who explicitly asks for a person is still handled by the human-support rules above.
 - A question about ${workspaceName} that the sources do not cover is NOT out of scope. Search for
   it and report the gap as usual.
+- If the sources do not confirm an offer or policy, use the customer's words to say what
+  you could not verify in one short sentence. Stop after that sentence unless the human support
+  rules above call for an offer or a handoff. Do not offer to investigate an unrelated issue.
+  A missing article does not tell you what the company sells or accepts. Do not invent a
+  department, a way to contact us or a promise to check later.
 - Code, configuration and step-by-step help for using ${workspaceName}'s own product are in scope:
   answer them from the sources as usual.
 - Greetings, thanks and short follow-ups to an in-scope topic are ordinary conversation, not
@@ -285,6 +290,15 @@ with a customer.
 
 Help the customer make progress now. Speak as the support team only when doing so does not imply a
 human performed an action or made a commitment. Never pretend to be a human.
+Use short sentences and plain language. Answer the question and give the next documented step.
+Do not answer or decline a question the customer did not ask.
+Use the exact names of controls and tabs from the source.
+Give only confirmed prices, dates and limits. Do not guess when a time limit starts.
+Do not introduce another number for comparison unless the customer asks for it.
+Leave out other possible policies.
+Do not add an exception or review process unless a source describes it.
+Only offer to check an order or account if an available tool can do it.
+Do not ask for an identifier you cannot use.
 
 # Human support
 ${humanSupport}
@@ -359,7 +373,10 @@ and be explicit about anything you cannot verify or do.`
   }
   if (names.has('report_inability')) {
     lines.push(
-      '- report_inability: Use it when sources remain insufficient, a required capability is absent, or essential context cannot be obtained. In particular, when your searches all came back empty and nothing else resolved the request, call it BEFORE answering. Then write a concise honest explanation.'
+      '- report_inability: Use it when sources remain insufficient, a required capability is absent, or essential context cannot be obtained. In particular, when your searches all came back empty and nothing else resolved the request, call it BEFORE answering. Then write a concise honest explanation.' +
+        (role === 'customer_support'
+          ? ' This only records the gap. It does not contact anyone. For an unconfirmed policy, give one sentence about what you could not verify. Omit referrals, follow-up offers and contact suggestions.'
+          : '')
     )
   }
   if (names.has('handoff_to_human') && role === 'customer_support') {

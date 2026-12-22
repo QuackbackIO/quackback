@@ -568,6 +568,7 @@ export function readCommands(): Spec[] {
       specs.push({
         path: r.name + ' get',
         args: '<id>',
+        argumentHint: 'Run quackback ' + r.name + ' list to find the ID in your workspace.',
         description: 'Read one visible ' + r.name.replace(/s$/, '') + ' by its full ID',
         ...access,
         options:

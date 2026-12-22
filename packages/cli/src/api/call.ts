@@ -360,7 +360,8 @@ async function request(
   if (ep.pagination !== 'cursor') {
     if (opts.all || opts.maxPages !== undefined) usage('This operation has no cursor pagination.')
     const result = await client.request(path, { method: ep.method, body, query })
-    if (!shape(ep, result.data)) throw ep.effect === 'read' ? protocolError() : uncertain()
+    if (!shape(ep, result.data))
+      throw ep.effect === 'read' ? protocolError() : uncertain(path, ep.method)
     return { data: result.data, meta: result.meta ?? {} } as Result
   }
   const max = positive(opts.maxPages, 100, 1000, 'max-pages')
