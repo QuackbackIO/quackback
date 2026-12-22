@@ -10,7 +10,7 @@ import {
   type WorkflowSpec,
 } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
-import { fakeAi } from '../../support/fake-ai-client'
+import { fakeAi, scriptAssistantOutcome } from '../../support/fake-ai-client'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
 import { clearAllPresence, conversationState, customerSays } from '../../support/routing'
@@ -63,39 +63,6 @@ function triage(name: string, teamId: string, estimate: boolean): WorkflowSpec {
     rule.graph.edges.push({ from: 'team', to: 'eta' })
   }
   return rule
-}
-
-async function handScript(marker: string, reason: 'explicit_request' | 'resolved') {
-  const resolve = reason === 'resolved'
-  await fakeAi.script({
-    marker,
-    json: {
-      text: (resolve ? 'Glad that is sorted ' : 'A teammate will pick this up ') + marker,
-      citations: [],
-    },
-  })
-  await fakeAi.script({
-    marker,
-    times: 2,
-    toolCalls: resolve
-      ? [
-          {
-            name: 'end_conversation',
-            arguments: { reason: 'Customer confirmed done' },
-          },
-        ]
-      : [
-          {
-            name: 'handoff_to_human',
-            arguments: {
-              reason: 'explicit_request',
-              customerNeed: 'Refund for order ' + marker,
-              attempted: [],
-              recommendedNextStep: 'Check the refund policy',
-            },
-          },
-        ],
-  })
 }
 
 async function dispatched(chat: string, type: string) {
@@ -179,7 +146,7 @@ for (const source of [
         expect(run.cursor.waitKind).toBe('assistant')
 
         if (tool || handoff) {
-          await handScript(code, tool ? 'resolved' : 'explicit_request')
+          await scriptAssistantOutcome(code, tool ? 'resolved' : 'explicit_request')
           await customerSays(
             visitor,
             (tool ? 'That solved it. Thanks. ' : 'Please pass this to a person. ') + code,

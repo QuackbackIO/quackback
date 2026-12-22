@@ -9,7 +9,7 @@ import {
   type WorkflowSpec,
 } from '../../support/automation'
 import { pollFor, supportDb } from '../../support/db'
-import { fakeAi } from '../../support/fake-ai-client'
+import { fakeAi, scriptAssistantOutcome } from '../../support/fake-ai-client'
 import { expect, test as base } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
 import { clearAllPresence } from '../../support/routing'
@@ -26,7 +26,12 @@ const rule = (name: string): WorkflowSpec => ({
   name,
   class: 'customer_facing',
   live: true,
-  triggerType: 'assistant.handed_off',
+  // Run this workflow manually. An unmatched opening rule puts subsequent
+  // automatic turns through the real queue without answering a handoff itself.
+  triggerType: 'conversation.created',
+  triggerSettings: {
+    audience: { field: 'person.email', op: 'contains', value: name + '-another-customer' },
+  },
   graph: {
     nodes: [
       { id: 'start', type: 'trigger' },
@@ -44,6 +49,7 @@ const rule = (name: string): WorkflowSpec => ({
 
 type Api = Awaited<ReturnType<typeof apiAs>>
 type Survey = {
+  workflowId: string
   chat: string
   uuid: string
   token: string
@@ -110,7 +116,7 @@ const test = base.extend<{ survey: Survey; pauseReactions: boolean }>({
 
           if (!pauseReactions) await waitForClose(chat)
           const token = mintCsatToken(chat, person.principalId)
-          await use({ chat, uuid, token, admin, visitor, involvement })
+          await use({ workflowId, chat, uuid, token, admin, visitor, involvement })
         })
       } finally {
         await Promise.all([visitor.dispose(), admin.dispose(), fakeAi.clear(marker)])
@@ -255,3 +261,142 @@ for (const phase of ['control', 'restart', 'write error']) {
     }
   )
 }
+
+// Reaction jobs commit with the event. Wait for every one that was queued,
+// including one that might otherwise overwrite a correct inline result.
+async function ratingsSettled(chat: string) {
+  const sql = supportDb()
+  await pollFor(
+    'all saved rating reactions to finish',
+    async () => {
+      const jobs =
+        await sql`SELECT j.status FROM job_queue j JOIN events e ON j.payload->>'eventId'=e.event_id
+      WHERE j.queue='event-reactions' AND e.entity_id=${chat}
+      AND e.type IN ('conversation.csat_submitted','conversation.csat_changed')`
+      return jobs.length && jobs.every((job) => job.status === 'succeeded') ? true : undefined
+    },
+    { timeoutMs: 30000 }
+  )
+}
+
+// Open the same chat after a confirmed survey and let the worker handle a fresh
+// message. Wait for the final automatic turn, including any deferrals.
+async function askAgain(
+  survey: Survey,
+  marker: string,
+  content: string,
+  answer: string,
+  handoff = false
+) {
+  const sql = supportDb()
+  const { visitor, admin, chat } = survey
+  await fakeAi.clear(marker)
+  if (handoff) await scriptAssistantOutcome(marker, 'explicit_request')
+  else await fakeAi.script({ marker, reply: answer })
+  if ((await conversationRow(chat)).status === 'closed')
+    await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'open' })
+  const [last] =
+    await sql`SELECT coalesce(max(id),0) AS id FROM job_queue WHERE queue='workflow-assistant-turn'
+    AND payload->>'conversationId'=${chat}`
+  await fnOk(visitor, 'sendConversationMessageFn', {
+    conversationId: chat,
+    content: content + ' ' + marker,
+  })
+  await pollFor(
+    'the worker to handle the next question',
+    async () => {
+      const jobs = await sql`SELECT status FROM job_queue WHERE queue='workflow-assistant-turn'
+      AND payload->>'conversationId'=${chat} AND id>${last.id}`
+      return jobs.length > 0 && jobs.every((j) => j.status === 'succeeded') ? true : undefined
+    },
+    { timeoutMs: 30000 }
+  )
+}
+
+async function confirmed(survey: Survey) {
+  const { visitor, chat, involvement } = survey
+  await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 5 })
+  await expect
+    .poll(involvement, { timeout: 20000 })
+    .toMatchObject({ status: 'resolved_confirmed', rating: 5 })
+  await ratingsSettled(chat)
+}
+const changeScore = (survey: Survey, rating: number) =>
+  fnOk(survey.visitor, 'recordCsatViaTokenFn', { token: survey.token, rating })
+const currentAnswers = ({ uuid }: Survey) =>
+  supportDb()`SELECT status,rating FROM assistant_involvements WHERE conversation_id=${uuid} ORDER BY created_at,id`
+
+for (const handoff of [true, false])
+  for (const correct of [true, false]) {
+    test(`only the latest AI involvement can resume (${handoff ? 'handoff' : 'active'}, ${correct ? 'correction' : 'unchanged'})`, async ({
+      marker,
+      survey,
+    }) => {
+      const { chat, admin } = survey
+      await confirmed(survey)
+      const next = handoff ? 'handed_off' : 'active'
+      await askAgain(
+        survey,
+        marker,
+        handoff ? 'Could a person check my refund?' : 'When do refunds arrive?',
+        'It can take three days.',
+        handoff
+      )
+      expect(await currentAnswers(survey)).toMatchObject([
+        { status: 'resolved_confirmed' },
+        { status: next },
+      ])
+      if (correct) {
+        await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+        await changeScore(survey, 2)
+        await ratingsSettled(chat)
+        expect(await currentAnswers(survey)).toMatchObject([
+          { status: 'resolved_assumed' },
+          { status: next },
+        ])
+      }
+      const reply = 'Please check the date in your bank app.'
+      await askAgain(survey, marker, 'I still have a question about the bank.', reply)
+      const publicReplies = (await messagesOf(chat)).filter((m) => m.content === reply)
+      expect.soft(publicReplies).toHaveLength(handoff ? 0 : 1)
+      expect
+        .soft(await currentAnswers(survey))
+        .toMatchObject([
+          { status: correct ? 'resolved_assumed' : 'resolved_confirmed' },
+          { status: next },
+        ])
+      if (handoff) {
+        // A deliberate workflow step can ask the assistant to answer again.
+        // It must start a fresh involvement and preserve the handoff.
+        await fnOk(admin, 'runWorkflowManuallyFn', {
+          conversationId: chat,
+          workflowId: survey.workflowId,
+        })
+        await expect
+          .poll(() => currentAnswers(survey), { timeout: 20000 })
+          .toMatchObject([
+            { status: correct ? 'resolved_assumed' : 'resolved_confirmed' },
+            { status: 'handed_off' },
+            { status: 'active' },
+          ])
+        await expect
+          .poll(
+            async () =>
+              (await messagesOf(chat)).filter((m) => m.content === reply && !m.is_internal),
+            { timeout: 20000 }
+          )
+          .toHaveLength(1)
+      }
+    })
+  }
+
+test('the most recent assumed resolution can still resume', async ({ survey, marker }) => {
+  await confirmed(survey)
+  await changeScore(survey, 2)
+  await ratingsSettled(survey.chat)
+  expect(await currentAnswers(survey)).toMatchObject([{ status: 'resolved_assumed' }])
+  const response = 'Your bank can check that refund.'
+  await askAgain(survey, marker, 'Can someone check my refund?', response)
+  expect((await messagesOf(survey.chat)).filter((m) => m.content === response)).toHaveLength(1)
+  expect(await currentAnswers(survey)).toMatchObject([{ status: 'active' }])
+})
