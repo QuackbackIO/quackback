@@ -6,12 +6,11 @@
  * Errors are caught and logged rather than propagated to the caller.
  */
 
-import type { CollectEvent } from '@/lib/server/events/outbox-dispatch'
+import type { CollectEvent, SurveyOrigin } from '@/lib/server/events/outbox-dispatch'
 import type {
   BoardId,
   ChangelogId,
   PostCommentId,
-  EvtId,
   PostId,
   PrincipalId,
   UserId,
@@ -477,10 +476,14 @@ export async function dispatchConversationStatusChanged(
 }
 
 /** A producer that owns a transaction must persist its event before commit. */
-async function dispatchConversationEvent(event: EventData, tx?: Transaction, causationId?: EvtId) {
+async function dispatchConversationEvent(
+  event: EventData,
+  tx?: Transaction,
+  survey?: SurveyOrigin
+) {
   if (!tx) return dispatchEvent(event)
   const { writeEventToOutbox } = await import('./outbox-dispatch')
-  if (!(await writeEventToOutbox(event, tx, causationId))) {
+  if (!(await writeEventToOutbox(event, tx, survey))) {
     throw new Error(`Missing event definition for ${event.type}`)
   }
 }
@@ -543,14 +546,14 @@ export async function dispatchConversationCsatSubmitted(
   comment: string | null,
   submittedAt: string,
   tx?: Transaction,
-  messageEventId?: EvtId
+  survey?: SurveyOrigin
 ): Promise<void> {
   const event: EventData = {
     ...eventEnvelope(actor),
     type: 'conversation.csat_submitted',
     data: { conversation, rating, comment, submittedAt },
   }
-  await dispatchConversationEvent(event, tx, messageEventId)
+  await dispatchConversationEvent(event, tx, survey)
 }
 
 export async function dispatchConversationCsatCommentAdded(

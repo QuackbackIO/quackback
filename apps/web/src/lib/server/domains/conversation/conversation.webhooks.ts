@@ -8,7 +8,7 @@
  * userId). Synthetic anonymous emails are stripped via realEmail() everywhere
  * an email surfaces.
  */
-import type { CollectEvent } from '@/lib/server/events/outbox-dispatch'
+import type { CollectEvent, SurveyOrigin } from '@/lib/server/events/outbox-dispatch'
 import type { ConversationId, EvtId, SlaPolicyId } from '@quackback/ids'
 import type { Conversation, ConversationMessage, Transaction } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
@@ -334,8 +334,17 @@ export async function emitConversationCsatSubmitted(
   // Only emit for an actually-submitted rating; never fabricate a 0/no-timestamp event.
   if (conversation.csatRating == null || conversation.csatSubmittedAt == null) return
   const { csatRating, csatSubmittedAt } = conversation
-  const write = () =>
-    dispatchConversationCsatSubmitted(
+  const write = async () => {
+    // recordCsat holds the chat lock through the submission and its event.
+    let survey: SurveyOrigin | undefined
+    if (tx) {
+      const { countSurveyMessages } = await import('../assistant/assistant.survey')
+      survey = {
+        ...(messageEventId ? { causationId: messageEventId } : {}),
+        surveyMessageCount: await countSurveyMessages(tx, conversation.id),
+      }
+    }
+    return dispatchConversationCsatSubmitted(
       toEventActor(actor),
       conversationRef(conversation),
       csatRating,
@@ -344,8 +353,9 @@ export async function emitConversationCsatSubmitted(
       null,
       csatSubmittedAt.toISOString(),
       tx,
-      messageEventId
+      survey
     )
+  }
   if (tx) return write()
   await safe('conversation.csat_submitted', write)
 }

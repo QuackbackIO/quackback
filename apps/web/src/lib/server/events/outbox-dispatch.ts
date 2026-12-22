@@ -16,7 +16,9 @@ import { isUniqueViolation } from '@/lib/server/utils'
 import { emit, emitTogether, type DbOrTx } from './emit'
 import { getEventDefinition } from './catalogue'
 import { TIMER_DRIVEN_EVENT_TYPES, type EventData } from './types'
-import type { EventActorType } from './envelope'
+import type { EventActorType, EventContext } from './envelope'
+
+export type SurveyOrigin = Pick<EventContext, 'surveyMessageCount'> & { causationId?: EvtId }
 
 const log = logger.child({ component: 'outbox-dispatch' })
 
@@ -116,7 +118,7 @@ export async function writeEventsToOutbox(
 export async function writeEventToOutbox(
   event: EventData,
   executor?: DbOrTx,
-  causationId?: EvtId
+  survey?: SurveyOrigin
 ): Promise<boolean> {
   const def = getEventDefinition(event.type)
   if (!def) {
@@ -125,16 +127,16 @@ export async function writeEventToOutbox(
   }
   const input = outboxInput(event)
   const { dedupeKey } = input
-  // A submission from a chat block originates in a message event. Keep
-  // that link in the outbox context, outside the public payload.
+  // Survey evidence belongs to the private envelope. Only a submission
+  // originating in a message event increments the cascade depth.
   const write = (tx: DbOrTx) =>
     emit(
       tx,
       def,
-      causationId
+      survey
         ? {
             ...input,
-            context: { ...input.context, causationId, depth: 1 },
+            context: { ...input.context, ...survey, depth: survey.causationId ? 1 : 0 },
           }
         : input
     )

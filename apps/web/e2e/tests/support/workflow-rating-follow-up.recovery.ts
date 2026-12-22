@@ -139,7 +139,8 @@ for (const first of ['message', 'rating', 'sweep', 'fresh reply', 'together'] as
           },
           { timeoutMs: 20000 }
         )
-        if (hook) {
+        if (first === 'rating') {
+          if (!hook || !api) throw new Error('Expected a webhook subscription and API client')
           const [source] =
             await sql`SELECT payload#>>'{event,id}' AS id FROM job_queue WHERE job_id=${jobs[1]}`
           const [delivery] = await deliveriesOf(marker, 'conversation.csat_submitted', chat)
@@ -147,6 +148,28 @@ for (const first of ['message', 'rating', 'sweep', 'fresh reply', 'together'] as
           expect(JSON.parse(delivery.body).data.rating).toBe(2)
           expect(delivery.body).not.toContain(source.id)
           expect(delivery.body).not.toContain('causationId')
+          expect(delivery.body).not.toContain('surveyMessageCount')
+          const [stored] = await sql`SELECT context,payload FROM events WHERE entity_id=${chat}
+            AND type='conversation.csat_submitted'`
+          // Only the opening question counts. The rating prompt and click do not.
+          expect(stored.context).toMatchObject({
+            surveyMessageCount: 1,
+            causationId: source.id,
+            depth: 1,
+          })
+          expect(JSON.stringify(stored.payload)).not.toContain('surveyMessageCount')
+          const [workflow] = await sql`SELECT payload FROM job_queue WHERE job_id=${jobs[0]}`
+          expect(JSON.stringify(workflow.payload)).not.toContain('surveyMessageCount')
+          const chatResponse = await api.get(`/api/v1/conversations/${chat}`)
+          expect(chatResponse.status()).toBe(200)
+          expect(await chatResponse.text()).not.toContain('surveyMessageCount')
+          const transcript = await fnOk(
+            visitor,
+            'listConversationMessagesFn',
+            { conversationId: chat },
+            { method: 'GET' }
+          )
+          expect(JSON.stringify(transcript)).not.toContain('surveyMessageCount')
         }
         const held =
           await sql`UPDATE job_queue SET run_at=now()+interval '2 hours' WHERE job_id IN (${jobs[0]},${jobs[1]}) AND status='pending'`

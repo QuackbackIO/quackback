@@ -26,6 +26,8 @@ export interface EventContext {
   depth: number
   /** Provenance: 'api' | 'admin' | 'widget' | 'scheduler' | 'workflow' | 'import' | ... */
   source?: string
+  /** Private count of public customer and direct AI messages at the first rating. */
+  surveyMessageCount?: number
 }
 
 /** The canonical in-memory event, hydrated from an `events` row. */

@@ -5,12 +5,13 @@
  * onto the involvement is the one on file, whatever order the calls land in.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AssistantInvolvementId, ConversationId } from '@quackback/ids'
+import { createId, type AssistantInvolvementId, type ConversationId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   assistantInvolvements,
   conversationMessages,
   conversations,
+  events,
   principal,
   eq,
 } from '@/lib/server/db'
@@ -135,6 +136,91 @@ describe('a changed rating and the AI outcome', () => {
     const inv = await seedInvolvement(conversationId)
     await reconcileResolutionAfterCsatChange(conversationId, 1, new Date())
     expect((await involvement(inv.id)).status).toBe('active')
+  })
+})
+
+describe('a confirmation without a retained submission event', () => {
+  for (const scenario of [
+    'same answer',
+    'later question',
+    'later answer',
+    'different survey',
+  ] as const) {
+    it(scenario, async () => {
+      const chat = await seedConversation(5)
+      const session = await seedInvolvement(chat)
+      const submittedAt = new Date()
+      const later = new Date(submittedAt.getTime() + 1000)
+      const [conversation] = await testDb
+        .update(conversations)
+        .set({
+          csatSubmittedAt: scenario === 'different survey' ? later : submittedAt,
+        })
+        .where(eq(conversations.id, chat))
+        .returning()
+      if (scenario === 'later question' || scenario === 'later answer') {
+        const visitor = scenario === 'later question'
+        await testDb.insert(conversationMessages).values({
+          conversationId: chat,
+          principalId: visitor
+            ? conversation.visitorPrincipalId
+            : (await ensureAssistantPrincipal(testDb)).id,
+          senderType: visitor ? 'visitor' : 'agent',
+          content: visitor ? 'And the second charge?' : 'Your second charge was refunded.',
+          isInternal: false,
+          createdAt: later,
+        })
+      }
+      await confirmResolutionFromCsat(chat, 5, submittedAt)
+      expect((await involvement(session.id)).status).toBe(
+        scenario === 'same answer' ? 'resolved_confirmed' : 'active'
+      )
+    })
+  }
+})
+
+describe('the count saved with the original survey', () => {
+  it.each([
+    ['a visible answer that finished reporting late', 1, 'resolved_confirmed'],
+    ['a zero count followed by a reply', 0, 'active'],
+    ['a decreased count', 2, 'active'],
+    ['a malformed count', '1', 'active'],
+    ['an older event without the count', undefined, 'resolved_confirmed'],
+  ] as const)('%s', async (_, saved, expected) => {
+    const chat = await seedConversation(5)
+    const session = await seedInvolvement(chat)
+    const assistant = await ensureAssistantPrincipal(testDb)
+    const submittedAt = new Date()
+    await testDb
+      .update(conversations)
+      .set({ csatSubmittedAt: submittedAt })
+      .where(eq(conversations.id, chat))
+    await testDb.insert(conversationMessages).values({
+      conversationId: chat,
+      principalId: assistant.id,
+      senderType: 'agent',
+      content: 'I refunded your subscription.',
+      isInternal: false,
+      createdAt: new Date(submittedAt.getTime() - 1000),
+    })
+    await testDb.insert(events).values({
+      eventId: createId('event'),
+      entityType: 'conversation',
+      entityId: chat,
+      type: 'conversation.csat_submitted',
+      actorType: 'user',
+      payload: { submittedAt: submittedAt.toISOString() },
+      context: saved === undefined ? {} : { surveyMessageCount: saved },
+    })
+    if (saved === 1) {
+      // The assistant sets its reporting clock separately after the message.
+      await testDb
+        .update(assistantInvolvements)
+        .set({ lastAssistantAnswerAt: new Date(submittedAt.getTime() + 1000) })
+        .where(eq(assistantInvolvements.id, session.id))
+    }
+    await confirmResolutionFromCsat(chat, 5, submittedAt)
+    expect((await involvement(session.id)).status).toBe(expected)
   })
 })
 

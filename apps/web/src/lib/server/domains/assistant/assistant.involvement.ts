@@ -32,6 +32,7 @@ import { logger } from '@/lib/server/logger'
 import { notTestConversation } from '@/lib/server/test-data'
 import type { AssistantInvolvementId, ConversationId } from '@quackback/ids'
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
+import { surveyStillApplies } from './assistant.survey'
 
 const log = logger.child({ component: 'assistant-involvement' })
 
@@ -259,55 +260,62 @@ export async function recordOutcome(
 const POSITIVE_CSAT_RATING = 4
 
 /**
- * Resolve Quackback AI's active involvement as confirmed off a positive CSAT rating
- * when it already gave a real answer. Subscribed to conversation.csat_submitted
- * (events/event-reactions.ts), which fires only on the first submission;
- * a later rating change does not re-run it. No-op without an active involvement, one
- * Quackback AI hasn't yet answered, or a rating below the positive threshold.
- * Let failures reach the reaction worker for retry. The rating is already saved.
- *
- * The reaction can run late, so the rating is bound to the involvement it was
- * given about: the latest one opened at or before `submittedAt` (at most one
- * is active at a time). Only that involvement is confirmed, and only while it
- * is still active; one opened after the rating is never touched.
+ * A positive survey can confirm only the answer the customer rated. Lock the
+ * chat first, then read the involvement and messages in fresh statements. A
+ * concurrent message or correction also updates this chat before commit.
  */
 export async function confirmResolutionFromCsat(
   conversationId: ConversationId,
   rating: number,
   submittedAt: Date
 ): Promise<void> {
-  const [involvement] = await db
-    .select()
-    .from(assistantInvolvements)
-    .where(
-      and(
-        eq(assistantInvolvements.conversationId, conversationId),
-        lte(assistantInvolvements.createdAt, submittedAt)
+  await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ rating: conversations.csatRating, submittedAt: conversations.csatSubmittedAt })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .for('no key update')
+    if (
+      !current ||
+      (current.submittedAt && current.submittedAt.getTime() !== submittedAt.getTime())
+    )
+      return
+    const [involvement] = await tx
+      .select({
+        id: assistantInvolvements.id,
+        status: assistantInvolvements.status,
+        lastAssistantAnswerAt: assistantInvolvements.lastAssistantAnswerAt,
+      })
+      .from(assistantInvolvements)
+      .where(
+        and(
+          eq(assistantInvolvements.conversationId, conversationId),
+          lte(assistantInvolvements.createdAt, submittedAt)
+        )
       )
+      .orderBy(desc(assistantInvolvements.createdAt), desc(assistantInvolvements.id))
+      .limit(1)
+      .for('update')
+    if (!involvement || involvement.status !== 'active' || !involvement.lastAssistantAnswerAt)
+      return
+    if (
+      !confirmedResolutionEligible({
+        gaveRealAnswer: true,
+        explicitAffirmation: (current.rating ?? rating) >= POSITIVE_CSAT_RATING,
+      })
     )
-    .orderBy(desc(assistantInvolvements.createdAt))
-    .limit(1)
-  if (!involvement || involvement.status !== 'active') {
-    log.debug(
-      { conversation_id: conversationId, submitted_at: submittedAt.toISOString() },
-      'no active involvement from the time of the rating, skipped'
+      return
+    if (
+      !(await surveyStillApplies(
+        tx,
+        conversationId,
+        submittedAt,
+        involvement.lastAssistantAnswerAt
+      ))
     )
-    return
-  }
-  if (!involvement.lastAssistantAnswerAt) return
-  // The reaction runs from a queued event, so the customer may have changed
-  // the rating since. The rating on file is the one that counts.
-  const [current] = await db
-    .select({ rating: conversations.csatRating })
-    .from(conversations)
-    .where(eq(conversations.id, conversationId))
-    .limit(1)
-  const eligible = confirmedResolutionEligible({
-    gaveRealAnswer: true,
-    explicitAffirmation: (current?.rating ?? rating) >= POSITIVE_CSAT_RATING,
+      return
+    await recordOutcome(involvement.id, 'confirmed', tx)
   })
-  if (!eligible) return
-  await recordOutcome(involvement.id, 'confirmed')
 }
 
 /**
