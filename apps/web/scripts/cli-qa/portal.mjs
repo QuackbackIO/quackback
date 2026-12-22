@@ -201,6 +201,28 @@ export async function opguests({ check, cli, api, mail, sql }) {
       await api(base + '/' + id + '/resend', { method: 'POST', key, status: 404 })
     }
   )
+  await check('A held invitation waits for automatic delivery and cannot be resent', async () => {
+    const held = 'held-guest@example.test'
+    await sql`insert into invitation (id, email, kind, status, expires_at, inviter_id)
+      select gen_random_uuid(), ${held}, 'portal', 'held', now() + interval '1 day', user_id
+      from principal where role='admin' and user_id is not null limit 1`
+    const row = (await read()).find((i) => i.email === held)
+    assert.equal(row?.status, 'held')
+    const before = mail.length
+    const refused = await api(base + '/' + row.id + '/resend', { method: 'POST', key, status: 409 })
+    assert.equal(refused.error.code, 'INVITE_HELD')
+    const result = await cli(['portal-invitations', 'resend', row.id, '--yes'], { key, code: 1 })
+    assert.equal(result.error.serverCode, 'INVITE_HELD')
+    assert.equal(await live(sql, held), 0)
+    assert.equal(mail.length, before)
+    assert.equal((await read()).find((i) => i.id === row.id)?.status, 'held')
+    await cli(['portal-invitations', 'cancel', row.id, '--yes'], { key })
+    assert.equal(
+      (await read('--status', 'canceled')).find((i) => i.id === row.id)?.status,
+      'canceled'
+    )
+    assert.equal(mail.length, before)
+  })
 }
 export async function opnomail({ check, cli }) {
   const key = 'portal'

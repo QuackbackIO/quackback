@@ -362,6 +362,7 @@ export function handleDomainError(error: unknown): Response {
       case 'MAPPING_CONFLICT':
       case 'PROVIDER_CHANGED':
       case 'VERIFY_RATE_LIMITED':
+      case 'INVITE_HELD':
       // Clients can resume a running export and request another after expiry.
       case 'EXPORT_ACTIVE':
       case 'EXPORT_NOT_READY':

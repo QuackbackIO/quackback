@@ -573,6 +573,13 @@ describe('API Responses', () => {
       expect(handleDomainError({ code: 'DUPLICATE_NAME', message: 'x' }).status).toBe(409)
     })
 
+    it('identifies a held invitation so callers can wait for automatic delivery', async () => {
+      const response = handleDomainError(new ConflictError('INVITE_HELD', 'Waiting to send'))
+      expect(response.status).toBe(409)
+      const body = (await response.json()) as ErrorBody
+      expect(body.error).toEqual({ code: 'INVITE_HELD', message: 'Waiting to send' })
+    })
+
     // DomainException statusCode fallback for custom codes
     it('should use statusCode fallback for ForbiddenError with custom code', () => {
       const err = new ForbiddenError('EDIT_NOT_ALLOWED', 'Post is deleted')
