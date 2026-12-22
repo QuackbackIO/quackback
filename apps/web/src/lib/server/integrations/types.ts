@@ -372,7 +372,11 @@ export interface IntegrationDefinition {
        */
       initialConfig?: (
         integrationId: import('@quackback/ids').IntegrationId,
-        executor?: import('@/lib/server/db').Database | import('@/lib/server/db').Transaction
+        opts?: {
+          executor?: import('@/lib/server/db').Database | import('@/lib/server/db').Transaction
+          /** Whether the inbox channel is live, when the caller already looked it up. */
+          inboxEnabled?: boolean
+        }
       ) => Promise<Partial<import('@/lib/server/db').IntegrationDestinationConfig>>
       /**
        * Called after a destination's settings change, so the provider can act
