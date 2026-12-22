@@ -49,6 +49,9 @@ async function serve(
   }) as Promise<Response | string>
 }
 
+/** Every response header, names and values, to check what a refusal gives away. */
+const headerText = (res: Response) => JSON.stringify([...res.headers])
+
 describe('resolveWorkspaceAndContinue', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
@@ -436,12 +439,14 @@ describe('resolveWorkspaceAndContinue', () => {
       expect(res.status).toBe(404)
       expect(res.headers.get('retry-after')).toBeNull()
       expect(await res.text()).toBe('This workspace is suspended')
+      expect(headerText(res)).not.toContain(reason)
       const page = (await serve('t1.localhost', { headers: { accept: 'text/html' } })) as Response
       const html = await page.text()
       expect(html).toContain(
         'Quackback has suspended t1.localhost for violating its terms of service.'
       )
       expect(html).not.toContain(reason)
+      expect(headerText(page)).not.toContain(reason)
       expect(html).not.toMatch(/deleted|restore/i)
     }
   )
@@ -475,6 +480,15 @@ describe('resolveWorkspaceAndContinue', () => {
     const body = await res.text()
     expect(body).toBe("This workspace isn't available")
     expect(body).not.toMatch(/legal|deleted|restore|suspended/i)
+    expect(headerText(res)).not.toContain('legal')
+    const json = (await serve('t1.localhost', {
+      headers: { accept: 'application/json' },
+    })) as Response
+    expect(json.status).toBe(404)
+    expect(await json.json()).toEqual({
+      error: { code: 'workspace_unavailable', state: 'unavailable' },
+    })
+    expect(headerText(json)).not.toContain('legal')
   })
 
   it.each([
