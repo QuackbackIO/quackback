@@ -358,9 +358,14 @@ async function request(
   opts: Options
 ) {
   const { query, body } = input
-  if (ep.pagination === 'offset') return roadmapPages(client, path, query, opts)
+  if (ep.pagination === 'offset') return roadmapPages(client, path, input, opts)
   if (ep.pagination === 'none') {
-    const result = await client.request(path, { method: ep.method, body, query })
+    const result = await client.request(path, {
+      method: ep.method,
+      body,
+      query,
+      validation: input.validation,
+    })
     if (!shape(ep, result.data))
       throw ep.effect === 'read' ? protocolError() : uncertain(path, ep.method)
     return { data: result.data, meta: result.meta ?? {} } as Result
@@ -395,9 +400,11 @@ async function request(
   for (;;) {
     let reply: Reply
     try {
-      if (query[resume] && ep.parameters.some((p) => p.name === 'strictCursor'))
+      if (query[resume] && ep.parameters.some((p) => p.name === 'strictCursor')) {
         query.strictCursor = 'true'
-      reply = await client.request(path, { query })
+        input.validation.labels.delete('strictCursor')
+      }
+      reply = await client.request(path, { query, validation: input.validation })
       if (
         !shape(ep, reply.data) ||
         !Array.isArray(reply.data) ||
@@ -462,6 +469,8 @@ async function request(
     if (pages >= max) return partial('Reached --max-pages. Continue with the last cursor.')
     seen.add(page.cursor)
     query[resume] = page.cursor
+    // This cursor came from the server, even if the first page used --cursor.
+    input.validation.labels.delete(resume)
   }
 }
 

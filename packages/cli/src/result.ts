@@ -24,6 +24,7 @@ export interface ErrorDetail {
   max?: number
   serverCode?: string
   requestId?: string
+  invalidFields?: string[]
   record?: number
   file?: string
   line?: number
