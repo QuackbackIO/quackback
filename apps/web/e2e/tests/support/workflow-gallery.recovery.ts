@@ -27,6 +27,7 @@ import {
 } from '../../support/routing'
 import { callFn, createSlaPolicy, fnOk, uuidOf } from '../../support/sla-csat'
 import { createTeam } from '../../support/teammates'
+import { waitForHydration } from '../../utils/helpers'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
 test.beforeEach(() => app.setup())
@@ -384,6 +385,73 @@ test('an unfinished version can be restored while paused and completed before re
       expect(resumed.graph).toEqual(saved.graph)
     } finally {
       await fnOk(api, 'deleteWorkflowFn', { id })
+    }
+  } finally {
+    await api.dispose()
+  }
+})
+
+test('the handoff template offers real choices before the first AI handoff', async ({
+  request,
+  browser,
+  playwright,
+  newTeammate,
+}) => {
+  await app.start(request, { pauseDispatch: true })
+  const sql = supportDb()
+  const key = 'assistant_escalation_reason'
+  const api = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  try {
+    const template = WORKFLOW_TEMPLATES.find((t) => t.id === 'handoff-triage')!
+    const draft = await fnOk<WorkflowDTO>(api, 'createWorkflowFn', template.payload)
+    try {
+      const [prior] = await sql`UPDATE conversation_attribute_definitions
+        SET key='before_' || replace(id::text,'-','') WHERE key=${key} RETURNING id`
+      try {
+        const page = await browser.newPage({ storageState: await api.storageState() })
+        try {
+          await page.goto('/admin/settings/workflows/' + draft.id, {
+            waitUntil: 'domcontentloaded',
+          })
+          await waitForHydration(page.getByRole('button', { name: 'Workflow options' }))
+          await page.locator('.wf-path').first().click()
+          const rule = page.locator('.wf-path-editor > section').first()
+          const field = rule.getByRole('combobox', { name: 'Choose a field' })
+          await expect(field).toHaveText('Escalation reason')
+          const choice = rule.getByRole('combobox').nth(2)
+          await expect(choice).toHaveText('None')
+          await choice.click()
+          await expect(page.getByRole('option')).toHaveCount(9)
+          expect((await readWorkflow(api, draft.id)).updatedAt).toBe(draft.updatedAt)
+          await page.getByRole('option', { name: 'AI agent hit an error' }).click()
+          await expect
+            .poll(async () => {
+              const saved = await readWorkflow(api, draft.id)
+              const graph = validateGraph(saved.graph)
+              if (!graph.ok) return
+              const branch = graph.value.nodes.find((node) => node.type === 'branch')
+              const condition = branch?.branches.find(
+                (path) => path.key === 'platform_error'
+              )?.condition
+              return condition && 'field' in condition ? condition.value : undefined
+            })
+            .toBe('system_error')
+          await page.reload({ waitUntil: 'domcontentloaded' })
+          await waitForHydration(page.getByRole('button', { name: 'Workflow options' }))
+          await page.locator('.wf-path').first().click()
+          await expect(choice).toHaveText('AI agent hit an error')
+          expect(
+            await sql`SELECT id FROM conversation_attribute_definitions WHERE key=${key}`
+          ).toHaveLength(0)
+        } finally {
+          await page.close()
+        }
+      } finally {
+        if (prior)
+          await sql`UPDATE conversation_attribute_definitions SET key=${key} WHERE id=${prior.id}`
+      }
+    } finally {
+      await fnOk(api, 'deleteWorkflowFn', { id: draft.id })
     }
   } finally {
     await api.dispose()

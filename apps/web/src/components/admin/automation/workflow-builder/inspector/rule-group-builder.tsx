@@ -48,7 +48,7 @@ import {
   AttributeValueInput,
   type AttributeInputValue,
 } from '@/components/admin/conversation/attribute-value-input'
-import type { ConversationAttributeItem } from '@/lib/client/queries/conversation-attributes'
+import type { ConditionAttribute } from '../condition-attributes'
 import { editorMessages as M } from '../editor-messages'
 import { useWorkflowEntities } from '../entities'
 import {
@@ -112,7 +112,7 @@ export function RuleGroupBuilder({
   requireCondition?: boolean
 }) {
   const intl = useIntl()
-  const { attributes, personAttributes, companyAttributes, labels } = useWorkflowEntities()
+  const { conditionAttributes, personAttributes, companyAttributes, labels } = useWorkflowEntities()
   const attributeFieldDefs = labels.attributes ?? new Map<string, AttributeFieldDef>()
   const personAttributeFieldDefs =
     labels.personAttributes ?? new Map<string, PersonCompanyAttributeFieldDef>()
@@ -149,7 +149,7 @@ export function RuleGroupBuilder({
     attributeFieldDefs,
     personAttributeFieldDefs,
     companyAttributeFieldDefs,
-    attributeItems: attributes,
+    attributeItems: conditionAttributes,
     personAttributeItems: personAttributes,
     companyAttributeItems: companyAttributes,
     teams,
@@ -347,7 +347,7 @@ function RuleRow({
   attributeFieldDefs: ReadonlyMap<string, AttributeFieldDef>
   personAttributeFieldDefs: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
   companyAttributeFieldDefs: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
-  attributeItems: ConversationAttributeItem[]
+  attributeItems: ConditionAttribute[]
   personAttributeItems: PersonCompanyAttributeFieldDef[]
   companyAttributeItems: PersonCompanyAttributeFieldDef[]
   teams: ReadonlyMap<string, string>
@@ -366,24 +366,27 @@ function RuleRow({
     companyAttributeFieldDefs,
     ticketTypes
   )
-  const operators = meta.operators
   const needsValue = !VALUELESS_OPERATORS.has(rule.op)
   const isDynamicAttributeField =
     isAttributeField(rule.field) ||
     isPersonAttributeField(rule.field) ||
     isCompanyAttributeField(rule.field)
   const unknownAttributeKey = isDynamicAttributeField && meta.unresolved
-  const selectedAiAttribute = isAttributeField(rule.field)
+  const selectedAttribute = isAttributeField(rule.field)
     ? attributeItems.find((d) => attributeFieldForKey(d.key) === rule.field)
     : undefined
-  const showAiHint = Boolean(selectedAiAttribute?.aiDetect)
+  const showAiHint = Boolean(selectedAttribute?.aiDetect)
+  const operators =
+    selectedAttribute?.conditionOnly && !meta.operators.includes(rule.op)
+      ? [rule.op, ...meta.operators]
+      : meta.operators
 
   const setField = (field: ConditionField) => {
     if (isAttributeField(field)) {
       const def = attributeFieldDefs.get(attributeKeyFromField(field))
       const op = resolveConditionField(intl, field, attributeFieldDefs).operators[0]!
       const value =
-        def?.fieldType === 'select'
+        def?.fieldType === 'select' && !def.conditionOnly
           ? (def.options?.[0]?.id ?? '')
           : def?.fieldType === 'checkbox'
             ? 'true'
@@ -589,7 +592,7 @@ function RuleValueEditor({
   onChange,
 }: {
   rule: ConditionRuleDraft
-  attributeItems: ConversationAttributeItem[]
+  attributeItems: ConditionAttribute[]
   personAttributeFieldDefs: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
   companyAttributeFieldDefs: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
   teams: ReadonlyMap<string, string>
@@ -667,7 +670,7 @@ function RuleValueEditor({
  *  JSON value — the same shapes ruleToLeaf/leafToRule use for the stored
  *  condition, so a value round-trips identically through either editor. */
 function decodeAttributeRuleValue(
-  fieldType: ConversationAttributeItem['fieldType'],
+  fieldType: ConditionAttribute['fieldType'],
   raw: string
 ): unknown {
   if (fieldType === 'multi_select') {
@@ -695,7 +698,7 @@ function AttributeRuleValueEditor({
   onChange,
 }: {
   rule: ConditionRuleDraft
-  attributeItems: ConversationAttributeItem[]
+  attributeItems: ConditionAttribute[]
   onChange: (rule: ConditionRuleDraft) => void
 }) {
   const intl = useIntl()
@@ -706,7 +709,12 @@ function AttributeRuleValueEditor({
   const key = attributeKeyFromField(rule.field)
   const def = attributeItems.find((d) => d.key === key)
 
-  if (!def) {
+  // Preserve a raw value saved before the workspace had a dropdown.
+  const unlisted =
+    def?.conditionOnly &&
+    rule.value !== '' &&
+    !def.options?.some((option) => option.id === rule.value)
+  if (!def || unlisted) {
     // No live definition (archived / unknown key): keep the raw text input so
     // the rule stays editable, same fallback action-editor uses for an
     // unknown set_attribute key.
@@ -736,7 +744,7 @@ function AttributeRuleValueEditor({
  *  rather than the live definition's own — `options` is always undefined. */
 const PERSON_COMPANY_TYPE_TO_FIELD_TYPE: Record<
   PersonCompanyAttributeType,
-  ConversationAttributeItem['fieldType']
+  ConditionAttribute['fieldType']
 > = {
   string: 'text',
   number: 'number',

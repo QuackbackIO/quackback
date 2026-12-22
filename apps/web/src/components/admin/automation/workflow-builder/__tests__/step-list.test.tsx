@@ -29,7 +29,7 @@ vi.mock('@/lib/server/functions/sla', () => ({
 }))
 vi.mock('@/lib/client/queries/conversation-attributes', () => ({
   conversationAttributeQueries: {
-    live: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => [] }),
+    registry: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => [] }),
   },
 }))
 vi.mock('@/lib/client/queries/settings', () => ({

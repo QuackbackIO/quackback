@@ -464,6 +464,13 @@ export type AssistantActivityStatus = 'thinking' | 'searching_kb' | 'reviewing_c
 export type AssistantInvolvementOutcome =
   'active' | 'handed_off' | 'resolved_confirmed' | 'resolved_assumed' | 'abandoned'
 
+// The registry saves this name on the first handoff. Until then the
+// workflow editor and publication check use the same default.
+export const HANDOFF_REASON_ATTRIBUTE = {
+  key: 'assistant_escalation_reason',
+  label: 'Escalation reason',
+} as const
+
 /** Short, teammate-facing phrasing for why Quackback AI handed off (keys mirror the db
  *  ASSISTANT_HANDOFF_REASONS). Single source for the escalation note + the agent
  *  detail panel; callers fall back to the raw key for any unknown reason. */
