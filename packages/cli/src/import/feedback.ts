@@ -255,7 +255,8 @@ export function feedback(scan: Scan, tables: Table[], map?: Mapping) {
       if (mappedStatus) post.status = mappedStatus
       if (board) post.board = board
       if (tags) post.tags = tags
-      if (votes && nonnegative(votes) && map?.votes !== 'none') post.vote_count = Number(votes)
+      // Keep the original number locally to count omitted votes per batch.
+      if (votes && nonnegative(votes)) post.vote_count = Number(votes)
       scan.posts.push(post)
     }
   }

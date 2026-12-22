@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import { batchLabel, batchSummary, type Batch } from './batches'
 import { failure, labelled, Problem, usage, type Options, type Result } from '../result'
 import { writeJson } from '../files'
 import { helpExports, helpExport } from './help-exports'
@@ -153,6 +154,7 @@ export function planning(
   status: PlanningStatus
   message: string
   code?: string
+  batches?: Batch[]
   blockers?: ReturnType<typeof selectionBlockers>
 } {
   if (scan.type === 'quackback')
@@ -206,7 +208,18 @@ export function planning(
     }
   }
   try {
-    selection(scan, map, opts)
+    const { batches } = selection(scan, map, opts)
+    if (batches)
+      return {
+        status: 'needs_review',
+        code: 'unsupported_selection',
+        batches,
+        message:
+          batchSummary(batches) +
+          ' Run quackback import plan with the same source and mapping.' +
+          (scan.relatedTables ? ' Keep --posts-only to exclude related tables.' : '') +
+          ' Add one --batch ID and a new --out file per plan. Each plan uploads only its batch. Review, apply and verify each plan separately.',
+      }
   } catch (e) {
     const error = failure(e)
     return { status: 'needs_review', code: error.code, message: error.message }
@@ -258,6 +271,9 @@ export async function inspectCommand(source: string, opts: Options): Promise<Res
     result.human += '\nInspection report saved.'
     result.meta = { ...result.meta, reportWritten: true }
   }
+  if (next.batches)
+    result.human +=
+      '\n\n' + next.batches.map((b) => batchLabel(b) + ' · --batch ' + b.id).join('\n')
   result.human += '\n' + labelled('Next', next.message, 6)
   if (
     opts.destinations ||
