@@ -16,6 +16,7 @@ const counters: Readonly<Record<string, string>> = {
   maxStatusSubscribers: 'status subscriber',
   maxStatusMonitors: 'status monitor',
   maxStatusMonitorLocations: 'monitor location',
+  portalInvitesPerDay: 'daily portal invitation',
   apiRequestsPerMonth: 'monthly API request',
   apiRequestsPerMinute: 'per-minute API request',
 }

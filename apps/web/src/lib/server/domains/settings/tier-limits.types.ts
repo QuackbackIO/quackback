@@ -118,6 +118,13 @@ export interface TierLimits {
   /** Locations each checked monitor may be checked from. Null = unlimited. */
   maxStatusMonitorLocations: TierLimit<number>
 
+  /**
+   * Portal invitations a workspace may email in any 24 hours, resends
+   * included. An invitation over the limit is held and sent when the limit
+   * allows (`portal-invitations.ts`). Null = unlimited.
+   */
+  portalInvitesPerDay: TierLimit<number>
+
   apiRequestsPerMonth: TierLimit<number>
   apiRequestsPerMinute: TierLimit<number>
 
@@ -143,6 +150,8 @@ export const OSS_TIER_LIMITS: TierLimits = {
   maxStatusMonitors: null,
   minStatusMonitorIntervalSeconds: null,
   maxStatusMonitorLocations: null,
+
+  portalInvitesPerDay: null,
 
   apiRequestsPerMonth: null,
   apiRequestsPerMinute: null,

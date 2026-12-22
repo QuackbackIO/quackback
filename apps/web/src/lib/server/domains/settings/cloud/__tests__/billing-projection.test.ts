@@ -32,6 +32,7 @@ const LIMITS = {
   maxStatusMonitors: null,
   minStatusMonitorIntervalSeconds: null,
   maxStatusMonitorLocations: null,
+  portalInvitesPerDay: null,
 }
 
 const PROJECTION: BillingProjection = {

@@ -66,10 +66,18 @@ describe.skipIf(!fixture.available)('portal invitation pages', () => {
       createdAt: new Date(),
     })
     calls.profileRow.mockResolvedValue({ userId })
-    const emails = ['sent@example.test', 'pending@example.test', 'unknown@example.test']
+    const emails = [
+      'sent@example.test',
+      'pending@example.test',
+      'unknown@example.test',
+      'held@example.test',
+    ]
     const sent = { email: emails[0], ok: true, inviteId: id, emailSent: true }
+    // Over the daily invitation limit: recorded, not emailed.
+    const held = { email: emails[3], ok: true, inviteId: id, emailSent: false, held: true }
     calls.inviteCustomers.mockResolvedValue({
       results: [
+        held,
         sent,
         { email: emails[1], ok: false, code: 'INVITE_PENDING', error: 'internal detail' },
         { email: emails[2], ok: false, error: 'diagnostic' },
@@ -78,6 +86,7 @@ describe.skipIf(!fixture.available)('portal invitation pages', () => {
     const data = { emails, message: 'Join our portal' }
     expect(await invite(auth, data, headers)).toEqual({
       results: [
+        held,
         sent,
         { email: emails[1], ok: false, code: 'INVITE_PENDING' },
         { email: emails[2], ok: false, code: 'DELIVERY_UNKNOWN' },
@@ -131,6 +140,33 @@ describe.skipIf(!fixture.available)('portal invitation pages', () => {
     ).rejects.toMatchObject({ code: 'INVALID_SEGMENTS' })
     expect(calls.updatePortalConfig).not.toHaveBeenCalled()
     expect(calls.auditPortalAccess).not.toHaveBeenCalled()
+  })
+  it('lists held invitations under their own status, without the stored message', async () => {
+    const inviterId = createId('user')
+    await testDb
+      .insert(user)
+      .values({ id: inviterId, email: inviterId + '@example.test', name: 'Operator' })
+    const [heldId, pendingId] = [createId('invite'), createId('invite')]
+    await testDb.insert(invitation).values(
+      [heldId, pendingId].map((id) => ({
+        id,
+        inviterId,
+        email: id + '@example.test',
+        role: null,
+        kind: 'portal' as const,
+        expiresAt: new Date(Date.now() + 60000),
+        status: id === heldId ? 'held' : 'pending',
+        lastSentAt: id === heldId ? null : new Date(),
+        heldMessage: id === heldId ? 'Join our portal' : null,
+      }))
+    )
+    const page = await portalInvites(url('status=held'))
+    expect(page.data).toMatchObject([{ id: heldId, status: 'held', lastSentAt: null }])
+    expect(JSON.stringify(page)).not.toContain('Join our portal')
+    expect((await portalInvites(url('status=pending'))).data.map((item) => item.id)).toEqual([
+      pendingId,
+    ])
+    await expect(portalInvites(url('status=waiting'))).rejects.toBeDefined()
   })
   it('keeps team invitations, roles and link material out of every page, even with a team cursor', async () => {
     const inviterId = createId('user')

@@ -164,6 +164,12 @@ export const SIDE_EFFECT_LEDGER: readonly LedgerRegistration[] = [
       'It looks like a cooldown watermark but nothing enforces it server side: both resend paths set it without checking it, and no scheduler resends invitations, so a rewind cannot cause an automatic re-send. Meanwhile the admin members list renders it as the "Sent" date and the pending list sorts by it, so stamping it forward would show every pending invite as sent on the restore date and flatten that ordering. Reclassify to settle with restart-window if the cooldown ever moves server side.',
   },
   {
+    column: schema.portalInviteSends.sentAt,
+    policy: 'preserve',
+    reason:
+      'One row per portal invitation email, and the daily invitation limit counts the rows of the last 24 hours. Each row that comes back is an email that did go out, so it should keep counting from when it was sent. Stamping the rows forward would hold a day of allowance for a further day after every restore. What a rewind loses is the sends made after the backup, so the limit can be exceeded by at most that many for at most a day, and nothing is re-sent because of it. Held invitations are released from invitation.status, not from this table.',
+  },
+  {
     column: schema.emailSesTenants.pausedNotifiedAt,
     policy: 'preserve',
     reason:
