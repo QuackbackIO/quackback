@@ -1112,91 +1112,144 @@ async function sharedPostId() {
   return fromUuid('post', post.id as string)
 }
 
-// A planned incident update goes through the inbox as its author. It can
-// arrive while AI is handling a different question in the same chat.
-for (const outcome of ['answer', 'handoff', 'teammate reply'] as const) {
-  test(
-    'a planned incident update during an AI turn (' + outcome + ')',
-    async ({ page, request, playwright, marker, newTeammate }) => {
-      const mate = await newTeammate({ roleKey: 'admin' })
-      const admin = await mate.api(playwright)
-      const first =
-        outcome === 'handoff' ? 'Can a person help with my refund? ' + marker : question(marker)
-      const next = 'Do I still have a credit? ' + marker
-      const credit = 'Your account has no credit left.'
-      const notice = 'Card payments are working again.'
-      const reply = 'I will look up that invoice for you.'
-      try {
-        await patchSettings({
-          feature_flags: { statusPage: true },
-          metadata: { 'statusSettings.enabled': true },
-        })
-        if (outcome === 'handoff')
-          await scriptAssistantOutcome(first, 'explicit_request', { holdAnswer: true })
-        else await fakeAi.script({ marker: first, reply: ordinary, holdAnswer: true })
-        await app.start(request)
-        const service = await createService(admin, 'Checkout ' + marker)
-        const { id: targetId } = await createIncident(admin, {
-          title: 'Payments delayed ' + marker,
-          body: 'We are checking a delay.',
-          services: [[service.id, 'partial_outage']],
-          notifySubscribers: false,
-        })
-        await withWorkflows([automaticOnly(marker)], async () => {
-          const conversationId = await widgetStartConversation(page, first)
-          await fakeAi.waitForHeldAnswer(first)
-          await dispatched(conversationId, 2)
-          const link = await fnOk<{ ok: boolean; linkId: string }>(
-            admin,
-            'linkConversationToIncidentFn',
-            { conversationId, targetId }
-          )
-          expect(link.ok).toBe(true)
-          expect(await fnOk(admin, 'setLinkedReplyFn', { targetId, body: notice })).toMatchObject({
-            ok: true,
-          })
-          if (outcome === 'teammate reply')
-            await fnOk(admin, 'sendAgentMessageFn', { conversationId, content: reply })
-          await postUpdate(admin, targetId, 'resolved', notice, { notifySubscribers: false })
-          await expect
-            .poll(
-              async () => (await messagesOf(conversationId)).find((row) => row.content === notice),
-              { timeout: 20000 }
-            )
-            .toMatchObject({
-              principal_id: uuidOf(mate.principalId),
-              metadata: { statusIncidentLinkId: link.linkId },
+// Both broadcasts reach the chat under a teammate's name. A reply written
+// directly in the same chat or its paired ticket must still take over.
+async function sendIncidentUpdate(
+  admin: APIRequestContext,
+  conversationId: string,
+  marker: string,
+  notice: string,
+  reply?: string
+) {
+  const service = await createService(admin, 'Checkout ' + marker)
+  const { id: targetId } = await createIncident(admin, {
+    title: 'Payments delayed ' + marker,
+    body: 'We are checking a delay.',
+    services: [[service.id, 'partial_outage']],
+    notifySubscribers: false,
+  })
+  const link = await fnOk<{ ok: boolean; linkId: string }>(admin, 'linkConversationToIncidentFn', {
+    conversationId,
+    targetId,
+  })
+  expect(link.ok).toBe(true)
+  expect(await fnOk(admin, 'setLinkedReplyFn', { targetId, body: notice })).toMatchObject({
+    ok: true,
+  })
+  if (reply) await fnOk(admin, 'sendAgentMessageFn', { conversationId, content: reply })
+  await postUpdate(admin, targetId, 'resolved', notice, { notifySubscribers: false })
+
+  return { statusIncidentLinkId: link.linkId }
+}
+
+async function sendTrackerUpdate(
+  admin: APIRequestContext,
+  conversationId: string,
+  marker: string,
+  notice: string,
+  reply?: string
+) {
+  const ticket = await fnOk<{ id: string }>(admin, 'createTicketFn', {
+    type: 'customer',
+    title: 'Order ' + marker,
+    conversationId,
+  })
+  await fnOk(admin, 'linkTicketToConversationFn', { ticketId: ticket.id, conversationId })
+  const tracker = await fnOk<{ id: string }>(admin, 'createTicketFn', {
+    type: 'tracker',
+    title: 'Payment delays ' + marker,
+  })
+  await fnOk(admin, 'linkTicketToTrackerFn', { trackerTicketId: tracker.id, ticketId: ticket.id })
+  if (reply) await fnOk(admin, 'sendTicketMessageFn', { ticketId: ticket.id, content: reply })
+  await fnOk(admin, 'sendTicketMessageFn', {
+    ticketId: tracker.id,
+    content: notice,
+    replyAll: true,
+  })
+  return { repliedAllFromTicketId: tracker.id }
+}
+
+for (const [source, sendUpdate] of [
+  ['a planned incident update', sendIncidentUpdate],
+  ['a tracker reply to all', sendTrackerUpdate],
+] as const) {
+  for (const outcome of ['answer', 'handoff', 'teammate reply'] as const) {
+    test(
+      source + ' during an AI turn (' + outcome + ')',
+      async ({ page, request, playwright, marker, newTeammate }) => {
+        const mate = await newTeammate({ roleKey: 'admin' })
+        const admin = await mate.api(playwright)
+        const first =
+          outcome === 'handoff' ? 'Can a person help with my refund? ' + marker : question(marker)
+        const next = 'Do I still have a credit? ' + marker
+        const credit = 'Your account has no credit left.'
+        const notice = 'Card payments are working again.'
+        const reply = 'I will look up that invoice for you.'
+        try {
+          if (sendUpdate === sendIncidentUpdate)
+            await patchSettings({
+              feature_flags: { statusPage: true },
+              metadata: { 'statusSettings.enabled': true },
             })
-          await fakeAi.releaseAnswer(first)
-          await finishTurns(conversationId)
-          const saved = await answers(conversationId)
-          if (outcome === 'teammate reply') {
-            expect(saved).toEqual([reply, notice])
-            expect(await involvementStates(conversationId)).toEqual([])
-          } else if (outcome === 'handoff') {
-            expect(await involvementStates(conversationId)).toEqual(['handed_off'])
-            expect((await conversationRow(conversationId)).waiting_since).not.toBeNull()
-            const notices = (await messagesOf(conversationId)).filter(
-              (m) => m.sender_type === 'system' && m.content === 'Connecting you to the team'
+          if (outcome === 'handoff')
+            await scriptAssistantOutcome(first, 'explicit_request', { holdAnswer: true })
+          else await fakeAi.script({ marker: first, reply: ordinary, holdAnswer: true })
+          await app.start(request)
+          await withWorkflows([automaticOnly(marker)], async () => {
+            const conversationId = await widgetStartConversation(page, first)
+            await fakeAi.waitForHeldAnswer(first)
+            await dispatched(conversationId, 2)
+            const metadata = await sendUpdate(
+              admin,
+              conversationId,
+              marker,
+              notice,
+              outcome === 'teammate reply' ? reply : undefined
             )
-            expect(notices).toHaveLength(1)
-          } else {
-            expect(saved).toEqual([notice, ordinary])
-            await fakeAi.script({ marker: next, reply: credit })
-            await widgetSend(page, next)
-            await expect(page.getByText(credit, { exact: true }).first()).toBeVisible({
-              timeout: 20000,
-            })
+            await expect
+              .poll(
+                async () =>
+                  (await messagesOf(conversationId)).find((row) => row.content === notice),
+                { timeout: 20000 }
+              )
+              .toMatchObject({
+                principal_id: uuidOf(mate.principalId),
+                metadata,
+              })
+            await fakeAi.releaseAnswer(first)
             await finishTurns(conversationId)
-            expect(await answers(conversationId)).toEqual([notice, ordinary, credit])
-          }
-        })
-      } finally {
-        await deleteMadeIncidents(admin)
-        await admin.dispose()
-        await fakeAi.clear(first)
-        await fakeAi.clear(next)
+            const saved = await answers(conversationId)
+            if (outcome === 'teammate reply') {
+              expect(saved).toEqual([reply, notice])
+              expect(await involvementStates(conversationId)).toEqual([])
+            } else if (outcome === 'handoff') {
+              expect(await involvementStates(conversationId)).toEqual(['handed_off'])
+              expect((await conversationRow(conversationId)).waiting_since).not.toBeNull()
+              const notices = (await messagesOf(conversationId)).filter(
+                (m) => m.sender_type === 'system' && m.content === 'Connecting you to the team'
+              )
+              expect(notices).toHaveLength(1)
+            } else {
+              expect(saved).toEqual([notice, ordinary])
+              // Pairing puts future questions under the ticket workflow.
+              // Only ordinary chats should start another automatic turn.
+              if (sendUpdate === sendTrackerUpdate) return
+              await fakeAi.script({ marker: next, reply: credit })
+              await widgetSend(page, next)
+              await expect(page.getByText(credit, { exact: true }).first()).toBeVisible({
+                timeout: 20000,
+              })
+              await finishTurns(conversationId)
+              expect(await answers(conversationId)).toEqual([notice, ordinary, credit])
+            }
+          })
+        } finally {
+          if (sendUpdate === sendIncidentUpdate) await deleteMadeIncidents(admin)
+          await admin.dispose()
+          await fakeAi.clear(first)
+          await fakeAi.clear(next)
+        }
       }
-    }
-  )
+    )
+  }
 }
