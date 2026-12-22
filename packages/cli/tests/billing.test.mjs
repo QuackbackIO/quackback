@@ -12,6 +12,8 @@ const selection = { action: 'upgrade', planId: 'pro', billingPeriod: 'monthly' }
 const upgrade = ['upgrade', 'pro', '--period', 'monthly']
 const apply = ['apply', 'review.json']
 const checkout = 'https://checkout.example.test/session/private'
+// Check both parts so the test also catches a partial link in CLI output.
+const privateLinkParts = /checkout\.example\.test|\/session\/private/i
 const invoice = {
   id: 'sample',
   number: null,
@@ -123,7 +125,7 @@ async function billing(t) {
     assert.deepEqual(posts(), [
       { path: '/api/v1/billing/reviews', body: { workspaceId, selection } },
     ])
-    assert.equal((await readFile(file, 'utf8')).includes(checkout), false)
+    assert.doesNotMatch(await readFile(file, 'utf8'), privateLinkParts)
     if (process.getuid) assert.equal((await stat(file)).mode & 0o777, 0o600)
   }
   const preview = (args) => cli(['billing', ...args, '--dry-run', '--human'], { env })
@@ -642,7 +644,8 @@ test('a failed private link save keeps the review ID without printing a link or 
   assert.match(stdout, /checkout required/)
   assert.ok(stderr.includes('quackback billing review ' + reviewId))
   assert.match(stderr, /link_not_saved/)
-  assert.doesNotMatch(stdout + stderr, /checkout.example|Open this private link/)
+  assert.doesNotMatch(stdout + stderr, privateLinkParts)
+  assert.doesNotMatch(stdout + stderr, /Open this private link/)
   assert.equal(posts().filter((p) => p.path.endsWith('/changes')).length, 1)
 })
 
@@ -793,7 +796,10 @@ test('a private portal link is returned once and later receipts explain how to g
   const unavailable = await run(['review', reviewId])
   assert.match(unavailable.meta.note, /portal link.*only once.*unavailable/)
   assert.doesNotMatch(unavailable.meta.note, /billing portal --help/)
-  assert.ok(!JSON.stringify([initial, replay, lookup, text, unavailable]).includes(checkout))
+  assert.doesNotMatch(
+    JSON.stringify([initial, replay, lookup, text, unavailable]),
+    privateLinkParts
+  )
   assert.equal(posts().length, 2)
 })
 
@@ -811,7 +817,7 @@ for (const show of [false, true]) {
         result.meta.note,
         /checkout link.*same after payment.*billing status.*billing invoices/
       )
-      assert.ok(!result.meta.note.includes(checkout))
+      assert.doesNotMatch(result.meta.note, privateLinkParts)
       assert.deepEqual(posts()[1], {
         path: '/api/v1/billing/changes',
         body: { workspaceId, reviewId, revision },
@@ -820,7 +826,7 @@ for (const show of [false, true]) {
         assert.equal(result.data.url, checkout)
         assert.equal(result.data.linkFile, undefined)
       } else {
-        assert.ok(!JSON.stringify(result).includes(checkout))
+        assert.doesNotMatch(JSON.stringify(result), privateLinkParts)
         const file = result.data.linkFile
         assert.equal((await readFile(file, 'utf8')).trim(), checkout)
         if (process.getuid) {
@@ -833,14 +839,14 @@ for (const show of [false, true]) {
       assert.equal(replay.meta.note, result.meta.note)
       const checked = await run(['review', reviewId])
       assert.equal(checked.meta.note, result.meta.note)
-      assert.ok(!JSON.stringify(checked).includes(checkout))
+      assert.doesNotMatch(JSON.stringify(checked), privateLinkParts)
       assert.deepEqual(replay.data, {
         workspaceId,
         reviewId,
         status: 'checkout_required',
         replayed: true,
       })
-      assert.ok(!JSON.stringify(replay).includes(checkout))
+      assert.doesNotMatch(JSON.stringify(replay), privateLinkParts)
       assert.equal(posts().length, 2)
     }
   )
@@ -867,7 +873,7 @@ for (const failure of [
     assert.equal(result.error.retryable, false)
     assert.match(result.error.message, /do not repeat/i)
     assert.ok(result.error.hint.includes(reviewId))
-    assert.ok(!JSON.stringify(result).includes(receipt.url))
+    assert.doesNotMatch(JSON.stringify(result), privateLinkParts)
     assert.equal(posts().length, 2)
   })
 }
