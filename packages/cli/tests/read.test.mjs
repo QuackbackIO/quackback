@@ -155,6 +155,10 @@ test('bounded traversal reports missing or repeated cursors and keeps partial re
     assert.equal(result.meta.complete, false)
     assert.equal(result.data.length, ['403', 'dup'].includes(mode) ? 1 : 2)
     assert.equal(result.error.code, mode === '403' ? 'forbidden' : 'incomplete_results')
+    if (mode !== '403') {
+      assert.equal(result.meta.pagination.hasMore, null)
+      assert.equal(result.meta.pagination.cursor, null)
+    }
   }
   const empty = await cli([...list, '--all', '--search', 'empty'], { env, code: 11 })
   assert.match(empty.error.message, /promised another page/)

@@ -1,6 +1,5 @@
 import { eastAsianWidth } from 'get-east-asian-width'
 import { labelled, object, sanitize, type RecordData } from '../result'
-import { isId } from './types'
 
 function heading(row: RecordData) {
   const role =
@@ -96,12 +95,7 @@ function wrap(lines: string[], prefix: string, value: string) {
 
 // Each message is a block. Keep line breaks and indent every body line so a
 // quoted message or a pasted heading cannot be confused with the next author.
-export function thread(
-  rows: RecordData[],
-  key: 'before' | 'cursor',
-  cursor: string | null | undefined,
-  named: boolean
-) {
+export function thread(rows: RecordData[], hint?: string) {
   const messages = rows
     .map((row) => {
       const content = typeof row.content === 'string' ? row.content : ''
@@ -131,11 +125,5 @@ export function thread(
       return lines.join('\n')
     })
     .join('\n\n')
-  if (!cursor) return messages
-  const how = !isId(cursor, 'conversation_msg')
-    ? 'Use the cursor in the JSON response.'
-    : named
-      ? 'Continue with --' + key + ' ' + cursor
-      : 'Use "' + key + '":"' + cursor + '" in --query.'
-  return messages + '\n\nOlder messages are available.\n' + how
+  return hint ? messages + '\n\nOlder messages are available.\n' + hint : messages
 }

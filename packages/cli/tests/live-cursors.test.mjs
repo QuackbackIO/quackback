@@ -7,6 +7,82 @@ const a = 'principal_' + suffix
 const b = a.slice(0, -1) + 'r'
 const c = a.slice(0, -1) + 's'
 const user = (principalId) => ({ principalId, name: 'Same display name' })
+
+for (const args of [
+  ['posts', 'list'],
+  ['api', 'get', '/posts'],
+]) {
+  test(args.join(' ') + ' discards the rejected cursor and keeps earlier rows', async (t) => {
+    const { cli } = await sandbox(t)
+    const post = { id: 'post_' + suffix, title: 'First page' }
+    const { env } = await mock(t, ({ url }, send) => {
+      if (url.searchParams.has('cursor')) return send({ error: { code: 'INVALID_CURSOR' } }, 400)
+      send({ data: [post], meta: { pagination: { cursor: post.id, hasMore: true } } })
+    })
+    const options = { env, code: 11 }
+    const partial = await cli([...args, '--all'], options)
+    assert.equal(partial.error.code, 'invalid_cursor')
+    assert.equal(partial.meta.complete, false)
+    assert.equal(partial.meta.pagination.cursor, null)
+    assert.equal(partial.meta.pagination.hasMore, null)
+    assert.deepEqual(
+      partial.data.map((row) => row.id),
+      [post.id]
+    )
+    const human = await cli([...args, '--all', '--human'], options)
+    assert.match(human.stderr, /Restart without --cursor/)
+    if (args[0] === 'api') assert.match(human.stderr, /remove cursor or before from --query/)
+    assert.doesNotMatch(human.stdout, /Next cursor|Continue with/)
+  })
+
+  test(args.join(' ') + ' keeps a valid cursor after a temporary rate limit', async (t) => {
+    const { cli } = await sandbox(t)
+    const post = { id: 'post_' + suffix }
+    const { env } = await mock(t, ({ url }, send) => {
+      if (url.searchParams.has('cursor')) return send({}, 429, { 'Retry-After': '90' })
+      send({ data: [post], meta: { pagination: { cursor: post.id, hasMore: true } } })
+    })
+    const partial = await cli([...args, '--all'], { env, code: 11 })
+    assert.equal(partial.error.code, 'rate_limited')
+    assert.equal(partial.error.retryAfterSeconds, 90)
+    assert.equal(partial.meta.pagination.cursor, post.id)
+    assert.equal(partial.meta.pagination.hasMore, true)
+  })
+}
+
+test('API pagination distinguishes a page limit from an unusable cursor', async (t) => {
+  const { cli } = await sandbox(t)
+  let cursor = 'post_' + suffix
+  const { env } = await mock(t, ({ url }, send) => {
+    const id = 'post_' + suffix.slice(0, -1) + (url.searchParams.has('cursor') ? 'r' : 'q')
+    send({ data: [{ id }], meta: { pagination: { cursor, hasMore: true } } })
+  })
+  const args = ['api', 'get', '/posts', '--all']
+  const options = { env, code: 11 }
+  const capped = await cli([...args, '--max-pages', '1'], options)
+  assert.ok(capped.error.hint.includes(`--query '{"cursor":"${cursor}"}'`))
+  assert.equal(capped.meta.pagination.cursor, cursor)
+  const repeated = await cli(args, options)
+  assert.equal(repeated.error.hint, undefined)
+  assert.equal(repeated.meta.pagination.cursor, null)
+  assert.equal(repeated.meta.pagination.hasMore, null)
+  assert.match(repeated.error.message, /Restart the list/)
+  cursor = 'opaque+/=='
+  const opaque = await cli([...args, '--max-pages', '1'], options)
+  assert.match(opaque.error.hint, /meta\.pagination\.cursor.*--json/)
+  assert.equal(opaque.meta.pagination.cursor, cursor)
+})
+
+test('an API list without pagination tells users to update the server', async (t) => {
+  const { cli } = await sandbox(t)
+  const { env } = await mock(t, (_, send) => send({ data: [{ id: 'post_' + suffix }] }))
+  const result = await cli(['api', 'get', '/posts', '--all'], { env, code: 11 })
+  assert.match(result.error.message, /Update the server/)
+  assert.equal(result.meta.pagination.cursor, null)
+  assert.equal(result.meta.pagination.hasMore, null)
+  assert.equal(result.data.length, 1)
+})
+
 const page = (ids, cursor, total) => ({
   data: ids.map(user),
   meta: { pagination: { cursor, hasMore: cursor !== null, total } },
