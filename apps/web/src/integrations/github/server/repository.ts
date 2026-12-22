@@ -18,7 +18,7 @@ import {
   registerDestinationWebhook,
   unregisterDestinationWebhooks,
   recordDestinationError,
-} from '@/lib/server/integrations/destinations'
+} from '@/lib/server/integrations/connection-destinations'
 import {
   recordIntegrationLastError,
   clearIntegrationLastError,

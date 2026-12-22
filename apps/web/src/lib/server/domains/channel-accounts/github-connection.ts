@@ -169,7 +169,7 @@ export async function syncGitHubWebhookEvents(): Promise<void> {
     registerDestinationWebhook,
     recordDestinationError,
     clearDestinationError,
-  } = await import('@/lib/server/integrations/destinations')
+  } = await import('@/lib/server/integrations/connection-destinations')
   const { patchGitHubWebhook } = await import('@/integrations/github/server/webhook-registration')
 
   await ensureDestinations(integration)

@@ -195,7 +195,7 @@ export const deleteIntegrationFn = createServerFn({ method: 'POST' })
       if (current.secrets && definition?.destination?.multiple) {
         try {
           const { unregisterDestinationWebhooks } =
-            await import('@/lib/server/integrations/destinations')
+            await import('@/lib/server/integrations/connection-destinations')
           const { accessToken } = decryptSecrets<{ accessToken?: string }>(current.secrets)
           await unregisterDestinationWebhooks({
             integration: current,

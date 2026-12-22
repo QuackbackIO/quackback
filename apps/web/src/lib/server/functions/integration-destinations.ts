@@ -97,7 +97,7 @@ export const listIntegrationDestinationsFn = createServerFn({ method: 'GET' })
     })
     if (!integration) return []
 
-    const { listDestinations } = await import('@/lib/server/integrations/destinations')
+    const { listDestinations } = await import('@/lib/server/integrations/connection-destinations')
     return (await listDestinations(integration.id)).map((destination) => ({
       id: destination.id,
       kind: destination.kind,
@@ -142,7 +142,7 @@ export const reconnectIntegrationDestinationFn = createServerFn({ method: 'POST'
       )
 
     const { registerDestinationWebhook, clearDestinationError, recordDestinationError } =
-      await import('@/lib/server/integrations/destinations')
+      await import('@/lib/server/integrations/connection-destinations')
     try {
       await registerDestinationWebhook({ integration, destination, accessToken })
     } catch (error) {

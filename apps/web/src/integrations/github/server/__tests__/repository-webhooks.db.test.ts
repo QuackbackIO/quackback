@@ -33,7 +33,7 @@ vi.mock('@/lib/server/integrations/install-registry', () => ({
 }))
 import { integrations, integrationDestinations, eq } from '@/lib/server/db'
 import { encryptSecrets } from '@/lib/server/integrations/encryption'
-import { readDestinationSecret } from '@/lib/server/integrations/destinations'
+import { readDestinationSecret } from '@/lib/server/integrations/connection-destinations'
 import * as registration from '@/lib/server/integrations/webhook-registration'
 import { syncGitHubWebhookEvents } from '@/lib/server/domains/channel-accounts/github-connection'
 import { enableStatusSyncFn, disableStatusSyncFn } from '@/lib/server/functions/status-sync'
