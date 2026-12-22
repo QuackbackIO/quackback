@@ -50,7 +50,11 @@ export function selectionBlockers(scan: Scan) {
       'article_markup',
       'Select static Markdown without raw HTML, components or dynamic expressions.'
     )
-  if (scan.inventory.versionFolders || scan.inventory.explicitLocales! > 1)
+  if (
+    scan.inventory.versionFolders ||
+    scan.counts.mixed_locales ||
+    scan.inventory.explicitLocales! > 1
+  )
     add('article_versions', 'Choose one documentation version and language at a time.')
   if (scan.articles.length > 500)
     add(
