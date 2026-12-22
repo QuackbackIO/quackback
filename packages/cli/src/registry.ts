@@ -14,6 +14,8 @@ export interface Spec {
   scope?: string
   permission?: string
   fields?: string[]
+  defaultFields?: string[]
+  defaultFieldsWithLocale?: string[]
   stdin?: string
   operation?: string
   options?: OptionSpec[]
@@ -59,10 +61,94 @@ function describe(spec: Spec, root: Command) {
     globalFlags: root.options.map((o) => ({ flag: o.flags, description: o.description })),
     scope: spec.scope ?? null,
     permission: spec.permission ?? null,
-    output: { schemaVersion: 1, fields: spec.fields ?? [], untrustedContent: true },
+    output: {
+      schemaVersion: 1,
+      fields: spec.fields ?? [],
+      ...(spec.defaultFields ? { defaultFields: spec.defaultFields } : {}),
+      ...(spec.defaultFieldsWithLocale
+        ? { defaultFieldsWithLocale: spec.defaultFieldsWithLocale }
+        : {}),
+      untrustedContent: true,
+    },
     example: spec.example,
     exitCodes: exits,
   }
+}
+
+function wordsIn(text: string): string[] {
+  return text.toLowerCase().match(/[\p{L}\p{N}_:-]+/gu) ?? []
+}
+
+function pluralOf(word: string) {
+  if (/[^aeiou]y$/.test(word)) return word.slice(0, -1) + 'ies'
+  return word + (/(?:s|x|ch|sh)$/.test(word) ? 'es' : 's')
+}
+
+// Keep flags and scopes intact. Also match their individual words, so "connect"
+// isn't a hit for "disconnect" and "ai" doesn't appear in "email".
+function searchScore(spec: Spec, words: string[], phrase: string, literal: string, show: boolean) {
+  if (!words.length) return 0
+  if (spec.path === literal) return Number.MAX_SAFE_INTEGER
+  if (spec.path.replaceAll('-', ' ') === literal) return Number.MAX_SAFE_INTEGER - 1
+  if (spec.path === phrase) return Number.MAX_SAFE_INTEGER - 2
+  const path = spec.path.split(' ')
+  const parts = path.flatMap((part) => part.split('-'))
+  const keywords = wordsIn(spec.keywords ?? '')
+  const text = [
+    spec.path,
+    spec.keywords,
+    spec.description,
+    spec.scope,
+    spec.permission,
+    ...(spec.fields ?? []),
+    ...(spec.options?.map(([flag]) => flag + ' ' + flag.replace(/^--/, '')) ?? []),
+  ].join(' ')
+  const terms = wordsIn(text + ' ' + text.replace(/[-_:]/g, ' '))
+  // "Show me my exports" should prefer the list over creating a new export.
+  let score = show && path[1] === 'list' ? 4 : 0
+  for (const word of words) {
+    const plural = pluralOf(word)
+    if (path.includes(word)) score += 9
+    else if (path.includes(plural)) score += 8
+    else if (
+      parts.includes(word) ||
+      (word === 'edit' && path[1] === 'update') ||
+      (word === 'make' && path[1] === 'create')
+    )
+      score += 7
+    else if (parts.includes(plural) || keywords.includes(word)) score += 6
+    else if (terms.includes(word)) score += 2
+    else if (word.length >= 3 && terms.some((t) => t.startsWith(word))) score += 1
+    else return -1
+  }
+  return score
+}
+
+function rank(specs: Spec[], query: string) {
+  const terms = wordsIn(query)
+  if (terms[0] === 'quackback' && terms.length > 1) terms.shift()
+  const literal = terms.join(' ')
+  const task = terms.filter(
+    (t) =>
+      !/^(?:how|do|does|i|am|is|can|could|the|a|an|my|our|please|to|from|in|on|by|with|for|quackback|me|show)$/.test(
+        t
+      )
+  )
+  const words = task.length ? task : terms
+  const phrase = words.join(' ')
+  // "Show unread tickets" asks for a read. "tickets unread" marks a ticket unread.
+  const show = terms[0] === 'show' && !terms.includes('how')
+  const readOnly = (spec: Spec) => spec.effect === 'read' || spec.effect === 'offline'
+  return specs
+    .map((spec) => ({ spec, score: searchScore(spec, words, phrase, literal, show) }))
+    .filter((x) => x.score >= 0)
+    .sort((a, b) => {
+      if (show || words[0] === 'list') {
+        const preferRead = Number(readOnly(b.spec)) - Number(readOnly(a.spec))
+        if (preferRead) return preferRead
+      }
+      return b.score - a.score
+    })
 }
 
 export function discovery(specs: Spec[], root: Command): Spec {
@@ -104,51 +190,33 @@ export function discovery(specs: Spec[], root: Command): Spec {
         ].join('\n')
         return { data, human }
       }
-      const terms = (opts.search ?? '').toLowerCase().match(/[\p{L}\p{N}_:-]+/gu) ?? []
-      const taskWords = terms.filter(
-        (t) =>
-          !/^(?:how|do|does|i|can|could|the|a|an|my|our|please|to|from|in|on|with|for|quackback)$/.test(
-            t
-          )
-      )
-      const words = taskWords.length ? taskWords : terms
-      const matches = (group.length ? group : specs)
-        .map((spec) => {
-          const text = [
-            spec.path,
-            spec.keywords,
-            spec.description,
-            spec.scope,
-            spec.permission,
-            ...(spec.options?.map(([flag]) => flag) ?? []),
-          ]
-            .join(' ')
-            .toLowerCase()
-          const score = words.every((w) => text.includes(w))
-            ? words.reduce(
-                (n, w) => n + (spec.path.includes(w) ? 5 : spec.keywords?.includes(w) ? 3 : 1),
-                0
-              )
-            : -1
-          return { spec, score }
-        })
-        .filter((x) => x.score >= 0)
-        .sort((a, b) => b.score - a.score)
-      const selected = words.length ? matches.slice(0, 5) : matches
+      const query = opts.search ?? ''
+      // Prefer "login" for "log in", but keep other phrases such as "sign in methods".
+      const joined = query.replace(/\b(log|sign)\s+(in|out)\b/gi, '$1$2')
+      const candidates = group.length ? group : specs
+      let matches = rank(candidates, joined)
+      if (!matches.length && joined !== query) matches = rank(candidates, query)
+      const selected = wordsIn(query).length ? matches.slice(0, 5) : matches
       return {
         data: selected.map(({ spec }) => describe(spec, root)),
         meta: { matches: matches.length },
         get human() {
           if (!selected.length)
             return 'No matching commands. Try fewer keywords or run quackback commands to list them all.'
-          return selected
-            .map(({ spec }) =>
-              [
-                labelled('', [spec.path, spec.effect, spec.scope].filter(Boolean).join(' · ')),
-                labelled('', spec.description, 2),
-              ].join('\n')
+          const lines = selected.map(({ spec }) =>
+            [
+              labelled('', [spec.path, spec.effect, spec.scope].filter(Boolean).join(' · ')),
+              labelled('', spec.description, 2),
+            ].join('\n')
+          )
+          if (selected.length < matches.length)
+            lines.push(
+              labelled(
+                '',
+                `Showing ${selected.length} of ${matches.length} matches. Add a keyword to narrow the search.`
+              )
             )
-            .join('\n\n')
+          return lines.join('\n\n')
         },
       }
     },

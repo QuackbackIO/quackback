@@ -84,6 +84,7 @@ const LIMITS = {
   minStatusMonitorIntervalSeconds: null,
   maxStatusMonitorLocations: null,
   portalInvitesPerDay: null,
+  teamInvitesPerDay: null,
 }
 
 const projection = (

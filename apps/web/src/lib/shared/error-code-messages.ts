@@ -279,6 +279,10 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.portalInviteLimit',
     defaultMessage: "Today's invitation limit is reached. Try again later.",
   },
+  TEAM_INVITE_LIMIT: {
+    id: 'admin.shell.errorNotice.code.portalInviteLimit',
+    defaultMessage: "Today's invitation limit is reached. Try again later.",
+  },
   WEBHOOK_CHANGED: {
     id: 'automation.agent.save.conflict',
     defaultMessage:

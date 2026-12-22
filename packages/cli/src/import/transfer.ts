@@ -470,7 +470,7 @@ export function transferCommands(): Spec[] {
       effect: 'stage',
       description:
         'Review a draft sync from Markdown, a docs project or a public HTTPS path. Never deletes or publishes',
-      keywords: 'sync repeat update diffs managed source docs-as-code',
+      keywords: 'sync repeat update diffs managed source docs-as-code documentation',
       options: [
         sourceOption,
         mapOption,
