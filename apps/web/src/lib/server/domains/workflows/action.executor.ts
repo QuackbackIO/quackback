@@ -61,9 +61,8 @@
  * ('already a ticket') when the conversation already has a linked customer
  * ticket; otherwise it creates one (title from the conversation's subject or
  * its first visitor message, requester the conversation's visitor) via the
- * tickets domain's createTicketCore directly (bypasses createTicket's own
- * permission gate by design — see createTicketCore's doc) and links it via
- * ticket-conversation-link.service's linkTicketToConversation. Both are
+ * tickets domain's createTicketCore. The new ticket and its link commit
+ * together. The link checks ticket creation and conversation scope. Both are
  * class-agnostic fire-and-continue side effects, like close/add_note.
  */
 import type {
@@ -137,7 +136,6 @@ import {
   resolveTicketTypeForCreate,
   resolveCategoryDefaultType,
 } from '@/lib/server/domains/tickets/ticket-type.service'
-import { linkTicketToConversation } from '@/lib/server/domains/tickets/ticket-conversation-link.service'
 import { getLinkedCustomerTicket } from '@/lib/server/domains/inbox/inbox.query'
 
 const log = logger.child({ component: 'workflow-action-executor' })
@@ -925,13 +923,11 @@ export async function applyAction(
             })
           ).ticketTypeId
         : ((await resolveCategoryDefaultType('customer'))?.id ?? null)
-      const ticket = await ticketService.createTicketCore(
+      await ticketService.createTicketCore(
         { ticketTypeId, title, requesterPrincipalId },
-        linkActor
+        linkActor,
+        { workflowConversationId: conversationId }
       )
-      await linkTicketToConversation(ticket.id, conversationId, linkActor, {
-        workflowConversion: true,
-      })
       return label('converted to ticket')
     }
   }

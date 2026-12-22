@@ -73,6 +73,7 @@ vi.mock('../../conversation/conversation.notify', () => ({
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  conversationMessages,
   conversations,
   eq,
   principal,
@@ -85,12 +86,18 @@ import {
   ticketLinks,
   tickets,
   ticketStatuses,
+  ticketSubscriptions,
   user,
   PERMISSIONS,
   type PermissionKey,
 } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
-import { createTicket } from '../ticket.service'
+import { publishConversationEvent } from '@/lib/server/realtime/conversation-channels'
+import { getOrCreateTestCustomer } from '@/lib/server/test-customer'
+import { createSlaPolicy } from '../../sla/sla-policy.service'
+import { applySlaToConversation } from '../../sla/sla.service'
+import { emitTicketCreated } from '../ticket.webhooks'
+import { createTicket, createTicketCore } from '../ticket.service'
 import { linkTicketToTracker, unlinkTicketFromTracker } from '../ticket-links.service'
 import { linkTicketToConversation } from '../ticket-conversation-link.service'
 import {
@@ -255,6 +262,128 @@ describe('ticket link writes check visibility (real DB, rolled back)', () => {
         .values({ trackerTicketId: tracker, linkedTicketId: visible, relation: 'tracks' })
       await unlinkTicketFromTracker(tracker, visible, w.actor)
       expect(await trackerLinks(tracker)).toHaveLength(0)
+    })
+  })
+
+  describe('workflow conversion', () => {
+    it.each([
+      ['hidden chat', 'CONVERSATION_NOT_FOUND'],
+      ['missing permission', 'FORBIDDEN'],
+      ['back office', 'VALIDATION_ERROR'],
+      ['another conversation', 'VALIDATION_ERROR'],
+    ] as const)('leaves no ticket or subscriptions for %s', async (reason, code) => {
+      const w = await seedWorld()
+      const chat = await w.conversation({
+        assignedTeamId: reason === 'hidden chat' ? w.teamY : w.teamX,
+      })
+      const actor =
+        reason === 'missing permission'
+          ? {
+              ...w.actor,
+              permissions: new Set(
+                SCOPED_PERMISSIONS.filter((p) => p !== PERMISSIONS.TICKET_CREATE)
+              ),
+            }
+          : w.actor
+      const title = 'Refund ' + suffix()
+      vi.mocked(emitTicketCreated).mockClear()
+      await expect(
+        createTicketCore(
+          {
+            title,
+            type: reason === 'back office' ? 'back_office' : 'customer',
+            requesterPrincipalId: w.visitor,
+            withBackingConversation: reason === 'another conversation',
+          },
+          actor,
+          { workflowConversationId: chat }
+        )
+      ).rejects.toMatchObject({ code })
+      expect(await testDb.select().from(tickets).where(eq(tickets.title, title))).toHaveLength(0)
+      expect(
+        await testDb
+          .select()
+          .from(ticketSubscriptions)
+          .where(eq(ticketSubscriptions.principalId, w.visitor))
+      ).toHaveLength(0)
+      expect(emitTicketCreated).not.toHaveBeenCalled()
+    })
+
+    it('rolls back the losing conversion when the conversation is already paired', async () => {
+      const w = await seedWorld()
+      const chat = await w.conversation({ assignedTeamId: w.teamX })
+      const input = { title: 'First refund', requesterPrincipalId: w.visitor }
+      vi.mocked(emitTicketCreated).mockClear()
+      vi.mocked(publishConversationEvent)
+        .mockClear()
+        .mockImplementationOnce(() => {
+          throw new Error('Disconnected inbox')
+        })
+      const winner = await createTicketCore(input, w.actor, { workflowConversationId: chat })
+      await expect(
+        createTicketCore(input, w.actor, { workflowConversationId: chat })
+      ).rejects.toMatchObject({ code: 'ALREADY_LINKED' })
+      const rows = await testDb
+        .select({ id: tickets.id })
+        .from(tickets)
+        .where(eq(tickets.requesterPrincipalId, w.visitor))
+      expect(rows).toEqual([{ id: winner.id }])
+      expect(await conversationLinks(winner.id as TicketId)).toHaveLength(1)
+      expect(
+        await testDb
+          .select()
+          .from(conversationMessages)
+          .where(eq(conversationMessages.conversationId, chat))
+      ).toHaveLength(1)
+      expect(emitTicketCreated).toHaveBeenCalledTimes(1)
+      expect(publishConversationEvent).toHaveBeenCalledTimes(1)
+      expect(emitTicketCreated).toHaveBeenCalledBefore(publishConversationEvent)
+    })
+
+    it('publishes the converted deadline while preserving the creation event', async () => {
+      const w = await seedWorld()
+      const chat = await w.conversation({ assignedTeamId: w.teamX })
+      const policy = await createSlaPolicy({
+        name: 'Refunds',
+        firstResponseTargetSecs: 600,
+        timeToResolveTargetSecs: 10800,
+      })
+      await applySlaToConversation(chat, policy.id)
+      vi.mocked(emitTicketCreated).mockClear()
+      const created = await createTicketCore(
+        { title: 'Refund requested', requesterPrincipalId: w.visitor },
+        w.actor,
+        { workflowConversationId: chat }
+      )
+      expect(created.sla).toMatchObject({
+        policyName: 'Refunds',
+        timeToResolveDueAt: expect.any(String),
+      })
+      expect(vi.mocked(emitTicketCreated).mock.calls[0][1]).toMatchObject({
+        id: created.id,
+        slaApplied: null,
+      })
+    })
+
+    it('pairs a test customer without starting a real deadline', async () => {
+      const w = await seedWorld()
+      const visitor = (await getOrCreateTestCustomer(w.teammate, 'en')).id as PrincipalId
+      const chat = await w.conversation({ assignedTeamId: w.teamX })
+      await testDb
+        .update(conversations)
+        .set({ visitorPrincipalId: visitor })
+        .where(eq(conversations.id, chat))
+      const created = await createTicketCore(
+        { title: 'Try a refund', requesterPrincipalId: visitor },
+        w.actor,
+        { workflowConversationId: chat }
+      )
+      expect(await conversationLinks(created.id as TicketId)).toHaveLength(1)
+      const [ticket] = await testDb
+        .select()
+        .from(tickets)
+        .where(eq(tickets.id, created.id as TicketId))
+      expect(ticket.slaApplied).toBeNull()
     })
   })
 
