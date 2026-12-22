@@ -9,7 +9,12 @@
 import { z } from 'zod'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { officeHoursScheduleSchema } from '@/lib/shared/office-hours'
-import { settingsPatchSchemas, type SettingsArea } from '@/lib/shared/assistant/settings-proposals'
+import {
+  SETTINGS_EFFECTS,
+  settingsPatchSchemas,
+  type SettingsArea,
+} from '@/lib/shared/assistant/settings-proposals'
+import { helpCenterValueSchema } from '@/lib/shared/schemas/help-center-settings'
 import { languagesValueSchema } from '@/lib/shared/languages-settings'
 
 export {
@@ -62,9 +67,53 @@ export const SETTINGS_AREA_META: Record<SettingsArea, SettingsAreaMeta> = {
   modules: {
     id: 'modules',
     title: 'Modules',
-    description: 'Which products are on: support inbox, tickets, help center and status page.',
+    description:
+      'Enable or disable the changelog, support inbox, tickets, help center and status page.',
     permission: PERMISSIONS.SETTINGS_MANAGE,
     href: '/admin/settings/general',
+  },
+  routing: {
+    id: 'routing',
+    title: 'Inbox routing',
+    description: 'Assign incoming conversations to active teammates.',
+    permission: PERMISSIONS.ROUTING_MANAGE,
+    href: '/admin/settings/workflows',
+  },
+  email_ack: {
+    id: 'email_ack',
+    title: 'Email acknowledgements',
+    description: 'Automatically acknowledge new support emails.',
+    permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE,
+    href: '/admin/settings/channels/email',
+  },
+  auto_close: {
+    id: 'auto_close',
+    title: 'Abandoned conversations',
+    description: 'Set how long to wait before closing abandoned workflow conversations.',
+    permission: PERMISSIONS.WORKFLOW_MANAGE,
+    href: '/admin/settings/workflows',
+  },
+  close_spam: {
+    id: 'close_spam',
+    title: 'Spam handling',
+    description: 'Close conversations marked as spam by a workflow.',
+    permission: PERMISSIONS.WORKFLOW_MANAGE,
+    href: '/admin/settings/workflows',
+  },
+  default_sla: {
+    id: 'default_sla',
+    title: 'Default SLA',
+    description: 'Apply an SLA policy to new conversations, or set policyId to null to clear it.',
+    permission: PERMISSIONS.SLA_MANAGE,
+    href: '/admin/settings/sla',
+  },
+  status: {
+    id: 'status',
+    title: 'Status page',
+    description:
+      'Control visibility, the messenger banner, page text and subscriber emails. Publish with modules.statusPage.',
+    permission: PERMISSIONS.STATUS_PAGE_MANAGE,
+    href: '/admin/settings/status',
   },
   changelog: {
     id: 'changelog',
@@ -72,6 +121,14 @@ export const SETTINGS_AREA_META: Record<SettingsArea, SettingsAreaMeta> = {
     description: 'Who can read the changelog and whether it sends email.',
     permission: PERMISSIONS.CHANGELOG_MANAGE,
     href: '/admin/settings/changelog',
+  },
+  help_center: {
+    id: 'help_center',
+    title: 'Help Center',
+    description:
+      'Edit the homepage title, description, header links and search engine settings. Header links replace the whole list.',
+    permission: PERMISSIONS.HELP_CENTER_MANAGE,
+    href: '/admin/settings/help-center',
   },
   languages: {
     id: 'languages',
@@ -97,17 +154,25 @@ export const settingsReadSchemas = {
   portal: z.object({ displayName: z.string() }),
   messenger: z.object({ enabled: z.boolean(), welcomeMessage: z.string() }),
   modules: z.object({
+    changelog: z.boolean(),
     supportInbox: z.boolean(),
     supportTickets: z.boolean(),
     helpCenter: z.boolean(),
     statusPage: z.boolean(),
   }),
   office_hours: officeHoursScheduleSchema,
+  routing: settingsPatchSchemas.routing.required(),
+  email_ack: settingsPatchSchemas.email_ack.required(),
+  auto_close: settingsPatchSchemas.auto_close.required(),
+  close_spam: settingsPatchSchemas.close_spam.required(),
+  default_sla: settingsPatchSchemas.default_sla.required(),
+  status: settingsPatchSchemas.status.required(),
   changelog: z.object({
     audience: z.enum(['public', 'authenticated']),
     autoSubscribe: z.boolean(),
     emailsDisabled: z.boolean(),
   }),
+  help_center: helpCenterValueSchema,
   languages: languagesValueSchema,
 } as const satisfies Record<SettingsArea, z.ZodType>
 
@@ -116,13 +181,20 @@ export const settingsAreaPatchSchemas = settingsPatchSchemas
 
 /** Any area's patch, for a surface that names the area in a separate field. */
 export const settingsAnyAreaPatchSchema = z.union([
-  settingsPatchSchemas.branding,
-  settingsPatchSchemas.portal,
-  settingsPatchSchemas.messenger,
-  settingsPatchSchemas.modules,
-  settingsPatchSchemas.office_hours,
-  settingsPatchSchemas.changelog,
-  settingsPatchSchemas.languages,
+  settingsPatchSchemas.branding.meta({ title: 'branding' }),
+  settingsPatchSchemas.portal.meta({ title: 'portal' }),
+  settingsPatchSchemas.messenger.meta({ title: 'messenger' }),
+  settingsPatchSchemas.modules.meta({ title: 'modules' }),
+  settingsPatchSchemas.office_hours.meta({ title: 'office_hours' }),
+  settingsPatchSchemas.routing.meta({ title: 'routing' }),
+  settingsPatchSchemas.email_ack.meta({ title: 'email_ack' }),
+  settingsPatchSchemas.auto_close.meta({ title: 'auto_close' }),
+  settingsPatchSchemas.close_spam.meta({ title: 'close_spam' }),
+  settingsPatchSchemas.default_sla.meta({ title: 'default_sla' }),
+  settingsPatchSchemas.status.meta({ title: 'status' }),
+  settingsPatchSchemas.changelog.meta({ title: 'changelog' }),
+  settingsPatchSchemas.help_center.meta({ title: 'help_center' }),
+  settingsPatchSchemas.languages.meta({ title: 'languages' }),
 ])
 
 /** A field an operator or the config file holds, so no one may change it here. */
@@ -136,6 +208,7 @@ export const settingsChangeEntrySchema = z.object({
   path: z.array(z.string()),
   before: z.unknown(),
   after: z.unknown(),
+  effects: z.array(z.enum(SETTINGS_EFFECTS)).optional(),
 })
 export type SettingsChangeEntry = z.infer<typeof settingsChangeEntrySchema>
 

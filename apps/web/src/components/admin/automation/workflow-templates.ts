@@ -6,26 +6,15 @@
  * needs-setup sentinels or empty option values — never as a bare literal
  * that looks live. See `assertTemplateRefsAreSentinels`.
  */
-import type { ComponentType, SVGProps } from 'react'
-import type { MessageDescriptor } from 'react-intl'
+import { routingMessages as R } from './workflow-builder/routing-messages'
+import type { TemplateIconName } from './workflow-template-icon'
+import { workflowMessages as M } from './workflow-messages'
+import type { IntlShape, MessageDescriptor } from 'react-intl'
 import {
-  ArrowsRightLeftIcon,
-  ChatBubbleLeftRightIcon,
-  ClockIcon,
-  FaceFrownIcon,
-  FunnelIcon,
-  ShieldCheckIcon,
-  SparklesIcon,
-  StarIcon,
-  TicketIcon,
-  XCircleIcon,
-} from '@heroicons/react/24/outline'
-import {
-  countSetupIssues,
-  graphToTree,
   isNeedsSetupRef,
   NEEDS_SETUP_PREFIX,
-  TRIGGER_MESSAGES,
+  NEEDS_SETUP_TEAM,
+  triggerText,
   type BlockBody,
   type GraphAction,
   type GraphCondition,
@@ -33,23 +22,24 @@ import {
   type WorkflowGraphJson,
 } from './workflow-graph'
 
-export type WorkflowTemplateCategory =
-  'popular' | 'routing' | 'sla' | 'housekeeping' | 'customer_facing'
+export type WorkflowTemplateCategory = 'messages' | 'routing' | 'priority' | 'follow_up'
 
 export const WORKFLOW_TEMPLATE_CATEGORIES: {
   key: WorkflowTemplateCategory
   label: MessageDescriptor
 }[] = [
-  { key: 'popular', label: { id: 'automation.templates.cat.popular', defaultMessage: 'Popular' } },
-  {
-    key: 'customer_facing',
-    label: { id: 'automation.templates.cat.customerFacing', defaultMessage: 'Customer facing' },
-  },
   { key: 'routing', label: { id: 'automation.templates.cat.routing', defaultMessage: 'Routing' } },
-  { key: 'sla', label: { id: 'automation.templates.cat.sla', defaultMessage: 'SLA & priority' } },
   {
-    key: 'housekeeping',
-    label: { id: 'automation.templates.cat.housekeeping', defaultMessage: 'Housekeeping' },
+    key: 'messages',
+    label: { id: 'admin.automation.templates.messages', defaultMessage: 'Messages' },
+  },
+  {
+    key: 'priority',
+    label: { id: 'admin.automation.templates.priority', defaultMessage: 'Priority' },
+  },
+  {
+    key: 'follow_up',
+    label: { id: 'admin.automation.templates.followUp', defaultMessage: 'Follow-up' },
   },
 ]
 
@@ -67,17 +57,22 @@ export interface WorkflowTemplate {
   /** One-line benefit under the title. */
   benefit: MessageDescriptor
   categories: WorkflowTemplateCategory[]
-  icon: ComponentType<SVGProps<SVGSVGElement>>
+  icon: TemplateIconName
+  /** Localized synonyms for terms that do not fit on a card. */
+  searchTerms?: MessageDescriptor
+  preview: {
+    when: MessageDescriptor
+    then: MessageDescriptor
+    setup?: MessageDescriptor
+  }
   payload: WorkflowTemplatePayload
 }
 
-const NEEDS_SETUP_TEAM = `${NEEDS_SETUP_PREFIX}team`
 const NEEDS_SETUP_POLICY = `${NEEDS_SETUP_PREFIX}sla-policy`
 const NEEDS_SETUP_TAG = `${NEEDS_SETUP_PREFIX}tag`
 const NEEDS_SETUP_ATTRIBUTE = `${NEEDS_SETUP_PREFIX}attribute`
 
-/** Catch-all branch path: always true, so it is not a "pick an option" hole. */
-const CATCH_ALL: GraphCondition = { field: 'conversation.status', op: 'is_set' }
+const OTHERWISE = { key: 'everything_else', condition: {}, otherwise: true } as const
 
 function body(text: string): BlockBody {
   return { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }
@@ -87,21 +82,135 @@ function unsetAttr(key: string): GraphCondition {
   return { field: `conversation.attr.${key}`, op: 'eq', value: '' }
 }
 
+/** One unresolved team per path. Only the final, explicit fallback is
+ * unconditional. Ordinary blank rules still need configuring before publish. */
+export function assignmentGraph(
+  paths: { key: string; condition: GraphCondition }[]
+): WorkflowGraphJson {
+  const branches = [...paths, OTHERWISE]
+  return {
+    nodes: [
+      { id: 'trigger', type: 'trigger' },
+      { id: 'route', type: 'branch', branches },
+      ...branches.map((_, i) => ({
+        id: `assign_${i}`,
+        type: 'action' as const,
+        action: { type: 'assign_team' as const, teamId: NEEDS_SETUP_TEAM },
+      })),
+    ],
+    edges: [
+      { from: 'trigger', to: 'route' },
+      ...branches.map(({ key }, i) => ({ from: 'route', to: `assign_${i}`, branch: key })),
+    ],
+  }
+}
+
 export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
+  {
+    id: 'route-by-inbound-address',
+    title: R.template,
+    benefit: R.benefit,
+    categories: ['routing'],
+    icon: 'inbox',
+    searchTerms: {
+      id: 'admin.automation.templates.routeByAddress.search',
+      defaultMessage:
+        'support email mailbox inbound recipient address forwarding team email routing received at',
+    },
+    preview: {
+      when: {
+        id: 'admin.automation.templates.routeByAddress.when',
+        defaultMessage: 'A new conversation starts by email.',
+      },
+      then: {
+        id: 'admin.automation.templates.routeByAddress.then',
+        defaultMessage:
+          'Mail sent to the chosen address goes to one team. All other email goes to a fallback team.',
+      },
+      setup: {
+        id: 'admin.automation.templates.routeByAddress.setup',
+        defaultMessage: 'Choose a receiving address and a team for each path.',
+      },
+    },
+    payload: {
+      name: R.template.defaultMessage,
+      class: 'background',
+      triggerType: 'conversation.created',
+      triggerSettings: { channels: ['email'] },
+      graph: assignmentGraph([
+        {
+          key: 'address_1',
+          condition: { field: 'conversation.inbound_address', op: 'eq', value: '' },
+        },
+      ]),
+    },
+  },
+  {
+    id: 'route-by-channel',
+    title: M.byChannel,
+    benefit: M.channelBenefit,
+    categories: ['routing'],
+    icon: 'channels',
+    preview: {
+      when: {
+        id: 'admin.automation.templates.routeByChannel.when',
+        defaultMessage: 'A customer starts a conversation.',
+      },
+      then: {
+        id: 'admin.automation.templates.routeByChannel.then',
+        defaultMessage: 'Check the channel and assign the conversation to the matching team.',
+      },
+      setup: {
+        id: 'admin.automation.templates.routeByChannel.setup',
+        defaultMessage:
+          'Choose a team for email, one for Messenger and one for all other channels.',
+      },
+    },
+    payload: {
+      name: M.byChannel.defaultMessage,
+      class: 'background',
+      triggerType: 'conversation.created',
+      graph: assignmentGraph(
+        ['email', 'messenger'].map((channel) => ({
+          key: channel,
+          condition: { field: 'conversation.channel', op: 'eq', value: channel },
+        }))
+      ),
+    },
+  },
   {
     id: 'front-door-triage-bot',
     title: {
       id: 'admin.automation.templates.frontDoorTriageBot.title',
-      defaultMessage: 'Front-door triage bot',
+      defaultMessage: 'Offer a menu in chat',
     },
     benefit: {
       id: 'admin.automation.templates.frontDoorTriageBot.benefit',
-      defaultMessage: 'Greets, triages, and routes. No teammate needed up front.',
+      defaultMessage: 'Let visitors choose help with a product, a bug, billing or sales.',
     },
-    categories: ['popular', 'customer_facing'],
-    icon: ChatBubbleLeftRightIcon,
+    categories: ['messages', 'routing'],
+    icon: 'menu',
+    searchTerms: {
+      id: 'admin.automation.templates.frontDoorTriageBot.search',
+      defaultMessage: 'chatbot greeting welcome triage buttons bug report',
+    },
+    preview: {
+      when: {
+        id: 'admin.automation.templates.frontDoorTriageBot.when',
+        defaultMessage: 'A new Messenger chat starts.',
+      },
+      then: {
+        id: 'admin.automation.templates.frontDoorTriageBot.then',
+        defaultMessage: 'Greet the visitor and offer four ways to get help.',
+      },
+      setup: {
+        id: 'admin.automation.templates.frontDoorTriageBot.setup',
+        defaultMessage:
+          'Choose teams, issue types, fields for replies, service policies and a sales tag.',
+      },
+    },
     payload: {
-      name: 'Front-door triage bot',
+      name: 'Offer a menu in chat',
       class: 'customer_facing',
       triggerType: 'conversation.created',
       triggerSettings: { channels: ['messenger'] },
@@ -132,7 +241,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
             branches: [
               { key: 'billing_issue', condition: unsetAttr('issue_type') },
               { key: 'bug_issue', condition: unsetAttr('issue_type') },
-              { key: 'everything_else', condition: CATCH_ALL },
+              OTHERWISE,
             ],
           },
           {
@@ -208,7 +317,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
           {
             id: 'sales_ack',
             type: 'message',
-            body: body('Thanks. Our sales team will reach out shortly.'),
+            body: body('Thanks. We’ve received your sales enquiry.'),
           },
         ],
         edges: [
@@ -242,12 +351,24 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
       id: 'admin.automation.templates.routeByIssueType.title',
       defaultMessage: 'Route by issue type',
     },
-    benefit: {
-      id: 'admin.automation.templates.routeByIssueType.benefit',
-      defaultMessage: 'Quackback AI classifies, the workflow routes. The modern pattern.',
+    benefit: M.issueBenefit,
+    categories: ['routing'],
+    icon: 'issues',
+    preview: {
+      when: {
+        id: 'admin.automation.templates.routeByIssueType.when',
+        defaultMessage: 'The AI Agent hands a conversation to your team.',
+      },
+      then: {
+        id: 'admin.automation.templates.routeByIssueType.then',
+        defaultMessage:
+          'Assign each issue type to a team. The second type gets high priority. Other issues go to a fallback team.',
+      },
+      setup: {
+        id: 'admin.automation.templates.routeByIssueType.setup',
+        defaultMessage: 'Choose two issue types and a team for each path.',
+      },
     },
-    categories: ['popular', 'routing'],
-    icon: FunnelIcon,
     payload: {
       name: 'Route by issue type',
       class: 'background',
@@ -261,7 +382,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
             branches: [
               { key: 'billing', condition: unsetAttr('issue_type') },
               { key: 'bug_report', condition: unsetAttr('issue_type') },
-              { key: 'everything_else', condition: CATCH_ALL },
+              OTHERWISE,
             ],
           },
           {
@@ -299,16 +420,36 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     id: 'after-hours-front-door',
     title: {
       id: 'admin.automation.templates.afterHoursFrontDoor.title',
-      defaultMessage: 'After-hours front door',
+      defaultMessage: 'Send an away message',
     },
     benefit: {
       id: 'admin.automation.templates.afterHoursFrontDoor.benefit',
-      defaultMessage: 'Set honest expectations and capture a way to reply when the team is away.',
+      defaultMessage: 'Show when to expect a reply outside office hours.',
     },
-    categories: ['popular', 'customer_facing'],
-    icon: ClockIcon,
+    categories: ['messages'],
+    icon: 'moon',
+    searchTerms: {
+      id: 'admin.automation.templates.afterHoursFrontDoor.search',
+      defaultMessage: 'offline away out of office auto reply automatic reply after hours closed',
+    },
+    preview: {
+      when: {
+        id: 'admin.automation.templates.afterHoursFrontDoor.when',
+        defaultMessage: 'A new Messenger chat starts outside office hours.',
+      },
+      then: {
+        id: 'admin.automation.templates.afterHoursFrontDoor.then',
+        defaultMessage:
+          'Send an away message, show the expected reply time and ask for an email address if it’s missing.',
+      },
+      setup: {
+        id: 'admin.automation.templates.afterHoursFrontDoor.setup',
+        defaultMessage:
+          'Check your office hours and choose a text field to save the email address.',
+      },
+    },
     payload: {
-      name: 'After-hours front door',
+      name: 'Send an away message',
       class: 'customer_facing',
       triggerType: 'conversation.created',
       triggerSettings: { channels: ['messenger'] },
@@ -356,16 +497,30 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     id: 'rescue-approaching-breaches',
     title: {
       id: 'admin.automation.templates.rescueApproachingBreaches.title',
-      defaultMessage: 'Rescue approaching breaches',
+      defaultMessage: 'Escalate before a deadline',
     },
     benefit: {
       id: 'admin.automation.templates.rescueApproachingBreaches.benefit',
-      defaultMessage: 'Bump priority and pull in the escalation team before an SLA slips.',
+      defaultMessage: 'Reassign conversations before an SLA deadline.',
     },
-    categories: ['popular', 'sla'],
-    icon: ShieldCheckIcon,
+    categories: ['priority', 'routing'],
+    icon: 'deadline',
+    preview: {
+      when: {
+        id: 'admin.automation.templates.rescueApproachingBreaches.when',
+        defaultMessage: 'An SLA deadline is 15 minutes away.',
+      },
+      then: {
+        id: 'admin.automation.templates.rescueApproachingBreaches.then',
+        defaultMessage: 'Mark the conversation urgent and move it to the escalation team.',
+      },
+      setup: {
+        id: 'admin.automation.templates.rescueApproachingBreaches.setup',
+        defaultMessage: 'Choose the team that will take over.',
+      },
+    },
     payload: {
-      name: 'Rescue approaching breaches',
+      name: 'Escalate before a deadline',
       class: 'background',
       triggerType: 'sla.approaching_breach',
       triggerSettings: { breachLeadMinutes: 15 },
@@ -394,17 +549,31 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     id: 'handoff-triage',
     title: {
       id: 'admin.automation.templates.handoffTriage.title',
-      defaultMessage: 'Handoff triage',
+      defaultMessage: 'Prioritize AI handoffs',
     },
     benefit: {
       id: 'admin.automation.templates.handoffTriage.benefit',
-      defaultMessage:
-        'When the AI agent hands off: frustrated customers jump the queue, platform errors page the right team.',
+      defaultMessage: 'Flag urgent handoffs by reason or customer sentiment.',
     },
-    categories: ['popular'],
-    icon: FaceFrownIcon,
+    categories: ['priority'],
+    icon: 'flag',
+    preview: {
+      when: {
+        id: 'admin.automation.templates.handoffTriage.when',
+        defaultMessage: 'The AI Agent hands a conversation to your team.',
+      },
+      then: {
+        id: 'admin.automation.templates.handoffTriage.then',
+        defaultMessage:
+          'If the reason matches, mark it urgent and change teams. Otherwise, a matching sentiment raises priority to urgent and applies an SLA.',
+      },
+      setup: {
+        id: 'admin.automation.templates.handoffTriage.setup',
+        defaultMessage: 'Choose a handoff reason, a sentiment, a team and an SLA policy.',
+      },
+    },
     payload: {
-      name: 'Handoff triage',
+      name: 'Prioritize AI handoffs',
       class: 'background',
       triggerType: 'assistant.handed_off',
       graph: {
@@ -419,7 +588,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
                 condition: unsetAttr('assistant_escalation_reason'),
               },
               { key: 'frustrated', condition: unsetAttr('sentiment') },
-              { key: 'everything_else', condition: CATCH_ALL },
+              OTHERWISE,
             ],
           },
           {
@@ -457,16 +626,31 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     id: 'ai-first-support',
     title: {
       id: 'admin.automation.templates.aiFirstSupport.title',
-      defaultMessage: 'AI-first support with honest escalation',
+      defaultMessage: 'Let AI answer first',
     },
     benefit: {
       id: 'admin.automation.templates.aiFirstSupport.benefit',
-      defaultMessage: 'Let the AI agent try first, CSAT-checked and honestly escalated.',
+      defaultMessage: 'Pass escalations and low ratings to your team.',
     },
-    categories: ['customer_facing'],
-    icon: SparklesIcon,
+    categories: ['messages', 'routing'],
+    icon: 'spark',
+    preview: {
+      when: {
+        id: 'admin.automation.templates.aiFirstSupport.when',
+        defaultMessage: 'A new Messenger chat starts.',
+      },
+      then: {
+        id: 'admin.automation.templates.aiFirstSupport.then',
+        defaultMessage:
+          'Send escalations to a team. If AI resolves the chat, ask for a rating after 10 minutes. Reopen the chat for a teammate if the score is 1 or 2.',
+      },
+      setup: {
+        id: 'admin.automation.templates.aiFirstSupport.setup',
+        defaultMessage: 'Choose teams, a sentiment, an SLA policy and a tag for low ratings.',
+      },
+    },
     payload: {
-      name: 'AI-first support with honest escalation',
+      name: 'Let AI answer first',
       class: 'customer_facing',
       triggerType: 'conversation.created',
       triggerSettings: { channels: ['messenger'] },
@@ -484,7 +668,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
           {
             id: 'apology_low_1',
             type: 'message',
-            body: body("We're sorry that didn't help. A teammate is picking this up."),
+            body: body('Sorry that didn’t help. We’ll pass this on to the team.'),
           },
           { id: 'reopen_low_1', type: 'action', action: { type: 'reopen' } },
           {
@@ -496,7 +680,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
           {
             id: 'apology_low_2',
             type: 'message',
-            body: body("We're sorry that didn't help. A teammate is picking this up."),
+            body: body('Sorry that didn’t help. We’ll pass this on to the team.'),
           },
           { id: 'reopen_low_2', type: 'action', action: { type: 'reopen' } },
           {
@@ -523,10 +707,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
           {
             id: 'branch_sentiment',
             type: 'branch',
-            branches: [
-              { key: 'negative', condition: unsetAttr('sentiment') },
-              { key: 'everything_else', condition: CATCH_ALL },
-            ],
+            branches: [{ key: 'negative', condition: unsetAttr('sentiment') }, OTHERWISE],
           },
           {
             id: 'set_priority_negative',
@@ -579,17 +760,32 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     id: 'vip-concierge-lane',
     title: {
       id: 'admin.automation.templates.vipConciergeLane.title',
-      defaultMessage: 'VIP concierge lane',
+      defaultMessage: 'Prioritize VIP customers',
     },
     benefit: {
       id: 'admin.automation.templates.vipConciergeLane.benefit',
-      defaultMessage:
-        'Fast-track your best accounts. Adjust the audience to your real plan attribute.',
+      defaultMessage: 'Give chats from a specific company plan high priority.',
     },
-    categories: ['customer_facing', 'routing'],
-    icon: StarIcon,
+    categories: ['messages', 'priority', 'routing'],
+    icon: 'star',
+    preview: {
+      when: {
+        id: 'admin.automation.templates.vipConciergeLane.when',
+        defaultMessage: 'A new Messenger chat comes from a company whose plan is “enterprise”.',
+      },
+      then: {
+        id: 'admin.automation.templates.vipConciergeLane.then',
+        defaultMessage:
+          'Set high priority, apply an SLA policy, assign a team and send a welcome message.',
+      },
+      setup: {
+        id: 'admin.automation.templates.vipConciergeLane.setup',
+        defaultMessage:
+          'Check that the company plan matches your VIP customers. Choose a policy and a team.',
+      },
+    },
     payload: {
-      name: 'VIP concierge lane',
+      name: 'Prioritize VIP customers',
       class: 'customer_facing',
       triggerType: 'conversation.created',
       triggerSettings: {
@@ -618,7 +814,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
             id: 'concierge_message',
             type: 'message',
             body: body(
-              "Hi {first_name|there}, you've reached our priority line. A specialist is on it."
+              "Hi {first_name|there}, you've reached our priority line. Thanks for getting in touch."
             ),
           },
         ],
@@ -637,64 +833,72 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
       id: 'admin.automation.templates.routeByKeywords.title',
       defaultMessage: 'Route by keywords',
     },
-    benefit: {
-      id: 'admin.automation.templates.routeByKeywords.benefit',
-      defaultMessage: 'The no-AI fallback: branch on words in the first message.',
-    },
+    benefit: M.keywordBenefit,
     categories: ['routing'],
-    icon: ArrowsRightLeftIcon,
+    icon: 'keyword',
+    preview: {
+      when: {
+        id: 'admin.automation.templates.routeByKeywords.when',
+        defaultMessage: 'A customer sends a message in a conversation with no team.',
+      },
+      then: {
+        id: 'admin.automation.templates.routeByKeywords.then',
+        defaultMessage:
+          'Assign messages containing “billing” to one team and all other messages to a fallback team.',
+      },
+      setup: {
+        id: 'admin.automation.templates.routeByKeywords.setup',
+        defaultMessage: 'Review the keyword and choose a team for each path.',
+      },
+    },
     payload: {
       name: 'Route by keywords',
-      class: 'customer_facing',
-      triggerType: 'conversation.created',
-      graph: {
-        nodes: [
-          { id: 'trigger', type: 'trigger' },
-          {
-            id: 'branch_topic',
-            type: 'branch',
-            branches: [
-              {
-                key: 'billing',
-                condition: { field: 'message.body', op: 'contains', value: 'billing' },
-              },
-              { key: 'everything_else', condition: CATCH_ALL },
-            ],
-          },
-          {
-            id: 'assign_billing',
-            type: 'action',
-            action: { type: 'assign_team', teamId: NEEDS_SETUP_TEAM },
-          },
-          {
-            id: 'assign_support',
-            type: 'action',
-            action: { type: 'assign_team', teamId: NEEDS_SETUP_TEAM },
-          },
-        ],
-        edges: [
-          { from: 'trigger', to: 'branch_topic' },
-          { from: 'branch_topic', to: 'assign_billing', branch: 'billing' },
-          { from: 'branch_topic', to: 'assign_support', branch: 'everything_else' },
-        ],
+      class: 'background',
+      // Only a message event carries the text. Keep an existing team when
+      // a customer replies and never route on the teammate's own response.
+      triggerType: 'message.created',
+      triggerSettings: {
+        audience: {
+          all: [
+            { field: 'message.sender', op: 'eq', value: 'visitor' },
+            { field: 'conversation.team', op: 'is_empty' },
+          ],
+        },
       },
+      graph: assignmentGraph([
+        { key: 'billing', condition: { field: 'message.body', op: 'contains', value: 'billing' } },
+      ]),
     },
   },
   {
     id: 'prioritize-by-ai-urgency',
     title: {
       id: 'admin.automation.templates.prioritizeByAiUrgency.title',
-      defaultMessage: 'Prioritize by AI urgency',
+      defaultMessage: 'Escalate urgent conversations',
     },
     benefit: {
       id: 'admin.automation.templates.prioritizeByAiUrgency.benefit',
-      defaultMessage:
-        'React when Quackback AI marks a conversation urgent, the signal that exists at intake.',
+      defaultMessage: 'Raise priority and apply an SLA when urgency matches.',
     },
-    categories: ['sla'],
-    icon: SparklesIcon,
+    categories: ['priority'],
+    icon: 'urgent',
+    preview: {
+      when: {
+        id: 'admin.automation.templates.prioritizeByAiUrgency.when',
+        defaultMessage: 'A conversation attribute changes.',
+      },
+      then: {
+        id: 'admin.automation.templates.prioritizeByAiUrgency.then',
+        defaultMessage:
+          'If the urgency field matches your chosen value, mark the conversation urgent and apply a service policy.',
+      },
+      setup: {
+        id: 'admin.automation.templates.prioritizeByAiUrgency.setup',
+        defaultMessage: 'Choose an urgency value and an SLA policy.',
+      },
+    },
     payload: {
-      name: 'Prioritize by AI urgency',
+      name: 'Escalate urgent conversations',
       class: 'background',
       triggerType: 'conversation.attribute_changed',
       graph: {
@@ -728,23 +932,42 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     id: 'auto-close-idle',
     title: {
       id: 'admin.automation.templates.autoCloseIdle.title',
-      defaultMessage: 'Auto-close idle conversations',
+      defaultMessage: 'Auto-close quiet conversations',
     },
     benefit: {
       id: 'admin.automation.templates.autoCloseIdle.benefit',
-      defaultMessage: 'Nudge after the customer goes quiet, then close if silence continues.',
+      defaultMessage: 'Follow up with a reminder and close if nobody replies.',
     },
-    categories: ['housekeeping'],
-    icon: XCircleIcon,
+    categories: ['messages', 'follow_up'],
+    icon: 'idle',
+    searchTerms: {
+      id: 'admin.automation.templates.autoCloseIdle.search',
+      defaultMessage: 'silent inactive idle no response no reply reminder follow up',
+    },
+    preview: {
+      when: {
+        id: 'admin.automation.templates.autoCloseIdle.when',
+        defaultMessage: 'A customer hasn’t replied for 3 days.',
+      },
+      then: {
+        id: 'admin.automation.templates.autoCloseIdle.then',
+        defaultMessage:
+          'Send a reminder. If nobody replies for another 2 days, close the conversation.',
+      },
+    },
     payload: {
-      name: 'Auto-close idle conversations',
+      name: 'Auto-close quiet conversations',
       class: 'background',
       triggerType: 'conversation.customer_unresponsive',
       triggerSettings: { inactivityMinutes: 3 * 24 * 60 },
       graph: {
         nodes: [
           { id: 'trigger', type: 'trigger' },
-          { id: 'nudge_message', type: 'message', body: body('Still stuck? Just reply.') },
+          {
+            id: 'nudge_message',
+            type: 'message',
+            body: body('Do you still need help? Just reply here.'),
+          },
           { id: 'wait_2_days', type: 'wait', seconds: 172_800 },
           {
             id: 'close_conversation',
@@ -764,16 +987,31 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     id: 'post-resolution-follow-up',
     title: {
       id: 'admin.automation.templates.postResolutionFollowUp.title',
-      defaultMessage: 'Post-resolution follow-up',
+      defaultMessage: 'Ask for a rating',
     },
     benefit: {
       id: 'admin.automation.templates.postResolutionFollowUp.benefit',
-      defaultMessage: 'A quiet CSAT check once a conversation closes.',
+      defaultMessage: 'Ask how support went after a conversation closes.',
     },
-    categories: ['housekeeping'],
-    icon: ClockIcon,
+    categories: ['messages', 'follow_up'],
+    icon: 'rating',
+    searchTerms: {
+      id: 'admin.automation.templates.postResolutionFollowUp.search',
+      defaultMessage: 'customer satisfaction survey feedback score review',
+    },
+    preview: {
+      when: {
+        id: 'admin.automation.templates.postResolutionFollowUp.when',
+        defaultMessage: 'A conversation closes.',
+      },
+      then: {
+        id: 'admin.automation.templates.postResolutionFollowUp.then',
+        defaultMessage:
+          'Wait 2 minutes, then ask the customer for a rating if they haven’t already given one.',
+      },
+    },
     payload: {
-      name: 'Post-resolution follow-up',
+      name: 'Ask for a rating',
       class: 'customer_facing',
       triggerType: 'conversation.status_changed',
       graph: {
@@ -804,16 +1042,27 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     id: 'close-the-loop-ticket',
     title: {
       id: 'admin.automation.templates.closeTheLoopTicket.title',
-      defaultMessage: 'Close the loop when a ticket ships',
+      defaultMessage: 'Notify when a ticket closes',
     },
     benefit: {
       id: 'admin.automation.templates.closeTheLoopTicket.benefit',
-      defaultMessage: 'Tell the customer when the bug they reported is done.',
+      defaultMessage: 'Message the customer and close the linked conversation.',
     },
-    categories: ['housekeeping'],
-    icon: TicketIcon,
+    categories: ['messages', 'follow_up'],
+    icon: 'ticket',
+    preview: {
+      when: {
+        id: 'admin.automation.templates.closeTheLoopTicket.when',
+        defaultMessage: 'A linked ticket moves to a closed status.',
+      },
+      then: {
+        id: 'admin.automation.templates.closeTheLoopTicket.then',
+        defaultMessage:
+          'Notify the customer and close the conversation, even if the ticket was closed without a fix.',
+      },
+    },
     payload: {
-      name: 'Close the loop when a ticket ships',
+      name: 'Notify when a ticket closes',
       class: 'background',
       triggerType: 'ticket.status_changed',
       triggerSettings: { ticketStatusCategory: 'closed' },
@@ -823,7 +1072,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
           {
             id: 'shipped_message',
             type: 'message',
-            body: body('The fix you reported has shipped. Thanks for flagging it.'),
+            body: body('Your ticket is now closed. If you still need help, reply here.'),
           },
           { id: 'close_conversation', type: 'action', action: { type: 'close' } },
         ],
@@ -840,10 +1089,6 @@ export function workflowTemplatesByCategory(
   category: WorkflowTemplateCategory
 ): WorkflowTemplate[] {
   return WORKFLOW_TEMPLATES.filter((t) => t.categories.includes(category))
-}
-
-export function workflowTemplateCategoryCount(category: WorkflowTemplateCategory): number {
-  return workflowTemplatesByCategory(category).length
 }
 
 const ACTION_REF_KEYS = ['teamId', 'policyId', 'tagId', 'statusId', 'ticketTypeId'] as const
@@ -873,113 +1118,55 @@ export function assertTemplateRefsAreSentinels(template: WorkflowTemplate): stri
   return bad
 }
 
-export type TemplateChipKind = 'trigger' | 'class' | 'prereq' | 'setup' | 'note'
-
-export interface TemplateGalleryChip {
-  kind: TemplateChipKind
-  label: MessageDescriptor
-  values?: Record<string, number>
+/** Keep the gallery compact without hiding the vocabulary inside a workflow.
+ * Match whole phrases first so “received at” finds address routing, not the
+ * unrelated trigger “Message received” followed by "at" in a different word. */
+export function findWorkflowTemplates(
+  intl: IntlShape,
+  category: WorkflowTemplateCategory | 'all',
+  search: string
+) {
+  const templates = category === 'all' ? WORKFLOW_TEMPLATES : workflowTemplatesByCategory(category)
+  const normalize = (s: string) =>
+    s
+      .toLocaleLowerCase(intl.locale)
+      .replace(/[-\s]+/g, ' ')
+      .trim()
+  const query = normalize(search)
+  if (!query) return templates
+  const t = intl.formatMessage
+  const results = templates.map((template) => {
+    const { preview, searchTerms, payload } = template
+    const labels = [
+      t(template.title),
+      t(template.benefit),
+      t(preview.when),
+      t(preview.then),
+      preview.setup && t(preview.setup),
+      triggerText(intl, payload.triggerType),
+      searchTerms && t(searchTerms),
+      template.id,
+      template.id === 'route-by-inbound-address' && t(R.received),
+      ...payload.graph.nodes.flatMap((node) => {
+        if (node.type === 'reply_buttons') return node.options.map((option) => option.label)
+        if (node.type === 'request_csat') return ['CSAT']
+        return []
+      }),
+    ]
+    const text = normalize(labels.filter(Boolean).join(' '))
+    return { template, text }
+  })
+  const phrase = results.filter(({ text }) => text.includes(query))
+  const matches = phrase.length
+    ? phrase
+    : results.filter(({ text }) => query.split(' ').every((word) => text.includes(word)))
+  return matches.map(({ template }) => template)
 }
 
-/** The gallery chips' words. */
-export const TEMPLATE_CHIP_MESSAGES = {
-  customerFacing: {
-    id: 'admin.automation.templates.chip.customerFacing',
-    defaultMessage: 'Customer facing',
-  },
-  background: { id: 'admin.automation.templates.chip.background', defaultMessage: 'Background' },
-  needsAgent: {
-    id: 'admin.automation.templates.chip.needsAgent',
-    defaultMessage: 'Needs AI agent on',
-  },
-  officeHours: {
-    id: 'admin.automation.templates.chip.officeHours',
-    defaultMessage: 'Uses office hours',
-  },
-  options: {
-    id: 'admin.automation.templates.chip.options',
-    defaultMessage: '{count, plural, one {# option to pick} other {# options to pick}}',
-  },
-  teams: {
-    id: 'admin.automation.templates.chip.teams',
-    defaultMessage: '{count, plural, one {# team to pick} other {# teams to pick}}',
-  },
-  policies: {
-    id: 'admin.automation.templates.chip.policies',
-    defaultMessage: '{count, plural, one {# policy to pick} other {# policies to pick}}',
-  },
-  tags: {
-    id: 'admin.automation.templates.chip.tags',
-    defaultMessage: '{count, plural, one {# tag to pick} other {# tags to pick}}',
-  },
-} satisfies Record<string, MessageDescriptor>
-
-export function templateNeedsQuinn(template: WorkflowTemplate): boolean {
-  return template.payload.graph.nodes.some((n) => n.type === 'let_assistant_answer')
-}
-
-export function templateNeedsInboxAi(template: WorkflowTemplate): boolean {
-  return JSON.stringify(template.payload.graph).includes('conversation.attr.')
-}
-
-export function templateUsesOfficeHours(template: WorkflowTemplate): boolean {
-  return JSON.stringify(template.payload.graph).includes('"office_hours"')
-}
-
-function countActionType(template: WorkflowTemplate, type: GraphAction['type']): number {
-  return template.payload.graph.nodes.filter((n) => {
-    if (n.type !== 'action' || n.action.type !== type) return false
-    if (n.action.type === 'assign_team') return isNeedsSetupRef(n.action.teamId)
-    if (n.action.type === 'apply_sla') return isNeedsSetupRef(n.action.policyId)
-    if (n.action.type === 'add_tag') return isNeedsSetupRef(n.action.tagId)
-    return false
-  }).length
-}
-
-export function templateGalleryChips(
-  template: WorkflowTemplate,
-  ctx: { quinnOn: boolean }
-): TemplateGalleryChip[] {
-  const chips: TemplateGalleryChip[] = [
-    { kind: 'trigger', label: TRIGGER_MESSAGES[template.payload.triggerType] },
-  ]
-  if (template.payload.class === 'customer_facing') {
-    chips.push({ kind: 'class', label: TEMPLATE_CHIP_MESSAGES.customerFacing })
-  } else {
-    chips.push({ kind: 'class', label: TEMPLATE_CHIP_MESSAGES.background })
-  }
-
-  if (templateNeedsQuinn(template) && !ctx.quinnOn) {
-    chips.push({ kind: 'prereq', label: TEMPLATE_CHIP_MESSAGES.needsAgent })
-  }
-  if (templateUsesOfficeHours(template)) {
-    chips.push({ kind: 'note', label: TEMPLATE_CHIP_MESSAGES.officeHours })
-  }
-
-  const tree = graphToTree(template.payload.graph)
-  const options = tree.ok
-    ? countSetupIssues(tree.value, template.payload.class, {
-        audience: template.payload.triggerSettings?.audience as GraphCondition | undefined,
-      }).branchOptions
-    : 0
-  if (options > 0) {
-    chips.push({ kind: 'setup', label: TEMPLATE_CHIP_MESSAGES.options, values: { count: options } })
-  }
-  const teams = countActionType(template, 'assign_team')
-  if (teams > 0) {
-    chips.push({ kind: 'setup', label: TEMPLATE_CHIP_MESSAGES.teams, values: { count: teams } })
-  }
-  const policies = countActionType(template, 'apply_sla')
-  if (policies > 0) {
-    chips.push({
-      kind: 'setup',
-      label: TEMPLATE_CHIP_MESSAGES.policies,
-      values: { count: policies },
-    })
-  }
-  const tags = countActionType(template, 'add_tag')
-  if (tags > 0) {
-    chips.push({ kind: 'setup', label: TEMPLATE_CHIP_MESSAGES.tags, values: { count: tags } })
-  }
-  return chips
+// An AI handoff can be the trigger as well as a step inside a template.
+export function usesAiAgent(template: WorkflowTemplate): boolean {
+  return (
+    template.payload.triggerType === 'assistant.handed_off' ||
+    template.payload.graph.nodes.some((node) => node.type === 'let_assistant_answer')
+  )
 }

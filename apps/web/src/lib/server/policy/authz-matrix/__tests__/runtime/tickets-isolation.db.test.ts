@@ -74,7 +74,14 @@ import {
   type RuntimeEntry,
 } from './harness'
 import { TICKETS_CASES, TICKETS_SLICE } from './tickets.slice'
-import { actAs, seedWorkspace, type Caller, type Workspace, type WorkspaceEntry } from './world'
+import {
+  actAs,
+  seedWorkspace,
+  TICKET_SCOPES,
+  type Caller,
+  type Workspace,
+  type WorkspaceEntry,
+} from './world'
 
 const requirements = scannedRequirements(TICKETS_SLICE)
 
@@ -104,7 +111,7 @@ function entryFor(key: string, name: string): { entry: WorkspaceEntry; sql: post
 async function openSide(key: string, name: string, marker: string): Promise<Side> {
   const { entry, sql } = entryFor(key, name)
   const ws = await seedWorkspace(entry, marker)
-  return { ws, sql, ownerKey: await ws.apiKeyFor(ws.owner) }
+  return { ws, sql, ownerKey: await ws.apiKeyFor(ws.owner, TICKET_SCOPES) }
 }
 
 beforeAll(async () => {

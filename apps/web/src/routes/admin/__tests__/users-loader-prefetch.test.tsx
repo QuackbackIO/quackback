@@ -55,7 +55,7 @@ const { useUserAttributes } = await import('@/lib/client/hooks/use-user-attribut
 const { useCompanyAttributes } = await import('@/lib/client/hooks/use-company-attributes-queries')
 const { useUserTags } = await import('@/lib/client/hooks/use-user-tags')
 const { usePortalInvites } = await import('@/components/admin/users/use-portal-invites')
-const { companiesDirectoryQueries } = await import('@/lib/client/queries/users-page')
+const { companiesDirectoryQueries } = await import('@/lib/client/queries/companies-directory')
 
 type LoaderFn = (ctx: {
   context: { principal: { role: string }; permissions: PermissionKey[]; queryClient: QueryClient }

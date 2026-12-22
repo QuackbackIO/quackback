@@ -25,10 +25,15 @@ import {
 import { isPathManaged } from '@/lib/server/config-file/managed-paths'
 import { parseIdentityProjection } from '@/lib/server/domains/settings/cloud/identity-projection'
 import type { SettingsRecord } from '@/lib/server/domains/settings/settings.helpers'
+import { firstLanguageSwitches } from '@/lib/server/domains/settings/supported-languages.write'
+import { parsePortalConfig, parseWidgetConfig } from '../settings/settings.helpers'
+import { resolveStatusSettings } from '../settings/settings.status'
+import { resolveChangelogSettings } from '../settings/settings.changelog'
 import { areaValues } from '@/lib/server/domains/assistant/settings-proposals.areas'
 import {
   applySettingsChangesInTransaction,
   prepareSettingsChanges,
+  messengerEffects,
   undoSettingsChangesInTransaction,
   type SettingsApplyReceipt,
 } from '@/lib/server/domains/assistant/settings-proposals.service'
@@ -76,7 +81,25 @@ export function revisionOf(value: unknown): string {
 }
 
 function changeEntries(receipt: SettingsApplyReceipt): SettingsChangeEntry[] {
-  return receipt.changes.map(({ path, before, after }) => ({ path, before, after }))
+  return receipt.changes.map(({ path, before, after, effects }) => ({
+    path,
+    before,
+    after,
+    ...(effects ? { effects } : {}),
+  }))
+}
+
+// Activation can re-open a channel or make a page visible under its current
+// audience policy. Bind the review to those settings without returning them.
+function supportState(row: SettingsRecord) {
+  const widget = parseWidgetConfig(row.widgetConfig)
+  return {
+    widget: widget.enabled,
+    tab: widget.tabs?.messenger,
+    messenger: widget.messenger?.enabled,
+    assistant: widget.messenger?.assistant,
+    portal: parsePortalConfig(row.portalConfig).support?.enabled,
+  }
 }
 
 function define(
@@ -102,7 +125,29 @@ function define(
       }
       return value
     },
-    revision: (row) => revisionOf(areaValues(row, id)),
+    revision: (row) => {
+      const value = areaValues(row, id)
+      // A disabled Messenger can hide independent widget and inbox states.
+      // An apply must never enable more than the operator just reviewed.
+      if (id === 'messenger')
+        return revisionOf({
+          value,
+          activation: messengerEffects(row, true),
+          support: supportState(row),
+        })
+      if (id === 'modules') {
+        const { audience, allowedSegmentIds, enabled } = resolveStatusSettings(row.metadata)
+        return revisionOf({
+          value,
+          support: supportState(row),
+          helpTab: parseWidgetConfig(row.widgetConfig).tabs?.help,
+          status: { audience, allowedSegmentIds, enabled },
+          changelogAudience: resolveChangelogSettings(row.metadata).audience,
+        })
+      }
+      if (id === 'languages') return revisionOf({ value, switches: firstLanguageSwitches(row) })
+      return revisionOf(value)
+    },
     apply: async (tx, actor, patch) => {
       const [before] = await tx.select().from(settings).limit(1).for('update')
       if (!before) throw new NotFoundError('SETTINGS_NOT_FOUND', 'Settings not found')
@@ -149,7 +194,14 @@ export const SETTINGS_REGISTRY: Record<SettingsArea, SettingsAreaEntry> = {
   office_hours: define('office_hours'),
   messenger: define('messenger'),
   modules: define('modules'),
+  routing: define('routing'),
+  email_ack: define('email_ack'),
+  auto_close: define('auto_close'),
+  close_spam: define('close_spam'),
+  default_sla: define('default_sla'),
+  status: define('status'),
   changelog: define('changelog'),
+  help_center: define('help_center'),
   languages: define('languages'),
 }
 

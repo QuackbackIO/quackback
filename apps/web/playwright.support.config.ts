@@ -48,6 +48,22 @@ const SERIAL_SPECS =
 // second names its report so the first one's survives.
 const blobFileName = process.env.SUPPORT_BLOB_FILE_NAME
 
+// Recovery tests use the same stand-ins but own the app process.
+export const standIns = [
+  {
+    command: 'bun e2e/support/stand-ins/fake-ai.ts',
+    url: `${env.fakeAiUrl}/__fake/health`,
+    reuseExistingServer,
+    timeout: 30_000,
+  },
+  {
+    command: 'bun e2e/support/stand-ins/webhook-sink.ts',
+    url: `${env.sinkControlUrl}/__sink/health`,
+    reuseExistingServer,
+    timeout: 30_000,
+  },
+]
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -105,18 +121,7 @@ export default defineConfig({
     },
   ],
   webServer: [
-    {
-      command: 'bun e2e/support/stand-ins/fake-ai.ts',
-      url: `${env.fakeAiUrl}/__fake/health`,
-      reuseExistingServer,
-      timeout: 30_000,
-    },
-    {
-      command: 'bun e2e/support/stand-ins/webhook-sink.ts',
-      url: `${env.sinkControlUrl}/__sink/health`,
-      reuseExistingServer,
-      timeout: 30_000,
-    },
+    ...standIns,
     {
       command: 'bun e2e/support/start-app.ts',
       url: `${env.baseUrl}/api/health/ready`,

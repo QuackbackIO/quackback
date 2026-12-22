@@ -38,6 +38,24 @@ describe('apiRoutePattern', () => {
     )
   })
 
+  it('distinguishes import and release operations without retaining the supplied identifiers', () => {
+    const id = 'import_run_01h455vb4pex5vsknk084sn02q'
+    for (const route of [
+      'imports/plans',
+      'imports/websites',
+      'imports/runs',
+      'changelog/releases',
+    ]) {
+      expect(apiRoutePattern('/api/v1/' + route)).toBe('/api/v1/' + route)
+    }
+    expect(apiRoutePattern(`/api/v1/imports/runs/${id}/report`)).toBe(
+      '/api/v1/imports/runs/:id/report'
+    )
+    expect(apiRoutePattern('/api/v1/imports/plans/client-label')).toBe(
+      '/api/v1/imports/plans/:param'
+    )
+  })
+
   it('replaces any other segment, such as a slug or a made-up path, with :param', () => {
     expect(apiRoutePattern('/api/v1/segments/vip-customers/members')).toBe(
       '/api/v1/segments/:param/members'

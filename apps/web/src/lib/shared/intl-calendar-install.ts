@@ -1,5 +1,2 @@
-// Imported first by the router and the server entry, so the pin is in place
-// before any module formats a date or number (see intl-calendar.ts).
-import { pinGregorianCalendar } from './intl-calendar'
-
-pinGregorianCalendar()
+// The server and browser entry points import this before any locale data.
+import './intl-calendar'

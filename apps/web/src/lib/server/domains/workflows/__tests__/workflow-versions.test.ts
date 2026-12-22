@@ -36,7 +36,7 @@ import {
   pruneWorkflowVersions,
   MAX_WORKFLOW_VERSIONS,
 } from '../workflow-versions'
-import type { WorkflowGraph } from '../graph'
+import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {

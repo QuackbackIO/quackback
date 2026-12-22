@@ -345,11 +345,22 @@ test(
 test(
   'CHG-S-17 with changelog emails turned off, subscribers get the bell and no email',
   { tag: ['@core', '@isolated'] },
-  async ({ playwright, marker }) => {
+  async ({ asPerson, playwright, marker }) => {
     test.skip(!ISOLATED, ISOLATED_SKIP)
     const admin = await personApi(playwright, 'admin')
     const sub = await changelogSubscriber(marker)
     await withSettings({ metadata: { 'changelogSettings.emailsDisabled': true } }, async () => {
+      const scheduled = await createEntry(admin, {
+        title: `${marker} in-app only`,
+        state: { type: 'scheduled', publishAt: new Date(Date.now() + 3_600_000).toISOString() },
+      })
+      const page = await asPerson('admin')
+      await page.goto(`/admin/changelog?entry=${scheduled.id}`)
+      const choice = page.getByRole('checkbox', { name: 'Notify subscribers' })
+      await expect(choice).toHaveAccessibleDescription('In-app')
+      await choice.press('Space')
+      await expect(choice).not.toBeChecked()
+
       const entry = await createEntry(admin, { title: `${marker} kill switch`, state: 'published' })
       await waitForBells(sub.principalId, entry.id, (rows) => rows.length === 1)
       await waitForAnnouncementHandled(entry.id)
@@ -363,7 +374,7 @@ test(
 )
 
 test(
-  'CHG-S-18 "Send email" unchecked silences the whole announcement, for good',
+  'CHG-S-18 "Notify subscribers" unchecked silences the whole announcement, for good',
   { tag: '@core' },
   async ({ playwright, people, marker, baseURL }) => {
     const admin = await personApi(playwright, 'admin')

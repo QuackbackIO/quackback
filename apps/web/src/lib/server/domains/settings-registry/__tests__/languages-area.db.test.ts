@@ -159,6 +159,26 @@ describe('the languages settings area', () => {
     })
   })
 
+  it('blocks applying a first language when model availability changes after review', async () => {
+    const patch = { extraLanguages: ['de'] }
+    ai.model = null
+    try {
+      const read = await readSettingsArea(actor, 'languages')
+      const preview = await changeSettingsArea(caller, 'languages', { patch, dryRun: true })
+      expect(preview).toMatchObject({
+        status: 'dry_run',
+        preview: { changes: [{ path: ['extraLanguages'] }] },
+      })
+      ai.model = 'gpt-test'
+      await expect(
+        changeSettingsArea(caller, 'languages', { patch, expectedRevision: read.revision })
+      ).rejects.toMatchObject({ code: 'REVISION_MISMATCH' })
+      expect((await readSettingsArea(actor, 'languages')).value).toEqual(read.value)
+    } finally {
+      ai.model = 'gpt-test'
+    }
+  })
+
   it('shows the translations the first language turns on before and after applying it', async () => {
     const SWITCHES = [
       'translateArticles',

@@ -146,13 +146,13 @@ describe('draftIssues', () => {
     expect(result.count).toBe(1)
   })
 
-  it('is clean for valid JSON text with no per-node concept', () => {
+  it('keeps a trigger-only JSON draft unpublished until it has work to do', () => {
     const result = draftIssues({
       mode: 'json',
       text: JSON.stringify({ nodes: [{ id: 'trigger', type: 'trigger' }], edges: [] }),
     })
     expect(result.blocking).toBeNull()
-    expect(result.count).toBe(0)
+    expect(result.count).toBe(1)
   })
 })
 
@@ -180,7 +180,7 @@ describe('deriveOutline', () => {
     expect(okRow).toMatchObject({ hasIssue: false })
 
     const pathHeaders = outline.filter((e) => e.kind === 'path-header')
-    expect(pathHeaders.map((e) => e.label)).toEqual(['Path A · Path 1', 'Path B · Path 2'])
+    expect(pathHeaders.map((e) => e.label)).toEqual(['Path 1 · Choose a condition', 'Otherwise'])
     // Steps inside a path are indented one level deeper than the branch itself.
     const branchDepth = outline.find((e) => e.kind === 'branch')?.depth
     expect(pathHeaders[0]?.depth).toBe((branchDepth ?? 0) + 1)
@@ -208,11 +208,11 @@ describe('describeInsertionContext', () => {
     }
 
     expect(describeInsertionContext(intl, tree, pathOneLoc, 0)).toBe(
-      `Inserts in path A · ${branch.paths[0]!.key}`
+      `Inserts in path 1 · ${branch.paths[0]!.key}`
     )
     const pathTwoLength = stepsAtLocation(tree, pathTwoLoc).length
     expect(describeInsertionContext(intl, tree, pathTwoLoc, pathTwoLength)).toBe(
-      `Appends to path B · ${branch.paths[1]!.key}`
+      `Appends to path 2 · Otherwise`
     )
   })
 })

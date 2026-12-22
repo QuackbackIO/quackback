@@ -37,7 +37,7 @@ export async function requesterWantsReplyEmail(
   ticketId: TicketId,
   requesterPrincipalId: PrincipalId
 ): Promise<boolean> {
-  const watchers = await getTicketNotifiableWatchers(ticketId, requesterPrincipalId)
+  const watchers = await getTicketNotifiableWatchers(ticketId, requesterPrincipalId, 'reply-email')
   if (!watchers.includes(requesterPrincipalId)) return false
   const prefs = await batchGetNotificationPreferences([requesterPrincipalId])
   return wantsTicketReplyEmail(prefs.get(requesterPrincipalId))

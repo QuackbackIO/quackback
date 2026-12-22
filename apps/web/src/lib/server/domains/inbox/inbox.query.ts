@@ -51,6 +51,7 @@ import type { Channel } from '@/lib/shared/channels'
 import type { TicketDueFilter } from '@/lib/shared/ticket-due'
 import { PRIORITY_RANK } from '@/lib/shared/conversation/priority-meta'
 import { nextSlaDue } from '@/lib/shared/conversation/sla'
+import { apiAllowsResource } from '@/lib/server/policy/row-scope'
 import { can } from '@/lib/server/policy/authorize'
 import { conversationFilter } from '@/lib/server/policy/conversations'
 import {
@@ -435,7 +436,7 @@ export async function loadLinkedCustomerTicketSummaries(
   actor: Actor
 ): Promise<Map<ConversationId, LinkedTicketSummary>> {
   const map = new Map<ConversationId, LinkedTicketSummary>()
-  if (conversationIds.length === 0) return map
+  if (conversationIds.length === 0 || !canViewTickets(actor)) return map
   const rows = await db
     .select({
       conversationId: ticketConversations.conversationId,
@@ -457,7 +458,9 @@ export async function loadLinkedCustomerTicketSummaries(
       and(
         inArray(ticketConversations.conversationId, conversationIds),
         eq(ticketConversations.ticketType, 'customer'),
-        isUnscopedService(actor) ? undefined : ticketFilter(actor)
+        isUnscopedService(actor) && actor.apiKeyScopes === undefined
+          ? undefined
+          : ticketFilter(actor)
       )
     )
   for (const row of rows) {
@@ -535,6 +538,7 @@ async function fetchConversationBranch(
         : undefined,
       sort,
       before: cursor ?? undefined,
+      strictCursor: actor.apiKeyScopes !== undefined,
       limit,
     },
     actor
@@ -592,6 +596,7 @@ async function fetchTicketBranch(
       // default order and the merge fuses the two by within-branch rank.
       sort: sort === 'relevance' ? 'recent' : sort,
       cursor: cursor ?? undefined,
+      strictCursor: actor.apiKeyScopes !== undefined,
       limit,
       // One-row rule (§2.1): a linked customer ticket renders as its
       // conversation's row, not its own.
@@ -633,6 +638,7 @@ async function fetchTicketBranch(
  * personal API key needs its creator's real view permission.
  */
 function canViewConversations(actor: Actor): boolean {
+  if (!apiAllowsResource(actor, 'conversation')) return false
   return (
     isUnscopedService(actor) ||
     can(actor, PERMISSIONS.CONVERSATION_VIEW) ||
@@ -642,6 +648,7 @@ function canViewConversations(actor: Actor): boolean {
 
 /** Ticket-branch analogue of `canViewConversations`. */
 function canViewTickets(actor: Actor): boolean {
+  if (!apiAllowsResource(actor, 'ticket')) return false
   return (
     isUnscopedService(actor) ||
     can(actor, PERMISSIONS.TICKET_VIEW) ||
@@ -736,7 +743,7 @@ async function countConversationScopes(
 ): Promise<{ mine: number; unassigned: number; pair: number; test: number }> {
   const test = isTestPrincipalSql(conversations.visitorPrincipalId)
   const openReal = sql`${conversations.status} = 'open' and not ${test}`
-  const pairJoins = linkedCustomerTicketJoins()
+  const pairJoins = linkedCustomerTicketJoins(actor)
   const [row] = await db
     .select({
       mine: sql<number>`count(*) FILTER (WHERE ${openReal} and ${

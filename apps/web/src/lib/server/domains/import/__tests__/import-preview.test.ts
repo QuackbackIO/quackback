@@ -147,6 +147,22 @@ describe('previewImport', () => {
     expect(preview.sample[1].isNewAuthor).toBe(false)
   })
 
+  it('counts every skipped row while capping the error details', async () => {
+    const csv = [
+      'title,content,author_name',
+      ...Array(106).fill(',Missing title,Jane'),
+      'Valid,Body,Jane',
+    ].join('\n')
+    const preview = await previewImport({
+      ...BASE_INPUT,
+      csvContent: csvContent(csv),
+      totalRows: 107,
+    })
+    expect(preview.errors).toHaveLength(100)
+    expect(preview.skipped).toBe(106)
+    expect(preview.sample.map((row) => row.title)).toEqual(['Valid'])
+  })
+
   it('reports per-row validation errors without throwing', async () => {
     const csv = 'title,content,author_name\n,Body without a title,Jane\n'
     const preview = await previewImport({

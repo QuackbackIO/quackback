@@ -1,9 +1,4 @@
-import {
-  infiniteQueryOptions,
-  keepPreviousData,
-  queryOptions,
-  type QueryClient,
-} from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
 import { adminQueries } from '@/lib/client/queries/admin'
 import {
   defaultUsersFilters,
@@ -12,46 +7,11 @@ import {
 } from '@/lib/client/hooks/use-users-queries'
 import { userTagsQueryOptions } from '@/lib/client/hooks/use-user-tags'
 import { portalInvitesQueryOptions } from '@/lib/client/queries/portal-invites'
-import { parseCompanyFilterParts } from '@/lib/shared/company-filters'
-import { countCompaniesFn, listCompaniesPageFn } from '@/lib/server/functions/companies'
+// Keep the view independent of the loader chunk. A failed static dependency
+// can leave the view's own import unusable in WebKit until a full reload.
+import { companiesDirectoryQueries } from '@/lib/client/queries/companies-directory'
 import { warmQuery } from '@/lib/client/queries/warm-query'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
-
-/** The companies directory (the people page's Companies tab). */
-export const companiesDirectoryQueries = {
-  /**
-   * Keyset-paginated companies list (capped at 5 pages, like the People
-   * list), fetched a page at a time instead of the whole directory at once.
-   */
-  page: (search: string | undefined, companyAttrs: string | undefined) => {
-    const parts = parseCompanyFilterParts(companyAttrs)
-    const data = {
-      search,
-      plan: parts.plan,
-      mrr: parts.mrr,
-      fields: parts.fields,
-      attrs: parts.attrs,
-    }
-    return infiniteQueryOptions({
-      queryKey: ['admin', 'companies', { search, companyAttrs }],
-      queryFn: ({ pageParam }) =>
-        listCompaniesPageFn({ data: { ...data, cursor: pageParam ?? undefined } }),
-      initialPageParam: null as string | null,
-      getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.nextCursor : undefined),
-      maxPages: 5,
-      staleTime: 30_000,
-      placeholderData: keepPreviousData,
-    })
-  },
-
-  /** Unfiltered total for the nav badge, a cheap count rather than a list. */
-  count: () =>
-    queryOptions({
-      queryKey: ['admin', 'companies', 'count'],
-      queryFn: () => countCompaniesFn(),
-      staleTime: 60_000,
-    }),
-}
 
 /** Whether the viewer reads the companies directory: its reads need company.view. */
 export function canReadCompanies(permissions: readonly PermissionKey[]) {

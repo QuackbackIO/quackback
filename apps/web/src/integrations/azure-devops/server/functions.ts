@@ -9,7 +9,6 @@ import type {
   AzureDevOpsProject,
   AzureDevOpsWorkItemType,
 } from '@/integrations/azure-devops/server/api'
-import { organizationFromUrl } from '@/integrations/azure-devops/server/url'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { ValidationError } from '@/lib/shared/errors'
 
@@ -18,21 +17,6 @@ const connectSchema = z.object({
   pat: z.string().min(1, 'Personal Access Token is required'),
 })
 
-/**
- * Parse organization name from the URL.
- * Supports: https://dev.azure.com/{org} or https://{org}.visualstudio.com
- */
-function parseOrganizationName(organizationUrl: string): string {
-  const organization = organizationFromUrl(organizationUrl)
-  if (!organization) {
-    throw new ValidationError(
-      'INVALID_ORGANIZATION_URL',
-      'Invalid Azure DevOps URL. Use https://dev.azure.com/your-organization or https://your-organization.visualstudio.com'
-    )
-  }
-  return organization
-}
-
 export const connectAzureDevOpsFn = createServerFn({ method: 'POST' })
   .validator(connectSchema)
   .handler(async ({ data }) => {
@@ -40,21 +24,14 @@ export const connectAzureDevOpsFn = createServerFn({ method: 'POST' })
     const { saveIntegration } = await import('@/lib/server/integrations/save')
 
     const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
-    const organizationName = parseOrganizationName(data.organizationUrl)
-
-    // Validate by listing projects
-    await listProjects(data.pat, organizationName)
-
+    const { verifyAzureDevOps } = await import('@/lib/server/integrations/direct-connection')
+    const verified = await verifyAzureDevOps(data)
     await saveIntegration('azure_devops', {
       principalId: auth.principal.id,
-      accessToken: data.pat,
-      config: {
-        organizationUrl: data.organizationUrl,
-        organizationName,
-      },
+      ...verified,
+      permissions: auth.permissions,
     })
-
-    return { success: true, organizationName }
+    return { success: true, organizationName: verified.config.organizationName }
   })
 
 export const fetchAzureDevOpsProjectsFn = createServerFn({ method: 'GET' }).handler(

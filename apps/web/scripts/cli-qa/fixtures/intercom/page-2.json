@@ -1,0 +1,28 @@
+{
+  "type": "list",
+  "pages": {
+    "type": "pages",
+    "page": 2,
+    "per_page": 1,
+    "total_pages": 2
+  },
+  "total_count": 2,
+  "data": [
+    {
+      "type": "article",
+      "id": "72",
+      "workspace_id": "x9zk12",
+      "parent_ids": [
+        111
+      ],
+      "title": "Team billing",
+      "body": "<p>Staff only</p>",
+      "state": "published",
+      "author_id": 12,
+      "url": "https://help.example.org/en/articles/72",
+      "default_locale": "en",
+      "help_center_audience": "restricted",
+      "has_unpublished_changes": true
+    }
+  ]
+}

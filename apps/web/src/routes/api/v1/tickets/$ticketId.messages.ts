@@ -3,7 +3,7 @@ import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import { serviceActorFromApiAuth } from '@/lib/server/domains/api/service-actor'
 import { successResponse, handleDomainError } from '@/lib/server/domains/api/responses'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
-import { parseCursor } from '@/lib/server/domains/api/request'
+import { parseListCursor } from '@/lib/server/domains/api/request'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { serializeTicketMessage } from './-serialize'
 import type { TicketId } from '@quackback/ids'
@@ -25,7 +25,7 @@ export const Route = createFileRoute('/api/v1/tickets/$ticketId/messages')({
           const ticketId = parseTypeId<TicketId>(params.ticketId, 'ticket', 'ticket ID')
 
           const url = new URL(request.url)
-          const before = parseCursor(url, 'before')
+          const { cursor, strictCursor } = parseListCursor(url, 'conversation_msg', 'before')
           const includeInternal = url.searchParams.get('includeInternal') === 'true'
 
           const { assertTicketVisible } =
@@ -37,7 +37,8 @@ export const Route = createFileRoute('/api/v1/tickets/$ticketId/messages')({
           // the key's creator can see, before listing.
           await assertTicketVisible(ticketId, serviceActorFromApiAuth(auth))
           const result = await listTicketMessages(ticketId, {
-            before,
+            before: cursor,
+            strictCursor,
             includeInternal,
             preferAccountName: true,
           })
