@@ -282,6 +282,10 @@ export async function isAccountCreationAllowed(
   // against this table. Both kinds are genuine grants and both exempt, so the
   // filter changes nothing today; it is written as a closed list so that a
   // third kind added later is refused until somebody decides it should not be.
+  //
+  // `status` is pinned to `pending` for the same reason: only an invitation
+  // that was sent exempts. A held portal invitation (over the daily invitation
+  // limit, not emailed yet) grants nothing until it is sent.
   const invited = await db.query.invitation.findFirst({
     where: and(
       sql`lower(${invitation.email}) = ${normalised}`,

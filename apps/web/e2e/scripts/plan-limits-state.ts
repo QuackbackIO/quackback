@@ -57,6 +57,8 @@ const LIMIT_KEYS = [
   'maxStatusMonitors',
   'minStatusMonitorIntervalSeconds',
   'maxStatusMonitorLocations',
+  'portalInvitesPerDay',
+  'teamInvitesPerDay',
 ]
 const BUSINESS = [
   'customDomain',

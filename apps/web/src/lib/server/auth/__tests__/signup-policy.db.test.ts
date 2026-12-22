@@ -215,6 +215,17 @@ describe.skipIf(!fixture.available)('isAccountCreationAllowed', () => {
       expect(await isAccountCreationAllowed('guest@partner.example', 'portal')).toBe(true)
     })
 
+    // A held portal invitation is over the daily invitation limit and has not
+    // been emailed. Nobody has been told they may come in yet, so it exempts
+    // nothing until it is sent and becomes pending.
+    it('refuses somebody whose PORTAL invitation is held, not yet sent', async () => {
+      await seedSettings({ metadataStamp: 'ws_acme' })
+      await seedAdmin('owner@acme.example')
+      await seedInvite({ email: 'guest@partner.example', kind: 'portal', status: 'held' })
+
+      expect(await isAccountCreationAllowed('guest@partner.example', 'portal')).toBe(false)
+    })
+
     // The control that proves the two cases above are deciding on the stamp and
     // not on some other difference: same rows, stamp removed.
     it('lets the first arrival in once the stamp is gone', async () => {
