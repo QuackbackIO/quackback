@@ -1,6 +1,8 @@
 /** Compare the chat, the team timeline, and the AI outcome after the
  * customer submits or corrects a rating. Stop only the disposable local server. */
+import { fromUuid } from '@quackback/ids'
 import {
+  doc,
   conversationRow,
   messagesOf,
   runsFor,
@@ -72,9 +74,13 @@ async function waitForClose(chat: string) {
 }
 
 // Start every scenario with a real assistant answer and a resolved chat.
-const test = base.extend<{ survey: Survey; pauseReactions: boolean }>({
+const test = base.extend<{ survey: Survey; pauseReactions: boolean; holdAfterAnswer: boolean }>({
   pauseReactions: false,
-  survey: async ({ pauseReactions, marker, request, playwright, newTeammate }, use) => {
+  holdAfterAnswer: true,
+  survey: async (
+    { pauseReactions, holdAfterAnswer, marker, request, playwright, newTeammate },
+    use
+  ) => {
     await app.setup()
     try {
       await clearAllPresence()
@@ -84,7 +90,15 @@ const test = base.extend<{ survey: Survey; pauseReactions: boolean }>({
       const visitor = await apiAs(playwright, person)
       const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
       try {
-        await withWorkflows([rule(marker)], async ([workflowId]) => {
+        const workflow = rule(marker)
+        // A second manual start needs the first workflow to have finished.
+        if (!holdAfterAnswer) {
+          workflow.graph.nodes = workflow.graph.nodes.filter(
+            (n) => n.id !== 'hold' && n.id !== 'review'
+          )
+          workflow.graph.edges = workflow.graph.edges.filter((e) => e.from === 'start')
+        }
+        await withWorkflows([workflow], async ([workflowId]) => {
           const { id: chat, uuid } = await startPortalConversation(
             visitor,
             person,
@@ -114,6 +128,7 @@ const test = base.extend<{ survey: Survey; pauseReactions: boolean }>({
           await waitForRun(chat, workflowId, 'waiting', 20000)
           await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
 
+          if (!holdAfterAnswer) await waitForRun(chat, workflowId, 'done', 20000)
           if (!pauseReactions) await waitForClose(chat)
           const token = mintCsatToken(chat, person.principalId)
           await use({ workflowId, chat, uuid, token, admin, visitor, involvement })
@@ -400,3 +415,307 @@ test('the most recent assumed resolution can still resume', async ({ survey, mar
   expect((await messagesOf(survey.chat)).filter((m) => m.content === response)).toHaveLength(1)
   expect(await currentAnswers(survey)).toMatchObject([{ status: 'active' }])
 })
+
+for (const retry of [true, false]) {
+  test(`a revived assistant does not confirm the same survey twice (${retry ? 'retry' : 'control'})`, async ({
+    marker,
+    survey,
+  }) => {
+    const { chat, involvement } = survey
+    const sql = supportDb()
+    await confirmed(survey)
+    await changeScore(survey, 2)
+    await expect
+      .poll(involvement, { timeout: 20000 })
+      .toMatchObject({ status: 'resolved_assumed', rating: 2 })
+    await changeScore(survey, 5)
+    await expect
+      .poll(involvement, { timeout: 20000 })
+      .toMatchObject({ status: 'resolved_assumed', rating: 5 })
+    await ratingsSettled(chat)
+    const reply = 'Your bank can confirm the date.'
+    await askAgain(survey, marker, 'How can I confirm the date?', reply)
+    expect((await messagesOf(chat)).filter((m) => m.content === reply)).toHaveLength(1)
+    expect(await currentAnswers(survey)).toMatchObject([{ status: 'active' }])
+    if (retry) {
+      const retried = await sql`UPDATE job_queue SET status='pending',finished_at=NULL,run_at=now()
+       WHERE queue='event-reactions' AND status='succeeded' AND payload->>'eventId' IN
+         (SELECT event_id FROM events WHERE entity_id=${chat} AND type='conversation.csat_submitted') RETURNING id`
+      expect(retried).toHaveLength(1)
+      await ratingsSettled(chat)
+    }
+    const events =
+      await sql`SELECT id FROM events WHERE type='assistant.resolved' AND entity_id=${chat}`
+    expect.soft(events).toHaveLength(1)
+    expect.soft(await currentAnswers(survey)).toMatchObject([{ status: 'active' }])
+  })
+}
+// Hold the row until both requests are waiting. The next message can have
+// an earlier transaction timestamp while still following the saved rating.
+async function queueReturnBehindScore(survey: Survey) {
+  const sql = supportDb()
+  const { chat, uuid, visitor } = survey
+  let score: Promise<unknown> | undefined
+  let question: Promise<unknown> | undefined
+  await sql.begin(async (tx) => {
+    await tx`SET LOCAL idle_in_transaction_session_timeout='55s'`
+    const [gate] =
+      await tx`SELECT pg_backend_pid() AS pid FROM conversations WHERE id=${uuid} FOR UPDATE`
+    score = fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 5 })
+    const rating = await pollFor(
+      'the rating waiting for the chat',
+      async () =>
+        (
+          await sql`
+      SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+      AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%conversations%for update%'`
+        )[0],
+      { timeoutMs: 20000 }
+    )
+    question = fnOk(visitor, 'sendConversationMessageFn', {
+      conversationId: chat,
+      content: 'Can you help with the other refund?',
+    })
+    await pollFor(
+      'the visitor message waiting behind the rating',
+      async () =>
+        (
+          await sql`
+      SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND pid<>${rating.pid}
+      AND (${gate.pid}=ANY(pg_blocking_pids(pid)) OR ${rating.pid}=ANY(pg_blocking_pids(pid)))
+      AND (query ILIKE '%conversation_messages%' OR query ILIKE '%conversations%')`
+        )[0],
+      { timeoutMs: 20000 }
+    )
+  })
+  await Promise.all([score, question])
+  const [order] = await sql`SELECT m.created_at<=c.csat_submitted_at AS started_before,
+    (SELECT max(id) FROM events WHERE type='message.created' AND payload#>>'{message,conversationId}'=${chat} AND payload#>>'{message,senderType}'='visitor')
+      > (SELECT id FROM events WHERE type='conversation.csat_submitted' AND entity_id=${chat}) AS saved_after
+    FROM conversations c JOIN conversation_messages m ON m.conversation_id=c.id
+    WHERE c.id=${uuid} AND m.content='Can you help with the other refund?'`
+  expect(order).toMatchObject({ started_before: true, saved_after: true })
+}
+
+const delayedRating = test.extend({ pauseReactions: true, holdAfterAnswer: false })
+for (const later of [
+  'no new work',
+  'teammate reopened',
+  'visitor',
+  'deleted visitor message',
+  'overlap',
+  'AI answer',
+  'correction',
+  'correction without new work',
+  'rating button',
+] as const) {
+  delayedRating(
+    `a late rating belongs to its own answer (${later})`,
+    async ({ request, marker, survey }) => {
+      const { visitor, admin, chat, involvement, workflowId } = survey
+      const rating = later === 'correction' || later === 'correction without new work' ? 2 : 5
+      if (later === 'overlap') await queueReturnBehindScore(survey)
+      else if (later === 'rating button') {
+        const prompt: WorkflowSpec = {
+          name: 'Ask about the answer ' + marker,
+          class: 'customer_facing',
+          triggerType: 'assistant.handed_off',
+          live: true,
+          graph: {
+            nodes: [
+              { id: 'start', type: 'trigger' },
+              {
+                id: 'rate',
+                type: 'request_csat',
+                body: doc('How did we do?'),
+                allowTypingInterrupt: false,
+              },
+              { id: 'thanks', type: 'message', body: doc('Thanks for rating your answer!') },
+            ],
+            edges: [
+              { from: 'start', to: 'rate' },
+              { from: 'rate', to: 'thanks', branch: '5' },
+            ],
+          },
+        }
+        await withWorkflows([prompt], async ([id]) => {
+          await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+          const run = await waitForRun(chat, id, 'waiting')
+          await fnOk(visitor, 'sendConversationMessageFn', {
+            conversationId: chat,
+            content: 'Great',
+            blockReply: {
+              kind: 'csat',
+              inReplyToMessageId: String(run.cursor.blockMessageId),
+              rating: 5,
+            },
+          })
+          await waitForRun(chat, id, 'done')
+          expect(
+            (await messagesOf(chat)).filter((m) => m.content === 'Thanks for rating your answer!')
+          ).toHaveLength(1)
+        })
+      } else await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating })
+      await expect.poll(involvement, { timeout: 20000 }).toMatchObject({ status: 'active', rating })
+      if (later === 'correction without new work') await changeScore(survey, 5)
+      if (later === 'visitor' || later === 'correction' || later === 'deleted visitor message') {
+        await fnOk(visitor, 'sendConversationMessageFn', {
+          conversationId: chat,
+          content: 'I need help with another invoice.',
+        })
+        expect((await conversationRow(chat)).status).toBe('open')
+        if (later === 'deleted visitor message') {
+          const msg = (await messagesOf(chat)).find(
+            (m) => m.content === 'I need help with another invoice.'
+          )
+          expect(msg).toBeDefined()
+          await fnOk(admin, 'deleteConversationMessageFn', {
+            messageId: fromUuid('conversation_msg', msg!.id),
+          })
+        }
+        if (later === 'correction') {
+          await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+          await changeScore(survey, 5)
+        }
+      }
+      if (later === 'teammate reopened' || later === 'AI answer') {
+        await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'open' })
+        if (later === 'AI answer') {
+          const reply = 'I found another invoice under your second subscription.'
+          await fakeAi.clear(marker)
+          await fakeAi.script({ marker, reply })
+          await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId })
+          await expect
+            .poll(async () => (await messagesOf(chat)).filter((m) => m.content === reply), {
+              timeout: 20000,
+            })
+            .toHaveLength(1)
+          await pollFor(
+            'AI to record the later answer',
+            async () =>
+              (
+                await supportDb()`SELECT i.id FROM assistant_involvements i
+            JOIN conversations c ON i.conversation_id=c.id WHERE c.id=${survey.uuid} AND i.last_assistant_answer_at>c.csat_submitted_at`
+              )[0]
+          )
+          expect(await currentAnswers(survey)).toHaveLength(1)
+        }
+      }
+      await app.crash()
+      await app.start(request)
+      await ratingsSettled(chat)
+      const shouldConfirm =
+        later === 'no new work' ||
+        later === 'teammate reopened' ||
+        later === 'rating button' ||
+        later === 'correction without new work'
+      const events =
+        await supportDb()`SELECT id FROM events WHERE type='assistant.resolved' AND entity_id=${chat}`
+      expect.soft(events).toHaveLength(shouldConfirm ? 1 : 0)
+      expect
+        .soft(await currentAnswers(survey))
+        .toMatchObject([{ status: shouldConfirm ? 'resolved_confirmed' : 'active' }])
+      expect((await conversationRow(chat)).csat_rating).toBe(5)
+    }
+  )
+}
+
+for (const overlap of [false, true])
+  delayedRating(
+    `an earlier survey cannot confirm an AI answer saved just before a crash (${overlap ? 'overlap' : 'later'})`,
+    async ({ request, marker, survey }) => {
+      const { chat, uuid, admin, visitor, workflowId, involvement } = survey
+      const sql = supportDb()
+      if (!overlap) {
+        await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 5 })
+        await expect
+          .poll(involvement, { timeout: 20000 })
+          .toMatchObject({ status: 'active', rating: 5 })
+        await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'open' })
+      }
+      const reply = 'Your second invoice is in the billing section.'
+      await fakeAi.clear(marker)
+      await fakeAi.script({ marker, reply })
+      await sql.begin(async (tx) => {
+        await tx`SET LOCAL idle_in_transaction_session_timeout='55s'`
+        const [gate] =
+          await tx`SELECT pg_backend_pid() AS pid FROM assistant_involvements WHERE conversation_id=${uuid} FOR UPDATE`
+        if (overlap) {
+          // Begin the answer before the rating, then let the survey take the
+          // chat lock first. Both transactions insert a message.
+          let score: Promise<unknown> | undefined
+          await sql.begin(async (barrier) => {
+            await barrier`SET LOCAL idle_in_transaction_session_timeout='55s'`
+            await barrier`LOCK TABLE conversation_messages IN SHARE MODE`
+            const [lock] = await barrier`SELECT pg_backend_pid() AS pid`
+            await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId })
+            const answer = await pollFor(
+              'assistant answer waiting to be saved',
+              async () =>
+                (
+                  await barrier`
+          SELECT pid FROM pg_locks WHERE relation='conversation_messages'::regclass
+            AND mode='RowExclusiveLock' AND NOT granted AND ${lock.pid}=ANY(pg_blocking_pids(pid))`
+                )[0],
+              { timeoutMs: 20000 }
+            )
+            score = fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 5 })
+            await pollFor(
+              'rating waiting to save its timeline entry',
+              async () =>
+                (
+                  await barrier`
+          SELECT pid FROM pg_locks WHERE relation='conversation_messages'::regclass AND pid<>${answer.pid}
+           AND mode='RowExclusiveLock' AND NOT granted AND ${lock.pid}=ANY(pg_blocking_pids(pid))`
+                )[0],
+              { timeoutMs: 20000 }
+            )
+          })
+          await score
+        } else await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId })
+        // The reply is committed separately from the involvement's last answer time.
+        const writer = await pollFor(
+          'the answer timestamp waiting for the involvement',
+          async () =>
+            (
+              await sql`
+      SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+      AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%update%assistant_involvements%last_assistant_answer_at%'`
+            )[0],
+          { timeoutMs: 25000 }
+        )
+        expect((await messagesOf(chat)).filter((m) => m.content === reply)).toHaveLength(1)
+        if (overlap) {
+          const [order] =
+            await sql`SELECT m.created_at<=c.csat_submitted_at AS started_before,c.status,c.csat_rating
+          FROM conversations c JOIN conversation_messages m ON c.id=m.conversation_id
+          WHERE c.id=${uuid} AND m.content=${reply}`
+          expect(order).toMatchObject({ started_before: true, status: 'open', csat_rating: 5 })
+        }
+        await app.crash()
+        await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
+      WHERE datname=current_database() AND pid=${writer.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid))`
+        await pollFor(
+          'the answer writer to disconnect',
+          async () =>
+            (
+              await sql`SELECT 1 WHERE NOT EXISTS(
+      SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND pid=${writer.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid)))`
+            )[0]
+        )
+      })
+      const [before] =
+        await sql`SELECT last_assistant_answer_at<=csat_submitted_at AS old_time FROM assistant_involvements i
+    JOIN conversations c ON i.conversation_id=c.id WHERE c.id=${uuid}`
+      expect(before.old_time).toBe(true)
+      await app.start(request)
+      await ratingsSettled(chat)
+      expect
+        .soft(
+          await sql`SELECT id FROM events WHERE type='assistant.resolved' AND entity_id=${chat}`
+        )
+        .toHaveLength(0)
+      expect(await currentAnswers(survey)).toMatchObject([{ status: 'active' }])
+      expect((await conversationRow(chat)).csat_rating).toBe(5)
+    }
+  )

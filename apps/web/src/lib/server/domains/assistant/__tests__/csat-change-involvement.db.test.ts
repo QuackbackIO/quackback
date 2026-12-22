@@ -138,6 +138,46 @@ describe('a changed rating and the AI outcome', () => {
   })
 })
 
+describe('a confirmation without a retained submission event', () => {
+  for (const scenario of [
+    'same answer',
+    'later question',
+    'later answer',
+    'different survey',
+  ] as const) {
+    it(scenario, async () => {
+      const chat = await seedConversation(5)
+      const session = await seedInvolvement(chat)
+      const submittedAt = new Date()
+      const later = new Date(submittedAt.getTime() + 1000)
+      const [conversation] = await testDb
+        .update(conversations)
+        .set({
+          csatSubmittedAt: scenario === 'different survey' ? later : submittedAt,
+        })
+        .where(eq(conversations.id, chat))
+        .returning()
+      if (scenario === 'later question' || scenario === 'later answer') {
+        const visitor = scenario === 'later question'
+        await testDb.insert(conversationMessages).values({
+          conversationId: chat,
+          principalId: visitor
+            ? conversation.visitorPrincipalId
+            : (await ensureAssistantPrincipal(testDb)).id,
+          senderType: visitor ? 'visitor' : 'agent',
+          content: visitor ? 'And the second charge?' : 'Your second charge was refunded.',
+          isInternal: false,
+          createdAt: later,
+        })
+      }
+      await confirmResolutionFromCsat(chat, 5, submittedAt)
+      expect((await involvement(session.id)).status).toBe(
+        scenario === 'same answer' ? 'resolved_confirmed' : 'active'
+      )
+    })
+  }
+})
+
 describe('the rating mirrored onto the involvement', () => {
   it('is the one on file, even when a late call carries an older rating', async () => {
     const conversationId = await seedConversation(1)
