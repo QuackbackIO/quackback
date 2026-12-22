@@ -447,6 +447,8 @@ export interface IntegrationDefinition {
           config: Record<string, unknown>
           callbackUrl: string
           secret: string
+          /** Supplied before locking the integration, avoiding nested database reads. */
+          inboxEnabled?: boolean
         }): Promise<{
           externalWebhookId?: string
           /** Authenticated provider response may issue the signing secret (e.g. Asana). */

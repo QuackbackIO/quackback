@@ -64,11 +64,11 @@ export const githubIntegration: IntegrationDefinition = {
   externalLinks: { search: searchIssues },
   linkedItems: true,
   webhookRegistration: {
-    register: async ({ accessToken, config, callbackUrl, secret }) => {
+    register: async ({ accessToken, config, callbackUrl, secret, inboxEnabled: known }) => {
       const ownerRepo = config.channelId as string
       if (!ownerRepo)
         throw new ValidationError('INTEGRATION_TARGET_REQUIRED', 'No repository configured')
-      const inboxEnabled = !!(await getLiveGitHubConnectionAccount())
+      const inboxEnabled = known ?? !!(await getLiveGitHubConnectionAccount())
       const events = githubWebhookEvents(inboxEnabled)
       try {
         const result = await registerGitHubWebhook(
