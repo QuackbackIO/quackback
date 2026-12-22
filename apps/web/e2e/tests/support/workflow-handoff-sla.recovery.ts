@@ -46,6 +46,7 @@ test.afterEach(async ({ marker }) => {
 })
 
 async function setUp(api: APIRequestContext, marker: string) {
+  await fnOk(api, 'updateDefaultSlaPolicyFn', { policyId: null })
   await fnOk(api, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
   await fnOk(api, 'updateConversationRoutingFn', { enabled: false, strategy: 'auto_assign_active' })
   return createSlaPolicy(api, {
@@ -86,6 +87,29 @@ function handoff(chat: string, status: 'pending' | 'succeeded') {
   )
 }
 
+// A lock on the conversation is relevant only once the worker is ready
+// to stamp the policy or take a locking read of that same record.
+async function blockedPolicyWrite(pid: number) {
+  return pollFor(
+    'the worker to reach the SLA write',
+    async () => {
+      const [blocked] = await supportDb()`SELECT pid FROM pg_stat_activity
+      WHERE datname=current_database() AND ${pid}=ANY(pg_blocking_pids(pid))
+        AND (query ILIKE '%update%conversations%set%sla_applied%'
+          OR query ILIKE '%select%sla_applied%from%conversations%for update%')`
+      return blocked
+    },
+    { timeoutMs: 20_000 }
+  )
+}
+
+async function expectSingleHandoff(chat: string) {
+  const jobs = await supportDb()`SELECT status FROM job_queue
+    WHERE queue='workflow-dispatch' AND payload#>>'{event,type}'='assistant.handed_off'
+    AND payload#>>'{event,data,conversationId}'=${chat}`
+  expect(jobs).toEqual([{ status: 'succeeded' }])
+}
+
 const answer = 'You can download the receipt in Billing.'
 
 test('a delayed handoff keeps a closed chat’s previous deadlines and applies to an open chat', async ({
@@ -104,7 +128,15 @@ test('a delayed handoff keeps a closed chat’s previous deadlines and applies t
       timeToCloseTargetSecs: 7200,
     })
     await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: original.id })
-    await withWorkflows([policyRule(policy.id)], async ([workflowId]) => {
+    const rule = policyRule(policy.id)
+    // Skipping the SLA must not skip a later, independent action.
+    rule.graph.nodes.push({
+      type: 'action',
+      id: 'review',
+      action: { type: 'set_priority', priority: 'high' },
+    })
+    rule.graph.edges.push({ from: 'clock', to: 'review' })
+    await withWorkflows([rule], async ([workflowId]) => {
       const chats = []
       for (const state of ['open', 'answered', 'unanswered', 'reopened'] as const) {
         const visitor = await (await createCustomer(marker)).api(playwright)
@@ -147,6 +179,9 @@ test('a delayed handoff keeps a closed chat’s previous deadlines and applies t
         expect
           .soft((await conversationState(conversationId)).status)
           .toBe(closed ? 'closed' : 'open')
+        await expectSingleHandoff(conversationId)
+        const [row] = await supportDb()`SELECT priority FROM conversations WHERE id=${uuid}`
+        expect(row.priority, state).toBe('high')
         const current = await slaStampOf(uuid)
         if (closed) {
           expect.soft(current, state).toEqual(before)
@@ -205,16 +240,7 @@ test('a close committed while the worker is writing a deadline wins', async ({
         const [row] = await tx`UPDATE conversations SET status='closed'
       WHERE id=${uuid} RETURNING pg_backend_pid() AS pid`
         await db`UPDATE job_queue SET run_at=now() WHERE job_id=${job}`
-        await pollFor(
-          'the worker to reach the closing row',
-          async () => {
-            const [blocked] =
-              await db`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-      AND ${row.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%conversations%'`
-            return blocked
-          },
-          { timeoutMs: 20000 }
-        )
+        await blockedPolicyWrite(row.pid)
       })
       expect(await handoff(conversationId, 'succeeded')).toBe(job)
       const [run] = await runsFor(conversationId, workflowId)
