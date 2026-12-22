@@ -175,6 +175,10 @@ const importHints: Record<string, string> = {
 // Explain safe, fixed machine codes. Raw error messages may echo a
 // credential, a provider response or a private customer's identity.
 const managementErrors: Record<string, [string, string]> = {
+  INVITE_HELD: [
+    'This portal invitation is held.',
+    'Do not resend it. Quackback sends it automatically when the daily limit allows.',
+  ],
   STALE_LIMITS: [
     'The plan, selection or available records have changed.',
     'Read the limits again and use the latest revision for this choice.',

@@ -39,6 +39,29 @@ const held = {
 }
 const failed = { email: 'failed@example.test', ok: false, code: 'DELIVERY_UNKNOWN' }
 
+test('a held resend explains automatic delivery without suggesting another try', async (t) => {
+  const { cli } = await sandbox(t)
+  const id = invite('a')
+  const path = '/portal/invitations/' + id + '/resend'
+  const { env, calls } = await mock(t, ({ url }, send) => {
+    if (url.pathname === '/api/v1/me') return send({ data: { ...workspace, capabilities: {} } })
+    assert.equal(url.pathname, '/api/v1' + path)
+    return send({ error: { code: 'INVITE_HELD', message: 'held@example.test' } }, 409)
+  })
+  const result = await cli(['portal-invitations', 'resend', id, '--yes', '--json'], {
+    env,
+    code: 1,
+  })
+  assert.equal(result.error.code, 'conflict')
+  assert.equal(result.error.serverCode, 'INVITE_HELD')
+  assert.match(result.error.message, /held/)
+  assert.match(result.error.hint, /Do not resend.*automatically.*daily limit/)
+  assert.doesNotMatch(JSON.stringify(result.error), /@example\.test/)
+  const { stderr } = await cli(['api', 'post', path, '--yes', '--human'], { env, code: 1 })
+  assert.ok(stderr.includes(result.error.hint))
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 2)
+})
+
 test('a held portal invitation is reported as held, not as a delivery to check', async (t) => {
   const result = await create(t, [
     { email: 'sent@example.test', ok: true, inviteId: invite('a'), emailSent: true },
