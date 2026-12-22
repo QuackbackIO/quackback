@@ -78,6 +78,8 @@ export class RecoveryApp {
       previousWebRoot?: string
       /** Use a hard limit across all queues during the saturation check. */
       maxJobs?: number
+      /** Fix the number of connections for tests that hold database locks. */
+      dbPoolMax?: number
       defaultPolling?: boolean
       pauseDispatch?: boolean
       pauseAssistantTurns?: boolean
@@ -118,6 +120,7 @@ export class RecoveryApp {
           ...(this.replicaPort ? { PORT: String(this.replicaPort) } : {}),
           ...(paused.length ? { QUACKBACK_DISABLED_JOBS: paused.join(',') } : {}),
           ...(opts?.maxJobs ? { JOB_MAX_CONCURRENCY: String(opts.maxJobs) } : {}),
+          ...(opts?.dbPoolMax ? { DB_POOL_MAX: String(opts.dbPoolMax) } : {}),
           JOB_REAP_INTERVAL_MS: '500',
           ...(!opts?.defaultPolling ? { JOB_POLL_INTERVAL_MS: '100' } : {}),
         },

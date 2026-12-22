@@ -48,7 +48,7 @@ for (const status of [200, 400]) {
   test(
     'Messenger loads while webhook statistics wait after HTTP ' + status,
     async ({ baseURL, request, marker, playwright, newTeammate }) => {
-      await app.start(request, { defaultPolling: true })
+      await app.start(request, { defaultPolling: true, dbPoolMax: 10 })
       const person = await newTeammate({ roleKey: 'admin' })
       const api = await playwright.request.newContext({
         baseURL,
@@ -61,6 +61,7 @@ for (const status of [200, 400]) {
       const sql = supportDb()
       let boardId: string | undefined
       const hooks: (Hook & { channel: string })[] = []
+      let failed = false
       try {
         const board = await api.post('/api/v1/boards', {
           data: { name: 'Warehouse ' + marker.slice(-14) },
@@ -108,7 +109,9 @@ for (const status of [200, 400]) {
           .poll(
             async () => [
               ...(await sql`SELECT status,attempts FROM job_queue
-        WHERE queue='events' AND payload->>'hookType'='webhook' AND payload#>>'{event,data,post,id}'=${check.postId}`),
+        WHERE queue = 'events' AND payload->>'hookType' = 'webhook'
+        AND payload#>>'{event,data,post,id}' = ${check.postId}
+        AND payload#>>'{config,webhookId}' IN ${sql(hooks.map((h) => h.id))}`),
             ],
             { timeout: 15_000 }
           )
@@ -135,6 +138,9 @@ for (const status of [200, 400]) {
           check.statuses,
           'All pages should load before releasing the five webhook writes'
         ).toEqual(Array(14).fill(200))
+      } catch (error) {
+        failed = true
+        throw error
       } finally {
         try {
           const removed = await Promise.allSettled(hooks.map((hook) => unsubscribe(api, hook)))
@@ -145,6 +151,10 @@ for (const status of [200, 400]) {
             expect(active).toHaveLength(0)
             expect((await api.delete('/api/v1/boards/' + boardId)).status()).toBe(204)
           }
+        } catch (error) {
+          if (!failed) throw error
+          // Keep the first assertion visible if cleanup also failed.
+          await test.info().attach('Cleanup error', { body: String(error) })
         } finally {
           await api.dispose()
         }
