@@ -10,6 +10,7 @@
  * type-only, so every catalogue here is compile-pinned to the server's: adding
  * a field or action server-side fails the typecheck until the editor knows it.
  */
+import { NEEDS_SETUP_PREFIX } from '@/lib/shared/workflows/template-references'
 import { workflowMessages as M } from './workflow-messages'
 import {
   MAX_FREQUENCY_CAP_COUNT,
@@ -3517,12 +3518,7 @@ export function removeStepById(tree: WorkflowTree, id: string): WorkflowTree {
 // can't share one function body.
 // ---------------------------------------------------------------------------
 
-/** Sentinel ref prefix used by workflow templates for config only the workspace
- *  can supply (a team id, an SLA policy id). Sentinels keep template graphs
- *  schema-valid so they create cleanly, while reading as unset here so the list
- *  badge and the builder's issues chip demand setup before going live. */
-export const NEEDS_SETUP_PREFIX = 'needs-setup-'
-export const NEEDS_SETUP_TEAM = `${NEEDS_SETUP_PREFIX}team`
+export { NEEDS_SETUP_PREFIX, NEEDS_SETUP_TEAM } from '@/lib/shared/workflows/template-references'
 
 /** True when the ref is a template placeholder rather than a real id. */
 export function isNeedsSetupRef(v: string | undefined): boolean {

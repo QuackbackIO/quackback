@@ -3783,6 +3783,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Aktualisiere die Liste und ändere die Reihenfolge jeweils nur in einer Gruppe.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Füge jeden Workflow nur einmal hinzu.",
   "admin.shell.errorNotice.code.workflowSubject": "Wähle einen Workflow für Unterhaltungen.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "In einem Schritt fehlt eine erforderliche Auswahl.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Version nicht gefunden",
   "admin.shell.errorNotice.code.revisionMismatch": "Dieser Eintrag wurde geändert. Lade die Seite vor der Bearbeitung neu.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Nur in einem kundenseitigen Workflow erlaubt. Ein Hintergrundlauf, der hier wartet, könnte nie fortgesetzt werden",

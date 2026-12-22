@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "יש לרענן את הרשימה ולשנות את הסדר בקבוצה אחת בכל פעם.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "יש לכלול כל תהליך עבודה פעם אחת בלבד.",
   "admin.shell.errorNotice.code.workflowSubject": "יש לבחור תהליך עבודה לשיחות.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "באחד השלבים חסרה בחירה בשדה חובה.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "הגרסה לא נמצאה",
   "admin.shell.errorNotice.code.revisionMismatch": "הפריט השתנה. יש לטעון מחדש את הדף לפני העריכה.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "מותר רק בתהליך עבודה שפונה ללקוח. הרצה ברקע שתיעצר כאן לא תוכל להמשיך לעולם",

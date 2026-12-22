@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "Atnaujinkite sąrašą ir vienu metu keiskite tvarką tik vienoje grupėje.",
   "admin.shell.errorNotice.code.duplicateWorkflow": "Kiekvieną darbo eigą įtraukite tik vieną kartą.",
   "admin.shell.errorNotice.code.workflowSubject": "Pasirinkite pokalbiams skirtą darbo eigą.",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "Viename iš žingsnių nepasirinkta privaloma parinktis.",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "Versija nerasta",
   "admin.shell.errorNotice.code.revisionMismatch": "Šis elementas pasikeitė. Prieš redaguodami įkelkite puslapį iš naujo.",
   "admin.shell.errorNotice.code.workflowClassRestricted": "Leidžiama tik klientams skirtoje darbo eigoje. Čia sustojęs foninis vykdymas niekada nebūtų pratęstas",

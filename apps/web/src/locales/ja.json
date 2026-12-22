@@ -3726,6 +3726,7 @@
   "admin.shell.errorNotice.code.workflowGroupChanged": "一覧を更新して、グループごとに並べ替えてください。",
   "admin.shell.errorNotice.code.duplicateWorkflow": "同じワークフローを複数回含めないでください。",
   "admin.shell.errorNotice.code.workflowSubject": "会話用のワークフローを選択してください。",
+  "admin.shell.errorNotice.code.workflowSetupRequired": "いずれかのステップで必須項目が選択されていません。",
   "admin.shell.errorNotice.code.workflowVersionNotFound": "バージョンが見つかりません",
   "admin.shell.errorNotice.code.revisionMismatch": "この項目は変更されています。編集する前にページを再読み込みしてください。",
   "admin.shell.errorNotice.code.workflowClassRestricted": "顧客向けのワークフローでのみ使用できます。ここで停止したバックグラウンドの実行は再開できません",
