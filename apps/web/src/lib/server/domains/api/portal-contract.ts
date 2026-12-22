@@ -26,7 +26,7 @@ export const appearanceChange = publishPortalCustomisationSchema
 
 export { sendPortalInviteSchema } from '@/lib/shared/schemas/portal-invitation'
 export const invitationPage = z.strictObject({
-  status: z.enum(['accepted', 'pending', 'canceled']).optional(),
+  status: z.enum(['accepted', 'pending', 'held', 'canceled']).optional(),
   cursor: z
     .string()
     .refine((id) => isValidTypeId(id, 'invite'))

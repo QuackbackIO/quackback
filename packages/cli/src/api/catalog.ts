@@ -62,7 +62,7 @@ interface Policy {
   effect: 'read' | 'write' | 'stage'
   scope: string | null
   permission: string | null
-  pagination: 'cursor' | 'none'
+  pagination: 'cursor' | 'offset' | 'none'
 }
 export interface Endpoint extends Policy, Definition {
   key: Operation

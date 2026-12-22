@@ -186,6 +186,16 @@ for (const [key, policy] of Object.entries(manifest)) {
   params[key] = query
   const row = dereference(data?.items ?? data)
   fields[key] = Object.keys(row?.properties ?? {})
+  if ((policy.pagination === 'offset') !== query.includes('offset'))
+    throw Error('Review offset support for ' + key)
+  if (
+    policy.pagination === 'offset' &&
+    (key !== 'GET /roadmaps/{roadmapId}/posts' ||
+      catalog[key].result !== 'object' ||
+      !query.includes('limit') ||
+      !['items', 'total', 'hasMore'].every((field) => fields[key].includes(field)))
+  )
+    throw Error('Review roadmap page shape for ' + key)
   if (success !== 204 && !download && !policy.emptyObject && !fields[key].length)
     throw Error('No result fields for ' + key)
   // Deep wire types for identity and staged writes. Read commands select

@@ -46,6 +46,7 @@ interface Request {
   query?: Record<string, string>
   body?: unknown
   revision?: string
+  validation?: { method: string; template: string; labels: ReadonlyMap<string, string> }
   // True only when the operation is guaranteed to have no persistent effects.
   preview?: boolean
   deadline?: number
@@ -179,6 +180,14 @@ const importHints: Record<string, string> = {
 // Explain safe, fixed machine codes. Raw error messages may echo a
 // credential, a provider response or a private customer's identity.
 const managementErrors: Record<string, [string, string]> = {
+  INVITE_HELD: [
+    'This portal invitation is held.',
+    'Do not resend it. Quackback sends it automatically if the daily limit allows before it expires.',
+  ],
+  INVITE_EXPIRED: [
+    'This portal invitation has expired.',
+    'Cancel it only if its status is still held or pending. Send a new invitation only if the person still needs access.',
+  ],
   STALE_LIMITS: [
     'The plan, selection or available records have changed.',
     'Read the limits again and use the latest revision for this choice.',
@@ -334,7 +343,8 @@ function serverError(
   path: string,
   source: KeySource,
   key?: string,
-  policy?: ReturnType<typeof checkOperation>
+  policy?: ReturnType<typeof checkOperation>,
+  validation?: Request['validation']
 ) {
   const error = object(body) && object(body.error) ? body.error : {}
   const safe = (raw: unknown) =>
@@ -495,6 +505,14 @@ function serverError(
   if (path === '/me/permissions' && (status === 404 || status === 406)) {
     hint = 'Run quackback doctor and check that this workspace supports GET /me/permissions.'
   }
+  if (policy && 'command' in policy) {
+    if (status === 409 && policy.command === 'portal-invitations cancel')
+      hint =
+        'Check quackback portal-invitations list --json. If the status is expired, there is no need to cancel. You can cancel only held or pending invitations.'
+    if (status === 404 && policy.command === 'portal-invitations resend')
+      hint =
+        'Check the workspace, invitation ID and status with quackback portal-invitations list --json. You can resend only a pending invitation that has not expired.'
+  }
   if (serverCode && status >= 400 && status < 500 && Object.hasOwn(managementErrors, serverCode)) {
     ;[message, hint] = managementErrors[serverCode]!
   }
@@ -502,6 +520,30 @@ function serverError(
     hint = importHint
     code = serverCode.toLowerCase()
     message = record ? 'Check import record ' + record + '.' : 'The selected import needs review.'
+  }
+  let invalidFields: string[] | undefined
+  let helpArgs: string[] | undefined
+  if (
+    !hint &&
+    status === 400 &&
+    (serverCode === 'BAD_REQUEST' || serverCode === 'VALIDATION_ERROR') &&
+    validation
+  ) {
+    // Never echo server prose or unrecognized keys. Iterate the inputs we
+    // actually sent and check for the field error shape returned by the API.
+    const errors = object(error.details) && object(error.details.errors) ? error.details.errors : {}
+    const invalid = [...validation.labels].filter(
+      ([name]) =>
+        Object.hasOwn(errors, name) && Array.isArray(errors[name]) && errors[name].length > 0
+    )
+    const describe = ['api', 'describe', validation.method, validation.template]
+    hint =
+      (invalid.length ? 'Check ' + invalid.map(([, label]) => label).join(', ') + '. ' : '') +
+      'Run quackback ' +
+      describe.join(' ') +
+      ' to check the input requirements.'
+    helpArgs = [...describe, '--json']
+    if (invalid.length) invalidFields = invalid.map(([name]) => name)
   }
   return new Problem(
     code,
@@ -512,6 +554,8 @@ function serverError(
       requestId,
       requiredScope: code === 'missing_scope' ? missingScope : undefined,
       hint,
+      helpArgs,
+      invalidFields,
       record,
       retryAfterSeconds,
       retryable: status === 429 || status >= 500,
@@ -750,7 +794,8 @@ export class Client {
           path,
           this.#keySource,
           this.#key,
-          policy
+          policy,
+          opts.validation
         )
         if (stage && (response.status >= 500 || response.status === 408))
           throw previewUnknown(error.details)

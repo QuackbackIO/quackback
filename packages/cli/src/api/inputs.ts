@@ -97,6 +97,15 @@ function matches(value: unknown, type: string) {
   }
 }
 
+// UTC with seconds works both for fields that require Z and for fields
+// that also accept an offset. Never reinterpret an offset as UTC.
+function timestampError(label: string) {
+  return (
+    label +
+    ' needs a valid timestamp. Convert the time to UTC and include seconds and a final Z, as in 2030-01-15T08:00:00Z.'
+  )
+}
+
 // The server rechecks the full domain rules. These diagnostics refer only to
 // pinned field names, never caller values or response messages.
 export function validate(
@@ -104,12 +113,13 @@ export function validate(
   value: unknown,
   label: string,
   strict = false,
+  fieldLabel?: (key: string) => string,
   defs = schema.$defs,
   depth = 0
 ): string | null {
   if (depth > 240) return label + ' exceeds the maximum nesting depth.'
   const nested = (rule: Schema, item: unknown, name: string) =>
-    validate(rule, item, name, false, defs, depth + 1)
+    validate(rule, item, name, false, undefined, defs, depth + 1)
   if (schema.$ref) {
     const key = schema.$ref.slice('#/$defs/'.length)
     if (!schema.$ref.startsWith('#/$defs/') || !defs || !owns(defs, key))
@@ -117,8 +127,15 @@ export function validate(
     return nested(defs[key]!, value, label)
   }
   const choices = schema.oneOf ?? schema.anyOf
-  if (choices && !choices.some((s) => nested(s, value, label) === null))
+  if (choices && !choices.some((s) => nested(s, value, label) === null)) {
+    if (
+      typeof value === 'string' &&
+      choices.some((s) => s.format === 'date-time') &&
+      choices.every((s) => s.type === 'null' || s.format === 'date-time')
+    )
+      return timestampError(label)
     return label + ' does not match an accepted format.'
+  }
   const types = Array.isArray(schema.type) ? schema.type : schema.type ? [schema.type] : []
   if (types.length && !types.some((t) => matches(value, t)))
     return label + ' must be ' + types.join(' or ') + '.'
@@ -139,13 +156,15 @@ export function validate(
         ' characters.'
       )
     if (schema.pattern && !new RegExp(schema.pattern, 'u').test(value))
-      return label + ' does not match the expected format.'
+      return schema.format === 'date-time'
+        ? timestampError(label)
+        : label + ' does not match the expected format.'
     if (
       schema.format === 'date-time' &&
       (!/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(value) ||
         !Number.isFinite(Date.parse(value)))
     )
-      return label + ' requires an ISO 8601 timestamp with a time zone.'
+      return timestampError(label)
     if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+$/.test(value))
       return label + ' requires a valid email address.'
     if (schema.format === 'uri' && !URL.canParse(value)) return label + ' requires an absolute URL.'
@@ -174,7 +193,9 @@ export function validate(
       if (!owns(value, name)) return label + '.' + name + ' is required.'
     for (const [key, item] of Object.entries(value)) {
       if (schema.properties && owns(schema.properties, key)) {
-        const error = nested(schema.properties[key]!, item, label + '.' + key)
+        // Only the top-level request has CLI flags. Keep nested keys and
+        // array positions relative to the actual source of the field.
+        const error = nested(schema.properties[key]!, item, fieldLabel?.(key) ?? label + '.' + key)
         if (error) return error
       } else if (typeof schema.additionalProperties === 'object') {
         const error = nested(schema.additionalProperties, item, label + ' entry')
@@ -346,14 +367,19 @@ export async function prepareInputs(
       )
     Object.assign(body, data)
   }
-  if (named) {
-    const values = opts as RecordData
-    for (const field of inputs(ep)) {
-      const text = values[optionName(field.flag)]
-      if (text === undefined) continue
-      if (typeof text !== 'string') usage('Use a value for --' + field.flag + '.')
-      set(field.name, coerce(text, field.schema, '--' + field.flag), field.source)
-    }
+  // Keep only labels from the bundled operation. A failed request must
+  // point to the input actually used, including JSON and file inputs.
+  const labels = new Map<string, string>()
+  const validation = { method: ep.method, template: ep.template, labels }
+  for (const field of inputs(ep)) {
+    if (owns(field.source === 'body' ? body : q, field.name))
+      labels.set(field.name, field.name + (field.source === 'body' ? ' in --data' : ' in --query'))
+    if (!named) continue
+    const text = (opts as RecordData)[optionName(field.flag)]
+    if (text === undefined) continue
+    if (typeof text !== 'string') usage('Use a value for --' + field.flag + '.')
+    set(field.name, coerce(text, field.schema, '--' + field.flag), field.source)
+    labels.set(field.name, '--' + field.flag)
   }
   for (const [name, value] of Object.entries(defaults)) set(name, value, 'body')
   if (ep.template.endsWith('/assign') && ep.method === 'POST') {
@@ -385,9 +411,12 @@ export async function prepareInputs(
     const { subscriberEmails } = await import('./subscriber-csv')
     set('emails', subscriberEmails(await reader.text(opts.file!)), 'body')
     set('consent', true, 'body')
+    labels.set('emails', '--file')
+    labels.set('consent', '--consent')
   } else if (opts.file !== undefined) {
     if (!field) usage('This operation does not accept a text file. Supply JSON with --data @file.')
     set(field, await reader.text(opts.file), 'body')
+    labels.set(field, '--file')
   }
   const missing = params.filter((p) => p.required && !owns(q, p.name)).map((p) => p.name)
   if (missing.length) requiredError(ep, missing, named)
@@ -401,7 +430,7 @@ export async function prepareInputs(
           ep.template +
           '.'
       )
-    const label = named ? '--' + flag(name) : 'query.' + name
+    const label = labels.get(name) ?? (named ? '--' + flag(name) : 'query.' + name)
     const value = typeof raw === 'string' ? coerce(raw, p.schema, label) : raw
     const issue = validate(p.schema, value, label)
     if (issue) usage(issue)
@@ -420,7 +449,7 @@ export async function prepareInputs(
     if (!Number.isFinite(width) || width <= 0 || width > 366 * 86400000)
       usage('Choose a positive report window up to 366 days.')
   }
-  if (!ep.body || ep.binary) return { query, body: binary }
+  if (!ep.body || ep.binary) return { query, body: binary, validation }
   if (
     ep.command === 'email set-forwarding' &&
     body.add !== undefined &&
@@ -435,7 +464,7 @@ export async function prepareInputs(
   ) {
     if (opts.data !== undefined)
       usage('An empty request is ambiguous. Specify the intended field or omit --data.')
-    return { query, body: undefined }
+    return { query, body: undefined, validation }
   }
   if (
     ep.command === 'identity save-provider' &&
@@ -576,11 +605,15 @@ export async function prepareInputs(
   }
   if (ep.method === 'PATCH' && !Object.keys(body).length)
     usage('Choose at least one field to update.')
-  const problem = validate(ep.body, body, 'body', true)
+  const bodyLabel = (name: string) => {
+    const source = labels.get(name)
+    if (!source) return 'body.' + name
+    return source.startsWith('--') ? source : '--data field ' + name
+  }
+  const problem = validate(ep.body, body, 'body', true, bodyLabel)
   if (problem) usage(problem)
   for (const [name, value] of Object.entries(body)) {
-    if (owns(ep.body.properties ?? {}, name))
-      validateFieldId(ep, name, value, named ? '--' + flag(name) : 'body.' + name)
+    if (owns(ep.body.properties ?? {}, name)) validateFieldId(ep, name, value, bodyLabel(name))
   }
   if (
     (ep.command === 'tickets bulk' || ep.command === 'conversations bulk') &&
@@ -610,5 +643,5 @@ export async function prepareInputs(
   }
   if (Buffer.byteLength(JSON.stringify(body)) > bodyLimit)
     usage('The JSON request is too large. Choose a smaller selection.')
-  return { query, body }
+  return { query, body, validation }
 }
