@@ -94,6 +94,8 @@ quackback access commands --status eligible --search tickets
 quackback access commands --status denied --fields command,missing,restriction --json
 ```
 
+Run `quackback access commands --status denied` to see why commands are unavailable. The text output shows missing grants and any known hosting or plan restriction. Add `--human` to keep that format in a pipe. Use `--fields` to choose columns. Run `quackback doctor` separately to check the connection.
+
 `access commands --json` reports missing grants in `missing` and any hosting or plan restriction in `restriction`. A value of `null` means the server reported no restriction that this CLI recognizes. For example, a self-hosted workspace has no Cloud subscription. A different key cannot enable billing there.
 
 When the server reports macro access, `quackback doctor` shows a disabled library and `quackback access explain macros create` can explain why. The grant covers listing and creating macros. Teammates with the necessary permissions can still edit or delete a known macro after a plan change. Older servers can omit the grant. The live request always decides access.
@@ -126,6 +128,12 @@ Removing `--dry-run` starts setup with the operator token. A public discovery re
 
 ## Find and read records
 
+Use `quackback commands --search "switch workspace"` to find a command by task. Search works offline and shows up to five matches. Add a keyword to narrow the results. An exact command name comes first. To see all commands in a group, run `quackback commands posts`. In JSON, `meta.matches` gives the total number of search results.
+
+Search also checks output fields. For example, searching for `unreadCount` finds `inbox list`. To find unread items, use `inbox list --facet all --all` and filter the returned items by `unreadCount`. Use `--kind ticket` or `--kind conversation` to narrow the queue. A linked customer ticket can appear as its conversation. The `tickets unread` command changes the read state for the team.
+
+To check which integrations your workspace offers, use `integrations catalog`. The separate `access commands --search` filter looks for literal text in the live access report.
+
 ```sh
 quackback commands --search "top feature requests" --json
 quackback boards list
@@ -142,7 +150,20 @@ quackback api describe POST /posts
 quackback api get /roadmaps --dry-run
 ```
 
-`commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values. `api list` and `api describe` inspect the reviewed API catalogue offline. Generic `api get`, `post`, `patch`, `put` and `delete` calls use only listed methods and paths. Pass a resource path without `/api/v1`. Their `--dry-run` validates the request locally. Dedicated operations such as billing changes require the named command and its review flow.
+`commands <group> <action> --json` describes the arguments, flags, scope, permissions, fields and effects offline. Use full prefixed IDs as returned by the API. `--fields` selects record fields only. Human lists adapt to terminal width and may shorten long text with an ellipsis. Use `--json` for exact values.
+
+Check `output.fields` for selectable fields. For lists that declare `output.defaultFields`, these defaults apply to both text and JSON. For `changelog list --locale`, use `output.defaultFieldsWithLocale`. These lists return the selection in `meta.fields`. A field can be absent because it was outside the selection or because the server omitted it.
+
+The default post table shortens the headings to `votes`, `comments` and `board`. Use `voteCount`, `commentCount` and `boardName` in `--fields` and JSON.
+
+```sh
+quackback commands posts list --json
+quackback posts list --fields id,title,statusId,voteCount --json
+quackback statuses list --fields id,name,slug --json
+quackback tickets list --fields id,reference,status,assigneePrincipalId --json
+```
+
+`api list` and `api describe` inspect the reviewed API catalogue offline. Generic `api get`, `post`, `patch`, `put` and `delete` calls use only listed methods and paths. Pass a resource path without `/api/v1`. Their `--dry-run` validates the request locally. Dedicated operations such as billing changes require the named command and its review flow.
 
 | Commands                                                               | Starting grants and limits                                                                                                                                                                                                                                     |
 | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -186,6 +207,8 @@ The catalogue covers 89 sources and formats. Of the **24 local readers**, eight 
 
 Check `quackback guide import <source>` before you convert a file. When `data.support` is `guide`, read `data.guidance` for the next step or the reason to stop. The feedback CSV reader creates board posts. Keep private support messages and internal notes in their original archive. For a local inventory of customer records, use `quackback guide import people`.
 
+For Markdown, check `meta.planning.blockers` for groups of problems that prevent planning. Use `data.issues` to find example files and lines. The CLI shows up to 100 examples with `--verbose` or `--json`. Check `data.issuesTruncated` and repeat the inspection after fixing the reported pages. If the server identifies a record during article conversion, `import plan` adds its local path to `error.file` using the order sent for review. Keep reports private because they can include file names.
+
 Choose a single file, folder or ZIP. Keep maps, plans and reports **outside** the source directory. Use a new filename for every output. Keep them private and out of version control. The CLI creates files exclusively with mode 0600 on Unix. Inspection reports include field names and issue locations. Treat them as sensitive even though sample customer values are omitted.
 
 Read `data.inventory`, `data.readiness`, `data.coverage`, `data.mappings`, `data.issueCounts` and `data.issues`. Readiness counts each primary record once. A successful local scan can still need mapping or manual review. `meta.planning.status` distinguishes `needs_mapping`, `needs_review`, `ready`, `blocked` and `inventory_only`. Only the server can confirm access, taxonomy, quotas and destination state. Issue counts include every identified issue. Human output shows five examples by default, with up to 100 in JSON or `--verbose`.
@@ -221,7 +244,9 @@ Inspect a Confluence HTML space as HTML first. Convert selected pages to Markdow
 
 For [GitBook](https://gitbook.com/docs/docs-as-code/git-sync/content-configuration), select one space per import. The reader uses a single mapped directory in `gitbook-docs.yaml` and reads `root`, `structure.readme` and `structure.summary` from `.gitbook.yaml`. For multi-space sites, select a local space directory directly. Check draft status and audience again before publishing. A custom table of contents stays out of the draft list.
 
-For [MkDocs](https://www.mkdocs.org/user-guide/configuration/), keep the project file with the pages. The reader uses `docs_dir` (default `docs`), the default exclusions for dotfiles and `templates/`, and static `exclude_docs` and `draft_docs` patterns. Review the excluded page count against a build of a trusted project. Resolve inherited configuration before inspection. The CLI does not run hooks or plugins.
+For [MkDocs](https://www.mkdocs.org/user-guide/configuration/), keep the project file with the pages. The reader uses `docs_dir` (default `docs`), the default exclusions for dotfiles and `templates/`, and static `exclude_docs` and `draft_docs` patterns. Review the excluded page count against a build of a trusted project. Resolve inherited configuration before inspection. The CLI reads `!!python/name` references inside the `markdown_extensions` list or mapping as metadata and reports a formatting warning. It never runs hooks or plugins. Other Python tags such as `!!python/object/apply` stop inspection. Unresolved tags in project settings such as the page directory, navigation or exclusions still stop inspection.
+
+The CLI skips paths named `build` or `dist` when reading a directory or ZIP. For documentation, check `skipped_output` in the issues for skipped folders outside hidden directories before planning. If the folder contains source articles, unpack any ZIP and inspect that folder directly. Check the selection and links before using a new root.
 
 For static Markdown, keep each article’s path relative to the same project root across batches. Two different pages called `README.md` in the same source at the same relative path will conflict. Preserve distinct directories or configure separate first pages. If you see `import_source_changed`, compare the indicated record with the earlier import before continuing. Keep the source namespace stable on retries.
 
@@ -272,7 +297,11 @@ Look up the destination with `boards list`, `statuses list` and `tags list`. Edi
 ```
 
 - Choose an upstream ID or durable canonical URL for `source_id`. Supply a title, an author name or email and optional content. Other supported fields include `author_email`, `status`, `board` and `tags`. Map unknown columns to a supported field or explicitly to `ignore`.
+- A key such as `@column:7:…` represents a long or hidden heading. Check column 7 in the source, then choose a field or leave it as `ignore`. For JSON and JSON Lines, count fields in the order the reader first sees them. It reads integer keys first within each object. Keep the key intact. Generate a new template if you rename or move that column.
 - Use `statuses` to map original labels to existing names or slugs. Tags must already exist. For multiple source boards, map each label in `boards` to the same destination ID or split the export.
+- To copy status names and required board names into a **private file**, run `quackback import inspect ./export --write-map labels.json --include-labels`. The CLI lists boards when the source has multiple boards or the supplied map already names boards. Fill in any blank board IDs. Hidden labels use keys starting with `@status:` or `@board:`. A blank status value keeps the source status. Labels stay out of the inspection report.
+- To keep your choices and add new labels, run `quackback import inspect ./export --map current.json --write-map next.json --include-labels`. Choose a new output file. Review the new map before planning.
+- The template uses `counts_only` when post totals are present, including zero and values that need repair. Otherwise it uses `none`. If you map another column to `vote_count`, set `votes` to `counts_only` to include the totals. Named voter rows never contribute to totals. If you choose to leave out every related table, use `--posts-only` for both inspection with `--map` and planning.
 - `private` requires a team-only board. **`public` creates immediately visible posts** and requires an anonymous-readable board. Restricted source records need separate review. Use `votes: "counts_only"` for historical totals or `"none"` to omit them. The preview never invents individual voters.
 - Keep the original moderation and visibility fields. The inspector checks recognized fields even if the mapping says `ignore`. A false or uncertain public flag, an archived record or an internal-only audience stops planning. Separate restricted records before proceeding. A passing scan cannot establish whether other source permissions were omitted from the export.
 - Use strings for IDs, especially those with leading zeros or more than 15 digits. Keep one value per JSON field. The reader rejects duplicate keys and numbers outside the supported range.
@@ -295,6 +324,26 @@ If a plan request loses its response, `preview_unconfirmed` means an encrypted p
 Use `data.runId` as `RUN_ID`. If the response was lost, look up the reserved ID before retrying the same plan. A committed plan returns its original receipt. An uncommitted or expired plan may have no status. Never use a new namespace to work around a conflict.
 
 `import verify` compares the mapped records with current destinations. Inspect `data.records` and `data.summary.excluded`. A successful report covers the selected records only. A fresh plan for an unchanged export should show zero creates. Changed sources, destination edits or deletions require manual review. Freeze the original system or account for final changes before switching traffic.
+
+### Stage a large feedback export
+
+Leave the original export in place. Run `quackback import inspect ./export --from canny --map feedback.json --human` to check all posts offline. If one plan cannot hold them, the CLI lists batches with up to 500 posts each. A batch can be smaller if the JSON would exceed 4 MiB. The numbers refer to posts in import order, including posts that might already exist in the workspace.
+
+For scripts, read `meta.planning.batches` in the JSON report. A selection that needs separate plans has status `needs_review`. Each entry has an `id`, a batch `number`, the `total` batch count, `firstRecord`, `lastRecord` and a count of `records`. If the list is absent, follow the planning message. An invalid row anywhere in the source can block every batch.
+
+Save the mapping, plans and reports outside the export directory. Adding files inside that directory can change the batch IDs. Set `BATCH_ID` to the first ID in the report. Use the same source, mapping and exclusions for each plan. If you chose `--posts-only` during inspection, include it when planning. Check `meta.batch` and the totals before applying. Set `RUN_ID` from the apply result before verifying.
+
+```sh
+quackback import plan ./export --from canny --map feedback.json --batch "$BATCH_ID" --out part-1.json
+quackback import apply part-1.json
+quackback import verify "$RUN_ID" --report verified-1.json
+```
+
+Verify each batch before staging the next one with a new filename. When the server identifies a rejected post, `import plan` uses its position in the full export for `error.record`. Apply errors and verification reports count from 1 within each plan. The plan counts omitted author emails and vote totals within its batch. The same ignored columns and excluded related tables appear on every plan. Count those exclusions once across the export.
+
+Each batch creates its own records for historical authors. If the same person wrote posts in two batches, the posts can show the same name with separate author records. Importing the posts does not link those records to a login or send invitations.
+
+Keep the files and mapping unchanged. If they change, inspect again and reconcile the completed runs before continuing. Each batch has a separate review and commit. If a later batch fails or reaches the workspace post limit, earlier imports stay in place. This option applies only to local feedback exports. For documentation, keep linked pages together under the same project root.
 
 ## Stage documentation drafts
 
@@ -335,6 +384,14 @@ quackback import verify "$RUN_ID" --inventory urls.json --report site-result.jso
 The server checks `/robots.txt`, `/sitemap.xml`, static navigation and internal links. It follows only in-scope article redirects. It does not send workspace keys, cookies or custom headers to the site or execute scripts. The pilot supports a single XML URL set or static discovery when the sitemap is missing. It is limited to 25 paths, 1 MiB per response, 8 MiB in aggregate, 20 seconds and one discovery per workspace per minute. No index sitemaps, custom ports, authenticated pages, encoded paths or query strings. A capped crawl, inaccessible page, nested version folder, unsupported asset or unresolved link stops the plan. Try a local export when coverage is incomplete.
 
 `--report urls.json` saves public paths and mapping keys separately from the redacted plan. Keep that inventory unchanged. `verify --inventory` checks the original snapshot and returns `data.urls` with source URLs, aliases, matches and draft paths. Apply never recrawls the site. **Publishing and installing redirects are separate actions.**
+
+### Local Docusaurus projects
+
+Select one project with its `docs/` folder. The reader uses the [default Docusaurus layout](https://docusaurus.io/docs/create-doc). JSON sidebars use folder-qualified document IDs. Links to rendered pages use the default `/docs` route and the page slug. Check custom paths and generated sidebars separately. The reader does not run your JavaScript configuration.
+
+For [Markdown file links](https://docusaurus.io/docs/markdown-features/links), `./` and `../` use the source folder. A leading `/` starts in `docs/` and then tries the project root. A bare filename checks the source folder first. Use `@site/` for the project root. The draft keeps explicit heading IDs such as `{#install}`. Check the headings and their links before publishing.
+
+Files and folders with an underscore prefix are treated as partials. Check `docusaurus_partial` warnings before staging. A generated category index has no source page to import. Keep one version and language per plan. For a translation, use a separate project with the translated content in `docs/` to resolve sidebar IDs and `/docs` links. Use a distinct source namespace for each language. Use unique front matter IDs across the selection. The CLI keeps its existing import identities, so two pages that use the same explicit ID can still conflict even in different folders.
 
 ### Larger Docusaurus sites
 
