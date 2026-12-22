@@ -270,6 +270,27 @@ describe('BlockCsatRow', () => {
     expect(await screen.findByText('Thanks for your feedback!')).toBeInTheDocument()
   })
 
+  it('a second tab sends its comment with the first saved answer', async () => {
+    const onComment = recorded()
+    withIntl(
+      <BlockCsatRow
+        block={csatBlock}
+        state="pending"
+        submitting={false}
+        closed={false}
+        onRate={vi.fn().mockResolvedValue({ rating: 2 })}
+        onComment={onComment}
+      />
+    )
+    fireEvent.click(csatFace(5))
+    fireEvent.change(await screen.findByPlaceholderText('Add a comment (optional)'), {
+      target: { value: 'Check the refund.' },
+    })
+    fireEvent.click(screen.getByText('Send feedback'))
+    expect(onComment).toHaveBeenCalledWith(2, 'Check the refund.')
+    expect(await screen.findByText('Thanks for your feedback!')).toBeInTheDocument()
+  })
+
   it('a refused rating says why and keeps the faces tappable, never thanks', async () => {
     const onRate = vi.fn().mockResolvedValue('refused')
     withIntl(

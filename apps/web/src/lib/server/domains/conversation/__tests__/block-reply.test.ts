@@ -5,7 +5,8 @@
  */
 import { describe, it, expect } from 'vitest'
 import type { ConversationMessageId } from '@quackback/ids'
-import { resolveBlockReply, type BlockMessageRef } from '../block-reply'
+import { CSAT_FACES } from '@/lib/shared/db-types'
+import { isSurveyTap, resolveBlockReply, type BlockMessageRef } from '../block-reply'
 
 const blockId = 'conversation_msg_block1' as ConversationMessageId
 
@@ -300,5 +301,29 @@ describe('resolveBlockReply — degrade to plain text (invalid / stale / second)
         buttonKey: 'yes',
       })
     ).toBeNull()
+  })
+})
+
+describe('a rating receipt only covers the face itself', () => {
+  const tap = { kind: 'csat', inReplyToMessageId: blockId, rating: 2 } as const
+  const content = CSAT_FACES[1]
+
+  it('accepts the face or server-derived text', () => {
+    expect(isSurveyTap(tap, { content })).toBe(true)
+    expect(isSurveyTap(tap, { content: '', attachments: [], contentJson: null })).toBe(true)
+  })
+
+  it('preserves other messages and files', () => {
+    expect(isSurveyTap(tap, { content: 'Where is my refund?' })).toBe(false)
+    expect(isSurveyTap(tap, { content: CSAT_FACES[4] })).toBe(false)
+    expect(isSurveyTap(tap, { content, attachments: [{ name: 'receipt.pdf' }] })).toBe(false)
+    expect(isSurveyTap(tap, { content, contentJson: { type: 'doc' } })).toBe(false)
+    expect(isSurveyTap({ ...tap, comment: 'Still waiting' }, { content })).toBe(false)
+    expect(
+      isSurveyTap(
+        { kind: 'buttons', inReplyToMessageId: blockId, buttonKey: 'billing' },
+        { content }
+      )
+    ).toBe(false)
   })
 })

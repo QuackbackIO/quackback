@@ -30,8 +30,8 @@ export interface SendVisitorMessageInput {
    *  client's claimed answer, re-derived/validated server-side (see
    *  block-reply.ts's resolveBlockReply) before it's ever trusted. Degrades
    *  to an ordinary free-text send (using `content` above) rather than an
-   *  error when invalid, stale, or a second reply to an already-answered
-   *  block. */
+   *  error for an invalid or stale reply. Repeating a survey tap returns
+   *  the saved answer. */
   blockReply?: BlockReplyInput
   /** The visitor's interface language (Messenger or portal), stored on a
    *  conversation this message creates when it is a supported locale. */

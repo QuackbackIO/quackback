@@ -27,6 +27,7 @@ import {
   BlockButtonsRow,
   BlockCollectField,
   BlockCsatRow,
+  type CsatRateOutcome,
   type CsatSubmitOutcome,
   BlockReplyTimeCaption,
 } from './block-affordance'
@@ -855,7 +856,7 @@ export function VisitorConversationThread({
   // the SSE echo (or refetch) is what actually flips the block's derived
   // state to 'chosen', collapsing the affordance — no local "chosen" flag.
   const sendBlockReply = useCallback(
-    async (blockReply: BlockReplyMetadata, displayText: string): Promise<CsatSubmitOutcome> => {
+    async (blockReply: BlockReplyMetadata, displayText: string): Promise<CsatRateOutcome> => {
       if (!conversationId || submittingBlockId) return 'failed'
       setSubmittingBlockId(blockReply.inReplyToMessageId)
       try {
@@ -875,8 +876,18 @@ export function VisitorConversationThread({
           (prev: VisitorThreadCache | undefined) => appendSentVisitorMessage(prev, res)
         )
         sendThrottle.clear()
-        return 'recorded'
+        const saved = res.message.blockReply
+        return saved?.kind === 'csat' ? { rating: saved.rating } : 'recorded'
       } catch (error) {
+        // A deleted answer consumed the tap. Don't resurrect it or
+        // keep offering a retry that can never succeed.
+        if (
+          blockReply.kind === 'csat' &&
+          error instanceof Error &&
+          'code' in error &&
+          error.code === 'MESSAGE_NOT_FOUND'
+        )
+          return 'removed'
         // Leave it tappable again for a retry.
         sendThrottle.noteFailure(error)
         return 'failed'
