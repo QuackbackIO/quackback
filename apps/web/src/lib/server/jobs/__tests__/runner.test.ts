@@ -930,6 +930,72 @@ describe('the bounded pool', () => {
     ).toBe(5)
   })
 
+  it('does not spend the worker limit on empty queues or on unclaimed rows', async () => {
+    const [idle, a, b] = ['empty', 'first', 'second'].map((label) => queue('claim-limit-' + label))
+    __setJobDefinitionsForTests(
+      [idle, a, b].map((name) => ({
+        name,
+        concurrency: 5,
+        handler: async () => async () => {},
+      }))
+    )
+    for (const name of [a, b]) {
+      for (let i = 0; i < 4; i++) await enqueueJob({ queue: name, payload: { i } })
+    }
+    const pool = createJobPool()
+    const pass = async () => {
+      const { claimed } = await dispatchPass({
+        pool,
+        config: { ...CONFIG, maxConcurrency: 5 },
+        run: runJob,
+      })
+      await awaitPool(pool)
+      return claimed
+    }
+    expect(await pass()).toBe(5)
+    const first = await rowsFor(a)
+    const second = await rowsFor(b)
+    expect(
+      [first, second].map((rows) => rows.filter((r) => r.status === 'succeeded').length).sort()
+    ).toEqual([2, 3])
+    const remaining = [...first, ...second].filter((r) => r.status === 'pending')
+    expect(remaining).toHaveLength(3)
+    for (const job of remaining) expect(job).toMatchObject({ attempts: 0, lease_token: null })
+    expect(await pass()).toBe(3)
+    for (const name of [a, b]) {
+      for (const row of await rowsFor(name))
+        expect(row).toMatchObject({ status: 'succeeded', attempts: 1 })
+    }
+  })
+
+  it('shares one available slot while an earlier queue stays backlogged', async () => {
+    const names = ['busy', 'later', 'last'].map((label) => queue('fair-' + label))
+    const served: string[] = []
+    __setJobDefinitionsForTests(
+      names.map((name) => ({
+        name,
+        handler: async () => async () => {
+          served.push(name)
+        },
+      }))
+    )
+    // Keep the first queue runnable for all three polls.
+    for (let i = 0; i < 5; i++) await enqueueJob({ queue: names[0], payload: { i } })
+    for (const name of names.slice(1)) await enqueueJob({ queue: name })
+    const pool = createJobPool()
+    for (let pass = 0; pass < 3; pass++) {
+      const { claimed } = await dispatchPass({
+        pool,
+        config: { ...CONFIG, maxConcurrency: 1 },
+        run: runJob,
+      })
+      await awaitPool(pool)
+      expect(claimed).toBe(1)
+    }
+    expect([...served].sort()).toEqual([...names].sort())
+    expect((await rowsFor(names[0])).map((r) => r.attempts)).toEqual([1, 0, 0, 0, 0])
+  })
+
   it('frees a slot when a job fails, not only when it succeeds', async () => {
     const q = queue('pool-free-on-fail')
     __setJobDefinitionsForTests([

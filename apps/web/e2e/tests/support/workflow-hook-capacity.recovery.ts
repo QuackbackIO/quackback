@@ -5,6 +5,7 @@ import {
   markerChain,
   runsFor,
   waitForRun,
+  widgetExpectText,
   widgetStartConversation,
   withWorkflows,
   type WorkflowSpec,
@@ -102,43 +103,43 @@ async function confirmedWebhooks(chat: string) {
   return row.done
 }
 
-// No hooks subscribed. An idle pool must be able to find work even in
-// queues declared after the first five potential slots.
 for (const maxJobs of [undefined, 5]) {
-  test(`an idle worker serves a menu with ${maxJobs ?? 'default'} total slots`, async ({
+  // Persist both workflow triggers, then restart. No producer is left to
+  // wake the jobs by ID. Only normal polling can pick them up.
+  const limit = maxJobs ? 'a five-job cap' : 'the default limit'
+  test(`an idle worker polls a pending menu after restart with ${limit}`, async ({
     page,
-    request,
     marker,
+    request,
   }) => {
-    await app.start(request, { maxJobs, defaultPolling: true })
+    await app.start(request, { pauseDispatch: true })
     await withWorkflows([menu(marker)], async ([id]) => {
       const visitor = await widgetStartConversation(page, marker)
-      const orders = page.getByRole('button', { name: 'Orders', exact: true })
+      const states = async () => [
+        ...(await supportDb()`SELECT j.job_id,j.status,j.attempts,e.type
+          FROM events e JOIN job_queue j ON j.queue='workflow-dispatch' AND j.payload#>>'{event,id}'=e.event_id
+          WHERE e.entity_id=${visitor} AND e.type IN ('conversation.created','message.created')
+          AND (e.type='conversation.created' OR e.payload#>>'{message,senderType}'='visitor')
+          AND j.run_at<=clock_timestamp() ORDER BY e.type`),
+      ]
+      await expect.poll(states, { timeout: 15000 }).toMatchObject([
+        { type: 'conversation.created', status: 'pending', attempts: 0 },
+        { type: 'message.created', status: 'pending', attempts: 0 },
+      ])
+      const waiting = await states()
+      const expected = waiting.map((j) => ({ ...j, status: 'succeeded', attempts: 1 }))
+      expect(await runsFor(visitor, id)).toHaveLength(0)
+      await app.crash()
+      await app.start(request, { maxJobs, defaultPolling: true })
       try {
-        await expect(orders).toBeVisible({ timeout: 12000 })
+        await expect.poll(states, { timeout: 12000 }).toEqual(expected)
       } finally {
-        const [source] = await supportDb()`SELECT j.status, j.attempts,
-          floor(extract(epoch from (statement_timestamp()-j.run_at))*1000)::int AS elapsed_ms,
-          (SELECT count(*)::int FROM job_queue WHERE status='running') AS running
-          FROM events e JOIN job_queue j ON j.queue='event-dispatch' AND j.payload->>'eventId'=e.event_id
-          WHERE e.entity_id=${visitor} AND e.type='message.created'
-          AND e.payload#>>'{message,senderType}'='visitor'`
-        test
-          .info()
-          .annotations.push({
-            type: 'opening event',
-            description: JSON.stringify({ maxJobs: maxJobs ?? 'default', source }),
-          })
+        const description = JSON.stringify({ maxJobs: maxJobs ?? 'default', jobs: await states() })
+        test.info().annotations.push({ type: 'opening events', description })
       }
-      await expect
-        .poll(() => visitorHandoff(visitor))
-        .toMatchObject({ status: 'succeeded', attempts: 1, dispatch: 'succeeded' })
-      const measured = await timing(visitor)
-      expect(measured.event_attempts).toBe(1)
-      expect(measured.dispatch_attempts).toBe(1)
-      expect(measured.from_ready_ms).toBeGreaterThanOrEqual(0)
-      expect(measured.from_ready_ms).toBeLessThanOrEqual(12000)
-      await orders.click()
+      await waitForRun(visitor, id, 'waiting')
+      await widgetExpectText(page, 'What do you need help with?', marker)
+      await page.getByRole('button', { name: 'Orders', exact: true }).click()
       await waitForRun(visitor, id, 'done', 15000)
       await expect(page.getByText('Order support', { exact: true })).toBeVisible({ timeout: 12000 })
       expect(await runsFor(visitor, id)).toHaveLength(1)
