@@ -16,6 +16,8 @@ import {
   integrations,
   integrationDestinations,
   type ChannelAccount,
+  type Database,
+  type Transaction,
 } from '@/lib/server/db'
 import type { IntegrationId, TeamId } from '@quackback/ids'
 import {
@@ -47,8 +49,10 @@ export function githubInboxEnableDeniedReason(opts: {
   return null
 }
 
-export async function getLiveGitHubConnectionAccount(): Promise<ChannelAccount | null> {
-  const [row] = await db
+export async function getLiveGitHubConnectionAccount(
+  executor: Database | Transaction = db
+): Promise<ChannelAccount | null> {
+  const [row] = await executor
     .select()
     .from(channelAccounts)
     .where(
