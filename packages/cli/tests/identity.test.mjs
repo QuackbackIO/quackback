@@ -558,7 +558,7 @@ const undo = ['settings', 'undo', audit]
 
 const supportNotice = /Support will also open in the portal.*AI agent/
 const audienceNotice = /available to its configured audience/
-for (const [name, area, diff, notices] of [
+for (const [name, area, diff, notices, patch] of [
   [
     'portal support and public modules',
     'modules',
@@ -592,6 +592,29 @@ for (const [name, area, diff, notices] of [
     'languages',
     [{ path: ['defaultLanguage'], before: 'en', after: 'de' }],
     [/replace main articles with their translations/],
+  ],
+  [
+    'the first language and automatic translation',
+    'languages',
+    [
+      { path: ['extraLanguages'], before: [], after: ['de'] },
+      { path: ['translateArticles'], before: false, after: true },
+      { path: ['translateChangelog'], before: false, after: true },
+    ],
+    [/automatic translation/],
+    { extraLanguages: ['de'] },
+  ],
+  [
+    'another language without automatic translation',
+    'languages',
+    [{ path: ['extraLanguages'], before: ['de'], after: ['de', 'fr'] }],
+    [],
+  ],
+  [
+    'enabling tickets',
+    'modules',
+    [{ path: ['supportTickets'], before: false, after: true }],
+    [/Support tab.*portal/],
   ],
   [
     'status page access',
@@ -638,9 +661,10 @@ for (const [name, area, diff, notices] of [
       })
     })
     const input = JSON.stringify(
-      Object.fromEntries(
-        diff.map(({ path, after }) => [path[0], path.length === 1 ? after : { [path[1]]: after }])
-      )
+      patch ??
+        Object.fromEntries(
+          diff.map(({ path, after }) => [path[0], path.length === 1 ? after : { [path[1]]: after }])
+        )
     )
     const args = ['settings', 'plan', area, '--data', '-', '--out', 'plan.json']
     const preview = await cli([...args, '--json'], { env, input })

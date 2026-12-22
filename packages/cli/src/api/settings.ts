@@ -134,6 +134,10 @@ function approvalWarnings(area: Area, changes: Change[]) {
     warnings.push(
       'Support will also open in the portal. Check the current AI agent deployment before enabling replies.'
     )
+  if (area === 'modules' && enabled('supportTickets'))
+    warnings.push(
+      'Enabling tickets makes the Support tab available in the portal. Check who can view tickets.'
+    )
   if (area === 'modules' && ['statusPage', 'helpCenter', 'changelog'].some(enabled))
     warnings.push('Each module you enable becomes available to its configured audience.')
   if (area === 'status' && (changed('audience') || changed('allowedSegmentIds')))
@@ -145,6 +149,10 @@ function approvalWarnings(area: Area, changes: Change[]) {
   if (area === 'help_center' && enabled('seo.indexable'))
     warnings.push(
       'Search engines can index public Help Center pages. Check which pages are public.'
+    )
+  if (area === 'languages' && [...automatic].some(enabled))
+    warnings.push(
+      'This turns on automatic translation. Check the languages and content types in the plan.'
     )
   if (area === 'languages' && changed('defaultLanguage'))
     warnings.push(

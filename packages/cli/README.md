@@ -494,7 +494,7 @@ quackback settings undo "$RECEIPT_ID"
 
 For this example, put `{"welcomeMessage":"How can we help?"}` in `welcome.json`. Use `settings describe <area>` offline to inspect the patch schema and access requirements for `branding`, `portal`, `messenger`, `modules`, `office_hours`, `routing`, `email_ack`, `auto_close`, `close_spam`, `default_sla`, `status`, `changelog`, `help_center` or `languages`. The server previews the patch. The private file contains the old and new text and revision. Apply repeats the preview and uses the reviewed revision. If the value changed, make a fresh plan. A no-op makes no write. An undoable receipt can be reversed with its saved local reference while the server still allows it.
 
-Before you confirm, check `settings plan --json` for `meta.warnings` and an unconfirmed `settings apply --json` for `error.warnings` about portal support, page visibility, search indexing or replacing articles with translations.
+Before you apply a settings plan, read `meta.warnings` in the JSON plan output. If you run `settings apply --json` without `--yes`, read `error.warnings` before you approve. These warnings cover module activation, portal support, page visibility, search indexing, automatic translation and the risk of replacing articles when you change the default language.
 
 Before undoing a change, check the saved plan for previous values and related changes. The prompt and `confirmation_required` error list field names from your local receipt when the CLI recognises them. The server checks the receipt ID when you confirm.
 
