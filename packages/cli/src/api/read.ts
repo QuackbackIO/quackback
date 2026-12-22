@@ -529,9 +529,7 @@ async function list(r: Resource, opts: Options): Promise<Result> {
     if (repeated) {
       cursor = null
       hasMore = null
-      return partial(
-        'A record appeared more than once. Recheck the selection before using the result.'
-      )
+      return partial('A record appeared more than once. Restart the list from the first page.')
     }
     if (r.pagination !== 'cursor') return finish()
     if (limited === 'tickets')

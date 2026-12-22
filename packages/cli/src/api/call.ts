@@ -273,11 +273,15 @@ async function request(
       }
       directoryTotal = pagination.total
     }
-    // Keep a trusted resume point when a server repeats or truncates a page.
+    // Directory and voter results retain the last accepted page's metadata
+    // on overlap. For other lists, do not offer the cursor that led here.
     for (const item of chunk) {
       const id = people && typeof item.principalId === 'string' ? item.principalId : item.id
       if (typeof id !== 'string') continue
-      if (ids.has(id)) return partial('A record repeated. Restart the list and narrow the filters.')
+      if (ids.has(id)) {
+        if (!people) discardCursor()
+        return partial('A record appeared more than once. Restart the list from the first page.')
+      }
       ids.add(id)
     }
     chunks.push(chunk)

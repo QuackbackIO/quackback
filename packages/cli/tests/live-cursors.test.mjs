@@ -35,6 +35,30 @@ for (const args of [
     assert.doesNotMatch(human.stdout, /Next cursor|Continue with/)
   })
 
+  test(args.join(' ') + ' does not suggest resuming at a page that repeated a post', async (t) => {
+    const { cli } = await sandbox(t)
+    const post = { id: 'post_' + suffix, title: 'First page' }
+    const { env, calls } = await mock(t, ({ url }, send) => {
+      const cursor = url.searchParams.has('cursor') ? post.id.slice(0, -1) + 'r' : post.id
+      send({ data: [post], meta: { pagination: { cursor, hasMore: true } } })
+    })
+    const options = { env, code: 11 }
+    const partial = await cli([...args, '--all'], options)
+    assert.equal(calls.length, 2)
+    assert.deepEqual(
+      partial.data.map((row) => row.id),
+      [post.id]
+    )
+    assert.equal(partial.meta.complete, false)
+    assert.equal(partial.meta.pagination.cursor, null)
+    assert.equal(partial.meta.pagination.hasMore, null)
+    assert.equal(partial.error.code, 'incomplete_results')
+    assert.match(partial.error.message, /Restart the list/)
+    const human = await cli([...args, '--all', '--human'], options)
+    assert.match(human.stderr, /Restart the list/)
+    assert.doesNotMatch(human.stdout, /Next cursor|Continue with/)
+  })
+
   test(args.join(' ') + ' keeps a valid cursor after a temporary rate limit', async (t) => {
     const { cli } = await sandbox(t)
     const post = { id: 'post_' + suffix }
