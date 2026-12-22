@@ -319,7 +319,8 @@ export interface IntegrationDefinition {
        * for a legacy connection. Defaults to none.
        */
       initialConfig?: (
-        integrationId: import('@quackback/ids').IntegrationId
+        integrationId: import('@quackback/ids').IntegrationId,
+        executor?: import('@/lib/server/db').Database | import('@/lib/server/db').Transaction
       ) => Promise<Partial<import('@/lib/server/db').IntegrationDestinationConfig>>
       /**
        * Called after a destination's settings change, so the provider can act
@@ -463,6 +464,8 @@ export interface IntegrationDefinition {
           config: Record<string, unknown>
           callbackUrl: string
           secret: string
+          /** Supplied before locking the integration, avoiding nested database reads. */
+          inboxEnabled?: boolean
         }): Promise<{
           externalWebhookId?: string
           /** Authenticated provider response may issue the signing secret (e.g. Asana). */
