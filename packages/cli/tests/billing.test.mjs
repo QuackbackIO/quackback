@@ -329,7 +329,7 @@ test('trial and cancellation receipts explain the outcome without guessing a dat
   assert.deepEqual(posts(), [])
 })
 
-test('cancellation and trial previews explain missing dates and charges before approval', async (t) => {
+test('cancellation and trial previews explain missing dates and charges without a support step', async (t) => {
   const { run, preview, review, posts } = await billing(t)
   Object.assign(review.terms, {
     selection: { action: 'trial', planId: 'pro' },
@@ -340,7 +340,7 @@ test('cancellation and trial previews explain missing dates and charges before a
   const trial = await run(['trial', 'pro', '--dry-run'])
   assert.match(
     trial.meta.note,
-    /which plan follows the trial.*whether you will be charged.*support before you approve.*billing status after you approve/
+    /does not start a paid plan or charge you.*billing status after you approve to see when it ends/
   )
   assert.ok((await preview(['trial', 'pro'])).stdout.includes(trial.meta.note))
   assert.ok((await run(['review', reviewId])).meta.note.includes(trial.meta.note))
@@ -359,15 +359,44 @@ test('cancellation and trial previews explain missing dates and charges before a
   const cancel = await run(['cancel', '--out', 'cancel.json'])
   assert.match(
     cancel.meta.note,
-    /does not show the end date.*before you approve.*billing status after you approve to check for an end date/
+    /does not show the end date.*After approval, run quackback billing status.*any scheduled end date/
   )
   const text = (await preview(['cancel'])).stdout
   assert.ok(text.includes(cancel.meta.note))
   assert.doesNotMatch(text, /Starts|keep your current plan until renewal/)
+  for (const note of [trial.meta.note, cancel.meta.note]) assert.doesNotMatch(note, /support/)
+  assert.doesNotMatch(cancel.meta.note, /ends your trial/)
   review.terms.impact.issues.push({ message: 'Too many boards' })
   const blocked = await run(['cancel', '--dry-run'])
   assert.equal(blocked.meta.blocked, true)
   assert.match(blocked.meta.note, /Resolve the plan limits/)
+  assert.ok(posts().every((p) => p.path === '/api/v1/billing/reviews'))
+})
+
+test('canceling an active trial says that it ends now, and an ended trial keeps the general check', async (t) => {
+  const { run, preview, review, posts } = await billing(t)
+  Object.assign(review.terms, {
+    selection: { action: 'cancel' },
+    currentPlan: 'pro',
+    currentStatus: null,
+    currentPeriod: null,
+    billingPeriod: null,
+    renewalAt: null,
+    trialActive: true,
+    trialEndsAt: '2031-04-04T00:00:00Z',
+    planId: 'free',
+    planCents: 0,
+    impact: { planId: 'free', issues: [], info: [], featuresDisabled: [] },
+  })
+  const active = await run(['cancel', '--dry-run'])
+  assert.match(active.meta.note, /ends your trial now.*Free.*branding add-on.*still billed/)
+  assert.doesNotMatch(active.meta.note, /end date|support/)
+  assert.ok((await preview(['cancel'])).stdout.includes(active.meta.note))
+  assert.ok((await run(['review', reviewId])).meta.note.includes(active.meta.note))
+  Object.assign(review.terms, { trialActive: false, trialEndsAt: null })
+  const ended = await run(['cancel', '--dry-run'])
+  assert.match(ended.meta.note, /does not show the end date.*any scheduled end date/)
+  assert.doesNotMatch(ended.meta.note, /ends your trial/)
   assert.ok(posts().every((p) => p.path === '/api/v1/billing/reviews'))
 })
 

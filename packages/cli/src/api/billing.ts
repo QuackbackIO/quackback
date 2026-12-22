@@ -214,11 +214,13 @@ const actions: Record<Action, string> = {
   'branding-remove': 'Remove the branding add-on',
 }
 
-function missingTerms(action: Action) {
+function missingTerms(action: Action, trialActive = false) {
   if (action === 'cancel')
-    return 'The review does not show the end date. If the date matters, confirm it with support before you approve. Run quackback billing status after you approve to check for an end date.'
+    return trialActive
+      ? 'This ends your trial now and moves the workspace to Free. Any separate branding add-on stays active and is still billed.'
+      : 'The review does not show the end date. After approval, run quackback billing status to check the plan and any scheduled end date.'
   if (action === 'trial')
-    return 'The review does not show which plan follows the trial or whether you will be charged. Confirm these terms with support before you approve. Run quackback billing status after you approve to check when the trial ends.'
+    return 'This trial does not start a paid plan or charge you. Run quackback billing status after you approve to see when it ends.'
   return undefined
 }
 
@@ -262,7 +264,7 @@ function summary(review: BillingReview, origin: string, readOnly = false) {
     ...(t.impact?.issues ?? []).map((i) => 'Blocked  ' + sanitize(i.message)),
     ...(t.impact?.info ?? []).map((i) => 'Notice   ' + sanitize(i.message)),
     ...(t.impact?.featuresDisabled ?? []).map((f) => 'Lose     ' + sanitize(f)),
-    awaitingApproval ? missingTerms(s.action) : '',
+    awaitingApproval ? missingTerms(s.action, t.trialActive) : '',
     awaitingApproval && t.scheduledDowngrade && ['downgrade', 'cancel'].includes(s.action)
       ? 'This replaces the scheduled downgrade.'
       : '',
@@ -489,7 +491,7 @@ function reviewGuidance(review: BillingReview, origin: string, me: Identity) {
       ? 'Resolve the plan limits and create a new review.'
       : 'To approve, use quackback billing apply with the original review file before it expires. After a dry run, save a review with --out. If a submission was interrupted and you have no file, wait for expiry and check quackback billing status before starting over.'
   const note = receiptFacts.reviewed + ' ' + next
-  const warning = !expired && missingTerms(review.terms.selection.action)
+  const warning = !expired && missingTerms(review.terms.selection.action, review.terms.trialActive)
   return { meta: { note: warning ? warning + ' ' + note : note }, human: human + '\n' + note }
 }
 
@@ -657,7 +659,7 @@ async function requestReview(selection: Selection, opts: Options): Promise<Resul
         blocked,
         note: blocked
           ? 'Resolve the plan limits and create a new review.'
-          : missingTerms(selection.action),
+          : missingTerms(selection.action, review.terms.trialActive),
       },
       human: [
         summary(review, destination.origin),
