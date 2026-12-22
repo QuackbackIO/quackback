@@ -145,7 +145,7 @@ export async function profiles({
           answer: keys.admin,
           secrets,
         })
-        assert.match(out, /Saved primary/)
+        assert.match(out, /Saved default profile primary for /)
         const result = await cli([...login(other.origin, 'secondary'), '--with-token'], {
           ...saved,
           input: other.keys.admin + '\n',
