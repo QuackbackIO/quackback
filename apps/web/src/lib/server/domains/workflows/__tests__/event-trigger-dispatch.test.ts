@@ -154,7 +154,9 @@ describe('dispatchWorkflowsForEvent', () => {
       type: 'conversation.status_changed',
       data: { conversation: { id: 'conversation_2' }, newStatus: 'closed' },
     } as unknown as EventData)
+    expect(findWaitingCustomerFacingRun).toHaveBeenCalledWith('conversation_2', base.id)
     expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_2', {
+      closeEventId: base.id,
       excludeWaitKind: undefined,
     })
     expect(order).toEqual(['interrupt', 'dispatch'])
@@ -654,6 +656,7 @@ describe('dispatchWorkflowsForEvent', () => {
           expectedWaitSeq: 4,
         })
         expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+          closeEventId: base.id,
           excludeRunId: assistantWaitingRun.id,
         })
         expect(order).toEqual(['interrupt', 'dispatch'])
@@ -684,6 +687,7 @@ describe('dispatchWorkflowsForEvent', () => {
       // The resumed run itself is excluded; every OTHER waiting run on the
       // conversation still interrupts on close exactly as before.
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        closeEventId: base.id,
         excludeRunId: 'workflow_run_assistant',
       })
       expect(order).toEqual(['interrupt', 'dispatch'])
@@ -698,6 +702,7 @@ describe('dispatchWorkflowsForEvent', () => {
       } as unknown as EventData)
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        closeEventId: base.id,
         excludeWaitKind: undefined,
       })
     })
@@ -714,6 +719,7 @@ describe('dispatchWorkflowsForEvent', () => {
       } as unknown as EventData)
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        closeEventId: base.id,
         excludeWaitKind: undefined,
       })
     })

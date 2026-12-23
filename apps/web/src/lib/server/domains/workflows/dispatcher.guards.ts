@@ -22,6 +22,7 @@ import {
   workflowRuns,
   workflowRunEvents,
   conversationMessages,
+  events,
   type Workflow,
   type WorkflowRun,
   type Transaction,
@@ -259,6 +260,23 @@ export async function hasActiveCustomerFacingRun(conversationId: ConversationId)
   return Boolean(row)
 }
 
+// A prior close can both answer an AI wait and interrupt other waits.
+// Check the same cutoff at both points. A missing event or an older
+// cursor keeps the normal behaviour.
+export function unseenByManualRun(
+  conversationId: ConversationId,
+  type: 'message.created' | 'conversation.status_changed',
+  eventId: string
+) {
+  return sql`NOT EXISTS (
+    SELECT 1 FROM ${events}
+    WHERE ${events.eventId} = ${eventId}
+      AND ${events.entityId} = ${conversationId}
+      AND ${events.type} = ${type}
+      AND ${events.id} <= (${workflowRuns.cursor}->>'manualThroughEvent')::bigint
+  )`
+}
+
 /**
  * The conversation's parked customer-facing run, or null — event-trigger.ts's
  * resume-vs-interrupt check (Phase C, slice C-1). Filters `state = 'waiting'`
@@ -278,7 +296,8 @@ export async function hasActiveCustomerFacingRun(conversationId: ConversationId)
  * (`Pick<WorkflowRun, 'cursor'>`) already only needs the latter.
  */
 export async function findWaitingCustomerFacingRun(
-  conversationId: ConversationId
+  conversationId: ConversationId,
+  closeEventId?: string
 ): Promise<Pick<WorkflowRun, 'id' | 'cursor'> | null> {
   const [row] = await db
     .select({ id: workflowRuns.id, cursor: workflowRuns.cursor })
@@ -287,7 +306,10 @@ export async function findWaitingCustomerFacingRun(
       and(
         eq(workflowRuns.conversationId, conversationId),
         eq(workflowRuns.state, 'waiting'),
-        eq(workflowRuns.customerFacing, true)
+        eq(workflowRuns.customerFacing, true),
+        closeEventId
+          ? unseenByManualRun(conversationId, 'conversation.status_changed', closeEventId)
+          : undefined
       )
     )
     .limit(1)

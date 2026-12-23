@@ -360,7 +360,7 @@ const dispatchJob = async (chat: string, type: string, status: 'pending' | 'succ
       )[0],
     { timeoutMs: 45000 }
   )
-for (const timing of ['before', 'delayed', 'later'] as const) {
+for (const timing of ['before', 'delayed', 'delayed with a second survey', 'later'] as const) {
   test(
     'a manual survey started after a close (' + timing + ')',
     async ({ marker, request, newTeammate, playwright }) => {
@@ -389,14 +389,22 @@ for (const timing of ['before', 'delayed', 'later'] as const) {
             edges: [{ from: 'start', to: 'review' }],
           },
         }
-        await withWorkflows([survey, onClose], async ([id, rule]) => {
+        const workflows = [survey, onClose]
+        if (timing === 'delayed with a second survey') {
+          workflows.push({
+            ...survey,
+            name: 'Survey on close',
+            triggerType: 'conversation.status_changed',
+          })
+        }
+        await withWorkflows(workflows, async ([id, rule, alternative]) => {
           const { id: chat } = await startPortalConversation(visitor, customer, marker)
           await dispatchJob(chat, 'message.created', 'pending')
           const change = (status: 'open' | 'closed') =>
             fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status })
           await change('closed')
           const close = await dispatchJob(chat, 'conversation.status_changed', 'pending')
-          const held = timing === 'delayed'
+          const held = timing.startsWith('delayed')
           if (held)
             await sql`UPDATE job_queue SET run_at=now()+interval '15 minutes' WHERE job_id=${close.job_id}`
           await app.crash()
@@ -421,6 +429,8 @@ for (const timing of ['before', 'delayed', 'later'] as const) {
           // The close still belongs to the status rule, even when it must
           // leave the newer survey alone.
           await waitForRun(chat, rule, 'done')
+          // Only one survey can own the customer-facing slot.
+          if (alternative) expect(await runsFor(chat, alternative)).toEqual([])
           expect(await runsFor(chat, rule)).toHaveLength(1)
           if (timing === 'later') {
             await change('open')

@@ -81,7 +81,7 @@ export interface WaitCursor {
   ratingMessageEventId?: string
   /** An automated AI handoff must not assign a chat after it closes. */
   fromAssistantHandoff?: boolean
-  /** Last message event visible to a manual start. Keep the bigint exact in JSON. */
+  /** Last message or status event visible to a manual start. Keep the bigint exact in JSON. */
   manualThroughEvent?: string
   onActionFailure?: 'continue'
   /** Original message comparisons. Old waits have no saved answers. */
