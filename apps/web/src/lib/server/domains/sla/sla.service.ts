@@ -148,9 +148,9 @@ export type SlaApplied = {
   timeToCloseDueAt: string | null
   // Lazy-eval outcomes: when the first teammate reply / the reply to the
   // current next-response cycle / the resolution landed (set by the breach
-  // evaluator), or null while that clock is still open. `nextResponseAt` is
-  // cleared by rearmNextResponse each time a new customer message re-arms the
-  // clock, so it always refers to the CURRENT cycle.
+  // evaluator), or null while that clock is still open. Without a deadline,
+  // nextResponseAt can also record a follow-up answered before the handoff
+  // policy started. Arming a new cycle clears the previous reply.
   firstResponseAt?: string | null
   nextResponseAt?: string | null
   resolvedAt?: string | null
@@ -861,7 +861,16 @@ async function knownResponseMessages(
     recorded.push({ at: new Date(applied.nextResponseCycleAt), kind: 'opener' })
   }
   if (applied.nextResponseAt) {
-    recorded.push({ at: new Date(applied.nextResponseAt), kind: 'reply' })
+    const at = new Date(applied.nextResponseAt)
+    if (applied.responsesSince && !applied.nextResponseCycleAt && !applied.nextResponseDueAt) {
+      // A surviving opener at the same instant must not hide the answer
+      // the handoff observed. Other clocks keep their existing tie rules.
+      if (!rows.some((row) => row.kind === 'reply' && row.at.getTime() === at.getTime())) {
+        rows.push({ at, kind: 'reply' })
+      }
+    } else {
+      recorded.push({ at, kind: 'reply' })
+    }
   }
   const written = new Set(rows.map((row) => row.at.getTime()))
   return [...rows, ...recorded.filter((message) => !written.has(message.at.getTime()))]

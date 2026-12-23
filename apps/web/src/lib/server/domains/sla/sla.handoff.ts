@@ -57,7 +57,19 @@ export async function handoffResponses(
   const target = stamp.nextResponseTargetSecs
   if (!target) return patch
   const question = responseCycles(messages, since, first.at).at(-1)
-  if (!question || question.reply) return patch
+  if (!question || question.reply) {
+    // A withdrawal can start before this read and commit afterwards. Keep
+    // the answer we saw so a late question cannot reopen a settled clock.
+    // A question and reply in the same millisecond leave no cycle to read.
+    const lastReply = messages.filter((m) => m.kind === 'reply').at(-1)
+    if (
+      lastReply &&
+      messages.some((m) => m.kind === 'opener' && m.at > first.at && m.at <= lastReply.at)
+    ) {
+      patch.nextResponseAt = lastReply.at.toISOString()
+    }
+    return patch
+  }
 
   const { opener } = question
   patch.nextResponseCycleAt = opener.toISOString()
