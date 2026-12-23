@@ -1,6 +1,7 @@
 /** Hold dispatch while a person handles an AI handoff. The original SLA,
  * its history and downstream actions must agree after the worker restarts. */
 import type { APIRequestContext } from '@playwright/test'
+import { fromUuid } from '@quackback/ids'
 import {
   waitForRun,
   fireWaitJobsNow,
@@ -798,6 +799,121 @@ for (const order of [
       } finally {
         await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: null })
         await visitor.dispose()
+        await admin.dispose()
+      }
+    }
+  )
+}
+
+async function withdraw(admin: APIRequestContext, uuid: string, body: string) {
+  const [row] = await supportDb()`SELECT id FROM conversation_messages
+    WHERE conversation_id=${uuid} AND content=${body} AND deleted_at IS NULL`
+  expect(row).toBeTruthy()
+  await fnOk(admin, 'deleteConversationMessageFn', {
+    messageId: fromUuid('conversation_msg', row.id),
+  })
+  const [deleted] =
+    await supportDb()`SELECT deleted_at FROM conversation_messages WHERE id=${row.id}`
+  expect(deleted.deleted_at).toBeTruthy()
+}
+
+// A crash is only a way to reorder delivery. Let dispatch finish its
+// leases first so that unrelated jobs aren't waiting for crash recovery.
+async function drainBeforeStop(holdReactions: boolean) {
+  await pollFor(
+    'event workers to finish',
+    async () => {
+      const [busy] = await supportDb()`SELECT queue FROM job_queue
+      WHERE (queue IN ('event-dispatch','events') OR (queue='event-reactions' AND NOT ${holdReactions}))
+      AND status IN ('pending','running') AND run_at<=now()`
+      return busy ? null : true
+    },
+    { timeoutMs: 40000 }
+  )
+  await app.crash()
+}
+
+for (const reactions of ['before', 'after'] as const) {
+  test(
+    'handoff checks removed messages when reactions finish ' + reactions + ' application',
+    async ({ request, playwright, marker, newTeammate }) => {
+      test.setTimeout(210_000)
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const visitors: APIRequestContext[] = []
+      try {
+        const policy = await setUp(admin, marker)
+        await withWorkflows([policyRule(policy.id)], async ([workflow]) => {
+          const chats = []
+          for (const state of [
+            'removed answer',
+            'removed question',
+            'visible answer',
+            'visible question',
+            'already settled',
+          ] as const) {
+            const visitor = await (await createCustomer(marker)).api(playwright)
+            visitors.push(visitor)
+            const { conversationId } = await customerSays(
+              visitor,
+              'Please check my invoice. ' + marker
+            )
+            const event = await handoff(conversationId, 'pending')
+            const uuid = uuidOf(conversationId)
+            expect(await slaStampOf(uuid)).toBeNull()
+            chats.push({ visitor, conversationId, uuid, event, state })
+          }
+          // Hold reactions independently of the handoff job. A delayed
+          // message event must agree with the conversation at application.
+          if (reactions === 'after') {
+            await drainBeforeStop(false)
+            await app.start(request, { pauseDispatch: true, pauseReactions: true })
+          }
+          const question = 'Can I add a tax number?'
+          for (const { visitor, conversationId, uuid, state } of chats) {
+            await fnOk(admin, 'sendAgentMessageFn', { conversationId, content: answer })
+            if (state === 'removed answer') await withdraw(admin, uuid, answer)
+            if (state === 'removed question' || state === 'visible question') {
+              await customerSays(visitor, question, conversationId)
+              if (state === 'removed question') await withdraw(admin, uuid, question)
+            }
+          }
+          await drainBeforeStop(reactions === 'after')
+          await app.start(request, { pauseReactions: reactions === 'after' })
+          for (const { state, conversationId, uuid, event } of chats) {
+            expect(await handoff(conversationId, 'succeeded')).toBe(event)
+            await waitForRun(conversationId, workflow, 'done')
+            const stamp = await slaStampOf(uuid)
+            expect(stamp?.policyId).toBe(policy.id)
+            if (state === 'already settled') {
+              expect(stamp?.firstResponseAt).toBeTruthy()
+              await withdraw(admin, uuid, answer)
+            }
+          }
+          if (reactions === 'after') {
+            await drainBeforeStop(true)
+            await app.start(request)
+          }
+          for (const { conversationId } of chats) await settleMessages(conversationId)
+          await runSweep(request, 'sla-breach-sweep', { asOf: minutesFromNow(123) })
+          for (const { state, uuid } of chats) {
+            const stamp = await slaStampOf(uuid)
+            expect
+              .soft(!!stamp?.firstResponseAt, state + ' first answer')
+              .toBe(state !== 'removed answer')
+            expect
+              .soft(!!stamp?.nextResponseDueAt, state + ' follow-up')
+              .toBe(state === 'visible question')
+            const subject = { conversationUuid: uuid }
+            expect
+              .soft(await slaEventsFor(subject, 'first_response_breached'), state + ' first breach')
+              .toHaveLength(state === 'removed answer' ? 1 : 0)
+            expect
+              .soft(await slaEventsFor(subject, 'next_response_breached'), state + ' next breach')
+              .toHaveLength(state === 'visible question' ? 1 : 0)
+          }
+        })
+      } finally {
+        await Promise.all(visitors.map((v) => v.dispose()))
         await admin.dispose()
       }
     }
