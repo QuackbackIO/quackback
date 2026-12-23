@@ -185,6 +185,8 @@ function request(ep) {
     ep.body?.properties?.notifySubscribers
   )
     body.notifySubscribers = false
+  if (ep.command === 'posts bulk-status' || (ep.command === 'posts update' && body.statusId))
+    body.notifySubscribers = false
   if (ep.command === 'posts set-voter-subscription') body.level = 'none'
   if (ep.command === 'integrations connect')
     Object.assign(body, { provider: 'freshdesk', apiKey: 'synthetic-only', subdomain: 'sample' })
