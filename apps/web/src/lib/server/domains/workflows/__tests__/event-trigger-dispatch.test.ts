@@ -611,6 +611,7 @@ describe('dispatchWorkflowsForEvent', () => {
       expect(resumeWorkflowRun).toHaveBeenCalledWith('workflow_run_assistant', {
         assistantOutcome: 'escalated',
         claimEvent: 'block_engaged',
+        resumedHandoff: true,
         expectedWaitSeq: 4,
       })
       expect(interruptWaitingRuns).not.toHaveBeenCalled()

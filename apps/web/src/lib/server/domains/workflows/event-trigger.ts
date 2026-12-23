@@ -436,7 +436,9 @@ async function tryResumeAssistantWait(
     assistantOutcome: outcome,
     // An automated close can also take the escalated path. Only a handoff
     // represents engagement by the customer.
-    claimEvent: eventType === 'assistant.handed_off' ? 'block_engaged' : undefined,
+    ...(eventType === 'assistant.handed_off'
+      ? { claimEvent: 'block_engaged' as const, resumedHandoff: true }
+      : {}),
     expectedWaitSeq: cursor.waitSeq,
     progress,
   })

@@ -737,7 +737,6 @@ async function runPlanAndSettle(
             ? {
                 assignment: {
                   expected: owners,
-                  ...(prior.fromAssistantHandoff ? { unlessClosed: true } : {}),
                   keepAgent: !!agentWinner && agentWinner !== workflow.id,
                 },
               }
@@ -747,6 +746,9 @@ async function runPlanAndSettle(
           runId: run.id,
           workflowId: workflow.id,
           workflowName: workflow.name,
+          ...(field && (prior.resumedHandoff || (owners && prior.fromAssistantHandoff))
+            ? { guardClosedAssignment: true }
+            : {}),
           ...(prior.fromAssistantHandoff ? { fromAssistantHandoff: true } : {}),
           ...(action.type === 'assign_team' && prior.teamVersion
             ? {
@@ -1177,6 +1179,7 @@ export async function resumeWorkflowRun(
   opts?: {
     blockAnswer?: BlockAnswer
     assistantOutcome?: AssistantOutcome
+    resumedHandoff?: boolean
     /** null matches only a legacy wait with no sequence. */
     expectedWaitSeq?: number | null
     ratingSubmittedAt?: Date
@@ -1283,6 +1286,13 @@ export async function resumeWorkflowRun(
           : { state: 'running' as const }),
         cursor: {
           ...waiting.cursor,
+          ...(kind === 'assistant' && opts?.resumedHandoff && !previous.resumedHandoff
+            ? {
+                resumedHandoff: {
+                  waitStartedAt: previous.waitStartedAt ?? waiting.startedAt.toISOString(),
+                },
+              }
+            : {}),
           // Timer checks ran during preparation. For an older interactive
           // wait require an actual engagement or expiry, recorded with
           // this claim (or earlier, alongside a saved rating).
