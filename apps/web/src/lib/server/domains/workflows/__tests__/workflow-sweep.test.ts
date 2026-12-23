@@ -1545,7 +1545,7 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       expect(sweepTicketSlaBreachTriggers).toHaveBeenCalledWith(now, undefined, now)
     })
 
-    it('resolves the widest breachLeadMinutes across live approaching_breach workflows and dispatches each scanned candidate, claiming the marker after the enqueue', async () => {
+    it('resolves the widest breachLeadMinutes across live approaching_breach workflows and dispatches the warning in the transaction that claimed its marker', async () => {
       await seedLiveTimerWorkflow('sla.approaching_breach', { breachLeadMinutes: 10 })
       await seedLiveTimerWorkflow('sla.approaching_breach', { breachLeadMinutes: 30 })
       const conversationId = await seedConversation()
@@ -1570,11 +1570,28 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
           conversation: conversationRef(conversationId),
           clock: 'first_response',
           dueAt: '2026-01-05T11:00:00.000Z',
-        }
+        },
+        expect.anything()
       )
-      // Claim-after-enqueue: the fire-once marker is claimed only after the
-      // dispatch was enqueued, with the sweep's `now`.
-      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'warning', now)
+      const tx = dispatchSlaApproachingBreach.mock.calls[0][2]
+      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledWith(candidate, 'warning', now, tx)
+    })
+
+    it('skips dispatch when the conversation clock changed after the scan', async () => {
+      const conversationId = await seedConversation()
+      sweepApproachingSlaBreaches.mockResolvedValue([
+        {
+          conversationId,
+          conversation: conversationRef(conversationId),
+          policyId: 'sla_policy_1',
+          clock: 'first_response',
+          dueAt: '2026-01-05T11:00:00.000Z',
+          appliedAt: '2026-01-05T10:00:00.000Z',
+        },
+      ])
+      claimSlaTimerTriggerMarker.mockResolvedValueOnce(false)
+      expect(await sweepSlaTimerTriggers(new Date('2026-01-05T10:55:00Z'))).toBe(0)
+      expect(dispatchSlaApproachingBreach).not.toHaveBeenCalled()
     })
 
     it('dispatches sla.breached for each scanned candidate', async () => {

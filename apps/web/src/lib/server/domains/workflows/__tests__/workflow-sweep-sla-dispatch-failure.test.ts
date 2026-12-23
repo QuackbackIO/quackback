@@ -1,5 +1,5 @@
 /**
- * Regression coverage for claim-after-enqueue's failure half (see
+ * Regression coverage for a failed timer write (see
  * workflow-sweep.ts's sweepSlaTimerTriggers doc): when a scanned SLA timer
  * candidate's dispatch enqueue actually fails, the fire-once marker must stay
  * unclaimed so a later tick retries — never claimed anyway.
@@ -50,7 +50,7 @@ vi.mock('@/lib/server/events/outbox-dispatch', () => ({
 // The SLA domain's own scan/claim correctness is covered elsewhere
 // (sla.service.timer-triggers.test.ts); here only the orchestration around a
 // FAILED dispatch is under test, so the scan is stubbed to hand back one
-// fixed candidate and the claim is a spy workflow-sweep.ts must not call.
+// fixed candidate and the claim is a spy on the sweep's transaction boundary.
 const { sweepApproachingSlaBreaches, sweepSlaBreachTriggers, claimSlaTimerTriggerMarker } =
   vi.hoisted(() => ({
     sweepApproachingSlaBreaches: vi.fn().mockResolvedValue([]),
@@ -151,7 +151,7 @@ describe.skipIf(!fixture.available)(
     afterEach(fixture.rollback)
     afterAll(fixture.close)
 
-    it('does not claim the warning marker when the outbox write for sla.approaching_breach fails', async () => {
+    it('rolls back the warning marker when the outbox write for sla.approaching_breach fails', async () => {
       await seedLiveTimerWorkflow('sla.approaching_breach')
       sweepApproachingSlaBreaches.mockResolvedValue([approachingCandidate()])
 
@@ -161,7 +161,12 @@ describe.skipIf(!fixture.available)(
       // The candidate's dispatch failed, so it must not count as fired and
       // the fire-once marker must stay unclaimed for a later tick to retry.
       expect(fired).toBe(0)
-      expect(claimSlaTimerTriggerMarker).not.toHaveBeenCalled()
+      expect(claimSlaTimerTriggerMarker).toHaveBeenCalledWith(
+        expect.anything(),
+        'warning',
+        expect.any(Date),
+        expect.anything()
+      )
       // The failure must actually reach workflow-sweep's own catch (not get
       // silently absorbed somewhere in the dispatch pipeline).
       expect(mockLogError).toHaveBeenCalledWith(

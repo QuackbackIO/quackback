@@ -698,3 +698,122 @@ test('a leased SLA warning can move again after a second pause', async ({
     }
   )
 })
+
+// Hold exactly one production write. An interrupted scanner must not make
+// a warning visible without the marker that suppresses the next scan.
+for (const write of ['marker', 'event'] as const) {
+  test(
+    'a conversation warning survives a crash during its ' + write + ' write and a snooze',
+    async ({ playwright, request, newTeammate, marker }) => {
+      test.setTimeout(150_000)
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const customer = await seedPerson(marker, 'customer')
+      try {
+        await withClock(
+          admin,
+          await apiAs(playwright, customer),
+          customer,
+          'conversation',
+          [60, 5],
+          59,
+          async (chat, [early, late]) => {
+            const sql = supportDb()
+            const uuid = uuidOf(chat)
+            const warnings = () =>
+              sql`SELECT event_id FROM events WHERE type='sla.approaching_breach' AND payload->>'conversationId'=${chat}`
+            const original = await slaStampOf(uuid)
+            await app.crash()
+            await app.start(request, { pauseDispatch: true })
+            const match =
+              write === 'marker' ? '%update%conversations%set%sla_applied%' : '%insert%events%'
+            await sql.begin(async (tx) => {
+              await tx`SET LOCAL idle_in_transaction_session_timeout='60s'`
+              if (write === 'marker')
+                await tx`SELECT id FROM conversations WHERE id=${uuid} FOR NO KEY UPDATE`
+              else await tx`LOCK TABLE events IN SHARE MODE`
+              const [gate] = await tx`SELECT pg_backend_pid() AS pid`
+              const sweep = runSweep(request, 'workflow-sweep').then(
+                () => true,
+                () => false
+              )
+              const writer = await pollFor(
+                'the scanner writing the ' + write,
+                async () => {
+                  const [row] =
+                    await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+              AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE ${match}`
+                  return row
+                },
+                { timeoutMs: 30000 }
+              )
+              await app.crash()
+              // PostgreSQL can finish an abandoned query after its socket closes.
+              // Cancel only the statement still waiting on this test's own lock.
+              await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE datname=current_database()
+            AND pid=${writer.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE ${match}`
+              await pollFor('the abandoned write to finish', async () => {
+                const [row] =
+                  await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+              AND pid=${writer.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid))`
+                return row ? null : true
+              })
+              expect(await sweep).toBe(false)
+            })
+            const partial = await warnings()
+            expect.soft(partial, 'warning published before commit').toHaveLength(0)
+            expect.soft((await slaStampOf(uuid))?.firstResponseWarningFiredAt).toBeFalsy()
+            await app.start(request)
+            if (partial.length) await dispatch(chat, 'succeeded')
+            await fnOk(admin, 'snoozeConversationFn', {
+              conversationId: chat,
+              until: minutesFromNow(60).toISOString(),
+            })
+            await waitForStamp(uuid, 'the pause', (s) => !!s.pausedAt)
+            await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'open' })
+            const active = await waitForStamp(
+              uuid,
+              'the resumed clock',
+              (s) => !s.pausedAt && s.firstResponseDueAt !== original?.firstResponseDueAt
+            )
+            await runSweep(request, 'workflow-sweep')
+            await pollFor(
+              'every workflow dispatch to finish',
+              async () => {
+                const jobs = await sql`SELECT status FROM job_queue WHERE queue='workflow-dispatch'
+            AND payload#>>'{event,type}'='sla.approaching_breach'
+            AND payload#>>'{event,data,conversationId}'=${chat}`
+                return jobs.length === (await warnings()).length &&
+                  jobs.length &&
+                  jobs.every((j) => j.status === 'succeeded')
+                  ? true
+                  : null
+              },
+              { timeoutMs: 25000 }
+            )
+            const asOf = new Date(Date.parse(String(active.firstResponseDueAt)) - 4 * 60_000)
+            await runSweep(request, 'workflow-sweep', { asOf })
+            await waitForRun(chat, late, 'done')
+            await runSweep(request, 'workflow-sweep', { asOf })
+            await pollFor(
+              'both warning windows to settle',
+              async () => {
+                const [row] =
+                  await sql`SELECT job_id FROM job_queue WHERE queue='workflow-sla-warning'
+            AND payload#>>'{event,data,conversationId}'=${chat} AND status<>'succeeded'`
+                return row ? null : true
+              },
+              { timeoutMs: 25000 }
+            )
+            expect.soft(await runsFor(chat, early), 'early warnings').toHaveLength(1)
+            expect.soft(await runsFor(chat, late), 'later warnings').toHaveLength(1)
+            expect.soft(await notes(chat)).toEqual(['Due in 60 minutes', 'Due in 5 minutes'])
+            expect.soft(await warnings(), 'public events').toHaveLength(1)
+          }
+        )
+      } finally {
+        await app.start(request)
+        await admin.dispose()
+      }
+    }
+  )
+}

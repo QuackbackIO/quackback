@@ -508,8 +508,8 @@ export async function sweepUnresponsiveConversations(now: Date): Promise<number>
 }
 
 // ---------------------------------------------------------------------------
-// SLA clocks share one public event. Claim each marker only after
-// enqueue. The dispatch worker schedules later workflow warnings.
+// Each SLA alert has one public event. The dispatch worker schedules any
+// later workflow warnings from that event.
 // ---------------------------------------------------------------------------
 
 /** The live workflows subscribed to `triggerType`, or `[]` when none. */
@@ -591,18 +591,9 @@ export async function slaBreachEventsSince(now: Date): Promise<Date> {
  * reaching here dispatches. Returns the total number of synthetic events
  * fired.
  *
- * CLAIM-AFTER-ENQUEUE: the scans return candidates WITHOUT their fire-once
- * marker claimed. Per candidate, this pass first enqueues the dispatch (a
- * deterministic BullMQ jobId per (trigger, conversation-or-ticket, clock,
- * dueAt) — a sibling tick racing the same candidate enqueues the SAME id and
- * is deduped by the queue), and only claims the marker (CAS) once the
- * enqueue succeeded. An enqueue failure therefore leaves the marker unset
- * and the next tick retries — under the old claim-then-dispatch order that
- * same failure lost the trigger forever, the claimed marker suppressing every
- * later scan. A claim that misses AFTER a successful enqueue only ever means
- * a sibling tick claimed first (harmless: the queue already holds exactly
- * one job) or the clock settled/paused/re-applied meanwhile (the stamp stays
- * truthful: the trigger never fired for that clock state).
+ * Conversation warnings claim the clock and write the event in one
+ * transaction. A stale scan writes neither. The other passes below still
+ * claim after dispatch, so a failed enqueue leaves them retryable.
  */
 export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
   let fired = 0
@@ -612,23 +603,27 @@ export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
   await mapWithConcurrency(candidates, SWEEP_DISPATCH_CONCURRENCY, async (c) => {
     const jobId = `timer:sla.approaching_breach:${c.conversationId}:${c.clock}:${c.dueAt}`
     try {
-      await dispatchSlaApproachingBreach(jobId, {
-        conversationId: c.conversationId,
-        conversation: c.conversation,
-        clock: c.clock,
-        dueAt: c.dueAt,
+      const claimed = await db.transaction(async (tx) => {
+        if (!(await claimSlaTimerTriggerMarker(c, 'warning', now, tx))) return false
+        await dispatchSlaApproachingBreach(
+          jobId,
+          {
+            conversationId: c.conversationId,
+            conversation: c.conversation,
+            clock: c.clock,
+            dueAt: c.dueAt,
+          },
+          tx
+        )
+        return true
       })
+      if (claimed) fired++
     } catch (err) {
-      // Marker left unclaimed — a later tick re-scans and retries (see the
-      // claim-after-enqueue doc above).
       log.error(
         { err, conversationId: c.conversationId, clock: c.clock },
         'sla.approaching_breach dispatch failed; continuing the rest of the batch'
       )
-      return
     }
-    await claimSlaTimerTriggerMarker(c, 'warning', now)
-    fired++
   })
 
   // Ticket-anchored TTR pass — same lead window, same trigger type; the
