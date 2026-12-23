@@ -34,13 +34,19 @@ export async function question(message: string, opts: Options): Promise<string> 
   }
 }
 
-export async function confirm(summary: string, opts: Options, target?: { confirmation?: string }) {
+export async function confirm(
+  summary: string,
+  opts: Options,
+  target?: { confirmation?: string },
+  warnings: string[] = []
+) {
   if (opts.yes) return
   if (!interactive(opts))
     throw new Problem(
       'confirmation_required',
       'Review this operation and pass --yes to confirm it without a prompt.',
-      3
+      3,
+      warnings.length ? { warnings } : {}
     )
   const rl = createInterface({ input: process.stdin, output: process.stderr })
   // Closing readline alone can leave question() pending on Ctrl+C or EOF.
@@ -49,7 +55,9 @@ export async function confirm(summary: string, opts: Options, target?: { confirm
   rl.once('close', () => cancel.abort())
   try {
     const answer = await rl.question(
-      (target?.confirmation ? target.confirmation + '\n' + summary : summary)
+      [target?.confirmation, summary, ...warnings]
+        .filter(Boolean)
+        .join('\n')
         .split('\n')
         .map(sanitize)
         .join('\n') + '\nContinue? [y/N] ',

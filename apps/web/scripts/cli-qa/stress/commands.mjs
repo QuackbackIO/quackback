@@ -172,7 +172,23 @@ async function check(ep, seed) {
   assert.equal(a.output.data.method, ep.method, 'method')
   assert.equal(a.output.data.path, '/api/v1' + path, 'path')
   assert.equal(a.output.meta.permission, ep.permission, 'permission')
-  const expected = await prepareInputs(ep, a.options, false)
+  // The wire values must agree. Local validation labels describe how the
+  // caller supplied each field and must match the corresponding invocation.
+  const { validation: rawValidation, ...expected } = await prepareInputs(ep, a.options, false)
+  const route = { method: ep.method, template: ep.template }
+  const rawLabels = new Map()
+  const namedLabels = new Map()
+  for (const input of inputs(ep)) {
+    const source = input.source === 'query' ? query : body
+    if (!Object.hasOwn(source, input.name)) continue
+    const value = source[input.name]
+    const flag = '--' + input.flag
+    const option = input.source === 'query' ? '--query' : '--data'
+    rawLabels.set(input.name, input.name + ' in ' + option)
+    namedLabels.set(input.name, flag)
+    fields.push([flag, typeof value === 'string' ? value : JSON.stringify(value)])
+  }
+  assert.deepEqual(rawValidation, { ...route, labels: rawLabels }, 'API input labels')
   for (const [key, val] of Object.entries(query))
     assert.equal(expected.query[key], String(val), 'query value')
   if (!ep.binary)
@@ -180,15 +196,11 @@ async function check(ep, seed) {
       assert.deepEqual(expected.body?.[key], val, 'body value')
   counters.raw++
   if (ep.command) {
-    for (const input of inputs(ep)) {
-      const source = input.source === 'query' ? query : body
-      if (!Object.hasOwn(source, input.name)) continue
-      const value = source[input.name]
-      fields.push(['--' + input.flag, typeof value === 'string' ? value : JSON.stringify(value)])
-    }
     const b = await invoke([...ep.command.split(' '), ...args, ...encode(fields, r)])
     assert.deepEqual(b.output, a.output, 'equivalent dry runs')
-    assert.deepEqual(await prepareInputs(ep, b.options, true), expected, 'equivalent wire values')
+    const { validation, ...actual } = await prepareInputs(ep, b.options, true)
+    assert.deepEqual(actual, expected, 'equivalent wire values')
+    assert.deepEqual(validation, { ...route, labels: namedLabels }, 'named input labels')
     counters.named++
   }
   const required = ep.parameters.filter((p) => p.in === 'query' && p.required)
