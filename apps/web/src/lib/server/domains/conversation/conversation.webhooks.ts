@@ -338,10 +338,10 @@ export async function emitConversationCsatSubmitted(
     // recordCsat holds the chat lock through the submission and its event.
     let survey: SurveyOrigin | undefined
     if (tx) {
-      const { countSurveyMessages } = await import('../assistant/assistant.survey')
+      const { captureSurvey } = await import('../assistant/assistant.survey')
       survey = {
         ...(messageEventId ? { causationId: messageEventId } : {}),
-        surveyMessageCount: await countSurveyMessages(tx, conversation.id),
+        ...(await captureSurvey(tx, conversation.id)),
       }
     }
     return dispatchConversationCsatSubmitted(

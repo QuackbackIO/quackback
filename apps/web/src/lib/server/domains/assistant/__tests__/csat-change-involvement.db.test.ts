@@ -272,6 +272,61 @@ describe('attribution at the time of a saved survey', () => {
     return { conversationId, inv }
   }
 
+  it.each([
+    ['assistant', 2],
+    ['teammate', null],
+    ['none', null],
+    ['unknown', 2],
+    [undefined, 2],
+  ] as const)('uses the original respondent on correction (%s)', async (responder, expected) => {
+    const { conversationId, inv } = await answered()
+    // The remaining transcript ends in an AI answer. It only decides
+    // attribution for older events or an unrecognised value.
+    await testDb.insert(events).values({
+      eventId: createId('event'),
+      entityType: 'conversation',
+      entityId: conversationId,
+      type: 'conversation.csat_submitted',
+      actorType: 'user',
+      payload: { submittedAt: submittedAt.toISOString() },
+      context: { surveyMessageCount: 1, surveyLastResponder: responder },
+    })
+    await reconcileResolutionAfterCsatChange(conversationId, 2, submittedAt)
+    expect((await involvement(inv.id)).rating).toBe(expected)
+  })
+
+  it('looks past a workflow prompt when the submission event has been pruned', async () => {
+    const { conversationId, inv } = await answered()
+    const assistant = await ensureAssistantPrincipal(testDb)
+    const [person] = await testDb
+      .insert(principal)
+      .values({ role: 'user', type: 'anonymous', createdAt: before })
+      .returning()
+    await testDb.insert(conversationMessages).values([
+      {
+        conversationId,
+        principalId: person.id,
+        senderType: 'agent',
+        isInternal: false,
+        content: 'I have refunded that charge.',
+        createdAt: new Date(submittedAt.getTime() - 2000),
+      },
+      {
+        conversationId,
+        principalId: assistant.id,
+        senderType: 'agent',
+        isInternal: false,
+        content: 'Thanks for getting in touch.',
+        metadata: {
+          block: { v: 1, kind: 'message', nodeId: 'thanks', runId: 'run', waiting: false },
+        },
+        createdAt: new Date(submittedAt.getTime() - 1000),
+      },
+    ])
+    await attributeCsatIfLastHandler(conversationId, 2)
+    expect((await involvement(inv.id)).rating).toBeNull()
+  })
+
   it('recovers the score for the rated answer without assigning it to a later involvement', async () => {
     const { conversationId, inv } = await answered()
     await testDb

@@ -1,5 +1,5 @@
 /** Internal evidence for which answer a customer rated. */
-import type { ConversationId } from '@quackback/ids'
+import type { ConversationId, PrincipalId } from '@quackback/ids'
 import {
   and,
   conversationMessages,
@@ -8,17 +8,19 @@ import {
   eq,
   events,
   gt,
+  isNull,
+  lte,
   or,
   sql,
   type Transaction,
 } from '@/lib/server/db'
+import type { EventContext } from '@/lib/server/events/envelope'
 import { getAssistantPrincipal } from './assistant.principal'
 
 // Use exactly the same predicate when saving and when reading a survey. A
 // soft delete must not erase evidence that the customer came back. Workflow
 // blocks use the assistant's principal too, including automated thank-yous.
-async function surveyMessages(tx: Transaction, conversationId: ConversationId) {
-  const assistant = await getAssistantPrincipal(tx)
+function surveyMessages(conversationId: ConversationId, assistantId: PrincipalId | undefined) {
   return and(
     eq(conversationMessages.conversationId, conversationId),
     eq(conversationMessages.isInternal, false),
@@ -27,10 +29,10 @@ async function surveyMessages(tx: Transaction, conversationId: ConversationId) {
         eq(conversationMessages.senderType, 'visitor'),
         sql`${conversationMessages.metadata} #>> '{blockReply,kind}' IS DISTINCT FROM 'csat'`
       ),
-      assistant
+      assistantId
         ? and(
             eq(conversationMessages.senderType, 'agent'),
-            eq(conversationMessages.principalId, assistant.id),
+            eq(conversationMessages.principalId, assistantId),
             sql`${conversationMessages.metadata}->'block' IS NULL`
           )
         : undefined
@@ -38,27 +40,84 @@ async function surveyMessages(tx: Transaction, conversationId: ConversationId) {
   )
 }
 
-/** Called after taking the conversation lock. A message can start its
- * transaction before a survey and commit later, so timestamps alone do
- * not establish which messages the customer could see when they rated. */
-export async function countSurveyMessages(tx: Transaction, conversationId: ConversationId) {
+async function countSurveyMessages(
+  tx: Transaction,
+  conversationId: ConversationId,
+  assistantId: PrincipalId | undefined
+) {
   const [row] = await tx
     .select({ total: count() })
     .from(conversationMessages)
-    .where(await surveyMessages(tx, conversationId))
+    .where(surveyMessages(conversationId, assistantId))
   return row.total
 }
 
-export async function surveyStillApplies(
+async function lastResponder(
   tx: Transaction,
   conversationId: ConversationId,
-  submittedAt: Date,
-  lastAnswerAt: Date
+  assistantId: PrincipalId | undefined,
+  at?: Date
+): Promise<EventContext['surveyLastResponder']> {
+  if (!assistantId) return undefined
+  // A teammate message removed after submission was still visible at the time.
+  const [last] = await tx
+    .select({ principalId: conversationMessages.principalId })
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.conversationId, conversationId),
+        eq(conversationMessages.senderType, 'agent'),
+        eq(conversationMessages.isInternal, false),
+        // Workflow prompts use the assistant principal but don't answer the customer.
+        sql`${conversationMessages.metadata}->'block' IS NULL`,
+        at ? lte(conversationMessages.createdAt, at) : undefined,
+        at
+          ? or(isNull(conversationMessages.deletedAt), gt(conversationMessages.deletedAt, at))
+          : isNull(conversationMessages.deletedAt)
+      )
+    )
+    .orderBy(desc(conversationMessages.createdAt), desc(conversationMessages.id))
+    .limit(1)
+  if (!last) return 'none'
+  return last.principalId === assistantId ? 'assistant' : 'teammate'
+}
+
+/** Called after taking the conversation lock. A message can start its
+ * transaction before a survey and commit later, so timestamps alone do
+ * not establish which messages the customer could see when they rated. */
+export async function captureSurvey(tx: Transaction, conversationId: ConversationId) {
+  const assistant = await getAssistantPrincipal(tx)
+  const responder = await lastResponder(tx, conversationId, assistant?.id)
+  return {
+    surveyMessageCount: await countSurveyMessages(tx, conversationId, assistant?.id),
+    ...(responder ? { surveyLastResponder: responder } : {}),
+  }
+}
+
+export async function readSurvey(
+  tx: Transaction,
+  conversationId: ConversationId,
+  submittedAt?: Date
 ) {
+  const original = submittedAt ? await originalSurvey(tx, conversationId, submittedAt) : undefined
+  const responder = original?.responder
+  const total = original?.total
+  if (responder === 'assistant' || responder === 'teammate' || responder === 'none') {
+    return { responder, total }
+  }
+  // Older and pruned events only have the transcript and its timestamps.
+  const assistant = await getAssistantPrincipal(tx)
+  return { responder: await lastResponder(tx, conversationId, assistant?.id, submittedAt), total }
+}
+
+async function originalSurvey(tx: Transaction, conversationId: ConversationId, submittedAt: Date) {
   // Link corrections keep the original submission time. Use the first
   // submission's evidence even when processing a later correction.
   const [original] = await tx
-    .select({ total: sql<unknown>`${events.context}->'surveyMessageCount'` })
+    .select({
+      responder: sql<unknown>`${events.context}->>'surveyLastResponder'`,
+      total: sql<unknown>`${events.context}->'surveyMessageCount'`,
+    })
     .from(events)
     .where(
       and(
@@ -70,10 +129,21 @@ export async function surveyStillApplies(
     )
     .orderBy(desc(events.id))
     .limit(1)
-  if (original?.total != null) {
+  return original
+}
+
+export async function surveyStillApplies(
+  tx: Transaction,
+  conversationId: ConversationId,
+  submittedAt: Date,
+  lastAnswerAt: Date,
+  originalCount: unknown
+) {
+  const assistant = await getAssistantPrincipal(tx)
+  if (originalCount != null) {
     // The assistant records its answer time after the reply is committed.
     // A matching count still covers an answer recorded late.
-    return original.total === (await countSurveyMessages(tx, conversationId))
+    return originalCount === (await countSurveyMessages(tx, conversationId, assistant?.id))
   }
 
   // Earlier versions and pruned events have no count. Check both times:
@@ -83,7 +153,10 @@ export async function surveyStillApplies(
     .select({ id: conversationMessages.id })
     .from(conversationMessages)
     .where(
-      and(await surveyMessages(tx, conversationId), gt(conversationMessages.createdAt, submittedAt))
+      and(
+        surveyMessages(conversationId, assistant?.id),
+        gt(conversationMessages.createdAt, submittedAt)
+      )
     )
     .limit(1)
   return !later

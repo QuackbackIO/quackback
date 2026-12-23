@@ -22,6 +22,16 @@ import {
   seedPerson,
   startPortalConversation,
 } from '../../support/sla-csat'
+import {
+  bodyOf,
+  clientIpFor,
+  CLIENT_IP_HEADER,
+  deliveriesOf,
+  expectSigned,
+  subscribe,
+  unsubscribe,
+} from '../../support/webhooks'
+import { createSupportApiKey } from '../../utils/db-helpers'
 
 const app = new RecoveryApp({ manualWorkflowSweep: true })
 const rule = (name: string): WorkflowSpec => ({
@@ -1001,3 +1011,237 @@ test('AI rating reflects a correction during the confirmation write', async ({
     await sql`SELECT id FROM events WHERE type='assistant.resolved' AND entity_id=${chat}`
   expect(confirmed).toHaveLength(1)
 })
+
+// A workflow sends its prompt as the assistant, even when a teammate
+// handled the question. A prompt must not claim credit for that answer.
+const afterAnswer = test.extend({ holdAfterAnswer: false })
+async function teammateAnswer({ chat, admin }: Survey) {
+  const content = 'I checked the refund. It went back to the original card today.'
+  await fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content })
+  await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+  const reply = (await messagesOf(chat)).find((m) => m.content === content && !m.is_internal)
+  if (!reply) throw new Error('Expected the public teammate reply')
+  return fromUuid('conversation_msg', reply.id)
+}
+
+async function rateInChat({ chat, admin, visitor }: Survey, marker: string, rating: 2 | 5) {
+  const prompt: WorkflowSpec = {
+    name: 'Ask for a rating ' + marker,
+    class: 'customer_facing',
+    live: true,
+    triggerType: 'assistant.handed_off',
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        {
+          id: 'rate',
+          type: 'request_csat',
+          body: doc('How was your support?'),
+          allowTypingInterrupt: false,
+        },
+      ],
+      edges: [{ from: 'start', to: 'rate' }],
+    },
+  }
+  // This tests who answered. Drain earlier replies and closes for this chat
+  // before starting a survey so cancellation races are tested independently.
+  const sql = supportDb()
+  await pollFor(
+    'earlier message and close workflows to finish dispatching',
+    async () => {
+      const jobs = await sql`SELECT j.status FROM events e
+        LEFT JOIN job_queue j ON j.queue = 'workflow-dispatch'
+          AND j.payload #>> '{event,id}' = e.event_id
+        WHERE e.entity_id = ${chat}
+          AND (e.type = 'message.created' OR
+            (e.type = 'conversation.status_changed' AND e.payload->>'newStatus' = 'closed'))`
+      return jobs.length && jobs.every((job) => job.status === 'succeeded') ? true : undefined
+    },
+    { timeoutMs: 30000 }
+  )
+  await withWorkflows([prompt], async ([id]) => {
+    await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+    const run = await waitForRun(chat, id, 'waiting')
+    expect(run.cursor.blockMessageId).toBeTruthy()
+    await fnOk(visitor, 'sendConversationMessageFn', {
+      conversationId: chat,
+      content: rating === 2 ? 'Bad' : 'Great',
+      blockReply: { kind: 'csat', inReplyToMessageId: String(run.cursor.blockMessageId), rating },
+    })
+    await ratingsSettled(chat)
+    await waitForRun(chat, id, 'done')
+  })
+}
+
+for (const last of [
+  'teammate',
+  'teammate after handoff',
+  'note',
+  'AI',
+  'deleted reply',
+  'link control',
+] as const) {
+  afterAnswer('a survey is not the last handler (' + last + ')', async ({ survey, marker }) => {
+    const { admin, chat, involvement } = survey
+    if (last === 'teammate after handoff') {
+      await askAgain(survey, marker, 'I need a person to check this.', '', true)
+      expect((await involvement())?.status).toBe('handed_off')
+    }
+    if (last === 'note') {
+      await fnOk(admin, 'addConversationNoteFn', {
+        conversationId: chat,
+        content: 'Check the receipt date.',
+      })
+    } else if (last !== 'AI') {
+      const messageId = await teammateAnswer(survey)
+      if (last === 'deleted reply') await fnOk(admin, 'deleteConversationMessageFn', { messageId })
+    }
+    expect((await involvement())?.rating).toBeNull()
+    if (last === 'link control') {
+      await changeScore(survey, 2)
+      await ratingsSettled(chat)
+    } else await rateInChat(survey, marker, 2)
+    expect((await conversationRow(chat)).csat_rating).toBe(2)
+    const aiWasLast = last === 'AI' || last === 'note' || last === 'deleted reply'
+    expect((await involvement())?.rating).toBe(aiWasLast ? 2 : null)
+    await expectSurveyResponder(chat, aiWasLast ? 'assistant' : 'teammate')
+  })
+}
+
+async function expectSurveyResponder(chat: string, expected: string) {
+  const rows = await supportDb()`SELECT context->>'surveyLastResponder' AS responder,
+    payload ? 'surveyLastResponder' AS exposed FROM events
+    WHERE type='conversation.csat_submitted' AND entity_id=${chat}`
+  expect(rows).toEqual([{ responder: expected, exposed: false }])
+}
+
+afterAnswer(
+  'a signed survey webhook keeps the responder and message count private',
+  async ({ survey, marker, newTeammate, playwright, baseURL }) => {
+    const admin = await newTeammate({ roleKey: 'admin' })
+    const api = await playwright.request.newContext({
+      baseURL,
+      extraHTTPHeaders: {
+        authorization: 'Bearer ' + createSupportApiKey(admin.email),
+        [CLIENT_IP_HEADER]: clientIpFor(marker),
+        connection: 'close',
+      },
+    })
+    const event = 'conversation.csat_submitted'
+    try {
+      const hook = await subscribe(api, marker, [event])
+      try {
+        await changeScore(survey, 2)
+        const [receipt] = await deliveriesOf(marker, event, survey.chat, { timeoutMs: 20000 })
+        expectSigned(receipt, hook.secret)
+        expect(bodyOf(receipt).data).toMatchObject({ rating: 2, conversation: { id: survey.chat } })
+        await expectSurveyResponder(survey.chat, 'assistant')
+        expect(receipt.body).not.toMatch(/surveyLastResponder|surveyMessageCount/)
+      } finally {
+        await unsubscribe(api, hook)
+      }
+    } finally {
+      await api.dispose()
+    }
+  }
+)
+
+// Start the reply transaction before the customer saves a score. The rating
+// must publish first and hold the conversation row through its private note.
+async function publicReplyInFlight({ chat, admin, visitor, uuid }: Survey) {
+  const sql = supportDb()
+  const content = 'You should see the refund by Tuesday.'
+  const sent: Promise<unknown>[] = []
+  const start = (p: Promise<unknown>) => {
+    sent.push(p)
+    void p.catch(() => {})
+  }
+  let gate: { first_at: string; score_tx: string } | undefined
+  try {
+    await sql.begin(async (tx) => {
+      await tx`SET LOCAL idle_in_transaction_session_timeout='60s'`
+      await tx`LOCK TABLE conversation_messages IN SHARE MODE`
+      const [holder] = await tx`SELECT pg_backend_pid() AS pid`
+      const wait = async (except: number) => {
+        await tx`SELECT pg_stat_clear_snapshot()`
+        return (
+          await tx`SELECT a.pid FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid
+       WHERE l.relation='conversation_messages'::regclass AND mode='RowExclusiveLock' AND NOT granted
+        AND a.datname=current_database() AND a.query ILIKE '%insert%conversation_messages%'
+        AND a.pid<>${except} AND ${holder.pid}=ANY(pg_blocking_pids(a.pid))`
+        )[0]
+      }
+      start(fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content }))
+      const pending = await pollFor('the teammate insert', () => wait(-1), { timeoutMs: 20000 })
+      start(fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 2 }))
+      const saving = await pollFor('the timeline insert', () => wait(pending.pid), {
+        timeoutMs: 20000,
+      })
+      const [observed] =
+        await tx`SELECT a.xact_start::text AS first_at, b.backend_xid::text AS score_tx, a.xact_start < b.xact_start AS teammate_first FROM pg_stat_activity a
+      CROSS JOIN pg_stat_activity b WHERE a.pid=${pending.pid} AND b.pid=${saving.pid}`
+      expect(observed.teammate_first).toBe(true)
+      expect(observed.score_tx).toBeTruthy()
+      gate = { first_at: observed.first_at, score_tx: observed.score_tx }
+    })
+  } finally {
+    await Promise.allSettled(sent)
+  }
+  await Promise.all(sent)
+  expect(sent).toHaveLength(2)
+  if (!gate) throw Error('Could not bind both writers')
+  // The FK to conversations prevents the public reply from preceding the
+  // rating commit. Verify the stored time would put that reply first.
+  const rows = await sql`SELECT m.created_at<c.csat_submitted_at AS earlier,
+     m.created_at=${gate.first_at}::timestamptz AS team_writer,
+     e.xmin::text=${gate.score_tx} AS survey_writer,
+      c.status, c.csat_rating, e.context->'surveyMessageCount' AS witness
+     FROM conversation_messages m JOIN conversations c ON m.conversation_id=c.id
+     JOIN events e ON e.type='conversation.csat_submitted' AND e.entity_id=${chat}
+     WHERE c.id=${uuid} AND m.content=${content}`
+  expect(rows).toHaveLength(1)
+  const order = rows[0]
+  expect(order).toMatchObject({
+    team_writer: true,
+    survey_writer: true,
+    earlier: true,
+    status: 'open',
+    csat_rating: 2,
+    witness: 2,
+  })
+  await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+}
+
+for (const when of ['before', 'after', 'overlap'] as const) {
+  delayedRating(
+    'credit the handler at submission after a correction (' + when + ')',
+    async ({ request, marker, survey }) => {
+      const { chat, visitor, involvement } = survey
+      await withWorkflows([onConfirmation(marker)], async () => {
+        // Stop the event queues before the rating to avoid killing a worker between its claim and acknowledgement.
+        await app.crash()
+        await app.start(request, { pauseReactions: true, pauseEvents: true, pauseHooks: true })
+        if (when === 'overlap') await publicReplyInFlight(survey)
+        else {
+          if (when === 'before') await teammateAnswer(survey)
+          await fnOk(visitor, 'submitCsatFn', { conversationId: chat, rating: 2 })
+          if (when === 'after') await teammateAnswer(survey)
+        }
+        expect((await conversationRow(chat)).csat_rating).toBe(2)
+        const credited = when !== 'before'
+        expect.soft((await involvement())?.rating).toBe(credited ? 2 : null)
+        await changeScore(survey, 5)
+        expect((await conversationRow(chat)).csat_rating).toBe(5)
+        expect.soft((await involvement())?.rating).toBe(credited ? 5 : null)
+        await app.crash()
+        await app.start(request)
+        await ratingsSettled(chat)
+        const after = await involvement()
+
+        expect((await conversationRow(chat)).csat_rating).toBe(5)
+        expect(after?.rating).toBe(credited ? 5 : null)
+        await expectSurveyResponder(chat, credited ? 'assistant' : 'teammate')
+      })
+    }
+  )
+}
