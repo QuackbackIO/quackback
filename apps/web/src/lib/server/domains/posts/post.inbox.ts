@@ -268,17 +268,15 @@ export async function listInboxPosts(
           )
         }
       } else if (sort === 'priority') {
-        // Keyset on the computed score: look up the cursor post's score with
-        // the same expression the ORDER BY uses.
-        const [scoreRow] = await db
-          .select({ score: priorityScoreSql })
+        // The score of a recent post falls with time. Compare the cursor
+        // and the page in one statement so both use the same now().
+        const priorityCursor = db
+          .select({ score: priorityScoreSql, createdAt: posts.createdAt, id: posts.id })
           .from(posts)
           .where(eq(posts.id, cursor as PostId))
-        if (scoreRow) {
-          conditions.push(
-            sql`(${priorityScoreSql}, ${posts.createdAt}, ${posts.id}) < (${scoreRow.score}, ${cursorDate}, ${cursorUuid}::uuid)`
-          )
-        }
+        conditions.push(
+          sql`(${priorityScoreSql}, ${posts.createdAt}, ${posts.id}) < ${priorityCursor}`
+        )
       } else if (sort === 'votes') {
         conditions.push(
           sql`(${posts.voteCount}, ${posts.createdAt}, ${posts.id}) < (${cursorPost.voteCount}, ${cursorDate}, ${cursorUuid}::uuid)`
