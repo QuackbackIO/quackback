@@ -620,6 +620,49 @@ describe.skipIf(!fixture.available)('a conversation policy applied by a delayed 
     }
   )
 
+  it('keeps a pending warning through repeated handoffs only for the original clock', async () => {
+    const thread = await seedThread()
+    const id = thread.conversationId
+    const policy = () =>
+      createSlaPolicy({
+        name: 'Follow-up ' + suffix(),
+        firstResponseTargetSecs: 7200,
+        nextResponseTargetSecs: 3600,
+      })
+    const first = await policy()
+    const other = await policy()
+    const reapply = (p: typeof first, when: string) =>
+      applySlaToConversation(id, p.id, at(when), { fromAssistantHandoff: true })
+    await applySlaToConversation(id, first.id, at('10:05'))
+    await handoff(thread)
+    await recordSlaFromEvent(await write(thread, 'agent', '10:25'))
+    await recordSlaFromEvent(await write(thread, 'visitor', '10:30'))
+    const original = await stampOf(id)
+    expect(original.nextResponseWarningOrigin).toBeUndefined()
+    expect(original.nextResponseWarningFiredAt).toBeFalsy()
+
+    await reapply(first, '10:35')
+    await reapply(first, '10:40')
+    expect(await stampOf(id)).toMatchObject({
+      appliedAt: iso('10:40'),
+      nextResponseWarningOrigin: iso('10:05'),
+      nextResponseDueAt: original.nextResponseDueAt,
+    })
+
+    // Identical targets, but this is a replacement. Returning to the
+    // first policy must not bring its earlier warnings back.
+    await reapply(other, '10:45')
+    expect((await stampOf(id)).nextResponseWarningOrigin).toBeUndefined()
+    await reapply(first, '10:50')
+    expect((await stampOf(id)).nextResponseWarningOrigin).toBeUndefined()
+    await reapply(first, '10:55')
+    expect((await stampOf(id)).nextResponseWarningOrigin).toBe(iso('10:50'))
+    await recordSlaFromEvent(await write(thread, 'visitor', '11:00'))
+    const next = await stampOf(id)
+    expect(next.nextResponseCycleAt).toBe(iso('11:00'))
+    expect(next.nextResponseWarningOrigin).toBeFalsy()
+  })
+
   it.each(['same', 'changed'] as const)(
     'only carries breach markers for the same question and deadline (%s policy)',
     async (mode) => {

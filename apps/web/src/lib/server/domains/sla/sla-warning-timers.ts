@@ -2,7 +2,7 @@ import type { ConversationId, TicketId } from '@quackback/ids'
 import { sql, type Transaction } from '@/lib/server/db'
 import { noteInsertedWork } from '@/lib/server/jobs/job-queue'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
-import { SLA_CLOCKS } from './sla-clock-fields'
+import { SLA_CLOCKS, warningAppliedAt } from './sla-clock-fields'
 
 /** Move only a private timer for this exact clock. An earlier, already
  * delivered window and the public event keep their original timestamps.
@@ -11,7 +11,7 @@ import { SLA_CLOCKS } from './sla-clock-fields'
 export async function shiftWarningTimers(
   tx: Transaction,
   subject: { conversationId: ConversationId } | { ticketId: TicketId },
-  stamp: Record<string, unknown>,
+  stamp: Record<string, unknown> & { appliedAt: string },
   patch: Record<string, unknown>
 ) {
   const ticket = 'ticketId' in subject
@@ -34,7 +34,7 @@ export async function shiftWarningTimers(
         AND NOT (payload->'progress' ? 'remaining')
         AND ${who} AND payload #>> '{event,data,clock}'=${clock}
         AND payload #>> '{event,data,dueAt}'=${before}
-        AND payload #>> '{event,timestamp}' >= ${stamp.appliedAt}::text
+        AND payload #>> '{event,timestamp}' >= ${warningAppliedAt(clock, stamp)}::text
         AND payload ? 'leadMinutes'
       RETURNING job_id
     `)
