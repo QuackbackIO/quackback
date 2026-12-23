@@ -206,7 +206,7 @@ const actions: Record<Action, string> = {
   upgrade: 'Upgrade to a paid plan',
   switch: 'Change the billing period or move to a higher plan',
   downgrade: 'Move to a lower paid plan after checking limits',
-  cancel: 'Cancel the paid plan and return to Free',
+  cancel: 'Move the workspace to Free',
   resume: 'Keep the current plan and undo a scheduled downgrade or cancellation',
   trial: 'Start an eligible trial',
   portal: 'Request a private link to manage payment or billing details',
@@ -224,10 +224,35 @@ function missingTerms(action: Action, trialActive = false) {
   return undefined
 }
 
-function summary(review: BillingReview, origin: string, readOnly = false) {
+// Keep the approval message free of workspace details and provider text.
+// The same wording is safe in a review, a prompt or a non-interactive error.
+function approvalWarnings(t: BillingReview['terms']): string[] {
+  const { action } = t.selection
+  const warnings: string[] = []
+  if (t.scheduledDowngrade && (action === 'downgrade' || action === 'cancel'))
+    warnings.push('This replaces the scheduled downgrade.')
+  const warning = missingTerms(action, t.trialActive)
+  if (warning) warnings.push(warning)
+  else if (t.effectiveAt)
+    warnings.push(
+      'You keep your current plan until renewal. Scheduling this change creates no charge or credit. Taxes and credits can change the next invoice.'
+    )
+  else if (action === 'resume')
+    warnings.push(
+      t.scheduledDowngrade
+        ? 'Your current plan will renew at its existing price and billing period. Check the renewal date before you confirm.'
+        : 'Check the renewal date and recurring price. You may need to complete checkout to restore automatic renewal.'
+    )
+  else if (chargeActions.includes(action))
+    warnings.push(
+      'The prices shown are recurring prices. The provider calculates credits, tax and the amount due now. Applying may charge your saved payment method immediately or require hosted checkout.'
+    )
+  return warnings
+}
+
+function summary(review: BillingReview, origin: string) {
   const t = review.terms,
     s = t.selection
-  const awaitingApproval = review.status === 'reviewed' && !readOnly
   const lines = [
     origin + ' · ' + review.workspaceId,
     'Before   ' +
@@ -264,19 +289,6 @@ function summary(review: BillingReview, origin: string, readOnly = false) {
     ...(t.impact?.issues ?? []).map((i) => 'Blocked  ' + sanitize(i.message)),
     ...(t.impact?.info ?? []).map((i) => 'Notice   ' + sanitize(i.message)),
     ...(t.impact?.featuresDisabled ?? []).map((f) => 'Lose     ' + sanitize(f)),
-    awaitingApproval ? missingTerms(s.action, t.trialActive) : '',
-    awaitingApproval && t.scheduledDowngrade && ['downgrade', 'cancel'].includes(s.action)
-      ? 'This replaces the scheduled downgrade.'
-      : '',
-    awaitingApproval && t.effectiveAt
-      ? 'You keep your current plan until renewal. Scheduling this change creates no charge or credit. Taxes and credits can change the next invoice.'
-      : awaitingApproval && s.action === 'resume' && t.scheduledDowngrade
-        ? 'Your current plan will renew at its existing price and billing period. Check the renewal date before you confirm.'
-        : awaitingApproval && s.action === 'resume'
-          ? 'Check the renewal date and recurring price. You may need to complete checkout to restore automatic renewal.'
-          : awaitingApproval && chargeActions.includes(s.action)
-            ? 'Recurring list prices only. The provider calculates credits, tax and the amount due now.\nApplying may charge your saved payment method immediately or require hosted checkout.'
-            : '',
     'Review   ' + review.reviewId + ' · ' + review.status,
     review.status === 'reviewed' ? 'Expires  ' + sanitize(review.expiresAt) : '',
   ]
@@ -473,7 +485,7 @@ function receiptGuidance(human: string, status: string, terms: BillingReview['te
 function reviewGuidance(review: BillingReview, origin: string, me: Identity) {
   const expired = Date.parse(review.expiresAt) <= Date.now()
   const unavailable = me.deployment?.billing === false
-  const human = summary(review, origin, expired || unavailable)
+  const human = summary(review, origin)
   if (unavailable) {
     const note = [
       receiptFacts[review.status],
@@ -490,9 +502,10 @@ function reviewGuidance(review: BillingReview, origin: string, me: Identity) {
     : review.terms.impact?.issues.length
       ? 'Resolve the plan limits and create a new review.'
       : 'To approve, use quackback billing apply with the original review file before it expires. After a dry run, save a review with --out. If a submission was interrupted and you have no file, wait for expiry and check quackback billing status before starting over.'
-  const note = receiptFacts.reviewed + ' ' + next
-  const warning = !expired && missingTerms(review.terms.selection.action, review.terms.trialActive)
-  return { meta: { note: warning ? warning + ' ' + note : note }, human: human + '\n' + note }
+  const warnings =
+    expired || review.terms.impact?.issues.length ? [] : approvalWarnings(review.terms)
+  const note = [...warnings, receiptFacts.reviewed, next].join(' ')
+  return { meta: { note }, human: human + '\n' + note }
 }
 
 async function reconcile(client: Client, destination: Target, id: string) {
@@ -523,11 +536,7 @@ async function apply(client: Client, review: BillingReview, opts: Options): Prom
       throw new Problem('plan_limits', 'Resolve the limits in the review first.', 1, {
         hint: 'Run quackback billing usage, then create a new review.',
       })
-    await confirm(
-      summary(review, client.origin) + '\nApply this exact billing change?',
-      opts,
-      client
-    )
+    await confirm(summary(review, client.origin), opts, client, approvalWarnings(review.terms))
   } else if (review.status === 'pending' || review.status === 'unknown') recover(reviewId)
   else if (review.status === 'declined') declined(action)
   // A completed review is a receipt. Never resend a completed charge or reissue its URL.
@@ -650,6 +659,7 @@ async function requestReview(selection: Selection, opts: Options): Promise<Resul
     throw protocolError()
   if (opts.out || opts.dryRun || review.terms.impact?.issues.length) {
     const blocked = !!review.terms.impact?.issues.length
+    const warnings = blocked ? [] : approvalWarnings(review.terms)
     if (opts.out) await writeJson(opts.out, { kind, version: 1, destination, review })
     return {
       data: review,
@@ -659,10 +669,11 @@ async function requestReview(selection: Selection, opts: Options): Promise<Resul
         blocked,
         note: blocked
           ? 'Resolve the plan limits and create a new review.'
-          : missingTerms(selection.action, review.terms.trialActive),
+          : warnings.join(' ') || undefined,
       },
       human: [
         summary(review, destination.origin),
+        ...warnings,
         'No billing change submitted.',
         opts.out ? 'Private review saved to ' + sanitize(opts.out) : '',
         blocked
@@ -870,6 +881,7 @@ async function read(resource: keyof typeof reads, opts: Options): Promise<Result
 
 function approvalGuidance(action: Action): string {
   const warning = missingTerms(action)
+  if (action === 'cancel') return ' This ends an active trial immediately. ' + warning
   if (warning) return ' ' + warning
   if (action === 'downgrade')
     return ' A scheduled downgrade starts at the next renewal. Scheduling creates no charge or credit. Check the start date in the review (data.terms.effectiveAt in JSON). Without a start date, approval may charge your saved payment method immediately or require checkout.'
