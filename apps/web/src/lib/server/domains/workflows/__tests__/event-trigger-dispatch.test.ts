@@ -14,6 +14,7 @@ const {
   resumeWorkflowRun,
   resumeRunWaitingOnRating,
   findWaitingCustomerFacingRun,
+  savedHandoffBeforeClose,
   readMessageBlockReply,
 } = vi.hoisted(() => ({
   dispatchWorkflowTrigger: vi.fn(),
@@ -21,6 +22,7 @@ const {
   resumeWorkflowRun: vi.fn(),
   resumeRunWaitingOnRating: vi.fn(),
   findWaitingCustomerFacingRun: vi.fn(),
+  savedHandoffBeforeClose: vi.fn(async () => false),
   readMessageBlockReply: vi.fn(),
 }))
 vi.mock('../dispatcher', () => ({ dispatchWorkflowTrigger }))
@@ -33,7 +35,11 @@ vi.mock('../workflow.engine', () => ({
 // message with no parked customer-facing run to match against, so the
 // resume-vs-interrupt check falls through to the interrupt path exactly as
 // before it existed.
-vi.mock('../dispatcher.guards', () => ({ findWaitingCustomerFacingRun, readMessageBlockReply }))
+vi.mock('../dispatcher.guards', () => ({
+  findWaitingCustomerFacingRun,
+  savedHandoffBeforeClose,
+  readMessageBlockReply,
+}))
 // No service principal here is a personal API key (personal-key-trigger.db.test.ts
 // covers one that is), so every service actor stays automated.
 vi.mock('@/lib/server/messages/reply-rule', () => ({ keyActsAsPerson: vi.fn(async () => false) }))
@@ -659,6 +665,29 @@ describe('dispatchWorkflowsForEvent', () => {
         expect(order).toEqual(['interrupt', 'dispatch'])
       }
     )
+
+    it('a pending transfer keeps only its own wait when a teammate closes', async () => {
+      findWaitingCustomerFacingRun.mockResolvedValue({
+        ...assistantWaitingRun,
+        cursor: { ...assistantWaitingRun.cursor, waitStartedAt: base.timestamp },
+      })
+      savedHandoffBeforeClose.mockResolvedValueOnce(true)
+      await dispatchWorkflowsForEvent({
+        ...base,
+        type: 'conversation.status_changed',
+        data: { conversation: { id: 'conversation_1' }, newStatus: 'closed' },
+      } as unknown as EventData)
+      expect(savedHandoffBeforeClose).toHaveBeenCalledWith(
+        'conversation_1',
+        base.id,
+        base.timestamp
+      )
+      expect(resumeWorkflowRun).not.toHaveBeenCalled()
+      expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        excludeRunId: assistantWaitingRun.id,
+      })
+      expect(order).toEqual(['interrupt', 'dispatch'])
+    })
 
     it('a close resumes the parked assistant-wait down the default edge INSTEAD of interrupting it, but still interrupts every other waiting run, and does NOT log the funnel event', async () => {
       findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)

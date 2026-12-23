@@ -4,6 +4,8 @@ import type { APIRequestContext, Page } from '@playwright/test'
 import {
   conversationRow,
   runEventKinds,
+  messagesOf,
+  runsFor,
   waitForRun,
   widgetStartConversation,
   withWorkflows,
@@ -50,6 +52,22 @@ function branchOnAnswer(): WorkflowSpec {
         { from: 'answer', to: 'resolved' },
         { from: 'answer', branch: 'escalated', to: 'escalated' },
       ],
+    },
+  }
+}
+
+function onClose(kind: WorkflowSpec['class']): WorkflowSpec {
+  return {
+    name: 'Check ' + kind + ' at close',
+    triggerType: 'conversation.status_changed',
+    class: kind,
+    live: true,
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        { id: 'audit', type: 'action', action: { type: 'add_note', body: 'Close rule ' + kind } },
+      ],
+      edges: [{ from: 'start', to: 'audit' }],
     },
   }
 }
@@ -121,6 +139,7 @@ async function completed(eventId: string) {
 // handed the question to a person. Only the priority changes on either path.
 for (const order of [
   'close before recovery',
+  'close with two other rules',
   'classification first',
   'handoff hook first',
 ] as const) {
@@ -157,78 +176,95 @@ for (const order of [
             results: [{ key: 'issue_type', optionId: bill.id, reasoning: 'Invoice question' }],
           },
         })
-        await withWorkflows([branchOnAnswer()], async ([id]) => {
-          const chat = await queueOpening({ request, page, admin, marker })
-          expect((await waitForRun(chat, id, 'waiting')).cursor.waitKind).toBe('assistant')
-          await fakeAi.waitForHeldAnswer(classify)
-          const [job] =
-            await sql`select id,job_id from job_queue where queue='assistant-handoff' and status='running'
+        const competitors =
+          order === 'close with two other rules'
+            ? [onClose('background'), onClose('customer_facing')]
+            : []
+        await withWorkflows(
+          [branchOnAnswer(), ...competitors],
+          async ([id, independent, interactive]) => {
+            const chat = await queueOpening({ request, page, admin, marker })
+            expect((await waitForRun(chat, id, 'waiting')).cursor.waitKind).toBe('assistant')
+            await fakeAi.waitForHeldAnswer(classify)
+            const [job] =
+              await sql`select id,job_id from job_queue where queue='assistant-handoff' and status='running'
       and payload->>'conversationId'=${chat} and payload->>'dispatched' is null`
-          expect(job).toBeTruthy()
-          const sent = async () =>
-            sql`select event_id from events where entity_id=${chat} and type='assistant.handed_off'`
-          expect(await sent()).toHaveLength(0)
-          await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
-          const closed = await hook(chat, close)
-          const [closeJob] =
-            await sql`select id from job_queue where queue='event-dispatch' and payload->>'eventId'=${closed.eventId}`
-          expect(BigInt(job.id) < BigInt(closeJob.id)).toBeTruthy()
-          const before = await conversationRow(chat)
-          expect(before.status).toBe('closed')
-          expect(before.resolved_at).toBeTruthy()
-          if (order === 'close before recovery') {
-            await app.crash()
-            await fakeAi.releaseAnswer(classify)
-            const held = await sql`update job_queue set locked_until=now()+interval '5 minutes'
-          where job_id=${job.job_id} and status='running' returning id`
-            expect(held).toHaveLength(1)
-            await app.start(request)
-            await completed(closed.eventId)
+            expect(job).toBeTruthy()
+            const sent = async () =>
+              sql`select event_id from events where entity_id=${chat} and type='assistant.handed_off'`
             expect(await sent()).toHaveLength(0)
-            expect.soft((await conversationRow(chat)).priority).not.toBe('low')
-            const parked = await waitForRun(chat, id, undefined, 5000)
-            expect.soft(parked.state).toBe('waiting')
-            expect.soft(parked.cursor.waitKind).toBe('assistant')
-            const woke = await sql`update job_queue set locked_until=now()-interval '1 minute'
+            await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+            const closed = await hook(chat, close)
+            const [closeJob] =
+              await sql`select id from job_queue where queue='event-dispatch' and payload->>'eventId'=${closed.eventId}`
+            expect(BigInt(job.id) < BigInt(closeJob.id)).toBeTruthy()
+            const before = await conversationRow(chat)
+            expect(before.status).toBe('closed')
+            expect(before.resolved_at).toBeTruthy()
+            if (order === 'close before recovery' || order === 'close with two other rules') {
+              await app.crash()
+              await fakeAi.releaseAnswer(classify)
+              const held = await sql`update job_queue set locked_until=now()+interval '5 minutes'
           where job_id=${job.job_id} and status='running' returning id`
-            expect(woke).toHaveLength(1)
-            await app.crash()
-            await app.start(request)
-            const handoff = await pollFor(
-              'handed off after restart',
-              async () => (await sent())[0],
-              { timeoutMs: 45000 }
-            )
-            await completed(String(handoff.event_id))
-          } else {
-            await fakeAi.releaseAnswer(classify)
-            const handoff = await hook(chat, transfer)
-            expect(handoff.position > closed.position).toBeTruthy()
-            await app.crash()
-            const [first, last] =
-              order === 'handoff hook first' ? [handoff, closed] : [closed, handoff]
-            const moved =
-              await sql`update job_queue set run_at=now()+interval '15 minutes' where job_id=${last.job} and status='pending' returning id`
-            expect(moved).toHaveLength(1)
-            await app.start(request)
-            await completed(first.eventId)
-            expect.soft((await conversationRow(chat)).priority).not.toBe('low')
-            if (order === 'classification first') {
-              expect.soft((await waitForRun(chat, id, undefined, 5000)).state).toBe('waiting')
+              expect(held).toHaveLength(1)
+              await app.start(request)
+              await completed(closed.eventId)
+              if (order === 'close with two other rules') {
+                // Only one workflow can talk to the customer. The separate
+                // background rule must still be able to record the close.
+                expect((await runsFor(chat, independent)).map((r) => r.state)).toEqual(['done'])
+                expect(await runsFor(chat, interactive)).toHaveLength(0)
+                const notes = (await messagesOf(chat)).filter(
+                  (m) => m.is_internal && m.content.startsWith('Close rule ')
+                )
+                expect(notes.map((n) => n.content)).toEqual(['Close rule background'])
+              }
+              expect(await sent()).toHaveLength(0)
+              expect.soft((await conversationRow(chat)).priority).not.toBe('low')
+              const parked = await waitForRun(chat, id, undefined, 5000)
+              expect.soft(parked.state).toBe('waiting')
+              expect.soft(parked.cursor.waitKind).toBe('assistant')
+              const woke = await sql`update job_queue set locked_until=now()-interval '1 minute'
+          where job_id=${job.job_id} and status='running' returning id`
+              expect(woke).toHaveLength(1)
+              await app.crash()
+              await app.start(request)
+              const handoff = await pollFor(
+                'handed off after restart',
+                async () => (await sent())[0],
+                { timeoutMs: 45000 }
+              )
+              await completed(String(handoff.event_id))
+            } else {
+              await fakeAi.releaseAnswer(classify)
+              const handoff = await hook(chat, transfer)
+              expect(handoff.position > closed.position).toBeTruthy()
+              await app.crash()
+              const [first, last] =
+                order === 'handoff hook first' ? [handoff, closed] : [closed, handoff]
+              const moved =
+                await sql`update job_queue set run_at=now()+interval '15 minutes' where job_id=${last.job} and status='pending' returning id`
+              expect(moved).toHaveLength(1)
+              await app.start(request)
+              await completed(first.eventId)
+              expect.soft((await conversationRow(chat)).priority).not.toBe('low')
+              if (order === 'classification first') {
+                expect.soft((await waitForRun(chat, id, undefined, 5000)).state).toBe('waiting')
+              }
+              await sql`update job_queue set run_at=now() where job_id=${last.job}`
+              await completed(last.eventId)
             }
-            await sql`update job_queue set run_at=now() where job_id=${last.job}`
-            await completed(last.eventId)
+            const final = await waitForRun(chat, id, 'done')
+            const row = await conversationRow(chat)
+            expect(await sent()).toHaveLength(1)
+            expect(row.resolved_at).toEqual(before.resolved_at)
+            expect(row.status).toBe('closed')
+            expect.soft(row.priority).toBe('high')
+            const trace = await runEventKinds(final.id)
+            expect(trace.filter((k) => k === 'completed')).toHaveLength(1)
+            expect(trace.filter((k) => k === 'block_engaged')).toHaveLength(1)
           }
-          const final = await waitForRun(chat, id, 'done')
-          const row = await conversationRow(chat)
-          expect(await sent()).toHaveLength(1)
-          expect(row.resolved_at).toEqual(before.resolved_at)
-          expect(row.status).toBe('closed')
-          expect.soft(row.priority).toBe('high')
-          const trace = await runEventKinds(final.id)
-          expect(trace.filter((k) => k === 'completed')).toHaveLength(1)
-          expect(trace.filter((k) => k === 'block_engaged')).toHaveLength(1)
-        })
+        )
       } finally {
         await fakeAi.releaseAnswer(classify).catch(() => {})
         await fakeAi.clear(classify)
@@ -246,3 +282,40 @@ for (const order of [
     }
   )
 }
+
+test('an ordinary Close still releases the slot for the next workflow', async ({
+  request,
+  page,
+  marker,
+  newTeammate,
+  playwright,
+}) => {
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  try {
+    const answer = 'Find the invoice in your billing history.'
+    await fakeAi.script({ marker, reply: answer })
+    await withWorkflows(
+      [branchOnAnswer(), onClose('background'), onClose('customer_facing')],
+      async ([id, independent, interactive]) => {
+        const chat = await queueOpening({ request, page, admin, marker })
+        await pollFor(
+          'the AI answer',
+          async () => (await messagesOf(chat)).find((m) => m.content === answer),
+          { timeoutMs: 25000 }
+        )
+        expect((await waitForRun(chat, id, 'waiting')).cursor.waitKind).toBe('assistant')
+        await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+        const closed = await hook(chat, close)
+        await app.crash()
+        await app.start(request)
+        await completed(closed.eventId)
+        for (const workflow of [id, independent, interactive])
+          expect((await runsFor(chat, workflow)).map((r) => r.state)).toEqual(['done'])
+        expect((await conversationRow(chat)).priority).toBe('low')
+        expect((await conversationRow(chat)).status).toBe('closed')
+      }
+    )
+  } finally {
+    await admin.dispose()
+  }
+})
