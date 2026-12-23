@@ -29,3 +29,14 @@ export const SLA_CLOCKS = [
     breachMarkerField: 'resolutionBreachTriggerFiredAt',
   },
 ] as const
+
+/** Reapplying a handoff policy can keep the same unanswered question.
+ * Its scheduled warnings belong to the original clock. */
+export function warningAppliedAt(
+  clock: string,
+  stamp: { appliedAt: string; nextResponseWarningOrigin?: string | null }
+) {
+  return clock === 'next_response'
+    ? (stamp.nextResponseWarningOrigin ?? stamp.appliedAt)
+    : stamp.appliedAt
+}

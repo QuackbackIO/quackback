@@ -36,6 +36,7 @@ import {
 import { getOfficeHoursSchedule } from '../settings/settings.office-hours'
 import { logger } from '@/lib/server/logger'
 import { notTestConversation } from '@/lib/server/test-data'
+import { shiftWarningTimers } from './sla-warning-timers'
 import {
   earliestHumanReplyAfter,
   latestOpenersBetween,
@@ -140,6 +141,9 @@ export type SlaApplied = {
   // office hours make an older cycle's deadline later than a newer one's.
   // Absent on cycles armed before this field existed.
   nextResponseCycleAt?: string | null
+  // Earliest application of this same follow-up clock across handoffs.
+  // Only warning delivery can use this instead of the current appliedAt.
+  nextResponseWarningOrigin?: string | null
   timeToCloseDueAt: string | null
   // Lazy-eval outcomes: when the first teammate reply / the reply to the
   // current next-response cycle / the resolution landed (set by the breach
@@ -165,8 +169,8 @@ export type SlaApplied = {
   // and sla.breached — at most once per clock per SLA application. Set the
   // moment that trigger's dispatch is enqueued (claimed CAS-guarded after the
   // enqueue — see sla.sweep.ts's claimSlaTimerTriggerMarker), cleared
-  // implicitly on a fresh apply (a new `appliedAt` reads every marker below
-  // as absent again).
+  // on a fresh application. A handoff carrying the same follow-up clock
+  // keeps that clock's markers and its warning origin.
   firstResponseWarningFiredAt?: string | null
   nextResponseWarningFiredAt?: string | null
   resolutionWarningFiredAt?: string | null
@@ -255,14 +259,13 @@ export async function applySlaToConversation(
 
       const now = at ?? new Date()
       const applied = conversationStamp(policy, schedule, now, chat.status)
-      const responses = await handoffResponses(
-        tx,
-        conversationId,
-        now,
-        schedule,
-        applied,
-        chat.sla as SlaApplied | null
-      )
+      const previous = chat.sla as SlaApplied | null
+      const responses = await handoffResponses(tx, conversationId, now, schedule, applied, previous)
+      // A snooze spanning reapplication has already moved the deadline
+      // by the elapsed part of the pause. Resume shifts the rest.
+      if (previous && responses.nextResponseWarningOrigin) {
+        await shiftWarningTimers(tx, { conversationId }, previous, responses)
+      }
       return saveApplication(tx, conversationId, { ...applied, ...responses }, now)
     })
   }
@@ -989,6 +992,7 @@ async function advanceNextResponse(
     nextResponseAt: latest.reply?.toISOString() ?? null,
     nextResponseBreachedAt: latest.reply && settled.breached ? latest.reply.toISOString() : null,
     nextResponseWarningFiredAt: null,
+    ...(applied.nextResponseWarningOrigin && { nextResponseWarningOrigin: null }),
     nextResponseBreachTriggerFiredAt: null,
   }
   const guard = { appliedAt: applied.appliedAt, pausedAt: applied.pausedAt ?? null }

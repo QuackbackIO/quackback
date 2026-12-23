@@ -22,6 +22,7 @@ import {
 import {
   createSlaPolicy,
   fnOk,
+  messagesOf,
   slaEventsFor,
   slaStampOf,
   uuidOf,
@@ -45,14 +46,14 @@ test.afterEach(async ({ marker }) => {
   }
 })
 
-async function setUp(api: APIRequestContext, marker: string) {
+async function setUp(api: APIRequestContext, marker: string, nextResponseTargetSecs = 3600) {
   await fnOk(api, 'updateDefaultSlaPolicyFn', { policyId: null })
   await fnOk(api, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
   await fnOk(api, 'updateConversationRoutingFn', { enabled: false, strategy: 'auto_assign_active' })
   return createSlaPolicy(api, {
     name: 'Handoff ' + marker,
     firstResponseTargetSecs: 7200,
-    nextResponseTargetSecs: 3600,
+    nextResponseTargetSecs,
     timeToCloseTargetSecs: 14400,
   })
 }
@@ -631,3 +632,174 @@ for (const later of ['teammate reply', 'customer question'] as const)
       await admin.dispose()
     }
   })
+
+function warningAt(minutes: number): WorkflowSpec {
+  return {
+    name: 'Warn with ' + minutes + ' minutes left',
+    class: 'background',
+    triggerType: 'sla.approaching_breach',
+    triggerSettings: { breachLeadMinutes: minutes },
+    live: true,
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        {
+          id: 'warn',
+          type: 'action',
+          action: { type: 'add_note', body: 'Due in ' + minutes + ' minutes' },
+        },
+      ],
+      edges: [{ from: 'start', to: 'warn' }],
+    },
+  }
+}
+
+async function warningJob(
+  chat: string,
+  queue: 'workflow-dispatch' | 'workflow-sla-warning',
+  status: string
+) {
+  return pollFor(
+    queue + ' warning ' + status,
+    async () => {
+      const [job] = await supportDb()`SELECT job_id FROM job_queue
+        WHERE queue=${queue} AND status=${status}
+        AND payload#>>'{event,type}'='sla.approaching_breach'
+        AND payload#>>'{event,data,conversationId}'=${chat}
+        AND payload#>>'{event,data,clock}'='next_response'`
+      return job?.job_id as string | undefined
+    },
+    { timeoutMs: 25000 }
+  )
+}
+
+// Change only which job the worker can lease first. The original event,
+// the policy write and the follow-up warning all use the production queues.
+for (const order of [
+  'before warning dispatch',
+  'between the two leads',
+  'during a snooze',
+  'before a snooze',
+  'after both leads',
+] as const) {
+  test(
+    'handoff preserves both warnings when applied ' + order,
+    async ({ request, playwright, marker, newTeammate }) => {
+      test.setTimeout(150000)
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const visitor = await (await createCustomer(marker)).api(playwright)
+      try {
+        const policy = await setUp(admin, marker, 1800)
+        await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: policy.id })
+        await withWorkflows(
+          [policyRule(policy.id), warningAt(45), warningAt(15)],
+          async ([apply, early, late]) => {
+            const { conversationId: chat } = await customerSays(
+              visitor,
+              'Where is my receipt? ' + marker
+            )
+            const uuid = uuidOf(chat)
+            const event = await handoff(chat, 'pending')
+            await waitForStamp(uuid, 'original clock', (s) => s.policyId === policy.id)
+            await fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content: answer })
+            await waitForStamp(uuid, 'first answer', (s) => !!s.firstResponseAt)
+            await customerSays(visitor, 'Can I change the billing address?', chat)
+            const original = await waitForStamp(uuid, 'follow-up', (s) => !!s.nextResponseDueAt)
+            await runSweep(request, 'workflow-sweep')
+            const warning = await warningJob(chat, 'workflow-dispatch', 'pending')
+            const held = order === 'before warning dispatch' ? warning : event
+            const sql = supportDb()
+            expect(
+              await sql`UPDATE job_queue SET run_at=now()+interval '2 hours'
+          WHERE job_id=${held} AND status='pending' RETURNING job_id`
+            ).toHaveLength(1)
+            await app.crash()
+            await app.start(request)
+
+            const changePause = async (pause: boolean) => {
+              if (pause)
+                await fnOk(admin, 'snoozeConversationFn', {
+                  conversationId: chat,
+                  until: minutesFromNow(60).toISOString(),
+                })
+              else
+                await fnOk(admin, 'setConversationStatusFn', {
+                  conversationId: chat,
+                  status: 'open',
+                })
+              return waitForStamp(uuid, 'clock pause ' + pause, (s) => !!s.pausedAt === pause)
+            }
+            const applied = async () => {
+              expect(await handoff(chat, 'succeeded')).toBe(event)
+              await waitForRun(chat, apply, 'done')
+              const current = await slaStampOf(uuid)
+              expect(current?.appliedAt).not.toBe(original.appliedAt)
+              expect(current?.nextResponseCycleAt).toBe(original.nextResponseCycleAt)
+              if (order !== 'during a snooze')
+                expect(current?.nextResponseDueAt).toBe(original.nextResponseDueAt)
+            }
+            const firstDispatch = async () => {
+              expect(await warningJob(chat, 'workflow-dispatch', 'succeeded')).toBe(warning)
+            }
+            const release = async () => {
+              expect(
+                await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${held}
+            AND status='pending' RETURNING job_id`
+              ).toHaveLength(1)
+            }
+            if (order === 'before warning dispatch') {
+              await applied()
+              await release()
+              await firstDispatch()
+            } else {
+              await firstDispatch()
+              await waitForRun(chat, early, 'done')
+              await warningJob(chat, 'workflow-sla-warning', 'pending')
+              if (order === 'during a snooze') await changePause(true)
+              if (order !== 'after both leads') {
+                await release()
+                await applied()
+              }
+            }
+            expect.soft(await runsFor(chat, early), '45 minute warning').toHaveLength(1)
+            expect(await runsFor(chat, late), '30 minutes left').toHaveLength(0)
+            let due = Date.parse(String(original.nextResponseDueAt))
+            if (order === 'before a snooze') await changePause(true)
+            if (order === 'during a snooze' || order === 'before a snooze') {
+              const active = await changePause(false)
+              const adjusted = Date.parse(String(active.nextResponseDueAt))
+              expect(adjusted).toBeGreaterThan(due)
+              const pending = await warningJob(chat, 'workflow-sla-warning', 'pending')
+              const [timer] = await sql`SELECT run_at FROM job_queue WHERE job_id=${pending}`
+              expect
+                .soft(new Date(timer.run_at).getTime(), 'follow-up timer')
+                .toBe(adjusted - 15 * 60_000)
+              due = adjusted
+            }
+            const asOf = new Date(due - 14 * 60_000)
+            await runSweep(request, 'workflow-sweep', { asOf })
+            await warningJob(chat, 'workflow-sla-warning', 'succeeded')
+            if (order === 'after both leads') {
+              await release()
+              await applied()
+            }
+            await runSweep(request, 'workflow-sweep', { asOf })
+            expect.soft(await runsFor(chat, late), '15 minute warning').toHaveLength(1)
+            const notes = (await messagesOf(uuid))
+              .map((m) => m.content)
+              .filter((body) => body?.startsWith('Due in '))
+            expect.soft(notes).toEqual(['Due in 45 minutes', 'Due in 15 minutes'])
+            expect(
+              await sql`SELECT event_id FROM events WHERE type='sla.approaching_breach'
+          AND payload->>'conversationId'=${chat}`
+            ).toHaveLength(1)
+          }
+        )
+      } finally {
+        await fnOk(admin, 'updateDefaultSlaPolicyFn', { policyId: null })
+        await visitor.dispose()
+        await admin.dispose()
+      }
+    }
+  )
+}

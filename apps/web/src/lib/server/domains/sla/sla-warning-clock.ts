@@ -12,7 +12,7 @@ import {
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
 import type { SlaApplied } from './sla.service'
 import type { TicketSlaApplied } from './ticket-sla.service'
-import { SLA_CLOCKS } from './sla-clock-fields'
+import { SLA_CLOCKS, warningAppliedAt } from './sla-clock-fields'
 import { dueAsOf, firstStatusSince } from './sla.pause-history'
 import { earliestHumanReplyAfter, latestOpenersBetween } from './sla.messages'
 
@@ -104,7 +104,8 @@ async function warningClock(tx: Transaction, event: SlaApproachingBreachEvent) {
     breached = stamp?.[fields.breachedField]
   }
 
-  if (!stamp || !deadline || stamp.appliedAt > event.timestamp) return 'sla_changed' as const
+  if (!stamp || !deadline || warningAppliedAt(clock, stamp) > event.timestamp)
+    return 'sla_changed' as const
   if (settled) return 'sla_settled' as const
   if (
     breached ||

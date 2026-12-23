@@ -76,6 +76,9 @@ export async function handoffResponses(
     // Compare the policy inputs. The same question can have two stored
     // deadlines while a snooze is still shifting one of them.
     patch.nextResponseBreachedAt = previous.nextResponseBreachedAt
+    // Dispatch enqueues the warning before it marks the clock. Preserve
+    // the origin even when the marker hasn't been written yet.
+    patch.nextResponseWarningOrigin = previous.nextResponseWarningOrigin ?? previous.appliedAt
     patch.nextResponseWarningFiredAt = previous.nextResponseWarningFiredAt
     patch.nextResponseBreachTriggerFiredAt = previous.nextResponseBreachTriggerFiredAt
   }
