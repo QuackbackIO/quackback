@@ -822,6 +822,200 @@ test('A titled or ambiguous fence cannot hide a heading between code blocks in a
   }
 })
 
+// MkDocs 1.6.1 renders the text inside headings before it assigns section IDs.
+// These cases use Python-Markdown 3.10 and 3.11.4 with PyMdown 10.16.1 and 14.0.1.
+for (const [extension, title, target, reason] of [
+  ['pymdownx.emoji', ':rocket: Setup', 'setup_1', 'emoji'],
+  ['pymdownx.smartsymbols', 'Setup **(c)**', 'setup', 'symbol'],
+  ['pymdownx.arithmatex', '$x^2$ Setup', 'x2-setup', 'formula'],
+  ['pymdownx.arithmatex', '\\(x^2\\) Setup', 'x2-setup', 'formula'],
+]) {
+  test('MkDocs checks section links when an extension can change ' + title, async (t) => {
+    const { file, cli, env, calls } = await project(
+      t,
+      'markdown_extensions:\n  - ' + extension + '\n'
+    )
+    const before = '# Guide\n\n## '
+    const after = '\n\n## Setup\n\n## Setup\n\n## x2 Setup'
+    await file('manual/docs/index.md', '# Start\n\n[Read](guide.md#' + target + ')')
+    await file('manual/docs/guide.md', before + title + after)
+    const report = await cli(inspect, { code: 1 })
+    const issue = report.data.issues.find((item) => item.code === 'mkdocs_heading')
+    assert.match(issue.file, /guide\.md$/)
+    assert.equal(issue.line, 3)
+    assert.ok(issue.message.includes(reason))
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+
+    // The extension leaves code spans alone. Page links also remain safe.
+    await file('manual/docs/guide.md', before + '`' + title + '`' + after)
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+    await file('manual/docs/guide.md', before + title + after)
+    await file('manual/docs/index.md', '# Start\n\n[Read](guide.md)')
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+  })
+}
+
+test('MkDocs accepts prices, spaced symbols and disabled syntax in headings', async (t) => {
+  const { cli, file } = await project(t)
+  const cases = [
+    ['pymdownx.arithmatex', 'Plans from $5 to $10'],
+    ['pymdownx.arithmatex', 'Prices: \\$5 or \\$10'],
+    ['pymdownx.arithmatex: { generic: true }', '$x^2$ Setup'],
+    ['pymdownx.arithmatex: { generic: true }', 'Setup $x$ and **more**'],
+    ['pymdownx.arithmatex: { inline_syntax: [round] }', '$x^2$ Setup'],
+    ['pymdownx.smartsymbols', 'Draft --> Published'],
+    ['pymdownx.smartsymbols', 'Tolerance +/- 5'],
+    ['pymdownx.smartsymbols: { copyright: false }', 'Setup (c)'],
+    ['pymdownx.emoji', 'Run at 12:30:00'],
+  ]
+  for (const [config, heading] of cases) {
+    await file('manual/mkdocs.yml', 'site_name: Manual\nmarkdown_extensions:\n  - ' + config + '\n')
+    await file(
+      'manual/docs/index.md',
+      '# Start\n\n[Go](#setup_1)\n\n## ' + heading + '\n\n## Setup\n\n## Setup'
+    )
+    const report = await cli(inspect)
+    assert.equal(report.meta.planning.status, 'ready', heading)
+    assert.equal(report.data.issueCounts.missing_anchor, undefined, heading)
+  }
+})
+
+test('MkDocs recognizes formulas across emphasis and checks the project settings', async (t) => {
+  const { cli, file, env, calls } = await project(t)
+  for (const [settings, heading, fragment] of [
+    ['pymdownx.arithmatex', '$f^*(x) = g^*(x)$ Setup', 'fx-gx-setup'],
+    ['pymdownx.arithmatex: { smart_dollar: false }', '$ x $ Setup', 'x-setup'],
+    ['pymdownx.arithmatex: { generic: true }', '$_ABC_$ Setup', 'abc-setup'],
+    ['pymdownx.smartsymbols', '--> Setup', 'setup'],
+  ]) {
+    await file(
+      'manual/mkdocs.yml',
+      'site_name: Manual\nmarkdown_extensions:\n  - ' + settings + '\n'
+    )
+    await file('manual/docs/index.md', '# Start\n\n[Read](guide.md#' + fragment + ')')
+    const page =
+      '---\ntitle: More\n---\n# Guide\n\n## ' +
+      heading +
+      '\n\n## fx gx Setup\n\n## x Setup\n\n## abc Setup\n\n## Setup'
+    await file('manual/docs/guide.md', page.replaceAll('\n', '\r\n'))
+    const result = await cli(inspect, { code: 1 })
+    const issue = result.data.issues.find((item) => item.code === 'mkdocs_heading')
+    assert.match(issue.file, /guide\.md$/)
+    assert.equal(issue.line, 6)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+  }
+})
+
+test('MkDocs keeps explicit IDs when extensions change the heading text', async (t) => {
+  const { file, cli, calls, env } = await project(t)
+  await file(
+    'manual/docs/index.md',
+    '# Home\n\n[Start](guide.md#start)\n\n[One](guide.md#setup)\n\n[Two](guide.md#setup_1)'
+  )
+  for (const [extension, heading] of [
+    ['pymdownx.emoji', ':rocket: Setup'],
+    ['pymdownx.smartsymbols', 'Setup (c)'],
+    ['pymdownx.arithmatex', '$x^2$ Setup'],
+  ]) {
+    await file(
+      'manual/mkdocs.yml',
+      'site_name: Manual\nmarkdown_extensions:\n  - attr_list\n  - ' + extension + '\n'
+    )
+    await file(
+      'manual/docs/guide.md',
+      '# Guide\n\n## ' + heading + ' {#start}\n\n## Setup\n\n## Setup'
+    )
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+    await cli(plan, { env, code: 1 })
+    const home = calls.at(-1).body.records.find((r) => r.title === 'Home')
+    assert.deepEqual(
+      home.links.map((link) => link.url),
+      ['guide.md#start', 'guide.md#setup', 'guide.md#setup-1']
+    )
+  }
+})
+
+test('MkDocs distinguishes an explicit ID from a class or literal braces', async (t) => {
+  const { file, cli, calls, env } = await project(
+    t,
+    'markdown_extensions:\n  - attr_list\n  - pymdownx.emoji\n'
+  )
+  for (const tail of [' {.wide}', ' {#start} ## ']) {
+    await file(
+      'manual/docs/index.md',
+      '# Home\n\n[Read](#setup)\n\n## :rocket: Setup' + tail + '\n\n## Setup'
+    )
+    assert.equal((await cli(inspect, { code: 1 })).data.issueCounts.mkdocs_heading, 1)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+  }
+})
+
+test('MkDocs keeps attribute text before closing hashes followed by spaces', async (t) => {
+  const { file, cli, env, calls } = await project(t, 'markdown_extensions:\n  - attr_list\n')
+  await file(
+    'manual/docs/index.md',
+    '# Start\n\n[First](guide.md#setup)\n\n[Second](guide.md#setup_1)\n\n[Wide](guide.md#setup-wide)'
+  )
+  for (const spaces of ['  ', '\t', '']) {
+    const source =
+      '# Guide\n\n## Setup {.wide} ##' + spaces + '\n\n## Setup\n\n## Setup\n\n## Setup-wide'
+    await file('manual/docs/guide.md', source.replaceAll('\n', '\r\n'))
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+    await cli(plan, { env, code: 1 })
+    const { records } = calls.at(-1).body
+    const start = records.find((r) => r.title === 'Start')
+    assert.deepEqual(
+      start.links.map((link) => link.url),
+      (spaces ? ['setup', 'setup-1', 'setup-wide'] : ['setup-wide', 'setup', 'setup-wide-1']).map(
+        (id) => 'guide.md#' + id
+      )
+    )
+  }
+})
+
+test('MkDocs reports a tab before closing hashes when it changes the link target', async (t) => {
+  const { file, cli, calls, env } = await project(t, 'markdown_extensions:\n  - attr_list\n')
+  await file('manual/docs/index.md', '# Start\n\n[Wide](guide.md#setup-wide)')
+  const source = '# Guide\n\n## Setup {.wide}\t# \t\n\n## Setup-wide'
+  await file('manual/docs/guide.md', source)
+  const check = await cli(inspect, { code: 1 })
+  const issue = check.data.issues.find((item) => item.code === 'mkdocs_heading')
+  assert.equal(issue.line, 3)
+  assert.match(issue.message, /tab before the closing/)
+  await cli(plan, { env, code: 1 })
+  assert.equal(calls.length, 0)
+  await file('manual/docs/guide.md', source.replace('\t#', ' #'))
+  assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+})
+
+test('MkDocs keeps an ID in the title when closing hashes have trailing spaces', async (t) => {
+  const { file, cli, calls, env } = await project(t, 'markdown_extensions:\n  attr_list: {}\n')
+  await file(
+    'manual/docs/index.md',
+    '# Start\n\n[First](guide.md#setup-next)\n\n[Second](guide.md#setup)'
+  )
+  await file('manual/docs/guide.md', '# Guide\n\n## Setup {#next} ## \n\n## Setup')
+  assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+  await cli(plan, { env, code: 1 })
+  const start = calls.at(-1).body.records.find((r) => r.title === 'Start')
+  assert.deepEqual(
+    start.links.map((link) => link.url),
+    ['guide.md#next', 'guide.md#setup']
+  )
+})
+
+test('MkDocs checks only the inline extensions the project enables', async (t) => {
+  const { file, cli } = await project(t, 'markdown_extensions:\n  - attr_list\n')
+  await file(
+    'manual/docs/index.md',
+    '# Start\n\n[Go](#setup_1)\n\n## :rocket: Setup (c) $x$\n\n## Setup\n\n## Setup'
+  )
+  assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+})
+
 test('MkDocs without attr_list treats braces as heading text', async (t) => {
   const { file, cli, env, calls } = await project(t)
   await file(

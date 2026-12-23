@@ -16,6 +16,7 @@ import {
   headingAttributes,
   headingFootnote,
   headingLayout,
+  headingReplacement,
   mkdocsTargets,
   panelHeading,
   rewriteMkdocsLinks,
@@ -247,6 +248,16 @@ function markdown(scan: Scan, page: Page, framework: string) {
       const attributes = page.mkdocsOptions?.attributes
         ? headingAttributes(name, tail, node, page.text)
         : undefined
+      const options = page.mkdocsOptions
+      // A valid explicit ID is independent of the rendered heading text.
+      if (!attributes?.id && options && (options.emoji || options.symbols || options.math)) {
+        const replacement = headingReplacement(node, page.text, options)
+        if (replacement)
+          page.unsupportedHeading ??= {
+            line,
+            message: `MkDocs may read part of this heading as ${replacement}. Move it below the heading or link to the page without a section ID. For literal text, use a code span.`,
+          }
+      }
       if (notes?.size && headingFootnote(node, page.text, notes))
         page.unsupportedHeading ??= {
           line,
