@@ -91,16 +91,21 @@ for (const [queued, at, model] of [
         }[]
       >(admin, 'listConversationAttributesFn', {}, { method: 'GET' })
       const def = attributes.find((d) => d.key === 'issue_type')!
+      // Only the handoff classifies keys not referenced by the live workflow.
+      // The first message can also start a live recheck for issue type.
+      const fullCheck = 'Attribute "urgency"'
+      const extra = attributes.find((d) => d.key === 'urgency')!
       const billing = def.options!.find((o) => o.label === 'Billing')!.id
       const result = {
         results: [
           { key: 'issue_type', optionId: billing, reasoning: 'Duplicate charge on a refund' },
         ],
       }
-      const clear = async () => Promise.all([fakeAi.clear(marker), fakeAi.clear(classify)])
+      const clear = async () => Promise.all([fakeAi.clear(marker), fakeAi.clear(fullCheck)])
       await clear()
       try {
         await fnOk(admin, 'updateConversationAttributeFn', { id: def.id, aiDetect: true })
+        await fnOk(admin, 'updateConversationAttributeFn', { id: extra.id, aiDetect: true })
         await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
         await fnOk(admin, 'updateConversationRoutingFn', {
           enabled: true,
@@ -139,7 +144,7 @@ for (const [queued, at, model] of [
         if (model) await scriptAssistantOutcome(marker, 'explicit_request')
         else await fakeAi.script({ marker, status: 400 })
         await fakeAi.script({
-          marker: classify,
+          marker: fullCheck,
           times: 1,
           holdClassification: true,
           json: result,
@@ -176,7 +181,7 @@ for (const [queued, at, model] of [
                 { method: 'GET' }
               )
             ).messages.filter((m) => m.content === handoffText).length
-          await fakeAi.waitForHeldAnswer(classify)
+          await fakeAi.waitForHeldAnswer(fullCheck)
 
           const before = await observed(chat, id, team.id)
           const visible = await count()
@@ -210,14 +215,14 @@ for (const [queued, at, model] of [
           if (at === 'during classification') {
             await app.crash()
 
-            await fakeAi.waitForHeldAnswer(classify)
+            await fakeAi.waitForHeldAnswer(fullCheck)
             expect(await observed(chat, id, team.id)).toMatchObject(initial)
-            await fakeAi.releaseAnswer(classify)
+            await fakeAi.releaseAnswer(fullCheck)
             // The held call was consumed by the stopped server. Only the
             // recovery job can classify this thread before the branch runs.
-            await fakeAi.script({ marker: classify, times: 1, json: result })
+            await fakeAi.script({ marker: fullCheck, times: 1, json: result })
           } else {
-            await fakeAi.releaseAnswer(classify)
+            await fakeAi.releaseAnswer(fullCheck)
             await pollFor(
               'handoff dispatch queued',
               async () => {
@@ -325,6 +330,10 @@ for (const [queued, at, model] of [
         try {
           await app.start(request)
           await fnOk(admin, 'updateConversationAttributeFn', { id: def.id, aiDetect: def.aiDetect })
+          await fnOk(admin, 'updateConversationAttributeFn', {
+            id: extra.id,
+            aiDetect: extra.aiDetect,
+          })
         } finally {
           await Promise.all([visitor.dispose(), admin.dispose()])
         }
@@ -409,6 +418,9 @@ for (const outcome of [
           expect(held).toHaveLength(1)
           await app.start(request)
           online = await goOnline(responder)
+          // Being available must not explain the eventual assignment.
+          expect((await conversationState(chat)).assignedAgent).toBeNull()
+          expect(await assignmentNotices(chat)).toHaveLength(0)
           await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${held[0].job_id}`
         } else {
           await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
@@ -420,11 +432,14 @@ for (const outcome of [
           async () => {
             const jobs = await sql`SELECT status FROM job_queue WHERE queue=${delivery}
        AND payload->>'conversationId'=${chat} AND status<>'succeeded'`
-            return jobs.length === 0
+            return jobs.length === 0 ? true : null
           },
           { timeoutMs: 30000 }
         )
         expect(await events()).toHaveLength(1)
+        const finished = await sql`SELECT status, payload->>'dispatched' as receipt FROM job_queue
+          WHERE queue=${delivery} AND payload->>'conversationId'=${chat}`
+        expect(finished).toEqual([{ status: 'succeeded', receipt: 'true' }])
         expect(await conversationState(chat)).toMatchObject({
           status: close ? 'closed' : 'open',
           assignedAgent: close && unowned ? null : responder.principalId,
