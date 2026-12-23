@@ -135,7 +135,11 @@ test('public doctor reports the selected origin, compatibility and fallback with
     )
   )
   const before = calls.length
-  await cli(['doctor', '--url', origin], { code: 2, env })
+  const conflict = await cli(['doctor', '--url', origin], { code: 2, env })
+  assert.match(
+    conflict.error.message,
+    /Omit --url.*QUACKBACK_URL and QUACKBACK_API_KEY.*public check/
+  )
   await cli(['doctor', '--url', origin, '--profile', 'old'], { code: 2 })
   assert.equal(calls.length, before)
 })
@@ -289,6 +293,68 @@ test('invalid server claims fail before a command can act on them', async (t) =>
   assert.ok(calls.every((c) => c.url.pathname === '/api/v1/me'))
 })
 
+test('denied commands show full reasons without changing JSON, chosen columns or request count', async (t) => {
+  const { cli } = await sandbox(t)
+  const state = { deployment }
+  const { env, calls } = await basic(t, state)
+  const list = ['access', 'commands']
+  const args = [...list, '--status', 'denied', '--search', 'webhooks create']
+  const words = async (...extra) =>
+    (await cli([...args, ...extra, '--human'], { env })).stdout.replace(/\s+/g, ' ')
+  const rows = (await cli(args, { env })).data
+  const row = rows.find((r) => r.command === 'webhooks create')
+  assert.equal(row.status, 'denied')
+  assert.match(row.restriction, /outside .*plan/)
+  assert.ok(row.missing.length)
+  const output = await words()
+  assert.ok(output.includes(row.command))
+  assert.ok(output.includes(row.restriction))
+  assert.ok(output.includes('Missing ' + row.missing.join(', ')))
+  assert.match(output, /quackback access explain/)
+  assert.doesNotMatch(output, /…/)
+  assert.equal(calls.length, 4)
+  const columns = "Object.defineProperty(process.stdout,'columns',{value:24})"
+  const narrow = await cli([...args, '--human'], {
+    env: { ...env, NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(columns) },
+  })
+  assert.ok(narrow.stdout.replace(/\s+/g, ' ').includes(row.restriction))
+  assert.match(narrow.stdout, /Missing\n/)
+  assert.ok(narrow.stdout.includes('quackback access explain <group> <action>'))
+  const custom = await words('--fields', 'command,status')
+  assert.match(custom, /webhooks create denied/)
+  assert.doesNotMatch(custom, /Missing|outside/)
+  const all = (await cli(list, { env })).data
+  assert.ok(all.length > 100)
+  assert.ok(all.every((row) => row.command.split(' ').length === 2))
+  assert.deepEqual(
+    all.find((entry) => entry.command === row.command),
+    row
+  )
+  const denied = await cli([...list, '--status', 'denied', '--human'], { env })
+  const count = all.filter((entry) => entry.status === 'denied').length
+  assert.ok(denied.stdout.startsWith(count + ' denied commands. Use --search'))
+  state.deployment = { ...deployment, entitlements: { webhooks: true } }
+  const roleOnly = await words()
+  assert.ok(roleOnly.includes('Missing ' + row.missing.join(', ')))
+  assert.doesNotMatch(roleOnly, /outside|different key/)
+  state.deployment = self
+  const own = await cli([...list, '--status', 'denied', '--search', 'billing upgrade', '--human'], {
+    env,
+  })
+  assert.match(own.stdout, /Cloud billing is unavailable on this workspace\./)
+  assert.doesNotMatch(own.stdout, /Missing/)
+  const noMatches = await cli(
+    [...list, '--status', 'denied', '--search', 'does-not-exist', '--human'],
+    { env }
+  )
+  assert.match(noMatches.stdout, /No results\./)
+  assert.ok(
+    calls.every(
+      (c) => c.method === 'GET' && ['/api/v1/me', '/api/v1/me/permissions'].includes(c.url.pathname)
+    )
+  )
+})
+
 test('access checks apply plan restrictions only where the workspace actually requires them', async (t) => {
   const { cli } = await sandbox(t)
   const state = { deployment }
@@ -399,7 +465,9 @@ test('subscription checks distinguish operator grants, available plan changes an
     env,
     code: 1,
   })
-  assert.equal(readOnly.error.code, 'billing_access_required')
+  assert.equal(readOnly.error.code, 'billing_unavailable')
+  assert.match(readOnly.error.message, /Cloud billing is unavailable/)
+  assert.doesNotMatch(JSON.stringify(readOnly), /billing\.manage|personal key/)
   assert.ok(
     calls.every(
       (c) => c.method === 'GET' && ['/api/v1/me', '/api/v1/me/permissions'].includes(c.url.pathname)
