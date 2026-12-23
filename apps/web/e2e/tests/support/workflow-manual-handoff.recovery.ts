@@ -60,6 +60,7 @@ for (const order of [
   'handoff first',
   'close first',
   'only the older close',
+  'only the older handoff',
   'new handoff',
 ] as const) {
   test(
@@ -69,7 +70,8 @@ for (const order of [
       const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
       const deploy = (enabled: boolean) =>
         fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled, respond: enabled })
-      const prior = order === 'handoff first' || order === 'close first'
+      const onlyTransfer = order === 'only the older handoff'
+      const prior = onlyTransfer || order === 'handoff first' || order === 'close first'
       const fresh = order === 'new handoff'
       const answer = 'Your payment receipt is in your billing settings.'
       // Nothing is rated in this test. Only the teammate can start the check.
@@ -121,9 +123,10 @@ for (const order of [
             fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status })
           const earlier = prior ? await queued(chat, 'assistant.handed_off') : null
           if (!prior) await queued(chat, 'conversation.created')
-          await change('closed')
-          const close = await queued(chat, 'conversation.status_changed')
-          await change('open')
+          // A later status change would also advance the manual cutoff.
+          if (!onlyTransfer) await change('closed')
+          const close = onlyTransfer ? null : await queued(chat, 'conversation.status_changed')
+          if (close) await change('open')
 
           await fakeAi.clear(marker)
           await fakeAi.script(fresh ? { marker, status: 400 } : { marker, reply: answer })
@@ -132,7 +135,8 @@ for (const order of [
           const waiting = await waitForRun(chat, id, 'waiting')
           expect(waiting.cursor.waitKind).toBe('assistant')
           const through = BigInt(String(waiting.cursor.manualThroughEvent))
-          expect(BigInt(close.sequence)).toBeLessThanOrEqual(through)
+          if (close) expect(BigInt(close.sequence)).toBeLessThanOrEqual(through)
+          if (onlyTransfer) expect(through).toBe(BigInt(earlier!.sequence))
           if (earlier) expect(BigInt(earlier.sequence)).toBeLessThanOrEqual(through)
           const next = fresh ? await queued(chat, 'assistant.handed_off') : null
           if (next) expect(BigInt(next.sequence)).toBeGreaterThan(through)
@@ -145,8 +149,9 @@ for (const order of [
 
           await app.crash()
           const sql = supportDb()
-          const first = order === 'handoff first' ? earlier! : close
-          const second = order === 'handoff first' ? close : (earlier ?? next)
+          const transferFirst = onlyTransfer || order === 'handoff first'
+          const first = transferFirst ? earlier! : close!
+          const second = transferFirst ? close : (earlier ?? next)
           if (second)
             expect(
               await sql`UPDATE job_queue SET run_at=now()+interval '15 minutes' WHERE job_id=${second.job_id} AND status='pending' RETURNING id`
