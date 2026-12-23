@@ -403,15 +403,16 @@ for (const crash of [false, true]) {
                 AND ${gate.pid}=ANY(pg_blocking_pids(pid))
                 AND query ILIKE '%update%assistant_involvements%'`
               if (rows.length) expect(rows[0].cancelled).toBe(true)
-              await pollFor(
-                'no handoff write left waiting',
-                async () =>
-                  !(
-                    await db`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-                  AND pid=${blocked.pid} AND ${gate.pid}=ANY(pg_blocking_pids(pid))`
-                  ).length,
-                { timeoutMs: 12000 }
-              )
+              await expect
+                .poll(
+                  async () =>
+                    (
+                      await db`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                    AND pid=${blocked.pid}`
+                    ).length,
+                  { timeout: 12000, message: 'the handoff writer to disconnect' }
+                )
+                .toBe(0)
             }
           })
           if (crash) {

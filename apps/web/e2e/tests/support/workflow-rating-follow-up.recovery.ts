@@ -209,22 +209,32 @@ for (const first of ['message', 'rating', 'sweep', 'fresh reply', 'together'] as
         }
         if (first === 'together') {
           await app.withReplica(request, async () => {
-            // Hold the wait until both processes try to consume the same answer.
+            // Hold the wait until both jobs try to consume the same answer.
             await sql.begin(async (tx) => {
               await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
-              await tx`SELECT id FROM workflow_runs WHERE id=${parked.id} FOR NO KEY UPDATE`
+              const [gate] =
+                await tx`SELECT pg_backend_pid() AS pid FROM workflow_runs WHERE id=${parked.id} FOR NO KEY UPDATE`
               for (const [index, job] of jobs.entries()) {
                 await release(job)
-                await pollFor(
-                  'each rating claim to reach the row',
-                  async () => {
-                    const blocked = await sql`SELECT pid FROM pg_stat_activity
-                    WHERE datname=current_database() AND wait_event_type='Lock'
-                    AND query ILIKE '%update%workflow_runs%'`
-                    return blocked.length === index + 1
-                  },
-                  { timeoutMs: 15000 }
-                )
+                await expect
+                  .poll(
+                    async () => {
+                      // The second writer can queue behind the first. Only count
+                      // writers whose chain of blockers ends at our row lock.
+                      const blocked = await sql`WITH RECURSIVE waiting(pid) AS (
+                        SELECT ${gate.pid}::integer
+                        UNION
+                        SELECT a.pid FROM pg_stat_activity a
+                        JOIN waiting w ON w.pid=ANY(pg_blocking_pids(a.pid))
+                        WHERE a.datname=current_database() AND a.wait_event_type='Lock'
+                          AND a.query ILIKE '%update%workflow_runs%'
+                      )
+                      SELECT pid FROM waiting WHERE pid<>${gate.pid}`
+                      return blocked.length
+                    },
+                    { timeout: 15000, message: 'each rating claim to reach the row' }
+                  )
+                  .toBe(index + 1)
               }
             })
             await Promise.all(jobs.map(finish))
