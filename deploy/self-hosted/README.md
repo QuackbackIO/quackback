@@ -443,6 +443,86 @@ docker run --rm \
 
 ## Upgrading
 
+### Check timer claims on December 19 development builds
+
+No tagged release or `latest` image shipped the ambiguous Pause decision.
+This only applies if your last worker was a `main` image or source build
+from [e32f0e1c5e](https://github.com/QuackbackIO/quackback/commit/e32f0e1c5e)
+(19 December 2026, 00:14 UTC) up to but excluding
+[c2e8989dbd](https://github.com/QuackbackIO/quackback/commit/c2e8989dbd)
+(20 December, 00:00 UTC). These are commit times. A pull or deploy
+time cannot identify the build. Use your deployment record or the source
+commit that built the worker. The `main` tag moves and the revision
+label on those images belongs to the Bun base image.
+
+If you cannot rule out an affected build, run the read-only `list`
+in steps 1 to 3 below before restarting. If it shows only
+`{"held":[]}` with no candidate rows, continue the normal upgrade.
+Otherwise review the listed claims. Resolve any listing error before restarting.
+
+A crash in that window could leave an identical job for a timer that was
+allowed to run and one that was refused during Pause. Unheld jobs retry
+automatically. For affected builds, **complete the review before the
+normal upgrade or restart**.
+
+**Scaled deployments.** Use a maintenance window and suspend automatic
+restarts. Avoid a rolling upgrade. Stop every web, worker and combined
+(`all`) replica before backup. For the [split services](#docker-compose-example)
+use your Compose file with `stop web worker` in step 1 and
+`--entrypoint bun worker` in step 3. Keep the replicas stopped through
+review, then [run migrations once](#database-migrations-at-scale) before
+starting the new replicas.
+
+1. Drain requests and stop all web and worker processes. Leave PostgreSQL
+   running. Back up the database and record the cutover time in UTC.
+   Keep the same shell for steps 1, 3, 4 and 5 so the original cutover
+   time and function remain available. For the bundled stack, from the
+   directory with your Compose file and `.env`, run
+
+   ```sh
+   docker compose -f docker-compose.prod.yml stop app
+   docker compose -f docker-compose.prod.yml exec -T postgres \
+     sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > before-timer-review.dump
+   cutover=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+   ```
+
+2. From a separate checkout of the new source with Bun and dependencies
+   installed, build the review command. Copy the resulting file into your
+   Compose directory.
+
+   ```sh
+   bun build apps/web/scripts/review-workflow-timers.ts --target=bun --outfile review-timers.mjs
+   ```
+
+3. Back in the Compose directory, run the bundle on the private database
+   network. This overrides the app entrypoint, so no migrations, web server
+   or workers start. For an external database, set `DATABASE_URL` for one
+   workspace and use `bun --no-env-file review-timers.mjs list` instead.
+   Repeat for each workspace.
+
+   ```sh
+   review_workflow_timers() {
+     docker compose -f docker-compose.prod.yml run --rm --no-deps -T \
+       --entrypoint bun app --no-env-file run - "$@" < review-timers.mjs
+   }
+   review_workflow_timers list
+   ```
+
+4. Compare each workflow ID, last edit, claim and conversation against
+   your Pause and incident records. An edit time alone cannot establish
+   permission. If a claim might have overlapped Pause, wait until its
+   `locked_until` passes. The lease lasts 60 seconds from the last renewal.
+   Run `review_workflow_timers hold <claim-token> "$cutover"` with the
+   original cutover, then `review_workflow_timers list` again.
+5. Resolve holds **while workers remain stopped**. Record job IDs and your
+   decisions separately. A hold has no expiry or run history entry and
+   can occupy the chat. Run `review_workflow_timers stop <job-ID>` if
+   permission is unclear, the chat changed, or an interruption already
+   ended the run. Only use `review_workflow_timers release <job-ID>` for
+   a verified, still wanted plan. Check that `list` shows no held jobs.
+   Continue with the normal upgrade below, then check the conversations
+   and run history. The stale run sweep settles abandoned claims.
+
 ### Docker Compose
 
 For the first upgrade from upstream MinIO to Silo, complete the [storage migration steps](#migrating-the-bundled-minio-to-silo) before pulling new source or restarting the stack.

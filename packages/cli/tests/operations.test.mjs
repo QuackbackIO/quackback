@@ -177,6 +177,99 @@ test('the command catalog has unique paths, discoverable arguments, no option co
   }
 })
 
+test('search ranks every exact command first, including opposite actions and reversed paths', async () => {
+  const discovery = specs.find((s) => s.path === 'commands')
+  const missed = []
+  for (const { path } of specs) {
+    for (const search of new Set([path, path.replaceAll('-', ' ')])) {
+      const { data } = await discovery.run([], { search })
+      const first = data[0]?.path.join(' ')
+      if (first !== path) missed.push({ path, search, first })
+    }
+  }
+  assert.deepEqual(missed, [])
+})
+
+test('task search distinguishes short names and points to the requested action', async () => {
+  const examples = [
+    ['Quackback Integrations Connect', 'integrations connect'],
+    ['log in', 'auth login'],
+    ['sign in', 'auth login'],
+    ['sign in methods', 'identity methods'],
+    ['sign in domains', 'domains sign-in'],
+    ['email log in last 50', 'email log'],
+    ['sign out', 'auth logout'],
+    ['email log', 'email log'],
+    ['AI', 'ai tools'],
+    ['AI assistant', 'agent get'],
+    ['switch workspace', 'auth switch'],
+    ['whoami', 'auth status'],
+    ['set up self hosting', 'workspace setup'],
+    ['what can my key do?', 'access commands'],
+    ['check subscription', 'billing status'],
+    ['check status', 'auth status'],
+    ['edit a help article', 'articles update'],
+    ['edit post', 'posts update'],
+    ['export', 'exports workspace'],
+    ['export posts', 'posts list'],
+    ['add a private ticket note', 'tickets note'],
+    ['close a ticket', 'tickets resolve'],
+    ['create ticket', 'tickets create'],
+    ['create post', 'posts create'],
+    ['create company', 'companies create'],
+    ['delete company', 'companies delete'],
+    ['edit company', 'companies update'],
+    ['create category', 'categories create'],
+    ['create status', 'statuses create'],
+    ['make a segment', 'segments create'],
+    ['connect Make', 'integrations catalog'],
+    ['connect Segment', 'integrations catalog'],
+    ['show me how to create a ticket', 'tickets create'],
+    ['show me how to publish an article', 'articles publish'],
+    ['show me how to delete a post', 'posts delete'],
+    ['create a ticket type', 'ticket-types create'],
+    ['create incident template', 'incident-templates create'],
+    ['list user tags', 'user-tags list'],
+    ['show me my boards', 'boards list'],
+    ['show me my exports', 'exports list'],
+    ['show me my user tags', 'user-tags list'],
+    ['show me my auth', 'auth list'],
+    ['show unread tickets', 'inbox list'],
+    ['show unread conversations', 'inbox list'],
+    ['ticket-statuses list', 'tickets statuses'],
+    ['ban user', 'users block'],
+    ['label conversation', 'conversations add-tag'],
+    ['publish draft release', 'changelog update'],
+    ['update settings', 'settings plan'],
+    ['test a workflow', 'workflows preview'],
+    ['find a user by email', 'users list'],
+    ['connect Slack', 'integrations catalog'],
+    ['connect GitLab', 'integrations catalog'],
+    ['disconnect Slack', 'integrations list'],
+    ['list unread conversations', 'inbox list'],
+    ['unreadCount', 'inbox list'],
+    ['--write-map', 'import inspect'],
+    ['write-map', 'import inspect'],
+    ['read:billing', 'billing status'],
+  ]
+  for (const [query, expected] of examples) {
+    const result = await invoke(['commands', '--search', query])
+    assert.equal(result.data[0]?.path.join(' '), expected, query)
+    assert.ok(result.data.length <= 5)
+    assert.ok(result.meta.matches >= result.data.length)
+  }
+  for (const query of ['--dry-run', 'dry-run']) {
+    const result = await invoke(['commands', '--search', query])
+    assert.ok(result.meta.matches > 0, query)
+  }
+  const ai = await invoke(['commands', '--search', 'ai'])
+  assert.ok(!ai.data.some(({ path }) => ['email', 'maintenance'].includes(path[0])))
+  const publish = await invoke(['commands', '--search', 'publish draft release'])
+  assert.ok(!publish.data.some(({ path }) => path[1] === 'unpublish'))
+  const unknown = await invoke(['commands', '--search', 'invoice no-such-task'])
+  assert.equal(unknown.meta.matches, 0)
+})
+
 test('every registered operation can be resolved to a concrete path, validated offline or directed to its reviewed workflow', async () => {
   const upload = await file('doc.pdf', 'fake test bytes')
   const failed = []

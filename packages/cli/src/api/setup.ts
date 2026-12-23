@@ -1,7 +1,7 @@
 import { lstat, open, unlink } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import { outOption, yesOption, type Spec } from '../registry'
-import { object, Problem, usage, type Options, type Result } from '../result'
+import { object, Problem, sanitize, usage, type Options, type Result } from '../result'
 import { confirm, readToken } from '../prompt'
 import { Client, originOf, uncertain } from './client'
 import { isId } from './types'
@@ -12,6 +12,23 @@ function name(field: string, raw?: string) {
   if (!value || value.length < 2 || value.length > 100 || /[\x00-\x1f\x7f]/.test(value))
     usage('Supply ' + field + ' with 2 to 100 characters.')
   return value
+}
+
+function nextStep(origin: string, file: string) {
+  if (process.platform !== 'linux')
+    return (
+      'Set QUACKBACK_URL to ' + origin + ' and supply the key from the file as QUACKBACK_API_KEY.'
+    )
+  if (sanitize(file) !== file || /[\u2028\u2029]/.test(file))
+    return (
+      'Use quackback auth login --url ' +
+      origin +
+      ' --profile owner --with-token with the key file on stdin.'
+    )
+  const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
+  return (
+    'quackback auth login --url ' + quote(origin) + ' --profile owner --with-token < ' + quote(file)
+  )
 }
 
 function refused(error: unknown): never {
@@ -139,15 +156,24 @@ async function setup(opts: Options): Promise<Result> {
       adminPrincipalId: admin.principalId,
       keyId: apiKey.id,
       keyFile: opts.out,
+      next: nextStep(origin, opts.out),
       reusedExistingAccount,
     }
+    const note =
+      process.platform === 'linux'
+        ? 'Login saves this key as the default profile. Choose an unused profile name and unset QUACKBACK_URL and QUACKBACK_API_KEY first.'
+        : undefined
     return {
       data,
+      meta: note ? { note } : {},
       human: [
         'Workspace ready at ' + origin,
         'Workspace ID  ' + workspace.id,
-        'Owner workspace key saved to ' + opts.out,
-        'Use auth login --with-token to read this file. Rotate or revoke the setup key after provisioning.',
+        'Owner workspace key saved to ' + sanitize(opts.out),
+        'Setup key ID  ' + data.keyId,
+        ...(note ? [note] : []),
+        data.next,
+        'After provisioning, create a key with only the scopes you need and revoke the setup key.',
       ].join('\n'),
     }
   } finally {
@@ -161,7 +187,7 @@ export const setupCommand: Spec = {
   path: 'workspace setup',
   effect: 'write',
   description: 'Create the first administrator on an unclaimed self-hosted installation',
-  keywords: 'bootstrap provision initialize headless owner onboarding',
+  keywords: 'bootstrap provision initialize headless owner onboarding set up self hosting',
   options: [
     ['--url <origin>', 'HTTPS origin of your new server'],
     ['--workspace-name <name>', 'Workspace display name'],
@@ -180,6 +206,7 @@ export const setupCommand: Spec = {
     'adminPrincipalId',
     'keyId',
     'keyFile',
+    'next',
     'reusedExistingAccount',
   ],
   example:

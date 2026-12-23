@@ -573,6 +573,23 @@ describe('API Responses', () => {
       expect(handleDomainError({ code: 'DUPLICATE_NAME', message: 'x' }).status).toBe(409)
     })
 
+    it('identifies a held invitation so callers can wait for automatic delivery', async () => {
+      const response = handleDomainError(new ConflictError('INVITE_HELD', 'Waiting to send'))
+      expect(response.status).toBe(409)
+      const body = (await response.json()) as ErrorBody
+      expect(body.error).toEqual({ code: 'INVITE_HELD', message: 'Waiting to send' })
+    })
+
+    it.each([
+      [new ConflictError('INVITE_EXPIRED', 'Expired held invitation'), 409],
+      [new ValidationError('INVITE_EXPIRED', 'Expired pending invitation'), 400],
+    ] as const)('preserves the expiry reason and HTTP status for %s', async (error, status) => {
+      const response = handleDomainError(error)
+      expect(response.status).toBe(status)
+      const body = (await response.json()) as ErrorBody
+      expect(body.error).toEqual({ code: 'INVITE_EXPIRED', message: error.message })
+    })
+
     // DomainException statusCode fallback for custom codes
     it('should use statusCode fallback for ForbiddenError with custom code', () => {
       const err = new ForbiddenError('EDIT_NOT_ALLOWED', 'Post is deleted')
