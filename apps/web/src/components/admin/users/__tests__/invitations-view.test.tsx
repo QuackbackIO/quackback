@@ -79,12 +79,61 @@ describe('<InvitationsView>', () => {
     expect(document.querySelector('.border-dashed')).toBeNull()
   })
 
+  it('directs admins to invite users instead of promising to resend an expired invitation', () => {
+    renderInEnglish(<InvitationsView status="expired" />)
+    expect(screen.getByText('No expired invitations')).toBeInTheDocument()
+    expect(screen.getByText('Invite users to give them access to your portal.')).toBeInTheDocument()
+    expect(screen.queryByText(/resend/i)).toBeNull()
+  })
+
+  it('shows expired invitations under Expired and All without pending actions', () => {
+    const createdAt = '2026-05-20T10:00:00.000Z'
+    const expiresAt = '2026-06-19T10:00:00.000Z'
+    listed.invites = [
+      {
+        id: 'one',
+        email: 'sent@example.com',
+        status: 'expired',
+        createdAt,
+        lastSentAt: createdAt,
+        expiresAt,
+      },
+      {
+        id: 'two',
+        email: 'held@example.com',
+        status: 'expired',
+        createdAt,
+        lastSentAt: null,
+        expiresAt,
+      },
+      {
+        id: 'three',
+        email: 'other@example.com',
+        status: 'accepted',
+        createdAt,
+        lastSentAt: createdAt,
+        expiresAt,
+      },
+    ]
+    for (const status of ['expired', 'all'] as const) {
+      renderInEnglish(<InvitationsView status={status} />)
+      expect(screen.getAllByRole('listitem')).toHaveLength(status === 'expired' ? 2 : 3)
+      for (const email of ['sent@example.com', 'held@example.com']) {
+        const row = screen.getByText(email).closest('li')!
+        expect(row.querySelector('p + p')?.textContent).toMatch(/^Expired /)
+        expect(row.querySelector('button')).toBeNull()
+      }
+      cleanup()
+    }
+  })
+
   it('lists a held invitation with the pending ones', () => {
     const row = (email: string, status: string) => ({
       id: 'invite_' + email,
       email,
       status,
       createdAt: '2026-05-20T10:00:00.000Z',
+      expiresAt: '2026-06-19T10:00:00.000Z',
       lastSentAt: status === 'held' ? null : '2026-05-20T10:00:00.000Z',
     })
     listed.invites = [

@@ -17,6 +17,8 @@ import {
 import { protocolError, uncertain, type Client, type Reply } from './client'
 import { postStatusChange, subscriberImport, type Endpoint } from './catalog'
 import { connectForRead } from './identity'
+import { thread } from './thread'
+import { isId } from './types'
 import { prepareInputs } from './inputs'
 import { requestWarnings } from './notices'
 import { target } from './plans'
@@ -181,7 +183,7 @@ async function request(
   path: string,
   input: RequestInput,
   opts: Options
-) {
+): Promise<Result & { pageLimitCursor?: string }> {
   const { query, body } = input
   if (ep.pagination === 'offset') return roadmapPages(client, path, input, opts)
   if (ep.pagination === 'none') {
@@ -216,11 +218,15 @@ async function request(
   let pages = 0,
     total = 0
   let last: RecordData = {}
-  const partial = (message: string, err?: unknown): Result => ({
+  function discardCursor() {
+    const page = object(last.pagination) ? last.pagination : {}
+    last.pagination = { ...page, hasMore: null, cursor: null }
+  }
+  const partial = (message: string, err?: Problem): Result => ({
     data: rows(),
     meta: { ...last, pages, complete: false },
     exit: 11,
-    error: err ? failure(err).toJSON() : { code: 'incomplete_results', message },
+    error: err ? err.toJSON() : { code: 'incomplete_results', message },
   })
   for (;;) {
     let reply: Reply
@@ -247,11 +253,15 @@ async function request(
         )
     } catch (error) {
       if (!pages) throw error
-      return partial('A later page failed.', error)
+      const problem = failure(error)
+      if (problem.code === 'invalid_cursor') discardCursor()
+      return partial('A later page failed.', problem)
     }
     const chunk = reply.data as RecordData[]
-    if (!filteredPages && pages && !chunk.length)
+    if (!filteredPages && pages && !chunk.length) {
+      discardCursor()
       return partial('The server promised another page and returned no records. Restart the list.')
+    }
     total += Buffer.byteLength(JSON.stringify(chunk))
     if (total > 32 * 1024 * 1024)
       return partial('The result exceeds 32 MiB. Continue with a smaller selection.')
@@ -263,20 +273,30 @@ async function request(
       }
       directoryTotal = pagination.total
     }
-    // Keep a trusted resume point when a server repeats or truncates a page.
+    // Directory and voter results retain the last accepted page's metadata
+    // on overlap. For other lists, do not offer the cursor that led here.
     for (const item of chunk) {
       const id = people && typeof item.principalId === 'string' ? item.principalId : item.id
       if (typeof id !== 'string') continue
-      if (ids.has(id)) return partial('A record repeated. Restart the list and narrow the filters.')
+      if (ids.has(id)) {
+        if (!people) discardCursor()
+        return partial('A record appeared more than once. Restart the list from the first page.')
+      }
       ids.add(id)
     }
     chunks.push(chunk)
     pages++
     last = { ...reply.meta }
-    if (!page || (page.cursor && (seen.has(page.cursor) || (!filteredPages && !chunk.length))))
+    if (!page) {
+      discardCursor()
       return partial(
-        'The server omitted or repeated a continuation cursor. Recheck this selection.'
+        'Pagination details are missing or invalid. Update the server before listing all results.'
       )
+    }
+    if (page.cursor && (seen.has(page.cursor) || (!filteredPages && !chunk.length))) {
+      discardCursor()
+      return partial('The server repeated a cursor or returned an empty page. Restart the list.')
+    }
     if (
       ep.key === 'GET /help-center/articles' &&
       query.search &&
@@ -291,7 +311,11 @@ async function request(
     }
     if (!page.cursor || !opts.all)
       return { data: rows(), meta: { ...last, pages, complete: !page.hasMore } } as Result
-    if (pages >= max) return partial('Reached --max-pages. Continue with the last cursor.')
+    if (pages >= max)
+      return {
+        ...partial('Reached --max-pages. More results are available.'),
+        pageLimitCursor: page.cursor,
+      }
     seen.add(page.cursor)
     query[resume] = page.cursor
     // This cursor came from the server, even if the first page used --cursor.
@@ -340,7 +364,8 @@ export async function call(
   path: string,
   opts: Options,
   named = true,
-  defaults?: RecordData
+  defaults?: RecordData,
+  selectedTarget?: Awaited<ReturnType<typeof target>>
 ): Promise<Result> {
   if (ep.dedicated)
     usage(
@@ -416,7 +441,8 @@ export async function call(
       drafts: ep.key === 'GET /help-center/articles' && query.status === 'draft',
     })
   else {
-    const verified = await target(opts)
+    // Keep the lookup and the confirmed write on the same verified client.
+    const verified = selectedTarget ?? (await target(opts))
     client = verified.client
     workspaceId = verified.destination.workspaceId
     // Older handlers can silently strip new request fields. Do not turn an
@@ -668,6 +694,26 @@ export async function call(
   }
   const data = result.data
   const info = result.meta
+  const messages =
+    ep.key === 'GET /tickets/{ticketId}/messages' ||
+    ep.key === 'GET /conversations/{conversationId}/messages'
+  const key = ep.key === 'GET /tickets/{ticketId}/messages' ? 'before' : 'cursor'
+  function cursorHint(cursor: string) {
+    const simple = messages
+      ? isId(cursor, 'conversation_msg')
+      : /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(cursor)
+    if (!simple) return 'Use meta.pagination.cursor from the JSON output (--json) to continue.'
+    return named
+      ? 'Keep your other options. Continue with --' + key + ' ' + cursor
+      : `Continue with --query '${JSON.stringify({ [key]: cursor })}'. Keep your other query fields.`
+  }
+  if (result.error && result.pageLimitCursor) result.error.hint = cursorHint(result.pageLimitCursor)
+  else if (ep.pagination === 'cursor' && result.error?.retryable) {
+    // Preserve the retry delay and use only the last accepted page.
+    const cursor = cursorPage({ data, meta: info })?.cursor
+    if (cursor)
+      result.error.hint = [result.error.hint, cursorHint(cursor)].filter(Boolean).join(' ')
+  }
   const notes = [
     typeof info.secretFile === 'string'
       ? 'Private credentials saved to ' + sanitize(info.secretFile) + '. Keep the file private.'
@@ -685,6 +731,10 @@ export async function call(
   return {
     ...result,
     get human() {
+      if (!fields && Array.isArray(data) && data.length && messages) {
+        const page = result.error ? null : cursorPage({ data, meta: info })
+        return thread(data, page?.cursor ? cursorHint(page.cursor) : undefined)
+      }
       return [humanRecords(data, fields), ...notes].join('\n')
     },
   }

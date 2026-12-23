@@ -228,9 +228,13 @@ On a paginated list, `meta.complete` is true only when the CLI can confirm it re
 
 Missing or repeated cursors, repeated IDs or an exhausted page budget return partial results with exit 11. On older servers that omit ticket pagination, `mode: "limited"` and `hasMore: null` describe the first page. A request for `--all` returns that page with exit 11. A continuation on those servers fails without returning rows.
 
-Keep the same workspace, filters and sort when resuming. The CLI sends `strictCursor=true` on continuations. On this server, `invalid_cursor` means the previous row is unavailable. Discard the old pages and restart. Earlier servers may restart silently or skip records with tied timestamps. If a promised page comes back empty during `--all`, the CLI keeps the earlier rows and exits 11. Lists are live and can change between pages, especially when sorting by votes.
+If a cursor list or message thread stops after a temporary error, wait for any retry delay and follow the hint. Follow the hint when a message thread reaches `--max-pages` too. Keep the same workspace, filters and sort. Use `--before` for ticket messages and `--cursor` for other cursor lists, including conversations. For `api get`, keep your filters in `--query` and add the continuation field there. Scripts can read `meta.pagination.cursor`. If the cursor is invalid, restart the list.
 
-For `users list --all` and `monitors downtimes --all`, the current server checks that the last row of the previous page is still at the same position. If the boundary moved, restart from page one. The CLI also checks for repeated people on the users and voters lists and a changing directory total within one run. Older servers and cursors can still skip records during edits. For a full export, use a quiet period and compare the IDs. A live list does not provide a fixed snapshot.
+The CLI sends `strictCursor=true` on continuations. On this server, `invalid_cursor` means the previous row is unavailable. If this happens after a successful page, the CLI keeps the earlier rows for inspection, clears the cursor and exits 11. Discard the old pages and restart. Earlier servers may restart silently or skip records with tied timestamps. If a promised page comes back empty during `--all`, the CLI keeps the earlier rows and exits 11. Lists are live and can change between pages, especially when sorting by votes.
+
+If a page repeats a record, restart from the first page. Both `posts list --all` and `api get /posts --all` clear the cursor after a repeat. Users and voters lists keep the last accepted page’s cursor for reference. Do not use it to continue after a repeat or a change in the directory total.
+
+For `users list --all` and `monitors downtimes --all`, the current server checks that the last row of the previous page is still at the same position. If the boundary moved, restart from page one. Older servers and cursors can still skip records during edits. For a full export, use a quiet period and compare the IDs. A live list does not provide a fixed snapshot.
 
 Post dates are inclusive. A date such as `--to 2024-02-29` includes the full UTC day. Timestamps need a timezone and accept up to six fractional digits. API clients should omit unused filters. This server returns HTTP 400 for malformed board IDs, tag IDs, date bounds or sort values. Earlier servers could ignore them and return a broader selection.
 
@@ -309,6 +313,26 @@ For [GitBook](https://gitbook.com/docs/docs-as-code/git-sync/content-configurati
 For [MkDocs](https://www.mkdocs.org/user-guide/configuration/), keep the project file with the pages. The reader uses `docs_dir` (default `docs`), the default exclusions for dotfiles and `templates/`, and static `exclude_docs` and `draft_docs` patterns. Review the excluded page count against a build of a trusted project. Resolve inherited configuration before inspection. The CLI reads `!!python/name` references inside the `markdown_extensions` list or mapping as metadata and reports a formatting warning. It never runs hooks or plugins. Other Python tags such as `!!python/object/apply` stop inspection. Unresolved tags in project settings such as the page directory, navigation or exclusions still stop inspection.
 
 The CLI skips paths named `build` or `dist` when reading a directory or ZIP. For documentation, check `skipped_output` in the issues for skipped folders outside hidden directories before planning. If the folder contains source articles, unpack any ZIP and inspect that folder directly. Check the selection and links before using a new root.
+
+For MkDocs heading links, use the IDs from the built page. The default [Python-Markdown table of contents](https://python-markdown.github.io/extensions/toc/) assigns `faq-tips` and `faq-tips_1` to the first two headings named “FAQ & Tips”. The CLI maps these IDs to the corresponding headings during import. It leaves your files unchanged.
+
+The [Extra extension](https://python-markdown.github.io/extensions/extra/) includes `attr_list`. Review headings with explicit IDs and classes in the drafts. Simple markers such as `{#install}` or `{: #install .wide }` can appear in the text. Start a page heading at the left margin and add a space after the heading marks. If a heading uses complex attributes or a custom slug function or separator, simplify it and check the links again, or link to the page without a heading.
+
+When a page has repeated headings, the order determines which section a link opens. A heading inside a list can become plain text in the draft. A link to the next heading with the same name could then open a different section.
+
+If inspection reports `mkdocs_heading`, check the file and line it names. One unclear line can stop all section links to that page. Put the heading at the left margin, with a blank line above it. Move headings outside lists, quotes, tables, tabs and callouts. Put code in a fenced block and remove IDs from paragraphs. Move footnote references to the paragraph below the heading. Remove attributes attached to inline links, emphasis or code in a heading. For example, replace `` `init`{.sh} command `` with `` `init` command ``. If you cannot change the page, link to it without the section ID and run `import inspect` again.
+
+An unsupported fence option or a mismatched closing fence can hide a later heading. Use the same number of backticks or tildes at both ends and keep only the language name after the opening fence. With SuperFences and highlighting on, you can use quoted `title`, `hl_lines` and `linenums` options. You can also put these options inside braces, such as `{ .yaml hl_lines="1" }`, with the default extensions.
+
+An emoji code, symbol shortcut, formula, `smarty` dash or `pymdownx.keys` shortcut can change a section ID. A named HTML character reference such as `&mdash;` can also produce a different ID in the draft. Use the actual character or move the expression below the heading. For literal text, use a code span. When `pymdownx.inlinehilite` is enabled, remove language markers from code spans in headings. For example, change `#!python setup` to `setup`. With `pymdownx.critic`, accept or reject tracked changes on the whole page first. An edit can add or remove a heading, even when the edit starts in a paragraph.
+
+With `attr_list` enabled, you can give the heading a unique ID such as `## Pre--release {#start}` and link to `#start`. If the heading uses a named character reference, put the ID first in the braces. For example, change `{.wide #start}` to `{#start .wide}`. Check the IDs on the built page and run `import inspect` again.
+
+A `mkdocs_heading_order` warning means the link depends on the order of headings and an extension may change that order. You can still prepare the import plan. Compare the section on the built site with the section in the draft before publishing.
+
+The CLI does not run MkDocs plugins. Replace `pymdownx.snippets` directives such as `--8<-- "section.md"` with the included Markdown before importing. Check any content added by a project setting such as `auto_append`.
+
+The default MkDocs extensions can treat a code comment as a heading. This can change the link for every later heading with the same name. Check links manually if another extension changes the text of a heading. If a corrected link changes a draft you already imported, compare it with the earlier version before planning a draft update.
 
 For static Markdown, keep each article’s path relative to the same project root across batches. Two different pages called `README.md` in the same source at the same relative path will conflict. Preserve distinct directories or configure separate first pages. If you see `import_source_changed`, compare the indicated record with the earlier import before continuing. Keep the source namespace stable on retries.
 
@@ -477,6 +501,20 @@ quackback docs apply sync.json
 
 The server can replace a managed draft that is still unpublished and unchanged since import. Replacement preserves the article URL. A local edit or publication needs separate review. Missing source files do not delete articles. This workflow never publishes, and feedback migration remains create-only.
 
+## Read a support thread and choose a ticket status
+
+```sh
+quackback tickets messages "$TICKET_ID" --include-internal true --all --human
+quackback conversations messages "$CONVERSATION_ID" --all --human
+quackback tickets statuses
+quackback tickets resolve "$TICKET_ID" --dry-run
+quackback tickets status "$TICKET_ID" --status "$TICKET_STATUS_ID" --dry-run
+```
+
+Internal notes and internal events are excluded by default. Keep output from `--include-internal true` private. The default human view shows the sender, message time, ID and full text. The first line identifies the message type and sender role. The name appears below it, indented even when it wraps. Choose `--fields` for a table or `--json` for structured data. Threads are shown oldest first. To load earlier messages, use `--before` for tickets and `--cursor` for conversations.
+
+`tickets resolve` looks for one closed status with the slug `resolved`. `tickets reopen` looks for one default open status. A dry run shows the selection rule offline. Without `--dry-run`, the terminal prompt shows the selected name and ID. If the workspace has no unique match, use `tickets statuses` and select an explicit ID with `tickets status`.
+
 ## Review a setting or publish a release
 
 Publishing a Help Center article takes effect immediately. To keep an article in draft, omit `--published-at` when editing the draft. Use `articles publish "$ARTICLE_ID"` when you are ready. Future article dates are rejected before login. For a changelog entry, a future `--published-at` schedules the release. If that time has passed when the server receives it, the release can go live immediately. Choose `--notify true` or `--notify false` when publishing or scheduling a changelog entry.
@@ -494,9 +532,13 @@ quackback settings undo "$RECEIPT_ID"
 
 For this example, put `{"welcomeMessage":"How can we help?"}` in `welcome.json`. Use `settings describe <area>` offline to inspect the patch schema and access requirements for `branding`, `portal`, `messenger`, `modules`, `office_hours`, `routing`, `email_ack`, `auto_close`, `close_spam`, `default_sla`, `status`, `changelog`, `help_center` or `languages`. The server previews the patch. The private file contains the old and new text and revision. Apply repeats the preview and uses the reviewed revision. If the value changed, make a fresh plan. A no-op makes no write. An undoable receipt can be reversed with its saved local reference while the server still allows it.
 
-Before you apply a settings plan, read `meta.warnings` in the JSON plan output. If you run `settings apply --json` without `--yes`, read `error.warnings` before you approve. After a change is applied, `meta.warnings` repeats the warnings. They cover module activation, portal support, page visibility, search indexing, automatic translation and the risk of replacing articles when you change the default language. If you add a language or change the default language, run `quackback settings get languages` to check which content types use automatic translation. Quackback can translate existing posts and conversations when people open them if translation is on for those content types.
+Before you apply a settings plan, read `meta.warnings` in the JSON plan output. If you run `settings apply --json` without `--yes`, read `error.warnings` before you approve. After a change is applied, `meta.warnings` repeats the warnings. They cover module activation, portal support, page visibility, search indexing, automatic translation and the risk of replacing articles when you change the default language.
 
-Before undoing a change, check the saved plan for previous values and related changes. The prompt and `confirmation_required` error list field names from your local receipt when the CLI recognises them. The server checks the receipt ID when you confirm.
+If you add a language, change the default language or edit the glossary, run `quackback settings get languages` to check which content types use automatic translation. The plan shows only what changes. Quackback can translate existing posts and conversations when people open them if translation is on for those content types. With post translation on, changing, clearing or restoring the glossary can send existing posts to the AI model again when people read them.
+
+A `glossary` patch replaces the whole list. Include every term you want to keep. For example, `{"glossary":[{"term":"Quackback"}]}` keeps just one term and leaves it unchanged in every language. The CLI adds the default `"translations": {}` to the plan.
+
+Before undoing a change, check the saved plan for previous values and related changes. The prompt and `confirmation_required` error list field names from your local receipt when the CLI recognises them. The server checks the receipt ID when you confirm. If you restore the glossary with `settings undo --yes`, the translation warning appears in the result and in `meta.warnings` for JSON output.
 
 If a settings write exits 12, run `quackback settings get messenger` in the same workspace and compare the value with the reviewed change. A lost response can leave the change in place without a local undo reference.
 
