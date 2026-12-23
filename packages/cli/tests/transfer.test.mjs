@@ -58,6 +58,10 @@ async function setup(t) {
   const state = { mode: 'ok', writes: 0, summary: null, selected: null }
   const api = await mock(t, ({ method, url, body }, send, res) => {
     const route = url.pathname.slice('/api/v1/'.length)
+    if (state.mode === 'noRoute' && route.startsWith('imports/'))
+      return send({ error: { message: 'private response' } }, 404)
+    if (state.mode === 'noRun' && route.startsWith('imports/'))
+      return send({ error: { code: 'IMPORT_NOT_FOUND', message: 'private response' } }, 404)
     if (route === 'me') {
       if (state.mode === 'different')
         return send({ data: { ...identity, workspaceId: 'workspace_' + '0'.repeat(26) } })
@@ -162,10 +166,11 @@ async function setup(t) {
     if (route === 'imports/runs/' + planId + '/report') {
       const item = {
         record: 1,
-        historicalVotes: state.mode === 'votes' ? 4 : 3,
+        ...(state.summary.kind === 'post'
+          ? { historicalVotes: state.mode === 'votes' ? 4 : 3, targetId: 'post_' + suffix }
+          : { targetId: 'article_' + suffix }),
         sourceKey: 'c'.repeat(64),
         action: 'created',
-        targetId: 'post_' + suffix,
         match: 'matched',
       }
       const records =
@@ -228,6 +233,7 @@ test('preview validates the selection before sending anything and requires expli
     /private@example|not-selected|csv:acme|secret-cell|qb_TEST/
   )
   const path = join(cwd, 'plan.json')
+  assert.equal('batch' in JSON.parse(await readFile(path, 'utf8')), false)
   assert.doesNotMatch(
     await readFile(path, 'utf8'),
     /Requested feature|private@example|not-selected|csv:acme|secret-cell|qb_TEST/
@@ -282,6 +288,9 @@ test('feedback batches cover 1,201 stable IDs exactly once and stage only the se
     const out = 'part-' + batch.number + '.json'
     const result = await cli([...plan.slice(0, -1), out, '--batch', batch.id], { env })
     assert.deepEqual(result.meta.batch, batch)
+    const savedPlan = JSON.parse(await readFile(join(cwd, out), 'utf8'))
+    assert.deepEqual(savedPlan.batch, batch)
+    assert.equal(savedPlan.review.planId, result.data.planId)
     assert.equal(result.data.totals.rows, batch.records)
     assert.equal(result.meta.applied, false)
     const sent = state.selected
@@ -303,6 +312,58 @@ test('feedback batches cover 1,201 stable IDs exactly once and stage only the se
   }
   assert.equal(state.writes, 0)
   assert.equal(calls.filter((c) => c.method === 'POST').length, 3)
+})
+
+test('batch details stay local and older plans still apply without them', async (t) => {
+  const { cli, file, cwd, env, calls } = await setup(t)
+  await file('export/posts.csv', makeExport(501))
+  const { batches } = (await cli(inspectFeedback)).meta.planning
+  const args = [...plan, '--batch', batches[1].id]
+  const { stdout } = await cli([...args, '--human'], { env })
+  assert.match(stdout, /private plan file includes the batch ID and plan ID/)
+  const path = join(cwd, 'plan.json')
+  const saved = JSON.parse(await readFile(path, 'utf8'))
+  assert.deepEqual(saved.batch, batches[1])
+  assert.equal('batch' in saved.review, false)
+  const expected = { planId: saved.review.planId, snapshot: saved.review.snapshot }
+  const run = async () => {
+    const done = await cli([...apply, '--yes'], { env })
+    assert.equal(done.data.runId, expected.planId)
+    assert.deepEqual(calls.at(-1).body, expected)
+  }
+  await run()
+  saved.batch = batches[0]
+  await file('plan.json', JSON.stringify(saved))
+  await run()
+  delete saved.batch
+  await file('plan.json', JSON.stringify(saved))
+  await run()
+})
+
+test('an unavailable run tells the caller what to check before a retry', async (t) => {
+  const { cli, env, state } = await setup(t)
+  await cli(plan, { env })
+  state.mode = 'noRun'
+  for (const args of [status, verify]) {
+    const { error } = await cli(args, { env, code: 1 })
+    assert.equal(error.code, 'import_not_found')
+    assert.equal(error.serverCode, 'IMPORT_NOT_FOUND')
+    assert.match(error.message, /could not confirm this import run/)
+    assert.match(error.hint, /quackback auth status.*review\.planId.*expired.*destination/)
+    assert.doesNotMatch(JSON.stringify(error), /private response/)
+  }
+  const human = await cli([...status, '--human'], { env, code: 1 })
+  assert.match(human.stderr, /review\.planId/)
+  const missingPlan = await cli([...apply, '--yes'], { env, code: 1 })
+  assert.equal(missingPlan.error.code, 'import_not_found')
+  assert.doesNotMatch(missingPlan.error.hint, /review\.planId/)
+  state.mode = 'noRoute'
+  for (const args of [status, verify]) {
+    const { error } = await cli(args, { env, code: 1 })
+    assert.equal(error.code, 'not_found')
+    assert.doesNotMatch(JSON.stringify(error), /review\.planId|private response/)
+  }
+  assert.equal(state.writes, 0)
 })
 
 test('changed feedback, changed mapping and cross-batch duplicates stop before contact', async (t) => {
@@ -518,6 +579,9 @@ test('article batches keep linked pages together and share IDs between import an
   state.issue = undefined
   const staged = await cli(first, { env })
   assert.deepEqual(staged.meta.batch, batches[0])
+  const savedPlan = await readFile(join(cwd, 'plan.json'), 'utf8')
+  assert.deepEqual(JSON.parse(savedPlan).batch, batches[0])
+  assert.doesNotMatch(savedPlan, /Page 501|0000501\.md|\[Last\]/)
   assert.equal(staged.data.totals.rows, 500)
   const { records } = state.selected
   assert.equal(records[499].title, 'Page 501')
@@ -531,6 +595,9 @@ test('article batches keep linked pages together and share IDs between import an
   const rest = ['docs', ...planArticles.slice(1, -1), 'sync.json', '--batch', batches[1].id]
   const sync = await cli(rest, { env })
   assert.deepEqual(sync.meta.batch, batches[1])
+  const savedSync = JSON.parse(await readFile(join(cwd, 'sync.json'), 'utf8'))
+  assert.deepEqual(savedSync.batch, batches[1])
+  assert.equal(savedSync.review.planId, sync.data.planId)
   assert.equal(state.selected.updateDrafts, true)
   assert.deepEqual(
     state.selected.records.map((row) => row.title),
@@ -574,6 +641,9 @@ test('interleaved navigation keeps every article number in JSON and limits the h
       JSON.stringify({ name: 'Handbook', navigation: { groups: [{ group: 'Topics', pages }] } })
     )
   await menu(names)
+  const offline = (await cli(['import', 'inspect', 'manual'])).meta.planning
+  assert.equal(offline.status, 'needs_mapping')
+  assert.equal(offline.batches, undefined)
   const { batches } = (await cli(inspectArticles)).meta.planning
   assert.deepEqual(
     batches.map((b) => b.records),
@@ -596,6 +666,25 @@ test('interleaved navigation keeps every article number in JSON and limits the h
   assert.equal(failure.record, 502)
   assert.equal(failure.file, '0000502.md')
   assert.match(failure.message, /record 502.*batch 2, record 251/)
+  state.issue = null
+  state.mode = 'draftUpdate'
+  const preview = await cli(
+    [
+      'docs',
+      'plan',
+      ...inspectArticles.slice(2),
+      '--batch',
+      batches[1].id,
+      '--out',
+      'sync.json',
+      '--human',
+    ],
+    { env }
+  )
+  // The last page in this group is source page 502 and record 251 in the plan.
+  assert.equal(state.summary.updates[0].record, 251)
+  assert.match(preview.stdout, /Record 251 in this plan → article_/)
+  assert.match(preview.stdout, /--record 251\b/)
   const before = calls.length
   await menu(names.reverse())
   await cli(second, { env, code: 2 })
@@ -923,6 +1012,8 @@ test('verification independently reconciles selected counts, identities and matc
     const name = mode + '.json'
     const check = await cli([...verify, '--report', name], { env, code: 11 })
     assert.equal(check.error.code, 'incomplete_transfer')
+    assert.match(check.error.hint, /data\.records.*saved report.*workspace/)
+    assert.doesNotMatch(check.error.hint, /draft|published|later sync/)
     assert.equal(check.meta.complete, false)
     assert.deepEqual(JSON.parse(await readFile(join(cwd, name))), check)
   }
@@ -945,6 +1036,32 @@ test('a plan, run status and verification report must identify the selected work
   state.runId = 'import_run_' + '0'.repeat(26)
   for (const args of [status, verify])
     assert.equal((await cli(args, { env, code: 1 })).error.code, 'invalid_response')
+  assert.equal(state.writes, 0)
+})
+
+test('verification explains a changed draft without implying that the original run failed', async (t) => {
+  const { cli, env, state } = await manual(t, 1)
+  await cli(planArticles, { env })
+  state.mode = 'edited'
+  const result = await cli(verify, { env, code: 11 })
+  assert.equal(result.data.status, 'completed')
+  assert.equal(result.error.code, 'incomplete_transfer')
+  assert.match(result.error.hint, /data\.records.*--json.*later sync.*published.*workspace/)
+  const human = await cli([...verify, '--human'], { env, code: 11 })
+  assert.match(human.stderr, /data\.records.*--json.*later sync/)
+  const saved = await cli([...verify, '--report', 'older.json'], { env, code: 11 })
+  assert.match(saved.error.hint, /saved report.*later sync/)
+  state.mode = 'missing'
+  const absent = await cli(verify, { env, code: 11 })
+  assert.doesNotMatch(absent.error.hint, /later sync/)
+  state.mode = 'ok'
+  state.issue = { code: 'IMPORT_TARGET_CHANGED', details: { record: 1 } }
+  const conflict = await cli(['docs', 'plan', ...planArticles.slice(2, -1), 'sync.json'], {
+    env,
+    code: 1,
+  })
+  assert.equal(conflict.error.code, 'import_target_changed')
+  assert.match(conflict.error.hint, /quackback import verify.*earlier run ID/)
   assert.equal(state.writes, 0)
 })
 
@@ -1044,9 +1161,30 @@ test('a website inventory is kept separate from the redacted reference and a par
     })
   )
   let mode = 'incomplete'
+  let approved
   const { env, calls } = await mock(t, ({ url, body }, send) => {
     if (url.pathname === '/api/v1/me')
       return send({ data: { ...identity, capabilities: { importWebsite: true } } })
+    if (url.pathname === '/api/v1/imports/runs/' + planId + '/report') {
+      const record = {
+        record: 1,
+        action: 'created',
+        sourceKey: 'f'.repeat(64),
+        targetId: 'article_' + suffix,
+        match: 'matched',
+        ...(mode === 'located' ? { targetPath: '/hc/en/articles/123-guide' } : {}),
+      }
+      return send({
+        data: {
+          runId: planId,
+          status: 'completed',
+          summary: approved,
+          records: [record],
+          complete: true,
+          matched: 1,
+        },
+      })
+    }
     if (url.pathname !== '/api/v1/imports/websites') return send({}, 404)
     const discovery = {
       root,
@@ -1106,6 +1244,7 @@ test('a website inventory is kept separate from the redacted reference and a par
       ],
     }
     review.sourceDigest = createHash('sha256').update(JSON.stringify(inventory)).digest('hex')
+    approved = review
     return send({ data: { review, discovery: inventory } })
   })
   const args = [
@@ -1142,7 +1281,24 @@ test('a website inventory is kept separate from the redacted reference and a par
   const artifact = await readFile(join(cwd, 'plan.json'), 'utf8')
   assert.doesNotMatch(artifact, /docs\.example|guides|site:example|qb_TEST/)
   assert.equal(JSON.parse(await readFile(join(cwd, 'urls.json'))).meta.planId, planId)
-  const request = calls.at(-1)
+  const verifySite = [...verify, '--inventory', 'urls.json']
+  const missing = await cli([...verifySite, '--report', 'checked.json'], { env, code: 11 })
+  assert.equal(missing.meta.matched, 1)
+  assert.equal(missing.meta.complete, false)
+  assert.equal(missing.data.urls[0].targetPath, null)
+  assert.equal(missing.error.code, 'incomplete_transfer')
+  assert.match(missing.error.message, /website URLs/)
+  assert.match(missing.error.hint, /data\.urls.*data\.records.*saved report/)
+  assert.deepEqual(JSON.parse(await readFile(join(cwd, 'checked.json'))), missing)
+  const human = await cli([...verifySite, '--human'], { env, code: 11 })
+  assert.match(human.stdout, /guides\/ → No draft URL/)
+  assert.match(human.stderr, /data\.urls.*--json/)
+  mode = 'located'
+  const located = await cli(verifySite, { env })
+  assert.equal(located.meta.complete, true)
+  assert.equal(located.data.urls[0].targetPath, '/hc/en/articles/123-guide')
+
+  const request = calls.findLast((call) => call.url.pathname === '/api/v1/imports/websites')
   assert.equal(request.body.root, root)
   assert.doesNotMatch(JSON.stringify(request.body), /site:example|qb_TEST/)
   assert.equal(preview.meta.warnings, undefined)
