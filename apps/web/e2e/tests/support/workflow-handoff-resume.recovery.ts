@@ -962,9 +962,15 @@ for (const entry of ['resumed', 'trigger'] as const) {
 }
 
 for (const entry of ['resumed', 'trigger'] as const) {
-  for (const when of ['closed', 'timer', 'race', 'reopen', 'open'] as const) {
+  for (const { when, rating } of handoffCases) {
     test(
-      'a delayed handoff snooze (' + entry + ', ' + when + ')',
+      'a delayed handoff snooze' +
+        (rating ? ' after a rating ' + rating : '') +
+        ' (' +
+        entry +
+        ', ' +
+        when +
+        ')',
       async ({ request, page, playwright, newTeammate, marker }) => {
         const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
         try {
@@ -974,7 +980,7 @@ for (const entry of ['resumed', 'trigger'] as const) {
             action: { type: 'snooze', seconds: 3600 },
           }
           await delayedHandoff(
-            { request, page, admin, marker, entry, when },
+            { request, page, admin, marker, entry, when, rating },
             step,
             async (chat, id, closedAt) => {
               const stillClosed = when === 'closed' || when === 'timer' || when === 'race'
