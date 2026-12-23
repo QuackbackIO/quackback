@@ -362,7 +362,7 @@ If your file has a durable `External ID`, map it to `source_id`. If `Submitted B
 quackback import inspect ideas.csv --from canny-ideas --map mapping.json --json
 ```
 
-Check that `error` is null and `meta.planning.status` is `ready` before using `import plan`. The exit code alone cannot tell you whether a selection is ready.
+Check that `error` is null. If `meta.planning.status` is `ready`, use `import plan` for the selection. If it is `needs_review` with `meta.planning.batches`, review the batches and choose one. Otherwise follow the planning message. The exit code alone cannot tell you whether a selection is ready.
 
 ## Stage and apply feedback
 
@@ -433,7 +433,7 @@ Verify each batch before staging the next one with a new filename. When the serv
 
 Each batch creates its own records for historical authors. If the same person wrote posts in two batches, the posts can show the same name with separate author records. Importing the posts does not link those records to a login or send invitations.
 
-Keep the files and mapping unchanged. If they change, inspect again and reconcile the completed runs before continuing. Each batch has a separate review and commit. If a later batch fails or reaches the workspace post limit, earlier imports stay in place. This option applies only to local feedback exports. For documentation, keep linked pages together under the same project root.
+Keep the files and mapping unchanged. If they change, inspect again and reconcile the completed runs before continuing. Each batch has a separate review and commit. If a later batch fails or reaches the workspace post limit, earlier imports stay in place.
 
 ## Stage documentation drafts
 
@@ -456,9 +456,31 @@ Edit `articles.json` between inspection and planning. For a website, start with 
 }
 ```
 
-Select one version in the main workspace language. Resolve internal links within the batch. The reader reports `heading_depth` and lowers H4–H6 to H3 in the draft. The server resolves local heading links against the editor document and rejects missing targets. Check the article outline, code indentation and anchor links before publishing. Dynamic MDX, raw HTML, unsupported navigation and assets may block staging. New drafts follow the selected order. The server allocates article IDs before rewriting internal links, including cycles. Publish separately after checking the drafts.
+Select one version in the main workspace language. Resolve internal links within the selected collection. The reader reports `heading_depth` and lowers H4–H6 to H3 in the draft. The server resolves local heading links against the editor document and rejects missing targets. Check the article outline, code indentation and anchor links before publishing. Dynamic MDX, raw HTML, unsupported navigation and assets may block staging. New drafts follow the selected order within each plan. The server allocates article IDs before rewriting internal links, including cycles. Publish separately after checking the drafts.
 
 For article imports, grant `write:settings` and `write:article` to the key. The latter includes `read:article`. The acting role also needs `settings.manage` and `help_center.manage`.
+
+### Stage a large documentation collection
+
+Run `quackback import inspect ./docs --from mintlify --map articles.json` after editing the mapping. This check runs offline. If the collection needs several plans, the report shows `needs_review` and lists batch IDs. You can use batches with local files and ZIP archives. A website URL needs its own plan.
+
+Each plan accepts up to 500 articles and 4 MiB of JSON. Inspection checks the article count before you add a mapping. Supply `--map` to check the JSON size. Each Markdown page can contain up to 2,000 links and images in total. Every link to another imported article keeps both pages in the same batch. This also applies to chains and cycles. If a linked group exceeds either limit, inspection identifies a page in that group. Review the links and size before trying again. An invalid page anywhere in the source can block every batch.
+
+Keep the same files, project root and mapping. Save all outputs outside that directory. Set `BATCH_ID` to the first ID in the report. Check the plan before applying it. Set `RUN_ID` from the apply result.
+
+```sh
+quackback import plan ./docs --from mintlify --map articles.json --batch "$BATCH_ID" --out part-1.json
+quackback import apply part-1.json
+quackback import verify "$RUN_ID" --report verified-1.json
+```
+
+**Verify each batch before planning the next one.** Creating drafts can invalidate a second plan for the same category. Each batch is a separate change. Earlier batches stay in place if a later one fails. Use new output names for each batch. If files or the mapping change, inspect again and check completed runs before continuing.
+
+For scripts, read `meta.planning.batches` during inspection and `meta.batch` after planning. Each batch has an `id`, `number`, `total`, count of `records` and inclusive `recordRanges`. For example, `[[1, 3], [8, 8]]` selects articles 1, 2, 3 and 8 in import order. Article numbers follow the documentation navigation when available. If `reordered` is true, linked articles can change the order of new drafts across batches. Check the category after import.
+
+You can also use the current batch IDs with `docs plan` and then `docs apply` to sync drafts. Adding a link can combine groups and change which pages fit. A staging error for a rejected article uses its position in the full collection and names the file. Draft updates, `docs diff --record`, apply errors and verification reports count from 1 within each plan.
+
+### Stage a website
 
 For an **authorized public site**, the server inspects a simple HTTPS root and path. Use a narrow documentation path and verify the inventory against your expected page list.
 
