@@ -168,6 +168,9 @@ export function eventToWorkflowTrigger(
         subjectPrincipalId: (m.senderType === 'visitor'
           ? m.authorPrincipalId
           : null) as PrincipalId | null,
+        ...(event.type === 'message.created' && m.senderType === 'visitor'
+          ? { visitorMessageId: m.id as ConversationMessageId }
+          : {}),
         message: { body: m.content, senderType: m.senderType },
       }
     }

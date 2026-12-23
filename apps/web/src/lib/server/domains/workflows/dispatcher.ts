@@ -36,7 +36,7 @@ import {
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
 import { dueWarnings } from './workflow-sla-warning'
 import type { DispatchProgress } from './workflow-dispatch-progress'
-import type { ConversationId, PrincipalId, WorkflowId } from '@quackback/ids'
+import type { ConversationId, ConversationMessageId, PrincipalId, WorkflowId } from '@quackback/ids'
 import type { PrincipalType } from '@/lib/server/policy/types'
 import type { Workflow } from '@/lib/server/db'
 import type { TicketStatusCategory } from '@/lib/shared/db-types'
@@ -184,6 +184,7 @@ export interface WorkflowTrigger {
    * warnings outside the per-person limit.
    */
   subjectPrincipalId?: PrincipalId | null
+  visitorMessageId?: ConversationMessageId
   slaWarning?: SlaApproachingBreachEvent
   /** The triggering message (body + sender), if the trigger carried one. */
   message?: { body: string; senderType?: 'visitor' | 'agent' } | null
@@ -346,6 +347,9 @@ export async function dispatchWorkflowTrigger(
       ...(trigger.triggerType === 'conversation.created' ? { fromConversationCreated: true } : {}),
       ...(trigger.triggerType === 'assistant.handed_off' ? { fromAssistantHandoff: true } : {}),
       subjectPrincipalId: subject,
+      ...(progress && trigger.visitorMessageId
+        ? { visitorMessageId: trigger.visitorMessageId }
+        : {}),
       ...(trigger.slaWarning ? { slaWarning: trigger.slaWarning } : {}),
       ...(opts?.silenceSinceAt !== undefined ? { silenceSinceAt: opts.silenceSinceAt } : {}),
       progress,
