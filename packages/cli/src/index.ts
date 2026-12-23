@@ -37,7 +37,11 @@ function installUsageErrors(command: Command) {
     let syntax = ''
     if (error.code === 'commander.optionMissingArgument') {
       const option = command.options.find((o) => error.message.includes("'" + o.flags + "'"))
-      if (option) message = 'Missing value for ' + option.flags + '. ' + option.description + '.'
+      if (option) {
+        message = 'Missing value for ' + option.flags + '.'
+        const detail = option.description.trim()
+        if (detail) message += ' ' + detail + (/[.?!]$/.test(detail) ? '' : '.')
+      }
     } else if (error.code === 'commander.missingArgument') {
       const arg = command.registeredArguments.find((a) =>
         error.message.includes("'" + a.name() + "'")
@@ -84,6 +88,51 @@ function installUsageErrors(command: Command) {
   for (const child of command.commands) installUsageErrors(child)
 }
 
+const overview = [
+  'Manage feedback, support, docs, settings, billing and migrations in a Quackback workspace.',
+  '',
+  'Start offline',
+  '  quackback commands --search "top feature requests"',
+  '  quackback guide import',
+  '  quackback import inspect ./export --human',
+  '',
+  'Save a profile on Linux. Choose Cloud or self-hosted, or set WORKSPACE_URL.',
+  '  quackback auth login',
+  '  quackback auth login --url "$WORKSPACE_URL"',
+  'On any system, you can set QUACKBACK_URL and QUACKBACK_API_KEY together instead.',
+  '',
+  'Check your workspace, top requests and inbox',
+  '  quackback auth status',
+  '  quackback posts list --sort votes --limit 5',
+  '  quackback inbox list --limit 5',
+].join('\n')
+
+// Change only the root help. Command paths and the machine-readable catalog keep
+// their original order. New groups stay visible until they get a heading.
+function groupHelp(root: Command) {
+  const headings: Record<string, string> = {
+    'Find commands and connect': 'commands help auth doctor workspace access profile',
+    'Feedback and roadmaps':
+      'posts post-views boards statuses tags suggestions moderation comments roadmaps apps',
+    Support:
+      'tickets ticket-types ticket-statuses messages conversations conversation-attributes labels inbox inbox-views files macros teams sla workflows',
+    'Docs and releases': 'articles categories changelog changelog-labels languages',
+    'People and companies': 'companies company-attributes users user-attributes user-tags segments',
+    'Service status':
+      'status incidents incident-templates status-subscribers monitors monitor-groups maintenance downtimes',
+    'Quackback AI':
+      'ai agent copilot skills guidance connectors documents snippets websites web-pages',
+    'Workspace administration':
+      'settings members billing invitations identity roles portal portal-invitations domains widget assets notifications email analytics audit',
+    'Developers and integrations': 'api developers integrations integration-sync keys webhooks',
+    'Imports, exports and sync': 'guide import exports docs',
+  }
+  const lookup = new Map<string, string>()
+  for (const [heading, names] of Object.entries(headings))
+    for (const name of names.split(' ')) lookup.set(name, heading)
+  for (const child of root.commands) child.helpGroup(lookup.get(child.name()) ?? 'Other commands')
+}
+
 // Keep JSON help independent of the caller's terminal. In narrow terminals
 // Commander normally stops wrapping when the second column would be too small.
 // Stack descriptions instead and let the terminal soft-wrap copyable examples.
@@ -93,6 +142,14 @@ function helpLayout(json: boolean): HelpConfiguration {
   if (!process.stdout.isTTY || !columns) return {}
   return {
     minWidthToWrap: 12,
+    boxWrap(text, width) {
+      const wrap = (line: string) => Help.prototype.boxWrap.call(this, line, width)
+      if (text !== overview) return wrap(text)
+      return text
+        .split('\n')
+        .map((line) => (line.startsWith('  quackback ') ? line : wrap(line)))
+        .join('\n')
+    },
     formatItem(term, termWidth, description, helper) {
       if (!description || columns - termWidth - 4 >= 40)
         return Help.prototype.formatItem.call(helper, term, termWidth, description, helper)
@@ -120,9 +177,7 @@ async function main(argv: string[]): Promise<number> {
   let result: Result | undefined
   let help = ''
   const root = new Command('quackback')
-    .description(
-      'Manage feedback, support, docs, settings, billing and migrations in a Quackback workspace.'
-    )
+    .description(overview)
     .version(pkg.version, '-V, --version')
     .option('--json', 'Write one JSON result, including failures (default when piped)')
     .option('--human', 'Write readable text even when piped')
@@ -136,10 +191,6 @@ async function main(argv: string[]): Promise<number> {
       },
       writeErr: () => {},
     })
-    .addHelpText(
-      'after',
-      '\nStart offline:\n  quackback commands --search "move my docs"\n  quackback guide import\n  quackback import inspect ./export --human\n'
-    )
   // Avoid creating hundreds of unused parsers on every invocation. Keep all
   // group names for help and suggestions. Fall back to the full tree whenever
   // the position of the subcommand is ambiguous.
@@ -172,6 +223,7 @@ async function main(argv: string[]): Promise<number> {
       }
       command.help()
     })
+  groupHelp(root)
   installUsageErrors(root)
   let active: Command | undefined
   root.hook('preAction', (_, command) => {
