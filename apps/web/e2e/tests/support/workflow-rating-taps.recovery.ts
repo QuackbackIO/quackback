@@ -5,6 +5,7 @@ import { fromUuid } from '@quackback/ids'
 import {
   conversationRow,
   doc,
+  markerChain,
   messagesOf,
   widgetStartConversation,
   runEventKinds,
@@ -642,6 +643,124 @@ for (const mode of ['an earlier close', 'a fresh close', ...cutoffs] as const) {
       } finally {
         await fakeAi.clear(marker)
         await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: false, respond: false })
+        await admin.dispose()
+      }
+    }
+  )
+}
+// The original reply can still start a background rule. Only a genuinely
+// later reply should interrupt a manual survey with a saved boundary.
+for (const order of ['delayed', 'before survey', 'fresh', 'missing cutoff'] as const) {
+  test(
+    'a manual survey after a teammate reply (' + order + ')',
+    async ({ request, marker, newTeammate, playwright }) => {
+      const held = order === 'delayed' || order === 'missing cutoff'
+      await app.crash()
+      await app.start(request, { pauseDispatch: true })
+      const customer = await seedPerson(marker, 'customer')
+      const visitor = await apiAs(playwright, customer)
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const sql = supportDb()
+      const answer = 'I have refunded this charge.'
+      const review = 'Check the refund with Billing.'
+      const onReply: WorkflowSpec = {
+        name: 'Review a refund',
+        live: true,
+        class: 'background',
+        triggerType: 'message.created',
+        graph: markerChain(answer, [
+          { type: 'action', id: 'note', action: { type: 'add_note', body: review } },
+        ]),
+      }
+      try {
+        await withWorkflows([survey, onReply], async ([id]) => {
+          const { id: chat } = await startPortalConversation(visitor, customer, marker)
+          const opening = await dispatchJob(chat, 'message.created', 'pending')
+          const send = () =>
+            fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content: answer })
+          const agentJob = (state: 'pending' | 'succeeded') =>
+            pollFor(
+              'the teammate reply to be ' + state,
+              async () => {
+                const [row] =
+                  await sql`SELECT job_id FROM job_queue WHERE queue='workflow-dispatch' AND status=${state}
+            AND payload#>>'{event,type}'='message.created' AND payload#>>'{event,data,message,conversationId}'=${chat}
+            AND payload#>>'{event,data,message,senderType}'='agent' AND payload#>>'{event,data,message,content}'=${answer}`
+                return row?.job_id as string | undefined
+              },
+              { timeoutMs: 30000 }
+            )
+          if (order !== 'fresh') await send()
+          const pending = order === 'fresh' ? null : await agentJob('pending')
+          if (held)
+            expect(
+              await sql`UPDATE job_queue SET run_at=now()+interval '15 minutes'
+           WHERE job_id=${pending} AND status='pending' RETURNING job_id`
+            ).toHaveLength(1)
+          await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+          await dispatchJob(chat, 'conversation.status_changed', 'pending')
+          await app.crash()
+          await app.start(request)
+          await dispatchJob(chat, 'conversation.status_changed', 'succeeded')
+          await pollFor(
+            'the customer’s opening message to finish',
+            async () => {
+              const [sent] = await sql`SELECT job_id FROM job_queue
+              WHERE job_id=${opening.job_id} AND status='succeeded'`
+              return sent
+            },
+            { timeoutMs: 30_000 }
+          )
+          if (order === 'before survey') expect(await agentJob('succeeded')).toBe(pending)
+          await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: id })
+          const parked = await waitForRun(chat, id, 'waiting')
+          expect(parked.cursor.waitKind).toBe('input')
+          if (order === 'missing cutoff') {
+            const changed = await sql`UPDATE workflow_runs SET cursor=cursor-'manualThroughEvent'
+               WHERE id=${parked.id} AND state='waiting' RETURNING id`
+            expect(changed).toHaveLength(1)
+          }
+          const notes = async () =>
+            (await messagesOf(chat)).filter((m) => m.is_internal && m.content === review)
+          if (order !== 'before survey') expect(await notes()).toHaveLength(0)
+          if (order === 'fresh') await send()
+          if (held)
+            expect(
+              await sql`UPDATE job_queue SET run_at=now()
+            WHERE job_id=${pending} AND status='pending' RETURNING job_id`
+            ).toHaveLength(1)
+          const msg = await agentJob('succeeded')
+          if (pending) expect(msg).toBe(pending)
+          const [event] =
+            await sql`SELECT e.id::text AS position FROM events e JOIN job_queue j ON j.payload#>>'{event,id}'=e.event_id WHERE j.job_id=${msg}`
+          expect(BigInt(event.position) <= BigInt(String(parked.cursor.manualThroughEvent))).toBe(
+            order !== 'fresh'
+          )
+          // The dispatch worker awaits its actions before marking the job successful.
+          expect(await notes()).toHaveLength(1)
+          if (order === 'fresh' || order === 'missing cutoff') {
+            await waitForRun(chat, id, 'interrupted')
+            return
+          }
+          const tap = await callFn<Receipt>(visitor, 'sendConversationMessageFn', {
+            conversationId: chat,
+            content: CSAT_FACES[1],
+            blockReply: {
+              kind: 'csat',
+              inReplyToMessageId: String(parked.cursor.blockMessageId),
+              rating: 2,
+            },
+          })
+          expect(tap.ok).toBe(true)
+          const run = await waitForRun(chat, id, ['interrupted', 'done'])
+          const state = await conversationRow(chat)
+
+          expect(state.csat_rating).toBe(2)
+          expect.soft(run.state).toBe('done')
+          expect(state.priority).toBe('urgent')
+        })
+      } finally {
+        await visitor.dispose()
         await admin.dispose()
       }
     }
