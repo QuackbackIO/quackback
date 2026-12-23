@@ -403,7 +403,7 @@ for (const crash of [false, true]) {
                 AND ${gate.pid}=ANY(pg_blocking_pids(pid))
                 AND query ILIKE '%update%assistant_involvements%'`
               if (rows.length) expect(rows[0].cancelled).toBe(true)
-              await pollFor(
+              const released = await pollFor(
                 'no handoff write left waiting',
                 async () =>
                   !(
@@ -412,6 +412,7 @@ for (const crash of [false, true]) {
                   ).length,
                 { timeoutMs: 12000 }
               )
+              expect(released, 'no handoff write left waiting').toBe(true)
             }
           })
           if (crash) {

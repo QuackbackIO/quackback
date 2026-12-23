@@ -711,10 +711,11 @@ for (const overlap of [false, true])
         await app.crash()
         await sql`SELECT pg_cancel_backend(pid) FROM (${blockedAnswer()}) AS blocked
           WHERE pid=${writer.pid}`
-        await pollFor(
+        const disconnected = await pollFor(
           'the answer writer to disconnect',
           async () => !(await blockedAnswer()).some((row) => row.pid === writer.pid)
         )
+        expect(disconnected, 'the answer writer to disconnect').toBe(true)
       })
       const [before] =
         await sql`SELECT last_assistant_answer_at<=csat_submitted_at AS old_time FROM assistant_involvements i

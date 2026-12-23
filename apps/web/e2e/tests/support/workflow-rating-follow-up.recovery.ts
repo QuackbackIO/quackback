@@ -215,7 +215,7 @@ for (const first of ['message', 'rating', 'sweep', 'fresh reply', 'together'] as
               await tx`SELECT id FROM workflow_runs WHERE id=${parked.id} FOR NO KEY UPDATE`
               for (const [index, job] of jobs.entries()) {
                 await release(job)
-                await pollFor(
+                const bothBlocked = await pollFor(
                   'each rating claim to reach the row',
                   async () => {
                     const blocked = await sql`SELECT pid FROM pg_stat_activity
@@ -225,6 +225,7 @@ for (const first of ['message', 'rating', 'sweep', 'fresh reply', 'together'] as
                   },
                   { timeoutMs: 15000 }
                 )
+                expect(bothBlocked, 'each rating claim to reach the row').toBe(true)
               }
             })
             await Promise.all(jobs.map(finish))
