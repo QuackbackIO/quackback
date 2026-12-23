@@ -5,7 +5,11 @@ import { enqueueJob, type ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
+import { getLatestInvolvement } from '../assistant/assistant.involvement'
 import { classifyConversationAttributes } from '../conversation-attributes/ai-classification.service'
+import { ensureAssistantEscalationReasonAttribute } from '../conversation-attributes/conversation-attribute.service'
+import { setConversationAttribute } from '../conversation-attributes/set-attribute.service'
+import { hasLiveWorkflowForTrigger } from '../workflows/workflow.service'
 import { routeHandoff } from './conversation.service'
 import type { ConversationAuthorInput } from './conversation.types'
 
@@ -33,7 +37,6 @@ export async function enqueueHandoff(
   reason: string,
   author: ConversationAuthorInput
 ) {
-  const { hasLiveWorkflowForTrigger } = await import('../workflows/workflow.service')
   const payload: Handoff = {
     conversationId,
     involvementId,
@@ -77,7 +80,6 @@ async function pendingHandoff(job: ClaimedJob, input: Handoff) {
     )
     .limit(1)
   if (!chat) return null
-  const { getLatestInvolvement } = await import('../assistant/assistant.involvement')
   const last = await getLatestInvolvement(input.conversationId)
   return last?.id === input.involvementId && last.status === 'handed_off' ? chat : null
 }
@@ -88,10 +90,6 @@ async function recordReason(job: ClaimedJob, input: Handoff) {
   const existing = readAttributeValue(chat.customAttributes?.[reasonKey])
   if (job.attempts > 1 && existing?.src === 'ai' && existing.v === input.reason) return
   try {
-    const { ensureAssistantEscalationReasonAttribute } =
-      await import('../conversation-attributes/conversation-attribute.service')
-    const { setConversationAttribute } =
-      await import('../conversation-attributes/set-attribute.service')
     await ensureAssistantEscalationReasonAttribute()
     if (await pendingHandoff(job, input)) {
       await setConversationAttribute(
