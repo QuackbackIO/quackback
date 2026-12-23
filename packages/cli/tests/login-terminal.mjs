@@ -38,11 +38,14 @@ files.access = async (path, mode) => {
 processTools.spawn = () => assert.fail('Unexpected browser launch')
 processTools.execFile = (program, args, options, callback) => {
   assert.equal(program, '/usr/bin/secret-tool')
-  assert.equal(args[0], 'store')
+  const clear = args[0] === 'clear' && process.env.LOGIN_TEST_REPLACE === 'yes'
+  if (!clear) assert.equal(args[0], 'store')
   const stdin = new EventEmitter()
   stdin.end = (input) => {
-    assert.equal(input, 'qb_SYNTHETIC_LOGIN')
-    process.stderr.write('Test keyring saved one item\n')
+    assert.equal(input, clear ? undefined : 'qb_SYNTHETIC_LOGIN')
+    process.stderr.write(
+      clear ? 'Test keyring cleared one item\n' : 'Test keyring saved one item\n'
+    )
     callback(null, '')
   }
   return { stdin }
