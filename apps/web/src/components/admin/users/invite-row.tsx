@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { getPortalInviteLinkFn } from '@/lib/server/functions/portal-invites'
 import { cn } from '@/lib/shared/utils'
 import { LocalDate } from '@/components/ui/local-date'
-import { getTimeAgo } from '@/components/ui/time-ago'
+import { TimeAgo } from '@/components/ui/time-ago'
 import type { PortalInvite } from './use-portal-invites'
 
 const INVITE_DATE: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }
@@ -158,9 +158,9 @@ export function InviteRow({ invite, onRevoke, onResend, revoking, resending }: I
                 />
               ) : invite.status === 'expired' ? (
                 <FormattedMessage
-                  id="admin.settings.workspace.pendingInvitations.expiredAgo"
+                  id="admin.people.inviteRow.expiredAgo"
                   defaultMessage="Expired {time}"
-                  values={{ time: getTimeAgo(invite.expiresAt, intl.locale) }}
+                  values={{ time: <TimeAgo date={invite.expiresAt} /> }}
                 />
               ) : (
                 <FormattedMessage

@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { screen, cleanup, fireEvent } from '@testing-library/react'
+import { act, render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 import { renderInEnglish } from '@/test/english-intl'
 
 vi.mock('@/lib/server/functions/portal-invites', () => ({ getPortalInviteLinkFn: vi.fn() }))
@@ -19,7 +21,7 @@ const invite = (status: string, lastSentAt: string | null) => ({
   lastSentAt,
 })
 
-/** The line under the address: when it was sent, or why it is held. */
+/** The detail line under the address. */
 const detail = () => document.querySelector('li p + p')?.textContent ?? ''
 
 function renderRow(status: string, lastSentAt: string | null, onRevoke = vi.fn()) {
@@ -38,6 +40,41 @@ function renderRow(status: string, lastSentAt: string | null, onRevoke = vi.fn()
 }
 
 describe('<InviteRow>', () => {
+  it('shows the expiry in German with only the messages loaded by the People page', async () => {
+    const { areaMessages } = await seedAdminAreas('de', 'adminPeople', 'adminTeamDialogs')
+    const expiresAt = new Date(Date.now() - 3 * 86_400_000).toISOString()
+    render(
+      <IntlProvider locale="de" messages={areaMessages}>
+        <ul>
+          <InviteRow
+            invite={{ ...invite('expired', null), expiresAt }}
+            onRevoke={vi.fn()}
+            onResend={vi.fn()}
+            revoking={false}
+            resending={false}
+          />
+        </ul>
+      </IntlProvider>
+    )
+    expect(detail()).toBe('Abgelaufen vor 3 Tagen')
+  })
+
+  it('keeps the expiry time current while the list stays open', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-06-19T10:03:00Z'))
+      renderRow('expired', null)
+      expect(detail()).toBe('Expired 3 minutes ago')
+      act(() => {
+        vi.advanceTimersByTime(60_000)
+      })
+      expect(detail()).toBe('Expired 4 minutes ago')
+    } finally {
+      cleanup()
+      vi.useRealTimers()
+    }
+  })
+
   it('does not claim that an invitation that expired on hold was sent', () => {
     renderRow('expired', null)
     expect(detail()).toMatch(/^Expired /)
