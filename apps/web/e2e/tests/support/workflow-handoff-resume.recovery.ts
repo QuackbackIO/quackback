@@ -901,3 +901,45 @@ for (const entry of ['resumed', 'trigger'] as const) {
     )
   }
 }
+
+for (const entry of ['resumed', 'trigger'] as const) {
+  for (const when of ['closed', 'timer', 'race', 'reopen', 'open'] as const) {
+    test(
+      'a delayed handoff snooze (' + entry + ', ' + when + ')',
+      async ({ request, page, playwright, newTeammate, marker }) => {
+        const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+        try {
+          const step: GraphNode = {
+            id: 'pause',
+            type: 'action',
+            action: { type: 'snooze', seconds: 3600 },
+          }
+          await delayedHandoff(
+            { request, page, admin, marker, entry, when },
+            step,
+            async (chat, id, closedAt) => {
+              const stillClosed = when === 'closed' || when === 'timer' || when === 'race'
+              const run = await waitForRun(chat, id, 'done')
+              expect((await conversationRow(chat)).priority).toBe('high')
+              const state = await conversationState(chat)
+              const events = await runEventKinds(run.id)
+              expect.soft(state.status).toBe(stillClosed ? 'closed' : 'snoozed')
+              if (when === 'race')
+                expect.soft((await conversationRow(chat)).resolved_at).toBeTruthy()
+              else if (stillClosed)
+                expect.soft((await conversationRow(chat)).resolved_at).toEqual(closedAt)
+              if (stillClosed) expect.soft(state.snoozedUntil).toBeNull()
+              else expect(state.snoozedUntil).not.toBeNull()
+              expect
+                .soft(events.filter((k) => k === 'handoff_skipped:closed:snooze'))
+                .toHaveLength(stillClosed ? 1 : 0)
+              expect(events.some((k) => k.startsWith('action_failed:'))).toBe(false)
+            }
+          )
+        } finally {
+          await admin.dispose()
+        }
+      }
+    )
+  }
+}
