@@ -7,19 +7,23 @@ type FenceMode = 'standard' | 'super' | 'plain'
 export interface MkdocsOptions {
   customToc: boolean
   attributes: boolean
+  footnotes: boolean
+  snippets: boolean
   fences: FenceMode
 }
 
-const attributeExtensions = new Set([
-  'attr_list',
-  'markdown.extensions.attr_list',
-  'extra',
-  'markdown.extensions.extra',
-  'pymdownx.extra',
-])
+const extra = ['extra', 'markdown.extensions.extra', 'pymdownx.extra']
+const attributeExtensions = new Set(['attr_list', 'markdown.extensions.attr_list', ...extra])
+const footnoteExtensions = new Set(['footnotes', 'markdown.extensions.footnotes', ...extra])
 
 export function mkdocsOptions(extensions: unknown): MkdocsOptions {
-  const result: MkdocsOptions = { customToc: false, attributes: false, fences: 'standard' }
+  const result: MkdocsOptions = {
+    customToc: false,
+    attributes: false,
+    footnotes: false,
+    snippets: false,
+    fences: 'standard',
+  }
   let highlight = true
   for (const entry of Array.isArray(extensions) ? extensions : [extensions]) {
     const names = object(entry) ? Object.keys(entry) : [entry]
@@ -27,6 +31,9 @@ export function mkdocsOptions(extensions: unknown): MkdocsOptions {
       result.fences = 'super'
     if (names.some((name) => typeof name === 'string' && attributeExtensions.has(name)))
       result.attributes = true
+    if (names.some((name) => typeof name === 'string' && footnoteExtensions.has(name)))
+      result.footnotes = true
+    if (names.includes('pymdownx.snippets')) result.snippets = true
     if (!object(entry)) continue
     const config = entry['pymdownx.highlight']
     if (object(config) && config.use_pygments === false) highlight = false
@@ -38,36 +45,9 @@ export function mkdocsOptions(extensions: unknown): MkdocsOptions {
   return result
 }
 
-export type Heading = { name: string; alias: string; explicit?: string }
+export type Heading = { name: string; alias: string; explicit?: string; orderDependent: boolean }
 
-const listMarker = /^ {0,3}(?:[-+*]|\d+\.)[ \t]+/
-
-// CommonMark accepts "1)" and can start a list in the middle of a
-// paragraph. Only trust headings in a list that both parsers recognize.
-export function listHeadings(nodes: Nodes[], lines: string[]) {
-  const headings = new Set<number>()
-  for (const node of nodes) {
-    if (node.type !== 'list' || !node.position) continue
-    const first = node.position.start.line
-    if (lines[first - 2]?.trim() || !listMarker.test(lines[first - 1]!)) continue
-    for (const item of node.children) {
-      for (const child of item.children) {
-        if (!child.position) continue
-        const line = child.position.start.line
-        // After a blank line, Python-Markdown ends a list if the next
-        // paragraph starts with less than four columns of indentation.
-        if (
-          line !== item.position?.start.line &&
-          !lines[line - 2]?.trim() &&
-          !/^(?: {4}|\t)/.test(lines[line - 1]!)
-        )
-          break
-        if (child.type === 'heading') headings.add(line)
-      }
-    }
-  }
-  return headings
-}
+const listMarker = /^(?:[-+*:]|\d+[.)])[ \t]+/
 
 function insideContainers(line: string) {
   let content = line.trimStart()
@@ -83,10 +63,10 @@ function possibleHeading(line: string, previous: string) {
   return content.startsWith('#') || (!!previous.trim() && /^(?:=+|-+)[ \t\r]*$/.test(content))
 }
 
-// Python-Markdown also accepts headings without a space after the marker.
-// CommonMark leaves those in paragraph text, even in lists and quotes.
-export function compactHeading(line: string) {
-  return /^#{1,6}[^\s#]/.test(insideContainers(line))
+// A line the Markdown parser did not recognize can still add a heading in
+// MkDocs. Do not count comments inside a code fence we have checked.
+export function unverifiedHeading(lines: string[], checked: Set<number>) {
+  return lines.findIndex((line, i) => !checked.has(i) && possibleHeading(line, lines[i - 1] ?? ''))
 }
 
 function knownInfo(tail: string, fences: FenceMode) {
@@ -132,32 +112,30 @@ export function headingLayout(
   node: Extract<Nodes, { type: 'heading' | 'code' }>,
   lines: string[],
   fences: FenceMode,
-  inList: boolean
+  checked: Set<number>
 ) {
   if (!node.position) return
   const { start, end } = node.position
   const first = lines[start.line - 1]!
   const prefix = first.slice(0, start.column - 1)
   if (node.type === 'heading') {
-    const quote = /^ {0,3}(?:> ?)+$/.test(prefix)
-    const list = inList && listMarker.test(prefix)
-    const continuation = inList && prefix === '    ' && !lines[start.line - 2]?.trim()
-    if (start.line === end.line) {
-      if (!prefix || quote || list || continuation) return
-    } else if (end.line === start.line + 1) {
-      const underline = lines[end.line - 1]!
-      if (/^[-=]/.test(underline)) return
-      if (
-        (quote || continuation) &&
-        underline.startsWith(prefix) &&
-        /^[-=]/.test(underline.slice(prefix.length))
-      )
-        return
-    }
+    checked.add(start.line - 1)
+    checked.add(end.line - 1)
+    const separate = !lines[start.line - 2]?.trim()
+    const atx = start.line === end.line && /^#{1,6}[ \t]+/.test(first)
+    const underline =
+      end.line === start.line + 1 && /^(?:=+|-+)[ \t\r]*$/.test(lines[end.line - 1]!)
+    if (/\\[ \t\r]*$/.test(first))
+      return {
+        line: start.line,
+        message:
+          'Remove the backslash at the end of the heading. Then check the heading links again.',
+      }
+    if (!prefix && separate && (atx || underline)) return
     return {
       line: start.line,
       message:
-        'Write the heading on one line with # marks at the start of a line, outside any list or quote. Then check the heading links again.',
+        'Put the heading at the start of a line, outside lists and quotes. Leave a blank line above it. You can also link to the page without a heading.',
     }
   }
 
@@ -166,6 +144,7 @@ export function headingLayout(
   const opening = first.slice(prefix.length)
   const marker = /^(?:`{3,}|~{3,})/.exec(opening)?.[0]
   if (!marker) return
+  for (let i = start.line - 1; i < end.line; i++) checked.add(i)
   const closing = lines[end.line - 1]!.trimEnd()
   const paired = end.line > start.line && closing === prefix + marker
   const info = opening.slice(marker.length)
@@ -202,7 +181,12 @@ export function headingLayout(
 // A nested heading can look like indented code to CommonMark. In a project
 // with SuperFences, ignore comments only after seeing a matching closer.
 // The standard fenced_code extension does not support nested fences.
-export function panelHeading(lines: string[], starts: Set<number>, fences: FenceMode) {
+export function panelHeading(
+  lines: string[],
+  starts: Set<number>,
+  fences: FenceMode,
+  checked: Set<number>
+) {
   for (const start of starts) {
     let tracking = fences !== 'standard'
     let fence: ReturnType<typeof panelFence>
@@ -225,6 +209,7 @@ export function panelHeading(lines: string[], starts: Set<number>, fences: Fence
         comment = undefined
       } else if (possibleHeading(line, lines[i - 1]!)) {
         if (!fence) return i
+        checked.add(i)
         comment ??= i
       } else if (tracking && !fence && /^[ \t]+(?:`{3,}|~{3,})/.test(line)) {
         fence = panelFence(line, fences)
@@ -236,12 +221,48 @@ export function panelHeading(lines: string[], starts: Set<number>, fences: Fence
   return undefined
 }
 
+// A definition can be inside a list, a quote or a nested callout.
+export function footnoteLabels(lines: string[]) {
+  const labels = new Set<string>()
+  for (const line of lines) {
+    if (!line.includes('[^')) continue
+    const label = /^(\[\^[^\]]*\]):/.exec(insideContainers(line))?.[1]
+    if (label) labels.add(label)
+  }
+  return labels
+}
+
+// The table of contents skips footnote markers, but a draft can keep the
+// label in the heading. Ignore code samples, escapes and undefined labels.
+export function headingFootnote(node: Nodes, source: string, notes: Set<string>): boolean {
+  if ((node.type === 'text' || node.type === 'linkReference') && node.position) {
+    const raw = source.slice(node.position.start.offset, node.position.end.offset)
+    for (const match of raw.matchAll(/\\.|\[\^[^\[\]\r\n]*\]/g))
+      if (notes.has(match[0])) return true
+  }
+  return 'children' in node && node.children.some((child) => headingFootnote(child, source, notes))
+}
+
+// attr_list removes attributes attached to inline elements before MkDocs
+// creates a heading ID. Check the raw opening brace so escaped text and
+// paths such as /users/{id} stay literal.
+function inlineAttributes(node: Nodes, source: string): boolean {
+  if (!('children' in node)) return false
+  return node.children.some((child, i) => {
+    if (child.type !== 'text') return inlineAttributes(child, source)
+    const start = child.position?.start.offset
+    return i > 0 && start !== undefined && source[start] === '{'
+  })
+}
+
 // Read a literal trailing attribute list from the last text node. Leave
 // code spans alone. A complex list could reserve another heading's ID.
 // Return null when we cannot determine the IDs on this page reliably.
-export function headingAttributes(name: string, tail: string) {
+export function headingAttributes(name: string, tail: string, heading: Nodes, source: string) {
+  if (name.includes('}') && inlineAttributes(heading, source)) return null
   const end = tail.trimEnd()
   if (!end.endsWith('}')) return
+  if (end.includes('\t{')) return null
   const start = end.lastIndexOf(' {')
   if (start === -1) return
   const block = end.slice(start)
@@ -264,10 +285,16 @@ export function headingAttributes(name: string, tail: string) {
 // another heading's import alias.
 export function mkdocsTargets(headings: Heading[]) {
   const targets = new Map<string, string>()
-  const next = new Map<string, number>()
-  for (const { explicit, alias } of headings)
-    if (explicit) targets.set(explicit, targets.has(explicit) ? '' : alias)
-  for (const { name, alias, explicit } of headings) {
+  const next = new Map<string, string>()
+  // A unique, ordinary heading is independent of other headings. A link
+  // to a nested heading or a duplicate needs a reliable heading order.
+  const needsOrder = new Set<string>()
+  for (const { explicit, alias, orderDependent } of headings) {
+    if (!explicit) continue
+    targets.set(explicit, targets.has(explicit) ? '' : alias)
+    if (orderDependent) needsOrder.add(explicit)
+  }
+  for (const { name, alias, explicit, orderDependent } of headings) {
     if (explicit) continue
     const slug = name
       .normalize('NFKD')
@@ -277,19 +304,33 @@ export function mkdocsTargets(headings: Heading[]) {
       .toLowerCase()
       .replace(/[-\s]+/g, '-')
     if (slug.length > 2048) continue
+    // A repeated "a_3" needs the first unused ID at or above "a_4".
+    // Remember the end of each occupied run. A single counter per base
+    // would skip holes when suffixes appear out of order.
     let id = slug
-    if (!id || targets.has(id)) {
-      const suffix = /^(.*)_(\d+)$/.exec(slug)
-      const base = suffix?.[1] ?? slug
-      let n = next.get(slug) ?? Number(suffix?.[2] ?? 0) + 1
-      if (!Number.isSafeInteger(n + headings.length)) continue
-      do id = base + '_' + n++
-      while (targets.has(id))
-      next.set(slug, n)
+    const occupied: string[] = []
+    while (!id || targets.has(id)) {
+      occupied.push(id)
+      const skip = next.get(id)
+      if (skip) {
+        id = skip
+        continue
+      }
+      const suffix = /^(.*)_(\d+)$/.exec(id)
+      const n = Number(suffix?.[2] ?? 0) + 1
+      if (!Number.isSafeInteger(n)) {
+        id = ''
+        break
+      }
+      id = (suffix?.[1] ?? id) + '_' + n
     }
+    if (!id) continue
+    for (const taken of occupied) next.set(taken, id)
+    if (id !== slug) needsOrder.add(slug)
+    if (id !== slug || orderDependent) needsOrder.add(id)
     targets.set(id, alias)
   }
-  return targets
+  return { targets, needsOrder }
 }
 
 // Change only literal link destinations. The original Markdown, including

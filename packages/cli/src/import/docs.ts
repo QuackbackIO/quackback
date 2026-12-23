@@ -12,13 +12,14 @@ import { navigation } from './navigation'
 import { readmeFile } from './readme'
 import { docProject, gitbookSite } from './doc-project'
 import {
-  compactHeading,
+  footnoteLabels,
   headingAttributes,
+  headingFootnote,
   headingLayout,
-  listHeadings,
   mkdocsTargets,
   panelHeading,
   rewriteMkdocsLinks,
+  unverifiedHeading,
   type Heading,
   type MkdocsOptions,
 } from './mkdocs-anchors'
@@ -86,7 +87,8 @@ interface Page {
   article?: Scan['articles'][number]
   refs: Reference[]
   anchors: Set<string>
-  mkdocs?: Map<string, string>
+  mkdocs?: ReturnType<typeof mkdocsTargets>
+  complexHeading?: { line: number; message: string }
   mkdocsOptions?: MkdocsOptions
   unsupportedHeading?: { line: number; message: string }
   redirects?: Map<string, string>
@@ -141,13 +143,28 @@ function markdown(scan: Scan, page: Page, framework: string) {
       )
     }
   }
-  const lines = page.text.split('\n')
+  const lines = page.text.split(/\r\n|\r|\n/)
   const root = fromMarkdown(page.text)
   const fences = page.mkdocsOptions?.fences ?? 'standard'
-  const inList = framework === 'mkdocs' ? listHeadings(root.children, lines) : undefined
+  const checked = new Set<number>()
+  const notes = page.mkdocsOptions?.footnotes ? footnoteLabels(lines) : undefined
   const stack: Nodes[] = [root]
   const definitions = new Map<string, string>()
-  for (const n of root.children) if (n.type === 'definition') definitions.set(n.identifier, n.url)
+  // A link can appear before its definition, even when the definition is
+  // inside a list or quote. CommonMark uses the first definition.
+  while (stack.length) {
+    const node = stack.pop()!
+    if (node.type === 'definition' && !definitions.has(node.identifier))
+      definitions.set(node.identifier, node.url)
+    if (
+      node.type === 'root' ||
+      node.type === 'blockquote' ||
+      node.type === 'list' ||
+      node.type === 'listItem'
+    )
+      for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]!)
+  }
+  stack.push(root)
   const codeLines = new Set<number>()
   const headingIds = new Set<number>()
   const normalized: string[] = []
@@ -175,13 +192,21 @@ function markdown(scan: Scan, page: Page, framework: string) {
   while (stack.length) {
     const node = stack.pop()!
     const line = (node.position?.start.line ?? 1) + offset
+    let complex = false
     if (
       framework === 'mkdocs' &&
       !page.unsupportedHeading &&
       (node.type === 'heading' || node.type === 'code')
     ) {
-      const issue = headingLayout(node, lines, fences, !!inList?.has(line - offset))
-      if (issue) page.unsupportedHeading = { ...issue, line: issue.line + offset }
+      const issue = headingLayout(node, lines, fences, checked)
+      if (issue) {
+        const problem = { ...issue, line: issue.line + offset }
+        if (node.type === 'code') page.unsupportedHeading = problem
+        else {
+          complex = true
+          page.complexHeading ??= problem
+        }
+      }
     }
     if (node.type === 'link' || node.type === 'image') {
       page.refs.push({ url: node.url, image: node.type === 'image', line })
@@ -219,12 +244,20 @@ function markdown(scan: Scan, page: Page, framework: string) {
       const position = last?.type === 'text' ? last.position : undefined
       const tail = position ? page.text.slice(position.start.offset, position.end.offset) : ''
       const marker = framework === 'docusaurus' && explicit && staticHeadingId.test(tail)
-      const attributes = page.mkdocsOptions?.attributes ? headingAttributes(name, tail) : undefined
+      const attributes = page.mkdocsOptions?.attributes
+        ? headingAttributes(name, tail, node, page.text)
+        : undefined
+      if (notes?.size && headingFootnote(node, page.text, notes))
+        page.unsupportedHeading ??= {
+          line,
+          message:
+            'Move the footnote reference from the heading to the text below it. Then check the heading links again.',
+        }
       if (attributes === null)
         page.unsupportedHeading ??= {
           line,
           message:
-            'Use only a simple ID or class on this heading. Then check the heading links again.',
+            'Remove inline attributes from this heading. Use only a simple ID or class at the end. Then check the heading links again.',
         }
       if ((marker || attributes) && position) {
         if (!headingIds.size)
@@ -251,6 +284,8 @@ function markdown(scan: Scan, page: Page, framework: string) {
           // Headings without an ASCII letter or digit have no help center anchor.
           alias: /[a-z0-9]/i.test(name) ? value : '',
           explicit: attributes?.id,
+          // A unique MkDocs ID can still need a suffix in the draft.
+          orderDependent: complex || value !== base,
         })
     } else if (node.type === 'code') {
       scan.count('codeBlocks')
@@ -287,12 +322,14 @@ function markdown(scan: Scan, page: Page, framework: string) {
   const panels = new Set<number>()
   for (const content of lines) {
     i++
-    if (codeLines.has(i)) continue
-    if (framework === 'mkdocs' && compactHeading(content))
+    // Snippets are expanded before Markdown parsing, even in code blocks.
+    if (page.mkdocsOptions?.snippets && /^[ \t]*-+8<-+(?:[ \t]+["']|$)/.test(content))
       page.unsupportedHeading ??= {
         line: i,
-        message: 'Add a space after the heading marks. Then check the heading links again.',
+        message:
+          'A snippet can add headings to this page. Replace the snippet with its content or link to the page without a heading.',
       }
+    if (codeLines.has(i)) continue
     // Keep single-line syntax checks linear, even for very long code fences.
     const value = content
       .split(/`+/)
@@ -301,7 +338,9 @@ function markdown(scan: Scan, page: Page, framework: string) {
     const fence = /^\s*:{3,}\w/.test(value)
     const admonition = framework === 'mkdocs' && /^\s*(?:!!!|\?\?\?\+?)\s+\w/.test(value)
     const tab = framework === 'mkdocs' && /^\s*===[!+]?\s+["']/.test(value)
-    if (admonition || tab) panels.add(i - offset - 1)
+    // A definition can contain indented SuperFences too.
+    if (admonition || tab || (framework === 'mkdocs' && /^: +/.test(content)))
+      panels.add(i - offset - 1)
     if (page.mkdocsOptions?.attributes) {
       const rest = headingIds.has(i) ? value.replace(/ \{[^{}]*\}\s*(?:#+\s*)?$/, '') : value
       for (const attr of rest.matchAll(/\{([^{}]*)\}/g))
@@ -355,12 +394,21 @@ function markdown(scan: Scan, page: Page, framework: string) {
     }
   }
   if (panels.size) {
-    const heading = panelHeading(lines, panels, fences)
+    const heading = panelHeading(lines, panels, fences, checked)
     if (heading !== undefined)
       page.unsupportedHeading ??= {
         line: heading + offset + 1,
         message:
           'Move the heading out of the callout or tab. For a code comment, use a plain matching code fence with SuperFences.',
+      }
+  }
+  if (framework === 'mkdocs' && !page.unsupportedHeading) {
+    const index = unverifiedHeading(lines, checked)
+    if (index !== -1)
+      page.unsupportedHeading = {
+        line: index + offset + 1,
+        message:
+          'MkDocs may read this line as a heading. For a heading, use one to six # marks at the left margin followed by a space. For code, use a fenced block.',
       }
   }
 }
@@ -497,12 +545,15 @@ function checkRef(
     !ref.image && target && !target.includes('?') && !link.includes('?') ? dest?.article : undefined
   let url = link
   if (fragment && dest?.mkdocs && !ref.image && (!target || mapped)) {
-    if (dest.unsupportedHeading) {
+    const issue =
+      dest.unsupportedHeading ??
+      (dest.mkdocs.needsOrder.has(fragment) ? dest.complexHeading : undefined)
+    if (issue) {
       scan.issue(
         'error',
         'mkdocs_heading',
-        dest.unsupportedHeading.message,
-        { file: dest.name, line: dest.unsupportedHeading.line },
+        issue.message,
+        { file: dest.name, line: issue.line },
         dest.name
       )
       return
@@ -517,7 +568,7 @@ function checkRef(
       )
       return
     }
-    const alias = link.indexOf('#') === link.lastIndexOf('#') && dest.mkdocs.get(fragment)
+    const alias = link.indexOf('#') === link.lastIndexOf('#') && dest.mkdocs.targets.get(fragment)
     if (!alias) {
       scan.issue(
         'warning',

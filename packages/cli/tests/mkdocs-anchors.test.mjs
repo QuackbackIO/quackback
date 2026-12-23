@@ -174,6 +174,127 @@ for (const [config, marker, target] of [
   })
 }
 
+for (const [description, marked, plain, slug] of [
+  ['link', '[Setup](https://example.test/a){target="_blank"}', 'Setup', 'setup'],
+  ['code span', '`init`{.sh}', 'init', 'init'],
+  ['middle of the heading', '`init`{.sh} command', 'init command', 'init-command'],
+  ['inside emphasis', '*`init`{.sh} command*', 'init command', 'init-command'],
+  ['tab before a class', 'Setup\t{.wide}', 'Setup', 'setup'],
+]) {
+  test('MkDocs checks heading attributes, ' + description, async (t) => {
+    const { file, cli, calls, env } = await project(t, 'markdown_extensions:\n  - attr_list\n')
+    // The inline attribute is absent from the MkDocs ID. The second
+    // heading has the same visible text and could take over its link.
+    const source = '# Guide\n\n[Go](#' + slug + ')\n\n## ' + marked + '\n\n## ' + plain
+    await file('manual/docs/index.md', source)
+    const result = await cli(inspect, { code: 1 })
+    const issue = result.data.issues.find((item) => item.code === 'mkdocs_heading')
+    assert.equal(issue.line, 5)
+    assert.match(issue.message, /attribute/)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+  })
+}
+
+for (const extension of ['extra', 'markdown.extensions.footnotes']) {
+  test('MkDocs checks a footnote in a heading with ' + extension, async (t) => {
+    const { file, cli, env, calls } = await project(
+      t,
+      'markdown_extensions:\n  - ' + extension + '\n'
+    )
+    // Python-Markdown leaves the footnote out of the ID. The draft keeps
+    // its label, so only the second heading would get the alias "setup".
+    const source =
+      '# Guide\n\n[Go](#setup)\n\n## Setup[^1]\n\nFirst\n\n## Setup\n\nSecond\n\n[^1]: Read more here.'
+    await file('manual/docs/index.md', source)
+    const result = await cli(inspect, { code: 1 })
+    const issue = result.data.issues.find((item) => item.code === 'mkdocs_heading')
+    assert.equal(issue.line, 5)
+    assert.match(issue.message, /footnote/)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+    await file('manual/docs/index.md', source.replace('Setup[^1]', 'Setup\n\nSee the note[^1].'))
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+    for (const literal of ['Match `[^1]`', 'Match \\[^1]', 'Match [^unknown]']) {
+      await file('manual/docs/index.md', source.replace('Setup[^1]', literal))
+      assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+    }
+  })
+}
+
+test('MkDocs checks nested footnote definitions before mapping a heading', async (t) => {
+  const { file, cli, env, calls } = await project(t, 'markdown_extensions:\n  - footnotes\n')
+  const intro = '# Guide\n\n[Go](#setup)\n\n## Setup[^1]\n\n## Setup\n\n'
+  for (const prefix of ['- Note\n\n    ', '1. Note\n\n    ', '> ', '- ']) {
+    await file('manual/docs/index.md', intro + prefix + '[^1]: Read more.')
+    const result = await cli(inspect, { code: 1 })
+    const issue = result.data.issues.find((item) => item.code === 'mkdocs_heading')
+    assert.equal(issue.line, 5)
+    assert.match(issue.message, /footnote/)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+  }
+})
+
+test('MkDocs flags a snippet that can add a heading before the target', async (t) => {
+  const { file, cli, env, calls } = await project(
+    t,
+    'markdown_extensions:\n  - pymdownx.snippets\n'
+  )
+  const index = '# Guide\n\n[Go](other.md#setup)'
+  await file('manual/docs/index.md', index)
+  for (const include of ['--8<-- "section.md"', '-8<-\nsection.md\n-8<-']) {
+    await file('manual/docs/other.md', '# Other\n\n' + include + '\n\n## Setup')
+    const result = await cli(inspect, { code: 1 })
+    const issue = result.data.issues.find((item) => item.code === 'mkdocs_heading')
+    assert.equal(issue.line, 3)
+    assert.match(issue.file, /other\.md$/)
+    assert.match(issue.message, /snippet/)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+  }
+  await file('manual/docs/index.md', index.replace('#setup', ''))
+  assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+  await file('manual/docs/index.md', index)
+  await file('manual/docs/other.md', '# Other\n\n;--8<-- "example.md"\n\n## Setup')
+  assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+})
+
+test('MkDocs keeps literal braces in paths and escaped heading text', async (t) => {
+  const { file, cli } = await project(t, 'markdown_extensions:\n  - extra\n')
+  await file(
+    'manual/docs/index.md',
+    '# Guide\n\n[Path](#get-usersid) [Text](#namecss)\n\n## GET /users/{id}\n\n## *name*\\{.css}'
+  )
+  const result = await cli(inspect)
+  assert.equal(result.meta.planning.status, 'ready')
+  assert.equal(result.data.issueCounts.missing_anchor, undefined)
+})
+
+test('MkDocs updates a reference defined inside a quote after its use', async (t) => {
+  const { file, cli, env, calls } = await project(t)
+  const source = '# Guide\n\n[Go][x] [Next][y]\n\n> [x]: #faq-tips\n\n> [y]: other.md#faq-tips'
+  const headings = '\n\n## FAQ & Tips\n\n## FAQ Tips'
+  await file('manual/docs/index.md', source + headings)
+  await file('manual/docs/other.md', '# Other' + headings)
+  assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+  await cli(plan, { env, code: 1 })
+  const { records } = calls.at(-1).body
+  const article = records.find((item) => item.title === 'Guide')
+  const other = records.find((item) => item.title === 'Other')
+  assert.ok(article.content.includes('> [x]: #faq--tips'))
+  assert.ok(article.content.includes('> [y]: other.md#faq--tips'))
+  assert.deepEqual(article.links, [{ url: 'other.md#faq--tips', target: other.id }])
+})
+
+test('MkDocs checks original heading lines after a carriage return', async (t) => {
+  const { file, cli } = await project(t)
+  await file('manual/docs/index.md', '# Guide\r\r\n## Setup\r\r\n[Go](#setup)')
+  const result = await cli(inspect)
+  assert.equal(result.meta.planning.status, 'ready')
+  assert.equal(result.data.issueCounts.missing_anchor, undefined)
+})
+
 test('MkDocs removes a class when matching a heading and leaves it in the imported source', async (t) => {
   const { file, cli, calls, env } = await project(t, 'markdown_extensions:\n  - attr_list\n')
   await file(
@@ -211,7 +332,7 @@ test('Top-level heading layout must agree with MkDocs before mapping duplicate I
     await cli(plan, { env, code: 1 })
     assert.equal(calls.length, 0)
   }
-  for (const heading of ['Setup\n-----', ' Setup\n=====', '## Setup', '> ## Setup', '- ## Setup']) {
+  for (const heading of ['Setup\n-----', 'Setup\n=====', '## Setup']) {
     await file('manual/docs/index.md', '# Guide\n\n' + heading + '\n\n## Setup\n\n[Go](#setup_1)')
     assert.equal((await cli(inspect)).meta.planning.status, 'ready')
   }
@@ -315,7 +436,7 @@ test('MkDocs checks nested lists, tabs and callouts before using a later heading
   }
   for (const block of [
     '=== "Linux"\n\n    ```yaml\n    a: 1\n    ---\n    # Setup\n    ```',
-    '- Run\n\n    More\n\n    ## Setup',
+    ':   Wait for the result.\n\n    ```yaml\n    # default\n    timeout: 3\n    ```',
   ]) {
     await file('manual/docs/index.md', duplicateSetup(block))
     assert.equal((await cli(inspect)).meta.planning.status, 'ready', block)
@@ -401,10 +522,13 @@ for (const [name, lead, prefix, line] of [
     assert.equal(check.data.issues.find((item) => item.code === 'mkdocs_heading')?.line, line)
     await cli(plan, { env, code: 1 })
     assert.equal(calls.length, 0)
+    // Even a valid fence cannot make a real heading in the surrounding
+    // list or quote safe to count.
     await file('manual/docs/index.md', page('yaml title="a.yml"'))
-    assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+    const nested = await cli(inspect, { code: 1 })
+    assert.equal(nested.data.issueCounts.mkdocs_heading, 1)
     await cli(plan, { env, code: 1 })
-    assert.ok(calls.at(-1).body.records[0].content.includes('[Go](#setup-1)'))
+    assert.equal(calls.length, 0)
   })
 }
 
@@ -479,21 +603,102 @@ test('MkDocs preserves headings between code blocks with supported fence options
 
 test('MkDocs allows regular code comments and pages without heading links', async (t) => {
   const { file, cli } = await project(t)
-  for (const block of [
-    '```sh\n# Setup\n```',
-    '  ```sh\n  # Setup\n  ```',
-    '    # Setup',
-    '    #Setup',
-    '- # Setup',
-    '> ## Setup',
-    '- ## Setup',
-    '- Run\n\n    ## Setup',
-  ]) {
+  for (const block of ['```sh\n# Setup\n```', '  ```sh\n  # Setup\n  ```']) {
     await file('manual/docs/index.md', duplicateSetup(block))
     assert.equal((await cli(inspect)).meta.planning.status, 'ready', block)
   }
   await file('manual/docs/index.md', duplicateSetup(nested[0][1]).replace('[Go](#setup_1)', ''))
   assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+})
+
+// The server saves a heading at the start of a list item as paragraph
+// text. A second Setup can then point at the third one in the draft.
+// Other layouts below hide a heading from one of the Markdown parsers.
+for (const [name, block] of [
+  ['unordered list heading', '- # Setup'],
+  ['unordered list subheading', '- ## Setup'],
+  ['ordered list heading', '1.  ### Setup'],
+  ['wide list marker', '-    Run\n\n    ## Setup'],
+  ['list continuation', '- Run\n\n    More\n\n    ## Setup'],
+  ['quoted heading', '> ## Setup'],
+  ['quoted underline', '> Setup\n---'],
+  ['table row', '| A | B |\n|---|---|\n| 1 | 2 |\n## Setup'],
+  ['indented heading or code', '    # Setup'],
+  ['definition', 'Term\n:   ## Setup'],
+  ['long heading marker', '####### Setup'],
+  ['trailing backslash', '## Setup\\'],
+]) {
+  test('MkDocs stops a repeated heading link with this layout — ' + name, async (t) => {
+    const { file, cli, calls, env } = await project(t, 'markdown_extensions:\n  - def_list\n')
+    await file('manual/docs/index.md', duplicateSetup(block))
+    const check = await cli(inspect, { code: 1 })
+    const issue = check.data.issues.find((item) => item.code === 'mkdocs_heading')
+    assert.equal(issue?.file, 'docs/index.md')
+    assert.ok(issue.line >= 5 && issue.line <= 5 + block.split('\n').length - 1)
+    if (name === 'trailing backslash') assert.match(issue.message, /backslash/)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+  })
+}
+
+test('A link to a unique top-level heading works beside nested headings', async (t) => {
+  const { file, cli, calls, env } = await project(t)
+  const page = duplicateSetup('- ## Other')
+  await file('manual/docs/index.md', page.replace('#setup_1', '#guide'))
+  assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+  for (const target of ['other', 'setup', 'setup_1']) {
+    await file('manual/docs/index.md', page.replace('#setup_1', '#' + target))
+    assert.equal((await cli(inspect, { code: 1 })).data.issueCounts.mkdocs_heading, 1)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+  }
+})
+
+// A unique MkDocs ID can share a draft alias with an earlier heading.
+// The trademark sign becomes "tm" in MkDocs and disappears in the alias.
+for (const [name, titles, fragment, alias] of [
+  ['trademark', ['Acme™', 'Acme', 'Acme™'], 'acme', 'acme-1'],
+  ['number', ['Option', 'Option', 'Option 1', 'Option 1 1'], 'option-1', 'option-1-1'],
+]) {
+  test('MkDocs checks draft alias order for a unique ID with a ' + name, async (t) => {
+    const { file, cli, calls, env } = await project(t)
+    const headings = titles.map((title) => '## ' + title).join('\n\n')
+    const intro = '# Guide\n\n[Go](#' + fragment + ')\n\n'
+    await file('manual/docs/index.md', intro + '- ' + headings)
+    const check = await cli(inspect, { code: 1 })
+    assert.equal(check.data.issueCounts.mkdocs_heading, 1)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+
+    await file('manual/docs/index.md', intro + headings)
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+    await cli(plan, { env, code: 1 })
+    const [article] = calls.at(-1).body.records
+    assert.ok(article.content.includes('[Go](#' + alias + ')'))
+  })
+}
+
+test('MkDocs maps a long run of repeated numbered headings', async (t) => {
+  const { file, cli, env, calls } = await project(t)
+  const run = Array.from({ length: 1500 }, (_, i) => '## a_' + i).join('\n\n')
+  const links = '[First](#a_1500) [Last](#a_2999)'
+  const source = ['# Guide', run, run, links].join('\n\n')
+  await file('manual/docs/index.md', source)
+  await cli(plan, { env, code: 1 })
+  const article = calls.at(-1).body.records[0]
+  assert.ok(article.content.endsWith('[First](#a_0-1) [Last](#a_1499-1)'))
+})
+
+test('MkDocs fills gaps between numbered IDs in source order', async (t) => {
+  const { file, cli, calls, env } = await project(t)
+  const source = ['a_10', 'a_10', 'a_1', 'a_1', 'a', 'a'].map((name) => '## ' + name)
+  // Python-Markdown 3.11.4 assigns a_11, a_2 and a_3 to the three repeats.
+  const links = '[Ten](#a_11) [One](#a_2) [A](#a_3)'
+  await file('manual/docs/index.md', ['# Guide', ...source, links].join('\n\n'))
+  assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+  await cli(plan, { env, code: 1 })
+  const article = calls.at(-1).body.records[0]
+  assert.ok(article.content.endsWith('[Ten](#a_10-1) [One](#a_1-1) [A](#a-1)'))
 })
 
 test('MkDocs reports the original line in the linked article, including front matter', async (t) => {
