@@ -1178,14 +1178,10 @@ describe('applyAction', () => {
           title: 'Cannot log in',
           requesterPrincipalId: 'principal_visitor',
         },
-        expect.objectContaining({ principalType: 'service' })
-      )
-      expect(linkTicketToConversation).toHaveBeenCalledWith(
-        'ticket_2',
-        conversationId,
         expect.objectContaining({ principalType: 'service' }),
-        { workflowConversion: true }
+        { workflowConversationId: conversationId }
       )
+      expect(linkTicketToConversation).not.toHaveBeenCalled()
     })
 
     it('files the configured registry type when ticketTypeId is set (category checked server-side)', async () => {
@@ -1201,7 +1197,8 @@ describe('applyAction', () => {
       })
       expect(createTicketCore).toHaveBeenCalledWith(
         expect.objectContaining({ ticketTypeId: 'ticket_type_bug' }),
-        expect.anything()
+        expect.anything(),
+        { workflowConversationId: conversationId }
       )
     })
 
@@ -1228,7 +1225,8 @@ describe('applyAction', () => {
       await applyAction({ type: 'convert_to_ticket' }, ctx)
       expect(createTicketCore).toHaveBeenCalledWith(
         expect.objectContaining({ ticketTypeId: null }),
-        expect.anything()
+        expect.anything(),
+        { workflowConversationId: conversationId }
       )
     })
 
@@ -1244,7 +1242,8 @@ describe('applyAction', () => {
       await applyAction({ type: 'convert_to_ticket' }, ctx)
       expect(createTicketCore).toHaveBeenCalledWith(
         expect.objectContaining({ title: 'Hi, my account is locked' }),
-        expect.anything()
+        expect.anything(),
+        { workflowConversationId: conversationId }
       )
     })
   })

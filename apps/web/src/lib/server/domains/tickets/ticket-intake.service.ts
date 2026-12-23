@@ -48,7 +48,7 @@ import { loadAuthors, fallbackAuthor } from '../principals/principal-display'
 import { resolveTicketTypeForCreate } from './ticket-type.service'
 import { resolveStage } from './ticket.lifecycle'
 import type { CreateTicketInput, TicketDTO } from './ticket.types'
-import type { PrincipalId } from '@quackback/ids'
+import type { ConversationId, PrincipalId } from '@quackback/ids'
 
 const log = logger.child({ component: 'tickets' })
 
@@ -84,6 +84,9 @@ export interface CreateTicketCoreOptions {
    * API key's teammate) or nobody (a workspace key).
    */
   creatorWatcher?: PrincipalId | null
+  /** A workflow converts an existing conversation. Kept out of the
+   * public create input and separate from ticket-form intake. */
+  workflowConversationId?: ConversationId
 }
 /**
  * Open a ticket WITHOUT a permission check — the caller authorizes (agent
@@ -214,6 +217,12 @@ export async function createTicketCore(
     input.withBackingConversation === true &&
     resolvedType.category === 'customer' &&
     !!input.requesterPrincipalId
+  if (options.workflowConversationId && input.withBackingConversation) {
+    throw new ValidationError(
+      'VALIDATION_ERROR',
+      'A workflow conversion must use the existing conversation'
+    )
+  }
   // The opening message rides the Phase 1a redirect onto the backing
   // conversation AFTER commit — except the un-attributable edge: an
   // agent-authored opening whose actor carries no principal id (a bare service
@@ -336,6 +345,16 @@ export async function createTicketCore(
         .where(eq(principal.id, creatorWatcher))
         .limit(1)
       if (creator) await subscribeToTicket(creatorWatcher, ticket.id, 'manual', { tx })
+    }
+    if (options.workflowConversationId) {
+      const { stageWorkflowConversion } = await import('./ticket-conversation-link.service')
+      const conversion = await stageWorkflowConversion(
+        tx,
+        ticket,
+        options.workflowConversationId,
+        actor
+      )
+      return { ticket, backingConversation, conversion }
     }
     return { ticket, backingConversation }
   })
@@ -486,6 +505,15 @@ export async function createTicketCore(
     category: defaultStatus.category,
     stage: resolveStage(defaultStatus),
   })
+  if (created.conversion) {
+    // Keep the event's creation snapshot. Publish the committed deadline
+    // before first-response sync can publish a newer version of this row.
+    try {
+      return await publishTicketUpdated(created.conversion.linkedTicket)
+    } finally {
+      await created.conversion.publish()
+    }
+  }
   // Realtime signal (unified inbox §3.2, M3): a fresh ticket is a new inbox
   // row, so the same 'ticket_updated' kind the update paths use below also
   // covers creation, mirroring how the conversation domain's 'conversation'
