@@ -922,3 +922,93 @@ for (const reactions of ['before', 'after'] as const) {
     }
   )
 }
+
+// A withdrawal can take its timestamp before obtaining the message lock.
+// The policy still sees the answer until that transaction commits.
+test('handoff checks the reply visible while its withdrawal waits', async ({
+  request,
+  playwright,
+  marker,
+  newTeammate,
+}) => {
+  test.setTimeout(160_000)
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  const visitor = await (await createCustomer(marker)).api(playwright)
+  const sql = supportDb()
+  try {
+    const policy = await setUp(admin, marker)
+    await withWorkflows([policyRule(policy.id)], async ([flow]) => {
+      const { conversationId } = await customerSays(visitor, 'My receipt is missing. ' + marker)
+      const uuid = uuidOf(conversationId)
+      const id = await handoff(conversationId, 'pending')
+      expect(
+        await sql`UPDATE job_queue SET run_at=now()+interval '1 hour'
+     WHERE job_id=${id} AND status='pending' RETURNING job_id`
+      ).toHaveLength(1)
+      await drainBeforeStop(false)
+      await app.start(request, { pauseReactions: true })
+      await fnOk(admin, 'sendAgentMessageFn', { conversationId, content: answer })
+      await customerSays(visitor, 'Could you update the tax number too?', conversationId)
+      const reply = 'The corrected invoice is attached.'
+      await fnOk(admin, 'sendAgentMessageFn', { conversationId, content: reply })
+      await pollFor(
+        'three delayed message reactions',
+        async () => {
+          const [jobs] = await sql`SELECT count(*)::int AS n FROM job_queue j JOIN events e
+       ON e.event_id=coalesce(j.payload->>'eventId',j.payload#>>'{event,id}')
+       WHERE j.queue='event-reactions' AND e.type='message.created'
+       AND e.entity_id=${conversationId} AND j.status='pending'`
+          return jobs.n >= 3 ? jobs : null
+        },
+        { timeoutMs: 20_000 }
+      )
+      const { removal } = await sql.begin(async (tx) => {
+        await tx`SET LOCAL idle_in_transaction_session_timeout='65s'`
+        const [owner] = await tx`SELECT pg_backend_pid() AS pid FROM conversation_messages
+      WHERE conversation_id=${uuid} AND content=${reply} FOR UPDATE`
+        // Resolve the request only after releasing the row. Capture a rejection
+        // here as well so it cannot escape while the policy worker runs.
+        const removal = withdraw(admin, uuid, reply).then(
+          () => true,
+          (e) => String(e)
+        )
+        await pollFor(
+          'withdrawal to wait on the reply',
+          async () =>
+            (
+              await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+        AND ${owner.pid}=ANY(pg_blocking_pids(pid))
+        AND query ILIKE '%update%conversation_messages%deleted_at%'`
+            )[0],
+          { timeoutMs: 18_000 }
+        )
+        expect(
+          await sql`UPDATE job_queue SET run_at=now()
+      WHERE job_id=${id} AND status='pending' RETURNING job_id`
+        ).toHaveLength(1)
+        expect(await handoff(conversationId, 'succeeded')).toBe(id)
+        await waitForRun(conversationId, flow, 'done')
+        const current = await slaStampOf(uuid)
+        expect(current?.firstResponseAt).toBeTruthy()
+        expect(current?.nextResponseDueAt ?? null).toBeNull()
+        return { removal }
+      })
+      expect(await removal).toBe(true)
+      await drainBeforeStop(true, true)
+      await app.start(request)
+      await settleMessages(conversationId)
+      await runSweep(request, 'sla-breach-sweep', { asOf: minutesFromNow(125) })
+      const after = await slaStampOf(uuid)
+      expect.soft(after?.nextResponseDueAt ?? null).toBeNull()
+      expect
+        .soft(await slaEventsFor({ conversationUuid: uuid }, 'next_response_breached'))
+        .toHaveLength(0)
+
+      await customerSays(visitor, 'Can I change the address on the next invoice?', conversationId)
+      await settleMessages(conversationId)
+      await expectFollowUp(uuid)
+    })
+  } finally {
+    await Promise.all([admin.dispose(), visitor.dispose()])
+  }
+})

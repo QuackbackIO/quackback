@@ -571,6 +571,65 @@ describe.skipIf(!fixture.available)('a conversation policy applied by a delayed 
     expect((await stampOf(thread.conversationId)).firstResponseAt).toBe(iso('11:15'))
   })
 
+  it.each([
+    { question: '10:40', prior: false },
+    { question: '10:45', prior: false },
+    { question: '10:45', prior: true },
+  ])(
+    'keeps the answer visible at handoff when a withdrawal finishes later ($question, earlier question $prior)',
+    async ({ question, prior }) => {
+      const thread = await seedThread()
+      await handoff(thread)
+      await write(thread, 'agent', '10:25')
+      if (prior) {
+        await write(thread, 'visitor', '10:30')
+        await write(thread, 'agent', '10:35')
+      }
+      const delayed = await write(thread, 'visitor', question)
+      const reply = await write(thread, 'agent', '10:45')
+      await apply(thread)
+      // A removal started at 10:55 but its UPDATE committed after the
+      // policy observed the reply. Replaying the opener must not arm it.
+      await remove(reply, '10:55')
+      await recordSlaFromEvent(delayed)
+      const stamp = await stampOf(thread.conversationId)
+      expect(stamp.nextResponseDueAt ?? null).toBeNull()
+      expect(stamp.nextResponseAt).toBe(iso('10:45'))
+      expect(await nextResponseEvents(thread.conversationId)).toEqual([])
+    }
+  )
+
+  it('can receive a new question before the earlier answer is withdrawn', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    await write(thread, 'agent', '10:25')
+    const delayed = await write(thread, 'visitor', '10:40')
+    const reply = await write(thread, 'agent', '10:45')
+    await apply(thread)
+    await recordSlaFromEvent(await write(thread, 'visitor', '11:10'))
+    await remove(reply, '10:55')
+    await recordSlaFromEvent(delayed)
+    const stamp = await stampOf(thread.conversationId)
+    expect(stamp.nextResponseCycleAt).toBe(iso('11:10'))
+    expect(stamp.nextResponseAt ?? null).toBeNull()
+    expect(stamp.nextResponseDueAt).toBe(iso('12:10'))
+    expect(await nextResponseEvents(thread.conversationId)).toEqual([
+      expect.objectContaining({ kind: 'next_response_breached', dueAt: iso('12:10') }),
+    ])
+  })
+
+  it('does not record a follow-up answer when a teammate adds a second reply without a question', async () => {
+    const thread = await seedThread()
+    await handoff(thread)
+    await write(thread, 'agent', '10:25')
+    await write(thread, 'agent', '10:45')
+    await apply(thread)
+    const stamp = await stampOf(thread.conversationId)
+    expect(stamp.firstResponseAt).toBe(iso('10:25'))
+    expect(stamp.nextResponseAt ?? null).toBeNull()
+    expect(await nextResponseEvents(thread.conversationId)).toEqual([])
+  })
+
   it('keeps the outstanding question when a newer one and its answer were withdrawn', async () => {
     const thread = await seedThread()
     await handoff(thread)
