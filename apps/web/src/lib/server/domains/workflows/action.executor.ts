@@ -196,7 +196,7 @@ export interface WorkflowContext {
   assignment?: { expected: Owners; keepAgent: boolean }
   /** Applies to handoff routing even when the rule has no owner snapshot. */
   guardClosedAssignment?: boolean
-  /** Set only when the handoff event started this run. */
+  /** Set when a handoff started or resumed this run. */
   fromAssistantHandoff?: boolean
   /** A newly arrived email must never displace a teammate's later triage. */
   initialTeamAssignment?: boolean
