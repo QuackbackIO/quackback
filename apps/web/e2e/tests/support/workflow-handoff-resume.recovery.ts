@@ -4,6 +4,8 @@ import { fromUuid, toUuid, type PrincipalId, type TeamId } from '@quackback/ids'
 import type { APIRequestContext, Page } from '@playwright/test'
 import {
   conversationRow,
+  doc,
+  messagesOf,
   fireWaitJobsNow,
   runEventKinds,
   runsFor,
@@ -310,8 +312,13 @@ for (const scenario of ['closed', 'open', 'reopened'] as const) {
 }
 
 // Queue a real inbox write ahead of the worker's final conversation lock.
-// Do not release either until the worker has started its assignment.
-async function justBeforeAssignment(chat: string, run: string, change: () => Promise<unknown>) {
+// Do not release either until the worker has started its action.
+async function atNextWrite(
+  chat: string,
+  run: string,
+  change: () => Promise<unknown>,
+  expected: 'assign_agent' | 'snooze' | null = 'assign_agent'
+) {
   const sql = supportDb()
   const row = await conversationRow(chat)
   const blockedBy = (pid: number) =>
@@ -319,7 +326,7 @@ async function justBeforeAssignment(chat: string, run: string, change: () => Pro
       'the conversation write to queue',
       async () => {
         const [other] = await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-      AND ${pid}=ANY(pg_blocking_pids(pid)) AND query ILIKE '%from%conversations%for no key update%'`
+      AND ${pid}=ANY(pg_blocking_pids(pid)) AND (query ILIKE '%from%conversations%for%update%' OR query ILIKE '%update%conversations%set%')`
         return other?.pid as number | undefined
       },
       { timeoutMs: 22000 }
@@ -339,7 +346,7 @@ async function justBeforeAssignment(chat: string, run: string, change: () => Pro
       await blockedBy(human)
       const [checked] =
         await tx`SELECT state,cursor#>>'{checkpoint,inFlight}' as step FROM workflow_runs WHERE id=${run}`
-      expect(checked).toEqual({ state: 'running', step: 'assign_agent' })
+      expect(checked).toEqual({ state: 'running', step: expected })
       expect((await conversationState(chat)).assignedAgent).toBeNull()
     })
   } finally {
@@ -370,7 +377,7 @@ test('a resumed handoff checks for a close at the assignment lock', async ({
       // Delay dispatch of the Close so an interruption cannot mask a stale write.
       await app.crash()
       await app.start(request, { pauseDispatch: true })
-      await justBeforeAssignment(chat, timer.id, () =>
+      await atNextWrite(chat, timer.id, () =>
         fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
       )
       const run = await waitForRun(chat, id, 'done')
@@ -513,23 +520,46 @@ type TransferCase = {
   page: Page
   admin: APIRequestContext
   marker: string
-  when: 'closed' | 'timer' | 'reopen' | 'open'
+  entry: 'resumed' | 'trigger'
+  when: 'closed' | 'timer' | 'race' | 'reopen' | 'open'
 }
 async function delayedHandoff(
-  { request, page, admin, marker, when }: TransferCase,
+  { request, page, admin, marker, entry, when }: TransferCase,
   action: GraphNode,
   check: (chat: string, id: string, closedAt: unknown) => Promise<void>
 ) {
   const sql = supportDb()
   const steps: GraphNode[] = []
-  if (when === 'timer') steps.push({ id: 'later', type: 'wait', seconds: 3600 })
+  if (when === 'timer' || when === 'race') steps.push({ id: 'later', type: 'wait', seconds: 3600 })
   if (when === 'reopen') steps.push({ id: 'reopen', type: 'action', action: { type: 'reopen' } })
   steps.push(action)
   const wf = triage(steps)
+  if (entry === 'trigger') {
+    wf.triggerType = 'assistant.handed_off'
+    wf.triggerSettings = {}
+    wf.graph.nodes = wf.graph.nodes.filter((n) => n.id !== 'answer' && n.id !== 'resolved')
+    wf.graph.edges = [
+      { from: 'start', to: steps[0]!.id },
+      ...wf.graph.edges.filter((e) => e.from !== 'answer' && e.from !== 'start'),
+    ]
+  }
   await withWorkflows([wf], async ([id]) => {
-    const chat = await holdHandoff(request, page, admin, id, marker)
+    let chat: string
+    if (entry === 'trigger') {
+      await fnOk(admin, 'updateWidgetAssistantDeploymentFn', { enabled: true, respond: true })
+      await fnOk(admin, 'updateConversationRoutingFn', {
+        enabled: false,
+        strategy: 'auto_assign_active',
+      })
+      await app.crash()
+      await app.start(request, { pauseHooks: true })
+      chat = await widgetStartConversation(page, 'Can you help me with my refund? ' + marker)
+      await pendingHook(chat, 'assistant.handed_off')
+    } else {
+      chat = await holdHandoff(request, page, admin, id, marker)
+    }
     let close: string | undefined
-    if (when !== 'open') {
+    if (when !== 'open' && when !== 'race') {
       await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
       close = await pendingHook(chat, 'conversation.status_changed')
     }
@@ -539,12 +569,29 @@ async function delayedHandoff(
     if (close) await sql`UPDATE job_queue SET run_at=now()+interval '1 hour' WHERE job_id=${close}`
     try {
       await deliverHandoff(request, chat)
-      if (when === 'timer') {
+      if (when === 'timer' || when === 'race') {
         const timer = await waitForRun(chat, id, 'waiting')
         expect(timer.cursor.waitKind).toBe('timer')
         await app.crash()
-        expect(await fireWaitJobsNow(timer.id)).toBe(1)
-        await app.start(request)
+        if (when === 'race') {
+          // Pause dispatch so the close cannot interrupt the waiting run.
+          // Both the inbox and this action have to be waiting on the same row.
+          await app.start(request, { pauseDispatch: true })
+          await atNextWrite(
+            chat,
+            timer.id,
+            () => {
+              return fnOk(admin, 'setConversationStatusFn', {
+                conversationId: chat,
+                status: 'closed',
+              })
+            },
+            action.type === 'action' ? 'snooze' : null
+          )
+        } else {
+          expect(await fireWaitJobsNow(timer.id)).toBe(1)
+          await app.start(request)
+        }
       }
       await check(chat, id, before.resolved_at)
     } finally {
@@ -552,7 +599,6 @@ async function delayedHandoff(
     }
   })
 }
-
 for (const when of ['closed', 'timer', 'reopen', 'open'] as const) {
   test(
     'a resumed handoff respects the conversation deadline (' + when + ')',
@@ -579,7 +625,7 @@ for (const when of ['closed', 'timer', 'reopen', 'open'] as const) {
             action: { type: 'apply_sla', policyId: policy.id },
           }
           await delayedHandoff(
-            { request, page, admin, marker, when },
+            { request, page, admin, marker, when, entry: 'resumed' },
             clock,
             async (chat, id, closedAt) => {
               const run = await waitForRun(chat, id, 'done')
@@ -607,3 +653,107 @@ for (const when of ['closed', 'timer', 'reopen', 'open'] as const) {
     }
   )
 }
+
+for (const entry of ['resumed', 'trigger'] as const) {
+  for (const when of ['closed', 'timer', 'race', 'reopen', 'open'] as const) {
+    test(
+      'a delayed handoff message (' + entry + ', ' + when + ')',
+      async ({ request, page, playwright, newTeammate, marker }) => {
+        const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+        try {
+          const text = 'Your refund is waiting for a teammate.'
+          const step: GraphNode = { id: 'reply', type: 'message', body: doc(text) }
+          await delayedHandoff(
+            { request, page, admin, marker, entry, when },
+            step,
+            async (chat, id, closedAt) => {
+              const stillClosed = when === 'closed' || when === 'timer' || when === 'race'
+              const run = await waitForRun(chat, id, 'done')
+              expect((await conversationRow(chat)).priority).toBe('high')
+              const state = await conversationState(chat)
+              const events = await runEventKinds(run.id)
+              expect.soft(state.status).toBe(stillClosed ? 'closed' : 'open')
+              if (when === 'race')
+                expect.soft((await conversationRow(chat)).resolved_at).toBeTruthy()
+              else if (stillClosed)
+                expect.soft((await conversationRow(chat)).resolved_at).toEqual(closedAt)
+              const publicMessages = (await messagesOf(chat)).filter(
+                (m) => !m.is_internal && m.content === text
+              )
+              expect.soft(publicMessages).toHaveLength(stillClosed ? 0 : 1)
+              if (!stillClosed) expect(events).toContain('block_sent')
+              expect
+                .soft(events.filter((k) => k === 'handoff_skipped:closed:message'))
+                .toHaveLength(stillClosed ? 1 : 0)
+              expect(events.some((k) => k.startsWith('action_failed:'))).toBe(false)
+            }
+          )
+        } finally {
+          await admin.dispose()
+        }
+      }
+    )
+  }
+}
+
+// Rating prompts and their immediate replies have their own closed-chat
+// semantics. A takeover earlier in this run must not suppress them.
+test('a delayed handoff message can still thank a customer for a rating', async ({
+  request,
+  page,
+  playwright,
+  newTeammate,
+  marker,
+}) => {
+  const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+  try {
+    const thanks = 'Thanks for rating your support experience.'
+    const workflow = triage([
+      {
+        id: 'survey',
+        type: 'request_csat',
+        body: doc('How did we do?'),
+        allowTypingInterrupt: false,
+      },
+      { id: 'thanks', type: 'message', body: doc(thanks) },
+    ])
+    workflow.graph.edges = workflow.graph.edges.map((edge) =>
+      edge.from === 'survey' ? { ...edge, branch: '2' } : edge
+    )
+    await withWorkflows([workflow], async ([id]) => {
+      const chat = await holdHandoff(request, page, admin, id, marker)
+      await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
+      const close = await pendingHook(chat, 'conversation.status_changed')
+      const closed = await conversationRow(chat)
+      expect(closed.resolved_at).toBeTruthy()
+      await app.crash()
+      const sql = supportDb()
+      await sql`UPDATE job_queue SET run_at=now()+interval '1 hour' WHERE job_id=${close}`
+      try {
+        await deliverHandoff(request, chat)
+        const survey = await waitForRun(chat, id, 'waiting')
+        expect(survey.cursor.waitKind).toBe('input')
+        await page.goto('/widget?c=' + encodeURIComponent(chat))
+        const rate = page.getByRole('button', { name: 'Bad', exact: true })
+        await expect(rate).toBeVisible({ timeout: 20000 })
+        await rate.click()
+        const run = await waitForRun(chat, id, 'done')
+        const state = await conversationRow(chat)
+        expect(state).toMatchObject({
+          status: 'closed',
+          resolved_at: closed.resolved_at,
+          priority: 'high',
+          csat_rating: 2,
+        })
+        expect(
+          (await messagesOf(chat)).filter((m) => m.content === thanks && !m.is_internal)
+        ).toHaveLength(1)
+        expect(await runEventKinds(run.id)).not.toContain('handoff_skipped:closed:message')
+      } finally {
+        await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${close}`
+      }
+    })
+  } finally {
+    await admin.dispose()
+  }
+})
