@@ -57,7 +57,56 @@ async function observed(chat: string, workflowId: string, destination: string) {
     turns: turns.map((x) => [x.status, x.attempts]),
   }
 }
-for (const [queued, at, model] of [
+
+// The teammate saves first, but the classifier can read the old value
+// before that write commits. Hold the row until both writers arrive.
+async function saveChoiceFirst<T>(
+  chat: string,
+  edit: () => Promise<T>,
+  releaseClassifier: () => Promise<unknown>
+): Promise<T> {
+  const db = supportDb()
+  const { pending } = await db.begin(async (tx) => {
+    await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
+    const [lock] = await tx`SELECT pg_backend_pid() AS pid FROM conversations
+      WHERE id=${toUuid(chat as ConversationId)} FOR UPDATE`
+    const writers = (count: number) =>
+      pollFor(
+        count + ' attribute writers behind the conversation lock',
+        async () => {
+          // A second writer may queue behind the first one.
+          const rows = await db`WITH RECURSIVE waiting(pid) AS (
+            SELECT ${lock.pid}::integer UNION
+            SELECT a.pid FROM pg_stat_activity a
+            JOIN waiting w ON w.pid = ANY(pg_blocking_pids(a.pid))
+            WHERE a.datname=current_database() AND a.wait_event_type='Lock'
+              AND (ltrim(a.query) ILIKE 'update%conversations%set%custom_attributes%'
+                OR ltrim(a.query) ILIKE 'select%custom_attributes%from%conversations%for %update%')
+          ) SELECT pid FROM waiting WHERE pid<>${lock.pid}`
+          return rows.length === count ? rows : null
+        },
+        { timeoutMs: 15000 }
+      )
+    const pending = edit().then(
+      (value) => ({ ok: true as const, value }),
+      (error) => ({ ok: false as const, error })
+    )
+    const [teammate] = await writers(1)
+    await releaseClassifier()
+    const both = await writers(2)
+    expect(both.map((row) => row.pid)).toContain(teammate.pid)
+    return { pending }
+  })
+  const result = await pending
+  if (!result.ok) throw result.error
+  return result.value
+}
+
+for (const [queued, at, model, edit] of [
+  [false, 'no restart', false, 'before'],
+  [true, 'no restart', false, 'before'],
+  [false, 'no restart', false, 'during'],
+  [true, 'no restart', false, 'during'],
   [false, 'no restart'],
   [false, 'during classification'],
   [false, 'after dispatch'],
@@ -69,7 +118,9 @@ for (const [queued, at, model] of [
   [true, 'no restart', true],
 ] as const)
   test(
-    'a visible handoff reaches Billing (' +
+    (edit
+      ? 'a handoff keeps a teammate choice ' + edit + ' classification ('
+      : 'a visible handoff reaches Billing (') +
       (queued ? 'queued' : 'direct') +
       ', ' +
       (model ? 'model' : 'provider failure') +
@@ -218,6 +269,7 @@ for (const [queued, at, model] of [
           if (queued) expect(initialTurns.length).toBeGreaterThan(0)
           else expect(initialTurns).toHaveLength(0)
           if (unused) expect(await runsFor(chat, unused)).toHaveLength(0)
+          const chosen = edit ? def.options!.find((o) => o.id !== billing)!.id : null
           if (at === 'during classification') {
             await app.crash()
 
@@ -228,7 +280,26 @@ for (const [queued, at, model] of [
             // recovery job can classify this thread before the branch runs.
             await fakeAi.script({ marker: fullCheck, times: 1, json: result })
           } else {
-            await fakeAi.releaseAnswer(fullCheck)
+            const release = () => fakeAi.releaseAnswer(fullCheck)
+            if (chosen) {
+              const select = () =>
+                fnOk<{ customAttributes: Record<string, { src: string; v: string }> }>(
+                  admin,
+                  'setConversationAttributeValueFn',
+                  {
+                    conversationId: chat,
+                    key: 'issue_type',
+                    value: chosen,
+                  }
+                )
+              const saved =
+                edit === 'during' ? await saveChoiceFirst(chat, select, release) : await select()
+              expect(saved.customAttributes.issue_type).toMatchObject({
+                src: 'teammate',
+                v: chosen,
+              })
+            }
+            if (edit !== 'during') await release()
             await pollFor(
               'handoff dispatch queued',
               async () => {
@@ -314,7 +385,16 @@ for (const [queued, at, model] of [
           const publicCount = await count()
 
           expect(publicCount).toBe(1)
-          expect(await issue()).toBe(billing)
+          if (chosen) {
+            const edits = await sql`SELECT payload->>'source' AS writer FROM events
+              WHERE entity_id=${chat} AND type='conversation.attribute_changed' AND payload->>'key'='issue_type'`
+            expect.soft(edits).toEqual([{ writer: 'teammate' }])
+            const [row] =
+              await sql`SELECT custom_attributes#>>'{issue_type,src}' AS writer, priority
+              FROM conversations WHERE id=${toUuid(chat as ConversationId)}`
+            expect.soft(row).toMatchObject({ writer: 'teammate', priority: 'low' })
+          }
+          expect.soft(await issue()).toBe(chosen ?? billing)
           if (model) {
             const replies = await sql`SELECT id FROM conversation_messages
        WHERE conversation_id=${toUuid(chat as ConversationId)} AND sender_type='agent'
@@ -328,7 +408,7 @@ for (const [queued, at, model] of [
             events: 1,
             dispatch: ['succeeded'],
             outcomes: ['done'],
-            billing: true,
+            billing: !chosen,
           })
         })
       } finally {
