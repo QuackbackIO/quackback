@@ -1,5 +1,7 @@
 import type { WorkflowId } from '@quackback/ids'
-import type { Workflow } from '@/lib/server/db'
+import { db, type Workflow } from '@/lib/server/db'
+import { PAUSED_WARNING_PREFIX } from '@/lib/server/domains/sla/sla-warning-timers'
+import { postponedWarning } from '@/lib/server/domains/sla/sla-warning-clock'
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
 import type { EnqueueJobInput } from '@/lib/server/jobs/job-queue'
 import type { DispatchProgress } from './workflow-dispatch-progress'
@@ -20,9 +22,11 @@ export type WarningLeads = Record<WorkflowId, number>
 export function planWarnings(
   event: SlaApproachingBreachEvent,
   candidates: Workflow[],
-  now: number
+  now: number,
+  revisedDueAt?: string
 ) {
-  const due = Date.parse(event.data.dueAt)
+  const warning = revisedDueAt ? { ...event, data: { ...event.data, dueAt: revisedDueAt } } : event
+  const due = Date.parse(warning.data.dueAt)
   const ready: WarningLeads = {}
   const later = new Map<number, WarningLeads>()
   for (const workflow of candidates) {
@@ -44,7 +48,7 @@ export function planWarnings(
       queue: 'workflow-sla-warning',
       dedupeKey: `workflow-sla-warning:${event.id}:${at}`,
       payload: {
-        event,
+        event: warning,
         originalDueAt: event.data.dueAt,
         leadMinutes: (due - at) / 60_000,
         progress: { warningLeads },
@@ -53,7 +57,7 @@ export function planWarnings(
       maxAttempts: 3,
     })
   }
-  return { ready, timers }
+  return { warning, ready, timers }
 }
 
 /** A redelivery must use the original groups, even if the worker was
@@ -64,11 +68,47 @@ export async function dueWarnings(
   candidates: Workflow[],
   progress?: DispatchProgress
 ) {
-  let selected = progress?.previous.warningLeads
-  if (!selected) {
-    const { ready, timers } = planWarnings(event, candidates, Date.now())
-    await progress?.scheduleWarnings(ready, timers)
-    selected = ready
+  const select = (warning: SlaApproachingBreachEvent, ready: WarningLeads) => ({
+    warning,
+    pending: candidates.filter((wf) => ready[wf.id] === warningLeadMinutes(wf)),
+  })
+  if (!progress) return select(event, planWarnings(event, candidates, Date.now()).ready)
+  const { warningLeads, remaining, skippedWarnings } = progress.previous
+  let batch = candidates
+  if (warningLeads) {
+    const saved = select(event, warningLeads)
+    if (!progress.dedupeKey?.startsWith(PAUSED_WARNING_PREFIX) || remaining || skippedWarnings)
+      return saved
+    // Only the original, unchanged rules can follow this batch through a pause.
+    batch = saved.pending
+    if (!batch.length) return saved
   }
-  return candidates.filter((wf) => selected[wf.id] === warningLeadMinutes(wf))
+
+  // The public warning may have been queued before a snooze. Verify its
+  // pause ledger under the same lock used to move the private timers.
+  // Keep already due leads together for priority and assignment ordering.
+  return db.transaction(async (tx) => {
+    const move =
+      event.data.ticketId || event.data.clock === 'time_to_resolve'
+        ? null
+        : await postponedWarning(tx, event, 0, event.data.dueAt)
+    if (move?.paused) {
+      // No threshold has been selected. Preserve one batch so two already
+      // due rules still compete for one customer-facing slot on resume.
+      const leads: WarningLeads = {}
+      for (const wf of batch) leads[wf.id] = warningLeadMinutes(wf)
+      await progress.deferWarning(tx, {
+        queue: 'workflow-dispatch',
+        dedupeKey: PAUSED_WARNING_PREFIX + progress.jobId,
+        payload: { event, progress: { warningLeads: leads } },
+        // Status may precede the pause ledger. Recheck that short gap.
+        runAt: move.pausedAt ? move.runAt : new Date(Date.now() + 10_000),
+        maxAttempts: 3,
+      })
+      return { warning: event, pending: [] }
+    }
+    const { warning, ready, timers } = planWarnings(event, batch, Date.now(), move?.deadline)
+    await progress.scheduleWarnings(tx, ready, timers, move?.deadline)
+    return select(warning, ready)
+  })
 }

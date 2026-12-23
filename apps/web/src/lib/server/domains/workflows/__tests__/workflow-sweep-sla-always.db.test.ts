@@ -12,6 +12,7 @@
  * workflow reaction all read.
  */
 import { randomUUID } from 'node:crypto'
+import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
 import { slaWarningSkipReason } from '@/lib/server/domains/sla/sla-warning-clock'
 import { planWarnings, dueWarnings } from '../workflow-sla-warning'
@@ -136,17 +137,87 @@ describe.skipIf(!fixture.available)('SLA timer events fire without a workflow (r
 
     const read = await claimedDispatch()
     const stale = await read(randomUUID())
-    await expect(stale.scheduleWarnings(ready, timers)).rejects.toThrow('lease lost')
+    await expect(
+      testDb.transaction((tx) => stale.scheduleWarnings(tx, ready, timers))
+    ).rejects.toThrow('lease lost')
     expect((await read()).previous.warningLeads).toBeUndefined()
-    await (await read()).scheduleWarnings(ready, timers)
+    const lease = await read()
+    await testDb.transaction((tx) => lease.scheduleWarnings(tx, ready, timers))
 
     // The clock could already have advanced through the next threshold.
     // The first job must continue to exclude the later pair.
-    expect(await dueWarnings(event, rules, await read())).toEqual(rules.slice(0, 2))
+    expect((await dueWarnings(event, rules, await read())).pending).toEqual(rules.slice(0, 2))
     // A changed lead cannot adopt a job scheduled for an older lead.
     const updated = { ...rules[0], triggerSettings: { breachLeadMinutes: 2 } }
-    expect(await dueWarnings(event, [updated], await read())).toEqual([])
+    expect((await dueWarnings(event, [updated], await read())).pending).toEqual([])
   })
+
+  it.each([
+    ['first_response', 'firstResponseDueAt'],
+    ['next_response', 'nextResponseDueAt'],
+    ['resolution', 'timeToCloseDueAt'],
+  ] as const)(
+    'plans the queued %s warning on the verified clock after a long snooze',
+    async (clock, field) => {
+      const chat = await seedConversation()
+      const event = warningEvent(chat)
+      event.data.clock = clock
+      const now = Date.now()
+      const iso = (offset: number) => new Date(now + offset * 60_000).toISOString()
+      event.timestamp = iso(-40)
+      event.data.dueAt = iso(5)
+      const revised = iso(35)
+      const stamp = {
+        appliedAt: iso(-50),
+        [field]: revised,
+        pausedSpans: [{ from: iso(-30), until: iso(0) }],
+      }
+      await testDb
+        .update(conversations)
+        .set({ slaApplied: stamp })
+        .where(eq(conversations.id, chat))
+      const rules = await Promise.all(
+        [60, 45, 15].map((breachLeadMinutes) => seedLiveWorkflow(event.type, { breachLeadMinutes }))
+      )
+      const read = await claimedDispatch()
+      const job = await read()
+      await testDb.execute(
+        sql`UPDATE job_queue SET payload=jsonb_build_object('event',${JSON.stringify(event)}::jsonb) WHERE id=${job.jobId}`
+      )
+      const leaseLost = await read(randomUUID())
+      await expect(dueWarnings(event, rules, leaseLost)).rejects.toThrow('lease lost')
+      const { pending, warning } = await dueWarnings(event, rules, job)
+      expect(event.data.dueAt).toBe(iso(5))
+      expect(warning.data.dueAt).toBe(revised)
+      expect(pending).toEqual(rules.slice(0, 2))
+      // The parent and the timer recover from their private copies. The later
+      // threshold must not fire now or become eligible on a parent retry.
+      const [saved] = getExecuteRows<{ event: SlaApproachingBreachEvent }>(
+        await testDb.execute(
+          sql`SELECT payload->'event' AS event FROM job_queue WHERE id=${job.jobId}`
+        )
+      )
+      expect(saved.event).toEqual(warning)
+      expect((await dueWarnings(saved.event, rules, await read())).pending).toEqual(pending)
+      expect(await testDb.transaction((tx) => slaWarningSkipReason(tx, saved.event))).toBeNull()
+      const timers = getExecuteRows(
+        await testDb.execute(sql`
+      SELECT payload,run_at=${iso(20)}::timestamptz AS scheduled
+      FROM job_queue WHERE queue='workflow-sla-warning' AND payload #>> '{event,id}'=${event.id}
+    `)
+      )
+      expect(timers).toMatchObject([
+        {
+          scheduled: true,
+          payload: {
+            originalDueAt: iso(5),
+            event: warning,
+            leadMinutes: 15,
+          },
+        },
+      ])
+    }
+  )
 
   it.each([
     ['first_response', 'firstResponseDueAt', 'firstResponseAt', 'firstResponseBreachedAt'],

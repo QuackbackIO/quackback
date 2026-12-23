@@ -272,9 +272,9 @@ export async function dispatchWorkflowTrigger(
     return
   }
 
-  const pending = trigger.slaWarning
+  const { pending, warning } = trigger.slaWarning
     ? await dueWarnings(trigger.slaWarning, remaining, progress)
-    : remaining
+    : { pending: remaining, warning: undefined }
   if (!pending.length) return
   const customerFacing = pending.filter((w) => w.class === 'customer_facing')
 
@@ -346,7 +346,7 @@ export async function dispatchWorkflowTrigger(
       ...(trigger.triggerType === 'conversation.created' ? { fromConversationCreated: true } : {}),
       ...(trigger.triggerType === 'assistant.handed_off' ? { fromAssistantHandoff: true } : {}),
       subjectPrincipalId: subject,
-      ...(trigger.slaWarning ? { slaWarning: trigger.slaWarning } : {}),
+      ...(warning ? { slaWarning: warning } : {}),
       ...(opts?.silenceSinceAt !== undefined ? { silenceSinceAt: opts.silenceSinceAt } : {}),
       progress,
       plan: background.get(wf),

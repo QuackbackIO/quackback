@@ -34,13 +34,17 @@ export class DispatchProgress {
   readonly winners: Winners
   readonly occurredAt?: number
   readonly jobId: string
+  readonly dedupeKey?: string | null
   private readonly lease: string
   private initialBackground = '{}'
   private readonly choices = new Map<WorkflowId, boolean[]>()
   private background = new Set<WorkflowId>()
   private needsReceipt = false
 
-  constructor(job: Pick<ClaimedJob, 'id' | 'leaseToken' | 'payload'>) {
+  constructor(
+    job: Pick<ClaimedJob, 'id' | 'leaseToken' | 'payload'> & Partial<Pick<ClaimedJob, 'dedupeKey'>>
+  ) {
+    this.dedupeKey = job.dedupeKey
     this.jobId = job.id
     const timestamp = (job.payload.event as { timestamp?: string } | undefined)?.timestamp
     if (timestamp) this.occurredAt = Date.parse(timestamp)
@@ -142,14 +146,22 @@ export class DispatchProgress {
   /** A late retry cannot promote a future warning to a second immediate
    * start. The parent remembers its own group in the same transaction as
    * the private timers for the remaining groups. */
-  async scheduleWarnings(ready: WarningLeads, timers: EnqueueJobInput[]) {
-    await db.transaction(async (tx) => {
-      await this.record(
-        tx,
-        sql`jsonb_build_object('warningLeads', ${JSON.stringify(ready)}::jsonb)`
-      )
-      if (timers.length) await enqueueJobs(timers, { executor: tx })
-    })
+  async scheduleWarnings(
+    tx: Transaction,
+    ready: WarningLeads,
+    timers: EnqueueJobInput[],
+    revisedDueAt?: string
+  ) {
+    // Recovery reads this private job's copy before it can resume step
+    // zero. Never rewrite the event used for webhooks and agent alerts.
+    await this.record(
+      tx,
+      sql`jsonb_build_object('warningLeads', ${JSON.stringify(ready)}::jsonb)`,
+      revisedDueAt
+        ? sql`jsonb_set(payload, '{event,data,dueAt}', to_jsonb(${revisedDueAt}::text))`
+        : undefined
+    )
+    if (timers.length) await enqueueJobs(timers, { executor: tx })
   }
 
   /** Transfer this group once, even if the worker loses the acknowledgement. */
@@ -193,10 +205,14 @@ export class DispatchProgress {
 
   // Merge in PostgreSQL. Parallel background runs must not replace one
   // another's entries. A reclaimed job fences the stale worker's transaction.
-  private async record(tx: typeof db | Transaction, patch: SQL): Promise<void> {
+  private async record(
+    tx: typeof db | Transaction,
+    patch: SQL,
+    payload: SQL = sql`payload`
+  ): Promise<void> {
     const updated = await tx.execute(sql`
       UPDATE job_queue
-      SET payload = jsonb_set(payload, '{progress}',
+      SET payload = jsonb_set(${payload}, '{progress}',
         coalesce(payload->'progress', '{}'::jsonb) || ${patch})
       WHERE id = ${this.jobId} AND queue IN ('workflow-dispatch', 'workflow-sla-warning')
         AND status = 'running' AND lease_token = ${this.lease}

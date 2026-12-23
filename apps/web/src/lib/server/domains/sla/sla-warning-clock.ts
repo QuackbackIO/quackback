@@ -146,5 +146,5 @@ export async function postponedWarning(
   // Resume will move this pending row in the same transaction as the
   // revised deadline. Check once daily to retire an abandoned clock.
   const runAt = paused ? Date.now() + 86_400_000 : Date.parse(deadline) - lead * 60_000
-  return { deadline, runAt: new Date(runAt) }
+  return { deadline, paused, pausedAt: stamp.pausedAt, runAt: new Date(runAt) }
 }
