@@ -28,6 +28,9 @@ import {
 } from './mkdocs-anchors'
 
 export const docsPattern = /\.(?:mdx?|markdown|html?)$/i
+const maxPageReferences = 2000
+class TooManyReferences extends Error {}
+
 const staticHeadingId = /\s\{#[\p{L}\p{M}\p{N}\p{Extended_Pictographic}_.:-]+\}\s*$/u
 const configPattern =
   /(^|\/)(?:docs\.json|mint\.json|docusaurus\.config\.[cm]?[jt]s|mkdocs\.ya?ml|\.gitbook\.ya?ml|gitbook-docs\.ya?ml|SUMMARY\.md|docs\.yml|_order\.ya?ml)$/i
@@ -351,7 +354,7 @@ function markdown(scan: Scan, page: Page, framework: string) {
       for (const attr of node.value.matchAll(/\b(href|src)=["']([^"']+)["']/gi))
         page.refs.push({ url: attr[2]!, image: attr[1]!.toLowerCase() === 'src', line })
     }
-    if (page.refs.length > 2000) throw Error()
+    if (page.refs.length > maxPageReferences) throw new TooManyReferences()
     if ('children' in node)
       for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]!)
   }
@@ -836,11 +839,13 @@ function inspectPages(scan: Scan) {
     try {
       if (/\.html?$/i.test(name)) html(scan, page)
       else markdown(scan, page, framework)
-    } catch {
+    } catch (error) {
       scan.issue(
         'error',
         'invalid_document',
-        'The page or its front matter could not be parsed safely.',
+        error instanceof TooManyReferences
+          ? `A Markdown page can have up to ${maxPageReferences.toLocaleString('en-US')} links and images in total. Split the page or remove unused links and images. Then inspect the collection again.`
+          : 'The page or its front matter could not be parsed safely.',
         { file: name },
         name
       )

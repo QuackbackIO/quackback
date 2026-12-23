@@ -26,7 +26,7 @@ import {
 } from '../registry'
 import { writeJson } from '../files'
 import { readMapping } from './mapping'
-import { batchLabel, batchSummary } from './batches'
+import { batchLabel, batchSummary, sourceRecords } from './batches'
 import { inspect, planning } from './inspect'
 import { websitePlan, websitePaths } from './website'
 import { diffDraft, validateChanges, updateSummary } from './drafts'
@@ -171,7 +171,10 @@ async function plan(source: string, opts: Options): Promise<Result> {
   const map = await readMapping(opts.map)
   if (!map) usage('Choose an import mapping.')
   if (/^[a-z][a-z\d+.-]*:\/\//i.test(source)) {
-    if (opts.batch !== undefined) usage('Use --batch only with a local feedback export.')
+    if (opts.batch !== undefined)
+      usage(
+        'Use --batch with local documentation or feedback files only. Website imports take one URL per plan.'
+      )
     const website = await websitePlan(source, map, opts)
     if (website.result) return website.result
     const { body, meta, destination, count, human } = website
@@ -250,7 +253,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
   const body: ImportPlanInput = { ...inputs, workspaceId: destination.workspaceId }
   const response = await client.request(plans, { method: 'POST', body }).catch((error: unknown) => {
     // The server counts from one within the submitted plan. Use the same
-    // post numbers as the offline report. Never send local paths to the server.
+    // source numbers as the offline report. Never send local paths to the server.
     if (
       error instanceof Problem &&
       error.details.record &&
@@ -262,7 +265,11 @@ async function plan(source: string, opts: Options): Promise<Result> {
     ) {
       if (batch) {
         const local = error.details.record
-        const record = local <= batch.records ? batch.firstRecord + local - 1 : undefined
+        const record = sourceRecords(batch)[local - 1]
+        const file =
+          record && inputs.kind === 'article'
+            ? safeImportLabel(scan.articles[record - 1]!.path)
+            : undefined
         throw new Problem(
           error.code,
           record
@@ -272,10 +279,11 @@ async function plan(source: string, opts: Options): Promise<Result> {
                 batch.number +
                 ', record ' +
                 local +
-                ').'
+                ').' +
+                (file ? ' Check ' + file + '.' : '')
             : 'Check batch ' + batch.number + '. The server returned an invalid record number.',
           error.exit,
-          { ...error.details, record },
+          { ...error.details, record, file },
           error.status
         )
       }
@@ -323,6 +331,9 @@ async function plan(source: string, opts: Options): Promise<Result> {
     exit: opts.exitCode && (v.totals.create || v.totals.update) ? 10 : 0,
     human:
       (batch ? batchLabel(batch) + '\n' : '') +
+      (batch && 'reordered' in batch && batch.reordered
+        ? 'Linked articles stay together. New drafts can appear in a different order.\n'
+        : '') +
       summary(client.origin, v) +
       '\nPrivate reference saved. Nothing has been applied.',
   }
@@ -566,6 +577,7 @@ export function transferCommands(): Spec[] {
         mapOption,
         outOption,
         diffOption,
+        ['--batch <id>', 'Stage one local article batch from import inspect with --map'],
         ['--report <file>', 'Save the website inventory privately'],
       ],
       example: 'quackback docs plan ./docs --map mapping.json --out sync.json',
@@ -578,7 +590,10 @@ export function transferCommands(): Spec[] {
       effect: 'read',
       description:
         'Compare current draft Markdown with one proposed replacement in an unapplied plan',
-      options: [['--record <number>', 'Source record number from the reviewed updates'], outOption],
+      options: [
+        ['--record <number>', 'Record number within this plan from the reviewed updates'],
+        outOption,
+      ],
       example: 'quackback docs diff sync.json --record 1',
       async run([file], opts) {
         const { client, current } = await loadPlan(file!, opts, true)
@@ -616,7 +631,10 @@ export function transferCommands(): Spec[] {
           'Review changes to unchanged drafts from the same source (equivalent to docs plan)',
         ],
         ['--posts-only', 'Explicitly exclude related tables from the selected feedback'],
-        ['--batch <id>', 'Stage one feedback batch listed by import inspect with --map'],
+        [
+          '--batch <id>',
+          'Stage one local feedback or article batch from import inspect with --map',
+        ],
       ],
       example: 'quackback import plan ./export --map mapping.json --out plan.json',
       run: ([source], opts) => plan(source!, opts),

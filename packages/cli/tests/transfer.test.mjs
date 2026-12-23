@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
-import { readFile, stat } from 'node:fs/promises'
+import { readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { mock, sandbox } from './helpers.mjs'
 
@@ -238,6 +238,10 @@ test('feedback batches cover 1,201 stable IDs exactly once and stage only the se
   assert.match(planning.message, /500 posts.*4 MiB.*3 plans.*--batch/)
   const { batches } = planning
   assert.deepEqual(
+    batches.map((b) => b.id),
+    [1, 2, 3].map((n) => n + '-1cd0c8a26085b04c2f41')
+  )
+  assert.deepEqual(
     batches.map((b) => [b.firstRecord, b.lastRecord, b.records]),
     [
       [1, 500, 500],
@@ -291,7 +295,7 @@ test('changed feedback, changed mapping and cross-batch duplicates stop before c
   const args = [...plan, '--batch', batches[0].id]
   await file('export/posts.csv', original.replace('Idea 500', 'Different'))
   const stale = await cli(args, { env, code: 2 })
-  assert.match(stale.error.message, /does not match.*import inspect/)
+  assert.match(stale.error.message, /does not match.*import inspect.*--from/)
   await file('export/posts.csv', original)
   await file('map.json', JSON.stringify({ ...mapping, visibility: 'public' }))
   await cli(args, { env, code: 2 })
@@ -419,6 +423,265 @@ test('restricted records, missing source IDs and unsupported assets cannot be st
   )
   await cli(['import', 'plan', 'docs', '--map', 'map.json', '--out', 'plan.json'], { env, code: 1 })
   assert.equal(calls.length, 0)
+})
+
+const articleMap = {
+  version: 1,
+  columns: {},
+  source: 'docs:manual',
+  targetCategoryId: 'kb_category_' + suffix,
+  authorId: identity.principalId,
+}
+const inspectArticles = ['import', 'inspect', 'manual', '--map', 'articles.json']
+const planArticles = ['import', 'plan', 'manual', '--map', 'articles.json', '--out', 'plan.json']
+
+async function manual(t, count, content = () => 'Text') {
+  const tools = await setup(t)
+  await tools.file('articles.json', JSON.stringify(articleMap))
+  const page = (n, text) =>
+    tools.file('manual/' + sourceId(n) + '.md', '# Page ' + n + '\n\n' + text + '\n')
+  for (let n = 1; n <= count; n++) await page(n, content(n))
+  return { ...tools, page }
+}
+
+test('article batches keep linked pages together and share IDs between import and sync', async (t) => {
+  const { cli, page, calls, env, state, cwd } = await manual(t, 501)
+  const isolated = (await cli(inspectArticles)).meta.planning
+  assert.equal(isolated.status, 'needs_review')
+  assert.match(isolated.message, /500 articles.*4 MiB.*2 plans.*--batch.*verify/i)
+  assert.deepEqual(
+    isolated.batches.map((b) => b.recordRanges),
+    [[[1, 500]], [[501, 501]]]
+  )
+  assert.ok(isolated.batches.every((b) => !b.reordered))
+  await page(1, '[Last](0000501.md)')
+  await page(501, '[First](0000001.md)')
+  await page(2, '[Self](0000002.md)')
+  await page(4, '[Back](0000003.md)')
+  const { batches, message } = (await cli([...inspectArticles, '--report', 'report.json'])).meta
+    .planning
+  assert.deepEqual(
+    batches.map((b) => b.recordRanges),
+    [
+      [
+        [1, 499],
+        [501, 501],
+      ],
+      [[500, 500]],
+    ]
+  )
+  assert.deepEqual(
+    batches.map((b) => b.records),
+    [500, 1]
+  )
+  assert.ok(batches.every((b) => b.reordered && !('firstRecord' in b) && !('lastRecord' in b)))
+  assert.match(message, /order.*docs plan/)
+  const saved = await readFile(join(cwd, 'report.json'), 'utf8')
+  assert.deepEqual(JSON.parse(saved).meta.planning.batches, batches)
+  assert.doesNotMatch(saved, /Page 501|\[Last\]/)
+  const human = await cli([...inspectArticles, '--human'])
+  assert.ok(human.stdout.includes('articles 1–499, 501 · --batch ' + batches[0].id))
+  const missing = await cli(planArticles, { env, code: 1 })
+  assert.match(missing.error.message, /500 articles.*import inspect.*--batch/)
+  await cli([...planArticles, '--batch', isolated.batches[1].id], { env, code: 2 })
+  assert.equal(calls.length, 0)
+
+  const first = [...planArticles, '--batch', batches[0].id]
+  state.issue = { code: 'IMPORT_SOURCE_CHANGED', message: 'private', details: { record: 500 } }
+  const problem = (await cli(first, { env, code: 1 })).error
+  assert.equal(problem.record, 501)
+  assert.equal(problem.file, '0000501.md')
+  assert.match(problem.message, /record 501.*batch 1, record 500.*0000501\.md/)
+  assert.doesNotMatch(JSON.stringify(problem), /private|Page 501/)
+  state.issue.details.record = 501
+  const invalid = (await cli(first, { env, code: 1 })).error
+  assert.equal(invalid.record, undefined)
+  assert.equal(invalid.file, undefined)
+  state.issue = undefined
+  const staged = await cli(first, { env })
+  assert.deepEqual(staged.meta.batch, batches[0])
+  assert.equal(staged.data.totals.rows, 500)
+  const { records } = state.selected
+  assert.equal(records[499].title, 'Page 501')
+  assert.equal(records[0].links[0].target, records[499].id)
+  assert.equal(records[499].links[0].target, records[0].id)
+  assert.equal(records[1].links[0].target, records[1].id)
+  assert.equal(records[3].links[0].target, records[2].id)
+  assert.doesNotMatch(JSON.stringify(state.selected), /recordRanges|0000500\.md/)
+  assert.ok(!JSON.stringify(state.selected).includes(batches[0].id))
+
+  const rest = ['docs', ...planArticles.slice(1, -1), 'sync.json', '--batch', batches[1].id]
+  const sync = await cli(rest, { env })
+  assert.deepEqual(sync.meta.batch, batches[1])
+  assert.equal(state.selected.updateDrafts, true)
+  assert.deepEqual(
+    state.selected.records.map((row) => row.title),
+    ['Page 500']
+  )
+  assert.equal(new Set([...records, ...state.selected.records].map((row) => row.id)).size, 501)
+  assert.equal(sync.data.sourceDigest, staged.data.sourceDigest)
+  assert.equal(state.writes, 0)
+})
+
+test('article batches reject changed sources, incomplete selections and URLs before contact', async (t) => {
+  const { cli, page, env, calls, file, cwd } = await manual(t, 501)
+  const { batches } = (await cli(inspectArticles)).meta.planning
+  const args = [...planArticles, '--batch', batches[0].id]
+  await file('articles.json', JSON.stringify({ ...articleMap, source: 'docs:other' }))
+  await cli(args, { env, code: 2 })
+  await file('articles.json', JSON.stringify(articleMap))
+  await page(501, 'Different')
+  await cli(args, { env, code: 2 })
+  await page(501, '[Missing](absent.md)')
+  const blocked = await cli(args, { env, code: 1 })
+  assert.equal(blocked.meta.planning.status, 'blocked')
+  assert.equal(blocked.meta.planning.batches, undefined)
+  await rm(join(cwd, 'manual', '0000501.md'))
+  assert.equal((await cli(inspectArticles)).meta.planning.status, 'ready')
+  await cli(args, { env, code: 2 })
+  for (const verb of ['import', 'docs']) {
+    await cli([verb, 'plan', 'https://example.org/docs/', ...args.slice(3)], { env, code: 2 })
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('interleaved navigation keeps every article number in JSON and limits the human summary', async (t) => {
+  const { cli, file, env, calls, state } = await manual(t, 503, (n) =>
+    n <= 2 ? 'Start' : '[Previous](' + sourceId(n - 2) + '.md)'
+  )
+  const names = Array.from({ length: 503 }, (_, i) => sourceId(i + 1))
+  const menu = (pages) =>
+    file(
+      'manual/docs.json',
+      JSON.stringify({ name: 'Handbook', navigation: { groups: [{ group: 'Topics', pages }] } })
+    )
+  await menu(names)
+  const { batches } = (await cli(inspectArticles)).meta.planning
+  assert.deepEqual(
+    batches.map((b) => b.records),
+    [252, 251]
+  )
+  assert.deepEqual(
+    batches[1].recordRanges,
+    Array.from({ length: 251 }, (_, i) => [2 * i + 2, 2 * i + 2])
+  )
+  const human = (await cli([...inspectArticles, '--human'])).stdout
+  assert.ok(
+    human.includes(
+      'articles 2, 4, 6, 8 … (251 total, see --json for all ranges) · --batch ' + batches[1].id
+    )
+  )
+  assert.equal(calls.length, 0)
+  const second = [...planArticles, '--batch', batches[1].id]
+  state.issue = { code: 'INVALID_IMPORT_ROW', message: 'private', details: { record: 251 } }
+  const failure = (await cli(second, { env, code: 1 })).error
+  assert.equal(failure.record, 502)
+  assert.equal(failure.file, '0000502.md')
+  assert.match(failure.message, /record 502.*batch 2, record 251/)
+  const before = calls.length
+  await menu(names.reverse())
+  await cli(second, { env, code: 2 })
+  assert.equal(calls.length, before)
+})
+
+test('a connected group can fill a plan but cannot cross its record limit', async (t) => {
+  const { cli, page, env, calls } = await manual(t, 500, (n) =>
+    n === 1 ? 'First' : '[Previous](' + sourceId(n - 1) + '.md)'
+  )
+  assert.equal((await cli(inspectArticles)).meta.planning.status, 'ready')
+  await page(1, '[Self](0000001.md) '.repeat(4))
+  await page(2, '[Previous](0000001.md) '.repeat(4))
+  await page(501, '[Previous](0000500.md) and [First](0000001.md)')
+  const result = await cli(inspectArticles.slice(0, 3))
+  const { blockers, message, batches } = result.meta.planning
+  assert.equal(blockers[0].code, 'article_count')
+  assert.match(message, /501.*500.*0000501\.md.*optional links.*copy.*import inspect/)
+  assert.equal(batches, undefined)
+  await cli(planArticles, { env, code: 1 })
+  assert.equal(calls.length, 0)
+})
+
+test('a page over the link limit stops every batch with a repair for that page', async (t) => {
+  const { cli, env, calls, page } = await manual(t, 501)
+  const link = '[Start](0000001.md)\n\n'
+  await page(501, link.repeat(2000))
+  const { batches } = (await cli(inspectArticles)).meta.planning
+  assert.deepEqual(
+    batches.map((b) => b.records),
+    [500, 1]
+  )
+  await page(501, link.repeat(2001))
+  const blocked = await cli(inspectArticles, { code: 1 })
+  assert.equal(blocked.meta.planning.status, 'blocked')
+  assert.equal(blocked.meta.planning.batches, undefined)
+  const issue = blocked.data.issues.find((r) => r.code === 'invalid_document')
+  assert.equal(issue.file, '0000501.md')
+  assert.match(issue.message, /2,000.*links.*images.*[Ss]plit/)
+  const plan = await cli([...planArticles, '--batch', batches[1].id], { code: 1, env })
+  assert.equal(plan.data.issueCounts.invalid_document, 1)
+  assert.equal(calls.length, 0)
+})
+
+test('article batches count escaped UTF-8 bytes and reject a linked group above 4 MiB', async (t) => {
+  const text = '漢'.repeat(105000) + '"'.repeat(70000)
+  const { cli, page, env, state, calls } = await manual(t, 10, () => text)
+  const { batches } = (await cli(inspectArticles)).meta.planning
+  assert.deepEqual(
+    batches.map((b) => b.records),
+    [9, 1]
+  )
+  const args = [...planArticles, '--batch', batches[0].id, '--update-drafts']
+  await cli(args, { env })
+  assert.equal(state.selected.records.length, 9)
+  assert.ok(Buffer.byteLength(JSON.stringify(state.selected)) <= 4 * 1024 * 1024)
+  for (let i = 2; i <= 10; i++) await page(i, text + '\n\n[Start](0000001.md)')
+  const tooBig = (await cli(inspectArticles)).meta.planning
+  assert.equal(tooBig.status, 'needs_review')
+  assert.equal(tooBig.batches, undefined)
+  assert.match(tooBig.message, /10.*4 MiB.*0000002\.md.*optional links/)
+  const before = calls.length
+  await cli([...planArticles.slice(0, -1), 'another.json', '--batch', batches[0].id], {
+    env,
+    code: 1,
+  })
+  assert.equal(calls.length, before)
+})
+
+test('import and sync agree at the exact JSON budget and one byte over it', async (t) => {
+  const body = '漢'.repeat(128000) + '"'.repeat(15000)
+  const { cli, page, env, state, calls } = await manual(t, 10, () => body)
+  const budget = 4 * 1024 * 1024 - 128
+  const bytes = () =>
+    Buffer.byteLength(
+      JSON.stringify({
+        ...state.selected,
+        workspaceId: undefined,
+        updateDrafts: undefined,
+      })
+    )
+  await cli(planArticles, { env })
+  assert.ok(state.selected.records.every((row) => row.content.includes(body)))
+  const extra = budget - bytes()
+  assert.ok(extra > 0 && extra + body.length < 200000)
+  const exact = body + 'x'.repeat(extra)
+  await page(10, exact)
+  assert.equal((await cli(inspectArticles)).meta.planning.status, 'ready')
+  const args = ['docs', ...planArticles.slice(1, -1), 'sync.json']
+  const at = await cli(args, { env })
+  assert.equal(at.data.totals.rows, 10)
+  assert.ok(state.selected.records.at(-1).content.includes(exact))
+  assert.equal(bytes(), budget)
+  assert.ok(Buffer.byteLength(JSON.stringify(state.selected)) <= 4 * 1024 * 1024)
+
+  await page(10, exact + 'x')
+  const before = calls.length
+  const { batches } = (await cli(inspectArticles)).meta.planning
+  assert.deepEqual(
+    batches.map((b) => b.records),
+    [9, 1]
+  )
+  await cli([...args.slice(0, -1), 'over.json'], { env, code: 1 })
+  assert.equal(calls.length, before)
 })
 
 test('documents follow Mintlify order and include only selected bodies and link targets', async (t) => {
