@@ -465,6 +465,12 @@ For feedback, check the completed runs before you continue with changed files. I
 
 Verification compares the current workspace with a specific run. A later sync can make an older run show `changed` and exit with code 11. Check the latest run for that draft before you retry.
 
+If an article import or sync stops with `import_target_changed`, check the draft. For a sync, check that `targetCategoryId` and `authorId` still match the original category and author.
+
+Run `quackback settings get languages` and check `defaultLanguage`. A change to the main language can switch the article to a translation, change its language label or leave it in a different language from the workspace. If the main language changed, ask a workspace admin whether to restore the original language. This setting affects the whole workspace.
+
+If the mismatch is resolved and nothing else changed, you can retry an unexpired plan. If planning failed or the plan expired, create a new plan. For a sync, use `quackback docs diff` to review each proposed replacement before you apply the plan. The CLI cannot replace a draft in a different language from the workspace. A new plan cannot change the draft language.
+
 ## Stage documentation drafts
 
 ```sh

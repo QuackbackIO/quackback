@@ -679,6 +679,15 @@ test('interleaved navigation keeps every article number in JSON and limits the h
   const mapping = await cli(['docs', ...second.slice(1)], { env, code: 1 })
   assert.equal(mapping.error.record, undefined)
   assert.match(mapping.error.hint, /targetCategoryId.*authorId.*mapping/)
+  state.issue.details = { record: 251 }
+  const relabelled = await cli(['docs', ...second.slice(1)], { env, code: 1 })
+  assert.equal(relabelled.error.record, 502)
+  assert.equal(relabelled.error.file, '0000502.md')
+  assert.match(
+    relabelled.error.hint,
+    /import verify.*main workspace language.*settings get languages/
+  )
+  assert.doesNotMatch(relabelled.error.hint, /targetCategoryId|authorId/)
   state.issue = null
   state.mode = 'draftUpdate'
   const preview = await cli(
@@ -1026,12 +1035,13 @@ test('a vote mismatch explains why verification failed even when every post matc
   assert.equal(result.meta.complete, false)
   assert.equal(result.meta.matched, result.meta.expected)
   assert.match(result.error.message, /historical vote totals.*3.*4/i)
-  assert.match(result.error.hint, /workspace admin/)
+  assert.match(result.error.hint, /Keep this output private.*workspace admin/)
   assert.doesNotMatch(result.error.hint, /Check the workspace before you retry/)
   assert.match(result.error.hint, /data\.summary\.historicalVotes.*data\.records.*saved report/)
   assert.deepEqual(JSON.parse(await readFile(join(cwd, 'totals.json'))), result)
   const human = await cli([...verify, '--human'], { env, code: 11 })
   assert.match(human.stderr, /historical vote totals.*3.*4/i)
+  assert.match(human.stderr, /Keep this output private.*workspace admin/)
   assert.doesNotMatch(human.stdout, /Verified 1 of 1/)
   assert.match(human.stderr, /data\.summary\.historicalVotes.*data\.records.*--json/)
   state.mode = 'missing'
@@ -1106,11 +1116,15 @@ test('a rejected draft sync points to the mapping without assuming an edit', asy
     assert.doesNotMatch(error.hint, /item changed or is missing|import verify|private response/)
   }
   const post = await cli(plan, { env, code: 1 })
-  assert.doesNotMatch(post.error.hint, /draft|targetCategoryId|authorId/)
+  assert.doesNotMatch(post.error.hint, /draft|targetCategoryId|authorId|workspace language/)
+  state.issue.details = { record: 1 }
+  const numbered = await cli(plan, { env, code: 1 })
+  assert.match(numbered.error.hint, /import verify/)
+  assert.doesNotMatch(numbered.error.hint, /workspace language/)
   assert.equal(state.writes, 0)
 })
 
-test('applying a draft update distinguishes a changed language from an edited article', async (t) => {
+test('a draft sync checks the language even when an article has a record number', async (t) => {
   const { cli, env, state } = await manual(t, 1)
   state.mode = 'draftUpdate'
   await cli(['docs', 'plan', ...planArticles.slice(2)], { env })
@@ -1120,6 +1134,7 @@ test('applying a draft update distinguishes a changed language from an edited ar
     const result = await cli(args, { env, code: 1 })
     assert.equal(result.error.code, 'import_target_changed')
     assert.match(result.error.hint, /main workspace language.*draft.*settings get languages/i)
+    assert.match(result.error.hint, /workspace admin.*restore the original main language/)
     assert.doesNotMatch(
       result.error.hint,
       /changed or is missing|targetCategoryId|authorId|import verify/
@@ -1130,9 +1145,82 @@ test('applying a draft update distinguishes a changed language from an edited ar
     const edited = await cli(args, { env, code: 1 })
     assert.equal(edited.error.record, 1)
     assert.match(edited.error.hint, /changed or is missing.*import verify/)
-    assert.doesNotMatch(edited.error.hint, /workspace language/)
+    assert.match(
+      edited.error.hint,
+      /main workspace language.*settings get languages.*defaultLanguage/
+    )
+    assert.match(edited.error.hint, /workspace admin.*restore the original main language/)
+    assert.doesNotMatch(edited.error.hint, /targetCategoryId|authorId/)
   }
   assert.equal(state.writes, 3)
+})
+
+for (const sync of [true, false]) {
+  const action = sync ? 'sync' : 'import'
+  test(`an article ${action} with no planned replacements keeps both recovery steps`, async (t) => {
+    const { cli, env, state } = await manual(t, 1)
+    const args = sync ? ['docs', 'plan', ...planArticles.slice(2)] : planArticles
+    const conflict = {
+      code: 'IMPORT_TARGET_CHANGED',
+      details: { record: 1 },
+      message: 'private response',
+    }
+    state.issue = conflict
+    const rejected = await cli(args, { env, code: 1 })
+    assert.equal(rejected.error.file, '0000001.md')
+    delete state.issue
+    await cli(args, { env })
+    assert.deepEqual(state.summary.updates, sync ? [] : undefined)
+    state.reviewIssue = conflict
+    const attempt = await cli([sync ? 'docs' : 'import', 'apply', 'plan.json', '--yes'], {
+      env,
+      code: 1,
+    })
+    for (const { error } of [rejected, attempt]) {
+      assert.equal(error.code, 'import_target_changed')
+      assert.equal(error.record, 1)
+      assert.match(error.hint, /changed or is missing.*import verify.*earlier run ID/)
+      assert.match(error.hint, /main workspace language.*settings get languages.*defaultLanguage/)
+      assert.doesNotMatch(error.hint, /targetCategoryId|authorId|private response/)
+    }
+    assert.equal(state.writes, 1)
+  })
+}
+
+test('an unnumbered conflict on a plain article import gives no replacement advice', async (t) => {
+  const { cli, env, state } = await manual(t, 1)
+  state.issue = { code: 'IMPORT_TARGET_CHANGED' }
+  const rejected = await cli(planArticles, { env, code: 1 })
+  state.reviewIssue = state.issue
+  delete state.issue
+  await cli(planArticles, { env })
+  const attempt = await cli([...apply, '--yes'], { env, code: 1 })
+  for (const { error } of [rejected, attempt]) {
+    assert.equal(error.code, 'import_target_changed')
+    assert.match(error.hint, /import verify/)
+    assert.doesNotMatch(error.hint, /workspace language|targetCategoryId|authorId/)
+  }
+  assert.equal(state.writes, 1)
+})
+
+test('a different draft sync error keeps its own guidance', async (t) => {
+  const { cli, env, state } = await manual(t, 1)
+  state.mode = 'draftUpdate'
+  const args = ['docs', 'plan', ...planArticles.slice(2)]
+  const issue = { code: 'IMPORT_SOURCE_CHANGED', message: 'private response' }
+  state.issue = issue
+  const rejected = await cli(args, { env, code: 1 })
+  delete state.issue
+  await cli(args, { env })
+  state.reviewIssue = issue
+  const diff = await cli(['docs', 'diff', 'plan.json', '--record', '1'], { env, code: 1 })
+  const attempt = await cli(['docs', 'apply', 'plan.json', '--yes'], { env, code: 1 })
+  for (const { error } of [rejected, diff, attempt]) {
+    assert.equal(error.code, 'import_source_changed')
+    assert.match(error.hint, /reused source ID or article path/)
+    assert.doesNotMatch(error.hint, /workspace language|targetCategoryId|authorId|private response/)
+  }
+  assert.equal(state.writes, 1)
 })
 
 test('verification explains a changed draft without implying that the original run failed', async (t) => {
@@ -1163,6 +1251,8 @@ test('verification explains a changed draft without implying that the original r
     /changed or is missing.*quackback import verify.*earlier run ID/
   )
   assert.doesNotMatch(conflict.error.hint, /targetCategoryId|authorId/)
+  assert.match(conflict.error.hint, /main workspace language.*settings get languages/)
+  assert.match(conflict.error.hint, /workspace admin.*restore the original main language/)
   assert.equal(state.writes, 0)
 })
 

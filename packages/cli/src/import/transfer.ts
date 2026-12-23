@@ -166,23 +166,31 @@ function summary(origin: string, v: Review, warnings = approvalWarnings(v)) {
   ].join('\n')
 }
 
-// The server gives a record number for an edited or missing draft. It checks
-// the category, author and language together for all replacements in a plan.
-function failDraftSync(error: unknown, step: 'plan' | 'review' = 'review'): never {
-  if (
-    error instanceof Problem &&
-    error.code === 'import_target_changed' &&
-    error.details.record === undefined
-  ) {
+// Switching languages can swap in a translation or relabel an article (a record
+// conflict). A draft can also keep its old language and block the whole update.
+function explainArticleConflict(error: unknown, step: 'plan' | 'review', replacing: boolean) {
+  if (!(error instanceof Problem) || error.code !== 'import_target_changed') return
+
+  const language =
+    'Run quackback settings get languages and check defaultLanguage. If it changed, ask a workspace admin whether to restore the original main language.'
+  if (error.details.record !== undefined) {
+    error.details.hint = [
+      error.details.hint,
+      'A change to the main workspace language can also cause this.',
+      language,
+    ]
+      .filter(Boolean)
+      .join(' ')
+  } else if (replacing) {
     const mapping =
       step === 'plan'
         ? 'Check targetCategoryId and authorId in the mapping. They must match the original category and author of each draft. '
         : ''
     error.details.hint =
       mapping +
-      'The main workspace language must match each draft you replace. Run quackback settings get languages and check defaultLanguage. If the languages differ, stop. A new plan cannot change the draft language.'
+      'The main workspace language must match each draft you replace. A new plan cannot change the draft language. ' +
+      language
   }
-  throw error
 }
 
 async function plan(source: string, opts: Options): Promise<Result> {
@@ -194,16 +202,15 @@ async function plan(source: string, opts: Options): Promise<Result> {
   if (prior) throw new Problem('file_exists', 'Select a new plan path before uploading.')
   const map = await readMapping(opts.map)
   if (!map) usage('Choose an import mapping.')
-  function failPlan(error: unknown): never {
-    if (opts.updateDrafts) failDraftSync(error, 'plan')
-    throw error
-  }
   if (/^[a-z][a-z\d+.-]*:\/\//i.test(source)) {
     if (opts.batch !== undefined)
       usage(
         'Use --batch with local documentation or feedback files only. Website imports take one URL per plan.'
       )
-    const website = await websitePlan(source, map, opts).catch(failPlan)
+    const website = await websitePlan(source, map, opts).catch((error: unknown) => {
+      explainArticleConflict(error, 'plan', !!opts.updateDrafts)
+      throw error
+    })
     if (website.result) return website.result
     const { body, meta, destination, count, human } = website
     const v = review(website.review, destination.workspaceId)
@@ -280,6 +287,8 @@ async function plan(source: string, opts: Options): Promise<Result> {
     )
   const body: ImportPlanInput = { ...inputs, workspaceId: destination.workspaceId }
   const response = await client.request(plans, { method: 'POST', body }).catch((error: unknown) => {
+    // Add the hint before wrapping a numbered error with its source file.
+    if (inputs.kind === 'article') explainArticleConflict(error, 'plan', !!opts.updateDrafts)
     // The server counts from one within the submitted plan. Use the same
     // source numbers as the offline report. Never send local paths to the server.
     if (
@@ -328,7 +337,7 @@ async function plan(source: string, opts: Options): Promise<Result> {
         )
       }
     }
-    return failPlan(error)
+    throw error
   })
   const v = review(response.data, destination.workspaceId)
   if (
@@ -440,7 +449,8 @@ async function apply(file: string, opts: Options, syncOnly = false): Promise<Res
     let problem = failure(e)
     if (problem.code === 'invalid_response') problem = uncertain()
     if (problem.exit !== 12) {
-      if (current.updates?.length) failDraftSync(problem)
+      if (current.kind === 'article')
+        explainArticleConflict(problem, 'review', !!current.updates?.length)
       throw problem
     }
     return {
@@ -658,7 +668,10 @@ export function transferCommands(): Spec[] {
       example: 'quackback docs diff sync.json --record 1',
       async run([file], opts) {
         const { client, current } = await loadPlan(file!, opts, true)
-        return diffDraft(client, current, opts).catch(failDraftSync)
+        return diffDraft(client, current, opts).catch((error: unknown) => {
+          explainArticleConflict(error, 'review', true)
+          throw error
+        })
       },
     },
     {
