@@ -1027,6 +1027,20 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // A decision already visible to the customer must survive a worker
+    // restart. This queue never invokes the assistant for another answer.
+    name: 'assistant-handoff',
+    concurrency: 4,
+    maxAttempts: 5,
+    retryBackoffMs: 1_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/conversation/assistant-handoff-queue').then(
+        (m) => m.runAssistantHandoff
+      ),
+  },
+  {
     // Provider latency must not block the serial workflow dispatcher. Do
     // not repeat an unconfirmed model request after losing a worker.
     name: 'workflow-assistant-turn',

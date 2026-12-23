@@ -48,6 +48,7 @@ import type {
   ConversationId,
   ConversationMessageId,
   EvtId,
+  AssistantInvolvementId,
   PrincipalId,
   SegmentId,
   TeamId,
@@ -145,7 +146,7 @@ import {
   emitConversationCsatCommentAdded,
   emitConversationCsatChanged,
 } from './conversation.webhooks'
-import { dispatchAssistantHandedOff, buildEventActor } from '@/lib/server/events/dispatch'
+import type { SQL } from 'drizzle-orm'
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
 import { extractMentions } from '@/lib/server/domains/posts/extract-mentions'
 import { syncConversationMessageMentions } from './sync-conversation-mentions'
@@ -2045,7 +2046,12 @@ async function assignRoutedConversation(
   {
     prev = conversationScopeOf(conversation),
     fallback,
-  }: { prev?: ScopedRow; fallback?: boolean } = {}
+    handoff,
+  }: {
+    prev?: ScopedRow
+    fallback?: boolean
+    handoff?: { involvementId: AssistantInvolvementId; lease: SQL }
+  } = {}
 ): Promise<PrincipalId | null> {
   // Test threads belong to the teammate trying them out; they never take a
   // colleague's routing slot.
@@ -2056,19 +2062,37 @@ async function assignRoutedConversation(
   // Atomic claim: only assign while it still has no owner (none, or a
   // removed teammate), so concurrent routing (a racing first message, or two
   // agents going offline) can't double-assign.
-  const [assigned] = await db
-    .update(conversations)
-    .set({ assignedAgentPrincipalId: assignedPrincipalId, updatedAt: new Date() })
-    .where(
-      and(
-        eq(conversations.id, conversation.id),
-        fallback || (conversation.channel === 'email' && !conversation.assignedTeamId)
-          ? and(isNull(conversations.assignedTeamId), eq(conversations.status, 'open'))
-          : undefined,
-        hasNoCurrentOwnerSql(conversations.assignedAgentPrincipalId)
+  const claim = (executor: Transaction | typeof db) =>
+    executor
+      .update(conversations)
+      .set({ assignedAgentPrincipalId: assignedPrincipalId, updatedAt: new Date() })
+      .where(
+        and(
+          eq(conversations.id, conversation.id),
+          fallback || (conversation.channel === 'email' && !conversation.assignedTeamId)
+            ? and(isNull(conversations.assignedTeamId), eq(conversations.status, 'open'))
+            : undefined,
+          handoff ? sql`exists(select 1 from job_queue where ${handoff.lease})` : undefined,
+          hasNoCurrentOwnerSql(conversations.assignedAgentPrincipalId)
+        )
       )
-    )
-    .returning()
+      .returning()
+  // A team choice, close or fresh AI turn may have landed while routing
+  // selected the assignee. Never revive the old handoff to apply the pick.
+  const [assigned] = handoff
+    ? await db.transaction(async (tx) => {
+        const [now] = await tx
+          .select()
+          .from(conversations)
+          .where(eq(conversations.id, conversation.id))
+          .for('no key update')
+        if (now?.status !== 'open' || now.assignedTeamId !== conversation.assignedTeamId) return []
+        const { getLatestInvolvement } = await import('../assistant/assistant.involvement')
+        const latest = await getLatestInvolvement(now.id, tx)
+        if (latest?.id !== handoff.involvementId || latest.status !== 'handed_off') return []
+        return claim(tx)
+      })
+    : await claim(db)
   if (!assigned) return null
   await emitAssignmentSystemMessage(assigned.id, assignedPrincipalId)
   await publishConversationUpdate(assigned.id, await conversationToDTO(assigned, 'agent'), prev)
@@ -3170,8 +3194,9 @@ export async function appendAssistantHandoffNote(
     attempted: string[]
     recommendedNextStep: string
   },
-  author: ConversationAuthorInput
-): Promise<void> {
+  author: ConversationAuthorInput,
+  tx: Transaction
+) {
   const sentence = (value: string) => value.trim().replace(/[.!?]+$/u, '')
   const why = HANDOFF_REASON_LABELS[packet.reason] ?? packet.reason.replace(/_/g, ' ')
   const attempted = packet.attempted.map(sentence).filter(Boolean)
@@ -3183,7 +3208,7 @@ export async function appendAssistantHandoffNote(
   ]
     .filter((part): part is string => part !== null)
     .join(' ')
-  const [message] = await db
+  const [message] = await tx
     .insert(conversationMessages)
     .values({
       conversationId,
@@ -3194,7 +3219,8 @@ export async function appendAssistantHandoffNote(
     })
     .returning()
   const messageDTO = toMessageDTO(message, authorFromInput(author), author.principalId)
-  publishAgentConversationEvent({ kind: 'message', conversationId, message: messageDTO })
+  return () =>
+    publishAgentConversationEvent({ kind: 'message', conversationId, message: messageDTO })
 }
 
 /**
@@ -3235,82 +3261,43 @@ export async function emitAssistantActionExpiredSystemMessage(
 }
 
 /**
- * Execute a hand-off Quackback AI decided on: record the structured reason on the
- * conversation for the receiving human, keep it open, and route it to a
- * teammate via the existing auto-assign strategy (Quackback AI never opens a stream, so
- * it is never a routing candidate). If nobody is routable it stays in the
- * unassigned queue with the wait clock running.
+ * Part of the assistant's handoff transaction. The caller publishes only
+ * after commit. Routing and classification can continue on a new worker.
  */
-export async function executeAssistantHandoff(
+export async function stageAssistantHandoff(
+  tx: Transaction,
   conversationId: ConversationId,
-  reason: string,
-  author: ConversationAuthorInput
-): Promise<void> {
-  await loadConversationOr404(conversationId)
-  const [updated] = await db
+  assistantId: PrincipalId
+) {
+  const [updated] = await tx
     .update(conversations)
     .set({
       status: 'open',
-      // A conversation the assistant holds is released so routing can place
-      // it with a teammate; a teammate's assignment stays as it is.
-      assignedAgentPrincipalId: sql`CASE WHEN ${eq(conversations.assignedAgentPrincipalId, author.principalId)} THEN NULL ELSE ${conversations.assignedAgentPrincipalId} END`,
+      assignedAgentPrincipalId: sql`CASE WHEN ${eq(conversations.assignedAgentPrincipalId, assistantId)} THEN NULL ELSE ${conversations.assignedAgentPrincipalId} END`,
       updatedAt: new Date(),
     })
     .where(eq(conversations.id, conversationId))
     .returning()
-  try {
-    const { ensureAssistantEscalationReasonAttribute } =
-      await import('@/lib/server/domains/conversation-attributes/conversation-attribute.service')
-    const { setConversationAttribute } =
-      await import('@/lib/server/domains/conversation-attributes/set-attribute.service')
-    await ensureAssistantEscalationReasonAttribute()
-    await setConversationAttribute({ conversationId }, 'assistant_escalation_reason', reason, 'ai')
-  } catch (err) {
-    log.warn({ err, conversationId }, 'failed to write escalation reason attribute')
-  }
-  // A visitor-visible transition marker so the customer clearly sees the shift
-  // from Quackback AI to the human team (localized on the client via systemEvent.kind).
-  await emitSystemMessage(conversationId, 'Connecting you to the team', {
+  if (!updated) throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
+  const notice = await storeSystemMessage(tx, conversationId, 'Connecting you to the team', {
     kind: 'assistant_handoff',
   })
-  // Give handoff rules first choice. Their worker runs normal routing
-  // afterwards if the conversation still needs a destination.
-  const { hasLiveWorkflowForTrigger } =
-    await import('@/lib/server/domains/workflows/workflow.service')
-  const deferRouting = await hasLiveWorkflowForTrigger('assistant.handed_off')
-  const assigned = deferRouting ? null : await assignRoutedConversation(updated)
-  // assignRoutedConversation broadcasts the assigned DTO itself on success; when
-  // routing declines (or a workflow owns the handoff), still surface the update.
-  if (!assigned) {
-    await publishConversationUpdate(updated.id, await conversationToDTO(updated, 'agent'))
+  return {
+    team: updated.assignedTeamId,
+    publish: async () => {
+      publishSystemMessage(conversationId, notice)
+      // Routing may already have completed on another worker.
+      const current = await loadConversationOr404(conversationId)
+      await publishConversationUpdate(conversationId, await conversationToDTO(current, 'agent'))
+    },
   }
-  // AI attribute classification (AI-ATTRIBUTES-PARITY-SPEC.md Phase 1) runs
-  // BEFORE the event dispatches below, so a workflow condition on
-  // assistant.handed_off sees freshly classified attribute values rather than
-  // a stale (or never-set) one. Flag-gated and non-blocking inside the
-  // service itself; a failure here must never block the hand-off, hence the
-  // defensive catch even though the service already never throws.
-  try {
-    await classifyConversationAttributes(conversationId, { trigger: 'handoff' })
-  } catch (err) {
-    log.warn({ err, conversationId }, 'pre-handoff attribute classification failed')
-  }
-  // Let workflows/webhooks react to the hand-off — Quackback AI (the assistant service
-  // principal) performed it, so the actor mirrors other service-authored events.
-  // The caller already holds Quackback AI's identity; no principal lookup needed here.
-  try {
-    await dispatchAssistantHandedOff(
-      buildEventActor({
-        principalId: author.principalId,
-        displayName: author.displayName ?? undefined,
-      }),
-      conversationId,
-      reason,
-      deferRouting
-    )
-  } catch (err) {
-    // If we couldn't persist the handoff, there may never be a worker to route it.
-    log.warn({ err, conversationId }, 'Could not queue handoff. Checking for a destination')
-    if (deferRouting) await routeAfterWorkflows(conversationId, 'handoff')
-  }
+}
+
+export async function routeHandoff(
+  conversation: Conversation,
+  involvementId: AssistantInvolvementId,
+  lease: SQL
+) {
+  if (await currentOwnerOf(conversation.assignedAgentPrincipalId)) return
+  await assignRoutedConversation(conversation, { handoff: { involvementId, lease } })
 }

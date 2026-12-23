@@ -1,0 +1,158 @@
+import type { AssistantInvolvementId, ConversationId, TeamId } from '@quackback/ids'
+import { and, conversations, db, eq, sql, type Transaction } from '@/lib/server/db'
+import { dispatchAssistantHandedOff, buildEventActor } from '@/lib/server/events/dispatch'
+import { enqueueJob, type ClaimedJob } from '@/lib/server/jobs/job-queue'
+import { logger } from '@/lib/server/logger'
+import { getExecuteRows } from '@/lib/server/utils/execute-rows'
+import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
+import { classifyConversationAttributes } from '../conversation-attributes/ai-classification.service'
+import { routeHandoff } from './conversation.service'
+import type { ConversationAuthorInput } from './conversation.types'
+
+const log = logger.child({ component: 'assistant-handoff' })
+const queue = 'assistant-handoff'
+const reasonKey = 'assistant_escalation_reason'
+
+type Handoff = {
+  conversationId: ConversationId
+  involvementId: AssistantInvolvementId
+  originalTeam: TeamId | null
+  reason: string
+  actor: ReturnType<typeof buildEventActor>
+  deferRouting: boolean
+  dispatched?: true
+}
+
+/** Only the decision and routing inputs belong in the job. The customer's
+ * answer and the private summary have already been saved by the caller. */
+export async function enqueueHandoff(
+  tx: Transaction,
+  involvementId: AssistantInvolvementId,
+  conversationId: ConversationId,
+  originalTeam: TeamId | null,
+  reason: string,
+  author: ConversationAuthorInput
+) {
+  const { hasLiveWorkflowForTrigger } = await import('../workflows/workflow.service')
+  const payload: Handoff = {
+    conversationId,
+    involvementId,
+    originalTeam,
+    reason,
+    actor: buildEventActor({
+      principalId: author.principalId,
+      displayName: author.displayName ?? undefined,
+    }),
+    deferRouting: await hasLiveWorkflowForTrigger('assistant.handed_off', tx),
+  }
+  const saved = await enqueueJob({
+    queue,
+    dedupeKey: involvementId,
+    payload,
+    executor: tx,
+    maxAttempts: 5,
+  })
+  // The caller just won the transition from active to handed off.
+  if (!saved.inserted) throw new Error('Duplicate assistant handoff')
+}
+
+function ownsHandoff(job: ClaimedJob) {
+  return sql`id=${job.id}::bigint and job_id=${job.jobId} and queue=${queue}
+    and workspace_key is not distinct from ${job.workspaceKey}::text
+    and status='running' and attempts=${job.attempts}
+    and lease_token=${job.leaseToken}::uuid and locked_until>clock_timestamp()
+    and payload->>'dispatched' is null`
+}
+
+async function pendingHandoff(job: ClaimedJob, input: Handoff) {
+  const [chat] = await db
+    .select()
+    .from(conversations)
+    .where(
+      and(
+        eq(conversations.id, input.conversationId),
+        eq(conversations.status, 'open'),
+        sql`exists(select 1 from job_queue where ${ownsHandoff(job)})`
+      )
+    )
+    .limit(1)
+  if (!chat) return null
+  const { getLatestInvolvement } = await import('../assistant/assistant.involvement')
+  const last = await getLatestInvolvement(input.conversationId)
+  return last?.id === input.involvementId && last.status === 'handed_off' ? chat : null
+}
+
+async function recordReason(job: ClaimedJob, input: Handoff) {
+  const chat = await pendingHandoff(job, input)
+  if (!chat) return
+  const existing = readAttributeValue(chat.customAttributes?.[reasonKey])
+  if (job.attempts > 1 && existing?.src === 'ai' && existing.v === input.reason) return
+  try {
+    const { ensureAssistantEscalationReasonAttribute } =
+      await import('../conversation-attributes/conversation-attribute.service')
+    const { setConversationAttribute } =
+      await import('../conversation-attributes/set-attribute.service')
+    await ensureAssistantEscalationReasonAttribute()
+    if (await pendingHandoff(job, input)) {
+      await setConversationAttribute(
+        { conversationId: input.conversationId },
+        reasonKey,
+        input.reason,
+        'ai'
+      )
+    }
+  } catch (err) {
+    log.warn(
+      { err, conversationId: input.conversationId },
+      'failed to write escalation reason attribute'
+    )
+  }
+}
+
+async function routeIfNeeded(job: ClaimedJob, input: Handoff, fallback = false) {
+  const chat = await pendingHandoff(job, input)
+  if (!chat || chat.assignedTeamId !== input.originalTeam || (fallback && chat.assignedTeamId))
+    return
+  await routeHandoff(chat, input.involvementId, ownsHandoff(job))
+}
+
+/** A retry may repeat a classifier request. It never posts the reply,
+ * notice or note again. The dispatch receipt and the outbox event commit
+ * together even if the process stops before acknowledging this job. */
+export async function runAssistantHandoff(job: ClaimedJob) {
+  const input = job.payload as Handoff
+  if (input.dispatched) return
+  const { conversationId, reason, actor, deferRouting } = input
+  await recordReason(job, input)
+  if (!deferRouting) await routeIfNeeded(job, input)
+  if (await pendingHandoff(job, input)) {
+    try {
+      await classifyConversationAttributes(conversationId, { trigger: 'handoff' })
+    } catch (err) {
+      log.warn({ err, conversationId }, 'pre-handoff attribute classification failed')
+    }
+  }
+  try {
+    await db.transaction(async (tx) => {
+      const marked = await tx.execute(sql`
+        update job_queue set payload=payload||'{"dispatched":true}'::jsonb
+        where ${ownsHandoff(job)} returning id
+      `)
+      if (!getExecuteRows(marked).length) {
+        // Completion checks the token. An expired, unreaped token could
+        // still acknowledge the job even though we saved no event.
+        const done = await tx.execute(sql`select 1 from job_queue
+          where id=${job.id}::bigint and job_id=${job.jobId}
+            and payload->>'dispatched'='true'`)
+        if (!getExecuteRows(done).length) throw new Error('Lost assistant handoff claim')
+        return
+      }
+      // A later close or handoff stops routing, not the announcement
+      // of the handoff that took place. Workflows check current state.
+      await dispatchAssistantHandedOff(actor, conversationId, reason, deferRouting, tx)
+    })
+  } catch (err) {
+    if (deferRouting && job.attempts >= job.maxAttempts) await routeIfNeeded(job, input, true)
+    throw err
+  }
+}

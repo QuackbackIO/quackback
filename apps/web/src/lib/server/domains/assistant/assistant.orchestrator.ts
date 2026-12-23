@@ -7,11 +7,17 @@
  *
  * Ownership lives in the assistant domain, but the cycle reaches back into the
  * conversation domain for the message-append + hand-off primitives it exports
- * (`appendAssistantReply`, `executeAssistantHandoff`). That direction of the
+ * (`appendAssistantReply`, `stageAssistantHandoff`). That direction of the
  * assistant<->conversation cycle is adjudicated and recorded in GRAPH.md.
  */
-import type { AssistantHandoffReason } from '@/lib/server/db'
-import type { ConversationId, PrincipalId } from '@quackback/ids'
+import {
+  db,
+  eq,
+  conversations,
+  type Transaction,
+  type AssistantHandoffReason,
+} from '@/lib/server/db'
+import type { AssistantInvolvementId, ConversationId, PrincipalId } from '@quackback/ids'
 import type {
   ConversationMessageCitation,
   ConversationStreamEvent,
@@ -20,7 +26,7 @@ import type { ConversationAuthorInput } from '@/lib/server/domains/conversation/
 import {
   appendAssistantReply,
   appendAssistantHandoffNote,
-  executeAssistantHandoff,
+  stageAssistantHandoff,
 } from '@/lib/server/domains/conversation/conversation.service'
 import {
   publishAgentConversationEvent,
@@ -48,6 +54,7 @@ import {
   runAssistantTurn,
   activityToStatus,
 } from '.'
+import { enqueueHandoff } from '../conversation/assistant-handoff-queue'
 import { acceptTurn, readTurnState } from './assistant.turn-state'
 import { logger } from '@/lib/server/logger'
 import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
@@ -389,6 +396,8 @@ export async function runAssistantTurnForConversation(
       url: c.url,
     }))
     let committed = false
+    const announcements: Array<() => void | Promise<void>> = []
+
     await appendAssistantReply(conversationId, result.text, author, {
       // A filed proposal waits on the team even when no new handoff is needed.
       waiting,
@@ -424,6 +433,9 @@ export async function runAssistantTurnForConversation(
           if (!(await recordHandoff(involvement.id, handoff.reason, tx))) {
             throw new SupersededAnswer()
           }
+          announcements.push(
+            await stageHandoff(tx, conversationId, involvement.id, handoff.reason, author, handoff)
+          )
         }
       },
     }).catch((err) => {
@@ -434,7 +446,7 @@ export async function runAssistantTurnForConversation(
     })
 
     if (handoff) {
-      await announceHandoff(conversationId, handoff.reason, author, handoff)
+      for (const publish of announcements) await publish()
       return
     }
 
@@ -507,7 +519,7 @@ class InternalSourcedReplyError extends Error {
  * Failure floor: a hard turn failure must not strand the customer with a
  * vanished typing indicator and no reply. There is no model-authored text to
  * persist — and the server never authors words as Quackback AI — so the honest
- * terminal outcome is a human handoff: executeAssistantHandoff opens and
+ * terminal outcome is a human handoff: stageAssistantHandoff opens and
  * routes the conversation, and its system message ("Connecting you to the
  * team") is what the customer sees. Deliberately NOT surface-scoped: a
  * workflow-step turn serves the same waiting customer, so its failure
@@ -526,17 +538,26 @@ async function runAssistantFailureFloor(
   if (!respondEligible(messagesNow)) return
   // One latest-row read answers both involvement questions — same invariant
   // as the pre-turn gate.
-  const latest = await getLatestInvolvement(conversationId)
-  if (latest?.status === 'handed_off') return
-  const involvement =
-    latest?.status === 'active'
-      ? latest
-      : await openInvolvement({ conversationId, triggeredBy: 'first_touch' })
-  // The failure floor has no model reply to commit with the decision.
-  if (!(await recordHandoff(involvement.id, 'system_error'))) return
-  await announceHandoff(conversationId, 'system_error', {
-    principalId: assistantPrincipalId,
+  const publish = await db.transaction(async (tx) => {
+    // The reply path also locks the conversation before the involvement.
+    const [chat] = await tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .for('no key update')
+    if (!chat) return
+    const latest = await getLatestInvolvement(conversationId, tx)
+    if (latest?.status === 'handed_off') return
+    const involvement =
+      latest?.status === 'active'
+        ? latest
+        : await openInvolvement({ conversationId, triggeredBy: 'first_touch' }, tx)
+    if (!(await recordHandoff(involvement.id, 'system_error', tx))) return
+    return stageHandoff(tx, conversationId, involvement.id, 'system_error', {
+      principalId: assistantPrincipalId,
+    })
   })
+  await publish?.()
 }
 
 /** The teammate-facing handoff note for a turn that filed actions to confirm. */
@@ -553,22 +574,28 @@ function proposalHandoffNote(proposed: readonly { summary: string }[]) {
   }
 }
 
-// Only the turn that committed the handoff announces it.
-async function announceHandoff(
+async function stageHandoff(
+  tx: Transaction,
   conversationId: ConversationId,
+  involvementId: AssistantInvolvementId,
   reason: AssistantHandoffReason,
   author: ConversationAuthorInput,
-  note?: {
-    reason: string
-    customerNeed: string
-    attempted: string[]
-    recommendedNextStep: string
+  note?: Parameters<typeof appendAssistantHandoffNote>[1]
+) {
+  const publishNote = note
+    ? await appendAssistantHandoffNote(conversationId, note, author, tx)
+    : undefined
+  const staged = await stageAssistantHandoff(tx, conversationId, author.principalId)
+  await enqueueHandoff(tx, involvementId, conversationId, staged.team, reason, author)
+  return async () => {
+    try {
+      publishNote?.()
+      await staged.publish()
+    } catch (err) {
+      // The recovery job owns the durable work. Do not announce twice.
+      log.warn({ err, conversationId }, 'could not publish the committed handoff')
+    }
   }
-): Promise<void> {
-  await Promise.all([
-    ...(note ? [appendAssistantHandoffNote(conversationId, note, author)] : []),
-    executeAssistantHandoff(conversationId, reason, author),
-  ])
 }
 
 export { attributeCsatIfLastHandler } from './assistant.involvement'

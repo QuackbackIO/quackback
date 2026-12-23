@@ -1,9 +1,12 @@
-/**
- * executeAssistantHandoff bus event: before this, a hand-off only produced a
- * system message + realtime update — workflows/webhooks had no way to react.
- */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { ConversationId } from '@quackback/ids'
+/** Handoff event ordering, lease loss and dispatch receipt on PostgreSQL. */
+import { afterAll, afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
+import { createId, type ConversationId } from '@quackback/ids'
+import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
+import { assistantInvolvements, conversations, eq, principal, sql } from '@/lib/server/db'
+import { completeJob } from '@/lib/server/jobs/job-queue'
+import { runAssistantHandoff } from '../assistant-handoff-queue'
+import { claimHandoff, deliverHandoff } from './assistant-handoff-fixture'
+import { setConversationAttribute } from '../../conversation-attributes/set-attribute.service'
 
 const dispatchAssistantHandedOff = vi.fn()
 const buildEventActor = vi.fn((a: { principalId: string; displayName?: string }) => ({
@@ -65,77 +68,67 @@ vi.mock('../conversation.webhooks', () => ({
   emitConversationCsatCommentAdded: vi.fn(),
 }))
 
-const conversationRow: Record<string, unknown> = {
-  id: 'conversation_1',
-  customAttributes: null,
-  status: 'waiting',
-}
-
-vi.mock('@/lib/server/db', async (importOriginal) => {
-  function chain(): Record<string, unknown> {
-    const c: Record<string, unknown> = {}
-    c.from = () => c
-    c.set = () => c
-    c.where = () => c
-    c.values = () => c
-    // loadConversationOr404 -> select().from().where().limit()
-    c.limit = async () => [conversationRow]
-    // update(...).set().where().returning() / insert(...).values().returning()
-    c.returning = async () => [{ ...conversationRow }]
-    return c
-  }
-  return {
-    ...(await importOriginal<typeof import('@/lib/server/db')>()),
-    db: {
-      select: () => chain(),
-      update: () => chain(),
-      insert: () => chain(),
-    },
-    eq: vi.fn(),
-    and: vi.fn(),
-    isNull: vi.fn(),
-  }
-})
-
-import { executeAssistantHandoff } from '../conversation.service'
-import type { PrincipalId } from '@quackback/ids'
-
-const convId = 'conversation_1' as ConversationId
-const quinnAuthor = {
-  principalId: 'principal_quinn' as PrincipalId,
-  displayName: 'Quinn',
-}
-
-beforeEach(() => {
+vi.mock('@/lib/server/db', async (original) => ({
+  ...(await original<typeof import('@/lib/server/db')>()),
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+}))
+const fixture = await createDbTestFixture()
+let convId: ConversationId
+const assistantAuthor = { principalId: createId('principal'), displayName: 'Assistant' }
+afterEach(fixture.rollback)
+afterAll(fixture.close)
+beforeEach(async () => {
+  expect(fixture.available).toBe(true)
+  await fixture.begin()
+  const [visitor] = await testDb
+    .insert(principal)
+    .values({ type: 'anonymous', role: 'user', createdAt: new Date() })
+    .returning()
+  const [chat] = await testDb
+    .insert(conversations)
+    .values({
+      visitorPrincipalId: visitor.id,
+      channel: 'messenger',
+      status: 'open',
+      customAttributes: {},
+    })
+    .returning()
+  convId = chat.id
+  dispatchAssistantHandedOff.mockReset()
   vi.clearAllMocks()
   routeConversation.mockResolvedValue({ assignedPrincipalId: null })
   classifyConversationAttributes.mockResolvedValue([])
   hasLiveWorkflowForTrigger.mockResolvedValue(false)
 })
 
-describe('executeAssistantHandoff bus event', () => {
+describe('assistant handoff event', () => {
   it('dispatches assistant.handed_off with the conversation id and reason', async () => {
-    await executeAssistantHandoff(convId, 'explicit_request', quinnAuthor)
+    await deliverHandoff(convId, 'explicit_request', assistantAuthor)
 
     expect(dispatchAssistantHandedOff).toHaveBeenCalledTimes(1)
     const [actor, conversationId, reason] = dispatchAssistantHandedOff.mock.calls[0]
     expect(conversationId).toBe(convId)
     expect(reason).toBe('explicit_request')
-    expect(actor).toEqual({ type: 'service', principalId: 'principal_quinn', displayName: 'Quinn' })
+    expect(actor).toEqual({
+      type: 'service',
+      principalId: assistantAuthor.principalId,
+      displayName: assistantAuthor.displayName,
+    })
     expect(buildEventActor).toHaveBeenCalledWith(
-      expect.objectContaining({ principalId: 'principal_quinn' })
+      expect.objectContaining({ principalId: assistantAuthor.principalId })
     )
   })
 
   it('builds the actor from the caller-supplied author without a principal lookup', async () => {
-    await executeAssistantHandoff(convId, 'frustration', {
-      principalId: 'principal_other' as PrincipalId,
+    const principalId = createId('principal')
+    await deliverHandoff(convId, 'frustration', {
+      principalId,
       displayName: undefined,
     })
 
     expect(dispatchAssistantHandedOff).toHaveBeenCalledTimes(1)
     expect(buildEventActor).toHaveBeenCalledWith(
-      expect.objectContaining({ principalId: 'principal_other', displayName: undefined })
+      expect.objectContaining({ principalId, displayName: undefined })
     )
   })
 
@@ -149,7 +142,7 @@ describe('executeAssistantHandoff bus event', () => {
       order.push('dispatch')
     })
 
-    await executeAssistantHandoff(convId, 'explicit_request', quinnAuthor)
+    await deliverHandoff(convId, 'explicit_request', assistantAuthor)
 
     expect(classifyConversationAttributes).toHaveBeenCalledWith(convId, { trigger: 'handoff' })
     expect(order).toEqual(['classify', 'dispatch'])
@@ -157,13 +150,14 @@ describe('executeAssistantHandoff bus event', () => {
 
   it('defers the fallback to the worker when a live handoff workflow exists', async () => {
     hasLiveWorkflowForTrigger.mockResolvedValueOnce(true)
-    await executeAssistantHandoff(convId, 'explicit_request', quinnAuthor)
+    await deliverHandoff(convId, 'explicit_request', assistantAuthor)
     expect(routeConversation).not.toHaveBeenCalled()
     expect(dispatchAssistantHandedOff).toHaveBeenCalledWith(
       expect.anything(),
       convId,
       'explicit_request',
-      true
+      true,
+      expect.objectContaining({ execute: expect.any(Function) })
     )
   })
 
@@ -171,8 +165,98 @@ describe('executeAssistantHandoff bus event', () => {
     classifyConversationAttributes.mockRejectedValue(new Error('classifier exploded'))
 
     await expect(
-      executeAssistantHandoff(convId, 'explicit_request', quinnAuthor)
+      deliverHandoff(convId, 'explicit_request', assistantAuthor)
     ).resolves.toBeUndefined()
+    expect(dispatchAssistantHandedOff).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not dispatch twice when the acknowledgement is lost', async () => {
+    const job = await claimHandoff(convId, 'explicit_request', assistantAuthor)
+    await runAssistantHandoff(job)
+    // Retry even with the original in-memory payload and lease.
+    await runAssistantHandoff(job)
+    expect(dispatchAssistantHandedOff).toHaveBeenCalledTimes(1)
+    expect(setConversationAttribute).toHaveBeenCalledTimes(1)
+    expect(classifyConversationAttributes).toHaveBeenCalledTimes(1)
+  })
+
+  it('rolls back the receipt if saving the event fails', async () => {
+    const job = await claimHandoff(convId, 'explicit_request', assistantAuthor)
+    dispatchAssistantHandedOff.mockRejectedValueOnce(new Error('outbox unavailable'))
+    await expect(runAssistantHandoff(job)).rejects.toThrow('outbox unavailable')
+    await runAssistantHandoff(job)
+    await runAssistantHandoff(job)
+    expect(dispatchAssistantHandedOff).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not acknowledge an expired lease before another worker claims it', async () => {
+    const job = await claimHandoff(convId, 'explicit_request', assistantAuthor)
+    classifyConversationAttributes.mockImplementationOnce(async () => {
+      await testDb.execute(sql`UPDATE job_queue SET locked_until=clock_timestamp()-interval '1 second'
+        WHERE job_id=${job.jobId}`)
+      return []
+    })
+    // Completion accepts the running token until the reaper replaces it.
+    await expect(runAssistantHandoff(job).then(() => completeJob(job))).rejects.toThrow('claim')
+    expect(dispatchAssistantHandedOff).not.toHaveBeenCalled()
+  })
+
+  it('never dispatches on a lease replaced during classification', async () => {
+    const job = await claimHandoff(convId, 'explicit_request', assistantAuthor)
+    classifyConversationAttributes.mockImplementationOnce(async () => {
+      await testDb.execute(
+        sql`UPDATE job_queue set lease_token=gen_random_uuid() WHERE job_id=${job.jobId}`
+      )
+      return []
+    })
+    await expect(runAssistantHandoff(job)).rejects.toThrow('claim')
+    expect(classifyConversationAttributes).toHaveBeenCalledTimes(1)
+    expect(dispatchAssistantHandedOff).not.toHaveBeenCalled()
+  })
+
+  it.each(['closed', 'later involvement'] as const)(
+    'preserves the event without routing or classifying after %s',
+    async (kind) => {
+      const job = await claimHandoff(convId, 'explicit_request', assistantAuthor)
+      if (kind === 'closed') {
+        await testDb
+          .update(conversations)
+          .set({ status: 'closed' })
+          .where(eq(conversations.id, convId))
+      } else {
+        await testDb.insert(assistantInvolvements).values({
+          conversationId: convId,
+          triggeredBy: 'first_touch',
+          status: 'handed_off',
+          handoffReason: 'frustration',
+          createdAt: sql`now()+interval '1 second'`,
+        })
+      }
+      await runAssistantHandoff(job)
+      expect(classifyConversationAttributes).not.toHaveBeenCalled()
+      expect(routeConversation).not.toHaveBeenCalled()
+      expect(setConversationAttribute).not.toHaveBeenCalled()
+      expect(dispatchAssistantHandedOff).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('does not replay an identical reason on retry', async () => {
+    const job = await claimHandoff(convId, 'explicit_request', assistantAuthor)
+    await testDb
+      .update(conversations)
+      .set({
+        customAttributes: {
+          assistant_escalation_reason: {
+            v: 'explicit_request',
+            src: 'ai',
+            at: new Date().toISOString(),
+          },
+        },
+      })
+      .where(eq(conversations.id, convId))
+    await testDb.execute(sql`update job_queue set attempts=2 where job_id=${job.jobId}`)
+    await runAssistantHandoff({ ...job, attempts: 2 })
+    expect(setConversationAttribute).not.toHaveBeenCalled()
     expect(dispatchAssistantHandedOff).toHaveBeenCalledTimes(1)
   })
 })

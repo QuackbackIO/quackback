@@ -24,7 +24,7 @@ import {
   sql,
   type Workflow,
 } from '@/lib/server/db'
-import type { WorkflowClass, WorkflowStatus } from '@/lib/server/db'
+import type { Transaction, WorkflowClass, WorkflowStatus } from '@/lib/server/db'
 import type { WorkflowId, PrincipalId } from '@quackback/ids'
 import { positionCaseSql } from '@/lib/server/utils'
 import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
@@ -337,8 +337,11 @@ export function invalidateHasLiveWorkflowCache(): void {
 }
 
 /** True when at least one live workflow is subscribed to this trigger. */
-export async function hasLiveWorkflowForTrigger(triggerType: string): Promise<boolean> {
-  const [row] = await db
+export async function hasLiveWorkflowForTrigger(
+  triggerType: string,
+  executor: Pick<Transaction, 'select'> = db
+): Promise<boolean> {
+  const [row] = await executor
     .select({ id: workflows.id })
     .from(workflows)
     .where(

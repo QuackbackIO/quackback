@@ -101,9 +101,13 @@ const mockClassifyConversationAttributes = vi.hoisted(() => vi.fn(async () => []
 vi.mock('@/lib/server/domains/conversation-attributes/ai-classification.service', () => ({
   classifyConversationAttributes: mockClassifyConversationAttributes,
 }))
-const mockSetConversationAttribute = vi.hoisted(() => vi.fn(async () => ({})))
+const mockEnqueueHandoff = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('../assistant-handoff-queue', () => ({
+  enqueueHandoff: mockEnqueueHandoff,
+}))
+
 vi.mock('@/lib/server/domains/conversation-attributes/set-attribute.service', () => ({
-  setConversationAttribute: mockSetConversationAttribute,
+  setConversationAttribute: vi.fn(),
 }))
 vi.mock('@/lib/server/domains/conversation-attributes/conversation-attribute.service', () => ({
   ensureAssistantEscalationReasonAttribute: vi.fn(async () => {}),
@@ -191,6 +195,7 @@ function conversationRow(override: Record<string, unknown> = {}) {
     customAttributes: {},
     visitorPrincipalId: 'principal_visitor',
     assignedAgentPrincipalId: null,
+    assignedTeamId: null,
     createdAt: new Date(),
     updatedAt: null,
     ...override,
@@ -213,6 +218,7 @@ vi.mock('@/lib/server/db', () => {
     })
     c.where = vi.fn(() => c)
     c.orderBy = vi.fn(() => c)
+    c.for = vi.fn(async () => [conversationRow({ status: storedConversation.status })])
     c.limit = vi.fn(async () =>
       label === 'conversations' ? [conversationRow({ status: storedConversation.status })] : []
     )
@@ -575,7 +581,8 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
     expect(assistantMock.recordAssistantAnswer).not.toHaveBeenCalled()
     expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
       'assistant_involvement_1',
-      'system_error'
+      'system_error',
+      expect.objectContaining({ update: expect.any(Function) })
     )
     expect(mockAppendAssistantHandoffNote).not.toHaveBeenCalled()
   })
@@ -602,7 +609,8 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
         principalId: 'principal_assistant',
         displayName: 'Nova',
         avatarUrl: 'https://cdn.example.com/nova.png',
-      }
+      },
+      expect.objectContaining({ update: expect.any(Function) })
     )
     // The hand-off path keeps the model's exact customer-facing prose; the
     // structured packet is only passed to the internal note seam.
@@ -612,11 +620,13 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
       senderType: 'agent',
       content: 'I am connecting you with a teammate now.',
     })
-    expect(mockSetConversationAttribute).toHaveBeenCalledWith(
-      { conversationId: CONV },
-      'assistant_escalation_reason',
+    expect(mockEnqueueHandoff).toHaveBeenCalledWith(
+      expect.objectContaining({ update: expect.any(Function) }),
+      'assistant_involvement_1',
+      CONV,
+      null,
       'low_confidence',
-      'ai'
+      expect.objectContaining({ principalId: 'principal_assistant' })
     )
   })
 
@@ -638,11 +648,13 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
       await runAssistantTurnForConversation(CONV)
       expect(assistantMock.recordHandoff).toHaveBeenCalledTimes(1)
       expect(mockAppendAssistantHandoffNote).toHaveBeenCalledTimes(1)
-      expect(mockSetConversationAttribute).toHaveBeenCalledWith(
-        { conversationId: CONV },
-        'assistant_escalation_reason',
+      expect(mockEnqueueHandoff).toHaveBeenCalledWith(
+        expect.objectContaining({ update: expect.any(Function) }),
+        'assistant_involvement_1',
+        CONV,
+        null,
         reason,
-        'ai'
+        expect.objectContaining({ principalId: 'principal_assistant' })
       )
     })
   }
@@ -742,11 +754,13 @@ describe('runAssistantTurnForConversation hand-off on a filed proposal', () => {
       'awaiting_confirmation',
       expect.objectContaining({ update: expect.any(Function) })
     )
-    expect(mockSetConversationAttribute).toHaveBeenCalledWith(
-      { conversationId: CONV },
-      'assistant_escalation_reason',
+    expect(mockEnqueueHandoff).toHaveBeenCalledWith(
+      expect.objectContaining({ update: expect.any(Function) }),
+      'assistant_involvement_1',
+      CONV,
+      null,
       'awaiting_confirmation',
-      'ai'
+      expect.objectContaining({ principalId: 'principal_assistant' })
     )
     expect(insertedMessages.map((m) => m.content)).toContain('Connecting you to the team')
     // The teammate's note names the action waiting on them.
@@ -1087,19 +1101,22 @@ describe('runAssistantTurnForConversation activity snapshot (Redis mirror)', () 
     await expect(runAssistantTurnForConversation(CONV)).resolves.toBeUndefined()
 
     // The only persisted message is the visitor-visible transition marker from
-    // executeAssistantHandoff — never a server-authored Quackback AI reply.
+    // stageAssistantHandoff — never a server-authored Quackback AI reply.
     expect(insertedMessages).toHaveLength(1)
     expect(insertedMessages[0].content).toBe('Connecting you to the team')
     expect(assistantMock.recordHandoff).toHaveBeenCalledWith(
       'assistant_involvement_1',
-      'system_error'
+      'system_error',
+      expect.objectContaining({ update: expect.any(Function) })
     )
     expect(mockAppendAssistantHandoffNote).not.toHaveBeenCalled()
-    expect(mockSetConversationAttribute).toHaveBeenCalledWith(
-      { conversationId: CONV },
-      'assistant_escalation_reason',
+    expect(mockEnqueueHandoff).toHaveBeenCalledWith(
+      expect.objectContaining({ update: expect.any(Function) }),
+      'assistant_involvement_1',
+      CONV,
+      null,
       'system_error',
-      'ai'
+      expect.objectContaining({ principalId: 'principal_assistant' })
     )
     expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV)
   })

@@ -788,20 +788,20 @@ export async function dispatchAssistantHandedOff(
   actor: EventActor,
   conversationId: string,
   reason: string,
-  routeAfterWorkflows = false
+  routeAfterWorkflows = false,
+  tx?: Transaction
 ): Promise<void> {
-  await dispatchEvent(
-    {
-      ...eventEnvelope(actor),
-      type: 'assistant.handed_off',
-      data: {
-        conversationId,
-        reason,
-        ...(routeAfterWorkflows ? { routeAfterWorkflows: true as const } : {}),
-      },
+  const event: EventData = {
+    ...eventEnvelope(actor),
+    type: 'assistant.handed_off',
+    data: {
+      conversationId,
+      reason,
+      ...(routeAfterWorkflows ? { routeAfterWorkflows: true as const } : {}),
     },
-    { rethrow: routeAfterWorkflows }
-  )
+  }
+  if (tx) return dispatchConversationEvent(event, tx)
+  await dispatchEvent(event, { rethrow: routeAfterWorkflows })
 }
 
 export async function dispatchAssistantResolved(

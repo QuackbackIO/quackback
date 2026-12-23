@@ -82,13 +82,21 @@ for (const [queued, at, model] of [
       const team = await createTeam(marker, 'Refunds ' + marker.slice(-9))
       const customer = await createCustomer(marker)
       const visitor = await customer.api(playwright)
-      const attributes = await fnOk<{ id: string; key: string; aiDetect: boolean }[]>(
-        admin,
-        'listConversationAttributesFn',
-        {},
-        { method: 'GET' }
-      )
+      const attributes = await fnOk<
+        {
+          id: string
+          key: string
+          aiDetect: boolean
+          options: { id: string; label: string }[] | null
+        }[]
+      >(admin, 'listConversationAttributesFn', {}, { method: 'GET' })
       const def = attributes.find((d) => d.key === 'issue_type')!
+      const billing = def.options!.find((o) => o.label === 'Billing')!.id
+      const result = {
+        results: [
+          { key: 'issue_type', optionId: billing, reasoning: 'Duplicate charge on a refund' },
+        ],
+      }
       const clear = async () => Promise.all([fakeAi.clear(marker), fakeAi.clear(classify)])
       await clear()
       try {
@@ -107,9 +115,25 @@ for (const [queued, at, model] of [
           graph: {
             nodes: [
               { id: 'start', type: 'trigger' },
+              {
+                id: 'category',
+                type: 'branch',
+                branches: [
+                  {
+                    key: 'billing',
+                    condition: { field: 'conversation.attr.issue_type', op: 'eq', value: billing },
+                  },
+                  { key: 'other', condition: {}, otherwise: true },
+                ],
+              },
+              { id: 'review', type: 'action', action: { type: 'set_priority', priority: 'low' } },
               { id: 'send', type: 'action', action: { type: 'assign_team', teamId: team.id } },
             ],
-            edges: [{ from: 'start', to: 'send' }],
+            edges: [
+              { from: 'start', to: 'category' },
+              { from: 'category', branch: 'billing', to: 'send' },
+              { from: 'category', branch: 'other', to: 'review' },
+            ],
           },
         }
         if (model) await scriptAssistantOutcome(marker, 'explicit_request')
@@ -118,7 +142,7 @@ for (const [queued, at, model] of [
           marker: classify,
           times: 1,
           holdClassification: true,
-          json: { results: [] },
+          json: result,
         })
         // This live rule cannot match this person. Its presence makes the
         // dispatcher decide whether a normal AI answer may proceed.
@@ -169,6 +193,13 @@ for (const [queued, at, model] of [
           }
           expect(before).toMatchObject(initial)
           expect(visible).toBe(1)
+          const issue = async () => {
+            const [row] =
+              await sql`SELECT custom_attributes#>>'{issue_type,v}' AS value FROM conversations
+              WHERE id=${toUuid(chat as ConversationId)}`
+            return row.value
+          }
+          expect(await issue()).toBeNull()
           const initialTurns =
             await sql`SELECT job_id FROM job_queue WHERE queue='workflow-assistant-turn'
      AND payload->>'conversationId'=${chat}`
@@ -182,6 +213,9 @@ for (const [queued, at, model] of [
             await fakeAi.waitForHeldAnswer(classify)
             expect(await observed(chat, id, team.id)).toMatchObject(initial)
             await fakeAi.releaseAnswer(classify)
+            // The held call was consumed by the stopped server. Only the
+            // recovery job can classify this thread before the branch runs.
+            await fakeAi.script({ marker: classify, times: 1, json: result })
           } else {
             await fakeAi.releaseAnswer(classify)
             await pollFor(
@@ -249,10 +283,27 @@ for (const [queued, at, model] of [
             if (failed.length)
               expect(failed[0].last_error).toContain('Assistant turn may already have started.')
           }
+          if (at === 'after dispatch') {
+            // A worker can commit the event and die before acknowledging.
+            // Redeliver that exact job and retain its dispatch receipt.
+            await app.crash()
+            const [job] = await sql`UPDATE job_queue
+               SET status='pending',run_at=now(),finished_at=null
+               WHERE queue=${delivery} AND payload->>'conversationId'=${chat}
+                 AND status='succeeded' AND payload->>'dispatched'='true'
+               RETURNING job_id,attempts`
+            expect(job).toBeDefined()
+            await app.start(request)
+            await idle()
+            const [retried] = await sql`SELECT attempts,status FROM job_queue
+              WHERE job_id=${job.job_id}`
+            expect(retried).toMatchObject({ status: 'succeeded', attempts: job.attempts + 1 })
+          }
           const after = await observed(chat, id, team.id)
           const publicCount = await count()
 
           expect(publicCount).toBe(1)
+          expect(await issue()).toBe(billing)
           if (model) {
             const replies = await sql`SELECT id FROM conversation_messages
        WHERE conversation_id=${toUuid(chat as ConversationId)} AND sender_type='agent'
@@ -284,9 +335,16 @@ for (const [queued, at, model] of [
 // Even without a handoff rule the receiving teammate should not have to
 // wait for a classifier. No retry may claim the chat a second time or
 // reopen work the teammate finished while the model was running.
-for (const close of [false, true]) {
+for (const outcome of [
+  'open',
+  'closed',
+  'open without an owner',
+  'closed without an owner',
+] as const) {
+  const close = outcome.startsWith('closed')
+  const unowned = outcome.endsWith('without an owner')
   test(
-    'direct routing survives a restart during classification (' + (close ? 'closed' : 'open') + ')',
+    'direct routing survives a restart during classification (' + outcome + ')',
     async ({ playwright, marker, newTeammate, request }) => {
       const sql = supportDb()
       await app.start(request)
@@ -324,26 +382,39 @@ for (const close of [false, true]) {
         )
         await fakeAi.waitForHeldAnswer(marker)
         expect((await conversationState(chat)).assignedAgent).toBeNull()
-        online = await goOnline(responder)
+        if (!unowned) online = await goOnline(responder)
         await fakeAi.releaseAnswer(marker)
         await fakeAi.waitForHeldAnswer(classify)
         expect(await conversationState(chat)).toMatchObject({
           status: 'open',
-          assignedAgent: responder.principalId,
+          assignedAgent: unowned ? null : responder.principalId,
         })
-        expect(await assignmentNotices(chat)).toHaveLength(1)
+        expect(await assignmentNotices(chat)).toHaveLength(unowned ? 0 : 1)
         const events = () =>
           sql`SELECT event_id FROM events WHERE type='assistant.handed_off' AND entity_id=${chat}`
         expect(await events()).toHaveLength(0)
         if (close)
           await fnOk(admin, 'setConversationStatusFn', { conversationId: chat, status: 'closed' })
         await app.crash()
-        online.close()
+        online?.close()
         online = undefined
         await fakeAi.releaseAnswer(classify)
-        await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
+        if (unowned) {
+          // Make a teammate eligible only after the restart. Keep
+          // the job pending until the new server has seen them come online.
+          const held = await sql`UPDATE job_queue SET status='pending',locked_until=null,
+            locked_by=null,lease_token=null,run_at=now()+interval '1 hour'
+            WHERE queue=${delivery} AND payload->>'conversationId'=${chat}
+              AND status='running' RETURNING job_id`
+          expect(held).toHaveLength(1)
+          await app.start(request)
+          online = await goOnline(responder)
+          await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${held[0].job_id}`
+        } else {
+          await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
       WHERE queue=${delivery} AND payload->>'conversationId'=${chat} AND status='running'`
-        await app.start(request)
+          await app.start(request)
+        }
         await pollFor(
           'the original handoff job to finish',
           async () => {
@@ -356,9 +427,9 @@ for (const close of [false, true]) {
         expect(await events()).toHaveLength(1)
         expect(await conversationState(chat)).toMatchObject({
           status: close ? 'closed' : 'open',
-          assignedAgent: responder.principalId,
+          assignedAgent: close && unowned ? null : responder.principalId,
         })
-        expect(await assignmentNotices(chat)).toHaveLength(1)
+        expect(await assignmentNotices(chat)).toHaveLength(close && unowned ? 0 : 1)
         expect(
           (await systemNotices(chat)).filter((m) => m.kind === 'assistant_handoff')
         ).toHaveLength(1)

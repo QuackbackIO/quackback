@@ -357,11 +357,11 @@ async function recoverTurns(chat: string, request: APIRequestContext) {
   return step
 }
 
-for (const crash of [false, true]) {
+for (const phase of ['commit', 'write lost on restart', 'recovery job lost on restart'] as const) {
+  const crash = phase !== 'commit'
+  const queue = phase === 'recovery job lost on restart'
   test(
-    'a promise to hand off waits for the decision (' +
-      (crash ? 'write lost on restart' : 'commit') +
-      ')',
+    'a promise to hand off waits for the decision (' + phase + ')',
     async ({ page, request, marker }) => {
       const asked = 'Please let me talk to someone. ' + marker
       const promise = 'A teammate will pick this up ' + asked
@@ -378,16 +378,28 @@ for (const crash of [false, true]) {
           const db = supportDb()
           await db.begin(async (tx) => {
             await tx`SET LOCAL idle_in_transaction_session_timeout='75s'`
-            const [gate] = await tx`SELECT pg_backend_pid() AS pid FROM assistant_involvements
-              WHERE conversation_id=${uuidOf(chat)} AND status='active' FOR UPDATE`
+            const blocker = 'hold-' + marker
+            const statement = queue ? '%insert%job_queue%' : '%update%assistant_involvements%'
+            const [gate] = queue
+              ? await tx`SELECT pg_backend_pid() pid,id FROM assistant_involvements
+                WHERE conversation_id=${uuidOf(chat)} AND status='active'`
+              : await tx`SELECT pg_backend_pid() pid FROM assistant_involvements
+                WHERE conversation_id=${uuidOf(chat)} AND status='active' FOR UPDATE`
+            if (queue) {
+              // Reserve only this involvement's unique key, so the worker
+              // blocks on the recovery insert after writing the handoff.
+              const key = fromUuid('assistant_involvement', gate.id as string)
+              await tx`INSERT INTO job_queue(job_id,queue,dedupe_key,run_at)
+               VALUES(${blocker},'assistant-handoff',${key},now()+interval '1 day')`
+            }
             await widgetSend(page, asked)
             const blocked = await pollFor(
-              'the handoff decision to reach the locked involvement',
+              'the handoff to reach its last locked write',
               async () =>
                 (
                   await db`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
                 AND usename=current_user AND ${gate.pid}=ANY(pg_blocking_pids(pid))
-                AND query ILIKE '%update%assistant_involvements%'`
+                AND query ILIKE ${statement}`
                 )[0],
               { timeoutMs: 24000 }
             )
@@ -401,7 +413,7 @@ for (const crash of [false, true]) {
               const rows = await db`SELECT pg_cancel_backend(pid) AS cancelled FROM pg_stat_activity
                 WHERE datname=current_database() AND usename=current_user AND pid=${blocked.pid}
                 AND ${gate.pid}=ANY(pg_blocking_pids(pid))
-                AND query ILIKE '%update%assistant_involvements%'`
+                AND query ILIKE ${statement}`
               if (rows.length) expect(rows[0].cancelled).toBe(true)
               await pollFor(
                 'no handoff write left waiting',
@@ -413,12 +425,21 @@ for (const crash of [false, true]) {
                 { timeoutMs: 12000 }
               )
             }
+            if (queue) await tx`DELETE FROM job_queue WHERE job_id=${blocker}`
           })
           if (crash) {
             const result = await recoverTurns(chat, request)
             expect(result.status).toBe('failed')
             expect(result.last_error).toContain('may already have started')
             expect(await involvementStates(chat)).toEqual(['active'])
+            expect(
+              await db`SELECT 1 FROM job_queue WHERE queue='assistant-handoff'
+              AND payload->>'conversationId'=${chat}`
+            ).toHaveLength(0)
+            expect(
+              await db`SELECT 1 FROM conversation_messages
+              WHERE conversation_id=${uuidOf(chat)} AND is_internal`
+            ).toHaveLength(0)
             expect(await handoffNotices(chat)).toHaveLength(0)
             expect(await answers(chat)).toEqual([ordinary])
           } else {
