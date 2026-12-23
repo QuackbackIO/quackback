@@ -62,8 +62,15 @@ for (const args of [
   test(args.join(' ') + ' keeps a valid cursor after a temporary rate limit', async (t) => {
     const { cli } = await sandbox(t)
     const post = { id: 'post_' + suffix }
+    const older = { id: post.id.slice(0, -1) + 'r' }
+    let limited = true
     const { env } = await mock(t, ({ url }, send) => {
-      if (url.searchParams.has('cursor')) return send({}, 429, { 'Retry-After': '90' })
+      if (url.searchParams.has('cursor')) {
+        assert.equal(url.searchParams.get('cursor'), post.id)
+        return limited
+          ? send({}, 429, { 'Retry-After': '90' })
+          : send({ data: [older], meta: { pagination: { cursor: null, hasMore: false } } })
+      }
       send({ data: [post], meta: { pagination: { cursor: post.id, hasMore: true } } })
     })
     const partial = await cli([...args, '--all'], { env, code: 11 })
@@ -71,6 +78,18 @@ for (const args of [
     assert.equal(partial.error.retryAfterSeconds, 90)
     assert.equal(partial.meta.pagination.cursor, post.id)
     assert.equal(partial.meta.pagination.hasMore, true)
+    const resume =
+      args[0] === 'api' ? ['--query', JSON.stringify({ cursor: post.id })] : ['--cursor', post.id]
+    const hint = partial.error.hint
+    assert.match(hint, /^Retry after 90 seconds\./)
+    assert.ok(hint.includes(resume[0]) && hint.includes(resume[1]))
+    assert.match(hint, /Keep your other (options|query fields)/)
+    const human = await cli([...args, '--all', '--human'], { env, code: 11 })
+    assert.ok(human.stderr.includes(hint))
+    limited = false
+    const continued = await cli([...args, '--all', ...resume], { env })
+    assert.deepEqual(continued.data, [older])
+    assert.equal(continued.meta.complete, true)
   })
 }
 
@@ -143,12 +162,27 @@ for (const [label, args] of [
   ['API directory', ['api', 'get', '/users']],
   ['voters', ['posts', 'voters', 'post_' + suffix]],
 ]) {
+  test(label + ' uses the last accepted page on a temporary error', async (t) => {
+    const { cli } = await sandbox(t)
+    const { env } = await mock(t, ({ url }, send) => {
+      if (url.searchParams.has('cursor')) return send({}, 429, { 'Retry-After': '90' })
+      send(page([a], 'two', 2))
+    })
+    const partial = await cli([...args, '--all'], { env, code: 11 })
+    assert.equal(partial.meta.pagination.cursor, 'two')
+    assert.match(partial.error.hint, /^Retry after 90 seconds\./)
+    assert.ok(
+      partial.error.hint.includes(args[0] === 'api' ? `--query '{"cursor":"two"}'` : '--cursor two')
+    )
+  })
+
   test(label + ' refuses an overlapping page identified by principalId', async (t) => {
     const run = await fixture(t, [page([a, b], 'two', 4), page([b, c], null, 4)])
     const result = await run(args, 11)
     assert.equal(result.meta.complete, false)
     assert.equal(result.meta.pages, 1)
     assert.equal(result.meta.pagination.cursor, 'two')
+    assert.equal(result.error.hint, undefined)
     assert.deepEqual(result.data, [user(a), user(b)])
     assert.equal(result.error.code, 'incomplete_results')
     assert.match(result.error.message, /restart/i)

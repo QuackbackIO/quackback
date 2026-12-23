@@ -179,6 +179,73 @@ for (const [group, cursor] of [
     assert.deepEqual(rawRest.data, [first])
   })
 
+  test(
+    group + ' retain the retry delay and a usable message cursor after a rate limit',
+    async (t) => {
+      const { cli } = await sandbox(t)
+      const args = [group, 'messages', id(group.slice(0, -1))]
+      const api = ['api', 'get', '/' + group + '/' + args[2] + '/messages']
+      const latest = message(3, { content: 'Thanks.' })
+      let response = 429
+      const { env } = await mock(t, ({ url }, send) => {
+        const token = url.searchParams.get(cursor)
+        const page = (row) =>
+          send({ data: [row], meta: { pagination: { hasMore: true, cursor: row.id } } })
+        if (!token) return page(latest)
+        if (token === latest.id) return page(answer)
+        if (response === 429) return send({}, 429, { 'Retry-After': '90' })
+        if (response === 403) return send({}, 403)
+        send({ data: [first], meta: { pagination: { hasMore: false, cursor: null } } })
+      })
+      const options = { env, code: 11 }
+      const named = await cli([...args, '--all', '--human'], options)
+      const raw = await cli([...api, '--all', '--fields', 'id', '--human'], options)
+      const partial = await cli([...args, '--all'], options)
+      assert.equal(partial.error.code, 'rate_limited')
+      assert.equal(partial.error.retryAfterSeconds, 90)
+      assert.equal(partial.meta.pagination.cursor, answer.id)
+      assert.equal(partial.meta.complete, false)
+      assert.deepEqual(partial.data, [answer, latest])
+      assert.ok(
+        named.stderr.includes(
+          'Retry after 90 seconds. Keep your other options. Continue with --' +
+            cursor +
+            ' ' +
+            answer.id
+        )
+      )
+      assert.ok(named.stderr.includes(partial.error.hint))
+      assert.match(raw.stderr, /Retry after 90 seconds\./)
+      const query = /--query '([^']+)'/.exec(raw.stderr)?.[1]
+      assert.deepEqual(JSON.parse(query), { [cursor]: answer.id })
+      response = 403
+      const denied = await cli([...args, '--all'], options)
+      assert.doesNotMatch(denied.error.hint ?? '', /Continue with/)
+      response = 200
+      assert.deepEqual((await cli([...api, '--query', query], { env })).data, [first])
+      assert.deepEqual((await cli([...args, '--' + cursor, answer.id], { env })).data, [first])
+    }
+  )
+
+  test(
+    group + ' keep an unfamiliar message cursor out of the terminal hint on a server error',
+    async (t) => {
+      const { cli } = await sandbox(t)
+      const args = [group, 'messages', id(group.slice(0, -1)), '--all']
+      const token = 'unrecognized-marker'
+      const { env } = await mock(t, ({ url }, send) => {
+        if (url.searchParams.has(cursor)) return send({}, 503)
+        send({ data: [answer], meta: { pagination: { hasMore: true, cursor: token } } })
+      })
+      const failed = await cli(args, { env, code: 11 })
+      assert.equal(failed.error.code, 'server_error')
+      assert.equal(failed.meta.pagination.cursor, token)
+      assert.match(failed.error.hint, /Try again later.*meta\.pagination\.cursor/)
+      assert.ok(!failed.error.hint.includes(token))
+      assert.doesNotMatch(failed.error.hint, /Continue with/)
+    }
+  )
+
   test(group + ' keeps the messages but clears a failed continuation', async (t) => {
     const { cli } = await sandbox(t)
     const args = [group, 'messages', id(group.slice(0, -1)), '--all']
