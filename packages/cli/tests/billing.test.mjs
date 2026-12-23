@@ -400,6 +400,128 @@ test('canceling an active trial says that it ends now, and an ended trial keeps 
   assert.ok(posts().every((p) => p.path === '/api/v1/billing/reviews'))
 })
 
+function activeTrialCancellation(review, brandingRemoved) {
+  Object.assign(review.terms, {
+    selection: { action: 'cancel' },
+    currentPlan: 'pro',
+    billingPeriod: null,
+    trialActive: true,
+    trialEndsAt: '2031-04-04T00:00:00Z',
+    planId: 'free',
+    planCents: 0,
+    brandingRemoved,
+    impact: { planId: 'free', issues: [], info: [], featuresDisabled: ['SSO'] },
+  })
+}
+
+for (const branding of [false, true]) {
+  test(
+    'an active trial cancellation receipt reports the result ' +
+      (branding ? 'with branding removal' : 'without branding removal'),
+    async (t) => {
+      const { run, human, review, receipt, posts, me } = await billing(t)
+      activeTrialCancellation(review, branding)
+      const saved = await run(['cancel', '--out', 'review.json'])
+      assert.match(
+        saved.meta.note,
+        /ends your trial now.*Free.*separate branding add-on.*still billed/
+      )
+      receipt.status = 'downgraded'
+      delete receipt.url
+      const first = await run([...apply, '--yes'])
+      assert.equal(first.data.replayed, false)
+      const note = first.meta.note
+      assert.match(
+        note,
+        /trial ended\. This change did not cancel billing for any separate branding add-on\..*billing status/i
+      )
+      assert.equal(note.split('branding add-on').length, 2)
+      assert.match(note, /Updates can take time to appear\. Check quackback billing status/)
+      assert.doesNotMatch(
+        note,
+        /2031|now|will end|scheduled|you ended|this command|stays active|still billed|is Free|moved to Free|downgraded/i
+      )
+      review.status = 'downgraded'
+      const replay = await run([...apply, '--yes'])
+      assert.equal(replay.data.replayed, true)
+      assert.equal(replay.meta.note, note)
+      const lookup = ['review', reviewId]
+      const checked = await run(lookup)
+      assert.equal(checked.meta.note, note)
+      assert.equal(checked.data.status, 'downgraded')
+      assert.equal(checked.data.terms.planId, 'free')
+      assert.deepEqual(checked.data.terms.impact.featuresDisabled, ['SSO'])
+      assert.equal(checked.data.terms.trialEndsAt, saved.data.terms.trialEndsAt)
+      for (const args of [[...apply, '--yes'], lookup]) {
+        const text = await human(args)
+        assert.equal(text.split(note).length, 2)
+        assert.doesNotMatch(
+          text,
+          /Trial ends |2031-04-04|Current subscription includes|moved to Free|downgraded|Lose +SSO|Plan +free/i
+        )
+        assert.ok(text.includes(reviewId))
+        if (args === lookup) assert.match(text, /Request +Move the workspace to Free/)
+      }
+      me.deployment.billing = false
+      const held = await run(lookup)
+      assert.match(
+        held.meta.note,
+        /trial ended\. This change did not cancel billing.*separate branding add-on.*billing data is unavailable/i
+      )
+      assert.equal(posts().filter((p) => p.path === '/api/v1/billing/changes').length, 1)
+    }
+  )
+}
+
+test('the first active trial cancellation receipt in text describes that change only', async (t) => {
+  const { run, human, review, receipt, posts } = await billing(t)
+  activeTrialCancellation(review, true)
+  await run(['cancel', '--out', 'review.json'])
+  receipt.status = 'downgraded'
+  delete receipt.url
+  const first = await human([...apply, '--yes'])
+  review.status = 'downgraded'
+  const stored = await run(['review', reviewId])
+  assert.ok(first.includes(reviewId))
+  assert.equal(first.split(stored.meta.note).length, 2)
+  assert.match(
+    first,
+    /trial ended\. This change did not cancel billing.*separate branding add-on.*billing status/i
+  )
+  assert.doesNotMatch(
+    first,
+    /stays active|still billed|previous result|Trial ends |2031-04-04|moved to Free|downgraded/i
+  )
+  assert.equal(posts().filter((p) => p.path === '/api/v1/billing/changes').length, 1)
+})
+
+test('a stale trial cancellation does not claim a move to Free', async (t) => {
+  const { run, review, response, posts } = await billing(t)
+  activeTrialCancellation(review, true)
+  await run(['cancel', '--out', 'review.json'])
+  response.status = 412
+  response.errorCode = 'BILLING_STALE'
+  const refused = await run([...apply, '--yes'], 1)
+  assert.equal(refused.error.serverCode, 'BILLING_STALE')
+  assert.doesNotMatch(JSON.stringify(refused), /trial ended|did not cancel billing|moved to Free/i)
+  review.terms.trialActive = false
+  const changed = await run([...apply, '--yes'], 1)
+  assert.equal(changed.error.code, 'review_mismatch')
+  assert.equal(posts().filter((p) => p.path === '/api/v1/billing/changes').length, 1)
+})
+
+test('an uncertain or scheduled trial cancellation does not claim a move to Free', async (t) => {
+  const { run, review, posts } = await billing(t)
+  activeTrialCancellation(review, true)
+  for (const status of ['pending', 'declined', 'unknown', 'scheduled']) {
+    review.status = status
+    const { meta } = await run(['review', reviewId])
+    assert.doesNotMatch(meta.note, /trial ended|did not cancel billing|moved to Free/i)
+    assert.match(meta.note, /billing status/)
+  }
+  assert.deepEqual(posts(), [])
+})
+
 test('a refused trial gives setup and eligibility checks without blaming a card provider', async (t) => {
   const { run, response, review, posts } = await billing(t)
   Object.assign(review.terms, {
@@ -556,9 +678,10 @@ test('removing the branding add-on explains the timing before approval', async (
   assert.match(notice, /restore Quackback branding immediately/)
   assert.match(notice, /quackback billing status.*quackback billing invoices/)
   assert.doesNotMatch(notice, /trial|scheduled end date|to Free/)
-  assert.ok(stdout.replace(/\s+/g, ' ').includes(notice))
-  assert.ok((await preview(['branding-remove'])).stdout.includes(notice))
-  assert.ok((await run(['review', reviewId])).meta.note.includes(notice))
+  assert.match(notice, /Updates can take time to appear/)
+  assert.equal(stdout.replace(/\s+/g, ' ').split(notice).length, 2)
+  assert.equal((await preview(['branding-remove'])).stdout.split(notice).length, 2)
+  assert.equal((await run(['review', reviewId])).meta.note.split(notice).length, 2)
   assert.deepEqual((await run(apply, 3)).error.warnings, [notice])
   assert.ok(posts().every((p) => p.path === '/api/v1/billing/reviews'))
 })
@@ -582,11 +705,12 @@ test('a branding removal receipt tells the caller what to check without requesti
     meta.note,
     /quackback billing status.*quackback billing invoices.*charges or credits/
   )
+  assert.match(meta.note, /Updates can take time to appear/)
   assert.doesNotMatch(meta.note, /restore|approval|end date|checkout/i)
   review.status = 'updated'
   assert.equal((await run([...apply, '--yes'])).meta.note, meta.note)
   assert.equal((await run(['review', reviewId])).meta.note, meta.note)
-  assert.ok((await human(['review', reviewId])).includes(meta.note))
+  assert.equal((await human(['review', reviewId])).split(meta.note).length, 2)
   assert.equal(posts().filter((p) => p.path === '/api/v1/billing/changes').length, 1)
 })
 
