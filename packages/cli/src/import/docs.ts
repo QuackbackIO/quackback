@@ -17,6 +17,7 @@ import {
   headingFootnote,
   headingLayout,
   headingReplacement,
+  mkdocsOptions,
   mkdocsTargets,
   panelHeading,
   rewriteMkdocsLinks,
@@ -249,14 +250,31 @@ function markdown(scan: Scan, page: Page, framework: string) {
         ? headingAttributes(name, tail, node, page.text)
         : undefined
       const options = page.mkdocsOptions
-      // A valid explicit ID is independent of the rendered heading text.
-      if (!attributes?.id && options && (options.emoji || options.symbols || options.math)) {
-        const replacement = headingReplacement(node, page.text, options)
-        if (replacement)
+      // An explicit MkDocs ID bypasses extension-based slug generation.
+      // The draft also needs a stable alias. With {.wide #start} it uses
+      // the title, so named references can still make the alias drift.
+      if (options && attributes !== null && !(attributes?.id && explicit)) {
+        const replacement = headingReplacement(
+          node,
+          page.text,
+          attributes?.id ? undefined : options,
+          attributes?.attributeLength
+        )
+        if (replacement) {
+          const repair = attributes?.id
+            ? 'Keep the ID alone at the end, as in {#start}. Use that ID in the link.'
+            : options.attributes
+              ? 'Give this heading a unique ID such as {#start} and update the links to use that ID.'
+              : 'Move it below the heading or link to the page without a section ID.'
+          const literal =
+            replacement === 'an HTML character reference'
+              ? 'You can also use the actual character.'
+              : 'For literal text, use a code span.'
           page.unsupportedHeading ??= {
             line,
-            message: `MkDocs may read part of this heading as ${replacement}. Move it below the heading or link to the page without a section ID. For literal text, use a code span.`,
+            message: `This heading contains ${replacement} that can change the section ID. ${repair} ${literal}`,
           }
+        }
       }
       if (notes?.size && headingFootnote(node, page.text, notes))
         page.unsupportedHeading ??= {
@@ -688,6 +706,10 @@ function inspectPages(scan: Scan) {
     markers[0] ?? configs.sort((a, b) => a.split('/').length - b.split('/').length)[0]
   const project = docProject(scan, framework, configs)
   if (project === null) return
+  // With --from mkdocs the caller can select just the pages directory.
+  // Named references can change an ID even with all extensions off.
+  const mkdocs =
+    framework === 'mkdocs' ? (project?.mkdocs?.options ?? mkdocsOptions(undefined)) : undefined
   let root = project?.projectRoot ?? path.dirname(configFile ?? '.')
   if (framework === 'readme') {
     // A partial export may have order files only in sibling categories.
@@ -779,7 +801,7 @@ function inspectPages(scan: Scan) {
       slug: '',
       refs: [],
       anchors: new Set(),
-      mkdocsOptions: project?.mkdocs?.options,
+      mkdocsOptions: mkdocs,
     }
     if (page.text.length > 265536) {
       scan.issue(

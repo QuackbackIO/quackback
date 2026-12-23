@@ -856,6 +856,145 @@ for (const [extension, title, target, reason] of [
   })
 }
 
+for (const [extension, title, other, id, reason] of [
+  ['smarty', 'Pre--release', 'Prerelease', 'prerelease', 'dash'],
+  ['markdown.extensions.smarty', 'Self---serve', 'Selfserve', 'selfserve', 'dash'],
+  [
+    'pymdownx.keys',
+    'Open ++ctrl+alt+delete++',
+    'Open CtrlAltDel',
+    'open-ctrlaltdel',
+    'keyboard shortcut',
+  ],
+  ['pymdownx.keys', 'Go ++"Hybrid"+escape++', 'Go HybridEsc', 'go-hybridesc', 'keyboard shortcut'],
+  ['attr_list', 'A&mdash;B', 'AB', 'ab', 'HTML'],
+]) {
+  test('MkDocs checks the heading before a second section can claim #' + id, async (t) => {
+    const { file, cli, env, calls } = await project(
+      t,
+      'markdown_extensions:\n  - attr_list\n' +
+        (extension === 'attr_list' ? '' : '  - ' + extension + '\n')
+    )
+    const guide = (heading) => '# Guide\n\n## ' + heading + '\n\n## ' + other
+    const link = (fragment) => '# Start\n\n[Go](guide.md' + fragment + ')'
+    await file('manual/docs/index.md', link('#' + id))
+    await file('manual/docs/guide.md', guide(title))
+    const result = await cli(inspect, { code: 1 })
+    const issue = result.data.issues.find((item) => item.code === 'mkdocs_heading')
+    assert.equal(issue.line, 3)
+    assert.ok(issue.message.includes(reason), issue.message)
+    if (reason === 'HTML') assert.match(issue.message, /actual character/)
+    assert.match(issue.message, /\{#start\}.*link/)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+
+    await file('manual/docs/index.md', link(''))
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+    await file('manual/docs/guide.md', guide(title + ' {#start}'))
+    await file('manual/docs/index.md', link('#start'))
+    const fixed = await cli(inspect)
+    assert.equal(fixed.meta.planning.status, 'ready')
+    assert.equal(fixed.data.issueCounts.missing_anchor, undefined)
+  })
+}
+
+test('MkDocs checks a text-based draft alias even when the source has an explicit ID', async (t) => {
+  const { file, cli, env, calls } = await project(
+    t,
+    'markdown_extensions:\n  - attr_list\n  - pymdownx.emoji\n'
+  )
+  const title = (heading) =>
+    file('manual/docs/guide.md', '# Guide\n\n## ' + heading + '\n\n## AB wide start')
+  await file('manual/docs/index.md', '# Start\n\n[Go](guide.md#start)')
+  for (const marker of ['{.wide #start}', '{: #start }', '{ #start }', '{:#start}']) {
+    await title('A&mdash;B ' + marker)
+    const blocked = await cli(inspect, { code: 1 })
+    const issue = blocked.data.issues.find((i) => i.code === 'mkdocs_heading')
+    assert.match(issue.file, /guide\.md$/)
+    assert.equal(issue.line, 3)
+    assert.match(issue.message, /actual character/)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+  }
+  for (const heading of [
+    'A&mdash;B {#start}',
+    'A&mdash;B {#start .wide}',
+    'A&#8212;B {.wide #start}',
+    ':rocket: Setup {: #start }',
+    'A—B {.wide #start}',
+  ]) {
+    await title(heading)
+    const fixed = await cli(inspect)
+    assert.equal(fixed.meta.planning.status, 'ready', heading)
+    assert.equal(fixed.data.issueCounts.missing_anchor, undefined, heading)
+  }
+})
+
+test('MkDocs checks named references with --from and no project file', async (t) => {
+  const { file, cli, env, calls } = await project(t)
+  const options = ['manual/docs', '--from', 'mkdocs', '--map', 'map.json']
+  const read = ['import', 'inspect', ...options]
+  const guide = (title) => '# Guide\n\n## ' + title + '\n\n## AB'
+  await file('manual/docs/index.md', '# Start\n\n[Go](guide.md#ab)')
+  await file('manual/docs/guide.md', guide('A&mdash;B'))
+  const blocked = await cli(read, { code: 1 })
+  const issue = blocked.data.issues.find((item) => item.code === 'mkdocs_heading')
+  assert.match(issue.file, /guide\.md$/)
+  assert.equal(issue.line, 3)
+  assert.match(issue.message, /actual character/)
+  assert.doesNotMatch(issue.message, /\{#start\}/)
+  await cli(['import', 'plan', ...options, '--out', 'review.json'], { env, code: 1 })
+  assert.equal(calls.length, 0)
+
+  await file('manual/docs/guide.md', guide('A—B'))
+  const fixed = await cli(read)
+  assert.equal(fixed.meta.planning.status, 'ready')
+  assert.equal(fixed.data.issueCounts.missing_anchor, undefined)
+
+  await file('manual/docs/guide.md', guide('A&mdash;B'))
+  await file('manual/docs/index.md', '# Start\n\n[Go](guide.md)')
+  assert.equal((await cli(read)).meta.planning.status, 'ready')
+})
+
+test('MkDocs points to the complex attribute before checking its dashes', async (t) => {
+  const { file, cli } = await project(t, 'markdown_extensions:\n  - attr_list\n  - smarty\n')
+  await file('manual/docs/index.md', '# Guide\n\n[Go](#setup)\n\n## Setup {.card--wide data-x=1}')
+  const check = await cli(inspect, { code: 1 })
+  const issue = check.data.issues.find((i) => i.code === 'mkdocs_heading')
+  assert.equal(issue.line, 5)
+  assert.match(issue.message, /attributes/)
+  assert.doesNotMatch(issue.message, /a dash/)
+})
+
+test('MkDocs keeps numeric character references on the first of two matching headings', async (t) => {
+  const { file, cli, env, calls } = await project(t)
+  for (const reference of ['&#8212;', '&#x2014;', '&#X2014;', '&amp;']) {
+    await file('manual/docs/index.md', '# Start\n\n[First](guide.md#ab)\n\n[Next](guide.md#ab_1)')
+    await file('manual/docs/guide.md', '# Guide\n\n## A' + reference + 'B\n\n## AB')
+    const check = await cli(inspect)
+    assert.equal(check.meta.planning.status, 'ready')
+    assert.equal(check.data.issueCounts.missing_anchor, undefined)
+    await cli(plan, { env, code: 1 })
+    const { records } = calls.filter((c) => c.method === 'POST').at(-1).body
+    assert.deepEqual(
+      records.find((r) => r.title === 'Start').links.map((item) => item.url),
+      ['guide.md#ab', 'guide.md#ab-1']
+    )
+  }
+})
+
+test('MkDocs reads smart dashes in a title and ignores the attribute list', async (t) => {
+  const { file, cli } = await project(t, 'markdown_extensions:\n  - attr_list\n  - smarty\n')
+  const read = (title) => file('manual/docs/index.md', '# Guide\n\n[Go](#setup)\n\n## ' + title)
+  await read('Setup {.card--wide}')
+  const check = await cli(inspect)
+  assert.equal(check.meta.planning.status, 'ready')
+  assert.equal(check.data.issueCounts.missing_anchor, undefined)
+  await read('Set--up {.card--wide}')
+  const blocked = await cli(inspect, { code: 1 })
+  assert.equal(blocked.data.issueCounts.mkdocs_heading, 1)
+})
+
 test('MkDocs accepts prices, spaced symbols and disabled syntax in headings', async (t) => {
   const { cli, file } = await project(t)
   const cases = [
@@ -868,6 +1007,21 @@ test('MkDocs accepts prices, spaced symbols and disabled syntax in headings', as
     ['pymdownx.smartsymbols', 'Tolerance +/- 5'],
     ['pymdownx.smartsymbols: { copyright: false }', 'Setup (c)'],
     ['pymdownx.emoji', 'Run at 12:30:00'],
+    ['smarty', 'Run --verbose'],
+    ['smarty', 'Setup -- Linux'],
+    ['smarty', "What's new"],
+    ['smarty', 'Loading... "soon"'],
+    ['pymdownx.extra', 'Pre--release and ++control++'],
+    ['smarty', 'First -- second'],
+    ['smarty', 'Start ---- end'],
+    ['smarty: { smart_dashes: false }', 'Pre--release'],
+    ['pymdownx.keys', 'Use C++17 and C++'],
+    ['pymdownx.keys', 'Go &#39;back&#39; &amp; return'],
+    ['attr_list', 'Use &lt; &gt; &quot;'],
+    ['attr_list', 'Pre--release and ++ctrl+alt+delete++'],
+    ['smarty', 'Try `--help`'],
+    ['pymdownx.keys', 'Use `++ctrl+alt+delete++`'],
+    ['attr_list', 'Type `&copy;`'],
   ]
   for (const [config, heading] of cases) {
     await file('manual/mkdocs.yml', 'site_name: Manual\nmarkdown_extensions:\n  - ' + config + '\n')

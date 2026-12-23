@@ -10,6 +10,8 @@ export interface MkdocsOptions {
   footnotes: boolean
   snippets: boolean
   emoji: boolean
+  smartDashes: boolean
+  keys: boolean
   symbols?: Record<string, unknown>
   math?: Record<string, unknown>
   fences: FenceMode
@@ -26,6 +28,8 @@ export function mkdocsOptions(extensions: unknown): MkdocsOptions {
     footnotes: false,
     snippets: false,
     emoji: false,
+    smartDashes: false,
+    keys: false,
     fences: 'standard',
   }
   let highlight = true
@@ -39,6 +43,11 @@ export function mkdocsOptions(extensions: unknown): MkdocsOptions {
       result.footnotes = true
     if (names.includes('pymdownx.snippets')) result.snippets = true
     if (names.includes('pymdownx.emoji')) result.emoji = true
+    if (names.includes('pymdownx.keys')) result.keys = true
+    if (names.includes('smarty') || names.includes('markdown.extensions.smarty')) {
+      const value = object(entry) && (entry.smarty ?? entry['markdown.extensions.smarty'])
+      result.smartDashes = !object(value) || value.smart_dashes !== false
+    }
     if (names.includes('pymdownx.smartsymbols')) {
       const value = object(entry) && entry['pymdownx.smartsymbols']
       result.symbols = object(value) ? value : {}
@@ -325,9 +334,27 @@ function symbolsChange(text: string, settings: Record<string, unknown>) {
 export function headingReplacement(
   node: Extract<Nodes, { type: 'heading' }>,
   source: string,
-  options: MkdocsOptions
+  options: MkdocsOptions | undefined,
+  attributeLength = 0
 ): string | undefined {
-  const raw = headingSource(node, source)
+  const text = headingSource(node, source)
+  const raw = attributeLength ? text.trimEnd().slice(0, -attributeLength) : text
+  // The editor keeps some named references as text. The CLI can decode
+  // one and use a different alias, even without a Markdown extension.
+  // Both parsers decode numeric references such as &#8212; and &#x2014;.
+  if (/&(?!(?:amp|lt|gt|quot);)[a-zA-Z][a-zA-Z0-9]+;/.test(raw))
+    return 'an HTML character reference'
+  if (!options) return
+  if (options.smartDashes && raw.includes('--')) {
+    const replaced = raw.replace(/(?<!-)---?(?!-)/g, '')
+    if (headingSlug(raw) !== headingSlug(replaced)) return 'a dash'
+  }
+  // One or more keys, each followed by a plus, then the final plus.
+  if (
+    options.keys &&
+    /\+\+(?:(?:[\p{L}\p{N}_-]+|"(?:\\.|[^"\\])+"|'(?:\\.|[^'\\])+')\+)+\+/u.test(raw)
+  )
+    return 'a keyboard shortcut'
   if (options.emoji && /:(?!\d{1,2}:)[+\w-]+:/.test(raw.replace(/\\\\|\\:/g, ' ')))
     return 'an emoji code'
   if (options.symbols && symbolsChange(raw, options.symbols)) return 'a symbol shortcut'
@@ -394,7 +421,7 @@ export function headingAttributes(
     /#[ \t]+$/.test(source.slice(from, heading.position.end.offset))
   )
     return { title: name, id: undefined }
-  return { title: name.trimEnd().slice(0, -block.length).trim(), id }
+  return { title: name.trimEnd().slice(0, -block.length).trim(), id, attributeLength: block.length }
 }
 
 // Python-Markdown's default toc extension folds accents and joins runs of
