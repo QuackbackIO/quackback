@@ -55,6 +55,16 @@ vi.mock('@/components/conversation/thread', async (importOriginal) => {
         <div data-testid="thread-viewport">
           {rows.some((row) => row.type === 'load-older') && <span>Load older</span>}
           {survey && renderRow(survey)}
+          {rows
+            .filter(
+              (r) =>
+                r.type === 'assistant-stream' ||
+                r.type === 'assistant-activity' ||
+                (r.type === 'system' && r.message.systemEvent?.kind === 'assistant_handoff')
+            )
+            .map((row) => (
+              <div key={row.key}>{renderRow(row)}</div>
+            ))}
         </div>
       )
     },
@@ -226,6 +236,51 @@ describe('VisitorConversationThread catches up when the stream first opens', () 
     expect(screen.queryByText(preview)).not.toBeInTheDocument()
     expect(screen.queryByText(/Thinking/)).not.toBeInTheDocument()
   })
+
+  it.each(['reply', 'handoff', 'unchanged', 'new turn'])(
+    'checks the active preview on a reconnect with %s',
+    async (mode) => {
+      let resolve!: (page: Page) => void
+      const rpc = makeRpc(
+        () =>
+          new Promise<Page>((r) => {
+            resolve = r
+          })
+      )
+      const stream = await renderThread(rpc)
+      const preview = 'I am checking your refund'
+      const newer = 'Here are your receipts'
+      const show = (text: string) =>
+        stream.emit('assistant_delta', {
+          kind: 'assistant_delta',
+          conversationId: CONVERSATION_ID,
+          text,
+        })
+      act(() => show(preview))
+      expect(await screen.findByText(preview)).toBeInTheDocument()
+      act(() => stream.onopen?.())
+      await waitFor(() => expect(rpc.listConversationMessages).toHaveBeenCalledTimes(1))
+      const last =
+        mode === 'handoff'
+          ? {
+              ...message,
+              id: 'handoff',
+              senderType: 'system',
+              systemEvent: { kind: 'assistant_handoff' },
+              content: '',
+            }
+          : { ...message, id: 'public', senderType: 'agent', content: 'We issued the refund.' }
+      if (mode === 'new turn') act(() => show(newer))
+      await act(async () =>
+        resolve({ messages: mode === 'unchanged' ? [message] : [message, last], hasMore: false })
+      )
+      if (mode === 'new turn' || mode === 'unchanged') {
+        expect(await screen.findByText(mode === 'new turn' ? newer : preview)).toBeInTheDocument()
+      } else {
+        await waitFor(() => expect(screen.queryByText(preview)).not.toBeInTheDocument())
+      }
+    }
+  )
 
   const stageMessage = (id: string, stageLabel: string) => ({
     ...message,

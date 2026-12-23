@@ -510,43 +510,48 @@ describe('GET /api/chat/stream - connection cap (Phase 6 R1)', () => {
 })
 
 describe('GET /api/chat/stream - assistant activity snapshot replay', () => {
-  it('keeps a buffered preview from reappearing after its reply was backfilled', async () => {
-    tokenPrincipal('user', 'anonymous')
-    mockConversationFindFirst.mockResolvedValue({
-      id: 'conversation_1',
-      visitorPrincipalId: 'principal_tok',
-    })
-    let send!: (channel: string, message: string) => void
-    mockSubscribe.mockImplementation(async (_channels, deliver) => {
-      send = deliver
-      return async () => {}
-    })
-    const message = {
-      id: 'message_answer',
-      conversationId: 'conversation_1',
-      senderType: 'agent',
-      content: 'Refund approved.',
+  it.each([true, false])(
+    'keeps a preview off a backfilled reply (duplicate in buffer %s)',
+    async (duplicate) => {
+      tokenPrincipal('user', 'anonymous')
+      mockConversationFindFirst.mockResolvedValue({
+        id: 'conversation_1',
+        visitorPrincipalId: 'principal_tok',
+      })
+      let send!: (channel: string, message: string) => void
+      mockSubscribe.mockImplementation(async (_channels, deliver) => {
+        send = deliver
+        return async () => {}
+      })
+      const message = {
+        id: 'message_answer',
+        conversationId: 'conversation_1',
+        senderType: 'agent',
+        content: 'Refund approved.',
+      }
+      mockBackfill.mockImplementationOnce(async () => {
+        const offer = (frame: unknown) => send('conversation:conversation_1', JSON.stringify(frame))
+        offer({ kind: 'assistant_activity', status: 'thinking' })
+        offer({ kind: 'assistant_delta', text: 'Stale proposal' })
+        if (duplicate) {
+          offer({ kind: 'message', message })
+          offer({ kind: 'assistant_delta', text: 'New question' })
+        }
+        offer({ kind: 'typing', side: 'agent' })
+        return [message]
+      })
+      const res = await GET({
+        request: req('?conversationId=conversation_1&token=t', {
+          'last-event-id': 'message_previous',
+        }),
+      })
+      const body = await drainUntil(res, 'event: typing')
+      expect(body.match(/Refund approved\./g)).toHaveLength(1)
+      if (duplicate) expect(body).toContain('New question')
+      expect(body).not.toContain('Stale proposal')
+      expect(body).not.toContain('event: assistant_activity')
     }
-    mockBackfill.mockImplementationOnce(async () => {
-      const offer = (frame: unknown) => send('conversation:conversation_1', JSON.stringify(frame))
-      offer({ kind: 'assistant_activity', status: 'thinking' })
-      offer({ kind: 'assistant_delta', text: 'Stale proposal' })
-      offer({ kind: 'message', message })
-      offer({ kind: 'assistant_delta', text: 'New question' })
-      offer({ kind: 'typing', side: 'agent' })
-      return [message]
-    })
-    const res = await GET({
-      request: req('?conversationId=conversation_1&token=t', {
-        'last-event-id': 'message_previous',
-      }),
-    })
-    const body = await drainUntil(res, 'event: typing')
-    expect(body.match(/Refund approved\./g)).toHaveLength(1)
-    expect(body).toContain('New question')
-    expect(body).not.toContain('Stale proposal')
-    expect(body).not.toContain('event: assistant_activity')
-  })
+  )
 
   it('buffers live replies until a fresh subscriber has checked the activity', async () => {
     tokenPrincipal('user', 'anonymous')
