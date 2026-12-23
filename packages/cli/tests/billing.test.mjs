@@ -481,6 +481,170 @@ const scheduled = {
   revision: 'c0074ee2-4105-4fea-a1eb-c0762579b15e',
 }
 
+for (const change of ['upgrade', 'switch', 'branding', 'downgrade', 'dated downgrade']) {
+  test(change + ' explains the same billing effect before approval in text and JSON', async (t) => {
+    const { run, review, posts, preview, cli, env } = await billing(t)
+    const dated = change === 'dated downgrade'
+    const action = dated ? 'downgrade' : change
+    const args =
+      action === 'branding'
+        ? [action, '--period', 'monthly']
+        : [action, 'pro', '--period', 'monthly']
+    if (action !== 'upgrade') {
+      Object.assign(review.terms, {
+        currentPlan: action === 'downgrade' ? 'business' : 'pro',
+        currentPeriod: action === 'switch' ? 'annual' : 'monthly',
+        currentStatus: 'active',
+        selection:
+          action === 'branding' ? { action, billingPeriod: 'monthly' } : { ...selection, action },
+        planCents: action === 'branding' ? null : 2500,
+        addOnCents: action === 'branding' ? 5900 : null,
+        impact:
+          action === 'downgrade'
+            ? { planId: 'pro', issues: [], info: [], featuresDisabled: [] }
+            : null,
+        ...(dated ? { effectiveAt: scheduled.effectiveAt } : {}),
+      })
+    }
+    const saved = await run([...args, '--out', 'review.json'])
+    const dry = await run([...args, '--dry-run'])
+    const lookup = await run(['review', reviewId])
+    const text = await preview(args)
+    const refused = await run(apply, 3)
+    const human = await cli(['billing', ...apply, '--human', '--no-input'], { env, code: 3 })
+    assert.deepEqual(
+      posts().map((p) => p.path),
+      Array(3).fill('/api/v1/billing/reviews')
+    )
+    assert.equal(refused.error.code, 'confirmation_required')
+    assert.deepEqual(refused.error.warnings, [saved.meta.note])
+    assert.equal(dry.meta.note, saved.meta.note)
+    assert.ok(lookup.meta.note.includes(saved.meta.note))
+    assert.ok(text.stdout.includes(saved.meta.note))
+    assert.ok(human.stderr.includes(saved.meta.note))
+    if (dated) {
+      assert.match(saved.meta.note, /keep your current plan until renewal.*no charge or credit/)
+      assert.doesNotMatch(saved.meta.note, /immediately|checkout/)
+    } else {
+      assert.match(saved.meta.note, /may charge your saved payment method immediately/)
+      assert.doesNotMatch(saved.meta.note, /no charge or credit/)
+    }
+  })
+}
+
+test('cancel help explains when a trial ends before sign-in', async (t) => {
+  const { cli } = await sandbox(t)
+  const { stdout } = await cli(['billing', 'cancel', '--help'])
+  assert.match(stdout.replace(/\s+/g, ' '), /ends an active trial immediately/)
+})
+
+test('trial warnings match the current review when approval is missing', async (t) => {
+  const { cli, env, run, review, posts } = await billing(t)
+  const initial = review.terms
+  const cancel = {
+    selection: { action: 'cancel' },
+    planId: 'free',
+    billingPeriod: null,
+    planCents: 0,
+    impact: { planId: 'free', issues: [], info: [], featuresDisabled: [] },
+  }
+  for (const [args, terms, notice] of [
+    [
+      ['trial', 'pro'],
+      {
+        selection: { action: 'trial', planId: 'pro' },
+        billingPeriod: null,
+        planCents: null,
+        trialDays: 14,
+      },
+      /does not start a paid plan or charge you/,
+    ],
+    ...[false, true].map((brandingRemoved) => [
+      ['cancel'],
+      {
+        ...cancel,
+        currentPlan: 'pro',
+        trialActive: true,
+        trialEndsAt: '2031-04-04T00:00:00Z',
+        brandingRemoved,
+      },
+      /ends your trial now.*Free.*branding add-on.*still billed/,
+    ]),
+    [
+      ['cancel'],
+      { ...cancel, currentPlan: 'free', trialActive: false, trialEndsAt: null },
+      /check the plan and any scheduled end date/,
+    ],
+  ]) {
+    review.terms = { ...initial, ...terms }
+    const file = 'review-' + posts().length + '.json'
+    const saved = await run([...args, '--out', file])
+    const lookup = await run(['review', reviewId])
+    const { error } = await run(['apply', file], 3)
+    const { stderr } = await cli(['billing', 'apply', file, '--no-input', '--human'], {
+      env,
+      code: 3,
+    })
+    assert.match(saved.meta.note, notice)
+    if (args[0] === 'cancel') {
+      const { stdout } = await cli(['billing', 'review', reviewId, '--human'], { env })
+      assert.doesNotMatch(stdout, /Cancel the paid plan/)
+      assert.match(stdout, /Change +Move the workspace to Free/)
+    }
+    assert.deepEqual(error.warnings, [saved.meta.note])
+    assert.ok(lookup.meta.note.includes(saved.meta.note))
+    assert.equal(stderr.split(saved.meta.note).length, 2)
+  }
+  assert.ok(posts().every((p) => p.path === '/api/v1/billing/reviews'))
+})
+
+test('cancelling a plan with a scheduled downgrade explains both effects before approval', async (t) => {
+  const { run, review, posts } = await billing(t)
+  Object.assign(review.terms, {
+    selection: { action: 'cancel' },
+    currentPlan: 'business',
+    currentStatus: 'active',
+    currentPeriod: 'monthly',
+    planId: 'free',
+    billingPeriod: null,
+    planCents: 0,
+    scheduledDowngrade: scheduled,
+    impact: { planId: 'free', issues: [], info: [], featuresDisabled: [] },
+  })
+  const saved = await run(['cancel', '--out', 'review.json'])
+  const { error } = await run(apply, 3)
+  assert.equal(error.warnings.length, 2)
+  assert.match(error.warnings[0], /replaces the scheduled downgrade/)
+  assert.match(
+    error.warnings[1],
+    /does not show the end date.*After approval, run quackback billing status.*any scheduled end date/
+  )
+  assert.equal(error.warnings.join(' '), saved.meta.note)
+  assert.ok(posts().every((p) => p.path.endsWith('/reviews')))
+})
+
+test('replacing a scheduled downgrade without a date keeps the charge warning', async (t) => {
+  const { run, review, posts } = await billing(t)
+  Object.assign(review.terms, {
+    currentPlan: 'business',
+    currentStatus: 'active',
+    currentPeriod: 'monthly',
+    selection: { ...selection, action: 'downgrade' },
+    scheduledDowngrade: scheduled,
+    impact: { planId: 'pro', issues: [], info: [], featuresDisabled: [] },
+  })
+  const saved = await run(['downgrade', 'pro', '--period', 'monthly', '--out', 'review.json'])
+  const { error } = await run(apply, 3)
+  assert.equal(error.warnings.length, 2)
+  assert.match(error.warnings[0], /replaces the scheduled downgrade/)
+  assert.match(error.warnings[1], /may charge your saved payment method immediately/)
+  assert.equal(error.warnings.join(' '), saved.meta.note)
+  assert.deepEqual(
+    posts().map((p) => p.path),
+    ['/api/v1/billing/reviews']
+  )
+})
+
 test('a paid downgrade has a date and no immediate charge warning only when confirmed', async (t) => {
   const { preview, run, review, posts } = await billing(t)
   const args = ['downgrade', 'pro', '--period', 'monthly']
@@ -543,7 +707,12 @@ test('resume can keep a paid plan without a cancellation date or a new checkout'
   assert.match(stdout, /Cancel the downgrade and keep the current plan/)
   assert.match(stdout, /Scheduled\s+pro · annual/)
   assert.doesNotMatch(stdout, /checkout|charge your saved/)
-  await run(['resume', '--out', 'review.json'])
+  const saved = await run(['resume', '--out', 'review.json'])
+  const refused = await run(apply, 3)
+  assert.deepEqual(refused.error.warnings, [saved.meta.note])
+  assert.match(saved.meta.note, /renew at its existing price and billing period/)
+  assert.doesNotMatch(saved.meta.note, /may charge|checkout/)
+  assert.ok(posts().every((p) => p.path.endsWith('/reviews')))
   receipt.status = 'updated'
   delete receipt.url
   const result = await run([...apply, '--yes'])
@@ -638,7 +807,7 @@ test('downgrade help and command metadata explain when approval can charge immed
 })
 
 test('a resume preview describes renewal while an upgrade still warns about a possible charge', async (t) => {
-  const { preview, posts, review } = await billing(t)
+  const { preview, run, posts, review } = await billing(t)
   const upgradeReview = await preview(upgrade)
   assert.match(upgradeReview.stdout, /may charge your saved payment method immediately/)
   Object.assign(review.terms, {
@@ -652,9 +821,13 @@ test('a resume preview describes renewal while an upgrade still warns about a po
   assert.match(stdout, /renewal date and recurring price.*checkout.*automatic renewal/)
   assert.match(stdout, /No billing change submitted/)
   assert.doesNotMatch(stdout, /charge your saved payment method immediately|amount due now/)
+  const saved = await run(['resume', '--out', 'review.json'])
+  const refused = await run(apply, 3)
+  assert.deepEqual(refused.error.warnings, [saved.meta.note])
+  assert.match(saved.meta.note, /checkout.*automatic renewal/)
   assert.deepEqual(
     posts().map((p) => p.path),
-    ['/api/v1/billing/reviews', '/api/v1/billing/reviews']
+    Array(3).fill('/api/v1/billing/reviews')
   )
 })
 
@@ -797,7 +970,11 @@ test('the first trial result and replay agree with the stored receipt', async (t
   })
   receipt.status = 'started'
   delete receipt.url
-  await run(['trial', 'pro', '--out', 'review.json'])
+  const saved = await run(['trial', 'pro', '--out', 'review.json'])
+  const refused = await run(apply, 3)
+  assert.deepEqual(refused.error.warnings, [saved.meta.note])
+  assert.match(saved.meta.note, /does not start a paid plan or charge you.*when it ends/)
+  assert.ok(posts().every((p) => p.path.endsWith('/reviews')))
   const first = await run([...apply, '--yes'])
   assert.equal(first.data.replayed, false)
   assert.match(first.meta.note, /trial started.*billing status/)
