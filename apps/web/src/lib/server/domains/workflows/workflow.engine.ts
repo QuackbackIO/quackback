@@ -1425,6 +1425,7 @@ export async function interruptWaitingRuns(
     closingRunId?: WorkflowRun['id']
     openingMessage?: boolean
     visitorEventId?: string
+    teammateEventId?: string
     closeEventId?: string
     progress?: DispatchProgress
   }
@@ -1444,8 +1445,9 @@ export async function interruptWaitingRuns(
     filters.push(
       sql`${workflowRuns.cursor}->>'ratingMessageEventId' IS DISTINCT FROM ${opts.visitorEventId}`
     )
-    filters.push(unseenByManualRun(conversationId, 'message.created', opts.visitorEventId))
   }
+  const messageId = opts?.visitorEventId ?? opts?.teammateEventId
+  if (messageId) filters.push(unseenByManualRun(conversationId, 'message.created', messageId))
   if (opts?.closeEventId) {
     filters.push(
       unseenByManualRun(conversationId, 'conversation.status_changed', opts.closeEventId)

@@ -85,6 +85,29 @@ beforeEach(() => {
 const base = { id: 'evt', timestamp: '2026-01-05T10:00:00Z', actor: { type: 'user' as const } }
 
 describe('dispatchWorkflowsForEvent', () => {
+  it('rechecks the customer-facing slot on retry after handling a teammate reply', async () => {
+    const progress = new DispatchProgress({
+      id: '1',
+      leaseToken: 'two',
+      payload: { progress: { wait: 'handled' } },
+    })
+    await dispatchWorkflowsForEvent(
+      {
+        ...base,
+        type: 'message.created',
+        data: {
+          message: { conversationId: 'conversation_1', senderType: 'agent', content: 'Done' },
+        },
+      } as unknown as EventData,
+      progress
+    )
+    expect(interruptWaitingRuns).not.toHaveBeenCalled()
+    expect(dispatchWorkflowTrigger).toHaveBeenCalledWith(
+      expect.objectContaining({ triggerType: 'message.created' }),
+      { progress }
+    )
+  })
+
   it('finishes a partial interrupt without claiming the next question or cancelling the answered run', async () => {
     const progress = new DispatchProgress({
       id: '1',
@@ -559,7 +582,7 @@ describe('dispatchWorkflowsForEvent', () => {
       })
     })
 
-    it('never even looks for a waiting run on a teammate/agent message: a human takeover always interrupts, including a parked assistant-wait', async () => {
+    it('checks the manual start boundary before a teammate reply interrupts a wait', async () => {
       await dispatchWorkflowsForEvent({
         ...base,
         type: 'message.created',
@@ -573,11 +596,15 @@ describe('dispatchWorkflowsForEvent', () => {
         },
       } as unknown as EventData)
       expect(findWaitingCustomerFacingRun).not.toHaveBeenCalled()
-      // No excludeWaitKind: a teammate message interrupts everything, unlike
-      // a visitor message (see the tests above).
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        teammateEventId: base.id,
         excludeWaitKind: undefined,
       })
+      expect(dispatchWorkflowTrigger).toHaveBeenCalledWith(
+        expect.objectContaining({
+          triggerType: 'message.created',
+        })
+      )
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
     })
   })
@@ -748,7 +775,7 @@ describe('dispatchWorkflowsForEvent', () => {
       })
     })
 
-    it('a teammate message DOES interrupt a parked assistant-wait: a human taking over ends the assistant turn', async () => {
+    it('passes the teammate reply to the interrupt check for an assistant wait', async () => {
       findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)
       await dispatchWorkflowsForEvent({
         ...base,
@@ -763,6 +790,7 @@ describe('dispatchWorkflowsForEvent', () => {
         },
       } as unknown as EventData)
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        teammateEventId: base.id,
         excludeWaitKind: undefined,
       })
     })
