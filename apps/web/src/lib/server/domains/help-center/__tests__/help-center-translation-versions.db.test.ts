@@ -154,6 +154,35 @@ describe.skipIf(!fixture.available)('translation versions', () => {
       })
       expect(await revisionOf(id)).toBe(1)
     })
+
+    it('stays when an article with an image in a list is saved unedited', async () => {
+      const id = await seedArticle()
+      const src = 'https://cdn.example.com/a.png'
+      const contentJson = {
+        type: 'doc' as const,
+        content: [
+          {
+            type: 'bulletList',
+            content: [
+              {
+                type: 'listItem',
+                content: [
+                  { type: 'paragraph', content: [{ type: 'text', text: 'Save' }] },
+                  { type: 'paragraph', content: [{ type: 'image', attrs: { src } }] },
+                ],
+              },
+            ],
+          },
+        ],
+      }
+      const content = `- Save\n\n  ![](${src})`
+      await testDb
+        .update(helpCenterArticles)
+        .set({ content, contentJson })
+        .where(eq(helpCenterArticles.id, id))
+      await updateArticle(id, { title: 'Set up your account', content, contentJson })
+      expect(await revisionOf(id)).toBe(1)
+    })
   })
 
   describe('needs update', () => {
