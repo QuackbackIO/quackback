@@ -9,7 +9,7 @@ export interface MkdocsOptions {
   attributes: boolean
   footnotes: boolean
   snippets: boolean
-  emoji: boolean
+  emoji: false | 'image' | 'unknown'
   smartDashes: boolean
   inlineHilite: boolean
   critic: boolean
@@ -48,7 +48,7 @@ const standardHeadings = new Set([
   'pymdownx.superfences',
 ])
 
-export function mkdocsOptions(extensions: unknown): MkdocsOptions {
+export function mkdocsOptions(extensions: unknown, emojiText = false): MkdocsOptions {
   const result: MkdocsOptions = {
     customToc: false,
     attributes: false,
@@ -72,7 +72,7 @@ export function mkdocsOptions(extensions: unknown): MkdocsOptions {
     if (names.some((name) => typeof name === 'string' && footnoteExtensions.has(name)))
       result.footnotes = true
     if (names.includes('pymdownx.snippets')) result.snippets = true
-    if (names.includes('pymdownx.emoji')) result.emoji = true
+    if (names.includes('pymdownx.emoji')) result.emoji = emojiText ? 'unknown' : 'image'
     if (names.includes('pymdownx.keys')) result.keys = true
     if (names.includes('pymdownx.inlinehilite')) result.inlineHilite = true
     if (names.includes('pymdownx.critic')) result.critic = true

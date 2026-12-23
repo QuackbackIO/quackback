@@ -283,12 +283,13 @@ function markdown(scan: Scan, page: Page, framework: string) {
               'an HTML character reference': 'You can also use the actual character.',
               'a language marker in inline code': 'Remove the language marker from the code span.',
             }[replacement] ?? 'For literal text, use a code span.'
-          const issue = {
-            line,
-            message: `This heading contains ${replacement} that can change the section ID. ${repair} ${literal}`,
-          }
+          const textEmoji = replacement === 'an emoji code' && options.emoji === 'unknown'
+          const reason = textEmoji
+            ? 'The configured emoji generator can add text to the heading ID. The CLI cannot check section links to this page.'
+            : `This heading contains ${replacement} that can change the section ID.`
+          const issue = { line, message: `${reason} ${repair} ${literal}` }
           const slugs =
-            replacement === 'an emoji code'
+            replacement === 'an emoji code' && options.emoji === 'image'
               ? emojiSlugs(node, attributes?.title ?? name)
               : undefined
           if (slugs) emoji = { slugs, issue }

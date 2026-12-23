@@ -328,6 +328,8 @@ An emoji code, symbol shortcut, formula, `smarty` dash or `pymdownx.keys` shortc
 
 With `pymdownx.emoji`, a link to `#download` can work even if another heading contains `:rocket:`. If `## :rocket: Setup` and `## Setup` could both match `#setup`, give the headings distinct IDs. If you mix emoji codes with formatting such as bold text in a heading, the CLI can still stop all section links on that page. A `mkdocs_emoji` warning means the link matches one heading only when MkDocs replaces the code. Check the link on the built site and in the draft.
 
+The `to_alt`, `to_png_sprite` and `to_svg_sprite` generators can add text to a heading ID. For example, `:one:` can add the digit `1`. With these or an unknown generator, an emoji code in a heading can stop section links to the entire page. Give that heading a unique ID with `attr_list`, move the emoji code below the heading or link to the page without a section ID. The default generator, PyMdown’s `to_png` and `to_svg`, and Material’s `material.extensions.emoji.to_svg` keep the more specific link checks.
+
 With `attr_list` enabled, you can give the heading a unique ID such as `## Pre--release {#start}` and link to `#start`. If the heading uses a named character reference, put the ID first in the braces. For example, change `{.wide #start}` to `{#start .wide}`. Check the IDs on the built page and run `import inspect` again.
 
 A `mkdocs_heading_order` warning means the link depends on the order of headings and an extension may change that order. You can still prepare the import plan. Compare the section on the built site with the section in the draft before publishing.

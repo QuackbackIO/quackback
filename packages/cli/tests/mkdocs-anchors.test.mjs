@@ -1626,6 +1626,104 @@ test('MkDocs checks accented emoji codes in Twemoji projects', async (t) => {
   assert.equal((await cli(inspect)).meta.planning.status, 'ready')
 })
 
+// In MkDocs, text and sprite generators can turn :one: into a keycap
+// containing the digit 1. It is the first heading that owns #step-1.
+for (const generator of [
+  'pymdownx.emoji.to_alt',
+  'pymdownx.emoji.to_png_sprite',
+  'pymdownx.emoji.to_svg_sprite',
+  'example.custom.to_svg',
+]) {
+  test(
+    'MkDocs checks section links with a text or unknown emoji generator ' + generator,
+    async (t) => {
+      const { file, cli, calls, env } = await project(
+        t,
+        'markdown_extensions:\n  - attr_list\n  - pymdownx.emoji:\n' +
+          '      emoji_index: !!python/name:pymdownx.emoji.twemoji\n' +
+          '      emoji_generator: !!python/name:' +
+          generator +
+          '\n'
+      )
+      await file('manual/docs/index.md', '# Start\n\n[Read](guide.md#step-1)')
+      await file('manual/docs/guide.md', '# Guide\n\n## Step :one:\n\n## Step 1')
+      const stopped = await cli(inspect, { code: 1 })
+      const issue = stopped.data.issues.find((i) => i.code === 'mkdocs_heading')
+      assert.equal(issue.file, 'docs/guide.md')
+      assert.equal(issue.line, 3)
+      assert.match(issue.message, /emoji generator.*section links to this page.*unique ID/)
+      assert.equal(stopped.meta.planning.status, 'blocked')
+      assert.doesNotMatch(JSON.stringify(stopped), /example\.custom|!!python/)
+      await cli(plan, { env, code: 1 })
+      assert.equal(calls.length, 0)
+      await file('manual/docs/index.md', '# Start\n\n[Read](guide.md)')
+      assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+      await file('manual/docs/guide.md', '# Guide\n\n## Step :one: {#first}\n\n## Step 1')
+      await file('manual/docs/index.md', '# Start\n\n[Read](guide.md#first)')
+      assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+    }
+  )
+}
+
+test('MkDocs keeps links to numbered headings with the Material emoji generator', async (t) => {
+  const { file, cli, calls, env } = await project(
+    t,
+    'markdown_extensions:\n  - pymdownx.emoji:\n' +
+      '      emoji_index: !!python/name:material.extensions.emoji.twemoji\n' +
+      '      emoji_generator: !!python/name:material.extensions.emoji.to_svg\n'
+  )
+  await file('manual/docs/index.md', '# Start\n\n[Read](guide.md#step-1)')
+  await file('manual/docs/guide.md', '# Guide\n\n## Step :one:\n\n## Step 1')
+  assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+  await cli(plan, { env, code: 1 })
+  assert.equal(
+    calls.at(-1).body.records.find((r) => r.title === 'Start').links[0].url,
+    'guide.md#step-1'
+  )
+})
+
+test('MkDocs checks emoji generator tags in a mapping and keeps image generators usable', async (t) => {
+  const { file, cli, calls, env } = await project(t)
+  await file('manual/docs/index.md', '# Start\n\n[Read](guide.md#step-1)')
+  await file('manual/docs/guide.md', '# Guide\n\n## Step :one:\n\n## Step 1')
+  for (const generator of [
+    'pymdownx.emoji.to_png',
+    'pymdownx.emoji.to_svg',
+    'material.extensions.emoji.to_svg',
+  ]) {
+    await file(
+      'manual/mkdocs.yml',
+      'site_name: Manual\nmarkdown_extensions:\n  pymdownx.emoji:\n    emoji_generator: !!python/name:' +
+        generator +
+        " ''\n"
+    )
+    const scan = await cli(inspect)
+    assert.equal(scan.meta.planning.status, 'ready')
+    assert.equal(scan.data.issueCounts.mkdocs_extension, 1)
+    await cli(plan, { env, code: 1 })
+    assert.equal(
+      calls.at(-1).body.records.find((r) => r.title === 'Start').links[0].url,
+      'guide.md#step-1'
+    )
+  }
+  const before = calls.length
+  for (const setting of [
+    '!!python/name:pymdownx.emoji.to_alt',
+    '!!python/name:custom.render',
+    '"pymdownx.emoji.to_png"',
+  ]) {
+    await file(
+      'manual/mkdocs.yml',
+      'site_name: Manual\nmarkdown_extensions:\n  pymdownx.emoji:\n    emoji_generator: ' +
+        setting +
+        '\n'
+    )
+    const check = await cli(plan, { env, code: 1 })
+    assert.equal(check.data.issueCounts.mkdocs_heading, 1)
+    assert.equal(calls.length, before)
+  }
+})
+
 test('MkDocs reserves explicit section IDs before assigning emoji IDs', async (t) => {
   const { file, cli, calls, env } = await project(
     t,
