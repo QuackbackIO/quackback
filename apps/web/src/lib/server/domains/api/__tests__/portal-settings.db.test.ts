@@ -141,21 +141,25 @@ describe.skipIf(!fixture.available)('portal invitation pages', () => {
     expect(calls.updatePortalConfig).not.toHaveBeenCalled()
     expect(calls.auditPortalAccess).not.toHaveBeenCalled()
   })
-  it('lists held invitations under their own status, without the stored message', async () => {
+  it('filters by stored status before and after expiry processing and omits held messages', async () => {
     const inviterId = createId('user')
     await testDb
       .insert(user)
       .values({ id: inviterId, email: inviterId + '@example.test', name: 'Operator' })
-    const [heldId, pendingId] = [createId('invite'), createId('invite')]
+    const heldId = createId('invite')
+    const pendingId = createId('invite')
+    const overdueId = createId('invite')
+    const expiredId = createId('invite')
     await testDb.insert(invitation).values(
-      [heldId, pendingId].map((id) => ({
+      [heldId, pendingId, overdueId, expiredId].map((id) => ({
         id,
         inviterId,
         email: id + '@example.test',
         role: null,
         kind: 'portal' as const,
-        expiresAt: new Date(Date.now() + 60000),
-        status: id === heldId ? 'held' : 'pending',
+        // The daily job has not yet updated the overdue pending and held invitations.
+        expiresAt: new Date(Date.now() + (id === pendingId ? 60000 : -60000)),
+        status: id === heldId ? 'held' : id === expiredId ? 'expired' : 'pending',
         lastSentAt: id === heldId ? null : new Date(),
         heldMessage: id === heldId ? 'Join our portal' : null,
       }))
@@ -163,8 +167,10 @@ describe.skipIf(!fixture.available)('portal invitation pages', () => {
     const page = await portalInvites(url('status=held'))
     expect(page.data).toMatchObject([{ id: heldId, status: 'held', lastSentAt: null }])
     expect(JSON.stringify(page)).not.toContain('Join our portal')
-    expect((await portalInvites(url('status=pending'))).data.map((item) => item.id)).toEqual([
-      pendingId,
+    const pending = await portalInvites(url('status=pending'))
+    expect(pending.data.map((item) => item.id).sort()).toEqual([pendingId, overdueId].sort())
+    expect((await portalInvites(url('status=expired'))).data).toMatchObject([
+      { id: expiredId, status: 'expired' },
     ])
     await expect(portalInvites(url('status=waiting'))).rejects.toBeDefined()
   })

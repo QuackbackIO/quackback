@@ -89,6 +89,8 @@ bun --no-env-file "$qa/stress/formats.mjs" --rounds 5000 --report "$results/form
 bun --no-env-file "$qa/stress/markdown.mjs" --start 1001 --rounds 12000 --report "$results/markdown.json"
 ```
 
+To repeat the short CI check, run `bun --no-env-file apps/web/scripts/cli-qa/stress/formats.mjs --rounds 26`. It checks seven table formats with valid and invalid rows, both in plain files and in ZIP archives. It needs no workspace.
+
 With `--packed`, the command generator installs the verified archive offline, then uses the Node executable on `PATH` to run the same arguments in a new process with no configured workspace. It compares the full JSON results of dry runs and the error code, message and exit of rejected input. The report records an argument digest after replacing the random temporary directory. Use a separate output file per runtime. One round launches more than a thousand processes.
 
 For the end-to-end workflows, build the application and run `bun --no-env-file run cli:pack` first. Point `TEST_DATABASE_URL` at a disposable local database as described below. Every workflow uses the installed tarball and a fresh workspace. `profiles` uses four workspaces and a temporary Linux keyring. Email, storage, billing, model and provider fixtures stay local. No subscription is purchased. Each workspace releases its temporary home after its scenario. The packed installation, shared HTTP counters and root directory last until the runner exits. Set `TMPDIR` to a local directory with enough space and free inodes for the largest individual fixture. Check `df -h` and `df -i` if a run reports `ENOSPC`.

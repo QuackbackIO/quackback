@@ -101,6 +101,7 @@ test('a paginated read uses the selected filters, fields, credentials and cursor
     'id,title,voteCount',
   ]
   const once = await cli(args, { env })
+  assert.equal(once.meta.complete, false)
   assert.equal(once.meta.pagination.cursor, first.id)
   assert.equal(once.meta.pagination.pages, 1)
   assert.deepEqual(once.data, [{ id: first.id, title: first.title, voteCount: first.voteCount }])
@@ -110,6 +111,7 @@ test('a paginated read uses the selected filters, fields, credentials and cursor
     [first.id, second.id]
   )
   assert.equal(result.meta.pagination.hasMore, false)
+  assert.equal(result.meta.complete, true)
   assert.equal(result.meta.pagination.pages, 2)
   assert.equal(calls.length, 3)
   for (const c of calls) {
@@ -184,6 +186,7 @@ test('older article servers cannot silently drop requested locales or claim exha
   const args = ['articles', 'list', '--search', 'guide', '--limit', '1']
   const once = await cli(args, { env })
   assert.equal(once.meta.pagination.mode, 'limited')
+  assert.equal(once.meta.complete, false)
   assert.equal(once.meta.pagination.cursor, one.id)
   assert.equal(once.meta.pagination.hasMore, true)
   const old = await cli([...args, '--all'], { env, code: 11 })
@@ -678,6 +681,7 @@ test('older ticket servers remain readable and cannot masquerade as a complete s
   const args = ['tickets', 'list']
   const first = await cli(args, { env })
   assert.equal(first.meta.pagination.mode, 'limited')
+  assert.equal(first.meta.complete, false)
   assert.equal(first.meta.pagination.hasMore, null)
   const partial = await cli([...args, '--all'], { env, code: 11 })
   assert.equal(partial.meta.complete, false)
