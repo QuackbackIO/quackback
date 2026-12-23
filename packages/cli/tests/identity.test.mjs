@@ -164,15 +164,18 @@ test('login and setup disable echo before prompting and restore it on cancellati
     process.on('exit', () => write(input.isRaw ? 'raw-left-on' : 'echo-restored'))
   `
   )
-  const { stderr } = await cli(['auth', 'login', '--url', 'http://localhost', '--human'], {
-    env: { NODE_OPTIONS: '--import=' + pathToFileURL(probe).href },
-    input: 'private-test-string\x03',
-    code: 3,
-  })
-  assert.match(stderr, /hidden-ready API key \(hidden\)/)
-  assert.match(stderr, /Login cancelled/)
-  assert.match(stderr, /echo-restored/)
-  assert.doesNotMatch(stderr, /private-test-string/)
+  if (process.platform === 'linux') {
+    const store = new URL('./profile-store.mjs', import.meta.url).href
+    const { stderr } = await cli(['auth', 'login', '--url', 'http://localhost', '--human'], {
+      env: { NODE_OPTIONS: '--import=' + store + ' --import=' + pathToFileURL(probe).href },
+      input: 'private-test-string\x03',
+      code: 3,
+    })
+    assert.match(stderr, /hidden-ready API key \(hidden\)/)
+    assert.match(stderr, /Login cancelled/)
+    assert.match(stderr, /echo-restored/)
+    assert.doesNotMatch(stderr, /private-test-string/)
+  }
 
   const setup = await cli(
     [
@@ -209,7 +212,17 @@ test('noninteractive login never prompts or falls back to storing plaintext', as
   const args = ['auth', 'login', '--profile', 'work', '--url', origin]
   const missing = await cli([...args, '--no-input'], { code: 3 })
   assert.equal(missing.error.code, 'token_required')
-  const invalid = await cli([...args, '--with-token'], { code: 4, input: 'qb_TEST_STDIN\n' })
+  if (process.platform !== 'linux') {
+    const unsupported = await cli([...args, '--with-token'], { code: 3, input: 'qb_TEST_STDIN\n' })
+    assert.equal(unsupported.error.code, 'keychain_unavailable')
+    assert.equal(calls.length, 0)
+    return
+  }
+  const invalid = await cli([...args, '--with-token'], {
+    code: 4,
+    input: 'qb_TEST_STDIN\n',
+    env: { NODE_OPTIONS: '--import=' + new URL('./profile-store.mjs', import.meta.url).href },
+  })
   assert.equal(calls.length, 1)
   assert.equal(calls[0].headers.authorization, 'Bearer qb_TEST_STDIN')
   assert.doesNotMatch(JSON.stringify(invalid), /qb_TEST/)

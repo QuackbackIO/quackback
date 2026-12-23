@@ -33,11 +33,14 @@ export interface SecretStore {
 }
 export const unavailable = () =>
   new Problem('keychain_unavailable', 'Could not access the OS credential store.', 3, {
-    hint: 'On Linux, unlock Secret Service and install secret-tool. For process-only use set QUACKBACK_URL and QUACKBACK_API_KEY together.',
+    hint:
+      (process.platform === 'linux'
+        ? 'Unlock Secret Service and install secret-tool. '
+        : 'Saving profiles currently requires Linux. ') +
+      'To connect without a saved profile, set QUACKBACK_URL and QUACKBACK_API_KEY together.',
   })
 
-// Before offering browser approval, catch a missing backend without creating a
-// key or probing the user's saved credentials. The store can still lock later.
+// Check before asking for a key or browser approval. The store can still lock later.
 export async function requireKeychain() {
   if (process.platform !== 'linux') throw unavailable()
   await access('/usr/bin/secret-tool', constants.X_OK).catch(() => {
@@ -249,6 +252,7 @@ export class Profiles {
         await this.store.delete(profile).catch(() => {})
         throw e
       }
+      return state.profiles.map((p) => p.name)
     })
   }
   private find(state: State, selected?: string) {
@@ -269,7 +273,7 @@ export class Profiles {
       const profile = this.find(state, name)
       state.active = profile.name
       await save()
-      return profile
+      return { profile, names: state.profiles.map((p) => p.name) }
     })
   }
   async forget(name?: string) {
@@ -296,9 +300,11 @@ export class Profiles {
 export function profileOf(opts: Options) {
   return opts.profile ?? process.env.QUACKBACK_PROFILE
 }
-export function requireProfilesOnly() {
+export function requireProfilesOnly(
+  message = 'Unset the environment credential pair before using named profiles.'
+) {
   if (process.env.QUACKBACK_URL !== undefined || process.env.QUACKBACK_API_KEY !== undefined)
-    usage('Unset the environment credential pair before using named profiles.')
+    usage(message)
 }
 
 export async function connect(opts: Options) {
