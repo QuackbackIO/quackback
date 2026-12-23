@@ -1240,8 +1240,63 @@ for (const when of ['before', 'after', 'overlap'] as const) {
 
         expect((await conversationRow(chat)).csat_rating).toBe(5)
         expect(after?.rating).toBe(credited ? 5 : null)
+        expect(after?.status).toBe(credited ? 'resolved_confirmed' : 'active')
         await expectSurveyResponder(chat, credited ? 'assistant' : 'teammate')
       })
     }
   )
+}
+
+// A resolution starts workflows of its own. The customer can be happy
+// with a teammate's help even when the original AI session is still open.
+for (const path of [
+  'link',
+  'button',
+  'corrected',
+  'deleted before rating',
+  'deleted after rating',
+  'note only',
+  'answered after rating',
+] as const) {
+  afterAnswer('a positive score checks who answered (' + path + ')', async ({ marker, survey }) => {
+    const { admin, chat, involvement } = survey
+    const initiallyAI = path === 'note only' || path === 'answered after rating'
+    if (path === 'note only')
+      await fnOk(admin, 'addConversationNoteFn', {
+        conversationId: chat,
+        content: 'Follow up with finance.',
+      })
+    const reply = initiallyAI ? null : await teammateAnswer(survey)
+    if (path === 'deleted before rating')
+      await fnOk(admin, 'deleteConversationMessageFn', { messageId: reply })
+    const aiLast = initiallyAI || path === 'deleted before rating'
+    expect((await involvement())?.status).toBe('active')
+    await withWorkflows([onConfirmation(marker)], async ([id]) => {
+      if (path === 'button') {
+        await rateInChat(survey, marker, 5)
+      } else {
+        if (
+          path === 'corrected' ||
+          path === 'deleted after rating' ||
+          path === 'answered after rating'
+        ) {
+          await changeScore(survey, 2)
+          await ratingsSettled(chat)
+          if (path === 'deleted after rating')
+            await fnOk(admin, 'deleteConversationMessageFn', { messageId: reply })
+          if (path === 'answered after rating') await teammateAnswer(survey)
+        }
+        await changeScore(survey, 5)
+        await ratingsSettled(chat)
+      }
+      expect((await conversationRow(chat)).csat_rating).toBe(5)
+      const events =
+        await supportDb()`SELECT id FROM events WHERE type='assistant.resolved' AND entity_id=${chat}`
+      if (events.length) await waitForRun(chat, id, 'done', 20000)
+      expect.soft((await involvement())?.status).toBe(aiLast ? 'resolved_confirmed' : 'active')
+      expect.soft(events).toHaveLength(aiLast ? 1 : 0)
+      expect.soft(await runsFor(chat, id)).toHaveLength(aiLast ? 1 : 0)
+      expect((await conversationRow(chat)).priority).toBe(aiLast ? 'high' : 'none')
+    })
+  })
 }
