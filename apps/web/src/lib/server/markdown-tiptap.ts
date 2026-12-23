@@ -475,24 +475,7 @@ function fitsParser(markdown: string): boolean {
  * links/images in markdown. The contentJson preserves the full fidelity.
  */
 export function tiptapJsonToMarkdown(json: TiptapContent | JSONContent): string {
-  return manager.serialize(tightenListImages(json as JSONContent))
-}
-
-/**
- * A list item's image paragraphs as bare images. Written as a paragraph, an
- * image is set off by a blank line, which the parser can read as the end of
- * the item and lose the image.
- */
-function tightenListImages(node: JSONContent): JSONContent {
-  if (!Array.isArray(node.content)) return node
-  const inItem = node.type === 'listItem' || node.type === 'taskItem'
-  return {
-    ...node,
-    content: node.content.map((child) => {
-      const only = child?.type === 'paragraph' && child.content?.length === 1 && child.content[0]
-      return inItem && only && only.type === 'image' ? only : child && tightenListImages(child)
-    }),
-  }
+  return manager.serialize(json as JSONContent)
 }
 
 /**
