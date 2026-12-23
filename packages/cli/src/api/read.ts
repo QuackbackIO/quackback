@@ -400,10 +400,9 @@ async function list(r: Resource, opts: Options): Promise<Result> {
         ? (localizedColumns(r) ?? r.columns)
         : r.columns
       : select(r.listFields, opts.fields)!
-  const query =
-    r.name === 'tickets'
-      ? (await prepareInputs(catalog.get('GET /tickets')!, opts, true)).query
-      : queryOf(r, opts)
+  const ticketInput =
+    r.name === 'tickets' ? await prepareInputs(catalog.get('GET /tickets')!, opts, true) : undefined
+  const query = ticketInput?.query ?? queryOf(r, opts)
   if (r.name === 'tickets') {
     query.limit = String(positive(opts.limit, 20, 100, 'limit'))
     if (opts.cursor !== undefined) query.cursor = requireId(opts.cursor, r.prefix, '--cursor')
@@ -421,7 +420,12 @@ async function list(r: Resource, opts: Options): Promise<Result> {
   let size = 0
   const finish = (error?: Problem): Result => {
     const notes: string[] = []
-    if (cursor) notes.push('Next cursor: ' + cursor)
+    const detail = error?.toJSON()
+    if (cursor && detail?.retryable)
+      detail.hint = [detail.hint, 'Keep your other options. Continue with --cursor ' + cursor]
+        .filter(Boolean)
+        .join(' ')
+    else if (cursor) notes.push('Next cursor: ' + cursor)
     if (limited === 'tickets')
       notes.push(
         'This server does not support ticket pagination. Use --limit 100 for a larger first page.'
@@ -436,7 +440,7 @@ async function list(r: Resource, opts: Options): Promise<Result> {
       data: rows,
       meta: {
         ...client.destination,
-        complete: !error,
+        complete: !error && !limited && hasMore !== true,
         pagination,
         visibility: 'accessible',
         fields,
@@ -445,7 +449,7 @@ async function list(r: Resource, opts: Options): Promise<Result> {
         const headings = r.name === 'posts' && opts.fields === undefined ? postHeadings : undefined
         return [table(rows, fields, headings), ...notes].join('\n')
       },
-      error: error?.toJSON(),
+      error: detail,
       exit: error ? 11 : 0,
     }
   }
@@ -455,6 +459,7 @@ async function list(r: Resource, opts: Options): Promise<Result> {
     try {
       reply = await client.request(r.path, {
         query: query.cursor ? { ...query, strictCursor: 'true' } : query,
+        validation: ticketInput?.validation,
       })
       if (!Array.isArray(reply.data) || reply.data.some((v) => !object(v) || !isId(v.id, r.prefix)))
         throw protocolError()
@@ -493,7 +498,12 @@ async function list(r: Resource, opts: Options): Promise<Result> {
         )
     } catch (e) {
       if (!pages) throw e
-      return finish(failure(e))
+      const problem = failure(e)
+      if (problem.code === 'invalid_cursor') {
+        cursor = null
+        hasMore = null
+      }
+      return finish(problem)
     }
     const items = reply.data as RecordData[]
     // A previous hasMore promised a row. Older servers can drop the
@@ -523,9 +533,8 @@ async function list(r: Resource, opts: Options): Promise<Result> {
     pages++
     if (repeated) {
       cursor = null
-      return partial(
-        'A record appeared more than once. Recheck the selection before using the result.'
-      )
+      hasMore = null
+      return partial('A record appeared more than once. Restart the list from the first page.')
     }
     if (r.pagination !== 'cursor') return finish()
     if (limited === 'tickets')
@@ -534,8 +543,11 @@ async function list(r: Resource, opts: Options): Promise<Result> {
         : finish()
     const page = reply.meta?.pagination
     cursor = null
+    hasMore = null
     if (!object(page) || typeof page.hasMore !== 'boolean')
-      return partial('The server omitted pagination details.')
+      return partial(
+        'The server omitted pagination details. Update the server before listing all results.'
+      )
     // Older article searches page through a fixed pool of ranked results.
     // Reaching the end of that pool does not exhaust the matching articles.
     if (r.name === 'articles' && query.search && page.searchMode !== 'keyword')
@@ -550,14 +562,17 @@ async function list(r: Resource, opts: Options): Promise<Result> {
         : finish()
     }
     if (!hasMore) return finish()
-    if (!isId(page.cursor, r.prefix) || seen.has(page.cursor) || !items.length)
-      return partial('The server returned a missing, invalid or repeated continuation cursor.')
+    if (!isId(page.cursor, r.prefix) || seen.has(page.cursor) || !items.length) {
+      hasMore = null
+      return partial('The server returned a missing, invalid or repeated cursor. Restart the list.')
+    }
     cursor = page.cursor
     if (!opts.all) return finish()
     if (pages >= maxPages)
       return partial('The page budget was reached. Continue with --cursor or narrow the filters.')
     seen.add(cursor)
     query.cursor = cursor
+    ticketInput?.validation.labels.delete('cursor')
   }
 }
 

@@ -70,6 +70,19 @@ test('narrow help stacks flag descriptions while preserving each copyable exampl
   }
 })
 
+test('root examples stay on copyable lines at every terminal width', async (t) => {
+  const { cli } = await sandbox(t)
+  const args = ['--help']
+  const examples = (text) => text.split('\n').filter((line) => line.startsWith('  quackback '))
+  const piped = (await cli(args)).stdout
+  assert.ok(examples(piped).length >= 5)
+  for (const width of [32, 48, 80, 120]) {
+    const { stdout } = await cli(args, terminal(width))
+    assert.equal(tidy(stdout), tidy(piped))
+    assert.deepEqual(examples(stdout), examples(piped))
+  }
+})
+
 test('JSON help is identical at a terminal and in a pipe', async (t) => {
   const { cli } = await sandbox(t)
   for (const args of [

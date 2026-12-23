@@ -38,6 +38,7 @@
     "commander": "14.0.3",
     "esbuild": "0.25.12",
     "fast-string-truncated-width": "3.0.3",
+    "get-east-asian-width": "1.7.0",
     "ignore": "7.0.18",
     "mdast-util-from-markdown": "2.1.0",
     "papaparse": "5.7.1",

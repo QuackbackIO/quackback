@@ -51,6 +51,8 @@ jobs:
           bun --no-env-file run cli:test
           bun --no-env-file run cli:pack
           node --test apps/web/scripts/cli-qa/stress/verify.test.mjs
+          # Exercise valid and blocked rows in plain files and ZIP archives.
+          bun --no-env-file apps/web/scripts/cli-qa/stress/formats.mjs --rounds 26
       - name: Check feedback table imports
         run: |
           bun run tsc --noEmit -p scripts/import/tsconfig.json
