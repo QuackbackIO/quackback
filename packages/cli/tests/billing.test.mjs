@@ -11,6 +11,8 @@ const revision = 'a'.repeat(64)
 const selection = { action: 'upgrade', planId: 'pro', billingPeriod: 'monthly' }
 const upgrade = ['upgrade', 'pro', '--period', 'monthly']
 const apply = ['apply', 'review.json']
+const trialCancellationWarning =
+  'This ends your trial now. The workspace moves to Free unless another plan applies. This change does not cancel billing for any separate branding add-on.'
 const checkout = 'https://checkout.example.test/session/private'
 // Check both parts so the test also catches a partial link in CLI output.
 const privateLinkParts = /checkout\.example\.test|\/session\/private/i
@@ -252,6 +254,7 @@ for (const [code, next] of [
   ['BILLING_OUT_OF_SYNC', /billing status.*plan and renewal date.*support/],
   ['BILLING_LEGACY_CHANGE_PENDING', /previous plan change.*Contact support.*Do not repeat/],
   ['BILLING_INTERVAL_CONFLICT', /add-on.*billing status.*--period/],
+  ['BILLING_NOT_DOWNGRADE', /lower plan.*end a trial.*billing cancel --dry-run/],
   ['BILLING_DOWNGRADE_PENDING', /downgrade.*billing resume --dry-run/],
   ['BILLING_USE_RESUME', /set to end.*billing resume --dry-run/],
 ]) {
@@ -389,7 +392,7 @@ test('canceling an active trial says that it ends now, and an ended trial keeps 
     impact: { planId: 'free', issues: [], info: [], featuresDisabled: [] },
   })
   const active = await run(['cancel', '--dry-run'])
-  assert.match(active.meta.note, /ends your trial now.*Free.*branding add-on.*still billed/)
+  assert.equal(active.meta.note, trialCancellationWarning)
   assert.doesNotMatch(active.meta.note, /end date|support/)
   assert.ok((await preview(['cancel'])).stdout.includes(active.meta.note))
   assert.ok((await run(['review', reviewId])).meta.note.includes(active.meta.note))
@@ -414,6 +417,39 @@ function activeTrialCancellation(review, brandingRemoved) {
   })
 }
 
+test('a trial preview distinguishes the requested Free plan from the plan that may apply', async (t) => {
+  const { run, preview, human, review, posts } = await billing(t)
+  activeTrialCancellation(review, true)
+  const dry = await run(['cancel', '--dry-run'])
+  assert.deepEqual(dry.data.terms, review.terms)
+  assert.equal(dry.meta.note, trialCancellationWarning)
+  for (const output of [(await preview(['cancel'])).stdout, await human(['review', reviewId])]) {
+    assert.match(output, /Change +End the trial/)
+    assert.match(output, /Requested plan +free/)
+    assert.match(output, /Requested price +US\$0\.00/)
+    assert.match(output, /May lose +SSO/)
+    assert.match(output, /Original trial end +2031-04-04/)
+    assert.doesNotMatch(output, /Move the workspace to Free|^Lose +SSO|^Plan +free|still billed/m)
+    assert.equal(output.split(trialCancellationWarning).length, 2)
+  }
+  review.terms.impact.issues.push({ message: 'Too many boards' })
+  const blocked = await run(['cancel', '--dry-run'])
+  assert.equal(blocked.meta.blocked, true)
+  assert.doesNotMatch(blocked.meta.note, /ends your trial now|billing for any separate branding/)
+  const blockedText = (await preview(['cancel'])).stdout
+  assert.match(blockedText, /Blocked +Too many boards/)
+  review.terms.impact.issues = []
+  review.expiresAt = '2000-01-01T00:00:00Z'
+  const expiredText = await human(['review', reviewId])
+  assert.match(expiredText, /review has expired/)
+  for (const text of [blockedText, expiredText]) {
+    assert.match(text, /Change +End the trial/)
+    assert.match(text, /Requested plan +free/)
+    assert.doesNotMatch(text, /ends your trial now|Move the workspace to Free|billing apply/)
+  }
+  assert.ok(posts().every((p) => p.path === '/api/v1/billing/reviews'))
+})
+
 for (const branding of [false, true]) {
   test(
     'an active trial cancellation receipt reports the result ' +
@@ -422,10 +458,7 @@ for (const branding of [false, true]) {
       const { run, human, review, receipt, posts, me } = await billing(t)
       activeTrialCancellation(review, branding)
       const saved = await run(['cancel', '--out', 'review.json'])
-      assert.match(
-        saved.meta.note,
-        /ends your trial now.*Free.*separate branding add-on.*still billed/
-      )
+      assert.equal(saved.meta.note, trialCancellationWarning)
       receipt.status = 'downgraded'
       delete receipt.url
       const first = await run([...apply, '--yes'])
@@ -511,13 +544,22 @@ test('a stale trial cancellation does not claim a move to Free', async (t) => {
 })
 
 test('an uncertain or scheduled trial cancellation does not claim a move to Free', async (t) => {
-  const { run, review, posts } = await billing(t)
+  const { run, human, review, posts } = await billing(t)
   activeTrialCancellation(review, true)
   for (const status of ['pending', 'declined', 'unknown', 'scheduled']) {
     review.status = status
     const { meta } = await run(['review', reviewId])
     assert.doesNotMatch(meta.note, /trial ended|did not cancel billing|moved to Free/i)
     assert.match(meta.note, /billing status/)
+    const output = await human(['review', reviewId])
+    assert.ok(output.includes(meta.note))
+    assert.match(output, /Request +End the trial/)
+    assert.match(output, /Requested plan +free/)
+    assert.match(output, /May lose +SSO/)
+    assert.doesNotMatch(
+      output,
+      /ends your trial now|Move the workspace to Free|^Lose +SSO|^Plan +free/m
+    )
   }
   assert.deepEqual(posts(), [])
 })
@@ -658,7 +700,10 @@ test('cancel help explains when a trial ends before sign-in', async (t) => {
   const { cli } = await sandbox(t)
   const { stdout } = await cli(['billing', 'cancel', '--help'])
   const text = stdout.replace(/\s+/g, ' ')
-  assert.match(text, /ends an active trial immediately.*separate branding add-on.*still billed/)
+  assert.match(text, /Cancel a subscription or end a trial/)
+  assert.ok(text.includes(trialCancellationWarning))
+  assert.doesNotMatch(text, /Move the workspace to Free|stays active and is still billed/)
+  assert.match(text, /Neither option changes your subscription/)
   assert.match(text, /For other cancellations,.*billing status.*any scheduled end date/)
 })
 
@@ -744,7 +789,7 @@ test('trial warnings match the current review when approval is missing', async (
         trialEndsAt: '2031-04-04T00:00:00Z',
         brandingRemoved,
       },
-      /ends your trial now.*Free.*branding add-on.*still billed/,
+      /ends your trial now.*Free unless another plan applies.*does not cancel billing/,
     ]),
     [
       ['cancel'],
@@ -765,7 +810,13 @@ test('trial warnings match the current review when approval is missing', async (
     if (args[0] === 'cancel') {
       const { stdout } = await cli(['billing', 'review', reviewId, '--human'], { env })
       assert.doesNotMatch(stdout, /Cancel the paid plan/)
-      assert.match(stdout, /Change +Move the workspace to Free/)
+      if (terms.trialActive) {
+        assert.match(stdout, /Change +End the trial/)
+        assert.equal(saved.meta.note, trialCancellationWarning)
+        assert.doesNotMatch(stdout, /Move the workspace to Free|still billed/)
+      } else {
+        assert.match(stdout, /Change +Move the workspace to Free/)
+      }
     }
     assert.deepEqual(error.warnings, [saved.meta.note])
     assert.ok(lookup.meta.note.includes(saved.meta.note))
