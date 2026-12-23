@@ -354,7 +354,7 @@
     "effect": "read",
     "scope": "read:feedback",
     "permission": "post.view_private",
-    "pagination": "none",
+    "pagination": "offset",
     "command": "roadmaps posts"
   },
   "GET /roadmaps/{roadmapId}/columns": {

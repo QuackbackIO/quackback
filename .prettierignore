@@ -11,6 +11,13 @@ apps/web/src/lib/server/policy/module-state/MODULE-STATE.md
 # Generated migration-contract ledger — same file-snapshot contract as MATRIX.md.
 apps/web/src/lib/server/policy/migration-contract/CONTRACT.md
 
+# pin-cli-api.mjs writes this catalog with JSON.stringify. Keep its exact
+# output so formatting a staged file cannot break cli:contract.
+packages/cli/src/api/catalog.generated.json
+
+# Hand-kept in the same JSON layout as the catalog beside it.
+packages/cli/src/api/manifest.json
+
 # Vendored control-plane contract. These files are byte-identical copies of
 # quackback-cp/src/lib/server/tenancy/, enforced by a digest and a direct
 # comparison in vendor-parity.test.ts. Formatting them here would break that
@@ -19,9 +26,3 @@ apps/web/src/lib/server/policy/migration-contract/CONTRACT.md
 # more forgiving version, and the forgiving one serves the wrong tenant.
 # Changes belong in the control plane, then get re-vendored.
 apps/web/src/lib/server/workspaces/vendor/
-
-# The CLI's pinned API catalog: its exact bytes are checked by
-# `bun run cli:contract`, so regenerate it instead of formatting it. The
-# hand-kept manifest beside it follows the same JSON layout.
-packages/cli/src/api/catalog.generated.json
-packages/cli/src/api/manifest.json

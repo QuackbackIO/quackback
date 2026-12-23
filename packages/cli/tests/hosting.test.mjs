@@ -135,7 +135,11 @@ test('public doctor reports the selected origin, compatibility and fallback with
     )
   )
   const before = calls.length
-  await cli(['doctor', '--url', origin], { code: 2, env })
+  const conflict = await cli(['doctor', '--url', origin], { code: 2, env })
+  assert.match(
+    conflict.error.message,
+    /Omit --url.*QUACKBACK_URL and QUACKBACK_API_KEY.*public check/
+  )
   await cli(['doctor', '--url', origin, '--profile', 'old'], { code: 2 })
   assert.equal(calls.length, before)
 })
@@ -461,7 +465,9 @@ test('subscription checks distinguish operator grants, available plan changes an
     env,
     code: 1,
   })
-  assert.equal(readOnly.error.code, 'billing_access_required')
+  assert.equal(readOnly.error.code, 'billing_unavailable')
+  assert.match(readOnly.error.message, /Cloud billing is unavailable/)
+  assert.doesNotMatch(JSON.stringify(readOnly), /billing\.manage|personal key/)
   assert.ok(
     calls.every(
       (c) => c.method === 'GET' && ['/api/v1/me', '/api/v1/me/permissions'].includes(c.url.pathname)
