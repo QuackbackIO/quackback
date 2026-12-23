@@ -229,6 +229,42 @@ for (const width of [24, 80]) {
   const options =
     '--import=data:text/javascript,' +
     encodeURIComponent("Object.defineProperty(process.stdout, 'columns', {value: " + width + '})')
+  test('thread text counts symbols and spacing marks at width ' + width, async (t) => {
+    const { cli } = await sandbox(t)
+    const room = width - 4
+    const examples = [
+      ['㉈㉉㉊㉋㉌㉍㉎㉏', 16],
+      ['1\uFE0F\u093E', 3],
+      ['1\u20E3\u093E', 3],
+      ['1\uFE0F\u20E3\u093E', 3],
+      ['\u00AD\uFE0F\u17B6', 3],
+      ['\u00AD\u20E3\u17B6', 3],
+      ['\u093E', 1],
+      ['\u093E'.repeat(8), 8],
+      ['\uE000'.repeat(8), 16],
+      ['Z', 1],
+    ]
+    const lines = examples.map(([symbol, cells]) => symbol + 'x'.repeat(room - cells))
+    // After moving this word to a new line, check the limit again.
+    const word = 'x'.repeat(room - 8) + '👩‍👩‍👧‍👦'
+    const content = [...lines, 'Look ' + word].map((line) => line + 'Z').join('\n')
+    const { env } = await mock(t, (_, send) =>
+      send({
+        data: [message(1, { content })],
+        meta: { pagination: { hasMore: false, cursor: null } },
+      })
+    )
+    const { stdout } = await cli(['tickets', 'messages', ticket, '--human'], {
+      env: { ...env, NODE_OPTIONS: options },
+    })
+    assert.deepEqual(stdout.slice(stdout.indexOf('  | ')).trimEnd().split('\n'), [
+      ...lines.flatMap((line) => ['  | ' + line, '    Z']),
+      '  | Look',
+      '    ' + word,
+      '    Z',
+    ])
+  })
+
   test('long names stay below the sender heading at width ' + width, async (t) => {
     const { cli } = await sandbox(t)
     const names = [

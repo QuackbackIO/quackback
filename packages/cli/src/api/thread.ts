@@ -30,13 +30,25 @@ let characters: Intl.Segmenter | undefined
 function columns(segment: string) {
   if (segment.length === 1 && segment.charCodeAt(0) < 128) return 1
   let width = 0
+  let previous = 0
   for (const part of segment) {
+    // A variation selector or enclosing keycap widens the preceding
+    // character. A spacing mark after it still needs its own column.
+    if (part === '\uFE0F' || part === '\u20E3') {
+      if (previous !== 2) width++
+      previous = 2
+      continue
+    }
     if (/[\p{Mn}\p{Me}\u200c\u200d]/u.test(part)) continue
-    width += /[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Co}\p{Cn}]/u.test(part)
+    // Some terminals also draw the circled numbers 10 to 80 as wide.
+    previous = /[\u3248-\u324f\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Co}\p{Cn}]/u.test(
+      part
+    )
       ? 2
       : eastAsianWidth(part.codePointAt(0)!)
+    width += previous
   }
-  return Math.max(segment.includes('\uFE0F') || segment.includes('\u20E3') ? 2 : 1, width)
+  return Math.max(1, width)
 }
 
 // Walk the line once. Remember the width up to the last space so we can
