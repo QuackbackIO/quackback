@@ -6,7 +6,7 @@ import { parse as parseHtml, type DefaultTreeAdapterTypes } from 'parse5'
 import { parseDocument } from 'yaml'
 import { digest } from '../files'
 import { object, type RecordData } from '../result'
-import type { Scan } from './report'
+import { safeImportLabel, type Scan } from './report'
 import { textFile } from './tables'
 import { navigation } from './navigation'
 import { readmeFile } from './readme'
@@ -21,6 +21,7 @@ import {
   mkdocsTargets,
   panelHeading,
   rewriteMkdocsLinks,
+  trackedEditLine,
   unverifiedHeading,
   type Heading,
   type MkdocsOptions,
@@ -150,6 +151,15 @@ function markdown(scan: Scan, page: Page, framework: string) {
   const fences = page.mkdocsOptions?.fences ?? 'standard'
   const checked = new Set<number>()
   const notes = page.mkdocsOptions?.footnotes ? footnoteLabels(lines) : undefined
+  if (page.mkdocsOptions?.critic) {
+    const edit = trackedEditLine(page.text)
+    if (edit !== undefined)
+      page.unsupportedHeading ??= {
+        line: edit + offset,
+        message:
+          'A tracked edit can add or remove headings. Accept or reject the tracked changes on this page, or link to the page without a heading.',
+      }
+  }
   const stack: Nodes[] = [root]
   const definitions = new Map<string, string>()
   // A link can appear before its definition, even when the definition is
@@ -267,9 +277,10 @@ function markdown(scan: Scan, page: Page, framework: string) {
               ? 'Give this heading a unique ID such as {#start} and update the links to use that ID.'
               : 'Move it below the heading or link to the page without a section ID.'
           const literal =
-            replacement === 'an HTML character reference'
-              ? 'You can also use the actual character.'
-              : 'For literal text, use a code span.'
+            {
+              'an HTML character reference': 'You can also use the actual character.',
+              'a language marker in inline code': 'Remove the language marker from the code span.',
+            }[replacement] ?? 'For literal text, use a code span.'
           page.unsupportedHeading ??= {
             line,
             message: `This heading contains ${replacement} that can change the section ID. ${repair} ${literal}`,
@@ -608,6 +619,15 @@ function checkRef(
       )
       return
     }
+    const extensions = dest.mkdocsOptions?.reviewExtensions
+    if (extensions && dest.mkdocs.needsOrder.has(fragment))
+      scan.issue(
+        'warning',
+        'mkdocs_heading_order',
+        `This project uses ${safeImportLabel(extensions)}. Check this link on the built site and in the draft. The heading order can differ.`,
+        loc,
+        page.name
+      )
     if (alias !== fragment) {
       url = link.slice(0, link.indexOf('#') + 1) + encodeURIComponent(alias)
       if (url.length > 2048 || link !== ref.url) {

@@ -11,6 +11,9 @@ export interface MkdocsOptions {
   snippets: boolean
   emoji: boolean
   smartDashes: boolean
+  inlineHilite: boolean
+  critic: boolean
+  reviewExtensions?: string
   keys: boolean
   symbols?: Record<string, unknown>
   math?: Record<string, unknown>
@@ -21,6 +24,29 @@ const extra = ['extra', 'markdown.extensions.extra', 'pymdownx.extra']
 const attributeExtensions = new Set(['attr_list', 'markdown.extensions.attr_list', ...extra])
 const footnoteExtensions = new Set(['footnotes', 'markdown.extensions.footnotes', ...extra])
 
+// These extensions preserve ordinary heading text in our MkDocs builds.
+// Other extensions need a manual check when a link depends on heading order.
+const standardHeadings = new Set([
+  'toc',
+  'attr_list',
+  'fenced_code',
+  'tables',
+  'admonition',
+  'codehilite',
+  'def_list',
+  'footnotes',
+  'extra',
+  'abbr',
+  'meta',
+  'md_in_html',
+  'sane_lists',
+  'pymdownx.details',
+  'pymdownx.tabbed',
+  'pymdownx.extra',
+  'pymdownx.highlight',
+  'pymdownx.superfences',
+])
+
 export function mkdocsOptions(extensions: unknown): MkdocsOptions {
   const result: MkdocsOptions = {
     customToc: false,
@@ -29,10 +55,13 @@ export function mkdocsOptions(extensions: unknown): MkdocsOptions {
     snippets: false,
     emoji: false,
     smartDashes: false,
+    inlineHilite: false,
+    critic: false,
     keys: false,
     fences: 'standard',
   }
   let highlight = true
+  const review = new Set<string>()
   for (const entry of Array.isArray(extensions) ? extensions : [extensions]) {
     const names = object(entry) ? Object.keys(entry) : [entry]
     if (names.includes('pymdownx.superfences') || names.includes('pymdownx.extra'))
@@ -44,6 +73,17 @@ export function mkdocsOptions(extensions: unknown): MkdocsOptions {
     if (names.includes('pymdownx.snippets')) result.snippets = true
     if (names.includes('pymdownx.emoji')) result.emoji = true
     if (names.includes('pymdownx.keys')) result.keys = true
+    if (names.includes('pymdownx.inlinehilite')) result.inlineHilite = true
+    if (names.includes('pymdownx.critic')) result.critic = true
+    for (const name of names) {
+      if (
+        typeof name !== 'string' ||
+        standardHeadings.has(name.replace(/^markdown\.extensions\./, ''))
+      )
+        continue
+      if (review.size < 3) review.add(/^[\w.-]{1,60}$/.test(name) ? name : 'a custom extension')
+      else if (!review.has(name)) review.add('other extensions')
+    }
     if (names.includes('smarty') || names.includes('markdown.extensions.smarty')) {
       const value = object(entry) && (entry.smarty ?? entry['markdown.extensions.smarty'])
       result.smartDashes = !object(value) || value.smart_dashes !== false
@@ -63,6 +103,7 @@ export function mkdocsOptions(extensions: unknown): MkdocsOptions {
     if (object(toc) && ('slugify' in toc || ('separator' in toc && toc.separator !== '-')))
       result.customToc = true
   }
+  if (review.size) result.reviewExtensions = [...review].join(', ')
   if (result.fences === 'super' && !highlight) result.fences = 'plain'
   return result
 }
@@ -329,8 +370,31 @@ function symbolsChange(text: string, settings: Record<string, unknown>) {
   return text !== replaced && headingSlug(text) !== headingSlug(replaced)
 }
 
+// CriticMarkup runs before Markdown. Even a paragraph can become a
+// heading, or an edit can remove several headings. Check the whole page.
+export function trackedEditLine(source: string) {
+  let first = source.length
+  for (const mark of ['--', '++', '~~', '>>', '==']) {
+    const start = source.indexOf('{' + mark)
+    if (start === -1 || start >= first) continue
+    const end = (mark === '>>' ? '<<' : mark) + '}'
+    if (source.includes(end, start + 3)) first = start
+  }
+  return first === source.length ? undefined : source.slice(0, first).split(/\r\n|\r|\n/).length
+}
+
+// InlineHilite removes a language marker immediately after the opening
+// backticks. Check the source before CommonMark trims padded code spans.
+function hasLanguageMarker(node: Nodes, source: string): boolean {
+  if (node.type === 'inlineCode' && node.position)
+    return /^`+(?:#!|:{3,})[\p{L}\p{N}_#.+-]*\s/u.test(
+      source.slice(node.position.start.offset, node.position.end.offset)
+    )
+  return 'children' in node && node.children.some((child) => hasLanguageMarker(child, source))
+}
+
 // A replacement can reserve a different ID and move a later link to the
-// wrong heading. Code spans and page-only links are still safe.
+// wrong heading. Links to the whole page still work.
 export function headingReplacement(
   node: Extract<Nodes, { type: 'heading' }>,
   source: string,
@@ -345,6 +409,8 @@ export function headingReplacement(
   if (/&(?!(?:amp|lt|gt|quot);)[a-zA-Z][a-zA-Z0-9]+;/.test(raw))
     return 'an HTML character reference'
   if (!options) return
+  if (options.inlineHilite && hasLanguageMarker(node, source))
+    return 'a language marker in inline code'
   if (options.smartDashes && raw.includes('--')) {
     const replaced = raw.replace(/(?<!-)---?(?!-)/g, '')
     if (headingSlug(raw) !== headingSlug(replaced)) return 'a dash'

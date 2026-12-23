@@ -857,6 +857,8 @@ for (const [extension, title, target, reason] of [
 }
 
 for (const [extension, title, other, id, reason] of [
+  ['pymdownx.inlinehilite', '`#!python setup`', 'Setup', 'setup', 'language marker'],
+  ['pymdownx.inlinehilite', '``:::c++ setup``', 'Setup', 'setup', 'language marker'],
   ['smarty', 'Pre--release', 'Prerelease', 'prerelease', 'dash'],
   ['markdown.extensions.smarty', 'Self---serve', 'Selfserve', 'selfserve', 'dash'],
   [
@@ -884,6 +886,10 @@ for (const [extension, title, other, id, reason] of [
     assert.equal(issue.line, 3)
     assert.ok(issue.message.includes(reason), issue.message)
     if (reason === 'HTML') assert.match(issue.message, /actual character/)
+    if (reason === 'language marker') {
+      assert.match(issue.message, /Remove the language marker/)
+      assert.doesNotMatch(issue.message, /use a code span/i)
+    }
     assert.match(issue.message, /\{#start\}.*link/)
     await cli(plan, { env, code: 1 })
     assert.equal(calls.length, 0)
@@ -897,6 +903,141 @@ for (const [extension, title, other, id, reason] of [
     assert.equal(fixed.data.issueCounts.missing_anchor, undefined)
   })
 }
+
+test('MkDocs checks nested inlinehilite markers and leaves ordinary code alone', async (t) => {
+  const { file, cli, env, calls } = await project(
+    t,
+    'markdown_extensions:\n  - pymdownx.inlinehilite: {}\n'
+  )
+  const page = (title, id) =>
+    file('manual/docs/index.md', '# Guide\n\n[Go](#' + id + ')\n\n## ' + title + '\n\n## Setup')
+  await page('**`#!js setup`**', 'setup')
+  const result = await cli(inspect, { code: 1 })
+  const issue = result.data.issues.find((item) => item.code === 'mkdocs_heading')
+  assert.equal(issue.line, 5)
+  assert.match(issue.message, /Remove the language marker/)
+  await cli(plan, { env, code: 1 })
+  assert.equal(calls.length, 0)
+
+  for (const title of ['`setup`', '`#!python`', '` #!python setup `', '`run #!python setup`']) {
+    await page(title, 'setup')
+    const ok = await cli(inspect)
+    assert.equal(ok.meta.planning.status, 'ready', title)
+    assert.equal(ok.data.issueCounts.missing_anchor, undefined, title)
+  }
+  await file(
+    'manual/mkdocs.yml',
+    'site_name: Manual\nmarkdown_extensions:\n  - pymdownx.highlight\n'
+  )
+  await page('`#!python setup`', 'python-setup')
+  const plain = await cli(inspect)
+  assert.equal(plain.meta.planning.status, 'ready')
+  assert.equal(plain.data.issueCounts.missing_anchor, undefined)
+})
+
+for (const [mode, change] of [
+  ['accept', '{++## Setup++}'],
+  ['reject', '{--## Setup--}'],
+  ['accept', '{--\n\n## Setup\n\n--}'],
+]) {
+  test(
+    'MkDocs checks whole sections in tracked edits with ' + mode + ' ' + change.split('\n')[0],
+    async (t) => {
+      const { file, cli, calls, env } = await project(
+        t,
+        'markdown_extensions:\n  - pymdownx.critic: {mode: ' + mode + '}\n'
+      )
+      const home = (text) => file('manual/docs/index.md', '# Home\n\n' + text)
+      const guide = (first) =>
+        file('manual/docs/guide.md', '# Guide\n\n' + first + '\n\nFirst.\n\n## Setup\n\nSecond.')
+      await home('[Read](guide.md#setup)')
+      await guide(change)
+      const report = await cli(inspect, { code: 1 })
+      const issue = report.data.issues.find((i) => i.code === 'mkdocs_heading')
+      assert.match(issue.file, /guide\.md$/)
+      assert.equal(issue.line, 3)
+      assert.match(issue.message, /tracked changes/)
+      await cli(plan, { env, code: 1 })
+      assert.equal(calls.length, 0)
+
+      await home('[Page](guide.md)')
+      assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+      await home('[A](guide.md#setup) [B](guide.md#setup_1)')
+      await guide('## Setup')
+      assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+      await cli(plan, { env, code: 1 })
+      const records = calls.find((c) => c.method === 'POST').body.records
+      assert.ok(
+        records
+          .find((r) => r.title === 'Home')
+          .content.includes('[A](guide.md#setup) [B](guide.md#setup-1)')
+      )
+    }
+  )
+}
+
+test('MkDocs checks tracked edits before a link can move to a later heading', async (t) => {
+  const { file, cli, env, calls } = await project(t)
+  for (const [mode, title, later, id] of [
+    ['view', '{--Old--}{++Setup++}', 'OldSetup', 'oldsetup'],
+    ['accept', 'Step `{--Old--}` Setup', 'Step Setup', 'step-setup'],
+    ['reject', 'Step {~~Old~>New~~} Setup', 'Step Old Setup', 'step-old-setup'],
+  ]) {
+    await file(
+      'manual/mkdocs.yml',
+      'site_name: Manual\nmarkdown_extensions:\n  - pymdownx.critic: {mode: ' + mode + '}\n'
+    )
+    const page = (heading) =>
+      file(
+        'manual/docs/index.md',
+        '# Guide\n\n[Go](#' + id + ')\n\n## ' + heading + '\n\n## ' + later
+      )
+    await page(title)
+    const result = await cli(inspect, { code: 1 })
+    const issue = result.data.issues.find((item) => item.code === 'mkdocs_heading')
+    assert.equal(issue.line, 5)
+    assert.match(issue.message, /tracked (edits|changes)/)
+    assert.doesNotMatch(issue.message, /use a code span/i)
+    await cli(plan, { env, code: 1 })
+    assert.equal(calls.length, 0)
+    await page('Normal {x} and {--option}')
+    assert.equal((await cli(inspect)).meta.planning.status, 'ready')
+  }
+})
+
+test('MkDocs warns about order-dependent links without blocking the plan', async (t) => {
+  const { file, cli, calls, env } = await project(t)
+  const config = (extension) =>
+    file(
+      'manual/mkdocs.yml',
+      'site_name: Manual\nmarkdown_extensions:\n  - attr_list\n  - ' + extension + '\n'
+    )
+  await config('custom.titles: {label: project-option}')
+  await file(
+    'manual/docs/index.md',
+    '# Home\n\n[First](guide.md#setup)\n\n[Second](guide.md#setup_1)\n\n[Unique](guide.md#intro)\n\n[Page](guide.md)'
+  )
+  await file('manual/docs/guide.md', '# Guide\n\n## Intro\n\n## Setup\n\n## Setup')
+  const result = await cli(inspect)
+  assert.equal(result.meta.planning.status, 'ready')
+  const issues = result.data.issues.filter((item) => item.code === 'mkdocs_heading_order')
+  assert.deepEqual(
+    issues.map((i) => i.line),
+    [3, 5]
+  )
+  for (const issue of issues) {
+    assert.equal(issue.severity, 'warning')
+    assert.match(issue.file, /index\.md$/)
+    assert.match(issue.message, /custom\.titles.*built site.*draft/)
+    assert.doesNotMatch(issue.message, /project-option/)
+  }
+  assert.equal(calls.length, 0)
+  await cli(plan, { env, code: 1 })
+  const records = calls.find((c) => c.method === 'POST').body.records
+  assert.ok(records.find((r) => r.title === 'Home').content.includes('[Second](guide.md#setup-1)'))
+  await config('pymdownx.highlight')
+  assert.equal((await cli(inspect)).data.issueCounts.mkdocs_heading_order, undefined)
+})
 
 test('MkDocs checks a text-based draft alias even when the source has an explicit ID', async (t) => {
   const { file, cli, env, calls } = await project(
