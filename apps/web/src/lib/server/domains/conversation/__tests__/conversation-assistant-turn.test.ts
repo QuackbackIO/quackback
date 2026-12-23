@@ -290,6 +290,13 @@ const PRIVACY_SAFE_TRACE: DeliveredFields['trace'] = {
   toolCalls: [],
 }
 
+const PROPOSAL = {
+  id: 'assistant_action_1',
+  toolName: 'refund_order',
+  summary: 'Refund order 1042',
+  label: 'Refund order',
+}
+
 const HANDOFF_PACKET: Omit<NonNullable<AnsweredTurn['escalation']>, 'mode'> = {
   reason: 'low_confidence',
   customerNeed: 'Restore access to the feature that keeps failing.',
@@ -686,13 +693,6 @@ describe('runAssistantTurnForConversation escalation dispatch', () => {
 })
 
 describe('runAssistantTurnForConversation hand-off on a filed proposal', () => {
-  const PROPOSAL = {
-    id: 'assistant_action_1',
-    toolName: 'refund_order',
-    summary: 'Refund order 1042',
-    label: 'Refund order',
-  }
-
   it('routes a filed proposal once even if an ordinary AI answer saved first', async () => {
     getAnsweredThrough.mockResolvedValueOnce(2)
     readTurnState
