@@ -66,6 +66,7 @@ for (const [queued, at, model] of [
   [false, 'during classification', true],
   [true, 'during classification', true],
   [false, 'no restart', true],
+  [true, 'no restart', true],
 ] as const)
   test(
     'a visible handoff reaches Billing (' +
@@ -101,7 +102,8 @@ for (const [queued, at, model] of [
           { key: 'issue_type', optionId: billing, reasoning: 'Duplicate charge on a refund' },
         ],
       }
-      const clear = async () => Promise.all([fakeAi.clear(marker), fakeAi.clear(fullCheck)])
+      const clear = async () =>
+        Promise.all([fakeAi.clear(marker), fakeAi.clear(classify), fakeAi.clear(fullCheck)])
       await clear()
       try {
         await fnOk(admin, 'updateConversationAttributeFn', { id: def.id, aiDetect: true })
@@ -143,6 +145,10 @@ for (const [queued, at, model] of [
         }
         if (model) await scriptAssistantOutcome(marker, 'explicit_request')
         else await fakeAi.script({ marker, status: 400 })
+        // The opening classifier sees the same customer text. Give it an
+        // empty result so it cannot consume the model's handoff tool call.
+        // The more specific rule below takes precedence for the full check.
+        await fakeAi.script({ marker: classify, json: { results: [] } })
         await fakeAi.script({
           marker: fullCheck,
           times: 1,
