@@ -5,7 +5,7 @@
  * config:{webhookId}} target shape. The delivery handler loads the signing
  * secret by id just before sending.
  */
-import { db, webhooks, posts, and, eq, isNull } from '@/lib/server/db'
+import { db, events, webhooks, posts, and, eq, isNull, lte, sql } from '@/lib/server/db'
 import { getEventDefinition } from '../catalogue'
 import type { SinkResolver } from './registry'
 import type { DomainEvent } from '../envelope'
@@ -80,10 +80,20 @@ function needsBoardLookup(event: DomainEvent): boolean {
 
 // An old read could refill the cache after a new subscription cleared it.
 // The cache itself costs a Postgres query. Read the routing columns directly.
-function loadActiveWebhooks() {
+function loadActiveWebhooks(event: DomainEvent) {
+  // The worker can drain old events after a webhook is added. Compare in
+  // Postgres because a Date loses microseconds on both sides of the cutoff.
+  // The compatibility adapter has no outbox row or queued backlog.
+  const atEvent =
+    event.seq > 0n
+      ? lte(
+          webhooks.createdAt,
+          sql`(select e.occurred_at from ${events} e where e.id = ${event.seq})`
+        )
+      : undefined
   return db.query.webhooks.findMany({
     columns: { id: true, url: true, events: true, boardIds: true },
-    where: and(eq(webhooks.status, 'active'), isNull(webhooks.deletedAt)),
+    where: and(eq(webhooks.status, 'active'), isNull(webhooks.deletedAt), atEvent),
   })
 }
 
@@ -94,7 +104,7 @@ export const webhookResolver: SinkResolver = {
   },
   async resolve(event: DomainEvent): Promise<HookTarget[]> {
     if (isPrivateComment(event)) return []
-    const active = await loadActiveWebhooks()
+    const active = await loadActiveWebhooks(event)
     if (active.length === 0) return []
     let boardIds = boardIdsFromEvent(event)
     // Mention and owner events queued before their payload carried a board
