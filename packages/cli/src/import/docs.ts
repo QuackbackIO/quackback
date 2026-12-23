@@ -13,6 +13,7 @@ import { readmeFile } from './readme'
 import { docProject, gitbookSite } from './doc-project'
 import {
   footnoteLabels,
+  emojiSlugs,
   headingAttributes,
   headingFootnote,
   headingLayout,
@@ -155,12 +156,12 @@ function markdown(scan: Scan, page: Page, framework: string) {
   const checked = new Set<number>()
   const notes = page.mkdocsOptions?.footnotes ? footnoteLabels(lines) : undefined
   if (page.mkdocsOptions?.critic) {
-    const edit = trackedEditLine(page.text)
+    const edit = trackedEditLine(root, page.text)
     if (edit !== undefined)
       page.unsupportedHeading ??= {
         line: edit + offset,
         message:
-          'A tracked edit can add or remove headings. Accept or reject the tracked changes on this page, or link to the page without a heading.',
+          'A tracked edit can add or remove headings. Accept or reject the tracked changes. For a code example, link to the page without a section ID.',
       }
   }
   const stack: Nodes[] = [root]
@@ -263,6 +264,7 @@ function markdown(scan: Scan, page: Page, framework: string) {
         ? headingAttributes(name, tail, node, page.text)
         : undefined
       const options = page.mkdocsOptions
+      let emoji: Heading['emoji']
       // An explicit MkDocs ID bypasses extension-based slug generation.
       // The draft also needs a stable alias. With {.wide #start} it uses
       // the title, so named references can still make the alias drift.
@@ -284,10 +286,17 @@ function markdown(scan: Scan, page: Page, framework: string) {
               'an HTML character reference': 'You can also use the actual character.',
               'a language marker in inline code': 'Remove the language marker from the code span.',
             }[replacement] ?? 'For literal text, use a code span.'
-          page.unsupportedHeading ??= {
-            line,
-            message: `This heading contains ${replacement} that can change the section ID. ${repair} ${literal}`,
-          }
+          const textEmoji = replacement === 'an emoji code' && options.emoji === 'unknown'
+          const reason = textEmoji
+            ? 'The configured emoji generator can add text to the heading ID. The CLI cannot check section links to this page.'
+            : `This heading contains ${replacement} that can change the section ID.`
+          const issue = { line, message: `${reason} ${repair} ${literal}` }
+          const slugs =
+            replacement === 'an emoji code' && options.emoji === 'image'
+              ? emojiSlugs(node, attributes?.title ?? name)
+              : undefined
+          if (slugs) emoji = { slugs, issue }
+          else page.unsupportedHeading ??= issue
         }
       }
       if (notes?.size && headingFootnote(node, page.text, notes))
@@ -327,6 +336,7 @@ function markdown(scan: Scan, page: Page, framework: string) {
           // Headings without an ASCII letter or digit have no help center anchor.
           alias: /[a-z0-9]/i.test(name) ? value : '',
           explicit: attributes?.id,
+          emoji,
           // A unique MkDocs ID can still need a suffix in the draft.
           orderDependent: complex || value !== base,
         })
@@ -590,6 +600,7 @@ function checkRef(
   if (fragment && dest?.mkdocs && !ref.image && (!target || mapped)) {
     const issue =
       dest.unsupportedHeading ??
+      dest.mkdocs.emojiConflict(fragment) ??
       (dest.mkdocs.needsOrder.has(fragment) ? dest.complexHeading : undefined)
     if (issue) {
       scan.issue(
@@ -611,7 +622,18 @@ function checkRef(
       )
       return
     }
-    const alias = link.indexOf('#') === link.lastIndexOf('#') && dest.mkdocs.targets.get(fragment)
+    if (dest.mkdocsOptions?.missingProject && !scan.counts.mkdocs_project_missing)
+      scan.issue(
+        'warning',
+        'mkdocs_project_missing',
+        'No MkDocs project file was found. Import the folder containing mkdocs.yml or mkdocs.yaml. Without the project settings, section links can open the wrong heading.',
+        loc,
+        page.name
+      )
+    const alternative = dest.mkdocs.alternatives.get(fragment)
+    const alias =
+      link.indexOf('#') === link.lastIndexOf('#') &&
+      (dest.mkdocs.targets.get(fragment) ?? alternative)
     if (!alias) {
       scan.issue(
         'warning',
@@ -622,6 +644,14 @@ function checkRef(
       )
       return
     }
+    if (alternative)
+      scan.issue(
+        'warning',
+        'mkdocs_emoji',
+        'This link matches the heading only if MkDocs replaces an emoji code. Check the section on the built site and in the draft.',
+        loc,
+        page.name
+      )
     const extensions = dest.mkdocsOptions?.reviewExtensions
     if (extensions && dest.mkdocs.needsOrder.has(fragment))
       scan.issue(
@@ -732,7 +762,9 @@ function inspectPages(scan: Scan) {
   // With --from mkdocs the caller can select just the pages directory.
   // Named references can change an ID even with all extensions off.
   const mkdocs =
-    framework === 'mkdocs' ? (project?.mkdocs?.options ?? mkdocsOptions(undefined)) : undefined
+    framework === 'mkdocs'
+      ? (project?.mkdocs?.options ?? { ...mkdocsOptions(undefined), missingProject: true })
+      : undefined
   let root = project?.projectRoot ?? path.dirname(configFile ?? '.')
   if (framework === 'readme') {
     // A partial export may have order files only in sibling categories.

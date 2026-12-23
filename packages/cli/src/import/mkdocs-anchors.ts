@@ -9,11 +9,12 @@ export interface MkdocsOptions {
   attributes: boolean
   footnotes: boolean
   snippets: boolean
-  emoji: boolean
+  emoji: false | 'image' | 'unknown'
   smartDashes: boolean
   inlineHilite: boolean
   critic: boolean
   reviewExtensions?: string
+  missingProject?: boolean
   keys: boolean
   symbols?: Record<string, unknown>
   math?: Record<string, unknown>
@@ -47,7 +48,7 @@ const standardHeadings = new Set([
   'pymdownx.superfences',
 ])
 
-export function mkdocsOptions(extensions: unknown): MkdocsOptions {
+export function mkdocsOptions(extensions: unknown, emojiText = false): MkdocsOptions {
   const result: MkdocsOptions = {
     customToc: false,
     attributes: false,
@@ -71,7 +72,7 @@ export function mkdocsOptions(extensions: unknown): MkdocsOptions {
     if (names.some((name) => typeof name === 'string' && footnoteExtensions.has(name)))
       result.footnotes = true
     if (names.includes('pymdownx.snippets')) result.snippets = true
-    if (names.includes('pymdownx.emoji')) result.emoji = true
+    if (names.includes('pymdownx.emoji')) result.emoji = emojiText ? 'unknown' : 'image'
     if (names.includes('pymdownx.keys')) result.keys = true
     if (names.includes('pymdownx.inlinehilite')) result.inlineHilite = true
     if (names.includes('pymdownx.critic')) result.critic = true
@@ -108,7 +109,13 @@ export function mkdocsOptions(extensions: unknown): MkdocsOptions {
   return result
 }
 
-export type Heading = { name: string; alias: string; explicit?: string; orderDependent: boolean }
+export type Heading = {
+  name: string
+  alias: string
+  explicit?: string
+  orderDependent: boolean
+  emoji?: { slugs: Set<string>; issue: { line: number; message: string } }
+}
 
 const listMarker = /^(?:[-+*:]|\d+[.)])[ \t]+/
 
@@ -355,7 +362,7 @@ function hasFormula(text: string, settings: Record<string, unknown>) {
   return false
 }
 
-function symbolsChange(text: string, settings: Record<string, unknown>) {
+function symbolsChange(text: string, settings: Record<string, unknown>, emoji: boolean) {
   const replaced = text.replace(/\([cr]\)|\+\/-|<-->|(?<!-)-->|<--(?!-)/g, (symbol) => {
     const key =
       symbol === '(c)'
@@ -367,18 +374,59 @@ function symbolsChange(text: string, settings: Record<string, unknown>) {
             : 'arrows'
     return settings[key] === false ? symbol : ''
   })
-  return text !== replaced && headingSlug(text) !== headingSlug(replaced)
+  return text !== replaced && (emoji || headingSlug(text) !== headingSlug(replaced))
 }
 
-// CriticMarkup runs before Markdown. Even a paragraph can become a
-// heading, or an edit can remove several headings. Check the whole page.
-export function trackedEditLine(source: string) {
+// A simple example inside code cannot change the outline. A code span
+// inside a heading still contributes to its ID. Keep checking multi-line
+// edits and changes that can expose a Markdown delimiter.
+function codeExamples(root: Nodes, source: string) {
+  const examples = new Set<number>()
+  const stack = [root]
+  while (stack.length) {
+    const node = stack.pop()!
+    if (node.type === 'heading') continue
+    if ('children' in node) {
+      for (const child of node.children) stack.push(child)
+    }
+    if (node.type !== 'code' && node.type !== 'inlineCode') continue
+    const start = node.position?.start.offset
+    if (start === undefined) continue
+    const raw = source.slice(start, node.position?.end.offset)
+    if (node.type === 'inlineCode' && (/[\n\r]/.test(raw) || raw.startsWith('``'))) continue
+    // With standard MkDocs fences, quotes and lists can still contain headings.
+    if (
+      node.type === 'code' &&
+      (node.position?.start.column !== 1 || !/^(?:`{3,}|~{3,})/.test(raw))
+    )
+      continue
+    const edit = /\{(?:(--|\+\+|==)[\w .:+\/-]*\1|>>[\w .:+\/-]*<<)\}/g
+    for (const line of raw.matchAll(/[^\r\n]+/g)) {
+      // Removing text can expose a closing fence on either side of a mark.
+      if (node.type === 'code' && (!line.index || /[`~]/.test(line[0].replace(edit, '')))) continue
+      for (const part of line[0].matchAll(edit)) examples.add(start + line.index + part.index)
+    }
+  }
+  return examples
+}
+
+// CriticMarkup runs before Markdown. One edit can change several headings.
+export function trackedEditLine(root: Nodes, source: string) {
+  const examples = codeExamples(root, source)
   let first = source.length
   for (const mark of ['--', '++', '~~', '>>', '==']) {
-    const start = source.indexOf('{' + mark)
-    if (start === -1 || start >= first) continue
-    const end = (mark === '>>' ? '<<' : mark) + '}'
-    if (source.includes(end, start + 3)) first = start
+    const end = source.lastIndexOf((mark === '>>' ? '<<' : mark) + '}')
+    // A substitution needs ~> before its closing ~~}. Even an apparent
+    // code sample like {~~x~~} can start a substitution that spans headings.
+    const limit = mark === '~~' ? source.lastIndexOf('~>', end) : end
+    let start = source.indexOf('{' + mark)
+    while (start !== -1 && start < first && start + 3 <= limit) {
+      if (!examples.has(start)) {
+        first = start
+        break
+      }
+      start = source.indexOf('{' + mark, start + 3)
+    }
   }
   return first === source.length ? undefined : source.slice(0, first).split(/\r\n|\r|\n/).length
 }
@@ -411,9 +459,14 @@ export function headingReplacement(
   if (!options) return
   if (options.inlineHilite && hasLanguageMarker(node, source))
     return 'a language marker in inline code'
+  // Removing an emoji can expose a leading or trailing dash. A shortcut
+  // that leaves the ID unchanged on its own can then change the ID.
+  // Python's \w includes letters such as ñ in the Twemoji name :piñata:.
+  const emoji =
+    options.emoji && /:(?!\d{1,2}:)[+\p{L}\p{N}_-]+:/u.test(raw.replace(/\\\\|\\:/g, ' '))
   if (options.smartDashes && raw.includes('--')) {
     const replaced = raw.replace(/(?<!-)---?(?!-)/g, '')
-    if (headingSlug(raw) !== headingSlug(replaced)) return 'a dash'
+    if (replaced !== raw && (emoji || headingSlug(raw) !== headingSlug(replaced))) return 'a dash'
   }
   // One or more keys, each followed by a plus, then the final plus.
   if (
@@ -421,9 +474,7 @@ export function headingReplacement(
     /\+\+(?:(?:[\p{L}\p{N}_-]+|"(?:\\.|[^"\\])+"|'(?:\\.|[^'\\])+')\+)+\+/u.test(raw)
   )
     return 'a keyboard shortcut'
-  if (options.emoji && /:(?!\d{1,2}:)[+\w-]+:/.test(raw.replace(/\\\\|\\:/g, ' ')))
-    return 'an emoji code'
-  if (options.symbols && symbolsChange(raw, options.symbols)) return 'a symbol shortcut'
+  if (options.symbols && symbolsChange(raw, options.symbols, emoji)) return 'a symbol shortcut'
   const math = options.math
   if (math && hasFormula(raw, math)) {
     // By default, preview text and script text both contribute to the ID.
@@ -437,6 +488,7 @@ export function headingReplacement(
       if (headingSlug(original) !== headingSlug(raw)) return 'a formula'
     }
   }
+  if (emoji) return 'an emoji code'
   return undefined
 }
 
@@ -463,13 +515,25 @@ export function headingAttributes(
 ) {
   if (name.includes('}') && inlineAttributes(heading, source)) return null
   const end = tail.trimEnd()
-  if (!end.endsWith('}')) return
+  const from = heading.children.at(-1)?.position?.end.offset
+  // Python-Markdown strips hashes touching the final brace of an ATX
+  // heading. CommonMark treats them as text. Trailing spaces change this.
+  const at = heading.position
+  const attached =
+    at && at.start.line === at.end.line && from === at.end.offset
+      ? (/}(#+)$/.exec(end)?.[1]?.length ?? 0)
+      : 0
+  if (!attached && !end.endsWith('}')) return
   if (end.includes('\t{')) return null
   const start = end.lastIndexOf(' {')
   if (start === -1) return
   const block = end.slice(start)
   if (end.indexOf(' {') !== start || !name.trimEnd().endsWith(block)) return null
-  const tokens = block.slice(2, -1).replace(/^:/, '').trim().split(/\s+/)
+  const tokens = block
+    .slice(2, -1 - attached)
+    .replace(/^:/, '')
+    .trim()
+    .split(/\s+/)
   let id: string | undefined
   for (const token of tokens) {
     if (!/^[#.][\p{L}\p{M}\p{N}_.:-]+$/u.test(token)) return null
@@ -480,7 +544,6 @@ export function headingAttributes(
   }
   // With spaces after closing hashes, Python-Markdown keeps the hashes.
   // The braces are then part of the title. CommonMark drops the hashes.
-  const from = heading.children.at(-1)?.position?.end.offset
   if (
     from !== undefined &&
     heading.position &&
@@ -488,6 +551,72 @@ export function headingAttributes(
   )
     return { title: name, id: undefined }
   return { title: name.trimEnd().slice(0, -block.length).trim(), id, attributeLength: block.length }
+}
+
+// An emoji code may be literal (for example, the colons in a C++ name).
+// Match a link only if all possible readings identify the same heading.
+// Keep the existing page check for complex markup or too many combinations.
+export function emojiSlugs(node: Extract<Nodes, { type: 'heading' }>, title: string) {
+  if (
+    node.children.length !== 1 ||
+    node.children[0]?.type !== 'text' ||
+    title.length > 2048 ||
+    /[{}]/.test(title)
+  )
+    return
+  const forms = [{ prefix: '', end: 0 }]
+  // Adjacent names can share a colon. Do not remove overlapping matches.
+  for (const match of title.matchAll(/(?=(:[+\p{L}\p{N}_-]+:))/gu)) {
+    const at = match.index
+    for (let i = forms.length - 1; i >= 0; i--) {
+      const { prefix, end } = forms[i]!
+      if (end > at) continue
+      if (forms.length >= 16) return
+      forms.push({ prefix: prefix + title.slice(end, at), end: at + match[1]!.length })
+    }
+  }
+  return new Set(forms.map(({ prefix, end }) => headingSlug(prefix + title.slice(end)) || '_1'))
+}
+
+// A change to "setup" can affect "setup_1" and later numbered IDs, but
+// cannot change the ID of an unrelated heading such as "download".
+function idFamily(id: string) {
+  return id.replace(/_\d+$/, '')
+}
+
+function emojiTargets(headings: Heading[], targets: Map<string, string>, needsOrder: Set<string>) {
+  const conflicts = new Map<string, { line: number; message: string }>()
+  const alternatives = new Map<string, string>()
+  const reserved = new Set<string>()
+  if (headings.some((h) => h.emoji)) {
+    const owners = new Map<string, Heading | null>()
+    for (const h of headings) {
+      // Explicit IDs have priority. Generated IDs in the same family
+      // can still move, for example from setup_1 to setup_2.
+      if (h.explicit && targets.get(h.explicit)) reserved.add(h.explicit)
+      for (const slug of h.emoji?.slugs ?? [h.explicit ?? headingSlug(h.name)]) {
+        const family = idFamily(slug)
+        if (!owners.has(family)) owners.set(family, h)
+        else if (owners.get(family) !== h) owners.set(family, null)
+      }
+    }
+    for (const h of headings) {
+      if (!h.emoji) continue
+      for (const slug of h.emoji.slugs) {
+        const family = idFamily(slug)
+        if (!owners.get(family)) {
+          if (!conflicts.has(family)) conflicts.set(family, h.emoji.issue)
+        } else if (h.alias && !targets.has(slug)) {
+          alternatives.set(slug, h.alias)
+          if (h.orderDependent) needsOrder.add(slug)
+        }
+      }
+    }
+  }
+  return {
+    emojiConflict: (id: string) => (reserved.has(id) ? undefined : conflicts.get(idFamily(id))),
+    alternatives,
+  }
 }
 
 // Python-Markdown's default toc extension folds accents and joins runs of
@@ -535,7 +664,7 @@ export function mkdocsTargets(headings: Heading[]) {
     if (id !== slug || orderDependent) needsOrder.add(id)
     targets.set(id, alias)
   }
-  return { targets, needsOrder }
+  return { targets, needsOrder, ...emojiTargets(headings, targets, needsOrder) }
 }
 
 // Change only literal link destinations. The original Markdown, including

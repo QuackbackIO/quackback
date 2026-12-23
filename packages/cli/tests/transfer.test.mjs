@@ -109,7 +109,7 @@ async function setup(t) {
         state.summary.updates = replace
           ? [
               {
-                record: 1,
+                record: body.records.length,
                 articleId: 'article_' + suffix,
                 previous: 'a'.repeat(64),
                 proposed: 'b'.repeat(64),
@@ -117,9 +117,27 @@ async function setup(t) {
             ]
           : []
         state.summary.totals.update = state.summary.updates.length
-        state.summary.totals.create -= state.summary.totals.update
+        if (replace) {
+          state.summary.totals.create = 0
+          state.summary.totals.unchanged = body.records.length - 1
+        }
       }
       return send({ data: state.summary })
+    }
+    if (route === 'imports/plans/' + planId + '/diff') {
+      const record = Number(url.searchParams.get('record'))
+      const { title, content } = state.selected.records[record - 1]
+      return send({
+        data: {
+          planId,
+          workspaceId: identity.workspaceId,
+          snapshot: state.summary.snapshot,
+          articleId: state.summary.updates[0].articleId,
+          record,
+          before: { title: state.previousTitle, content: 'Previous private text' },
+          source: { title, content },
+        },
+      })
     }
     if (route === 'imports/plans/' + planId)
       return send({
@@ -726,6 +744,7 @@ test('documents follow Mintlify order and include only selected bodies and link 
 
 test('docs apply warns about replacing an existing draft only for a reviewed update', async (t) => {
   const { cli, env, state, file } = await setup(t)
+  await file('docs/intro.md', '# Introduction')
   await file('docs/page.md', '# Welcome')
   await file(
     'map.json',
@@ -740,8 +759,17 @@ test('docs apply warns about replacing an existing draft only for a reviewed upd
   for (const mode of ['create', 'draftUpdate']) {
     state.mode = mode
     const output = mode + '.json'
-    await cli(['docs', 'plan', 'docs', '--map', 'map.json', '--out', output], { env })
+    const { meta } = await cli(['docs', 'plan', 'docs', '--map', 'map.json', '--out', output], {
+      env,
+    })
     const { error } = await cli(['docs', 'apply', output], { env, code: 3 })
+    if (mode === 'draftUpdate') {
+      assert.deepEqual(meta.warnings, error.warnings)
+      assert.match(meta.warnings.join(' '), /quackback docs diff <plan> --record 2\b/)
+    } else {
+      assert.equal(meta.warnings, undefined)
+      assert.doesNotMatch(error.warnings.join(' '), /relative path|docs diff/)
+    }
     assert.equal(error.code, 'confirmation_required')
     assert.match(error.warnings[0], /unpublished drafts/)
     assert.equal(error.warnings[0].includes('replaces the drafts'), mode === 'draftUpdate')
@@ -749,6 +777,74 @@ test('docs apply warns about replacing an existing draft only for a reviewed upd
     assert.equal(state.writes, 0)
   }
 })
+
+for (const titleChanged of [true, false]) {
+  test(
+    'two index pages in different folders need review with ' +
+      (titleChanged ? 'different titles' : 'the same title'),
+    async (t) => {
+      const { cli, env, file, cwd, state } = await setup(t)
+      await file('guides/index.md', '# User guide\n\nPrevious private text')
+      await file(
+        'api/index.md',
+        '# ' + (titleChanged ? 'API guide' : 'User guide') + '\n\nIncoming private text'
+      )
+      await file(
+        'map.json',
+        JSON.stringify({
+          version: 1,
+          source: 'docs:internal',
+          columns: {},
+          targetCategoryId: 'kb_category_' + suffix,
+          authorId: identity.principalId,
+        })
+      )
+      const args = ['--from', 'markdown', '--map', 'map.json', '--out']
+      await cli(['docs', 'plan', 'guides', ...args, 'old.json'], { env })
+      const prior = state.selected.records[0]
+      state.previousTitle = prior.title
+      state.mode = 'draftUpdate'
+      const human = await cli(['docs', 'plan', 'api', ...args, 'text.json', '--human'], { env })
+      const staged = await cli(['import', 'plan', 'api', '--update-drafts', ...args, 'sync.json'], {
+        env,
+      })
+      assert.equal(state.selected.records[0].id, prior.id)
+      assert.doesNotMatch(
+        await readFile(join(cwd, 'sync.json'), 'utf8'),
+        /private text|index\.md|docs:internal|warnings/
+      )
+      const blocked = await cli(['import', 'apply', 'sync.json'], { env, code: 3 })
+      assert.deepEqual(staged.meta.warnings, blocked.error.warnings)
+      const diff = ['docs', 'diff', 'sync.json', '--record', '1']
+      const view = await cli(diff, { env })
+      const saved = await cli([...diff, '--out', 'diff.json'], { env })
+      assert.deepEqual(JSON.parse(await readFile(join(cwd, 'diff.json'), 'utf8')), view.data)
+      const printed = await cli([...diff, '--human'], { env })
+      const quiet = await cli([...diff, '--out', 'quiet.json', '--human'], { env })
+      const diffs = [
+        view.meta.warnings.join(' '),
+        saved.meta.warnings.join(' '),
+        printed.stdout,
+        quiet.stdout,
+      ]
+      for (const text of diffs) assert.equal(/title changed/i.test(text), titleChanged)
+      for (const text of [staged.meta.warnings.join(' '), human.stdout, ...diffs]) {
+        assert.match(text, /relative path/)
+        assert.match(text, /different collection/i)
+        assert.match(text, /copy the mapping file/i)
+        assert.match(text, /"source" in the copy/)
+        assert.match(text, /keep the original mapping/i)
+      }
+      for (const reply of [staged.meta, blocked.error, view.meta, saved, quiet]) {
+        assert.doesNotMatch(
+          JSON.stringify(reply),
+          /User guide|API guide|private text|index\.md|docs:internal/
+        )
+      }
+      assert.equal(state.writes, 0)
+    }
+  )
+}
 
 for (const visibility of ['private', 'public']) {
   test(
@@ -985,6 +1081,17 @@ test('a website inventory is kept separate from the redacted reference and a par
         locale: 'en',
       },
     }
+    if (body.updateDrafts) {
+      review.totals = { rows: 1, create: 0, update: 1, unchanged: 0 }
+      review.updates = [
+        {
+          record: 1,
+          articleId: 'article_' + suffix,
+          previous: 'a'.repeat(64),
+          proposed: 'b'.repeat(64),
+        },
+      ]
+    }
     const inventory = {
       ...discovery,
       complete: true,
@@ -1038,6 +1145,10 @@ test('a website inventory is kept separate from the redacted reference and a par
   const request = calls.at(-1)
   assert.equal(request.body.root, root)
   assert.doesNotMatch(JSON.stringify(request.body), /site:example|qb_TEST/)
+  assert.equal(preview.meta.warnings, undefined)
+  const sync = await cli(['docs', ...args.slice(1, -1), 'sync.json'], { env })
+  assert.match(sync.meta.warnings.join(' '), /URL.*different collection/i)
+  assert.doesNotMatch(sync.meta.warnings.join(' '), /docs\.example|guides|site:example/)
 })
 
 test('an interrupted preview cannot imply applied posts or trigger a write retry', async (t) => {

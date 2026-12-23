@@ -46,6 +46,7 @@ import {
   useImperativeHandle,
   useRef,
 } from 'react'
+import { wrapBlockImages } from '@/lib/shared/block-images'
 import { cn } from '@/lib/shared/utils'
 import { resolveVideoMimeType, VIDEO_FILE_ACCEPT } from '@/lib/shared/storage-config'
 import { resizableImageInsertAttrs } from '@/lib/client/resizable-image-insert-attrs'
@@ -1712,6 +1713,11 @@ function RichTextEditorBase({
   // setOptions on re-renders. Subsequent value changes are handled by the
   // useEffect below (value sync).
   const initialContentRef = useRef(value ?? '')
+  // A stored document may hold images the editor's schema refuses; the editor
+  // opens the repaired copy, and the host's value stays its own until an edit.
+  const [initialContent] = useState(() =>
+    value && typeof value === 'object' ? wrapBlockImages(value) : (value ?? '')
+  )
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -1720,7 +1726,7 @@ function RichTextEditorBase({
     // shown, we need re-renders so MenuBar's active-state indicators stay current.
     shouldRerenderOnTransaction: toolbarPosition === 'none' ? false : undefined,
     extensions,
-    content: initialContentRef.current,
+    content: initialContent,
     autofocus,
     editable: !disabled,
     onTransaction: pasteTargets.onTransaction,
@@ -1796,11 +1802,10 @@ function RichTextEditorBase({
     }
 
     if (typeof value === 'object') {
-      const currentContent = JSON.stringify(editor.getJSON())
-      const newContent = JSON.stringify(value)
-      if (currentContent !== newContent) {
+      const next = wrapBlockImages(value)
+      if (JSON.stringify(editor.getJSON()) !== JSON.stringify(next)) {
         pasteTargets.clear()
-        editor.commands.setContent(value)
+        editor.commands.setContent(next)
       }
     }
   }, [value, editor, echoes, pasteTargets])

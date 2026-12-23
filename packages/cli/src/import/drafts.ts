@@ -46,7 +46,18 @@ export function updateSummary(review: ImportReview) {
     ...(review.updates.length > 12
       ? ['  See the saved review for all ' + review.updates.length + ' records.']
       : []),
-    'Check the text with quackback docs diff <plan> --record ' + review.updates[0]!.record + '.',
+  ]
+}
+
+const sourceCheck =
+  'A page ID, relative path or URL can match the wrong draft. For a different collection, copy the mapping file. Change "source" in the copy and plan again. Keep the original mapping for future updates.'
+
+export function updateWarnings(review: ImportReview) {
+  if (!review.updates?.length) return []
+  return [
+    sourceCheck,
+    'Check each update by record number. Start with quackback docs diff <plan> --record ' +
+      review.updates[0]!.record,
   ]
 }
 
@@ -126,20 +137,28 @@ export async function diffDraft(
   )
     throw protocolError()
   const note = 'The incoming Markdown shows source links before conversion to destination URLs.'
+  const warnings =
+    data.before.title === data.source.title
+      ? [sourceCheck]
+      : ['The title changed. Check that this is the same page.', sourceCheck]
+  const meta = { note, warnings }
   if (opts.out) {
     await writeJson(opts.out, data)
     return {
       data: { articleId: row.articleId, record: row.record, saved: true },
-      human: 'Saved the private comparison to ' + sanitize(opts.out) + '.',
-      meta: { note },
+      human: ['Saved the private comparison to ' + sanitize(opts.out) + '.', ...warnings].join(
+        '\n'
+      ),
+      meta,
     }
   }
   return {
     data,
-    meta: { note },
+    meta,
     get human() {
       return [
         'Draft ' + row.articleId + ' · record ' + row.record,
+        ...warnings,
         note,
         '--- Current draft',
         '+++ Staged source',
