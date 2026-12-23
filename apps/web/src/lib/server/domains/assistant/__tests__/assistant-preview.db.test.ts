@@ -82,15 +82,13 @@ describe('the preview and final reply see the same takeover', () => {
   it('a handoff ends the previous preview only', async () => {
     const { chatId, view, check } = await lead()
     const initial = await view()
-    await testDb
-      .insert(assistantInvolvements)
-      .values({
-        conversationId: chatId,
-        triggeredBy: 'first_touch',
-        status: 'handed_off',
-        handoffReason: 'explicit_request',
-        endedAt: new Date(),
-      })
+    await testDb.insert(assistantInvolvements).values({
+      conversationId: chatId,
+      triggeredBy: 'first_touch',
+      status: 'handed_off',
+      handoffReason: 'explicit_request',
+      endedAt: new Date(),
+    })
     await check(initial, false)
     await check(await view(), true)
   })

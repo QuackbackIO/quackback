@@ -206,10 +206,13 @@ describe('activity during a takeover', () => {
       let publishing!: ReturnType<typeof publishConversationOnlyEventAsync>
       await db.transaction(async (tx) => {
         const [locked] = await tx
-          .select({ pid: sql<number>`pg_backend_pid()`, person: conversations.visitorPrincipalId })
-          .from(conversations)
+          .update(conversations)
+          .set({ updatedAt: new Date() })
           .where(eq(conversations.id, chat))
-          .for('no key update')
+          .returning({
+            pid: sql<number>`pg_backend_pid()`,
+            person: conversations.visitorPrincipalId,
+          })
         publishing = publishConversationOnlyEventAsync(chat, event, mayPreview(chat, null, old))
         await expect
           .poll(
