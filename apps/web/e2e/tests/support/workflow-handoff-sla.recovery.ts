@@ -3,6 +3,7 @@
 import type { APIRequestContext } from '@playwright/test'
 import { fromUuid } from '@quackback/ids'
 import {
+  doc,
   waitForRun,
   fireWaitJobsNow,
   runEventKinds,
@@ -322,6 +323,11 @@ test('the handoff guard survives a wait but does not apply to an inbox start', a
 })
 
 async function settleMessages(chat: string) {
+  await afterMessages(chat)
+  await expectSingleHandoff(chat)
+}
+
+async function afterMessages(chat: string) {
   const results = await pollFor(
     'message events for this chat',
     async () => {
@@ -335,7 +341,6 @@ async function settleMessages(chat: string) {
     { timeoutMs: 40000 }
   )
   expect(results).toEqual([])
-  await expectSingleHandoff(chat)
 }
 
 async function expectFollowUp(uuid: string) {
@@ -1106,6 +1111,356 @@ for (const remove of ['first reply', 'follow-up reply', 'neither'] as const) {
       } finally {
         await visitor.dispose()
         await admin.dispose()
+      }
+    }
+  )
+}
+
+for (const step of ['public update', 'delayed update reaction', 'internal note'] as const) {
+  test(
+    'handoff starts the follow-up clock only for a visitor, even with a workflow ' + step,
+    async ({ request, playwright, marker, newTeammate }) => {
+      test.setTimeout(160_000)
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const visitors: APIRequestContext[] = []
+      try {
+        const policy = await setUp(admin, marker)
+        const rule = policyRule(policy.id)
+        const delayed = step === 'delayed update reaction'
+        const text = 'The team has received your request.'
+        rule.class = 'customer_facing'
+        rule.graph.nodes.splice(
+          1,
+          0,
+          step !== 'internal note'
+            ? { id: 'update', type: 'message', body: doc(text) }
+            : { id: 'update', type: 'action', action: { type: 'add_note', body: text } }
+        )
+        rule.graph.edges = [
+          { from: 'start', to: 'update' },
+          { from: 'update', to: 'clock' },
+        ]
+        await withWorkflows([rule], async ([workflow]) => {
+          const chats = []
+          for (const followUp of [false, true]) {
+            const visitor = await (await createCustomer(marker)).api(playwright)
+            visitors.push(visitor)
+            const { conversationId } = await customerSays(visitor, 'Where is my invoice? ' + marker)
+            const event = await handoff(conversationId, 'pending')
+            const uuid = uuidOf(conversationId)
+            await fnOk(admin, 'sendAgentMessageFn', { conversationId, content: answer })
+            if (followUp)
+              await customerSays(visitor, 'Can I add my company number?', conversationId)
+            chats.push({ conversationId, event, uuid, followUp })
+          }
+          await drainBeforeStop(false)
+          await app.start(request, { pauseReactions: delayed })
+          for (const { conversationId, event } of chats) {
+            expect(await handoff(conversationId, 'succeeded')).toBe(event)
+            await waitForRun(conversationId, workflow, 'done')
+          }
+          if (delayed) {
+            // Hold just the message reactions through policy application.
+            // Finish the other dispatch jobs before stopping the worker.
+            await drainBeforeStop(true, true)
+            for (const { conversationId } of chats) {
+              expect(
+                await supportDb()`SELECT j.job_id FROM job_queue j JOIN events e
+                 ON e.event_id=coalesce(j.payload->>'eventId',j.payload#>>'{event,id}')
+                 WHERE j.queue='event-reactions' AND j.status='pending'
+                   AND e.type='message.created' AND e.entity_id=${conversationId}
+                   AND e.payload#>>'{message,content}'=${text}`
+              ).toHaveLength(1)
+            }
+            await app.start(request)
+          }
+          for (const { conversationId, uuid, followUp } of chats) {
+            await settleMessages(conversationId)
+            const updates = (await messagesOf(uuid)).filter((m) => m.content === text)
+            expect(updates).toHaveLength(1)
+            expect(updates[0].is_internal).toBe(step === 'internal note')
+            const stamp = await slaStampOf(uuid)
+            expect(stamp?.policyId).toBe(policy.id)
+            expect(stamp?.firstResponseAt).toBeTruthy()
+            if (followUp) await expectFollowUp(uuid)
+            else expect.soft(stamp?.nextResponseDueAt, 'no customer question').toBeFalsy()
+          }
+          await runSweep(request, 'sla-breach-sweep', { asOf: minutesFromNow(63) })
+          for (const { uuid, followUp } of chats) {
+            const events = await slaEventsFor({ conversationUuid: uuid }, 'next_response_breached')
+            expect
+              .soft(events, followUp ? 'unanswered customer question' : 'no customer question')
+              .toHaveLength(followUp ? 1 : 0)
+          }
+        })
+      } finally {
+        await Promise.all(visitors.map((v) => v.dispose()))
+        await admin.dispose()
+      }
+    }
+  )
+}
+
+// An update written *after* the first application can already have a clock.
+// Reapplying the same handoff must neither lose it nor fire its warning twice.
+for (const pauseReactions of [false, true]) {
+  for (const followUp of [false, true]) {
+    test(
+      'reapplying a handoff policy keeps the running clock ' +
+        (followUp ? 'after a question' : 'without a question') +
+        (pauseReactions ? ' with a pending reaction' : ''),
+      async ({ request, playwright, marker, newTeammate }) => {
+        test.setTimeout(160_000)
+        const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+        const visitor = await (await createCustomer(marker)).api(playwright)
+        try {
+          const sql = supportDb()
+          const policy = await setUp(admin, marker, 1800)
+          const rule = policyRule(policy.id)
+          rule.class = 'customer_facing'
+          const text = 'The statement will be ready on Monday.'
+          rule.graph.nodes.push(
+            { id: 'update', type: 'message', body: doc(text) },
+            { id: 'wait', type: 'wait', seconds: 7200 },
+            { id: 'again', type: 'action', action: { type: 'apply_sla', policyId: policy.id } }
+          )
+          rule.graph.edges.push(
+            { from: 'clock', to: 'update' },
+            { from: 'update', to: 'wait' },
+            { from: 'wait', to: 'again' }
+          )
+          await withWorkflows(
+            [rule, warningAt(45), warningAt(15)],
+            async ([workflow, early, late]) => {
+              const { conversationId: chat } = await customerSays(
+                visitor,
+                'Where is my invoice? ' + marker
+              )
+              const uuid = uuidOf(chat)
+              const event = await handoff(chat, 'pending')
+              await fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content: answer })
+              if (followUp) await customerSays(visitor, 'Could I see my statement as well?', chat)
+              expect(
+                await sql`UPDATE job_queue SET run_at=now()+interval '2 hours'
+           WHERE job_id=${event} AND status='pending' RETURNING job_id`
+              ).toHaveLength(1)
+              await drainBeforeStop(false)
+              await app.start(request, { pauseReactions })
+              await pollFor(
+                'preceding messages to reach the workflow worker',
+                async () => {
+                  const jobs =
+                    await sql`SELECT status FROM job_queue WHERE queue='workflow-dispatch'
+            AND payload#>>'{event,type}'='message.created'
+            AND payload#>>'{event,data,message,conversationId}'=${chat}`
+                  return jobs.length >= (followUp ? 3 : 2) &&
+                    jobs.every((j) => j.status === 'succeeded')
+                    ? true
+                    : null
+                },
+                { timeoutMs: 30000 }
+              )
+              expect(
+                await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${event} AND status='pending' RETURNING job_id`
+              ).toHaveLength(1)
+              expect(await handoff(chat, 'succeeded')).toBe(event)
+              const pending = await waitForRun(chat, workflow, 'waiting')
+              if (!pauseReactions) await settleMessages(chat)
+              const [posted] = await sql`SELECT created_at FROM conversation_messages
+            WHERE conversation_id=${uuid} AND content=${text} AND NOT is_internal`
+              expect(posted).toBeTruthy()
+              if (pauseReactions) {
+                // Reapplying the same policy while the later update is still
+                // queued should give the same clock as processing it first.
+                const initial = await slaStampOf(uuid)
+                expect(initial!.responsesSince).toBeTruthy()
+                expect(!!initial!.nextResponseDueAt).toBe(followUp)
+                expect(posted.created_at.getTime()).toBeGreaterThanOrEqual(
+                  Date.parse(initial!.appliedAt)
+                )
+                await pollFor(
+                  'update reaction is pending',
+                  async () =>
+                    (
+                      await sql`SELECT j.id FROM job_queue j JOIN events e ON e.event_id=coalesce(j.payload->>'eventId', j.payload#>>'{event,id}') WHERE e.entity_id=${chat} AND e.type='message.created' AND j.queue='event-reactions' AND j.status='pending'`
+                    )[0],
+                  { timeoutMs: 16000 }
+                )
+                expect(await fireWaitJobsNow(pending.id)).toBe(1)
+                await waitForRun(chat, workflow, 'done')
+                const again = await slaStampOf(uuid)
+                expect(again!.responsesSince).toBe(initial!.responsesSince)
+                expect(Date.parse(again!.appliedAt)).toBeGreaterThan(+posted.created_at)
+                await drainBeforeStop(true, true)
+                await app.start(request)
+                await settleMessages(chat)
+                const last = await slaStampOf(uuid)
+                const target = posted.created_at.getTime() + 1800000
+                expect.soft(Date.parse(String(again!.nextResponseDueAt))).toBe(target)
+                expect.soft(Date.parse(String(last!.nextResponseDueAt))).toBe(target)
+                await runSweep(request, 'sla-breach-sweep', { asOf: minutesFromNow(35) })
+                expect(
+                  await slaEventsFor({ conversationUuid: uuid }, 'next_response_breached')
+                ).toHaveLength(1)
+                return
+              }
+              const initial = await waitForStamp(
+                uuid,
+                'normal later update',
+                (s) => s.nextResponseCycleAt === posted.created_at.toISOString()
+              )
+              expect(Date.parse(initial.appliedAt)).toBeLessThanOrEqual(posted.created_at.getTime())
+              await runSweep(request, 'workflow-sweep')
+              await waitForRun(chat, early, 'done')
+              await warningJob(chat, 'workflow-sla-warning', 'pending')
+              const marked = await waitForStamp(
+                uuid,
+                'the first warning',
+                (s) => !!s.nextResponseWarningFiredAt
+              )
+              expect(await fireWaitJobsNow(pending.id)).toBe(1)
+              await waitForRun(chat, workflow, 'done')
+              const current = await slaStampOf(uuid)
+              expect(current?.appliedAt).not.toBe(initial.appliedAt)
+              expect(initial.responsesSince).toBeTruthy()
+              expect(current?.responsesSince).toBe(initial.responsesSince)
+
+              expect.soft(current?.nextResponseCycleAt).toBe(initial.nextResponseCycleAt)
+              expect.soft(current?.nextResponseDueAt).toBe(initial.nextResponseDueAt)
+              expect
+                .soft(current?.nextResponseWarningFiredAt)
+                .toBe(marked.nextResponseWarningFiredAt)
+              expect(await runsFor(chat, late)).toHaveLength(0)
+              const asOf = new Date(Date.parse(String(marked.nextResponseDueAt)) - 14 * 60000)
+              await runSweep(request, 'workflow-sweep', { asOf })
+              await warningJob(chat, 'workflow-sla-warning', 'succeeded')
+              expect.soft(await runsFor(chat, early)).toHaveLength(1)
+              expect.soft(await runsFor(chat, late)).toHaveLength(1)
+              expect
+                .soft(
+                  await sql`SELECT event_id FROM events WHERE type='sla.approaching_breach'
+          AND payload->>'conversationId'=${chat}`
+                )
+                .toHaveLength(1)
+            }
+          )
+        } finally {
+          await admin.dispose()
+          await visitor.dispose()
+        }
+      }
+    )
+  }
+}
+
+for (const order of ['before', 'overlap', 'after'] as const) {
+  test(
+    'a handoff sees the committed automatic update ' + order,
+    async ({ request, playwright, marker, newTeammate }) => {
+      test.setTimeout(146000)
+      const db = supportDb()
+      const admin = await (await newTeammate({ roleKey: 'admin' })).api(playwright)
+      const visitor = await (await createCustomer(marker)).api(playwright)
+      try {
+        const policy = await setUp(admin, marker)
+        const body = 'The refund team will review this shortly.'
+        const update: WorkflowSpec = {
+          name: 'Refund update',
+          triggerType: 'conversation.priority_changed',
+          live: true,
+          class: 'customer_facing',
+          graph: {
+            nodes: [
+              { id: 'start', type: 'trigger' },
+              { id: 'update', type: 'message', body: doc(body) },
+            ],
+            edges: [{ from: 'start', to: 'update' }],
+          },
+        }
+        await withWorkflows([policyRule(policy.id), update], async ([rule, send]) => {
+          const { conversationId: chat } = await customerSays(
+            visitor,
+            'I am waiting for an invoice. ' + marker
+          )
+          const uuid = uuidOf(chat)
+          const job = await handoff(chat, 'pending')
+          await db`UPDATE job_queue SET run_at=now()+interval '1 hour' WHERE job_id=${job}`
+          await fnOk(admin, 'sendAgentMessageFn', { conversationId: chat, content: answer })
+          await drainBeforeStop(false)
+          await app.start(request)
+          await afterMessages(chat)
+          const sendUpdate = async () => {
+            await fnOk(admin, 'runWorkflowManuallyFn', { conversationId: chat, workflowId: send })
+            await waitForRun(chat, send, 'done')
+            await afterMessages(chat)
+          }
+          const apply = async () => {
+            await db`UPDATE job_queue SET run_at=now() WHERE job_id=${job}`
+            expect(await handoff(chat, 'succeeded')).toBe(job)
+            await waitForRun(chat, rule, 'done')
+            const stamp = await slaStampOf(uuid)
+            expect(stamp?.policyId).toBe(policy.id)
+            expect(stamp?.firstResponseAt).toBeTruthy()
+            return stamp!
+          }
+          if (order === 'before') {
+            await sendUpdate()
+            await apply()
+          }
+          if (order === 'after') {
+            await apply()
+            await sendUpdate()
+          }
+          if (order === 'overlap') {
+            // Begin the insert first, then let the handoff policy commit while
+            // the message is still invisible. Its timestamp predates the policy.
+            const result = await db.begin(async (tx) => {
+              await tx`SET LOCAL idle_in_transaction_session_timeout='75s'`
+              await tx`LOCK TABLE conversation_messages IN SHARE MODE`
+              const [owner] = await tx`SELECT pg_backend_pid() AS pid`
+              const sending = sendUpdate().then(
+                () => ({ ok: true as const }),
+                (error) => ({ ok: false as const, error })
+              )
+              await pollFor(
+                'automated update to reach its insert',
+                async () =>
+                  (
+                    await db`SELECT a.pid FROM pg_stat_activity a JOIN pg_locks l USING (pid)
+          WHERE a.datname=current_database() AND ${owner.pid}=ANY(pg_blocking_pids(a.pid))
+            AND l.relation='conversation_messages'::regclass AND l.mode='RowExclusiveLock' AND NOT l.granted
+            AND a.query ILIKE '%insert%conversation_messages%'`
+                  )[0],
+                { timeoutMs: 14500 }
+              )
+              const at = await apply()
+              expect(at.nextResponseDueAt ?? null).toBeNull()
+              expect(
+                await tx`SELECT id FROM conversation_messages WHERE conversation_id=${uuid} AND content=${body}`
+              ).toHaveLength(0)
+              return { sending }
+            })
+            const sent = await result.sending
+            if (!sent.ok) throw sent.error
+          }
+          await expectSingleHandoff(chat)
+          const rows =
+            await db`SELECT created_at FROM conversation_messages WHERE conversation_id=${uuid} AND content=${body} AND sender_type='agent' AND NOT is_internal`
+          expect(rows).toHaveLength(1)
+          const stamp = await slaStampOf(uuid)
+          const time = new Date(rows[0].created_at).getTime()
+          const difference = time - Date.parse(stamp!.appliedAt)
+          if (order === 'overlap') expect(difference).toBeLessThan(0)
+          expect.soft(!!stamp?.nextResponseDueAt).toBe(order !== 'before')
+          if (order !== 'before')
+            expect.soft(Date.parse(String(stamp?.nextResponseDueAt))).toBe(time + 3600000)
+          await runSweep(request, 'sla-breach-sweep', { asOf: minutesFromNow(123) })
+          expect(
+            await slaEventsFor({ conversationUuid: uuid }, 'next_response_breached')
+          ).toHaveLength(order === 'before' ? 0 : 1)
+        })
+      } finally {
+        await Promise.all([visitor.dispose(), admin.dispose()])
       }
     }
   )
